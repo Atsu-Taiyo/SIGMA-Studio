@@ -16,6 +16,9 @@
  */
 
 :root {
+  /* 閉じられるタブの未選択名。分割ペインの最も濃い下地 (surface-strong) でも 4.5:1 以上。 */
+  --tab-inactive: color-mix(in srgb, var(--text-secondary) 66%, var(--text-muted));
+
   /* ブランドカラー本体 (PrimaryColor)。 */
   --primary-500: #1f5eff;
   --primary-600: color-mix(in srgb, var(--primary-500) 84%, #000000);

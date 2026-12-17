@@ -27,6 +27,7 @@ import { consistencyRules, inspectConsistency, type ConsistencyIssue } from "./c
 import { assertNothingLost, lostFields } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
+import { localCreationTime, stampNewLocalDocument } from "./local-created-at";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
@@ -98,7 +99,7 @@ function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata 
   const hash = createHash("sha256").update(key).update(sigmaDocumentContentFingerprint(document)).digest();
   return {
     fileId: `file_${key.slice(0, 32)}`, workspaceId: "local", folderId: null, title: document.metadata.title,
-    docId: document.docId, revision: hash.readUIntBE(0, 6) + 1, createdAt: time, updatedAt: time,
+    docId: document.docId, revision: hash.readUIntBE(0, 6) + 1, ...localCreationTime(document.docId), updatedAt: time,
   };
 }
 
@@ -480,6 +481,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     return result.issues.length ? issueResult(result.issues, data, action) : { output: { ok: true, data } };
   }
   if (create || verb === "check") {
+    if (create && options["input-file"] === undefined) document = stampNewLocalDocument(document);
     const issues = getDocumentIssues(document);
     const warnings = create ? {} : { warnings: formulaWarnings(document) };
     if (issues.length) return issueResult(issues, withLoss(warnings));
@@ -605,7 +607,7 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
     if (verb === "call" && args[0] === "edit_problem" && response.exitCode) {
       const { error } = response.output as { error?: { message?: string; nextAction?: string } };
       if (error?.message?.includes("boxBlock")) {
-        error.nextAction = "問題内の帯は heading に変更してください。段組みは保存後に update_column_layout、本文の囲みは insert_content で追加します。";
+        error.nextAction = "解答の囲みは edit_problem の solution に styleId と blocks を指定します。ほかの問題エリアの帯は heading、本文の囲みは insert_content を使ってください。";
       }
     }
     if (verb === "tools" && response.output && typeof response.output === "object") {

@@ -233,7 +233,7 @@ const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはinsert_contentで問題の外の本文にだけ追加できます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲みはframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはedit_problemのsolution、またはinsert_contentで問題の外の本文に追加できます。解答専用の囲みはsolutionに入れます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲みはframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -456,10 +456,10 @@ const TableCellPatchInputSchema = z.object({
   row: z.number().int().min(0).describe("0始まりの行インデックス。"),
   col: z.number().int().min(0).describe("0始まりの列インデックス。"),
   // contentは必須。省略はセルの誤消去につながるため、空にする場合はnullまたは空文字を明示する。
-  content: TableCellContentInputSchema.describe("差し替えるセル内容。文字列/数値、または{text,tex,style,...}。空にする場合はnullまたは空文字を明示します。"),
+  content: TableCellContentInputSchema.describe("文字列・数値または{text,tex,style}。{style}だけなら本文を保ち、指定した書式の項目だけを変更します。空にする場合はnullまたは空文字を明示します。"),
 }).strict();
 const TableCellPatchesInputSchema = z.array(TableCellPatchInputSchema).min(1).max(48)
-  .describe("既存表の特定セルだけを書き換えます。列幅・行高さ・grid・defaultCellStyle・他のセルは変更しません。cells/rows/columnsと同時に指定した場合は、その内容で表全体を再構成した後にこのcellPatchesを適用します。");
+  .describe("既存表の特定セルだけを書き換えます。列幅・行高さ・grid・defaultCellStyle・他のセルは変更しません。列幅・行高さや表の内容も指定した場合は、その更新後にcellPatchesを適用します。");
 const VariationValueSchema = z.union([z.string(), z.number(), z.null()]);
 const TableContentToolInputSchema = {
   w: z.number().positive().optional(),
@@ -486,7 +486,7 @@ const TableContentToolInputSchema = {
   leftEndpoint: VariationValueSchema.optional(),
   rightEndpoint: VariationValueSchema.optional(),
   endpointValues: z.array(VariationValueSchema).max(2).optional(),
-  criticalPoints: z.array(VariationValueSchema).max(12).optional().describe("有限の臨界点を左から右の順に指定。"),
+  criticalPoints: z.array(VariationValueSchema).max(12).optional().describe("有限の臨界点を左から右の順に指定。増減表の更新では、省略時は既存の見出し・端点・符号・増減・値の指定分だけを変更。再構成は全データとともに指定（臨界点なしは[]）。"),
   intervalSigns: z.array(VariationValueSchema).max(13).optional().describe("criticalPointsがn個なら、各開区間の符号をn+1個指定。"),
   trends: z.array(z.enum(["up", "down", "flat"])).max(13).optional().describe("criticalPointsがn個なら、各開区間の増減をn+1個指定。"),
   criticalValues: z.array(VariationValueSchema).max(12).optional().describe("criticalPointsと同じ個数の関数値を指定。"),
@@ -1800,11 +1800,14 @@ function createDryRunMessage(message: string): string {
   return `${message} dryRunなので、提案も教材本体も保存していません。`;
 }
 
-function validateTableToolArgs(args: Record<string, unknown>): void {
-  if (args.kind !== "variation") {
+function validateTableToolArgs(args: Record<string, unknown>, defaultPointCount?: number): void {
+  if (args.kind !== "variation" && !Array.isArray(args.criticalPoints)) {
     return;
   }
-  const pointCount = Array.isArray(args.criticalPoints) ? args.criticalPoints.length : 0;
+  // On update, omitted criticalPoints refers to the existing table. Its dimensions
+  // are checked by patchVariationTable after resolving the target, not guessed here.
+  const pointCount = Array.isArray(args.criticalPoints) ? args.criticalPoints.length : defaultPointCount;
+  if (pointCount === undefined) return;
   const intervalCount = pointCount + 1;
   for (const key of ["intervalSigns", "trends"] as const) {
     const values = args[key];
@@ -4390,8 +4393,8 @@ registerBodyImplementation(
         ...(args.lead ? { lead: args.lead } : {}),
         ...(args.frame ? { frame: args.frame } : {}),
         prompt: args.prompt,
-        ...(args.answerText ? { answerText: args.answerText } : {}),
-        ...(args.answerTex ? { answerTex: args.answerTex } : {}),
+        ...(args.answerText === undefined ? {} : { answerText: args.answerText }),
+        ...(args.answerTex === undefined ? {} : { answerTex: args.answerTex }),
         ...(args.solution ? { solution: args.solution } : {}),
         ...(args.hints ? { hints: args.hints } : {}),
         ...(args.pagination ? { pagination: args.pagination } : {}),
@@ -4549,7 +4552,7 @@ registerTool(
   {
     title: "段組みを変更",
     description:
-      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にでき、問題内エリアの局所段組みに対応します。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
+      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にできます。本文直下の連続する問題を文書順に段数と同じ数だけ指定すると、問題IDを保ったまま1段に1問ずつ左から並びます。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
     inputSchema: UpdateColumnLayoutInputShape,
   },
   async (rawArgs) => withToolErrorHandling(async () => {
@@ -4618,7 +4621,7 @@ registerTool(
     },
   },
   async (args) => withToolErrorHandling(async () => {
-    validateTableToolArgs(args);
+    validateTableToolArgs(args, 0);
     return runDraftTool({
       fileId: args.fileId,
       selectedId: args.selectedId,
@@ -5100,7 +5103,7 @@ registerTool(
   "update_table",
   {
     title: "既存表を更新",
-    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。cells/rows/columns等で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
+    description: "既存tableShapeを部分更新します。1セルだけの書き換えはcellPatchesを使ってください(他のセルと書式は変わりません)。columnsの幅やrowsの高さだけを変更する場合は、既存表と同じ数・順に並べ、変更しない列・行は{}にします。セルと書式は保持します。cells、内容付きrows、増減表の値で内容を再構成すると全セルを作り直すため、利用者がセルごとに付けた塗り・揃えなどは渡した内容に置き換わります。列幅(width)・行高さ(height)・grid・defaultCellStyleのうち明示しなかったものは既存表の値を引き継ぎます。位置・anchor・shapeIdは常に保持します。w/hだけを指定した場合はサイズだけを変更します。",
     inputSchema: {
       fileId: z.string().min(1),
       shapeId: z.string().min(1),
@@ -5115,9 +5118,7 @@ registerTool(
   },
   async ({ fileId, shapeId, writeMode, expectedRevision, runId, sourceReferences, cellPatches, discardFormatting, ...tableArgs }) => withToolErrorHandling(async () => {
     validateTableToolArgs(tableArgs);
-    // 「内容」= cells/rows/columns または増減表のsemantic args。これらが1つでもあれば表全体を
-    // 再構成する。grid/defaultCellStyle/kind だけ(=style)の場合に再構成すると、空マトリクスから
-    // 1×1の空表が組まれて既存セルが消えるため、再構成せず既存tableへ差分マージする。
+    // 行・列の寸法だけの指定と内容の再構成は、WebMCPと共通のcreateTableSpecFromAiToolArgsで区別する。
     const CONTENT_ARG_KEYS = [
       "cells", "rows", "columns",
       "variableLabel", "derivativeLabel", "functionLabel",
@@ -5147,8 +5148,7 @@ registerTool(
           throw new Error(`update_tableの対象はtableShapeです。実際の種別: ${shape.type}`);
         }
         // 優先順位:
-        // 1. 内容(cells/rows/columns/semantic args)がある → 既存tableをbaseに全体再構成
-        //    (未指定の列幅/行高さ/grid/defaultCellStyleは既存値を継承)。
+        // 1. rows/columnsの書式だけなら既存表を部分更新。内容があれば既存tableをbaseに再構成。
         // 2. styleだけ(grid/defaultCellStyle/kind) → 再構成せず既存tableへ差分マージ
         //    (columns/rows/cellsは完全保持。空表への崩壊を防ぐ)。
         // 3. どちらも無い(cellPatches-only / w/h-only) → 既存tableをそのまま使う。

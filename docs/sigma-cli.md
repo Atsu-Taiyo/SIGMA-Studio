@@ -84,6 +84,18 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 `local call <file.sigma> <tool> --input-file input.json` は共有教材の公開ツールと同じ入力を受け取ります。fileId を省くとパスから補います。編集は検証した下書きをその場で保存します。`--dry-run` なら下書きを返すだけです。削除には利用者の許可と `--yes` が必要です。revision はパスと内容で決まり、連番ではありません。競合したら `local read` で読み直してください。
 
+### 作成日時と更新日時
+
+`local read` などの `data.file` では、教材そのものの作成日時と最後に保存した日時を分けます。
+
+- `createdAtSource: "local-id"`：この版から `local create` で白紙の教材を作ると、`docId`（`doc_local_` と [UUIDv7](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.7)）に作成時刻がミリ秒単位で入ります。`createdAt` はその UTC 時刻です。ID を共有すると作成日時も伝わります。端末の時計に基づく値で、証明書ではありません。
+- `createdAtSource: "unknown"`：従来の教材や他の形式の ID からは作成日時を推定しません。従来の ISO 文字列型を保つため `createdAt` は `1970-01-01T00:00:00.000Z` になります。台帳では不明として扱い、作成順の集計から外してください。旧 CLI の出力に `createdAtSource` がない場合も、作成日時は確認できません。
+- `updatedAt` は教材内の更新日時です。CLI で編集を保存すると変わります。値のない教材は従来どおり上記の不明値になります。
+
+ファイル名の変更、ファイルの複製、`local create --input-file` では元の `docId` と日時を引き継ぎます。別のパスでは `fileId` と `revision` が変わるため、編集前に読み直してください。インポート日時やコピー日時を作成日時にはしません。旧版でも同じ SigmaDoc 2.0 として読み書きでき、既存教材の ID は変えません。
+
+### ファイルの保存と競合
+
 既存のファイルは同じディレクトリに書き終えてから入れ替えます。リンクは編集できません。元の所有者、グループ、アクセス権、拡張属性を引き継げない場合や、排他ロックが使えない場所では、CLI は編集を保存しません。アプリはロック非対応の場所でも、元のファイルの内容と実体を照合し、属性を引き継いでから置き換えます。
 
 `local call` で編集している間に SIGHUP・SIGINT・SIGTERM を受けると、置き換え前なら元の教材を残して中断します。ハードリンクを作れない USB メモリなどでも新規作成はできます。中断すると指定した名前で空のファイルや作成途中の教材が残ることがあります。保存先のファイルは自動で削除しません。開いて内容を確かめ、不要な場合だけ削除してください。
@@ -482,6 +494,8 @@ v0.555.0 の配布版の `pdf` には、他のアカウントの変更を検出�
 
 共有の `pdf` が成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。教材のとおりに出ていない図があるときは、そのページ・図（同じページに複数あれば「3D図2（右上）」のように番号と場所）・理由を `data.warnings` に1件ずつ文章で入れます。表示できる書体が無く、□のまま残った文字は `data.missingGlyphs` に、同梱の書体で補った書体は `data.fontFallbacks` に入れます（どちらも後述）。`preview` ではそれぞれ `warnings`・`missingGlyphs`・`fontFallbacks` です。どれも、無ければ項目ごと省きます。PDF は作られますが、紙面には何も書かれないので、渡す前に確かめてください。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます。PDF は出力先の隣にその実行だけの一時フォルダ（`.sigma-pending-` で始まる隠しフォルダ）を作って短い名前で書き、できてから名前を変えるので、途中で失敗しても元のファイルは壊れず、同じ名前のほかのファイルにも触れません。出力先がリンクのときは、リンクそのものを PDF に置き換え、リンク先には触れません。教材は変更しません。
 
+既定の講師版（`teacher`）には解説（`solution`）が載りますが、短答（`answerText` / `answerTex`）は自動では載りません。PDF・ページ PNG では `omittedShortAnswers.count` が載らなかった短答の件数、`omittedShortAnswers.problemIds` が対象の問題 ID です。解説もある問題の短答を含め、1問につき1件と数えます。短答の値そのものは返しません。`local pdf`・`local preview`・共有教材の `pdf` は `data` 配下、下書きの `preview` は直下で、`outputProfile` と一緒に確認できます。採点用には同じ版を `--output-profile answerBook` でも書き出してください。`student`・`answerBook`・フロー表示にはこの診断は付きません。
+
 ### 書き出しの途中で止まったとき
 
 `pdf` と `preview`（MCP の `export_pdf` も）は、SIGHUP（端末を閉じたとき）、SIGINT（Ctrl-C）、SIGTERM（エージェントのツールが時間切れで止めるときなど）を受けると、進めている書き込みを終えてから、その実行で書いたもの（一時フォルダ、置いたページ画像、作った PNG フォルダ、Chromium の一時プロファイル）を片付けて終わります。Chromium の起動やページの読み込みを待っている途中でも中断できます。
@@ -521,9 +535,11 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 [{ "character": "\uF0B7", "codePoint": "U+F0B7", "page": 2, "id": "p_14", "count": 3 }]
 ```
 
-1件は、あるページのある対象（`id`）にある1種類の文字で、`count` はそこに出てくる個数です。渡す前に、その文字を別の文字か画像に替えてください。書体を指定していない文字は M PLUS 1p・Noto Sans Symbols・STIX Two Math で描くので、この3つに無い漢字は、日本語フォントの無い環境ではここに入ります。組み直しで表示できた文字は、指定の書体と補った書体の組ごとに `data.fontFallbacks`（`font` と `fallback`、最初に出てくる `page` と `id`）へ返します。どちらも、あるだけなら終了コードは 0 で、PDF を書き出します。数式の中で指定した書体は補わず、`missingGlyphs` だけを返します。四角の記号「□」は、指定の書体が描けるなら補わず、欠けた文字にも数えません。画像内の文字や絵文字の組み合わせは調べないので、目で確認してください。
+1件は、あるページのある対象（`id`）にある1種類の文字で、`count` はそこに出てくる個数です。渡す前に、その文字を別の文字か画像に替えてください。書体を指定していない文字は M PLUS 1p・Noto Sans Symbols・STIX Two Math で描くので、この3つに無い漢字は、日本語フォントの無い環境ではここに入ります。組み直しで表示できた文字は、指定の書体と補った書体の組ごとに `data.fontFallbacks`（`font` と `fallback`、最初に出てくる `page` と `id`）へ返します。どちらも、あるだけなら終了コードは 0 で、PDF を書き出します。数式の中で指定した書体は補いません。ただし、数式の否定記号の欠落は等号などの意味が逆になるため、`local check --paper` では `missingGlyphs` に残し、PDF・ページ PNG の出力時はエラーで止めます。四角の記号「□」は、指定の書体が描けるなら補わず、欠けた文字にも数えません。画像内の文字や絵文字の組み合わせは調べないので、目で確認してください。
 
 **フォント**はアプリと同じ書体を同梱しています（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの画面から1ピクセル未満ずれます（見本の教材では行とページは同じで、96dpi で文字の位置のずれは最大 0.69px。アプリの PDF と同じ比較・同じ上限で CI の `cli-pdf` が確かめています）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
+
+`local preview --flow-width` の PNG でも、本文に指定した M PLUS 1p・Noto Serif JP と補助記号の書体を同梱ファイルから読みます。指定のない本文は M PLUS 1p です。公開サイトの閲覧環境や独自の CSS は再現しません。同梱外の書体や字形の欠落は、紙面用の `local check --paper` と PDF でも確認してください。
 
 **通信**: 教材と画像は CLI が共同編集サーバーから読み、Chromium に渡します。共有したときの画像は保存時のハッシュを確かめ、合わなければ `INVALID_ASSET_RESPONSE` で止まります（共有を始めたあとにアプリで足した画像は、アプリと同じくサーバーが返したものを使います）。Chromium は名前解決を止めて起動し、同梱した表示部品以外への要求はすべて断るので、描画中に外部と通信しません。一時的なプロファイルは終了時に消します。
 
@@ -534,6 +550,7 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 | `CHROMIUM_NOT_FOUND` | Chromium が見つからない。`error.nextAction` のコマンドで入れるか、`SIGMA_CHROMIUM` を指定する |
 | `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`setup-chromium --with-deps` で OS のライブラリを入れて確かめ直す） |
 | `PDF_LAYOUT_FAILED` | 紙面の準備が期限内に終わらない、ページの読み込み中に Chromium が終了した、または途中でページ割りが変わった。1回だけ再試行する |
+| `PDF_MATH_NEGATION_MISSING` | 数式の否定記号を描けない。対象のページ・ID・文字コードを確認し、数式の書体を標準に戻してから再確認する |
 | `PDF_IMAGE_UNAVAILABLE` | 教材の画像を読めない。画像を欠いた PDF は作らない |
 | `INVALID_ASSET_RESPONSE` | サーバーが返した画像が、教材が名指しした中身（ハッシュ）と違う。PDF は作らない |
 | `PDF_ASSETS_MISSING` | この `sigma.cjs` に表示部品が含まれていない、または壊れている |

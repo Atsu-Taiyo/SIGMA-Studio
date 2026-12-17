@@ -1,16 +1,18 @@
 import katex from "katex";
 import "katex/contrib/mhchem";
 import { convertLatexToMarkup, validateLatex } from "mathlive";
+import { composeMathNegations } from "@/lib/math-negation";
 import { normalizeVvMarkup } from "@/lib/vv-vector";
 import { normalizeMathLiveBoxMarkup } from "@/lib/mathlive-box-layout";
 import { withMathLiveDefaultMacros } from "@/lib/mathlive-default-macros";
+import { normalizeKatexFontMarkup } from "@/lib/math-font-style";
 import { readMathTextFormat } from "@/lib/math-text-format";
 import { isPhysicsTexCommand, normalizePhysicsTex } from "@/lib/physics-tex";
 import { seatVectorAbsoluteBars, type MathBoxEm } from "@/lib/vector-absolute-bars";
 
 import { applyMathTypesetStyle } from "@/features/rendering/core";
 import { mathRenderEnvironmentCacheKey, type MathRenderEnvironment } from "@/lib/math-environment";
-import { DEFAULT_MATH_MACRO_SET, MATH_EMPTY_SLOT_CLASS, trustSigmaKatexMacro, type MathMacroSet } from "@/lib/math-macros";
+import { DEFAULT_MATH_MACRO_SET, MATH_EMPTY_SLOT_CLASS, trustSigmaKatexPreview, type MathMacroSet } from "@/lib/math-macros";
 
 const MULTILINE_ENVIRONMENT_BOUNDARY_PATTERN = /\\(begin|end)\{(aligned|alignedat|array|cases|dcases|rcases|displaylines|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix)\}/g;
 const TEX_ROW_SEPARATOR = "\\\\";
@@ -25,7 +27,7 @@ const KATEX_RENDER_OPTIONS = {
   output: "html" as const,
   strict: "ignore" as const,
   throwOnError: true,
-  trust: trustSigmaKatexMacro,
+  trust: trustSigmaKatexPreview,
 };
 
 export interface MathTemplateInsertion {
@@ -63,7 +65,7 @@ export function convertLatexToMarkupCached(
     return cached;
   }
 
-  const html = renderMathMarkup(tex, environment);
+  const html = composeMathNegations(renderMathMarkup(tex, environment));
   if (markupCache.size >= MARKUP_CACHE_LIMIT) {
     const oldest = markupCache.keys().next().value;
     if (oldest !== undefined) {
@@ -478,7 +480,8 @@ function clampMathTexCursor(cursor: number, tex: string): number {
 
 function renderKatexIfValid(tex: string, macroSet: MathMacroSet = DEFAULT_MATH_MACRO_SET): string | null {
   try {
-    return normalizeVvMarkup(katex.renderToString(tex, { ...KATEX_RENDER_OPTIONS, macros: macroSet.katexMacros }));
+    const markup = katex.renderToString(tex, { ...KATEX_RENDER_OPTIONS, macros: macroSet.katexMacros });
+    return normalizeVvMarkup(normalizeKatexFontMarkup(markup));
   } catch {
     return null;
   }

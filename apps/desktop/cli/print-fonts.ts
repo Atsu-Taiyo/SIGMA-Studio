@@ -13,6 +13,8 @@ type Glyph = Location & {
   skipped?: true;
   /** Not missing itself, but to be drawn with the family's missing characters (`inspectPrintFonts`). */
   drawn?: true;
+  /** A lost negation in a formula reverses the meaning of the printed relation. */
+  mathNegation?: true;
 };
 /** A character the pages show as a `.notdef`, and how many times that block shows it on that page. */
 export type MissingGlyph = Location & { character: string; codePoint: string; count: number };
@@ -331,6 +333,8 @@ export function inspectPrintFonts(): Glyph[] {
         const id = el.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id")
           ?? el.closest("[data-sigma-doc-id]")?.getAttribute("data-sigma-doc-id") ?? null;
         const glyph: Glyph = { family, id, page, character, count: 1, ...(inSentence ? { skipped: true } : {}) };
+        if ((character === "\uE020" || character.normalize("NFD").includes("\u0338"))
+            && el.closest(".ML__latex,.katex")) glyph.mathNegation = true;
         glyphs.push(glyph);
         found.set(character, glyph);
       }

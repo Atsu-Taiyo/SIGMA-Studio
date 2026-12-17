@@ -2,7 +2,9 @@ import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { SigmaDocument } from "@/features/document";
+import { DEFAULT_BODY_FONT_FAMILY, isWhiteboardPageLayout, type SigmaDocument } from "@/features/document";
+import { walkDocumentBlocks } from "@/lib/document-tree";
+import { resolveOutputProfile, shouldRenderAnswer } from "@/lib/print-renderer";
 import { inspectSurface, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
@@ -50,7 +52,27 @@ export interface PdfExportRequest {
   }>;
 }
 
-export interface PdfExportResult extends FontReport {
+interface ShortAnswerReport {
+  /** Teacher pages only. Never include the answer text itself, even in diagnostics. */
+  omittedShortAnswers?: { count: number; problemIds: string[] };
+}
+
+export function shortAnswerReport(document: SigmaDocument, profile: PrintOutputProfile): ShortAnswerReport {
+  if (profile !== "teacher") return {};
+  const settings = resolveOutputProfile(document, profile);
+  // The page canvas draws problem areas, not the answer metadata. Only the answer-book
+  // projection turns a short answer into a visible paragraph, even if includeAnswers is set.
+  const printsShortAnswers = settings.onlySolutions && shouldRenderAnswer(settings) && !isWhiteboardPageLayout(document.pageLayout);
+  const problemIds: string[] = [];
+  if (!printsShortAnswers) {
+    for (const block of walkDocumentBlocks(document)) {
+      if (block.type === "problem" && block.answer?.expected) problemIds.push(block.id);
+    }
+  }
+  return { omittedShortAnswers: { count: problemIds.length, problemIds } };
+}
+
+export interface PdfExportResult extends FontReport, ShortAnswerReport {
   file: string;
   pageCount: number;
   pageWidthMm: number;
@@ -72,7 +94,7 @@ export interface DocumentPreviewRequest {
   load: PdfExportRequest["load"];
 }
 
-export interface DocumentPreviewResult extends FontReport {
+export interface DocumentPreviewResult extends FontReport, ShortAnswerReport {
   timingsMs?: { setup: number; launch: number; load: number; layout: number; output: number };
   inspection?: SurfaceInspection;
   removedPages?: number[];
@@ -110,6 +132,7 @@ export async function exportPdf(request: PdfExportRequest): Promise<PdfExportRes
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
     bytes: result.bytes!,
+    ...(result.omittedShortAnswers ? { omittedShortAnswers: result.omittedShortAnswers } : {}),
     ...drawingReport(result),
   };
 }
@@ -147,6 +170,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       if (request.flowWidth && pngDirectory) {
         return await captureFlow(browser, assets, Buffer.from(JSON.stringify(document)), request.flowWidth, pngDirectory, slots, signal);
       }
+      const answers = shortAnswerReport(document, profile);
       const url = `${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`;
       const open = async (browser: Chromium, assets: PrintAssets, bytes: Buffer) => {
         const page = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, bytes);
@@ -176,6 +200,14 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
 
+      // Inspection still reports the page and block. Never publish a page
+      // where a missing negation glyph could turn an inequality into equality.
+      const negation = missing.find(glyph => glyph.mathNegation);
+      if (negation && (output || pngDirectory)) {
+        const code = "U+" + negation.character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+        throw new AgentCliError("PDF_MATH_NEGATION_MISSING",
+          `${negation.page}ページの数式（${negation.id ?? "IDなし"}）で否定記号 ${code} を描画できないため、出力を中止しました。`);
+      }
       const pdf = output
         ? await renderPdfOutputSession(source.target(browser, assets), expectation).catch((error: unknown) => {
           if (error instanceof AgentCliError) throw error;
@@ -207,6 +239,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         }
         return {
           pageCount: expectation.pageCount,
+          ...answers,
           ...(request.timings ? { timingsMs: {
             setup: Math.round(launch - started), launch: Math.round(load - launch), load: Math.round(layout - load),
             layout: Math.round(settled - layout), output: Math.round(performance.now() - settled),
@@ -437,7 +470,9 @@ async function captureFlow(browser: Chromium, assets: PrintAssets, documentJson:
   const files = new Map(assets);
   files.set("flow/index.html", {
     type: "text/html; charset=utf-8",
-    bytes: Buffer.from('<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="styles.css"><script src="flow.js"></script><body style="margin:0"></body></html>'),
+    bytes: Buffer.from(`<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="styles.css">
+      <style>.sigma-viewer--flow { --editor-body-font-family: ${DEFAULT_BODY_FONT_FAMILY}; font-family: var(--editor-body-font-family); }</style>
+      <script src="flow.js"></script><body style="margin:0"></body></html>`),
   });
   const page = await ChromiumPage.open(browser, files, { width, height: 900 }, documentJson);
   await page.navigate(`${ORIGIN}/flow/index.html`);
@@ -446,6 +481,8 @@ async function captureFlow(browser: Chromium, assets: PrintAssets, documentJson:
     const { html, errors, omittedShapeIds } = SigmaFlow.renderSigmaDocHtml(input);
     document.body.innerHTML = html;
     await Promise.all(Array.from(document.images, image => image.decode().catch(() => {})));
+    // Start loading faces used by the inserted runs before reading the ready promise.
+    document.body.getBoundingClientRect();
     await document.fonts.ready;
     return { height: Math.ceil(document.body.getBoundingClientRect().height), omittedShapeIds, errors };
   })()`);

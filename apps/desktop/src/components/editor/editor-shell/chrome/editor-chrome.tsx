@@ -34,6 +34,7 @@ import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overl
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { Button, IconButton } from "@/components/ui/Button";
+import { TabCloseButton } from "@/components/ui/TabCloseButton";
 import { FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
@@ -500,7 +501,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         {openDocumentTabs.map((tab) => {
           const active = tab.fileId === activeFileId;
           return (
-            <div className={`document-tab ${active ? "active" : ""}`} key={tab.fileId}>
+            <div className={`document-tab ${active ? "active" : ""}`} data-closable-tab key={tab.fileId}>
               <button
                 type="button"
                 role="tab"
@@ -530,18 +531,12 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 <span className="document-tab-title"><DocumentTitleText title={tab.title} nodes={active ? documentTitle.nodes : undefined} /></span>
                 {active && !chrome.shared.hasDocumentSession && <DocumentTabSaveDot />}
               </button>
-              <button
-                type="button"
+              <TabCloseButton
                 className="document-tab-close"
                 title={t("tabs.close")}
-                aria-label={t("tabs.closeNamed", { title: tab.title })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void closeDocumentTab(tab.fileId);
-                }}
-              >
-                <X size={13} />
-              </button>
+                label={t("tabs.closeNamed", { title: tab.title })}
+                onClose={() => void closeDocumentTab(tab.fileId)}
+              />
             </div>
           );
         })}

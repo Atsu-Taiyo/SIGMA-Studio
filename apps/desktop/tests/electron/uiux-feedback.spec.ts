@@ -104,7 +104,9 @@ test("workspace and editor feedback flows persist through the real desktop bridg
     await page.getByRole("dialog", { name: "教材を作成しました", exact: true }).getByRole("button", { name: "閉じる", exact: true }).click();
     const active = page.locator(".document-tab.active");
     await expect(active).toHaveCount(1);
-    expect(await active.evaluate(el => getComputedStyle(el).boxShadow)).not.toBe("none");
+    await expect(active).toHaveCSS("box-shadow", "none");
+    await expect(active).toHaveCSS("border-top-width", "0px");
+    await expect(active).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await screenshot(page, "after-editor-tabs");
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await active.evaluate(el => { el.setAttribute("data-new", "true"); return getComputedStyle(el).animationName; })).toBe("none");

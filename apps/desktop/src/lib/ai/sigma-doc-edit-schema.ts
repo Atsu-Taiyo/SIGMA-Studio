@@ -485,7 +485,8 @@ function applyWrapBlocksInColumns(
       block.type !== "paragraph" &&
       block.type !== "list" &&
       block.type !== "divider" &&
-      block.type !== "boxBlock"
+      block.type !== "boxBlock" &&
+      !(block.type === "problem" && op.blockIds.length === op.columnCount)
     ) {
       throw new Error(tv("schema.applyWrapBlocksInColumns4", { p0: blockId }));
     }

@@ -197,7 +197,7 @@ function designSystemConfigs() {
       ignores: documentContentFiles,
       language: "css/css",
       plugins: { css, "design-system": designSystem },
-      rules: { ...errorRules(valueRules), "design-system/explained-exception": "error" },
+      rules: { ...errorRules(valueRules), "design-system/closable-tab": "error", "design-system/explained-exception": "error" },
     },
     {
       // 教材の紙面の値を定義するだけのファイル。値の規則のかわりに、:root の --doc-* の定義だけで、名前と値が記録にあるものだけかを見る。

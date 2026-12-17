@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 // @ts-expect-error -- opentype.js ships no types.
 import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
@@ -396,6 +397,83 @@ function b5FullWidthProblemMaterial(): SigmaDocument {
   };
 }
 
+test("a chosen font keeps the KaTeX fallback formula in the printed worksheet", async ({}, testInfo) => {
+  const file = testInfo.outputPath("series.sigma");
+  const output = testInfo.outputPath("series.pdf");
+  const doc = worksheet(1);
+  doc.content = [
+    paragraph("control", [text("A  "), math("plain", String.raw`1+2+\dots+n`)]),
+    paragraph("generic", [text("B  "), math("serif", String.raw`\htmlStyle{font-family:serif}{1+2+\dots+n}`)]),
+    paragraph("control-cdots", [text("C  "), math("cdots", String.raw`\htmlStyle{font-family:serif}{1+2+\cdots+n}`)]),
+    paragraph("series", [text("D  "), math("styled", String.raw`\htmlStyle{font-family:'Times New Roman', Times, 'STIX Two Math', serif}{1+2+\dots+n}`)]),
+    paragraph("array", [math("border", String.raw`\htmlStyle{font-family:serif}{\begin{array}{c}7\\\hline 8\end{array}}`)]),
+    paragraph("masked", [math("hidden", String.raw`\htmlStyle{font-family:serif}{9+\dots+\phantom{6262}}`)]),
+  ];
+  writeFileSync(file, JSON.stringify(doc));
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  expect(result.output.data).not.toHaveProperty("missingGlyphs");
+  expect(readFileSync(file, "utf8")).toBe(JSON.stringify(doc));
+  const { pages } = await inspectPdf(readFileSync(output));
+  // PDF.js maps some embedded serif fonts' centred ellipsis to U+2026.
+  // Check every labelled row, including both operands and every plus sign.
+  const printed = pdfText(pages).replaceAll("…", "⋯");
+  expect(printed).not.toContain("htmlStyle");
+  for (const label of ["A", "B", "C", "D"]) expect(printed).toContain(label + "1+2+⋯+n");
+  expect(printed).toContain("78");
+  expect(printed).toContain("9+⋯+");
+  expect(printed).not.toContain("6262");
+
+  // The numbers alone are not sufficient: a horizontal rule must separate them.
+  const { image, textItems } = pages[0]!;
+  const upper = textItems.find(item => item.str === "7")!;
+  const lower = textItems.find(item => item.str === "8")!;
+  let rule = false;
+  for (let y = Math.ceil(upper.baselineY); y < lower.baselineY - lower.height * 0.7; y++) {
+    const start = (y * image!.width + Math.ceil(upper.x)) * 4;
+    const pixels = image!.rgba.subarray(start, start + Math.floor(upper.width) * 4);
+    if (pixels.every((value, i) => i % 4 === 3 || value < 210)) rule = true;
+  }
+  expect(rule).toBe(true);
+});
+
+test("an answer book prints literal short answers like ordinary text and formulas like inline math", async () => {
+  const file = path.join(directory, "answers.sigma");
+  const doc = worksheet(1);
+  doc.outputProfiles = { ...outputProfiles, answerBook: { onlySolutions: true, includeAnswers: true } };
+  const answers = [
+    { type: "text", expected: "25%増加" },
+    { type: "text", expected: "I used to walk to school, but now I take the bus." },
+    { type: "math", expected: "x^2=49" },
+  ] as const;
+  const render = async (profile: "answerBook" | "student", control = false) => {
+    doc.content = answers.map((answer, i) => ({
+      type: "problem", id: `problem_${i}`, tags: [], lead: [], hints: [],
+      prompt: [paragraph(`question_${i}`, [text(`Question ${i + 1}`)])],
+      answer: control ? undefined : answer,
+      solution: control ? [paragraph(`control_${i}`, [
+        answer.type === "math" ? math("formula", answer.expected) : text(answer.expected),
+      ], { align: "center" })] : [],
+    }));
+    writeFileSync(file, JSON.stringify(doc));
+    const out = path.join(directory, control ? "control" : profile);
+    const result = await runCli(["local", "preview", file, "--output-profile", profile, "--pdf", `${out}.pdf`, "--png-dir", out], env);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { outputProfile: profile, pageCount: 1 } } });
+    const { pages } = await inspectPdf(readFileSync(`${out}.pdf`), { renderPageIndices: [] });
+    return { contents: pdfText(pages), image: readFileSync(path.join(out, "page-1.png")) };
+  };
+  const key = await render("answerBook");
+  const control = await render("answerBook", true);
+  // Compare the PNG as well: removing whitespace to compare PDF text alone masks lost word spacing.
+  expect(key.image.equals(control.image)).toBe(true);
+  expect(key.contents).toBe(control.contents);
+  expect(key.contents).toContain("25%増加");
+  expect(key.contents).toContain("Iusedtowalktoschool,butnowItakethebus.");
+  const student = await render("student");
+  expect(student.contents).toContain("Question3");
+  expect(student.contents).not.toMatch(/25|増加|walk|49/u);
+});
+
 test("local check --paper locates a stranded heading in B5 page columns, not just layout sections", async () => {
   const file = path.join(directory, "b5-columns.sigma");
   const doc = b5FullWidthProblemMaterial();
@@ -495,6 +573,41 @@ const spoken = (blocks: SigmaDocument["content"]) => blocks
   .flatMap(block => block.type === "paragraph" || block.type === "heading" ? block.children : [])
   .map(node => node.type === "text" ? node.text : "").join("").replace(/\s/gu, "");
 
+test("a teacher PDF reports omitted short answers without changing the student or teacher sheets", async () => {
+  const doc = worksheet(1);
+  doc.content = ["short", "solution", "both"].map(id => ({
+    type: "problem", id, tags: [], lead: [], hints: [],
+    prompt: [paragraph(id + "_prompt", [text("Question-" + id)])],
+    answer: id === "solution" ? undefined : { type: "text", expected: "Answer-" + id },
+    solution: id === "short" ? [] : [paragraph(id + "_solution", [text("Explanation-" + id)])],
+  }));
+  const expected = { count: 2, problemIds: ["short", "both"] };
+  const file = path.join(directory, "drill.sigma");
+  writeFileSync(file, JSON.stringify(doc));
+  const render = async (profile: "teacher" | "student") => {
+    const out = path.join(directory, profile);
+    const result = await runCli(["local", "preview", file, "--output-profile", profile, "--pdf", `${out}.pdf`, "--png-dir", out], env);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true,
+      data: { outputProfile: profile, pageCount: 1, file: { revision: expect.any(Number) } } } });
+    const { pages } = await inspectPdf(readFileSync(`${out}.pdf`), { renderPageIndices: [] });
+    const contents = pdfText(pages);
+    for (const id of ["short", "solution", "both"]) expect(contents).toContain("Question-" + id);
+    expect(contents).not.toContain("Answer-");
+    return { data: result.output.data!, contents };
+  };
+  const teacher = await render("teacher");
+  expect(teacher.data.omittedShortAnswers).toEqual(expected);
+  expect(teacher.contents.match(/Explanation-/gu)).toHaveLength(2);
+  const student = await render("student");
+  expect(student.data).not.toHaveProperty("omittedShortAnswers");
+  expect(student.data.file).toEqual(teacher.data.file);
+  expect(student.contents).not.toContain("Explanation-");
+  const shared = await pdf(server.share(doc), path.join(directory, "shared.pdf"));
+  expect(shared.output).toMatchObject({ ok: true, data: {
+    outputProfile: "teacher", revision: expect.any(Number), omittedShortAnswers: expected,
+  } });
+});
+
 /** The environment of a Linux that has only Liberation and the fonts in the test's own folder. */
 function bareLinux() {
   const fonts = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
@@ -504,6 +617,57 @@ function bareLinux() {
   writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/conf.d</include>${folders}<cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
   return { ...env, FONTCONFIG_FILE: config };
 }
+
+test("math negation survives a chosen typeface in PDF text and pixels", async ({}, testInfo) => {
+  const file = testInfo.outputPath("negation.sigma");
+  const output = testInfo.outputPath("negation.pdf");
+  const times = (tex: string) => `\\htmlStyle{font-family:'Times New Roman', Times, 'STIX Two Math', serif}{${tex}}`;
+  const doc = worksheet(1);
+  doc.content = ["=", String.raw`\ne`, "1=-1", String.raw`1\ne -1`, String.raw`x\not\in A`].map((tex, i) => (
+    paragraph(`p${i}`, [{ type: "mathInline", id: `m${i}`, display: "inline", tex: times(tex), fontSize: 32 }])
+  ));
+  writeFileSync(file, JSON.stringify(doc));
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  expect(result.output.data).not.toHaveProperty("missingGlyphs");
+  expect(readFileSync(file, "utf8")).toBe(JSON.stringify(doc));
+  const { pages } = await inspectPdf(readFileSync(output));
+  expect(pdfText(pages)).toContain("=≠1=−11≠−1x∉A");
+
+  // A real slash crosses the gap between the two bars. Equal signs have
+  // two separate bands of ink; the not-equal sign has one connected band.
+  const { image, textItems } = pages[0]!;
+  const bands = (symbol: string) => {
+    const glyph = textItems.find(item => item.str === symbol)!;
+    const left = Math.floor(glyph.x);
+    const rows: boolean[] = [];
+    for (let y = Math.floor(glyph.baselineY - glyph.height * .85); y < glyph.baselineY + glyph.height * .2; y++) {
+      const start = (y * image!.width + left) * 4;
+      rows.push(image!.rgba.subarray(start, start + Math.ceil(glyph.width) * 4).some(value => value < 160));
+    }
+    return rows.filter((ink, i) => ink && !rows[i - 1]).length;
+  };
+  expect(bands("=")).toBe(2);
+  expect(bands("≠")).toBe(1);
+});
+
+test("an undrawable math negation stops export but remains inspectable", async ({}, testInfo) => {
+  test.skip(process.platform !== "linux", "isolates host fonts with fontconfig");
+  const bare = bareLinux();
+  const file = testInfo.outputPath("missing-negation.sigma");
+  const output = testInfo.outputPath("withheld.pdf");
+  const doc = worksheet(1);
+  // An unmatched private negation glyph in a non-math font cannot be composed.
+  doc.content = [paragraph("lost", [math("m", "\\htmlStyle{font-family:serif}{\\text{\uE020}}")])];
+  writeFileSync(file, JSON.stringify(doc));
+  const report = await runCli(["local", "check", file, "--paper"], bare);
+  expect(report.output).toMatchObject({ ok: true, data: { missingGlyphs: [{ id: "lost", codePoint: "U+E020" }] } });
+  const result = await runCli(["local", "pdf", file, output], bare);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PDF_MATH_NEGATION_MISSING", retryable: false, message: expect.stringContaining("U+E020"),
+  } } });
+  expect(existsSync(output)).toBe(false);
+});
 
 test("a Linux without a Japanese font draws every character a bundled face has, and reports the rest", async () => {
   test.skip(process.platform !== "linux", "hides the host's fonts with fontconfig");
@@ -553,6 +717,44 @@ test("a Linux without a Japanese font draws every character a bundled face has, 
     { font: "Yu Mincho", fallback: "STIX Two Math", id: "mincho", page: 1 },
     { font: "Helvetica Neue", fallback: "M PLUS 1p", id: "bullet", page: 1 },
   ]);
+});
+
+test("360px flow renders distinct Japanese glyphs and faces without host fonts", async () => {
+  test.skip(process.platform !== "linux", "hides the host's fonts with fontconfig");
+  const bare = bareLinux();
+  const file = path.join(directory, "flow-fonts.sigma");
+  const doc = worksheet(1);
+  const render = async (name: string, value: string, fontFamily?: string) => {
+    doc.content = [paragraph("line", [{ type: "text", text: value, ...(fontFamily ? { fontFamily } : {}) }])];
+    const json = JSON.stringify(doc);
+    writeFileSync(file, json);
+    const pngDir = path.join(directory, name);
+    const result = await runCli(["local", "preview", file, "--flow-width", "360", "--png-dir", pngDir], bare);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { flowWidth: 360, pageCount: 1 } } });
+    expect(readFileSync(file, "utf8")).toBe(json);
+    const image = await loadImage(readFileSync(path.join(pngDir, "page-1.png")));
+    expect(image.width).toBe(360);
+    const context = createCanvas(image.width, image.height).getContext("2d");
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, image.width, image.height).data;
+  };
+  // Compare the ink, not PNG bytes: ignore encoding and tiny antialiasing differences.
+  const changedPixels = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+    let changed = 0;
+    for (let i = 0; i < Math.max(a.length, b.length); i += 4) {
+      if (Math.abs((a[i] ?? 255) - (b[i] ?? 255)) > 32) changed++;
+    }
+    return changed;
+  };
+  // Equal-length all-Japanese lines render identically if either face falls back to boxes.
+  const prompt = "自然数を求めよ";
+  const other = "中央値を調べよ";
+  const gothic = await render("gothic", prompt, '"M PLUS 1p", sans-serif');
+  const mincho = await render("mincho", prompt, '"Noto Serif JP", serif');
+  expect.soft(changedPixels(gothic, mincho), "changing only the face must change the pixels").toBeGreaterThan(50);
+  expect.soft(changedPixels(gothic, await render("gothic-other", other, '"M PLUS 1p", sans-serif'))).toBeGreaterThan(50);
+  expect.soft(changedPixels(mincho, await render("mincho-other", other, '"Noto Serif JP", serif'))).toBeGreaterThan(50);
+  expect.soft(changedPixels(gothic, await render("default", prompt)), "unmarked body text uses the bundled Gothic face").toBe(0);
 });
 
 test("filling a character leaves the rest to the material's own fonts: a □ that looks like a missing glyph, and the end of a long list", async () => {

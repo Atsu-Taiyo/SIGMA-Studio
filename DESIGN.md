@@ -17,6 +17,7 @@ colors:
   border-strong: "#BDBDBD"
   text-primary: "#111111"
   text-secondary: "#555555"
+  tab-inactive: "#676767"
   text-muted: "#8A8A8A"
   text-disabled: "#B0B0B0"
   danger: "#B42318"
@@ -210,12 +211,9 @@ components:
     backgroundColor: "{colors.primary-50}"
     textColor: "{colors.text-primary}"
   document-tab:
-    backgroundColor: "{colors.surface-muted}"
-    textColor: "{colors.text-secondary}"
-    rounded: "{rounded.tool-sm}"
+    textColor: "{colors.tab-inactive}"
     height: 28px
   document-tab-active:
-    backgroundColor: "{colors.background}"
     textColor: "{colors.text-primary}"
   save-dot-saved:
     backgroundColor: "{colors.success}"
@@ -269,7 +267,7 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 3. **状態が分かる**
    - 読み込み中・保存中・同期中・エラー・未保存・選択中を、作業の邪魔にならない位置と強さで示す
    - 状態が変わったら、該当箇所の近くで変化を見せる
-   - 色だけに頼らず、アイコン・ラベル・面・動きを組み合わせる
+   - アイコン・ラベル・面・動きを組み合わせる。閉じられるタブの選択は、[Selection](#selection) のとおり明度差で示す
 4. **白・黒・グレーが基調**
    - グレーは面・境界・階層・状態を表す主な手段として使う
    - 青 (`primary`) は選択・フォーカス・挿入位置などの状態にだけ使い、広い面には塗らない
@@ -291,20 +289,20 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 
 | トークン | 値 | 役割 |
 | --- | --- | --- |
-| `background` | `#FFFFFF` | 画面、ダイアログ、入力欄、選択中の文書タブ |
+| `background` | `#FFFFFF` | 画面、ダイアログ、入力欄 |
 | `surface` | `#FAFAFA` | パネル、ツールバーのグループ |
 | `surface-soft` | `#F7F7F7` | ごく薄い下地、見本やプレビューの面 |
-| `surface-muted` | `#F1F1F1` | ホバー、選択中のナビゲーション項目、未選択の文書タブ、検索欄、読み込み中の骨組み |
+| `surface-muted` | `#F1F1F1` | ホバー、選択中のナビゲーション項目、検索欄、読み込み中の骨組み |
 | `surface-strong` | `#E9E9E9` | いちばん濃い面。プレビューの線やタブのまとまりの下地など、面の上でさらに一段沈めるところ |
 | `border-subtle` | `#E5E5E5` | 区切り線、カード・ダイアログ・表の罫 |
 | `border` | `#DADADA` | 入力欄と secondary ボタンの枠、ホバーしたツールボタンの枠 |
-| `border-strong` | `#BDBDBD` | 選択中の文書タブの枠、押し込まれたボタンの枠 |
+| `border-strong` | `#BDBDBD` | 押し込まれたボタンの枠 |
 | `text-primary` | `#111111` | 本文、見出し、primary ボタンの面 |
 | `text-secondary` | `#555555` | 補助的な文字、通常時のアイコン |
 | `text-muted` | `#8A8A8A` | メタ情報、プレースホルダー、説明文 |
 | `text-disabled` | `#B0B0B0` | 無効な操作 |
 
-`text-muted` は白の上でコントラスト比が約3.4:1なので、操作できる要素の主ラベルには使わず `text-secondary` 以上にする。
+`text-muted` は白の上でコントラスト比が約3.4:1なので、操作できる要素の主ラベルには使わず、通常は `text-secondary` 以上にする。未選択のタブ名とアイコン、通常の × には `palette.css` の `tab-inactive` (約 `#676767`) を使う。分割時の下地 `surface-strong` でも 4.5:1 以上を保つ。
 
 ### Accent
 
@@ -479,13 +477,12 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 | `dialog` | `20px` | ダイアログ |
 | `round` | `999px` | アイコンだけのボタン、検索欄、チップ、バッジ、状態の点、アバター |
 | `tool` | `7px` | ツールバーに並ぶツールボタン (34px)、Tooltip、メニューの項目 |
-| `tool-sm` | `6px` | 小さいツールボタン (28px)、文書タブの上の2つの角 |
+| `tool-sm` | `6px` | 小さいツールボタン (28px) |
 | `inner` | `4px` | 部品の内側の小さな面 (キーの表示、コード片、読み込み中の骨組み) |
 
 - 角丸は `--radius-*` だけを使う (`design-system/radius-token`)。円にするときも `50%` ではなく `--radius-round` を使う。入れ子の面を外側に合わせる `calc(var(--radius-control) - 2px)` のような、トークンから求めた値はよい
 - アイコンだけのボタン (`IconButton`) は幅と高さを揃えた真円にする。AIチャットの送信ボタンが基準
 - ツールバーの中に並ぶツールボタンは別で、34px 四方に `tool` の角丸を使う。小さいもの (28px) は `tool-sm`
-- 文書タブは上の2つの角だけを `tool-sm` で丸める
 - 完全なピル形はチップ・バッジ・検索欄・短いステータスに限る
 - 境界線は1px。選択を枠の太さで示さない (太くすると要素が動く)
 - アイコンは [Lucide](https://lucide.dev/) の線画を使い、大きさは 14〜16px を基本に、小さな箇所で 12〜13px、大きな操作で 18px にする。ラベルの左に置くときは、文字と視覚的な中心を合わせる
@@ -551,14 +548,15 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | `primary` | `text-primary` の黒い面に白い文字 | その面の主要な操作。1つに絞る |
 | `secondary` (既定) | 白い面に `border` の枠 | 通常の操作 |
 | `ghost` | 面も枠もなく `text-secondary` の文字 | ツールバー、インスペクタ、ブロックの操作 |
+| `tab-close` | 背景は常に透明。ホバーで × だけを濃くする | 閉じられるタブの `TabCloseButton` 専用 |
 | `danger` | 通常は secondary と同じ無彩色。ホバーで `danger-soft` の面と `danger` の文字 | 削除などの破壊的な操作 |
 | `danger-solid` | はじめから `danger` の赤い面に白い文字。ホバーで面が暗くなる | 削除などの破壊的な操作を確かめるダイアログの実行ボタンだけ |
 
 - 高さは `sm` 30px・`md` 34px・`lg` 40px。文字は 12px / 650 (`lg` は 13px)、角丸は `control`
 - アイコンだけのボタンには `xs` (24px) もある。カードの見出し・一覧の行・タブ・画像に重ねる操作のような密な場所で、行の高さを変えずに置くときに使う。20・26・28px のような中間の大きさは作らず、24px か 30px にそろえる。文字のボタンは `sm` 以上にする
 - 24px より小さくしてよいのは、文中のチップの × のように文字の行の高さに収める操作だけ (WCAG 2.5.8 の inline の例外)。理由を書いて検査を止める ([Checks](#checks))
-- ホバーは `surface-muted` の面、押し込んだ状態 (`aria-pressed`) は `surface-muted` の面と `border-strong` の枠、無効は不透明度 0.45
-- フォーカスは2pxの青いアウトラインを、2px離して出す
+- 通常のボタンのホバーは `surface-muted` の面、押し込んだ状態 (`aria-pressed`) は `surface-muted` の面と `border-strong` の枠、無効は不透明度 0.45
+- フォーカスは2pxの青いアウトラインを、2px離して出す。タブ列では枠が切れないよう内側に出す
 - アイコンだけの操作は `IconButton` を使い、`label` を必ず渡す。形は真円で、画面ごとの CSS で角丸へ戻さない
 - 削除のボタン・アイコン・メニュー項目は、ホバーしたときに赤くする (`danger`)。削除など取り消せない操作を確かめるダイアログの実行ボタンだけは、はじめから赤い面にする (`danger-solid`)。確かめる前の、ダイアログを開くボタンは `danger` のままにする
 - ツールバーでは文字のボタンよりアイコンのボタンを優先し、文字を添えるのはユーザーが迷いやすい主要なコマンドに限る
@@ -680,10 +678,12 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | ナビゲーションの項目、リボンのタブ、`ChoiceGroup` のカード | `surface-muted` の薄いグレーの面 |
 | ツールバーのトグル | `primary-100` の面。アイコンの色は変えない |
 | 一覧の行 | `primary-50` の面と、左端に2pxの `primary` の線 |
-| 文書タブ | 白い面と、上端に3pxの `text-primary` の線。未選択のタブは `surface-muted` |
+| 閉じられるタブ (教材・AI編集・右サイドバー) | タイトルとアイコンを選択中だけ `text-primary`、ほかは `tab-inactive` にする |
 | 本文のブロック、図形 | `primary` の選択枠とハンドル |
 
-ホバーは `surface-muted` の面で示し、青は使わない。ドラッグの落とし先は `primary` の線か薄い面で示す。
+閉じられるタブには `data-closable-tab` を付け、`role="tab"` の `aria-selected` に合わせて濃淡だけを変える。上線・枠・下線・影・背景色・太字を選択の印にしない。閉じる操作は共通の `TabCloseButton` (細い ×、押せる範囲は24px四方) を使う。タブ名にも × にもホバーで背景を付けず、× に重ねたときだけ記号を濃くする。キーボードのフォーカス枠とドラッグの挿入線は残す。
+
+ほかの項目のホバーは `surface-muted` の面で示し、青は使わない。ドラッグの落とし先は `primary` の線か薄い面で示す。
 
 ### Cards And Lists
 
@@ -755,6 +755,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `radius-token` | 角丸で、下の「許す形」に無い値 (`50%`・`999px`、トークンに掛けたり足したりする `calc()` など) | `var(--radius-*)` |
 | `font-size-scale` | 段階の外の文字の大きさと、`calc()`・`round()` などの関数。`font` の一括指定 (`font: 15px system-ui`) は仕様の並びで読み、大きさの位置を見る | 10・11・12・13・14px、見出しの 16・18・20・22px |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
+| `closable-tab` | 閉じられるタブや × の CSS に付けた背景・枠線・下線・影 | [Selection](#selection) の共通色と `TabCloseButton` |
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
