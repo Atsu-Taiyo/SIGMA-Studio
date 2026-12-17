@@ -13,11 +13,14 @@ theorem no_lost_edit {r : Rules} {w : World} (h : Reachable r w) :
     ∀ op ∈ w.created, op ∈ (w.devices op.author).outbox ∨ op ∈ w.acceptedOps :=
   (reachable_inv h).noLostEdit
 
-/-- 端末が時刻を記録するなら、自分の編集はすべて、その端末の一覧の更新日時以前に打たれている。 -/
+/--
+端末が時刻を記録するなら、自分の編集はすべて、その端末の一覧の更新日時 (一覧が見せる分) 以前に打たれている。
+再起動をまたいでも成り立つ。
+-/
 theorem own_edit_listed {r : Rules} {w : World} (h : Reachable r w) (hr : r.recordEditTime = true)
-    (d : Nat) : ∀ op ∈ (w.devices d).journal, op.author = d → op.typedAt ≤ (w.devices d).listed := by
+    (d : Nat) : ∀ op ∈ (w.devices d).journal, op.author = d → minuteOf op.typedAt ≤ minuteOf (w.devices d).listed := by
   intro op hop ha
-  exact Nat.le_trans ((reachable_inv h).ownEditListed hr d op hop ha) (Nat.le_max_left _ _)
+  exact Nat.le_trans ((reachable_inv h).ownEditListed hr d op hop ha) (minute_le (Nat.le_max_left _ _))
 
 /-- 接続中に届いた編集は、届いた時点で一覧の更新日時に入る。 -/
 theorem push_listed {r : Rules} {w w' : World} {d id : Nat} (h : Reachable r w) (hr : r.recordEditTime = true)
@@ -34,7 +37,7 @@ theorem push_listed {r : Rules} {w w' : World} {d id : Nat} (h : Reachable r w) 
       have hid : a.op.id = id := by simpa using List.find?_some hf
       refine ⟨a, mem, hid, ?_, ?_⟩
       · simp [mem_addOnce]
-      · simp only [set_devices, ite_true, DeviceState.listed]
+      · simp only [set_devices, ite_true, DeviceState.listed, touched_editedAt]
         exact Nat.le_trans ((reachable_inv h).acceptedPast a mem)
           (Nat.le_trans (touch_now r _ _ hr) (Nat.le_max_left _ _))
 

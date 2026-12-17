@@ -13,6 +13,7 @@ import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { createLinkedMaterialFile } from "../material-link";
 import { CatalogCache } from "./catalog-cache";
 import { DesktopSharedCatalog, type CatalogSessionsPort } from "./catalog";
+import { LISTED_TIME_RESOLUTION_MS } from "@/features/collaboration/model/sync-protocol";
 const directories: string[] = [];
 afterEach(async () => { vi.useRealTimers(); await Promise.all(directories.splice(0).map(p => fs.rm(p, { recursive: true, force: true }))); });
 function node(kind: CatalogNode["kind"], parentId: CatalogNodeId | null = null): CatalogNode {
@@ -989,6 +990,42 @@ it("lists when this device saw a shared material change, which the server's cata
   f.setNodes([{ ...shared, revision: 2, updatedAt: "2026-03-05T00:00:00Z" }]);
   await f.catalog.refresh();
   expect(await listed()).toBe("2026-03-05T00:00:00Z");
+});
+
+/**
+ * The proved model's times (`formal/shared-sync/saved-times.json`, made by `Export.lean` from the model's `touched` and
+ * `restart`): the list shows the time in memory, the disk keeps it only when the minute changes, and a restarted app
+ * lists what the disk kept. The model proves from these rules that the listed minute never goes back.
+ */
+it("records, saves and restarts with the content time as the proved sync model does", async () => {
+  const table = JSON.parse(await fs.readFile(path.resolve(__dirname, "../../../../formal/shared-sync/saved-times.json"), "utf8")) as {
+    resolution: number; moves: { move: "change" | "restart"; at?: number; editedAt: number; editedSaved: number }[];
+  };
+  expect(table.resolution).toBe(LISTED_TIME_RESOLUTION_MS);
+  expect(table.moves.map(move => move.move)).toContain("restart");
+  const f = await fixture();
+  const shared: CatalogNode = { ...node("document"), createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-02-01T00:00:00Z" };
+  f.setNodes([shared]);
+  await f.catalog.refresh();
+  const fileId = (await CatalogCache.open(f.directory, "participant")).navigationId(shared);
+  f.setBindings([{ fileId, sharedDocumentId: shared.sharedDocumentId!, actorId: "participant" }]);
+  let catalog = f.catalog;
+  const listed = async () => (await catalog.searchOverview()).files.find(file => file.fileId === fileId)!.updatedAt;
+  const saved = async () => (await CatalogCache.open(f.directory, "participant")).data.mappings[shared.id].editedAt;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  // The writes the catalog has asked for (the save is asked in the same turn the list's time moves).
+  const written = () => (catalog as unknown as { cache?: { tail: Promise<void> } }).cache?.tail;
+  for (const move of table.moves) {
+    if (move.move === "change") f.contentChanged(fileId, "participant", move.at!);
+    else {
+      // The app quits once its catalog is on disk, and the next start reads it from there.
+      catalog = new DesktopSharedCatalog(f.directory, f.local, f.sessions, f.emit);
+      f.local.setLibraryAuthority(catalog.authority());
+    }
+    await vi.waitFor(async () => expect(await listed()).toBe(iso(move.editedAt)));
+    await written();
+    expect(await saved()).toBe(iso(move.editedSaved));
+  }
 });
 
 it.each(["createdAt", "updatedAt"] as const)("rejects non-string %s before changing the durable catalog", async field => {

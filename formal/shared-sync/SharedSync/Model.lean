@@ -37,19 +37,34 @@ structure Accepted where
   acceptedAt : Nat
   deriving DecidableEq, Repr
 
-/-- 端末 1 台の状態。`live` 以外は再起動しても残る (journal・`refused.json`・カタログのキャッシュ)。 -/
+/--
+一覧が更新日時を見せる細かさ (ミリ秒)。一覧は分までしか出さず、端末は記録した時刻を、分が変わるときだけ
+保存する。`apps/desktop/src/features/collaboration/model/sync-protocol.ts` の `LISTED_TIME_RESOLUTION_MS` と同じ
+(`sync-protocol.test.ts` が突き合わせる)。
+-/
+def listedResolution : Nat := 60000
+
+/-- 一覧が見せる分。 -/
+def minuteOf (ms : Nat) : Nat := ms / listedResolution
+
+/--
+端末 1 台の状態。`live` と `editedAt` 以外は再起動しても残る (journal・`refused.json`・カタログのキャッシュ)。
+`editedAt` は再起動すると、保存してあった `editedSaved` に戻る。
+-/
 structure DeviceState where
   journal : List Op
   outbox : List Op
   held : Bool
   live : Bool
-  /-- この端末が記録した、教材の中身が変わった時刻。 -/
+  /-- この端末が記録した、教材の中身が変わった時刻 (メモリの値)。 -/
   editedAt : Nat
+  /-- 保存してある `editedAt` (カタログのキャッシュの `editedAt`)。分が変わるときだけ書く。 -/
+  editedSaved : Nat
   /-- 最後に読んだカタログの更新日時。 -/
   catalogRead : Nat
   deriving Repr
 
-def DeviceState.empty : DeviceState := ⟨[], [], false, false, 0, 0⟩
+def DeviceState.empty : DeviceState := ⟨[], [], false, false, 0, 0, 0⟩
 
 /-- 一覧・教材の情報に出す更新日時。 -/
 def DeviceState.listed (s : DeviceState) : Nat := max s.editedAt s.catalogRead
@@ -133,6 +148,18 @@ def touch (r : Rules) (s : DeviceState) (now : Nat) : Nat :=
   if r.recordEditTime then max s.editedAt now else s.editedAt
 
 /--
+保存する時刻。`DesktopSharedCatalog.contentChanged` と同じく、時刻が進み、しかも分が変わるときだけ書く
+(同じ分の中の時刻はメモリにだけある)。
+-/
+def touchSaved (r : Rules) (s : DeviceState) (now : Nat) : Nat :=
+  if r.recordEditTime && decide (s.editedAt < now) && decide (minuteOf now ≠ minuteOf s.editedAt) then now
+  else s.editedSaved
+
+/-- 時刻を記録する (メモリと、分が変わったなら保存も)。 -/
+def DeviceState.touched (r : Rules) (s : DeviceState) (now : Nat) : DeviceState :=
+  { s with editedAt := touch r s now, editedSaved := touchSaved r s now }
+
+/--
 1 歩。前提が成り立たない行動は `none` (実装の記録をなぞるとき、模型が許さない動きを見つける)。
 -/
 def step (r : Rules) (w : World) : Action → Option World
@@ -140,7 +167,7 @@ def step (r : Rules) (w : World) : Action → Option World
   | .edit d =>
     let s := w.devices d
     let op : Op := ⟨w.nextId, d, w.now⟩
-    some { (w.set d { s with journal := s.journal ++ [op], outbox := s.outbox ++ [op], editedAt := touch r s w.now })
+    some { (w.set d { s.touched r w.now with journal := s.journal ++ [op], outbox := s.outbox ++ [op] })
       with nextId := w.nextId + 1, created := w.created ++ [op] }
   | .accept d id =>
     let s := w.devices d
@@ -168,17 +195,22 @@ def step (r : Rules) (w : World) : Action → Option World
     if !s.live then none
     else match w.log.find? (fun a => a.op.id == id) with
       | none => none
-      | some a => some (w.set d { s with journal := addOnce s.journal a.op, editedAt := touch r s w.now })
+      | some a => some (w.set d { s.touched r w.now with journal := addOnce s.journal a.op })
   | .sync d =>
     let s := w.devices d
     some (w.set d { s with journal := addMissing s.journal w.acceptedOps })
   | .poll d => some (w.set d { w.devices d with catalogRead := w.catalogAt })
-  | .restart d => some (w.set d { w.devices d with live := false })
+  | .restart d => some (w.set d { w.devices d with live := false, editedAt := (w.devices d).editedSaved })
 
 /-- 行動の列をたどる。途中で前提が崩れたら `none`。 -/
 def run (r : Rules) (w : World) : List Action → Option World
   | [] => some w
   | a :: rest => (step r w a).bind (fun next => run r next rest)
+
+/-- `w` から行動を 0 回以上続けて `w'` に着く。 -/
+inductive Steps (r : Rules) : World → World → Prop where
+  | refl (w : World) : Steps r w w
+  | step {w w' w'' : World} (a : Action) : step r w a = some w' → Steps r w' w'' → Steps r w w''
 
 /-- 初めの状態から行動の列でたどり着ける状態。 -/
 inductive Reachable (r : Rules) : World → Prop where

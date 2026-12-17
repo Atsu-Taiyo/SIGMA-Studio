@@ -12,7 +12,8 @@ import SharedSync.Bugs
   (例: サーバーが受け付けていない編集を送信待ちから外した)。
 * `listed` (実装が一覧に出した更新日時) は、模型がその時点で求める時刻 (`DeviceState.listed`) より前の分なら失敗する。
   記録の時刻より先 (未来) でも失敗する。
-* 1 歩ごとに、証明した性質 (編集が失われない・一覧の更新日時) を具体的な状態でも確かめる。
+* 1 歩ごとに、証明した性質 (編集が失われない・同じ編集が 2 度入らない・一覧の更新日時) を具体的な状態でも確かめる。
+* 実装が出した `listed` は、同じ端末の前の `listed` より前の分なら失敗する (再起動をまたいでも、更新日時は戻らない)。
 
 最初の行は `{"rules": {...}}` で、偽サーバーがカタログを進めるか (`serverTouch`) を書く。
 -/
@@ -26,12 +27,14 @@ structure Checker where
   world : World := World.init
   deviceNames : Array String := #[]
   opNames : Array (String × Nat) := #[]
+  /-- 端末ごとに、実装が最後に出した `listed`。 -/
+  lastListed : Array (Option Nat) := #[]
   events : Nat := 0
 
 def Checker.device (c : Checker) (name : String) : Checker × Nat :=
   match c.deviceNames.idxOf? name with
   | some i => (c, i)
-  | none => ({ c with deviceNames := c.deviceNames.push name }, c.deviceNames.size)
+  | none => ({ c with deviceNames := c.deviceNames.push name, lastListed := c.lastListed.push none }, c.deviceNames.size)
 
 def Checker.op (c : Checker) (name : String) : Except String Nat :=
   match c.opNames.find? (fun entry => entry.1 == name) with
@@ -44,6 +47,11 @@ def Checker.invariants (c : Checker) : Except String Unit := do
   for op in w.created do
     unless decide (op ∈ (w.devices op.author).outbox) || decide (op ∈ w.acceptedOps) do
       throw s!"編集 #{op.id} が、打った端末の送信待ちにもサーバーにも無い"
+  for i in [0:c.deviceNames.size] do
+    let s := w.devices i
+    unless decide s.journal.Nodup && decide s.outbox.Nodup do
+      throw s!"端末 {c.deviceNames[i]!} の記録か送信待ちに、同じ編集が 2 つある"
+  unless decide w.acceptedOps.Nodup do throw "サーバーが同じ編集を 2 度記録した"
   if c.rules.recordEditTime then
     for i in [0:c.deviceNames.size] do
       unless ownEditsListed w i do throw s!"端末 {c.deviceNames[i]!} の自分の編集が、更新日時に入っていない"
@@ -51,12 +59,6 @@ def Checker.invariants (c : Checker) : Except String Unit := do
     for a in w.log do
       unless decide (a.acceptedAt ≤ w.catalogAt + c.rules.throttle) do
         throw s!"編集 #{a.op.id} の受け付けが、カタログの更新日時に入っていない"
-
-/--
-一覧が見せる分。一覧は分までしか出さず、端末は記録した時刻を分が変わるたびに保存する
-(同じ分の中の時刻はメモリにだけある) ので、再起動をまたいでも一致するのは分まで。
--/
-def minute (ms : Nat) : Nat := ms / 60000
 
 def readRules (j : Json) : Except String Rules := do
   let r ← j.getObjVal? "rules"
@@ -70,7 +72,12 @@ def Checker.advance (c : Checker) (time : Nat) : Except String Checker :=
 
 def Checker.take (c : Checker) (a : Action) (line : String) : Except String Checker :=
   match step c.rules c.world a with
-  | some w => .ok { c with world := w, events := c.events + 1 }
+  | some w =>
+    -- 模型の一覧の更新日時も戻らない (`listed_step_mono`)。
+    match (List.range c.deviceNames.size).find? (fun i =>
+        decide (minuteOf (w.devices i).listed < minuteOf (c.world.devices i).listed)) with
+    | some i => .error s!"模型の端末 {c.deviceNames[i]!} の一覧の更新日時が戻った: {line}"
+    | none => .ok { c with world := w, events := c.events + 1 }
   | none => .error s!"模型が許さない動き ({a.name}): {line}"
 
 def Checker.event (c : Checker) (line : String) : Except String Checker := do
@@ -102,11 +109,14 @@ def Checker.event (c : Checker) (line : String) : Except String Checker := do
     | "listed" =>
       let value ← j.getObjValAs? Nat "value"
       let required := (c.world.devices d).listed
-      if minute value < minute required then
+      if minuteOf value < minuteOf required then
         throw s!"端末 {c.deviceNames[d]!} の一覧の更新日時 {value} が、模型の求める {required} より古い: {line}"
       if time < value then
         throw s!"端末 {c.deviceNames[d]!} の一覧の更新日時 {value} が、記録の時刻 {time} より先: {line}"
-      pure { c with events := c.events + 1 }
+      if let some last := c.lastListed[d]?.join then
+        if minuteOf value < minuteOf last then
+          throw s!"端末 {c.deviceNames[d]!} の一覧の更新日時 {value} が、前に出した {last} より前の分に戻った: {line}"
+      pure { c with events := c.events + 1, lastListed := c.lastListed.set! d (some value) }
     | other => throw s!"知らない行動 {other}"
   next.invariants
   return next

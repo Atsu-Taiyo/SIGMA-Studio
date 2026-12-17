@@ -1416,9 +1416,9 @@ u:has(.math-preview) * {
   overflow: visible clip;
 }
 
-/* 長い数式は隣の段に重なるので、段の右端で切る。1px は枠の線のゆとり。 */
-.print-page-column:has(.inline-math-node) {
-  clip-path: inset(-1px -1px -1px -100vw);
+/* 長い数式は隣の段に重なるので、段の間の中ほどで切る (箱の右の影は残す)。最後の段は紙の端で切れる。 */
+.print-page-column:has(.inline-math-node):not(:last-child) {
+  clip-path: inset(-1px calc(var(--print-column-gap, 0mm) / -2) -1px -100vw);
 }
 
 /* 段に入りきらない語の折り返し。測る層と描く層で同じにする。 */
@@ -2586,6 +2586,12 @@ u:has(.math-preview) .inline-math-node {
   initial-value: 0px;
 }
 
+@property --sigma-doc-flow-figure-natural-size {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* 登録できたときだけ 1。無ければ var() の既定の 0 で、viewBox で縮める。 */
 @property --sigma-doc-flow-figure-scaling {
   syntax: "<number>";
@@ -2605,14 +2611,22 @@ u:has(.math-preview) .inline-math-node {
 
   .sigma-doc-flow-figure > svg {
     --sigma-doc-flow-figure-inline-size: 100cqw;
+    --sigma-doc-flow-figure-natural-size: var(--sigma-doc-flow-figure-natural-width);
     /* dir="rtl" でも左端から縮める (流れのままだと右寄せになる)。 */
     float: left;
-    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
+    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) * var(--sigma-doc-flow-figure-unzoom, 1) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
     /* ホストのリセット (svg { max-width: 100%; max-height: 100% }) で詰まると、二重に縮む。 */
     max-width: none;
     max-height: none;
-    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
+    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-size) + 0 * var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
     transform-origin: 0 0;
+  }
+
+  /* 拡大した WebKit (docs/architecture.md) */
+  @supports (font: -apple-system-body) {
+    .sigma-doc-flow-figure > svg {
+      --sigma-doc-flow-figure-unzoom: calc(tan(atan2(100%, var(--sigma-doc-flow-figure-inline-size))) * var(--sigma-doc-flow-figure-scaling));
+    }
   }
 }
 
