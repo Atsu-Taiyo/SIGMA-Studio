@@ -397,6 +397,46 @@ function b5FullWidthProblemMaterial(): SigmaDocument {
   };
 }
 
+test("a chosen font keeps the KaTeX fallback formula in the printed worksheet", async ({}, testInfo) => {
+  const file = testInfo.outputPath("series.sigma");
+  const output = testInfo.outputPath("series.pdf");
+  const doc = worksheet(1);
+  doc.content = [
+    paragraph("control", [text("A  "), math("plain", String.raw`1+2+\dots+n`)]),
+    paragraph("generic", [text("B  "), math("serif", String.raw`\htmlStyle{font-family:serif}{1+2+\dots+n}`)]),
+    paragraph("control-cdots", [text("C  "), math("cdots", String.raw`\htmlStyle{font-family:serif}{1+2+\cdots+n}`)]),
+    paragraph("series", [text("D  "), math("styled", String.raw`\htmlStyle{font-family:'Times New Roman', Times, 'STIX Two Math', serif}{1+2+\dots+n}`)]),
+    paragraph("array", [math("border", String.raw`\htmlStyle{font-family:serif}{\begin{array}{c}7\\\hline 8\end{array}}`)]),
+    paragraph("masked", [math("hidden", String.raw`\htmlStyle{font-family:serif}{9+\dots+\phantom{6262}}`)]),
+  ];
+  writeFileSync(file, JSON.stringify(doc));
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  expect(result.output.data).not.toHaveProperty("missingGlyphs");
+  expect(readFileSync(file, "utf8")).toBe(JSON.stringify(doc));
+  const { pages } = await inspectPdf(readFileSync(output));
+  // PDF.js maps some embedded serif fonts' centred ellipsis to U+2026.
+  // Check every labelled row, including both operands and every plus sign.
+  const printed = pdfText(pages).replaceAll("…", "⋯");
+  expect(printed).not.toContain("htmlStyle");
+  for (const label of ["A", "B", "C", "D"]) expect(printed).toContain(label + "1+2+⋯+n");
+  expect(printed).toContain("78");
+  expect(printed).toContain("9+⋯+");
+  expect(printed).not.toContain("6262");
+
+  // The numbers alone are not sufficient: a horizontal rule must separate them.
+  const { image, textItems } = pages[0]!;
+  const upper = textItems.find(item => item.str === "7")!;
+  const lower = textItems.find(item => item.str === "8")!;
+  let rule = false;
+  for (let y = Math.ceil(upper.baselineY); y < lower.baselineY - lower.height * 0.7; y++) {
+    const start = (y * image!.width + Math.ceil(upper.x)) * 4;
+    const pixels = image!.rgba.subarray(start, start + Math.floor(upper.width) * 4);
+    if (pixels.every((value, i) => i % 4 === 3 || value < 210)) rule = true;
+  }
+  expect(rule).toBe(true);
+});
+
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {
   const file = path.join(directory, "font.sigma");
   const output = path.join(directory, "font.pdf");
