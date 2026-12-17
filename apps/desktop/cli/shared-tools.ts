@@ -5,6 +5,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { CollaborationHttpError, isServerRejection } from "@/features/collaboration/client/transport";
 import { isObject, stableValue } from "@/features/collaboration/model/value";
+import { isProposalMergeQuiet } from "@/lib/ai/proposal-merge-basis";
+import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { durableWrite } from "../electron/collaboration/journal";
@@ -19,6 +21,8 @@ import {
   AgentCliError, failedRequest, stringifyAgentOutput, trackServerFailures, type AgentIdentity, type AgentSecretRedactor, type ServerRequest,
 } from "./agent-client";
 import {
+  EDIT_FIELD_CONFLICT,
+  FIELD_CONFLICT_NEXT_ACTION,
   guardSharedEditStorageWrite,
   readSharedEditOperation,
   reconcileSharedEditOperation,
@@ -27,6 +31,7 @@ import {
   writeSharedEditOperation,
   type SharedEditOperationRecord,
 } from "./edit-recovery";
+import { fieldConflicts } from "./field-conflicts";
 import { exportPdf } from "./pdf-export";
 import { describeFailure, withServerFailure } from "./server-failure";
 import type { SharedLibrary } from "./shared-library";
@@ -256,25 +261,24 @@ export function sharedTools(
 
       ({ operation, operationId } = await loadOperation(proposal));
       if (proposal?.status === "approved") {
+        // A resolved proposal with no applied id made no approval request (or only a
+        // definitively refused one). Do not present that refused id as a receipt.
+        const noChange = !proposal.appliedOperationId;
         if (operation && operation.phase !== "applied") {
           await updateSharedEditOperation(library.profile, operation.operationId, {
             phase: "applied",
             reconciliation: "applied",
             errorCode: undefined,
-            changedIds: proposal.changedIds,
+            changedIds: noChange ? [] : proposal.changedIds,
+            ...(noChange ? { noChange: true, sentOperationId: undefined } : {}),
           }, AFTER_SEND_APPLIED_STORAGE);
         }
-        return completed(
-          fileId,
-          operation?.sentOperationId ?? proposal.appliedOperationId ?? operation?.operationId,
-          proposal.changedIds,
-          note,
-        );
+        return completed(fileId, proposal.appliedOperationId, noChange ? [] : proposal.changedIds, note);
       }
       if (operation?.phase === "applied") {
         return completed(
           fileId,
-          operation.sentOperationId ?? operation.operationId,
+          operation.noChange ? undefined : operation.sentOperationId ?? operation.operationId,
           operation.changedIds ?? proposal?.changedIds ?? [],
           note,
         );
@@ -319,7 +323,7 @@ export function sharedTools(
         if (operation?.phase === "applied") {
           return completed(
             fileId,
-            operation.sentOperationId ?? operation.operationId,
+            operation.noChange ? undefined : operation.sentOperationId ?? operation.operationId,
             operation.changedIds ?? proposal.changedIds ?? [],
             note,
           );
@@ -394,7 +398,7 @@ export function sharedTools(
       if (operation?.phase === "applied") {
         return completed(
           fileId,
-          operation.sentOperationId ?? operation.operationId,
+          operation.noChange ? undefined : operation.sentOperationId ?? operation.operationId,
           operation.changedIds ?? proposal.changedIds ?? [],
           note,
         );
@@ -428,6 +432,8 @@ export function sharedTools(
       let sendAccepted = false;
       let sendError: unknown;
       let sentOperationId: string | undefined;
+      let conflicts: SharedEditOperationRecord["conflicts"];
+      let mergedFingerprint: string | undefined;
       const sessions = library.sessions(fileId, base.epoch, () => {
         sendStarted = true;
       });
@@ -439,9 +445,12 @@ export function sharedTools(
             const nextOperationId = (params[1] as unknown as { operationId?: unknown } | undefined)?.operationId;
             if (typeof nextOperationId === "string" && nextOperationId.length > 0) {
               sentOperationId = nextOperationId;
-              if (operation?.sentOperationId !== nextOperationId) {
+              if (operation?.sentOperationId !== nextOperationId || mergedFingerprint !== undefined) {
                 operation = await updateSharedEditOperation(library.profile, currentOperationId, {
                   sentOperationId: nextOperationId,
+                  // Reconcile a lost response against what we actually sent, including
+                  // peer edits, not the unmerged projection of the initial proposal.
+                  ...(mergedFingerprint !== undefined ? { expectedFingerprint: mergedFingerprint } : {}),
                 }, PRE_SUBMIT_STORAGE);
               }
             }
@@ -473,6 +482,15 @@ export function sharedTools(
         localSigmaDocStore: library.store,
         broadcastLocalStoreChange: () => {},
         translate,
+        inspectFreshMerge: (current, merged) => {
+          conflicts = fieldConflicts(merged.document, merged.report);
+          if (conflicts.length) return "review";
+          if (sendError || !isProposalMergeQuiet(merged.report)) {
+            if (areSigmaDocumentsEquivalent(current, merged.document)) return "unchanged";
+            mergedFingerprint = sigmaDocumentContentFingerprint(merged.document);
+          }
+          return "approve";
+        },
       });
       let outcome: Awaited<ReturnType<typeof apply>> | undefined;
       try {
@@ -517,8 +535,16 @@ export function sharedTools(
         }
         throw error;
       }
+      if (outcome && !outcome.ok && outcome.code === "merge-review" && conflicts) {
+        const stopped = await updateSharedEditOperation(library.profile, currentOperationId, {
+          phase: "unapplied", reconciliation: "concurrent", errorCode: EDIT_FIELD_CONFLICT, conflicts,
+          observedRevision: (await library.snapshot(fileId)).revision,
+        }, sendStarted ? AFTER_SEND_NOT_APPLIED_STORAGE : PRE_SUBMIT_STORAGE);
+        return editRecoveryFailure(stopped);
+      }
       if (outcome?.ok) {
-        const acceptedOperationId = sentOperationId ?? outcome.proposal.appliedOperationId ?? currentOperationId;
+        const acceptedOperationId = sendAccepted ? sentOperationId ?? outcome.proposal.appliedOperationId ?? currentOperationId : undefined;
+        const changedIds = sendAccepted ? outcome.proposal.changedIds : [];
         const after = await library.snapshot(fileId).catch(() => undefined);
         try {
           await updateSharedEditOperation(library.profile, currentOperationId, {
@@ -527,7 +553,8 @@ export function sharedTools(
             errorCode: undefined,
             sentOperationId: acceptedOperationId,
             ...(after ? { appliedRevision: after.revision } : {}),
-            changedIds: outcome.proposal.changedIds,
+            changedIds,
+            ...(!sendAccepted ? { noChange: true } : {}),
           }, AFTER_SEND_APPLIED_STORAGE);
         } catch (error) {
           if (error instanceof StorageWriteError) {
@@ -539,7 +566,7 @@ export function sharedTools(
           }
           throw error;
         }
-        return completed(fileId, acceptedOperationId, outcome.proposal.changedIds, note);
+        return completed(fileId, acceptedOperationId, changedIds, note);
       }
       if (sendError instanceof StorageWriteError) return handleStorageSendFailure(sendError);
       if (limited) {
@@ -695,6 +722,16 @@ function editRecoveryFailure(operation: SharedEditOperationRecord): CallToolResu
     epoch: operation.epoch,
     ...(operation.errorCode ? { errorCode: operation.errorCode } : {}),
   };
+  if (operation.errorCode === EDIT_FIELD_CONFLICT) {
+    const fields = [...new Set(operation.conflicts?.map(({ field }) => field))].join(", ");
+    return toolFailure({
+      code: EDIT_FIELD_CONFLICT,
+      message: `同じ項目（${fields}）に別の値が設定されました。今回の編集はどの項目にも反映していません。`,
+      retryable: false,
+      nextAction: FIELD_CONFLICT_NEXT_ACTION,
+      details: { ...details, fileId: operation.fileId, observedRevision: operation.observedRevision, conflicts: operation.conflicts },
+    });
+  }
   if (reconciliation === "unapplied") {
     return toolFailure({
       code: "EDIT_NOT_APPLIED",

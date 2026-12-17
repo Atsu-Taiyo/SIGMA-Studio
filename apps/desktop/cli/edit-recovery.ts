@@ -8,12 +8,15 @@ import { durableWrite } from "../electron/collaboration/journal";
 import { isServerRejection } from "../electron/collaboration/transport";
 import { acquireFileLock, type FileLockHandle } from "../electron/file-lock";
 import type { LocalMcpEditProposal } from "../electron/proposals/contracts";
+import { ConflictSchema, type FieldConflict } from "./field-conflicts";
 import {
   guardStorageWrite, STORAGE_WRITE_UNAVAILABLE_CODE, StorageWriteError, type StorageWriteContext,
 } from "./storage";
 
 const SHARED_EDIT_DIR = "shared-edit-intents";
 const OPERATIONS_DIR = "operations";
+export const EDIT_FIELD_CONFLICT = "EDIT_FIELD_CONFLICT";
+export const FIELD_CONFLICT_NEXT_ACTION = "node sigma.cjs read <fileId> --full で最新の教材を読み直し、どちらの値を使うか利用者に確認してください。最新の内容と revision をもとに必要な変更だけを作り直してください。";
 export const OPERATION_NOT_FOUND = "OPERATION_NOT_FOUND";
 export const OPERATION_ALREADY_APPLIED = "OPERATION_ALREADY_APPLIED";
 const UNKNOWN_STORAGE: StorageWriteContext = { phase: "unknown", remoteOutcome: "unknown" };
@@ -51,6 +54,8 @@ export interface SharedEditOperationRecord {
   observedRevision?: number;
   appliedRevision?: number;
   changedIds?: string[];
+  conflicts?: FieldConflict[];
+  noChange?: boolean;
 }
 
 /** The query view deliberately omits the stored request: status never echoes document content. */
@@ -74,6 +79,8 @@ export interface SharedEditOperationStatus {
   observedRevision?: number;
   appliedRevision?: number;
   changedIds?: string[];
+  conflicts?: FieldConflict[];
+  noChange?: boolean;
 }
 
 export interface SharedEditSnapshot {
@@ -131,6 +138,8 @@ const OperationSchema = z.object({
   observedRevision: z.number().optional(),
   appliedRevision: z.number().optional(),
   changedIds: z.array(z.string()).optional(),
+  conflicts: z.array(ConflictSchema).optional(),
+  noChange: z.boolean().optional(),
 });
 
 function isErrno(error: unknown, code: string): boolean {
@@ -181,6 +190,8 @@ function toStatus(record: SharedEditOperationRecord): SharedEditOperationStatus 
     ...(record.observedRevision !== undefined ? { observedRevision: record.observedRevision } : {}),
     ...(record.appliedRevision !== undefined ? { appliedRevision: record.appliedRevision } : {}),
     ...(record.changedIds ? { changedIds: record.changedIds } : {}),
+    ...(record.conflicts ? { conflicts: record.conflicts } : {}),
+    ...(record.noChange ? { noChange: true } : {}),
   };
 }
 
@@ -372,6 +383,10 @@ export async function reconcileSharedEditOperation(
   const operation = await readSharedEditOperation(profile, operationId);
   if (!operation) throw new Error(OPERATION_NOT_FOUND);
   const currentFingerprint = sigmaDocumentContentFingerprint(snapshot.document);
+  if (operation.phase === "unapplied" && operation.errorCode === EDIT_FIELD_CONFLICT) {
+    // A later peer write matching the request is not a receipt for a write we never made.
+    return { operation, reconciliation: "concurrent", currentFingerprint };
+  }
   let reconciliation: SharedEditReconciliation;
   let phase: SharedEditPhase;
   if (operation.phase === "applied") {
@@ -417,6 +432,7 @@ export async function reconcileSharedEditOperation(
     createdAt: operation.createdAt,
     updatedAt: new Date().toISOString(),
     ...(operation.changedIds ? { changedIds: operation.changedIds } : {}),
+    ...(operation.noChange ? { noChange: true } : {}),
     observedRevision: snapshot.revision,
     ...(reconciliation === "applied"
       ? { appliedRevision: operation.phase === "applied" && operation.appliedRevision !== undefined
@@ -478,6 +494,7 @@ export async function resumeSharedEditOperation(
     const operation = await readSharedEditOperation(profile, operationId);
     if (!operation) throw new Error(OPERATION_NOT_FOUND);
     if (operation.phase === "applied") throw new Error(OPERATION_ALREADY_APPLIED);
+    if (operation.reconciliation === "concurrent") throw new Error("OPERATION_NOT_RESUMABLE:concurrent");
     if (operation.phase !== "unapplied") {
       throw new Error(`OPERATION_NOT_RESUMABLE:${operation.phase}`);
     }

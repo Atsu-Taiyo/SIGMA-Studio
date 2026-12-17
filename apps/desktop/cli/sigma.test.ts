@@ -17,6 +17,7 @@ import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
 import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
+import { createBoxBlock } from "@/lib/box-blocks";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import {
@@ -68,6 +69,8 @@ let approvals: SharedApproval[];
 let storedAssets: Map<string, Buffer>;
 let status: typeof auth;
 let refusedOnce: boolean;
+let editBeforeApproval: (() => void) | undefined;
+let onSnapshot: (() => void) | undefined;
 let loseReceipt: boolean;
 let failSnapshotsAfterLostReceipt: boolean;
 let snapshotsUnavailable: boolean;
@@ -114,6 +117,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (request.url === "/agent/whoami") return refused("whoami") || json(response, status);
   if (request.url === "/catalog/delta") return refused("catalog") || json(response, catalog);
   if (request.url === `/documents/${fileId}/snapshot`) {
+    onSnapshot?.();
     if (snapshotsUnavailable) return json(response, { error: "UNAVAILABLE" }, 503);
     return refused("snapshot") || json(response, { state: toBase64(document.snapshot()), role, epoch: 1, protocol: 1 });
   }
@@ -143,6 +147,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (approvalLimit.retryAfter) response.setHeader("Retry-After", approvalLimit.retryAfter);
     return json(response, { error: "AGENT_APPROVAL_LIMIT" }, 429);
   }
+  editBeforeApproval?.();
+  editBeforeApproval = undefined;
   if (refusedOnce) {
     refusedOnce = false;
     const before = document.project();
@@ -176,6 +182,8 @@ beforeEach(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), "sigma-shared-cli-"));
   status = { ...auth };
   role = "editor";
+  editBeforeApproval = undefined;
+  onSnapshot = undefined;
   refusedOnce = false;
   loseReceipt = false;
   failSnapshotsAfterLostReceipt = false;
@@ -268,6 +276,116 @@ it("previews a draft then applies it through the approval path after a competing
     output: { ok: false, error: { code: "REVISION_MISMATCH" } },
   });
   expect(approvals).toHaveLength(2);
+});
+
+describe("shared field merge", () => {
+  const box = (left = 78, right = 78, text = "テスト用の本文") => {
+    const block = createBoxBlock("fancybox", "", { id: "box", bodyId: "body", bodyText: text });
+    return { ...block, frame: { ...block.frame, paddingPx: { top: 0, bottom: 0, left, right } } };
+  };
+  const replace = (block: ReturnType<typeof createBoxBlock>) => {
+    const before = document.project();
+    document.change(before, JSON.parse(JSON.stringify({ ...before, content: [block] })) as ObjectValue);
+  };
+  const write = async (block: ReturnType<typeof createBoxBlock>) => {
+    const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "replace_structure", blockId: block.id, block } });
+    return () => sigma("call", "edit_text", "--input", input);
+  };
+
+  beforeEach(() => replace(box()));
+
+  it.each([
+    ["left", box(0), box(11), "frame.paddingPx.left"],
+    ["right", box(78, 0), box(78, 11), "frame.paddingPx.right"],
+    ["part of a write", box(0, 7), box(11), "frame.paddingPx.left"],
+  ] as const)("requires a fresh choice for %s, without committing a subset", async (_, requested, peer, field) => {
+    const submit = await write(requested);
+    editBeforeApproval = () => replace(peer);
+    const failure = { exitCode: 1, output: { ok: false, error: {
+      code: "EDIT_FIELD_CONFLICT", retryable: false,
+      message: expect.stringContaining(field), nextAction: expect.stringContaining("read <fileId> --full"),
+      details: { phase: "unapplied", conflicts: [{ targetId: "box", field }] },
+    } } };
+    const result = await submit();
+    expect(result).toMatchObject(failure);
+    expect(JSON.stringify(result)).not.toContain("テスト用の本文");
+    expect(await submit()).toMatchObject(failure);
+    const operationId = (result!.output as { error: { details: { operationId: string } } }).error.details.operationId;
+    const status = await sigma("operations", operationId);
+    expect(status).toMatchObject({ output: { data: { operation: {
+      phase: "unapplied", reconciliation: "concurrent", resumable: false, errorCode: "EDIT_FIELD_CONFLICT",
+    } } } });
+    expect(JSON.stringify(status)).not.toContain("テスト用の本文");
+    expect(await sigma("resume", operationId, "--yes")).toMatchObject({ exitCode: 1, output: { ok: false } });
+    expect(approvals).toHaveLength(1);
+    expect(applySeq).toBe(0);
+    expect(document.project().content).toMatchObject([peer]);
+
+    // A new request based on the version the user reviewed can still apply the chosen values.
+    expect(await (await write(requested))()).toMatchObject({ output: { ok: true } });
+    expect(document.project().content).toMatchObject([requested]);
+    expect(applySeq).toBe(1);
+  });
+
+  it("stops before the first approval when both fields have competing values on refresh", async () => {
+    const submit = await write(box(0, 7));
+    let snapshots = 0;
+    onSnapshot = () => { if (++snapshots === 2) replace(box(11, 13)); };
+    expect(await submit()).toMatchObject({ exitCode: 1, output: { error: {
+      code: "EDIT_FIELD_CONFLICT",
+      details: { conflicts: expect.arrayContaining([
+        { targetId: "box", field: "frame.paddingPx.left" },
+        { targetId: "box", field: "frame.paddingPx.right" },
+      ]) },
+    } } });
+    expect(approvals).toHaveLength(0);
+    expect(document.project().content).toMatchObject([box(11, 13)]);
+  });
+
+  it.each([true, false])("does not silently conflate a reset to defaults with zero (reset by peer: %s)", async (peerResets) => {
+    const block = box();
+    const reset = { ...block, frame: { ...block.frame, paddingPx: undefined } };
+    const submit = await write(peerResets ? box(0) : reset);
+    editBeforeApproval = () => replace(peerResets ? reset : box(0));
+    expect(await submit()).toMatchObject({ exitCode: 1, output: { error: {
+      code: "EDIT_FIELD_CONFLICT", details: { conflicts: [{ targetId: "box", field: "frame.paddingPx" }] },
+    } } });
+    expect(approvals).toHaveLength(1);
+    expect(applySeq).toBe(0);
+  });
+
+  it("does not send another approval or invent a receipt when the peer already set zero", async () => {
+    const submit = await write(box(0));
+    editBeforeApproval = () => replace(box(0));
+    for (let i = 0; i < 2; ++i) {
+      expect(await submit()).toMatchObject({ output: { ok: true, data: { operationId: null, changedIds: [] } } });
+    }
+    expect(approvals).toHaveLength(1);
+    expect(applySeq).toBe(0);
+    expect(document.project().content).toMatchObject([box(0)]);
+    expect(await sigma("operations")).toMatchObject({ output: { data: { operations: [{
+      phase: "applied", noChange: true, changedIds: [], resumable: false,
+    }] } } });
+  });
+
+  it.each([
+    ["other side", box(78, 13), box(0, 13)],
+    ["child", box(78, 78, "別の本文"), box(0, 78, "別の本文")],
+    ["text inserted in the same gap", box(78, 78, "テスト用の本文人"), box(0, 78, "テスト用の本文人追記")],
+  ] as const)("retains the %s and reconciles a lost reply against the actual merged write", async (name, peer, expected) => {
+    const submit = await write(name === "text inserted in the same gap" ? box(0, 78, "テスト用の本文追記") : box(0));
+    editBeforeApproval = () => replace(peer);
+    loseReceipt = true;
+    const result = await submit();
+    expect(approvals).toHaveLength(2);
+    expect(approvals[0].operationId).not.toBe(approvals[1].operationId);
+    const success = { output: { ok: true, data: { operationId: approvals[1].operationId, changedIds: ["box"] } } };
+    expect(result).toMatchObject(success);
+    expect(await submit()).toMatchObject(success);
+    expect(applySeq).toBe(1);
+    expect(approvals).toHaveLength(2);
+    expect(document.project().content).toMatchObject([expected]);
+  });
 });
 
 describe("references to other shared materials", () => {

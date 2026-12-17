@@ -24,7 +24,7 @@ import type {
 } from "../proposal-approval";
 import type { LocalMcpEditProposal } from "../proposals/contracts";
 import { collectConflictSensitiveBlockIds, collectRequiredInsertAnchorBlockIds } from "../proposals/freshness";
-import { mergeProposalDraftsIntoDocument } from "../proposals/replay";
+import { mergeProposalDraftsIntoDocument, type MergeProposalDraftsResult } from "../proposals/replay";
 import {
   assertReadPreconditions,
   PAGE_LAYOUT_TARGET,
@@ -39,6 +39,12 @@ export type SharedProposalSessions = Pick<
   CollaborationSessions,
   "directory" | "has" | "flush" | "project" | "approve"
 >;
+
+/** A direct writer may ask for a decision rather than silently accept an adjusted proposal.
+ * Called after validation, before journaling a *new* approval, never on a recorded request. */
+type InspectFreshMerge = (
+  current: SigmaDocument, merged: Pick<MergeProposalDraftsResult, "report" | "document">,
+) => "approve" | "review" | "unchanged";
 
 /**
  * Approves proposals of a shared document. A proposal that carries a merge basis is merged with the
@@ -59,7 +65,7 @@ export function createSharedProposalApprover(
   ports: Pick<
     ProposalApprovalPorts,
     "localSigmaDocStore" | "broadcastLocalStoreChange" | "translate"
-  >,
+  > & { inspectFreshMerge?: InspectFreshMerge },
 ): NonNullable<ProposalApprovalPorts["sharedProposalApprover"]> {
   return async (proposals) => {
     const fileId = proposals[0]?.fileId;
@@ -105,9 +111,13 @@ export function createSharedProposalApprover(
               prepared = recordedAttempt.prepared;
             } catch (error) {
               if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-              prepared = records.some(hasMergeBasis)
-                ? await prepareMergedApproval(before, records, envelopes)
+              const fresh = records.some(hasMergeBasis)
+                ? await prepareMergedApproval(before, records, envelopes, ports.inspectFreshMerge)
                 : prepareRecordedApproval(records, envelopes);
+              if (fresh === "review") {
+                return { ok: false, code: "merge-review", error: ports.translate("electron.proposal.autoApplyNeedsReview") };
+              }
+              prepared = fresh;
               if (prepared.approval) {
                 await fs.mkdir(path.dirname(attemptFile), { recursive: true, mode: 0o700 });
                 await durableWrite(attemptFile, JSON.stringify({ before, prepared }));
@@ -375,7 +385,8 @@ async function prepareMergedApproval(
   current: SigmaDocument,
   records: LocalMcpEditProposal[],
   envelopes: SharedApproval[],
-): Promise<PreparedApproval> {
+  inspectFreshMerge?: InspectFreshMerge,
+): Promise<PreparedApproval | "review"> {
   const ordered = [...records]
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .map((proposal) => (proposal.invalidReason ? { ...proposal, mergeBasis: undefined } : proposal));
@@ -386,6 +397,8 @@ async function prepareMergedApproval(
     .filter((draft) => draft.operations.length > 0 || (draft.mutationOperations?.length ?? 0) > 0));
   const preconditions = rebuildPreconditions(current, ordered, envelopes, drafts);
   await assertReadPreconditions(current as unknown as ObjectValue, preconditions);
+  const decision = inspectFreshMerge?.(current, merged);
+  if (decision === "review") return decision;
   const recorded = recordedApproval(envelopes);
   const unchanged = recorded.consistent
     && stableValue(drafts) === stableValue(recorded.approval.drafts)
@@ -393,7 +406,7 @@ async function prepareMergedApproval(
   return {
     // A new merge gets a deterministic identity. The caller durably retains this
     // request for an ambiguous failure, so retries do not merge onto their own result.
-    approval: drafts.length === 0
+    approval: drafts.length === 0 || decision === "unchanged"
       ? null
       : unchanged
         ? recorded.approval

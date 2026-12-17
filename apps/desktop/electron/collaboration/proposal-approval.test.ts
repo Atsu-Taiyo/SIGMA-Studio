@@ -277,7 +277,11 @@ async function createFixture(userData: string) {
   return {
     ...shared,
     fileId: file.fileId,
-    restartApprover: () => { approver = createSharedProposalApprover(shared.sessions, proposals, { localSigmaDocStore: documents, broadcastLocalStoreChange, translate: te }); },
+    restartApprover: (inspectFreshMerge?: () => "review") => {
+      approver = createSharedProposalApprover(shared.sessions, proposals, {
+        localSigmaDocStore: documents, broadcastLocalStoreChange, translate: te, inspectFreshMerge,
+      });
+    },
     proposals,
     approve: async (...records: LocalMcpEditProposal[]) => (await approver(records))!,
     /** A proposal the AI made from the shared document as it is now (its envelope is captured too). */
@@ -482,8 +486,12 @@ describe("shared proposal approval", () => {
     await expect(fixture.approve(proposal)).resolves.toMatchObject({ ok: false, error: te("electron.proposal.sharedSyncUnavailable") });
     expect(await fixture.statusOf(proposal)).toBe("pending");
     expect(shapesOf(fixture.server()).filter((shape) => shape.id === "inserted_once")).toHaveLength(1);
-    fixture.restartApprover();
+    // A writer asking to review every fresh merge must still recover this exact
+    // attempted request. Re-merging could reinterpret the accepted write as a no-op.
+    const inspect = vi.fn(() => "review" as const);
+    fixture.restartApprover(inspect);
     await expect(fixture.approve(proposal)).resolves.toMatchObject({ ok: true });
+    expect(inspect).not.toHaveBeenCalled();
     expect(fixture.requests).toHaveLength(2);
     expect(fixture.requests[1]).toEqual(fixture.requests[0]);
     expect(await fixture.statusOf(proposal)).toBe("approved");
