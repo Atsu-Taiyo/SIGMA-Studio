@@ -1653,3 +1653,37 @@ test("pdf stopped by SIGTERM after writing its PDF keeps the file it was to repl
   expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
   expect(readdirSync(out)).toEqual(["worksheet.pdf"]);
 });
+
+test("math-only rows use the preceding text face and size without changing TeX glyph roles", async () => {
+  const file = path.join(directory, "math-row-font.sigma");
+  const output = path.join(directory, "math-row-font.pdf");
+  const doc: SigmaDocument = {version: "2.0", docId: "math-row-font", metadata: {title: "Math row fonts", styleUnits: {fontSize: "pt"}},
+    content: [], outputProfiles: {student:{}, teacher:{}, answerBook:{}}};
+  const font = { fontFamily: "monospace", fontSize: 24 };
+  const tex = "x+\\mathrm{A}+\\text{Sample}";
+  const eq = (id: string, explicit = false): InlineNode =>
+    ({ type: "mathInline", display: "inline", id, tex, ...(explicit ? font : {}) });
+  doc.content = [
+    paragraph("number", [{type: "text", text: "(1)", ...font}]),
+    paragraph("spacer", [text("　 ")]), paragraph("implicit", [eq("a")]),
+    paragraph("explicit", [eq("b", true)]), paragraph("next-part", [text("(2)")]),
+    paragraph("default", [eq("c")]),
+  ];
+  const original = JSON.stringify(doc);
+  writeFileSync(file, original);
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result, JSON.stringify(result.output)).toMatchObject({exitCode: 0, output: {ok: true}});
+  const {pages} = await inspectPdf(readFileSync(output), {renderPageIndices: []});
+  expect(pages).toHaveLength(1);
+  const runs = (word: string) => pages[0].textItems.filter(item => item.str.trim() === word);
+  for (const word of ["x", "Sample"]) {
+    const rows = runs(word);
+    expect(rows, word).toHaveLength(3);
+    expect(rows[0].fontName).toBe(rows[1].fontName);
+    expect(rows[0].width).toBeCloseTo(rows[1].width, 1);
+    expect(rows[0].width).toBeGreaterThan(rows[2].width * 1.5);
+  }
+  expect(runs("x")[0].fontName).toBe(runs("x")[2].fontName);
+  expect(runs("Sample")[0].fontName).not.toBe(runs("Sample")[2].fontName);
+  expect(readFileSync(file, "utf8")).toBe(original);
+});

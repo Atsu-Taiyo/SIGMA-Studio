@@ -58,6 +58,7 @@ import {
   type ProblemNode,
   findPreviousProblem,
 } from "@/features/document";
+import { useMathLineFonts } from "@/features/rendering/adapters/react/use-math-line-fonts";
 import { EmbeddedDocumentFonts, PageColumnRules, type ApplicationFontResolver } from "@/features/rendering/adapters/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import {
@@ -418,6 +419,7 @@ function PageCanvasEditorImpl({
   const publishesSessionPresence = !isPagedRender && publishesSessionPresenceProp !== false;
     countPerformanceEvent("PageCanvasEditor.render");
   const mathFractionSizing = (document.metadata.mathFractionSizing || 'uniform') as "uniform" | "texDefault";
+  const mathLineFont = useMathLineFonts(document.content);
   const pageDocument = useMemo(() => ensurePageLayout(document), [document]);
   // 「いまの本文」を読むだけのコールバックが打鍵のたびに作り直されないよう、内容は ref で渡す。
   // ここを deps に入れると、memo 済みの本文ユニット全部に新しい関数が流れて memo が無効になる。
@@ -3251,7 +3253,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       {graph3DPictureFinisher}
       <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
       <TextRunSelectionOverlay />
+      {mathLineFont.css && <style>{mathLineFont.css}</style>}
       <section
+        data-math-line-font-scope={mathLineFont.scope}
         className={`page-mode${isPagedRender ? " paged-render" : ""}`}
         style={pageStyle}
         data-overlay-editing={isOverlayEditing ? "true" : "false"}
