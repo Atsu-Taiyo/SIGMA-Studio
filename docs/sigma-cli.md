@@ -608,12 +608,12 @@ Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの�
 
 ## 配布方法
 
-配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。`account delete` のサインインに使う認証サーバーの接続先と公開用の key も渡します（アプリと同じ値で、秘密の key ではありません）。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
+配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。`account delete` のサインインに使う認証サーバーの接続先と公開用の key も渡します（アプリと同じ値で、秘密の key ではありません）。`SIGMA_STUDIO_REQUIRE_COLLABORATION_CONFIG=true` を付けると、アプリの Release と同じく、この3つが無い・公開の HTTPS オリジンでない・公開用の key でないときに作らずに止まります。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
 
 ```sh
 cd apps/desktop
 NEXT_PUBLIC_TARGET=desktop pnpm exec next build
-SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" \
+SIGMA_STUDIO_REQUIRE_COLLABORATION_CONFIG=true SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" \
   SIGMA_SUPABASE_URL="<本番の認証サーバーの HTTPS オリジン>" SIGMA_SUPABASE_ANON_KEY="<公開用の publishable key>" \
   node scripts/build-sigma-cli.mjs --require-pdf
 # 手元の環境変数に頼らず、作ったファイルだけで確かめる
