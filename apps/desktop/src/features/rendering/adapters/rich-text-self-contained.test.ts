@@ -336,6 +336,7 @@ describe("the self-contained underline mirrors document-surface.css", () => {
   it("matches the text-only branch", () => {
     expect(underlineRunStyle(false))
       .toEqual(mergedRules(documentSurfaceCss, ".sigma-underline-run:not(:has(.math-preview))"));
+    expect(underlineRunStyle(false)["text-decoration-skip-ink"]).toBe("none");
   });
 
   it("matches the has-math branch", () => {
