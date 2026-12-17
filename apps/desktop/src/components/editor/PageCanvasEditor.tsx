@@ -365,6 +365,7 @@ function PageCanvasEditorImpl({
   canPasteProblem = false,
   onWrapBlockInColumns,
   onUnwrapColumns,
+  onUnwrapBox,
   onResizeLayoutColumns,
   onBlockSpaceAfterChange,
   onDuplicate,
@@ -717,6 +718,11 @@ const {
       detail: { boxId, focusTitle: true },
     }));
   }, []);
+  const unwrapBoxFromContextMenu = useCallback((boxId: string) => {
+    if (!onUnwrapBox?.(boxId)) return;
+    blockSelectionAnchorRef.current = null;
+    setBlockSelection(EMPTY_BLOCK_SELECTION);
+  }, [onUnwrapBox]);
   const deleteBoxFromContextMenu = useCallback((boxId: string) => {
     onDelete(boxId);
     onSelect(null);
@@ -3512,6 +3518,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                         leadingManualBreak={unitManualBreakEdges.get(unit.id)?.leading}
                         trailingManualBreak={unitManualBreakEdges.get(unit.id)?.trailing}
                         onManualBreakCommand={isPagedRender ? undefined : handleManualBreakCommand}
+                        onUnwrapBox={!isPagedRender && onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
                         boxFragmentSourceLayouts={pickTextFlowBoxFragmentSourceLayouts(unit.blocks, boxFragmentSourceLayouts)}
                         showPlaceholder={units[0]?.type === "textFlow" && unit.id === units[0].id}
                         onSelect={onSelect}
@@ -3539,6 +3546,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   unit={unit}
                   manualBreakEdges={unitManualBreakEdges.get(unit.id)}
                   onManualBreakCommand={isPagedRender ? undefined : handleManualBreakCommand}
+                  onUnwrapBox={!isPagedRender && onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
                   textRunAssignment={textRunGroupByUnitId.get(unit.id)}
                   selectedId={selectedId}
                   mathFractionSizing={mathFractionSizing}
@@ -3579,6 +3587,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   unit={unit}
                   manualBreakEdges={unitManualBreakEdges.get(unit.id)}
                   onManualBreakCommand={isPagedRender ? undefined : handleManualBreakCommand}
+                  onUnwrapBox={!isPagedRender && onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
                   textRunAssignment={textRunGroupByUnitId.get(unit.id)}
                   selectedId={selectedId}
                   mathFractionSizing={mathFractionSizing}
@@ -4062,6 +4071,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               onBoxTitleEditRequest={requestBoxTitleEdit}
               onBoxSettingsRequest={requestBoxSettings}
               onBoxCopy={onCopyBlock}
+              onBoxUnwrap={onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
               onBoxDelete={deleteBoxFromContextMenu}
               onInsertBreak={() => applyProblemContextMenuBreak(true)}
               onRemoveBreak={() => applyProblemContextMenuBreak(false)}
@@ -4160,6 +4170,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             onBoxTitleEditRequest={requestBoxTitleEdit}
             onBoxSettingsRequest={requestBoxSettings}
             onBoxCopy={onCopyBlock}
+            onBoxUnwrap={onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
             onBoxDelete={deleteBoxFromContextMenu}
             onInsertBreak={() => applyBodyContextMenuBreak(true)}
             onRemoveBreak={() => applyBodyContextMenuBreak(false)}

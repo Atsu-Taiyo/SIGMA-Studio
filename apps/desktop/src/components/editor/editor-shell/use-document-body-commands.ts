@@ -5,7 +5,7 @@ import type { BlockInsertContainer } from "@/components/editor/page-canvas/block
 import { requestCaret } from "@/components/editor/text-flow/caret-router";
 import type { TextFlowChangeContext } from "@/components/editor/text-flow/types";
 import { insertTopLevelDocumentBlocks,insertTopLevelDocumentBlocksBefore,type ProblemAreaKind,type RichBlock,type SigmaBlock,type SigmaDocument } from "@/features/document";
-import { getLayoutSectionColumns,getLayoutSectionColumnWidths,removeLeadingEmptyPageBreaks,setBlockSpaceAfter,setLayoutSectionColumns,type TextFlowSelectionBookmark } from "@/features/text-editing";
+import { getLayoutSectionColumns,getLayoutSectionColumnWidths,removeLeadingEmptyPageBreaks,setBlockSpaceAfter,setLayoutSectionColumns,unwrapBoxBlock,type TextFlowSelectionBookmark } from "@/features/text-editing";
 import { moveBlocksByDrag,moveUnitsByStep,type BlockDragMoveRequest } from "@/lib/block-drag-move";
 import { addRichBlockToProblem,createBlock,createParagraph,deleteBlocksFromDocument,ensureBodyBlockAfterProblem,ensureEditableBody,findBlock,findContainingLayoutSection,insertBlockAtSelection,isEmptyTopLevelTextFlowBlock,removeBlockFromDocument,unwrapLayoutSection,updateBlockInDocument,wrapTextFlowBlocksInLayoutSection,type EditableBlock } from "@/lib/document-tree";
 import { getLocalEditorClipboardPayload } from "@/lib/editor-clipboard";
@@ -128,6 +128,26 @@ export function useDocumentBodyCommands({ getDocument, copyDocumentBlock, select
     if (focusBlockId) {
       scheduleEditorBlockFocus(focusBlockId);
     }
+  };
+
+  const unwrapBox = (boxId: string): boolean => {
+    let focusBlockId: string | undefined;
+    commitDocumentChange((current) => {
+      const result = unwrapBoxBlock(current, boxId);
+      if (!result.ok) {
+        setStatusMessage(tEditor(result.reason === "invalid-parent" ? "status.boxUnwrapNotAllowed" : "status.boxUnwrapMissing"));
+        return current;
+      }
+      focusBlockId = result.firstBlockId;
+      return result.document;
+    });
+    // The normal write gate can refuse the update (read-only, replaced file, AI lock).
+    if (!focusBlockId || findBlock(getDocument(), boxId)?.type === "boxBlock") return false;
+    setSelectedInlineMath(null);
+    setSelectedId(focusBlockId);
+    scheduleEditorBlockFocus(focusBlockId);
+    setStatusMessage(tEditor("status.boxUnwrapped"));
+    return true;
   };
 
   const resizeLayoutColumns = (sectionId: string, dividerIndex: number, leftWidth: number, rightWidth: number) => {
@@ -389,5 +409,5 @@ export function useDocumentBodyCommands({ getDocument, copyDocumentBlock, select
       : tEditor("status.blockPasted"));
   }, [commitDocumentChange, getDocument, setSelectedId, setSelectedInlineMath, setStatusMessage]);
 
-  return { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard };
+  return { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard };
 }

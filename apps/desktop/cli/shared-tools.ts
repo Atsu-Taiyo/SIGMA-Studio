@@ -185,6 +185,14 @@ export function sharedTools(
       });
     }
 
+    if (name === "organize_blocks" && isObject(args.edit) && args.edit.action === "unwrap_box") {
+      return toolFailure({
+        code: "SHARED_BOX_UNWRAP_UNSUPPORTED",
+        message: "共有教材では枠だけを外す操作はまだできません。変更していません。",
+        nextAction: "枠と中身をまとめて削除しないでください。ローカル教材では organize_blocks の unwrap_box を使えます。",
+        retryable: false,
+      });
+    }
     if (args.writeMode === "dryRun") {
       requireCurrentRevision();
       if (base.normalizedReplacementId) return normalizedTargetFailure();

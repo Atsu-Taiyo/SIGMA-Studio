@@ -1177,6 +1177,9 @@ export function summarizeSigmaDocMutationOps(ops: SigmaDocMutationOp[]): SigmaDo
 }
 
 function summarizeSigmaDocMutationOp(op: SigmaDocMutationOp): SigmaDocOperationSummary {
+  if (op.operation === "unwrapBoxBlock") {
+    return { type: op.operation, targetId: op.boxId, summaryText: op.summary };
+  }
   if (op.operation === "deleteBlocks") {
     return { type: op.operation, blockIds: op.blockIds, summaryText: op.summary };
   }
@@ -3024,6 +3027,7 @@ function readReplaced(operation: AiEditDraft | SigmaDocMutationOp, before: Sigma
     case "insertTableShape":
     case "insertOverlayShape":
     case "moveBlocks":
+    case "unwrapBoxBlock":
     case "alignOverlayShapes":
     case "updatePageLayout":
     case "setDocumentColumns":
@@ -3156,6 +3160,7 @@ export function tellLostGraphLabels(session: SigmaDocAgentSession, shapeId: stri
 }
 
 function collectSigmaDocMutationChangedIds(op: SigmaDocMutationOp): string[] {
+  if (op.operation === "unwrapBoxBlock") return [op.boxId];
   if (op.operation === "deleteBlocks") {
     return op.blockIds;
   }

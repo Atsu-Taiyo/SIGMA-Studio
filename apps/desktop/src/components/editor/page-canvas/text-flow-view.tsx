@@ -147,6 +147,7 @@ export function TextFlowWithInlineContent({
   leadingManualBreak = false,
   trailingManualBreak = false,
   onManualBreakCommand,
+  onUnwrapBox,
   columnFlowBlockLayouts,
   boxFragmentSourceLayouts,
   headingNumbers = {},
@@ -197,6 +198,7 @@ export function TextFlowWithInlineContent({
   /** この面の前 / 後ろに、面の外のブロック (問題・段組み・隣のユニット) が持つ手動改ページがある。 */
   leadingManualBreak?: boolean;
   trailingManualBreak?: boolean;
+  onUnwrapBox?: (boxId: string) => void;
   onManualBreakCommand?: (selection: ManualTextPageBreakSelection) => boolean;
   columnFlowBlockLayouts?: Record<string, TextFlowColumnBlockLayout>;
   boxFragmentSourceLayouts?: Record<string, TextFlowBoxFragmentSourceLayout>;
@@ -306,6 +308,7 @@ export function TextFlowWithInlineContent({
             leadingManualBreak={leadingManualBreak && index === 0}
             trailingManualBreak={trailingManualBreak && index === lastBlocksIndex}
             onManualBreakCommand={onManualBreakCommand}
+            onUnwrapBox={onUnwrapBox}
             columnFlowBlockLayouts={whole
               ? stableColumnFlowBlockLayouts
               : pickTextFlowColumnBlockLayouts(part.blocks, columnFlowBlockLayouts)}

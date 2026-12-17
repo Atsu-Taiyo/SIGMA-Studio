@@ -4520,6 +4520,32 @@ registerBodyImplementation(
     }, renderVisualPreviewDeps, storeContext.store)),
 );
 
+registerBodyImplementation(
+  "unwrap_box",
+  {
+    fileId: z.string().min(1),
+    boxId: z.string().min(1).describe("中身を残したまま枠だけ外す boxBlock のID。ローカル教材専用。"),
+    writeMode: WriteModeSchema,
+    expectedRevision: ExpectedRevisionSchema,
+    runId: WriteRunIdSchema,
+  },
+  async ({ fileId, boxId, writeMode, expectedRevision, runId }) => withToolErrorHandling(async () => {
+    const store = storeContext.store;
+    if ((await getFileMetadata(store, fileId)).sharing) {
+      throw new Error("共有教材では枠だけを外す操作はまだできません。変更していません。");
+    }
+    return runMutationTool({
+      fileId,
+      writeMode,
+      expectedRevision,
+      runId,
+      requireExactRevision: true,
+      toolName: "organize_blocks",
+      buildOp: () => ({ operation: "unwrapBoxBlock", boxId, summary: "中身を残して枠だけ外しました。" }),
+    }, renderVisualPreviewDeps, store);
+  }),
+);
+
 registerTool(
   "update_page_layout",
   {
