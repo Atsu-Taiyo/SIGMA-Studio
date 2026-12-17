@@ -1410,9 +1410,9 @@ u:has(.math-preview) * {
   overflow: visible clip;
 }
 
-/* 長い数式は隣の段に重なるので、段の右端で切る。1px は枠の線のゆとり。 */
-.print-page-column:has(.inline-math-node) {
-  clip-path: inset(-1px -1px -1px -100vw);
+/* 長い数式は隣の段に重なるので、段の間の中ほどで切る (箱の右の影は残す)。最後の段は紙の端で切れる。 */
+.print-page-column:has(.inline-math-node):not(:last-child) {
+  clip-path: inset(-1px calc(var(--print-column-gap, 0mm) / -2) -1px -100vw);
 }
 
 /* 段に入りきらない語の折り返し。測る層と描く層で同じにする。 */

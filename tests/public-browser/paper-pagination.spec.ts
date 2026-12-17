@@ -254,19 +254,21 @@ test("the title plate on a box's top edge is whole when the box is split", async
   expect(problems).toEqual([]);
 });
 
-// 途中で折り返せない長い数式は、段の右端で切れて、隣の段の字に重ならない。数式を隠しても段の外の画素が変わらないことで確かめる。
+// 途中で折り返せない長い数式は、段の間の中ほどで切れて、隣の段の字に重ならない。数式を隠しても、段の間の中ほどから先の画素が
+// 変わらないことで確かめる (中ほどまでは、箱の右の影が切れないように切らない)。
 test("a formula wider than its column does not cover the next column", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await mountViewer(page, "paper", readMaterial("long-formula"));
   const formula = page.locator(".print-page-column .inline-math-node");
   const formulaBox = (await formula.boundingBox())!;
   const columnBox = (await page.locator(".print-page-column").first().boundingBox())!;
+  const nextColumnBox = (await page.locator(".print-page-column").nth(1).boundingBox())!;
   const neighborBox = (await page.locator(".print-page-column").nth(1).locator(".print-paragraph").boundingBox())!;
   // 切らなければ、右の段の先頭の文に届く長さと高さ。
   expect(formulaBox.x + formulaBox.width).toBeGreaterThan(neighborBox.x + 16);
   expect(formulaBox.y).toBeLessThan(neighborBox.y + neighborBox.height);
 
-  const columnEnd = Math.ceil(columnBox.x + columnBox.width) + 1;
+  const columnEnd = Math.ceil((columnBox.x + columnBox.width + nextColumnBox.x) / 2) + 1;
   const capture = (left: number, right: number) => page.screenshot({
     clip: { x: left, y: formulaBox.y - 8, width: right - left, height: formulaBox.height + 16 },
   });
