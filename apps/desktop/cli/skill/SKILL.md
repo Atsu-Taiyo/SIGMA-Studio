@@ -73,6 +73,8 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 新規作成時の先頭の空段落も 1 行分の高さがある。左右を揃えるには先頭の段落を使うか、段組みの範囲から外す。全幅の帯の下だけを 2 段にするには、帯の次から連続する本文の ID を `update_column_layout` の `scope:"blocks"`、`columnCount:2`、`blockIds` に渡す。保存後は `local read --full` で `layout.columnStartIds` が左右の先頭 ID になったか確かめる。直すときは `sigma-page-layout` を読む。問題内の `boxBlock` は `edit_problem` の `solution` にだけ置ける。解答を隠すときは通常本文に出さない。更新時は既存のブロックを ID ごと含めて `solution` 全体を渡す。
 
+図中の頂点名をそろえるときは `local math-labels a.sigma --dry-run` で `data.mathLabels.entries` を見る。既定は頂点だけ立体にする。軸・変数も斜体にする例は `--input '{"styles":{"vertex":"roman","axis":"italic","variable":"italic"}}'`。対象を限定するには `targets` に `shapeId`（立体は `annotationId` も）と、確認した `role` を指定する。`review` は未変更。同じ設定で `--dry-run --paper` → `--revision 直前の版` → 再読込し、PDF で添字・ギリシャ文字・位置を確かめる。
+
 本文の囲みは `insert_content` の `boxBlock` で作る。タイトルなしの囲みは `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
 
 和文本文を明朝、見出し・問題番号・図表の文字をゴシックに揃えるときは、`local typography a.sigma juku-print --dry-run --paper` で変更箇所と紙面を確かめる。数式と既存の書体指定は残る。適用するときだけ `local typography a.sigma juku-print --revision 123`（123 は直前の data.file.revision）を使い、もう一度プレビューを確認する。

@@ -30,13 +30,14 @@ import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
 import { localCreationTime, stampNewLocalDocument } from "./local-created-at";
 import { checkHistograms, editHistogram, hasHistograms, reconcileHistograms } from "./local-histogram";
+import { planMathLabels } from "./local-math-labels";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
   summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。紙面の preview は切れ（clip）があれば指定の出力を残して終了コード 1 を返します。その他の検査には check --paper を使います。check の issues はエラーです。warnings（通常の文字で書かれた式の候補）や check --paper の missingGlyphs（□のまま残った文字）だけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template classroom-thirds（縦・上中下）|classroom-columns（横・左右3段）] または --input-file <source.json>",
   examples: [
@@ -63,6 +64,9 @@ export const localHelp = {
     "node sigma.cjs local typography a.sigma tex-print --input '{\"roles\":[\"body\"],\"replace\":\"bundled\"}' --dry-run",
     "node sigma.cjs local check a.sigma --paper",
     "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
+    "node sigma.cjs local math-labels a.sigma --dry-run --paper",
+    "node sigma.cjs local math-labels a.sigma --input '{\"styles\":{\"vertex\":\"roman\",\"axis\":\"italic\",\"variable\":\"italic\"}}' --dry-run",
+    "node sigma.cjs local math-labels a.sigma --input-file labels.json --revision 123",
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local organize lessons mkdir 数学",
     "node sigma.cjs local organize lessons copy 教材.sigma 数学/教材.sigma --dry-run",
@@ -386,20 +390,22 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   }
   const flowWidth = flowPreviewWidth(verb, options, profile);
   const typography = verb === "typography";
-  const planOnly = typography && options["dry-run"];
+  const mathLabels = verb === "math-labels";
+  const planOnly = (typography || mathLabels) && options["dry-run"];
   if ((options.recursive && verb !== "lint") || options.scope !== undefined ||
-      rest.length || options["draft-out"] !== undefined || (!["call", "histogram"].includes(verb) && !typography && options["dry-run"]) ||
+      rest.length || options["draft-out"] !== undefined || (!["call", "histogram"].includes(verb) && !typography && !mathLabels && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
-      (!["fit", "image", "typography", "histogram"].includes(verb) && options.revision !== undefined) ||
+      (!["fit", "image", "typography", "histogram", "math-labels"].includes(verb) && options.revision !== undefined) ||
+      (mathLabels && options.input !== undefined && options["input-file"] !== undefined) ||
       ((verb === "image" || typography) && options["input-file"] !== undefined) ||
       (verb !== "create" && (options.title !== undefined || options["paper-size"] || options.template)) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && options["compare-dir"]) ||
-      (!["call", "create", "image", "typography", "histogram"].includes(verb) && options.input !== undefined) ||
-      (!["call", "create", "image", "lint", "histogram"].includes(verb) && options["input-file"] !== undefined)) return invalid();
+      (!["call", "create", "image", "typography", "histogram", "math-labels"].includes(verb) && options.input !== undefined) ||
+      (!["call", "create", "image", "lint", "histogram", "math-labels"].includes(verb) && options["input-file"] !== undefined)) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint", "typography", "histogram"].includes(verb)
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint", "typography", "histogram", "math-labels"].includes(verb)
       || Boolean(detail) !== ["call", "pdf", "image", "typography"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
@@ -426,7 +432,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     }
     if (hasUnknownFigures(candidate)) {
       figureWarning = createTranslator("ja", "error")("unsupportedFigures");
-      if (create || typography || verb === "image" || verb === "fit" || verb === "histogram" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
+      if (create || typography || mathLabels || verb === "image" || verb === "fit" || verb === "histogram" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
         return { exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError(
           "UNSUPPORTED_FIGURES", figureWarning, "この種類の図に対応した版に更新してください。",
         )) } };
@@ -459,7 +465,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       ...(lost.length ? ["この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"] : []),
     ],
   };
-  if (create || typography || verb === "fit" || verb === "image" || verb === "histogram") checkLoss();
+  if (create || typography || mathLabels || verb === "fit" || verb === "image" || verb === "histogram") checkLoss();
   if (verb !== "read" && verb !== "lint") checkHistograms(document);
   const info = metadata(file, document);
   if (verb === "lint") {
@@ -494,7 +500,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     });
     return { output: { ok: true, data } };
   }
-  if (typography || verb === "fit" || verb === "image" || verb === "histogram") {
+  if (typography || mathLabels || verb === "fit" || verb === "image" || verb === "histogram") {
     if ((!planOnly || options.revision !== undefined) && String(info.revision) !== options.revision) {
       throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
     }
@@ -502,14 +508,19 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       if (verb === "histogram" && (options.input === undefined) === (options["input-file"] === undefined)) return invalid();
       const chart = verb === "histogram" ? editHistogram(document, options.input ?? await readFile(options["input-file"]!, "utf8")
         .catch(() => { throw new AgentCliError("INVALID_INPUT", "ヒストグラムの入力ファイルを読み込めませんでした。"); })) : undefined;
+      const input = mathLabels && options["input-file"] !== undefined
+        ? await readFile(options["input-file"], "utf8").catch(() => {
+            throw new AgentCliError("INVALID_INPUT", "ラベルの設定を読み込めませんでした。", "--input-file のファイル名と読み取り権限を確認してください。");
+          }) : options.input;
       const plan = typography ? planTypography(document, detail, options.input) : undefined;
-      const next = plan?.document ?? chart?.document ?? (verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document));
+      const labels = mathLabels ? planMathLabels(document, input) : undefined;
+      const next = plan?.document ?? labels?.document ?? chart?.document ?? (verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document));
       signal.throwIfAborted();
       const checked = parseSigmaDocument(next);
       checkHistograms(checked);
       const { issues } = getWriteIssues(checked, [document]);
       if (issues.length) return issueResult(issues);
-      const report = plan ? { typography: plan.typography } : chart ? { histogram: chart.histogram } : {};
+      const report = plan ? { typography: plan.typography } : labels ? { mathLabels: labels.mathLabels } : chart ? { histogram: chart.histogram } : {};
       if (options["dry-run"] && chart) {
         // A new graph receives a real ID only on commit.
         const { mode, bars } = chart.histogram;
@@ -518,7 +529,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       const changed = metadata(file, checked).revision !== info.revision;
       if (planOnly) {
         const inspection = options.paper ? await inspectDocument(checked, profile) : undefined;
-        const data = { file: info, changed: false, wouldChange: changed, ...report, ...inspection };
+        const data = { file: info, ...(mathLabels ? { dryRun: true } : {}), changed: false, wouldChange: changed, ...report, ...inspection };
         if (inspection?.issues.length) return issueResult(inspection.issues, data);
         return { output: { ok: true, data } };
       }

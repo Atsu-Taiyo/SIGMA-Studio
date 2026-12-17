@@ -264,6 +264,47 @@ node sigma.cjs local lint lessons --recursive --input-file rules.json
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
+### 図のラベルだけを数式書体にそろえる
+
+`local math-labels` は手元の教材の本文に置いた図を調べます。まず **保存せずに** 候補を確認します。
+
+```sh
+node sigma.cjs local math-labels lesson.sigma --dry-run
+node sigma.cjs local math-labels lesson.sigma --input '{"styles":{"vertex":"roman","axis":"italic","variable":"italic"}}' --dry-run --paper
+```
+
+- `data.mathLabels.entries` は図中の文字・吹き出し、2D グラフの所有ラベル、立体の注釈・寸法の一覧です。`before`・`after` が同じでも `convertedToMath:true` なら通常の文字から編集可能な数式に変わります。`--dry-run` 中の `data.changed` は常に false、保存時に変わるかは `data.wouldChange` で分かります。
+- `styles` を省略すると頂点だけを立体（ローマン体）にします。指定した場合は、記載のない役割は変更しません。各役割に `roman`（例: `\mathrm{A}_1`）、`italic`（例: `x`）、`keep` が使えます。英字1文字と簡単な添字・プライムだけを扱い、添字には書体をかけません。
+- 2D の点・原点の大文字は `vertex`、軸名は `axis`、変数指定の数式と小文字の寸法は `variable` と判断します。平面図の単独の文字や立体の自由な注釈など、役割が分からないものは `status:"review"`、`reason:"ambiguous"` として残します。
+- `targets` があればその一覧**だけ**が対象です。2D はグラフ本体の `ownerId` ではなく文字の `shapeId`、立体は本体の `shapeId` と `annotationId` を使います。役割を確認したものには `role` を足せます。重複・不明な ID、空の一覧では保存しません。別途 `update_graph` でグラフを編集すると所有ラベルの ID が変わる場合があるため、一覧を取り直してください。
+
+例えば次を `labels.json` に保存し、ID を実際の一覧から置き換えます。
+
+```json
+{
+  "styles": {"vertex":"roman","axis":"italic","variable":"italic"},
+  "targets": [
+    {"shapeId":"triangle-a","role":"vertex"},
+    {"shapeId":"x-axis-label"},
+    {"shapeId":"solid","annotationId":"top","role":"vertex"},
+    {"shapeId":"solid","annotationId":"height","role":"variable"}
+  ]
+}
+```
+
+```sh
+node sigma.cjs local math-labels lesson.sigma --input-file labels.json --dry-run --paper
+# 123 は上の data.file.revision。設定を変えずに適用します。
+node sigma.cjs local math-labels lesson.sigma --input-file labels.json --revision 123
+node sigma.cjs local read lesson.sigma --full
+node sigma.cjs local preview lesson.sigma --output-profile student --pdf student.pdf --png-dir student
+node sigma.cjs local preview lesson.sigma --output-profile teacher --pdf teacher.pdf --png-dir teacher
+```
+
+`review` は変更しなかった箇所です。ギリシャ文字・特殊記号（`unsupported-symbol`）、和文・座標・式、リンクや複雑な装飾、ロック・非表示の箇所、数式を表示できない図形の文字（`plain-only`）には書体を強制しません。画像の中身は編集しません。`generatedAxes` はアプリが自動表示する x・y・z 軸名を持つ立体の ID です。軸名自体は編集できません。
+
+`--paper` は変更案を SIGMA の印刷面で検査します。図の中の重なりや書体の違いまでは保証しません。保存後は両方の PDF とページ画像で、特に添字・ギリシャ文字の欠け、点や線との重なり、位置ずれを確認してください。
+
 ### 実験器具とひな形
 
 「挿入」→「実験装置」と同じ一覧から器具やひな形を名前で挿入します。中和滴定、水の電気分解、ダニエル電池、蒸留、気体の発生と水上置換の5つのひな形があります。単体の器具も `name` に「ビーカー」などを指定して挿入できます。
