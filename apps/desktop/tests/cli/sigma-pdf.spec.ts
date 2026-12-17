@@ -474,6 +474,67 @@ test("an answer book prints literal short answers like ordinary text and formula
   expect(student.contents).not.toMatch(/25|増加|walk|49/u);
 });
 
+test("local check --paper locates a stranded heading in B5 page columns, not just layout sections", async () => {
+  const file = path.join(directory, "b5-columns.sigma");
+  const doc = b5FullWidthProblemMaterial();
+  doc.pageLayout!.flow = { type: "columns", columnCount: 2, columnGapMm: 8 };
+  const heading = { type: "heading" as const, level: 2 as const, id: "stranded", children: [text("解法")] };
+  const body = paragraph("next", [text("右段・最初に微分する。")]);
+  doc.content = [
+    ...Array.from({ length: 24 }, (_, index) => paragraph(`q${index}`, [text(`左段・問題 ${index + 1}　増減を調べよ。`)])),
+    heading, { ...body, pagination: { break: true } },
+  ];
+  const before = JSON.stringify(doc);
+  writeFileSync(file, before);
+  const args = ["local", "check", file, "--paper"];
+  const failed = await runCli(args, env);
+  expect(failed, JSON.stringify(failed.output)).toMatchObject({
+    exitCode: 1, output: { ok: false, error: { code: "DOCUMENT_INVALID", nextAction: expect.stringContaining("見出しの前") }, data: {
+      pageCount: 1, issues: [{ code: "orphan-heading", id: "stranded", page: 1, column: 1 }],
+    } },
+  });
+  expect(readFileSync(file, "utf8")).toBe(before);
+
+  // Move the break before the heading so the same body follows in the same column.
+  doc.content.splice(-2, 2, { ...heading, pagination: { break: true } }, body);
+  writeFileSync(file, JSON.stringify(doc));
+  const repaired = await runCli(args, env);
+  expect(repaired, JSON.stringify(repaired.output)).toMatchObject({
+    exitCode: 0, output: { ok: true, data: { pageCount: 1, issues: [] } },
+  });
+});
+
+test("local check --paper accepts automatic column breaks within one B5 text run", async () => {
+  const file = path.join(directory, "automatic.sigma");
+  const doc = b5FullWidthProblemMaterial();
+  doc.pageLayout!.flow = { type: "columns", columnCount: 2, columnGapMm: 8 };
+  doc.content = Array.from({ length: 40 }, (_, i) => paragraph(`run_${i + 1}`, [text(`問${i + 1}`)]));
+  writeFileSync(file, JSON.stringify(doc));
+  const check = await runCli(["local", "check", file, "--paper"], env);
+  expect(check, JSON.stringify(check.output)).toMatchObject({
+    exitCode: 0, output: { ok: true, data: { pageCount: 1, issues: [] } },
+  });
+
+  // Check the measured geometry too: simply ignoring overflow, losing the
+  // second column or moving the text onto another page must not pass.
+  server.access = "write";
+  const fileId = server.share(doc);
+  const draft = await saveDraft(fileId, "automatic", "確認");
+  const preview = await runCli(["--profile", path.join(directory, "profile"), "preview", draft, "--inspect"], env);
+  expect(preview.exitCode, JSON.stringify(preview.output)).toBe(0);
+  const { inspection } = preview.output as unknown as { inspection: PrintInspection };
+  const first = inspection.blocks.find(block => block.id === "run_1");
+  const last = inspection.blocks.find(block => block.id === "run_40");
+  expect(first).toMatchObject({ page: 1, column: { index: 1 } });
+  expect(last).toMatchObject({ page: 1, column: { index: 2 } });
+  // B5 body: (182 - 15 - 15 - 8) / 2 = 72 mm per lane; lane 2 begins at 95 mm.
+  expect(last!.column!.width).toBeCloseTo(72 * 96 / 25.4, 0);
+  expect(last!.rect.x).toBeGreaterThanOrEqual(95 * 96 / 25.4 - 1);
+  expect(last!.rect.x + last!.rect.width).toBeLessThanOrEqual(167 * 96 / 25.4 + 1);
+  expect(inspection.issues).toEqual([]);
+  expect(server.approveRequests).toBe(0);
+});
+
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {
   const file = path.join(directory, "font.sigma");
   const output = path.join(directory, "font.pdf");

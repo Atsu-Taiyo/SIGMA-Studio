@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
 import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64 } from "../model/protocol";
@@ -133,5 +133,103 @@ describe("Web connection to the existing shared-document protocol", () => {
     const recovered = new SharedDocument(fromBase64(saved.state));
     expect(recovered.project()).toMatchObject({ metadata: { title: "Pending when closing" } });
     recovered.destroy(); draft.destroy(); remote.server.destroy();
+  });
+});
+
+// The browser can finish /sync before its socket has joined the room. No edit or
+// tab switch should be needed to see a change accepted in that gap.
+describe("Web socket catch-up", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  function delayedConnection() {
+    const sockets: DelayedSocket[] = [];
+    class DelayedSocket {
+      onopen?: () => void;
+      onerror?: () => void;
+      onclose?: (event: { code: number }) => void;
+      close() {}
+      constructor() { sockets.push(this); }
+    }
+    vi.stubGlobal("location", { origin: "https://sigma.example.test" });
+    vi.stubGlobal("WebSocket", DelayedSocket);
+    return sockets;
+  }
+
+  it.each(["before response", "after response", "hide and return"])("catches the peer edit: %s", async timing => {
+    const sockets = delayedConnection();
+    const remote = fixture(), journal = store();
+    const cut = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let syncs = 0;
+    const client = new BrowserSharedClient({ actorId: "alice" }, journal, async <T>(route: string, body?: unknown) => {
+      const response = await remote.request<T>(route, body);
+      if (route.endsWith("/sync") && ++syncs === 1) { cut.resolve(); await resume.promise; }
+      return response;
+    });
+    const info = await client.open(id), file = info.binding.localFileId;
+    const renderer = new RendererDocumentSession(info, client.bridge);
+    const unsubscribe = client.bridge.onEvent(event => renderer.receive(event));
+    try {
+      client.visible(file);
+      await cut.promise;
+      const before = remote.server.project(), next = structuredClone(before);
+      (next.metadata as ObjectValue).title = "Peer edit during handshake";
+      remote.server.change(before, next);
+      if (timing === "hide and return") {
+        client.visible(null);
+        client.visible(file);
+        await vi.waitFor(() => expect(sockets).toHaveLength(2));
+      }
+      if (timing !== "after response") sockets.at(-1)!.onopen?.();
+      resume.resolve();
+      await vi.waitFor(() => expect(info.status).toBe("saved"));
+      if (timing === "after response") sockets[0].onopen?.();
+      await vi.waitFor(() => expect(renderer.project().metadata.title).toBe("Peer edit during handshake"));
+      if (timing === "hide and return") {
+        // A late event from the discarded socket must not sync or mark the new one offline.
+        await sockets[0].onopen?.();
+        sockets[0].onerror?.();
+        expect(info.status).toBe("saved");
+      }
+      expect(syncs).toBe(2);
+      expect(sockets).toHaveLength(timing === "hide and return" ? 2 : 1);
+      const saved = new SharedDocument(fromBase64(journal.records.get(`alice/${id}`)!.state));
+      try { expect(saved.title()).toBe("Peer edit during handshake"); }
+      finally { saved.destroy(); }
+    } finally {
+      resume.resolve(); unsubscribe(); renderer.destroy(); await client.close(); remote.server.destroy();
+    }
+  });
+
+  it.each([1, 2])("does not make a restored epoch writable when sync #%i returns late", async hold => {
+    const sockets = delayedConnection();
+    const remote = fixture(), journal = store();
+    const cut = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let syncs = 0;
+    const client = new BrowserSharedClient({ actorId: "alice" }, journal, async <T>(route: string, body?: unknown) => {
+      const response = await remote.request<T>(route, body);
+      if (route.endsWith("/sync") && ++syncs === hold) { cut.resolve(); await resume.promise; }
+      return response;
+    });
+    const info = await client.open(id), file = info.binding.localFileId;
+    const renderer = new RendererDocumentSession(info, client.bridge);
+    const unsubscribe = client.bridge.onEvent(event => renderer.receive(event));
+    try {
+      client.visible(file);
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      if (hold === 2) sockets[0].onopen?.();
+      await cut.promise;
+      sockets[0].onclose?.({ code: 4409 });
+      expect(renderer.writable).toBe(false);
+      resume.resolve();
+      await expect(client.flush(file, true)).rejects.toThrow("EPOCH_CHANGED");
+      expect(info.status).toBe("epoch-error");
+      expect(renderer.writable).toBe(false);
+      expect(syncs).toBe(hold);
+      await client.release(file);
+      const reopened = await client.open(id);
+      expect(reopened).not.toBe(info);
+      expect(reopened.status).toBe("saved");
+    } finally {
+      resume.resolve(); unsubscribe(); renderer.destroy(); await client.close(); remote.server.destroy();
+    }
   });
 });

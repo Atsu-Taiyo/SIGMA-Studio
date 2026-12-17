@@ -1,6 +1,6 @@
 import { DEFAULT_DOCUMENT_TITLE } from "@/lib/document-title";
 import type {
-  LibraryFileRow as LocalFileRecord,
+  LibraryFileRow,
   LibraryFolderRow as LocalFolderRecord,
   LibraryRecord,
   LibraryWorkspaceRow as LocalWorkspaceRecord,
@@ -12,8 +12,14 @@ import {
 } from "@/lib/library-schema";
 import { isValidDocumentFileId } from "./document-file-id";
 
+/** 本文の版と一緒に確定するローカル専用の照合値。旧版の行では未記録。 */
+export type LocalFileRecord = LibraryFileRow & { bodySha256?: string };
+
 /** 台帳の解釈と修復報告だけを担う。読み書き・バックアップ・ログはストアが所有する。 */
-export type LocalLibraryRecord = Omit<LibraryRecord, "version"> & { version: typeof LIBRARY_VERSION };
+export type LocalLibraryRecord = Omit<LibraryRecord, "version" | "files"> & {
+  version: typeof LIBRARY_VERSION;
+  files: LocalFileRecord[];
+};
 
 export function createEmptyLibrary(): LocalLibraryRecord {
   return {

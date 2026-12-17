@@ -100,10 +100,23 @@ describe("external document reconciliation", () => {
     await h.reconciler.reconcile(file.fileId, h.onChange);
     expect(h.persisted.get(file.fileId)).toEqual({
       ...file, docId: h.document.docId, title: "External title",
+      bodySha256: h.ports.writeIdentity.digest(h.raw),
       revision: Math.max(0, revision) + 1, updatedAt: h.document.updatedAt,
     });
     expect(h.order).toEqual(["lock", "find:file_a", "read", "replace", "write", "event:changed", "unlock"]);
     expect(h.events).toEqual([{ type: "document", fileId: file.fileId, change: "changed", timestamp: NOW }]);
+  });
+
+  it("notifies about an already published body without writing a new revision for each repeated event", async () => {
+    const h = harness();
+    await h.reconciler.reconcile(h.file.fileId, h.onChange);
+    expect(h.persisted.get(h.file.fileId)?.revision).toBe(8);
+    h.events.length = 0;
+    await h.reconciler.reconcile(h.file.fileId, h.onChange);
+    await h.reconciler.reconcile(h.file.fileId, h.onChange);
+    expect(h.write).toHaveBeenCalledOnce();
+    expect(h.persisted.get(h.file.fileId)?.revision).toBe(8);
+    expect(h.events).toContainEqual({ type: "document", fileId: h.file.fileId, change: "changed", timestamp: NOW });
   });
 
   it.each([
@@ -116,7 +129,7 @@ describe("external document reconciliation", () => {
     const h = harness();
     const file = { ...h.file, createdAt: Number.isFinite(age) ? new Date(NOW - age).toISOString() : "invalid" };
     h.rows.set(file.fileId, file);
-    h.ports.readDocument.mockRejectedValueOnce(new Error("unavailable body"));
+    h.ports.readDocument.mockRejectedValueOnce(Object.assign(new Error("missing body"), { code: "ENOENT" }));
     await h.reconciler.reconcile(file.fileId, h.onChange);
     expect(h.events).toEqual([{ type: "document", fileId: file.fileId, change, timestamp: NOW }]);
     expect(h.write).toHaveBeenCalledTimes(written ? 1 : 0);
@@ -126,6 +139,18 @@ describe("external document reconciliation", () => {
     expect(h.order).toEqual(written
       ? ["lock", "find:file_a", "log:file-soft-deleted-by-reconcile", "replace", "write", "event:deleted", "unlock"]
       : ["lock", "find:file_a", "log:file-body-missing", "event:changed", "unlock"]);
+  });
+
+  it.each(["EBUSY", "EIO", "EACCES", "EPERM", undefined])("does not infer deletion from read error %s", async (code) => {
+    const h = harness();
+    h.ports.readDocument.mockRejectedValueOnce(Object.assign(new Error("unreadable document path"), { code }));
+    await h.reconciler.reconcile(h.file.fileId, h.onChange);
+    expect(h.rows.get(h.file.fileId)).toBe(h.file);
+    expect(h.write).not.toHaveBeenCalled();
+    expect(h.ports.log).toHaveBeenCalledWith("file-body-unreadable-by-reconcile", {
+      fileId: h.file.fileId, reason: code ?? "UNKNOWN",
+    });
+    expect(h.events).toEqual([{ type: "document", fileId: h.file.fileId, change: "changed", timestamp: NOW }]);
   });
 
   it.each(["json", "schema"])("reports an unreadable external %s edit without changing ledger rows or saving a backup", async (kind) => {

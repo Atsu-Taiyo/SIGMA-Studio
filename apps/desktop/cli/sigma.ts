@@ -43,7 +43,7 @@ import {
 } from "./preflight";
 import { describeFailure } from "./server-failure";
 import { SharedLibrary } from "./shared-library";
-import { searchShared } from "./shared-search";
+import { listSharedFolder, searchShared } from "./shared-search";
 import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
 
@@ -67,7 +67,7 @@ const commands = [
   "login < token-from-stdin",
   "check-server",
   "status",
-  "list [--workspace <id>]",
+  "list [--workspace <id>] [--folder <id> [--recursive]]",
   "search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all|problems] [--limit <n>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]",
   "read <fileId> [--full]",
   "tools [name]",
@@ -176,9 +176,9 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     examples: ["node sigma.cjs status"],
   },
   list: {
-    usage: "node sigma.cjs list [--workspace <id>]",
-    summary: "トークンの共有範囲にあるワークスペース・フォルダ・教材を一覧します。",
-    examples: ["node sigma.cjs list"],
+    usage: "node sigma.cjs list [--workspace <id>] [--folder <id> [--recursive]]",
+    summary: "トークンの共有範囲にあるワークスペース・フォルダ・教材を一覧します。--folder で直下の教材、--recursive を足すと配下の教材も表示します。",
+    examples: ["node sigma.cjs list", "node sigma.cjs list --folder <folderId> --recursive"],
   },
   search: {
     usage: "node sigma.cjs search <query> [--workspace <id>] [--folder <folderId>] [--recursive] [--scope all|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]",
@@ -410,6 +410,9 @@ const SEARCH_OPTION_NAMES = new Set([
   "help", "version", "profile", "state-dir", "workspace", "folder", "recursive",
   "scope", "limit", "cursor", "exclude-file-id", "progress",
 ]);
+const LIST_FOLDER_OPTION_NAMES = new Set([
+  "help", "version", "profile", "state-dir", "workspace", "folder", "recursive",
+]);
 const SEARCH_PAGING_OPTION_NAMES = ["folder", "limit", "cursor", "exclude-file-id", "progress"] as const;
 const LOCAL_SEARCH_OPTION_NAMES = ["recursive", "scope"] as const;
 const CATALOG_ONLY_OPTION_NAMES = ["name", "organization", "plan"] as const;
@@ -450,12 +453,15 @@ export function isMcpCommand(argv: readonly string[]): boolean {
 export async function runSigma(argv: string[], setOutputRedactor?: (redact: AgentSecretRedactor) => void): Promise<CliResult | undefined> {
   let values: ReturnType<typeof parseArgs<{ options: typeof SIGMA_CLI_OPTIONS; allowPositionals: true }>>["values"];
   let positionals: string[];
+  let optionNames: string[];
   try {
     const parsed = parseArgs({
       args: argv[0] === "--" ? argv.slice(1) : argv,
       allowPositionals: true,
       options: SIGMA_CLI_OPTIONS,
+      tokens: true,
     });
+    optionNames = parsed.tokens.flatMap((token) => token.kind === "option" ? [token.name] : []);
     values = parsed.values;
     positionals = parsed.positionals;
   } catch (error) {
@@ -476,6 +482,25 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   if (values.version) return ok({ version });
   if (command === "help") return helpResponse(version, argument);
   if (values.help || !command) return helpResponse(version, command);
+
+  const folderList = command === "list" && (values.folder !== undefined || values.recursive === true);
+  if (folderList) {
+    const invalidList = (message: string) => failed("INVALID_INPUT", message, {
+      nextAction: "`node sigma.cjs help list` で実行例とオプションを確認してください。",
+    });
+    if (positionals.length !== 1) return invalidList(`使い方: ${COMMAND_HELP.list.usage}`);
+    const seen = new Set<string>();
+    for (const name of optionNames) {
+      if (!LIST_FOLDER_OPTION_NAMES.has(name)) return invalidList(`list では --${name} を使えません。`);
+      if (seen.has(name)) return invalidList(`--${name} は一度だけ指定してください。`);
+      seen.add(name);
+    }
+    if (values.folder === undefined) return invalidList("--recursive は --folder と一緒に指定してください。");
+    if (!values.folder.trim()) return invalidList("--folder にフォルダ ID を指定してください。");
+    if (values.workspace !== undefined && !values.workspace.trim()) {
+      return invalidList("--workspace にワークスペース ID を指定してください。");
+    }
+  }
 
   if (values.inspect !== undefined && command !== "preview" && command !== "call") {
     return failed("INVALID_INPUT", "--inspect は preview または call でのみ使えます。");
@@ -516,7 +541,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         nextAction: "`node sigma.cjs help search` で利用できるオプションを確認してください。",
       });
     }
-  } else if (command !== "local") {
+  } else if (command !== "local" && !folderList) {
     for (const name of [...SEARCH_PAGING_OPTION_NAMES, ...LOCAL_SEARCH_OPTION_NAMES]) {
       if (values[name] !== undefined) {
         return failed("INVALID_INPUT", `--${name} は search でのみ使えます。`, {
@@ -770,6 +795,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       });
     }
     return ok({ data: result });
+  }
+  if (folderList && values.folder !== undefined) {
+    try {
+      const overview = await listSharedFolder(library, values.folder, values.workspace, values.recursive === true);
+      return ok({ data: { overview: { state: "ready", overview } } });
+    } catch (error) {
+      return { exitCode: 1, output: { ok: false, error: describeFailure(error) } };
+    }
   }
   if (command === "search") {
     if (!argument) return usage(COMMAND_HELP.search.usage, "search");

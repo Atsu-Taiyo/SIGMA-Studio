@@ -51,7 +51,8 @@ Act
   press --key <key> [<locator>]     e.g. Enter, ControlOrMeta+C, Shift+ArrowLeft
   type --text <text>                real key events into the focused element
   wait <locator> [--state visible|hidden|attached|detached] [--timeout <ms>]
-  assert <locator> [--visible|--hidden|--text <t>|--count <n>|--attr <name=value>]
+  assert <locator> --visible|--hidden|--text <t>|--count <n>|--attr <name=value>
+    With another locator, --text is literal content expected inside it. By itself it locates text (visible by default).
   dialog --save <path> | --open <path>[,<path>...] | --cancel | --reset | --calls  [--focus-return]
   eval --js <expression>            renderer (read state; do not use it to perform the user's action)
   main --js <expression>            Electron main process; receives \`electron\`
@@ -75,13 +76,21 @@ const BOOLEAN_FLAGS = new Set([
 ]);
 const REPEATABLE = new Set(["open", "arg"]);
 
-function parseArgs(argv) {
+const ASSERT_OPTIONS = new Set([
+  "run", "json", "timeout", "role", "name", "testid", "label", "placeholder", "text", "selector",
+  "exact", "nth", "within", "visible", "hidden", "attr", "count",
+]);
+
+function parseArgs(argv, command) {
   const positional = [];
   const options = {};
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (!token.startsWith("--")) { positional.push(token); continue; }
     const key = token.slice(2);
+    if (command === "assert" && (!ASSERT_OPTIONS.has(key) || Object.hasOwn(options, key))) {
+      throw new Error("assert needs known, non-repeated options: " + token);
+    }
     const value = BOOLEAN_FLAGS.has(key) ? true : argv[++index];
     if (value === undefined) throw new Error(`--${key} needs a value`);
     if (REPEATABLE.has(key)) (options[key] ??= []).push(value);
@@ -721,7 +730,7 @@ async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "__driver") return runDriver(rest[0], JSON.parse(rest[1]));
   if (!command || command === "help" || command === "--help") { console.log(HELP); return; }
-  const { positional, options } = parseArgs(rest);
+  const { positional, options } = parseArgs(rest, command);
   const paths = runPaths(options.run ?? process.env.SIGMA_VERIFY_RUN ?? "default");
   const locator = locatorPayload(options);
   const summary = `${command} ${rest.join(" ")}`.trim();
@@ -784,9 +793,26 @@ async function main() {
       break;
     case "wait": result = await call(paths, "wait", { locator, state: options.state ?? "visible", timeout: Number(options.timeout ?? 30_000) }); break;
     case "assert": {
+      // --text has two uses. Never let the expected content replace the actual target
+      // (e.g. a tab with that text could satisfy an assertion about an empty editor).
+      if (positional.length || (options.name !== undefined && !options.role) || options.within?.trim() === "") {
+        throw new Error("assert needs a valid locator: --name requires --role, --within requires a selector, no positional arguments");
+      }
+      if (options.timeout !== undefined && (!Number.isSafeInteger(Number(options.timeout)) || Number(options.timeout) <= 0)) {
+        throw new Error("assert needs a positive --timeout");
+      }
+      const targets = ["role", "testid", "label", "placeholder", "selector"].filter((key) => locator[key] !== undefined);
+      if (targets.length > 1 || targets.some((key) => !locator[key].trim())) throw new Error("assert needs one non-empty locator");
+      const text = targets.length ? options.text : undefined;
+      if (targets.length) delete locator.text;
+      if (options.text !== undefined && !options.text.trim()) throw new Error("assert needs non-empty --text");
+      if (options.attr !== undefined && options.attr.indexOf("=") < 1) throw new Error("assert needs --attr name=value");
+      if (options.count !== undefined && !/^\d+$/.test(options.count)) throw new Error("assert needs a non-negative --count");
+      if (options.visible && options.hidden) throw new Error("assert needs either --visible or --hidden, not both");
+      const implicit = !options.visible && !options.hidden && text === undefined && options.count === undefined && !options.attr;
+      if (implicit && !locator.text) throw new Error("assert needs --visible, --hidden, --text, --count or --attr");
       result = await call(paths, "assert", {
-        locator,
-        visible: Boolean(options.visible), hidden: Boolean(options.hidden), text: options.text,
+        locator, text, visible: Boolean(options.visible || implicit), hidden: Boolean(options.hidden),
         count: options.count === undefined ? undefined : Number(options.count), attr: options.attr, timeout: Number(options.timeout ?? 15_000),
       });
       break;
