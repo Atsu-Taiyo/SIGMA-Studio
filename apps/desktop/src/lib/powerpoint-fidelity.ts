@@ -624,7 +624,6 @@ export function importedShapeBox(shape: OverlayShape): Box {
     case "image":
     case "tableShape":
     case "chartShape":
-    case "apparatusShape":
     case "chemicalStructureShape":
     case "graph2dShape":
     case "graph3dShape":

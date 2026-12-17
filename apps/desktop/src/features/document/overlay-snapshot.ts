@@ -36,7 +36,6 @@ const SHAPE_PROP_KEYS: Record<OverlayShape["type"], readonly string[]> = {
   callout: ["w", "h", "radius", "tail", "blocks", "color", "fontSize", "size", "dash", "strokeWidth"],
   graph2dShape: ["boundsMode", "w", "h", "spec", "preserveSpecSize", "axisLabelTextShapeIds", "pointLabelTextShapeIdsByPointId", "annotationTextShapeIdsByAnnotationId", "labelTextShapeIds", "labelTextShapeIdsByCurveId"],
   graph3dShape: ["w", "h", "spec", "previewAssetId", "previewSourceHash"],
-  apparatusShape: ["w", "h", "spec"],
   chemicalStructureShape: ["w", "h", "spec"],
   tableShape: ["w", "h", "table"],
   chartShape: ["w", "h", "spec", "sourceTableShapeId", "dataSnapshot"],

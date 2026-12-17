@@ -472,7 +472,6 @@ export const shape = {
     graph3dPlain: "3D figure",
     tablePlain: "Table",
     chartPlain: "Data chart",
-    apparatus: "Experiment apparatus",
     chemicalStructure: "Chemical structure",
     generic: "Shape",
     rectangle: "Rectangle",

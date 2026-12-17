@@ -3,7 +3,6 @@ import { normalizeLineHeight } from "./application/line-height";
 import { isTikzImageSource } from "./tikz";
 import { isGraphFillPattern } from "./graph-fill-style";
 import { isGraph3DSpec } from "./graph3d-validation";
-import { isApparatusSpec } from "./apparatus-validation";
 import { isChemicalStructureSpec } from "./chemical-structure-validation";
 import { OVERLAY_ARROWHEADS } from "./overlay-model";
 import type { InlineNode } from "./model";
@@ -253,9 +252,6 @@ export function isOverlayShape(value: unknown): value is OverlayShape {
         isGraph3DSpec(value.props.spec) &&
         (value.props.previewAssetId === undefined || typeof value.props.previewAssetId === "string") &&
         (value.props.previewSourceHash === undefined || typeof value.props.previewSourceHash === "string");
-    case "apparatusShape":
-      return hasBox(value.props) && value.props.w > 0 && value.props.h > 0 &&
-        isApparatusSpec(value.props.spec);
     case "chemicalStructureShape":
       return hasBox(value.props) && value.props.w > 0 && value.props.h > 0 &&
         isChemicalStructureSpec(value.props.spec);

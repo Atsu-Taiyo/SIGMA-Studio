@@ -12,8 +12,6 @@ import { SharedDocument as SharedDocument0547 } from "../../../../tests/fixtures
 import type { CollaborationBridge } from "../model/bridge";
 import { fitPresenceStateToWireBudget, RendererDocumentSession } from "./session";
 import { MAX_PRESENCE_MESSAGE_BYTES } from "../model/presence";
-import { apparatusFixture } from "../../../../tests/helpers/apparatus";
-import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { methanol } from "../../../../tests/helpers/chemistry";
 
 const sessions: RendererDocumentSession[] = [];
@@ -37,10 +35,6 @@ it.each(["body", "header", "footer"])("synchronizes a pasted chemical structure 
   const after = structuredClone(before);
   const layout = after.pageLayout!;
   const target = region === "body" ? layout : region === "header" ? layout.header! : layout.footer!;
-  target.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [apparatusFixture] } };
-  expect(() => session.change(before, after)).toThrow(DocumentChangeRefused);
-  expect(session.project()).toEqual(before);
-  expect(update).not.toHaveBeenCalled();
   target.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [methanol] } };
   try {
     session.change(before, after);

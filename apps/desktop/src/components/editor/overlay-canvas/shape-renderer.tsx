@@ -8,7 +8,6 @@ import type {
 import { OverlayTextBlocksView } from "@/components/editor/text-flow/OverlayTextBlocksView";
 import { getTextBoxDecoration, overlayTextScale } from "@/features/rendering/core";
 import {
-  ApparatusView,
   ChemicalStructureView,
   Graph2DPreview,
   OverlayChartStaticView,
@@ -883,9 +882,6 @@ export function ShapeBody({
     return <OverlayChartShapeBody shape={shape} sourceTable={chartSourceTable ?? null} />;
   }
 
-  if (shape.type === "apparatusShape") {
-    return <ApparatusView spec={shape.props.spec} width={shape.props.w} height={shape.props.h} />;
-  }
   if (shape.type === "chemicalStructureShape") {
     return <ChemicalStructureView spec={shape.props.spec} width={shape.props.w} height={shape.props.h} />;
   }

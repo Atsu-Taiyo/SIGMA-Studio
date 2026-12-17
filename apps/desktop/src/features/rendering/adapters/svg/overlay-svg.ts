@@ -56,7 +56,6 @@ import {
   getGraph3DAxisColors,
   normalizeOverlaySnapshot,
   resolveChartData,
-  type ApparatusSpec,
   type ChemicalStructureSpec,
   type OverlayArrowhead,
   type OverlayAsset,
@@ -141,7 +140,6 @@ export interface OverlaySvgRenderers {
    * satisfy.
    */
   renderChartSvg: (data: SigmaChartData, spec: SigmaChartSpec, width: number, height: number) => string;
-  renderApparatusSvg: (spec: ApparatusSpec, width: number, height: number, svgId: string) => string;
   renderChemicalStructureSvg: (spec: ChemicalStructureSpec, width: number, height: number) => string;
 }
 
@@ -490,11 +488,6 @@ function shapeToSvg(
     return withShapeOpacity(shape, svg);
   }
 
-  if (shape.type === "apparatusShape") {
-    const { spec, w, h } = shape.props;
-    svg = `<g transform="translate(${shape.x} ${shape.y})">${renderers.renderApparatusSvg(spec, w, h, svgId)}</g>`;
-    return withShapeOpacity(shape, withShapeRotation(shape, svg));
-  }
   if (shape.type === "chemicalStructureShape") {
     const { spec, w, h } = shape.props;
     svg = `<g transform="translate(${shape.x} ${shape.y})">${renderers.renderChemicalStructureSvg(spec, w, h)}</g>`;

@@ -848,7 +848,6 @@ function getMaterialShapeLabel(shape: OverlayShape, tShape: Translate<"shape">):
   if (shape.type === "graph3dShape") return tShape("shapeKind.graph3dPlain");
   if (shape.type === "tableShape") return tShape("shapeKind.tablePlain");
   if (shape.type === "chartShape") return tShape("shapeKind.chartPlain");
-  if (shape.type === "apparatusShape") return tShape("shapeKind.apparatus");
   if (shape.type === "chemicalStructureShape") return tShape("shapeKind.chemicalStructure");
   if (shape.type === "group") return shape.props.name || tShape("shapeKind.group");
   return tShape("shapeKind.generic");

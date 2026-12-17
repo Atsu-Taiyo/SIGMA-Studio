@@ -1928,8 +1928,6 @@ function describeOverlayShape(shape: OverlayShape, t: Translate<"shape">): strin
     }
     case "graph3dShape":
       return `3D教材 (${shape.props.spec.objects.length}オブジェクト)`;
-    case "apparatusShape":
-      return t("shapeKind.apparatus");
     case "chemicalStructureShape":
       return t("shapeKind.chemicalStructure");
     case "chartShape": {

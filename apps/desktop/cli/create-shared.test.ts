@@ -11,7 +11,6 @@ import { describeFailure } from "./server-failure";
 import { createShared } from "./create-shared";
 import { runSigma } from "./sigma";
 import { readSkill } from "./skill";
-import { apparatusFixture } from "../tests/helpers/apparatus";
 import { methanol } from "../tests/helpers/chemistry";
 
 const owner: AgentIdentity = { access: "write", tokenId: randomUUID(), userId: randomUUID(), label: "test",
@@ -45,14 +44,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   await rm(directory, { force: true, recursive: true });
-});
-
-it("refuses apparatus before reserving a shared material", async () => {
-  const document = createBlankDocument();
-  document.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes: [apparatusFixture], assets: {} } };
-  await expect(createShared(new AgentClient(token), owner, directory, "document", { title: "化学", document }))
-    .rejects.toMatchObject({ code: "APPARATUS_SHARING_UNSUPPORTED" });
-  expect(routes).toEqual([]);
 });
 
 it("sends chemical structures when initializing a shared material", async () => {

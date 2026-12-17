@@ -7,7 +7,6 @@ import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { shell } from "electron";
 import { randomUUID } from "node:crypto";
 import type { SigmaDocument } from "@/features/document";
-import { assertShareableFigures } from "@/features/collaboration/model/unsupported-figures";
 import type { CatalogDelta, CatalogNode, CatalogNodeId, HierarchyShareOperation, ServerCollaborationCapabilities, SharedTargetRef } from "@/features/collaboration/model/catalog";
 import type { AgentTokenTarget } from "@/features/collaboration/model/agent-tokens";
 import type { MemberRole } from "@/features/collaboration/model/protocol";
@@ -1097,7 +1096,6 @@ export class DesktopSharedCatalog {
   }
 
   private async createNode(cache: CatalogCache, parent: CatalogNode, kind: "folder" | "document", name: string, document?: SigmaDocument, duplicateOf?: CatalogNodeId): Promise<PendingCatalogCreate> {
-    if (document) assertShareableFigures(document);
     // mutate() refreshed authority after the caller captured its parent.
     const currentParent = cache.data.nodes[parent.id];
     if (!currentParent || currentParent.state !== "active") throw new Error("TARGET_UNAVAILABLE");
