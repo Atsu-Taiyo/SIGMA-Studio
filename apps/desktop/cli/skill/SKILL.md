@@ -64,7 +64,7 @@ node sigma.cjs local organize lessons move units/関数.sigma archive/関数.sig
 node sigma.cjs local organize lessons delete units --dry-run
 ```
 
-1. 新規は `local create a.sigma --title 教材名`。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
+1. 新規は `local create a.sigma --title 教材名`。用紙は `--paper-size B5`（A3・A4・A5・B4・B5 または幅x高さ mm）。上中下の3枠は `--template classroom-thirds`（A4縦）、左右3段は `--template classroom-columns`（B4横）。各問題の見出しは lead、本文は prompt。1枚の指定なら出力後の data.pageCount も確かめる。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
 2. `local read a.sigma --full`（入力の runs は保存後に children になる）と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。本文を足すときは `insert_content` に `"content":{"format":"blocks","blocks":[…]}` を渡す。
 3. `local call a.sigma insert_content --input-file input.json --dry-run` で変更を確かめ、反映するときだけ --dry-run を外す。削除には利用者の許可と --yes が必要。競合時は再読込して編集内容から見直す。`DOCUMENT_UNSUPPORTED` で止まったら、先に新しい `sigma.cjs` に替える。それでも止まるときだけ、`error.details.problems` に並ぶ項目（全件）がすべて無くなってよいか利用者に確かめ、`--allow-loss` を付ける。
 4. 画像は `local image a.sigma photo.png --revision 123 --input '{"targetId":"段落ID","w":160}'` を使う。

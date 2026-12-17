@@ -104,6 +104,35 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 配布版で `insert_graph3d` と `update_graph3d` を保存するときは、紙面用の静止画を作るために Chromium が必要です。`--dry-run` では静止画を作りません。薄い部分に穴があく、何も写らない部分があるなど、教材のとおりの静止画にならない図は、静止画を付けずに保存し、理由をすべて `warnings` で知らせます。更新のときは前の静止画も外します。
 
+### 最初に用紙と授業プリントの型を選ぶ
+
+```sh
+node sigma.cjs local create memo.sigma --paper-size A5
+node sigma.cjs local create exercise.sigma --title 二次関数 --paper-size B5 --template classroom-thirds
+node sigma.cjs local create answer.sigma --paper-size B4 --template classroom-columns
+node sigma.cjs local create custom.sigma --paper-size 170.5x241.7
+```
+
+`--paper-size` だけなら白紙です。指定がなければ従来どおり A4 縦の白紙です。授業プリントを選ぶと、「見通し」「解答」「検算」の記入用紙から始めます。
+
+| 型 | 規格名を指定したときの向き・既定の紙 | 本文の並び方 |
+| --- | --- | --- |
+| `classroom-thirds` | 縦・A4 | 一段の本文幅いっぱいに、上・中・下の順で同じ高さの問題枠を3つ。枠の間は4 mm、各見出しは10 mm、端数調整用に下に約1 mmを残します。 |
+| `classroom-columns` | 横・B4 | 細い縦罫で区切った左右3段組。左から読み、2問目と3問目の前で改段します。独立した固定枠ではありません。 |
+
+規格名は A3・A4・A5・B4・B5（B 系列は JIS、B5 は 182 × 257 mm）。A5 は既存のアプリでも開けるよう、148 × 210 mm（横なら 210 × 148 mm）の `custom` として保存します。別寸法は幅と高さを mm 単位で、`x` または `×` で区切ります。各辺 70～1000 mm。型を選ぶ場合は短辺 100 mm 以上・長辺 148 mm 以上で、その型と同じ向きにします。寸法を自動で入れ替えません。規格名と寸法の重複、向きの違い、`--input-file` との併用は保存前に止まります。
+
+この2つは `local create` 専用で、公式ギャラリーの ID を指定する機能ではありません。共有する場合は、手元で検品してから `create 教材名 --from exercise.sigma` を使います。
+
+**編集と検品**：`local read exercise.sigma --full` で `data.document.content` の各問題の ID を調べます。`edit_problem` の `action:"update"` で見出しは `lead`、本文は `prompt` を別々に差し替えられます。省略した側は残ります。図表は本文を決めてから段落の ID に固定します。解答欄の記入指示と模範解答は別です。後者は生徒版に出ないよう `solution` に入れます。
+
+縦3分割は作成時の用紙に合わせた**最小高**です。後で用紙や内容を変えても文字や枠を自動で縮めません。長文や解説は後続の枠を押し下げ、次の段やページに続くことがあります。1枚で配る場合は、終了コードだけでなく `data.pageCount` が 1 であること、数式の右端や図表が切れていないことを配布する版で確かめます。
+
+```sh
+node sigma.cjs local check exercise.sigma --paper --output-profile student
+node sigma.cjs local preview exercise.sigma --output-profile student --pdf exercise.pdf --png-dir exercise-pages
+```
+
 ### 数学プリントの書体を役割別に揃える
 
 教材を組み終えたら、手元の `.sigma` にだけ `local typography` を明示して使えます。新規作成時の既定値やほかの教材は変わりません。書体の指定先は次のとおりです。

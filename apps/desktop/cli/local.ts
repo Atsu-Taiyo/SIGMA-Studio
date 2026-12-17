@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
-import { createBlankDocument } from "@/lib/blank-document";
 import { scanLocalDirectory, type LocalDirectoryScan, type LocalSkippedEntry } from "./local-files";
 import { organizeLocal } from "./local-organize";
+import { createLocalDocument } from "./local-create";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
 import { planTypography } from "./local-typography";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
@@ -37,9 +37,14 @@ import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
   summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template classroom-thirds（縦・上中下）|classroom-columns（横・左右3段）] または --input-file <source.json>",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
+    "node sigma.cjs local create small.sigma --paper-size A5",
+    "node sigma.cjs local create custom.sigma --paper-size 182.5x257",
+    "node sigma.cjs local create lesson.sigma --paper-size B5 --template classroom-thirds",
+    "node sigma.cjs local create answers.sigma --template classroom-columns",
     "node sigma.cjs local list lessons --recursive",
     'node sigma.cjs local search lessons "二次関数" --recursive --scope problems',
     "node sigma.cjs local lint a.sigma",
@@ -76,6 +81,8 @@ interface Options {
   input?: string;
   "input-file"?: string;
   title?: string;
+  "paper-size"?: string[];
+  template?: string[];
   yes?: boolean;
   "allow-loss"?: boolean;
   "dry-run"?: boolean;
@@ -364,7 +371,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
       (!["fit", "image", "typography"].includes(verb) && options.revision !== undefined) ||
       ((verb === "image" || typography) && options["input-file"] !== undefined) ||
-      (verb !== "create" && options.title !== undefined) ||
+      (verb !== "create" && (options.title !== undefined || options["paper-size"] || options.template)) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
       (!["call", "create", "image", "typography"].includes(verb) && options.input !== undefined) ||
@@ -381,7 +388,14 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   try {
     if (create) {
       if (options.input !== undefined || (options.title !== undefined && options["input-file"] !== undefined)) return invalid();
-      candidate = options["input-file"] === undefined ? createBlankDocument(options.title ?? path.basename(name, path.extname(name)))
+      if ((options["paper-size"] || options.template) && options["input-file"] !== undefined) {
+        throw new AgentCliError("INVALID_INPUT", "--input-file に --paper-size や --template は併用できません。", help);
+      }
+      if ((options["paper-size"]?.length ?? 0) > 1 || (options.template?.length ?? 0) > 1) {
+        throw new AgentCliError("INVALID_INPUT", "--paper-size と --template は各1回だけ指定してください。", help);
+      }
+      candidate = options["input-file"] === undefined
+        ? createLocalDocument(options.title ?? path.basename(name, path.extname(name)), options["paper-size"]?.[0], options.template?.[0])
         : JSON.parse(await readFile(options["input-file"], "utf8"));
     } else {
       if (!(await lstat(file)).isFile()) throw new AgentCliError("INVALID_INPUT", "通常の .sigma ファイルを指定してください。", help);

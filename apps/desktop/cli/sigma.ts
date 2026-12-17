@@ -349,6 +349,8 @@ const SIGMA_CLI_OPTIONS = {
   "compare-dir": { type: "string" },
   "flow-width": { type: "string" },
   title: { type: "string" },
+  "paper-size": { type: "string", multiple: true },
+  template: { type: "string", multiple: true },
   parent: { type: "string" },
   name: { type: "string" },
   organization: { type: "string" },
@@ -474,6 +476,9 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   const [command, argument, detail] = positionals;
   if (values.title !== undefined && !(command === "local" && argument === "create")) {
     return failed("INVALID_INPUT", "--title は local create で指定してください。");
+  }
+  if ((values["paper-size"] || values.template) && !(command === "local" && argument === "create")) {
+    return failed("INVALID_INPUT", "--paper-size と --template は local create で指定してください。");
   }
   if (values["allow-loss"] && command !== "local") {
     return failed("INVALID_INPUT", "--allow-loss は手元の .sigma に書き込むときだけ使えます。共有教材には使えません。");

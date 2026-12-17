@@ -911,6 +911,57 @@ test("filling a character leaves the rest to the material's own fonts: a □ tha
   expect(filled.image.equals(readable.image), "the first page, pixel for pixel").toBe(true);
 });
 
+for (const [template, size, width, height] of [
+  ["classroom-thirds", "A5", 148, 210],
+  ["classroom-columns", "B4", 364, 257],
+] as const) {
+  test(`classroom handout: ${template} keeps native paper dimensions and reading order`, async () => {
+    const file = path.join(directory, "授業.sigma");
+    const pdfFile = path.join(directory, "授業.pdf");
+    const created = await runCli(["local", "create", file, "--template", template, "--paper-size", size], env);
+    expect(created.output).toMatchObject({ ok: true });
+    const result = await runCli(["local", "pdf", file, pdfFile, "--output-profile", "student"], env);
+    expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1, pageWidthMm: width, pageHeightMm: height } });
+    const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
+    expect(pages).toHaveLength(1);
+    const page = pages[0]!;
+    expect(page.widthPt).toBeCloseTo(width * PT_PER_MM, 0);
+    expect(page.heightPt).toBeCloseTo(height * PT_PER_MM, 0);
+    const stacked = template === "classroom-thirds";
+    const labels = ["見", "解", "検"].map(ch => page.textItems.find(item => item.str.includes(ch))!);
+    for (const label of labels) expect(label).toBeDefined();
+    const starts = labels.map(item => stacked ? item.baselineY : item.x);
+    const cross = labels.map(item => stacked ? item.x : item.baselineY);
+    expect(Math.max(...cross) - Math.min(...cross)).toBeLessThan(2);
+    expect(starts[1] - starts[0]).toBeGreaterThan(100);
+    expect(Math.abs((starts[2] - starts[1]) - (starts[1] - starts[0]))).toBeLessThan(3);
+  });
+}
+
+test("classroom handout: long working rolls over instead of losing the last section", async () => {
+  const file = path.join(directory, "演習.sigma");
+  const pdfFile = path.join(directory, "演習.pdf");
+  const created = await runCli(["local", "create", file, "--template", "classroom-thirds", "--paper-size", "A5"], env);
+  expect(created.output).toMatchObject({ ok: true });
+  const doc = JSON.parse(readFileSync(file, "utf8")) as SigmaDocument;
+  const edit = {
+    action: "update", targetId: doc.content[1].id,
+    prompt: Array.from({ length: 24 }, (_, i) => ({
+      type: "paragraph", runs: [`式 ${i + 1}　`, { type: "math", tex: "(x+1)^2+(x-1)^2=2x^2+2" }],
+    })),
+  };
+  const expectedRevision = (created.output.data!.file as { revision: number }).revision;
+  const edited = await runCli(["local", "call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision, edit })], env);
+  expect(edited.output, JSON.stringify(edited.output)).toMatchObject({ ok: true });
+  const result = await runCli(["local", "pdf", file, pdfFile, "--output-profile", "student"], env);
+  expect(result.output).toMatchObject({ ok: true });
+  const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
+  expect(pages.length).toBeGreaterThan(1);
+  expect(result.output.data!.pageCount).toBe(pages.length);
+  expect(pdfText(pages)).toContain("式24");
+  expect(pdfText(pages.slice(1))).toContain("検算");
+});
+
 test("one character no face has changes neither the typeface nor the lines and pages of the rest", async () => {
   const file = path.join(directory, "one-missing.sigma");
   const output = path.join(directory, "one-missing.pdf");
