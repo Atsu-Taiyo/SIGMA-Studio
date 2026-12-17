@@ -87,3 +87,22 @@ it("takes a window's title fields with its page: closed, reloaded or crashed", (
 
 // These tests isolate handler behavior; sender authorization is tested in trusted-ipc.test.ts.
 vi.mock("../trusted-ipc", async () => ({ ipcMain: (await import("electron")).ipcMain }));
+
+it("limits account deletion to the account the window shows and takes only the two agreements", async () => {
+  const actorId = vi.fn<() => string | null>(() => "account");
+  const previewAccountDeletion = vi.fn(async () => ({ state: "deleted" as const }));
+  const deleteAccount = vi.fn(async () => ({ state: "deleted" as const, alreadyDeleted: false }));
+  const status = vi.fn(async () => ({}));
+  registerCollaborationIpc({ auth: {}, actorId, previewAccountDeletion, deleteAccount } as unknown as CollaborationSessions,
+    { status } as unknown as DesktopSharedCatalog);
+  await expect(handler("account-deletion-preview")("previous-account")).rejects.toThrow("ACCOUNT_CHANGED");
+  await expect(handler("delete-account")("previous-account", { deleteSharedMaterials: true, cancelSubscription: true })).rejects.toThrow("ACCOUNT_CHANGED");
+  await expect(handler("delete-account")("account", { deleteSharedMaterials: "yes", cancelSubscription: true })).rejects.toThrow("INVALID_ACCOUNT_DELETION_INPUT");
+  await expect(handler("delete-account")("account", { deleteSharedMaterials: true, cancelSubscription: true, extra: 1 })).rejects.toThrow("INVALID_ACCOUNT_DELETION_INPUT");
+  expect(deleteAccount).not.toHaveBeenCalled();
+  await handler("account-deletion-preview")("account");
+  await handler("delete-account")("account", { deleteSharedMaterials: false, cancelSubscription: true });
+  expect(deleteAccount).toHaveBeenCalledExactlyOnceWith({ deleteSharedMaterials: false, cancelSubscription: true });
+  // The catalog learns at once that this device is signed out.
+  expect(status).toHaveBeenCalledTimes(2);
+});

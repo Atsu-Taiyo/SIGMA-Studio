@@ -47,7 +47,8 @@ export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set(REASON_CODES);
  *   `ACCESS_DENIED`) and its integrations' answers (Internal `auth.ts`, `juken.ts`);
  * - the codes of the web app's own server (`apps/web/worker.mjs`), which the web viewer reads the same way;
  * - ones this app reads that older servers sent (`PARTICIPANT_LIMIT`, the invitation codes);
- * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`).
+ * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`);
+ * - the answers of deleting the account (`model/account-deletion.ts`).
  * `refusal-reason.test.ts` checks that every code this app compares a refusal with is here or raised by the app,
  * and that every code of `apps/web/worker.mjs` is here.
  */
@@ -60,6 +61,9 @@ export const REFUSAL_ERROR_CODES: ReadonlySet<string> = new Set([
   "ACCOUNT_CHANGED", "AUTH_CALLBACK_INVALID", "WEB_NOT_CONFIGURED",
   "PARTICIPANT_LIMIT", "INVITE_UNAVAILABLE", "INVITE_CONSUMED",
   "ASSET_RECOVERY_REQUIRED",
+  // Deleting the account (Internal `apps/collaboration/src/account.ts`, `model/account-deletion.ts`).
+  "ACCOUNT_DELETED", "ACCOUNT_DELETION_PENDING", "ACCOUNT_DELETION_UNAVAILABLE", "CONFIRMATION_REQUIRED",
+  "OWNED_SHARED_MATERIALS", "SUBSCRIPTION_ACTIVE",
 ]);
 
 /**

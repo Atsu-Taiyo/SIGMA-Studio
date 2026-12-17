@@ -41,6 +41,7 @@ import {
   runDoctor,
   runPreflight,
 } from "./preflight";
+import { AccountCommandError, runAccountDelete } from "./account";
 import { describeFailure } from "./server-failure";
 import { SharedLibrary } from "./shared-library";
 import { listSharedFolder, searchShared } from "./shared-search";
@@ -67,6 +68,7 @@ const commands = [
   "skill print",
   "skill export <directory> [--skill <id> | --all]",
   "login < token-from-stdin",
+  "account delete [--yes] [--delete-shared-materials] [--cancel-subscription]",
   "check-server",
   "status",
   "list [--workspace <id>] [--folder <id> [--recursive]]",
@@ -166,6 +168,15 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     usage: "node sigma.cjs login < token-from-stdin",
     summary: "標準入力からエージェント用トークンを受け取り、接続確認のうえ所有者専用の権限で保存します。",
     examples: ["printf '%s' \"$SIGMA_AGENT_TOKEN\" | node sigma.cjs login"],
+  },
+  account: {
+    usage: "node sigma.cjs account delete [--yes] [--delete-shared-materials] [--cancel-subscription]",
+    summary: "アプリのアカウントメニューの「アカウントを削除」と同じ操作です。エージェント用トークンでは使えず、毎回ブラウザで Google にサインインします（サインインは保存しません）。--yes がなければ、削除されるもの・残るもの・ほかの人がいる共有教材・支払い中の購読を表示するだけで、何も削除しません。ほかの人がいる共有教材があるときは --delete-shared-materials、支払い中の購読があるときは --cancel-subscription も必要です。購読はすぐに解約し、返金しません。この端末の中だけにある教材は消えません。途中で止まったときは、同じコマンドをもう一度実行すると続きから終わります。",
+    examples: [
+      "node sigma.cjs account delete",
+      "node sigma.cjs account delete --yes",
+      "node sigma.cjs account delete --yes --delete-shared-materials --cancel-subscription",
+    ],
   },
   "check-server": {
     usage: "node sigma.cjs check-server",
@@ -373,6 +384,8 @@ const SIGMA_CLI_OPTIONS = {
   input: { type: "string" },
   "input-file": { type: "string" },
   yes: { type: "boolean" },
+  "delete-shared-materials": { type: "boolean" },
+  "cancel-subscription": { type: "boolean" },
   "allow-loss": { type: "boolean" },
   "dry-run": { type: "boolean" },
   "draft-out": { type: "string" },
@@ -679,6 +692,29 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       verifyChromium: values["verify-chromium"] === true,
     });
     return { output: result, exitCode };
+  }
+
+  if (command === "account") {
+    if (argument !== "delete" || positionals.length !== 2) {
+      return usage("account delete [--yes] [--delete-shared-materials] [--cancel-subscription]", "account");
+    }
+    const result = await runAccountDelete({
+      yes: values.yes === true,
+      deleteSharedMaterials: values["delete-shared-materials"] === true,
+      cancelSubscription: values["cancel-subscription"] === true,
+    }).catch((error: unknown) => {
+      if (error instanceof AccountCommandError || error instanceof AgentCliError) return failed(error.code, error.message);
+      if (error instanceof Error && /^AUTH_(CANCELLED|TIMEOUT|FAILED)$/.test(error.message)) {
+        return failed(error.message, "Google のサインインが終わりませんでした。何も削除していません。", {
+          retryable: true, nextAction: "同じコマンドをもう一度実行して、ブラウザでサインインしてください。",
+        });
+      }
+      throw error;
+    });
+    if ("output" in result) return result;
+    return result.ok ? ok(result.data) : failed(result.code, result.message, {
+      retryable: result.retryable, nextAction: result.nextAction, ...(result.details ? { details: result.details } : {}),
+    });
   }
 
   if (command === "check-server") {

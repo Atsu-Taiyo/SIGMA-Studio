@@ -68,7 +68,7 @@ async function authRequest(settings, route, body, fetcher) {
       displayName: result.user.user_metadata?.full_name || result.user.user_metadata?.name } };
 }
 
-/** Only the existing shared-document API is exposed. No share creation, billing or local library uploads. */
+/** Only the existing shared-document API is exposed (and deleting the account, above). No share creation, billing or local library uploads. */
 function permitted(path, method) {
   const id = "[a-fA-F0-9-]{36}";
   if (method === "GET") return path === "/catalog/capabilities" || path === "/documents"
@@ -139,6 +139,27 @@ export async function handleRequest(request, env, fetcher = fetch) {
       cookies.push(setCookie(SESSION, await seal(session, env, SESSION), 30 * 86400, env));
     }
     if (url.pathname === "/api/auth/session" && request.method === "GET") return json({ user: session.user }, 200, cookies);
+    // Deleting the account: only the two account routes, for the account this tab shows. Once the server
+    // has deleted it (200, or 410 for an account deleted before), this browser's session goes too.
+    if ((url.pathname === "/api/account/deletion" && request.method === "GET") || (url.pathname === "/api/account/delete" && request.method === "POST")) {
+      if (request.headers.get("X-Sigma-Actor") !== session.user.actorId) return json({ error: "ACCOUNT_CHANGED" }, 409, cookies);
+      if (url.search) return json({ error: "NOT_FOUND" }, 404, cookies);
+      const collaborationFetch = env.COLLABORATION?.fetch ? env.COLLABORATION.fetch.bind(env.COLLABORATION) : fetcher;
+      const upstream = await boundedFetch(collaborationFetch, `${settings.api}${url.pathname.slice("/api".length)}`, {
+        method: request.method, redirect: "manual",
+        headers: { Authorization: `Bearer ${session.access}`, ...(request.method === "POST" ? { "Content-Type": "application/json" } : {}) },
+        body: request.method === "POST" ? await request.text() : undefined,
+      }, async response => ({ status: response.status, text: await response.text(), retryAfter: response.headers.get("retry-after") }));
+      if (upstream.status >= 300 && upstream.status < 400) return json({ error: "UPSTREAM_REDIRECT" }, 502, cookies);
+      let deleted = upstream.status === 410;
+      if (upstream.status === 200 && request.method === "POST") {
+        try { deleted = JSON.parse(upstream.text).deleted === true; } catch { deleted = false; }
+      }
+      const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-sigma-actor": session.user.actorId });
+      if (upstream.retryAfter) headers.set("retry-after", upstream.retryAfter);
+      for (const value of deleted ? [setCookie(SESSION, "", 0, env), setCookie(LOGIN, "", 0, env)] : cookies) headers.append("Set-Cookie", value);
+      return new Response(upstream.text, { status: upstream.status, headers });
+    }
     const path = url.pathname.slice(prefix.length);
     const validQuery = request.method === "GET" ? [...url.searchParams.keys()].every(key => key === "actor") : !url.search;
     if (!collaboration || !validQuery || !permitted(path, request.method)) return json({ error: "NOT_FOUND" }, 404);

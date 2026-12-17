@@ -78,6 +78,9 @@ export async function sigmaCliBuildOptions(printArchive = null) {
       __SIGMA_CLI_SKILL__: JSON.stringify(await readFile(path.join(root, "cli/skill/SKILL.md"), "utf8")),
       __SIGMA_CLI_OFFICIAL_SKILLS__: JSON.stringify(officialSkills),
       __SIGMA_CLI_COLLABORATION_URL__: JSON.stringify(process.env.SIGMA_COLLABORATION_URL?.trim() || null),
+      // Google sign-in for `account delete` (the publishable key is public, like the app's).
+      __SIGMA_CLI_SUPABASE_URL__: JSON.stringify(process.env.SIGMA_SUPABASE_URL?.trim() || null),
+      __SIGMA_CLI_SUPABASE_ANON_KEY__: JSON.stringify(process.env.SIGMA_SUPABASE_ANON_KEY?.trim() || null),
       __SIGMA_CLI_CONTRACT_FILES__: JSON.stringify(await contractFiles()),
       __SIGMA_CLI_PLAYWRIGHT_VERSION__: JSON.stringify(playwrightVersion),
       __SIGMA_CLI_PRINT_ARCHIVE__: JSON.stringify(printArchive ? {
