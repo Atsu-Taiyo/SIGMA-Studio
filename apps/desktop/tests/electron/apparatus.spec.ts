@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { captureEditorPages, chemistryComparison, comparePageImages, comparePageTextPositions,
+  evaluatePageParity, inspectPdf, PAGE_PARITY_THRESHOLDS, waitForEditorSettled } from "./pdf-parity-metrics";
 import { expect, test } from "@playwright/test";
 import { chemistryParityMaterial } from "./pdf-parity-fixtures";
 import { openForParity } from "./pdf-parity-session";
@@ -96,6 +101,55 @@ test("assemble, connect and reopen a neutralization titration by hand", async ({
     }
     await page.getByRole("dialog").getByRole("button", { name: "キャンセル", exact: true }).click();
     await expect(diagram).toContainText("NaOH (aq)");
+  } finally {
+    await close();
+  }
+});
+
+test("the preview CLI and Electron print the same apparatus from a local material", async ({}, info) => {
+  test.skip(process.platform !== "darwin" || process.env.NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW !== "1",
+    "Requires the macOS preview CLI and desktop build");
+  test.setTimeout(180_000);
+  const cli = path.resolve(__dirname, "../../dist-cli/sigma.cjs");
+  const file = info.outputPath("apparatus-cli.sigma");
+  const output = info.outputPath("apparatus-cli.pdf");
+  const run = (...args: string[]) => {
+    const stdout = execFileSync(process.execPath, [cli, "local", ...args], {
+      encoding: "utf8", timeout: 90_000, maxBuffer: 8 * 1024 * 1024,
+    });
+    const response = JSON.parse(stdout);
+    expect(response.ok, stdout).toBe(true);
+    return response.data;
+  };
+  const seed = chemistryParityMaterial();
+  seed.metadata.title = "実験装置";
+  seed.content = [{ type: "paragraph", id: "experiment", children: [{ type: "text", text: "実験装置" }] }];
+  const source = info.outputPath("seed.json");
+  writeFileSync(source, JSON.stringify(seed));
+  let expectedRevision = run("create", file, "--input-file", source).file.revision;
+  for (const input of [
+    { templateId: "daniell", x: 118, y: 106 }, { templateId: "distillation", x: 118, y: 480 },
+  ]) {
+    expectedRevision = run("call", file, "insert_apparatus", "--input",
+      JSON.stringify({ ...input, targetId: "experiment", expectedRevision })).revision;
+  }
+  run("pdf", file, output);
+  const pdf = await inspectPdf(readFileSync(output));
+  expect(pdf.pageCount).toBe(1);
+  const { page, close } = await openForParity(JSON.parse(readFileSync(file, "utf8")), "experiment");
+  try {
+    expect(await waitForEditorSettled(page)).toBe(1);
+    await expect(page.locator(".editor-canvas .page-canvas .apparatus-svg")).toHaveCount(2);
+    const capture = await captureEditorPages(page, [0], { captureImages: true });
+    const screen = capture.images.get(0)!;
+    const printed = pdf.pages[0];
+    const diff = comparePageImages(screen, printed.image!);
+    const text = comparePageTextPositions(0, capture.textRuns.get(0) ?? [], printed.textItems);
+    writeFileSync(info.outputPath("apparatus-cli-editor-pdf.png"), await chemistryComparison(screen, printed.image!, "Sigma CLI PDF"));
+    writeFileSync(info.outputPath("apparatus-cli-diff.png"), diff.diffPng);
+    expect(printed.fullText.replace(/\s/gu, "")).toContain("KCl");
+    expect(printed.fullText.replace(/\s/gu, "")).toContain("78");
+    expect(evaluatePageParity(diff, text, PAGE_PARITY_THRESHOLDS).failures).toEqual([]);
   } finally {
     await close();
   }

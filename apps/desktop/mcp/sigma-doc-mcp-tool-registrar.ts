@@ -13,6 +13,7 @@ import { runWithMcpToolStats } from "./sigma-doc-mcp-stats";
 import type { ToolActivityLogger } from "./tool-activity";
 
 const READ_ONLY_TOOL_NAMES = new Set([
+  "search_apparatus", "get_apparatus",
   "search_chemical_structures", "get_chemical_structure",
   "get_problem_solution",
   "search_problems",

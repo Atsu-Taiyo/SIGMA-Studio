@@ -41,6 +41,7 @@ import { STORAGE_FULL_CODE, STORAGE_WRITE_UNAVAILABLE_CODE, StorageWriteError, t
 const PREPARE_FAILED = "PREPARE_FAILED";
 
 const READ_TOOLS = new Set([
+  "search_apparatus", "get_apparatus",
   "search_chemical_structures", "get_chemical_structure",
   "list_local_documents",
   "read_local_document",
@@ -125,6 +126,10 @@ export function sharedTools(
   return {
     isToolAvailable: (name) => isPublicDocumentTool(name, identity.access === "write"),
     runTool: async (name, args, execute) => {
+      if (name === "insert_apparatus" || name === "update_apparatus") {
+        return toolFailure({ code: "INVALID_INPUT", message: createCurrentLocaleTranslator("chrome")("collaboration.apparatusUnsupported"),
+          retryable: false, nextAction: "手元の教材で実行してください。" });
+      }
       const result = await trackServerFailures(async (lastFailure) => {
         // Inspect the one whole block this operation replaces, including its
         // descendants. Ordinary reads, searches and unrelated targets stay cheap.

@@ -134,6 +134,15 @@ for (const item of PARITY_CASES) {
           });
         })), "all diagram marks fit inside the resized viewports").toBe(true);
       }
+      if (item.name === "apparatus" && process.env.NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW !== "1") {
+        await expect(session.page.locator(".editor-canvas .page-canvas .apparatus-svg")).toHaveCount(1);
+        await session.page.getByRole("button", { name: "挿入", exact: true }).click();
+        const menu = session.page.getByRole("menu", { name: "挿入", exact: true });
+        await expect(menu).toBeVisible();
+        await expect(menu.getByRole("menuitem", { name: "実験装置", exact: true })).toHaveCount(0);
+        await session.page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
+      }
       timing = await openPreviewAndExportTwice(session.app, session.page, coldOutput, warmOutput);
       profiles = parseProfiles(session.getLogs());
       // Ensure no leaked hidden windows remain after exports.

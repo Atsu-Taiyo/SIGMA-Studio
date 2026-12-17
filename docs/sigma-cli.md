@@ -178,6 +178,22 @@ node sigma.cjs local lint lessons --recursive --input-file rules.json
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
+### 実験装置を入れる（プレビュー）
+
+`NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW=1` を指定してビルドした CLI では、手元の教材に編集できる実験装置を追加できます。通常版での作成と共有への書き込みはできません。読み込み未対応の 0.554.0 以降は原本を読み取り専用にします。0.553.0 以前で保存し直すと図が失われるおそれがあります。
+
+```sh
+node sigma.cjs local tools insert_apparatus
+node sigma.cjs local call lesson.sigma search_apparatus --input '{"query":"滴定"}'
+node sigma.cjs local read lesson.sigma
+# 123 を読み取った revision、456 を挿入後の revision に、shapeId を挿入した図の ID に置き換えます。
+node sigma.cjs local call lesson.sigma insert_apparatus --input '{"targetId":"END_OF_DOCUMENT","expectedRevision":123,"templateId":"titration"}'
+node sigma.cjs local call lesson.sigma get_apparatus --input '{"shapeId":"ai_shape_…"}'
+node sigma.cjs local call lesson.sigma update_apparatus --input '{"shapeId":"ai_shape_…","expectedRevision":456,"templateId":"daniell"}'
+```
+
+`templateId` は `titration`、`electrolysis`、`daniell`、`distillation`、`waterDisplacement` に対応します。器具ごとに指定するには、検索・取得した `spec` の `parts` と `connections` を変更して、`templateId` を省略して `spec` 全体を渡します。
+
 ### 構造式を探して入れる
 
 手元の教材と共有教材で同じ4つのツールを使えます。共有教材では、編集権限と書き込み可能なトークンが必要です。0.553.0 以前のアプリでは構造式を読めず、手元の教材を保存し直すと図が失われるおそれがあります。受け取る人も 0.554.0 以降に更新してください。

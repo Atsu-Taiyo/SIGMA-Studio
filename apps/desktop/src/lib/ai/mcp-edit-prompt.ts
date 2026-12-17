@@ -1,3 +1,4 @@
+import { apparatusInsertionEnabled } from "@/features/apparatus/preview";
 import {
   buildMathliveContextPrompt,
   buildSigmaDocContextPrompt,
@@ -253,6 +254,7 @@ export function buildMcpEditInvariantGuidanceSection(t: PromptTranslate): string
     section(t, "editInvariantGuidanceHead"),
     section(t, "svgImageGuidance"),
     section(t, "chemicalStructureGuidance"),
+    ...(apparatusInsertionEnabled() ? [section(t, "apparatusGuidance")] : []),
     section(t, "editAppContextToolGuide"),
     section(t, "editInvariantGuidanceMiddle"),
     "",

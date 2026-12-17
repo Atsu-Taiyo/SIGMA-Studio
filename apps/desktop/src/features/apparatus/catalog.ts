@@ -93,6 +93,11 @@ export const setups = {
 };
 export type SetupName = keyof typeof setups;
 
+export function apparatusDisplaySize(spec: ApparatusSpec) {
+  const scale = Math.min(1, 440 / spec.width, 440 / spec.height);
+  return { w: spec.width * scale, h: spec.height * scale };
+}
+
 export function blankSetup(): ApparatusSpec {
   return setup(480, 440, [], []);
 }

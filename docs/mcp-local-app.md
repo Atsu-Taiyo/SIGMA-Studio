@@ -24,6 +24,15 @@ MCPからの書き込み系ツールは、既定では教材ファイルを直�
 
 例外として、`create_local_document` / `update_local_document` / `delete_local_document` / `create_local_folder` / `update_local_folder` / `delete_local_folder` は教材ライブラリの構成を直接更新します。対象はSigma Studio管理下の個人ワークスペースID・フォルダID・fileIdに限定され、任意のOSパスは受け付けません。教材の更新・削除はrevisionを照合し、削除ツールには`destructiveHint:true`を付けます。
 
+## 実験装置のツール（プレビュー）
+
+`NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW=1` を指定してビルドしたときだけ、以下を公開します。挿入・更新は手元の教材だけで使用できます。共有教材への書き込みは提案を作る前に拒否します。
+
+- `search_apparatus` は器具名や実験名を `query` に指定します。空文字なら全5種類のひな形と23種類の器具を返します。
+- `insert_apparatus` は `targetId` と、検索した `templateId` または `spec` 全体を指定して、器具と接続を一つの図にします。
+- `get_apparatus` は `shapeId` から図の位置・表示寸法・`spec` を読みます。同じ `runId` の未承認案も反映します。
+- `update_apparatus` は `shapeId` と、`templateId` または `spec` 全体を指定します。図の位置、アンカーと未指定の表示寸法を保ちます。器具ごとの変更は取得した `spec.parts` を編集し、`key` を維持すると接続点が追従します。
+
 ## 公開ツール
 
 `(Codexのみ)` と付けた画像ツールは、`SIGMA_STUDIO_MCP_PROVIDER=chatgpt` で起動したときだけ公開します(後述の `SIGMA_STUDIO_MCP_PROVIDER` の説明を参照)。

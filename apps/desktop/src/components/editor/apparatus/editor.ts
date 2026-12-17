@@ -1,3 +1,4 @@
+import { apparatusDisplaySize } from "@/features/apparatus/catalog";
 import type { ApparatusPart, ApparatusSpec, OverlayApparatusShape, SigmaDocument } from "@/features/document";
 import { isApparatusSpec } from "@/features/document/apparatus-validation";
 import { createOverlayClipboardPayload } from "@/lib/editor-clipboard";
@@ -7,10 +8,9 @@ import { createOverlayShapeId } from "../overlay-canvas/ids";
 export const OPEN_APPARATUS_EVENT = "sigma-studio:open-apparatus";
 
 export function apparatusPayload(spec: ApparatusSpec) {
-  const scale = Math.min(1, 440 / spec.width, 440 / spec.height);
   const shape: OverlayApparatusShape = {
     id: createOverlayShapeId(), type: "apparatusShape", x: 80, y: 80,
-    props: { w: spec.width * scale, h: spec.height * scale, spec: structuredClone(spec) },
+    props: { ...apparatusDisplaySize(spec), spec: structuredClone(spec) },
   };
   return createOverlayClipboardPayload([shape], {});
 }

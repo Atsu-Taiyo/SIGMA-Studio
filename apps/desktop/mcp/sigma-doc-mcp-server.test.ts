@@ -56,6 +56,7 @@ import type { DesktopMcpEditProposalSummary } from "@/types/desktop";
 import type { SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 
 const ENV_KEYS = [
+  "NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW",
   "SIGMA_STUDIO_DATA_DIR",
   "SIGMA_STUDIO_USER_DATA_DIR",
   "SIGMA_STUDIO_RUN_CONTEXT_FILE",
@@ -1113,6 +1114,50 @@ describe("sigma-doc-mcp-server integration", () => {
     expect(result.ok).toBe(true);
     const verified = await proposalStore.findLatestPendingProposalForFile(fileId);
     expect(verified?.verification).toEqual({ validationOk: true, previewSource: "app-bridge" });
+  });
+
+  it.each(["external", "chatgpt"] as const)("reads and revises apparatus on the same pending proposal (%s)", async provider => {
+    expect((await client.listTools()).tools.some(t => t.name === "insert_apparatus")).toBe(false);
+    process.env.NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW = "1";
+    await client.close();
+    process.env.SIGMA_STUDIO_MCP_PROVIDER = provider;
+    const fileId = await getFileId();
+    const runId = "run_apparatus";
+    if (provider === "chatgpt") {
+      process.env.SIGMA_STUDIO_RUN_CONTEXT_FILE = new LocalAiEditRunContextStore(userDataDir, provider).getRunContextFilePath();
+      await new LocalAiEditRunContextStore(userDataDir, provider, { runId }).write({
+        version: 1, runId, createdAt: new Date().toISOString(), provider, fileId, fileRevision: 1,
+        selectedId: null, references: [], attachments: [], mentionedDocuments: [],
+        roomId: "room_apparatus", turnId: "turn_apparatus",
+      });
+    }
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: "apparatus-client", version: "0.0.0" });
+    await Promise.all([client.connect(a), createSigmaDocMcpServer().connect(b)]);
+    const call = async (name: string, input: object) => extractPayload(await client.callTool({
+      name, arguments: { fileId, runId, expectedRevision: 1, ...input },
+    }));
+    const targetId = "problem_complex_square_product_range";
+    const result = extractPayload(await client.callTool({ name: "search_apparatus", arguments: { query: "中和滴定" } }));
+    expect(result).toMatchObject({ candidates: [{ templateId: "titration" }] });
+    const inserted = await call("insert_apparatus", { targetId, templateId: "titration" });
+    expect(inserted.ok, String(inserted.error)).toBe(true);
+    const [shapeId] = createdIds(inserted);
+    const read = () => call("get_apparatus", { shapeId });
+    expect(await read()).toMatchObject({ ok: true, shapeId, spec: { connections: [{ kind: "clamp" }] } });
+    expect(await call("update_apparatus", { shapeId, templateId: "electrolysis" })).toMatchObject({ ok: true });
+    expect(await read()).toMatchObject({ ok: true, shapeId, spec: { connections: [{ kind: "wire" }, { kind: "wire" }] } });
+    const proposals = new LocalMcpEditProposalStore(userDataDir);
+    expect(await proposals.listProposals({ status: "pending" })).toHaveLength(1);
+
+    const folder = path.join(userDataDir, "collaboration-v1");
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, "registry.json"), JSON.stringify({ version: 1, files: { [fileId]: {} } }));
+    for (const name of ["insert_apparatus", "update_apparatus"]) {
+      const blocked = await call(name, { ...(name === "insert_apparatus" ? { targetId } : { shapeId }), templateId: "daniell" });
+      expect(blocked.ok).toBe(false);
+      expect(JSON.stringify(blocked)).toContain("共有サーバー");
+    }
   });
 
   it.each(["external", "chatgpt"] as const)("reads and revises a chemical structure on the same pending proposal (%s)", async provider => {

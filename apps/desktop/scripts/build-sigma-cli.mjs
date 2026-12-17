@@ -75,6 +75,7 @@ export async function sigmaCliBuildOptions(printArchive = null) {
       "@": path.join(root, "src"),
     },
     define: {
+      "process.env.NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW": JSON.stringify(process.env.NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW ?? ""),
       __SIGMA_CLI_SKILL__: JSON.stringify(await readFile(path.join(root, "cli/skill/SKILL.md"), "utf8")),
       __SIGMA_CLI_OFFICIAL_SKILLS__: JSON.stringify(officialSkills),
       __SIGMA_CLI_COLLABORATION_URL__: JSON.stringify(process.env.SIGMA_COLLABORATION_URL?.trim() || null),

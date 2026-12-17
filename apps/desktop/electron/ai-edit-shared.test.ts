@@ -16,6 +16,8 @@ describe("isWriteCapableMcpToolName", () => {
       "update_svg_image",
       "update_page_layout",
       "update_column_layout",
+      "insert_apparatus",
+      "update_apparatus",
       "insert_chemical_structure",
       "update_chemical_structure",
       "insert_shape",

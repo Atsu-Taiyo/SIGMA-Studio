@@ -2,6 +2,9 @@ import { searchProblemsFromApp } from "./sigma-doc-mcp-problem-search";
 import { ProblemSearchRequestSchema } from "../electron/problem-search-client";
 import { createHash, randomUUID } from "node:crypto";
 import { resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
+import { apparatusInsertionEnabled } from "@/features/apparatus/preview";
+import { apparatusDisplaySize } from "@/features/apparatus/catalog";
+import { apparatusInput, findApparatus, resolveApparatus, searchApparatus } from "./apparatus";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
@@ -4818,6 +4821,78 @@ registerTool(
     return measured.value ? withSvgConversionVerification(result, measured.value) : result;
   }),
 );
+
+if (apparatusInsertionEnabled()) {
+  registerTool("search_apparatus", {
+    title: "実験装置のひな形と器具を検索",
+    description: "ひな形の templateId と spec、器具ごとの初期設定を返します。空文字で全件。導管・導線・固定具は connections に指定します。",
+    inputSchema: { query: z.string() },
+  }, async ({ query }) => withToolErrorHandling(async () => searchApparatus(query)));
+
+  registerTool("get_apparatus", {
+    title: "実験装置を読む",
+    description: "get_document_outline で確認した shapeId の装置と接続を読みます。同じ runId の提案も反映します。",
+    inputSchema: { fileId: DocumentTargetSchema.fileId, shapeId: z.string().min(1), runId: WriteRunIdSchema },
+  }, async ({ fileId, shapeId, runId }) => withToolErrorHandling(async () => {
+    const { file, document } = await loadDocumentForFile(storeContext.store, fileId);
+    const { attribution } = resolveWriteRunContext(runId);
+    const pending = await createProposalStore().findCurrentPendingProposal({
+      fileId, roomId: attribution.roomId, runId: attribution.runId,
+    });
+    const working = pending && !pending.invalidReason && (usableProposalMergeBasis(pending.mergeBasis) || pending.baseRevision === file.revision)
+      ? resolveRoomWorkingDocument(pending, document).document : document;
+    const shape = findApparatus(working, shapeId);
+    return { ok: true, file, shapeId, x: shape.x, y: shape.y, ...shape.props };
+  }));
+
+  const forLocalMaterial = async (args: Parameters<typeof resolveApparatus>[0] & { fileId: string }) => {
+    if (await hasSharedBinding(storeContext.userDataPath, args.fileId)) {
+      throw new Error(createTranslator(DEFAULT_LOCALE, "chrome")("collaboration.apparatusUnsupported"));
+    }
+    return resolveApparatus(args);
+  };
+
+  registerTool("insert_apparatus", {
+    title: "実験装置を挿入",
+    description: "手元の教材に編集可能な実験装置を一つ挿入します。search_apparatus の templateId または spec 全体を指定してください。共有教材には使えません。",
+    inputSchema: { ...DocumentTargetSchema, ...apparatusInput, x: z.number().optional(), y: z.number().optional(), area: ProblemAreaInputSchema.optional() },
+  }, async args => withToolErrorHandling(async () => {
+    const spec = await forLocalMaterial(args);
+    const size = apparatusDisplaySize(spec);
+    const { x, y, area, w = size.w, h = size.h } = args;
+    return runDraftTool({
+      ...args, toolName: "draft_insert_overlay_shape", toolArgs: { area },
+      resolveRuntimeToolArgs: async document => {
+        const anchorBlockId = resolveEndOfDocumentSentinel(document, args.targetId ?? args.selectedId);
+        if (!anchorBlockId) throw new Error(NO_EXPLICIT_TARGET_MESSAGE);
+        const placement = resolveAiOverlayPlacement({ document, anchorBlockId, x, y });
+        return { shape: { id: "ai_shape_" + randomUUID(), type: "apparatusShape", ...placement, props: { spec, w, h } } };
+      },
+    }, renderVisualPreviewDeps, storeContext.store);
+  }));
+
+  registerTool("update_apparatus", {
+    title: "実験装置を更新",
+    description: "手元の教材で get_apparatus で読んだ実験装置を templateId または spec 全体で置き換えます。ID・位置・アンカーと未指定の表示寸法を維持します。",
+    inputSchema: {
+      fileId: DocumentTargetSchema.fileId, expectedRevision: ExpectedRevisionSchema, writeMode: WriteModeSchema,
+      runId: WriteRunIdSchema, shapeId: z.string().min(1), ...apparatusInput,
+    },
+  }, async args => withToolErrorHandling(async () => {
+    const spec = await forLocalMaterial(args);
+    const { shapeId, w, h } = args;
+    return runMutationTool({
+      ...args, toolName: "update_apparatus",
+      buildOp: document => {
+        const shape = findApparatus(document, shapeId);
+        return {
+          operation: "updateOverlayShape", summary: "実験装置を更新しました。", shapeId,
+          patch: { props: { spec, w: w ?? shape.props.w, h: h ?? shape.props.h } },
+        };
+      },
+    }, renderVisualPreviewDeps, storeContext.store);
+  }));
+}
 
 registerTool("search_chemical_structures", {
   title: "構造式のひな形を検索",
