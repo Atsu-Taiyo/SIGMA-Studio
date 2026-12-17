@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 // @ts-expect-error -- opentype.js ships no types.
 import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
@@ -492,6 +493,44 @@ test("a Linux without a Japanese font draws every character a bundled face has, 
     { font: "Yu Mincho", fallback: "STIX Two Math", id: "mincho", page: 1 },
     { font: "Helvetica Neue", fallback: "M PLUS 1p", id: "bullet", page: 1 },
   ]);
+});
+
+test("360px flow renders distinct Japanese glyphs and faces without host fonts", async () => {
+  test.skip(process.platform !== "linux", "hides the host's fonts with fontconfig");
+  const bare = bareLinux();
+  const file = path.join(directory, "flow-fonts.sigma");
+  const doc = worksheet(1);
+  const render = async (name: string, value: string, fontFamily?: string) => {
+    doc.content = [paragraph("line", [{ type: "text", text: value, ...(fontFamily ? { fontFamily } : {}) }])];
+    const json = JSON.stringify(doc);
+    writeFileSync(file, json);
+    const pngDir = path.join(directory, name);
+    const result = await runCli(["local", "preview", file, "--flow-width", "360", "--png-dir", pngDir], bare);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { flowWidth: 360, pageCount: 1 } } });
+    expect(readFileSync(file, "utf8")).toBe(json);
+    const image = await loadImage(readFileSync(path.join(pngDir, "page-1.png")));
+    expect(image.width).toBe(360);
+    const context = createCanvas(image.width, image.height).getContext("2d");
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, image.width, image.height).data;
+  };
+  // Compare the ink, not PNG bytes: ignore encoding and tiny antialiasing differences.
+  const changedPixels = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+    let changed = 0;
+    for (let i = 0; i < Math.max(a.length, b.length); i += 4) {
+      if (Math.abs((a[i] ?? 255) - (b[i] ?? 255)) > 32) changed++;
+    }
+    return changed;
+  };
+  // Equal-length all-Japanese lines render identically if either face falls back to boxes.
+  const prompt = "自然数を求めよ";
+  const other = "中央値を調べよ";
+  const gothic = await render("gothic", prompt, '"M PLUS 1p", sans-serif');
+  const mincho = await render("mincho", prompt, '"Noto Serif JP", serif');
+  expect.soft(changedPixels(gothic, mincho), "changing only the face must change the pixels").toBeGreaterThan(50);
+  expect.soft(changedPixels(gothic, await render("gothic-other", other, '"M PLUS 1p", sans-serif'))).toBeGreaterThan(50);
+  expect.soft(changedPixels(mincho, await render("mincho-other", other, '"Noto Serif JP", serif'))).toBeGreaterThan(50);
+  expect.soft(changedPixels(gothic, await render("default", prompt)), "unmarked body text uses the bundled Gothic face").toBe(0);
 });
 
 test("filling a character leaves the rest to the material's own fonts: a □ that looks like a missing glyph, and the end of a long list", async () => {

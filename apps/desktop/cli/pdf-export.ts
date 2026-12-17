@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { SigmaDocument } from "@/features/document";
+import { DEFAULT_BODY_FONT_FAMILY, type SigmaDocument } from "@/features/document";
 import { inspectSurface, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
@@ -437,7 +437,9 @@ async function captureFlow(browser: Chromium, assets: PrintAssets, documentJson:
   const files = new Map(assets);
   files.set("flow/index.html", {
     type: "text/html; charset=utf-8",
-    bytes: Buffer.from('<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="styles.css"><script src="flow.js"></script><body style="margin:0"></body></html>'),
+    bytes: Buffer.from(`<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="styles.css">
+      <style>.sigma-viewer--flow { --editor-body-font-family: ${DEFAULT_BODY_FONT_FAMILY}; font-family: var(--editor-body-font-family); }</style>
+      <script src="flow.js"></script><body style="margin:0"></body></html>`),
   });
   const page = await ChromiumPage.open(browser, files, { width, height: 900 }, documentJson);
   await page.navigate(`${ORIGIN}/flow/index.html`);
@@ -446,6 +448,8 @@ async function captureFlow(browser: Chromium, assets: PrintAssets, documentJson:
     const { html, errors, omittedShapeIds } = SigmaFlow.renderSigmaDocHtml(input);
     document.body.innerHTML = html;
     await Promise.all(Array.from(document.images, image => image.decode().catch(() => {})));
+    // Start loading faces used by the inserted runs before reading the ready promise.
+    document.body.getBoundingClientRect();
     await document.fonts.ready;
     return { height: Math.ceil(document.body.getBoundingClientRect().height), omittedShapeIds, errors };
   })()`);
