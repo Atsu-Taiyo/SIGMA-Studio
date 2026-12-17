@@ -946,6 +946,59 @@ const zIndexToken = valueRule({
   allows: (property, value, options) => zIndexAllowed(value, options),
 });
 
+// 閉じられるタブ。CSS Modules の .tab は設定のタブにもあるので右サイドバーだけを見る。
+const TAB_CLASSES = new Set(["document-tab", "workspace-tab", "document-tab-main", "document-tab-title", "document-tab-close"]);
+const DOCK_TAB_CLASSES = new Set(["tab", "tabMain", "tabTitle", "tabIcon", "tabClose"]);
+
+function targetsClosableTab(part, dock) {
+  if (part.type === "ClassSelector") {
+    const name = decodeName(part.name);
+    return TAB_CLASSES.has(name) || (dock && DOCK_TAB_CLASSES.has(name));
+  }
+  if (part.type === "AttributeSelector") {
+    const name = nameOf(part.name);
+    return name === "data-closable-tab" || (name === "data-tone" && (part.value?.value ?? part.value?.name) === "tab-close");
+  }
+  // :is()・:where() の中に書いたタブも含める。
+  return part.children?.some((child) => targetsClosableTab(child, dock));
+}
+
+const closableTab = {
+  meta: {
+    type: "problem",
+    languages: ["css/css"],
+    docs: { description: "閉じられるタブは文字とアイコンの濃淡で選択を示す", url: DESIGN_DOC },
+    schema: [],
+    messages: {
+      decoration: "タブと閉じるボタンに背景・線・影を付けない。選択とホバーは文字とアイコンの濃淡で示す (DESIGN.md > Selection)",
+    },
+  },
+  create(context) {
+    const dock = context.filename.endsWith("RightDock.module.css");
+    return {
+      Declaration(node) {
+        const property = normalizeProperty(node.property);
+        if (!/^(background|border|box-shadow|text-shadow|text-decoration|outline)(-|$)/.test(property)) return;
+        if (RADIUS_PROPERTY.test(property) || property === "outline-offset") return;
+        const selectors = enclosingNodes(context.sourceCode, node)
+          .filter((parent) => parent.type === "Rule" && parent.prelude?.type === "SelectorList")
+          .flatMap((parent) => parent.prelude.children);
+        const protectedTab = selectors.some((selector) => {
+          const parts = selector.children;
+          // ドラッグの挿入位置とキーボードの焦点は選択表示と別。
+          if (parts.some((part) => part.type === "AttributeSelector" && nameOf(part.name) === "data-drop-before")) return false;
+          if (property.startsWith("outline") && parts.some((part) => part.type === "PseudoClassSelector" && nameOf(part) === "focus-visible")) return false;
+          return targetsClosableTab(selector, dock);
+        });
+        if (!protectedTab || isInsideForcedColors(context.sourceCode, node)) return;
+        const value = rawText(context.sourceCode, node.value).trim();
+        if (/^(none|transparent|0(px)?)$/i.test(value)) return;
+        context.report({ node, messageId: "decoration" });
+      },
+    };
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Shared component rules (JSX)
 // ---------------------------------------------------------------------------
@@ -1386,7 +1439,7 @@ export const componentRules = {
 
 const designSystem = {
   meta: { name: "design-system" },
-  rules: { ...valueRules, ...componentRules, "document-value": documentValue, "explained-exception": explainedException },
+  rules: { ...valueRules, ...componentRules, "closable-tab": closableTab, "document-value": documentValue, "explained-exception": explainedException },
 };
 
 /** 規則を全部 error にした設定値。`eslint.config.mjs` から使う。 */

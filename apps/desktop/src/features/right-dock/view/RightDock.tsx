@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { TabCloseButton } from "@/components/ui/TabCloseButton";
 import { useT } from "@/lib/i18n/react";
 import {
   clampRightDockWidth,
@@ -144,7 +145,7 @@ export function RightDock({
             {items.map((item, index) => {
               const selected = item.id === activeId;
               return (
-                <div key={item.id} className={styles.tab} role="presentation" data-selected={selected}>
+                <div key={item.id} className={styles.tab} role="presentation" data-closable-tab data-selected={selected}>
                   <button
                     type="button"
                     role="tab"
@@ -168,15 +169,12 @@ export function RightDock({
                     <TabIcon item={item} />
                     <span className={styles.tabTitle}>{item.label}</span>
                   </button>
-                  <button
-                    type="button"
+                  <TabCloseButton
                     className={styles.tabClose}
-                    aria-label={`${t("rightDock.closeTab")}: ${item.label}`}
+                    label={`${t("rightDock.closeTab")}: ${item.label}`}
                     title={t("rightDock.closeTab")}
-                    onClick={() => onClosePage(item.id)}
-                  >
-                    <X size={12} aria-hidden="true" />
-                  </button>
+                    onClose={() => onClosePage(item.id)}
+                  />
                 </div>
               );
             })}
