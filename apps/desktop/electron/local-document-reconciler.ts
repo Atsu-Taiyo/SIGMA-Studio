@@ -93,40 +93,44 @@ export class LocalDocumentReconciler {
         return;
       }
 
+      const next = await this.externalRevision(file, raw, bodySha256);
+      if (next) {
+        ledger.replaceFile(next);
+        await ledger.write();
+      }
       // Unreadable external edits leave the ledger intact. The change event lets
       // the renderer load again and present the document-open failure itself.
-      let input: unknown;
-      try {
-        input = JSON.parse(raw);
-      } catch (error) {
-        this.ports.log("file-body-unreadable-by-reconcile", {
-          fileId,
-          reason: error instanceof Error ? error.message : "JSON構文が壊れています",
-        });
-        onChange({ type: "document", fileId, change: "changed", timestamp: Date.now() });
-        return;
-      }
-      const recovered = recoverSigmaDocument(input);
-      if (!recovered.ok) {
-        this.ports.log("file-body-unreadable-by-reconcile", { fileId, reason: recovered.error });
-        onChange({ type: "document", fileId, change: "changed", timestamp: Date.now() });
-        return;
-      }
-      if (recovered.issues.length > 0) {
-        await this.ports.writeRecoveryBackup(fileId, raw);
-      }
-      const document = ensurePageLayout(recovered.document);
-      const now = new Date().toISOString();
-      ledger.replaceFile({
-        ...file,
-        bodySha256,
-        docId: document.docId,
-        title: resolveDocumentTitle(document),
-        revision: Math.max(0, file.revision) + 1,
-        updatedAt: document.updatedAt ?? now,
-      });
-      await ledger.write();
       onChange({ type: "document", fileId, change: "changed", timestamp: Date.now() });
     });
+  }
+
+  /** 監視より保存処理が先に外部変更に気づいても、検証・退避・版の扱いを揃える。 */
+  async externalRevision(file: LocalFileRecord, raw: string, bodySha256: string): Promise<LocalFileRecord | null> {
+    const { fileId } = file;
+    let input: unknown;
+    try {
+      input = JSON.parse(raw);
+    } catch (error) {
+      this.ports.log("file-body-unreadable-by-reconcile", {
+        fileId,
+        reason: error instanceof Error ? error.message : "JSON構文が壊れています",
+      });
+      return null;
+    }
+    const recovered = recoverSigmaDocument(input);
+    if (!recovered.ok) {
+      this.ports.log("file-body-unreadable-by-reconcile", { fileId, reason: recovered.error });
+      return null;
+    }
+    if (recovered.issues.length > 0) await this.ports.writeRecoveryBackup(fileId, raw);
+    const document = ensurePageLayout(recovered.document);
+    return {
+      ...file,
+      bodySha256,
+      docId: document.docId,
+      title: resolveDocumentTitle(document),
+      revision: Math.max(0, file.revision) + 1,
+      updatedAt: document.updatedAt ?? new Date().toISOString(),
+    };
   }
 }

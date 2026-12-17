@@ -93,9 +93,70 @@ describe("one revision per distinct local save with active filesystem observers"
     const peer = new LocalSigmaDocStore(profile);
     const observed = observe(peer);
     const { file, document } = await seed();
+    expect(file).not.toHaveProperty("bodySha256");
     await observed(file.fileId);
     await expect(peer.loadDocumentWithRecovery(file.fileId)).resolves
       .toMatchObject({ ok: true, revision: file.revision, document: { content: document.content } });
+  });
+
+  it("rejects an obsolete save even before observers run, then lets the reader continue from the new body", async () => {
+    const { file, document } = await seed();
+    const peer = new LocalSigmaDocStore(profile);
+    const body = writer.documentBodyPath(file);
+    const edited = edit(document, "B");
+    await fs.writeFile(body, JSON.stringify(edited));
+    const stale = await writer.saveDocument(file.fileId, edit(document, "AC"), { expectedRevision: file.revision });
+    expect(stale).toMatchObject({ ok: false, code: "revision-mismatch", currentRevision: file.revision + 1 });
+    expect(JSON.parse(await fs.readFile(body, "utf8")).content).toEqual(edited.content);
+    const current = await peer.loadDocumentWithRecovery(file.fileId);
+    if (!current.ok) throw new Error(current.error);
+    expect(current.revision).toBe(file.revision + 1);
+    const next = await peer.saveDocument(file.fileId, edit(current.document, "BC"), { expectedRevision: current.revision });
+    expect(next).toMatchObject({ ok: true, revision: file.revision + 2 });
+  });
+
+  it("returns the external revision on open even before the watcher runs", async () => {
+    const { file, document } = await seed();
+    const edited = edit(document, "B");
+    await fs.writeFile(writer.documentBodyPath(file), JSON.stringify(edited));
+    const peer = new LocalSigmaDocStore(profile);
+    const current = await peer.loadDocumentWithRecovery(file.fileId);
+    if (!current.ok) throw new Error(current.error);
+    expect(current.revision).toBe(file.revision + 1);
+    expect(current.document.content).toEqual(edited.content);
+    await expect(writer.saveDocument(file.fileId, edit(document, "AC"), { expectedRevision: file.revision }))
+      .resolves.toMatchObject({ ok: false, code: "revision-mismatch", currentRevision: current.revision });
+    await expect(peer.saveDocument(file.fileId, edit(current.document, "BC"), { expectedRevision: current.revision }))
+      .resolves.toMatchObject({ ok: true, revision: current.revision + 1 });
+  });
+
+  it("protects an opened legacy document without rewriting the library just to record a digest", async () => {
+    const { file, document } = await seed();
+    const ledgerPath = path.join(profile, "data", "library.json");
+    const ledger = JSON.parse(await fs.readFile(ledgerPath, "utf8"));
+    for (const row of ledger.files) delete row.bodySha256;
+    const original = JSON.stringify(ledger);
+    await fs.writeFile(ledgerPath, original);
+    const peer = new LocalSigmaDocStore(profile);
+    const opened = await peer.loadDocumentWithRecovery(file.fileId);
+    if (!opened.ok) throw new Error(opened.error);
+    expect(await fs.readFile(ledgerPath, "utf8")).toBe(original);
+    const body = writer.documentBodyPath(file);
+    const external = JSON.stringify(edit(document, "B"));
+    await fs.writeFile(body, external);
+    await expect(peer.saveDocument(file.fileId, edit(opened.document, "AC"), { expectedRevision: opened.revision }))
+      .resolves.toMatchObject({ ok: false, code: "revision-mismatch", currentRevision: opened.revision + 1 });
+    expect(await fs.readFile(body, "utf8")).toBe(external);
+  });
+
+  it("does not replace invalid external bytes with a stale document", async () => {
+    const { file, document } = await seed();
+    const body = writer.documentBodyPath(file);
+    await fs.writeFile(body, "{broken");
+    const result = await writer.saveDocument(file.fileId, edit(document, "AC"), { expectedRevision: file.revision });
+    expect(result.ok).toBe(false);
+    expect(await fs.readFile(body, "utf8")).toBe("{broken");
+    await expect(writer.loadDocumentWithRecovery(file.fileId)).resolves.toMatchObject({ ok: false, failureKind: "json" });
   });
 
   it("does not mistake an external revert to our earlier exact bytes for our own write", async () => {

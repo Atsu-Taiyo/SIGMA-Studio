@@ -381,6 +381,9 @@ export class LocalSigmaDocStore {
     stat: (filePath) => fs.stat(filePath),
   });
   private readonly documentReconciler: LocalDocumentReconciler;
+  // 照合値が無い旧版の教材も、開いた後に本文が差し替われば分かるようにする。
+  // 起動時の全件走査・開いただけでの台帳書き換えはしない。
+  private readonly openedLegacyBodies = new Map<string, { revision: number; digest: string }>();
   private readonly recoveryDir: string;
   private readonly libraryPath: string;
   private readonly libraryBackupPath: string;
@@ -707,7 +710,7 @@ export class LocalSigmaDocStore {
   async loadDocumentWithRecovery(fileId: string): Promise<LocalDocumentLoadResult> {
     const managed = this.rawLibraryContext.getStore() ? undefined : await this.documentAuthority?.read(fileId);
     if (managed) return { ok: true, document: managed, revision: 1, recoveryIssues: [] };
-    return this.withLedgerRead(async (library) => {
+    const readLocal = async (library: LocalLibraryRecord): Promise<LocalDocumentLoadResult> => {
       const file = this.findVisibleFile(library, fileId);
       if (!file) {
         return { ok: false, error: te("electron.storage.documentNotFound"), failureKind: "missing" };
@@ -741,6 +744,19 @@ export class LocalSigmaDocStore {
         }
         const document = ensurePageLayout(recovered.document);
         if (recovered.issues.length === 0) {
+          // 監視より先に開いたときも、今読んだ本文に対応する版を返す。ロック外で
+          // 見た内容をそのまま採用せず、ロック下で台帳・本文ともに読み直す。
+          const digest = this.writeIdentity.digest(raw);
+          const expected = this.knownBodyDigest(file);
+          if (!expected) this.openedLegacyBodies.set(fileId, { revision: file.revision, digest });
+          if (expected && expected !== digest) {
+            if (!this.ledgerTransactionStorage.getStore()) {
+              return this.withLedger("loadExternalDocument", tx => readLocal(tx.library));
+            }
+            const external = await this.publishExternalRevision(library, file, raw, digest);
+            if (!external) throw new Error(te("electron.storage.loadFailed"));
+            return { ok: true, document, revision: external.revision, recoveryIssues: [] };
+          }
           return { ok: true, document, revision: file.revision, recoveryIssues: [] };
         }
         const diagnosis = classifyFigureIssues(recovered.issues);
@@ -761,7 +777,25 @@ export class LocalSigmaDocStore {
           title: file.title,
         };
       }
-    }, { readsBody: true });
+    };
+    return this.withLedgerRead(readLocal, { readsBody: true });
+  }
+
+  private knownBodyDigest(file: LocalFileRecord): string | undefined {
+    if (file.bodySha256) return file.bodySha256;
+    const opened = this.openedLegacyBodies.get(file.fileId);
+    return opened?.revision === file.revision ? opened.digest : undefined;
+  }
+
+  private async publishExternalRevision(
+    library: LocalLibraryRecord, file: LocalFileRecord, raw: string, digest: string,
+  ): Promise<LocalFileRecord | null> {
+    const external = await this.documentReconciler.externalRevision(file, raw, digest);
+    if (external) {
+      this.replaceFile(library, external);
+      await this.writeLibrary(library);
+    }
+    return external;
   }
 
   async listDocumentVersions(fileId: string): Promise<DocumentVersionMetadata[]> {
@@ -861,25 +895,35 @@ export class LocalSigmaDocStore {
           if (!file) {
             return { ok: false, error: te("electron.storage.saveTargetNotFound") };
           }
-          if (file.revision !== options.expectedRevision) {
+          const mismatch = (currentRevision: number): LocalStorageResult => {
             logLedgerEvent(this.dataDir, "document-save-revision-mismatch", {
               fileId,
               expectedRevision: options.expectedRevision,
-              currentRevision: file.revision,
+              currentRevision,
             });
             return {
               ok: false,
               code: "revision-mismatch",
-              currentRevision: file.revision,
+              currentRevision,
               error: te("electron.storage.revisionConflict"),
             };
-          }
+          };
+          if (file.revision !== options.expectedRevision) return mismatch(file.revision);
 
           if (tx.recoveryError) return { ok: false, error: tx.recoveryError.message };
           const now = new Date().toISOString();
           const previousRaw = await fs.readFile(this.resolveDocumentPath(file), "utf8");
           const previous = parseStoredJson(previousRaw);
           if (hasUnknownFigures(previous)) return { ok: false, error: te("unsupportedFigures") };
+          // 外部の本文置換が完了しても、watch の通知をまとめている間は台帳が古い。
+          // 保存の直前にも確認し、先行した内容を消さずに、読んだ版の更新を求める。
+          const before = this.writeIdentity.digest(previousRaw);
+          const expected = this.knownBodyDigest(file);
+          if (expected && expected !== before) {
+            const external = await this.publishExternalRevision(library, file, previousRaw, before);
+            if (!external) return { ok: false, error: te("electron.storage.loadFailed") };
+            return mismatch(external.revision);
+          }
           let previousDocument: SigmaDocument | null = null;
           try {
             previousDocument = ensurePageLayout(parseSigmaDocument(previous));
@@ -909,7 +953,7 @@ export class LocalSigmaDocStore {
           // watcher は自分の書き込みを無視し、再起動時にはそもそも動かない。
           // 印の名前で保存対象と元の版を特定できるようにし、本文自体は複製しない。
           const marker = path.join(this.pendingSaveDir, `${fileId}.${file.revision}`);
-          await this.writeFileDurable(marker, createHash("sha256").update(previousRaw).digest("hex"));
+          await this.writeFileDurable(marker, before);
           try {
             const body = this.prepareDocumentBody(nextFile, normalized);
             await this.writeDocumentForFile(nextFile, body);
@@ -920,6 +964,7 @@ export class LocalSigmaDocStore {
           this.replaceFile(library, nextFile);
           this.touchWorkspace(library, nextFile.workspaceId, now);
           await this.writeLibrary(library);
+          this.openedLegacyBodies.delete(fileId);
           await this.clearPendingSave(marker);
           await this.writeBlockHashSidecar(fileId, nextFile.revision, computeDocumentBlockHashes(normalized));
           let versionCaptured = false;
