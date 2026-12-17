@@ -1896,7 +1896,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (!own.ok) return own;
     return persistent ? persistent.workspace.cleanupOthers(persistent.pane.id) : own;
   }, [cleanupUntouchedDraftsBeforeClose, persistent]);
-  const { windowCloseSaveDialog, attemptWindowCloseSave, finishWindowCloseSave } = useWindowCloseBoundary({ enabled: paneFocused, attemptBoundarySave: saveWorkspaceBoundary, isCurrentDocumentDirty: isWorkspaceDirty, cleanupUntouchedDraftsBeforeClose: cleanupWorkspaceBeforeClose, tE });
+  const shouldWarnBeforeUnload = useCallback(() => {
+    // Include edits still on the overlay debounce, without leaving the editing surface
+    // when the browser's user chooses to stay. The focused pane checks all panes.
+    flushOverlayChanges();
+    return isWorkspaceDirty();
+  }, [flushOverlayChanges, isWorkspaceDirty]);
+  const { windowCloseSaveDialog, attemptWindowCloseSave, finishWindowCloseSave } = useWindowCloseBoundary({
+    enabled: paneFocused,
+    shouldWarnBeforeUnload: workspaceReady && !isEmbedded ? shouldWarnBeforeUnload : undefined,
+    attemptBoundarySave: saveWorkspaceBoundary,
+    isCurrentDocumentDirty: isWorkspaceDirty,
+    cleanupUntouchedDraftsBeforeClose: cleanupWorkspaceBeforeClose,
+    tE,
+  });
 
   const switchAwayFromDeletedFile = useCallback((deletedFileId: string) => runDocumentReplacement("deletedMaterial", async ({ setAside, replace }) => {
     const backup = await setAside();
