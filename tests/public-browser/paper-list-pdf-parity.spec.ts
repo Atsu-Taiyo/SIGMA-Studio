@@ -10,11 +10,12 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
  * 字下げを上書きすると、行頭がずれて折り返しが変わり、その後の改ページまでずれる。流す形にはページが無いので、PDF の
  * 段と同じ幅に流して、字下げと折り返しだけを比べる。
  *
- * リストと関係のない紙面の違いが 3 つあり、ここでは比べない。
- * - 紙面の段は PDF より 2〜3px 広い (本文の箱を左右に引っ込める幅が違う)。その差では 1 行の字数が変わらない余白と
- *   段の間隔にしてある。行頭の位置は、本文の段落からの字下げで比べる。
- * - ページの下端をまたぐ、1 段に収まるリストを、PDF は行で分け、紙面は丸ごと次の段へ送る。改ページは、どちらも
- *   行で分ける、1 ページより長いリストで比べる。
+ * ページの下端をまたぐリストは、PDF と同じく行で分ける (1 段に収まるリストも次の段へ丸ごと送らない)。
+ *
+ * リストと関係のない紙面の違いが 2 つあり、ここでは比べない。
+ * - 紙面の段は PDF より 2〜3px 広い (本文の箱を左右に引っ込める幅が違う。PDF は本文を余白から 2px、枠付きの問題は
+ *   枠を余白の位置に置いて中を引っ込め、紙面はどちらも本文の層ごと 1px 引っ込める)。その差では 1 行の字数が
+ *   変わらない余白と段の間隔にしてある。行頭の位置は、本文の段落からの字下げで比べる。
  * - ページの最後の行を、PDF は字が収まれば置き、紙面は行間まで収まれば置く。その差に入る行の無い下の余白にしてある。
  */
 const MARGINS_MM = { top: 45, right: 20.5, bottom: 46.8, left: 20 };
@@ -132,6 +133,40 @@ for (const columnCount of [1, 2]) {
     expect(bodyLines(flow, columnCount)).toEqual(inPdf);
     expect(firstPage(paper, RUNNING_IDS)).toEqual(firstPage(pdf, RUNNING_IDS));
     expect(pages(paper, longList)).toEqual(pages(pdf, longList));
+  });
+}
+
+/**
+ * ページの下端をまたぐ、1 段に収まるリストを、PDF と同じく行で分ける (次の段へ丸ごと送らない)。前置きの段落の数を
+ * 変えて、リストの始まりを下端の近くのいろいろな場所に置く。
+ */
+for (const fillers of [2, 5, 9]) {
+  test(`a list that crosses the bottom of a page splits by lines like the exported PDF after ${fillers} paragraphs`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const content: Block[] = [
+      paragraph("body", "本文の左端"),
+      ...Array.from({ length: fillers }, (_, index) => paragraph(`filler_${index}`, LONG_TEXT.slice(0, 40 + index * 3))),
+      list("crossing", { markerStyle: "paren", count: 8 }),
+      paragraph("last", "最後の段落"),
+    ];
+    const material = {
+      ...structuredClone(sampleDocument),
+      content,
+      pageLayout: { ...sampleDocument.pageLayout, marginsMm: MARGINS_MM, flow: { type: "columns", columnCount: 1, columnGapMm: COLUMN_GAP_MM } },
+    } as unknown as SigmaDocument;
+
+    await openExportPreview(page, material);
+    const pdf = await readSettledLines(page, ".preview-drawer .paged-surface-page");
+    const ids = Object.keys(pdf).filter((id) => id.startsWith("crossing_"));
+    expect(ids).toHaveLength(8);
+    // リストが本当にページをまたいでいる。
+    expect(new Set(ids.flatMap((id) => pdf[id].map((line) => line.page))).size).toBe(2);
+
+    await openViewerHost(page, '<div id="paper"></div>');
+    await page.addScriptTag({ content: await bundleViewer() });
+    await mountViewer(page, "paper", material);
+    const paper = await readSettledLines(page, "#paper .print-a4-page");
+    expect(pages(paper, ids)).toEqual(pages(pdf, ids));
   });
 }
 
