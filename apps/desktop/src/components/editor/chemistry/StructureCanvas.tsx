@@ -37,6 +37,12 @@ export function StructureCanvas({ spec, atom, selected, extending, onSelect, onB
   const padX = 56;
   const padY = 56;
   const box = atom && atomLabel(atom).box;
+  const dotTargets = [
+    ["top", t("chemistryEditor.top")],
+    ["right", t("chemistryEditor.right")],
+    ["bottom", t("chemistryEditor.bottom")],
+    ["left", t("chemistryEditor.left")],
+  ] as const;
   return (
     <svg className={styles.canvas} viewBox={[x - padX, y - padY, width + padX * 2, height + padY * 2].join(" ")}>
       <g transform={`translate(${x} ${y})`} pointerEvents="none" aria-hidden="true">
@@ -69,11 +75,11 @@ export function StructureCanvas({ spec, atom, selected, extending, onSelect, onB
             {...target(label, () => onSelect(node))} />
         );
       })}
-      {atom && box && (["top", "right", "bottom", "left"] as const).map(side => {
+      {atom && box && dotTargets.map(([side, label]) => {
         const { x, y } = electronPosition(atom, box, side);
         return (
           <circle key={side} className={styles.dot} cx={x} cy={y} r={atom.label ? 6 : 4}
-            {...target(t(`chemistryEditor.${side}`), () => onDots(side))} />
+            {...target(label, () => onDots(side))} />
         );
       })}
     </svg>
