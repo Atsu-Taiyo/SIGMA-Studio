@@ -3321,7 +3321,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = next;
     setSelectedId(next);
   }, [setSelectedId]);
-  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
+  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
 
   const insertTemplate = useCallback((template: TemplateItem) => {
     insertContentAt(templateInsertContent(template), null, { x: 24, y: 24 }, tEditor("status.templateInserted"));
@@ -5497,6 +5497,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             canPasteProblem={canPasteProblem}
             onWrapBlockInColumns={wrapBlockInColumns}
             onUnwrapColumns={unwrapColumns}
+            onUnwrapBox={(boxId) => {
+              if (activeFileShared || documentSessionRef.current) {
+                setStatusMessage(tEditor("status.boxUnwrapSharedUnsupported"));
+                return false;
+              }
+              return unwrapBox(boxId);
+            }}
             onResizeLayoutColumns={resizeLayoutColumns}
             onBlockSpaceAfterChange={updateBlockSpaceAfter}
             onDuplicate={handleDuplicateBlock}

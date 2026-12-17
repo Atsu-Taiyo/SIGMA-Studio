@@ -127,6 +127,7 @@ export interface PageCanvasEditorProps {
   canPasteProblem?: boolean;
   onWrapBlockInColumns?: (blockIds: string[], columnCount: number) => void;
   onUnwrapColumns?: (sectionId: string) => void;
+  onUnwrapBox?: (boxId: string) => boolean;
   onResizeLayoutColumns?: (sectionId: string, dividerIndex: number, leftWidth: number, rightWidth: number) => void;
   onBlockSpaceAfterChange?: (blockId: string, spaceAfterPx: number) => void;
   onDuplicate: (blockId: string) => void;

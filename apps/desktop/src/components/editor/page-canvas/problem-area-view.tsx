@@ -57,6 +57,7 @@ export function ProblemAreaFlowUnit({
   unit,
   manualBreakEdges,
   onManualBreakCommand,
+  onUnwrapBox,
   textRunAssignment,
   selectedId,
   mathFractionSizing,
@@ -91,6 +92,7 @@ export function ProblemAreaFlowUnit({
 }: {
   unit: Extract<RenderUnit, { type: "problemArea" }>;
   manualBreakEdges?: RenderUnitManualBreakEdges;
+  onUnwrapBox?: (boxId: string) => void;
   onManualBreakCommand?: (selection: ManualTextPageBreakSelection) => boolean;
   textRunAssignment?: TextRunGroupAssignment;
   selectedId: string | null;
@@ -287,6 +289,7 @@ export function ProblemAreaFlowUnit({
             leadingManualBreak={!!manualBreakEdges?.leading}
             trailingManualBreak={!!manualBreakEdges?.trailing}
             onManualBreakCommand={onManualBreakCommand}
+            onUnwrapBox={onUnwrapBox}
             boxFragmentSourceLayouts={pickTextFlowBoxFragmentSourceLayouts(unit.blocks, boxFragmentSourceLayouts)}
             commentThreads={commentThreads}
             activeCommentThreadId={activeCommentThreadId}

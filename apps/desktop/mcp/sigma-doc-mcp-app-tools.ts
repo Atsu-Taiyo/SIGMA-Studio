@@ -17,6 +17,7 @@ export const BODY_IMPLEMENTATION_ROUTES = {
   update_problem_content: { name: "edit_problem", action: "update" },
   delete_blocks: { name: "organize_blocks", action: "delete" },
   move_blocks: { name: "organize_blocks", action: "move" },
+  unwrap_box: { name: "organize_blocks", action: "unwrap_box" },
 } as const;
 
 export type BodyImplementationName = keyof typeof BODY_IMPLEMENTATION_ROUTES;
@@ -141,9 +142,9 @@ export function createAppBodyTools(
       ["create_problem_content", "update_problem_content"],
     ),
     editTool(
-      "organize_blocks", "本文ブロックを移動・削除",
-      "Organize body blocks using edit.action:move/delete and blockIds. move preserves relative order and needs targetId plus position:before/after; END_OF_DOCUMENT with after moves to the end. It does not move blocks between problem areas. delete removes the specified body blocks. Tables, graphs and shapes are overlays and use delete_shapes/update_shape instead.",
-      ["move_blocks", "delete_blocks"],
+      "organize_blocks", "本文ブロックを整理",
+      "Organize body blocks using edit.action:move/delete and blockIds. move preserves relative order and needs targetId plus position:before/after; END_OF_DOCUMENT with after moves to the end. It does not move blocks between problem areas. delete removes the specified body blocks. On a local document, unwrap_box takes boxId and removes only its frame, preserving titles and children; do not use delete for that. Tables, graphs and shapes are overlays and use delete_shapes/update_shape instead.",
+      ["move_blocks", "delete_blocks", "unwrap_box"],
       { destructiveHint: true },
     ),
   ];

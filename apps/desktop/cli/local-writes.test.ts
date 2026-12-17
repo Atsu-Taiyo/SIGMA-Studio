@@ -22,7 +22,8 @@ const read = async () => JSON.parse(await readFile(file, "utf8"));
 async function write(name: string, input: object) {
   const args = ["call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...input })];
   const initial = await readFile(file);
-  expect((await local(...args, "--dry-run"))?.output, name).toMatchObject({ ok: true, data: { draft: { plan: expect.arrayContaining([expect.any(String)]) } } });
+  const dryRun = (await local(...args, "--dry-run"))?.output;
+  expect(dryRun, name + " " + JSON.stringify(dryRun).slice(0, 800)).toMatchObject({ ok: true, data: { draft: { plan: expect.arrayContaining([expect.any(String)]) } } });
   expect(await readFile(file)).toEqual(initial);
   const result = await local(...args, "--yes");
   expect(result?.output, name + " " + JSON.stringify(result?.output).slice(0, 400)).toMatchObject({ ok: true, data: { revision: expect.any(Number) } });
@@ -87,6 +88,23 @@ it.each(["move", "delete"])("saves organize_blocks %s", async action => {
   const edit = { action, blockIds: [second.id], ...(action === "move" ? { targetId: first.id, position: "before" } : {}) };
   const { content } = await write("organize_blocks", { edit });
   expect(content.map((block: { id: string }) => block.id)).toEqual(action === "move" ? [second.id, first.id] : [first.id]);
+});
+
+it("saves organize_blocks unwrap_box without changing ordered child ids, math, or formatting", async () => {
+  const id = (await read()).content[0].id;
+  const added = await write("insert_content", { targetId: id, content: { format: "blocks", blocks: [{
+    id: "frame", type: "boxBlock", styleId: "fancybox", title: [{ type: "text", text: "Idea" }],
+    blocks: [{ id: "steps", type: "list", listType: "ordered", markerStyle: "circled", start: 2, items: [
+      { id: "step", type: "listItem", children: [{ type: "mathInline", id: "eq", display: "inline", tex: "x+1", fontSize: 17 }] },
+    ] }, { id: "explanation", type: "paragraph", children: [{ type: "text", text: "keep", marks: ["bold"] }] }],
+  }] } });
+  const before = added.content.find((block: { type: string }) => block.type === "boxBlock");
+  const result = await write("organize_blocks", { edit: { action: "unwrap_box", boxId: before.id } });
+  expect(result.content).toEqual([added.content[0], { type: "paragraph", id: before.id, children: before.title }, ...before.blocks]);
+  expect((await local("call", file, "organize_blocks", "--input", JSON.stringify({
+    expectedRevision: revision, edit: { action: "unwrap_box", boxId: before.id },
+  }), "--yes"))?.output).toMatchObject({ ok: false });
+  expect(await read()).toEqual(result);
 });
 
 it("refuses patches under merged headers even when a placeholder exists, but updates their origins", async () => {

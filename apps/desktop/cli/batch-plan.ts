@@ -914,6 +914,9 @@ function applyOrganizeBlocks(session: SigmaDocAgentSession, tool: string, input:
     action = "move";
     payload = input;
   }
+  if (action === "unwrap_box") {
+    throw new PlanExclusion("SHARED_BOX_UNWRAP_UNSUPPORTED", "共有教材では枠だけを外す操作はまだできません。");
+  }
   const blockIds = payload.blockIds;
   if (!Array.isArray(blockIds) || blockIds.length === 0 || !blockIds.every((id) => typeof id === "string" && id.length > 0)) {
     throw new PlanExclusion("INVALID_INPUT", "blockIds を1件以上指定してください。");

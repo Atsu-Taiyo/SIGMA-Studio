@@ -69,6 +69,7 @@ import {
 } from "@/lib/document-tree";
 import { splitDelimitedInlineMathText } from "@/features/rendering/core";
 import { SigmaBlockSchema, RichBlockSchema, parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { unwrapBoxBlock } from "@/features/text-editing";
 import { createId } from "@/lib/id";
 import { formatSigmaValidationCode } from "@/lib/validation-text";
 
@@ -295,7 +296,14 @@ const SigmaDocUpdateLayoutSectionOpSchema = z.object({
   }
 });
 
+const SigmaDocUnwrapBoxBlockOpSchema = z.object({
+  operation: z.literal("unwrapBoxBlock"),
+  summary: z.string().min(1),
+  boxId: z.string().min(1),
+});
+
 export const SigmaDocMutationOpSchema = z.union([
+  SigmaDocUnwrapBoxBlockOpSchema,
   SigmaDocDeleteBlocksOpSchema,
   SigmaDocMoveBlocksOpSchema,
   SigmaDocUpdateOverlayShapeOpSchema,
@@ -341,6 +349,9 @@ export function primarySigmaDocMutationOpTargetId(op: SigmaDocMutationOp | Recor
   if (operation === "wrapBlocksInColumns") {
     return (op as Extract<SigmaDocMutationOp, { operation: "wrapBlocksInColumns" }>).blockIds[0];
   }
+  if (operation === "unwrapBoxBlock") {
+    return (op as Extract<SigmaDocMutationOp, { operation: "unwrapBoxBlock" }>).boxId;
+  }
   if (operation === "updateLayoutSection") {
     return (op as Extract<SigmaDocMutationOp, { operation: "updateLayoutSection" }>).sectionId;
   }
@@ -359,6 +370,16 @@ export function primarySigmaDocMutationOpTargetId(op: SigmaDocMutationOp | Recor
  */
 export function applySigmaDocMutationOp(document: SigmaDocument, input: unknown): SigmaDocMutationResult {
   const op = parseSigmaDocMutationOp(input);
+
+  if (op.operation === "unwrapBoxBlock") {
+    const result = unwrapBoxBlock(document, op.boxId);
+    if (!result.ok) {
+      throw new Error(result.reason === "invalid-parent"
+        ? "この位置には枠の中身を移せません。"
+        : "指定された囲み枠が見つかりません。");
+    }
+    return { op, nextDocument: parseSigmaDocument(result.document) };
+  }
 
   if (op.operation === "deleteBlocks") {
     return { op, nextDocument: parseSigmaDocument(deleteBlocksFromDocument(document, op.blockIds)) };

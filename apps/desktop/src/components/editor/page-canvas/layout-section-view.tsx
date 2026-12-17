@@ -112,6 +112,7 @@ export function LayoutSectionFlowUnit({
   unit,
   manualBreakEdges,
   onManualBreakCommand,
+  onUnwrapBox,
   textRunAssignment,
   selectedId,
   mathFractionSizing,
@@ -148,6 +149,7 @@ export function LayoutSectionFlowUnit({
 }: {
   unit: Extract<RenderUnit, { type: "layoutSection" | "problemLayoutSection" }>;
   manualBreakEdges?: RenderUnitManualBreakEdges;
+  onUnwrapBox?: (boxId: string) => void;
   onManualBreakCommand?: (selection: ManualTextPageBreakSelection) => boolean;
   textRunAssignment?: TextRunGroupAssignment;
   selectedId: string | null;
@@ -331,6 +333,7 @@ export function LayoutSectionFlowUnit({
                   // 独立した複数段の中は段の所属を columnStartIds が決めるので区切りを入れない
                   // (候補にも出さない)。1 段組の段組みの中は本文と同じ。
                   onManualBreakCommand={columnCount > 1 ? undefined : onManualBreakCommand}
+                  onUnwrapBox={onUnwrapBox}
                   columnFlowBlockLayouts={columnFlowActive ? columnLayout!.blockLayouts : undefined}
                   boxFragmentSourceLayouts={pickTextFlowBoxFragmentSourceLayouts(blocks, boxFragmentSourceLayouts)}
                   commentThreads={commentThreads}
