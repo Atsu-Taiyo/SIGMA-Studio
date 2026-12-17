@@ -422,6 +422,7 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
+| `account delete [--yes] [--delete-shared-materials] [--cancel-subscription]` | アカウントを削除する（[アカウントを削除する](#アカウントを削除する)）。エージェント用トークンでは使えず、毎回ブラウザで Google にサインインする |
 | `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
 | `list [--workspace <id>] [--folder <id> [--recursive]]` | 共有範囲を一覧する。フォルダ ID 指定時は `data.overview.overview` にそのフォルダと直下のフォルダ・教材を返す。`--recursive` で子孫も含む。本文は取得しない。対象が見えない場合やワークスペース不一致は `NOT_FOUND` |
@@ -578,6 +579,19 @@ NEXT_PUBLIC_TARGET=desktop pnpm exec next build
 pnpm run sigma:build --require-pdf
 ```
 
+## アカウントを削除する
+
+`account delete` は、アプリのアカウントメニューにある「アカウントを削除」と同じ操作です。共有サーバーはエージェント用トークンでの削除を断るので、実行するたびにブラウザで Google にサインインします。このサインインは保存せず、終わったら破棄します。ブラウザが開かないときは、標準エラーに出る URL を同じコンピューターのブラウザで開いてください。
+
+`--yes` を付けずに実行すると、削除されるもの、残るもの、ほかの人がメンバーの共有教材の一覧、支払い中の購読を `data` に返すだけで、何も削除しません。内容を利用者に見せて同意を得てから、`--yes` を付けて実行します。ほかの人がメンバーの共有教材があるときは `--delete-shared-materials`、支払い中の購読があるときは `--cancel-subscription` も必要です。足りないときは `OWNED_SHARED_MATERIALS` か `SUBSCRIPTION_ACTIVE` で止まり、何も削除しません。購読はすぐに解約し、残りの期間は返金しません。この端末の中だけにある教材と、`sigma` の状態ディレクトリは消えません。
+
+```sh
+node sigma.cjs account delete
+node sigma.cjs account delete --yes --delete-shared-materials --cancel-subscription
+```
+
+接続先がまだ削除に対応していないときは `ACCOUNT_DELETION_UNAVAILABLE` を返し、何も削除しません。`ACCOUNT_DELETION_INTERRUPTED` は途中で止まった可能性があることを表します。同じコマンドをもう一度実行すると、続きから最後まで削除します。どちらも解決しないときは、プライバシーポリシーの窓口（X の @chocoschools）へ連絡してください。
+
 ## ボットで使う
 
 - **Grok Bot** はクラウドの computer に `sigma.cjs` を配置し、`node --version` と `node sigma.cjs status` を実行します。Grok Bot のクラウド computer とコマンドラインの資格情報はアカウント内の Bot 間で共有されるため、トークンをその computer 上の Bot が利用できる前提でスコープを設定します。 [Grok Bot のクラウド computer](https://docs.grok.com/grok-bot/computer-and-apps)
@@ -594,12 +608,14 @@ Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの�
 
 ## 配布方法
 
-配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
+配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。`account delete` のサインインに使う認証サーバーの接続先と公開用の key も渡します（アプリと同じ値で、秘密の key ではありません）。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
 
 ```sh
 cd apps/desktop
 NEXT_PUBLIC_TARGET=desktop pnpm exec next build
-SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" node scripts/build-sigma-cli.mjs --require-pdf
+SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" \
+  SIGMA_SUPABASE_URL="<本番の認証サーバーの HTTPS オリジン>" SIGMA_SUPABASE_ANON_KEY="<公開用の publishable key>" \
+  node scripts/build-sigma-cli.mjs --require-pdf
 # 手元の環境変数に頼らず、作ったファイルだけで確かめる
 env -u SIGMA_COLLABORATION_URL -u SIGMA_COLLABORATION_REVISION node dist-cli/sigma.cjs check-server
 ```

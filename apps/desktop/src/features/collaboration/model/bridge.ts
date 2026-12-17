@@ -146,8 +146,14 @@ export type CollaborationEvent =
       ownClientId: string;
       participants: PresenceParticipant[];
     };
+/** Deleting the signed-in account (`./account-deletion`). `actorId` is the account the screen shows. */
+export interface AccountDeletionBridge {
+  preview(actorId: string): Promise<import("./account-deletion").AccountDeletionPreviewResult>;
+  delete(actorId: string, consent: import("./account-deletion").AccountDeletionConsent): Promise<import("./account-deletion").AccountDeletionResult>;
+}
 export interface CollaborationBridge {
   agentTokens?: import("./agent-tokens").AgentTokenBridge;
+  accountDeletion?: AccountDeletionBridge;
   info(): Promise<CollaborationInfo>;
   signInWithGoogle(): Promise<void>;
   cancelSignIn(): Promise<void>;

@@ -67,35 +67,50 @@ export function registerCollaborationIpc(
     sessions.auth?.cancelSignIn();
   });
   handle("sign-out", async () => { const pending = sessions.signOut(); await catalog?.status(); await pending; });
-  const checkAgentTokenAccount = (actorId: unknown) => {
+  const checkSignedInAccount = (actorId: unknown) => {
     if (!sessions.auth) throw new Error("COLLABORATION_NOT_CONFIGURED");
     const current = sessions.actorId();
     if (!current) throw new Error("AUTH_REQUIRED");
     if (current !== actorId) throw new Error("ACCOUNT_CHANGED");
     return current;
   };
+  const accountDeletionConsent = z.object({ deleteSharedMaterials: z.boolean(), cancelSubscription: z.boolean() }).strict();
+  handle("account-deletion-preview", async actorId => {
+    checkSignedInAccount(actorId);
+    const result = await sessions.previewAccountDeletion();
+    if (result.state === "deleted") await catalog?.status();
+    return result;
+  });
+  handle("delete-account", async (actorId, consent) => {
+    checkSignedInAccount(actorId);
+    const parsed = accountDeletionConsent.safeParse(consent);
+    if (!parsed.success) throw new Error("INVALID_ACCOUNT_DELETION_INPUT");
+    const result = await sessions.deleteAccount(parsed.data);
+    if (result.state === "deleted") await catalog?.status();
+    return result;
+  });
   handle("agent-tokens-list", actorId => {
-    checkAgentTokenAccount(actorId);
+    checkSignedInAccount(actorId);
     return sessions.listAgentTokens();
   });
   handle("agent-tokens-create", (actorId, input) => {
-    checkAgentTokenAccount(actorId);
+    checkSignedInAccount(actorId);
     const parsed = createAgentTokenInput.safeParse(input);
     if (!parsed.success) throw new Error("INVALID_AGENT_TOKEN_INPUT");
     return sessions.createAgentToken(parsed.data);
   });
   handle("agent-tokens-revoke", (actorId, id) => {
-    checkAgentTokenAccount(actorId);
+    checkSignedInAccount(actorId);
     const parsed = agentTokenId.safeParse(id);
     if (!parsed.success) throw new Error("INVALID_AGENT_TOKEN_INPUT");
     return sessions.revokeAgentToken(parsed.data);
   });
   handle("agent-tokens-revoke-all", actorId => {
-    checkAgentTokenAccount(actorId);
+    checkSignedInAccount(actorId);
     return sessions.revokeAllAgentTokens();
   });
   handle("agent-tokens-targets", actorId => {
-    const current = checkAgentTokenAccount(actorId);
+    const current = checkSignedInAccount(actorId);
     if (!catalog) throw new Error("COLLABORATION_NOT_CONFIGURED");
     return catalog.listAgentTokenTargets(current);
   });
