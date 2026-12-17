@@ -49,7 +49,7 @@ it("runs on the Workers platform without any Node API", async () => {
   const server = new FakeChatGptAppServer();
   const { id } = server.addMaterial("既存の教材", [paragraph("p1", "一行目")]);
   const tools = new Map(entry.createChatGptAppTools({
-    collaboration: (path, init) => server.request(path, init), openUrl: (materialId) => `https://studio.example/${materialId}`, locale: "ja",
+    collaboration: (path, init) => server.request(path, init), openUrl: (nodeId) => `https://studio.example/open/document/${nodeId}`, locale: "ja",
   }).map((tool) => [tool.name, tool]));
   const call = (name: string, input: unknown) => entry.callChatGptAppTool(tools.get(name)!, input, "ja");
 

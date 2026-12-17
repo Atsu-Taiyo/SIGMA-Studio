@@ -107,7 +107,7 @@ describe("search_materials", () => {
 
 describe("read_material", () => {
   it("returns Markdown with TeX, an outline and paging", async () => {
-    const { id } = server.addMaterial("確率", [
+    const { id, node } = server.addMaterial("確率", [
       { type: "heading", id: "h1", level: 1, children: [{ type: "text", text: "確率の基本" }] },
       paragraph("p1", "確率は ", "\\frac{1}{6}"),
       { type: "problem", id: "q1", tags: ["基本"], lead: [], prompt: [paragraph("q1p", "さいころを1回投げる。")], solution: [paragraph("q1s", "答え ", "\\frac{1}{2}")], hints: [] },
@@ -117,7 +117,7 @@ describe("read_material", () => {
       title: "確率", blockCount: 3, nextBlock: 3,
       outline: [{ block: 1, kind: "heading", text: "確率の基本" }, { block: 3, kind: "problem", text: "Problem 1: さいころを1回投げる。" }],
       blocks: [{ block: 1, text: "# 確率の基本" }, { block: 2, text: "確率は $\\frac{1}{6}$" }],
-      openUrl: openUrl(id),
+      openUrl: openUrl(node.id),
     });
     const rest = await call("read_material", { materialId: id, fromBlock: 3 });
     expect(rest.structuredContent).toMatchObject({ nextBlock: null, blocks: [{ block: 3, kind: "problem" }] });
@@ -143,7 +143,8 @@ describe("create_material", () => {
     });
     expect(result.isError).toBeFalsy();
     const { materialId, openUrl: url } = result.structuredContent as { materialId: string; openUrl: string };
-    expect(url).toBe(openUrl(materialId));
+    const node = server.nodes.find((item) => item.sharedDocumentId === materialId)!;
+    expect(url).toBe(openUrl(node.id));
     expect(result.content[0].text).toContain(url);
     const document = server.project(materialId);
     expect(document.metadata.title).toBe("ChatGPT の問題");
@@ -191,10 +192,10 @@ describe("create_material", () => {
 describe("add_to_material", () => {
   it("adds at the end and leaves what was there unchanged", async () => {
     const original = [paragraph("p1", "一行目"), paragraph("p2", "二行目", "a^2")];
-    const { id } = server.addMaterial("追記先", original);
+    const { id, node } = server.addMaterial("追記先", original);
     const before = server.project(id).content;
     const result = await call("add_to_material", { materialId: id, content: "## 追加\n$\\int_0^1 x\\,dx$", problems: [{ prompt: "問い" }] });
-    expect(result).toMatchObject({ structuredContent: { title: "追記先", addedBlocks: 3 } });
+    expect(result).toMatchObject({ structuredContent: { title: "追記先", addedBlocks: 3, openUrl: openUrl(node.id) } });
     const after = server.project(id).content;
     expect(after.slice(0, 2)).toEqual(before);
     expect(after.slice(2).map((block) => block.type)).toEqual(["heading", "paragraph", "problem", "paragraph"]);

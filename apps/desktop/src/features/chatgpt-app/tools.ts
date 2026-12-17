@@ -33,8 +33,12 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 export interface SigmaChatGptContext {
   /** A request to the collaboration Worker's agent API. The host adds the authorization; the tools never see a secret. */
   collaboration: SigmaCollaboration;
-  /** The link that opens a material in Sigma Studio. */
-  openUrl(sharedDocumentId: string): string;
+  /**
+   * The link that opens a material in Sigma Studio, from its catalog node ID (what the app's share link
+   * `sigma-studio://share/document/<id>` names). The host serves it as an https page that opens the app:
+   * a press in ChatGPT carries no sign-in, so the page cannot look up a material by its other IDs.
+   */
+  openUrl(catalogNodeId: string): string;
   /** The language of the person's ChatGPT session, for what the tools say. */
   locale: AppLocale;
   /** The day an identical create request counts as a retry of. Tests pass a fixed clock. */
@@ -161,7 +165,7 @@ function placeOf(catalog: Catalog, folder: CatalogNode | undefined, root: string
 
 export function createChatGptAppTools(context: SigmaChatGptContext): ChatGptAppTool[] {
   const server = context.collaboration;
-  const link = (materialId: string) => context.openUrl(materialId);
+  const link = (node: { id: string }) => context.openUrl(node.id);
   const now = context.now ?? (() => new Date());
   const t = summaries(context.locale);
   const root = t.sharedWithMe;
@@ -309,7 +313,7 @@ export function createChatGptAppTools(context: SigmaChatGptContext): ChatGptAppT
           outline: materialOutline(document, MAX_OUTLINE),
           blocks,
           nextBlock: end < content.length ? end + 1 : null,
-          openUrl: link(id),
+          openUrl: link(node),
         },
       };
     },
@@ -371,13 +375,13 @@ export function createChatGptAppTools(context: SigmaChatGptContext): ChatGptAppT
             await initializeMaterial(server, receipt.sharedDocumentId, { operationId, document: shared });
           }
           return {
-            summary: t.created(title, link(receipt.sharedDocumentId)),
+            summary: t.created(title, link({ id: receipt.nodeId })),
             result: {
               materialId: receipt.sharedDocumentId,
               title,
               folderPath: placeOf(catalog, parent, root),
               blockCount: blocks.length,
-              openUrl: link(receipt.sharedDocumentId),
+              openUrl: link({ id: receipt.nodeId }),
             },
           };
         } catch (error) {
@@ -436,8 +440,8 @@ export function createChatGptAppTools(context: SigmaChatGptContext): ChatGptAppT
       });
       const title = snapshot.document.metadata.title || node.name;
       return {
-        summary: t.added(title, blocks.length, link(id)),
-        result: { title, addedBlocks: blocks.length, openUrl: link(id) },
+        summary: t.added(title, blocks.length, link(node)),
+        result: { title, addedBlocks: blocks.length, openUrl: link(node) },
       };
     },
   };
