@@ -416,6 +416,8 @@ export const prompt = {
       runningBlock: "{{kind}}.blocksから変更する段落または見出しのblockIdを指定してください。",
       runningText: "{{kind}}のchildrenから文字のrunIndex（0始まり）を指定してください。数式は置換できません。",
       runningWhiteboard: "ホワイトボードにはヘッダー・フッター・ページ番号を設定できません。",
+      unwrapBoxInvalidParent: "この位置には枠の中身を移せません。",
+      unwrapBoxNotFound: "指定された囲み枠が見つかりません。",
       runningMargin: "{{kind}}の高さとオフセットの合計（{{required}}mm）が余白（{{available}}mm）を超えます。帯を縮めるかmarginsMm.{{side}}を広げてください。",
       pageLayoutPatch1: "ページ設定のpatchには少なくとも1つのfieldを指定してください。",
       updateLayoutSectionOp1: "columnCount、columnGapMm、columnWidths、または unwrap:true のいずれかを指定してください。",

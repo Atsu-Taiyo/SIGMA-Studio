@@ -408,8 +408,8 @@ export function applySigmaDocMutationOp(document: SigmaDocument, input: unknown)
     const result = unwrapBoxBlock(document, op.boxId);
     if (!result.ok) {
       throw new Error(result.reason === "invalid-parent"
-        ? "この位置には枠の中身を移せません。"
-        : "指定された囲み枠が見つかりません。");
+        ? tv("schema.unwrapBoxInvalidParent")
+        : tv("schema.unwrapBoxNotFound"));
     }
     return { op, nextDocument: parseSigmaDocument(result.document) };
   }

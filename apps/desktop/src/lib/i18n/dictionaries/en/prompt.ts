@@ -390,6 +390,8 @@ export const prompt = {
       runningBlock: "Specify the blockId of a paragraph or heading in {{kind}}.blocks.",
       runningText: "Specify a zero-based runIndex of a text child in {{kind}}. Formulas cannot be replaced.",
       runningWhiteboard: "Whiteboards do not support a header, footer or page number.",
+      unwrapBoxInvalidParent: "The contents of the box cannot be moved to this position.",
+      unwrapBoxNotFound: "The specified box was not found.",
       runningMargin: "The {{kind}} height plus offset ({{required}}mm) exceeds the margin ({{available}}mm). Reduce the region or increase marginsMm.{{side}}.",
       pageLayoutPatch1: "Specify at least one field in the page settings patch.",
       updateLayoutSectionOp1: "Specify one of columnCount, columnGapMm, columnWidths, or unwrap:true.",
