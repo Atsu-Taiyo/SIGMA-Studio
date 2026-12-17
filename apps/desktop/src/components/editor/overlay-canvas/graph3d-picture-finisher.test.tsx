@@ -87,6 +87,11 @@ describe("Graph3DPictureFinisher", () => {
     const { show } = mount([figure()]);
     const text = document.body.appendChild(document.createElement("textarea"));
     const elementFromPoint = vi.spyOn(document, "elementFromPoint").mockReturnValue(text);
+    // The text becomes a hit target only after the overlay has stepped aside.
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      value: () => [],
+    });
     const drawnAtFocus = vi.fn<(drawing: PreviewProps | null) => void>();
     text.addEventListener("focus", () => drawnAtFocus(drawing()));
     try {
@@ -99,6 +104,7 @@ describe("Graph3DPictureFinisher", () => {
       expect(drawnAtFocus.mock.calls).toEqual([[null]]);
       expect(drawing()!.spec).toBe(spec);
     } finally {
+      Reflect.deleteProperty(document, "elementsFromPoint");
       elementFromPoint.mockRestore();
       text.remove();
     }

@@ -1,5 +1,6 @@
 import type { InlineNode, UnderlineStyle } from "@/features/document";
 import {
+  INLINE_MATH_GLUE_CLASS_NAME,
   inlineMathNodeClassName,
   inlineMathNodeDataAttributes,
 } from "./inline-math-frame";
@@ -79,6 +80,9 @@ export const OVERLAY_BLOCK_SELF_CONTAINED_STYLE: RichTextDomStyle = { margin: "0
 
 /** Mirrors `globals.css`'s `.overlay-text-shape .inline-math-node { margin: 0 }`. */
 export const MATH_FRAME_SELF_CONTAINED_STYLE: RichTextDomStyle = { margin: "0" };
+
+/** Mirrors `document-surface.css`'s `.inline-math-glue { white-space: nowrap }`. */
+export const MATH_GLUE_SELF_CONTAINED_STYLE: RichTextDomStyle = { "white-space": "nowrap" };
 
 export function buildInlineRichTextDom(
   children: readonly InlineNode[],
@@ -298,7 +302,7 @@ function mathFrame(
   options: InlineRichTextDomOptions,
   compact: boolean,
 ): RichTextDomElement {
-  return {
+  const frame: RichTextDomElement = {
     kind: "element",
     tag: "span",
     // クラスと属性は編集面の NodeView と同じ出典から (`inline-math-frame.ts`)。
@@ -310,6 +314,15 @@ function mathFrame(
       : MATH_FRAME_SELF_CONTAINED_STYLE,
     children: [{ kind: "mathBody", key: `${options.keyPrefix}-${child.id}-body`, tex: child.tex,
       ...(compact ? { compact: true } : {}) }],
+  };
+  // 直後の「、」「。」を行頭へ送らないための外側 (`INLINE_MATH_GLUE_CLASS_NAME`)。
+  return {
+    kind: "element",
+    tag: "span",
+    className: INLINE_MATH_GLUE_CLASS_NAME,
+    key: `${options.keyPrefix}-${child.id}-glue`,
+    selfContainedStyle: MATH_GLUE_SELF_CONTAINED_STYLE,
+    children: [frame],
   };
 }
 

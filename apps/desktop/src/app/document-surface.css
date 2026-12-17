@@ -1086,6 +1086,25 @@
   white-space: nowrap;
 }
 
+/* 数式の直後の「、」を行頭へ送らない (`INLINE_MATH_GLUE_CLASS_NAME`)。!important は装飾の style に勝つため。 */
+.inline-math-glue {
+  display: inline !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap;
+}
+
+/* Tiptap の `.ProseMirror [contenteditable="false"]` に勝つ。 */
+span.inline-math-glue[contenteditable="false"] {
+  white-space: nowrap;
+}
+
+/* 囲みは flex の箱。包みが箱を作ると数式が縮まない。 */
+.boxed-text > .inline-math-glue {
+  display: contents !important;
+}
+
 .inline-math-node.display-math-node {
   display: block;
   width: 100%;

@@ -1,11 +1,11 @@
 "use client";
-import { useDocumentSession, useDocumentWritable } from "./document-session-context";
+import { useDocumentSession, useDocumentWritable, useDocumentWriteReport } from "./document-session-context";
 import { applyEditorDocumentProjection } from "@/components/tiptap/document-projection";
 
 import { Extension } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { startExpandedTextSelection } from "@/components/editor/expanded-text-selection";
@@ -77,6 +77,8 @@ interface RichTextEditorProps {
 export function RichTextEditor({ block, placeholder, className, style, selected = false, formatTarget = "document", historyRevision, onChange }: RichTextEditorProps) {
   const t = useT("editor");
   const documentWritable = useDocumentWritable();
+  const report = useDocumentWriteReport();
+  const [followRequest, setFollowRequest] = useState(0);
   const resolvedPlaceholder = placeholder ?? t("body.inputPlaceholder");
   const blockRef = useRef(block);
   const lastTextSelectionRef = useRef<{ from: number; to: number } | null>(null);
@@ -86,7 +88,7 @@ export function RichTextEditor({ block, placeholder, className, style, selected 
     return block.type === "heading" ? toTiptap(block) : inlineNodesToTiptapDoc(block.children, block.align, block.lineHeight);
   }, [block]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     blockRef.current = block;
   }, [block]);
 
@@ -160,13 +162,15 @@ export function RichTextEditor({ block, placeholder, className, style, selected 
       );
       const json = activeEditor.getJSON() as TiptapDoc;
 
+      const failed = report.failed;
       if (block.type === "heading") {
         const next = fromTiptap(json, block) as HeadingNode;
         onChange(next.children, next.level);
-        return;
+      } else {
+        onChange(tiptapDocToInlineNodes(json));
       }
-
-      onChange(tiptapDocToInlineNodes(json));
+      // A rejected write leaves the block unchanged, so the usual prop sync would never run.
+      if (failed !== report.failed) setFollowRequest(request => request + 1);
     },
     // プレースホルダが変わったらエディタを作り直す。文言が変わるのは表示言語を
     // 切り替えたときだけなので、入力中に作り直されることはない。
@@ -177,7 +181,6 @@ export function RichTextEditor({ block, placeholder, className, style, selected 
   }, [documentWritable, editor]);
 
   const documentSession = useDocumentSession();
-  const serializedBlock = JSON.stringify(block);
   useLayoutEffect(() => {
     if (!editor) {
       return;
@@ -187,10 +190,14 @@ export function RichTextEditor({ block, placeholder, className, style, selected 
     previousHistoryRevisionRef.current = historyRevision;
 
     if (documentSession) {
-      if (!editor.isDestroyed && !editor.view.composing) {
-        const currentBlock = blockRef.current;
-        applyEditorDocumentProjection(editor, currentBlock.type === "heading" ? toTiptap(currentBlock) : inlineNodesToTiptapDoc(currentBlock.children, currentBlock.align, currentBlock.lineHeight));
+      if (editor.isDestroyed) return;
+      if (editor.view.composing) {
+        const root = editor.view.dom;
+        const retry = () => setFollowRequest(request => request + 1);
+        root.addEventListener("compositionend", retry, { once: true });
+        return () => root.removeEventListener("compositionend", retry);
       }
+      applyEditorDocumentProjection(editor, initialContent);
       return;
     }
     if (editor.isFocused && !isHistoryRestore) {
@@ -211,7 +218,7 @@ export function RichTextEditor({ block, placeholder, className, style, selected 
     }, 0);
 
     return () => window.clearTimeout(timeoutId);
-  }, [editor, historyRevision, serializedBlock, documentSession]);
+  }, [editor, historyRevision, initialContent, documentSession, followRequest]);
 
   /**
    * この面もキャレットの registry に載せる。ブロードキャストではなくルーターが宛先を 1 つ

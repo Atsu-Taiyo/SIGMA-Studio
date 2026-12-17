@@ -27,7 +27,6 @@ import type { SigmaDocument } from "@/features/document";
 import type { CollaborationBridge, CollaborationInfo, SyncDetail } from "../model/bridge";
 import type { MemberRole, SaveState } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
-import { assertShareableFigures, isUnsupportedFigureError } from "../model/unsupported-figures";
 import type { RendererDocumentSession } from "./session";
 import styles from "./sharing.module.css";
 import { CollaborationProfileAvatar, collaborationProfileLabel } from "./CollaborationProfileAvatar";
@@ -51,7 +50,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const target = useMemo(() => ({ source: "local" as const, local: { kind: "document" as const, fileId: context.fileId } }), [context.fileId]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<boolean | "chemistry">(false);
+  const [error, setError] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
   const [inviteHash, setInviteHash] = useState("");
@@ -93,8 +92,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       await action();
       await refresh();
     } catch (cause) {
-      if (isUnsupportedFigureError(cause)) setError("chemistry");
-      else if (!(cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) setError(true);
+      if (!(cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) setError(true);
     } finally {
       setBusy(false);
     }
@@ -564,7 +562,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             {busy && <Shimmer>{t("collaboration.working")}</Shimmer>}
             {error && (
               <p role="alert" className={styles.error}>
-                {t(error === "chemistry" ? "collaboration.chemicalStructureUnsupported" : "collaboration.error")}
+                {t("collaboration.error")}
               </p>
             )}
           </Stack>
@@ -576,8 +574,6 @@ export function SharingControls({ context, info, session, refresh }: Props) {
 
 /** Edits made while the material was being shared (its images take a while) are written after what was shared. */
 async function writeLateEdits(bridge: CollaborationBridge, fileId: string, edited: SigmaDocument): Promise<void> {
-  // Edits made during upload can introduce a figure that was absent from the seed.
-  assertShareableFigures(edited);
   const snapshot = (await bridge.info()).sessions.find((item) => item.binding.localFileId === fileId);
   if (!snapshot) return;
   const { RendererDocumentSession } = await import("./session");

@@ -1,7 +1,9 @@
 import { build } from "esbuild";
 import { copyFile, rename } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
 import { createBuildOptions } from "./build-options.mjs";
+import { assertImportMetaUrlAssetsExist, copyImportMetaUrlAssets } from "./import-meta-url-assets.mjs";
 
 const buildResult = await build(createBuildOptions());
 
@@ -36,6 +38,10 @@ if (forbiddenPrivateAiInputs.length > 0) {
     `公開Editorのbundleにデスクトップ専用AI実装が混入しています:\n${forbiddenPrivateAiInputs.join("\n")}`,
   );
 }
+
+const outdir = fileURLToPath(new URL("../dist", import.meta.url));
+await copyImportMetaUrlAssets({ metafile: buildResult.metafile, outdir });
+await assertImportMetaUrlAssetsExist(outdir);
 
 await rename(
   new URL("../dist/index.css", import.meta.url),

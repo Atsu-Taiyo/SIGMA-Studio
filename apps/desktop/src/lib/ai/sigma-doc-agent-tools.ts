@@ -2186,8 +2186,25 @@ function createGraph3DShapeFromSpec(
  */
 const GRAPH3D_PREVIEW_PNG_DATA_URL_PREFIX = "data:image/png;base64,";
 
+/**
+ * The id of the picture drawn for the figure `shapeId`. A redrawn picture overwrites the one with the same id
+ * (`applyUpdateOverlayShape`), so each figure has an id of its own. Another shape can still show that image (a
+ * copy of the figure, an image of the author's): then the picture takes a new id, or that shape would change with it.
+ */
+function graph3DPreviewAssetId(document: SigmaDocument, shapeId: string): string {
+  const id = `asset_graph3d_preview_${shapeId}`;
+  const { shapes } = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+  const shownElsewhere = shapes.some((shape) => {
+    if (shape.id === shapeId) return false;
+    const props = shape.props as { assetId?: unknown; previewAssetId?: unknown };
+    return props.assetId === id || props.previewAssetId === id;
+  });
+  return shownElsewhere ? createId("asset_graph3d_preview") : id;
+}
+
 function createGraph3DPreviewAsset(
-  shapeId: string,
+  /** The asset's id (`graph3DPreviewAssetId`). */
+  assetId: string,
   // `w` / `h` は**実際に描かれたビットマップの寸法**で、図形の文書上のサイズではない
   // (拡大・印刷で滲まないよう supersample するため)。渡すのはサーバ側のレンダラであって
   // モデルではない — この引数は MCP のツールスキーマには出ない。
@@ -2204,7 +2221,7 @@ function createGraph3DPreviewAsset(
   }
   const encoded = dataUrl.split(",")[1] ?? "";
   return {
-    id: `asset_graph3d_preview_${shapeId}`,
+    id: assetId,
     type: "image",
     props: {
       w: Math.max(1, Math.round(previewPng.w)),
@@ -2387,7 +2404,7 @@ function draftInsertGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
     session,
     createGraph3DShapeFromSpec(spec, session.draftDocument, target.targetId, args),
   );
-  const previewAsset = args.previewPng ? createGraph3DPreviewAsset(placedShape.id, args.previewPng) : null;
+  const previewAsset = args.previewPng ? createGraph3DPreviewAsset(graph3DPreviewAssetId(session.draftDocument, placedShape.id), args.previewPng) : null;
   const shape: OverlayGraph3DShape = previewAsset
     ? {
       ...placedShape,
@@ -2417,7 +2434,7 @@ function draftInsertGraph3D(session: SigmaDocAgentSession, rawArgs: Record<strin
 function draftUpdateGraph3D(session: SigmaDocAgentSession, rawArgs: Record<string, unknown>): SigmaDocAgentToolResult {
   const args = DraftUpdateGraph3DArgsSchema.parse(rawArgs);
   const { shape, spec, changesSpec } = planGraph3DUpdate(session.draftDocument, args);
-  const previewAsset = args.previewPng ? createGraph3DPreviewAsset(shape.id, args.previewPng) : null;
+  const previewAsset = args.previewPng ? createGraph3DPreviewAsset(graph3DPreviewAssetId(session.draftDocument, shape.id), args.previewPng) : null;
 
   return commitSigmaDocMutation(session, {
     operation: "updateOverlayShape",

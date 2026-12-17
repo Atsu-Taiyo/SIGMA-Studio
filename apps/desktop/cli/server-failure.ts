@@ -3,6 +3,7 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { readRefusalReason, type RefusalReasonCode } from "@/features/collaboration/model/refusal-reason";
 import { toolFailure } from "../mcp/sigma-doc-mcp-response";
 import { AgentCliError, failedRequest, type ServerFailure, type ServerRequest } from "./agent-client";
+import { STORAGE_FULL_CODE, STORAGE_WRITE_UNAVAILABLE_CODE, StorageWriteError, storageWriteFailure } from "./storage";
 import {
   CHROMIUM_ENV,
   CHROMIUM_INSTALL_COMMAND,
@@ -520,11 +521,29 @@ const CLIENT_NEXT_ACTIONS: Record<string, { retryable: boolean; nextAction: stri
   SKILL_REQUIRED: { retryable: false, nextAction: "`node sigma.cjs skill list` で同梱スキルを確認し、不足スキルを用意または読み込み直してから再実行してください。" },
   REVISION_MISMATCH: { retryable: true, nextAction: "`node sigma.cjs read <fileId>` で最新の revision を読み直してから再実行してください。" },
   PERMISSION_DENIED: { retryable: false, nextAction: "`node sigma.cjs status` でトークンの権限を確認し、必要なら利用者に書き込み権限のあるトークンを発行してもらってください。" },
+  [STORAGE_FULL_CODE]: {
+    retryable: true,
+    nextAction: "不要なキャッシュを整理するか、ディスクの空き容量を確保してから再実行してください。",
+  },
+  [STORAGE_WRITE_UNAVAILABLE_CODE]: {
+    retryable: false,
+    nextAction: "保存先の書き込み権限と空き容量を確認してから再実行してください。",
+  },
 };
 
 /** What the CLI reports for a failure: the server's own code and reason, and what to do next. */
 export function describeFailure(error: unknown): CliFailure {
   if (error instanceof CollaborationHttpError) return refusal(error);
+  if (error instanceof StorageWriteError) {
+    const { code, message, retryable, nextAction, details } = error.failure;
+    return { code, message, retryable, nextAction, details: { ...details } };
+  }
+  // A raw ENOSPC/EDQUOT can include a path or file content in its message. Replace it with fixed guidance.
+  const storageFailure = storageWriteFailure(error);
+  if (storageFailure) {
+    const { code, message, retryable, nextAction, details } = storageFailure;
+    return { code, message, retryable, nextAction, details: { ...details } };
+  }
   if (error instanceof AgentCliError) {
     return {
       code: error.code,

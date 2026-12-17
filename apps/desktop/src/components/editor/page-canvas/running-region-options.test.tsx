@@ -23,6 +23,7 @@ function render(kind: "header" | "footer", layoutPatch: Parameters<typeof normal
       editing={false}
       shownOnPage
       ownContent={false}
+      onEditFigures={NOOP}
       onShownOnPageChange={NOOP}
       onPageRangeChange={NOOP}
       onOwnContentChange={NOOP}
@@ -53,6 +54,7 @@ describe("RunningRegionOptions", () => {
 
   it("has English wording for every string the card shows", () => {
     const t = createTranslator("en", "editor");
+    expect(t("running.editFigures", { replace: { region: "footer" } })).toBe("Edit footer figures");
 
     expect(t("running.options", { replace: { region: "Header" } })).toBe("Header options");
     expect(t("running.insertCaption")).toBe("Insert page number and more");

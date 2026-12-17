@@ -33,7 +33,7 @@ function resolveModuleSpecifier(specifier: string, { sourceFile, sourceRoot }: S
 const dependencyCache = new Map<string, readonly SourceDependency[]>();
 const MAX_CACHED_SOURCES = 256;
 
-function parseSource(source: string): ts.SourceFile {
+export function parseTypeScriptSource(source: string): ts.SourceFile {
   const failures: string[] = [];
   for (const kind of [ts.ScriptKind.TS, ts.ScriptKind.TSX]) {
     const parsed = ts.createSourceFile("boundary", source, ts.ScriptTarget.Latest, false, kind);
@@ -64,7 +64,7 @@ export function getSourceDependencies(
   }
   const cached = dependencyCache.get(source);
   if (cached) return cached;
-  const parsed = parseSource(source);
+  const parsed = parseTypeScriptSource(source);
   const dependencies: SourceDependency[] = [];
   const add = (kind: SourceDependency["kind"], expression: ts.Node | undefined, typeOnly: boolean) => {
     dependencies.push({

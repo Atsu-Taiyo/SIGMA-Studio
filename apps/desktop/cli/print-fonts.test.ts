@@ -61,6 +61,30 @@ it("puts copies of the bundled faces, holding only the missing characters, ahead
     .toEqual({ missingGlyphs: [{ character: "方", codePoint: "U+65B9", page: 1, id: "title", count: 1 }], fontFallbacks: fontFallbacks.slice(1) });
 });
 
+it("never borrows a private-use glyph even when STIX Two Math has that code point", async () => {
+  const characters = "\uE000\uF8FF\u{F0000}\u{10FFFD}";
+  const missing = [...characters].map(character => glyph(character));
+  const probe = draw(["", "", "", characters]);
+  const { fill, report } = await fillMissing(sample("serif"), missing, assets, probe);
+  expect(probe).not.toHaveBeenCalled();
+  expect(fill).toBeUndefined();
+  expect(report(missing)).toEqual({ missingGlyphs: ["U+E000", "U+F8FF", "U+F0000", "U+10FFFD"].map((codePoint, i) => ({
+    character: missing[i].character, codePoint, page: 1, id: "title", count: 1,
+  })) });
+});
+
+it("keeps private-use characters out of a copy that fills ordinary text on the same line", async () => {
+  const probe = draw(["方", "", "", "\uE000"]);
+  const { fill, report } = await fillMissing(sample("Arial"), [glyph("方", "Arial"), glyph("\uE000", "Arial")], assets, probe);
+  expect(probe.mock.calls[0][2]).not.toContain("\uE000");
+  const [family] = familiesOf(fill!.bytes);
+  expect(short(family)).toBe("_f0_0,Arial");
+  expect(report([glyph("\uE000", family)])).toEqual({
+    missingGlyphs: [{ character: "\uE000", codePoint: "U+E000", page: 1, id: "title", count: 1 }],
+    fontFallbacks: [{ font: "Arial", fallback: "M PLUS 1p", page: 1, id: "title" }],
+  });
+});
+
 it("keeps the first surface when no bundled face has the missing characters, or the document names no such family", async () => {
   expect((await fillMissing(sample("serif"), [glyph("\uF0B7")], assets, draw([]))).fill).toBeUndefined();
   const unused = draw([]);

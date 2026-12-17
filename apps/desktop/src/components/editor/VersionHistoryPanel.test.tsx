@@ -111,6 +111,30 @@ describe("VersionHistoryPanel", () => {
     expect(onPreviewChange).toHaveBeenCalledWith(expect.objectContaining({ versionId: older.versionId }));
   });
 
+  // Item 435: "現在の版に戻る" on the banner while another version is read. The read came later and showed the version.
+  it("drops a version still being read when the current version is shown from elsewhere", async () => {
+    const shown = metadata("version_shown", "2026-09-01T02:00:00.000Z");
+    const asked = metadata("version_asked", "2026-09-01T01:00:00.000Z");
+    const askedLoad = deferred<DocumentVersion | null>();
+    const onPreviewChange = vi.fn();
+    mocks.listDocumentVersions.mockResolvedValue([shown, asked]);
+    mocks.getDocumentVersion.mockImplementation(() => askedLoad.promise);
+    const panel = (selectedVersionId: string | null) => (
+      <VersionHistoryPanel busy={false} source={LOCAL} onClose={vi.fn()} onPreviewChange={onPreviewChange} selectedVersionId={selectedVersionId} />
+    );
+    await act(async () => root.render(panel(shown.versionId)));
+    await flush();
+    await act(async () => container.querySelectorAll<HTMLButtonElement>(".version-history-row")[2]!.click());
+    expect(container.querySelector('.version-history-row[aria-busy="true"]')).not.toBeNull();
+    // The banner's button sets the preview to none in the editor, not through the panel.
+    await act(async () => root.render(panel(null)));
+    expect(container.querySelector('.version-history-row[aria-busy="true"]')).toBeNull();
+    await act(async () => askedLoad.resolve(version(asked, "asked")));
+    await flush();
+    expect(onPreviewChange).not.toHaveBeenCalled();
+    expect(container.querySelector(".version-history-current-row")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("keeps the current preview on a failed load and retries the same row", async () => {
     const saved = metadata("version_saved", "2026-09-01T02:00:00.000Z");
     const onPreviewChange = vi.fn();

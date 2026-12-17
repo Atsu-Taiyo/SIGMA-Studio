@@ -136,6 +136,7 @@ function toLocalLabelPoint(shape: OverlayShape, bounds: OverlayBounds): OverlayP
  * a missing renderer is the read-only case rather than a mistake.
  */
 export interface OverlayShapeEditorRenderers {
+  isGraph3DPictureWanted: (shapeId: OverlayShapeId) => boolean;
   renderGraph3DEditor: (props: {
     interactive: boolean;
     shape: Extract<OverlayShape, { type: "graph3dShape" }>;
@@ -845,13 +846,17 @@ export function ShapeBody({
     // Starting to draw the figure can stall a drag for longer than the canvas waits before it saves, and
     // the drag was then two undo steps.
     const awaitsBox = resizing && pictureState === "reshaped";
+    // An older picture still belongs to this page. Selecting a shape must not replace
+    // it with a blank WebGL viewport. Open that viewport for editing or an actual capture.
+    const drawPicture = !awaitsBox && isGraph3DPictureDue(pictureState, shape.props.spec)
+      && (pictureState === "none" || editorRenderers?.isGraph3DPictureWanted(shape.id));
     return (
       <div
         className="graph3d-shape overlay-graph3d-shape"
         data-testid="overlay-graph3d"
         style={{ width: shape.props.w, height: shape.props.h }}
       >
-        {editorRenderers && (editing || (isGraph3DPictureDue(pictureState, shape.props.spec) && !awaitsBox)) ? (
+        {editorRenderers && (editing || drawPicture) ? (
           editorRenderers.renderGraph3DEditor({ interactive: editing, shape })
         ) : (
           <Graph3DStill shape={shape} picture={previewAsset} />

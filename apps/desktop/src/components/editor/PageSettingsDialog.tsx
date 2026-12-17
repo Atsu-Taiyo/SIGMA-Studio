@@ -28,6 +28,7 @@ import {
   applyPageMarginPreset,
   expandMarginsForRunningRegions,
   getActivePageMarginPreset,
+  keepRunningFiguresOnPage,
   getPageLayoutIssues,
   MIN_PAGE_BODY_HEIGHT_MM,
   getPageSizeForPreset,
@@ -166,7 +167,8 @@ export function PageSettingsDialog({
     if (!canApply) {
       return;
     }
-    onChange(nextLayout, numbering);
+    const adjusted = keepRunningFiguresOnPage(normalizedLayout, nextLayout, "header");
+    onChange(keepRunningFiguresOnPage(normalizedLayout, adjusted, "footer"), numbering);
     onClose();
   };
 

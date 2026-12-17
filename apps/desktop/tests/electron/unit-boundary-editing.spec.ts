@@ -160,14 +160,16 @@ test("a formula in a paragraph with a sized run is coloured when selected", asyn
   ]);
   try {
     const formula = page.locator('.page-flow [data-sigma-doc-id="p0"] .inline-math-node');
-    await expect(formula.locator("xpath=..")).toHaveAttribute("data-sigma-doc-inherited-font", "");
+    // 数式のノードビューの根は折り返し用の `.inline-math-glue`。包む span はその外。
+    const wrapper = formula.locator("xpath=../..");
+    await expect(wrapper).toHaveAttribute("data-sigma-doc-inherited-font", "");
     const box = (await formula.boundingBox())!;
     await page.mouse.move(box.x - 4, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width + 4, box.y + box.height / 2, { steps: 8 });
     await page.mouse.up();
 
-    await expect(formula.locator("xpath=..")).toHaveClass(/text-selected/);
+    await expect(wrapper).toHaveClass(/text-selected/);
     await expect.poll(() => formula.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
     // 数式の中の記号にはネイティブの選択色を重ねない。重ねると背景の上に記号ごとの四角が濃く出て、
     // 数式だけ 2 色に見えた。

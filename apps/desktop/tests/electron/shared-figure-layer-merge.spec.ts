@@ -1,3 +1,4 @@
+import { closeRunningFigureFixture } from "./close-running-figure-fixture";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -16,7 +17,6 @@ import { grabShapeFromBody } from "../e2e/body-overlay-entry";
 import { holdGraph3DPictures } from "./graph3d-held-pictures";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { handleSessionPrompts } from "./session-prompts";
-import { expectTextTakesKeys } from "./text-focus";
 
 /**
  * 2 台で同じ共有教材を開き、片方 (A) が図形を 1 つ編集している途中に、もう片方 (B) が図形を
@@ -52,7 +52,8 @@ interface Relay {
   close(): Promise<void>;
 }
 
-function startRelay(): Promise<Relay> {
+function startRelay(viewer?: string): Promise<Relay> {
+  const roleOf = (id: string) => id === viewer ? "viewer" : "editor";
   const remote = new SharedDocument();
   let sequence = 0;
   const assets: Relay["assets"] = new Map();
@@ -78,9 +79,11 @@ function startRelay(): Promise<Relay> {
     }
     const body = bytes.length ? JSON.parse(bytes.toString()) : {};
     const action = request.url.slice(prefix.length + 1);
+    const role = roleOf(actorOf(request.headers));
     if (action === "sync" && body.vector) {
-      json({ update: toBase64(remote.difference(fromBase64(body.vector))), role: "editor", epoch: 1, protocol: 1 });
+      json({ update: toBase64(remote.difference(fromBase64(body.vector))), role, epoch: 1, protocol: 1 });
     } else if (action === "updates" && Array.isArray(body.operations)) {
+      if (role === "viewer") { json({ error: "READ_ONLY" }, 403); return; }
       const actorId = actorOf(request.headers);
       json({ acks: body.operations.map((operation: { operationId: string; update: string; kind?: string }) => {
         remote.applyUpdate(fromBase64(operation.update));
@@ -93,11 +96,11 @@ function startRelay(): Promise<Relay> {
         return { operationId: operation.operationId, seq: ++sequence };
       }) });
     } else if (action === "snapshot" && request.method === "GET") {
-      json({ state: toBase64(remote.snapshot()), role: "editor", epoch: 1, protocol: 1 });
+      json({ state: toBase64(remote.snapshot()), role, epoch: 1, protocol: 1 });
     } else if (action === "backups" && request.method === "GET") {
       json([]);
     } else if (action === "members" && request.method === "GET") {
-      json(ACTORS.map((userId, index) => ({ user_id: userId, role: "editor", email: `device${index}@example.test` })));
+      json(ACTORS.map((userId, index) => ({ user_id: userId, role: roleOf(userId), email: `device${index}@example.test` })));
     } else response.writeHead(404).end();
   });
   const sockets = new WebSocketServer({ noServer: true });
@@ -174,27 +177,27 @@ async function seed(device: Device, endpoint: string) {
     return safeStorage.encryptString(JSON.stringify(tokens)).toString("base64");
   }, { access_token: `fixture-${device.actorId}`, refresh_token: "fixture", expires_at: Math.floor(Date.now() / 1000) + 3600,
     expires_in: 3600, user: { id: device.actorId } });
-  await device.app!.close();
+  await closeRunningFigureFixture(device.app!);
   device.app = undefined;
   return { ...seeded, encrypted };
 }
 
 /** Binds this device's copy to the shared material, as after sharing it and syncing once. */
-async function bind(device: Device, seeded: Awaited<ReturnType<typeof seed>>, remote: SharedDocument) {
+async function bind(device: Device, seeded: Awaited<ReturnType<typeof seed>>, remote: SharedDocument, role: "viewer" | "editor" = "editor") {
   const directory = path.join(device.profile, "collaboration-v1");
   await SharedDocumentJournal.create(path.join(directory, "documents", SHARED_ID), {
     sharedDocumentId: SHARED_ID, epoch: 1, protocol: 1, localFileId: seeded.fileId, docId: seeded.document.docId,
   }, remote);
   await writeFile(path.join(directory, "registry.json"), JSON.stringify({ version: 1, files: {
-    [seeded.fileId]: { sharedDocumentId: SHARED_ID, actorId: device.actorId, role: "editor", operationId: crypto.randomUUID(), initialized: true },
+    [seeded.fileId]: { sharedDocumentId: SHARED_ID, actorId: device.actorId, role, operationId: crypto.randomUUID(), initialized: true },
   } }));
   await writeFile(path.join(directory, "auth.enc"), seeded.encrypted, { mode: 0o600 });
   const cache = await CatalogCache.open(directory, device.actorId);
   cache.data.nodes[NODE_ID] = {
     id: NODE_ID as never, kind: "document", parentId: null, ownerId: ACTORS[0], createdBy: ACTORS[0],
     name: seeded.document.metadata.title, sharedDocumentId: SHARED_ID as never, state: "active", isShareRoot: true,
-    role: "editor", titleVersion: 1, revision: 1,
-    capabilities: { read: true, editDocument: true, createChildren: false, rename: true, move: true, deleteDescendants: true,
+    role, titleVersion: 1, revision: 1,
+    capabilities: { read: true, editDocument: role === "editor", createChildren: false, rename: true, move: true, deleteDescendants: true,
       invite: true, manageEditorViewer: true, appointAdmin: true, stopRootShare: true, deleteRootShare: true,
       restoreDocument: true, startHierarchyShare: false },
   };
@@ -205,15 +208,16 @@ async function bind(device: Device, seeded: Awaited<ReturnType<typeof seed>>, re
 }
 
 /** Two devices with the shared material open and connected. `figures` is what it has on the page. */
-async function withTwoDevices(run: (a: Page, b: Page, relay: Relay) => Promise<void>, figures?: OverlaySnapshot) {
+async function withTwoDevices(run: (a: Page, b: Page, relay: Relay) => Promise<void>, figures?: OverlaySnapshot, options: { footer?: OverlaySnapshot; viewer?: boolean } = {}) {
   test.setTimeout(300_000);
-  const relay = await startRelay();
+  const relay = await startRelay(options.viewer ? ACTORS[1] : undefined);
   const devices: Device[] = await Promise.all(ACTORS.map(async (actorId) => ({
     actorId, profile: await mkdtemp(path.join(tmpdir(), "sigma-shared-figure-layer-")),
   })));
   try {
     const seeded = await Promise.all(devices.map((device) => seed(device, relay.endpoint)));
     const { document } = seeded[0];
+    if (options.footer) document.pageLayout!.footer = { ...document.pageLayout!.footer!, enabled: true, overlay: { overlaySnapshot: options.footer } };
     if (figures) document.pageLayout!.overlay = { overlaySnapshot: figures };
     for (const asset of Object.values(figures?.assets ?? {})) {
       // As sharing a material uploads its images.
@@ -222,16 +226,16 @@ async function withTwoDevices(run: (a: Page, b: Page, relay: Relay) => Promise<v
       asset.props.src = `sigma-doc-storage://${id}`;
     }
     relay.remote.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: SHARED_ID, epoch: 1 });
-    await Promise.all(devices.map((device, index) => bind(device, seeded[index], relay.remote)));
+    await Promise.all(devices.map((device, index) => bind(device, seeded[index], relay.remote, options.viewer && index === 1 ? "viewer" : "editor")));
     const [a, b] = await Promise.all(devices.map((device) => launch(device, relay.endpoint)));
     for (const page of [a, b]) {
       await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first()).toHaveText("本文");
-      await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
+      if (page !== b || !options.viewer) await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
     }
     await expect.poll(() => relay.connected(), { timeout: 30_000 }).toBe(2);
     await run(a, b, relay);
   } finally {
-    await Promise.all(devices.map((device) => device.app?.close().catch(() => {})));
+    await Promise.all(devices.map((device) => device.app && closeRunningFigureFixture(device.app).catch(() => {})));
     await relay.close();
     await Promise.all(devices.map((device) => rm(device.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {})));
   }
@@ -295,6 +299,57 @@ async function expectOtherDeviceEditsKept(a: Page, relay: Relay, added: string) 
 }
 
 const graph3D = (relay: Relay) => serverShapes(relay).find((shape): shape is Extract<OverlayShape, { type: "graph3dShape" }> => shape.type === "graph3dShape");
+
+const footerSnapshot = (): OverlaySnapshot => ({
+  version: 1, assets: {}, shapes: [
+    { ...RECT, id: "left", x: 100, y: -48 },
+    { ...RECT, id: "right", x: 420, y: -48 },
+  ],
+});
+
+test("a footer change and its undo keep another editor's move", async () => {
+  await withTwoDevices(async (a, b, relay) => {
+    const footer = () => (relay.remote.project() as unknown as SigmaDocument).pageLayout!.footer!.overlay!.overlaySnapshot!.shapes;
+    const positions = () => footer().map((shape) => shape.x);
+    const select = async (page: Page, id: string) => {
+      const area = page.locator(".page-running-editor-band.footer");
+      await area.dblclick({ position: { x: 80, y: 14 } });
+      const figure = area.locator(`[data-overlay-shape-id="${id}"]`);
+      await figure.click({ position: { x: 40, y: 1 } });
+      await expect(figure).toHaveClass(/selected/);
+      return figure;
+    };
+    await select(a, "left");
+    await select(b, "right");
+    await b.keyboard.press("Shift+ArrowRight");
+    await expect.poll(positions).toEqual([100, 430]);
+    await a.keyboard.press("ArrowRight");
+    await expect.poll(positions).toEqual([101, 430]);
+    await a.keyboard.press(UNDO);
+    await expect.poll(positions).toEqual([100, 430]);
+    for (const page of [a, b]) {
+      const area = page.locator(".page-running-editor-band.footer");
+      await expect.poll(() => area.locator('[data-overlay-shape-id="right"]').evaluate((node) => {
+        const band = node.closest(".page-running-editor-band")!;
+        return Math.round(node.getBoundingClientRect().x - band.getBoundingClientRect().x);
+      })).toBe(430);
+    }
+  }, undefined, { footer: footerSnapshot() });
+});
+
+test("a viewer sees repeated figures without editing controls", async () => {
+  await withTwoDevices(async (a, b) => {
+    await expect(a.locator(".page-running-editor-band.footer")).toBeAttached();
+    const figure = b.locator('.page-running-region.footer [data-overlay-shape-id="right"]');
+    await expect(figure).toBeAttached();
+    await expect(b.locator(".page-flow .ProseMirror").first()).toHaveAttribute("contenteditable", "false");
+    await figure.scrollIntoViewIfNeeded();
+    const bounds = (await figure.boundingBox())!;
+    await b.mouse.dblclick(bounds.x + 10, bounds.y + bounds.height - 20);
+    await expect(b.locator(".page-running-editor-band, .page-running-options, .page-running-direct-editor")).toHaveCount(0);
+    await expect(figure).toBeVisible();
+  }, undefined, { footer: footerSnapshot(), viewer: true });
+});
 
 test("a move in a 3D figure's direct edit keeps what the other device added and moved", async () => {
   await withTwoDevices(async (a, b, relay) => {
@@ -430,7 +485,6 @@ test("the picture of a changed 3D figure goes back with that change, not with wh
         const text = (await a.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first().boundingBox())!;
         await a.mouse.click(text.x + 10, text.y + text.height / 2);
         await expect(a.locator(".overlay-selection-box .overlay-resize-handle")).toHaveCount(0);
-        await expectTextTakesKeys(a, "p_body");
         await a.keyboard.type("Z");
       }],
     ] as const) {

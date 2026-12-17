@@ -3,6 +3,7 @@ import {
   MM_TO_PX,
   normalizePageLayout,
 } from "./page-layout";
+import { keepRunningFiguresOnPage } from "./page-layout-resize";
 import type { PageLayout } from "../model";
 
 export type PageRunningRegionKind = "header" | "footer";
@@ -75,7 +76,7 @@ export function fitRunningRegionToEditedContent(
   }
 
   const marginMm = Math.max(base.marginMm, roundUpHalfMm(region.offsetMm + heightMm));
-  return {
+  return keepRunningFiguresOnPage(normalized, {
     ...normalized,
     [kind]: {
       ...region,
@@ -85,7 +86,7 @@ export function fitRunningRegionToEditedContent(
       ...normalized.marginsMm,
       ...(kind === "header" ? { top: marginMm } : { bottom: marginMm }),
     },
-  };
+  }, kind);
 }
 
 export function getRunningRegionMaxHeightMm(

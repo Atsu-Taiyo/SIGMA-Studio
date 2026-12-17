@@ -260,6 +260,67 @@ test("a split box with a list drops its shadow, and a whole box keeps it", async
   }
 });
 
+/** 濃い画素の数。帯 (px) の中だけを数える。 */
+function inkCount(image: PageImage, left: number, right: number, top: number, bottom: number): number {
+  let count = 0;
+  for (let x = Math.max(0, Math.floor(left)); x < Math.min(image.width, right); x += 1) {
+    for (let y = Math.max(0, Math.floor(top)); y < Math.min(image.height, bottom); y += 1) {
+      const offset = (y * image.width + x) * 4;
+      if (image.rgba[offset]! + image.rgba[offset + 1]! + image.rgba[offset + 2]! < 3 * 170) count += 1;
+    }
+  }
+  return count;
+}
+
+test("a titled box split across pages shows its whole title in the editor and the saved PDF", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  // item 377: 見出しの札 (`box-frame--title-plate`) は枠線の上へ持ち上がっている。分かれた箱の最初の帯が
+  // 箱の上端で切っていたので、見出しの上側 (札の上の線と文字の上半分) が消えていた。
+  const titled = (id: string, count: number) => {
+    const box = createBoxBlock("itembox", "見出しの文字", { id, bodyId: `${id}_body` });
+    box.blocks = Array.from({ length: count }, (_, index) => paragraph(`${id}_${index}`, "箱の中の文"));
+    return box;
+  };
+  const opened = await openForParity(material("分かれた箱の見出し", [
+    paragraph("first", "はじめの文"),
+    titled("split", 10),
+    { ...titled("whole", 1), pagination: { break: true } },
+  ], 1), "first");
+  try {
+    const { editor, pdf } = await capture(opened, (name) => testInfo.outputPath(name));
+    // PDF に渡す紙面の窓で、見出しの位置 (その紙の左上から) を読む。続きの帯の複製にも見出しがあるが、
+    // 帯の外なので見えない。
+    const titles = await opened.page.evaluate(() => {
+      const papers = Array.from(document.querySelectorAll(".paged-surface-page"));
+      return Object.fromEntries(["split", "whole"].map((id) => {
+        const shown = papers.flatMap((paper, page) => {
+          const origin = paper.getBoundingClientRect();
+          return Array.from(paper.querySelectorAll(`[data-sigma-doc-id="${id}"] .sigma-doc-box-title`))
+            .filter((title) => !title.closest(".editor-box-fragment-viewport"))
+            .map((title) => title.getBoundingClientRect())
+            .filter((rect) => rect.bottom > origin.top && rect.top < origin.bottom)
+            .map((rect) => ({ page, left: rect.left - origin.left, right: rect.right - origin.left, top: rect.top - origin.top, bottom: rect.bottom - origin.top }));
+        });
+        if (shown.length !== 1) throw new Error(`${id} title is shown ${shown.length} times`);
+        return [id, shown[0]!];
+      }));
+    });
+    const split = titles.split!;
+    const whole = titles.whole!;
+    expect(split.page, "見出しの箱が分かれていない").toBeLessThan(whole.page);
+    expect(Math.abs((split.right - split.left) - (whole.right - whole.left))).toBeLessThanOrEqual(1);
+    for (const [surface, images] of [["編集画面", editor], ["PDF", pdf]] as const) {
+      // 見出しの札の外形と、その上下 4px。分かれない同じ箱の見出しと同じだけ描かれていること。
+      const ink = (title: typeof split) => inkCount(images.get(title.page)!, title.left - 4, title.right + 4, title.top - 4, title.bottom + 4);
+      const reference = ink(whole);
+      expect(reference, `${surface}: 分かれない箱の見出しが描かれていない`).toBeGreaterThan(50);
+      expect(Math.abs(ink(split) - reference), `${surface}: 分かれた箱の見出しが欠けている`).toBeLessThanOrEqual(reference * 0.05);
+    }
+  } finally {
+    await opened.close();
+  }
+});
+
 test("an AI proposal split across pages keeps its list numbers whole", async ({}, testInfo) => {
   const profile = await seedProfile("sigma-split-list-proposal-");
   const app = await electron.launch({ args: [ROOT, "--force-device-scale-factor=1"], cwd: ROOT, env: launchEnv(profile) });

@@ -90,10 +90,11 @@ function trailingMarkerRun(textblock: ProseMirrorNode): ListMarkerRun | undefine
 }
 
 /**
- * The item's runs, stopping at the first one that draws something.
+ * The item's runs, stopping at the first text that draws something.
  *
- * `resolveListItemMarkerTypography` only looks at that run, so there is no reason to describe the
- * rest of the paragraph on every document change.
+ * `resolveListItemMarkerTypography` looks at the first run that draws something and, when that is a
+ * formula, at the first text after it for the typeface, so there is no reason to describe the rest
+ * of the paragraph on every document change.
  */
 function listItemMarkerRuns(item: ProseMirrorNode): ListMarkerRun[] {
   const paragraph = item.firstChild;
@@ -108,7 +109,7 @@ function listItemMarkerRuns(item: ProseMirrorNode): ListMarkerRun[] {
       continue;
     }
     runs.push(run);
-    if (run.hasGlyph) {
+    if (run.hasGlyph && run.kind === "text") {
       break;
     }
   }

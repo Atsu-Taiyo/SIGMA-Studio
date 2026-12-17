@@ -26,6 +26,7 @@ import { fitOfficialBoxToColumnWidth, isOfficialMaterial } from "@/lib/official-
 import { getAppRuntime } from "@/lib/runtime";
 import type { MaterialRepository } from "@/lib/runtime/types";
 import type { MaterialContent, MaterialItem } from "@/types/material";
+import { isGraph3DPictureOwed, waitForGraph3DPictures, type Graph3DPictureRequests } from "../overlay-canvas/graph3d-picture";
 import { FLUSH_OVERLAY_CHANGES_EVENT } from "../page-overlay-types";
 import { getMaterialNameFromBlock } from "./material-capture";
 import { createLibraryMaterial, deleteLibraryMaterial, loadMaterialLibrary, updateLibraryMaterial } from "./material-library-commands";
@@ -91,6 +92,9 @@ export function useMaterialLibraryController({
   const [materialEditingContent, setMaterialEditingContent] = useState<MaterialContent | null>(null);
   const materialEditingOpenRef = useRef(false);
   const materialEditingContentRef = useRef<MaterialContent | null>(null);
+  // The 3D figures of the material being edited that still wait for a picture of their change (a moving one takes
+  // seconds). The save waits for them, or the material would keep the picture from before (item 434).
+  const [materialEditingPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
   const [materialMetadataInfoOpen, setMaterialMetadataInfoOpen] = useState(false);
   const [materialAddDialogOpen, setMaterialAddDialogOpen] = useState(false);
   const [materialAddContent, setMaterialAddContent] = useState<MaterialContent | null>(null);
@@ -114,11 +118,12 @@ export function useMaterialLibraryController({
 
   const closeMaterialEditing = useCallback(() => {
     materialEditingOpenRef.current = false;
+    materialEditingPictureRequests.clear();
     setMaterialEditingId(null);
     setMaterialEditingDraft(createEmptyMaterialMetadataDraft());
     updateMaterialEditingContent(null);
     setMaterialMetadataInfoOpen(false);
-  }, [updateMaterialEditingContent]);
+  }, [materialEditingPictureRequests, updateMaterialEditingContent]);
 
   const refreshMaterials = useCallback(() => {
     return loadMaterialLibrary({
@@ -381,12 +386,25 @@ export function useMaterialLibraryController({
       return;
     }
     materialEditingOpenRef.current = true;
+    materialEditingPictureRequests.clear();
     setMaterialEditingId(material.id);
     setMaterialEditingDraft(materialToMetadataDraft(material));
     updateMaterialEditingContent(cloneMaterialContentForEditing(material.content));
-  }, [tEditor, updateMaterialEditingContent]);
+  }, [materialEditingPictureRequests, tEditor, updateMaterialEditingContent]);
 
-  const renameMaterial = useCallback((material: MaterialItem) => {
+  const renameMaterial = useCallback(async (material: MaterialItem) => {
+    // The canvas writes what it still holds, and then the pictures it owes for it.
+    window.dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT));
+    const read = () => materialEditingContentRef.current?.overlaySnapshot;
+    if (!isOfficialMaterial(material) && isGraph3DPictureOwed(materialEditingPictureRequests, read())) {
+      setMaterialsLoading(true);
+      try {
+        await waitForGraph3DPictures(materialEditingPictureRequests, read);
+      } finally {
+        setMaterialsLoading(false);
+      }
+      if (!materialEditingOpenRef.current) return;
+    }
     return updateLibraryMaterial(material, () => {
       window.dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT));
       return {
@@ -403,7 +421,7 @@ export function useMaterialLibraryController({
       closeMenu: () => setMaterialActionMenu(null),
       onUpdated: () => setStatusMessage(tEditor("status.materialUpdated")),
     });
-  }, [closeMaterialEditing, getRepository, materialEditingContent, materialEditingDraft, setStatusMessage, tEditor]);
+  }, [closeMaterialEditing, getRepository, materialEditingContent, materialEditingDraft, materialEditingPictureRequests, setStatusMessage, tEditor]);
 
   const deleteMaterial = useCallback((material: MaterialItem) => {
     return deleteLibraryMaterial(material, {
@@ -418,6 +436,7 @@ export function useMaterialLibraryController({
 
   return {
     materialLibraryOpen, setMaterialLibraryOpen,
+    materialEditingPictureRequests,
     materials, materialsLoading, materialError,
     materialSearch, setMaterialSearch,
     materialNameDraft, setMaterialNameDraft,
