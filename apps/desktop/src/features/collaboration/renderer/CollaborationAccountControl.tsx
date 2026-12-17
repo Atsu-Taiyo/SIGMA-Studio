@@ -1,14 +1,16 @@
 "use client";
 
-import { KeyRound, LogIn, LogOut, Sparkles, UserPen } from "lucide-react";
+import { KeyRound, LogIn, LogOut, Sparkles, Trash2, UserPen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { navigateToAppRoute, prepareAppNavigation } from "@/lib/app-navigation";
 import { useT } from "@/lib/i18n/react";
 import type { CollaborationInfo } from "../model/bridge";
 import type { ServerCollaborationCapabilities } from "../model/catalog";
 import { collaborationPlanState } from "../model/plan";
+import { AccountDeletionDialog } from "./AccountDeletionDialog";
 import { AgentTokensDialog } from "./AgentTokensDialog";
 import { CollaborationPlanDialog } from "./CollaborationPlanDialog";
 import { CollaborationProfileDialog } from "./CollaborationProfileDialog";
@@ -37,6 +39,7 @@ export function CollaborationAccountControl({ info, refresh }: {
   const [planOpen, setPlanOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [agentTokenActor, setAgentTokenActor] = useState<string | null>(null);
+  const [deletionActor, setDeletionActor] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -116,6 +119,12 @@ export function CollaborationAccountControl({ info, refresh }: {
       </div>;
   }
   const name = collaborationProfileLabel(info.user, t("collaboration.googleAccount"));
+  // Main has signed out already. Back to the start, after this window saved what it holds.
+  const accountDeleted = async () => {
+    setDeletionActor(null);
+    await refresh().catch(() => {});
+    if (await prepareAppNavigation().catch(() => false)) navigateToAppRoute("/workspace");
+  };
   const plan = collaborationPlanState(capabilities);
   // Plan display follows the server's hierarchy entitlement; a failed read only hides it.
   const loadPlan = () => {
@@ -219,8 +228,32 @@ export function CollaborationAccountControl({ info, refresh }: {
             <LogOut size={15} aria-hidden="true" />
             {t("collaboration.signOut")}
           </Button>
+          {bridge.accountDeletion && (
+            <Button
+              size="sm"
+              tone="danger"
+              disabled={busy}
+              onClick={() => {
+                accountButton.current?.focus();
+                setOpen(false);
+                setDeletionActor(actorId ?? null);
+              }}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+              {t("collaboration.accountDeletion.menu")}
+            </Button>
+          )}
           {error && <span className={styles.error} role="alert">{t("collaboration.error")}</span>}
         </div>
+      )}
+      {deletionActor && deletionActor === actorId && bridge.accountDeletion && (
+        <AccountDeletionDialog
+          actorId={deletionActor}
+          bridge={bridge.accountDeletion}
+          onClose={() => setDeletionActor(null)}
+          onDeleted={accountDeleted}
+          openExternal={(url) => { void getDesktopBridge()?.shell.openExternal(url); }}
+        />
       )}
       {profileOpen && (
         <CollaborationProfileDialog user={info.user} onClose={() => setProfileOpen(false)} onSaved={refresh} />
