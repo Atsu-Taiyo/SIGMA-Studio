@@ -31,7 +31,6 @@ import {
 import {
   availableDocumentTitle,
   deleteFolderRow,
-  type LibraryFileRow as LocalFileRecord,
   type LibraryFolderRow as LocalFolderRecord,
   type LibraryWorkspaceRow as LocalWorkspaceRecord,
 } from "@/lib/library-ledger";
@@ -70,6 +69,7 @@ import {
   normalizeWorkspaceName,
   parseLibrary,
   type LibraryParseOutcome,
+  type LocalFileRecord,
   type LocalLibraryRecord,
 } from "./local-library-record";
 
@@ -381,6 +381,9 @@ export class LocalSigmaDocStore {
     stat: (filePath) => fs.stat(filePath),
   });
   private readonly documentReconciler: LocalDocumentReconciler;
+  // 照合値が無い旧版の教材も、開いた後に本文が差し替われば分かるようにする。
+  // 起動時の全件走査・開いただけでの台帳書き換えはしない。
+  private readonly openedLegacyBodies = new Map<string, { revision: number; digest: string }>();
   private readonly recoveryDir: string;
   private readonly libraryPath: string;
   private readonly libraryBackupPath: string;
@@ -707,7 +710,7 @@ export class LocalSigmaDocStore {
   async loadDocumentWithRecovery(fileId: string): Promise<LocalDocumentLoadResult> {
     const managed = this.rawLibraryContext.getStore() ? undefined : await this.documentAuthority?.read(fileId);
     if (managed) return { ok: true, document: managed, revision: 1, recoveryIssues: [] };
-    return this.withLedgerRead(async (library) => {
+    const readLocal = async (library: LocalLibraryRecord): Promise<LocalDocumentLoadResult> => {
       const file = this.findVisibleFile(library, fileId);
       if (!file) {
         return { ok: false, error: te("electron.storage.documentNotFound"), failureKind: "missing" };
@@ -741,6 +744,19 @@ export class LocalSigmaDocStore {
         }
         const document = ensurePageLayout(recovered.document);
         if (recovered.issues.length === 0) {
+          // 監視より先に開いたときも、今読んだ本文に対応する版を返す。ロック外で
+          // 見た内容をそのまま採用せず、ロック下で台帳・本文ともに読み直す。
+          const digest = this.writeIdentity.digest(raw);
+          const expected = this.knownBodyDigest(file);
+          if (!expected) this.openedLegacyBodies.set(fileId, { revision: file.revision, digest });
+          if (expected && expected !== digest) {
+            if (!this.ledgerTransactionStorage.getStore()) {
+              return this.withLedger("loadExternalDocument", tx => readLocal(tx.library));
+            }
+            const external = await this.publishExternalRevision(library, file, raw, digest);
+            if (!external) throw new Error(te("electron.storage.loadFailed"));
+            return { ok: true, document, revision: external.revision, recoveryIssues: [] };
+          }
           return { ok: true, document, revision: file.revision, recoveryIssues: [] };
         }
         const diagnosis = classifyFigureIssues(recovered.issues);
@@ -761,7 +777,25 @@ export class LocalSigmaDocStore {
           title: file.title,
         };
       }
-    }, { readsBody: true });
+    };
+    return this.withLedgerRead(readLocal, { readsBody: true });
+  }
+
+  private knownBodyDigest(file: LocalFileRecord): string | undefined {
+    if (file.bodySha256) return file.bodySha256;
+    const opened = this.openedLegacyBodies.get(file.fileId);
+    return opened?.revision === file.revision ? opened.digest : undefined;
+  }
+
+  private async publishExternalRevision(
+    library: LocalLibraryRecord, file: LocalFileRecord, raw: string, digest: string,
+  ): Promise<LocalFileRecord | null> {
+    const external = await this.documentReconciler.externalRevision(file, raw, digest);
+    if (external) {
+      this.replaceFile(library, external);
+      await this.writeLibrary(library);
+    }
+    return external;
   }
 
   async listDocumentVersions(fileId: string): Promise<DocumentVersionMetadata[]> {
@@ -861,25 +895,35 @@ export class LocalSigmaDocStore {
           if (!file) {
             return { ok: false, error: te("electron.storage.saveTargetNotFound") };
           }
-          if (file.revision !== options.expectedRevision) {
+          const mismatch = (currentRevision: number): LocalStorageResult => {
             logLedgerEvent(this.dataDir, "document-save-revision-mismatch", {
               fileId,
               expectedRevision: options.expectedRevision,
-              currentRevision: file.revision,
+              currentRevision,
             });
             return {
               ok: false,
               code: "revision-mismatch",
-              currentRevision: file.revision,
+              currentRevision,
               error: te("electron.storage.revisionConflict"),
             };
-          }
+          };
+          if (file.revision !== options.expectedRevision) return mismatch(file.revision);
 
           if (tx.recoveryError) return { ok: false, error: tx.recoveryError.message };
           const now = new Date().toISOString();
           const previousRaw = await fs.readFile(this.resolveDocumentPath(file), "utf8");
           const previous = parseStoredJson(previousRaw);
           if (hasUnknownFigures(previous)) return { ok: false, error: te("unsupportedFigures") };
+          // 外部の本文置換が完了しても、watch の通知をまとめている間は台帳が古い。
+          // 保存の直前にも確認し、先行した内容を消さずに、読んだ版の更新を求める。
+          const before = this.writeIdentity.digest(previousRaw);
+          const expected = this.knownBodyDigest(file);
+          if (expected && expected !== before) {
+            const external = await this.publishExternalRevision(library, file, previousRaw, before);
+            if (!external) return { ok: false, error: te("electron.storage.loadFailed") };
+            return mismatch(external.revision);
+          }
           let previousDocument: SigmaDocument | null = null;
           try {
             previousDocument = ensurePageLayout(parseSigmaDocument(previous));
@@ -909,9 +953,10 @@ export class LocalSigmaDocStore {
           // watcher は自分の書き込みを無視し、再起動時にはそもそも動かない。
           // 印の名前で保存対象と元の版を特定できるようにし、本文自体は複製しない。
           const marker = path.join(this.pendingSaveDir, `${fileId}.${file.revision}`);
-          await this.writeFileDurable(marker, createHash("sha256").update(previousRaw).digest("hex"));
+          await this.writeFileDurable(marker, before);
           try {
-            await this.writeDocumentForFile(nextFile, normalized);
+            const body = this.prepareDocumentBody(nextFile, normalized);
+            await this.writeDocumentForFile(nextFile, body);
           } catch (error) {
             await this.clearPendingSave(marker);
             throw error;
@@ -919,6 +964,7 @@ export class LocalSigmaDocStore {
           this.replaceFile(library, nextFile);
           this.touchWorkspace(library, nextFile.workspaceId, now);
           await this.writeLibrary(library);
+          this.openedLegacyBodies.delete(fileId);
           await this.clearPendingSave(marker);
           await this.writeBlockHashSidecar(fileId, nextFile.revision, computeDocumentBlockHashes(normalized));
           let versionCaptured = false;
@@ -1017,6 +1063,7 @@ export class LocalSigmaDocStore {
       if (!file || file.revision !== revision) continue;
       const documentPath = getDocumentPath(fileId);
       let document: SigmaDocument | undefined;
+      let bodySha256: string | undefined;
       try {
         const raw = await readSaveBytes(path.join(this.dataDir, documentPath));
         const before = await readSaveBytes(marker).catch(() => null);
@@ -1025,8 +1072,10 @@ export class LocalSigmaDocStore {
         }
         // 本文の置換前に止まっていたら旧版のまま。同じ題名・updatedAt でも
         // 本文が変わっていれば、古い版を持つ別の保存には上書きさせない。
-        if (createHash("sha256").update(raw).digest("hex") === before) continue;
+        const digest = this.writeIdentity.digest(raw);
+        if (digest === before) continue;
         document = parseSigmaDocument(parseStoredJson(raw));
+        bodySha256 = digest;
       } catch {
         // 本文の欠落や破損は通常の開く経路で診断する。元のバイトには一切触れず、
         // 古い版からの上書きだけ防ぎ、別の教材まで保存できなくなるのを避ける。
@@ -1034,7 +1083,7 @@ export class LocalSigmaDocStore {
       }
       const now = new Date().toISOString();
       this.replaceFile(library, {
-        ...file, documentPath, revision: revision + 1,
+        ...file, documentPath, revision: revision + 1, bodySha256,
         docId: document?.docId ?? file.docId, title: document ? resolveDocumentTitle(document) : file.title,
         updatedAt: document?.updatedAt ?? file.updatedAt,
       });
@@ -1280,10 +1329,11 @@ export class LocalSigmaDocStore {
       // が途中でクラッシュ/失敗しても「本文が無いことが分かる可視の行」が残るだけで
       // 済み (loadDocumentWithRecovery が診断可能なエラーを返す)、"台帳に載っていない
       // 孤児本文" (実際に7件の教材が消えた事故の形そのもの) にはならない。
+      const body = this.prepareDocumentBody(file, normalized, original);
       library.files.push(file);
       this.touchWorkspace(library, workspace.id, now);
       await this.writeLibrary(library);
-      await this.writeDocumentForFile(file, normalized, original);
+      await this.writeDocumentForFile(file, body);
       await this.touchLibraryMtimeAfterCreate(file);
       await this.saveWorkspaceWithLibrary({
         openFileIds: [file.fileId],
@@ -2006,10 +2056,11 @@ export class LocalSigmaDocStore {
       // しても「本文が無いことが分かる可視の行」が残るだけで済み (loadDocumentWithRecovery
       // が診断可能なエラーを返す)、"台帳に載っていない孤児本文" (今回の実被害と同じ形)
       // にはならない。
+      const body = this.prepareDocumentBody(file, document);
       library.files.push(file);
       changed = true;
       await this.writeLibrary(library);
-      await this.writeDocumentForFile(file, document);
+      await this.writeDocumentForFile(file, body);
       // このブランチはこの下の `if (changed)` で必ずもう一度 writeLibrary が走る
       // (changedは既にtrue) ので、そこで自然に台帳のmtimeが本文の書き込み後まで
       // 進む。touchLibraryMtimeAfterCreateを重ねて呼ぶ必要はない。
@@ -2532,7 +2583,7 @@ export class LocalSigmaDocStore {
     });
   }
 
-  private async writeDocumentForFile(file: LocalFileRecord, document: SigmaDocument, original?: string): Promise<void> {
+  private prepareDocumentBody(file: LocalFileRecord, document: SigmaDocument, original?: string): string {
     // 整形して書かない。人が直接読むファイルではなく、教材サイズに比例して
     // 文字列化・書き込み・(watcher 側の) 読み直しのすべてが重くなるだけだった。
     const data = original ?? JSON.stringify(document);
@@ -2540,7 +2591,13 @@ export class LocalSigmaDocStore {
     // rename前に(=writeFileDurableの中で実際にファイルシステムへ可視化される前に)
     // 内部署名を憶えておく。そうしないと、rename直後に発火し得るwatcherのfsイベントを
     // 「自分自身の書き込み」ではなく外部変更と誤認する窓が生まれる。
-    this.writeIdentity.rememberSignature(documentPath, data);
+    // 新規作成は台帳が先。更新と同じく、実際に書くバイト列を一度だけハッシュする。
+    file.bodySha256 = this.writeIdentity.rememberSignature(documentPath, data, file.revision);
+    return data;
+  }
+
+  private async writeDocumentForFile(file: LocalFileRecord, data: string): Promise<void> {
+    const documentPath = this.resolveDocumentPath(file);
     const statToken = await this.writeFileDurable(documentPath, data);
     // 本文を読まずに自分の書き込みを弾くための目印。ハッシュによる判定は後段に残す。
     this.writeIdentity.recordStat(documentPath, statToken);
