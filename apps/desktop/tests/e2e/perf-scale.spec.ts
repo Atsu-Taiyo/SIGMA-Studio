@@ -32,7 +32,7 @@ function rendererKiB(root: number, existing: Set<string>) {
 for (const engine of ["electron", "webkit"]) {
   for (const [size, count] of Object.entries({ S: 18, M: 90, L: 360 })) {
     test(`${engine} ${size}`, async ({}, info) => {
-      test.setTimeout(600_000);
+      test.setTimeout(900_000);
       const existing = new Set(processRows().map(row => row[0]));
       const app = engine === "electron" ? await _electron.launch({
         args: [`--user-data-dir=${info.outputPath("profile")}`, "tests/fixtures/perf-window.mjs"],
@@ -44,9 +44,15 @@ for (const engine of ["electron", "webkit"]) {
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         await installDesktopRuntimeMock(page, createScaledProblems(count));
-        const block = (i: number) => page.locator(`.ProseMirror > [data-sigma-doc-id="perf_prob_${i}_prompt_0"]`).first();
+        const block = (i: number) => page.locator(`.ProseMirror[contenteditable=true] > [data-sigma-doc-id="perf_prob_${i}_prompt_0"]`).first();
         await page.goto(process.env.SIGMA_STUDIO_E2E_BASE_URL!, { waitUntil: "domcontentloaded", timeout: 300_000 });
         await block(0).waitFor({ timeout: 300_000 });
+        // Slow opens can outlast the idle delay for either home-screen invitation.
+        const invitation = page.getByRole("dialog").filter({ hasText: /使い方を見て|GitHubのStar/ });
+        if (await invitation.isVisible()) {
+          await page.keyboard.press("Escape");
+          await invitation.waitFor({ state: "hidden" });
+        }
         const focus = async (index: number) => {
           const target = block(index);
           await target.evaluate(element => {
@@ -63,11 +69,27 @@ for (const engine of ["electron", "webkit"]) {
         await focus(0);
         const openMs = await page.evaluate(() => performance.now());
         await page.waitForTimeout(1500);
-        const pages = Number(await page.locator("[data-page-count]").first().getAttribute("data-page-count"));
+        const canvas = page.locator("[data-page-count]").first();
+        const openingPages = Number(await canvas.getAttribute("data-page-count"));
         const rss = rendererKiB((app?.process() ?? server!.process()).pid!, existing);
         const samples = [];
-        for (const fraction of [0.03, 0.97]) {
-          const target = await focus(Math.floor(count * fraction));
+        const jumps = [];
+        for (const fraction of [0.03, 0.5, 0.97]) {
+          const started = Date.now();
+          const scroll = await canvas.evaluate((el, ratio) => {
+            const scroller = el.closest(".editor-canvas")!;
+            const rect = scroller.getBoundingClientRect();
+            return {
+              x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+              delta: ratio * (scroller.scrollHeight - scroller.clientHeight) - scroller.scrollTop,
+            };
+          }, fraction);
+          await page.mouse.move(scroll.x, scroll.y);
+          await page.mouse.wheel(0, scroll.delta);
+          const index = Math.floor(count * fraction);
+          await block(index).waitFor({ timeout: 30_000 });
+          const target = await focus(index);
+          jumps.push({ fraction, ms: Date.now() - started, editors: await page.locator(".ProseMirror[contenteditable=true]").count() });
           await page.waitForTimeout(500);
           for (let i = 0; i < 5; i++) {
             await page.waitForTimeout(500);
@@ -99,7 +121,10 @@ for (const engine of ["electron", "webkit"]) {
             }));
           }
         }
-        const report = { revision: process.env.SIGMA_PERF_REVISION, engine, size, count, pages, openMs, rendererKiB: rss, samples, errors };
+        await page.waitForTimeout(1500);
+        const pages = Number(await canvas.getAttribute("data-page-count"));
+        const finalKiB = rendererKiB((app?.process() ?? server!.process()).pid!, existing);
+        const report = { jumps, openingPages, finalKiB, revision: process.env.SIGMA_PERF_REVISION, engine, size, count, pages, openMs, rendererKiB: rss, samples, errors };
         console.log(JSON.stringify(report));
         const dir = process.env.SIGMA_PERF_OUT!;
         mkdirSync(dir, { recursive: true });

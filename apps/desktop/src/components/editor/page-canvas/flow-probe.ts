@@ -1,3 +1,4 @@
+import { measuredText, shiftProbe } from "./measured-text";
 import type {
   ProbeChromeBox,
   ProbeColumn,
@@ -137,6 +138,9 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     cache.nodes.clear();
     cache.units = new WeakMap();
   }
+  // Ranges are live. Thousands of them would all track the removal of each
+  // measured shell, even after the read pass has finished.
+  const range = flow.ownerDocument.createRange();
   const seenNodeIds = new Set<string>();
 
   const toRect = (rect: DOMRect, acc: Displacement): ProbeRect => ({
@@ -190,6 +194,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       chromeRelative = cached.chrome;
     } else {
       const measured = measureNodeContent(
+        range,
         element,
         (clientY) => toY(clientY, acc) - rect.top,
         isExtension ? EXTENSION_CONTENT_RULES : BLOCK_CONTENT_RULES,
@@ -217,7 +222,13 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
   /** 編集面の最上位ブロックと拡張ノードを文書順に。 */
   const probeEditorNodes = (root: Element, unitAcc: Displacement): ProbeNode[] => {
     const nodes: ProbeNode[] = [];
-    root.querySelectorAll<HTMLElement>(BODY_NODE_SELECTOR).forEach((element) => {
+    root.querySelectorAll<HTMLElement>(BODY_NODE_SELECTOR + ", [data-measured-text]").forEach((element) => {
+      const saved = measuredText.get(element);
+      if (saved) {
+        const dy = toY(element.getBoundingClientRect().top, unitAcc) - saved.top;
+        for (const node of saved.nodes) nodes.push(shiftProbe(node, dy));
+        return;
+      }
       const node = probeNode(element, unitAcc);
       if (node) nodes.push(node);
     });
@@ -372,13 +383,14 @@ function measureInnerBreaks(
  * 別の行と数えると、その間で改ページされてしまう。
  */
 function measureNodeContent(
+  range: Range,
   element: HTMLElement,
   toRelativeY: (clientY: number) => number,
   rules: ContentMeasureRules,
 ): { ink: ProbeInk[]; chrome: ProbeChromeBox[] } {
   const ink: ProbeInk[] = [];
   const chrome: ProbeChromeBox[] = [];
-  const range = element.ownerDocument.createRange();
+
   const view = element.ownerDocument.defaultView;
   const ownerId = element.getAttribute("data-sigma-doc-id") ?? element.getAttribute(FLOW_EXTENSION_NODE_ATTRIBUTE);
   /** client 座標の縦の可視範囲。スクロール・クリップする子孫の外の描画は紙面に見えない。 */

@@ -1,9 +1,11 @@
+import { createScaledProblems } from "../fixtures/perf-problem-document";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import type { InlineNode, SigmaDocument } from "@/features/document";
+import { selectUiOptionInPage } from "../e2e/ui-select";
 import { placeClipboardCaret } from "../e2e/clipboard-caret";
 import { BUNDLED_FONT, PT_PER_MM, readPdf } from "../helpers/pdf-file";
 import {
@@ -330,3 +332,186 @@ test("editing: typing, bold, a formula, copy and paste, a page break and undo re
     expect.soft(fonts.map(font => font.name), `a font named ${pattern}`).toContainEqual(expect.stringMatching(pattern));
   }
 });
+
+// One distinct, full-width character per paragraph. Counting its visible
+// occurrences on each baseline detects even a one-character wrap difference.
+// None occur in the surrounding fixture or in the inserted text.
+const lineCharacters = "アイウエオカキケコサシスセソタチツテナニヌネノハヒヘホマミムメモヤユヨリ";
+type WrappedLine = { page: number; length: number };
+
+async function readWrappedLines(canvas: Locator) {
+  return canvas.evaluate((el, characters) => {
+    const bounds = el.getBoundingClientRect();
+    const zoom = Number(getComputedStyle(el).getPropertyValue("--editor-zoom")) || 1;
+    const stride = Number(el.getAttribute("data-page-stride")) * zoom;
+    const rows = new Map<string, Map<number, number>>();
+    const range = document.createRange();
+    for (const p of el.querySelectorAll<HTMLElement>('.ProseMirror[contenteditable=true] > p')) {
+      const viewport = p.closest("[data-box-fragment-index]")?.getBoundingClientRect();
+      const sourceHeight = parseFloat(p.style.getPropertyValue("--text-flow-box-fragment-visible-height"));
+      const top = viewport?.top ?? -Infinity;
+      const bottom = viewport?.bottom ?? (Number.isFinite(sourceHeight)
+        ? p.getBoundingClientRect().top + sourceHeight * zoom : Infinity);
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (!characters.includes(ch)) continue;
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rect = range.getBoundingClientRect();
+          const y = rect.top + rect.height / 2;
+          if (y < top || y >= bottom || !rect.width) continue;
+          const lines = rows.get(ch) ?? new Map<number, number>();
+          lines.set(y, (lines.get(y) ?? 0) + 1);
+          rows.set(ch, lines);
+        }
+      }
+    }
+    return [...rows].map(([ch, lines]) => [ch, [...lines].sort(([a], [b]) => a - b)
+      .map(([y, length]) => ({ page: 1 + Math.floor((y - bounds.top) / stride), length }))] as const);
+  }, lineCharacters);
+}
+
+for (const scenario of ["on open", "after typing at start", "from the end"]) {
+  test(`problem window page boundaries match saved PDF ${scenario}`, async ({}, info) => {
+    test.setTimeout(300_000);
+    const doc = createScaledProblems(36);
+    let serial = 0;
+    const markers = new Map<string, string>();
+    for (const node of doc.content) {
+      const paragraphs = node.type === "problem" ? [...node.lead, ...node.prompt, ...node.hints, ...node.solution] : [node];
+      for (const block of paragraphs) {
+        if (block.type !== "paragraph") continue;
+        const marker = `Q${String(++serial).padStart(4, "0")}X`;
+        markers.set(block.id, marker);
+        block.children.unshift({ type: "text", text: marker, fontFamily: "serif" });
+      }
+    }
+    const expectedLengths = new Map<string, number>();
+    for (const [index, problem] of doc.content.filter(block => block.type === "problem").entries()) {
+      const paragraph = problem.prompt[1];
+      if (paragraph.type !== "paragraph") throw new Error("Expected a prompt paragraph");
+      const ch = lineCharacters[index];
+      // A long paragraph forces real continuation surfaces on subsequent pages.
+      const length = index === 18 ? 2800 : 140 + index;
+      expectedLengths.set(ch, length);
+      paragraph.children.splice(1, 1, { type: "text", text: ch.repeat(53), fontFamily: "serif" });
+      paragraph.children.push({ type: "text", text: ch.repeat(length - 53), fontFamily: "serif" });
+    }
+    const observedLines = new Map<string, WrappedLine[]>();
+    const session = await openMaterial(doc, "intro_0");
+    const { app, page } = session;
+    const output = info.outputPath("window.pdf");
+    const observed = new Map<string, number>();
+    let editorPages = 0;
+    try {
+      const canvas = page.locator(".editor-canvas .page-canvas").first();
+      if (scenario === "from the end") {
+        // Non-binary scale exposed accumulated rounding in released shell heights.
+        await selectUiOptionInPage(page, "ズーム", "67");
+        await expect.poll(() => canvas.evaluate(el =>
+          Number(getComputedStyle(el).getPropertyValue("--editor-zoom")))).toBe(0.67);
+      }
+      if (scenario === "after typing at start") {
+        const first = canvas.locator('.ProseMirror > [data-sigma-doc-id="intro_0"]').first();
+        await placeClipboardCaret(page, first);
+        await page.keyboard.insertText("先頭への追記です。".repeat(95));
+        await expect(first).toContainText("先頭への追記です。");
+      }
+      // Start with a direct jump, then cover every intervening problem. Use
+      // actual unit positions so a large edit at the top cannot skew the targets.
+      const jumps = scenario === "from the end" ? [35, 18, 0] : [0, 18, 35];
+      for (const i of [...jumps, ...Array.from({ length: 17 }, (_, i) => 2 * (i + 1))]) {
+        if (!jumps.includes(i) && observed.has(markers.get(`perf_prob_${i}_prompt_0`)!)) continue;
+        await expect(canvas).toHaveAttribute("data-body-loading", "true");
+        const scroll = await canvas.evaluate((el, index) => {
+          const scroller = el.closest(".editor-canvas")!;
+          const rect = scroller.getBoundingClientRect();
+          return [rect.left + rect.width / 2, rect.top + rect.height / 2,
+            el.querySelector(`[data-problem-id="perf_problem_${index}"]`)!.getBoundingClientRect().top - rect.top - rect.height / 2];
+        }, i);
+        await page.mouse.move(scroll[0], scroll[1]);
+        await page.mouse.wheel(0, scroll[2]);
+        await expect(canvas.locator(`.ProseMirror[contenteditable=true] > [data-sigma-doc-id="perf_prob_${i}_prompt_0"]`).first()).toBeAttached({ timeout: 30_000 });
+        const read = () => canvas.evaluate(el => {
+          const bounds = el.getBoundingClientRect();
+          const zoom = Number(getComputedStyle(el).getPropertyValue("--editor-zoom")) || 1;
+          const stride = Number(el.getAttribute("data-page-stride")) * zoom;
+          // The continuation layer clips away the first line. Read its marker only in the source flow.
+          return Array.from(el.querySelectorAll<HTMLElement>('.page-flow .ProseMirror[contenteditable=true] > p[data-sigma-doc-id]'), p => {
+            const range = document.createRange();
+            range.selectNodeContents(p);
+            const line = range.getClientRects()[0];
+            return [p.dataset.sigmaDocId!, line ? 1 + Math.floor((line.top + line.height / 2 - bounds.top) / stride) : 0] as const;
+          });
+        });
+        await expect.poll(async () => {
+          const before = await read();
+          await page.waitForTimeout(350);
+          return JSON.stringify(before) === JSON.stringify(await read());
+        }).toBe(true);
+        for (const [ch, lines] of await readWrappedLines(canvas)) {
+          if (observedLines.has(ch)) expect(lines, ch).toEqual(observedLines.get(ch));
+          observedLines.set(ch, lines);
+        }
+        const count = Number(await canvas.getAttribute("data-page-count"));
+        if (editorPages) expect(count).toBe(editorPages);
+        editorPages = count;
+        for (const [id, number] of await read()) {
+          const marker = markers.get(id);
+          if (marker) observed.set(marker, number);
+        }
+        expect(observed.has(markers.get(`perf_prob_${i}_prompt_0`)!)).toBe(true);
+      }
+      expect(editorPages).toBeGreaterThan(1);
+      expect(await savePdf(app, page, output)).toBe(editorPages);
+    } finally {
+      await session.close();
+    }
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const loading = getDocument({ data: Uint8Array.from(readFileSync(output)), verbosity: 0 });
+    try {
+      const pdf = await loading.promise;
+      expect(pdf.numPages).toBe(editorPages);
+      const printed = new Map<string, number>();
+      const printedLines = new Map<string, WrappedLine[]>();
+      writeFileSync(info.outputPath("lines.json"), JSON.stringify(Object.fromEntries(observedLines)));
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const content = await (await pdf.getPage(n)).getTextContent();
+        const rows = new Map<string, Map<number, number>>();
+        for (const item of content.items) {
+          if (!("str" in item)) continue;
+          for (const ch of item.str) {
+            if (!expectedLengths.has(ch)) continue;
+            const lines = rows.get(ch) ?? new Map<number, number>();
+            const baseline = item.transform[5];
+            lines.set(baseline, (lines.get(baseline) ?? 0) + 1);
+            rows.set(ch, lines);
+          }
+        }
+        for (const [ch, lines] of rows) {
+          const prior = printedLines.get(ch) ?? [];
+          for (const [, length] of [...lines].sort(([a], [b]) => b - a)) prior.push({ page: n, length });
+          printedLines.set(ch, prior);
+        }
+        const text = content.items.map(item => "str" in item ? item.str : "").join("").replace(/\s/g, "");
+        for (const marker of text.match(/Q\d{4}X/g) ?? []) printed.set(marker, n);
+      }
+      writeFileSync(info.outputPath("pdf-lines.json"), JSON.stringify(Object.fromEntries(printedLines)));
+      for (const [ch, length] of expectedLengths) {
+        const lines = observedLines.get(ch)!;
+        expect(lines.reduce((n, row) => n + row.length, 0), ch).toBe(length);
+        expect(lines.length, ch).toBeGreaterThan(1);
+        expect(printedLines.get(ch), ch).toEqual(lines);
+      }
+      expect(new Set(observedLines.get(lineCharacters[18])!.map(row => row.page)).size).toBeGreaterThan(1);
+      expect([...markers.values()].filter(marker => !observed.has(marker))).toEqual([]);
+      const differences = [...observed].filter(([id, n]) => printed.get(id) !== n);
+      expect(differences.map(([id, editor]) => ({ id, editor, pdf: printed.get(id) }))).toEqual([]);
+    } finally {
+      await loading.destroy();
+    }
+  });
+}
