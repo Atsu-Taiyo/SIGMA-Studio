@@ -33,7 +33,7 @@ OpenAI に申請する ZIP の中身、テストケース、掲載文、デモ�
 | `publication.countries` | `["JP"]` | オーナー（英語の画面もあるので、ほかの国を足すか） |
 
 - プライバシーポリシーの URL は今の `https://chocoschools.com/sigma-studio-privacy/` です。ただし文面は、共有教材と ChatGPT 連携に合わせて改める必要があります（計画の PR 1）。
-- OAuth の方式は、計画の推奨 A（Supabase OAuth 2.1 Server）に合わせて `dcr` にしてあります。CIMD にするなら `client.mode` を `cimd` にし、`registrationUrl` を消します。
+- OAuth の方式は、計画の推奨 A（Internal 側の OAuth 2.1 サーバー。DCR に対応）に合わせて `dcr` にしてあります。CIMD にするなら `client.mode` を `cimd` にし、`registrationUrl` を消します。
 
 ## 未確定だった点の答え（OpenAI の今のページ）
 
