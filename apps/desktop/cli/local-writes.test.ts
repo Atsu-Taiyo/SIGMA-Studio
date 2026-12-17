@@ -242,6 +242,37 @@ it("deletes a shape", async () => {
   expect(doc.pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(0);
 });
 
+it.each(["prompt", "solution"] as const)("keeps a %s formula paragraph and its figure anchored after an unrelated edit", async area => {
+  const caption = { type: "paragraph", runs: ["直線 ", { type: "math", tex: "y=2x+1" }, " は右上がりである。"], spaceAfterPx: 180 };
+  const created = await write("edit_problem", { edit: {
+    action: "create", targetId: "END_OF_DOCUMENT", prompt: ["傾きを求めよ。"], [area]: [caption],
+  } });
+  const problem = created.content[1];
+  const original = problem[area][0];
+  const targetId = original.id;
+  const withFigure = area === "prompt"
+    ? await write("insert_table", { targetId, cells: [["x", 0], ["y", 1]] })
+    : await write("insert_graph", { targetId, curves: [{ id: "line", expr: "2*x+1" }] });
+  const figure = withFigure.pageLayout.overlay.overlaySnapshot.shapes[0];
+  expect(figure.anchor).toMatchObject({ type: "block", blockId: targetId });
+  const update = { action: "update", targetId: problem.id };
+  const saved = await write("edit_problem", { edit: { ...update, [area]: [caption, "別の段落。"] } });
+  expect(saved.content[1][area][0]).toEqual(original);
+  expect(saved.pageLayout.overlay.overlaySnapshot.shapes[0]).toEqual(figure);
+
+  // Reordering the paragraph preserves the same anchor; deleting it cannot silently strand the figure.
+  const moved = await write("edit_problem", { edit: { ...update, [area]: ["別の段落。", caption] } });
+  expect(moved.content[1][area][1]).toEqual(original);
+  const before = await readFile(file);
+  const input = JSON.stringify({ expectedRevision: revision, edit: { ...update, [area]: ["別の段落。"] } });
+  for (const flag of ["--dry-run", "--yes"]) {
+    const failed = await local("call", file, "edit_problem", "--input", input, flag);
+    expect(failed).toMatchObject({ exitCode: 1, output: { ok: false, error: { message: expect.stringContaining(figure.id) } } });
+    expect(await readFile(file)).toEqual(before);
+  }
+  expect((await local("read", file, "--full"))?.output).toMatchObject({ data: { file: { revision } } });
+}, 30000);
+
 it("updates and aligns shapes", async () => {
   const targetId = (await read()).content[0].id;
   for (const x of [100, 200]) await write("insert_shape", { targetId, kind: "text", text: "注記", x, y: 100 });

@@ -537,6 +537,7 @@ export const prompt = {
       draftUpdateBlock2: "Updated the block.",
       draftCreateProblemContent1: "Created the problem.",
       draftUpdateProblemSolution1: "No problem found whose answer can be updated.",
+      problemAnchorLost: "The updated problem would remove block {{p1}}, which anchors figure {{p0}}. Keep that block and specify its existing ID when editing its content.",
       draftUpdateProblemSolution2: "Updated the problem content.",
       draftInsertTable1: "placement.anchorBlockId not found: {{p0}}. Check the available block IDs with get_document_outline.",
       draftInsertTable2: "Inserted the variation table.",

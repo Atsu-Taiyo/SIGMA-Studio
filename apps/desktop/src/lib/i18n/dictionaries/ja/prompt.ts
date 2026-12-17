@@ -563,6 +563,7 @@ export const prompt = {
       draftUpdateBlock2: "ブロックを更新しました。",
       draftCreateProblemContent1: "問題を作成しました。",
       draftUpdateProblemSolution1: "解答を更新する問題が見つかりません。",
+      problemAnchorLost: "図表 {{p0}} の固定先ブロック {{p1}} が更新後の問題にありません。固定先のブロックを残し、内容を変更する場合は同じIDを指定してください。",
       draftUpdateProblemSolution2: "問題内容を更新しました。",
       draftInsertTable1: "placement.anchorBlockIdが見つかりません: {{p0}}。get_document_outlineで利用可能なブロックIDを確認してください。",
       draftInsertTable2: "増減表を挿入しました。",
