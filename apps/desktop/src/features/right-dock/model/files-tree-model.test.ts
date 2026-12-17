@@ -36,6 +36,37 @@ describe("buildFileTree", () => {
       .toEqual(["演習", "二次関数 1", "無題の教材"]);
   });
 
+  it("does not rescan the library for each folder when rebuilding the sidebar", () => {
+    let parentReads = 0;
+    let membershipReads = 0;
+    const chapters = Array.from({ length: 100 }, (_, i) => ({
+      id: `chapter-${i}`,
+      get parentFolderId() { parentReads++; return null; },
+      name: `第${i}章`,
+    }));
+    const lessons = Array.from({ length: 2_000 }, (_, i) => ({
+      fileId: `lesson-${i}`,
+      get folderId() { membershipReads++; return `chapter-${i % chapters.length}`; },
+      title: `教材${i}`,
+    }));
+    const result = buildFileTree(chapters, lessons, "無題");
+    expect(result).toHaveLength(chapters.length);
+    expect(result.every((node) => node.kind === "folder" && node.fileCount === 20)).toBe(true);
+    expect(searchFiles(result, "第99章 教材1999").map(({ node }) => node.id)).toEqual(["lesson-1999"]);
+    // Check work, not elapsed time. A scan per parent (including the root) uses > 100 reads per item.
+    expect(membershipReads).toBeLessThanOrEqual(lessons.length * 3);
+    expect(parentReads).toBeLessThanOrEqual(chapters.length * 3);
+  });
+
+  it("takes the next snapshot's folder and title without changing earlier search results", () => {
+    const next = buildFileTree(folders, files.map((file) =>
+      file.fileId === "x3" ? { ...file, folderId: "f-b", title: "一次関数" } : file,
+    ), "無題");
+    expect(searchFiles(next, "第10章 一次").map(({ node }) => node.id)).toEqual(["x3"]);
+    expect(searchFiles(next, "演習 二次")).toEqual([]);
+    expect(searchFiles(tree, "演習 二次").map(({ node }) => node.id)).toEqual(["x3"]);
+  });
+
   it("shows folders that reference each other at the top level instead of losing them", () => {
     const cyclic = buildFileTree(
       [{ id: "a", parentFolderId: "b", name: "A" }, { id: "b", parentFolderId: "a", name: "B" }],

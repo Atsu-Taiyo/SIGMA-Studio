@@ -36,6 +36,46 @@ test("keeps the typed body across a reload", async ({ page }) => {
   await expect(page.locator(".save-state.error")).toHaveCount(0);
 });
 
+test("a dirty reload can be cancelled; after autosave the same browser reloads without prompting", async ({ page }) => {
+  // Hold only the page clock while typing: this checks the debounce gap even on slow CI.
+  await page.clock.install();
+  await openEditor(page);
+  await page.getByRole("button", { name: "新規教材", exact: true }).click();
+  await page.getByRole("dialog", { name: "教材を作成しました" }).getByRole("button", { name: "閉じる" }).click();
+  const title = page.getByRole("textbox", { name: "教材タイトル" });
+  await title.fill("離脱確認用");
+  await title.press("Enter");
+  await expect(page.locator(".save-state.saved")).toContainText("自動保存");
+  const editor = page.locator(".page-flow .ProseMirror").first();
+  await editor.click();
+
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.type());
+    await dialog.dismiss();
+  });
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
+  await page.keyboard.type("not saved yet");
+  await expect(editor).toHaveText("not saved yet");
+  // A cancelled reload never commits. Trigger a real navigation without waiting
+  // on page.reload()'s commit timeout, then verify the prompt and the old page.
+  await Promise.all([page.waitForEvent("dialog"), page.evaluate(() => location.reload())]);
+  expect(prompts).toEqual(["beforeunload"]);
+  await expect(editor).toHaveText("not saved yet");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and continued");
+  await expect(editor).toHaveText("not saved yet and continued");
+  // Observe the new edit's saving → saved transition, not a stale title-only save.
+  await page.clock.runFor(40);
+  await expect(page.locator(".save-state.saving")).toHaveCount(1);
+  await page.clock.resume();
+  await expect(page.locator(".save-state.saved")).toContainText("自動保存");
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "離脱確認用", selected: true })).toBeVisible();
+  await expect(editor).toHaveText("not saved yet and continued");
+  expect(prompts).toEqual(["beforeunload"]);
+});
+
 test("keeps a workspace folder created from the workspace screen across a reload", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await openWorkspace(page);

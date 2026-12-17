@@ -15,6 +15,9 @@ import {
   type AgentSecretRedactor,
 } from "./agent-client";
 import {
+  EDIT_FIELD_CONFLICT,
+  FIELD_CONFLICT_NEXT_ACTION,
+  MATCHED_WITHOUT_RECEIPT,
   getSharedEditOperation,
   listSharedEditOperations,
   OPERATION_ALREADY_APPLIED,
@@ -34,6 +37,13 @@ const resumeInputSchema = z.object({ operationId: operationIdSchema, confirmNotA
 
 /** Status view: never includes the stored request body. */
 function operationView(status: SharedEditOperationStatus) {
+  if (status.errorCode === EDIT_FIELD_CONFLICT) {
+    return { ...status, resumable: false, procedure: FIELD_CONFLICT_NEXT_ACTION };
+  }
+  if (status.receiptVerified === false) return { ...status, resumable: false, procedure: MATCHED_WITHOUT_RECEIPT };
+  if (status.noChange) {
+    return { ...status, resumable: false, procedure: "すでに同じ内容だったため、追加の変更はありません。再送は不要です。" };
+  }
   const resumable = status.phase === "unapplied"
     && (status.reconciliation === undefined || status.reconciliation === "unapplied");
   const procedure = resumable
@@ -47,6 +57,18 @@ function operationView(status: SharedEditOperationStatus) {
 }
 
 function nonResumableFailure(status: SharedEditOperationStatus): AgentCliError {
+  if (status.errorCode === EDIT_FIELD_CONFLICT) {
+    return new AgentCliError(
+      EDIT_FIELD_CONFLICT, "同じ項目が別の値に変更されたため、この操作は再開できません。", FIELD_CONFLICT_NEXT_ACTION,
+      { operationId: status.operationId, phase: status.phase, conflicts: status.conflicts },
+    );
+  }
+  if (status.receiptVerified === false) {
+    return new AgentCliError(
+      "EDIT_CONTENT_MATCH", MATCHED_WITHOUT_RECEIPT, "必要なら最新の教材を読み直してください。",
+      { operationId: status.operationId, phase: status.phase, receiptVerified: false },
+    );
+  }
   if (status.phase === "applied") {
     return new AgentCliError(
       OPERATION_ALREADY_APPLIED,

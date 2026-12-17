@@ -119,6 +119,24 @@ function folderScopeIds(folders: readonly FolderMetadata[], rootId: string, recu
   return ids;
 }
 
+/** Use the same readable catalog as search, without requesting document snapshots. */
+export async function listSharedFolder(library: SharedLibrary, folder: string, workspace: string | undefined, recursive: boolean) {
+  return library.run(async () => {
+    const overview = await library.overview(workspace);
+    const selected = overview.folders.find((item) => item.id === folder);
+    if (!selected) throw new AgentCliError("NOT_FOUND", "共有フォルダが見つかりません。");
+    const inWorkspace = overview.folders.filter((item) => item.workspaceId === selected.workspaceId);
+    const ids = folderScopeIds(inWorkspace, folder, recursive);
+    return {
+      activeWorkspaceId: selected.workspaceId,
+      workspaces: overview.workspaces.filter((item) => item.id === selected.workspaceId),
+      folders: inWorkspace.filter((item) => ids.has(item.id) || item.parentFolderId === folder),
+      files: overview.files.filter((item) =>
+        item.workspaceId === selected.workspaceId && item.folderId !== null && ids.has(item.folderId)),
+    };
+  });
+}
+
 type CursorBindings = {
   catalog: string;
   hits: string;

@@ -142,6 +142,86 @@ test("figure anchored to a block inside a box follows a newline inserted above t
   await expectFigureFollowsNewlineAbove(page, "p_in_box");
 });
 
+// Delete only the middle child, not its container. The top-level id list is
+// identical before and after this edit, so a top-level diff cannot detect it.
+for (const [kind, first, target, last] of [
+  ["circled list", "li_step_1", "li_step_2", "li_step_3"],
+  ["box", "p_in_box", "p_in_box_2", "p_in_box_3"],
+] as const) {
+  test(`deleting a child of a surviving ${kind} repairs the saved figure and undo history`, async ({ page }, info) => {
+    const source = createNestedBlockDocument(target);
+    if (kind === "circled list") {
+      const list = source.content.find((block) => block.type === "list")!;
+      list.listType = "ordered";
+      list.markerStyle = "circled";
+    } else {
+      const box = source.content.find((block) => block.type === "boxBlock")!;
+      box.blocks.push(
+        { type: "paragraph", id: target, children: [{ type: "text", text: "枠の中の2です。" }] },
+        { type: "paragraph", id: last, children: [{ type: "text", text: "枠の中の3です。" }] },
+      );
+    }
+    await openEditor(page, source);
+    const block = (id: string) => page.locator(`.page-flow [data-sigma-doc-id="${id}"]`);
+    const saved = (): Promise<SigmaDocument> => page.evaluate(() =>
+      JSON.parse(window.localStorage.getItem("sigma-studio:e2e-document")!));
+    const figure = (doc: SigmaDocument) => doc.pageLayout!.overlay!.overlaySnapshot!.shapes.find((s) => s.id === "fig_nested_anchor")!;
+    await expect(page.locator(".overlay-shape-geo").first()).toBeVisible();
+    await page.evaluate(async () => { await document.fonts.ready; });
+    const initialY = await figureTop(page);
+    const expectedY = initialY - await block(target).evaluate((node) => (node as HTMLElement).offsetHeight);
+
+    // One Backspace over the paragraph boundary and the second child's text.
+    await block(first).click();
+    await page.evaluate(([first, target]) => {
+      const end = (id: string) => {
+        const element = document.querySelector(`.page-flow [data-sigma-doc-id="${id}"]`)!;
+        const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let last: Node | null = null;
+        while (walk.nextNode()) last = walk.currentNode;
+        if (!last) throw new Error("missing fixture text");
+        return last;
+      };
+      const a = end(first);
+      const b = end(target);
+      window.getSelection()!.setBaseAndExtent(a, a.textContent!.length, b, b.textContent!.length);
+    }, [first, target]);
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain("2です");
+    await page.keyboard.press("Backspace");
+    await expect(block(target)).toHaveCount(0);
+    await expect(block(first)).toBeVisible();
+    await expect(block(last)).toBeVisible();
+    const childIds = (doc: SigmaDocument) => {
+      const container = doc.content.find((block) => block.id === (kind === "box" ? "box_note" : "list_steps"));
+      if (container?.type === "list") return container.items.map((child) => child.id);
+      if (container?.type === "boxBlock") return container.blocks.map((child) => child.id);
+      return [];
+    };
+    await expect.poll(async () => childIds(await saved())).toEqual([first, last]);
+    const after = await saved();
+    await info.attach("saved.sigma", { body: JSON.stringify(after), contentType: "application/json" });
+    const shape = figure(after);
+    expect(shape.anchor).toMatchObject({ type: "block", blockId: first });
+    expect(Math.abs(shape.y - expectedY)).toBeLessThan(1);
+    await expect.poll(async () => Math.abs(await figureTop(page) - expectedY)).toBeLessThan(1);
+
+    await page.keyboard.press("ControlOrMeta+Z");
+    await expect.poll(async () => childIds(await saved())).toEqual([first, target, last]);
+    await expect.poll(() => getSavedAnchorBlockId(page, shape.id)).toBe(target);
+    await expect.poll(async () => Math.abs(await figureTop(page) - initialY)).toBeLessThan(1);
+    await page.keyboard.press("ControlOrMeta+Shift+Z");
+    await expect.poll(async () => childIds(await saved())).toEqual([first, last]);
+    await expect.poll(async () => figure(await saved())).toEqual(shape);
+
+    // Reload normally re-seeds the mock with the original; use the saved bytes.
+    const reopened = await page.context().newPage();
+    await openEditor(reopened, await saved());
+    await expect.poll(async () => Math.abs(await figureTop(reopened) - expectedY)).toBeLessThan(1);
+    expect(await getSavedAnchorBlockId(reopened, shape.id)).toBe(first);
+    await reopened.close();
+  });
+}
+
 test("dragging a figure onto a list anchors it to a list item, which still tracks reflow", async ({ page }) => {
   test.setTimeout(60_000);
 

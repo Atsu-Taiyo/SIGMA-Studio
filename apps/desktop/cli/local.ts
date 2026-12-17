@@ -474,6 +474,8 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
       : result.issues.some(issue => issue.code === "blank")
       ? "local read <file.sigma> --full で該当 ID の本文を確認してください。空の囲みタイトルには文字を入れるか、frame.titleVisible を false にしてください。空段落で図の場所を取るときは図の targetId にその段落の ID を指定してください。"
+      : result.issues.some(issue => issue.code === "orphan-heading")
+      ? "local preview で見出しと続く本文の位置を確認してください。見出しだけが段末・ページ末に残った場合は、改段・改ページを見出しの前に移すなどして本文と同じ段に収め、local check --paper を再実行してください。"
       : undefined;
     return result.issues.length ? issueResult(result.issues, data, action) : { output: { ok: true, data } };
   }
