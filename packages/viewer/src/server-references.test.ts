@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shapeReferenceFieldsInOverlayModel } from "../../../apps/desktop/tests/helpers/overlay-reference-fields";
+import { connectedLine, shapeReferenceFieldsInOverlayModel } from "../../../apps/desktop/tests/helpers/overlay-reference-fields";
 import {
   renderSigmaDocHtml,
   type OverlayAnchor,
@@ -39,7 +39,20 @@ const README_CALLS: ReadonlyArray<{ name: string; visibleParts: SigmaDocViewerPa
   { name: 'visibleParts ["problem", "solution", "comments"]', visibleParts: ["problem", "solution", "comments"] },
 ];
 
+function connectionCase(field: "startConnection" | "endConnection"): ReferenceCase {
+  return {
+    direction: "data",
+    targetMarker: "REF_TARGET_TEXT",
+    build: (placement) => [
+      textShape("target", "REF_TARGET_TEXT", placedAnchor(placement), 30, 20),
+      connectedLine(field, placement === "other"),
+    ],
+  };
+}
+
 const REFERENCE_CASES = {
+  startConnection: connectionCase("startConnection"),
+  endConnection: connectionCase("endConnection"),
   "anchor.shapeId": {
     direction: "position",
     referrerMarker: "REF_LABEL_TEXT",
@@ -102,6 +115,27 @@ const REFERENCE_CASES = {
 } satisfies Record<string, ReferenceCase>;
 
 describe("renderSigmaDocHtml resolves shape references from the whole document", () => {
+  it("draws a connected line at the resolved edge and preserves the same SVG without metadata", () => {
+    const box: OverlayShape = {
+      id: "box", type: "geo", anchor: placedAnchor("same"), x: 30, y: 20,
+      props: { geo: "rectangle", w: 120, h: 80, fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+    };
+    function draw(y: number, attached = false) {
+      const line: OverlayShape = {
+        id: "line", type: "line", x: 240, y: 110, anchor: { type: "block", blockId: "p_a", dx: 240, dy: 110 },
+        props: {
+          kind: "polyline", points: [{ x: 0, y: 0 }, { x: -90, y }], closed: false, dash: "solid", color: "black", size: "m",
+          ...(attached ? { endConnection: { shapeId: "box", rx: 1, ry: 0.5 } } : {}),
+        },
+      };
+      return flowFigureSvgs(renderSigmaDocHtml(createDocument([box, line])).html).get("p_a");
+    }
+    const attached = draw(0, true);
+    expect(attached).toContain("<polyline");
+    expect(attached).toBe(draw(-50));
+    expect(attached).not.toBe(draw(0));
+  });
+
   it("covers every shape-to-shape reference in the overlay model", () => {
     expect(Object.keys(REFERENCE_CASES).sort()).toEqual(shapeReferenceFieldsInOverlayModel());
   });

@@ -76,6 +76,12 @@ it("places the shape card at the bottom-right of the pointer and flips near the 
     await act(async () => root.render(render(300, 200)));
     const card = viewport.querySelector<HTMLElement>(".selection-action-popover")!;
     expect([card.style.left, card.style.top]).toEqual(["312px", "216px"]);
+    const end = document.createElement("div");
+    end.className = "overlay-arrow-point-handle";
+    vi.spyOn(end, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 265, 8, 8));
+    viewport.append(end);
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    expect([card.style.left, card.style.top]).toEqual(["312px", "84px"]);
     await act(async () => root.render(render(800, 550)));
     expect([card.style.left, card.style.top]).toEqual(["588px", "434px"]);
     expect(reportBounds).toHaveBeenLastCalledWith({ left: 588, top: 434, width: 200, height: 100 });

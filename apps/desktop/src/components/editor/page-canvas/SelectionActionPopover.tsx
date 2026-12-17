@@ -222,6 +222,24 @@ function SelectionActionBand({
           SELECTION_ACTION_POPOVER_MARGIN,
           right + width <= maxRight ? right : Math.min(maxRight - width, pointer.x - SELECTION_ACTION_POINTER_OFFSET.x - width),
         );
+        // A descending line can put its end directly under the card. Check the painted
+        // handles so zoom, whiteboard panning and rotated paths all use the same coordinates.
+        const handles = Array.from(viewport?.querySelectorAll(".overlay-arrow-point-handle, .overlay-line-point-handle") ?? [],
+          el => el.getBoundingClientRect());
+        if (handles.length) {
+          const left = pointer.x - SELECTION_ACTION_POINTER_OFFSET.x - width;
+          const gap = SELECTION_ACTION_CARD_GAP;
+          for (const x of [nextLeft, left, right]) {
+            if (x < SELECTION_ACTION_POPOVER_MARGIN || x + width > maxRight) continue;
+            for (const y of [below, above]) {
+              if (y < minTop || y + height > maxBottom) continue;
+              if (handles.some(rect => rect.right + gap > x && rect.left - gap < x + width &&
+                  rect.bottom + gap > y && rect.top - gap < y + height)) continue;
+              placeCard(x, y);
+              return;
+            }
+          }
+        }
         placeCard(nextLeft, nextTop);
         return;
       }

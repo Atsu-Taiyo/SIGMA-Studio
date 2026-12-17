@@ -17,6 +17,7 @@ import {
   isBaseOverlaySnapshot,
   isOverlayAsset,
   isOverlayExtensions,
+  isOverlayConnection,
   isOverlayShape,
 } from "./overlay-validation";
 
@@ -219,7 +220,16 @@ export function removeShapes(
   ids: OverlayShapeId[],
 ): OverlayShape[] {
   const idSet = collectShapeAnchorRemovalIds(shapes, ids);
-  return shapes.filter((shape) => !idSet.has(shape.id));
+  return shapes.filter((shape) => !idSet.has(shape.id)).map((shape) => {
+    if (shape.type !== "arrow" && shape.type !== "line") return shape;
+    if (!idSet.has(shape.props.startConnection?.shapeId ?? "") &&
+        !idSet.has(shape.props.endConnection?.shapeId ?? "")) return shape;
+    const next = structuredClone(shape);
+    for (const key of ["startConnection", "endConnection"] as const) {
+      if (idSet.has(next.props[key]?.shapeId ?? "")) delete next.props[key];
+    }
+    return next;
+  });
 }
 
 /** `ids` plus every shape anchored (`anchor.type === "shape"`) to one of them, transitively. */
@@ -504,6 +514,17 @@ function canonicalizeOverlayShape(shape: OverlayShape): OverlayShape {
   sanitizeShapeCssScalars(shape.type, props);
   if (shape.type === "text" || shape.type === "callout") {
     props.blocks = shape.props.blocks.map(canonicalizeOverlayTextBlock);
+  }
+  // A broken or newer connection must never cost the author the line itself. Copy only
+  // valid metadata here, independently of the required, backwards-compatible geometry.
+  if (shape.type === "arrow" || (shape.type === "line" && !shape.props.closed && shape.props.kind !== "freehand")) {
+    for (const key of ["startConnection", "endConnection"] as const) {
+      const connection = shape.props[key];
+      if (isOverlayConnection(connection) && connection.shapeId !== shape.id) {
+        const { shapeId, rx, ry } = connection;
+        props[key] = { shapeId, rx, ry };
+      }
+    }
   }
   if (shape.type === "arrow") {
     props.start = canonicalizePoint(shape.props.start);
