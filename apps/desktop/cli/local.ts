@@ -27,6 +27,7 @@ import { consistencyRules, inspectConsistency, type ConsistencyIssue } from "./c
 import { assertNothingLost, lostFields } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
+import { localCreationTime, stampNewLocalDocument } from "./local-created-at";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
@@ -98,7 +99,7 @@ function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata 
   const hash = createHash("sha256").update(key).update(sigmaDocumentContentFingerprint(document)).digest();
   return {
     fileId: `file_${key.slice(0, 32)}`, workspaceId: "local", folderId: null, title: document.metadata.title,
-    docId: document.docId, revision: hash.readUIntBE(0, 6) + 1, createdAt: time, updatedAt: time,
+    docId: document.docId, revision: hash.readUIntBE(0, 6) + 1, ...localCreationTime(document.docId), updatedAt: time,
   };
 }
 
@@ -478,6 +479,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     return result.issues.length ? issueResult(result.issues, data, action) : { output: { ok: true, data } };
   }
   if (create || verb === "check") {
+    if (create && options["input-file"] === undefined) document = stampNewLocalDocument(document);
     const issues = getDocumentIssues(document);
     const warnings = create ? {} : { warnings: formulaWarnings(document) };
     if (issues.length) return issueResult(issues, withLoss(warnings));
