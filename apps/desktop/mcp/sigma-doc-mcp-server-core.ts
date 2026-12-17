@@ -486,7 +486,7 @@ const TableContentToolInputSchema = {
   leftEndpoint: VariationValueSchema.optional(),
   rightEndpoint: VariationValueSchema.optional(),
   endpointValues: z.array(VariationValueSchema).max(2).optional(),
-  criticalPoints: z.array(VariationValueSchema).max(12).optional().describe("有限の臨界点を左から右の順に指定。"),
+  criticalPoints: z.array(VariationValueSchema).max(12).optional().describe("有限の臨界点を左から右の順に指定。増減表の更新では、省略時は既存の見出し・端点・符号・増減・値の指定分だけを変更。再構成は全データとともに指定（臨界点なしは[]）。"),
   intervalSigns: z.array(VariationValueSchema).max(13).optional().describe("criticalPointsがn個なら、各開区間の符号をn+1個指定。"),
   trends: z.array(z.enum(["up", "down", "flat"])).max(13).optional().describe("criticalPointsがn個なら、各開区間の増減をn+1個指定。"),
   criticalValues: z.array(VariationValueSchema).max(12).optional().describe("criticalPointsと同じ個数の関数値を指定。"),
@@ -1800,11 +1800,14 @@ function createDryRunMessage(message: string): string {
   return `${message} dryRunなので、提案も教材本体も保存していません。`;
 }
 
-function validateTableToolArgs(args: Record<string, unknown>): void {
-  if (args.kind !== "variation") {
+function validateTableToolArgs(args: Record<string, unknown>, defaultPointCount?: number): void {
+  if (args.kind !== "variation" && !Array.isArray(args.criticalPoints)) {
     return;
   }
-  const pointCount = Array.isArray(args.criticalPoints) ? args.criticalPoints.length : 0;
+  // On update, omitted criticalPoints refers to the existing table. Its dimensions
+  // are checked by patchVariationTable after resolving the target, not guessed here.
+  const pointCount = Array.isArray(args.criticalPoints) ? args.criticalPoints.length : defaultPointCount;
+  if (pointCount === undefined) return;
   const intervalCount = pointCount + 1;
   for (const key of ["intervalSigns", "trends"] as const) {
     const values = args[key];
@@ -4618,7 +4621,7 @@ registerTool(
     },
   },
   async (args) => withToolErrorHandling(async () => {
-    validateTableToolArgs(args);
+    validateTableToolArgs(args, 0);
     return runDraftTool({
       fileId: args.fileId,
       selectedId: args.selectedId,

@@ -1801,6 +1801,10 @@ export function createTableSpecFromAiToolArgs(rawArgs: Record<string, unknown>, 
   const args = DraftInsertTableArgsSchema.parse(rawArgs);
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
+  if (baseTable && !args.table) {
+    const patched = patchVariationTable(args, baseTable, discardFormatting);
+    if (patched) return patched;
+  }
   const table = args.table ?? (isSemanticVariationTable
     ? createVariationTableSpecFromToolArgs(args, baseTable)
     : createTableSpecFromToolArgs(args, baseTable));
@@ -4256,6 +4260,56 @@ function hasVariationTableSemanticArgs(args: z.infer<typeof DraftInsertTableArgs
     (args.functionValues?.length ?? 0) > 0
   );
   return hasSemanticVariationInput && args.kind !== "plain";
+}
+
+/** Omitting criticalPoints is a patch, not a request to generate a new zero-point table. */
+function patchVariationTable(
+  args: z.infer<typeof DraftInsertTableArgsSchema>,
+  table: SigmaTableSpec,
+  discardFormatting?: boolean,
+): SigmaTableSpec | undefined {
+  const labels = [args.variableLabel, args.derivativeLabel, args.functionLabel];
+  const values = [args.leftEndpoint, args.rightEndpoint, args.endpointValues, args.criticalValues, args.intervalSigns, args.trends,
+    args.criticalDerivativeValues, args.derivativeSigns, args.functionValues];
+  if (args.criticalPoints !== undefined || ![...labels, ...values].some(value => value !== undefined)) return undefined;
+
+  const ambiguous = () => new Error(tv("tools.variationPatchAmbiguous"));
+  if (table.kind !== "variation" || args.kind === "plain" || args.cells || args.rows || args.columns ||
+      args.derivativeSigns || args.functionValues || args.criticalDerivativeValues ||
+      table.columns[0]?.role !== "label" || table.rows[0]?.role !== "variable" ||
+      table.rows[1]?.role !== "derivative" || table.rows[2]?.role !== "variation") {
+    throw ambiguous();
+  }
+  const patches: AiTableCellPatch[] = [];
+  const put = (row: number, col: number, content: unknown) => {
+    if (content === undefined) return;
+    const cell = table.cells.find(c => c.rowId === table.rows[row]?.id && c.columnId === table.columns[col]?.id);
+    if (!cell || (cell.rowSpan ?? 1) > 1 || (cell.colSpan ?? 1) > 1) throw ambiguous();
+    patches.push({ row, col, content });
+  };
+  labels.forEach((label, row) => put(row, 0, label));
+  if (values.some(value => value !== undefined)) {
+    // The editor's compact variation tables omit endpoints. Never overwrite their
+    // first and last arrows as though they were the bounds of a semantic table.
+    const points = (table.columns.length - 4) / 2;
+    const last = table.columns.length - 1;
+    if (points < 0 || !Number.isInteger(points)) throw ambiguous();
+    for (let col = 1; col <= last; col++) {
+      const x = table.cells.find(c => c.rowId === table.rows[0]!.id && c.columnId === table.columns[col]!.id);
+      const filled = x?.content.some(part => part.type === "trend" || part.children.some(node => node.type !== "text" || node.text.trim()));
+      if (!x || filled !== (col % 2 === 1)) throw ambiguous();
+    }
+    for (const [field, count] of [["endpointValues", 2], ["criticalValues", points], ["intervalSigns", points + 1], ["trends", points + 1]] as const) {
+      if (args[field] && args[field].length !== count) throw new Error(tv("tools.variationPatchCount", { field, count }));
+    }
+    if (args.leftEndpoint !== undefined) put(0, 1, normalizeVariationTableValue(args.leftEndpoint, "-\\infty"));
+    if (args.rightEndpoint !== undefined) put(0, last, normalizeVariationTableValue(args.rightEndpoint, "\\infty"));
+    normalizeVariationTableValues(args.endpointValues).forEach((value, i) => put(2, i === 0 ? 1 : last, value));
+    normalizeVariationTableValues(args.criticalValues).forEach((value, i) => put(2, 3 + 2 * i, value));
+    normalizeVariationTableValues(args.intervalSigns).forEach((value, i) => put(1, 2 + 2 * i, value));
+    args.trends?.forEach((trend, i) => put(2, 2 + 2 * i, { tex: trendDirectionTex(normalizeTrendDirection(trend)) }));
+  }
+  return applyAiTableCellPatches(mergeAiTableStyle(table, args), patches, discardFormatting);
 }
 
 function createVariationTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSchema>, baseTable?: SigmaTableSpec): SigmaTableSpec {

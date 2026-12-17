@@ -508,6 +508,8 @@ export const prompt = {
       replaceInlineText1: "toはfrom以上で指定してください。",
       updateProblemSolution1: "lead、prompt、answer、answerText、answerTex、solution、hints、pagination のいずれかを指定してください。",
       updateProblemSolution2: "answer、answerText、answerTex は同時に指定せず、いずれか1つを使ってください。",
+      variationPatchAmbiguous: "増減表の項目を特定できません。既存の増減表には見出しや値だけを指定し、行・列やセルの指定とは分けてください。独自の配置はcellPatchesで変更します。",
+      variationPatchCount: "{{field}} は既存の増減表に合わせて {{count}}個指定してください。",
       insertTable1: "x/yと placementは排他です。両方指定することはできません。",
       insertShape1: "x/yと placementは排他です。両方指定することはできません。",
       insertShape2: "wはkind:text または kind:callout にのみ指定できます。",
