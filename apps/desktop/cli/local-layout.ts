@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { SurfaceIssue } from "@/components/print/paged-render/inspect-surface";
-import type { SigmaDocument } from "@/features/document";
+import { normalizeOverlayGroups, type SigmaDocument } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing/shape-bounds";
 import { resolveShapeAnchorPositions } from "@/features/drawing/anchor-position";
 import { findBlock, isEmptyTopLevelTextFlowBlock, walkDocumentBlocks } from "@/lib/document-tree";
@@ -95,18 +95,30 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
   const measured = new Map(shapes.map(shape => [shape.id, shape]));
   const captions = new Map(blocks.map(block => [block.id, block]));
   const labels = new Map<string, typeof shapes>();
+  // Groups are selection bounds, not painted shapes: only their members have
+  // DOM boxes. Require evidence of a real member even for a nested group.
+  const parents = new Map<string, string>();
+  const drawnGroups = new Set<string>();
   for (const shape of snapshot.shapes) {
-    if (shape.anchor?.type !== "shape") continue;
     const box = measured.get(shape.id);
-    if (!box) continue;
+    if (shape.parentId) {
+      parents.set(shape.id, shape.parentId);
+      if (box && Number.isFinite(box.x) && Number.isFinite(box.y)) drawnGroups.add(shape.parentId);
+    }
+    if (shape.anchor?.type !== "shape" || !box) continue;
     const group = labels.get(shape.anchor.shapeId) ?? [];
     group.push(box);
     labels.set(shape.anchor.shapeId, group);
+  }
+  for (const id of drawnGroups) {
+    const parent = parents.get(id);
+    if (parent) drawnGroups.add(parent);
   }
   const updated = snapshot.shapes.map(shape => {
     if (shape.anchor?.type !== "block") return shape;
     const position = measured.get(shape.id);
     const caption = captions.get(shape.anchor.blockId);
+    if (shape.type === "group" && !position && caption && drawnGroups.has(shape.id)) return shape;
     if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y) || !caption) {
       throw new AgentCliError("TARGET_REQUIRED", `図 ${shape.id} と固定先 ${shape.anchor.blockId} の位置を測れませんでした。`,
         "local read <file.sigma> --full で固定先を、local preview で図の位置を確認してください。本文の段落に置く図表は targetId にその段落 ID を指定し、area、x、y を省きます。");
@@ -135,7 +147,11 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
       anchor: { ...anchor, dx: anchor.dx + dx, dy: anchor.dy + dy } };
   });
   const next = structuredClone(document);
-  next.pageLayout!.overlay!.overlaySnapshot!.shapes = resolveShapeAnchorPositions(updated);
+  const placed = resolveShapeAnchorPositions(updated);
+  // Recompute selection bounds from fitted members before following any
+  // annotations anchored to a group, not to one of its leaves.
+  next.pageLayout!.overlay!.overlaySnapshot!.shapes = drawnGroups.size
+    ? resolveShapeAnchorPositions(normalizeOverlayGroups(placed)) : placed;
   return next;
 }
 
