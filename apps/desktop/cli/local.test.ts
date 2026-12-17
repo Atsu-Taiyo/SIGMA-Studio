@@ -33,6 +33,23 @@ afterEach(async () => {
   expect(requests).toBe(0);
 });
 
+it("explains flow-only constraints before starting a paper export", async () => {
+  const render = vi.spyOn(preview, "renderDocumentPreview");
+  for (const options of [
+    [], ["--png-dir", "mobile", "--pdf", "paper.pdf"], ["--png-dir", "mobile", "--compare-dir", "old"],
+  ]) {
+    await expect(local("preview", file, "--flow-width", "360", "--output-profile", "student", ...options))
+      .rejects.toMatchObject({ code: "INVALID_INPUT", message: expect.stringContaining("--png-dir"),
+        nextAction: expect.stringContaining("--output-profile student") });
+  }
+  for (const width of ["239", "4097", "360.5", "abc"]) {
+    await expect(local("preview", file, "--flow-width", width, "--png-dir", "mobile"))
+      .rejects.toMatchObject({ code: "INVALID_INPUT", message: expect.stringContaining("240〜4096") });
+  }
+  expect(render).not.toHaveBeenCalled();
+  render.mockRestore();
+});
+
 it("accepts the bundled skill's first problem on a new document", async () => {
   const start = (await readSkill()).split("## 手元の .sigma")[0];
   expect(start.split("\n").slice(0, 45).join("\n")).toMatch(/targetId[\s\S]+spaceAfterPx[\s\S]+local fit[\s\S]+local check[\s\S]+画像/);
@@ -88,6 +105,41 @@ it("rejects competing short answers before creating or updating a problem, inclu
   ]);
 }, 30000);
 
+it("saves Japanese circled items as native lists and retains nonconsecutive numbering", async () => {
+  const args = JSON.stringify({
+    expectedRevision: revision, targetId: "END_OF_DOCUMENT", content: {
+      format: "markdown", markdown: [
+        "①　全角区切り $x+1$", "②　次の項目", "", "⑤ 番号を飛ばす", "", "① 番号を戻す", "",
+        "$x+y=2$　……①", "", "答えは ① の通り", "", "①②③から選ぶ",
+        "", "```", "①　コードの例", "```", "", "1. 通常", "3. 通常の連番",
+      ].join("\n"),
+    },
+  });
+  const before = await readFile(file, "utf8");
+  expect(await local("call", file, "insert_content", "--input", args, "--dry-run")).toMatchObject({ output: { ok: true } });
+  expect(await readFile(file, "utf8")).toBe(before);
+  expect(await local("call", file, "insert_content", "--input", args)).toMatchObject({ output: { ok: true } });
+  const reloaded = await local("read", file, "--full");
+  expect(reloaded).toMatchObject({ output: { data: { document: { content: [
+    { type: "paragraph" },
+    { type: "list", listType: "ordered", markerStyle: "circled", items: [
+      { children: [{ type: "text", text: "全角区切り " }, { type: "mathInline", tex: "x+1" }] },
+      { children: [{ type: "text", text: "次の項目" }] },
+    ] },
+    { type: "list", listType: "ordered", markerStyle: "circled", start: 5, items: [{ children: [{ text: "番号を飛ばす" }] }] },
+    { type: "list", listType: "ordered", markerStyle: "circled", items: [{ children: [{ text: "番号を戻す" }] }] },
+    { type: "paragraph", children: [{ type: "mathInline", tex: "x+y=2" }, { type: "text", text: "　……①" }] },
+    { type: "paragraph", children: [{ text: "答えは ① の通り" }] },
+    { type: "paragraph", children: [{ text: "①②③から選ぶ" }] },
+    { type: "codeBlock", children: [{ text: "①　コードの例" }] },
+    { type: "list", listType: "ordered", items: [{ children: [{ text: "通常" }] }, { children: [{ text: "通常の連番" }] }] },
+  ] } } } });
+  const { content } = JSON.parse(await readFile(file, "utf8"));
+  expect(content[1]).not.toHaveProperty("start"); // ① keeps the default start.
+  expect(content[3]).not.toHaveProperty("start"); // ① here is an explicit restart.
+  expect(content.at(-1)).not.toHaveProperty("markerStyle"); // Decimal Markdown unchanged.
+});
+
 it("warns without blocking on plain text equations, including styled runs and list items", async () => {
   const doc = JSON.parse(await readFile(file, "utf8"));
   const t = (text: string) => ({ type: "text", text });
@@ -127,6 +179,89 @@ it("only checks blank paragraphs in solutions included in the output profile", a
   } finally { mock.mockRestore(); }
 });
 
+it("reports the same clipped table on the settled preview and paper check, keeping the artifacts", async () => {
+  expect(await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["増減を調べよ。"], solution: ["増減表"] },
+  }))).toMatchObject({ output: { ok: true } });
+  const clip = { code: "clip" as const, id: "variation", page: 1 };
+  const pdf = path.join(directory, "test.pdf");
+  const pngDir = path.join(directory, "pages");
+  const pngFiles = [path.join(pngDir, "page-1.png")];
+  const render = vi.spyOn(preview, "renderDocumentPreview").mockImplementation(async request => ({
+    pageCount: 1, pageWidthMm: 182, pageHeightMm: 257,
+    ...(request.pdfPath ? { pdf, bytes: 300 } : {}),
+    ...(request.pngDir ? { pngDir, pngFiles } : {}),
+    ...(request.inspect ? { inspection: { issues: request.profile === "student" ? [] : [clip], blocks: [], shapes: [] } } : {}),
+  }));
+  try {
+    for (const profile of ["teacher", "answerBook", "student"]) {
+      const options = ["--output-profile", profile];
+      const checked = await local("check", file, "--paper", ...options);
+      const result = await local("preview", file, "--pdf", pdf, "--png-dir", pngDir, ...options);
+      const issues = profile === "student" ? [] : [clip];
+      expect(checked?.output).toMatchObject({ ok: !issues.length, data: { issues } });
+      expect(result?.exitCode ?? 0).toBe(issues.length ? 1 : 0);
+      expect(result?.output).toMatchObject({ ok: !issues.length, data: { outputProfile: profile, issues, pdf, bytes: 300, pngFiles } });
+      expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ inspect: true, profile, pdfPath: pdf, pngDir }));
+    }
+    expect(render).toHaveBeenCalledTimes(6);
+    await local("pdf", file, pdf);
+    expect(render.mock.calls.at(-1)?.[0].inspect).toBeFalsy();
+  } finally { render.mockRestore(); }
+});
+
+it("round-trips relative local column widths in the draft and on disk without moving content", async () => {
+  const original = JSON.parse(await readFile(file, "utf8"));
+  const blockIds = ["question", "note"];
+  original.content = blockIds.map(id => ({ type: "paragraph", id, children: [{ type: "text", text: id }] }));
+  await writeFile(file, JSON.stringify(original));
+  const open = async () => (await local("read", file, "--full"))!.output as { data: { file: { revision: number } } };
+  const call = (input: object, ...flags: string[]) => local("call", file, "update_column_layout", "--input",
+    JSON.stringify({ expectedRevision: revision, ...input }), ...flags);
+  revision = (await open()).data.file.revision;
+  const wrap = { scope: "blocks", blockIds, columnCount: 2, columnGapMm: 8, columnWidths: [3000, 7000] };
+  expect(await local("tools", "update_column_layout")).toMatchObject({ output: { tool: { inputSchema: {
+    additionalProperties: false, properties: { columnWidths: { type: "array", maxItems: 4 } },
+  } } } });
+  expect((await call({ ...wrap, columnWidths: [3] }))?.exitCode).toBe(1);
+  const draft = await call(wrap, "--dry-run");
+  expect(draft?.output).toMatchObject({ ok: true, data: { draft: {
+    mutationOperations: [{ operation: "wrapBlocksInColumns", columnWidths: [3000, 7000] }],
+  } } });
+  expect((await open()).data.file.revision).toBe(revision);
+  expect((await call(wrap))?.output).toMatchObject({ ok: true });
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  expect(saved.content[0]).toMatchObject({
+    type: "layoutSection", children: original.content,
+    layout: { columnCount: 2, columnWidths: [3000, 7000], columnStartIds: blockIds, columnGapMm: 8 },
+  });
+  const section = saved.content[0];
+  section.layout.columnRule = { style: "solid", color: "#777777", widthPx: 1 };
+  await writeFile(file, JSON.stringify(saved));
+  revision = (await open()).data.file.revision;
+  const target = { scope: "section", sectionId: section.id };
+  const change = { ...target, columnWidths: [2, 3] };
+  expect((await call(change, "--dry-run"))?.output).toMatchObject({ ok: true, data: { draft: {
+    mutationOperations: [{ operation: "updateLayoutSection", columnWidths: [2, 3] }],
+  } } });
+  expect((await call(change))?.output).toMatchObject({ ok: true });
+  section.layout.columnWidths = [2, 3];
+  expect(await open()).toMatchObject({ data: { document: { content: saved.content, pageLayout: saved.pageLayout } } });
+  revision = (await open()).data.file.revision;
+  const stable = await readFile(file, "utf8");
+  for (const input of [
+    { ...target, columnWidths: [1] }, { ...target, columnWidths: [1, 1, 1] },
+    { ...target, columnWidths: [0, 1] }, { ...target, columnWidths: [1, -1] },
+    { ...target, columnWidths: [1e308, 1e308] }, { ...change, unwrap: true },
+    { ...target, columnGapMm: 3, columnWidth: [1, 2] },
+    { scope: "document", columnCount: 2, columnWidths: [1, 2] },
+  ]) {
+    expect((await call(input))?.exitCode, JSON.stringify(input)).toBe(1);
+    expect(await readFile(file, "utf8")).toBe(stable);
+  }
+  expect((await open()).data.file.revision).toBe(revision);
+});
+
 it("reloads a two-column solution with a graph and variation table anchored to its paragraphs", async () => {
   const edit = async (name: string, args: object) => {
     const result = await local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...args }));
@@ -141,8 +276,8 @@ it("reloads a two-column solution with a graph and variation table anchored to i
       { type: "paragraph", text: "グラフ", spaceAfterPx: 200, pagination: { break: true } },
     ] } });
   const [, table, graph] = doc.content[1].solution;
-  const columns = await edit("update_column_layout", { scope: "blocks", blockIds: [table.id, graph.id], columnCount: 2 });
-  expect(columns.content[1].solution[1]).toMatchObject({ type: "layoutSection" });
+  const columns = await edit("update_column_layout", { scope: "blocks", blockIds: [table.id, graph.id], columnCount: 2, columnWidths: [3, 7] });
+  expect(columns.content[1].solution[1]).toMatchObject({ type: "layoutSection", layout: { columnWidths: [3, 7] } });
   const badGraph = await local("call", file, "insert_graph", "--input", JSON.stringify({
     expectedRevision: revision, targetId: graph.id, kind: "cartesian", curves: [{ expr: "x^2" }],
   }));
@@ -186,9 +321,107 @@ it("reloads a two-column solution with a graph and variation table anchored to i
     expect(await local("check", file, "--paper", "--output-profile", "student")).toMatchObject({ output: { data: {
       issues: expect.not.arrayContaining([expect.objectContaining({ code: "clip" })]),
     } } });
+    missing();
+    expect(await local("preview", file, "--png-dir", directory)).toMatchObject({
+      exitCode: 1, output: { data: { issues: expect.arrayContaining([
+        expect.objectContaining({ code: "clip", page: 1, id: graphShape.id, otherId: graph.id }),
+      ]) } },
+    });
+    missing();
+    expect(await local("preview", file, "--png-dir", directory, "--output-profile", "student"))
+      .toMatchObject({ output: { ok: true, data: { issues: [] } } });
   } finally {
     mock.mockRestore();
   }
+}, 30000);
+
+it.each(["flexible", "capped", "fixed", "narrow"])("fits Japanese text in a %s table without rewriting cells", async mode => {
+  const targetId = JSON.parse(await readFile(file, "utf8")).content[0].id;
+  const w = mode === "narrow" ? 300 : 444;
+  const columns = mode === "fixed" ? [{ width: { mode: "fixed", value: 48 } }, {}, {}, {}]
+    : mode === "capped" ? [{ width: { mode: "auto", min: 48, max: 110 } }, {}, {}, {}] : undefined;
+  const inserted = await local("call", file, "insert_table", "--input", JSON.stringify({
+    expectedRevision: revision, targetId, w, h: 142, kind: "plain", columns, cells: [
+      ["人数", "運動する", "運動しない", "計"], ["読書する", 24, 16, 40], ["読書しない", 12, 28, 40], ["計", 36, 44, 80],
+    ],
+  }));
+  expect(inserted, JSON.stringify(inserted?.output)).toMatchObject({ output: { ok: true } });
+  const readTable = async () => JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes[0];
+  const before = await readTable();
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 182, pageHeightMm: 257, inspection: {
+      issues: [{ code: "clip", page: 1, id: before.id, row: 2, col: 0, directions: ["top", "bottom"] }],
+      blocks: [{ id: targetId, page: 1, left: 40, width: 500 }],
+      shapes: [{ id: before.id, page: 1, x: 40, y: 100, left: 40, right: 40 + w, top: 100,
+        tableText: { widths: [118, 98, 118, 38], heights: [34, 36, 32, 32] } }],
+    },
+  });
+  try {
+    const next = (inserted!.output as { data: { revision: number } }).data.revision;
+    expect(await local("fit", file, "--revision", String(next))).toMatchObject({ output: { ok: true } });
+    const { props } = await readTable();
+    expect(props).toMatchObject({ w, h: 142 });
+    expect(props.table.cells).toEqual(before.props.table.cells);
+    expect(props.table.rows[1].height).toMatchObject({ mode: "auto", min: 36 });
+    if (mode === "flexible") {
+      expect(props.table.columns.map((c: { width: { min: number } }) => c.width.min)).toEqual([118, 98, 118, 64]);
+    } else {
+      expect(props.table.columns).toEqual(before.props.table.columns);
+    }
+  } finally { mock.mockRestore(); }
+});
+
+it("patches only the selected problem layout, retaining its answers, IDs and table anchors", async () => {
+  const call = (name: string, input: object, ...flags: string[]) =>
+    local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...input }), ...flags);
+  const save = async (name: string, input: object) => {
+    const result = await call(name, input);
+    expect(result, JSON.stringify(result?.output)).toMatchObject({ output: { ok: true } });
+    revision = (result!.output as { data: { revision: number } }).data.revision;
+    return JSON.parse(await readFile(file, "utf8"));
+  };
+  const created = await save("edit_problem", { edit: { action: "create", targetId: "END_OF_DOCUMENT",
+    prompt: ["表を読み取れ。"], answerText: "増加", solution: [{ type: "paragraph", text: "解説", spaceAfterPx: 120 }],
+    frame: { enabled: false, styleId: "doublebox" } } });
+  const targetId = created.content[1].solution[0].id;
+  const original = await save("insert_table", { targetId, cells: [["x", "y"], ["1", "2"]], w: 140, h: 80 });
+  const problem = original.content[1];
+  const anchors = original.pageLayout.overlay.overlaySnapshot.shapes;
+  expect(anchors).toContainEqual(expect.objectContaining({ type: "tableShape", anchor: expect.objectContaining({ blockId: targetId }) }));
+  const update = (patch: object) => ({ edit: { action: "update", targetId, ...patch } });
+  const before = await readFile(file);
+  const height = { areaLayout: { prompt: { minHeightMm: 35 } } };
+  const frame = { frame: { enabled: true } };
+  const number = { numbering: { value: 3 } };
+  for (const change of [height, frame, number]) {
+    const preview = await call("edit_problem", update(change), "--dry-run");
+    expect(preview).toMatchObject({ output: { ok: true, data: { draft: { operations: [{
+      operation: "replace", targetId: problem.id, summary: expect.stringContaining(Object.keys(change)[0]!),
+      replacementBlock: { ...change, prompt: problem.prompt, solution: problem.solution },
+    }] } } } });
+  }
+  for (const bad of [
+    { areaLayout: { prompt: { minHeightMm: -1 } } }, { areaLayout: { lead: {} } },
+    { areaLayout: { solution: { paddingPx: { top: 257, left: 0, right: 0, bottom: 0 } } } },
+    { numbering: { value: 0 } }, { frame: { enabled: "true" } }, { frame: { padding: 8 } },
+  ]) {
+    expect(await call("edit_problem", update(bad))).toMatchObject({ exitCode: 1, output: { error: { code: "INVALID_INPUT" } } });
+  }
+  expect(await readFile(file)).toEqual(before);
+  expect(await local("read", file)).toMatchObject({ output: { data: { file: { revision } } } });
+
+  const saved = await save("edit_problem", update({ ...height, ...frame, ...number }));
+  expect(saved.content[1]).toEqual({ ...problem, ...height, ...number, frame: { ...problem.frame, enabled: true } });
+  expect(saved.pageLayout.overlay.overlaySnapshot.shapes).toEqual(anchors);
+  const paddingPx = { top: 8, right: 12, bottom: 8, left: 12 };
+  const next = await save("edit_problem", update({
+    areaLayout: { prompt: { paddingPx }, solution: { minHeightMm: 6 } }, numbering: { value: null, format: "decimal" },
+  }));
+  expect(next.content[1]).toEqual({ ...saved.content[1], numbering: { format: "decimal" },
+    areaLayout: { prompt: { minHeightMm: 35, paddingPx }, solution: { minHeightMm: 6 } } });
+  expect(next.pageLayout.overlay.overlaySnapshot.shapes).toEqual(anchors);
+  const combined = await save("edit_problem", update({ frame: { enabled: false }, answerText: "減少" }));
+  expect(combined.content[1]).toEqual({ ...next.content[1], frame: problem.frame, answer: { type: "text", expected: "減少" } });
 }, 30000);
 
 it("guides a local problem author to solution boxes and places SVG in reserved space", async () => {
@@ -230,6 +463,35 @@ it("runs the public MCP tools offline, writes once, reloads and refuses stale ed
 });
 
 // A file this CLI stripped would pass `create --from` without a trace of what it held.
+it("refits the overhanging ticks of a previously fitted graph, preserving manual offsets", async () => {
+  await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: [{ type: "paragraph", text: "速度", spaceAfterPx: 254 }] } }));
+  const read = async () => JSON.parse(await readFile(file, "utf8"));
+  const targetId = (await read()).content[1].prompt[0].id;
+  const current = async () => ((await local("read", file))!.output as { data: { file: { revision: number } } }).data.file.revision;
+  await local("call", file, "insert_graph", "--input", JSON.stringify({ expectedRevision: await current(), targetId,
+    w: 330, h: 190, axes: { showTicks: true }, curves: [{ id: "c", expr: "2*x" }] }));
+  const doc = await read();
+  const graph = doc.pageLayout.overlay.overlaySnapshot.shapes[0];
+  graph.anchor.dy = 65;
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 182, pageHeightMm: 257, inspection: {
+      issues: [], blocks: [{ id: targetId, page: 1, left: 78, width: 500, textBottom: 220 }],
+      shapes: [{ id: graph.id, page: 1, x: 78, y: 231, left: 54, right: 411, top: 224 }],
+    },
+  });
+  try {
+    for (const dx of [0, -8]) {
+      graph.anchor.dx = dx;
+      await writeFile(file, JSON.stringify(doc));
+      expect(await local("fit", file, "--revision", String(await current()))).toMatchObject({ output: { ok: true } });
+      const fitted = (await read()).pageLayout.overlay.overlaySnapshot.shapes[0];
+      expect(fitted.anchor).toMatchObject({ dx: dx === 0 ? 24 : dx, dy: 65 });
+      expect(fitted.props).toEqual(graph.props);
+    }
+  } finally { mock.mockRestore(); }
+});
+
 it("never writes back a material that holds a field this CLI does not know", async () => {
   const doc = JSON.parse(await readFile(file, "utf8"));
   doc.content = [{ id: "p_1", type: "paragraph", spaceAfterPx: 200, children: [{ type: "text", text: "本文" }], addedLater: "keep" }];

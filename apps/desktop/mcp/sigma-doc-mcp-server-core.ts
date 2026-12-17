@@ -3,6 +3,7 @@ import { ProblemSearchRequestSchema } from "../electron/problem-search-client";
 import { createHash, randomUUID } from "node:crypto";
 import { apparatusMaterials, findApparatus } from "@/features/apparatus/catalog";
 import { anchorAbsoluteShape, resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
+import { ProblemLayoutPatchSchema } from "@/lib/ai/problem-layout-patch";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
@@ -131,8 +132,10 @@ import {
 import {
   createAiEditSessionDocumentDraft,
   EditableBlockSchema,
+  LocalColumnWidthsSchema,
   MAX_AI_OVERLAY_ASSET_BYTES,
   MAX_AI_OVERLAY_ASSET_PIXELS,
+  PageRunningPatchFields,
   resolveAiEditSessionOperationOrder,
   type AiEditDraft,
   type AiEditSessionDraft,
@@ -872,6 +875,7 @@ const PageLayoutMarginsInputSchema = z.object({
   message: "marginsMmには少なくとも1つの余白を指定してください。",
 }).describe("上下左右の余白(mm)。指定した側だけを更新します。");
 const UpdatePageLayoutInputSchema = z.object({
+  ...PageRunningPatchFields,
   fileId: z.string().min(1).describe("ローカルアプリの教材 fileId。"),
   preset: z.enum(["A4", "A3", "B5", "B4", "custom"]).optional()
     .describe("用紙プリセット。customSizeMmを使う場合はcustomを同時に指定します。"),
@@ -888,10 +892,13 @@ const UpdatePageLayoutInputSchema = z.object({
     && args.orientation === undefined
     && args.customSizeMm === undefined
     && args.marginsMm === undefined
+    && args.header === undefined
+    && args.footer === undefined
+    && args.pageNumberStart === undefined
   ) {
     context.addIssue({
       code: "custom",
-      message: "preset、orientation、customSizeMm、marginsMmのいずれかを指定してください。",
+      message: "preset、orientation、customSizeMm、marginsMm、header、footer、pageNumberStartのいずれかを指定してください。",
     });
   }
   if (args.customSizeMm !== undefined && args.preset !== "custom") {
@@ -920,7 +927,8 @@ const UpdateColumnLayoutInputSchema = z.discriminatedUnion("scope", [
     ...ColumnLayoutCommonInputShape,
     scope: z.literal("blocks"),
     blockIds: z.array(z.string().min(1)).min(1),
-    columnCount: z.number().int().min(1).max(4),
+    columnCount: z.number().int().min(2).max(4),
+    columnWidths: LocalColumnWidthsSchema.optional(),
     columnGapMm: z.number().nonnegative().optional(),
   }).strict(),
   z.object({
@@ -929,13 +937,13 @@ const UpdateColumnLayoutInputSchema = z.discriminatedUnion("scope", [
     sectionId: z.string().min(1),
     columnCount: z.number().int().min(1).max(4).optional(),
     columnGapMm: z.number().nonnegative().optional(),
+    columnWidths: LocalColumnWidthsSchema.optional(),
     unwrap: z.boolean().optional(),
   }).strict(),
 ]);
-// registerTool needs a top-level raw shape so MCP clients see the shared properties directly.
-// The handler parses that payload with the discriminated union above to enforce scope-specific
-// required/forbidden fields.
-const UpdateColumnLayoutInputShape = {
+// Keep the flat schema for MCP clients, but reject unknown keys before the SDK can
+// strip them. The handler checks scope-specific requirements with the union above.
+const UpdateColumnLayoutToolSchema = z.object({
   ...ColumnLayoutCommonInputShape,
   scope: z.enum(["document", "blocks", "section"]).describe(
     "document=文書全体、blocks=連続ブロックを新規layoutSectionで囲む、section=既存layoutSectionを更新または解除。",
@@ -944,8 +952,11 @@ const UpdateColumnLayoutInputShape = {
   sectionId: z.string().min(1).optional(),
   columnCount: z.number().int().min(1).max(4).optional(),
   columnGapMm: z.number().nonnegative().optional(),
+  columnWidths: LocalColumnWidthsSchema.optional().describe(
+    "blocks・section専用。左から各段に1つずつ正の比率（例: [3000,7000]）。段間を除いた幅に適用。sectionでは幅だけ変更できます。",
+  ),
   unwrap: z.boolean().optional(),
-} as const;
+}).strict();
 
 // Phase 1: Agentic RAG。書き込み系ツール呼び出し時に、この編集が参照した過去教材
 // (search_library等で見つけたfileId)・素材・Webページを任意で添える。デスクトップUIに
@@ -3330,7 +3341,11 @@ export interface CreateSigmaDocMcpServerOptions {
    * Prints a material to a PDF file the way the app's「PDFを書き出し」does. Only the Sigma CLI has
    * a browser to print with; the app's own export stays in its PDF preview.
    */
-  exportPdf?: (request: { fileId: string; outputPath: string }) => Promise<CallToolResult>;
+  exportPdf?: (request: {
+    fileId: string; outputPath: string; confirmRevision?: string; outputProfile?: "teacher" | "student" | "answerBook";
+  }) => Promise<CallToolResult>;
+  /** Only the shared CLI exports a server revision. Keep the local tool schema unchanged. */
+  sharedPdf?: boolean;
 }
 
 export function createSigmaDocMcpServer(options: CreateSigmaDocMcpServerOptions = {}): McpServer {
@@ -3829,14 +3844,20 @@ if (options.exportPdf) {
     "export_pdf",
     {
       title: "教材をPDFに書き出す",
-      description: "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
+      description: (options.sharedPdf
+        ? "別のアカウントの変更や履歴不明で停止したら、利用者に版を確認し、自動で再試行しないでください。"
+        : "") + "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(既定は教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
       inputSchema: {
         fileId: z.string().min(1),
         outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),
+        ...(options.sharedPdf ? {
+          outputProfile: z.enum(["teacher", "student", "answerBook"]).optional(),
+          confirmRevision: z.string().min(1).optional().describe("利用者が内容と版を確認した場合のみ、該当する error.details.confirmation をそのまま指定します。"),
+        } : {}),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ fileId, outputPath }) => exportPdf({ fileId, outputPath }),
+    async (request) => exportPdf(request),
   );
 }
 
@@ -4408,6 +4429,9 @@ registerBodyImplementation(
   "update_problem_content",
   {
     ...DocumentTargetSchema,
+    areaLayout: ProblemLayoutPatchSchema.shape.areaLayout.describe("領域ごとの最小高さ（mm）と内側余白（上下左右4辺、px）。問題文を含めた高さは prompt.minHeightMm で指定します。"),
+    frame: ProblemLayoutPatchSchema.shape.frame.describe("問題文の枠。省略した設定は保持します。"),
+    numbering: ProblemLayoutPatchSchema.shape.numbering.describe("問題番号。value は正の整数。null で自動採番に戻します。"),
     lead: UpdateLeadRichInputListSchema.optional(),
     prompt: RichInputListSchema.optional(),
     answer: ProblemAnswerInputSchema.nullable().optional(),
@@ -4429,6 +4453,9 @@ registerBodyImplementation(
       runId: args.runId,
       toolName: "draft_update_problem_content",
       toolArgs: {
+        ...(args.areaLayout === undefined ? {} : { areaLayout: args.areaLayout }),
+        ...(args.frame === undefined ? {} : { frame: args.frame }),
+        ...(args.numbering === undefined ? {} : { numbering: args.numbering }),
         ...(args.lead === undefined ? {} : { lead: args.lead }),
         ...(args.prompt === undefined ? {} : { prompt: args.prompt }),
         ...(args.answer === undefined ? {} : { answer: args.answer }),
@@ -4520,31 +4547,64 @@ registerBodyImplementation(
     }, renderVisualPreviewDeps, storeContext.store)),
 );
 
+registerBodyImplementation(
+  "unwrap_box",
+  {
+    fileId: z.string().min(1),
+    boxId: z.string().min(1).describe("中身を残したまま枠だけ外す boxBlock のID。ローカル教材専用。"),
+    writeMode: WriteModeSchema,
+    expectedRevision: ExpectedRevisionSchema,
+    runId: WriteRunIdSchema,
+  },
+  async ({ fileId, boxId, writeMode, expectedRevision, runId }) => withToolErrorHandling(async () => {
+    const store = storeContext.store;
+    if ((await getFileMetadata(store, fileId)).sharing) {
+      throw new Error("共有教材では枠だけを外す操作はまだできません。変更していません。");
+    }
+    return runMutationTool({
+      fileId,
+      writeMode,
+      expectedRevision,
+      runId,
+      requireExactRevision: true,
+      toolName: "organize_blocks",
+      buildOp: () => ({ operation: "unwrapBoxBlock", boxId, summary: "中身を残して枠だけ外しました。" }),
+    }, renderVisualPreviewDeps, store);
+  }),
+);
+
 registerTool(
   "update_page_layout",
   {
     title: "ページ設定を変更",
     description:
-      "SigmaDocのページ設定を型付き引数で部分更新します。用紙プリセット(A4/A3/B5/B4/custom)、縦横、カスタム用紙サイズ(mm)、上下左右の余白(mm)のうち指定したfieldだけを変更し、未指定field、段組み、ヘッダー、フッターは保持します。customSizeMmはpreset:\"custom\"と同時に指定してください。変更前にread_local_documentまたはget_document_outlineで現在のpageLayoutとrevisionを確認し、成功後はverificationのvalidationとページpreviewで用紙方向・本文領域・余白に問題がないことを確認してください。",
+      "SigmaDocの用紙・向き・余白(mm)・header・footer・pageNumberStartを部分更新します。指定のない段組み、ヘッダー、フッターは保持します。帯の共通文を編集する前にread_local_documentのdetail:fullで対象のblocksを確認してください。高さとオフセットの和が上・下余白を超えるときはmarginsMmも指定します。customSizeMmはpreset:\"custom\"と同時に指定してください。変更前にread_local_documentまたはget_document_outlineで現在のpageLayoutとrevisionを確認し、成功後はverificationのvalidationとページpreviewで用紙方向・本文領域・余白に問題がないことを確認してください。",
     inputSchema: UpdatePageLayoutInputSchema,
   },
-  async ({ fileId, preset, orientation, customSizeMm, marginsMm, writeMode, expectedRevision, runId }) =>
+  async ({ fileId, customSizeMm, writeMode, expectedRevision, runId, ...settings }) =>
     withToolErrorHandling(async () => runMutationTool({
       fileId,
       writeMode,
       expectedRevision,
       runId,
       toolName: "update_page_layout",
-      buildOp: () => ({
-        operation: "updatePageLayout",
-        summary: "ページ設定を変更しました。",
-        patch: {
-          ...(preset === undefined ? {} : { preset }),
-          ...(orientation === undefined ? {} : { orientation }),
-          ...(customSizeMm === undefined ? {} : { pageSize: customSizeMm }),
-          ...(marginsMm === undefined ? {} : { marginsMm }),
-        },
-      }),
+      buildOp: (document) => {
+        const newParagraphIds: { header?: string; footer?: string } = {};
+        for (const kind of ["header", "footer"] as const) {
+          if (document.pageLayout?.[kind]?.blocks.length === 0 && settings[kind]?.text !== undefined) {
+            newParagraphIds[kind] = createId(`page_${kind}_running_body`);
+          }
+        }
+        return {
+          operation: "updatePageLayout",
+          summary: "ページ設定を変更しました。",
+          patch: {
+            ...settings,
+            ...(customSizeMm === undefined ? {} : { pageSize: customSizeMm }),
+          },
+          ...(Object.keys(newParagraphIds).length ? { newParagraphIds } : {}),
+        };
+      },
     }, renderVisualPreviewDeps, storeContext.store)),
 );
 
@@ -4553,8 +4613,8 @@ registerTool(
   {
     title: "段組みを変更",
     description:
-      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にできます。本文直下の連続する問題を文書順に段数と同じ数だけ指定すると、問題IDを保ったまま1段に1問ずつ左から並びます。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
-    inputSchema: UpdateColumnLayoutInputShape,
+      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。局所段組みの幅はcolumnWidthsを使い、幅だけの変更では各段の先頭と罫線を保ちます。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にできます。本文直下の連続する問題を文書順に段数と同じ数だけ指定すると、問題IDを保ったまま1段に1問ずつ左から並びます。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
+    inputSchema: UpdateColumnLayoutToolSchema,
   },
   async (rawArgs) => withToolErrorHandling(async () => {
     const args = UpdateColumnLayoutInputSchema.parse(rawArgs);
@@ -4587,6 +4647,7 @@ registerTool(
           summary: `${args.blockIds.length}件のブロックを${args.columnCount}段組みにしました。`,
           blockIds: args.blockIds,
           columnCount: args.columnCount,
+          ...(args.columnWidths === undefined ? {} : { columnWidths: args.columnWidths }),
           ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }),
         }),
       }, renderVisualPreviewDeps, storeContext.store);
@@ -4604,6 +4665,7 @@ registerTool(
         sectionId: args.sectionId,
         ...(args.columnCount === undefined ? {} : { columnCount: args.columnCount }),
         ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }),
+        ...(args.columnWidths === undefined ? {} : { columnWidths: args.columnWidths }),
         ...(args.unwrap === undefined ? {} : { unwrap: args.unwrap }),
       }),
     }, renderVisualPreviewDeps, storeContext.store);

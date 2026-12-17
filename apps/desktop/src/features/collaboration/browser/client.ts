@@ -216,31 +216,36 @@ export class BrowserSharedClient {
     });
     await this.receive(file, result.update, { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
     if (entry.record.role === "viewer" && entry.record.outbox.length) throw new Error("READ_ONLY");
-    for (const [id, asset] of Object.entries(entry.record.assets)) {
-      if (!asset.pending) continue;
-      const source = await fetch(asset.source);
-      const bytes = await source.blob();
-      requireCurrentRecord(entry);
-      const response = await fetch(`/api/collaboration${prefix}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw await responseError(response);
-      if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
-      await response.body?.cancel();
-      await this.acceptResponse(entry, async () => {
-        const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { ...asset, pending: false } } };
-        await this.store.put(next); entry.record = next;
-      });
-    }
-    while (entry.record.outbox.length) {
-      requireCurrentRecord(entry);
-      const operations = entry.record.outbox.slice(0, 1);
-      const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
-        operations: operations.map(item => ({ ...item.identity, update: item.update })) });
-      validateAcknowledgements(result, operations.map(item => item.identity.operationId));
-      await this.acceptResponse(entry, async () => {
-        const next = { ...entry.record, outbox: entry.record.outbox.filter(item => !operations.some(sent => sent.identity.operationId === item.identity.operationId)) };
-        await this.store.put(next); entry.record = next;
-      });
-    }
+    // An edit can be journaled during any PUT or POST below. Only publish the
+    // edits from the same journal snapshot as the images just uploaded.
+    do {
+      const round = entry.record;
+      for (const [id, asset] of Object.entries(round.assets)) {
+        if (!asset.pending) continue;
+        const source = await fetch(asset.source);
+        const bytes = await source.blob();
+        requireCurrentRecord(entry);
+        const response = await fetch(`/api/collaboration${prefix}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
+        if (!response.ok) throw await responseError(response);
+        if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
+        await response.body?.cancel();
+        await this.acceptResponse(entry, async () => {
+          const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { ...asset, pending: false } } };
+          await this.store.put(next); entry.record = next;
+        });
+      }
+      for (const operation of round.outbox) {
+        requireCurrentRecord(entry);
+        const operationId = operation.identity.operationId;
+        const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
+          operations: [{ ...operation.identity, update: operation.update }] });
+        validateAcknowledgements(result, [operationId]);
+        await this.acceptResponse(entry, async () => {
+          const next = { ...entry.record, outbox: entry.record.outbox.filter(item => item.identity.operationId !== operationId) };
+          await this.store.put(next); entry.record = next;
+        });
+      }
+    } while (entry.record.outbox.length);
     requireCurrentRecord(entry);
     entry.failures = 0;
     this.status(file, entry.record.outbox.length ? "local-saved" : "saved");

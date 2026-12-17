@@ -10,7 +10,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/ContextMenu";
-import { Columns3,Copy,CornerDownRight,Heading,PackagePlus,Settings2,Trash2 } from "lucide-react";
+import { Columns3,Copy,CornerDownRight,Heading,PackagePlus,ScanLine,Settings2,Trash2 } from "lucide-react";
 import { getLayoutSectionColumnCount } from "./render-units";
 
 /**
@@ -55,6 +55,7 @@ export function BlockContextMenuItems({
   onBoxTitleEditRequest,
   onBoxSettingsRequest,
   onBoxCopy,
+  onBoxUnwrap,
   onBoxDelete,
   onInsertBreak,
   onRemoveBreak,
@@ -83,6 +84,7 @@ export function BlockContextMenuItems({
   onBoxTitleEditRequest?: (boxId: string) => void;
   onBoxSettingsRequest?: (boxId: string) => void;
   onBoxCopy?: (boxId: string) => void;
+  onBoxUnwrap?: (boxId: string) => void;
   onBoxDelete?: (boxId: string) => void;
   onInsertBreak: () => void;
   onRemoveBreak: () => void;
@@ -188,6 +190,17 @@ export function BlockContextMenuItems({
           }}
         >
           {tEditor("pageMenu.boxCopy")}
+        </ContextMenuItem>
+      )}
+      {boxId && onBoxUnwrap && (
+        <ContextMenuItem
+          icon={<ScanLine size={15} />}
+          onSelect={() => {
+            onBoxUnwrap(boxId);
+            onClose();
+          }}
+        >
+          {tEditor("pageMenu.boxUnwrap")}
         </ContextMenuItem>
       )}
       {boxId && onBoxDelete && (

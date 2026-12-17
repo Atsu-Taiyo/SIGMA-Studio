@@ -84,6 +84,8 @@ export interface PageCanvasEditorProps {
    * フラグを受け取って自分で降りる必要がある。
    */
   shortcutsSuppressed?: boolean;
+  /** 画面外の段落と見出しを計測用の表示に切り替える。出力では使わない。 */
+  progressiveOpen?: boolean;
   /** Optional desktop features composed around the reusable page editor. */
   editorExtensions?: EditorExtensionContextValue;
   /** Optional feature presentation layered into the reusable page editor. */
@@ -127,6 +129,7 @@ export interface PageCanvasEditorProps {
   canPasteProblem?: boolean;
   onWrapBlockInColumns?: (blockIds: string[], columnCount: number) => void;
   onUnwrapColumns?: (sectionId: string) => void;
+  onUnwrapBox?: (boxId: string) => boolean;
   onResizeLayoutColumns?: (sectionId: string, dividerIndex: number, leftWidth: number, rightWidth: number) => void;
   onBlockSpaceAfterChange?: (blockId: string, spaceAfterPx: number) => void;
   onDuplicate: (blockId: string) => void;

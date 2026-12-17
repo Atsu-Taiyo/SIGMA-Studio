@@ -203,6 +203,82 @@ describe("parsePastedMarkdown", () => {
     expect(parsePastedMarkdown("答えは ① の通り\n次の行")).toBeNull();
   });
 
+  it("preserves Japanese circled labels in nested lists with full-width spaces and number gaps", () => {
+    expect(parsePastedMarkdown([
+      "⑲　親", "   ③　内 $x^2$", "   ⑤ gap", "⑳　次", "", "㉑　続き", "",
+      "①　別のリスト", "", "①　    ", "①②③から選ぶ", "", "-　字下げでない普通の文",
+    ].join("\n"))).toMatchObject([
+      { type: "list", markerStyle: "circled", start: 19, items: [
+        { children: [{ text: "親" }], nested: [
+          { type: "list", markerStyle: "circled", start: 3, items: [{ children: [{ text: "内 " }, { type: "mathInline", tex: "x^2" }] }] },
+          { type: "list", markerStyle: "circled", start: 5, items: [{ children: [{ text: "gap" }] }] },
+        ] },
+        { children: [{ text: "次" }] },
+        { children: [{ text: "続き" }] },
+      ] },
+      { type: "list", markerStyle: "circled", items: [{ children: [{ text: "別のリスト" }] }] },
+      { type: "paragraph", children: [{ text: "① ①②③から選ぶ" }] },
+      { type: "paragraph", children: [{ text: "-　字下げでない普通の文" }] },
+    ]);
+  });
+
+  it("does not take a line-start circled number out of a multiline math expression", () => {
+    expect(parsePastedMarkdown([
+      "$$", "①　+2", "$$", "", "①　行頭の項目", "    $$", "    ③　+4", "    $$",
+    ].join("\n"))).toMatchObject([
+      { type: "paragraph", children: [{ type: "mathInline", tex: "①　+2" }] },
+      { type: "list", markerStyle: "circled", items: [
+        { children: [{ type: "text", text: "行頭の項目 " }, { type: "mathInline", tex: "③　+4" }] },
+      ] },
+    ]);
+  });
+
+  it("keeps line-start cross-references and figure labels in prose, not list items", () => {
+    expect(parsePastedMarkdown("① の境界はここ。\n②　のときも同様。\n③　より $x$ は正。\n①　　②（図）"))
+      .toMatchObject([{ type: "paragraph", children: [
+        { text: "① の境界はここ。 ②　のときも同様。 ③　より " }, { type: "mathInline", tex: "x" }, { text: " は正。 ①　　②（図）" },
+      ] }]);
+    expect(parsePastedMarkdown("①　のこりの条件\n②　より大きい値")).toMatchObject([
+      { type: "list", markerStyle: "circled", items: [{}, {}] },
+    ]);
+  });
+
+  it("keeps markers inside display math even after prose or a list marker", () => {
+    expect(parsePastedMarkdown([
+      "ここで $$", "①　+2", "$$", "", "①　$$", "  ②　+3", "  $$", "②　次",
+    ].join("\n"))).toMatchObject([
+      { type: "paragraph", children: [{ text: "ここで " }, { type: "mathInline", tex: "①　+2" }] },
+      { type: "list", markerStyle: "circled", items: [
+        { children: [{ type: "mathInline", tex: "②　+3" }] }, { children: [{ text: "次" }] },
+      ] },
+    ]);
+  });
+
+  it("protects single-dollar math and chained spans, without consuming a list after an unmatched opener", () => {
+    expect(parsePastedMarkdown([
+      "$x+", "①　+2$", "", "$$x+y", "①　+2$$ $$ z", "②　+4$$", "",
+      "①　$x+", "  ②　+3$", "②　次", "", "$$未完", "③　別の項目",
+    ].join("\n"))).toMatchObject([
+      { type: "paragraph", children: [{ type: "mathInline", tex: "x+ ①　+2" }] },
+      { type: "paragraph", children: [
+        { type: "mathInline", tex: "x+y ①　+2" }, { text: " " }, { type: "mathInline", tex: "z ②　+4" },
+      ] },
+      { type: "list", items: [{ children: [{ type: "mathInline", tex: "x+ ②　+3" }] }, { children: [{ text: "次" }] }] },
+      { type: "paragraph", children: [{ text: "$$未完" }] },
+      { type: "list", start: 3, items: [{ children: [{ text: "別の項目" }] }] },
+    ]);
+  });
+
+  it.each(["  ", "    "])("does not turn indented fenced code into child lists (%j)", (indent) => {
+    expect(parsePastedMarkdown([
+      "①　メイン", indent + "```", indent + "②　コード例", indent + "```", "②　次",
+    ].join("\n"))).toMatchObject([
+      { type: "list", markerStyle: "circled", items: [{ children: [{ text: "メイン" }] }] },
+      { type: "codeBlock", children: [{ text: indent + "②　コード例" }] },
+      { type: "list", markerStyle: "circled", start: 2, items: [{ children: [{ text: "次" }] }] },
+    ]);
+  });
+
   it("leaves parenthesised prose that is not a list marker alone", () => {
     expect(parsePastedMarkdown("(1)括弧のあとに空白がない\n次の行")).toBeNull();
     expect(parsePastedMarkdown("式 (1) を使う\n次の行")).toBeNull();

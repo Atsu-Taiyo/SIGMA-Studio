@@ -95,6 +95,18 @@ export const INTENTIONAL_RUNTIME_JAPANESE: readonly IntentionalJapaneseRule[] = 
     reason: "These descriptions document an internal schema that is not exposed through MCP or the renderer.",
   },
   {
+    path: /^src\/lib\/ai\/sigma-doc-edit-schema\.ts$/,
+    value: /^(?:表示の切替。falseでも文字・図は残ります。|帯の高さ\(mm\)。|用紙の端から帯までの距離\(mm\)。|組版上の1ページ目に表示するか。|共通の文字列。\{title\}・\{page\}・\{total\}を差し込み、空文字で対象の文字だけを消します。|対象の段落・見出しの揃え。|共通のblocksが複数なら、text・alignを変える段落・見出しのID。|複数のchildrenがある場合にtextを変える位置\(数式も含めて0始まり\)。|(?:上|下)余白内の(?:ヘッダー|フッター)。指定した項目だけを変更します。|\{page\}の開始番号。既定1、表紙を数えない場合は0。\{total\}は最終ページの表示番号。)$/,
+    classification: "MCP tool input schema description",
+    reason: "The running header/footer fields are shared with update_page_layout in mcp/sigma-doc-mcp-server-core.ts, whose model-facing tool descriptions are written in Japanese like the rest of that file.",
+  },
+  {
+    path: /^src\/lib\/markdown-to-text-flow\.ts$/,
+    value: /^\(\?=\[（/,
+    classification: "input grammar pattern",
+    reason: "A regular expression that tells a circled-number reference (「①の」「①より」) from a list item in the Markdown being imported; it matches document text, not interface copy.",
+  },
+  {
     path: /^src\/lib\/ai\/(?:ai-edit-attachment-names)\.ts$/,
     classification: "AI payload content",
     reason: "Attachment names are persisted model-facing payload data.",

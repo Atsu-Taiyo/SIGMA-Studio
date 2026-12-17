@@ -73,9 +73,9 @@ AIの権限が「読み取りのみ」(`aiReadOnlyMode`) の間は、読み取�
 - `insert_material` - 保存済み素材を exact clone として挿入します。問題内へ置く場合は `area`、図形素材の配置調整には `x` / `y` / `scaleX` / `scaleY` を指定できます。追加回転の`rotationDeg`は度で指定します。
 - `insert_content` - 本文、小見出し、リスト、枠を基準ブロックの直後へ挿入します。教材末尾は `targetId:"END_OF_DOCUMENT"` です。ホワイトボードには本文がないため使用できません。本文は `content:{format:"markdown",markdown:"..."}` (段落・見出し・入れ子リスト・fenced code・太字・斜体・`$...$` / `$$...$$` 数式。通常のドル記号は `\$`) か、型付きブロックの `content:{format:"blocks",blocks:[...]}` で渡します。囲み枠・明示的な書式・ページ指定は `blocks` を使い、各blockに `pagination: { break? }` (改ページ。段組み内では改段) を指定できます。problem内の既存段落直後へ入れる場合はその段落IDを`targetId`にして`area`を省略し、problemの特定領域へ末尾追加する場合だけ`area`を指定します。枠(boxBlock)を作成する場合は `{type: "boxBlock", styleId: "...", title?: "...", blocks: [...]}` の形式を使用します。styleIdは以下から選択: `fancybox`/`itembox`/`tcolorbox`/`tcolorbox-note`/`doublebox`/`shadebox`/`leftbar`/`dashedbox`/`ruledbox`/`screenbox`/`ovalbox`/`cornerbox`。`blocks` 内には段落、見出し、リスト、入れ子の枠を指定できます。枠は問題エリア内には挿入できません。
 - `edit_text` - 既存の本文・見出しを `edit.action` で編集します。`"patch"` は1〜20件の型付き編集を1回のpending proposalへまとめます。`replace_text`は既存SigmaDocを土台に本文の指定範囲だけをcopy-with置換し、元のフォント・ptサイズ・太字・色・囲みと範囲外内容を保持します。厳密な差分指定は`target:{type:"range",blockId,from,to,quote}`、完全一致文字列は`target:{type:"text",blockId,text,occurrence?}`、選択範囲は`target:{type:"activeSelection"}`、段落全体は`target:{type:"block",blockId}`を使います。`format_inline`は内容を変えず、paragraph/headingおよびtext/callout図形内テキストの書式だけを変更します。`style.reference`は指定した文字だけに別の教材・素材への参照を付け、`null`で外します(本文の文字だけ。数式と図形の中の文字には付きません)。教材の`id`には`list_local_documents`の`fileId`を渡せば、共有教材はどの端末でも同じ番号(`catalog_…`)で保存します。見つからない`id`は断ります。組み込みフォントは`fontFamilyToken:"body"|"sans"|"mincho"|"m-plus-1p"`です。`"update"` は既存paragraph/headingの文章を `text` または型付き `runs` で更新し、`pagination` だけの更新もできます。`pagination: null` でページ指定を解除します。ID・type・heading levelなどはサーバー側で保持します。前の文と先頭・末尾から同じ文字の書式と参照は、書かなくても残ります。`"replace_structure"` は他の操作で表せない構造変更のfallbackです。`pagination` を含む既存ブロックを完全な型付きブロック定義で置換し、IDとtypeは変更できません。
-- `edit_problem` - `edit.action:"create"` で問題を作成し、`"update"` で既存problemの `lead` / `prompt` / `answer` / `solution` / `hints` / `pagination` のうち指定した項目だけを更新します。`lead` / `solution` / `hints` は空配列、`answer` と `pagination` は `null` で消去できます。ホワイトボードには本文がないため使用できません。
+- `edit_problem` - `edit.action:"create"` で問題を作成し、`"update"` で既存problemの `lead` / `prompt` / `answer` / `solution` / `hints` / `pagination` / `areaLayout` / `frame` / `numbering` のうち指定した項目だけを更新します。`lead` / `solution` / `hints` は空配列、`answer` と `pagination` は `null` で消去できます。ホワイトボードには本文がないため使用できません。
 - `organize_blocks` - 本文ブロック(トップレベル、および問題のlead/prompt/hints/solution内のブロック)を、`edit.action:"move"` で指定した対象ブロックの前後へ移動し、`"delete"` でIDを指定して削除します。表・グラフ・図形はoverlay図形なのでここでは削除できません(`delete_shapes` を使ってください)。
-- `update_page_layout` - SigmaDocのページ設定を部分更新します。`preset` (`A4`/`A3`/`B5`/`B4`/`custom`)、`orientation` (`portrait`/`landscape`)、`customSizeMm`、`marginsMm` のうち指定したfieldだけを変更し、未指定field、段組み、ヘッダー、フッター、ページ番号の開始(`pageNumberStart`)は保持します。用紙サイズと余白の単位はmmです。`customSizeMm`は`preset:"custom"`と同時に指定します。変更前に`read_local_document`または`get_document_outline`で現在の`pageLayout`とrevisionを確認し、成功後はverificationのページpreviewを確認してください。
+- `update_page_layout` - SigmaDocのページ設定を部分更新します。`preset` (`A4`/`A3`/`B5`/`B4`/`custom`)、`orientation` (`portrait`/`landscape`)、`customSizeMm`、`marginsMm`、`header`・`footer`（表示・初頁・高さ・距離・共通文と揃え）、`pageNumberStart`（開始番号）のうち指定した項目だけを変更し、段組みとページ専用の文・図は保持します。[帯の部分更新の例](sigma-cli.md#表紙を除いて柱とページ番号を入れる)を参照してください。用紙サイズと余白の単位はmmです。`customSizeMm`は`preset:"custom"`と同時に指定します。変更前に`read_local_document`または`get_document_outline`で現在の`pageLayout`とrevisionを確認し、成功後はverificationのページpreviewを確認してください。
 - `update_column_layout` - 段組みを変更します。`scope: "document"` は文書全体、`scope: "blocks"` は連続した本文ブロックを新しい `layoutSection` で囲み(問題のsolutionエリアやboxBlock内の段落も対象にできます)、`scope: "section"` は既存 `layoutSection` の段数・段間を更新します。boxBlock内の複数段layoutSectionでは子の `pagination.break` が改段になります。箱・引用・問題エリアの中のブロックの `pagination.break` はその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除は `scope: "section", unwrap: true` を使い、`columnCount: 1` は1段のsectionとして保持します。`scope: "document"` はブロック単位のrevision緩和を行わず、`expectedRevision` の完全一致が必要です。実行前に `get_document_outline` で現在の段組みとsection IDを確認し、実行後は `data.verification.validation` とPNG previewを確認してください。
 - `list_generated_images` - (Codexのみ) Codexの現在の依頼で生成した画像の`imageId`、寸法、プレビューを返します。依頼と同じ`fileId` / `runId`が必須です。生成完了直後に空ならturnを終了し、ホストの取り込み後の続行を待ちます。
 - `insert_generated_image` - (Codexのみ) `imageId`を通常の画像assetとimage shapeに変換し、挿入の承認待ち提案を作ります。`targetId`または`selectedId`が必須で、ホワイトボードは`CANVAS`。同じ画像の再呼び出しでは図形を重複させません。
@@ -290,6 +290,23 @@ SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごと
     ],
     "answerTex": "x=\\pm2",
     "solution": [{ "id": "ai_solution_1", "text": "因数分解する。" }]
+  }
+}
+```
+
+配置済みの問題で、問題文を含めた高さを最低 35 mm にし、枠を付け、開始番号を 3 にする例です。問題文や解答は再送しません。内側余白は各領域で4辺をまとめて指定します（px）。`numbering.value:null` は本文順の自動採番に戻します。
+
+```json
+{
+  "fileId": "file_...",
+  "expectedRevision": 4,
+  "runId": "run_...",
+  "edit": {
+    "action": "update",
+    "targetId": "problem_1",
+    "areaLayout": { "prompt": { "minHeightMm": 35, "paddingPx": { "top": 8, "right": 12, "bottom": 8, "left": 12 } } },
+    "frame": { "enabled": true },
+    "numbering": { "value": 3 }
   }
 }
 ```

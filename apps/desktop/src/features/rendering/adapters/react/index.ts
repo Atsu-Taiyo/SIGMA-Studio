@@ -46,3 +46,5 @@ export {
 
 export { PageColumnRules } from "./PageColumnRules";
 export { ColumnRuleLines } from "./ColumnRuleLines";
+
+export { useMathLineFonts } from "./use-math-line-fonts";

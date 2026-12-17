@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { SurfaceIssue } from "@/components/print/paged-render/inspect-surface";
-import { normalizeOverlayGroups, type SigmaDocument } from "@/features/document";
+import type { SurfaceIssue, TableTextMetrics } from "@/components/print/paged-render/inspect-surface";
+import { normalizeOverlayGroups, type OverlayTableShape, type SigmaDocument, type SigmaTableTrackSize } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing/shape-bounds";
 import { resolveShapeAnchorPositions } from "@/features/drawing/anchor-position";
 import { findBlock, isEmptyTopLevelTextFlowBlock, walkDocumentBlocks } from "@/lib/document-tree";
@@ -14,7 +14,7 @@ import { findUndrawableFormulas } from "@/lib/sigma-doc-formulas";
 import { findPlainTextFormulas } from "@/lib/plain-text-formulas";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { AgentCliError } from "./agent-client";
-import { drawingReport, renderDocumentPreview, reservedBlocks, type PrintOutputProfile } from "./pdf-export";
+import { drawingReport, renderDocumentPreview, reservedBlocks, type DocumentPreviewResult, type PrintOutputProfile } from "./pdf-export";
 
 export const localMaterial = (document: SigmaDocument) => ({ document, readImage: async () => undefined });
 
@@ -30,6 +30,31 @@ export function formulaWarnings(document: SigmaDocument, pages?: Map<string, num
     message: "式が通常の文字で書かれている可能性があります。",
     nextAction: '数式なら runs の {"type":"math","tex":"…"} に直してください。記号や識別子ならそのままで構いません。',
   }));
+}
+
+/** No DOM box is produced for a figure entirely outside the sheet. Check only figures
+ * selected by this profile; e.g. a solution table is not missing from a student copy. */
+function missingFigureClips(printable: SigmaDocument, pages: Map<string, number>): SurfaceIssue[] {
+  const issues: SurfaceIssue[] = [];
+  for (const shape of printable.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []) {
+    if (shape.hidden || shape.parentId || pages.has(shape.id) ||
+        !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) continue;
+    const otherId = shape.anchor?.type === "block" ? shape.anchor.blockId : undefined;
+    issues.push({ code: "clip", id: shape.id, otherId, page: otherId ? pages.get(otherId) ?? null : null,
+      message: "図表が紙面に表示されません。固定先と座標を確認してください。" });
+  }
+  return issues;
+}
+
+/** Use the settled surface that produced these artifacts, not a second render. */
+export function previewClips(
+  document: SigmaDocument, profile: PrintOutputProfile, inspection: NonNullable<DocumentPreviewResult["inspection"]>,
+) {
+  const pages = new Map([...inspection.blocks, ...inspection.shapes].map(item => [item.id, item.page]));
+  return [
+    ...inspection.issues.filter(issue => issue.code === "clip"),
+    ...missingFigureClips(getPrintableDocument(document, profile), pages),
+  ];
 }
 
 export async function inspectDocument(document: SigmaDocument, profile: PrintOutputProfile) {
@@ -50,18 +75,8 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
       issues.push({ code: "image", page, id, otherId: shape.props.assetId });
     }
   }
-  // A figure entirely outside the page never produces a visible DOM box.
-  // Respect the same solution/hint filtering as the print renderer.
   const printable = getPrintableDocument(document, profile);
-  if (snapshot?.shapes.length) {
-    for (const shape of printable.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []) {
-      if (shape.hidden || shape.parentId || pages.has(shape.id) ||
-          !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) continue;
-      const otherId = shape.anchor?.type === "block" ? shape.anchor.blockId : undefined;
-      issues.push({ code: "clip", id: shape.id, otherId, page: otherId ? pages.get(otherId) ?? null : null,
-        message: "図表が紙面に表示されません。固定先と座標を確認してください。" });
-    }
-  }
+  issues.push(...missingFigureClips(printable, pages));
   // A graph's own labels and intentionally grouped parts occupy its rectangle.
   const owner = (id: string | null) => {
     const s = id ? byId.get(id) : undefined;
@@ -84,6 +99,34 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
   const schema = collectStructureIssues(document).map(message =>
     ({ code: "schema", page: null, id: null, message } satisfies SurfaceIssue));
   return { pageCount, issues: [...visible, ...math, ...schema], warnings: formulaWarnings(document, pages), ...drawingReport({ missingGlyphs, fontFallbacks }) };
+}
+
+/** Raise flexible minima only when the measured labels fit without changing any fixed
+ * track, explicit cap, font, padding or outer dimensions. Otherwise check --paper
+ * reports the offending cells instead of guessing how to change the author's design. */
+function fitTableText(shape: OverlayTableShape, text: TableTextMetrics): OverlayTableShape {
+  const { table, w, h } = shape.props;
+  if (table.kind !== "plain") return shape;
+  const fit = (tracks: SigmaTableTrackSize[], sizes: number[], available: number) => {
+    let total = 0;
+    const next = tracks.map((track, index) => {
+      const need = sizes[index] ?? 0;
+      const base = track.mode === "fixed" ? track.value : track.min ?? 1;
+      total += Math.max(base, need);
+      if (need <= base) return track;
+      if (track.mode === "fixed" || (track.max !== undefined && need > track.max)) {
+        total = Infinity;
+        return track;
+      }
+      return { ...track, min: need };
+    });
+    return total <= available ? next : tracks;
+  };
+  const widths = fit(table.columns.map(column => column.width), text.widths, w);
+  const heights = fit(table.rows.map(row => row.height), text.heights, h);
+  const columns = table.columns.map((column, i) => ({ ...column, width: widths[i]! }));
+  const rows = table.rows.map((row, i) => ({ ...row, height: heights[i]! }));
+  return { ...shape, props: { ...shape.props, table: { ...table, rows, columns } } };
 }
 
 /** The editor has already resolved block, line and shape anchors. Its absolute CSS origin
@@ -114,9 +157,10 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
     const parent = parents.get(id);
     if (parent) drawnGroups.add(parent);
   }
-  const updated = snapshot.shapes.map(shape => {
+  const updated = snapshot.shapes.map(original => {
+    const position = measured.get(original.id);
+    const shape = original.type === "tableShape" && position?.tableText ? fitTableText(original, position.tableText) : original;
     if (shape.anchor?.type !== "block") return shape;
-    const position = measured.get(shape.id);
     const caption = captions.get(shape.anchor.blockId);
     if (shape.type === "group" && !position && caption && drawnGroups.has(shape.id)) return shape;
     if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y) || !caption) {
@@ -129,10 +173,13 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
       x: Math.abs(position.x - bounds.x) < 0.01 ? shape.x : position.x + (shape.x - bounds.x),
       y: Math.abs(position.y - bounds.y) < 0.01 ? shape.y : position.y + (shape.y - bounds.y),
     };
-    // Only an explicitly reserved caption and the tool's default offsets opt in.
-    // Preserve handwritten coordinates, blank slots, and annotations over text.
+    // Refit a flush-left graph even if a previous fit already moved it down.
+    // A non-default horizontal offset remains an explicit placement.
     const anchor = shape.anchor;
-    if (anchor.dx !== AI_OVERLAY_DEFAULT_ANCHOR_DX || anchor.dy !== AI_OVERLAY_DEFAULT_ANCHOR_DY ||
+    const initial = anchor.dy === AI_OVERLAY_DEFAULT_ANCHOR_DY;
+    const refitGraph = shape.type === "graph2dShape" && position.left < caption.left - 1 &&
+      caption.textBottom !== undefined && position.top >= caption.textBottom - 1;
+    if (anchor.dx !== AI_OVERLAY_DEFAULT_ANCHOR_DX || (!initial && !refitGraph) ||
         caption.textBottom === undefined || caption.page !== position.page ||
         !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) return placed;
     const block = findBlock(document, anchor.blockId);
@@ -142,7 +189,7 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
     const left = Math.min(...group.map(box => box.left));
     const right = Math.max(...group.map(box => box.right));
     const dx = Math.max(0, Math.min(caption.left - left, caption.left + caption.width - right));
-    const dy = Math.max(0, Math.ceil(caption.textBottom + AI_OVERLAY_DEFAULT_EDGE_GAP_PX - top));
+    const dy = initial ? Math.max(0, Math.ceil(caption.textBottom + AI_OVERLAY_DEFAULT_EDGE_GAP_PX - top)) : 0;
     return { ...placed, x: placed.x + dx, y: placed.y + dy,
       anchor: { ...anchor, dx: anchor.dx + dx, dy: anchor.dy + dy } };
   });

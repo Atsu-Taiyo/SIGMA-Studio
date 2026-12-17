@@ -225,6 +225,7 @@ export function richParityMaterial(): SigmaDocument {
         text("　数式："),
         math("rich_eq_1", String.raw`V=\pi\int_{0}^{2}x^2\,dx=\frac{8}{3}\pi`),
       ]),
+      paragraph("rich_underline_ink", [text("下線の字形確認：条件(ii) gy", { marks: ["underline"] })]),
       paragraph("rich_graphs_anchor", [text("1. 関数グラフ（左）と回転体3Dグラフ（右）")]),
       ...Array.from({ length: 8 }, (_, i) => paragraph(`rich_spacer_a_${i}`, [text("　")])),
       paragraph("rich_shapes_anchor", [text("2. 立体図形・画像・矢印・表")]),

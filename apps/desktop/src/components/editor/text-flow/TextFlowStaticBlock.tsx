@@ -71,6 +71,8 @@ export type TextFlowStaticBlockStyles = {
 export type TextFlowStaticBlockNode = RichBlock | QuoteBlockNode | CodeBlockNode | DividerNode;
 
 interface TextFlowStaticBlockProps {
+  /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
+  editorTrailingBreak?: boolean;
   block: TextFlowStaticBlockNode;
   classNames?: TextFlowStaticBlockClassNames;
   mathFractionSizing?: MathFractionSizing | null;
@@ -103,6 +105,8 @@ interface TextFlowStaticBlockProps {
 }
 
 interface TextFlowStaticSharedProps {
+  /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
+  editorTrailingBreak?: boolean;
   classNames: TextFlowStaticBlockClassNames;
   defaultTextAlign: TextAlign | null;
   mathFractionSizing?: MathFractionSizing | null;
@@ -175,6 +179,7 @@ function blockIdAttr(id: string, omitBlockIds: boolean): string | undefined {
  * region blocks are cloned onto every page.
  */
 export function TextFlowStaticBlock({
+  editorTrailingBreak,
   block,
   classNames = NO_CLASS_NAMES,
   defaultTextAlign = "left",
@@ -185,6 +190,7 @@ export function TextFlowStaticBlock({
   styles = NO_STYLES,
 }: TextFlowStaticBlockProps) {
   const shared: TextFlowStaticSharedProps = {
+    editorTrailingBreak,
     classNames,
     defaultTextAlign,
     mathFractionSizing,
@@ -254,7 +260,7 @@ function TextFlowStaticHeading({
 
   return (
     <HeadingTag
-      ref={ref}
+      ref={shared.editorTrailingBreak ? undefined : ref}
       data-boxed-run-aligned={aligned ? "true" : undefined}
       data-editor-layout-capped={layoutChildren.capped ? "" : undefined}
       data-editor-layout-chars={layoutChildren.capped ? String(layoutChildren.originalLength) : undefined}
@@ -271,6 +277,7 @@ function TextFlowStaticHeading({
     >
       {headingNumber ? <span className="heading-number-prefix">{headingNumber} </span> : null}
       {renderInlineContent(layoutChildren.children, {
+        measureMath: shared.editorTrailingBreak,
         preserveInheritedFontSize: Boolean(typographyVars),
         alignmentStyles,
         keyPrefix: block.id,
@@ -278,6 +285,7 @@ function TextFlowStaticHeading({
         resolveText: shared.resolveText,
         selfContained: shared.selfContained,
       })}
+      {shared.editorTrailingBreak && <br className="ProseMirror-trailingBreak" />}
     </HeadingTag>
   );
 }
@@ -296,7 +304,7 @@ function TextFlowStaticParagraph({
 
   return (
     <p
-      ref={ref}
+      ref={shared.editorTrailingBreak ? undefined : ref}
       data-boxed-run-aligned={aligned ? "true" : undefined}
       data-editor-layout-capped={layoutChildren.capped ? "" : undefined}
       data-editor-layout-chars={layoutChildren.capped ? String(layoutChildren.originalLength) : undefined}
@@ -312,6 +320,7 @@ function TextFlowStaticParagraph({
       } as CSSProperties}
     >
       {renderInlineContent(layoutChildren.children, {
+        measureMath: shared.editorTrailingBreak,
         preserveInheritedFontSize: Boolean(typographyVars),
         alignmentStyles,
         keyPrefix: block.id,
@@ -319,7 +328,7 @@ function TextFlowStaticParagraph({
         resolveText: shared.resolveText,
         selfContained: shared.selfContained,
       })}
-      {!paragraphHasVisibleContent(layoutChildren.children) && <br key="trailing-break" />}
+      {shared.editorTrailingBreak ? <br className="ProseMirror-trailingBreak" /> : !paragraphHasVisibleContent(layoutChildren.children) && <br key="trailing-break" />}
     </p>
   );
 }
@@ -497,15 +506,19 @@ function TextFlowStaticList({
     return (
       <li
         key={item.id}
-        data-sigma-doc-id={blockIdAttr(item.id, omitBlockIds)}
+        data-sigma-doc-id={blockIdAttr(item.id, omitBlockIds || shared.editorTrailingBreak === true)}
         {...markerTypography?.attrs}
         style={{ ...markerTypography?.style, ...listItemSpaceAfterStyleVars(item) } as CSSProperties}
       >
-        <TextFlowStaticListItemContent
-          item={item}
-          shared={shared}
-          edgePaddingPx={continuations.length === 0 ? edgePx : undefined}
-        />
+        {shared.editorTrailingBreak ? (
+          <TextFlowStaticParagraph block={{ ...item, type: "paragraph", spaceAfterPx: undefined }} shared={shared} />
+        ) : (
+          <TextFlowStaticListItemContent
+            item={item}
+            shared={shared}
+            edgePaddingPx={continuations.length === 0 ? edgePx : undefined}
+          />
+        )}
         {continuations.map((continuation, index) => (
           <TextFlowStaticBlock
             key={continuation.id}
