@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { titrationShapes } from "../helpers/apparatus";
 import { chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
@@ -69,6 +70,16 @@ const PARITY_CASES: ParityCase[] = [
     name: "chemistry",
     material: chemistryParityMaterial,
     readyBlockId: "reaction_0",
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
+    name: "apparatus",
+    material: () => {
+      const doc = structureParityMaterial();
+      doc.pageLayout!.overlay!.overlaySnapshot!.shapes = titrationShapes("structures", 100, 50);
+      return doc;
+    },
+    readyBlockId: "structures",
     ...PAGE_PARITY_THRESHOLDS,
   },
   {
@@ -152,7 +163,12 @@ for (const item of PARITY_CASES) {
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-pdf.png`), pdfPage.image!.png);
       writeFileSync(testInfo.outputPath(`${item.name}-page-${pageIndex + 1}-diff.png`), imageDiff.diffPng);
 
-      if (item.name === "chemistry" || item.name === "chemical-structures") {
+      if (item.name === "apparatus") {
+        const labels = pdfPage.fullText.replace(/\s/gu, "");
+        expect(labels).toContain("NaOH");
+        expect(labels).toContain("HCl");
+      }
+      if (item.name === "chemistry" || item.name === "chemical-structures" || item.name === "apparatus") {
         // Only the paper, with no desktop chrome, source file names or profile information.
         writeFileSync(testInfo.outputPath(`${item.name}-editor-pdf.png`), await chemistryComparison(editorImage, pdfPage.image!));
       }

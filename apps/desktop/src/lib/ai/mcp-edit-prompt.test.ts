@@ -93,10 +93,10 @@ describe("mcp-edit-prompt anti-regression sweep", () => {
 });
 
 describe("MCP tool name coverage", () => {
-  it("explains all four chemistry tools in both languages", () => {
+  it("explains the chemistry tools in both languages", () => {
     for (const t of [tJa, tEn]) {
       const guidance = buildMcpEditInvariantGuidance(t);
-      for (const name of ["search_chemical_structures", "get_chemical_structure", "insert_chemical_structure", "update_chemical_structure"]) {
+      for (const name of ["search_apparatus", "insert_apparatus", "search_chemical_structures", "get_chemical_structure", "insert_chemical_structure", "update_chemical_structure"]) {
         expect(guidance).toContain(name);
       }
     }

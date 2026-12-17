@@ -41,6 +41,7 @@ import { STORAGE_FULL_CODE, STORAGE_WRITE_UNAVAILABLE_CODE, StorageWriteError, t
 const PREPARE_FAILED = "PREPARE_FAILED";
 
 const READ_TOOLS = new Set([
+  "search_apparatus",
   "search_chemical_structures", "get_chemical_structure",
   "list_local_documents",
   "read_local_document",

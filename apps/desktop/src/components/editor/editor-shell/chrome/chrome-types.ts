@@ -114,6 +114,7 @@ export interface EditorChromeShared {
 
 /** 編集グループ（元に戻す / やり直す / 素材）。 */
 export interface EditorChromeEditing {
+  openMaterialSearch: (query: string) => void;
   setMaterialLibraryOpen: Dispatch<SetStateAction<boolean>>;
 }
 
