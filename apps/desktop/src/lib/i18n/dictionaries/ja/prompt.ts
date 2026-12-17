@@ -513,7 +513,7 @@ export const prompt = {
       },
       formulaReference1: "数式には参照を付けられません: {{p0}}。参照は、数式を含まない文字のrunに書いてください。教材は変えていません。",
       replaceInlineText1: "toはfrom以上で指定してください。",
-      updateProblemSolution1: "lead、prompt、answer、answerText、answerTex、solution、hints、pagination のいずれかを指定してください。",
+      updateProblemSolution1: "lead、prompt、answer、answerText、answerTex、solution、hints、pagination、areaLayout、frame、numbering のいずれかを指定してください。",
       updateProblemSolution2: "answer、answerText、answerTex は同時に指定せず、いずれか1つを使ってください。",
       variationPatchAmbiguous: "増減表の項目を特定できません。既存の増減表には見出しや値だけを指定し、行・列やセルの指定とは分けてください。独自の配置はcellPatchesで変更します。",
       variationPatchCount: "{{field}} は既存の増減表に合わせて {{count}}個指定してください。",

@@ -3,6 +3,7 @@ import { ProblemSearchRequestSchema } from "../electron/problem-search-client";
 import { createHash, randomUUID } from "node:crypto";
 import { apparatusMaterials, findApparatus } from "@/features/apparatus/catalog";
 import { anchorAbsoluteShape, resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
+import { ProblemLayoutPatchSchema } from "@/lib/ai/problem-layout-patch";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
@@ -4418,6 +4419,9 @@ registerBodyImplementation(
   "update_problem_content",
   {
     ...DocumentTargetSchema,
+    areaLayout: ProblemLayoutPatchSchema.shape.areaLayout.describe("領域ごとの最小高さ（mm）と内側余白（上下左右4辺、px）。問題文を含めた高さは prompt.minHeightMm で指定します。"),
+    frame: ProblemLayoutPatchSchema.shape.frame.describe("問題文の枠。省略した設定は保持します。"),
+    numbering: ProblemLayoutPatchSchema.shape.numbering.describe("問題番号。value は正の整数。null で自動採番に戻します。"),
     lead: UpdateLeadRichInputListSchema.optional(),
     prompt: RichInputListSchema.optional(),
     answer: ProblemAnswerInputSchema.nullable().optional(),
@@ -4439,6 +4443,9 @@ registerBodyImplementation(
       runId: args.runId,
       toolName: "draft_update_problem_content",
       toolArgs: {
+        ...(args.areaLayout === undefined ? {} : { areaLayout: args.areaLayout }),
+        ...(args.frame === undefined ? {} : { frame: args.frame }),
+        ...(args.numbering === undefined ? {} : { numbering: args.numbering }),
         ...(args.lead === undefined ? {} : { lead: args.lead }),
         ...(args.prompt === undefined ? {} : { prompt: args.prompt }),
         ...(args.answer === undefined ? {} : { answer: args.answer }),

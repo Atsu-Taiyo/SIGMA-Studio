@@ -336,6 +336,59 @@ it.each(["flexible", "capped", "fixed", "narrow"])("fits Japanese text in a %s t
   } finally { mock.mockRestore(); }
 });
 
+it("patches only the selected problem layout, retaining its answers, IDs and table anchors", async () => {
+  const call = (name: string, input: object, ...flags: string[]) =>
+    local("call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...input }), ...flags);
+  const save = async (name: string, input: object) => {
+    const result = await call(name, input);
+    expect(result, JSON.stringify(result?.output)).toMatchObject({ output: { ok: true } });
+    revision = (result!.output as { data: { revision: number } }).data.revision;
+    return JSON.parse(await readFile(file, "utf8"));
+  };
+  const created = await save("edit_problem", { edit: { action: "create", targetId: "END_OF_DOCUMENT",
+    prompt: ["表を読み取れ。"], answerText: "増加", solution: [{ type: "paragraph", text: "解説", spaceAfterPx: 120 }],
+    frame: { enabled: false, styleId: "doublebox" } } });
+  const targetId = created.content[1].solution[0].id;
+  const original = await save("insert_table", { targetId, cells: [["x", "y"], ["1", "2"]], w: 140, h: 80 });
+  const problem = original.content[1];
+  const anchors = original.pageLayout.overlay.overlaySnapshot.shapes;
+  expect(anchors).toContainEqual(expect.objectContaining({ type: "tableShape", anchor: expect.objectContaining({ blockId: targetId }) }));
+  const update = (patch: object) => ({ edit: { action: "update", targetId, ...patch } });
+  const before = await readFile(file);
+  const height = { areaLayout: { prompt: { minHeightMm: 35 } } };
+  const frame = { frame: { enabled: true } };
+  const number = { numbering: { value: 3 } };
+  for (const change of [height, frame, number]) {
+    const preview = await call("edit_problem", update(change), "--dry-run");
+    expect(preview).toMatchObject({ output: { ok: true, data: { draft: { operations: [{
+      operation: "replace", targetId: problem.id, summary: expect.stringContaining(Object.keys(change)[0]!),
+      replacementBlock: { ...change, prompt: problem.prompt, solution: problem.solution },
+    }] } } } });
+  }
+  for (const bad of [
+    { areaLayout: { prompt: { minHeightMm: -1 } } }, { areaLayout: { lead: {} } },
+    { areaLayout: { solution: { paddingPx: { top: 257, left: 0, right: 0, bottom: 0 } } } },
+    { numbering: { value: 0 } }, { frame: { enabled: "true" } }, { frame: { padding: 8 } },
+  ]) {
+    expect(await call("edit_problem", update(bad))).toMatchObject({ exitCode: 1, output: { error: { code: "INVALID_INPUT" } } });
+  }
+  expect(await readFile(file)).toEqual(before);
+  expect(await local("read", file)).toMatchObject({ output: { data: { file: { revision } } } });
+
+  const saved = await save("edit_problem", update({ ...height, ...frame, ...number }));
+  expect(saved.content[1]).toEqual({ ...problem, ...height, ...number, frame: { ...problem.frame, enabled: true } });
+  expect(saved.pageLayout.overlay.overlaySnapshot.shapes).toEqual(anchors);
+  const paddingPx = { top: 8, right: 12, bottom: 8, left: 12 };
+  const next = await save("edit_problem", update({
+    areaLayout: { prompt: { paddingPx }, solution: { minHeightMm: 6 } }, numbering: { value: null, format: "decimal" },
+  }));
+  expect(next.content[1]).toEqual({ ...saved.content[1], numbering: { format: "decimal" },
+    areaLayout: { prompt: { minHeightMm: 35, paddingPx }, solution: { minHeightMm: 6 } } });
+  expect(next.pageLayout.overlay.overlaySnapshot.shapes).toEqual(anchors);
+  const combined = await save("edit_problem", update({ frame: { enabled: false }, answerText: "減少" }));
+  expect(combined.content[1]).toEqual({ ...next.content[1], frame: problem.frame, answer: { type: "text", expected: "減少" } });
+}, 30000);
+
 it("guides a local problem author to solution boxes and places SVG in reserved space", async () => {
   const help = JSON.stringify((await local("tools", "edit_problem"))?.output);
   expect(help).not.toContain("Pass expectedRevision and your runId");
