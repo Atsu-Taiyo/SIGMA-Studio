@@ -1714,7 +1714,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
   const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, {
     ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
     ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
-    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
+    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution", { allowBox: true }) }),
     ...(args.hints === undefined ? {} : { hints: normalizeAiRichBlockList(args.hints, "ai_hint") }),
   });
   if (args.pagination !== undefined) {
@@ -3365,7 +3365,7 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     lead,
     prompt: normalizeAiRichBlockList(args.prompt, "ai_problem_prompt"),
     ...(answer ? { answer } : {}),
-    solution: normalizeAiRichBlockList(args.solution, "ai_problem_solution"),
+    solution: normalizeAiRichBlockList(args.solution, "ai_problem_solution", { allowBox: true }),
     hints: normalizeAiRichBlockList(args.hints, "ai_problem_hint"),
     ...(pagination ? { pagination } : {}),
     ...(isRecord(args.areaLayout) ? { areaLayout: args.areaLayout as ProblemNode["areaLayout"] } : {}),
@@ -3403,6 +3403,7 @@ function normalizeAnswerDefinition(
 function normalizeAiRichBlockList(
   input: z.infer<typeof AiRichBlockListSchema> | undefined,
   idPrefix: string,
+  { allowBox = false }: { allowBox?: boolean } = {},
 ): ProblemAreaBlock[] {
   if (input === undefined) {
     return [];
@@ -3411,7 +3412,7 @@ function normalizeAiRichBlockList(
   const blocks = Array.isArray(input) ? input : [input];
   return blocks.map((block, index) => {
     const normalized = normalizeAiRichBlockInput(block, idPrefix, index);
-    if (normalized.type === "boxBlock" || normalized.type === "layoutSection") {
+    if ((normalized.type === "boxBlock" && !allowBox) || normalized.type === "layoutSection") {
       throw new Error(tv("tools.normalizeAiRichBlockList1"));
     }
     return normalized;
@@ -3440,14 +3441,18 @@ function normalizeAiRichBlockInput(
     const normalizedBlocks: BoxBlockChildBlock[] = blocksList.map((block, blockIndex) =>
       normalizeAiRichBlockInput(block, `${idPrefix}_box_${index + 1}`, blockIndex)
     );
-    const titleText = typeof source.title === "string" ? source.title : "";
-    const subtitleText = typeof source.subtitle === "string" ? source.subtitle : "";
+    // Reading back an existing solution returns inline runs, not the shorthand string.
+    const boxTitle = (value: unknown) => Array.isArray(value)
+      ? normalizeAiInlineNodes(value)
+      : typeof value === "string" ? inlineTitleFromText(value) : undefined;
+    const title = boxTitle(source.title);
+    const subtitle = boxTitle(source.subtitle);
     return {
       type: "boxBlock",
       id: nonEmptyStringOr(source.id, createId(`${idPrefix}_box_${index + 1}`)),
       styleId: style.id,
-      ...(titleText ? { title: inlineTitleFromText(titleText) } : {}),
-      ...(subtitleText ? { subtitle: inlineTitleFromText(subtitleText) } : {}),
+      ...(title ? { title } : {}),
+      ...(subtitle ? { subtitle } : {}),
       blocks: normalizedBlocks,
       ...(isRecord(source.frame) ? { frame: source.frame as BoxFrameSpec } : {}),
       ...(pagination ? { pagination } : {}),

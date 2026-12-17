@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { futureFigureDocument } from "../tests/helpers/future-figure";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
+import { getPrintableDocument } from "../src/lib/print-renderer";
 import { runSigma } from "./sigma";
 import * as preview from "./pdf-export";
 import * as chromium from "./chromium";
@@ -124,6 +125,49 @@ it("edits text, problems and layouts", async () => {
   await write("edit_problem", { edit: { action: "create", targetId: blockId, prompt: ["問"], solution: ["解"] } });
   await write("update_page_layout", { orientation: "landscape" });
   await write("update_column_layout", { scope: "document", columnCount: 2, columnGapMm: 6 });
+});
+
+it("edits a box inside a solution without moving its neighbors, anchors or teacher-only content", async () => {
+  const { content: [, problem] } = await write("edit_problem", { edit: {
+    action: "create", targetId: "END_OF_DOCUMENT", prompt: ["問"], solution: ["前", "後"], hints: ["方針"], answerText: "正答",
+  } });
+  const [first, last] = problem.solution;
+  await write("insert_table", { targetId: first.id, kind: "plain", cells: [["a", "b"]] });
+  const anchored = await write("insert_graph", { targetId: last.id, curves: [{ id: "c_1", expr: "x" }] });
+  const overlay = anchored.pageLayout.overlay.overlaySnapshot;
+  expect(overlay.shapes).toEqual(expect.arrayContaining([first.id, last.id].map(blockId =>
+    expect.objectContaining({ anchor: expect.objectContaining({ blockId }) }))));
+  const update = (box: object) => write("edit_problem", { edit: {
+    action: "update", targetId: problem.id, solution: [first, box, last],
+  } });
+  const inserted = await update({ type: "boxBlock", styleId: "itembox", title: "要点", blocks: ["途中"] });
+  const box = inserted.content[1].solution[1];
+  expect(box).toMatchObject({ type: "boxBlock", styleId: "itembox", title: [{ text: "要点" }], blocks: [{ children: [{ text: "途中" }] }] });
+  const updated = await update({ ...box, blocks: [{ id: box.blocks[0].id, type: "paragraph", text: "解説専用 $x+1$" }] });
+  expect(updated.content).toEqual([anchored.content[0], { ...problem, solution: [first, {
+    ...box, blocks: [{ ...box.blocks[0], children: [{ type: "text", text: "解説専用 " }, expect.objectContaining({ type: "mathInline", tex: "x+1" })] }],
+  }, last] }, ...anchored.content.slice(2)]);
+  expect(updated.pageLayout.overlay.overlaySnapshot).toEqual(overlay);
+  const student = getPrintableDocument(updated, "student");
+  expect(JSON.stringify(student.content)).not.toMatch(/要点|解説専用|正答/);
+  expect(student.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).toHaveLength(0);
+  for (const profile of ["teacher", "answerBook"] as const) {
+    const printed = JSON.stringify(getPrintableDocument(updated, profile).content);
+    expect(printed).toContain("要点");
+    expect(printed).toContain("解説専用");
+  }
+});
+
+it("allows solution boxes on creation but refuses them in the other problem areas", async () => {
+  const box = { type: "boxBlock", styleId: "itembox", title: "結論", blocks: ["答"] };
+  const edit = { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["問"], solution: [box] };
+  for (const area of ["lead", "prompt", "hints"]) {
+    const args = { expectedRevision: revision, edit: { ...edit, [area]: [box] } };
+    expect((await local("call", file, "edit_problem", "--input", JSON.stringify(args), "--dry-run"))?.output)
+      .toMatchObject({ ok: false, error: { message: expect.stringContaining("boxBlock") } });
+  }
+  const { content } = await write("edit_problem", { edit });
+  expect(content[1].solution).toMatchObject([{ type: "boxBlock", title: [{ text: "結論" }] }]);
 });
 
 it("says what formatting went with the text", async () => {
