@@ -51,6 +51,7 @@
     "version:set": "node scripts/set-release-version.mjs",
     "version:sync": "node scripts/sync-public-package-versions.mjs",
     "version:check": "node scripts/sync-public-package-versions.mjs --check",
+    "version:verify": "node scripts/set-release-version.mjs --verify",
     "public-packages:sync-version": "pnpm run version:sync",
     "public-packages:check-version": "pnpm run version:check",
     "electron:build": "pnpm --filter @sigma-studio/desktop run electron:build",

@@ -1,4 +1,4 @@
-import { load, dump } from "js-yaml";
+import { load } from "js-yaml";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,23 @@ export async function readJson(relativePath) {
   return JSON.parse(
     await readFile(path.join(repositoryRoot, relativePath), "utf8"),
   );
+}
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/**
+ * Rewrite only the `specifier:` line of one workspace link in pnpm-lock.yaml.
+ * Dumping the parsed YAML would reformat the whole lockfile; pnpm writes it,
+ * so leave every other byte as pnpm left it.
+ */
+export function replaceLockSpecifier(text, name, link, version) {
+  const quoted = `(?:${escapeRegExp(name)}|'${escapeRegExp(name)}'|"${escapeRegExp(name)}")`;
+  const edge = new RegExp(`(\n {6}${quoted}:\n {8}specifier: )[^\n]*(\n {8}version: ${escapeRegExp(link)}\n)`, "gu");
+  const found = text.match(edge)?.length ?? 0;
+  if (found !== 1) {
+    throw new Error(`pnpm-lock.yaml で ${name}（${link}）のリンクを1つに特定できません（${found}件）。`);
+  }
+  return text.replace(edge, (_, head, tail) => `${head}${version}${tail}`);
 }
 
 export async function writeJson(relativePath, value) {
@@ -42,7 +59,7 @@ export async function syncPublicPackageVersions({ checkOnly = false } = {}) {
   if (desktopPackage.version !== publicVersion) {
     throw new Error([
       `Sigma Studio本体とルートのversionが一致していません: root=${publicVersion}, desktop=${desktopPackage.version}`,
-      "個別に書き換えず `pnpm run version:set <patch|minor|major|x.y.z>` で上げてください。",
+      "個別に書き換えず `pnpm run version:set pr` で上げてください。",
     ].join("\n"));
   }
 
@@ -50,7 +67,8 @@ export async function syncPublicPackageVersions({ checkOnly = false } = {}) {
   const editorPackage = await readJson("packages/editor/package.json");
   const examplePackage = await readJson("tests/fixtures/editor-react18/package.json");
   const example19Package = await readJson("examples/editor-react19/package.json");
-  const packageLock = load(await readFile(path.join(repositoryRoot, "pnpm-lock.yaml"), "utf8"));
+  let lockText = await readFile(path.join(repositoryRoot, "pnpm-lock.yaml"), "utf8");
+  const packageLock = load(lockText);
 
   const expected = [
     {
@@ -101,7 +119,7 @@ export async function syncPublicPackageVersions({ checkOnly = false } = {}) {
     expected.push({
       label: `pnpm-lock ${location} -> ${name}`,
       current: edge.specifier,
-      apply: () => { edge.specifier = publicVersion; },
+      apply: () => { lockText = replaceLockSpecifier(lockText, name, edge.version, publicVersion); },
     });
   }
 
@@ -130,7 +148,7 @@ export async function syncPublicPackageVersions({ checkOnly = false } = {}) {
       writeJson("packages/editor/package.json", editorPackage),
       writeJson("tests/fixtures/editor-react18/package.json", examplePackage),
       writeJson("examples/editor-react19/package.json", example19Package),
-      writeFile(path.join(repositoryRoot, "pnpm-lock.yaml"), dump(packageLock, { lineWidth: -1, noRefs: true })),
+      writeFile(path.join(repositoryRoot, "pnpm-lock.yaml"), lockText),
     ]);
   }
 

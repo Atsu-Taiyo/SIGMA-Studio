@@ -40,6 +40,27 @@ Electronとは別に、DSH専用の依存監査とmacOS・Windowsでの実行テ
 ## リリース運用
 
 `v*` タグでReleaseワークフローが起動し、macOS/Windowsの配布物を下書きReleaseへアップロードします。手動実行も対象タグを選択してください。
+
+### 版を決める
+
+版は `0.<西暦>.<PR番号>` です（例: `0.2026.925`）。PR番号は、配布する時点の SIGMA-Studio の最も新しい PR の番号（閉じた・マージ済みも含む。Issue は数えない）、西暦は日本時間の今年です。0.557.0 までの `0.<通し番号>.0` から切り替えました。版は数として比べるので、`0.2026.925` は `0.557.0` より新しく、次の年の `0.2027.1` は `0.2026.<何番でも>` より新しくなります。
+
+1. main から版のブランチを作り、PR を出します（中身は後で入れます）。
+2. そのブランチで `pnpm run version:set pr` を実行します。gh で最も新しい PR の番号を読むので、手順1の PR が最新ならその番号になります。手で決めるときは `pnpm run version:set pr --pr <番号>`、または `pnpm run version:set 0.2026.<番号>` です。
+3. `package.json`・`apps/desktop/package.json`・公開 package（viewer・editor）と依存・example・`pnpm-lock.yaml` の3行がそろって変わります。commit して push し、CI が通ったら main へマージします。
+4. マージしたコミットに `git tag v<版>` を打って push します。Releaseワークフローは `pnpm run version:verify` で版の形を確かめてからビルドします。
+
+`version:set` は、今の版より大きくない版、形の違う版、各項が 65535 を超える版を書き込まずに止めます。同じ版は各配布先で次のように使われ、どれも数として比べます。
+
+| 配布先 | 使う版 | 古い版・同じ版 |
+| --- | --- | --- |
+| アプリ内の自動更新（macOS・NSIS 版） | `latest*.yml` の `0.2026.925`（electron-updater の semver 比較） | 更新として出さない |
+| Microsoft Store（AppX） | manifest の `0.2026.925.0`（4つの16-bit整数、第4項は0） | 提出を止める（[Microsoft Storeへの提出と審査](windows-store-deployment.md)） |
+| npm（`@sigma-studio/viewer`・`@sigma-studio/editor`） | `0.2026.925` | 公開済みの版は飛ばす |
+| Sigma CLI（`sigma.cjs`） | `--version` の表示だけ。共有サーバーとの互換はファイルの内容で比べる（[サーバーとの互換](sigma-cli.md#サーバーとの互換)） | — |
+| 拡張機能の対応版（`minAppVersion`） | アプリの版と数で比べる | 古い版向けの拡張機能はそのまま使える |
+
+共有サーバーの写しの同期（非公開リポ）が読む公開タグも、Git の版の並び（`--sort=-v:refname`）で `v0.2026.925` を `v0.557.0` より新しいとみなします。
 リリース運用を有効にする際は、署名、npmの公開元設定、バージョン、タグ、既存配布処理との重複を確認します。
 
 ビルドの前に、共有サーバーが実行しているアプリのファイルと配布するコミットを比べます (`scripts/check-collaboration-server.mjs`)。
