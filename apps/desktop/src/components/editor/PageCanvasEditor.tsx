@@ -254,6 +254,7 @@ import {
   FlowExtensionFragmentPreview,
   FlowExtensionLayoutContext,
   hasNewTopLevelBlockIds,
+  MeasureOnlyContext,
   TextFlowWithInlineContent,
 } from "./page-canvas/text-flow-view";
 import { PAGE_CONTROL_SELECTOR, PageControlsLayerContext } from "./page-canvas/page-controls-layer";
@@ -902,13 +903,12 @@ const {
     setCanvasElement((current) => current === node ? current : node);
   }, []);
   const session = useDocumentSession();
-  const { mountedUnits, start: windowStart, remaining } = useOpeningWindow(pageDocument.docId, units,
+  const { start: windowStart, end: windowEnd, pending: loadingBody } = useOpeningWindow(pageDocument.docId, units,
     progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
       && !pendingDeletion && !largePasteHydration && !runningRegionEditKind
       && !inlineContentByTargetId.size && !problemDisplay && !shortcutsSuppressed
       && arrangement.columns === 1 && !overlay.overlaySnapshot?.shapes.some(shape => shape.anchor?.type !== "block"),
     flowRef);
-  const loadingBody = mountedUnits !== units;
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [stackElement, setStackElement] = useState<HTMLDivElement | null>(null);
   const extensionPortalRef = useRef<HTMLDivElement | null>(null);
@@ -957,7 +957,7 @@ const {
     markFullMeasureDirty,
     bleed
   } = usePageCanvasMeasurement({
-    content: { pageDocument, units: mountedUnits, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: loadingBody || (problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay)) },
+    content: { pageDocument, units, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: loadingBody || (problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay)) },
     geometry: { metrics, zoom, fontSize, isWhiteboard, isPagedRender, arrangement },
     surface: { flowRef, canvasRef, flowElement },
     spaceAfter: { spaceAfterSessionRef, setSpaceAfterDrag, setBlockAffordance },
@@ -1131,22 +1131,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onOverlayEditingChangeRef.current?.(isOverlayEditing);
   }, [isOverlayEditing]);
 
-  // Reserve scroll space outside the scaled stack. Estimates never enter
-  // placeFlow, output, or the saved document. Freeze the estimate when leaving
-  // the first window so a change of viewport cannot move the scrollbar thumb.
-  const [sample, setSample] = useState({ docId: "", stride: 0, pagesPerUnit: 0 });
-  const stride = pageHeightPx + PAGE_GAP_PX;
-  const estimatedPages = sample.docId === pageDocument.docId && sample.stride === stride
-    ? sample.pagesPerUnit : 0;
-  if (loadingBody && (!windowStart || !estimatedPages) && pageCount / mountedUnits.length !== estimatedPages) {
-    setSample({ docId: pageDocument.docId, stride, pagesPerUnit: pageCount / mountedUnits.length });
-  }
-  const spacer = estimatedPages * stride * zoom / 100;
   const pageStyle = {
-    ...(loadingBody && spacer ? {
-      minHeight: `calc(var(--page-stack-natural-height, 0px) * var(--editor-zoom, 1) + ${(windowStart + remaining) * spacer}px)`,
-      overflowAnchor: "none",
-    } : {}),
     "--page-width": `${pageWidthPx}px`,
     "--page-height": `${pageHeightPx}px`,
     "--page-gap": `${PAGE_GAP_PX}px`,
@@ -1183,18 +1168,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   );
   // ホワイトボードにページは無い。図形の層は 1 枚の面 (20000px) として扱う。
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
-  // A block below the opening window has no paper position yet. Its saved
-  // fallback coordinate must not paint a second copy over the first page.
-  const displayOverlay = useMemo(() => {
-    const snapshot = overlay.overlaySnapshot;
-    if (!loadingBody || !snapshot) return overlay;
-    const shapes = snapshot.shapes.filter(shape => shape.anchor?.type !== "block"
-      || blockRects.has(shape.anchor.blockId));
-    return { ...overlay, overlaySnapshot: { ...snapshot, shapes } };
-  }, [blockRects, loadingBody, overlay]);
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
-      displayOverlay,
+      overlay,
       isWhiteboard ? new Map() : blockRects,
       {
         canvasHeight: isWhiteboard ? 20000 : totalHeight,
@@ -1206,7 +1182,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       },
       overlayIdentityCache,
     )),
-    [blockRects, isWhiteboard, layoutViewState.revision, displayOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
+    [blockRects, isWhiteboard, layoutViewState.revision, overlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
@@ -3314,7 +3290,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
         ref={setStackRef}
         className={`page-stack ${showComments && commentPanel ? "comments-visible" : ""}`}
         style={{
-          top: windowStart * spacer,
           '--overlay-bleed-x': `${bleed.x}px`,
           '--overlay-bleed-top': `${bleed.top}px`,
         } as React.CSSProperties}
@@ -3327,7 +3302,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           data-page-count={pageCount}
           data-body-loading={loadingBody || undefined}
           data-window-start={loadingBody ? windowStart : undefined}
-          data-window-end={loadingBody ? windowStart + mountedUnits.length : undefined}
+          data-window-end={loadingBody ? windowEnd : undefined}
           data-page-height={pageHeightPx}
           data-page-stride={pageHeightPx + PAGE_GAP_PX}
           {...getCanvasArrangementAttributes(arrangement)}
@@ -3511,8 +3486,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             className={`page-flow ${isColumnPage ? "page-columns" : ""}`}
             ref={setFlowRef}
           >
-            {mountedUnits.map((unit) =>
-              unit.type === "textFlow" ? (
+            {units.map((unit, index) => (
+              <MeasureOnlyContext.Provider key={unit.type === "textFlow" ? unit.renderKey ?? unit.id : unit.id}
+                value={index < windowStart || index >= windowEnd}>
+              {unit.type === "textFlow" ? (
                 <div
                   key={`text-flow-${unit.renderKey ?? unit.id}`}
                   className={spaceAfterFollowerUnitClass(unit.id) || undefined}
@@ -3686,8 +3663,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     activeThreadId={highlightedCommentThreadId}
                   />
                 </div>
-              ),
-            )}
+              )}
+              </MeasureOnlyContext.Provider>
+            ))}
           </div>
           </PageControlsLayerContext.Provider>
           </FlowExtensionLayoutContext.Provider>

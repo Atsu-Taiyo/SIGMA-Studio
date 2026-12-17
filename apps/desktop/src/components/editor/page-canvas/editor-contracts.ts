@@ -84,7 +84,7 @@ export interface PageCanvasEditorProps {
    * フラグを受け取って自分で降りる必要がある。
    */
   shortcutsSuppressed?: boolean;
-  /** 読み込み中の編集面で、後ろの問題を段階的に開く。出力では使わない。 */
+  /** 画面外の段落と見出しを計測用の表示に切り替える。出力では使わない。 */
   progressiveOpen?: boolean;
   /** Optional desktop features composed around the reusable page editor. */
   editorExtensions?: EditorExtensionContextValue;

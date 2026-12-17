@@ -14,9 +14,9 @@ for (const command of ["search", "select all"]) {
     });
     await installDesktopRuntimeMock(page, doc);
     await page.goto("/");
-    const first = page.locator('.ProseMirror > [data-sigma-doc-id="perf_prob_0_prompt_0"]').first();
+    const first = page.locator('.ProseMirror[contenteditable=true] > [data-sigma-doc-id="perf_prob_0_prompt_0"]').first();
     await first.waitFor({ timeout: 30_000 });
-    const last = page.locator('.ProseMirror > [data-sigma-doc-id="opening-last"]').first();
+    const last = page.locator('.ProseMirror[contenteditable=true] > [data-sigma-doc-id="opening-last"]').first();
     await expect(last).toHaveCount(0);
     await first.evaluate(el => {
       el.closest<HTMLElement>(".ProseMirror")!.focus();
@@ -49,7 +49,7 @@ test("jump to the last editor and back keeps edits without mounting the middle",
   });
   await installDesktopRuntimeMock(page, doc);
   await page.goto("/");
-  const block = (id: string) => page.locator(`.ProseMirror > [data-sigma-doc-id="${id}"]`).first();
+  const block = (id: string) => page.locator(`.ProseMirror[contenteditable=true] > [data-sigma-doc-id="${id}"]`).first();
   const first = block("perf_prob_0_prompt_0");
   const last = block("opening-last");
   await first.waitFor({ timeout: 30_000 });

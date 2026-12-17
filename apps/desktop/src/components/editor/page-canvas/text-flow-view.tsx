@@ -32,7 +32,8 @@ import {
 import { cornerBoxReferenceHeightStyleVars } from "@/lib/box-blocks";
 import type { MaterialItem } from "@/types/material";
 import type { CSSProperties,ReactElement } from "react";
-import { createContext,useContext,useEffect,useMemo,useRef,useState } from "react";
+import { TextFlowStaticBlock, type TextFlowStaticBlockNode } from "../text-flow/TextFlowStaticBlock";
+import { createContext,memo,useContext,useEffect,useMemo,useRef,useState } from "react";
 import { hasBreakBefore } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
 import { FlowExtensionReplicaContext } from "./flow-extension-replica";
@@ -128,6 +129,23 @@ export function DeferredLargePasteTextFlowUnit({
     />
   );
 }
+
+// The same natural flow feeds the editor and output. Keep offscreen blocks
+// measurable without creating an editor or a selection for each of them.
+export const MeasureOnlyContext = createContext(false);
+
+const MeasureTextFlow = memo(function MeasureTextFlow({ blocks, mathFractionSizing }: {
+  blocks: TextFlowStaticBlockNode[];
+  mathFractionSizing: "uniform" | "texDefault";
+}) {
+  return (
+    <div className="text-flow-shell" aria-hidden="true" style={{ visibility: "hidden" }}>
+      <div><div className="tiptap ProseMirror text-flow-editor">
+        {blocks.map(block => <TextFlowStaticBlock editorTrailingBreak key={block.id} block={block} mathFractionSizing={mathFractionSizing} />)}
+      </div></div>
+    </div>
+  );
+});
 
 export function TextFlowWithInlineContent({
   blocks,
@@ -278,6 +296,12 @@ export function TextFlowWithInlineContent({
   // 差し込みの有無で木の形を変えない: 編集面は常に同じ並びの中に置き、先頭の範囲は差し込みが
   // 現れても同じ key のまま (`splitTextFlowBlocksByInlineContent`)。差し込みの直前の面が作り直されると、
   // 取り消し履歴・選択・IME 入力が失われる。範囲が 1 つのときは、このユニットの値を同じ参照で配る。
+  const measureOnly = useContext(MeasureOnlyContext);
+  if (measureOnly && blocks.length > 0 && blocks.every((block): block is TextFlowStaticBlockNode =>
+    block.type === "paragraph" || block.type === "heading"
+  )) {
+    return <MeasureTextFlow blocks={blocks} mathFractionSizing={mathFractionSizing} />;
+  }
   const whole = parts.length === 1;
   const lastBlocksIndex = parts.reduce((last, part, index) => (part.type === "blocks" ? index : last), -1);
   return (

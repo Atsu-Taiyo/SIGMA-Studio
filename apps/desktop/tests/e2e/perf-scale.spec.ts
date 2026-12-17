@@ -44,7 +44,7 @@ for (const engine of ["electron", "webkit"]) {
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         await installDesktopRuntimeMock(page, createScaledProblems(count));
-        const block = (i: number) => page.locator(`.ProseMirror > [data-sigma-doc-id="perf_prob_${i}_prompt_0"]`).first();
+        const block = (i: number) => page.locator(`.ProseMirror[contenteditable=true] > [data-sigma-doc-id="perf_prob_${i}_prompt_0"]`).first();
         await page.goto(process.env.SIGMA_STUDIO_E2E_BASE_URL!, { waitUntil: "domcontentloaded", timeout: 300_000 });
         await block(0).waitFor({ timeout: 300_000 });
         const focus = async (index: number) => {
@@ -83,7 +83,7 @@ for (const engine of ["electron", "webkit"]) {
           const index = Math.floor(count * fraction);
           await block(index).waitFor({ timeout: 30_000 });
           const target = await focus(index);
-          jumps.push({ fraction, ms: Date.now() - started, editors: await page.locator(".ProseMirror").count() });
+          jumps.push({ fraction, ms: Date.now() - started, editors: await page.locator(".ProseMirror[contenteditable=true]").count() });
           await page.waitForTimeout(500);
           for (let i = 0; i < 5; i++) {
             await page.waitForTimeout(500);

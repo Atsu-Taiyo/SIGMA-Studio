@@ -71,6 +71,8 @@ export type TextFlowStaticBlockStyles = {
 export type TextFlowStaticBlockNode = RichBlock | QuoteBlockNode | CodeBlockNode | DividerNode;
 
 interface TextFlowStaticBlockProps {
+  /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
+  editorTrailingBreak?: boolean;
   block: TextFlowStaticBlockNode;
   classNames?: TextFlowStaticBlockClassNames;
   mathFractionSizing?: MathFractionSizing | null;
@@ -103,6 +105,8 @@ interface TextFlowStaticBlockProps {
 }
 
 interface TextFlowStaticSharedProps {
+  /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
+  editorTrailingBreak?: boolean;
   classNames: TextFlowStaticBlockClassNames;
   defaultTextAlign: TextAlign | null;
   mathFractionSizing?: MathFractionSizing | null;
@@ -175,6 +179,7 @@ function blockIdAttr(id: string, omitBlockIds: boolean): string | undefined {
  * region blocks are cloned onto every page.
  */
 export function TextFlowStaticBlock({
+  editorTrailingBreak,
   block,
   classNames = NO_CLASS_NAMES,
   defaultTextAlign = "left",
@@ -185,6 +190,7 @@ export function TextFlowStaticBlock({
   styles = NO_STYLES,
 }: TextFlowStaticBlockProps) {
   const shared: TextFlowStaticSharedProps = {
+    editorTrailingBreak,
     classNames,
     defaultTextAlign,
     mathFractionSizing,
@@ -278,6 +284,7 @@ function TextFlowStaticHeading({
         resolveText: shared.resolveText,
         selfContained: shared.selfContained,
       })}
+      {shared.editorTrailingBreak && <br className="ProseMirror-trailingBreak" />}
     </HeadingTag>
   );
 }
@@ -319,7 +326,7 @@ function TextFlowStaticParagraph({
         resolveText: shared.resolveText,
         selfContained: shared.selfContained,
       })}
-      {!paragraphHasVisibleContent(layoutChildren.children) && <br key="trailing-break" />}
+      {shared.editorTrailingBreak ? <br className="ProseMirror-trailingBreak" /> : !paragraphHasVisibleContent(layoutChildren.children) && <br key="trailing-break" />}
     </p>
   );
 }

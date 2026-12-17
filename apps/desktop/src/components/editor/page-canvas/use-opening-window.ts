@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { getTextRunSurfaceByViewDom } from "../text-flow/caret-router";
 import { selectEntireTextRun } from "../text-flow/text-run-span";
 import type { RenderUnit } from "./types";
@@ -49,8 +49,6 @@ export function useOpeningWindow(
   const { start, end } = pending ? problemWindow(units, position) : { start: 0, end: units.length };
   const composing = useRef(false);
   const edge = useRef<"start" | "end" | null>(null);
-  const anchor = useRef<{ id: string; top: number } | null>(null);
-  const mountedUnits = useMemo(() => pending ? units.slice(start, end) : units, [start, end, pending, units]);
   // Cmd+A must include the last problem. Wait for Tiptap's editor registrations,
   // not just the React commit that inserted their shells.
   useEffect(() => {
@@ -90,16 +88,14 @@ export function useOpeningWindow(
   useLayoutEffect(() => {
     const root = flow.current;
     const scroller = root?.closest<HTMLElement>(".editor-canvas");
-    const canvas = root?.closest<HTMLElement>(".page-canvas");
-    const mode = root?.closest<HTMLElement>(".page-mode");
-    if (!root || !scroller || !canvas || !mode) return;
+    if (!root || !scroller) return;
     const destination = edge.current;
     let focusFrame = 0;
     if (destination) {
       let attempts = 0;
       const focusEdge = () => {
         if (edge.current !== destination) return;
-        const surfaces = root.querySelectorAll(".ProseMirror");
+        const surfaces = root.querySelectorAll('.ProseMirror[contenteditable="true"]');
         const target = destination === "start" ? surfaces[0] : surfaces[surfaces.length - 1];
         const handle = target && getTextRunSurfaceByViewDom(target);
         if (handle && !root.querySelector(".text-flow-shell:not(:has(.ProseMirror))")) {
@@ -119,12 +115,6 @@ export function useOpeningWindow(
       };
       focusFrame = requestAnimationFrame(focusEdge);
     }
-    const previous = anchor.current;
-    anchor.current = null;
-    if (previous) {
-      const same = root.querySelector<HTMLElement>(`[data-flow-unit-id="${CSS.escape(previous.id)}"]`);
-      if (same) scroller.scrollTop += same.getBoundingClientRect().top - previous.top;
-    }
     if (!pending) return () => cancelAnimationFrame(focusFrame);
     let frame = 0;
 
@@ -132,22 +122,22 @@ export function useOpeningWindow(
       frame = 0;
       if (composing.current || root.querySelector("[data-text-run-span]")) return;
       const viewport = scroller.getBoundingClientRect();
-      const bounds = canvas.getBoundingClientRect();
+      // The entire flow remains measured. Find the unit at the actual viewport,
+      // including the displacements that placeFlow applied across page gaps.
       const center = viewport.top + scroller.clientHeight / 2;
-      const nearTop = start > 0 && center < bounds.top + scroller.clientHeight;
-      const nearBottom = end < units.length && center > bounds.bottom - scroller.clientHeight;
-      if (!nearTop && !nearBottom) return;
-      const box = mode.getBoundingClientRect();
-      const target = Math.max(0, Math.min(1, (center - box.top) / box.height));
+      const children = root.children;
+      if (children.length !== units.length) return;
+      let left = 0;
+      let right = children.length;
+      while (left < right) {
+        const mid = (left + right) >> 1;
+        if (children[mid].getBoundingClientRect().bottom < center) left = mid + 1;
+        else right = mid;
+      }
+      if ((start === 0 || left >= start + 12) && (end === units.length || left < end - 12)) return;
+      const target = left / units.length;
       const next = problemWindow(units, target);
-      if (next.start === start && next.end === end) return;
-      const current = Array.from(root.children).find(child => {
-        const rect = child.getBoundingClientRect();
-        return rect.bottom >= viewport.top && rect.top <= viewport.bottom;
-      });
-      const id = current?.getAttribute("data-flow-unit-id");
-      if (current && id) anchor.current = { id, top: current.getBoundingClientRect().top };
-      setProgress({ docId, position: target });
+      if (next.start !== start || next.end !== end) setProgress({ docId, position: target });
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -164,7 +154,7 @@ export function useOpeningWindow(
         const last = e.key === "End" || e.key === "ArrowDown";
         const destination = last ? "end" : "start";
         if (last ? end === units.length : start === 0) {
-          const surfaces = root.querySelectorAll(".ProseMirror");
+          const surfaces = root.querySelectorAll('.ProseMirror[contenteditable="true"]');
           const target = surfaces[last ? surfaces.length - 1 : 0];
           if (target) getTextRunSurfaceByViewDom(target)?.editor.commands.focus(destination);
         } else {
@@ -196,5 +186,5 @@ export function useOpeningWindow(
       root.removeEventListener("keydown", command, true);
     };
   }, [docId, end, flow, pending, start, units]);
-  return { mountedUnits, start, remaining: units.length - end };
+  return { start, end, pending };
 }
