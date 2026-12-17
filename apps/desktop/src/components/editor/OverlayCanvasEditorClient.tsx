@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/settings";
 import type { PageMetrics } from "@/features/document";
 import { FigurePlacementDialog } from "./overlay-canvas/FigurePlacementDialog";
+import { useStructureEditor } from "./chemistry/use-structure-editor";
 import { FloatingEditorToolbar } from "./overlay-canvas/floating-editor-toolbar";
 import { placementArea } from "./overlay-canvas/figure-placement";
 import { useMemo } from "react";
@@ -1665,6 +1666,10 @@ export default function OverlayCanvasEditorClient({
     && canPlaceSelection(shapes, selectedShapes, editPolicyLockedShapeIds);
   // A deleted or newly locked selection must not reopen the dialog on the next click.
   if (placementOpen && !canPlace) setPlacementOpen(false);
+  const { editChemistry, editor: structureEditor } = useStructureEditor({
+    documentId, writable, shapes, shapesRef, locked: editPolicyLockedShapeIds, setShapes,
+    explicitlySavedShapeStatesRef, flushOverlayChange, commitOverlayChangeNow,
+  });
   const contextMenuSelectionCount = contextMenu ? selectedShapes.length : 0;
   const { convertSvg, svgConversionMessage } = useSvgConversion({
     documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef, explicitlySavedShapeStatesRef,
@@ -1688,6 +1693,7 @@ export default function OverlayCanvasEditorClient({
     })
     : [];
   const { handleCanvasContextMenu, handleCanvasDoubleClick, handleShapeDoubleClick, runContextMenuAction, changeSelectedShapeType } = useOverlayContextInteraction({
+    editChemistry,
     shapesRef,
     selectedIdsRef,
     editPolicyLockedShapeIdsRef,
@@ -1749,6 +1755,9 @@ export default function OverlayCanvasEditorClient({
       case "shapeCommand":
         // 選択カードのボタン (外からの要求) と同じ実装を通す。
         extendedActionRunnerRef.current?.(action);
+        break;
+      case "editChemistry":
+        if (selectedShapes.length === 1) editChemistry(selectedShapes[0].id);
         break;
       case "svgConvert":
         if (contextImageShape) void convertSvg(contextImageShape.id);
@@ -2074,6 +2083,7 @@ export default function OverlayCanvasEditorClient({
         <Button size="sm" tone="ghost" onClick={runningPlacement.onReturnToBody}>{tShape("placement.exit")}</Button>
       </FloatingEditorToolbar>
     )}
+    {structureEditor}
     {placementOpen && canPlace && placementMetrics && (
       <FigurePlacementDialog selection={selectedShapes}
         area={placementArea(placementMetrics, insertionBounds ?? { x: 0, y: bodyPageTop })}

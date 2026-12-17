@@ -1,5 +1,6 @@
 export * from "./boxed-inline-dom";
 export * from "./boxed-run-frames";
+export { atomLabel, chargeText, chemicalStructureLayout, electronPosition } from "./chemical-structure-layout";
 export * from "./code-highlight";
 export * from "./dom-raster";
 export * from "./graph-label-layout-port";

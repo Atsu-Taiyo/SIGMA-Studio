@@ -11,11 +11,11 @@ interface Box { left: number; top: number; right: number; bottom: number }
 interface Label { x: number; y: number; text: string; size: number; width: number; italic?: boolean }
 interface Stroke { x1: number; y1: number; x2: number; y2: number }
 
-function chargeText(value: number) {
+export function chargeText(value: number) {
   return (Math.abs(value) === 1 ? "" : Math.abs(value)) + (value < 0 ? "−" : "+");
 }
 
-function atomLabel(node: ChemicalNode) {
+export function atomLabel(node: ChemicalNode) {
   const runs = (node.label.match(/\d+|\D+/gu) ?? []).map(text => {
     const sub = /\d/u.test(text);
     const size = sub ? SMALL : FONT;
@@ -45,6 +45,14 @@ function trim(box: Box | undefined, x: number, y: number, dx: number, dy: number
   const tx = dx === 0 ? Infinity : ((dx > 0 ? box.right + GAP : box.left - GAP) - x) / dx;
   const ty = dy === 0 ? Infinity : ((dy > 0 ? box.bottom + GAP : box.top - GAP) - y) / dy;
   return Math.max(0, Math.min(tx, ty));
+}
+
+/** The selection targets and the rendered dots must follow the same label edges. */
+export function electronPosition(node: ChemicalNode, box: Box, side: keyof NonNullable<ChemicalNode["electrons"]>) {
+  const horizontal = side === "left" || side === "right";
+  const x = horizontal ? (side === "left" ? box.left - 8 : box.right + 8) : (box.left + box.right) / 2;
+  const y = horizontal ? node.y : (side === "top" ? box.top - 7 : box.bottom + 7);
+  return { horizontal, x, y };
 }
 
 export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
@@ -77,13 +85,10 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
     // right puts an upper dot in that space. A single dot is on the midline.
     if (node.charge) label(chargeText(node.charge), box.right, node.y - (node.electrons?.right === 2 ? 10 : 5));
     if (!node.electrons) continue;
-    const cx = (box.left + box.right) / 2;
     for (const side of ["left", "right", "top", "bottom"] as const) {
       const count = node.electrons[side];
       if (!count) continue;
-      const horizontal = side === "left" || side === "right";
-      const x = horizontal ? (side === "left" ? box.left - 8 : box.right + 8) : cx;
-      const y = horizontal ? node.y : (side === "top" ? box.top - 7 : box.bottom + 7);
+      const { horizontal, x, y } = electronPosition(node, box, side);
       for (const delta of count === 1 ? [0] : [-4, 4]) {
         const dot = { x: x + (horizontal ? 0 : delta), y: y + (horizontal ? delta : 0), r: DOT_RADIUS };
         dots.push(dot);

@@ -70,6 +70,7 @@ interface Dependencies {
   queueOverlaySave: (options?: OverlayChangeOptions) => void;
   extendedActionRunnerRef: RefObject<((request: OverlayActionRequestInput) => void) | null>;
   applyQuickTransformToSelectedShapes: (action: "rotateClockwise" | "rotateCounterclockwise" | OverlayFlipAxis) => void;
+  editChemistry: (shapeId: OverlayShapeId) => void;
   startImageCrop: (shapeId: OverlayShapeId) => void;
   requestImageReplacement: (shapeId: OverlayShapeId) => void;
   resetImageCrop: (shapeId: OverlayShapeId) => void;
@@ -104,6 +105,7 @@ export function useOverlayContextInteraction({
   queueOverlaySave,
   extendedActionRunnerRef,
   applyQuickTransformToSelectedShapes,
+  editChemistry,
   startImageCrop,
   requestImageReplacement,
   resetImageCrop,
@@ -270,6 +272,10 @@ export function useOverlayContextInteraction({
     }
     if (isOverlayRichTextShape(editTarget)) {
       transitionMode({ type: "editText", shapeId: editTarget.id });
+    } else if (editTarget.type === "chemicalStructureShape") {
+      event.preventDefault();
+      event.stopPropagation();
+      editChemistry(editTarget.id);
     } else if (editTarget.type === "image") {
       transitionMode({ type: "editImageCrop", shapeId: editTarget.id });
     } else if (editTarget.type === "graph2dShape") {
@@ -295,7 +301,7 @@ export function useOverlayContextInteraction({
         detail: { shapeId: editTarget.id },
       }));
     }
-  }, [focusedGroupIdRef, getEditableTextShapeAtPoint, graphFillPickShapeId, handleCurveDrawingDoubleClick, pagePointFromClient, selectShape, setFocusedGroupId, setSelectedShapeIds, shapesRef, suppressNextShapeDoubleClickRef, transitionMode]);
+  }, [editChemistry, focusedGroupIdRef, getEditableTextShapeAtPoint, graphFillPickShapeId, handleCurveDrawingDoubleClick, pagePointFromClient, selectShape, setFocusedGroupId, setSelectedShapeIds, shapesRef, suppressNextShapeDoubleClickRef, transitionMode]);
 
   const handleCanvasDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) {
