@@ -29,7 +29,7 @@ function target(label: string, activate: () => void) {
 }
 
 export function StructureCanvas({ spec, atom, selected, extending, onSelect, onBond, onDots }: Props) {
-  const t = useT("shape");
+  const t = useT("chrome");
   const [x, y, width, height] = chemicalStructureLayout(spec).viewBox.split(" ").map(Number);
   const byKey = new Map(spec.nodes.map(n => [n.key, n]));
   const end = atom && extending ? additionPoint(spec, atom) : null;
@@ -55,13 +55,13 @@ export function StructureCanvas({ spec, atom, selected, extending, onSelect, onB
           <rect key={bond.key} className={styles.bond} aria-pressed={selected === bond.key}
             transform={`translate(${a.x} ${a.y}) rotate(${Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI})`}
             y={-8} width={Math.hypot(b.x - a.x, b.y - a.y)} height={16} rx={5}
-            {...target(t("chemistry.bond", { index: index + 1, order: bond.order }), () => onBond(bond.key))} />
+            {...target(t("chemistryEditor.bond", { index: index + 1, order: bond.order }), () => onBond(bond.key))} />
         );
       })}
       {spec.nodes.map((node, index) => {
         const { box } = atomLabel(node);
-        const label = node.label ? t("chemistry.atom", { index: index + 1, label: node.label })
-          : t("chemistry.vertex", { index: index + 1 });
+        const label = node.label ? t("chemistryEditor.atom", { index: index + 1, label: node.label })
+          : t("chemistryEditor.vertex", { index: index + 1 });
         return (
           <rect key={node.key} className={styles.atom} aria-pressed={selected === node.key}
             x={node.label ? box.left - 2 : node.x - 9} y={box.top - 2}
@@ -73,7 +73,7 @@ export function StructureCanvas({ spec, atom, selected, extending, onSelect, onB
         const { x, y } = electronPosition(atom, box, side);
         return (
           <circle key={side} className={styles.dot} cx={x} cy={y} r={atom.label ? 6 : 4}
-            {...target(t(`chemistry.${side}`), () => onDots(side))} />
+            {...target(t(`chemistryEditor.${side}`), () => onDots(side))} />
         );
       })}
     </svg>

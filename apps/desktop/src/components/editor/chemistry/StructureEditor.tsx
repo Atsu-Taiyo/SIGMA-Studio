@@ -15,15 +15,15 @@ import styles from "./StructureEditor.module.css";
 function ChargeControl({ label, value = 0, disabled, change }: {
   label: string; value?: number; disabled: boolean; change: (delta: number) => void;
 }) {
-  const t = useT("shape");
+  const t = useT("chrome");
   return (
     <Inline justify="between">
       <span>{label}</span>
       <Inline gap="xs">
-        <IconButton size="sm" label={t("chemistry.decrease", { target: label })}
+        <IconButton size="sm" label={t("chemistryEditor.decrease", { target: label })}
           disabled={disabled || !Number.isSafeInteger(value - 1)} onClick={() => change(-1)}><Minus size={15} /></IconButton>
         <output className={styles.charge}>{value ? chargeText(value) : 0}</output>
-        <IconButton size="sm" label={t("chemistry.increase", { target: label })}
+        <IconButton size="sm" label={t("chemistryEditor.increase", { target: label })}
           disabled={disabled || !Number.isSafeInteger(value + 1)} onClick={() => change(1)}><Plus size={15} /></IconButton>
       </Inline>
     </Inline>
@@ -36,9 +36,8 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   onClose: () => void;
   onApply: (spec: ChemicalStructureSpec) => void;
 }) {
-  const t = useT("shape");
+  const t = useT("chrome");
   const common = useT("common");
-  const chrome = useT("chrome");
   const [history, setHistory] = useState({ steps: [initial], index: 0 });
   const { steps, index } = history;
   const spec = steps[index];
@@ -122,11 +121,11 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
         remove();
       }
     }}>
-      <ModalHeader title={t("chemistry.edit")} description={t("chemistry.guide")} onClose={onClose}
+      <ModalHeader title={t("chemistryEditor.edit")} description={t("chemistryEditor.guide")} onClose={onClose}
         actions={<>
-          <IconButton size="sm" tone="ghost" label={chrome("toolbar.undo")} disabled={!index}
+          <IconButton size="sm" tone="ghost" label={t("toolbar.undo")} disabled={!index}
             onClick={() => travel(index - 1)}><Undo2 size={17} /></IconButton>
-          <IconButton size="sm" tone="ghost" label={chrome("toolbar.redo")} disabled={index === steps.length - 1}
+          <IconButton size="sm" tone="ghost" label={t("toolbar.redo")} disabled={index === steps.length - 1}
             onClick={() => travel(index + 1)}><Redo2 size={17} /></IconButton>
         </>} />
       <ModalBody className={styles.body}>
@@ -137,14 +136,14 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
         <Stack gap="md" className={styles.tools}>
           <Inline gap="xs">
             <Button size="sm" aria-pressed={!rename} disabled={!atom} onClick={() => atom && select(atom)}>
-              {t("chemistry.extend")}
+              {t("chemistryEditor.extend")}
             </Button>
             <Button size="sm" aria-pressed={rename} disabled={!atom} onClick={() => atom && select(atom, true)}>
-              {t("chemistry.rename")}
+              {t("chemistryEditor.rename")}
             </Button>
           </Inline>
           <div className={styles.label}>
-            <label htmlFor={fieldId}>{t("chemistry.label")}</label>
+            <label htmlFor={fieldId}>{t("chemistryEditor.label")}</label>
             <Inline>
               <input id={fieldId} ref={field} className={styles.input} value={input} disabled={!atom}
                 onChange={event => setInput(event.target.value)} autoComplete="off" spellCheck={false} />
@@ -158,19 +157,19 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
               <Button key={group} size="sm" disabled={!atom} onClick={() => submit(group)}>{group}</Button>)}
           </Inline>
           <Stack className={styles.charges}>
-            <ChargeControl label={t("chemistry.atomCharge")} value={atom?.charge} disabled={!atom}
+            <ChargeControl label={t("chemistryEditor.atomCharge")} value={atom?.charge} disabled={!atom}
               change={n => atom && record(changeCharge(spec, atom, n, false))} />
-            <ChargeControl label={t("chemistry.ionCharge")} value={ion?.charge} disabled={!atom}
+            <ChargeControl label={t("chemistryEditor.ionCharge")} value={ion?.charge} disabled={!atom}
               change={n => atom && record(changeCharge(spec, atom, n, true))} />
           </Stack>
-          <span className={styles.hint}>{t("chemistry.electrons")}</span>
+          <span className={styles.hint}>{t("chemistryEditor.electrons")}</span>
         </Stack>
       </ModalBody>
       <Inline className={styles.footer} justify="between">
         <Button tone="danger" disabled={!canDelete} onClick={remove}>
           <Trash2 size={15} />{common("actions.delete")}
         </Button>
-        {stale && <span role="alert">{t("chemistry.stale")}</span>}
+        {stale && <span role="alert">{t("chemistryEditor.stale")}</span>}
         <Inline>
           <Button onClick={onClose}>{common("actions.cancel")}</Button>
           <Button tone="primary" disabled={stale || areStructurallyEqual(spec, initial)}

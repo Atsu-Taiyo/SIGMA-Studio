@@ -105,7 +105,7 @@ export function useShapeMenuLabels(): Record<ShapeMenuItemId, string> & { order:
   return {
     chartFromTable: tShape("table.createChart"),
     chartSettings: tShape("chartPanel.title"),
-    editChemistry: tShape("chemistry.edit"),
+    editChemistry: tChrome("chemistryEditor.edit"),
     graphSettings: tShape("menu.graphSettings"),
     graphCrop: tShape("graph.trim"),
     graphOriginPick: tShape("graph.pickOrigin"),
