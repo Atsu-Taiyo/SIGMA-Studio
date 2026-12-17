@@ -1164,7 +1164,7 @@ span.inline-math-glue[contenteditable="false"] {
   text-decoration-thickness: 1px;
   text-decoration-color: currentColor;
   text-underline-offset: 0.12em;
-  text-decoration-skip-ink: auto;
+  text-decoration-skip-ink: none;
 }
 
 .sigma-underline-run .inline-math-node,
@@ -1221,7 +1221,7 @@ u:has(.math-preview) {
   text-decoration-thickness: 1px;
   text-decoration-color: currentColor;
   text-underline-offset: 0.12em;
-  text-decoration-skip-ink: auto;
+  text-decoration-skip-ink: none;
 }
 .sigma-underline-run[data-sigma-doc-underline-style="wavy"]:not(:has(.math-preview)) :is(.boxed-text[data-boxed-run-height-target="true"], .boxed-text [data-boxed-run-height-target="true"]) {
   --boxed-run-underline-room: calc(0.2em + 3px + var(--boxed-text-inner-rule-inset, 0px));
