@@ -173,10 +173,13 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
       x: Math.abs(position.x - bounds.x) < 0.01 ? shape.x : position.x + (shape.x - bounds.x),
       y: Math.abs(position.y - bounds.y) < 0.01 ? shape.y : position.y + (shape.y - bounds.y),
     };
-    // Only an explicitly reserved caption and the tool's default offsets opt in.
-    // Preserve handwritten coordinates, blank slots, and annotations over text.
+    // Refit a flush-left graph even if a previous fit already moved it down.
+    // A non-default horizontal offset remains an explicit placement.
     const anchor = shape.anchor;
-    if (anchor.dx !== AI_OVERLAY_DEFAULT_ANCHOR_DX || anchor.dy !== AI_OVERLAY_DEFAULT_ANCHOR_DY ||
+    const initial = anchor.dy === AI_OVERLAY_DEFAULT_ANCHOR_DY;
+    const refitGraph = shape.type === "graph2dShape" && position.left < caption.left - 1 &&
+      caption.textBottom !== undefined && position.top >= caption.textBottom - 1;
+    if (anchor.dx !== AI_OVERLAY_DEFAULT_ANCHOR_DX || (!initial && !refitGraph) ||
         caption.textBottom === undefined || caption.page !== position.page ||
         !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) return placed;
     const block = findBlock(document, anchor.blockId);
@@ -186,7 +189,7 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
     const left = Math.min(...group.map(box => box.left));
     const right = Math.max(...group.map(box => box.right));
     const dx = Math.max(0, Math.min(caption.left - left, caption.left + caption.width - right));
-    const dy = Math.max(0, Math.ceil(caption.textBottom + AI_OVERLAY_DEFAULT_EDGE_GAP_PX - top));
+    const dy = initial ? Math.max(0, Math.ceil(caption.textBottom + AI_OVERLAY_DEFAULT_EDGE_GAP_PX - top)) : 0;
     return { ...placed, x: placed.x + dx, y: placed.y + dy,
       anchor: { ...anchor, dx: anchor.dx + dx, dy: anchor.dy + dy } };
   });

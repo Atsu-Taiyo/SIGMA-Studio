@@ -428,6 +428,35 @@ it("runs the public MCP tools offline, writes once, reloads and refuses stale ed
 });
 
 // A file this CLI stripped would pass `create --from` without a trace of what it held.
+it("refits the overhanging ticks of a previously fitted graph, preserving manual offsets", async () => {
+  await local("call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision: revision,
+    edit: { action: "create", targetId: "END_OF_DOCUMENT", prompt: [{ type: "paragraph", text: "速度", spaceAfterPx: 254 }] } }));
+  const read = async () => JSON.parse(await readFile(file, "utf8"));
+  const targetId = (await read()).content[1].prompt[0].id;
+  const current = async () => ((await local("read", file))!.output as { data: { file: { revision: number } } }).data.file.revision;
+  await local("call", file, "insert_graph", "--input", JSON.stringify({ expectedRevision: await current(), targetId,
+    w: 330, h: 190, axes: { showTicks: true }, curves: [{ id: "c", expr: "2*x" }] }));
+  const doc = await read();
+  const graph = doc.pageLayout.overlay.overlaySnapshot.shapes[0];
+  graph.anchor.dy = 65;
+  const mock = vi.spyOn(preview, "renderDocumentPreview").mockResolvedValue({
+    pageCount: 1, pageWidthMm: 182, pageHeightMm: 257, inspection: {
+      issues: [], blocks: [{ id: targetId, page: 1, left: 78, width: 500, textBottom: 220 }],
+      shapes: [{ id: graph.id, page: 1, x: 78, y: 231, left: 54, right: 411, top: 224 }],
+    },
+  });
+  try {
+    for (const dx of [0, -8]) {
+      graph.anchor.dx = dx;
+      await writeFile(file, JSON.stringify(doc));
+      expect(await local("fit", file, "--revision", String(await current()))).toMatchObject({ output: { ok: true } });
+      const fitted = (await read()).pageLayout.overlay.overlaySnapshot.shapes[0];
+      expect(fitted.anchor).toMatchObject({ dx: dx === 0 ? 24 : dx, dy: 65 });
+      expect(fitted.props).toEqual(graph.props);
+    }
+  } finally { mock.mockRestore(); }
+});
+
 it("never writes back a material that holds a field this CLI does not know", async () => {
   const doc = JSON.parse(await readFile(file, "utf8"));
   doc.content = [{ id: "p_1", type: "paragraph", spaceAfterPx: 200, children: [{ type: "text", text: "本文" }], addedLater: "keep" }];

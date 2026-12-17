@@ -6,7 +6,7 @@ import path from "node:path";
 import { DEFAULT_BODY_FONT_FAMILY, isWhiteboardPageLayout, type SigmaDocument } from "@/features/document";
 import { walkDocumentBlocks } from "@/lib/document-tree";
 import { resolveOutputProfile, shouldRenderAnswer } from "@/lib/print-renderer";
-import { inspectSurface, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
+import { inspectSurface, type SurfaceGraph, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
@@ -209,7 +209,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         ({ expectation, missing, problems } = await waitForSettledSurface(source));
       }
       const settled = performance.now();
-      const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
+      const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots, graphTargets(document)) : undefined;
 
       // Inspection still reports the page and block. Never publish a page
       // where a missing negation glyph could turn an inequality into equality.
@@ -546,8 +546,20 @@ async function previousPages(directory: string) {
   return files;
 }
 
-async function readSurface(page: ChromiumPage, selector: string, slots: string[]) {
-  return page.evaluate<SurfaceInspection>(`(${inspectSurface.toString()})(document.querySelector(${JSON.stringify(selector)}),${JSON.stringify(slots)})`);
+function graphTargets(document: SigmaDocument): SurfaceGraph[] {
+  const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const graphs = new Map<string, SurfaceGraph>();
+  for (const { type, id, anchor } of shapes) {
+    if (type === "graph2dShape") graphs.set(id, { id, blockId: anchor?.type === "block" ? anchor.blockId : undefined, labels: [] });
+  }
+  for (const { type, id, anchor } of shapes) {
+    if (type === "text" && anchor?.type === "shape") graphs.get(anchor.shapeId)?.labels.push(id);
+  }
+  return [...graphs.values()];
+}
+
+async function readSurface(page: ChromiumPage, selector: string, slots: string[], graphs: SurfaceGraph[] = []) {
+  return page.evaluate<SurfaceInspection>(`(${inspectSurface.toString()})(document.querySelector(${JSON.stringify(selector)}),${JSON.stringify(slots)},${JSON.stringify(graphs)})`);
 }
 
 async function captureSettledPagePngs(
