@@ -51,8 +51,22 @@ export function buildFileTree(
   untitled: string,
 ): FileTreeNode[] {
   const folders = detachCycles(inputFolders);
-  const folderIds = new Set(folders.map((folder) => folder.id));
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  // 保存のたびに作り直す木。各階層で全件を走査せず、このスナップショット内で親ごとに一度だけ分ける。
+  // 親が一覧に無い (壊れた参照) フォルダ・教材も消さずに最上位へ置く。
+  function groupByParent<T>(items: readonly T[], parentOf: (item: T) => string | null) {
+    const groups = new Map<string | null, T[]>();
+    for (const item of items) {
+      const id = parentOf(item);
+      const parent = id !== null && byId.has(id) ? id : null;
+      const group = groups.get(parent);
+      if (group) group.push(item);
+      else groups.set(parent, [item]);
+    }
+    return groups;
+  }
+  const foldersByParent = groupByParent(folders, (folder) => folder.parentFolderId);
+  const filesByParent = groupByParent(files, (file) => file.folderId);
   const pathOf = (folderId: string | null): string[] => {
     const path: string[] = [];
     const seen = new Set<string>();
@@ -63,18 +77,18 @@ export function buildFileTree(
     return path;
   };
   const childrenOf = (parentId: string | null): FileTreeNode[] => {
-    // 親が一覧に無い (壊れた参照) フォルダ・教材は、消さずに最上位へ置く。
-    const isHere = (parent: string | null) => (parentId === null ? parent === null || !folderIds.has(parent) : parent === parentId);
-    const folderNodes = folders
-      .filter((folder) => folder.id !== parentId && isHere(folder.parentFolderId))
+    const folderNodes = (foldersByParent.get(parentId) ?? [])
+      .filter((folder) => folder.id !== parentId)
       .sort((a, b) => COLLATOR.compare(a.name, b.name))
       .map((folder): FileTreeNode => {
         const children = childrenOf(folder.id);
         return { kind: "folder", id: folder.id, name: folder.name, children, fileCount: countFiles(children) };
       });
-    const fileNodes = files
-      .filter((file) => isHere(file.folderId))
-      .map((file): FileTreeNode => ({ kind: "file", id: file.fileId, title: file.title || untitled, folderPath: pathOf(file.folderId) }))
+    const siblings = filesByParent.get(parentId);
+    if (!siblings) return folderNodes;
+    const folderPath = pathOf(parentId);
+    const fileNodes = siblings
+      .map((file): FileTreeNode => ({ kind: "file", id: file.fileId, title: file.title || untitled, folderPath: folderPath.slice() }))
       .sort((a, b) => COLLATOR.compare((a as { title: string }).title, (b as { title: string }).title));
     return [...folderNodes, ...fileNodes];
   };
