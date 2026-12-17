@@ -9,13 +9,15 @@ const buildResult = await build(createBuildOptions());
 
 // WebMCP intentionally reuses these pure SigmaDoc execution modules: the draft tools, and the
 // three-way merge that applies a draft over the human's edits (the merge basis and replay, the
-// applied-diff helper they read, and the counters of the merge's fallbacks). Keep the allowlist
+// applied-diff helper they read, and the counters of the merge's fallbacks), and the schema and
+// pure patch of a problem's layout that edit_problem accepts. Keep the allowlist
 // exact so provider/runtime AI code still cannot enter the public package.
 const allowedWebMcpExecutionModules = new Set([
   "ai-edit-attachment-names.ts",
   "ai-edit-reference.ts",
   "ai-overlay-placement.ts",
   "applied-document-diff.ts",
+  "problem-layout-patch.ts",
   "proposal-merge-basis.ts",
   "proposal-merge-metrics.ts",
   "proposal-replay.ts",
