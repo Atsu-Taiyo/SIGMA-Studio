@@ -2586,6 +2586,12 @@ u:has(.math-preview) .inline-math-node {
   initial-value: 0px;
 }
 
+@property --sigma-doc-flow-figure-natural-size {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* 登録できたときだけ 1。無ければ var() の既定の 0 で、viewBox で縮める。 */
 @property --sigma-doc-flow-figure-scaling {
   syntax: "<number>";
@@ -2605,14 +2611,22 @@ u:has(.math-preview) .inline-math-node {
 
   .sigma-doc-flow-figure > svg {
     --sigma-doc-flow-figure-inline-size: 100cqw;
+    --sigma-doc-flow-figure-natural-size: var(--sigma-doc-flow-figure-natural-width);
     /* dir="rtl" でも左端から縮める (流れのままだと右寄せになる)。 */
     float: left;
-    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
+    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) * var(--sigma-doc-flow-figure-unzoom, 1) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
     /* ホストのリセット (svg { max-width: 100%; max-height: 100% }) で詰まると、二重に縮む。 */
     max-width: none;
     max-height: none;
-    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
+    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-size) + 0 * var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
     transform-origin: 0 0;
+  }
+
+  /* 拡大した WebKit (docs/architecture.md) */
+  @supports (font: -apple-system-body) {
+    .sigma-doc-flow-figure > svg {
+      --sigma-doc-flow-figure-unzoom: calc(tan(atan2(100%, var(--sigma-doc-flow-figure-inline-size))) * var(--sigma-doc-flow-figure-scaling));
+    }
   }
 }
 
