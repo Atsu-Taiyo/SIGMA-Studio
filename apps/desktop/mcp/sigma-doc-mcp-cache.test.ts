@@ -412,17 +412,16 @@ describe("MCP document and preview caches", () => {
       expect(secondFile.revision).toBe(1);
 
       const secondTitle = "別 dataDir の同一ID教材";
-      const secondDocumentPath = path.join(
-        secondStore.getDataDir(),
-        secondFile.documentPath ?? path.join("documents", `${encodeURIComponent(secondFile.fileId)}.sigmadoc.json`),
-      );
-      await fs.writeFile(secondDocumentPath, JSON.stringify({
-        ...secondDocument,
-        metadata: { ...secondDocument.metadata, title: secondTitle },
-      }, null, 2), "utf8");
-      const libraryPath = path.join(secondStore.getDataDir(), "library.json");
-      const libraryIsNewest = new Date(Date.now() + 1_000);
-      await fs.utimes(libraryPath, libraryIsNewest, libraryIsNewest);
+      // 本文だけを直接書き換えると初回の読込で外部変更として版が進む。
+      // キャッシュの分離を検証するため、両方で同じ ID・同じ版の異なる本文を保存する。
+      const saves = await Promise.all([
+        store.saveDocument(fileId, secondDocument, { expectedRevision: 1 }),
+        secondStore.saveDocument(fileId, {
+          ...secondDocument,
+          metadata: { ...secondDocument.metadata, title: secondTitle },
+        }, { expectedRevision: 1 }),
+      ]);
+      for (const save of saves) expect(save).toMatchObject({ ok: true, revision: 2 });
 
       process.env.SIGMA_STUDIO_USER_DATA_DIR = secondUserDataDir;
       const secondServer = createSigmaDocMcpServer({ renderVisualPreviewDeps });
