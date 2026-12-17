@@ -7,6 +7,7 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { isRepeatedIdError } from "@/features/collaboration/model/repeated-references";
 import { repairIdsForSharing } from "@/features/collaboration/model/shareable-ids";
+import { APPARATUS_UNSUPPORTED, hasUnsupportedFigures } from "@/features/collaboration/model/unsupported-figures";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { isObject, stableValue, type ObjectValue, type Value } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
@@ -80,6 +81,8 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     catch { throw invalid("教材を読み込めません。local check で形式を確認してください。"); }
   })();
   if (doc) {
+    if (hasUnsupportedFigures(doc)) throw new AgentCliError(APPARATUS_UNSUPPORTED,
+      createTranslator("ja", "chrome")("collaboration.apparatusUnsupported"));
     assertNothingLost(source, doc);
     doc.metadata.title = title;
     const issues = getDocumentIssues(doc);

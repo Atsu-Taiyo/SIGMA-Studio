@@ -529,6 +529,7 @@ export const shape = {
     graph3dPlain: "3D教材",
     tablePlain: "表",
     chartPlain: "データグラフ",
+    apparatus: "実験装置",
     chemicalStructure: "化学構造式",
     generic: "図形",
     rectangle: "四角形",

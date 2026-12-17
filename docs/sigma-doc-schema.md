@@ -1006,8 +1006,19 @@ interface OverlayStorageAssetRef {
 | `graph2dShape` | 2Dグラフ |
 | `graph3dShape` | 立体 |
 | `chartShape` | データグラフ |
+| `apparatusShape` | 実験装置。`props.spec` は version 1 の `ApparatusSpec`。読み込み・表示を先行。 |
 | `chemicalStructureShape` | 化学構造式（読み取りと表示に対応。挿入は後続の変更で対応） |
 | `tableShape` | 表、増減表 |
+
+### Experiment Apparatus Shape
+
+[`ApparatusSpec`](../apps/desktop/src/features/document/model/apparatus.ts) の `width`・`height` が原寸、`props.w`・`props.h` が表示寸法です。
+`parts` の座標は原寸の左上からの CSS px、角度は中心まわり時計方向の度数、液面は下からの百分率です。
+`connections` の両端は器具の `key` と回転前の矩形内の比率 `u`・`v` で指定し、折れ点だけを原寸座標で保持します。
+器具と接続のキーは図の中で一意にし、文書の ID と分けます。版1の未知の任意項目も保存します。
+
+作成機能よりも先に読み取りと描画を配布します。共有先の同期・承認が対応するまでは共有への持ち込みを止めます。
+0.554.0 以降の未対応版は未知の図がある原本を読み取り専用で開きます。0.553.0 以前での上書きは図が消えるおそれがあります。
 
 ### Chemical Structure Shape
 

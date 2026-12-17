@@ -32,6 +32,7 @@ import { renderMathHtml } from "../math-html";
 // Electron main through ai-edit-shape-preview makes the packaged app require a browser-only
 // module at startup (and electron-builder excludes dependency examples by default).
 import { Graph2DPreview } from "../react/Graph2DPreview";
+import { ApparatusView } from "../react/ApparatusView";
 import { ChemicalStructureView } from "../react/ChemicalStructureView";
 import { MathEnvironmentValueProvider } from "../react/MathEnvironment";
 import { OverlayChartStaticView } from "../react/OverlayChartStaticView";
@@ -225,6 +226,8 @@ function createStaticReactRenderers(environment: MathRenderEnvironment): Overlay
     ),
     // No math environment: a chart draws labels as plain text, so nothing here depends on it.
     renderChartSvg: (data, spec, width, height) => renderChartSvgMemoized(data, spec, width, height),
+    renderApparatusSvg: (spec, width, height, svgId) =>
+      renderToStaticMarkup(<ApparatusView spec={spec} width={width} height={height} />, { identifierPrefix: svgId }),
     renderChemicalStructureSvg,
   };
 }

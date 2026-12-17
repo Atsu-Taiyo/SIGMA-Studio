@@ -16,6 +16,7 @@ export const chrome = {
     cancel: "キャンセル", open: "確認して開く", openExternal: "確認して外部アプリで開く",
   },
   collaboration: {
+    apparatusUnsupported: "共有サーバーがまだ実験装置図に対応していないため、操作を取り消しました。",
     agentTokens: {
       title: "エージェント用トークン",
       description: "ボットが共有教材へアクセスするためのトークンを管理します。",

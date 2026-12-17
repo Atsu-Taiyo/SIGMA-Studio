@@ -1,3 +1,4 @@
+export type * from "./apparatus";
 export type * from "./blocks";
 export type * from "./chart";
 export type * from "./chemical-structure";

@@ -12,6 +12,7 @@ import {
 } from ".";
 
 const renderers: OverlaySvgRenderers = {
+  renderApparatusSvg: () => "<svg/>",
   renderChemicalStructureSvg: () => "<svg/>",
   renderGraphHtml: (_spec, idSeed) => `<svg data-graph="${idSeed}"></svg>`,
   renderMathHtml: (tex) => `<span data-math="${tex}"></span>`,
