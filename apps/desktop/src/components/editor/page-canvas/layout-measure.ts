@@ -227,9 +227,11 @@ export function measureFlowBlocks(
   };
 
   /** ある入れ物の中を測る。フローユニットを先に測るのは下のコメントのとおり。 */
-  const measureWithin = (root: ParentNode, into: MeasuredBlockEntry[]): void => {
+  const measureWithin = (root: HTMLElement, into: MeasuredBlockEntry[]): void => {
     // Flow units first, so a block rendered both as a flow unit and (as part of a
     // clipped box fragment) deeper in the tree still reports its flow geometry.
+    // 問題の先頭と段組みでは入れ物自身も計測対象になる。
+    if (root.matches(FLOW_UNIT_SELECTOR)) measureElement(root, true, into);
     root.querySelectorAll<HTMLElement>(FLOW_UNIT_SELECTOR).forEach((el) => measureElement(el, true, into));
     root.querySelectorAll<HTMLElement>(MEASURABLE_BLOCK_SELECTOR).forEach((el) => measureElement(el, false, into));
   };
@@ -327,7 +329,7 @@ export function measureFlowBlocks(
   // `isSameBlockGeometry(x, undefined) === false` で `geometryChanged` を立てるので、
   // ここへ来た時点で「今回見た id ⊆ 前回の id」かつ件数が同じ = 同じ集合。
   if (previous && !geometryChanged && seen.size === previous.rects.size) {
-    return patchFlowMeasurement(previous, measuredBlocks);
+    return patchFlowMeasurement(previous, measuredBlocks, segments);
   }
   return composeFlowMeasurement(segments);
 }

@@ -94,10 +94,11 @@ interface NodeCacheEntry {
 export interface FlowProbeCache {
   epoch: number;
   nodes: Map<string, NodeCacheEntry>;
+  units: WeakMap<object, { element: HTMLElement; probe: ProbeUnit }>;
 }
 
 export function createFlowProbeCache(): FlowProbeCache {
-  return { epoch: 0, nodes: new Map() };
+  return { epoch: 0, nodes: new Map(), units: new WeakMap() };
 }
 
 export interface FlowProbeOptions {
@@ -112,6 +113,8 @@ export interface FlowProbeOptions {
   cache?: FlowProbeCache;
   /** フォントの差し替えなど、見た目の寸法が変わりうる合図。変われば行の計測を捨てる。 */
   cacheEpoch?: number;
+  /** 実測を持ち越したユニットだけが同じキーを保つ。 */
+  segments?: readonly { unitId: string | null }[];
 }
 
 interface Displacement {
@@ -132,6 +135,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
   if (cache && options.cacheEpoch !== undefined && cache.epoch !== options.cacheEpoch) {
     cache.epoch = options.cacheEpoch;
     cache.nodes.clear();
+    cache.units = new WeakMap();
   }
   const seenNodeIds = new Set<string>();
 
@@ -221,6 +225,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
   };
 
   const units: ProbeUnit[] = [];
+  const segments = new Map(options.segments?.map(segment => [segment.unitId, segment]));
   flow.querySelectorAll<HTMLElement>(":scope > [data-flow-unit-id]").forEach((unitElement) => {
     const id = unitElement.getAttribute("data-flow-unit-id");
     if (!id) return;
@@ -229,6 +234,18 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     const span = unitElement.getAttribute(FLOW_SPAN_ATTRIBUTE) === "full" ? "full" : "column";
     const breakBefore = unitElement.getAttribute(FLOW_BREAK_BEFORE_ATTRIBUTE) === "true";
 
+    const segment = segments.get(id);
+    const saved = segment && cache?.units.get(segment);
+    const prior = saved?.probe;
+    if (saved?.element === unitElement && prior && prior.id === id
+      && prior.span === span && prior.breakBefore === breakBefore
+      && prior.rect.top === rect.top && prior.rect.bottom === rect.bottom
+      && prior.rect.left === rect.left && prior.rect.width === rect.width) {
+      units.push(prior);
+      for (const node of prior.nodes) seenNodeIds.add(node.id);
+      for (const column of prior.columns ?? []) for (const node of column.nodes) seenNodeIds.add(node.id);
+      return;
+    }
     if (unitElement.querySelector("[data-large-paste-deferred]")) {
       units.push({ id, rect, span, breakBefore, nodes: [], attachments: [], placeholder: true });
       return;
@@ -297,7 +314,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       }
     }
 
-    units.push({
+    const probe: ProbeUnit = {
       id,
       rect,
       span,
@@ -308,7 +325,9 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       attachments,
       ...(frame ? { frame } : {}),
       ...(reservation ? { reservation } : {}),
-    });
+    };
+    units.push(probe);
+    if (segment && !unitElement.querySelector(EXTENSION_NODE_SELECTOR)) cache?.units.set(segment, { element: unitElement, probe });
   });
 
   if (cache) {
