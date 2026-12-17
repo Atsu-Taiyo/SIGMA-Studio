@@ -332,6 +332,18 @@ interface LedgerTransactionState {
   library: LocalLibraryRecord;
   changed: boolean;
   recoveryError?: Error;
+  /** トランザクションが台帳ロックを持っている間だけ true。 */
+  active: boolean;
+}
+
+/**
+ * ロックや台帳トランザクションの非同期コンテキストは、それを作った処理が終わった時点で無効になる。
+ * AsyncLocalStorage の値は、処理中に予約したタイマーや Promise の続き (保存の通知を受けた
+ * 文体学習の自動確認など) にも引き継がれる。終わった後に動くそれらが、解放済みのロックを
+ * 持っているとみなしたり、古い台帳を読み書きしたりしないよう、active を見てから使う。
+ */
+interface ScopeLiveness {
+  active: boolean;
 }
 
 /** Application-owned authority runs before any local ledger lock. Undefined means local. */
@@ -414,7 +426,7 @@ export class LocalSigmaDocStore {
   // saveDocument が同じfileIdへ二重にロックを取りに行き自己デッドロックする。同じ連鎖内
   // からの再入だけをバイパスし、別連鎖 (人間の自動保存IPC等) からの呼び出しは実行中でも
   // 必ずキューに並ばせる (呼び出し連鎖を区別しない「実行中フラグ」では相互排除が壊れる)。
-  private readonly heldLocks = new AsyncLocalStorage<Set<string>>();
+  private readonly heldLocks = new AsyncLocalStorage<ReadonlyMap<string, ScopeLiveness>>();
   // 「現在の非同期呼び出し連鎖が、台帳(library.json)のread-modify-writeトランザクションの
   // 中にいるか」を追跡する。withLedger がこれを見て、既に中にいれば (ネスト呼び出し)
   // 再ロック・再読込せず同じ in-memory library に対して fn を直接実行する (join)。
@@ -488,7 +500,7 @@ export class LocalSigmaDocStore {
     if (
       process.env.NODE_ENV !== "production" &&
       fileId !== LEDGER_MUTEX_KEY &&
-      this.ledgerTransactionStorage.getStore() !== undefined
+      this.activeLedgerTransaction() !== undefined
     ) {
       throw new Error(
         `ロック順序不変条件違反: 台帳トランザクション実行中に fileId ロック ("${fileId}") を` +
@@ -496,15 +508,22 @@ export class LocalSigmaDocStore {
       );
     }
     const held = this.heldLocks.getStore();
-    if (held?.has(fileId)) {
-      // 同じ連鎖内からの再入のみバイパス。
+    if (held?.get(fileId)?.active) {
+      // 同じ連鎖内からの、ロックを持っている間の再入のみバイパス。
       return fn();
     }
     const prior = this.fileLockQueues.get(fileId) ?? Promise.resolve();
     const run = prior.catch(() => undefined).then(() => {
-      const nextHeld = new Set(held ?? []);
-      nextHeld.add(fileId);
-      return this.heldLocks.run(nextHeld, fn);
+      const scope: ScopeLiveness = { active: true };
+      const nextHeld = new Map([...(held ?? [])].filter(([, lock]) => lock.active));
+      nextHeld.set(fileId, scope);
+      return this.heldLocks.run(nextHeld, async () => {
+        try {
+          return await fn();
+        } finally {
+          scope.active = false;
+        }
+      });
     });
     // 次の呼び出しが待つキューの末尾は「常に resolve するマーカー」にする。run 自体の
     // 失敗理由は呼び出し元に(returnしたrunを通じて)そのまま伝わる。
@@ -533,7 +552,7 @@ export class LocalSigmaDocStore {
     fn: (tx: LedgerTransaction) => Promise<T>,
     options: { skipEnsure?: boolean; initialDocument?: SigmaDocument } = {},
   ): Promise<T> {
-    const existingState = this.ledgerTransactionStorage.getStore();
+    const existingState = this.activeLedgerTransaction();
     if (existingState) {
       const tx: LedgerTransaction = {
         library: existingState.library,
@@ -573,21 +592,25 @@ export class LocalSigmaDocStore {
           : await this.ensureLibrary(options.initialDocument);
         // 他プロセスが更新途中で止まっていても、expectedRevision の判定より先に回復する。
         const recoveryError = await this.recoverPendingSaves(library);
-        const state: LedgerTransactionState = { library, changed: false, recoveryError };
-        return await this.ledgerTransactionStorage.run(state, async () => {
-          const tx: LedgerTransaction = {
-            library: state.library,
-            recoveryError: state.recoveryError,
-            markChanged: () => {
-              state.changed = true;
-            },
-          };
-          const result = await fn(tx);
-          if (state.changed) {
-            await this.writeLibrary(state.library);
-          }
-          return result;
-        });
+        const state: LedgerTransactionState = { library, changed: false, recoveryError, active: true };
+        try {
+          return await this.ledgerTransactionStorage.run(state, async () => {
+            const tx: LedgerTransaction = {
+              library: state.library,
+              recoveryError: state.recoveryError,
+              markChanged: () => {
+                state.changed = true;
+              },
+            };
+            const result = await fn(tx);
+            if (state.changed) {
+              await this.writeLibrary(state.library);
+            }
+            return result;
+          });
+        } finally {
+          state.active = false;
+        }
       } finally {
         await lock.release();
       }
@@ -611,7 +634,7 @@ export class LocalSigmaDocStore {
     fn: (library: LocalLibraryRecord) => Promise<T>,
     options: { readsBody?: boolean } = {},
   ): Promise<T> {
-    const existingState = this.ledgerTransactionStorage.getStore();
+    const existingState = this.activeLedgerTransaction();
     if (existingState) {
       return fn(existingState.library);
     }
@@ -636,6 +659,12 @@ export class LocalSigmaDocStore {
       return this.withLedger("loadDocumentWithRecovery", async (tx) => fn(tx.library));
     }
     return result;
+  }
+
+  /** 台帳ロックを持って進行中のトランザクション。終わったトランザクションは返さない。 */
+  private activeLedgerTransaction(): LedgerTransactionState | undefined {
+    const state = this.ledgerTransactionStorage.getStore();
+    return state?.active ? state : undefined;
   }
 
   private async ledgerGeneration(): Promise<string | null> {
@@ -750,7 +779,7 @@ export class LocalSigmaDocStore {
           const expected = this.knownBodyDigest(file);
           if (!expected) this.openedLegacyBodies.set(fileId, { revision: file.revision, digest });
           if (expected && expected !== digest) {
-            if (!this.ledgerTransactionStorage.getStore()) {
+            if (!this.activeLedgerTransaction()) {
               return this.withLedger("loadExternalDocument", tx => readLocal(tx.library));
             }
             const external = await this.publishExternalRevision(library, file, raw, digest);
