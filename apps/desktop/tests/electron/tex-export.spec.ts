@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { exportFile } from "./export-file";
+import { titrationShapes } from "../helpers/apparatus";
 import { chargedStructures } from "../helpers/charged-structures";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { methanol } from "../helpers/chemistry";
@@ -122,7 +123,7 @@ test("exports editable Japanese and math at the settled locations on both B4 pag
   const material = structuredClone(twoPageMaterial);
   material.pageLayout!.overlay!.overlaySnapshot!.shapes.push({
     ...methanol, anchor: { type: "block", blockId: "first", dx: 180, dy: 90 },
-  }, ...chargedStructures("first"));
+  }, ...chargedStructures("first"), ...titrationShapes("first", 540, 210));
   const { app, page, fileId, close } = await openMaterial(material, "formula");
   try {
     const output = testInfo.outputPath("lesson.zip");
@@ -153,15 +154,17 @@ test("exports editable Japanese and math at the settled locations on both B4 pag
     expect(labels).toContain("H3COH");
     expect(labels).toContain("NHHHH+");
     expect(labels).toContain("OH−");
-    // The ions are below the body text. Compare the pixels too, including non-text electron dots.
-    const ionPixels = async (bytes: Uint8Array) => {
+    expect(labels).toContain("NaOH");
+    expect(labels).toContain("HCl");
+    // Compare the apparatus (including the hatch) and the ions below the body text.
+    const figurePixels = async (bytes: Uint8Array) => {
       const { pages } = await inspectPdf(bytes, { renderPageIndices: [0] });
       const { width, rgba } = pages[0].image!;
-      return Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength).subarray(width * 4 * 300, width * 4 * 600);
+      return Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength).subarray(width * 4 * 252, width * 4 * 720);
     };
-    const printed = await ionPixels(readFileSync(pdfOutput));
+    const printed = await figurePixels(readFileSync(pdfOutput));
     expect(printed.some(channel => channel < 128)).toBe(true);
-    expect(printed.equals(await ionPixels(await zip.file("artwork.pdf")!.async("uint8array")))).toBe(true);
+    expect(printed.equals(await figurePixels(await zip.file("artwork.pdf")!.async("uint8array")))).toBe(true);
     expect(first).not.toContain("H3COH");
     expect((await page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId))!.content).toEqual(twoPageMaterial.content);
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);

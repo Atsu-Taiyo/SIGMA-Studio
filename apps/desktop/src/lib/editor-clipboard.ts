@@ -745,6 +745,16 @@ function cloneOverlayShapeForPaste(
     }
   }
 
+  if (next.type === "arrow" || next.type === "line") {
+    for (const key of ["startConnection", "endConnection"] as const) {
+      const connection = next.props[key];
+      if (!connection) continue;
+      const target = shapeIdMap.get(connection.shapeId);
+      if (target) connection.shapeId = target;
+      else delete next.props[key];
+    }
+  }
+
   if (shape.anchor?.type === "shape") {
     const nextAnchorShapeId = shapeIdMap.get(shape.anchor.shapeId);
     if (nextAnchorShapeId) {

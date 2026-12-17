@@ -521,6 +521,8 @@ overlayは見た目のレイヤーとして `stackLayer: "background" | "foregro
 - `geo`: 矩形・楕円などの図形。角錐・角柱・球(`pyramid` / `prism` / `sphere`)は頂点と辺ごとの線種を正本に持つ立体図形で、幾何は`features/drawing/solid-geometry.ts`だけが持つ(編集画面もSVG出力もここを読む)
 - `arc`: 円弧・扇形
 - `arrow` / `line`: 矢印・折れ線・曲線・フリーハンド
+  - 矢印と開いた線（フリーハンドを除く）は、両端に任意の `startConnection` / `endConnection` を持つ。接続先の `shapeId` と回転・反転前の枠内の比率 `rx` / `ry` を保存する。グループでは描画される個々の図形に接続する。
+  - `features/drawing/connector.ts` がアンカーの配置後に端点を解決する。編集時は従来の端点座標も更新するので、接続情報を読めない版や接続先を含まない出力でも線が残る。接続先を削除した場合はその端の接続だけを外し、複製では複製に含まれる接続先だけに新しい ID を割り当てる。
 - `callout`: 吹き出し
 - `tableShape`: 座標で配置する表・増減表（セル内容は `InlineNode[]`）
 - `image`: 画像（オーバーレイの `assets` からdata URLまたはローカルasset参照を持つassetを参照）

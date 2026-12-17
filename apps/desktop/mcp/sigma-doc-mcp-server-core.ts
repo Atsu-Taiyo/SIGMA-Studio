@@ -1,7 +1,8 @@
 import { searchProblemsFromApp } from "./sigma-doc-mcp-problem-search";
 import { ProblemSearchRequestSchema } from "../electron/problem-search-client";
 import { createHash, randomUUID } from "node:crypto";
-import { resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
+import { apparatusMaterials, findApparatus } from "@/features/apparatus/catalog";
+import { anchorAbsoluteShape, resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
@@ -153,7 +154,7 @@ import { getGraphPlotBox } from "@/lib/graph2d";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import { getDocumentIssues, getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { inlineNodesToOverlayTextBlocks } from "@/lib/tiptap-adapter";
-import { createMaterialCatalogEntry, materialMatchesConcepts, materialMatchesQuery } from "@/lib/materials";
+import { cloneMaterialContentForInsert, createMaterialCatalogEntry, materialMatchesConcepts, materialMatchesQuery } from "@/lib/materials";
 
 import {
   APP_CONTEXT_TOOL_TABLE,
@@ -4818,6 +4819,72 @@ registerTool(
     return measured.value ? withSvgConversionVerification(result, measured.value) : result;
   }),
 );
+
+registerTool("search_apparatus", {
+  title: "実験器具とひな形を探す",
+  description: "器具・実験装置の名前を日本語または英語で検索します。空文字で全件。見つけた name を insert_apparatus に指定します。",
+  inputSchema: { query: z.string().default("") },
+}, async ({ query }) => withToolErrorHandling(async () => ({
+  ok: true,
+  candidates: apparatusMaterials().filter(item => materialMatchesQuery(item, query)).map(item => ({
+    name: item.name, aliases: item.usage?.aliases, tags: item.tags,
+  })),
+})));
+
+registerTool("insert_apparatus", {
+  title: "実験器具・ひな形を挿入",
+  description: "search_apparatus の name または別名で、器具や実験のひな形を通常図形のグループとして挿入します。液体も高さを変えられるグループです。",
+  inputSchema: {
+    ...DocumentTargetSchema,
+    name: z.string().trim().min(1),
+    area: ProblemAreaInputSchema.optional(),
+    x: z.number().optional().describe(OVERLAY_ABSOLUTE_X_DESCRIPTION),
+    y: z.number().optional().describe(OVERLAY_ABSOLUTE_Y_DESCRIPTION),
+    scale: z.number().positive().optional(),
+  },
+}, async args => withToolErrorHandling(async () => {
+  const item = findApparatus(args.name);
+  if (!item) throw new Error("実験器具・ひな形が見つかりません。search_apparatus の候補から名前を指定してください。");
+  return runSessionTool({
+    ...args, toolName: "insert_apparatus",
+    prepare: document => {
+      const targetId = resolveEndOfDocumentSentinel(document, args.targetId ?? args.selectedId);
+      if (!targetId) throw new Error(NO_EXPLICIT_TARGET_MESSAGE);
+      const origin = resolveAiOverlayPlacement({ document, anchorBlockId: targetId, x: args.x, y: args.y });
+      const { shapes } = cloneMaterialContentForInsert(item.content, { origin, scaleX: args.scale }).overlaySnapshot;
+      const root = shapes[0];
+      const first = shapes.find(s => s.type === "line" || s.type === "geo");
+      if (!first || root.type !== "group") throw new Error("実験器具のグループを読み込めません。");
+      return {
+        selectedId: resolveSelectedId(args),
+        toolArgsForProposal: { targetId, name: item.name, x: args.x, y: args.y, area: args.area, scale: args.scale },
+        run(session) {
+          // A group without its children is dissolved by snapshot normalization.
+          // Reserve the stack position with the first primitive and expand it to
+          // the entire group in the same proposal, like SVG conversion.
+          const seed = { ...first, id: root.id };
+          delete seed.parentId;
+          const inserted = executeSigmaDocAgentDraftTool(session, "draft_insert_overlay_shape", {
+            targetId, area: args.area, shape: seed, assets: {},
+          });
+          if (!inserted.ok) return inserted;
+          const insertion = session.operations.at(-1);
+          if (insertion?.operation !== "insertOverlayShape" || insertion.overlayShape.id !== root.id) {
+            throw new Error("実験器具の挿入先を確認できませんでした。");
+          }
+          const anchorBlockId = insertion.targetId;
+          const placed = anchorBlockId === "CANVAS" ? shapes : shapes.map(shape =>
+            anchorAbsoluteShape(shape, { document: session.draftDocument, anchorBlockId }));
+          const result = commitSigmaDocMutation(session, {
+            operation: "replaceOverlayShape", shapeId: root.id, shapes: placed,
+            summary: `${item.name}を図形グループとして挿入しました。`,
+          }, { groupId: root.id }, true);
+          return { ...result, changedIds: [...session.changedIds] };
+        },
+      };
+    },
+  }, renderVisualPreviewDeps, storeContext.store);
+}));
 
 registerTool("search_chemical_structures", {
   title: "構造式のひな形を検索",

@@ -252,6 +252,7 @@ export function buildMcpEditInvariantGuidanceSection(t: PromptTranslate): string
   return [
     section(t, "editInvariantGuidanceHead"),
     section(t, "svgImageGuidance"),
+    section(t, "apparatusGuidance"),
     section(t, "chemicalStructureGuidance"),
     section(t, "editAppContextToolGuide"),
     section(t, "editInvariantGuidanceMiddle"),

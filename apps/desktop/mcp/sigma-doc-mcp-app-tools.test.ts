@@ -102,7 +102,9 @@ describe("MCP body tools", () => {
     const appClient = await connect();
     const app = (await appClient.listTools()).tools;
     // This suite runs as a chatgpt provider, which also lists the Codex-only generated-image tools.
-    expect(app).toHaveLength(71);
+    expect(app).toHaveLength(73);
+    expect(app.find(tool => tool.name === "search_apparatus")?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(app.find(tool => tool.name === "insert_apparatus")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     for (const [name, route] of Object.entries(BODY_IMPLEMENTATION_ROUTES)) {
       expect(app.some((tool) => tool.name === name)).toBe(false);
       expect(app.some((tool) => tool.name === route.name)).toBe(true);

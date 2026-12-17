@@ -11,6 +11,7 @@ import type {
   OverlayAnchor,
   OverlayArrowhead,
   OverlayAsset,
+  OverlayConnection,
   OverlayDash,
   OverlayExtensions,
   SigmaTableCellStyle,
@@ -31,6 +32,12 @@ export function isValidOverlaySnapshot(snapshot: unknown): snapshot is OverlaySn
   return snapshot.shapes.every(isOverlayShape) &&
     Object.values(snapshot.assets).every(isOverlayAsset) &&
     (snapshot.extensions === undefined || isOverlayExtensions(snapshot.extensions));
+}
+
+export function isOverlayConnection(value: unknown): value is OverlayConnection {
+  return isRecord(value) && typeof value.shapeId === "string" && value.shapeId.length > 0 &&
+    isFiniteNumber(value.rx) && value.rx >= 0 && value.rx <= 1 &&
+    isFiniteNumber(value.ry) && value.ry >= 0 && value.ry <= 1;
 }
 
 export function isBaseOverlaySnapshot(value: unknown): value is {

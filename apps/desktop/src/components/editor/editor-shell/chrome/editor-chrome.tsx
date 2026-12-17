@@ -35,7 +35,7 @@ import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/compone
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { Button, IconButton } from "@/components/ui/Button";
 import { TabCloseButton } from "@/components/ui/TabCloseButton";
-import { FlaskConical } from "lucide-react";
+import { Beaker, FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
@@ -287,6 +287,11 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             <span>{t("appMenu.insert.graph3d")}</span>
             {renderMenuShortcut("overlay.graph3d")}
           </button>
+          <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
+            onClick={() => { setActiveMenu(null); chrome.editing.openMaterialSearch(t("insert.apparatus")); }}>
+            <Beaker size={16} />
+            <span>{t("insert.apparatus")}</span>
+          </Button>
           {chrome.shared.openChemicalStructure && (
             <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
               onClick={() => { setActiveMenu(null); chrome.shared.openChemicalStructure?.(); }}>

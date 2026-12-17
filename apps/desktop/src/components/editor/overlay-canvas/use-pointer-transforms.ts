@@ -3,6 +3,11 @@ import {
   upsertShape
 } from "@/features/document";
 import {
+  connectorEndpoint,
+  dragConnectorEndpoint,
+  findConnectionGuide,
+  isConnector,
+  type DrawingPoint,
   getShapeBounds,
   getShapeRotation,
   getShapesSelectionBounds,
@@ -13,6 +18,7 @@ import {
   resizeRotatedShapeToVisualBounds,
   resizeShapesToVisualBounds,
   resolveResizePointer,
+  shapePointTransform,
   snapBoundsToGeometry,
   snapMovedPointsToGeometry,
   snapPointToGeometry,
@@ -32,6 +38,7 @@ import {
 import { snapPointAround } from "./angle";
 import {
   getIdsWithDescendants,
+  getRenderableShapes,
   normalizeOverlayGroups
 } from "./grouping";
 import { getImageCoverCrop, panImageCrop, resizeImageCropFrame } from "./image-crop";
@@ -184,11 +191,38 @@ export function useOverlayPointerTransforms({
     });
   }, [anchorMeasurementsRef, clearSnapGuides, createSnapGeometry, getOverlaySnapThreshold, resizePaddingRef, setShapes, setSnapGuides, shapesRef, snapDisabledRef]);
 
+  const snapConnectorPoint = useCallback((point: OverlayPoint, exclude?: string): DrawingPoint => {
+    if (snapDisabledRef.current) {
+      clearSnapGuides();
+      return point;
+    }
+    const threshold = getOverlaySnapThreshold();
+    const guide = findConnectionGuide(getRenderableShapes(shapesRef.current), point, threshold);
+    if (guide) {
+      setSnapGuides([guide]);
+      return guide.active ?? point;
+    }
+    const snap = snapPointToGeometry(point, createSnapGeometry(exclude ? [exclude] : []), { threshold });
+    setSnapGuides(snap.guides);
+    return snap.point;
+  }, [clearSnapGuides, createSnapGeometry, getOverlaySnapThreshold, setSnapGuides, shapesRef, snapDisabledRef]);
+
   const applyPointInteractionAtPoint = useCallback((
     interaction: Extract<OverlayInteractionMode, { id: "overlay.point" }>,
     point: OverlayPoint,
     modifiers: Pick<KeyboardEvent | ReactPointerEvent<HTMLDivElement>, "shiftKey">,
   ) => {
+    const endpoint = connectorEndpoint(interaction.shape, interaction.handle);
+    if (endpoint && isConnector(interaction.shape)) {
+      const shape = interaction.shape;
+      const points = shape.type === "arrow" ? [shape.props.start, shape.props.end] : shape.props.points;
+      const reference = points[endpoint === "start" ? 1 : points.length - 2];
+      const constrained = modifiers.shiftKey
+        ? snapPointAround(shapePointTransform(shape)({ x: shape.x + reference.x, y: shape.y + reference.y }), point)
+        : point;
+      replaceShape(dragConnectorEndpoint(shape, endpoint, snapConnectorPoint(constrained, shape.id)));
+      return;
+    }
     const constrainedShape = updateShapePoint(
       interaction.shape,
       interaction.handle,
@@ -237,7 +271,7 @@ export function useOverlayPointerTransforms({
       )
       : constrainedShape;
     replaceShape(nextShape);
-  }, [clearSnapGuides, createSnapGeometry, getOverlaySnapThreshold, lastCalloutCornerRadiusRef, replaceShape, setSnapGuides, shapesRef, snapDisabledRef]);
+  }, [clearSnapGuides, createSnapGeometry, getOverlaySnapThreshold, lastCalloutCornerRadiusRef, replaceShape, setSnapGuides, shapesRef, snapConnectorPoint, snapDisabledRef]);
 
   const applyImageCropInteractionAtPoint = useCallback((
     interaction: Extract<OverlayInteractionMode, { id: "overlay.imageCropResize" | "overlay.imageCropPan" }>,
@@ -334,13 +368,8 @@ export function useOverlayPointerTransforms({
       return constrainedPoint;
     }
 
-    const snap = snapPointToGeometry(constrainedPoint, createSnapGeometry(), {
-      threshold: getOverlaySnapThreshold(),
-      disabled: snapDisabledRef.current,
-    });
-    setSnapGuides(snap.guides);
-    return snap.point;
-  }, [clearSnapGuides, createSnapGeometry, getOverlaySnapThreshold, setSnapGuides, snapDisabledRef]);
+    return snapConnectorPoint(constrainedPoint);
+  }, [clearSnapGuides, snapConnectorPoint]);
 
   const getSnappedInsertDragPoint = useCallback((
     tool: InsertTool,

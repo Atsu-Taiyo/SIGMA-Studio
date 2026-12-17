@@ -350,11 +350,16 @@ function distanceToSegment(
   start: OverlayPoint,
   end: OverlayPoint,
 ): number {
+  const closest = closestPointOnSegment(point, start, end);
+  return Math.hypot(point.x - closest.x, point.y - closest.y);
+}
+
+export function closestPointOnSegment(point: OverlayPoint, start: OverlayPoint, end: OverlayPoint): OverlayPoint {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const lengthSquared = dx * dx + dy * dy;
   if (lengthSquared === 0) {
-    return Math.hypot(point.x - start.x, point.y - start.y);
+    return start;
   }
 
   const t = Math.max(
@@ -364,8 +369,5 @@ function distanceToSegment(
       ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared,
     ),
   );
-  return Math.hypot(
-    point.x - (start.x + t * dx),
-    point.y - (start.y + t * dy),
-  );
+  return { x: start.x + t * dx, y: start.y + t * dy };
 }

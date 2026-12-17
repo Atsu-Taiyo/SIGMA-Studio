@@ -67,6 +67,7 @@ import {
 import {
   boundsIntersect,
   createOverlaySnapGeometry,
+  resolveConnectorEndpoints,
   getShapeSelectionBounds,
   hitTestShape,
   isOverlayRichTextShape,
@@ -1647,11 +1648,15 @@ export default function OverlayCanvasEditorClient({
     selectedIdsRef,
     editPolicyLockedShapeIdsRef
   });
+  const displayShapes = useMemo(
+    () => movingShapeIds && dragOffset ? resolveConnectorEndpoints(shapes, movingShapeIds, dragOffset) : shapes,
+    [dragOffset, movingShapeIds, shapes],
+  );
   const { backgroundVisibleShapes, chartSourceTables, foregroundVisibleShapes, selectedIdSet } = useOverlayVisibleShapes({
     separateBackground: !!backgroundLayerElement,
     selectedIds,
     preview,
-    shapes,
+    shapes: displayShapes,
     visibleOriginPickPreview,
     movingShapeIds,
     editingShapeId,
@@ -1832,6 +1837,7 @@ export default function OverlayCanvasEditorClient({
       onPointerCancel={handlePointerCancel}
       onPointerLeave={() => {
         setHoverSolidEdge(null);
+        if (mode.id === "overlay.select") clearSnapGuides();
         if (originPickShapeId) {
           setOriginPickPreview(null);
         }
@@ -2029,8 +2035,9 @@ export default function OverlayCanvasEditorClient({
           </OverlayPageShift>
         )}
 
-        {snapGuides.length > 0 && (
-          <OverlayPageShift arrangement={activePageArrangement} y={selectionDisplayPageY}>
+        {snapGuides.length > 0 && (mode.id !== "overlay.select" || mode.tool.kind === "insert") && (
+          <OverlayPageShift arrangement={activePageArrangement} y={snapGuides[0].type === "connection"
+            ? snapGuides[0].paths[0][0].y : selectionDisplayPageY}>
             <SnapGuides guides={snapGuides} />
           </OverlayPageShift>
         )}
@@ -2097,12 +2104,24 @@ export default function OverlayCanvasEditorClient({
 
 function SnapGuides({ guides }: { guides: OverlaySnapGuide[] }) {
   const lineGuides = guides.filter((guide): guide is Extract<OverlaySnapGuide, { type: "line" }> => guide.type === "line");
-  if (lineGuides.length === 0) {
-    return null;
-  }
+  const connection = guides.find((guide) => guide.type === "connection");
+  if (lineGuides.length === 0 && !connection) return null;
 
   return (
     <svg className="overlay-snap-guides" aria-hidden="true">
+      {connection && (
+        <g className="overlay-connection-guide">
+          {connection.paths.map((path, index) => (
+            <polyline key={index} points={path.map(({ x, y }) => `${x},${y}`).join(" ")} />
+          ))}
+          {connection.points.map(({ x, y }, index) => (
+            <circle key={index} cx={x} cy={y} r={connection.radius} />
+          ))}
+          {connection.active && (
+            <circle className="active" cx={connection.active.x} cy={connection.active.y} r={connection.radius} />
+          )}
+        </g>
+      )}
       {lineGuides.map((guide, index) => (
         <line
           key={`line-${guide.axis}-${guide.value}-${index}`}

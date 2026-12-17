@@ -46,7 +46,8 @@ import { isShapeAdjustmentHandle } from "./shape-adjustment";
 import {
   isArcInsertTool,
   isClickPointDrawingTool,
-  isPointSnappedClickDrawingTool
+  isPointSnappedClickDrawingTool,
+  isPointSnappedInsertDragTool
 } from "./shapes/create-shape";
 import type {
   OverlayBounds,
@@ -133,11 +134,11 @@ export function useOverlayPointerStart({
     transitionMode({
       type: "startInsertDrag",
       tool,
-      start: point,
+      start: isPointSnappedInsertDragTool(tool) ? getSnappedDrawingPoint(point) : point,
       points: tool.command === "freehand" ? [point] : undefined,
     });
     captureDragPointer(event);
-  }, [captureDragPointer, focusOverlayCanvas, lastInteractionPointRef, pagePointFromClient, setAdjustmentDragReadoutPointerPosition, setSelectedShapeIds, transitionMode]);
+  }, [captureDragPointer, focusOverlayCanvas, getSnappedDrawingPoint, lastInteractionPointRef, pagePointFromClient, setAdjustmentDragReadoutPointerPosition, setSelectedShapeIds, transitionMode]);
 
   const handleCurveInsertPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>, tool: InsertTool) => {
     event.preventDefault();
@@ -532,7 +533,11 @@ export function useOverlayPointerStart({
       if (canRemoveLinePointAt(shape.props.points, handle.index, shape.props.closed === true)) {
         updateShape({
           ...shape,
-          props: { ...shape.props, points: removeLinePointAt(shape.props.points, handle.index) },
+          props: {
+            ...shape.props,
+            points: removeLinePointAt(shape.props.points, handle.index),
+            ...(handle.index === shape.props.points.length - 1 ? { endConnection: undefined } : {}),
+          },
         });
       }
       return;
