@@ -251,7 +251,9 @@ function auditMathMarkup(html: string): MarkupAudit {
       if (/^(?:href|src|srcdoc|xlink:href|formaction|action)$/i.test(name)) {
         audit.urlBearingElements.push(`${tag}[${name}]`);
       }
-      if (!MATH_MARKUP_ALLOWED_ATTRIBUTES.has(name) && name !== RENDER_FALLBACK_ATTRIBUTE) {
+      const generatedFontMarker = name === "data-math-font" && element.getAttribute(name) === ""
+        && /(?:^|;)\s*font-family\s*:/i.test(element.getAttribute("style") ?? "");
+      if (!MATH_MARKUP_ALLOWED_ATTRIBUTES.has(name) && name !== RENDER_FALLBACK_ATTRIBUTE && !generatedFontMarker) {
         audit.disallowedAttributes.push(`${tag}[${name}]`);
       }
       if (name === "style" && isScreenCoveringStyle(element.getAttribute(name) ?? "")) {
