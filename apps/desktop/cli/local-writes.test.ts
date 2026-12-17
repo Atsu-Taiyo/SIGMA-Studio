@@ -119,6 +119,57 @@ it("updates and aligns shapes", async () => {
   await write("align_shapes", { shapeIds: [a.id, b.id], mode: "left" });
 });
 
+it("patches cell styles without erasing merged headings or math, and merges styles with explicit replacements", async () => {
+  const inserted = await write("insert_table", {
+    targetId: (await read()).content[0].id, kind: "plain",
+    cells: [[{ text: "課題提出", colSpan: 2, style: { align: "left", paddingX: 3 } }, null], [{ tex: "12" }, "なし"]],
+  });
+  const shape = inserted.pageLayout.overlay.overlaySnapshot.shapes[0];
+  const table = shape.props.table;
+  const style = { backgroundColor: "#f3f3f3", fontWeight: "bold" };
+  const patches = { shapeId: shape.id, cellPatches: [
+    { row: 0, col: 0, content: { style } },
+    { row: 1, col: 0, content: { style: { fontSize: 16 } } },
+  ] };
+  const dry = await local("call", file, "update_table", "--input", JSON.stringify({ expectedRevision: revision, ...patches }), "--dry-run");
+  const expected = structuredClone(table);
+  expected.cells[0].style = { ...expected.cells[0].style, ...style };
+  expected.cells[2].style = { fontSize: 16 };
+  expect(dry?.output).toMatchObject({ ok: true, data: { draft: { mutationOperations: [{ patch: { props: { table: expected } } }] } } });
+  const saved = await write("update_table", patches);
+  expect(saved.pageLayout.overlay.overlaySnapshot.shapes[0].props.table).toEqual(expected);
+
+  const replaced = await write("update_table", { shapeId: shape.id, cellPatches: [
+    { row: 0, col: 0, content: { text: "前期課題", style: { fontWeight: "normal" } } },
+    { row: 1, col: 0, content: { tex: "13", style: { color: "#112233" } } },
+  ] });
+  const cells = replaced.pageLayout.overlay.overlaySnapshot.shapes[0].props.table.cells;
+  expect(cells[0]).toMatchObject({
+    id: table.cells[0].id, colSpan: 2, style: { ...expected.cells[0].style, fontWeight: "normal" },
+    content: [{ children: [{ text: "前期課題" }] }],
+  });
+  expect(cells[2]).toMatchObject({ style: { fontSize: 16, color: "#112233" }, content: [{ children: [{ tex: "13" }] }] });
+  const cleared = await write("update_table", { shapeId: shape.id, cellPatches: [
+    { row: 0, col: 0, content: null }, { row: 1, col: 0, content: "" },
+  ] });
+  const after = cleared.pageLayout.overlay.overlaySnapshot.shapes[0].props.table.cells;
+  expect(after[0].content[0].children).toEqual([]);
+  expect(after[2].content[0].children).toEqual([{ type: "text", text: "" }]);
+  expect(after[0].style).toEqual(cells[0].style);
+});
+
+it("does not treat an empty cell object as a request to clear the text", async () => {
+  const inserted = await write("insert_table", { targetId: (await read()).content[0].id, cells: [["課題提出"]] });
+  const shapeId = inserted.pageLayout.overlay.overlaySnapshot.shapes[0].id;
+  const before = await readFile(file);
+  for (const content of [{}, { style: {} }, { colSpan: 1 }]) {
+    const input = JSON.stringify({ expectedRevision: revision, shapeId, cellPatches: [{ row: 0, col: 0, content }] });
+    expect((await local("call", file, "update_table", "--input", input, "--yes"))?.output)
+      .toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
+    expect(await readFile(file)).toEqual(before);
+  }
+});
+
 it("updates a table and graph", async () => {
   const targetId = (await read()).content[0].id;
   const table = await write("insert_table", { targetId, kind: "plain", cells: [["a", "b"], ["1", "2"]] });

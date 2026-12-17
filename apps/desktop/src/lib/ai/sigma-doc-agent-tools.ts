@@ -1827,7 +1827,7 @@ export interface AiTableCellPatch {
 
 /**
  * Applies `cellPatches` (update_table, core.ts) to an EXISTING table spec by replacing only the
- * targeted cells' `content` — columns/rows/grid/defaultCellStyle and every other cell are left
+ * targeted cells' content and/or style — columns/rows/grid/defaultCellStyle and every other cell are left
  * byte-for-byte untouched. This is the granular alternative to a full content-mode rebuild, and
  * is what lets a single-cell AI edit preserve a user's manual column-width/row-height resize
  * with zero risk (no rebuild happens at all). Cells are matched by rowId/columnId at the given
@@ -1836,13 +1836,20 @@ export interface AiTableCellPatch {
 export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableCellPatch[], discardFormatting?: boolean): SigmaTableSpec {
   let cells = table.cells;
   for (const patch of patches) {
-    // undefined content would normalize to an empty paragraph = silent wipe. Require the caller
-    // to be explicit (the MCP schema already makes content required; this guards the exported
-    // helper / any direct caller). Clearing a cell is still possible via null / "".
-    if (patch.content === undefined) {
-      throw new Error(
-        tv("tools.applyAiTableCellPatches1", { p0: patch.row, p1: patch.col }),
-      );
+    const input = patch.content;
+    const style = isRecord(input) && isRecord(input.style) ? normalizeTableCellStyle(input.style, true) : undefined;
+    const hasStyle = style && Object.keys(style).length > 0;
+    // Only explicit content may replace the existing paragraphs. In addition to
+    // MCP's text/tex cells, WebMCP accepts the richer forms in normalizeTableCellContent.
+    const hasContent = input === null || typeof input === "string" || typeof input === "number" || (isRecord(input) && (
+      typeof input.text === "string" || typeof input.tex === "string" ||
+      Array.isArray(input.content) || Array.isArray(input.children) || Array.isArray(input.runs) ||
+      input.type === "trend" || typeof input.trend === "string" ||
+      input.type === "convexity" || typeof input.convexity === "string" || typeof input.curvature === "string"
+    ));
+    if (!hasContent && !hasStyle) {
+      const key = input === undefined ? "tools.applyAiTableCellPatches1" : "tools.tablePatchEmptyObject";
+      throw new Error(tv(key, { p0: patch.row, p1: patch.col }));
     }
     const row = table.rows[patch.row];
     const column = table.columns[patch.col];
@@ -1856,8 +1863,13 @@ export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableC
       // row/colは範囲内なのにセルが無い = 別セルのrowSpan/colSpanに覆われた位置。個別更新はできない。
       throw new Error(tv("tools.applyAiTableCellPatches3", { p0: patch.row, p1: patch.col }));
     }
-    const content = writeInPlaceOf(cells[cellIndex]!.content, createTableCellContentFromAiInput(patch.content, table.kind), discardFormatting);
-    cells = cells.map((cell, index) => (index === cellIndex ? { ...cell, content } : cell));
+    const cell = cells[cellIndex]!;
+    const updated = {
+      ...cell,
+      ...(hasContent ? { content: writeInPlaceOf(cell.content, createTableCellContentFromAiInput(input, table.kind), discardFormatting) } : {}),
+      ...(hasStyle ? { style: { ...cell.style, ...style } } : {}),
+    };
+    cells = cells.map((other, index) => index === cellIndex ? updated : other);
   }
   return { ...table, cells };
 }
