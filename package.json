@@ -22,6 +22,7 @@
     "design:prune": "node scripts/design-baseline.mjs prune-document-values && pnpm --filter @sigma-studio/desktop exec eslint . --prune-suppressions",
     "test": "pnpm --filter @sigma-studio/desktop run test",
     "test:scripts": "node --test scripts/*.test.mjs",
+    "verify:pstack": "node scripts/verify-pstack-save.mjs",
     "skills:upstream:check": "node scripts/sync-upstream-skills.mjs check",
     "skills:upstream:update": "node scripts/sync-upstream-skills.mjs update",
     "audit:private-staged": "node scripts/audit-private-conversion.mjs --staged",

@@ -7,6 +7,7 @@
 - `create-direct` 「新規教材」を押すと、直前の教材と同じ場所に空の教材を作り、作った場所をダイアログで示す。
 - `create-menu` 「新規教材」に重ねて開くメニューから、空の教材・ホワイトボード・テンプレート・作成先のワークスペースを選べる。
 - `save-auto` 題名と本文の変更は自動で保存され、状態表示が「このPCに自動保存済み」になる。
+- `reload-browser` ローカルブラウザの再読み込みで、保存済みの題名・本文・教材 ID・版が変わらない。
 - `reopen-restart` アプリを終了して起動し直すと、開いていた教材が同じ内容で開く。
 - `reopen-workspace` ワークスペース画面の一覧から教材を開ける。
 - `open-file` `.sigma` ファイルを渡して起動すると、その教材を取り込んで開き、元のファイルは変わらない。
@@ -17,12 +18,14 @@
 - 「新規教材」ボタンに重ねて (またはフォーカスして ↓)、メニューの「空の教材」や「〇〇に作成」を選ぶ (`create-menu`)。
 - ワークスペース画面 (右上の「ワークスペース」) の「新規」を押す。
 - アプリのメニュー「ファイル」→「インポート（.sigma / TeX）」で `.sigma` を選ぶ。
+- ローカルブラウザの再読み込みボタン (`reload-browser`)。
 - Finder / エクスプローラで `.sigma` を開く、または起動時に渡す (`open-file`)。
 
 ## Driving it with sigma-verify
 
 Preconditions:
 
+- **ブラウザ専用の独立した経路 (`reload-browser`)**: [pstack の検証](../SKILL.md) の手順で静的ビルドを作り、`pnpm run verify:pstack` を実行する。表示「ローカルに自動保存済み」、再読み込み前後の本文・保存済みの版・題名だけを誤って本文と判定しないことを `proof.json` で見る。以降の手動手順は Electron 用。
 - `sv launch --run create --fresh` のあと `sv doctor --run create` が `HEALTHY`。
 - 画面には「無題の教材」が1つ開いている。題名が「検証 二次関数の演習」の教材は無い。
 - 以下のコマンドは `export SIGMA_VERIFY_RUN=create` のうえで実行する。

@@ -119,9 +119,24 @@ const STARTING_APP = `const fs = require("node:fs");
 const path = require("node:path");
 const dialog = { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }) };
 class BrowserWindow { static getAllWindows() { return []; } }
-const located = { first: () => located, waitFor: async () => {}, count: async () => 0 };
-const page = { on() {}, waitForFunction: async () => {}, locator: () => located, getByTestId: () => located, url: () => "file:///app/out/index.html" };
-module.exports = { _electron: { launch: async ({ env }) => {
+// The title outside the editor is visible. An absent target must not match it.
+const nodes = { ".editor": "body only", ".title": "title only" };
+const located = (text) => ({
+  first() { return this; }, nth(i) { return i === 0 ? this : located(); },
+  waitFor: async () => {}, count: async () => Number(text !== undefined), text,
+});
+const page = {
+  on() {}, waitForFunction: async () => {}, url: () => "file:///app/out/index.html",
+  locator: (selector) => located(nodes[selector]), getByTestId: () => located(),
+  getByText: (match) => located(Object.values(nodes).find((s) => match instanceof RegExp ? match.test(s) : s.includes(match))),
+};
+const expect = (target) => ({
+  toContainText(text) { if (!target.text?.includes(text)) throw new Error("content mismatch"); },
+  toBeVisible() { if (target.text === undefined) throw new Error("not visible"); },
+  toBeHidden() { if (target.text !== undefined) throw new Error("not hidden"); },
+  async toHaveCount(count) { if (await target.count() !== count) throw new Error("wrong count"); },
+});
+module.exports = { expect, _electron: { launch: async ({ env }) => {
   const data = path.join(env.SIGMA_STUDIO_USER_DATA_DIR, "data");
   fs.mkdirSync(data, { recursive: true });
   fs.writeFileSync(path.join(data, "workspace.json"), "written by the app\\n");
@@ -136,6 +151,45 @@ module.exports = { _electron: { launch: async ({ env }) => {
   };
 } } };
 `;
+
+test("assert checks text inside its locator, never a title elsewhere or an empty set of checks", async (t) => {
+  const fixture = checkout(t);
+  fixture.startingDesktopApp();
+  try {
+    const launch = fixture.cli(["launch", "--run", "mine"]);
+    assert.equal(launch.code, 0, launch.output);
+    for (const [args, expected] of [
+      [["--selector", ".editor", "--nth", "0", "--text", "body only"], "pass"],
+      [["--selector", ".editor", "--nth", "0", "--text", "title only"], "content mismatch"],
+      [["--selector", ".missing", "--text", "body only"], "content mismatch"],
+      [["--selector", ".missing"], "assert needs"],
+      [["--selector", ".editor", "--text", ""], "assert needs"],
+      [["--selector", ".editor", "--testid", "elsewhere", "--text", "body only"], "assert needs"],
+      [["--selector", ".editor", "--visible", "--hidden"], "assert needs"],
+      [["--selector", ".editor", "--count", ""], "assert needs"],
+      [["--selector", ".editor", "--attr", "malformed"], "assert needs"],
+      [["--seletor", ".editor", "--text", "title only"], "assert needs"],
+      [["--selector", ".editor", "--selector", ".title", "--text", "title only"], "assert needs"],
+      [["--name", ".editor", "--text", "title only"], "assert needs"],
+      [["--within", " ", "--text", "title only"], "assert needs"],
+      [[".editor", "--text", "title only"], "assert needs"],
+      [["--selector", ".missing", "--count", "0", "--json", "--timeout", "200"], "pass"],
+      [["--text", "/^title/", "--visible"], "pass"],
+      [["--text", "absent", "--hidden"], "pass"],
+      [["--text", "absent", "--count", "0"], "pass"],
+      [["--text", "body only"], "pass"],
+      [["--text", "absent"], "not visible"],
+    ]) {
+      await t.test(JSON.stringify(args), () => {
+        const result = fixture.cli(["assert", "--run", "mine", ...args]);
+        assert.equal(result.code, expected === "pass" ? 0 : 1, result.output);
+        assert.ok(result.output.includes(expected), result.output);
+      });
+    }
+  } finally {
+    fixture.cli(["stop", "--run", "mine"]);
+  }
+});
 
 function dummy(file) {
   mkdirSync(path.dirname(file), { recursive: true });
