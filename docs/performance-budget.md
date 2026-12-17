@@ -20,6 +20,19 @@ pnpm run perf:probe --report-only   # 予算 assert を外して数値だけ見�
   `summary.md` の先頭に **予算 assert の有効/無効と計測したビルドの revision** が入る。
 - 予算違反があると **exit 1**。`SIGMA_PERF_REPORT_ONLY=1`（または `--report-only`）でだけ外れる。
 
+## 問題集の規模別計測
+
+リポジトリ直下で `pnpm --filter @sigma-studio/desktop run perf:probe --scale` を実行する。
+予算付き検査とは別に、18・90・360 問の教材を Electron の非表示ウィンドウと
+Playwright WebKit で順に開く。両方で同じ本番 renderer とテスト用の保存 bridge を使う。
+結果は `perf-reports/<timestamp>/<engine>-<size>.json` に残す。
+
+- 開く時間はナビゲーション開始から先頭の問題文にスクリプトでキャレットを置けるまで。アプリの起動は含まない。
+- 先頭側 3% と末尾側 97% で各 5 文字を挿入する。各回の次のフレームと 3 フレーム目までの時間（ms）、
+  3 フレーム目までの本文描画・数式マウント・全体計測・部分計測の回数を記録する。IME と最終収束は対象外。
+- メモリは起動プロセスの子孫にある描画プロセスの最大 RSS（KiB）。特定できない場合は null。
+- このモードは報告専用。通常の予算検査は別に実行する。
+
 ## 予算（2026-08 時点）
 
 **計測されるフィクスチャは 4 つ**: `body-150` / `body-600` / `body`（本文型のサイズ違い）と
