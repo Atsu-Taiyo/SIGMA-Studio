@@ -23,6 +23,7 @@ import {
   searchFiles,
   type FileTreeRow,
 } from "../model/files-tree-model";
+import { FileTreeList } from "./FileTreeList";
 import styles from "./FilesPanel.module.css";
 
 export interface FilesPanelProps {
@@ -262,8 +263,13 @@ export function FilesPanel({ documents, activeFileId, openFileIds, onOpenFile, o
         <div className={styles.state}>{searching ? t("rightDock.files.noResults") : t("rightDock.files.empty")}</div>
       )}
       {data && rows.length > 0 && (
-        <ul className={styles.list} role="tree" aria-label={t("rightDock.files.list")} onKeyDown={onListKeyDown}>
-          {rows.map(({ node, depth }) => {
+        <FileTreeList
+          key={JSON.stringify([data.workspaceId, query.trim()])}
+          rows={rows}
+          label={t("rightDock.files.list")}
+          onKeyDown={onListKeyDown}
+        >
+          {({ node, depth, siblingPosition, siblingCount }, index) => {
             const style = { "--depth": depth } as React.CSSProperties;
             if (node.kind === "folder") {
               const open = expanded.has(node.id);
@@ -272,6 +278,9 @@ export function FilesPanel({ documents, activeFileId, openFileIds, onOpenFile, o
                   <button
                     type="button"
                     role="treeitem"
+                    aria-level={depth + 1}
+                    aria-posinset={siblingPosition ?? index + 1}
+                    aria-setsize={siblingCount ?? rows.length}
                     aria-expanded={open}
                     aria-selected={false}
                     aria-label={open ? t("rightDock.files.collapseFolder", { name: node.name }) : t("rightDock.files.expandFolder", { name: node.name })}
@@ -295,6 +304,9 @@ export function FilesPanel({ documents, activeFileId, openFileIds, onOpenFile, o
                 <button
                   type="button"
                   role="treeitem"
+                  aria-level={depth + 1}
+                  aria-posinset={siblingPosition ?? index + 1}
+                  aria-setsize={siblingCount ?? rows.length}
                   aria-selected={isActive}
                   aria-current={isActive ? "true" : undefined}
                   aria-label={t("rightDock.files.open", { title: node.title })}
@@ -313,8 +325,8 @@ export function FilesPanel({ documents, activeFileId, openFileIds, onOpenFile, o
                 </button>
               </li>
             );
-          })}
-        </ul>
+          }}
+        </FileTreeList>
       )}
     </div>
   );

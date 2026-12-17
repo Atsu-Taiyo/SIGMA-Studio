@@ -22,6 +22,9 @@ export type FileTreeNode =
 export interface FileTreeRow {
   node: FileTreeNode;
   depth: number;
+  /** フォルダ内の位置。検索の結果は全件が同じ階層なので、一覧の位置をそのまま使う。 */
+  siblingPosition?: number;
+  siblingCount?: number;
 }
 
 // 「教材2」が「教材10」より前に来る日本語・数字混在の並び (ワークスペース一覧と同じ規則)。
@@ -87,11 +90,12 @@ function countFiles(nodes: readonly FileTreeNode[]): number {
 
 /** 展開中のフォルダの中身だけを、深さ付きで一列に並べる。 */
 export function flattenVisibleRows(nodes: readonly FileTreeNode[], expanded: ReadonlySet<string>, depth = 0): FileTreeRow[] {
-  return nodes.flatMap((node): FileTreeRow[] => (
-    node.kind === "folder" && expanded.has(node.id)
-      ? [{ node, depth }, ...flattenVisibleRows(node.children, expanded, depth + 1)]
-      : [{ node, depth }]
-  ));
+  return nodes.flatMap((node, index): FileTreeRow[] => {
+    const row = { node, depth, siblingPosition: index + 1, siblingCount: nodes.length };
+    return node.kind === "folder" && expanded.has(node.id)
+      ? [row, ...flattenVisibleRows(node.children, expanded, depth + 1)]
+      : [row];
+  });
 }
 
 /** 名前に検索語(空白区切り、すべて含む)が入る教材だけを、フォルダの階層なしで並べる。 */
