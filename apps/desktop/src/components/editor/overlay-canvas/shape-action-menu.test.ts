@@ -8,6 +8,7 @@ import {
   type ShapeMenuInput,
   type ShapeMenuItemId,
 } from "./shape-action-menu";
+import { methanol } from "../../../../tests/helpers/chemistry";
 import type { OverlayShape } from "./types";
 
 const rect = {
@@ -75,6 +76,7 @@ describe("buildShapeActionMenu: what each kind of selection offers", () => {
       "graphSettings", "graphCrop", "graphOriginPick", "graphFillPick (灰)", "—", ...COMMON_TAIL,
     ]],
     ["a 3D figure", [graph3d], {}, ["graph3dSettings", "—", ...COMMON_TAIL]],
+    ["a chemical structure", [methanol], {}, ["editChemistry", "—", ...COMMON_TAIL]],
     ["a table", [table], {}, ["chartFromTable", "—", ...COMMON_TAIL]],
     ["a chart made from a table", [chart], {}, ["chartSettings", "—", ...COMMON_TAIL]],
     ["a group", [group], {}, ["ungroup", "—", ...COMMON_TAIL]],
@@ -111,7 +113,7 @@ describe("buildShapeActionMenu: what is greyed out", () => {
   });
 
   it("lets a read-only viewer only save as material and export PDF", () => {
-    for (const shapes of [[rect], [image], [graph("cartesian")], [rect, rect2, rect3]]) {
+    for (const shapes of [[rect], [image], [methanol], [graph("cartesian")], [rect, rect2, rect3]]) {
       expect(enabled({ ...base, shapes, writable: false })).toEqual(["saveAsMaterial", "exportPdf"]);
     }
     expect(enabled({ ...base, shapes: [rect], writable: false, locked: true })).toEqual(["saveAsMaterial", "exportPdf"]);
@@ -146,6 +148,7 @@ describe("shapeMenuItemAction", () => {
       ["svgConvert", { type: "svgConvert" }],
       ["exportPdf", { type: "exportPdf" }],
       ["placement", { type: "placement" }],
+      ["editChemistry", { type: "editChemistry" }],
     ];
     for (const [id, action] of actions) {
       expect(shapeMenuItemAction(id)).toEqual(action);

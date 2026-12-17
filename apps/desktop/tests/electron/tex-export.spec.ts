@@ -3,8 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { _electron as electron, expect, test } from "@playwright/test";
+import { exportFile } from "./export-file";
 import { chargedStructures } from "../helpers/charged-structures";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { methanol } from "../helpers/chemistry";
@@ -98,22 +98,6 @@ async function openMaterial(material: SigmaDocument, readyId: string, options: {
   };
   return { app, page, profile, fileId, close };
 }
-
-/** File > Export > TeX (or PDF), then save through a stand-in save dialog that answers `output`. */
-async function exportFile(app: ElectronApplication, page: Page, format: "TeX" | "PDF", output: string) {
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: `${format}を書き出し` }).click();
-  await waitForPagedSurfaceSettled(page);
-  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-  const preview = page.getByRole("dialog", { name: `${format}プレビュー` });
-  await preview.getByRole("button", { name: format === "TeX" ? "TeXを保存（ZIP）" : "PDF保存", exact: true }).click();
-  const saved = page.getByRole("dialog", { name: `${format}を保存しました` });
-  await expect(saved).toBeVisible({ timeout: 60_000 });
-  await saved.getByRole("button", { name: "閉じる" }).click();
-  await preview.getByRole("button", { name: "閉じる" }).click();
-}
-
 async function extract(zip: JSZip, directory: string) {
   for (const entry of Object.values(zip.files)) {
     if (entry.dir) continue;

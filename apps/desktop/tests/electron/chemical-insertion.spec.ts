@@ -3,7 +3,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import JSZip from "jszip";
 import { chemicalTemplates } from "@/features/chemistry/catalog";
+import { checkMolecule } from "@/features/chemistry/check-molecule";
+import { hydride } from "@/features/chemistry/structures";
+import { isValidOverlaySnapshot, type SigmaDocument } from "@/features/document";
+import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { exportFile } from "./export-file";
 import { chemistryParityMaterial } from "./pdf-parity-fixtures";
 import { openForParity } from "./pdf-parity-session";
 import { captureEditorPages, chemistryComparison, comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, PAGE_PARITY_THRESHOLDS, waitForEditorSettled } from "./pdf-parity-metrics";
@@ -118,6 +124,122 @@ test("chemistry picker insertion and whole-diagram editing", async ({}, info) =>
   }
 });
 
+test("build phenol and ammonium on screen and preserve the edited diagrams in Sigma, PDF and TeX", async ({}, info) => {
+  test.setTimeout(180_000);
+  const doc = chemistryParityMaterial();
+  doc.metadata.title = "構造式の編集";
+  doc.content = [{ type: "paragraph", id: "intro", children: [{ type: "text", text: "構造式と電子式" }] }];
+  const ammonia = hydride("N", 3);
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+    type: "chemicalStructureShape", id: "ammonia", x: 100, y: 140, props: { w: 210, h: 160, spec: ammonia },
+  }] } };
+  const { app, page, close } = await openForParity(doc, "intro");
+  try {
+    const shot = async (name: string) => {
+      await page.mouse.move(5, 5);
+      await page.screenshot({ path: info.outputPath(`chemistry-${name}.png`), animations: "disabled" });
+    };
+    await page.getByRole("button", { name: "挿入", exact: true }).click();
+    await page.getByRole("menuitem", { name: "構造式", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "化学構造式を挿入" });
+    await picker.getByRole("searchbox").fill("ベンゼン");
+    await picker.getByRole("button", { name: "ベンゼン", exact: true }).click();
+    const shapes = page.locator(".overlay-shape-chemicalStructureShape");
+    await expect(shapes).toHaveCount(2);
+    const ring = shapes.filter({ hasNotText: "N" });
+    const editor = page.getByRole("dialog", { name: "構造式を編集" });
+    const button = (name: string) => editor.getByRole("button", { name, exact: true });
+    const diagram = editor.locator(".chemical-structure-svg");
+    const field = editor.getByRole("textbox", { name: "元素・原子団" });
+    await ring.dblclick();
+    await button("頂点 1").click();
+    await expect(field).toBeFocused();
+    // A vertical SVG line has a zero-width bounding box. Check the endpoint and the painted guide.
+    const guide = editor.locator("line[stroke-dasharray]");
+    await expect(editor.locator("line[stroke-dasharray] + circle")).toBeVisible();
+    expect(await guide.evaluate(line => Number(line.getAttribute("y2")) - Number(line.getAttribute("y1")))).toBeLessThan(0);
+    await page.keyboard.type("OH");
+    await shot("01-direction");
+    await page.keyboard.press("Enter");
+    await expect(diagram).toHaveText("OH");
+    await expect(diagram.locator("line")).toHaveCount(10);
+    await shot("02-phenol");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(diagram).toHaveText("");
+    await button("頂点 1").click();
+    await button("OH").click();
+    await expect(diagram).toHaveText("OH");
+    // Select and cycle the new bond. Undo the deletion and the order change separately.
+    await button("結合 7（1 本）").click();
+    await expect(button("結合 7（2 本）")).toBeVisible();
+    await page.keyboard.press("Delete");
+    await expect(diagram.locator("line")).toHaveCount(9);
+    await button("元に戻す").click();
+    await expect(diagram.locator("line")).toHaveCount(11);
+    await button("元に戻す").click();
+    await button("適用").click();
+    await expect(ring.locator(".chemical-structure-svg")).toHaveText("OH");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(ring.locator(".chemical-structure-svg")).toHaveText("");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(ring.locator(".chemical-structure-svg")).toHaveText("OH");
+
+    const nitrogen = shapes.filter({ hasText: "N" });
+    await grabShapeFromBody(page, nitrogen);
+    await nitrogen.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "構造式を編集" }).click();
+    await button("原子 1 N").click();
+    await page.keyboard.type("H");
+    await page.keyboard.press("Enter");
+    await expect(diagram).toHaveText("NHHHH");
+    await button("原子 1 N").click();
+    await button("括弧の外の電荷を増やす").click();
+    await expect(diagram).toHaveText("NHHHH+");
+    await shot("03-ammonium");
+    await button("括弧の外の電荷を増やす").click();
+    await expect(diagram).toHaveText("NHHHH2+");
+    await button("括弧の外の電荷を減らす").click();
+    await button("適用").click();
+    await expect(nitrogen.locator(".chemical-structure-svg")).toHaveText("NHHHH+");
+    await shot("04-applied");
+
+    const file = info.outputPath("chemistry-edited.sigma");
+    await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, file);
+    await page.getByRole("button", { name: "ファイル", exact: true }).click();
+    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
+    await page.getByRole("menuitem", { name: "sigmaファイルをエクスポート", exact: true }).click();
+    await expect(page.getByText(/^保存しました: /)).toBeVisible();
+    const saved = JSON.parse(readFileSync(file, "utf8")) as SigmaDocument;
+    expect(isValidOverlaySnapshot(saved.pageLayout?.overlay?.overlaySnapshot)).toBe(true);
+    const edited = saved.pageLayout!.overlay!.overlaySnapshot!.shapes;
+    expect(edited).toHaveLength(2);
+    for (const shape of edited) {
+      if (shape.type !== "chemicalStructureShape") throw new Error("Expected a chemical structure");
+      const ion = shape.id === "ammonia";
+      expect(checkMolecule(shape.props.spec, ion ? "NH4" : "C6H6O", ion ? 1 : 0)).toEqual([]);
+      if (ion) expect(shape.props).toMatchObject({ w: 210, h: 160, spec: { brackets: [{ kind: "ion", charge: 1 }] } });
+    }
+    const pdf = info.outputPath("chemistry-edited.pdf");
+    const tex = info.outputPath("chemistry-edited.zip");
+    await exportFile(app, page, "PDF", pdf);
+    await exportFile(app, page, "TeX", tex);
+    const project = await JSZip.loadAsync(readFileSync(tex));
+    const printed = (await inspectPdf(readFileSync(pdf))).pages[0];
+    const artwork = (await inspectPdf(await project.file("artwork.pdf")!.async("nodebuffer"))).pages[0];
+    for (const output of [printed, artwork]) {
+      const text = output.fullText.replace(/\s/gu, "");
+      expect(text).toContain("OH");
+      expect(text).toContain("NHHHH+");
+    }
+    // Only the paragraph at the top is rebuilt as editable TeX.
+    const pixels = (image: NonNullable<typeof printed.image>) =>
+      Buffer.from(image.rgba.buffer, image.rgba.byteOffset, image.rgba.byteLength).subarray(image.width * 4 * 125);
+    expect(pixels(printed.image!).equals(pixels(artwork.image!))).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
 test("a CLI-created material prints the chemical diagrams shown in the editor", async ({}, info) => {
   test.skip(process.platform !== "darwin", "CLI on macOS");
   test.setTimeout(180_000);
@@ -169,6 +291,33 @@ test("a CLI-created material prints the chemical diagrams shown in the editor", 
     writeFileSync(info.outputPath("chemistry-cli-diff.png"), diff.diffPng);
     expect(printed.fullText.replace(/\s/gu, "")).toContain("Br");
     expect(evaluatePageParity(diff, text, PAGE_PARITY_THRESHOLDS).failures).toEqual([]);
+
+    // Exercise the same editor on a CLI/MCP figure after it has crossed the file boundary.
+    const page = session.page;
+    const water = page.locator(".overlay-shape-chemicalStructureShape").filter({ hasText: /^OHH$/u });
+    const waterId = await water.getAttribute("data-overlay-shape-id");
+    await grabShapeFromBody(page, water);
+    await water.dblclick();
+    const editor = page.getByRole("dialog", { name: "構造式を編集" });
+    const part = (name: string) => editor.getByRole("button", { name, exact: true });
+    await part("原子 1 O").click();
+    const dots = editor.locator(".chemical-structure-svg circle");
+    for (const count of [6, 7, 8]) {
+      await part("上の電子点").click();
+      await expect(dots).toHaveCount(count);
+    }
+    // Remove one hydrogen and bracket the remaining OH as the hydroxide ion.
+    await part("原子 3 H").click();
+    await part("削除").click();
+    await part("原子 1 O").click();
+    await part("括弧の外の電荷を減らす").click();
+    await expect(editor.locator(".chemical-structure-svg")).toHaveText("OH−");
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: info.outputPath("chemistry-05-hydroxide.png"), animations: "disabled" });
+    await part("適用").click();
+    const hydroxide = page.locator(`.overlay-shape-chemicalStructureShape[data-overlay-shape-id="${waterId}"]`);
+    await expect(hydroxide.locator(".chemical-structure-svg")).toHaveText("OH−");
+    await expect(hydroxide.locator("circle")).toHaveCount(8);
   } finally {
     await session.close();
   }
