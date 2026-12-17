@@ -39,16 +39,27 @@ test("values hidden by \\phantom leave the flow HTML, and the formula keeps the 
   // 字の幅の違いが見えるように、式を大きく組む。
   await page.addStyleTag({ content: ".sigma-doc-flow .inline-math-node { font-size: 40px !important; }" });
 
-  const widths = await page.locator("[data-tex]").evaluateAll((formulas) => Object.fromEntries(formulas.map((formula) => [
-    formula.dataset.tex!,
-    formula.querySelector(".ML__latex, .katex")!.getBoundingClientRect().width,
-  ])));
+  const formulas = await page.locator("[data-tex]").evaluateAll((elements) => Object.fromEntries(elements.map((formula) => {
+    const drawn = formula.querySelector(".ML__latex, .katex")!;
+    // 描いた字の数 (読み上げ用の文字と MathML は数えない)。
+    const walker = document.createTreeWalker(drawn, NodeFilter.SHOW_TEXT);
+    let glyphs = 0;
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!text.parentElement!.closest(".ML__sr-only, .katex-mathml, math")) glyphs += Array.from(text.textContent!.replace(/\s/g, "")).length;
+    }
+    return [formula.dataset.tex!, { width: drawn.getBoundingClientRect().width, glyphs }];
+  })));
   const different: string[] = [];
   for (const [engine, head] of Object.entries(ENGINES)) for (const content of CONTENTS) {
-    const shown = widths[`${head}${content}`]!;
-    const hidden = widths[String.raw`${head}\phantom{${content}}`]!;
-    expect(shown, `${engine} ${content}`).toBeGreaterThan(head ? 60 : 20);
-    if (Math.abs(hidden - shown) > 0.05) different.push(`${engine} ${content}: ${hidden.toFixed(2)}px, shown ${shown.toFixed(2)}px`);
+    const shown = formulas[`${head}${content}`]!;
+    const hidden = formulas[String.raw`${head}\phantom{${content}}`]!;
+    expect(shown.width, `${engine} ${content}`).toBeGreaterThan(head ? 60 : 20);
+    // 空きは字の幅どおりの大きさで、字は 1 字ずつ送り幅が画素に丸められることがある (Linux の Chromium)。
+    // その丸めと 0.1px の誤差までは同じ幅とみなす。40px の字が 1 字でも欠ければ、これより大きくずれる。
+    const tolerance = 0.1 + 0.5 * (shown.glyphs - hidden.glyphs);
+    if (Math.abs(hidden.width - shown.width) > tolerance) {
+      different.push(`${engine} ${content}: ${hidden.width.toFixed(2)}px, shown ${shown.width.toFixed(2)}px`);
+    }
   }
   expect(different).toEqual([]);
   // 隠した式の HTML に値は無く、ページの文字としても取り出せない (見せた式には出る)。
