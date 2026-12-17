@@ -2,12 +2,14 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Locator, type Page } from "@playwright/test";
+import { closeRunningFigureFixture } from "./close-running-figure-fixture";
+import { MM_TO_PX } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
 
-async function openMaterial() {
+async function openMaterial(title = "とても長い教材名".repeat(20)) {
   test.skip(!existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")), "Build Electron first");
   test.skip(!devUrl && !existsSync(path.join(APP_ROOT, "out/index.html")), "Start a private dev server or build the renderer");
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-running-insertion-layout-"));
@@ -23,7 +25,7 @@ async function openMaterial() {
     await window.desktopAPI!.settings!.setUiLocale!("ja");
     localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
   });
-  const document = createBlankDocument("とても長い教材名".repeat(20));
+  const document = createBlankDocument(title);
   for (const kind of ["header", "footer"] as const) {
     document.pageLayout![kind] = { ...document.pageLayout![kind]!, enabled: true, heightMm: 10 };
   }
@@ -33,7 +35,7 @@ async function openMaterial() {
   await page.locator(".startup-splash").waitFor({ state: "hidden" });
   const saved = () => page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), created.file.fileId);
   return { app, page, saved, cleanup: async () => {
-    await app.close();
+    await closeRunningFigureFixture(app);
     rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
   } };
 }
@@ -164,6 +166,100 @@ test("keyboard users enter the portaled settings and return to the toggle on Esc
       await expect(toggle).toBeFocused();
       await expect(band).toHaveClass(/editing/);
     }
+  } finally {
+    await cleanup();
+  }
+});
+
+test("the position dialog measures from page edges, aligns and cancels without changing the figure", async ({}, info) => {
+  const { page, cleanup, saved } = await openMaterial("数と式の演習");
+  try {
+    const footer = page.locator(".page-running-editor-band.footer");
+    await footer.dblclick({ position: { x: 120, y: 14 } });
+    await chooseShape(page, "四角形", "rectangle");
+    const band = await box(footer);
+    await page.mouse.move(band.x + 180, band.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(band.x + 285, band.y + 25, { steps: 6 });
+    await page.mouse.up();
+    const toolbar = page.locator(".running-placement-toolbar");
+    await expect(toolbar).toContainText("フッターの図を編集中");
+    const open = toolbar.getByRole("button", { name: "位置とサイズ" });
+    await toolbar.getByRole("switch", { name: "吸着" }).click();
+    await expect(toolbar.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "位置とサイズ" });
+    const number = (name: string) => dialog.getByRole("spinbutton", { name, exact: true });
+    await dialog.getByRole("combobox", { name: "位置の基準 X" }).click();
+    await page.getByRole("option", { name: "右端から" }).click();
+    await number("X").fill("10.1");
+    await number("Y").fill("5.1");
+    await number("幅").fill("24");
+    await number("高さ").fill("8");
+    await number("高さ").press("Tab");
+    await page.screenshot({ path: info.outputPath("position.png") });
+    const apply = dialog.getByRole("button", { name: "適用" });
+    await apply.click();
+    await expect(dialog).toHaveCount(0);
+    const bounds = async () => {
+      const layout = (await saved())!.pageLayout!;
+      const region = layout.footer!;
+      const shape = region.overlay?.overlaySnapshot?.shapes[0];
+      if (!shape || shape.type !== "geo") return null;
+      return {
+        right: layout.pageSize.widthMm - layout.marginsMm.left - (shape.x + shape.props.w) / MM_TO_PX,
+        bottom: region.offsetMm + region.heightMm - (shape.y + shape.props.h) / MM_TO_PX,
+        width: shape.props.w / MM_TO_PX, height: shape.props.h / MM_TO_PX,
+      };
+    };
+    await expect.poll(bounds).toEqual({ right: expect.closeTo(10.1, 3), bottom: expect.closeTo(5.1, 3),
+      width: expect.closeTo(24, 3), height: expect.closeTo(8, 3) });
+    await page.screenshot({ path: info.outputPath("position-applied.png") });
+    await open.click();
+    await number("X").fill("-3");
+    await expect(dialog.getByRole("status")).toContainText("印刷されません");
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    await open.click();
+    await expect(number("X")).toHaveValue("175.9");
+    await dialog.getByRole("button", { name: "左右中央" }).click();
+    await expect(number("X")).toHaveValue("93");
+    await dialog.getByRole("radio", { name: "余白の内側" }).click();
+    await dialog.getByRole("button", { name: "右", exact: true }).click();
+    await apply.click();
+    const margin = (await saved())!.pageLayout!.marginsMm.right;
+    await expect.poll(async () => (await bounds())?.right).toBeCloseTo(margin, 3);
+    await toolbar.getByRole("button", { name: "本文に戻る" }).click();
+    await expect(page.locator(".page-running-direct-editor")).toHaveCount(0);
+    await page.reload();
+    await page.locator(".startup-splash").waitFor({ state: "hidden" });
+    await expect(page.locator(".page-running-region.footer .overlay-shape-geo")).toBeVisible();
+    expect((await bounds())?.right).toBeCloseTo(margin, 3);
+
+    // Place another frame, then select both using a marquee in the band.
+    await footer.dblclick({ position: { x: 120, y: 14 } });
+    await chooseShape(page, "四角形", "rectangle");
+    const area = await box(footer);
+    await page.mouse.move(area.x + 70, area.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 160, area.y + 29, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.click(area.x + 220, area.y + 15);
+    await expect(footer.locator(".page-running-direct-overlay.preview")).toBeVisible();
+    await page.keyboard.down("Control");
+    await page.mouse.move(area.x + 30, area.y + 7);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width + 4, area.y + area.height + 4, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    await expect(footer.locator("[data-overlay-shape-id].selected")).toHaveCount(2);
+    await open.click();
+    await expect(dialog.getByRole("radio", { name: "選んだ図" })).toHaveAttribute("aria-checked", "true");
+    await dialog.getByRole("button", { name: "左", exact: true }).click();
+    await apply.click();
+    await expect.poll(async () => {
+      const shapes = (await saved())!.pageLayout!.footer!.overlay?.overlaySnapshot?.shapes;
+      return shapes?.length === 2 ? shapes[0].x - shapes[1].x : null;
+    }).toBeCloseTo(0, 3);
   } finally {
     await cleanup();
   }

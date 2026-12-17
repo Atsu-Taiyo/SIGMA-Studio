@@ -45,6 +45,11 @@ function createNodeView(tex: string, id = "m1") {
   return { node, view, editor };
 }
 
+/** 根 (`view.dom`) は折り返し用の `inline-math-glue`。状態と属性はその中の外枠に出る。 */
+function frameOf(view: InlineMathNodeView): HTMLElement {
+  return view.dom.firstElementChild as HTMLElement;
+}
+
 /** 既定の描画環境。ここは DOM の形を見るテストなので前文マクロは持たせない。 */
 const TEST_MATH_ENVIRONMENT = DEFAULT_MATH_RENDER_ENVIRONMENT;
 
@@ -99,54 +104,57 @@ describe("InlineMathNodeView", () => {
     const input = view as unknown as { handleEditingInput: (tex: string, cursor: number) => void };
     input.handleEditingInput("y+1", 3);
     const canonical = mark === "bold" ? String.raw`\boldsymbol{y+1}` : String.raw`\mathit{y+1}`;
-    expect(view.dom.firstElementChild?.innerHTML).toBe(renderMathHtml(canonical, TEST_MATH_ENVIRONMENT));
+    expect(frameOf(view).firstElementChild?.innerHTML).toBe(renderMathHtml(canonical, TEST_MATH_ENVIRONMENT));
     view.destroy();
   });
   it("builds the shared static math DOM", () => {
     const { view } = createNodeView("x^2");
 
-    expect(view.dom.className).toBe("inline-math-node");
-    expect(view.dom.getAttribute("data-sigma-doc-math-inline")).toBe("");
-    expect(view.dom.getAttribute("data-id")).toBe("m1");
-    expect(view.dom.getAttribute("data-tex")).toBe("x^2");
-    expect(view.dom.getAttribute("title")).toBe("x^2");
+    expect(view.dom.className).toBe("inline-math-glue");
     expect(view.dom.contentEditable).toBe("false");
-    expect(view.dom.firstElementChild?.className).toBe("math-preview math-preview-inline");
-    expect(view.dom.firstElementChild?.innerHTML).toBe(renderMathHtml("x^2", TEST_MATH_ENVIRONMENT));
+    expect(view.dom.childElementCount).toBe(1);
+    expect(frameOf(view).className).toBe("inline-math-node");
+    expect(frameOf(view).getAttribute("data-sigma-doc-math-inline")).toBe("");
+    expect(frameOf(view).getAttribute("data-id")).toBe("m1");
+    expect(frameOf(view).getAttribute("data-tex")).toBe("x^2");
+    expect(frameOf(view).getAttribute("title")).toBe("x^2");
+    expect(frameOf(view).contentEditable).toBe("false");
+    expect(frameOf(view).firstElementChild?.className).toBe("math-preview math-preview-inline");
+    expect(frameOf(view).firstElementChild?.innerHTML).toBe(renderMathHtml("x^2", TEST_MATH_ENVIRONMENT));
   });
 
   it("does not touch the DOM when the formula did not change", () => {
     // 打鍵のたびに文書は作り直されるが、数式の中身は変わっていない。ここで DOM を書き換えると
     // 文書中の全数式が打鍵ごとに作り直される (この WI が消したかったコスト)。
     const { view } = createNodeView("x^2");
-    const body = view.dom.firstElementChild as HTMLElement;
+    const body = frameOf(view).firstElementChild as HTMLElement;
     const markup = body.innerHTML;
 
     expect(view.update(mathNode("x^2"), [])).toBe(true);
 
-    expect(view.dom.firstElementChild).toBe(body);
+    expect(frameOf(view).firstElementChild).toBe(body);
     expect(body.innerHTML).toBe(markup);
   });
 
   it("rewrites only the body when the formula changes", () => {
     const { view } = createNodeView("x^2");
-    const body = view.dom.firstElementChild as HTMLElement;
+    const body = frameOf(view).firstElementChild as HTMLElement;
 
     expect(view.update(mathNode(String.raw`\frac{1}{2}`), [])).toBe(true);
 
-    expect(view.dom.firstElementChild).toBe(body);
-    expect(view.dom.getAttribute("data-tex")).toBe(String.raw`\frac{1}{2}`);
-    expect(view.dom.getAttribute("title")).toBe(String.raw`\frac{1}{2}`);
+    expect(frameOf(view).firstElementChild).toBe(body);
+    expect(frameOf(view).getAttribute("data-tex")).toBe(String.raw`\frac{1}{2}`);
+    expect(frameOf(view).getAttribute("title")).toBe(String.raw`\frac{1}{2}`);
     expect(body.innerHTML).toBe(renderMathHtml(String.raw`\frac{1}{2}`, TEST_MATH_ENVIRONMENT));
   });
 
   it("updates the rendered formula when only its text formatting changes", () => {
     const { view } = createNodeView("x^2");
-    const body = view.dom.firstElementChild as HTMLElement;
+    const body = frameOf(view).firstElementChild as HTMLElement;
     const bold = schema.nodes.mathInline.create({ id: "m1", tex: "x^2" }, null, [schema.marks.bold.create()]);
     expect(view.update(bold, [])).toBe(true);
     expect(body.innerHTML).toBe(renderMathHtml(String.raw`\boldsymbol{x^2}`, TEST_MATH_ENVIRONMENT));
-    expect(view.dom.getAttribute("data-tex")).toBe(String.raw`\boldsymbol{x^2}`);
+    expect(frameOf(view).getAttribute("data-tex")).toBe(String.raw`\boldsymbol{x^2}`);
     view.update(mathNode("x^2"), []);
     expect(body.innerHTML).toBe(renderMathHtml("x^2", TEST_MATH_ENVIRONMENT));
   });
@@ -156,7 +164,7 @@ describe("InlineMathNodeView", () => {
 
     view.update(mathNode("x^2", "m2"), []);
 
-    expect(view.dom.getAttribute("data-id")).toBe("m2");
+    expect(frameOf(view).getAttribute("data-id")).toBe("m2");
   });
 
   it("refuses a node of another type so ProseMirror rebuilds the view", () => {
@@ -169,10 +177,10 @@ describe("InlineMathNodeView", () => {
     const { view } = createNodeView("x^2");
 
     view.selectNode();
-    expect(view.dom.classList.contains("selected")).toBe(true);
+    expect(frameOf(view).classList.contains("selected")).toBe(true);
 
     view.deselectNode();
-    expect(view.dom.classList.contains("selected")).toBe(false);
+    expect(frameOf(view).classList.contains("selected")).toBe(false);
   });
 
   it("keeps events to itself only while editing", () => {
@@ -191,7 +199,38 @@ describe("InlineMathNodeView", () => {
     view.update(mathNode("x^2"), [lockDecoration]);
     view.selectNode();
 
-    expect(view.dom.classList.contains("editing")).toBe(false);
+    expect(frameOf(view).classList.contains("editing")).toBe(false);
+  });
+
+  it("moves decoration attributes from the line-wrapping root to the math frame", async () => {
+    // ProseMirror は装飾を根 (`inline-math-glue`) に付ける。CSS と採寸は外枠に付いたものとして
+    // 読むので外枠へ写し、根は折り返し用の素の inline のまま保つ。根に AI ロックの
+    // `display: inline-block` や囲みランの padding が残ると、数式の直後でまた折り返す。
+    const { view } = createNodeView("x^2");
+    const decoration = (attrs: Record<string, string>) => ({ type: { attrs } }) as never;
+    view.selectNode();
+
+    view.update(mathNode("x^2"), [
+      decoration({ class: "text-selected" }),
+      decoration({ class: "ai-edit-lock-atom", "data-edit-guard-atom": "true", style: "padding-left: 3px" }),
+    ]);
+    expect([...frameOf(view).classList]).toEqual(["inline-math-node", "selected", "text-selected", "ai-edit-lock-atom"]);
+    expect(frameOf(view).getAttribute("data-edit-guard-atom")).toBe("true");
+    expect(frameOf(view).style.paddingLeft).toBe("3px");
+
+    // ProseMirror が根に書いた分は、次のマイクロタスクで外れる。
+    view.dom.classList.add("text-selected", "ai-edit-lock-atom");
+    view.dom.setAttribute("data-edit-guard-atom", "true");
+    view.dom.style.cssText += ";padding-left: 3px";
+    await Promise.resolve();
+    expect(view.dom.className).toBe("inline-math-glue");
+    expect(view.dom.getAttributeNames().sort()).toEqual(["class", "contenteditable"]);
+
+    view.update(mathNode("x^2"), []);
+    expect([...frameOf(view).classList]).toEqual(["inline-math-node", "selected"]);
+    expect(frameOf(view).hasAttribute("data-edit-guard-atom")).toBe(false);
+    expect(frameOf(view).style.paddingLeft).toBe("");
+    view.destroy();
   });
 
   it("stops answering edit requests once destroyed", async () => {
@@ -203,7 +242,7 @@ describe("InlineMathNodeView", () => {
       requestInlineMathEdit(editor, "m9");
       view.destroy();
       await vi.advanceTimersByTimeAsync(400);
-      expect(view.dom.classList.contains("editing")).toBe(false);
+      expect(frameOf(view).classList.contains("editing")).toBe(false);
     } finally { vi.useRealTimers(); }
   });
 
@@ -227,6 +266,14 @@ describe("InlineMathNodeView", () => {
   it("ignores DOM mutations (the body is rewritten by hand)", () => {
     const { view } = createNodeView("x^2");
 
-    expect(view.ignoreMutation()).toBe(true);
+    expect(view.ignoreMutation({ type: "childList", target: frameOf(view) } as never)).toBe(true);
+    expect(view.ignoreMutation({ type: "selection", target: frameOf(view) })).toBe(true);
+  });
+
+  it("lets ProseMirror read a selection that exactly encloses the formula", () => {
+    // 根 (`inline-math-glue`) を境にした選択は、根で包む前は段落の上の選択だった。
+    const { view } = createNodeView("x^2");
+
+    expect(view.ignoreMutation({ type: "selection", target: view.dom })).toBe(false);
   });
 });

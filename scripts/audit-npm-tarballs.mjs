@@ -36,7 +36,7 @@ export async function auditNpmTarball(file, expected, environment = process.env)
         if (failure) return;
         const name = entry.path.replace(/^package\//u, "");
         const safePath = entry.path.startsWith("package/") && !name.includes("\\") && !name.split("/").some((part) => part === ".." || part === "." || part === "");
-        const allowed = requiredFiles.includes(name) || (name.startsWith("dist/") && /\.(?:js|mjs|cjs|d\.ts|css|woff2?|ttf|eot|png|jpe?g|gif|svg)$/u.test(name));
+        const allowed = requiredFiles.includes(name) || (name.startsWith("dist/") && /\.(?:js|mjs|cjs|d\.ts|css|wasm|woff2?|ttf|eot|png|jpe?g|gif|svg)$/u.test(name));
         if (!safePath || !allowed || entry.type !== "File" || files.has(name)) {
           failure = "Unexpected package entry.";
           return;
@@ -60,6 +60,12 @@ export async function auditNpmTarball(file, expected, environment = process.env)
   }
   if (failure) throw new Error(failure);
   if (requiredFiles.some((name) => !files.get(name)?.length)) throw new Error("Required package files are missing or empty.");
+  for (const [name, content] of files) {
+    if (!/\.(?:js|mjs|cjs)$/u.test(name)) continue;
+    for (const [, , specifier] of content.toString("utf8").matchAll(/new\s+URL\(\s*(["'`])(\.{1,2}\/[^"'`]+?)\1\s*,\s*import\.meta\.url\s*\)/gu)) {
+      if (!files.has(path.posix.join(path.posix.dirname(name), specifier))) throw new Error("Package code loads a file the package does not contain.");
+    }
+  }
   let manifest;
   try { manifest = JSON.parse(files.get("package.json").toString("utf8")); } catch { throw new Error("Invalid package manifest."); }
   if (manifest.name !== expected.name || manifest.version !== expected.version || manifest.repository?.url !== repository || manifest.license !== "MIT" || manifest.private === true) {

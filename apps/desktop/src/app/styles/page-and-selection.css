@@ -268,7 +268,8 @@ code {
   height: 0;
   overflow: visible;
   pointer-events: auto;
-  transform: translate(1px, 1px);
+  /* Match the borderless .a4-page-sheet origin, including when a band becomes editable. */
+  isolation: isolate;
 }
 
 .page-content-guide {
@@ -636,7 +637,7 @@ code {
   border: 0;
   background: transparent;
   cursor: ns-resize;
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: none;
 }
 
@@ -652,7 +653,13 @@ code {
   opacity: 0.8;
 }
 
+/* Only the visible grip resizes a band. Even that point belongs to a drawing tool. */
+.page-running-editor-band:has(.overlay-canvas-editor.inserting) .page-running-edge::after {
+  display: none;
+}
+
 .page-running-edge::after {
+  pointer-events: auto;
   position: absolute;
   left: 50%;
   top: 1px;
@@ -746,6 +753,11 @@ code {
 
 /* The edit band draws the same React shapes as the page, so it must not resize their `<svg>`
    either — see the note in document-surface.css. Pointer events stay off the shapes themselves. */
+.page-running-editor-band:has(.page-running-direct-overlay.editing) .page-running-options-toggle {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .page-running-direct-overlay.preview svg {
   pointer-events: none;
 }
@@ -837,9 +849,13 @@ code {
  * 中身が伸びてからページ割りが追いつくまでの 1〜2 フレームだけ、伸びた分そのまま帯が下へ
  * 伸びて箱がページ下端をはみ出して見える。可視高さを上端から測れば、ページ割りが遅れても
  * 帯はページ境界に留まる (落ち着いた状態では両者は同じ値)。
+ *
+ * 上は切らない。最初の帯はブロックの上端から始まるので、上へ出ているのはそのブロック自身が描く物だけで、
+ * 分かれていないときと同じに見せる。見出し付きの囲みの見出し (`box-frame--title-plate`) は枠線の上へ
+ * 持ち上がっているので、上端で切ると見出しの上側が消える。
  */
 .text-flow-editor .text-flow-box-fragment-source {
-  clip-path: inset(0 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) var(--fragment-clip-left, 0px));
+  clip-path: inset(calc(var(--page-height, 100vh) * -1) 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) var(--fragment-clip-left, 0px));
 }
 
 /*
@@ -2837,6 +2853,16 @@ body.page-block-dragging * {
   pointer-events: auto;
   white-space: nowrap;
   animation: overlay-table-toolbar-in 130ms ease-out;
+}
+
+.running-placement-toolbar {
+  flex-wrap: wrap;
+  max-width: calc(100vw - var(--space-2xl));
+  gap: var(--space-sm);
+  padding: var(--space-xs);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .overlay-table-toolbar-grip {

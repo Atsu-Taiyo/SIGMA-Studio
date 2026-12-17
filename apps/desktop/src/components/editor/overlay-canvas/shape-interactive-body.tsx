@@ -150,6 +150,7 @@ export function useOverlayShapeEditorRenderers(
   // Memoized on the handler identities: a fresh object here would re-render every shape — and with
   // it every formula — on each keystroke.
   return useMemo(() => ({
+    isGraph3DPictureWanted,
     renderGraph3DEditor: ({ interactive, shape }) => (
       <div
         className="overlay-graph3d-live-window"

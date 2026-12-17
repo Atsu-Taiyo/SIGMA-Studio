@@ -30,6 +30,16 @@ describe("resolveListMarkerTypography", () => {
     ])).toEqual({ fontSizePt: 18 });
   });
 
+  // item 308: 数式で始まる項目の番号が、本文の明朝ではなく問題の設定の書体 (既定のゴシック) になっていた。
+  it("数式で始まる項目は、大きさを数式から、書体を後の最初の文字から採る", () => {
+    expect(resolveListMarkerTypography([
+      { kind: "math", hasGlyph: true, fontFamily: '"Yu Gothic", sans-serif', fontSizePt: 18 },
+      { kind: "text", hasGlyph: false, fontFamily: "monospace" },
+      { kind: "math", hasGlyph: true, fontFamily: "monospace" },
+      { kind: "text", hasGlyph: true, fontFamily: '"Yu Mincho", serif', fontSizePt: 9, bold: true },
+    ])).toEqual({ fontFamily: '"Yu Mincho", serif', fontSizePt: 18 });
+  });
+
   it("先頭 run に指定が無ければ 2 番目の run の指定を拾わない", () => {
     expect(resolveListMarkerTypography([
       { kind: "text", hasGlyph: true },

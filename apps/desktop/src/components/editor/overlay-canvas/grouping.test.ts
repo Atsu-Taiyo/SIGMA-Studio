@@ -7,6 +7,7 @@ import {
   getShapeIdsForCurrentScope,
   getShapeSelectionIds,
   getUnlockedTransformShapes,
+  canPlaceSelection,
   groupOverlayShapes,
   isShapeEditPolicyLockedInTree,
   normalizeOverlayGroups,
@@ -50,6 +51,15 @@ function group(id: string, x: number, y: number, parentId?: string): OverlayShap
 }
 
 describe("overlay grouping helpers", () => {
+  it("blocks precise placement when a group includes a protected figure", () => {
+    const { shapes } = groupOverlayShapes([rect("a", 10, 20), rect("b", 50, 70)], ["a", "b"], () => "g");
+    const group = shapes.filter((shape) => shape.id === "g");
+    expect(canPlaceSelection(shapes, group, new Set())).toBe(true);
+    expect(canPlaceSelection(shapes, group, new Set(["b"]))).toBe(false);
+    expect(canPlaceSelection(shapes.map((shape) => shape.id === "b" ? { ...shape, locked: true } : shape),
+      group, new Set())).toBe(false);
+  });
+
   it("creates an explicit group shape and ungroups it back to the parent scope", () => {
     const result = groupOverlayShapes([
       rect("a", 10, 20),

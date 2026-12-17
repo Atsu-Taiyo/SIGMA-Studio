@@ -44,6 +44,8 @@ export interface ListMarkerRun {
  * その書体で描かれると「実描画と食い違う表示」を新たに作ってしまう (囲み枠のタイトルで同じ
  * 事故があった)。`fontSize` は数式の em に、`color` は currentColor に効くので採ってよい。
  * 太字・斜体も数式では字形そのものが変わる (\mathbf 等) ので、run の mark からは採らない。
+ * 数式で始まる項目の書体は、その後の最初の文字の run から採る。採らないと番号だけが
+ * 問題の設定の書体 (無ければ既定のゴシック) になり、明朝の本文の中で浮く。
  *
  * CSS の `::marker` が受け付けるのは color と font-* だけで、背景色や下線は原理的に効かない
  * (MDN)。だからここも「マーカーに実際に届く書式」しか持たない — 届かないものを持つと、
@@ -58,7 +60,8 @@ export function resolveListMarkerTypography(
   }
 
   const typography: ListMarkerTypography = {};
-  const fontFamily = first.kind === "text" ? resolveDocumentFontFamily(first.fontFamily) : undefined;
+  const firstText = first.kind === "text" ? first : runs.find((run) => run.kind === "text" && run.hasGlyph);
+  const fontFamily = firstText ? resolveDocumentFontFamily(firstText.fontFamily) : undefined;
   if (fontFamily) {
     typography.fontFamily = fontFamily;
   }

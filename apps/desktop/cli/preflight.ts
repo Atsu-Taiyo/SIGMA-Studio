@@ -18,6 +18,7 @@ import { loadPrintAssets } from "./print-assets";
 import { describeFailure, type CliFailure } from "./server-failure";
 import { SharedLibrary } from "./shared-library";
 import { discoverWorkspaceSkills, listBundledSkills, type CliSkillSummary } from "./skill";
+import { inspectStorage, STORAGE_FULL_CODE, type StorageInspection } from "./storage";
 
 export interface PreflightProfileDefinition {
   name: string;
@@ -203,6 +204,7 @@ export interface PreflightResult {
       japaneseFontsReady: boolean;
       mathFontsReady: boolean;
     };
+    storage: StorageInspection;
     auth: {
       ok: boolean;
       checked: boolean;
@@ -433,6 +435,7 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
 
   const missing: PreflightResult["missing"] = [];
   const warnings: string[] = [];
+  const requiresWrite = Boolean(profile.requiresWrite || options.requireWrite);
 
   // ① Skills check first (Issue #616: verify required skills before touching materials).
   const bundledSkills = await listBundledSkills(options.version);
@@ -587,8 +590,33 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
     }
   }
 
-  // ④ Auth, permissions, and shared library / target document access check
-  const requiresWrite = Boolean(profile.requiresWrite || options.requireWrite);
+  // ④ Local state storage capacity and regenerable cache candidates (offline too).
+  const storage = await inspectStorage(options.stateDir);
+  if (storage.level === "warning") {
+    warnings.push("保存先の空き容量が少なくなっています。不要なキャッシュを整理するか、空き容量を確保してください。");
+  } else if (storage.level === "unknown") {
+    warnings.push("保存先の空き容量を確認できませんでした。書き込み前にディスクの空き容量を確認してください。");
+  } else if (!storage.ok && requiresWrite) {
+    missing.push({
+      code: STORAGE_FULL_CODE,
+      message: "保存先の空き容量が不足しています。",
+      nextAction: "不要なキャッシュを整理するか、ディスクの空き容量を確保してから再実行してください。",
+      retryable: true,
+      details: {
+        freeBytes: storage.freeBytes,
+        minFreeBytes: storage.minFreeBytes,
+        cleanupCandidateBytes: storage.cleanupCandidateBytes,
+        incomplete: storage.incomplete,
+      },
+    });
+  } else if (!storage.ok) {
+    warnings.push("保存先の空き容量が不足しています。読み取りは続けられますが、PDF 書き出しなど一時ファイルを使う操作は失敗する可能性があります。");
+  }
+  if (storage.incomplete && storage.level !== "critical" && storage.level !== "unknown") {
+    warnings.push("保存先の一部を確認できませんでした。");
+  }
+
+  // ⑤ Auth, permissions, and shared library / target document access check
   let authCheck: PreflightResult["checks"]["auth"];
   if (options.offline) {
     authCheck = { ok: true, checked: false, skippedReason: "offline", requiresWrite };
@@ -739,6 +767,7 @@ export async function runPreflight(options: PreflightOptions): Promise<{ result:
         japaneseFontsReady: pdfAssets.fonts.japaneseBundled,
         mathFontsReady: pdfAssets.fonts.mathBundled,
       },
+      storage,
       auth: authCheck,
     },
     missing,

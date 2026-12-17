@@ -1,0 +1,10 @@
+name = "shared-sync"
+version = "0.1.0"
+defaultTargets = ["SharedSync", "check-trace"]
+
+[[lean_lib]]
+name = "SharedSync"
+
+[[lean_exe]]
+name = "check-trace"
+root = "Main"

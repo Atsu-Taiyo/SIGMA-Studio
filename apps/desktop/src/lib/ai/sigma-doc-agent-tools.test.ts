@@ -3773,6 +3773,45 @@ describe("draft_insert_graph3d / draft_update_graph3d", () => {
     expect((result.data as { preview: { source: string } }).preview.source).toBe("provided");
   });
 
+  // Item 395: the redrawn picture overwrote the image of that id, and with it every other shape that showed it.
+  it.each([
+    ["an image of the author", (picture: string) => ({
+      id: "author_image", type: "image", x: 300, y: 40, props: { w: 80, h: 60, assetId: picture },
+    })],
+    ["a copy of the figure", (picture: string, figure: OverlayShape) => ({ ...figure, id: "figure_copy", x: 300 })],
+  ] as const)("keeps %s that shows the same picture when the figure is redrawn", (_what, other) => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    expect(insertRevolution(session, {
+      previewPng: { dataUrl: `data:image/png;base64,${PNG_1X1_BASE64}`, w: 1, h: 1 },
+    }).ok).toBe(true);
+    const before = findGraph3DShapes(session)[0];
+    const picture = before.props.previewAssetId!;
+    const layout = session.draftDocument.pageLayout!;
+    const snapshot = layout.overlay!.overlaySnapshot!;
+    session.draftDocument = {
+      ...session.draftDocument,
+      pageLayout: { ...layout, overlay: { ...layout.overlay!, overlaySnapshot: {
+        ...snapshot, shapes: [...snapshot.shapes, other(picture, before) as OverlayShape],
+      } } },
+    };
+
+    const result = executeSigmaDocAgentDraftTool(session, "draft_update_graph3d", {
+      shapeId: before.id,
+      objects: [{ id: "moved_point", kind: "point", position: { x: "1", y: "1", z: "1" } }],
+      previewPng: { dataUrl: `data:image/png;base64,${PNG_2X2_BASE64}`, w: 2, h: 2 },
+    });
+
+    expect(result.ok).toBe(true);
+    const after = session.draftDocument.pageLayout!.overlay!.overlaySnapshot!;
+    const redrawn = after.shapes.find((shape) => shape.id === before.id) as OverlayGraph3DShape;
+    expect(redrawn.props.previewAssetId).not.toBe(picture);
+    expect(after.assets[redrawn.props.previewAssetId!].props.src).toBe(`data:image/png;base64,${PNG_2X2_BASE64}`);
+    // The other shape still shows the picture it showed.
+    const kept = after.shapes.find((shape) => shape.id !== before.id)!;
+    expect((kept.props as { assetId?: string; previewAssetId?: string }).assetId ?? (kept.props as { previewAssetId?: string }).previewAssetId).toBe(picture);
+    expect(after.assets[picture].props.src).toBe(`data:image/png;base64,${PNG_1X1_BASE64}`);
+  });
+
   it("takes the picture of the previous figure off when an update changes the spec without a new one", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
     expect(insertRevolution(session, {

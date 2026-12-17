@@ -51,6 +51,16 @@ test("npm audit checks the actual compressed package and reports its integrity",
   });
 });
 
+test("npm audit requires every file the bundle loads through import.meta.url", async () => {
+  const loader = 'const wasm = new URL("./main.wasm", import.meta.url);';
+  await withPackage({ "dist/index.js": loader }, async (archive) => {
+    await assert.rejects(auditNpmTarball(archive, expected, environment), /does not contain/);
+  });
+  await withPackage({ "dist/index.js": loader, "dist/main.wasm": "\0asm" }, async (archive) => {
+    assert.equal((await auditNpmTarball(archive, expected, environment)).files, 8);
+  });
+});
+
 test("npm audit fails closed without valid content rules", async () => {
   for (const value of [undefined, "[]", "invalid", '["["]', '[null]']) {
     await assert.rejects(auditNpmTarball("unused", expected, { RELEASE_CONTENT_RULES: value }), /configuration/);

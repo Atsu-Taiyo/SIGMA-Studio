@@ -2535,13 +2535,19 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
 
     const pages = run();
     expect(run()).toEqual(pages);
-    const fragment = pages[0].columns[0].blocks.find(
+    const fragments = pages.flatMap((page) => page.columns[0].blocks).filter(
       (unit): unit is Extract<PrintContentUnit, { type: "layoutSectionFragment" }> => (
         unit.type === "layoutSectionFragment"
       ),
     );
-    const nested = fragment?.columns.flatMap((column) => column.blocks) ?? [];
-    const slices = nested.filter(
+    const fragment = fragments[0];
+    // 段落は左の段のまま次のページへ続き、右の段の段落は右の段に残る。
+    const columnIds = fragments.map((each) => each.columns.map((column) => column.blocks.map((unit) => unit.id)));
+    expect(columnIds).toEqual([
+      [[`${tall.id}:slice:0`], [tail.id]],
+      [[`${tall.id}:slice:1`], []],
+    ]);
+    const slices = fragments.flatMap((each) => each.columns[0].blocks).filter(
       (unit): unit is Extract<PrintContentUnit, { type: "blockSlice" }> => unit.type === "blockSlice",
     );
 
@@ -2549,7 +2555,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
       [0, 80, "first"],
       [80, 50, "last"],
     ]);
-    expect(nested.at(-1)?.id).toBe(tail.id);
     expect(fragment && renderToStaticMarkup(
       <PrintLayoutSectionFragment unit={fragment} />,
     )).toContain('data-block-source-id="top_nested_tall"');
@@ -2586,10 +2591,14 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
       .filter((unit): unit is Extract<PrintContentUnit, { type: "problemAreaFragment" }> => (
         unit.type === "problemAreaFragment"
       ));
-    const nested = areaFragments.flatMap((fragment) => (
-      fragment.layoutSectionFragment?.columns.flatMap((column) => column.blocks) ?? []
-    ));
-    const slices = nested.filter(
+    // 段落は左の段のまま次のページへ続き、右の段の段落は右の段に残る。
+    expect(areaFragments.map((fragment) => (
+      fragment.layoutSectionFragment?.columns.map((column) => column.blocks.map((unit) => unit.id))
+    ))).toEqual([
+      [[`${tall.id}:slice:0`], [tail.id]],
+      [[`${tall.id}:slice:1`], []],
+    ]);
+    const slices = areaFragments.flatMap((fragment) => fragment.layoutSectionFragment?.columns[0].blocks ?? []).filter(
       (unit): unit is Extract<PrintContentUnit, { type: "blockSlice" }> => unit.type === "blockSlice",
     );
 
@@ -2597,7 +2606,6 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
       [0, 80, "first"],
       [80, 50, "last"],
     ]);
-    expect(nested.at(-1)?.id).toBe(tail.id);
   });
 
   it("uses open-edged box fragments inside a two-column section", () => {
@@ -2771,5 +2779,45 @@ describe("paginateMeasuredPrintBlocks problem-area reservations and nested secti
     expect(first).toHaveLength(1);
     expect(first[0].columns[0].estimatedContentHeightPx).toBe(0);
     expect(run()).toEqual(first);
+  });
+});
+
+describe("paginateMeasuredPrintBlocks keeps each column of a layout section in its own column", () => {
+  /**
+   * 段組の子は、どの段に属すかが決まっている (`columnStartIds`)。測るのもその段の幅なので、ページをまたいでも
+   * 子は自分の段に描く。左の段から順に流すと、右の段の子が左の段の幅で描かれ、字が欠けるか重なる。
+   */
+  const ids = ["l1", "l2", "r1", "r2", "r3", "r4", "r5"];
+  const measured = new Map(ids.map((id) => [id, 60]));
+
+  it.each([
+    { label: "even", columnWidths: undefined },
+    { label: "uneven 51:49", columnWidths: [51, 49] },
+  ])("continues every column on the next page with its own blocks ($label)", ({ columnWidths }) => {
+    const section = {
+      type: "layoutSection",
+      id: "section",
+      layout: { columnCount: 2, columnStartIds: ["l1", "r1"], ...(columnWidths ? { columnWidths } : {}) },
+      children: ids.map((id) => richParagraph(id, id)),
+    } as SigmaBlock;
+    const pages = paginateMeasuredPrintBlocks(
+      [{ type: "block", id: "section", block: section }],
+      [300],
+      1,
+      130,
+      0,
+      measured,
+      8,
+    );
+
+    const fragments = pages.map((page) => {
+      const [fragment] = page.columns[0].blocks as Extract<PrintContentUnit, { type: "layoutSectionFragment" }>[];
+      return fragment.columns.map((column) => column.blocks.map((unit) => unit.id));
+    });
+    expect(fragments).toEqual([
+      [["l1", "l2"], ["r1", "r2"]],
+      [[], ["r3", "r4"]],
+      [[], ["r5"]],
+    ]);
   });
 });
