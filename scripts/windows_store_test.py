@@ -181,6 +181,17 @@ class StoreTests(unittest.TestCase):
             result = store.submit(client, self.env, self.path, transport=lambda *a, **kw: None, sleep=lambda _: None)
         self.assertEqual(result, "PreProcessing")
 
+    def test_year_and_pull_request_version_upgrades_the_last_numbered_release(self):
+        self.path = Path(self.temp.name) / "Sigma-Studio-Store-0.2026.916-x64.appx"
+        self.env["STORE_RELEASE_TAG"] = "v0.2026.916"
+        self.write_package(version="0.2026.916.0")
+        self.assertGreater(store.version_tuple("0.2026.916.0", uploading=True), store.version_tuple("0.557.0.0"))
+        client = FakeClient()
+        client.previous["applicationPackages"][0]["version"] = "0.557.0.0"
+        with patch.dict("os.environ", {}, clear=True), redirect_stdout(io.StringIO()):
+            result = store.submit(client, self.env, self.path, transport=lambda *a, **kw: None, sleep=lambda _: None)
+        self.assertEqual(result, "PreProcessing")
+
     def test_multiversion_baseline_is_not_silently_removed(self):
         client = FakeClient()
         client.previous["applicationPackages"].append({**client.previous["applicationPackages"][0], "id": "11"})

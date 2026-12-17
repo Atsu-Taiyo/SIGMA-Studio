@@ -22,7 +22,7 @@ describe("build-sigma-cli.mjs", () => {
     directory = await mkdtemp(path.join(tmp, "sigma-cli-build-script-test-"));
     copied = path.join(directory, "desktop");
     await mkdir(path.join(copied, "scripts"), { recursive: true });
-    for (const name of ["build-sigma-cli.mjs", "sigma-print-assets.mjs"]) {
+    for (const name of ["build-sigma-cli.mjs", "collaboration-build-config.mjs", "sigma-print-assets.mjs"]) {
       await copyFile(path.join(desktopRoot, "scripts", name), path.join(copied, "scripts", name));
     }
     linked = path.join(directory, "linked");

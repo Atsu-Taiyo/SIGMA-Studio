@@ -62,8 +62,9 @@ Microsoftの審査詳細は認証済みPartner Centerで確認します。
 
 ## 提出対象
 
-対象は単一x64 AppXの既存アプリです。Releaseのタグが `v1.2.3` なら、
-アセット名は `Sigma-Studio-Store-1.2.3-x64.appx`、manifestのバージョンは `1.2.3.0` です。
+対象は単一x64 AppXの既存アプリです。Releaseのタグが `v0.2026.925` なら、
+アセット名は `Sigma-Studio-Store-0.2026.925-x64.appx`、manifestのバージョンは `0.2026.925.0` です
+（版の決め方は [配布](distribution.md#版を決める)）。
 SHA-256、Name、Publisher、アーキテクチャ、バージョンを照合してから提出します。
 既存の複数パッケージ、ARM/x86、段階公開、必須更新は自動置換せず停止します。
 2 GiBを超えるパッケージやMSIX bundleはこの処理の対象外です。

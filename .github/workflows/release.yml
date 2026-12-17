@@ -72,6 +72,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Verify workspace versions
         run: pnpm run version:check
+      # 0.<year>.<newest PR number> (docs/distribution.md). The Store version is the same with .0.
+      - name: Verify the release numbering
+        run: pnpm run version:verify
 
       - name: Verify cross-process file locking
         run: pnpm --filter @sigma-studio/desktop run test file-lock
