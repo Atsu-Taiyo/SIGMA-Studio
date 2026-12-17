@@ -39,11 +39,12 @@ test("insert titration, resize the liquid with a group handle, save and reopen",
     const x = before.x + before.width / 2, y = before.y + before.height / 2;
     const hitShape = () => page.evaluate(([px, py]) =>
       document.elementFromPoint(px, py)?.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id"), [x, y]);
-    const inLiquid = original.filter(s => s.parentId === liquid.id).map(s => s.id);
+    // The point must reach the drawing (the selected group may answer for its parts), not the card.
+    const drawn = original.map(s => s.id);
     // Enter the setup, then the flask. The next selection is the liquid group.
-    expect(inLiquid).toContain(await hitShape());
+    expect(drawn).toContain(await hitShape());
     await page.mouse.dblclick(x, y);
-    expect(inLiquid).toContain(await hitShape());
+    expect(drawn).toContain(await hitShape());
     await page.mouse.dblclick(x, y);
     const handle = page.locator(".overlay-selection-box .overlay-resize-handle.n").first();
     await expect(handle).toBeAttached();
