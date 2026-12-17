@@ -7,7 +7,7 @@ import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features
 import { scanLocalDirectory, type LocalDirectoryScan, type LocalSkippedEntry } from "./local-files";
 import { organizeLocal } from "./local-organize";
 import { createLocalDocument } from "./local-create";
-import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
+import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial, previewClips } from "./local-layout";
 import { planTypography } from "./local-typography";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
@@ -36,7 +36,7 @@ import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
   usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
-  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。紙面の preview は切れ（clip）があれば指定の出力を残して終了コード 1 を返します。その他の検査には check --paper を使います。check の issues はエラーです。warnings（通常の文字で書かれた式の候補）や check --paper の missingGlyphs（□のまま残った文字）だけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template classroom-thirds（縦・上中下）|classroom-columns（横・左右3段）] または --input-file <source.json>",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
@@ -533,8 +533,18 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
         !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
-    const { inspection, ...result } = await renderDocumentPreview({ timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document) });
+    const inspect = verb === "preview" && flowWidth === undefined;
+    const { inspection, ...result } = await renderDocumentPreview({
+      inspect, timings: true, pdfPath, pngDir, locale: "ja", profile, compareDir, flowWidth, load: async () => localMaterial(document),
+    });
     const data = withLoss({ file: info, outputProfile: profile, ...result, flowWidth, elapsedMs: Math.round(performance.now() - start) });
+    if (inspect) {
+      if (!inspection) throw new AgentCliError("PDF_LAYOUT_FAILED", "紙面を測定できませんでした。");
+      const issues = previewClips(document, profile, inspection);
+      if (issues.length) return issueResult(issues, data,
+        "指定の出力は確認用に保存しました。data.issues のページと ID を確認し、修正後に同じ出力プロファイルで local check --paper と local preview を実行してください。");
+      return { output: { ok: true, data: { ...data, issues } } };
+    }
     if (inspection?.issues.length) return issueResult(inspection.issues, data);
     return { output: { ok: true, data } };
   }

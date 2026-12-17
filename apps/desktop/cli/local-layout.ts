@@ -14,7 +14,7 @@ import { findUndrawableFormulas } from "@/lib/sigma-doc-formulas";
 import { findPlainTextFormulas } from "@/lib/plain-text-formulas";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { AgentCliError } from "./agent-client";
-import { drawingReport, renderDocumentPreview, reservedBlocks, type PrintOutputProfile } from "./pdf-export";
+import { drawingReport, renderDocumentPreview, reservedBlocks, type DocumentPreviewResult, type PrintOutputProfile } from "./pdf-export";
 
 export const localMaterial = (document: SigmaDocument) => ({ document, readImage: async () => undefined });
 
@@ -30,6 +30,31 @@ export function formulaWarnings(document: SigmaDocument, pages?: Map<string, num
     message: "式が通常の文字で書かれている可能性があります。",
     nextAction: '数式なら runs の {"type":"math","tex":"…"} に直してください。記号や識別子ならそのままで構いません。',
   }));
+}
+
+/** No DOM box is produced for a figure entirely outside the sheet. Check only figures
+ * selected by this profile; e.g. a solution table is not missing from a student copy. */
+function missingFigureClips(printable: SigmaDocument, pages: Map<string, number>): SurfaceIssue[] {
+  const issues: SurfaceIssue[] = [];
+  for (const shape of printable.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []) {
+    if (shape.hidden || shape.parentId || pages.has(shape.id) ||
+        !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) continue;
+    const otherId = shape.anchor?.type === "block" ? shape.anchor.blockId : undefined;
+    issues.push({ code: "clip", id: shape.id, otherId, page: otherId ? pages.get(otherId) ?? null : null,
+      message: "図表が紙面に表示されません。固定先と座標を確認してください。" });
+  }
+  return issues;
+}
+
+/** Use the settled surface that produced these artifacts, not a second render. */
+export function previewClips(
+  document: SigmaDocument, profile: PrintOutputProfile, inspection: NonNullable<DocumentPreviewResult["inspection"]>,
+) {
+  const pages = new Map([...inspection.blocks, ...inspection.shapes].map(item => [item.id, item.page]));
+  return [
+    ...inspection.issues.filter(issue => issue.code === "clip"),
+    ...missingFigureClips(getPrintableDocument(document, profile), pages),
+  ];
 }
 
 export async function inspectDocument(document: SigmaDocument, profile: PrintOutputProfile) {
@@ -50,18 +75,8 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
       issues.push({ code: "image", page, id, otherId: shape.props.assetId });
     }
   }
-  // A figure entirely outside the page never produces a visible DOM box.
-  // Respect the same solution/hint filtering as the print renderer.
   const printable = getPrintableDocument(document, profile);
-  if (snapshot?.shapes.length) {
-    for (const shape of printable.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []) {
-      if (shape.hidden || shape.parentId || pages.has(shape.id) ||
-          !["tableShape", "graph2dShape", "graph3dShape", "image"].includes(shape.type)) continue;
-      const otherId = shape.anchor?.type === "block" ? shape.anchor.blockId : undefined;
-      issues.push({ code: "clip", id: shape.id, otherId, page: otherId ? pages.get(otherId) ?? null : null,
-        message: "図表が紙面に表示されません。固定先と座標を確認してください。" });
-    }
-  }
+  issues.push(...missingFigureClips(printable, pages));
   // A graph's own labels and intentionally grouped parts occupy its rectangle.
   const owner = (id: string | null) => {
     const s = id ? byId.get(id) : undefined;
