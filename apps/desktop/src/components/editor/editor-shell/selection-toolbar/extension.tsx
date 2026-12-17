@@ -22,13 +22,13 @@ export function createSelectionToolbarExtension(): PageCanvasSelectionExtension 
       if (source.kind === "textRange" || source.kind === "inlineMath") {
         return {
           key: JSON.stringify(["tools", "text", source.targetId]),
-          renderTools: () => <TextToolsHost />,
+          renderTools: surface => <TextToolsHost compact={!surface} />,
         };
       }
       if (source.kind === "overlaySelection" && source.selection.selectedCount > 0) {
         return {
           key: JSON.stringify(["tools", "overlay", source.selection.selectedShapeIds]),
-          renderTools: () => <ShapeToolsHost />,
+          renderTools: surface => surface === "overlayMenu" ? <PocketAddTool /> : <ShapeToolsHost />,
         };
       }
       return null;
@@ -50,14 +50,14 @@ function PocketAddTool() {
   );
 }
 
-function TextToolsHost() {
+function TextToolsHost({ compact }: { compact: boolean }) {
   const binding = useSelectionToolbarBinding();
   if (!binding || !binding.text.enabled) {
     return null;
   }
   return (
     <>
-      <TextSelectionTools text={binding.text} />
+      <TextSelectionTools text={binding.text} compact={compact} />
       <ToolDivider />
       <PocketAddTool />
     </>

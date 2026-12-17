@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildShapeActionMenu,
   listShapeMenuItems,
+  quickShapeActions,
   shapeMenuItemAction,
   type ShapeMenuEntry,
   type ShapeMenuInput,
@@ -43,6 +44,7 @@ function outline(entries: readonly ShapeMenuEntry[]): string[] {
   const name = (entry: { id: string; disabled: boolean }) => `${entry.id}${entry.disabled ? " (灰)" : ""}`;
   return entries.map((entry) => {
     switch (entry.kind) {
+      case "format": return entry.controls.join(",");
       case "separator": return "—";
       case "item": return name(entry);
       case "submenu": return `${entry.id} ▸ [${entry.items.map(name).join(", ")}]`;
@@ -93,7 +95,17 @@ describe("buildShapeActionMenu: what each kind of selection offers", () => {
       "changeShapeType", "—", ...COMMON_TAIL.slice(0, 4), "duplicate", "delete",
     ]],
   ])("%s", (_, shapes, patch, expected) => {
-    expect(outline(buildShapeActionMenu({ ...base, ...patch, shapes }))).toEqual(expected);
+    const entries = buildShapeActionMenu({ ...base, ...patch, shapes });
+    const controls = shapes.length === 1 && shapes[0].type === "image" ? []
+      : shapes[0].type === "text" ? ["text,stroke,fill,lineStyle", "—"]
+      : shapes[0].type === "geo" ? ["stroke,fill,lineStyle", "—"] : ["opacity", "—"];
+    expect(outline(entries)).toEqual([...controls, ...expected]);
+    const full = new Set<string>(listShapeMenuItems(entries).map(item => item.id));
+    for (const entry of entries) {
+      if (entry.kind === "format") entry.controls.forEach(id => full.add(id));
+      if (entry.kind === "opacity") full.add("opacity");
+    }
+    for (const id of quickShapeActions(entries)) expect(full.has(id)).toBe(true);
   });
 
   it("offers nothing without a selection", () => {

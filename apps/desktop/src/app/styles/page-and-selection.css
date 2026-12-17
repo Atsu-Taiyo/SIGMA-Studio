@@ -3105,6 +3105,19 @@ body.page-block-dragging * {
 
 /* 図形の右クリックメニュー。面と項目は共通の ContextMenu (`components/ui/Menu.module.css`) で、
    ここには図形のメニューだけの並び (幅・高さ、不透明度の行、整列の3列、図形の種類の一覧) を置く。 */
+.overlay-menu-format .selection-toolbar-row,
+.overlay-menu-format .selection-toolbar-size,
+.overlay-menu-format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.overlay-menu-format:empty {
+  display: none;
+}
+
 .overlay-shape-context-menu {
   min-width: 224px;
   max-width: 260px;

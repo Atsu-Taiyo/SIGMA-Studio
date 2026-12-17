@@ -107,7 +107,7 @@ export interface PageCanvasSelectionAction {
    */
   render?: (position: SelectionActionPopoverPosition) => ReactNode;
   /** 選んだものを直す操作 (書式・図形の操作)。選択に添える帯に出す (本文は選択の下、図形はマウスの近く)。 */
-  renderTools?: () => ReactNode;
+  renderTools?: (surface?: "overlayMenu" | "textMenu") => ReactNode;
   notifyCandidate?: () => void;
 }
 

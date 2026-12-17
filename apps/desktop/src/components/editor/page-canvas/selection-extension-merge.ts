@@ -41,7 +41,7 @@ function mergeSelectionActions(
     ? (position: SelectionActionPopoverPosition) => createElement(Fragment, null, tools.render?.(position), feature.render?.(position))
     : tools.render ?? feature.render;
   const renderTools = tools.renderTools && feature.renderTools
-    ? () => createElement(Fragment, null, tools.renderTools?.(), feature.renderTools?.())
+    ? (surface?: "overlayMenu" | "textMenu") => createElement(Fragment, null, tools.renderTools?.(surface), feature.renderTools?.(surface))
     : tools.renderTools ?? feature.renderTools;
   return {
     key: JSON.stringify([tools.key, feature.key]),

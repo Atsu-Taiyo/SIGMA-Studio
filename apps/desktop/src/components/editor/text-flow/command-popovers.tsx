@@ -1,4 +1,5 @@
 "use client";
+import { BoxActions } from "../BoxActions";
 
 import { FONT_FAMILY_GROUPS, LINE_HEIGHT_OPTIONS } from "@/components/editor/editor-shell/constants";
 import { MaterialContentPreview } from "@/components/editor/MaterialPreview";
@@ -17,15 +18,11 @@ import { useT } from "@/lib/i18n/react";
 import { isOfficialMaterial } from "@/lib/official-materials";
 import type { MaterialItem } from "@/types/material";
 import  {
-  Copy,
-  Heading,
   ListChevronsUpDown,
   Minus,
   Moon,
   Plus,
-  Settings2,
   Sun,
-  Trash2,
   Type,
   X,
 } from "lucide-react";
@@ -252,46 +249,8 @@ export function TextFormatContextMenu({
           </div>
         </>
       )}
-      {state.boxId && onBoxEditTitle && (
-        <button
-          type="button"
-          className="text-format-context-action"
-          onClick={() => onBoxEditTitle(state.boxId!)}
-        >
-          <Heading size={15} aria-hidden="true" />
-          <span>{t("box.editTitle")}</span>
-        </button>
-      )}
-      {state.boxId && onBoxSettings && (
-        <button
-          type="button"
-          className="text-format-context-action"
-          onClick={() => onBoxSettings(state.boxId!)}
-        >
-          <Settings2 size={15} aria-hidden="true" />
-          <span>{t("box.settings")}</span>
-        </button>
-      )}
-      {state.boxId && onBoxCopy && (
-        <button
-          type="button"
-          className="text-format-context-action"
-          onClick={() => onBoxCopy(state.boxId!)}
-        >
-          <Copy size={15} aria-hidden="true" />
-          <span>{t("box.copy")}</span>
-        </button>
-      )}
-      {state.boxId && onBoxDelete && (
-        <button
-          type="button"
-          className="text-format-context-action danger"
-          onClick={() => onBoxDelete(state.boxId!)}
-        >
-          <Trash2 size={15} aria-hidden="true" />
-          <span>{t("box.delete")}</span>
-        </button>
-      )}
+      {state.boxId && <BoxActions boxId={state.boxId} surface="text"
+        handlers={{ editTitle: onBoxEditTitle, settings: onBoxSettings, copy: onBoxCopy, delete: onBoxDelete }} />}
     </div>,
     document.body,
   );
@@ -352,38 +311,8 @@ export function BoxActionDialog({
       onMouseDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
     >
-      <button
-        type="button"
-        className="box-action-dialog-item"
-        onClick={() => onEditTitle(state.boxId)}
-      >
-        <Heading size={15} />
-        <span>{t("box.editTitle")}</span>
-      </button>
-      <button
-        type="button"
-        className="box-action-dialog-item"
-        onClick={() => onSettings(state.boxId)}
-      >
-        <Settings2 size={15} />
-        <span>{t("box.settings")}</span>
-      </button>
-      <button
-        type="button"
-        className="box-action-dialog-item"
-        onClick={() => onCopy(state.boxId)}
-      >
-        <Copy size={15} />
-        <span>{t("box.copy")}</span>
-      </button>
-      <button
-        type="button"
-        className="box-action-dialog-item danger"
-        onClick={() => onDelete(state.boxId)}
-      >
-        <Trash2 size={15} />
-        <span>{t("box.delete")}</span>
-      </button>
+      <BoxActions boxId={state.boxId} surface="button"
+        handlers={{ editTitle: onEditTitle, settings: onSettings, copy: onCopy, delete: onDelete }} />
     </div>,
     document.body,
   );

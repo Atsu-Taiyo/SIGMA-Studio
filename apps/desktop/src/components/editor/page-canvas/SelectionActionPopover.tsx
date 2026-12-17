@@ -29,6 +29,24 @@ export interface SelectionActionPopoverState {
   preferBelow?: boolean;
 }
 
+/** 選択カードにホストが加えた操作も、同じ選択に対する詳細に並べる。 */
+export function SelectionMenuExtras({ popover, onCommentAnchorRequest, renderSelectionActions, overlay }: {
+  popover: SelectionActionPopoverState;
+  overlay: boolean;
+  renderSelectionActions?: (anchor: SigmaCommentAnchor) => ReactNode;
+  onCommentAnchorRequest?: (anchor: SigmaCommentAnchor, placement?: { left: number; top: number }) => void;
+}) {
+  const { extensionAction, commentAnchor, position } = popover;
+  return (
+    <div className="overlay-menu-format" onMouseDown={keepEditorSelection}>
+      {extensionAction?.renderTools?.(overlay ? "overlayMenu" : "textMenu")}
+      {extensionAction?.render?.(position)}
+      <CommentActions anchor={commentAnchor} renderSelectionActions={renderSelectionActions}
+        onCommentAnchorRequest={onCommentAnchorRequest} />
+    </div>
+  );
+}
+
 export type SelectionCardBounds = Pick<DOMRectReadOnly, "left" | "top" | "width" | "height">;
 
 /**

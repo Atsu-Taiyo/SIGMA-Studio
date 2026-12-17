@@ -36,7 +36,8 @@ import {
   Ungroup,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { OverlayFormatControls, OverlayMenuExtras } from "./menu-slots";
+import { useContext, useState } from "react";
 import {
   ContextMenu,
   ContextMenuGroup,
@@ -176,6 +177,8 @@ export function OverlayShapeContextMenu({
   onImageOpacityChange: (opacity: number) => void;
   onClose: () => void;
 }) {
+  const renderFormat = useContext(OverlayFormatControls);
+  const extras = useContext(OverlayMenuExtras);
   const labels = useShapeMenuLabels();
   const [shapeTypePickerOpen, setShapeTypePickerOpen] = useState(false);
 
@@ -220,6 +223,12 @@ export function OverlayShapeContextMenu({
     <ContextMenu className="overlay-shape-context-menu" point={{ x, y }} targetKey={targetKey} onClose={onClose}>
       {entries.map((entry, index) => {
         switch (entry.kind) {
+          case "format":
+            return renderFormat && (
+              <ContextMenuGroup key="format" className="overlay-menu-format">
+                {renderFormat(entry)}
+              </ContextMenuGroup>
+            );
           case "separator":
             return <ContextMenuSeparator key={`separator-${index}`} />;
           case "item":
@@ -265,6 +274,7 @@ export function OverlayShapeContextMenu({
             );
         }
       })}
+      {extras}
     </ContextMenu>
   );
 }

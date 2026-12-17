@@ -41,6 +41,11 @@ it("accepts the bundled skill's first problem on a new document", async () => {
   expect(result).toMatchObject({ output: { ok: true } });
   const saved = await readFile(file, "utf8");
   const doc = JSON.parse(saved);
+  const mathId = doc.content[1].prompt[0].items[0].children.find((node: { type: string }) => node.type === "mathInline").id;
+  expect(await local("actions", file, mathId)).toMatchObject({ output: { ok: true, data: {
+    full: expect.arrayContaining(["italic", "boxed", "blocks"]),
+    quick: ["bold", "underline", "color", "highlight", "font", "size"],
+  } } });
   expect(doc.content[1]).toMatchObject({
     type: "problem", frame: { enabled: true },
     prompt: [{ type: "list", listType: "ordered", markerStyle: "paren", items: [
@@ -213,6 +218,13 @@ it("guides a local problem author to solution boxes and places SVG in reserved s
   expect(added?.output).toMatchObject({ ok: true });
   const [image] = JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes;
   expect(image.anchor).toMatchObject({ blockId: block.id, dx: 0, dy: 24 });
+  const before = await readFile(file, "utf8");
+  expect(await local("actions", file, image.id)).toMatchObject({ output: { ok: true, data: {
+    full: expect.arrayContaining([expect.objectContaining({ id: "svgConvert" }), expect.objectContaining({ id: "imageNaturalSize" })]),
+    quick: ["imageCrop", "imageReplace", "opacity"],
+  } } });
+  await expect(local("actions", file, "missing")).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  expect(await readFile(file, "utf8")).toBe(before);
 }, 30000);
 
 it("runs the public MCP tools offline, writes once, reloads and refuses stale edits", async () => {

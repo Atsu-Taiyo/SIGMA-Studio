@@ -1,5 +1,7 @@
 "use client";
 
+import { textActions } from "./text-actions";
+
 import {
   Check,
   ChevronDown,
@@ -59,6 +61,7 @@ type TextMenuId = "font" | "size" | "boxed" | "color" | "highlight" | "align" | 
 export function TextSelectionTools({
   text,
   scope = "body",
+  compact = false,
 }: {
   text: SelectionToolbarTextBinding;
   /**
@@ -66,6 +69,7 @@ export function TextSelectionTools({
    * `shape`: 図形の中の文字。ブロックの入れ物を持たないので、文字書式と揃えだけ。
    */
   scope?: "body" | "shape";
+  compact?: boolean;
 }) {
   const t = useT("chrome");
   const menus = useToolbarMenus<TextMenuId>();
@@ -85,7 +89,8 @@ export function TextSelectionTools({
   const sizeLabel = text.fontSizeMixed ? "–" : displayFontSize ?? "";
   const activeAlign = TEXT_ALIGN_OPTIONS.find((option) => option.value === text.textAlign) ?? TEXT_ALIGN_OPTIONS[0];
   const ActiveAlignIcon = activeAlign.icon;
-  const inBody = scope === "body";
+  const actions = textActions(scope);
+  const visible = compact ? actions.quick : actions.full;
   const openId = menus.openId;
   const onToggle = (id: string) => menus.toggle(id as TextMenuId);
   const onClose = (id: string) => menus.close(id as TextMenuId);
@@ -94,7 +99,7 @@ export function TextSelectionTools({
     <>
       {/* 1 段目: 文字の飾り (太字・斜体・下線・囲み・文字色・ハイライト)。 */}
       <div className="selection-toolbar-row">
-        <ToolIconButton
+        {visible.includes("bold") && <ToolIconButton
           label={text.bold ? t("format.bold.remove") : t("format.bold.apply")}
           active={text.bold}
           disabledReason={structuralReason}
@@ -102,8 +107,8 @@ export function TextSelectionTools({
           onClick={() => text.toggleInline("bold")}
         >
           <Bold size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-        </ToolIconButton>
-        <ToolIconButton
+        </ToolIconButton>}
+        {visible.includes("italic") && <ToolIconButton
           label={text.italic ? t("format.italic.remove") : t("format.italic.apply")}
           active={text.italic}
           disabledReason={structuralReason}
@@ -111,8 +116,8 @@ export function TextSelectionTools({
           onClick={() => text.toggleInline("italic")}
         >
           <Italic size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-        </ToolIconButton>
-        <ToolIconButton
+        </ToolIconButton>}
+        {visible.includes("underline") && <ToolIconButton
           label={text.underline ? t("format.underline.remove") : t("format.underline.apply")}
           active={text.underline}
           disabledReason={structuralReason}
@@ -120,10 +125,10 @@ export function TextSelectionTools({
           onClick={() => text.toggleInline("underline")}
         >
           <Underline size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-        </ToolIconButton>
+        </ToolIconButton>}
 
         {/* 囲み文字: 押すと囲む/外す、▾ で種類と上下の余白。 */}
-        <div className="shape-menu-anchor boxed-text-toolbar-control">
+        {visible.includes("boxed") && <div className="shape-menu-anchor boxed-text-toolbar-control">
           <ToolIconButton
             label={text.boxed ? t("format.boxedText.removeTooltip") : t("format.boxedText.applyTooltip")}
             active={text.boxed}
@@ -226,9 +231,9 @@ export function TextSelectionTools({
               </div>
             ) : null}
           </ToolMenu>
-        </div>
+        </div>}
 
-        <ToolColorMenu
+        {visible.includes("color") && <ToolColorMenu
           id="color"
           openId={openId}
           onToggle={onToggle}
@@ -249,8 +254,8 @@ export function TextSelectionTools({
               }}
             />
           )}
-        />
-        <ToolColorMenu
+        />}
+        {visible.includes("highlight") && <ToolColorMenu
           id="highlight"
           openId={openId}
           onToggle={onToggle}
@@ -272,7 +277,7 @@ export function TextSelectionTools({
               }}
             />
           )}
-        />
+        />}
       </div>
 
       <ToolDivider />
@@ -280,7 +285,7 @@ export function TextSelectionTools({
       {/* 2 段目: 書体・大きさ・揃え・その他のブロック。 */}
       <div className="selection-toolbar-row">
         {/* 書体: 上部ツールバーと同じメニュー。 */}
-        <div className="shape-menu-anchor" title={disabledReason}>
+        {visible.includes("font") && <div className="shape-menu-anchor" title={disabledReason}>
           <button
             ref={fontRef}
             type="button"
@@ -304,9 +309,9 @@ export function TextSelectionTools({
           <ToolMenu id="font" openId={openId} onClose={(id) => { onClose(id); font.setQuery(""); }} buttonRef={fontRef} className="shape-menu font-family-menu" ariaLabel={t("format.font.aria")}>
             <FontFamilyMenuContent font={font} onClose={() => menus.close("font")} />
           </ToolMenu>
-        </div>
+        </div>}
         {/* フォントサイズ: − 12 ＋。数字を押すと候補の一覧。入力欄は置かない (フォーカスが移ると選択が外れる)。 */}
-        <div className="selection-toolbar-size" title={sizeReason ?? (text.fontSizeMixed ? t("format.fontSize.mixedHelp") : text.fontSize === null ? t("format.fontSize.aria") : `${displayFontSize}pt`)}>
+        {visible.includes("size") && <div className="selection-toolbar-size" title={sizeReason ?? (text.fontSizeMixed ? t("format.fontSize.mixedHelp") : text.fontSize === null ? t("format.fontSize.aria") : `${displayFontSize}pt`)}>
           <button
             type="button"
             className="selection-toolbar-step"
@@ -375,9 +380,9 @@ export function TextSelectionTools({
               );
             })}
           </ToolMenu>
-        </div>
+        </div>}
         {/* 文字揃え */}
-        <div className="shape-menu-anchor">
+        {visible.includes("align") && <div className="shape-menu-anchor">
           <EditorToolbarMenuButton
             buttonRef={alignRef}
             variant="textAlign"
@@ -421,10 +426,10 @@ export function TextSelectionTools({
               );
             })}
           </ToolMenu>
-        </div>
+        </div>}
 
         {/* その他のブロック: 上部ツールバーの「その他のブロック」と同じ集合 */}
-        {inBody && <div className="shape-menu-anchor">
+        {visible.includes("blocks") && <div className="shape-menu-anchor">
           <EditorToolbarMenuButton
             buttonRef={moreRef}
             className="selection-toolbar-button"

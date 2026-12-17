@@ -106,6 +106,14 @@ function render(node: React.ReactElement): string {
 }
 
 describe("TextSelectionTools", () => {
+  it("keeps the common subset on the text and math card", () => {
+    const html = render(<TextSelectionTools text={text} compact />);
+    expect(html).toContain('aria-label="フォントサイズ"');
+    expect(html).toContain("ヒラギノ角ゴ");
+    expect(html).not.toContain("囲み文字の種類");
+    expect(html).not.toContain("その他のブロック");
+  });
+
   it("shows font size and inline format for body text, without the paragraph style menu", () => {
     const html = render(<TextSelectionTools text={text} />);
     expect(html).not.toContain('aria-label="段落スタイル"');
@@ -148,11 +156,11 @@ describe("TextSelectionTools", () => {
 });
 
 describe("ShapeSelectionTools", () => {
-  it("offers crop, replace, natural size and opacity for an image, but no stroke or fill", () => {
+  it("offers crop, replace and opacity for an image, but no stroke or fill", () => {
     const html = render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />);
     expect(html).toContain("トリミング");
     expect(html).toContain("差し替え");
-    expect(html).toContain("元のサイズに戻す");
+    expect(html).not.toContain("元のサイズに戻す");
     expect(html).toContain('aria-label="透明度"');
     expect(html).not.toContain('aria-label="枠線"');
     expect(html).not.toContain('aria-label="内部塗りつぶし"');
@@ -176,18 +184,18 @@ describe("ShapeSelectionTools", () => {
     expect(html).toContain('aria-label="透明度"');
   });
 
-  it("offers the crop reset only after the image was cropped", () => {
+  it("leaves crop reset in the full menu", () => {
     const cropped = { ...image, props: { ...(image as { props: object }).props, crop: { topLeft: { x: 0, y: 0 }, bottomRight: { x: 1, y: 1 } } } } as OverlayShape;
     expect(render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />)).not.toContain("トリミングをリセット");
-    expect(render(<ShapeSelectionTools shape={shapeBinding([cropped])} text={text} />)).toContain("トリミングをリセット");
+    expect(render(<ShapeSelectionTools shape={shapeBinding([cropped])} text={text} />)).not.toContain("トリミングをリセット");
   });
 
-  it("offers type, fill, stroke, width and dash for a rectangle but no line ends", () => {
+  it("offers fill, stroke, width and dash for a rectangle but no line ends", () => {
     const html = render(<ShapeSelectionTools
       shape={shapeBinding([rect], { canStyleStroke: true, canStyleFill: true, canStyleLine: true })}
       text={text}
     />);
-    expect(html).toContain('aria-label="図形の種類を変更"');
+    expect(html).not.toContain('aria-label="図形の種類を変更"');
     expect(html).toContain('aria-label="内部塗りつぶし"');
     expect(html).toContain('aria-label="枠線"');
     expect(html).toContain("線幅");
@@ -195,13 +203,13 @@ describe("ShapeSelectionTools", () => {
     expect(html).not.toContain("線の左端");
   });
 
-  it("offers both line ends for an open arrow", () => {
+  it("leaves both line ends in the full menu for an open arrow", () => {
     const html = render(<ShapeSelectionTools
       shape={shapeBinding([arrow], { canStyleStroke: true, canStyleLine: true, canStyleLineEndpoints: true })}
       text={text}
     />);
-    expect(html).toContain("線の左端");
-    expect(html).toContain("線の右端");
+    expect(html).not.toContain("線の左端");
+    expect(html).not.toContain("線の右端");
     expect(html).not.toContain('aria-label="内部塗りつぶし"');
   });
 
@@ -210,9 +218,9 @@ describe("ShapeSelectionTools", () => {
     expect(html).toContain('aria-label="グループ化"');
   });
 
-  it("offers the PDF export for several shapes and for an image, where it is available", () => {
-    expect(render(<ShapeSelectionTools shape={shapeBinding([rect, arrow])} text={text} />)).toContain("PDFを書き出し");
-    expect(render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />)).toContain("PDFを書き出し");
+  it("leaves PDF export in the full menu", () => {
+    expect(render(<ShapeSelectionTools shape={shapeBinding([rect, arrow])} text={text} />)).not.toContain("PDFを書き出し");
+    expect(render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />)).not.toContain("PDFを書き出し");
     expect(render(<ShapeSelectionTools shape={shapeBinding([rect])} text={text} />)).not.toContain("PDFを書き出し");
     expect(render(<ShapeSelectionTools shape={{ ...shapeBinding([rect, arrow]), exportPdf: undefined }} text={text} />)).not.toContain("PDFを書き出し");
   });
