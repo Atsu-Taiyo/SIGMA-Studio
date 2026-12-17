@@ -1,3 +1,4 @@
+import { apparatusMaterials } from "@/features/apparatus/catalog";
 import { createEmptyOverlaySnapshot } from "@/features/document";
 import type { MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
@@ -77,7 +78,7 @@ export function listOfficialTemplates(): TemplateItem[] {
 }
 
 export function listOfficialTemplateMaterials(): MaterialItem[] {
-  return build().materials;
+  return [...build().materials, ...apparatusMaterials()];
 }
 
 export function isOfficialTemplate(template: Pick<TemplateItem, "id">): boolean {
