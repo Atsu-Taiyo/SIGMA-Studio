@@ -50,11 +50,9 @@ test("tall math in flow HTML is drawn whole inside its paragraph, which still sc
   expect(clipped).toEqual([]);
 });
 
-/** リストに置く短い式。WebKit は下線の中の背の高い式を崩す (段落でも同じ) ので、下線は背の低い式だけにする。 */
-const SHORT_LIST_MATH: { tex: string; marks?: string[] }[] = [
-  ...[...Object.values(FORMULAS), ...SIDE_FORMULAS].flatMap((tex) => [{ tex }, { tex, marks: ["boxed"] }]),
-  ...SIDE_FORMULAS.map((tex) => ({ tex, marks: ["underline"] })),
-];
+/** リストに置く短い式。そのまま・枠付き・下線付き。 */
+const SHORT_LIST_MATH: { tex: string; marks?: string[] }[] = [...Object.values(FORMULAS), ...SIDE_FORMULAS]
+  .flatMap((tex) => [{ tex }, { tex, marks: ["boxed"] }, { tex, marks: ["underline"] }]);
 
 test("math in a flow list is drawn whole on every side, and only the long one scrolls", async ({ page }) => {
   const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
@@ -155,6 +153,7 @@ function createTallMathDocument(): SigmaDocument {
       { type: "paragraph", id: name, children: [math(`m_${index}`, tex)] },
       { type: "heading", id: `${name} in a heading`, level: 2, children: [math(`mh_${index}`, tex)] },
       { type: "paragraph", id: `${name} in a frame`, children: [math(`mb_${index}`, tex, ["boxed"])] },
+      { type: "paragraph", id: `${name} underlined`, children: [math(`mu_${index}`, tex, ["underline"])] },
     ]),
     { type: "paragraph", id: "p_long", children: [math("m_long", LONG_FORMULA)] },
   ]);
