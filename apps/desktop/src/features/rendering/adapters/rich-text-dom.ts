@@ -153,7 +153,11 @@ export function buildInlineRenderModelDom(
     underlineRun = [];
   };
 
+  // 行の中で、この数式より前に何かあるか (`mathBreakOpportunity`)。
+  let lineHasContent = false;
   for (const piece of flattenInlinePieces(entries, options)) {
+    const followsContent = lineHasContent;
+    lineHasContent = piece.kind === "piece";
     if (piece.kind === "piece" && hasDecoration(piece.entry.decorations, "underline")) {
       const previous = underlineRun[underlineRun.length - 1];
       if (previous && (findDecoration(previous.entry.decorations, "underline")?.style ?? "solid")
@@ -169,11 +173,30 @@ export function buildInlineRenderModelDom(
       nodes.push({ kind: "lineBreak", key: piece.key });
       continue;
     }
+    if (followsContent && piece.entry.kind === "math" && !findDecoration(piece.entry.decorations, "box")) {
+      nodes.push(mathBreakOpportunity(`${options.keyPrefix}-${piece.key}-wbr`));
+    }
     nodes.push(buildInlinePieceDom(piece, options));
   }
 
   flushUnderlineRun();
   return nodes;
+}
+
+/**
+ * 文の後の数式の前に置く `<wbr>`。静的レンダラ (紙面・PDF・viewer) だけが置く。
+ *
+ * 数式は nowrap の包み (`INLINE_MATH_GLUE_CLASS_NAME`) の中にある。Firefox は字とその包みの境目で折り返さず、
+ * 式の前の字が「項目」なら「項」と「目」の間で折り返して「目」を式と同じ行へ送る (流す形のリストでは、1 行に
+ * 収まらない式の箱が枠・段の外へはみ出す)。Chromium と WebKit はその境目で折り返すので、`<wbr>` があっても
+ * 折り返す場所は変わらない。Firefox もここで折り返し、Chromium と同じ所で折り返すようになる。
+ *
+ * 行の先頭 (ブロックの先頭・改行の直後) の数式の前には置かない。そこで折り返せると、どのエンジンも、1 行に
+ * 収まらない式 (や式と続く「、」) の前に空の行を作る。囲みの数式は flex の箱の中で組まれることがあり、
+ * `<wbr>` が flex の項目になってしまうので置かない (下線の数式は下線の run の中で組むので、ここを通らない)。
+ */
+function mathBreakOpportunity(key: string): RichTextDomElement {
+  return { kind: "element", tag: "wbr", key, children: [] };
 }
 
 function flattenInlinePieces(
