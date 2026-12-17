@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, FileText, Folder, FolderOpen, LayoutGrid, RefreshCw, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import { IconButton } from "@/components/ui/Button";
@@ -9,6 +9,7 @@ import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { useT } from "@/lib/i18n/react";
+import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { getAppRuntime, type WorkspaceSummary } from "@/lib/runtime";
 import type { DocumentMetadata } from "@/lib/storage";
 import {
@@ -47,7 +48,33 @@ type LoadState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; data
  * サイドバーの「ファイル」。ワークスペース内のフォルダと教材を木で見せ、名前で絞り込み、
  * 押した教材を開く。教材を開く処理・保存・切り替えの確認は EditorShell に任せる。
  */
-export function FilesPanel({ documents, activeFileId, openFileIds, onOpenFile, onOpenWorkspaces }: FilesPanelProps) {
+export function FilesPanel({ onOpenFile, onOpenWorkspaces, ...props }: FilesPanelProps) {
+  // EditorShell は打鍵時にも新しいハンドラを渡す。クリック時だけ最新の処理を参照する。
+  const openFile = useStableCallback(onOpenFile);
+  const openWorkspaces = useStableCallback(onOpenWorkspaces);
+  return <FilesPanelContent {...props} onOpenFile={openFile} onOpenWorkspaces={openWorkspaces} />;
+}
+
+// 本文の保存で変わる revision・更新日時は一覧の表示には使わない。
+// ここで受け取る列を絞り、表示項目を増やすときは下の比較も一緒に見直す。
+type ContentProps = Omit<FilesPanelProps, "documents"> & {
+  documents: readonly Pick<DocumentMetadata, "fileId" | "title" | "workspaceId">[];
+};
+
+const FilesPanelContent = memo(FilesPanelView, (previous, next) => {
+  if (previous.activeFileId !== next.activeFileId ||
+    previous.onOpenFile !== next.onOpenFile || previous.onOpenWorkspaces !== next.onOpenWorkspaces ||
+    previous.openFileIds.length !== next.openFileIds.length ||
+    !previous.openFileIds.every((id, index) => id === next.openFileIds[index])) return false;
+
+  if (previous.documents === next.documents) return true;
+  return previous.documents.length === next.documents.length && previous.documents.every((item, index) => {
+    const other = next.documents[index];
+    return item === other || (item.fileId === other.fileId && item.title === other.title && item.workspaceId === other.workspaceId);
+  });
+});
+
+function FilesPanelView({ documents, activeFileId, openFileIds, onOpenFile, onOpenWorkspaces }: ContentProps) {
   const t = useT("chrome");
   const tWorkspace = useT("workspace");
   const [state, setState] = useState<LoadState>({ kind: "loading" });
