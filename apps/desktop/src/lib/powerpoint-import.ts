@@ -1108,8 +1108,8 @@ function shapeStyleToSourceLineStyle(style: ShapeStyle | undefined, sourceIdPref
     style.strokeDash !== undefined ||
     style.connectorStartArrow !== undefined ||
     style.connectorEndArrow !== undefined ||
-    style.connectorStartConnection !== undefined ||
-    style.connectorEndConnection !== undefined;
+    style.connectorStartConnection != null ||
+    style.connectorEndConnection != null;
   if (!hasLine) {
     return undefined;
   }
@@ -1129,7 +1129,7 @@ function shapeStyleToSourceLineStyle(style: ShapeStyle | undefined, sourceIdPref
 }
 
 function pptxConnectorConnectionToSource(
-  connection: { shapeId?: string; connectionSiteIndex?: number } | undefined,
+  connection: { shapeId?: string; connectionSiteIndex?: number } | null | undefined,
   sourceIdPrefix?: string,
 ): PowerPointConnectorConnection | undefined {
   if (!connection?.shapeId && connection?.connectionSiteIndex === undefined) {
