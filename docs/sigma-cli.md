@@ -216,7 +216,7 @@ node sigma.cjs list --workspace "$workspace_id"
 node sigma.cjs read "$file_id" --full
 ```
 
-`workspace_id` と `file_id` は一覧で調べた値です。`files[].folderId` と `folders[].parentFolderId` でツリーをたどれます。v0.555.0 の `list` に `--folder` はありません。本文検索をフォルダで絞るなら `search --folder`、題名と ID だけを一覧するなら `list` の結果を絞ります。共有一覧の `revision:0` は本文未読を示す値で、編集の `expectedRevision` には使わず、直前の `read` の `data.file.revision` を使います。
+`workspace_id` と `file_id` は一覧で調べた値です。`files[].folderId` と `folders[].parentFolderId` でツリーをたどれます。v0.557.0 以降は `list --folder <id>`（`--recursive` で子孫も）で、本文を取得せずにフォルダ内の題名と ID を一覧できます。v0.556.0 以前の `list` に `--folder` はなく、本文検索をフォルダで絞る `search --folder` を使います。共有一覧の `revision:0` は本文未読を示す値で、編集の `expectedRevision` には使わず、直前の `read` の `data.file.revision` を使います。
 
 ### 共有教材を検索する
 
