@@ -1016,9 +1016,10 @@ describe("rendering feature dependency boundary", () => {
     it("keeps the KaTeX runtime behind the same three files", () => {
       const katexConsumers = productionSourceFiles(desktopSourceRoot)
         .filter((file) => resolvedSpecifiers(readFileSync(file, "utf8"), file)
-          // スタイルシート (`katex/dist/katex.min.css`) は markup を作らないので数えない。
+          // スタイルシート (`katex/dist/katex.min.css`) と字幅の表 (`katex/src/fontMetricsData.js`) は
+          // markup を作らないので数えない。
           .some((specifier) => (specifier === "katex" || specifier.startsWith("katex/")) &&
-            !specifier.endsWith(".css")))
+            !specifier.endsWith(".css") && specifier !== "katex/src/fontMetricsData.js"))
         .map(desktopSourcePath)
         .sort();
 

@@ -1179,6 +1179,12 @@ u:has(.math-preview) :is(.inline-math-node, .math-preview, .ML__latex) {
   line-height: 0;
 }
 
+/* WebKit の分数・根号 */
+.sigma-underline-run :is(.ML__vlist-t, .vlist-t),
+u:has(.math-preview) :is(.ML__vlist-t, .vlist-t) {
+  line-height: 1.2;
+}
+
 /* 数式を含む下線はrun全体のborderで描き、背の高い数式と二重線を避ける。 */
 
 .sigma-underline-run:has(.math-preview),
