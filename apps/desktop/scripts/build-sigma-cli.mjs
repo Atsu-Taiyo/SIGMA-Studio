@@ -5,6 +5,7 @@ import { appendFile, readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { releaseCollaborationDefaults } from "./collaboration-build-config.mjs";
 import { collectPrintAssets, packPrintAssets, PRINT_ARCHIVE_PREFIX, PRINT_ARCHIVE_SUFFIX } from "./sigma-print-assets.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -190,6 +191,16 @@ async function flowAssets(printFiles) {
 // `import.meta.main` (Node 24.2+): a path comparison misses a script run through a symbolic link, since
 // import.meta.url resolves the link while process.argv[1] keeps it.
 if (import.meta.main) {
+  // A distributed CLI connects and signs in (`account delete`) with the app's public settings. With
+  // SIGMA_STUDIO_REQUIRE_COLLABORATION_CONFIG=true, as the desktop release build, fail before building
+  // one without them (docs/sigma-cli.md「配布方法」).
+  try {
+    const release = releaseCollaborationDefaults(process.env);
+    if (release) Object.assign(process.env, release);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
   // `--require-pdf` (CI and anything distributed): fail instead of building a CLI that cannot print.
   const requirePdf = process.argv.includes("--require-pdf");
   // The renderer's static build: `next build` with NEXT_PUBLIC_TARGET=desktop, as electron:prepare runs it.
