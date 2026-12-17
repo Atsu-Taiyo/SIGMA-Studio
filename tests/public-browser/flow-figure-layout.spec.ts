@@ -142,6 +142,33 @@ for (const [width, dir] of WIDTHS.flatMap((width) => [[width, undefined], [width
   });
 }
 
+/**
+ * 読む人がページを拡大した (Safari の拡大と同じく、ページ全体に CSS の zoom を掛けた) とき。直す前は、WebKit と
+ * Firefox で図の SVG (矢印・枠) だけが倍率ぶん大きく描かれ、グラフ (HTML) からずれて本文に重なった
+ * (理由は docs/architecture.md の流す形の図)。
+ */
+for (const zoom of [1.25, 2]) {
+  test(`flow figures keep their frame on the graph when the page is zoomed to ${zoom * 100}%`, async ({ page }) => {
+    await openFlowPage(page, 1280, { styles: (styles) => `${styles}html{zoom:${zoom}}` });
+    const ink = await measureInk(page, await page.screenshot({ fullPage: true, scale: "css", animations: "disabled" }));
+    for (const name of INK_NAMES) {
+      expect(ink[name], `${name} is drawn on the page`).not.toBeNull();
+    }
+    const curve = ink.curve!;
+    const frame = ink.frame!;
+    const label = ink.label!;
+    // 曲線 (HTML) と長方形 (SVG) が重なり、長方形は紙面での幅 420px に倍率を掛けた幅になる。
+    const tolerance = 4 * zoom;
+    expect(Math.abs(curve.left - frame.left), "curve vs frame (left)").toBeLessThanOrEqual(tolerance);
+    expect(Math.abs(curve.right - frame.right), "curve vs frame (right)").toBeLessThanOrEqual(tolerance);
+    expect(Math.abs(curve.top - frame.top), "curve vs frame (top)").toBeLessThanOrEqual(tolerance);
+    expect(Math.abs(frame.right - frame.left - 420 * zoom), "frame width").toBeLessThanOrEqual(tolerance);
+    expectInside(label, frame, "math label in the frame", tolerance);
+    // 図はあとの表に重ならない。
+    expect(Math.max(curve.bottom, frame.bottom, label.bottom)).toBeLessThan(ink.table!.top);
+  });
+}
+
 for (const fallback of FALLBACKS) {
   test(`flow figures keep their frame and scale by viewBox when ${fallback.name}`, async ({ page }) => {
     await openFlowPage(page, 390, fallback.page);

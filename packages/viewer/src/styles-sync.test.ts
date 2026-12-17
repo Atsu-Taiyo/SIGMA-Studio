@@ -212,7 +212,9 @@ describe("viewer stylesheet size", () => {
   // リストの丸数字 (①〜㊿) の @counter-style (印刷・viewer も同じ番号を描く) で約 0.8KB 増えたので 113KiB へ上げた。
   // 数式の直後の「、」を行頭へ送らない包み (`.inline-math-glue`、編集面・印刷・viewer が共有) で
   // 約 0.6KB 増え、上限を超えたので 114KiB へ上げた。
-  const MAX_AUTHORED_CSS_BYTES = 114 * 1024;
+  // ページを拡大した WebKit・Firefox で流す形の図の SVG だけが倍率ぶん大きく描かれる直し (紙面での幅の登録と、
+  // WebKit だけの幅の補正) と、WebKit で下線の中の分数・根号の行の高さを戻す規則で約 0.5KB 増えたので 115KiB へ上げた。
+  const MAX_AUTHORED_CSS_BYTES = 115 * 1024;
   const MAX_DIST_CSS_BYTES = 128 * 1024;
 
   it("keeps the authored CSS (viewer + shared document surface and its values) small", () => {
