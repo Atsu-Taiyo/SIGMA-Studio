@@ -486,7 +486,7 @@ MathLiveを使います。
 
 表示はKaTeXを使います。MathLiveは入力とTeX検証に使い、KaTeXは表示に使います。
 
-透明な色の文字は、MathLiveでもKaTeXでも `opacity:0` の要素で包んで出します。透明な色の文字は紙面に見えなくてもPDFには文字として書かれ、`\phantom` (KaTeXは中身を透明な色で出す) や `\textcolor{transparent}` で隠した解答を、選択や検索で取り出せるためです (`features/rendering/adapters/math-transparent-text.ts`)。著者の指定と `\phantom` は区別しません。白など、ほかの色の文字は変えません。HTMLの中には文字が残ります。
+数式の見えない字 (`opacity:0` の中の字と、透明な色の字) は、MathLiveでもKaTeXでも、同じ幅の空き (`display:inline-block;width:…em` の空の要素) に置き換えて出します。`\phantom` (MathLiveは中身を `opacity:0` の字で、KaTeXは透明な色の字で出す) や `\textcolor{transparent}` で隠した解答は、紙面に見えなくても、字のままだと公開ビューアのHTMLのソースやコピー、PDFの選択や検索から取り出せるためです (`features/rendering/adapters/math-hidden-text.ts`)。空きの幅は、その字を組むKaTeXの書体の字幅 (`katex/src/fontMetricsData.js`) の和で、MathLiveも同じ書体で組むので、式の幅と位置は変わりません。字の書体を決めるクラスの表は、KaTeXとMathLiveのCSSと同じであることを検査が確かめます。数式の書体に無い字 (本文の書体で組む `\text` の中の英数字、著者が選んだ書体) は、全角を1em、ほかをKaTeX_Mainの幅で空けるので、幅がわずかに変わることがあります。著者の指定と `\phantom` は区別せず、要素とその指定 (寸法・枠・背景) は変えません。白など、ほかの色の字は変えません。式に直接書いた値 (`\phantom{42}`) は、元のTeX (`data-tex` と流す形の読み上げ用の文字) に残ります。
 
 数式の入力欄のキー入力は、本文と図形内テキストで同じ入力欄 (`components/tiptap/inline-math-extension.tsx`) を通ります。次の3つはMathLiveの既定とは違う動きなので、各ファイルが持ちます。
 - 分数のテンプレート (`\frac{#?}{#?}`・`\dfrac`・`\tfrac`・`\cfrac`) は、数式の中のCtrl+/・本文から押したCtrl+/・数式パレット・`/frac`の入力のどれでも、入れた直後に分母の空欄が選ばれます (`lib/math-keyboard-shortcuts.ts` の `focusMathFractionDenominator`。入口ごとに分けず挿入の1か所で揃える)。分子へはMathLiveの↑で移ります。選んだ範囲を包むテンプレート (`wrapsSelection`) と、分数ではない二項係数 (`\binom`) は最初の空欄のままです。

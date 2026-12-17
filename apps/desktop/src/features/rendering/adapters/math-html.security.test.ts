@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { convertLatexToMarkupCached } from "@/lib/math-tex";
 import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 
+import { blankHiddenMathText } from "./math-hidden-text";
 import { renderMathHtml } from "./math-html";
 import { sanitizeMathMarkup } from "./math-markup";
 import {
@@ -640,13 +641,14 @@ describe("math markup allow-list gatekeeper", () => {
     // 無害化が正当な数式の見た目を 1 つも変えていないことの直接の証明。バイト列の一致では
     // なく DOM で比べるのは、MathLive が伸縮矢印に吐く引用符なしの属性値
     // (`width=400em`) を必ず引用符付きへ書き戻すため — DOM としては同じものになる。
+    // 見えない字 (`\phantom{x}`) だけは、同じ幅の空きに置き換わる (`math-hidden-text.ts`)。
     const comparable = [...NON_REGRESSION_CORPUS, ...STYLE_HEAVY_CORPUS]
       .filter((tex) => !RAW_MARKUP_BROKEN_CORPUS.includes(tex));
 
     expect(comparable.length).toBeGreaterThan(0);
     for (const tex of comparable) {
       expect(domSnapshot(renderMathHtml(tex, DEFAULT_MATH_RENDER_ENVIRONMENT)), tex)
-        .toBe(domSnapshot(convertLatexToMarkupCached(tex, DEFAULT_MATH_RENDER_ENVIRONMENT)));
+        .toBe(domSnapshot(blankHiddenMathText(convertLatexToMarkupCached(tex, DEFAULT_MATH_RENDER_ENVIRONMENT))));
     }
   });
 
