@@ -104,6 +104,37 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 配布版で `insert_graph3d` と `update_graph3d` を保存するときは、紙面用の静止画を作るために Chromium が必要です。`--dry-run` では静止画を作りません。薄い部分に穴があく、何も写らない部分があるなど、教材のとおりの静止画にならない図は、静止画を付けずに保存し、理由をすべて `warnings` で知らせます。更新のときは前の静止画も外します。
 
+### 数学プリントの書体を役割別に揃える
+
+教材を組み終えたら、手元の `.sigma` にだけ `local typography` を明示して使えます。新規作成時の既定値やほかの教材は変わりません。書体の指定先は次のとおりです。
+
+| 役割 | 対象 | `juku-print` | `tex-print` |
+| --- | --- | --- | --- |
+| `body` | 問題・解答を含む段落、リストの本文 | Noto Serif JP | 欧文・数字は KaTeX_Main、和文は Noto Serif JP |
+| `heading` | 見出し、囲みの題と副題 | M PLUS 1p | 同左 |
+| `number` | 表示する問題番号 | M PLUS 1p | 同左 |
+| `figure` | 図の文字・吹き出し（グラフに付く編集可能なテキストも含む） | M PLUS 1p | 同左 |
+| `table` | 表のセルの文字・増減の矢印につく文字 | M PLUS 1p | 同左 |
+
+すべて同梱の書体です。数式の TeX と書式、表の計算式、コード、セクションの帯、ヘッダー・フッター、画像・立体の中の文字は変えません。非表示またはロックされた図形とその配下も対象外です。文字の大きさ、太さ、色、参照はそのままです。講師用と生徒用は同じ原本から出すため、書体の変更は解答・ヒントにも及びます。
+
+```sh
+node sigma.cjs local typography lesson.sigma juku-print --dry-run --paper
+# 123 を上の data.file.revision に置き換えます。
+node sigma.cjs local typography lesson.sigma juku-print --revision 123
+node sigma.cjs local preview lesson.sigma --png-dir pages-after --pdf lesson-after.pdf
+```
+
+`--dry-run` は保存せず、`data.wouldChange` と、変更するブロック・図形の ID（`data.typography.changedIds`）を返します。`data.typography.targets` は役割ごとの指定候補、変更件数（`changed`）、既に一致（`matching`）、別の指定を保持（`preserved`）、最初に保持した箇所（`firstPreserved`）です。件数の単位は文字列の区間または問題番号です。数式は `math.runs`、対象外の図形と表の計算式は `skippedShapes` と `formulaCells` に数えます。
+
+`--dry-run --paper` では変更案を実際に組み、`local check --paper` と同じく、残った文字欠けを `data.missingGlyphs` に、同梱書体で補った箇所を `data.fontFallbacks` に返します。これらは発生したときだけ付きます。保存時は `--paper` を外します。紙面の検査だけでは行末や添字の読みやすさまでは分からないので、最後に PDF も原寸で確かめます。
+
+既定の `replace:"keep"` は文字や親の問題・囲み・セルにある個別指定を残します。以前のプリセットなど、SIGMA の標準スタックだけを切り替えたいときは `replace:"bundled"` を選びます。独自の書体はどちらでも残ります。本文だけを切り替える例です。保存時も同じ `--input` を指定します。
+
+```sh
+node sigma.cjs local typography lesson.sigma tex-print --input '{"roles":["body"],"replace":"bundled"}' --dry-run
+```
+
 ### 小問や手順を編集できるリストにする
 
 問題は `edit_problem` の作成時に `edit.frame.enabled` を true にします。小問は `prompt` に `listType:"ordered"`、`markerStyle:"paren"` のリストを置き、解答は `solution` の先頭に見出しを入れます。編集画面の区分名は印刷されません。`node sigma.cjs skill print` の冒頭に入力例があります。

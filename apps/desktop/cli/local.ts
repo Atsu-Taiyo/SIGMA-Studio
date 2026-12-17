@@ -8,6 +8,7 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { scanLocalDirectory, type LocalDirectoryScan, type LocalSkippedEntry } from "./local-files";
 import { organizeLocal } from "./local-organize";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial } from "./local-layout";
+import { planTypography } from "./local-typography";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { hasUnknownFigures } from "@/lib/figure-compatibility";
@@ -34,8 +35,8 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
-  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
+  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
+  summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。check の issues はエラー、warnings は通常の文字で書かれた式の候補、check --paper の missingGlyphs は□のまま残った文字です。これらだけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
@@ -50,6 +51,9 @@ export const localHelp = {
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
     "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
     "node sigma.cjs local fit a.sigma --revision 123",
+    "node sigma.cjs local typography a.sigma juku-print --dry-run --paper",
+    "node sigma.cjs local typography a.sigma juku-print --revision 123",
+    "node sigma.cjs local typography a.sigma tex-print --input '{\"roles\":[\"body\"],\"replace\":\"bundled\"}' --dry-run",
     "node sigma.cjs local check a.sigma --paper",
     "node sigma.cjs local preview a.sigma --png-dir next --compare-dir pages",
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
@@ -352,20 +356,22 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     });
     return { output: { ok: true, data } };
   }
+  const typography = verb === "typography";
+  const planOnly = typography && options["dry-run"];
   if ((options.recursive && verb !== "lint") || options.scope !== undefined ||
-      rest.length || options["draft-out"] !== undefined || (verb !== "call" && options["dry-run"]) ||
+      rest.length || options["draft-out"] !== undefined || (verb !== "call" && !typography && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
-      (!["fit", "image"].includes(verb) && options.revision !== undefined) ||
-      (verb === "image" && options["input-file"] !== undefined) ||
+      (!["fit", "image", "typography"].includes(verb) && options.revision !== undefined) ||
+      ((verb === "image" || typography) && options["input-file"] !== undefined) ||
       (verb !== "create" && options.title !== undefined) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
-      (verb !== "check" && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
-      (!["call", "create", "image"].includes(verb) && options.input !== undefined) ||
+      (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
+      (!["call", "create", "image", "typography"].includes(verb) && options.input !== undefined) ||
       (!["call", "create", "image", "lint"].includes(verb) && options["input-file"] !== undefined)) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint"].includes(verb)
-      || Boolean(detail) !== ["call", "pdf", "image"].includes(verb)) return invalid();
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint", "typography"].includes(verb)
+      || Boolean(detail) !== ["call", "pdf", "image", "typography"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
   let bytes: Buffer | undefined;
@@ -384,7 +390,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     }
     if (hasUnknownFigures(candidate)) {
       figureWarning = createTranslator("ja", "error")("unsupportedFigures");
-      if (create || verb === "image" || verb === "fit" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
+      if (create || typography || verb === "image" || verb === "fit" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
         return { exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError(
           "UNSUPPORTED_FIGURES", figureWarning, "この種類の図に対応した版に更新してください。",
         )) } };
@@ -417,7 +423,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       ...(lost.length ? ["この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"] : []),
     ],
   };
-  if (create || verb === "fit" || verb === "image") checkLoss();
+  if (create || typography || verb === "fit" || verb === "image") checkLoss();
   const info = metadata(file, document);
   if (verb === "lint") {
     if (!lintRules) return invalid();
@@ -451,17 +457,28 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     });
     return { output: { ok: true, data } };
   }
-  if (verb === "fit" || verb === "image") {
-    if (String(info.revision) !== options.revision) throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
+  if (typography || verb === "fit" || verb === "image") {
+    if ((!planOnly || options.revision !== undefined) && String(info.revision) !== options.revision) {
+      throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
+    }
     return interruptible(async signal => {
-      const next = verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document);
+      const plan = typography ? planTypography(document, detail, options.input) : undefined;
+      const next = plan?.document ?? (verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document));
       signal.throwIfAborted();
       const checked = parseSigmaDocument(next);
       const { issues } = getWriteIssues(checked, [document]);
       if (issues.length) return issueResult(issues);
-      if (metadata(file, checked).revision === info.revision) return { output: { ok: true, data: { file: info, changed: false } } };
+      const report = plan ? { typography: plan.typography } : {};
+      const changed = metadata(file, checked).revision !== info.revision;
+      if (planOnly) {
+        const inspection = options.paper ? await inspectDocument(checked, profile) : undefined;
+        const data = { file: info, changed: false, wouldChange: changed, ...report, ...inspection };
+        if (inspection?.issues.length) return issueResult(inspection.issues, data);
+        return { output: { ok: true, data } };
+      }
+      if (!changed) return { output: { ok: true, data: { file: info, changed: false, ...report } } };
       const saved = await save(file, { ...checked, updatedAt: new Date().toISOString() }, signal, bytes);
-      return { output: { ok: true, data: withLoss({ file: saved, changed: true }) } };
+      return { output: { ok: true, data: withLoss({ file: saved, changed: true, ...report }) } };
     });
   }
   if (verb === "check" && options.paper) {

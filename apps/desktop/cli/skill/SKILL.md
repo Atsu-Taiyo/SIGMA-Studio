@@ -75,6 +75,8 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 本文の囲みは `insert_content` の `boxBlock` で作る。タイトルなしの囲みは `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
 
+和文本文を明朝、見出し・問題番号・図表の文字をゴシックに揃えるときは、`local typography a.sigma juku-print --dry-run --paper` で変更箇所と紙面を確かめる。数式と既存の書体指定は残る。適用するときだけ `local typography a.sigma juku-print --revision 123`（123 は直前の data.file.revision）を使い、もう一度プレビューを確認する。
+
 ## 共有教材
 
 1. macOS または Linux（x64 / arm64）にユーザーが指定した `sigma.cjs` を配置し、Node.js 24 を使う。`install-sigma.sh` は SHA-256 検証のあとに Chromium の有無も確かめ、不足していればヘッドレスシェルを導入する（Linux では root 実行時のみ `--with-deps` で OS ライブラリも入れ、非 root では `sudo` を使わずヘッドレスシェルのみ入れて不足時用の `install-deps` コマンドを案内する。非 root で `sudo` を使って OS ライブラリまで入れたい場合は `--with-deps` を明示する）。エージェント用トークンは secret から `SIGMA_AGENT_TOKEN` に設定する。会話やコマンドの引数には書かない。トークン不要の `check-server` で接続先との互換を確認してから、`node sigma.cjs status` で権限、対象範囲、有効期限を確認する。`AGENT_TOKENS_UNSUPPORTED` が返ったら、接続先のサーバーがまだエージェント用トークンに対応していないと利用者に伝えて止める。
