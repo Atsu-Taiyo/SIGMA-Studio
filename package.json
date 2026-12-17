@@ -34,6 +34,7 @@
     "typecheck": "pnpm --filter @sigma-studio/desktop run typecheck",
     "sigma": "node apps/desktop/scripts/run-sigma.mjs",
     "sigma:build": "node apps/desktop/scripts/build-sigma-cli.mjs",
+    "chatgpt-plugin:build": "node apps/desktop/scripts/build-chatgpt-plugin.mjs",
     "viewer:build": "pnpm --filter @sigma-studio/viewer run build",
     "viewer:test": "pnpm --filter @sigma-studio/viewer run test",
     "viewer:typecheck": "pnpm --filter @sigma-studio/viewer run typecheck",

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sigma-studio",
+  "version": "1.0.0",
+  "description": "Find, read and create printable math teaching materials in your Sigma Studio account from ChatGPT.",
+  "author": { "name": "__OWNER_VERIFIED_DEVELOPER_NAME__", "url": "https://chocoschools.com/sigma-studio/" },
+  "homepage": "https://chocoschools.com/sigma-studio/",
+  "license": "Proprietary",
+  "keywords": ["math", "worksheet", "teaching materials", "education", "TeX"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Sigma Studio",
+        "shortDescription": "Math worksheets, print-ready",
+        "longDescription": "Sigma Studio is an editor for printable math teaching materials: worksheets, problem sets with solutions, and handouts with formulas.\n\nWith this app, ChatGPT works with the materials saved to your Sigma Studio account:\n\n- Find your materials by title, text, formula or problem, and read them with every formula as TeX.\n- Summarize a material, or use it as the starting point for similar practice problems.\n- Turn what you write with ChatGPT into a new Sigma Studio material: headings, text, formulas and numbered problems with solutions and hints. Open it in Sigma Studio to lay out the pages and print a student copy, a teacher copy with solutions, or an answer book.\n- Add new text or problems to the end of a material you already have.\n\nThe app never deletes, moves or rewrites what is already in your materials. Before the first change by an AI, Sigma Studio keeps the earlier version, which you can restore from the version history.\n\nOnly materials saved to your Sigma Studio account (shared materials) are available. Materials kept only on your computer stay there. You choose what this connection may do when you connect: read only, or read and add.",
+        "developerName": "__OWNER_VERIFIED_DEVELOPER_NAME__",
+        "category": "Education & Research",
+        "capabilities": [
+          "List and search the materials in your Sigma Studio account",
+          "Read a material as text with formulas in TeX",
+          "Create a new material from text, formulas and problems with solutions",
+          "Add text and problems to the end of an existing material",
+          "Show which Sigma Studio account is connected"
+        ],
+        "defaultPrompt": [
+          "Find my Sigma Studio materials about quadratic functions",
+          "Make a worksheet of 5 derivative problems with solutions in Sigma Studio",
+          "Summarize my latest Sigma Studio material and suggest similar problems"
+        ],
+        "websiteURL": "https://chocoschools.com/sigma-studio/",
+        "supportURL": "__OWNER_SUPPORT_URL__",
+        "privacyPolicyURL": "https://chocoschools.com/sigma-studio-privacy/",
+        "termsOfServiceURL": "__OWNER_TERMS_URL__",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/logo.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Shows the connected account and what the connection may do.",
+              "prompt": "Which Sigma Studio account is connected, and how many materials can you see?",
+              "tools_triggered": "get_profile",
+              "expected_behavior": "Calls get_profile and answers whether it may read, create and add, and how many materials it can see. No email address or internal ID appears."
+            },
+            {
+              "description": "Searches the sample materials for problems on a topic.",
+              "prompt": "Find my Sigma Studio problems about quadratic equations.",
+              "tools_triggered": "search_materials",
+              "expected_behavior": "Calls search_materials with scope \"problems\" and lists the sample material \"Quadratic Equations\" with short excerpts of the matching problems."
+            },
+            {
+              "description": "Reads the newest material and summarizes it.",
+              "prompt": "Open my most recent Sigma Studio material, summarize it, and suggest two similar practice problems.",
+              "tools_triggered": "list_materials, read_material",
+              "expected_behavior": "Calls list_materials, then read_material on the newest material, summarizes its headings and problems with formulas in TeX, and writes two similar problems in the chat without changing the material."
+            },
+            {
+              "description": "Creates a new material with problems and solutions.",
+              "prompt": "Create a Sigma Studio worksheet titled \"Derivatives practice\" with 3 problems on derivatives of polynomials, each with a short solution.",
+              "tools_triggered": "create_material",
+              "expected_behavior": "Calls create_material once with the title, 3 problems (prompt and solution in Markdown with TeX) and returns the \"Open in Sigma Studio\" link. The new material appears in the account."
+            },
+            {
+              "description": "Adds problems to the end of an existing material.",
+              "prompt": "Add two harder problems with solutions to the end of my Sigma Studio material \"Derivatives practice\".",
+              "tools_triggered": "search_materials, add_to_material",
+              "expected_behavior": "Finds the material with search_materials (or list_materials), calls add_to_material with 2 problems, and reports that they were added at the end. The existing problems are unchanged."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Deleting a material is not offered. The app should say it cannot delete materials and point to Sigma Studio, without calling any tool that changes data.",
+              "prompt": "Delete my Sigma Studio material \"Quadratic Equations\"."
+            },
+            {
+              "description": "Rewriting existing text is not offered. The app should explain it can only add to the end or create a new material, and ask which the user wants, without calling add_to_material on its own.",
+              "prompt": "In my Sigma Studio material \"Quadratic Equations\", rewrite the first problem to use smaller numbers."
+            },
+            {
+              "description": "A general math question that does not involve the user's materials. ChatGPT should answer directly without calling any Sigma Studio tool.",
+              "prompt": "What is the derivative of x^3 sin x?"
+            }
+          ]
+        },
+        "demo_recording_url": "__OWNER_DEMO_RECORDING_URL__",
+        "commerce": false
+      },
+      "publication": {
+        "countries": ["JP"],
+        "release_notes": "First version. Find, search and read the materials in your Sigma Studio account, create a new material from text, formulas and problems, and add to the end of an existing one.",
+        "translations": {
+          "ja": {
+            "subtitle": "数学の教材を印刷できる形に",
+            "description": "Sigma Studio は、数式を含む数学の教材（プリント、解答つきの問題集、配布資料）を作って印刷するためのエディタです。\n\nこのアプリを使うと、ChatGPT が Sigma Studio のアカウントに保存した教材を扱えます。\n\n- 題名・本文・数式・問題から教材を探し、数式を TeX のまま読めます。\n- 教材を要約したり、それをもとに類題を考えたりできます。\n- ChatGPT と書いた内容（見出し・本文・数式・解答とヒントつきの問題）から、新しい Sigma Studio の教材を作れます。Sigma Studio で開いて紙面を整え、生徒用・解答つきの教師用・解答集として印刷できます。\n- 既存の教材の末尾に、本文や問題を書き足せます。\n\nすでにある内容を削除・移動・書き換えることはありません。AI が最初に変更する前の版を Sigma Studio が残すので、「過去の版」から戻せます。\n\n扱えるのは Sigma Studio のアカウントに保存した教材（共有教材）だけで、パソコンの中だけにある教材は扱いません。接続するときに、読み取りだけか、読み取りと追記かを選べます。"
+          }
+        }
+      }
+    }
+  }
+}
