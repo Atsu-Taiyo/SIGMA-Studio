@@ -396,15 +396,15 @@ function problemToAnswerBlocks(
     blocks.push({
       type: "paragraph",
       id: `${problem.id}_answer_expected_${suffix}`,
-      children: [
-        {
-          type: "mathInline",
-          id: `${problem.id}_answer_expected_math_${suffix}`,
-          tex: problem.answer.expected,
-          display: "inline",
-          semanticRole: "expression",
-        },
-      ],
+      children: problem.answer.type === "text"
+        ? [{ type: "text", text: problem.answer.expected }]
+        : [{
+            type: "mathInline",
+            id: `${problem.id}_answer_expected_math_${suffix}`,
+            tex: problem.answer.expected,
+            display: "inline",
+            semanticRole: "expression",
+          }],
       align: "center",
     });
   }

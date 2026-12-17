@@ -437,6 +437,43 @@ test("a chosen font keeps the KaTeX fallback formula in the printed worksheet", 
   expect(rule).toBe(true);
 });
 
+test("an answer book prints literal short answers like ordinary text and formulas like inline math", async () => {
+  const file = path.join(directory, "answers.sigma");
+  const doc = worksheet(1);
+  doc.outputProfiles = { ...outputProfiles, answerBook: { onlySolutions: true, includeAnswers: true } };
+  const answers = [
+    { type: "text", expected: "25%増加" },
+    { type: "text", expected: "I used to walk to school, but now I take the bus." },
+    { type: "math", expected: "x^2=49" },
+  ] as const;
+  const render = async (profile: "answerBook" | "student", control = false) => {
+    doc.content = answers.map((answer, i) => ({
+      type: "problem", id: `problem_${i}`, tags: [], lead: [], hints: [],
+      prompt: [paragraph(`question_${i}`, [text(`Question ${i + 1}`)])],
+      answer: control ? undefined : answer,
+      solution: control ? [paragraph(`control_${i}`, [
+        answer.type === "math" ? math("formula", answer.expected) : text(answer.expected),
+      ], { align: "center" })] : [],
+    }));
+    writeFileSync(file, JSON.stringify(doc));
+    const out = path.join(directory, control ? "control" : profile);
+    const result = await runCli(["local", "preview", file, "--output-profile", profile, "--pdf", `${out}.pdf`, "--png-dir", out], env);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { outputProfile: profile, pageCount: 1 } } });
+    const { pages } = await inspectPdf(readFileSync(`${out}.pdf`), { renderPageIndices: [] });
+    return { contents: pdfText(pages), image: readFileSync(path.join(out, "page-1.png")) };
+  };
+  const key = await render("answerBook");
+  const control = await render("answerBook", true);
+  // Compare the PNG as well: removing whitespace to compare PDF text alone masks lost word spacing.
+  expect(key.image.equals(control.image)).toBe(true);
+  expect(key.contents).toBe(control.contents);
+  expect(key.contents).toContain("25%増加");
+  expect(key.contents).toContain("Iusedtowalktoschool,butnowItakethebus.");
+  const student = await render("student");
+  expect(student.contents).toContain("Question3");
+  expect(student.contents).not.toMatch(/25|増加|walk|49/u);
+});
+
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {
   const file = path.join(directory, "font.sigma");
   const output = path.join(directory, "font.pdf");
