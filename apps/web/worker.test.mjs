@@ -135,3 +135,42 @@ test("uses the existing collaboration Worker binding with the signed-in user's t
   assert.equal(calls, 1);
   assert.equal(response.status, 200);
 });
+test("forwards account deletion for the tab's own account and drops the session once the server deleted it", async () => {
+  const cookie = await login();
+  const seen = [];
+  const upstream = async (url, options) => {
+    seen.push({ url, method: options.method, authorization: options.headers.Authorization, body: options.body });
+    if (url.endsWith("/account/deletion")) return Response.json({ ownedSharedMaterials: [], subscription: { active: false } });
+    return Response.json({ deleted: true, alreadyDeleted: false });
+  };
+  const headers = { Cookie: cookie, "X-Sigma-Actor": tokens.user.id };
+  const stale = await handleRequest(request("/api/account/delete", { method: "POST", headers: { Cookie: cookie, "X-Sigma-Actor": "other-actor" }, body: "{}" }), env, upstream);
+  assert.equal(stale.status, 409);
+  assert.equal(seen.length, 0);
+  const preview = await handleRequest(request("/api/account/deletion", { headers }), env, upstream);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(await preview.json(), { ownedSharedMaterials: [], subscription: { active: false } });
+  assert.ok(!preview.headers.getSetCookie().some(value => value.startsWith("sigma-web-session=;")));
+  const body = JSON.stringify({ confirm: "delete-account", deleteSharedMaterials: false, cancelSubscription: false });
+  const deleted = await handleRequest(request("/api/account/delete", { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body }), env, upstream);
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { deleted: true, alreadyDeleted: false });
+  assert.ok(deleted.headers.getSetCookie().some(value => value.startsWith("sigma-web-session=;") && value.includes("Max-Age=0")));
+  assert.deepEqual(seen.map(item => [item.url, item.method, item.authorization]), [
+    [`${env.SIGMA_COLLABORATION_URL}/account/deletion`, "GET", `Bearer ${tokens.access_token}`],
+    [`${env.SIGMA_COLLABORATION_URL}/account/delete`, "POST", `Bearer ${tokens.access_token}`],
+  ]);
+  assert.equal(seen[1].body, body);
+});
+test("passes a closed or failing deletion through and keeps the session", async () => {
+  const cookie = await login();
+  const headers = { Cookie: cookie, "X-Sigma-Actor": tokens.user.id };
+  const closed = await handleRequest(request("/api/account/delete", { method: "POST", headers, body: "{}" }), env, async () => Response.json({ error: "NOT_FOUND" }, { status: 404 }));
+  assert.equal(closed.status, 404);
+  assert.ok(!closed.headers.getSetCookie().some(value => value.startsWith("sigma-web-session=;")));
+  const busy = await handleRequest(request("/api/account/delete", { method: "POST", headers, body: "{}" }), env,
+    async () => Response.json({ error: "UNAVAILABLE" }, { status: 503, headers: { "Retry-After": "7" } }));
+  assert.equal(busy.status, 503);
+  assert.equal(busy.headers.get("retry-after"), "7");
+  assert.equal((await handleRequest(request("/api/account/delete", { method: "POST", headers: { Cookie: cookie, "X-Sigma-Actor": tokens.user.id, Origin: "https://evil.test" }, body: "{}" }), env)).status, 403);
+});

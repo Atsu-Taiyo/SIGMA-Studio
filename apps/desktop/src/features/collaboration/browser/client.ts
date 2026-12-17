@@ -6,6 +6,7 @@ import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
 import { readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
+import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
 
 export async function webRequest<T>(path: string, body?: unknown, actorId?: string): Promise<T> {
@@ -27,6 +28,13 @@ function requireCurrentRecord(entry: Entry) {
   if (entry.stopped) throw new Error(entry.stopped === "epoch-error" ? "EPOCH_CHANGED" : "READ_ONLY");
 }
 const unavailable = (): never => { throw new Error("WEB_SHARED_ONLY"); };
+/** The web server forwards `/api/account/…` with this browser's session, and drops the session once the account is deleted. */
+const accountTransport = (actorId: string): AccountDeletionTransport => async ({ method, route, body }) => readAccountDeletionFetchResponse(
+  await fetch(`/api${route}`, {
+    method, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(60_000),
+    headers: { "X-Sigma-Actor": actorId, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
 
 export class BrowserSharedClient {
   readonly bridge: CollaborationBridge;
@@ -61,6 +69,10 @@ export class BrowserSharedClient {
       asset: (file, id, source) => this.asset(file, id, source),
       assetUrl: (file, id) => this.entry(file).record.assets[id]?.source ?? `/api/collaboration/documents/${this.entry(file).record.sharedDocumentId}/assets/${id}?actor=${encodeURIComponent(this.user.actorId)}`,
       onEvent: listener => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; },
+      accountDeletion: {
+        preview: actor => previewAccountDeletion(accountTransport(actor)),
+        delete: (actor, consent) => deleteAccount(accountTransport(actor), consent),
+      },
     };
   }
   private entry(file: string): Entry {
