@@ -31,6 +31,7 @@ import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
   formatInlineNodeRange,
+  getTableCellMatrix,
   inlineNodesReferenceLength,
   isGraph3DSpec,
   listInlineFields,
@@ -1834,6 +1835,9 @@ export interface AiTableCellPatch {
  * row/col index; an out-of-range row/col throws a Japanese error.
  */
 export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableCellPatch[], discardFormatting?: boolean): SigmaTableSpec {
+  // A merged cell may still have physical placeholders beneath it. Use the same ownership
+  // matrix as the editor and print renderer. Content patches do not change the spans.
+  const { occupants } = getTableCellMatrix(table);
   let cells = table.cells;
   for (const patch of patches) {
     const input = patch.content;
@@ -1857,6 +1861,12 @@ export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableC
       throw new Error(
         tv("tools.applyAiTableCellPatches2", { p0: patch.row, p1: patch.col, p2: table.rows.length, p3: table.columns.length }),
       );
+    }
+    const owner = occupants[patch.row]?.[patch.col];
+    if (owner && (owner.rowIndex !== patch.row || owner.columnIndex !== patch.col)) {
+      throw new Error(tv("tools.tablePatchCovered", {
+        row: patch.row, col: patch.col, originRow: owner.rowIndex, originCol: owner.columnIndex,
+      }));
     }
     const cellIndex = cells.findIndex((cell) => cell.rowId === row.id && cell.columnId === column.id);
     if (cellIndex === -1) {

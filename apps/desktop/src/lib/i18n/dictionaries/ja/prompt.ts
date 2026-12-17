@@ -570,6 +570,7 @@ export const prompt = {
       applyAiTableCellPatches1: "cellPatches: セル(row:{{p0}}, col:{{p1}})にcontentが指定されていません。空にする場合はnullまたは空文字を明示してください。",
       applyAiTableCellPatches2: "cellPatches: 指定したセル(row:{{p0}}, col:{{p1}})は表の範囲外です。行数={{p2}}, 列数={{p3}}。",
       applyAiTableCellPatches3: "cellPatches: 指定したセル(row:{{p0}}, col:{{p1}})は結合セルに含まれているため個別に更新できません。",
+      tablePatchCovered: "cellPatches: セル(row:{{row}}, col:{{col}})は結合セルに覆われています。結合セルの左上(row:{{originRow}}, col:{{originCol}})を指定してください。",
       draftInsertShape1: "placement.anchorBlockIdが見つかりません: {{p0}}。get_document_outlineで利用可能なブロックIDを確認してください。",
       draftInsertShape2: "図形を挿入しました。",
       draftInsertShape3: "図形を挿入しました。",
