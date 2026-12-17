@@ -2619,7 +2619,7 @@ u:has(.math-preview) .inline-math-node {
   /* 拡大した WebKit (docs/architecture.md) */
   @supports (font: -apple-system-body) {
     .sigma-doc-flow-figure > svg {
-      --sigma-doc-flow-figure-unzoom: tan(atan2(100%, var(--sigma-doc-flow-figure-inline-size)));
+      --sigma-doc-flow-figure-unzoom: calc(tan(atan2(100%, var(--sigma-doc-flow-figure-inline-size))) * var(--sigma-doc-flow-figure-scaling));
     }
   }
 }
