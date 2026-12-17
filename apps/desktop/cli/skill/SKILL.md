@@ -89,7 +89,7 @@ node sigma.cjs local organize lessons delete units --dry-run
    - 関数グラフ・座標平面・数直線・不等式領域図: `sigma-graph-editing`（`insert_graph` / `update_graph`）
    - 立体・回転体・空間図形: `sigma-graph3d-editing`（`insert_graph3d` / `update_graph3d`）
    - 図解・模式図・イラスト・挿絵: `sigma-svg-figure`（`insert_svg_image` / `convert_svg_image`）
-   - 用紙・余白・全幅＋局所2段組・改段: `sigma-page-layout`（`update_page_layout` / `update_column_layout`）
+   - 用紙・余白・ヘッダー／フッター・ページ番号・全幅＋局所2段組・改段: `sigma-page-layout`（`update_page_layout` / `update_column_layout`）
    - 問題・解答・解説の構造化: `sigma-problem-authoring`（`edit_problem`）
 4. `node sigma.cjs list` または `node sigma.cjs search "二次関数"` で共有教材を探し、`node sigma.cjs read <fileId>` で概要と最新の revision を読む。`list` の `data.overview.overview` にある `folders[].parentFolderId` と `files[].folderId` で階層をたどり、`files[].fileId` を使う。v0.557.0 以降は `list` に `--folder <folderId>`（`--recursive` で子孫も）を付けると、本文を取得せずにフォルダ内を一覧できる（v0.556.0 以前の `list` では `--folder` を使えない）。一覧の `revision:0` を編集に使わない。`search` は `--scope problems` で問題だけを対象にする。例えば `node sigma.cjs search "頂点" --scope problems --limit 20` のように実行する。`--folder <folderId>` でフォルダ直下、`--recursive`（`--folder` と一緒に使う）でサブフォルダも検索する。`data.documents[]` には `workspaceId`・`folderId`・`fileId` と `matches[]`（`areaPath`・`excerpt` など）が入り、`fileId` を `read` に渡せる。続きは `data.nextCursor` を `--cursor <nextCursor>` に渡す。`--limit` は既定 8・最大 20、`--exclude-file-id` で除外、`--progress` は進捗を stderr にだけ出す。扱える教材は、ユーザーが共有しておりトークンの範囲内にあるものに限る。
 5. `node sigma.cjs tools` でツールを探し、`node sigma.cjs tools read_local_document` のように指定して説明と `inputSchema` を読む。呼び出しは `node sigma.cjs call read_local_document --input-file input.json` の形式を使う。

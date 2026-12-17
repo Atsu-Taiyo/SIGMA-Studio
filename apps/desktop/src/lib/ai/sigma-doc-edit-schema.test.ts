@@ -1300,6 +1300,60 @@ describe("applySigmaDocMutationOp", () => {
     expect(nextDocument.pageLayout?.footer).toEqual(document.pageLayout?.footer);
   });
 
+  it("edits one run and preserves math, formatting, per-page overrides and running figures", () => {
+    const document = ensurePageLayout(createDocument([]));
+    const layout = document.pageLayout!;
+    const header = {
+      ...layout.header!, enabled: true, hiddenPages: [3],
+      pageContents: [{ page: 2, blocks: [{ id: "special", type: "paragraph" as const, children: [{ type: "text" as const, text: "別の柱" }] }] }],
+      overlay: { overlaySnapshot: { version: 1 as const, assets: { logo: imageAsset("logo") }, shapes: [imageShape("logo_shape", "logo")] } },
+      blocks: [
+        ...layout.header!.blocks,
+        { type: "paragraph" as const, id: "second", children: [
+          { type: "mathInline" as const, id: "formula", display: "inline" as const, tex: "x" },
+          { type: "text" as const, text: "軸", fontSize: 12, fontFamily: "Noto Serif JP" },
+        ] },
+      ],
+    };
+    const before = parseSigmaDocument({ ...document, pageLayout: { ...layout, header } });
+    const update = (patch: unknown) => applySigmaDocMutationOp(before, {
+      operation: "updatePageLayout", summary: "柱を変更", patch: { header: patch },
+    }).nextDocument;
+    expect(() => update({ text: "誤上書き" })).toThrow("blockId");
+    expect(() => update({ blockId: "unknown", text: "誤上書き" })).toThrow("blockId");
+    expect(() => update({ blockId: "second", text: "誤上書き" })).toThrow("runIndex");
+    expect(() => update({ blockId: "second", text: "誤上書き", runIndex: 0 })).toThrow("runIndex");
+    const next = update({ blockId: "second", text: "座標", runIndex: 1, align: "center", showOnFirstPage: false });
+    const expected = structuredClone(before.pageLayout!.header!);
+    expected.showOnFirstPage = false;
+    Object.assign(expected.blocks[1], { align: "center" });
+    const target = expected.blocks[1];
+    if (target.type !== "paragraph") throw new Error("missing fixture");
+    Object.assign(target.children[1], { text: "座標" });
+    expect(next.pageLayout?.header).toEqual(expected);
+    expect(before.pageLayout?.header).toMatchObject(header);
+  });
+
+  it("rejects out-of-range, empty and ambiguous running region settings", () => {
+    for (const patch of [
+      { header: {} }, { footer: { heightMm: -1 } }, { footer: { offsetMm: -1 } },
+      { header: { enabled: true, showOnFirst: false } }, { header: { blockId: "h" } },
+      { header: { runIndex: -1, text: "柱" } }, { footer: { align: "left", runIndex: 1 } },
+      { pageNumberStart: 10000 }, { pageNumberStart: 0.5 }, { pageNumberStart: -1 },
+    ]) {
+      expect(() => applySigmaDocMutationOp(createDocument([]), { operation: "updatePageLayout", summary: "柱", patch }))
+        .toThrow();
+    }
+  });
+
+  it("rejects running region settings on whiteboards instead of dropping them", () => {
+    const whiteboard = { ...createDocument([]), pageLayout: getDefaultPageLayout("whiteboard") };
+    for (const patch of [{ header: { enabled: true } }, { footer: { text: "a" } }, { pageNumberStart: 0 }]) {
+      expect(() => applySigmaDocMutationOp(whiteboard, { operation: "updatePageLayout", summary: "柱", patch }))
+        .toThrow("ホワイトボード");
+    }
+  });
+
   it("updates a custom paper preset with partial page dimensions", () => {
     const document = ensurePageLayout(createDocument([
       { type: "paragraph", id: "p_1", children: [{ type: "text", text: "本文" }] },

@@ -261,6 +261,32 @@ it("reports the token scope, lists shared library nodes and projects snapshots t
   expect(await sigma("tools", "delete_local_document")).toMatchObject({ output: { ok: false, error: { code: "NOT_FOUND" } } });
 });
 
+it("includes running text in the guarded page layout draft, approval and shared re-read", async () => {
+  const expectedRevision = await readRevision();
+  const patch = { header: { enabled: true, text: "講座　{title}", showOnFirstPage: false }, footer: { enabled: true, text: "{page}/{total}" }, pageNumberStart: 0 };
+  const args = ["call", "update_page_layout", "--input", JSON.stringify({ fileId, expectedRevision, ...patch })];
+  expect(await sigma(...args, "--dry-run")).toMatchObject({
+    output: { ok: true, data: { draft: { mutationOperations: [{ operation: "updatePageLayout", patch }] } } },
+  });
+  expect(approvals).toHaveLength(0);
+  expect(await readRevision()).toBe(expectedRevision);
+  expect(await sigma(...args)).toMatchObject({ output: { ok: true, data: { operationId: expect.any(String) } } });
+  expect(approvals[0].preconditions).toContainEqual({ id: "$pageLayout", hash: expect.any(String) });
+  expect(await sigma("read", fileId, "--full")).toMatchObject({
+    output: { data: { document: { pageLayout: {
+      pageNumberStart: 0,
+      header: { showOnFirstPage: false, blocks: [{ children: [{ text: "講座　{title}" }] }] },
+      footer: { blocks: [{ children: [{ text: "{page}/{total}" }] }] },
+    } } } },
+  });
+  // 同じ入力の再送には元の受領記録が返る。古い版で別の柱を保存しようとした場合だけを検査する。
+  const stale = JSON.stringify({ fileId, expectedRevision, header: { text: "誤上書き" } });
+  expect(await sigma("call", "update_page_layout", "--input", stale)).toMatchObject({
+    output: { ok: false, error: { code: "REVISION_MISMATCH" } },
+  });
+  expect(approvals).toHaveLength(1);
+});
+
 it("previews a draft then applies it through the approval path after a competing edit", async () => {
   const before = await readRevision();
   const inputFile = path.join(directory, "edit.json");

@@ -104,6 +104,31 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 配布版で `insert_graph3d` と `update_graph3d` を保存するときは、紙面用の静止画を作るために Chromium が必要です。`--dry-run` では静止画を作りません。薄い部分に穴があく、何も写らない部分があるなど、教材のとおりの静止画にならない図は、静止画を付けずに保存し、理由をすべて `warnings` で知らせます。更新のときは前の静止画も外します。
 
+### 表紙を除いて柱とページ番号を入れる
+
+`local tools update_page_layout` の入力に `header`・`footer` がある版で使えます。`local read lesson.sigma --full` で直前の `data.file.revision` と `pageLayout` を確認し、次の例の 123 をその版に替えて `layout.json` に保存します。
+
+```json
+{
+  "expectedRevision": 123,
+  "pageNumberStart": 0,
+  "header": { "enabled": true, "text": "数学III　{title}", "align": "right", "showOnFirstPage": false, "heightMm": 9, "offsetMm": 5 },
+  "footer": { "enabled": true, "text": "{page}/{total}", "align": "center", "showOnFirstPage": false }
+}
+```
+
+```sh
+node sigma.cjs local call lesson.sigma update_page_layout --input-file layout.json --dry-run
+# 変更先と差分を確認してから同じ入力で保存
+node sigma.cjs local call lesson.sigma update_page_layout --input-file layout.json
+node sigma.cjs local read lesson.sigma --full
+node sigma.cjs local preview lesson.sigma --png-dir pages-with-numbers --pdf numbered.pdf
+```
+
+3枚なら表紙に柱と番号は出ず、次の2枚に教材名と「1/2」「2/2」が出ます。`pageNumberStart` は0〜9999の整数、既定の1に戻すと表紙も数えます。`{total}` は最後の表示番号です。初頁の判定は常に紙面の1枚目です。紙端からの距離＋高さが余白を超えるときは、同じ入力で `marginsMm.top` または `marginsMm.bottom` を広げます。長い柱の折り返しは実際の紙面で確認してください。
+
+`enabled:false` は文字と図を残して非表示にし、`text:""` は指定した文字だけを消します。共通の `blocks` が複数なら変更対象の段落・見出しの `blockId`、`children` が複数なら文字の `runIndex`（数式も含めた配列の0始まり）を帯の中に指定します。数式、図、ページ専用の文は置換しません。共有教材でも同じ入力に `fileId` を加え、`check-server` で互換を確認してから `call update_page_layout` を使います。
+
 ### 最初に用紙と授業プリントの型を選ぶ
 
 ```sh

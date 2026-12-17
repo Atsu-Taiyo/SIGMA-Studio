@@ -35,7 +35,10 @@ import {
   type OverlayTableShape,
   DEFAULT_PAGE_MARGINS_MM,
   MIN_PAGE_BODY_HEIGHT_MM,
+  MAX_PAGE_NUMBER_START,
   PAGE_SIZE_PRESETS_MM,
+  type PageRunningRegion,
+  type PageRunningRegionKind,
   ensurePageLayout,
   expandMarginsForRunningRegions,
   getPageLayoutIssues,
@@ -250,7 +253,31 @@ const PageLayoutMarginsPatchSchema = z.object({
 }).strict().refine((patch) => Object.values(patch).some((value) => value !== undefined), {
   error: () => tv("schema.pageLayoutMarginsPatch9"),
 });
+// CLI・MCP と提案の再生で同じ入力を検査する。文書の blocks / overlay を直接上書きさせない。
+const RunningRegionPatchSchema = z.object({
+  enabled: z.boolean().optional().describe("表示の切替。falseでも文字・図は残ります。"),
+  heightMm: z.number().nonnegative().optional().describe("帯の高さ(mm)。"),
+  offsetMm: z.number().nonnegative().optional().describe("用紙の端から帯までの距離(mm)。"),
+  showOnFirstPage: z.boolean().optional().describe("組版上の1ページ目に表示するか。"),
+  text: z.string().optional().describe("共通の文字列。{title}・{page}・{total}を差し込み、空文字で対象の文字だけを消します。"),
+  align: z.enum(["left", "center", "right"]).optional().describe("対象の段落・見出しの揃え。"),
+  blockId: z.string().min(1).optional().describe("共通のblocksが複数なら、text・alignを変える段落・見出しのID。"),
+  runIndex: z.number().int().nonnegative().optional().describe("複数のchildrenがある場合にtextを変える位置(数式も含めて0始まり)。"),
+}).strict().refine(({ blockId, runIndex, text, align, ...settings }) => (
+  (text !== undefined || align !== undefined || Object.values(settings).some((value) => value !== undefined))
+  && (blockId === undefined || text !== undefined || align !== undefined)
+  && (runIndex === undefined || text !== undefined)
+), { error: () => tv("schema.runningPatch") });
+
+export const PageRunningPatchFields = {
+  header: RunningRegionPatchSchema.optional().describe("上余白内のヘッダー。指定した項目だけを変更します。"),
+  footer: RunningRegionPatchSchema.optional().describe("下余白内のフッター。指定した項目だけを変更します。"),
+  pageNumberStart: z.number().int().min(0).max(MAX_PAGE_NUMBER_START).optional()
+    .describe("{page}の開始番号。既定1、表紙を数えない場合は0。{total}は最終ページの表示番号。"),
+};
+
 const PageLayoutPatchSchema = z.object({
+  ...PageRunningPatchFields,
   preset: z.union([StandardPageSizePresetSchema, z.literal("custom")]).optional(),
   orientation: z.enum(["portrait", "landscape"]).optional(),
   pageSize: PageLayoutSizePatchSchema.optional(),
@@ -263,6 +290,8 @@ const SigmaDocUpdatePageLayoutOpSchema = z.object({
   operation: z.literal("updatePageLayout"),
   summary: z.string().min(1),
   patch: PageLayoutPatchSchema,
+  // 空の帯に初めて書く段落だけ。提案の作成時に採番し、プレビュー・保存・共有の再生で同じIDを使う。
+  newParagraphIds: z.object({ header: z.string().min(1).optional(), footer: z.string().min(1).optional() }).strict().optional(),
 });
 
 const SigmaDocSetDocumentColumnsOpSchema = z.object({
@@ -412,18 +441,36 @@ export function applySigmaDocMutationOp(document: SigmaDocument, input: unknown)
     if (isWhiteboardPageLayout(baseLayout) && op.patch.preset && op.patch.preset !== "whiteboard") {
       throw new Error(tv("schema.whiteboardToPaperUnsupported"));
     }
-    const mergedLayout: PageLayoutInput = {
+    const { header, footer, ...pagePatch } = op.patch;
+    if ((header || footer || pagePatch.pageNumberStart !== undefined)
+      && (isWhiteboardPageLayout(baseLayout) || pagePatch.preset === "whiteboard")) {
+      throw new Error(tv("schema.runningWhiteboard"));
+    }
+    const mergedLayout = {
       ...baseLayout,
-      ...op.patch,
+      ...pagePatch,
       pageSize: {
         ...baseLayout.pageSize,
-        ...op.patch.pageSize,
+        ...pagePatch.pageSize,
       },
       marginsMm: {
         ...baseLayout.marginsMm,
-        ...op.patch.marginsMm,
+        ...pagePatch.marginsMm,
       },
-    };
+    } satisfies PageLayoutInput;
+    // 文字や帯を直しただけで本文の領域や改ページを変えない。余白の拡大は同じ操作で明示できる。
+    for (const [kind, side, patch] of [["header", "top", header], ["footer", "bottom", footer]] as const) {
+      if (!patch) continue;
+      const current = baseLayout[kind];
+      if (!current) throw new Error(tv("schema.runningWhiteboard"));
+      const region = patchRunningRegion(kind, current, patch, op.newParagraphIds?.[kind]);
+      const required = region.offsetMm + region.heightMm;
+      const available = mergedLayout.marginsMm[side];
+      if (region.enabled && required > available + 1e-9) {
+        throw new Error(tv("schema.runningMargin", { kind, side, required, available }));
+      }
+      mergedLayout[kind] = region;
+    }
     const normalizedLayout = expandMarginsForRunningRegions(normalizePageLayout(mergedLayout));
     const issues = getPageLayoutIssues(normalizedLayout);
     if (issues.length > 0) {
@@ -457,6 +504,43 @@ export function applySigmaDocMutationOp(document: SigmaDocument, input: unknown)
   }
 
   return { op, nextDocument: parseSigmaDocument(applyDeleteOverlayShapes(document, op)) };
+}
+
+/** 文字だけを変更し、他の段落・数式・書式・ページ固有の内容・帯の図はそのまま残す。 */
+function patchRunningRegion(
+  kind: PageRunningRegionKind,
+  region: PageRunningRegion,
+  patch: z.infer<typeof RunningRegionPatchSchema>,
+  newParagraphId: string | undefined,
+): PageRunningRegion {
+  const { blockId, runIndex, text, align, ...settings } = patch;
+  const next = { ...region, ...settings };
+  if (text === undefined && align === undefined) return next;
+
+  const blocks = region.blocks.slice();
+  if (!blocks.length && newParagraphId && blockId === undefined && text !== undefined) {
+    blocks.push({ type: "paragraph", id: newParagraphId, children: [] });
+  }
+  const index = blockId === undefined
+    ? (blocks.length === 1 ? 0 : -1)
+    : blocks.findIndex((block) => block.id === blockId);
+  const block = blocks[index];
+  if (!block || (block.type !== "paragraph" && block.type !== "heading")) {
+    throw new Error(tv("schema.runningBlock", { kind }));
+  }
+  const children = block.children.slice();
+  if (text !== undefined) {
+    if (!children.length && runIndex === undefined) {
+      children.push({ type: "text", text });
+    } else {
+      const position = runIndex ?? (children.length === 1 ? 0 : -1);
+      const node = children[position];
+      if (node?.type !== "text") throw new Error(tv("schema.runningText", { kind }));
+      children[position] = { ...node, text };
+    }
+  }
+  blocks[index] = { ...block, children, ...(align === undefined ? {} : { align }) };
+  return { ...next, blocks };
 }
 
 function applySetDocumentColumns(

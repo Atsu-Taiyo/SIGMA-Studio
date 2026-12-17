@@ -133,6 +133,7 @@ import {
   EditableBlockSchema,
   MAX_AI_OVERLAY_ASSET_BYTES,
   MAX_AI_OVERLAY_ASSET_PIXELS,
+  PageRunningPatchFields,
   resolveAiEditSessionOperationOrder,
   type AiEditDraft,
   type AiEditSessionDraft,
@@ -872,6 +873,7 @@ const PageLayoutMarginsInputSchema = z.object({
   message: "marginsMmには少なくとも1つの余白を指定してください。",
 }).describe("上下左右の余白(mm)。指定した側だけを更新します。");
 const UpdatePageLayoutInputSchema = z.object({
+  ...PageRunningPatchFields,
   fileId: z.string().min(1).describe("ローカルアプリの教材 fileId。"),
   preset: z.enum(["A4", "A3", "B5", "B4", "custom"]).optional()
     .describe("用紙プリセット。customSizeMmを使う場合はcustomを同時に指定します。"),
@@ -888,10 +890,13 @@ const UpdatePageLayoutInputSchema = z.object({
     && args.orientation === undefined
     && args.customSizeMm === undefined
     && args.marginsMm === undefined
+    && args.header === undefined
+    && args.footer === undefined
+    && args.pageNumberStart === undefined
   ) {
     context.addIssue({
       code: "custom",
-      message: "preset、orientation、customSizeMm、marginsMmのいずれかを指定してください。",
+      message: "preset、orientation、customSizeMm、marginsMm、header、footer、pageNumberStartのいずれかを指定してください。",
     });
   }
   if (args.customSizeMm !== undefined && args.preset !== "custom") {
@@ -4551,26 +4556,33 @@ registerTool(
   {
     title: "ページ設定を変更",
     description:
-      "SigmaDocのページ設定を型付き引数で部分更新します。用紙プリセット(A4/A3/B5/B4/custom)、縦横、カスタム用紙サイズ(mm)、上下左右の余白(mm)のうち指定したfieldだけを変更し、未指定field、段組み、ヘッダー、フッターは保持します。customSizeMmはpreset:\"custom\"と同時に指定してください。変更前にread_local_documentまたはget_document_outlineで現在のpageLayoutとrevisionを確認し、成功後はverificationのvalidationとページpreviewで用紙方向・本文領域・余白に問題がないことを確認してください。",
+      "SigmaDocの用紙・向き・余白(mm)・header・footer・pageNumberStartを部分更新します。指定のない段組み、ヘッダー、フッターは保持します。帯の共通文を編集する前にread_local_documentのdetail:fullで対象のblocksを確認してください。高さとオフセットの和が上・下余白を超えるときはmarginsMmも指定します。customSizeMmはpreset:\"custom\"と同時に指定してください。変更前にread_local_documentまたはget_document_outlineで現在のpageLayoutとrevisionを確認し、成功後はverificationのvalidationとページpreviewで用紙方向・本文領域・余白に問題がないことを確認してください。",
     inputSchema: UpdatePageLayoutInputSchema,
   },
-  async ({ fileId, preset, orientation, customSizeMm, marginsMm, writeMode, expectedRevision, runId }) =>
+  async ({ fileId, customSizeMm, writeMode, expectedRevision, runId, ...settings }) =>
     withToolErrorHandling(async () => runMutationTool({
       fileId,
       writeMode,
       expectedRevision,
       runId,
       toolName: "update_page_layout",
-      buildOp: () => ({
-        operation: "updatePageLayout",
-        summary: "ページ設定を変更しました。",
-        patch: {
-          ...(preset === undefined ? {} : { preset }),
-          ...(orientation === undefined ? {} : { orientation }),
-          ...(customSizeMm === undefined ? {} : { pageSize: customSizeMm }),
-          ...(marginsMm === undefined ? {} : { marginsMm }),
-        },
-      }),
+      buildOp: (document) => {
+        const newParagraphIds: { header?: string; footer?: string } = {};
+        for (const kind of ["header", "footer"] as const) {
+          if (document.pageLayout?.[kind]?.blocks.length === 0 && settings[kind]?.text !== undefined) {
+            newParagraphIds[kind] = createId(`page_${kind}_running_body`);
+          }
+        }
+        return {
+          operation: "updatePageLayout",
+          summary: "ページ設定を変更しました。",
+          patch: {
+            ...settings,
+            ...(customSizeMm === undefined ? {} : { pageSize: customSizeMm }),
+          },
+          ...(Object.keys(newParagraphIds).length ? { newParagraphIds } : {}),
+        };
+      },
     }, renderVisualPreviewDeps, storeContext.store)),
 );
 

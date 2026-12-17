@@ -93,8 +93,8 @@ export const OFFICIAL_SKILL_DEFINITIONS: readonly OfficialSkillDefinition[] = [
     id: "official-page-layout",
     title: "ページ設定・段組み・改ページを整える",
     sourcePath: "skills/sigma-page-layout/SKILL.md",
-    description: "教材の用紙サイズ・向き・余白・段組み（文書全体または本文の一部）・改ページ／改段を変更するときに使う。A4からB5への変更、横向き、2段組み、本文の途中だけ段組み、次のページから始める指定が対象。",
-    tags: ["ページ", "段組み", "改ページ", "余白"],
+    description: "教材の用紙サイズ・向き・余白・段組み・改ページ／改段・ヘッダー・フッター・ページ番号を変更するときに使う。A4からB5への変更、横向き、本文の途中だけ2段組み、表紙を除く柱とノンブルの指定が対象。",
+    tags: ["ページ", "段組み", "改ページ", "余白", "ヘッダー", "フッター", "ページ番号"],
     bundledPath: "sigma-page-layout/SKILL.md",
   },
   {
