@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { SurfaceIssue } from "@/components/print/paged-render/inspect-surface";
-import { normalizeOverlayGroups, type SigmaDocument } from "@/features/document";
+import type { SurfaceIssue, TableTextMetrics } from "@/components/print/paged-render/inspect-surface";
+import { normalizeOverlayGroups, type OverlayTableShape, type SigmaDocument, type SigmaTableTrackSize } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing/shape-bounds";
 import { resolveShapeAnchorPositions } from "@/features/drawing/anchor-position";
 import { findBlock, isEmptyTopLevelTextFlowBlock, walkDocumentBlocks } from "@/lib/document-tree";
@@ -86,6 +86,34 @@ export async function inspectDocument(document: SigmaDocument, profile: PrintOut
   return { pageCount, issues: [...visible, ...math, ...schema], warnings: formulaWarnings(document, pages), ...drawingReport({ missingGlyphs, fontFallbacks }) };
 }
 
+/** Raise flexible minima only when the measured labels fit without changing any fixed
+ * track, explicit cap, font, padding or outer dimensions. Otherwise check --paper
+ * reports the offending cells instead of guessing how to change the author's design. */
+function fitTableText(shape: OverlayTableShape, text: TableTextMetrics): OverlayTableShape {
+  const { table, w, h } = shape.props;
+  if (table.kind !== "plain") return shape;
+  const fit = (tracks: SigmaTableTrackSize[], sizes: number[], available: number) => {
+    let total = 0;
+    const next = tracks.map((track, index) => {
+      const need = sizes[index] ?? 0;
+      const base = track.mode === "fixed" ? track.value : track.min ?? 1;
+      total += Math.max(base, need);
+      if (need <= base) return track;
+      if (track.mode === "fixed" || (track.max !== undefined && need > track.max)) {
+        total = Infinity;
+        return track;
+      }
+      return { ...track, min: need };
+    });
+    return total <= available ? next : tracks;
+  };
+  const widths = fit(table.columns.map(column => column.width), text.widths, w);
+  const heights = fit(table.rows.map(row => row.height), text.heights, h);
+  const columns = table.columns.map((column, i) => ({ ...column, width: widths[i]! }));
+  const rows = table.rows.map((row, i) => ({ ...row, height: heights[i]! }));
+  return { ...shape, props: { ...shape.props, table: { ...table, rows, columns } } };
+}
+
 /** The editor has already resolved block, line and shape anchors. Its absolute CSS origin
  * describes the bounds, which may be inset from a shape's stored origin (graphs, strokes). */
 export async function fitDocument(document: SigmaDocument): Promise<SigmaDocument> {
@@ -114,9 +142,10 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
     const parent = parents.get(id);
     if (parent) drawnGroups.add(parent);
   }
-  const updated = snapshot.shapes.map(shape => {
+  const updated = snapshot.shapes.map(original => {
+    const position = measured.get(original.id);
+    const shape = original.type === "tableShape" && position?.tableText ? fitTableText(original, position.tableText) : original;
     if (shape.anchor?.type !== "block") return shape;
-    const position = measured.get(shape.id);
     const caption = captions.get(shape.anchor.blockId);
     if (shape.type === "group" && !position && caption && drawnGroups.has(shape.id)) return shape;
     if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y) || !caption) {
