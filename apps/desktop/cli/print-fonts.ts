@@ -13,6 +13,8 @@ type Glyph = Location & {
   skipped?: true;
   /** Not missing itself, but to be drawn with the family's missing characters (`inspectPrintFonts`). */
   drawn?: true;
+  /** The rendered glyph belongs to a native circled list marker, not to a text run. */
+  circledMarker?: true;
   /** A lost negation in a formula reverses the meaning of the printed relation. */
   mathNegation?: true;
 };
@@ -92,6 +94,16 @@ function withCopies(assets: PrintAssets, copies: { name: string; face: string; c
   return copied;
 }
 
+/** Target only the list item's pseudo-element, never its text or nested items. */
+function circledMarkerRule(id: string, stack: string): string {
+  // IDs come from the document, so escape every character as a CSS hex sequence.
+  const escaped = Array.from(id, character => `\\${character.codePointAt(0)!.toString(16)} `).join("");
+  const named = `[data-sigma-doc-id="${escaped}"]`;
+  // Paged editor DOM keeps this identity on the child paragraph; some static
+  // renderers put it on the li instead.
+  return `ol[data-list-marker="circled"] > li:is(${named},:has(> :is([data-sigma-doc-list-item-text],[data-sigma-doc-type="listItem"])${named}))::marker{font-family:${stack}!important}`;
+}
+
 /**
  * What to lay out again (`fill`) so the characters the first surface could not draw come from a bundled
  * face: copies of the bundled faces that hold those characters alone, named ahead of the document's own list.
@@ -109,15 +121,19 @@ export async function fillMissing(
   /** `stack`: the list as drawn; `fits`: as much of it as a document can hold. */
   type Family = { stack: string; fits: string; font: string; glyphs: Glyph[]; own: Set<string>; copies: { name: string; face: string; characters: string[] }[] };
   const families = new Map<string, Family>();
+  const markers = glyphs.filter(glyph => glyph.circledMarker && glyph.id && isSafeCssFontFamily(glyph.family));
+  type Copy = { name: string; face: string; characters: string[] };
+  const markerCopies = new Map<string, Copy>();
+  const markerRules = new Map<string, { glyph: Glyph; copy: Copy }>();
   /** `remaining`: what the surface that is printed cannot draw. */
   const report = (remaining: Glyph[]): FontReport => {
     const missing = new Map<string, MissingGlyph>();
     const left = new Set<string>();
-    for (const { character, family, id, page, count, skipped, drawn } of remaining) {
+    for (const { character, family, id, page, count, skipped, drawn, circledMarker } of remaining) {
       const own = [...families.values()].find(({ stack }) => key(stack) === key(family))?.own;
       // Nobody asked a bundled list, which the material does not name, whether a "□" is its own.
-      if (drawn || (!skipped && (own ? own.has(character) : character === "□"))) continue;
-      left.add(key(family) + "\n" + character);
+      if (drawn || (!circledMarker && !skipped && (own ? own.has(character) : character === "□"))) continue;
+      if (!circledMarker) left.add(key(family) + "\n" + character);
       const at = [page, id, character].join("\n");
       const known = missing.get(at);
       if (known) known.count += count;
@@ -127,6 +143,17 @@ export async function fillMissing(
       const fixed = glyphs.find(({ character, drawn }) => !drawn && !own.has(character) && characters.includes(character) && !left.has(key(stack) + "\n" + character));
       return fixed ? [{ font, fallback: face, page: fixed.page, id: fixed.id }] : [];
     }));
+    // A circled marker's failure must not be hidden by a successful text-run fallback for
+    // the same glyph. Include its first repaired location as a normal font fallback.
+    const fixedMarkerFonts = new Set(fontFallbacks.map(({ font, fallback }) => font + "\n" + fallback));
+    for (const { glyph: marker, copy } of markerRules.values()) {
+      const font = marker.family.split(",")[0].trim().replace(/["']/gu, "");
+      const pair = font + "\n" + copy.face;
+      if (!marker.id || fixedMarkerFonts.has(pair) || remaining.some(glyph => glyph.circledMarker
+          && glyph.page === marker.page && glyph.id === marker.id && glyph.character === marker.character)) continue;
+      fixedMarkerFonts.add(pair);
+      fontFallbacks.push({ font, fallback: copy.face, page: marker.page, id: marker.id });
+    }
     return {
       ...(missing.size ? { missingGlyphs: [...missing.values()] } : {}),
       ...(fontFallbacks.length ? { fontFallbacks } : {}),
@@ -134,8 +161,8 @@ export async function fillMissing(
   };
   // The same private-use code point can mean something else in another face.
   // Keep it in the printed surface's missing-glyph report, out of the copies.
-  const candidates = glyphs.filter(({ character }) => !/\p{Private_Use}/u.test(character));
-  if (candidates.every(({ drawn }) => drawn)) return { report };
+  const candidates = glyphs.filter(({ character, circledMarker }) => !circledMarker && !/\p{Private_Use}/u.test(character));
+  if (!markers.length && candidates.every(({ drawn }) => drawn)) return { report };
   const mapFamilies = (change: (family: string) => string | undefined) => JSON.stringify(document, (field, value: unknown) => {
     if (!/^(?:fontFamily|bodyFontFamily|titleFontFamily)$/.test(field) || !isSafeCssFontFamily(value)) return value;
     const family = resolveDocumentFontFamily(value)!;
@@ -146,12 +173,15 @@ export async function fillMissing(
     if (found.length) families.set(key(family), { stack: family, fits: family, font: "", glyphs: found, own: new Set(), copies: [] });
     return undefined;
   });
-  if (!families.size) return { report };
+  if (!families.size && !markers.length) return { report };
 
   // A name the material cannot refer to: writing it there would change it. The same material gets the same one.
   const copyName = "_" + createHash("sha256").update(JSON.stringify(document)).digest("hex").slice(0, 12);
   // A slice's `unicode-range` lists characters its font does not have, so draw them.
-  const wanted = [...new Set([...families.values()].flatMap((family) => family.glyphs.map(({ character }) => character)))];
+  const wanted = [...new Set([
+    ...[...families.values()].flatMap(family => family.glyphs.map(({ character }) => character)),
+    ...markers.map(({ character }) => character),
+  ])];
   const probes = BUNDLED.map((face, index) => ({ name: `${copyName}p${index}`, face, characters: [...wanted, ABSENT] }));
   const probeAssets = withCopies(assets, probes);
   const sheets = [...probeAssets].filter(([file, asset]) => asset !== assets.get(file)).map(([file]) => `<link rel="stylesheet" href="/${file}">`);
@@ -184,14 +214,33 @@ export async function fillMissing(
     family.fits = names.join();
   }
   const filled = [...families.values()].filter(({ copies }) => copies.length);
-  return filled.length ? {
+  for (const glyph of markers) {
+    // Noto Sans Symbols doesn't cover every enclosed CJK numeral through ㊿.
+    // Use the existing pixel probe, not the font CSS ranges, to pick a face that
+    // actually draws the glyph. The copy has no glyphs for the marker's trailing
+    // space or for the text, so their font metrics don't change.
+    const authored = glyph.family.split(",").flatMap(name => BUNDLED.filter(bundled => key(name) === key(bundled)));
+    const face = [...authored, SYMBOLS[0], MINCHO, GOTHIC, SYMBOLS[1]].find(name => drawable.get(name)?.has(glyph.character));
+    if (!face) continue;
+    let copy = markerCopies.get(face);
+    if (!copy) {
+      copy = { name: `${copyName}marker${markerCopies.size}`, face, characters: [] };
+      markerCopies.set(face, copy);
+    }
+    if (!copy.characters.includes(glyph.character)) copy.characters.push(glyph.character);
+    markerRules.set(glyph.id!, { glyph, copy });
+  }
+  if (!filled.length && !markerRules.size) return { report };
+  return {
     fill: {
-      bytes: Buffer.from(mapFamilies((family) => families.get(key(family))?.fits)),
-      assets: withCopies(assets, filled.flatMap(({ copies }) => copies),
-        filled.filter(({ stack, fits }) => fits !== stack).map((family) => wholeList(assets, family))),
+      bytes: Buffer.from(filled.length ? mapFamilies(family => families.get(key(family))?.fits) : JSON.stringify(document)),
+      assets: withCopies(assets, [...filled.flatMap(({ copies }) => copies), ...markerCopies.values()], [
+        ...filled.filter(({ stack, fits }) => fits !== stack).map(family => wholeList(assets, family)),
+        ...[...markerRules].map(([id, { glyph, copy }]) => circledMarkerRule(id, `${copy.name},${glyph.family}`)),
+      ]),
     },
     report,
-  } : { report };
+  };
 }
 
 /**
@@ -287,6 +336,12 @@ export function inspectPrintFonts(): Glyph[] {
   };
   const key = (name: string) => name.replace(/["'\s]/gu, "").toLowerCase();
   const declared = new Set(Array.from(document.fonts, (face) => key(face.family)));
+  const systemFontReach = (family: string) => {
+    const names = family.split(/,(?=(?:[^"']*["'][^"']*["'])*[^"']*$)/u);
+    const system = names.findIndex(name => !declared.has(key(name)));
+    const reached = names.filter((name, i) => i < system || !declared.has(key(name)));
+    return system < 0 || reached.length === names.length ? undefined : reached.join();
+  };
   const range = document.createRange();
   const glyphs: Glyph[] = [];
   // Where no font has an ideographic space Chromium leaves it blank, but draws its .notdef once a copy,
@@ -298,11 +353,9 @@ export function inspectPrintFonts(): Glyph[] {
     // bare Linux), Chromium looks for a sentence's faces by its first character alone and skips the
     // slices before that one. Drawn one at a time the characters are all there; on the paper, a skipped
     // one is a .notdef. These are the characters that rely on such a family.
-    const names = family.split(/,(?=(?:[^"']*["'][^"']*["'])*[^"']*$)/u);
-    const system = names.findIndex((name) => !declared.has(key(name)));
-    const reached = names.filter((name, i) => i < system || !declared.has(key(name)));
-    const relying: Set<string> = system < 0 || reached.length === names.length ? new Set<string>()
-      : undrawn(style + reached.join(), [...characters].filter((character) => !missing.has(character)));
+    const reached = systemFontReach(family);
+    const relying = reached === undefined ? new Set<string>()
+      : undrawn(style + reached, [...characters].filter((character) => !missing.has(character)));
     if (!missing.size && !relying.size) continue;
     ctx.font = style + family;
     const box = ctx.measureText("x");
@@ -342,6 +395,45 @@ export function inspectPrintFonts(): Glyph[] {
     // Which slices are skipped depends on the sentence, so a copy has to hold all of these.
     const space = spaceless && ctx.measureText("\u3000").width === 28 ? ["\u3000"] : [];
     for (const character of [...(skipped ? relying : []), ...space]) glyphs.push({ family, id: null, page: 0, character, count: 0, drawn: true });
+  }
+  // Pseudo-element markers never appear in the text walker. Count real OL items
+  // (direct children only) and probe in the marker's computed face. A page slot
+  // can contain other pages' clipped DOM, so only probe the item starting here.
+  const missingMarkers = new Map<string, boolean>();
+  for (const [index, page] of pages.entries()) {
+    const sheet = page.getBoundingClientRect();
+    for (const list of page.querySelectorAll<HTMLOListElement>('ol[data-list-marker="circled"]')) {
+      if (getComputedStyle(list).listStyleType !== "sigma-doc-circled-decimal") continue;
+      let number = list.start;
+      for (const item of list.children) {
+        if (!(item instanceof HTMLLIElement)) continue;
+        if (item.hasAttribute("value")) number = item.value;
+        const value = number++;
+        // The corresponding fixed CSS counter style uses normal decimal outside 1–50.
+        if (value < 1 || value > 50) continue;
+        const rect = item.getBoundingClientRect();
+        if (!rect.height || rect.top < sheet.top || rect.top >= sheet.bottom || !item.checkVisibility()) continue;
+        const marker = getComputedStyle(item, "::marker");
+        if (marker.visibility !== "visible" || marker.content === "none") continue;
+        const character = String.fromCodePoint(value <= 20 ? 0x245F + value : value <= 35 ? 0x323C + value : 0x328D + value);
+        const family = marker.fontFamily;
+        const style = marker.fontStyle + " " + marker.fontWeight + " 28px ";
+        const probe = style + family + "\n" + character;
+        if (!missingMarkers.has(probe)) {
+          const reached = systemFontReach(family);
+          // :marker gives us no DOM Range to check Chromium's shaping of the
+          // glyph plus its suffix. Make a reachable copy if the full stack
+          // works in isolation but the faces before a skipped one can't draw it.
+          missingMarkers.set(probe, undrawn(style + family, [character]).has(character)
+            || (reached !== undefined && undrawn(style + reached, [character]).has(character)));
+        }
+        if (missingMarkers.get(probe)) {
+          const id = item.querySelector(':scope > :is([data-sigma-doc-list-item-text],[data-sigma-doc-type="listItem"])[data-sigma-doc-id]')?.getAttribute("data-sigma-doc-id")
+            ?? item.getAttribute("data-sigma-doc-id");
+          glyphs.push({ character, family, page: index + 1, id, count: 1, circledMarker: true });
+        }
+      }
+    }
   }
   return glyphs;
 }

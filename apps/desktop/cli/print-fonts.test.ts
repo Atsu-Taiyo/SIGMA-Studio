@@ -173,3 +173,28 @@ it("lets M PLUS 1p's Latin slice answer for the character that shows a missing g
   expect(withAbsentGlyph(new Map([[sheet, { type: "text/css", bytes: Buffer.from("a{unicode-range: U+0000-00FF,U+0131}") }]])).get(sheet)!.bytes.toString())
     .toBe("a{unicode-range: U+FFFF,U+0000-00FF,U+0131}");
 });
+
+it("isolates a missing circled list marker from text and uses only shipped CSS/font assets", async () => {
+  const doc = sample("serif");
+  const before = JSON.stringify(doc);
+  const marker = glyph("②", "serif", { id: 'item"]\\2', circledMarker: true });
+  const probe = draw(["", "", "②"]);
+  const { fill, report } = await fillMissing(doc, [marker], assets, probe);
+
+  expect(probe).toHaveBeenCalledOnce();
+  expect(fill?.bytes.toString()).toBe(before);
+  expect(JSON.stringify(doc)).toBe(before);
+  expect(assets.get(sheet)!.bytes.toString()).toBe(css);
+  const next = fill!.assets.get(sheet)!.bytes.toString();
+  expect(next).toMatch(/ol\[data-list-marker="circled"\] > li:is\(/u);
+  expect(next).toContain('[data-sigma-doc-id="\\69 \\74 \\65 \\6d \\22 \\5d \\5c \\32 "]');
+  expect(next).toContain(")::marker");
+  expect(next).toMatch(/font-family:_[a-f0-9]+marker0,serif!important/u);
+  expect(next).toMatch(/unicode-range:U\+2461/u);
+  expect(report([])).toEqual({
+    fontFallbacks: [{ font: "serif", fallback: "Noto Sans Symbols", page: 1, id: marker.id }],
+  });
+  expect(report([marker])).toEqual({
+    missingGlyphs: [{ character: "②", codePoint: "U+2461", count: 1, page: 1, id: marker.id }],
+  });
+});

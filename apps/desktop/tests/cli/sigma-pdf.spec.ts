@@ -13,7 +13,7 @@ import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
-import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
+import type { InlineNode, ListNode, ParagraphNode, SigmaDocument } from "@/features/document";
 import type { PrintInspection } from "../../cli/print-inspection";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
@@ -617,6 +617,94 @@ function bareLinux() {
   writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/conf.d</include>${folders}<cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
   return { ...env, FONTCONFIG_FILE: config };
 }
+
+test("native circled-list markers have ink in PDFs without a system symbol font", async ({}, testInfo) => {
+  test.skip(process.platform !== "linux", "isolates host fonts with fontconfig");
+  const file = testInfo.outputPath("circled.sigma");
+  const bare = bareLinux();
+  const make = (family: string): SigmaDocument => {
+    const run = (value: string): InlineNode => ({ type: "text", text: value, fontFamily: family, fontSize: 12 });
+    const list = (id: string, start: number, labels: string[], markerStyle: ListNode["markerStyle"] = "circled"): ListNode => ({
+      type: "list", id, listType: "ordered", markerStyle, start,
+      items: labels.map(label => ({ type: "listItem", id: label, children: [run(label)] })),
+    });
+    const first = list("main", 1, ["ItemOne", "ItemTwo", "ItemThree", "ItemFour", "ItemFive"]);
+    first.items[2]!.nested = [list("nested", 20, ["ItemTwenty", "ItemTwentyOne"])];
+    return {
+      ...worksheet(1),
+      docId: "doc_circled_marker_pdf",
+      content: [
+        paragraph("intro", [{ type: "text", text: "【検証】　①。", fontFamily: "serif", fontSize: 12 }]),
+        first,
+        list("tail", 49, ["ItemFortyNine", "ItemFifty", "ItemFiftyOne"]),
+        list("paren", 2, ["ItemParen"], "paren"),
+        list("decimal", 7, ["ItemDecimal"], "decimal"),
+      ],
+    };
+  };
+  const draw = async (name: string, family: string) => {
+    const output = testInfo.outputPath(name + ".pdf");
+    const source = JSON.stringify(make(family));
+    writeFileSync(file, source);
+    const result = await runCli(["local", "pdf", file, output], bare);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { pageCount: 1 } } });
+    expect(readFileSync(file, "utf8")).toBe(source);
+    const { pages } = await inspectPdf(readFileSync(output));
+    return { page: pages[0]!, output: result.output.data! };
+  };
+  const candidate = await draw("circled", "serif");
+  const labeled = candidate.page.textItems.filter(item => item.str.startsWith("Item"));
+  const labels = ["ItemOne", "ItemTwo", "ItemThree", "ItemFour", "ItemFive", "ItemTwenty", "ItemTwentyOne", "ItemFortyNine", "ItemFifty"];
+  const ordinals = ["①", "②", "③", "④", "⑤", "⑳", "㉑", "㊾", "㊿"];
+  const findMarker = (label: string, ordinal: string) => {
+    const body = labeled.find(item => item.str === label)!;
+    expect(body, label).toBeDefined();
+    return candidate.page.textItems.find(item => item.str.trim() === ordinal && item.x < body.x
+      && Math.abs(item.baselineY - body.baselineY) < 3);
+  };
+  for (const [index, label] of labels.entries()) {
+    const marker = findMarker(label, ordinals[index]!);
+    expect(marker, label + " has its own ordinal").toBeDefined();
+    // ToUnicode may claim a circled digit for a .notdef. Prove there is dark ink in the
+    // left gutter around the marker, not just an extractable character or the body label.
+    const image = candidate.page.image!;
+    const left = Math.floor(marker!.x);
+    const top = Math.floor(marker!.baselineY - marker!.height * .9);
+    const right = Math.ceil(marker!.x + marker!.width);
+    const bottom = Math.ceil(marker!.baselineY + marker!.height * .15);
+    let inkPixels = 0;
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+      const offset = (y * image.width + x) * 4;
+      if (image.rgba[offset]! < 160) inkPixels++;
+    }
+    expect(inkPixels, label + " visible marker").toBeGreaterThan(8);
+  }
+  expect(pdfText([candidate.page])).toContain("51ItemFiftyOne");
+  expect(pdfText([candidate.page])).toContain("(2)ItemParen");
+  expect(pdfText([candidate.page])).toContain("7.ItemDecimal");
+  expect(candidate.output).not.toHaveProperty("missingGlyphs");
+  const control = await draw("explicit-marker-fallback", 'serif, "Noto Sans Symbols", "Noto Serif JP"');
+  const nonCircled = (page: typeof candidate.page) => pdfText([page]).replace(/[①-⑳㉑-㉟㊱-㊿\0\uFFFD]/gu, "");
+  expect(nonCircled(candidate.page)).toBe(nonCircled(control.page));
+  expect(candidate.page.widthPt).toBe(control.page.widthPt);
+  expect(candidate.page.heightPt).toBe(control.page.heightPt);
+  const actualImage = candidate.page.image!;
+  const controlImage = control.page.image!;
+  for (const label of labels) {
+    const body = labeled.find(item => item.str === label)!;
+    // PDF.js can fuse the visible marker and the following body text in one
+    // text item. Compare the actual body pixels regardless of PDF text runs.
+    const left = Math.floor(body.x);
+    const right = Math.ceil(body.x + body.width) + 1;
+    const top = Math.floor(body.baselineY - body.height * .9);
+    const bottom = Math.ceil(body.baselineY + body.height * .2);
+    for (let y = top; y < bottom; y++) {
+      const row = (y * actualImage.width + left) * 4;
+      const end = row + (right - left) * 4;
+      expect(Buffer.from(actualImage.rgba.subarray(row, end)).equals(Buffer.from(controlImage.rgba.subarray(row, end))), label).toBe(true);
+    }
+  }
+});
 
 test("math negation survives a chosen typeface in PDF text and pixels", async ({}, testInfo) => {
   const file = testInfo.outputPath("negation.sigma");
