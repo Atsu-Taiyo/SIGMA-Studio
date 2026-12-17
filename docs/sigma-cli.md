@@ -264,6 +264,26 @@ node sigma.cjs local lint lessons --recursive --input-file rules.json
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
 
+### 変更前と変更後の紙面を左右で比べる
+
+例えば、1ページ目の枠の余白を直した後に、2ページ目のグラフまで動いていないかを調べます。入力は PDF ファイルではなく、手元の教材2版、または共有教材と反映前の下書きです。
+
+```sh
+# 手元の2版。変更後を先に指定します。
+node sigma.cjs local preview after.sigma --compare-with before.sigma --png-dir diff --pdf after.pdf
+# 共有教材。call --dry-run --draft-out draft.json の後に、書き込まずに比較します。
+node sigma.cjs preview draft.json --compare-with base --png-dir review --output-profile student
+```
+
+両方を同じ Chromium・同梱フォント・出力プロファイルで、PDF と同じ確定紙面まで描画します。`--png-dir` は空または新規のフォルダが必要で、`--flow-width`・`--compare-dir` とは併用できません。左が変更前、右が変更後です。両側の差分を囲んだ `diff-<比較順>.png` を、変化のある組にだけ保存します。変更なしなら `pngFiles` は空です。`--pdf` は任意で、**変更後だけ**を通常の PDF で保存します。比較画像は校正用です。配布する PDF の全ページも別途確認してください。
+
+結果は手元なら `data.comparison`、共有なら `comparison` です。
+
+- `before` と `after` はページ数・寸法・版です。共有下書きには未発行の版番号を付けず `after.draftBaseRevision` を返します。版が異なると従来どおり停止します。`--allow-stale` を明示した場合は現在の共有版と、そこに下書きを重ねた結果を比べ、過去の版との比較ではないことを警告します。
+- `changedPages` は変更後の修正ページ、`addedPages` は変更後の追加ページ、`removedPages` は変更前の削除ページです（1始まり）。`pages` の `beforePage`・`afterPage` で対応を読みます。存在しない側は `null` です。問題・本文・図の ID を使い、ページをまたいで繰り返す ID は対応付けに使いません。共通の ID がなければ順番で比べます。途中に1ページを差し込んだとき、後続のページ番号の変化も差分になります。
+- 各組の `kind` は `unchanged`・`modified`・`added`・`removed` です。`image` は比較画像のパス、`regions` は近接した画素差をまとめた矩形です。`left`・`top`・`width`・`height` は各紙面の左上基準の CSS px で、比較画像の座標ではありません。`targetIds` はその矩形に重なる両版の問題・本文・図の ID です。編集原因を断定するものではありません。
+- 比較条件の違い（用紙寸法・フォントの指定・解答などの表示設定）や別教材の比較は `warnings` に出ます。用紙が異なる場合でも、拡大縮小せずに左上を揃えます。
+
 ### 図のラベルだけを数式書体にそろえる
 
 `local math-labels` は手元の教材の本文に置いた図を調べます。まず **保存せずに** 候補を確認します。

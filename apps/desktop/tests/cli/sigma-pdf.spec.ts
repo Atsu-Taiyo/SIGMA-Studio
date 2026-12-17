@@ -13,6 +13,7 @@ import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
+import { createGraph2DSpecPreset } from "@/lib/graph2d";
 import type { InlineNode, ListNode, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
 import type { PrintInspection } from "../../cli/print-inspection";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
@@ -1310,6 +1311,101 @@ test("call --dry-run --draft-out and preview render PDF and PNGs with the real r
   // Reusing a non-empty --png-dir is refused so stale page PNGs from an earlier preview cannot mix in.
   const reusePngDir = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
   expect(reusePngDir).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+});
+
+test("visual comparison uses the current shared snapshot and the dry-run draft without approval", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const fileId = server.share(worksheet(1));
+  const draft = await saveDraft(fileId, "comparison", "平方完成の確認");
+  const { baseRevision } = JSON.parse(readFileSync(draft, "utf8"));
+  const pngDir = testInfo.outputPath("dry-run");
+  const profile = path.join(directory, "profile");
+  const pdfPath = testInfo.outputPath("proposed.pdf");
+  const result = await runCli(["--profile", profile, "preview", draft, "--compare-with", "base", "--png-dir", pngDir, "--pdf", pdfPath], env);
+  const image = path.join(pngDir, "diff-1.png");
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({
+    ok: true, revisionMatches: true, unchangedSharedRevision: true, pngFiles: [image],
+    comparison: {
+      before: { pageCount: 1, revision: baseRevision }, after: { pageCount: 1, draftBaseRevision: baseRevision },
+      changedPages: [1], addedPages: [], removedPages: [], pages: [{ kind: "modified", image }],
+    },
+  });
+  const png = readFileSync(image);
+  expect(png.readUInt32BE(16)).toBeGreaterThan(png.readUInt32BE(20)); // two A4 sheets side by side
+  expect((await inspectPdf(readFileSync(pdfPath), { renderPageIndices: [] })).pages[0].fullText).toContain("平方完成の確認");
+  expect(server.approveRequests).toBe(0);
+  expect((await runCli(["--profile", profile, "read", fileId], env)).output).toMatchObject({ data: { file: { revision: baseRevision } } });
+});
+
+test("visual comparison locates frame padding and a moved graph, and skips the unchanged page", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const doc = worksheet(3);
+  const problem = doc.content[0];
+  if (problem.type !== "problem") throw new Error("problem expected");
+  problem.frame = { enabled: true };
+  const padding = { top: 8, right: 8, bottom: 8, left: 8 };
+  problem.areaLayout = { prompt: { paddingPx: padding } };
+  const anchor = { type: "block" as const, blockId: "speed_solution_2", dx: 0, dy: 8 };
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+    id: "quadratic", type: "graph2dShape", x: 0, y: 0, anchor,
+    props: { w: 240, h: 190, spec: { ...createGraph2DSpecPreset("quadratic"), width: 240, height: 190 } },
+  }] } };
+  const before = path.join(directory, "before.sigma"), after = path.join(directory, "after.sigma");
+  writeFileSync(before, JSON.stringify(doc));
+  padding.left += 14;
+  anchor.dx += 24;
+  writeFileSync(after, JSON.stringify(doc));
+  const pngDir = testInfo.outputPath("two-changes");
+  const compare = ["local", "preview", after, "--compare-with", before, "--png-dir", pngDir];
+  const result = await runCli(compare, env);
+  const includes = (id: string) => expect.arrayContaining([expect.objectContaining({
+    targetIds: expect.arrayContaining([id]), top: expect.any(Number), width: expect.any(Number),
+  })]);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: {
+    pngFiles: [path.join(pngDir, "diff-1.png"), path.join(pngDir, "diff-3.png")],
+    comparison: { changedPages: [1, 3], pages: [
+      { kind: "modified", regions: includes("speed_problem_0") },
+      { kind: "unchanged", regions: [] },
+      { kind: "modified", regions: includes("quadratic") },
+    ] },
+  } });
+  expect((await runCli(compare, env)).output).toMatchObject({ ok: false, error: { code: "INVALID_OUTPUT" } });
+});
+
+test("visual comparison pairs the same problem across a middle page break in either direction", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const doc = worksheet(3);
+  // The moved problem can legitimately have different pixels (its number and subpixel rounding
+  // of fractional rules). Give its prompt a deterministic edit and require that exact target.
+  const two = path.join(directory, "two.sigma"), three = path.join(directory, "three.sigma");
+  writeFileSync(three, JSON.stringify(doc));
+  doc.content.splice(1, 1);
+  const last = doc.content[1];
+  if (last.type !== "problem") throw new Error("problem expected");
+  last.prompt[0] = paragraph("speed_prompt_2", [text("第2問　次の関数の最小値を平方完成で求めよ。")]);
+  writeFileSync(two, JSON.stringify(doc));
+  const compare = async (from: string, to: string, dir: string) =>
+    (await runCli(["local", "preview", to, "--compare-with", from, "--png-dir", testInfo.outputPath(dir), "--output-profile", "student"], env)).output;
+  const promptRegion = expect.arrayContaining([expect.objectContaining({
+    targetIds: expect.arrayContaining(["speed_problem_2", "speed_prompt_2"]),
+  })]);
+  const forward = await compare(two, three, "insert");
+  expect(forward, JSON.stringify(forward)).toMatchObject({ ok: true, data: { comparison: {
+    outputProfile: "student", addedPages: [2], removedPages: [], changedPages: [3], pages: [
+      { beforePage: 1, afterPage: 1, kind: "unchanged" },
+      { beforePage: null, afterPage: 2, kind: "added" },
+      { beforePage: 2, afterPage: 3, kind: "modified", regions: promptRegion },
+    ],
+  } } });
+  const backward = await compare(three, two, "remove");
+  expect(backward, JSON.stringify(backward)).toMatchObject({ ok: true, data: { comparison: {
+    addedPages: [], removedPages: [2], changedPages: [2], pages: [
+      { beforePage: 1, afterPage: 1, kind: "unchanged" },
+      { beforePage: 2, afterPage: null, kind: "removed" },
+      { beforePage: 3, afterPage: 2, kind: "modified", regions: promptRegion },
+    ],
+  } } });
 });
 
 test("two previews into the same new PNG folder at once: one succeeds, and the folder holds only its pages", async () => {

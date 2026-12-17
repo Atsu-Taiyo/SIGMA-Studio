@@ -224,6 +224,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]",
     summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
+      "node sigma.cjs preview draft.json --compare-with base --png-dir ./diff",
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
       "node sigma.cjs preview draft.json --inspect",
       "node sigma.cjs preview draft.json --inspect --ignore-overlap shape_a,shape_b",
@@ -348,6 +349,7 @@ const SIGMA_CLI_OPTIONS = {
   revision: { type: "string" },
   paper: { type: "boolean" },
   "compare-dir": { type: "string" },
+  "compare-with": { type: "string" },
   "flow-width": { type: "string" },
   title: { type: "string" },
   "paper-size": { type: "string", multiple: true },
@@ -607,6 +609,17 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   }
   if (values.document !== undefined && !values.document.trim()) {
     return failed("INVALID_INPUT", "--document に共有教材の fileId を指定してください。");
+  }
+
+  const compareWith = values["compare-with"];
+  if (compareWith !== undefined) {
+    const valid = command === "local" && argument === "preview" ? /\.sigma$/i.test(compareWith)
+      : command === "preview" && compareWith === "base";
+    if (!valid || !values["png-dir"] || values["compare-dir"] !== undefined || values["flow-width"] !== undefined) {
+      return failed("INVALID_INPUT", "--compare-with は紙面の preview 専用です。--png-dir を指定し、--compare-dir・--flow-width は外してください。", {
+        nextAction: "local preview after.sigma --compare-with before.sigma --png-dir diff または preview draft.json --compare-with base --png-dir diff を実行してください。",
+      });
+    }
   }
 
   // Offline-capable local commands (no token required).
@@ -893,6 +906,9 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         pdfPath: values.pdf,
         noClobber: values["no-clobber"],
         pngDir: values["png-dir"],
+        ...(compareWith ? { compareWith: {
+          document: snapshot.document, revision: currentRevision, draftBaseRevision: draftRecord.baseRevision,
+        } } : {}),
         locale,
         profile: outputProfile,
         load: async () => ({
