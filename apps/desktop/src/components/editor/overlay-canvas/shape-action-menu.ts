@@ -19,6 +19,7 @@ import type { OverlayShape } from "./types";
 export type ShapeMenuItemId =
   | "chartFromTable"
   | "chartSettings"
+  | "editChemistry"
   | "graphSettings"
   | "graphCrop"
   | "graphOriginPick"
@@ -100,6 +101,8 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
     sections.push([item("chartFromTable")]);
   } else if (only?.type === "chartShape") {
     sections.push([item("chartSettings")]);
+  } else if (only?.type === "chemicalStructureShape") {
+    sections.push([item("editChemistry")]);
   } else if (only?.type === "graph2dShape") {
     sections.push([
       item("graphSettings"),
@@ -157,6 +160,7 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
 /** 項目を選んだときの操作。ほとんどは外からの要求 (`OverlayActionRequestInput`) と同じ形で、同じ処理を通る。 */
 export type ShapeMenuAction =
   | Extract<OverlayActionRequestInput, { type: "duplicate" | "delete" | "arrange" | "align" | "distribute" | "group" | "ungroup" | "toggleLock" | "transform" | "shapeCommand" }>
+  | { type: "editChemistry" }
   | { type: "svgConvert" }
   | { type: "saveAsMaterial" }
   | { type: "exportPdf" }
@@ -178,6 +182,7 @@ export function shapeMenuItemAction(id: Exclude<ShapeMenuItemId, "changeShapeTyp
       return { type: "shapeCommand", command: id };
     case "graph3dSettings":
       return { type: "shapeCommand", command: "graph3dSettings" };
+    case "editChemistry":
     case "svgConvert":
     case "placement":
     case "saveAsMaterial":

@@ -20,7 +20,10 @@ description: "教材に表や増減表を挿入・更新するときに使う。
 - `cells` に二次元配列（行の配列の配列）で渡す。最大24行×12列。セルの中身は次のどれか。
   - 文字列・数値・null（空欄）
   - `{"text":"…","tex":"…","rowSpan":2,"colSpan":1,"style":{…}}`。数式のセルは `tex`（`$` を付けない）。結合は `rowSpan` / `colSpan`。
+- 結合セルの中身を `cellPatches` で変えるときは、結合範囲の左上の `row` / `col` を指定する。結合に覆われた位置は更新できない。
 - 行ごとの高さや列幅を指定するなら `rows`（`height`、`cells`）と `columns`（`width`）。幅・高さは `auto` / `fixed` / `fr` のどれか。指定しなければ自動。
+- 手元の教材では `local fit` → `local check --paper` で検品する。結合や数式を含まない通常の表は、文字が切れるときに限り、外寸・固定寸法・上限を守れる範囲で列幅と行高の最小値を実測に合わせる。
+- 文字の切れが残ったら `data.issues` の `clip` を確認する。`id` は表ID、`row` と `col` は0始まり、`directions` は欠けた方向。該当セルの幅や高さを見直してから再検査する。
 - 見出し行・見出し列は、`defaultCellStyle`（`fontWeight:"bold"`、`backgroundColor`）や個別セルの `style` で示す。教材の既定は白黒。強い色を付けない。
 - 罫線は `grid`（`borderStyle` は solid / dashed / dotted / double、`borderColor`、`borderWidth`、`showOuterBorder`、`showInnerBorders`）。
 - 配置は `targetId`（そのブロックの直下）。問題の中は `targetId` を problem のIDにして `area`。ホワイトボードは `targetId` を `CANVAS` にして `x` / `y`。表は本文に回り込まないので、直下の本文と重ならないか preview で見る。
@@ -54,10 +57,17 @@ description: "教材に表や増減表を挿入・更新するときに使う。
 
 ## 更新（update_table）
 
+見出しの文字を保って太字にするには `cellPatches` に `{"row":0,"col":0,"content":{"style":{"fontWeight":"bold"}}}` を入れる。指定した書式の項目だけ変わる。本文も直すなら `content` に `text` や `tex` を併記する。
+
+セル単位の `style` を省略した場合：
+
 - 1セルだけなら `cellPatches`（`row` / `col` は0始まり、`content` は必須。空にするなら null か空文字を明示）。他のセル・列幅・行高さ・罫線・スタイルは一切変わらない。
-- `cells` `rows` `columns` で内容を組み替えても、明示しなかった列幅・行高さ・`grid`・`defaultCellStyle` は既存の表から引き継がれる。
+- 列幅だけなら `columns`、行高さだけなら `rows` を既存の数・順に合わせて渡す。変更しない列・行は `{}`。セルやセルごとの書式を保ったまま調整できる。
+- `cells` やセル内容を含む `rows` で内容を組み替えても、明示しなかった列幅・行高さ・`grid`・`defaultCellStyle` は既存の表から引き継がれる。
 - `w` / `h` だけを渡すと、内容を保ったままサイズだけが変わる。
 - 位置・anchor・shapeId は保たれる。
+- 増減表の見出しだけを直すときは `functionLabel` など変更する項目だけを送る。`criticalPoints` は省略する。左右端の値を変えるなら `endpointValues` に左右両方、極値や各区間の符号・矢印を変えるなら該当する配列を既存の個数で送る。`cells`・`rows`・`columns` とは分ける。独自の配置では `cellPatches` を使う。
+- 増減表の構成を変えるときのみ、`criticalPoints`（臨界点なしは `[]`）と見出し・端点・値・符号・増減をまとめて指定する。
 
 ## 確認
 

@@ -325,7 +325,8 @@
    文字・数字・\text は書体クラスが自前のフォントを持つので、包んだ要素の指定を継がせる。
    大きさで字形を選ぶ記号 (積分・括弧・根号) と \mathbb などの書体命令はそのまま。
    SIGMA_MATHLIVE_MACRO_STYLES (編集中の入力欄) と同じ規則。 */
-.ML__latex [style*="font-family"] :is(.ML__text, .ML__cmr, .ML__mathit, .ML__mathbf, .ML__mathbfit) {
+/* 否定の斜線 (U+E020) は KaTeX_Main の字形なので元の書体のまま。 */
+.ML__latex [data-math-font] :is(.ML__text, .ML__cmr, .ML__mathit, .ML__mathbf, .ML__mathbfit):not(.ML__rlap > .ML__inner > .ML__cmr) {
   font-family: inherit !important;
 }
 
@@ -1163,7 +1164,7 @@ span.inline-math-glue[contenteditable="false"] {
   text-decoration-thickness: 1px;
   text-decoration-color: currentColor;
   text-underline-offset: 0.12em;
-  text-decoration-skip-ink: auto;
+  text-decoration-skip-ink: none;
 }
 
 .sigma-underline-run .inline-math-node,
@@ -1177,6 +1178,12 @@ u:has(.math-preview) .inline-math-node {
 .sigma-underline-run :is(.inline-math-node, .math-preview, .ML__latex),
 u:has(.math-preview) :is(.inline-math-node, .math-preview, .ML__latex) {
   line-height: 0;
+}
+
+/* WebKit の分数・根号 */
+.sigma-underline-run :is(.ML__vlist-t, .vlist-t),
+u:has(.math-preview) :is(.ML__vlist-t, .vlist-t) {
+  line-height: 1.2;
 }
 
 /* 数式を含む下線はrun全体のborderで描き、背の高い数式と二重線を避ける。 */
@@ -1214,7 +1221,7 @@ u:has(.math-preview) {
   text-decoration-thickness: 1px;
   text-decoration-color: currentColor;
   text-underline-offset: 0.12em;
-  text-decoration-skip-ink: auto;
+  text-decoration-skip-ink: none;
 }
 .sigma-underline-run[data-sigma-doc-underline-style="wavy"]:not(:has(.math-preview)) :is(.boxed-text[data-boxed-run-height-target="true"], .boxed-text [data-boxed-run-height-target="true"]) {
   --boxed-run-underline-room: calc(0.2em + 3px + var(--boxed-text-inner-rule-inset, 0px));
@@ -1410,9 +1417,9 @@ u:has(.math-preview) * {
   overflow: visible clip;
 }
 
-/* 長い数式は隣の段に重なるので、段の右端で切る。1px は枠の線のゆとり。 */
-.print-page-column:has(.inline-math-node) {
-  clip-path: inset(-1px -1px -1px -100vw);
+/* 長い数式は隣の段に重なるので、段の間の中ほどで切る (箱の右の影は残す)。最後の段は紙の端で切れる。 */
+.print-page-column:has(.inline-math-node):not(:last-child) {
+  clip-path: inset(-1px calc(var(--print-column-gap, 0mm) / -2) -1px -100vw);
 }
 
 /* 段に入りきらない語の折り返し。測る層と描く層で同じにする。 */
@@ -2501,11 +2508,17 @@ u:has(.math-preview) .inline-math-node {
 
 /* リストは式だけを送る (リストごと送ると左の番号が切れる)。 */
 .sigma-doc-flow .print-list {
+  --math-ink-room: 0.3em;
   contain: layout;
   overflow-wrap: anywhere;
 }
 
+/* 式の中身 (`.math-preview`) は字の欠けを防ぐために四方へ余白を取り、外枠より左へ出して描く。左へ出すのは
+   外枠の位置をずらして行う。中身の負の margin で出すと、WebKit は項目の先頭の式に番号を寄せて置く
+   (外側の番号を、行の最初の箱の margin の端に合わせるため。約 5px)。ずらしても行の中の並びは変わらない。 */
 .sigma-doc-flow .print-list .inline-math-node {
+  position: relative;
+  inset-inline-start: calc(-1 * var(--math-ink-room));
   display: inline-flex;
   min-width: 0;
 }
@@ -2519,9 +2532,9 @@ u:has(.math-preview) .inline-math-node {
 }
 
 .sigma-doc-flow .print-list .math-preview {
-  --math-ink-room: 0.3em;
   overflow: auto hidden;
-  margin: calc(-1 * var(--math-ink-room));
+  margin-block: calc(-1 * var(--math-ink-room));
+  margin-inline-end: calc(-1 * var(--math-ink-room) - var(--math-ink-room));
   padding: var(--math-ink-room);
 }
 
@@ -2580,6 +2593,12 @@ u:has(.math-preview) .inline-math-node {
   initial-value: 0px;
 }
 
+@property --sigma-doc-flow-figure-natural-size {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* 登録できたときだけ 1。無ければ var() の既定の 0 で、viewBox で縮める。 */
 @property --sigma-doc-flow-figure-scaling {
   syntax: "<number>";
@@ -2599,14 +2618,22 @@ u:has(.math-preview) .inline-math-node {
 
   .sigma-doc-flow-figure > svg {
     --sigma-doc-flow-figure-inline-size: 100cqw;
+    --sigma-doc-flow-figure-natural-size: var(--sigma-doc-flow-figure-natural-width);
     /* dir="rtl" でも左端から縮める (流れのままだと右寄せになる)。 */
     float: left;
-    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
+    width: calc(100% + (var(--sigma-doc-flow-figure-natural-width, 100%) * var(--sigma-doc-flow-figure-unzoom, 1) - 100%) * var(--sigma-doc-flow-figure-scaling, 0));
     /* ホストのリセット (svg { max-width: 100%; max-height: 100% }) で詰まると、二重に縮む。 */
     max-width: none;
     max-height: none;
-    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
+    transform: scale(calc(tan(atan2(var(--sigma-doc-flow-figure-inline-size), var(--sigma-doc-flow-figure-natural-size) + 0 * var(--sigma-doc-flow-figure-natural-width))) * var(--sigma-doc-flow-figure-scaling)));
     transform-origin: 0 0;
+  }
+
+  /* 拡大した WebKit (docs/architecture.md) */
+  @supports (font: -apple-system-body) {
+    .sigma-doc-flow-figure > svg {
+      --sigma-doc-flow-figure-unzoom: calc(tan(atan2(100%, var(--sigma-doc-flow-figure-inline-size))) * var(--sigma-doc-flow-figure-scaling));
+    }
   }
 }
 

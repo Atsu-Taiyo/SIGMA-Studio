@@ -142,14 +142,14 @@ function createTopLevelLayoutSection(index: number): SigmaBlock {
   };
 }
 
-function createProblem(index: number): ProblemNode {
-  const framed = PERF_PROBLEM_FRAMED_INDEXES.includes(index);
-  const oversized = `perf_problem_${index}` === PERF_PROBLEM_OVERSIZED_PROBLEM_ID;
+function createProblem(index: number, scaled = false): ProblemNode {
+  const framed = scaled ? index % 5 === 0 : PERF_PROBLEM_FRAMED_INDEXES.includes(index);
+  const oversized = !scaled && `perf_problem_${index}` === PERF_PROBLEM_OVERSIZED_PROBLEM_ID;
   const promptBlocks = oversized ? OVERSIZED_PROMPT_BLOCKS : 3 + (index % 3);
   const solutionBlocks = oversized ? OVERSIZED_SOLUTION_BLOCKS : 2 + (index % 2);
 
   const prompt: ProblemAreaBlock[] = areaParagraphs(index, "prompt", promptBlocks, `(${index + 1}) `);
-  if (index % 4 === 1) {
+  if (scaled || index % 4 === 1) {
     prompt.push({
       type: "layoutSection",
       id: `${PERF_PROBLEM_PROMPT_ID_PREFIX}${index}_prompt_ls`,
@@ -160,7 +160,7 @@ function createProblem(index: number): ProblemNode {
       ],
     });
   }
-  if (index % 3 === 2) {
+  if (scaled || index % 3 === 2) {
     prompt.push({
       type: "list",
       id: `${PERF_PROBLEM_PROMPT_ID_PREFIX}${index}_prompt_list`,
@@ -408,4 +408,30 @@ function createTableSpec(index: number): SigmaTableSpec {
       fontWeight: "normal",
     },
   };
+}
+
+// 同じ密度のまま問題数だけを変える。標準の予算用教材の巨大問題は含めない。
+export function createScaledProblems(count: number): SigmaDocument {
+  const base = createPerfProblemDocument();
+  const content: SigmaBlock[] = [];
+  const shapes: OverlayShape[] = [];
+  const geo = createGeoShapes([]);
+  for (let i = 0; i < count; i++) {
+    if (i % 5 === 0) content.push({
+      type: "heading", level: 2, id: `section_${i}`,
+      children: [{ type: "text", text: `第${i / 5 + 1}節`, fontFamily: "serif" }],
+    });
+    const id = `intro_${i}`;
+    content.push(perfParagraph(id, i, { math: true }), createProblem(i, true));
+    if (i % 2 === 0) {
+      const anchor = { type: "block" as const, blockId: id, dy: 24 };
+      shapes.push({ ...geo[i % geo.length], id: `geo_${i}`, y: 0, anchor }, {
+        id: `graph_${i}`, type: "graph2dShape", x: 460, y: 0, anchor,
+        props: { w: 142, h: 112, spec: createGraphSpec(i) },
+      });
+    }
+  }
+  return { ...base, content, pageLayout: { ...base.pageLayout!,
+    overlay: { overlaySnapshot: { version: 1, shapes, assets: {} } },
+  } };
 }

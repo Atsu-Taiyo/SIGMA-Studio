@@ -7,7 +7,7 @@ description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版
 
 このスキルは、手元のチェックアウトのアプリを使い捨てのデータで起動し、ボタンの名前や役割で操作し、画面・保存データ・PDF を証拠として残す。道具は `scripts/sigma-verify.mjs` (ファイルへの書き込みはすべて `scripts/own-files.mjs` を通す) で、中身は既存の e2e と同じ Playwright (`@playwright/test` の Electron / Chromium 起動) を使う。新しい依存は足していない。
 
-対象の画面ごとの手順は [機能マップ](features/README.md) にある。確かめる前に、該当する機能のファイルを読む。
+対象の画面ごとの手順は [機能マップ](features/README.md) にある。確かめる前に、該当する機能のファイルを読む。変更パスから手順・関連テストを探すときは [検査索引](feature-map/README.md) を使える。索引は計画用で、操作や合格の証拠にはならない。
 
 ## 前提
 
@@ -19,6 +19,24 @@ description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版
 
 - 1回の確認を「run」と呼ぶ。`--run <名前>` (または環境変数 `SIGMA_VERIFY_RUN`) で区別し、省略すると `default`。名前は英数字で始め、英数字・`.`・`-`・`_` だけを使う (`..` やパスは受け付けない)。run ごとにデータ・ポート・証拠のフォルダが分かれるので、複数の run を同時に動かせる。
 - `sv help` で全コマンドと引数が出る。
+
+## pstack を使った保存の検証
+
+このリポジトリでは [pstack 0.15.51 の検証手順](https://github.com/cursor/plugins/blob/21fd23b108e61ccfbc99f48a07a3168dbec8e052/pstack/docs/guide/06-verify-and-ship.md) に沿い、次の3スキルを同じコミットから無改変で取り込む。[MIT ライセンス](../pstack-LICENSE)と一緒に管理し、`node --test scripts/verify-pstack-save.test.mjs` が Git blob ID をオフラインで照合する。これは開発用の選択導入で、利用者のアプリへの組み込み、Cursor 全体の導入、自動マージではない。
+
+- [実物で確かめる](../principle-prove-it-works/SKILL.md): 編集後の表示、保存先、開き直した表示を別々に観測する。
+- [利用者から見える振る舞いを検査する](../principle-test-behavior-not-implementation/SKILL.md): 期待値は入力から決める。両方の画面が同じ編集を落としたら、互いに一致していても不合格。題名にだけある文字を本文に期待する対照実験も行う。
+- [計測チェックリスト](../benchmark-checklist/SKILL.md): 大量教材の検索・保存などを比較するときは、処理した件数・結果・エラー・負荷を残し、同条件で各5回以上交互に計測する。中央値と範囲、律速、実操作への影響が不明なら高速化とは言わない。
+
+```sh
+# Node 24、pnpm install 済み、Playwright Chromium が使えるチェックアウトで
+pnpm --filter @sigma-studio/desktop run electron:prepare
+pnpm run verify:pstack
+```
+
+対象は [新規作成・保存・ブラウザ再読み込み](features/create-save-reopen.md) のみ。既存の静的ビルドをループバックで配り、使い捨ての Chromium で実行する。新規教材に題名と本文を入力し、保存表示を待つ。再読み込み前後に選択中のタブ・表示中の本文・IndexedDB の台帳と本文を確かめる。最後に意図した文字不一致でのみ失敗すること、正しい本文なら通ること、`doctor` と後片付けを確かめる。出力先は毎回異なる `tmp/verify/<run>/evidence/`。終了コードと `proof.json` の判定、保存版、対象外の範囲、操作ログ・画像・ARIA のハッシュを確認する。ビルド自体の出自までは証明しないため、別の変更を試すときは必ず作り直す。
+
+**この結果で未検証の項目を通さない。** Electron の再起動は下記の `restart` と `saved`、[共同編集](features/shared-editing.md) は全員の意図と各端末・保存先の照合、[PDF](features/pdf-export.md) は同じ版の出力で確認する。ページずれ・ちらつきには操作中の連続した記録が必要で、前後の画像だけでは不足する。
 
 ## Launch (起動)
 
@@ -51,6 +69,8 @@ sv doctor --run proof
 確かめる項目: run の記録がある / 操作役のプロセスが生きていて、この run の合言葉で応答する / アプリのプロセスがこの run で起動したもの / 画面がこのチェックアウトの `apps/desktop/out` を表示している / アプリの版が `apps/desktop/package.json` と一致 / アプリのデータがこの run の使い捨てフォルダ / 静的ビルドがどのソースより新しい / スプラッシュが消えている / クラッシュ画面が出ていない / 画面側で捕まえていないエラーが起きていない。最後の行が `HEALTHY` なら操作してよい。`UNHEALTHY` なら NG の行を直す (ビルドが古いなら `electron:prepare` してから `sv restart`、プロセスが無いなら `sv stop` してから `sv launch`)。
 
 ## Drive (操作)
+
+`sv assert --selector ".page-flow .ProseMirror" --nth 0 --text "本文"` は指定した要素内の文字列を検査する。ほかの要素指定がない `--text` は検索条件 (`/正規表現/` も可)。この場合、検査の指定がなければ表示を確かめる。非表示は `--hidden`、不在は `--count 0`。セレクタだけでは検査にならないためエラーにする。
 
 画面の要素は、座標ではなく役割と名前で指す。まず `snapshot` で今の画面の役割と名前を見て、それを引数に使う。
 

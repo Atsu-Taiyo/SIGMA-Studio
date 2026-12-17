@@ -101,6 +101,8 @@ async function saveAtCurrentRevision(
 // Pins the public tool contract documented in docs/mcp-local-app.md.
 // Public contract is intentionally versioned by exact names.
 const DOCUMENTED_TOOL_NAMES = [
+  "search_apparatus",
+  "insert_apparatus",
   "search_chemical_structures",
   "get_chemical_structure",
   "insert_chemical_structure",
@@ -1113,6 +1115,28 @@ describe("sigma-doc-mcp-server integration", () => {
     expect(result.ok).toBe(true);
     const verified = await proposalStore.findLatestPendingProposalForFile(fileId);
     expect(verified?.verification).toEqual({ validationOk: true, previewSource: "app-bridge" });
+  });
+
+  it("replays the apparatus group with every member in one proposal", async () => {
+    const fileId = await getFileId();
+    const document = await new LocalSigmaDocStore(userDataDir).loadDocument(fileId);
+    const targetId = "problem_complex_square_product_range";
+    const result = extractPayload(await client.callTool({
+      name: "insert_apparatus",
+      arguments: { fileId, targetId, expectedRevision: 1, name: "ダニエル電池", area: "solution" },
+    }));
+    expect(result.ok, JSON.stringify(result.error)).toBe(true);
+    const pending = await new LocalMcpEditProposalStore(userDataDir).listProposals({ status: "pending" });
+    expect(pending).toHaveLength(1);
+    const proposal = await new LocalMcpEditProposalStore(userDataDir).loadProposal(pending[0].proposalId);
+    const replayed = createAiEditSessionDocumentDraft(document!, null, proposal!.draft).nextDocument;
+    const shapes = replayed.pageLayout!.overlay!.overlaySnapshot!.shapes;
+    expect(shapes).toEqual(proposal!.nextDocument.pageLayout!.overlay!.overlaySnapshot!.shapes);
+    const root = shapes.find(s => s.type === "group" && s.props.name === "ダニエル電池");
+    expect(root).toBeDefined();
+    expect(shapes.filter(s => s.parentId === root!.id && s.type === "group")).toHaveLength(6);
+    expect(shapes.some(s => s.type === "line" && s.props.fillPattern === "dots")).toBe(true);
+    expect(shapes.some(s => s.type === "line" && s.props.fillPattern === "diagonalHatch")).toBe(true);
   });
 
   it.each(["external", "chatgpt"] as const)("reads and revises a chemical structure on the same pending proposal (%s)", async provider => {

@@ -9,12 +9,13 @@ import type { DocumentBoundarySkipReason } from "./workspace-request";
 
 interface WindowClosePorts {
   enabled?: boolean;
+  shouldWarnBeforeUnload?: () => boolean;
   attemptBoundarySave: (reason: "tab-switch" | "app-close") => Promise<{ ok: boolean; error?: string; skipped?: boolean; skippedReason?: DocumentBoundarySkipReason }>;
   isCurrentDocumentDirty: () => boolean;
   cleanupUntouchedDraftsBeforeClose: () => Promise<{ ok: boolean; error?: string }>;
   tE: ReturnType<typeof createTranslator<"editor">>;
 }
-export function useWindowCloseBoundary({ enabled = true, attemptBoundarySave, isCurrentDocumentDirty, cleanupUntouchedDraftsBeforeClose, tE }: WindowClosePorts) {
+export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload, attemptBoundarySave, isCurrentDocumentDirty, cleanupUntouchedDraftsBeforeClose, tE }: WindowClosePorts) {
   const [windowCloseSaveDialog, setWindowCloseSaveDialog] = useState<{
     error: string;
     saving: boolean;
@@ -112,6 +113,17 @@ export function useWindowCloseBoundary({ enabled = true, attemptBoundarySave, is
     });
     void attemptWindowCloseSave();
   }, [attemptWindowCloseSave]);
+
+  // pagehide/visibilitychange can start a save but cannot keep a departing page
+  // alive for IndexedDB. Let the user stay without starting a competing write.
+  useEffect(() => {
+    if (!enabled || !shouldWarnBeforeUnload || getDesktopBridge()?.app) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (shouldWarnBeforeUnload()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [enabled, shouldWarnBeforeUnload]);
 
   useEffect(() => {
     if (!enabled) return;

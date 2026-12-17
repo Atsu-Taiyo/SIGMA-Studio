@@ -84,6 +84,7 @@ function byTop(a: MeasuredBlock, b: MeasuredBlock): number {
 export function patchFlowMeasurement(
   previous: FlowMeasurement,
   changed: readonly MeasuredBlock[],
+  segments?: FlowMeasurementSegment[],
 ): FlowMeasurement {
   if (changed.length === 0) {
     return previous;
@@ -107,7 +108,7 @@ export function patchFlowMeasurement(
     rects,
     extents,
     // 位置が動いていないパスなので、ブロックの並び (= 列挙結果) も前回のまま。
-    segments: previous.segments.map((segment) => ({
+    segments: segments ?? previous.segments.map((segment) => ({
       unitId: segment.unitId,
       entries: segment.entries.map((entry) => {
         const next = changedById.get(entry.block.id);
@@ -195,17 +196,14 @@ export function resolveMeasureScope({
 /**
  * 増分計測に載せてよい紙面か。
  *
- * 載せるのは**本文だけの 1 段組**に限る。問題エリア・段組みセクション・2 段組は、1 ブロックの
- * 変化がまわりのユニットの配置 (エリアの高さ・段の割り付け・枠の分割) まで動かすので、
- * 「打った場所より下だけ」という前提が成り立たない。実測でも、これらを増分にすると 1 打鍵
- * あたりのレイアウト確定パスが 4.9 → 9.5 回に増えた (пass が互いを呼び合って収束が遅れる)。
- * 安全側 = 全部測り直す。
+ * 問題・独立段組みも外側のユニットをまとめて測る。紙面全体の段組みは対象外。
  */
 export function canMeasureIncrementally(
   units: readonly RenderUnit[],
   isColumnFlow: boolean,
 ): boolean {
-  return !isColumnFlow && units.every((unit) => unit.type === "textFlow");
+  return !isColumnFlow && units.every(unit => unit.type === "textFlow" || unit.type === "problemArea"
+    || unit.type === "problemLayoutSection" || unit.type === "layoutSection");
 }
 
 /** `layout-measure.ts` が読む実測範囲。 */

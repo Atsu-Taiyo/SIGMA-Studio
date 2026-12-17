@@ -1,6 +1,6 @@
 {
   "name": "sigma-studio-workspace",
-  "version": "0.555.0",
+  "version": "0.2026.917",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/patch-http-cache-semantics.mjs && node scripts/patch-mathlive.mjs",
@@ -13,7 +13,8 @@
     "sigma-ai:runtime": "npm ci --prefix apps/desktop/dsh-runtime",
     "web:preview": "pnpm --filter @sigma-studio/web run preview",
     "web:deploy": "pnpm run web:build && pnpm --filter @sigma-studio/web exec wrangler deploy --keep-vars",
-    "test:e2e:web": "pnpm --filter @sigma-studio/desktop exec cross-env SIGMA_WEB_E2E=1 SIGMA_STUDIO_E2E_BASE_URL=http://127.0.0.1 playwright test tests/e2e/shared-web.spec.ts",
+    "test:e2e:web": "pnpm --filter @sigma-studio/desktop exec cross-env SIGMA_WEB_E2E=1 SIGMA_STUDIO_E2E_BASE_URL=http://127.0.0.1 playwright test tests/e2e/shared-web.spec.ts tests/e2e/shared-reconnect.spec.ts",
+    "test:e2e:web:reconnect": "pnpm --filter @sigma-studio/desktop exec cross-env SIGMA_WEB_E2E=1 SIGMA_STUDIO_E2E_BASE_URL=http://127.0.0.1 playwright test tests/e2e/shared-reconnect.spec.ts",
     "start": "pnpm --filter @sigma-studio/desktop run start",
     "lint": "pnpm --filter @sigma-studio/desktop run lint",
     "design:inventory": "node scripts/design-baseline.mjs inventory",
@@ -21,6 +22,7 @@
     "design:prune": "node scripts/design-baseline.mjs prune-document-values && pnpm --filter @sigma-studio/desktop exec eslint . --prune-suppressions",
     "test": "pnpm --filter @sigma-studio/desktop run test",
     "test:scripts": "node --test scripts/*.test.mjs",
+    "verify:pstack": "node scripts/verify-pstack-save.mjs",
     "skills:upstream:check": "node scripts/sync-upstream-skills.mjs check",
     "skills:upstream:update": "node scripts/sync-upstream-skills.mjs update",
     "audit:private-staged": "node scripts/audit-private-conversion.mjs --staged",
@@ -32,6 +34,7 @@
     "typecheck": "pnpm --filter @sigma-studio/desktop run typecheck",
     "sigma": "node apps/desktop/scripts/run-sigma.mjs",
     "sigma:build": "node apps/desktop/scripts/build-sigma-cli.mjs",
+    "chatgpt-plugin:build": "node apps/desktop/scripts/build-chatgpt-plugin.mjs",
     "viewer:build": "pnpm --filter @sigma-studio/viewer run build",
     "viewer:test": "pnpm --filter @sigma-studio/viewer run test",
     "viewer:typecheck": "pnpm --filter @sigma-studio/viewer run typecheck",
@@ -48,6 +51,7 @@
     "version:set": "node scripts/set-release-version.mjs",
     "version:sync": "node scripts/sync-public-package-versions.mjs",
     "version:check": "node scripts/sync-public-package-versions.mjs --check",
+    "version:verify": "node scripts/set-release-version.mjs --verify",
     "public-packages:sync-version": "pnpm run version:sync",
     "public-packages:check-version": "pnpm run version:check",
     "electron:build": "pnpm --filter @sigma-studio/desktop run electron:build",
@@ -70,9 +74,9 @@
   "devDependencies": {
     "@next/eslint-plugin-next": "16.5.1",
     "typescript-compiler-api": "npm:typescript@5.9.3",
-    "js-yaml": "5.5.0",
+    "js-yaml": "5.6.0",
     "eslint": "10.16.0",
-    "tar": "8.1.4",
+    "tar": "8.1.8",
     "typescript": "7.0.2",
     "@sigma-studio/viewer": "workspace:*"
   },

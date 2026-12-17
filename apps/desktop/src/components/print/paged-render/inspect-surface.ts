@@ -1,11 +1,20 @@
 export interface SurfaceIssue {
   code: "math" | "blank" | "blank-page" | "orphan-heading" | "clip" | "overflow" | "overlap" | "image" | "reference" | "schema";
   additionalSpacePx?: number;
+  /** Zero-based logical cell coordinates, as in update_table.cellPatches. */
+  row?: number;
+  col?: number;
+  directions?: Array<"left" | "right" | "top" | "bottom">;
   page: number | null;
   column?: number | null;
   id: string | null;
   otherId?: string;
   message?: string;
+}
+
+export interface TableTextMetrics {
+  widths: number[];
+  heights: number[];
 }
 
 export interface SurfaceInspection {
@@ -39,12 +48,14 @@ export interface SurfaceInspection {
     columnWidth?: number | null;
     availableHeight?: number | null;
     remainingHeight?: number | null;
+    tableText?: TableTextMetrics;
   }>;
 }
 
 /** Read the actual page windows after settlement. This function also runs in an isolated print
  * page via CDP, so keep helpers local and do not depend on the caller's JS environment. */
-export function inspectSurface(surface: Element, reserved: string[]): SurfaceInspection {
+export function inspectSurface(surface: Element, reserved: string[], graphs: SurfaceGraph[] = []): SurfaceInspection {
+  const graphById = new Map(graphs.map(graph => [graph.id, graph]));
   const result: SurfaceInspection = { issues: [], blocks: [], shapes: [] };
   const slots = new Set(reserved);
   const reported = new Set<string>();
@@ -59,21 +70,12 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
   const columnSelector = ".print-page-column,.print-layout-section-column,[data-layout-column-index],.page-column";
   const singleColumnSelector = ".print-box-body,.box-block-content";
   const overflowSelector = `${columnSelector},${singleColumnSelector},[data-flow-unit-id]`;
-  const columnIds = new Map<Element, number>();
-  let nextColumnId = 0;
-  const columnKeyOf = (element: Element) => {
-    let key = columnIds.get(element);
-    if (key === undefined) {
-      key = nextColumnId++;
-      columnIds.set(element, key);
-    }
-    return key;
-  };
   type ContentItem = {
     element: Element;
     id: string | null;
     page: number;
-    groupKey: string;
+    // Within a page: an explicit holder, a page lane index, or uncolumned content.
+    groupKey: Element | number | null;
     column: number | null;
     columnRect: DOMRect | null;
     left: number;
@@ -96,7 +98,27 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       ...(additionalSpacePx ? { additionalSpacePx } : {}),
     });
   }
-  function readColumn(node: Element, pageKey: string) {
+  // A page-wide column layout translates units or individual paragraphs inside one
+  // flow, unlike a layoutSection with an element per column. Measure the settled
+  // boxes against the renderer's own lanes (including zoom), not DOM sibling order.
+  function pageColumnRects(page: Element, sheet: DOMRect): DOMRect[] {
+    const columns = !flow && page.querySelector(".page-flow.page-columns");
+    if (!columns) return [];
+    const style = getComputedStyle(columns);
+    const metric = (name: string) => parseFloat(style.getPropertyValue(`--page-${name}`));
+    const count = metric("column-count");
+    const scaleX = sheet.width / metric("width");
+    const scaleY = sheet.height / metric("height");
+    const left = sheet.left + metric("margin-left") * scaleX;
+    const top = sheet.top + metric("margin-top") * scaleY;
+    const height = sheet.bottom - metric("margin-bottom") * scaleY - top;
+    const width = metric("column-width") * scaleX;
+    const gap = metric("column-gap") * scaleX;
+    if (!Number.isInteger(count) || count < 2 || count > 4 ||
+        ![left, top, width, height, gap].every(Number.isFinite) || width <= 0 || height <= 0 || gap < 0) return [];
+    return Array.from({ length: count }, (_, i) => new DOMRect(left + i * (width + gap), top, width, height));
+  }
+  function explicitColumn(node: Element) {
     let holder = node.parentElement?.closest<HTMLElement>(columnSelector) ?? null;
     let number: number | null = null;
     if (holder) {
@@ -115,20 +137,30 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       holder = node.parentElement?.closest<HTMLElement>(singleColumnSelector) ?? null;
       if (holder) number = 1;
     }
-    if (!holder) return { number: null, rect: null, key: `${pageKey}:page` };
+    if (!holder) return null;
     const rect = holder.getBoundingClientRect();
     return {
       number,
       rect: rect.width > 0 && rect.height > 0 ? rect : null,
-      key: `${pageKey}:c${columnKeyOf(holder)}`,
+      key: holder,
     };
   }
   for (const [index, page] of pages.entries()) {
     const sheet = page.getBoundingClientRect();
     const number = index + 1;
-    const pageKey = `page:${number}`;
     const visible = (r: DOMRect) => r.width > 0 && r.height > 0 && r.bottom > sheet.top && r.top < sheet.bottom;
     const inside = (r: DOMRect, box: DOMRect) => r.left >= box.left - 1 && r.right <= box.right + 1;
+    const pageColumns = pageColumnRects(page, sheet);
+    function readColumn(node: Element, r = node.getBoundingClientRect()) {
+      const explicit = explicitColumn(node);
+      if (explicit) return explicit;
+      if (pageColumns.length && !node.closest('[data-flow-span="full"]') &&
+          (node.closest(".page-flow.page-columns") || node.closest(shape))) {
+        const i = pageColumns.findIndex(rect => inside(r, rect) && r.bottom > rect.top && r.top < rect.bottom);
+        if (i >= 0) return { number: i + 1, rect: pageColumns[i], key: i };
+      }
+      return { number: null, rect: null, key: null };
+    }
     const isExcluded = (node: Element) => !!node.closest(`${decorative},${ignored}`);
     function hasText(node: Element) {
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
@@ -152,8 +184,7 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     function hasContent(node: Element) {
       return !isExcluded(node) && (hasMedia(node) || hasText(node));
     }
-    function addContent(node: Element, r: DOMRect, heading: boolean, id: string | null) {
-      const col = readColumn(node, pageKey);
+    function addContent(node: Element, r: DOMRect, heading: boolean, id: string | null, col = readColumn(node, r)) {
       content.push({
         element: node,
         id,
@@ -174,11 +205,64 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     type Box = { id: string; r: DOMRect; drawing?: boolean; column?: number | null };
     const boxes: Box[] = [];
     const idOf = (node: Element) => node.closest<HTMLElement>(shape)?.dataset.overlayShapeId ?? node.closest<HTMLElement>(block)?.dataset.sigmaDocId ?? null;
+    const blockNodes = new Map<string, HTMLElement>();
+    const shapeNodes = new Map<string, HTMLElement>();
+    for (const node of page.querySelectorAll<HTMLElement>(shape)) shapeNodes.set(node.dataset.overlayShapeId!, node);
+    // A graph's CSS rectangle is the plot, not its ink. Axis titles are sibling text
+    // shapes; tick marks are SVG text or foreignObjects (including signs and fractions).
+    // Read both after settlement; never substitute the expanded left/top for style.left/top.
+    function paintedBounds(node: HTMLElement): DOMRect {
+      const plot = node.getBoundingClientRect();
+      if (!node.matches(".overlay-shape-graph2dShape") || !visible(plot)) return plot;
+      const id = node.dataset.overlayShapeId!;
+      const graph = graphById.get(id);
+      let { left, top, right, bottom } = plot;
+      const include = (part: Element) => {
+        const r = part.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        left = Math.min(left, r.left);
+        right = Math.max(right, r.right);
+        top = Math.min(top, r.top);
+        bottom = Math.max(bottom, r.bottom);
+      };
+      for (const tick of node.querySelectorAll(".graph2d-tex-label,.graph2d-ticks text,.graph2d-ticks .ML__latex,.graph2d-ticks .katex")) include(tick);
+      for (const labelId of graph?.labels ?? []) {
+        const label = shapeNodes.get(labelId);
+        if (!label) continue;
+        include(label);
+        for (const math of label.querySelectorAll(".ML__latex,.katex,math-field")) include(math);
+      }
+      const painted = new DOMRect(left, top, right - left, bottom - top);
+      // Only a block anchor associates a graph with a frame/column. A page-anchored
+      // graph can intentionally straddle columns and is checked against the sheet.
+      const caption = graph?.blockId ? blockNodes.get(graph.blockId) : undefined;
+      if (caption) {
+        const column = caption.closest(".print-layout-section-column,.print-box-body,[data-layout-column-index]");
+        const area = caption.closest(".problem-area-flow-unit.with-frame,.print-problem-area.with-frame");
+        // A split frame has one open-ended border per segment, not one around
+        // the whole section. Use the piece containing this anchor on this page.
+        const at = caption.getBoundingClientRect();
+        const frame = area?.classList.contains("frame-split")
+          ? Array.from(area.querySelectorAll(":scope > .with-frame")).find(piece => {
+              const edge = piece.getBoundingClientRect();
+              return at.left >= edge.left - 1 && at.left < edge.right && at.top >= edge.top - 1 && at.top < edge.bottom;
+            })
+          : area;
+        if (column && !inside(painted, column.getBoundingClientRect())) issue("overflow", id, graph?.blockId);
+        if (frame) {
+          const edge = frame.getBoundingClientRect();
+          if (!inside(painted, edge) || (frame.classList.contains("first-frame-area") && top < edge.top - 1) ||
+              (frame.classList.contains("last-frame-area") && bottom > edge.bottom + 1)) issue("overflow", id, graph?.blockId);
+        }
+      }
+      return painted;
+    }
     for (const node of page.querySelectorAll<HTMLElement>(block)) {
       const r = node.getBoundingClientRect();
       if (!visible(r)) continue;
       const id = node.dataset.sigmaDocId!;
-      const col = readColumn(node, pageKey);
+      blockNodes.set(id, node);
+      const col = readColumn(node, r);
       const columnRect = col.rect;
       const measured: SurfaceInspection["blocks"][number] = {
         id,
@@ -197,10 +281,18 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       if (node.matches("p") && !slots.has(id) && !(node.textContent ?? "").replace(/[\s\u200B\uFEFF]/gu, "") &&
           !node.querySelector("img,svg,math-field,.ML__latex,figure")) issue("blank", id, undefined, undefined, col.number);
       if (!node.querySelector(block) && !node.querySelector(`${columnSelector},${singleColumnSelector}`) &&
-          !node.matches(headings) && hasContent(node)) addContent(node, r, false, id);
+          !node.matches(headings) && hasContent(node)) addContent(node, r, false, id, col);
       if (node.closest(shape) || node.querySelector(block)) continue;
-      const column = node.parentElement?.closest(overflowSelector)?.getBoundingClientRect();
-      if (column && !inside(r, column)) issue("overflow", id, undefined, undefined, col.number);
+      const container = node.parentElement?.closest(overflowSelector);
+      const column = container?.getBoundingClientRect();
+      if (column && !inside(r, column)) {
+        // An automatic break moves a paragraph but not its run's wrapper.
+        // Ignore that wrapper only when each box fits a different page lane;
+        // crossing the gutter or escaping a local container is still overflow.
+        const moved = typeof col.key === "number" && container?.hasAttribute("data-flow-unit-id") &&
+          node.hasAttribute("data-flow-dx") && pageColumns.some((lane, i) => i !== col.key && inside(column, lane));
+        if (!moved) issue("overflow", id, undefined, undefined, col.number);
+      }
       const lineRects: DOMRect[] = [];
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
@@ -228,12 +320,12 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       }
     }
     for (const node of page.querySelectorAll<HTMLElement>(flow ? ".sigma-doc-flow-figure" : shape)) {
-      const r = node.getBoundingClientRect();
+      const r = paintedBounds(node);
       if (!visible(r)) continue;
       const id = node.dataset.overlayShapeId ?? node.dataset.sigmaDocFlowFigure ?? idOf(node) ?? node.id;
-      const col = readColumn(node, pageKey);
+      const col = readColumn(node, r);
       const columnRect = col.rect;
-      if (!flow) result.shapes.push({
+      const measured: SurfaceInspection["shapes"][number] = {
         id,
         page: number,
         x: parseFloat(node.style.left),
@@ -248,8 +340,9 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
         columnWidth: columnRect ? columnRect.width : null,
         availableHeight: columnRect ? columnRect.height : null,
         remainingHeight: columnRect ? columnRect.bottom - r.bottom : null,
-      });
-      if (!isExcluded(node)) addContent(node, r, false, id);
+      };
+      if (!flow) result.shapes.push(measured);
+      if (!isExcluded(node)) addContent(node, r, false, id, col);
       if (!inside(r, sheet) || r.top < sheet.top - 1 || r.bottom > sheet.bottom + 1) issue("clip", id, undefined, undefined, col.number);
       // The table has two overflow:hidden layers. Its own bounds can be fully
       // on the sheet while a wide formula in the row heading is cut off.
@@ -261,6 +354,56 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
             issue("clip", id, undefined, undefined, col.number);
           }
         }
+      }
+      // A Japanese label can wrap into lines entirely hidden above and below a cell.
+      // The paragraph box is constrained by the table, so measure its actual glyph runs.
+      for (const table of node.querySelectorAll("table")) {
+        const metrics: TableTextMetrics = { widths: [], heights: [] };
+        const occupiedUntil: number[] = [];
+        let clipped = false;
+        let simple = true;
+        const range = document.createRange();
+        for (const [row, tr] of Array.from(table.rows).entries()) {
+          let next = 0;
+          for (const cell of tr.cells) {
+            while (occupiedUntil[next] > row) next++;
+            const cellCol = next;
+            for (let i = 0; i < cell.colSpan; i++) occupiedUntil[next++] = row + cell.rowSpan;
+            if (cell.colSpan > 1 || cell.rowSpan > 1 || cell.querySelector(".ML__latex,.katex,math-field,svg")) simple = false;
+            const bounds = cell.getBoundingClientRect();
+            const directions = new Set<"left" | "right" | "top" | "bottom">();
+            let height = 0;
+            for (const paragraph of cell.querySelectorAll("p")) {
+              const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+              let width = 0;
+              let lineHeight = 0;
+              while (walker.nextNode()) {
+                const text = walker.currentNode;
+                if (!text.textContent || text.parentElement?.closest(ignored + ",svg,.ML__latex,.katex,math-field")) continue;
+                range.selectNodeContents(text);
+                for (const rect of range.getClientRects()) {
+                  if (rect.width <= 0 || rect.height <= 0) continue;
+                  width += rect.width;
+                  lineHeight = Math.max(lineHeight, rect.height);
+                  if (rect.left < bounds.left - 1) directions.add("left");
+                  if (rect.right > bounds.right + 1) directions.add("right");
+                  if (rect.top < bounds.top - 1) directions.add("top");
+                  if (rect.bottom > bounds.bottom + 1) directions.add("bottom");
+                }
+              }
+              // Include the real inset (border + padding) and one pixel for fractional rounding.
+              const inset = Math.max(0, bounds.width - paragraph.getBoundingClientRect().width);
+              metrics.widths[cellCol] = Math.max(metrics.widths[cellCol] ?? 0, Math.ceil(width + inset + 1));
+              height += lineHeight;
+            }
+            metrics.heights[row] = Math.max(metrics.heights[row] ?? 0, Math.ceil(height + 2));
+            if (directions.size) {
+              clipped = true;
+              result.issues.push({ code: "clip", id, page: number, row, col: cellCol, directions: [...directions] });
+            }
+          }
+        }
+        if (clipped && simple) measured.tableText = metrics;
       }
       if (flow && node.parentElement && !inside(r, node.parentElement.getBoundingClientRect())) issue("overflow", id, undefined, undefined, col.number);
       if (flow || node.matches(".overlay-shape-image,.overlay-shape-graph2dShape,.overlay-shape-graph3dShape,.overlay-shape-tableShape,.overlay-shape-text")) {
@@ -276,14 +419,14 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     for (const title of page.querySelectorAll(".sigma-doc-box-title[data-placeholder]")) {
       if (!title.textContent?.trim() && visible(title.getBoundingClientRect()) &&
           getComputedStyle(title, "::before").content.includes(title.getAttribute("data-placeholder")!)) {
-        issue("blank", idOf(title), undefined, undefined, readColumn(title, pageKey).number);
+        issue("blank", idOf(title), undefined, undefined, readColumn(title).number);
       }
     }
     for (const node of page.querySelectorAll(".ML__error,.katex-error")) {
-      if (visible(node.getBoundingClientRect())) issue("math", idOf(node), undefined, undefined, readColumn(node, pageKey).number);
+      if (visible(node.getBoundingClientRect())) issue("math", idOf(node), undefined, undefined, readColumn(node).number);
     }
     for (const node of page.querySelectorAll("img")) {
-      if (!node.naturalWidth && visible(node.getBoundingClientRect())) issue("image", idOf(node), undefined, undefined, readColumn(node, pageKey).number);
+      if (!node.naturalWidth && visible(node.getBoundingClientRect())) issue("image", idOf(node), undefined, undefined, readColumn(node).number);
     }
     if (!flow && !content.some(item => item.page === number) && !hasContent(page)) issue("blank-page", null);
     boxes.sort((a, b) => a.r.top - b.r.top);
@@ -303,7 +446,15 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
       const others = content.filter(other =>
         other !== heading && !other.element.contains(heading.element) && !heading.element.contains(other.element)
       );
-      if (others.some(other => other.page === heading.page && other.groupKey === heading.groupKey && other.top >= heading.bottom - 1)) continue;
+      if (others.some(other => {
+        if (other.page !== heading.page || other.top < heading.bottom - 1) return false;
+        if (other.groupKey === heading.groupKey) return true;
+        // A full-width heading can introduce columns; a column can also end in a
+        // full-width explanation. Both continue below, not in a different lane.
+        const spans = (heading.groupKey === null && typeof other.groupKey === "number") ||
+          (other.groupKey === null && typeof heading.groupKey === "number");
+        return spans && Math.min(heading.right, other.right) > Math.max(heading.left, other.left) + 1;
+      })) continue;
       const later = others.some(other => {
         if (other.page > heading.page) return true;
         if (other.page < heading.page) return false;
@@ -323,4 +474,11 @@ export function inspectSurface(surface: Element, reserved: string[]): SurfaceIns
     }
   }
   return result;
+}
+
+/** Only stable ids cross into the isolated print page. */
+export interface SurfaceGraph {
+  id: string;
+  blockId?: string;
+  labels: string[];
 }

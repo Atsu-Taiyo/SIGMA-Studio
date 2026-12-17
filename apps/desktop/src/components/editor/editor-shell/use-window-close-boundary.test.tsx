@@ -80,4 +80,42 @@ function setup(overrides: Partial<Ports> = {}) {
     await act(async () => current.attemptWindowCloseSave());
     expect(order).toEqual(["save", "cleanup", "ready"]);
   });
+
+  it("checks browser edits only at exit and stops guarding on disable or unmount", () => {
+    vi.spyOn(bridge, "getDesktopBridge").mockReturnValue(null);
+    let dirty = false;
+    const shouldWarnBeforeUnload = vi.fn(() => dirty);
+    const props: Ports = {
+      attemptBoundarySave: vi.fn(async () => ({ ok: true })),
+      isCurrentDocumentDirty: () => dirty,
+      cleanupUntouchedDraftsBeforeClose: vi.fn(async () => ({ ok: true })),
+      shouldWarnBeforeUnload, tE,
+    };
+    const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    act(() => root.render(<Probe {...props} />));
+    expect(shouldWarnBeforeUnload).not.toHaveBeenCalled();
+    expect(leaves()).toBe(true);
+    dirty = true;
+    expect(leaves()).toBe(false);
+    dirty = false;
+    expect(leaves()).toBe(true);
+    dirty = true;
+    act(() => root.render(<Probe {...props} enabled={false} />));
+    expect(leaves()).toBe(true);
+    act(() => root.render(<Probe {...props} shouldWarnBeforeUnload={undefined} />)); // embedded
+    expect(leaves()).toBe(true);
+    act(() => root.render(<Probe {...props} />));
+    expect(leaves()).toBe(false);
+    act(() => root.render(null));
+    expect(leaves()).toBe(true);
+    expect(shouldWarnBeforeUnload).toHaveBeenCalledTimes(4);
+    expect(props.attemptBoundarySave).not.toHaveBeenCalled();
+  });
+
+  it("does not add the browser prompt to Electron's close transaction", () => {
+    const shouldWarnBeforeUnload = vi.fn(() => true);
+    setup({ shouldWarnBeforeUnload, isCurrentDocumentDirty: () => true });
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    expect(shouldWarnBeforeUnload).not.toHaveBeenCalled();
+  });
 });

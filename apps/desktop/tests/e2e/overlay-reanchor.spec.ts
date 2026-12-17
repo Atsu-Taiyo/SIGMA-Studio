@@ -398,6 +398,73 @@ test("figure moves up and re-anchors when its anchor block is deleted", async ({
   expect(consoleErrors).toEqual([]);
 });
 
+test("deleting an anchored paragraph updates the saved figure in the same undo step", async ({ page }, info) => {
+  const source = createAnchoredFigureDocument("p_source_note");
+  await openEditor(page, source);
+  const paragraph = (id: string) => page.locator(`.page-flow [data-sigma-doc-id="${id}"]`);
+  await expect(page.locator(".overlay-shape-geo").first()).toBeVisible();
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const anchorTop = await figureTop(page);
+  const anchorHeight = await paragraph("p_source_note").evaluate((node) => (node as HTMLElement).offsetHeight);
+  const expectedY = anchorTop - anchorHeight;
+
+  // One Backspace deletes the paragraph boundary and its text, leaving the
+  // preceding paragraph as the survivor. Do not treat two key presses as one
+  // undo step or depend on a platform's undo grouping time.
+  await paragraph("p_problem_statement").click();
+  await page.evaluate(() => {
+    const before = document.querySelector('[data-sigma-doc-id="p_problem_statement"]')!;
+    const removed = document.querySelector('[data-sigma-doc-id="p_source_note"]')!;
+    const lastText = (element: Element) => {
+      const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let last: Node | null = null;
+      while (walk.nextNode()) last = walk.currentNode;
+      if (!last) throw new Error("missing fixture text");
+      return last;
+    };
+    const a = lastText(before);
+    const b = lastText(removed);
+    window.getSelection()!.setBaseAndExtent(a, a.textContent!.length, b, b.textContent!.length);
+  });
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain("2022東大実戦");
+  await page.keyboard.press("Backspace");
+  await expect(paragraph("p_source_note")).toHaveCount(0);
+  await expect(paragraph("p_problem_statement")).toContainText("複素数平面");
+
+  const getSaved = async (): Promise<SigmaDocument> => page.evaluate(() =>
+    JSON.parse(window.localStorage.getItem("sigma-studio:e2e-document")!));
+  const savedShape = (doc: SigmaDocument) => doc.pageLayout!.overlay!.overlaySnapshot!.shapes.find(s => s.id === "fig_reanchor")!;
+  await expect.poll(async () => (await getSaved()).content.some(b => b.id === "p_source_note")).toBe(false);
+  const post = await getSaved();
+  await info.attach("deleted-anchor-saved.sigma", { body: JSON.stringify(post), contentType: "application/json" });
+  const shape = savedShape(post);
+  expect(shape.anchor?.type).toBe("block");
+  expect(post.content.some(b => b.id === (shape.anchor?.type === "block" ? shape.anchor.blockId : ""))).toBe(true);
+  expect(Math.abs(shape.y - expectedY)).toBeLessThan(1);
+  await expect.poll(async () => Math.abs(await figureTop(page) - expectedY)).toBeLessThan(1);
+
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(paragraph("p_source_note")).toHaveCount(1);
+  await expect.poll(async () => savedShape(await getSaved()).anchor).toEqual(savedShape(source).anchor);
+  await expect.poll(async () => Math.abs(await figureTop(page) - anchorTop)).toBeLessThan(1);
+
+  await page.keyboard.press("ControlOrMeta+Shift+Z");
+  await expect(paragraph("p_source_note")).toHaveCount(0);
+  await expect.poll(async () => savedShape(await getSaved())).toEqual(shape);
+  await expect.poll(async () => Math.abs(await figureTop(page) - expectedY)).toBeLessThan(1);
+
+  // The desktop mock normally reseeds on reload. Open a fresh page explicitly
+  // from the saved bytes, never from the original fixture.
+  const reopened = await page.context().newPage();
+  await installDesktopRuntimeMock(reopened, await getSaved());
+  await reopened.goto(page.url());
+  await expect(reopened.locator('.page-flow [data-sigma-doc-id="p_problem_statement"]')).toBeVisible();
+  await expect(reopened.locator('.page-flow [data-sigma-doc-id="p_source_note"]')).toHaveCount(0);
+  await expect.poll(async () => Math.abs(await figureTop(reopened) - expectedY)).toBeLessThan(1);
+  expect(await getSavedAnchorBlockId(reopened, "fig_reanchor")).toBe(shape.anchor?.type === "block" ? shape.anchor.blockId : null);
+  await reopened.close();
+});
+
 test("figure does not move when a block below it is deleted", async ({ page }) => {
   test.setTimeout(60_000);
 

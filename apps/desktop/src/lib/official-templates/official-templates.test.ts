@@ -17,6 +17,9 @@ describe("official templates", () => {
       "Focus Gold型 例題ページ",
       "共通テスト型 数学Ⅰ，数学A",
       "東大型 数学 問題冊子",
+      "入試演習　整数の定石",
+      "自習例題　誤答の点検",
+      "発展演習　解法の比較",
     ]);
     expect(templates.every((template) => template.workspaceId === OFFICIAL_TEMPLATE_WORKSPACE_ID && isOfficialTemplate(template))).toBe(true);
   });
@@ -53,6 +56,12 @@ describe("official template materials", () => {
       "Focus Gold型 Focus",
       "共通テスト型 解答群",
       "東大型 大問",
+      "入試演習 ３問一式",
+      "入試演習 ３段の記入欄",
+      "自習例題 誤答と検算",
+      "発展演習 二つの証明",
+      "中和滴定",
+      "ビュレット",
     ]));
   });
 

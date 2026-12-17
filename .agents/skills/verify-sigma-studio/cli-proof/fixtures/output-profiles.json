@@ -1,0 +1,80 @@
+{
+  "version": "2.0",
+  "docId": "doc_verify_pdf",
+  "metadata": {
+    "title": "配布プロファイルの検証",
+    "styleUnits": {
+      "fontSize": "pt"
+    }
+  },
+  "content": [
+    {
+      "id": "problem_verify",
+      "type": "problem",
+      "tags": [],
+      "lead": [],
+      "prompt": [
+        {
+          "id": "prompt_verify",
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "QSPARK　正の整数で最小のものを答えよ。"
+            }
+          ]
+        }
+      ],
+      "solution": [
+        {
+          "id": "solution_verify",
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "ANSKITE　解答：1"
+            }
+          ]
+        }
+      ],
+      "hints": []
+    }
+  ],
+  "outputProfiles": {
+    "student": {
+      "showSolutions": false,
+      "showHints": false,
+      "includeAnswers": false
+    },
+    "teacher": {
+      "showSolutions": true,
+      "showHints": true,
+      "includeAnswers": true
+    },
+    "answerBook": {
+      "showSolutions": true,
+      "onlySolutions": true,
+      "includeAnswers": true,
+      "showHints": false
+    }
+  },
+  "pageLayout": {
+    "preset": "B5",
+    "orientation": "portrait",
+    "pageSize": {
+      "widthMm": 182,
+      "heightMm": 257
+    },
+    "marginsMm": {
+      "top": 18,
+      "right": 17,
+      "bottom": 18,
+      "left": 17
+    },
+    "flow": {
+      "type": "columns",
+      "columnCount": 1,
+      "columnGapMm": 8
+    }
+  }
+}

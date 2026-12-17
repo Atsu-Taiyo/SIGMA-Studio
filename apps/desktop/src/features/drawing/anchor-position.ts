@@ -4,6 +4,8 @@ import type {
   OverlayShape,
 } from "@/features/document";
 
+import { resolveConnectorEndpoints } from "./connector";
+
 const COLUMN_PROBE_TOLERANCE_PX = 0.5;
 const A4_PAGE_HEIGHT_PX = (297 * 96) / 25.4;
 const CONTINUOUS_PAGE_GAP_PX = 36;
@@ -192,7 +194,8 @@ export function resolveShapeAnchorPositions<T extends OverlayShape>(shapes: T[])
     changed ||= resolved !== shape;
     return resolved;
   });
-  return changed ? next : shapes;
+  // A target can itself be anchored to a block or another shape.
+  return resolveConnectorEndpoints(changed ? next : shapes);
 }
 
 export function anchorLineExistsInBlock(

@@ -21,6 +21,7 @@ const WRITE_CAPABLE_MCP_TOOL_NAMES = new Set([
   "update_table",
   "insert_generated_image",
   "update_generated_image",
+  "insert_apparatus",
   "insert_chemical_structure",
   "update_chemical_structure",
   "insert_svg_image",

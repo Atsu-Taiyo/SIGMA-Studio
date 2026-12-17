@@ -13,13 +13,27 @@ export interface LocalStoreWriteIdentityPorts {
  * remain available for duplicate events and volumes with coarse timestamps.
  */
 export class LocalStoreWriteIdentity {
-  private readonly signatures = new Map<string, string | null>();
+  private readonly signatures = new Map<string, { hash: string; revision?: number }>();
   private readonly stats = new Map<string, string>();
 
   constructor(private readonly ports: LocalStoreWriteIdentityPorts) {}
 
-  rememberSignature(filePath: string, raw: string): void {
-    this.signatures.set(filePath, hashRaw(raw));
+  digest(raw: string): string {
+    return createHash("sha256").update(raw).digest("hex");
+  }
+
+  rememberSignature(filePath: string, raw: string, revision?: number): string {
+    const hash = this.digest(raw);
+    this.signatures.set(filePath, { hash, revision });
+    this.stats.delete(filePath);
+    return hash;
+  }
+
+  // 相手が保存した後に自分の古い版と同じ内容へ戻っても、自己エコーではない。
+  matchesLedger(filePath: string, revision: number, bodySha256?: string): boolean {
+    const own = this.signatures.get(filePath);
+    return !!own && (own.revision === undefined || own.revision === revision)
+      && (bodySha256 === undefined || own.hash === bodySha256);
   }
 
   recordStat(filePath: string, statToken: string | null): void {
@@ -62,12 +76,8 @@ export class LocalStoreWriteIdentity {
       return false;
     }
     if (raw !== undefined) {
-      return expected === hashRaw(raw);
+      return expected.hash === this.digest(raw);
     }
     return false;
   }
-}
-
-function hashRaw(raw: string): string {
-  return createHash("sha256").update(raw).digest("hex");
 }

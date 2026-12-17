@@ -22,7 +22,7 @@ import {
 } from "./chromium";
 import { AgentCliError } from "./agent-client";
 import * as locks from "../electron/file-lock-native";
-import { inlineStoredImages, navigatePrintPage, preparePngDirectory, writePngPages } from "./pdf-export";
+import { inlineStoredImages, navigatePrintPage, preparePngDirectory, shortAnswerReport, writePngPages } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { readEmbeddedArchive, unpackPrintAssets } from "./print-assets";
 
@@ -35,6 +35,30 @@ const printAssetScripts = () => import(pathToFileURL(path.resolve(__dirname, "..
 }>;
 
 let directory: string;
+
+it("counts omitted short answers once, independently of solutions, and only on teacher pages", () => {
+  const document: SigmaDocument = {
+    version: "2.0", docId: "short_answers", metadata: { title: "小テスト" },
+    outputProfiles: { student: {}, teacher: { showSolutions: true }, answerBook: { onlySolutions: true, includeAnswers: true } },
+    content: [{
+      type: "boxBlock", styleId: "itembox", id: "box",
+      blocks: ["answer", "solution", "both"].map(id => ({
+        type: "problem", id, tags: [], lead: [], hints: [],
+        prompt: [{ type: "paragraph", id: id + "_prompt", children: [{ type: "text", text: "問題" }] }],
+        answer: id === "solution" ? undefined : { type: id === "answer" ? "text" : "math", expected: "42" },
+        solution: id === "answer" ? [] : [{ type: "paragraph", id: id + "_solution", children: [{ type: "text", text: "解説" }] }],
+      })),
+    }],
+  };
+  const omitted = { omittedShortAnswers: { count: 2, problemIds: ["answer", "both"] } };
+  expect(shortAnswerReport(document, "teacher")).toEqual(omitted);
+  expect(shortAnswerReport(document, "student")).toEqual({});
+  expect(shortAnswerReport(document, "answerBook")).toEqual({});
+  document.outputProfiles.teacher = { includeAnswers: true, showSolutions: true };
+  expect(shortAnswerReport(document, "teacher")).toEqual(omitted);
+  document.outputProfiles.teacher = { onlySolutions: true, includeAnswers: true };
+  expect(shortAnswerReport(document, "teacher")).toEqual({ omittedShortAnswers: { count: 0, problemIds: [] } });
+});
 
 it("allows a slow Chromium startup but keeps navigation bounded", () => {
   vi.stubEnv("SIGMA_PDF_LOAD_TIMEOUT_MS", undefined);

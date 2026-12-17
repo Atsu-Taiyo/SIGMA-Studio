@@ -20,7 +20,7 @@ test("box actions omit the header and dismiss outside or with Escape", async ({ 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(0);
   await expect(dialog.getByText("box操作", { exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole("button")).toHaveCount(4);
+  await expect(dialog.getByRole("button")).toHaveCount(5);
   await dialog.screenshot({ path: testInfo.outputPath("box-actions.png") });
   await page.mouse.click(10, 10);
   await expect(dialog).toHaveCount(0);
@@ -33,6 +33,36 @@ test("box actions omit the header and dismiss outside or with Escape", async ({ 
   await dialog.getByRole("button", { name: "boxを削除" }).click();
   await expect(box).toHaveCount(0);
   await expect.poll(() => topLevelBoxCount(page)).toBe(0);
+});
+
+test("the box three-dot action keeps its title, contents and ids; a single Undo restores the frame", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const initial = createDocument([
+    paragraph("opening", "Before"),
+    { ...cornerBox("unwrap", [paragraph("kept", "Keep this"), paragraph("kept_too", "This too")]),
+      title: [{ type: "text", text: "Retain the title" }] },
+    paragraph("ending", "After"),
+  ]);
+  await installDesktopRuntimeMock(page, initial, { emitWatcherEventOnSave: true });
+  await page.goto("/");
+  const frame = page.locator('.sigma-doc-box-block[data-sigma-doc-id="unwrap"]').first();
+  await frame.hover();
+  await frame.getByRole("button", { name: "box操作", exact: true }).click();
+  const actions = page.getByRole("dialog", { name: "box操作", exact: true });
+  await expect(actions.getByRole("button", { name: "boxを削除", exact: true })).toBeVisible();
+  await actions.getByRole("button", { name: "枠だけ外す", exact: true }).click();
+  await expect(frame).toHaveCount(0);
+  await expect(page.locator('.ProseMirror [data-sigma-doc-id="kept"]')).toHaveText("Keep this");
+  await expect.poll(() => selectedBlockId(page)).toBe("unwrap");
+  const saved = () => page.evaluate(() => window.desktopAPI!.storage.loadDocument("file_e2e_document"));
+  await expect.poll(async () => (await saved())?.content.map(block => block.id)).toEqual(["opening", "unwrap", "kept", "kept_too", "ending"]);
+  expect((await saved())?.content[1]).toMatchObject({ type: "paragraph", id: "unwrap", children: [{ type: "text", text: "Retain the title" }] });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(frame).toBeVisible();
+  await expect.poll(async () => (await saved())?.content.map(block => block.id)).toEqual(["opening", "unwrap", "ending"]);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(frame).toHaveCount(0);
+  await expect.poll(async () => (await saved())?.content.map(block => block.id)).toEqual(["opening", "unwrap", "kept", "kept_too", "ending"]);
 });
 
 test("keeps focus inside a box block while typing and supports formatting and deletion", async ({ page }) => {

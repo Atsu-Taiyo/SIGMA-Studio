@@ -8,3 +8,6 @@ name = "SharedSync"
 [[lean_exe]]
 name = "check-trace"
 root = "Main"
+
+[leanOptions]
+warningAsError = true

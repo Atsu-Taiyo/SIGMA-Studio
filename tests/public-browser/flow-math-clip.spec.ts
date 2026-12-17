@@ -18,8 +18,11 @@ const FORMULAS = {
   "tall brackets": String.raw`\left\{\dfrac{1}{x}\right\}`,
   "a formula drawn by KaTeX": String.raw`1,2,\dots,\dfrac{1}{g}`,
 };
-/** 箱の左右に字が少し出る式。 */
-const SIDE_FORMULAS = [String.raw`\vec{b}`, String.raw`\overrightarrow{AB}`, "f", "y_g"];
+/**
+ * 箱の左右に字が少し出る式。リストでは項目の先頭にも置くので、行の左端 (番号のすぐ右) で式の左の字が欠けないことも
+ * 測る (`j`・`\jmath`・`\mathit{f}` は字の左端が箱の左へ出る)。
+ */
+const SIDE_FORMULAS = [String.raw`\vec{b}`, String.raw`\overrightarrow{AB}`, "f", "y_g", "j", String.raw`\jmath`, String.raw`\mathit{f}`];
 const LONG_FORMULA = Array.from({ length: 12 }, (_, index) => String.raw`\sqrt{\dfrac{x}{${index + 1}}}`).join("+");
 const PAGE_WIDTH = 480;
 
@@ -50,11 +53,9 @@ test("tall math in flow HTML is drawn whole inside its paragraph, which still sc
   expect(clipped).toEqual([]);
 });
 
-/** リストに置く短い式。WebKit は下線の中の背の高い式を崩す (段落でも同じ) ので、下線は背の低い式だけにする。 */
-const SHORT_LIST_MATH: { tex: string; marks?: string[] }[] = [
-  ...[...Object.values(FORMULAS), ...SIDE_FORMULAS].flatMap((tex) => [{ tex }, { tex, marks: ["boxed"] }]),
-  ...SIDE_FORMULAS.map((tex) => ({ tex, marks: ["underline"] })),
-];
+/** リストに置く短い式。そのまま・枠付き・下線付き。 */
+const SHORT_LIST_MATH: { tex: string; marks?: string[] }[] = [...Object.values(FORMULAS), ...SIDE_FORMULAS]
+  .flatMap((tex) => [{ tex }, { tex, marks: ["boxed"] }, { tex, marks: ["underline"] }]);
 
 test("math in a flow list is drawn whole on every side, and only the long one scrolls", async ({ page }) => {
   const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
@@ -155,6 +156,7 @@ function createTallMathDocument(): SigmaDocument {
       { type: "paragraph", id: name, children: [math(`m_${index}`, tex)] },
       { type: "heading", id: `${name} in a heading`, level: 2, children: [math(`mh_${index}`, tex)] },
       { type: "paragraph", id: `${name} in a frame`, children: [math(`mb_${index}`, tex, ["boxed"])] },
+      { type: "paragraph", id: `${name} underlined`, children: [math(`mu_${index}`, tex, ["underline"])] },
     ]),
     { type: "paragraph", id: "p_long", children: [math("m_long", LONG_FORMULA)] },
   ]);

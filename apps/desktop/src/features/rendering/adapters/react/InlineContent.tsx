@@ -53,6 +53,7 @@ interface StaticBoxedRunTarget {
 }
 
 interface RenderInlineContentOptions {
+  measureMath?: boolean;
   preserveInheritedFontSize?: boolean;
   alignmentStyles?: BoxedInlineRunAlignmentStyles;
   keyPrefix?: string;
@@ -243,6 +244,7 @@ function renderRichTextDomNode(node: RichTextDomNode, options: RenderInlineConte
     return <br key={node.key} />;
   }
   if (node.kind === "mathBody") {
+    if (options.measureMath) return <span key={node.key} data-measure-formula={node.tex} />;
     return (
       <MathPreview
         key={node.key}
@@ -253,7 +255,7 @@ function renderRichTextDomNode(node: RichTextDomNode, options: RenderInlineConte
     );
   }
 
-  const Tag = node.tag as "em" | "span" | "strong" | "u";
+  const Tag = node.tag as "em" | "span" | "strong" | "u" | "wbr";
   const style = options.selfContained
     ? mergeStyles(node.selfContainedStyle, node.style)
     : node.style;
@@ -264,7 +266,8 @@ function renderRichTextDomNode(node: RichTextDomNode, options: RenderInlineConte
       style={toReactStyle(style)}
       {...node.attrs}
     >
-      {node.children.map((child) => renderRichTextDomNode(child, options))}
+      {/* 空要素 (`<wbr>`) に子を渡すと React が拒む。 */}
+      {node.children.length > 0 ? node.children.map((child) => renderRichTextDomNode(child, options)) : undefined}
     </Tag>
   );
 }

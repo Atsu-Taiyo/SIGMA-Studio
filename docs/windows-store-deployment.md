@@ -62,8 +62,9 @@ Microsoftの審査詳細は認証済みPartner Centerで確認します。
 
 ## 提出対象
 
-対象は単一x64 AppXの既存アプリです。Releaseのタグが `v1.2.3` なら、
-アセット名は `Sigma-Studio-Store-1.2.3-x64.appx`、manifestのバージョンは `1.2.3.0` です。
+対象は単一x64 AppXの既存アプリです。Releaseのタグが `v0.2026.925` なら、
+アセット名は `Sigma-Studio-Store-0.2026.925-x64.appx`、manifestのバージョンは `0.2026.925.0` です
+（版の決め方は [配布](distribution.md#版を決める)）。
 SHA-256、Name、Publisher、アーキテクチャ、バージョンを照合してから提出します。
 既存の複数パッケージ、ARM/x86、段階公開、必須更新は自動置換せず停止します。
 2 GiBを超えるパッケージやMSIX bundleはこの処理の対象外です。
@@ -152,6 +153,15 @@ POSTを自動再試行せず、残った下書きや審査中提出も自動削�
 同じ版・古い版の再提出は拒否します。APIで作成した下書きはPartner Centerの編集画面で
 変更せず、障害調査後にAPIで復旧するか、明示的に破棄して新しい提出を作る方針を決めます。
 本workflowには無条件削除・commitだけの再実行機能はありません。
+
+状態のログには、Microsoftが定めるエラー・警告のコード名（`InvalidState`、`ServiceError` など）だけを
+`codes=` として出します。一覧にないコードは `Other` と表示し、詳細文は出しません。
+
+`CommitFailed` の提出はそのまま進められず、残っている間はCDが毎回失敗して新版を提出しません。
+コードで原因を確かめ、パッケージ側の問題でなければ **Microsoft Store deployment** を
+`operation=discard-failed` で手動実行します。進行中の提出が `CommitFailed` のときだけ削除し、
+それ以外の状態では何も消しません。その後 **Microsoft Store continuous delivery** を
+`verify_only=false` で実行するか、次回の定期確認で最新の正式版が提出されます。
 
 ## 公開済みバージョンにAppXがない場合
 

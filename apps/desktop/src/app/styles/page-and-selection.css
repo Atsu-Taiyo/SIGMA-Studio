@@ -1794,6 +1794,22 @@ body.page-block-dragging * {
   pointer-events: none;
 }
 
+.overlay-connection-guide > * {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  fill: var(--background);
+  vector-effect: non-scaling-stroke;
+}
+
+.overlay-connection-guide polyline {
+  fill: none;
+}
+
+.overlay-connection-guide .active {
+  fill: var(--accent);
+  stroke: var(--background);
+}
+
 .overlay-snap-guide-line {
   fill: none;
   stroke: var(--accent);

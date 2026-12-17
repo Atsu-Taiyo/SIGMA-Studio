@@ -58,6 +58,7 @@ import {
 const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
   chartFromTable: ChartColumnBig,
   chartSettings: Settings2,
+  editChemistry: Settings2,
   graphSettings: Settings2,
   graphCrop: Crop,
   graphOriginPick: Crosshair,
@@ -104,6 +105,7 @@ export function useShapeMenuLabels(): Record<ShapeMenuItemId, string> & { order:
   return {
     chartFromTable: tShape("table.createChart"),
     chartSettings: tShape("chartPanel.title"),
+    editChemistry: tChrome("chemistryEditor.edit"),
     graphSettings: tShape("menu.graphSettings"),
     graphCrop: tShape("graph.trim"),
     graphOriginPick: tShape("graph.pickOrigin"),

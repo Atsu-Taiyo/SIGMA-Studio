@@ -1,3 +1,4 @@
+import { apparatusMaterials } from "@/features/apparatus/catalog";
 import { createEmptyOverlaySnapshot } from "@/features/document";
 import type { MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
@@ -5,8 +6,11 @@ import type { TemplateItem } from "@/types/template";
 import { OFFICIAL_TEMPLATE_UPDATED_AT, type OfficialTemplateBuild } from "./build";
 import { createChartBlueTemplate } from "./chart-blue";
 import { createChartRedTemplate } from "./chart-red";
+import { createCorrectionTemplate } from "./correction";
 import { createFocusGoldTemplate } from "./focus-gold";
+import { createIntegerWorkshopTemplate } from "./integer-workshop";
 import { createKyotsuTestTemplate } from "./kyotsu-test";
+import { createProofComparisonTemplate } from "./proof-comparison";
 import { createTodaiTemplate } from "./todai";
 
 /**
@@ -32,6 +36,9 @@ const DEFINITIONS: readonly OfficialTemplateDefinition[] = [
   { key: "focus_gold", name: "Focus Gold型 例題ページ", create: createFocusGoldTemplate },
   { key: "kyotsu_test", name: "共通テスト型 数学Ⅰ，数学A", create: createKyotsuTestTemplate },
   { key: "todai", name: "東大型 数学 問題冊子", create: createTodaiTemplate },
+  { key: "integer_workshop", name: "入試演習　整数の定石", create: createIntegerWorkshopTemplate },
+  { key: "correction", name: "自習例題　誤答の点検", create: createCorrectionTemplate },
+  { key: "proof_comparison", name: "発展演習　解法の比較", create: createProofComparisonTemplate },
 ];
 
 let cache: { templates: TemplateItem[]; materials: MaterialItem[] } | null = null;
@@ -71,7 +78,7 @@ export function listOfficialTemplates(): TemplateItem[] {
 }
 
 export function listOfficialTemplateMaterials(): MaterialItem[] {
-  return build().materials;
+  return [...build().materials, ...apparatusMaterials()];
 }
 
 export function isOfficialTemplate(template: Pick<TemplateItem, "id">): boolean {

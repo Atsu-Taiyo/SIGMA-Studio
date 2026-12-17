@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Store用AppXを用意する公開済みReleaseタグ (v0.500.0など)"
+        description: "Store用AppXを用意する公開済みReleaseタグ (v0.2026.925など)"
         type: string
         required: true
 

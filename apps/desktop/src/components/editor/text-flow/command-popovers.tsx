@@ -2,6 +2,7 @@
 
 import { FONT_FAMILY_GROUPS, LINE_HEIGHT_OPTIONS } from "@/components/editor/editor-shell/constants";
 import { MaterialContentPreview } from "@/components/editor/MaterialPreview";
+import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import  {
   MAX_LINE_HEIGHT,
@@ -23,6 +24,7 @@ import  {
   Minus,
   Moon,
   Plus,
+  ScanLine,
   Settings2,
   Sun,
   Trash2,
@@ -304,6 +306,7 @@ export function BoxActionDialog({
   onEditTitle,
   onSettings,
   onCopy,
+  onUnwrap,
   onDelete,
 }: {
   state: BoxActionDialogState | null;
@@ -311,6 +314,7 @@ export function BoxActionDialog({
   onEditTitle: (boxId: string) => void;
   onSettings: (boxId: string) => void;
   onCopy: (boxId: string) => void;
+  onUnwrap?: (boxId: string) => void;
   onDelete: (boxId: string) => void;
 }) {
   const t = useT("editor");
@@ -376,6 +380,17 @@ export function BoxActionDialog({
         <Copy size={15} />
         <span>{t("box.copy")}</span>
       </button>
+      {onUnwrap && (
+        <Button
+          tone="ghost"
+          size="sm"
+          className="box-action-dialog-item"
+          onClick={() => onUnwrap(state.boxId)}
+        >
+          <ScanLine size={15} />
+          <span>{t("pageMenu.boxUnwrap")}</span>
+        </Button>
+      )}
       <button
         type="button"
         className="box-action-dialog-item danger"

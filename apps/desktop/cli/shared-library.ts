@@ -6,7 +6,8 @@ import { validateApproval, validateCatalogDelta, validateSnapshot } from "@/feat
 import { readResponseBytes } from "@/features/collaboration/client/transport";
 import type { CatalogDelta, CatalogNode } from "@/features/collaboration/model/catalog";
 import { fromBase64, MAX_ASSET_BYTES, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
-import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import { collectIds, SharedDocument } from "@/features/collaboration/model/shared-document";
+import { sameValue, type ObjectValue } from "@/features/collaboration/model/value";
 import type { MemberRole } from "@/features/collaboration/model/protocol";
 import type { SigmaDocument } from "@/features/document";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
@@ -20,14 +21,19 @@ import { probeStorageWrite, StorageWriteError, storageWriteFailure } from "./sto
 
 export const DOCUMENT_UNSUPPORTED = "DOCUMENT_UNSUPPORTED";
 
-interface SharedSnapshot {
+export interface SharedSnapshot {
+  stateHash: string;
+  pdfRevision?: unknown;
   document: SigmaDocument;
   epoch: number;
   revision: number;
   role: MemberRole;
+  /** Only the ID, never the raw or unsupported content. */
+  normalizedReplacementId?: string;
 }
 
 interface ToolLibrary {
+  replacement?: { fileId: string; blockId: string };
   nodes: Map<string, CatalogNode>;
   files: Map<string, CatalogNode>;
   snapshots: Map<string, Promise<SharedSnapshot>>;
@@ -108,8 +114,8 @@ export class SharedLibrary {
 
   // Each tool gets one catalog view and one snapshot per accessed document.
   // Nothing survives into the next tool call or bypasses the server's scope checks.
-  async run<T>(callback: () => Promise<T>): Promise<T> {
-    return this.scope.run(await this.loadCatalog(), callback);
+  async run<T>(callback: () => Promise<T>, replacement?: ToolLibrary["replacement"]): Promise<T> {
+    return this.scope.run({ ...await this.loadCatalog(), replacement }, callback);
   }
 
   async node(fileId: string): Promise<CatalogNode> {
@@ -122,7 +128,7 @@ export class SharedLibrary {
     const library = await this.catalog();
     let pending = library.snapshots.get(fileId);
     if (!pending) {
-      pending = this.fetchSnapshot(fileId);
+      pending = this.freshSnapshot(fileId);
       library.snapshots.set(fileId, pending);
     }
     return pending;
@@ -167,7 +173,7 @@ export class SharedLibrary {
   sessions(fileId: string, epoch: number, onSendStart?: () => void): SharedProposalSessions {
     let current: SharedSnapshot | undefined;
     const refresh = async () => {
-      const snapshot = await this.fetchSnapshot(fileId);
+      const snapshot = await this.freshSnapshot(fileId);
       if (snapshot.epoch !== epoch) throw new Error("PROPOSAL_CONFLICT: epoch changed");
       if (snapshot.role === "viewer") throw new Error("編集する権限がありません。");
       current = snapshot;
@@ -259,24 +265,37 @@ export class SharedLibrary {
     };
   }
 
-  private async fetchSnapshot(fileId: string): Promise<SharedSnapshot> {
+  /** Revalidate the original material without changing this tool call's cached snapshot. */
+  async freshSnapshot(fileId: string): Promise<SharedSnapshot> {
     await this.node(fileId);
     return tracked(() => this.readSnapshot(fileId));
   }
 
   private async readSnapshot(fileId: string): Promise<SharedSnapshot> {
-    const payload = await this.client.json<{ state: string; epoch: number; role: MemberRole }>(
+    const payload = await this.client.json<{ state: string; epoch: number; role: MemberRole; pdfRevision?: unknown }>(
       `/documents/${encodeURIComponent(fileId)}/snapshot`, MAX_DOCUMENT_BYTES * 2,
     );
     validateSnapshot(payload, fileId);
     const state = fromBase64(payload.state, MAX_DOCUMENT_BYTES);
     const shared = new SharedDocument(state);
     try {
-      const document = readableDocument(shared.project());
+      const raw = shared.project();
+      const document = readableDocument(raw);
+      // Approval checks the target in the raw projection; our proposal uses
+      // the parsed block. Detect the mismatch on this exact snapshot, not by
+      // re-reading, weakening preconditions, or keeping a second document.
+      const replacement = this.scope.getStore()?.replacement;
+      let normalizedReplacementId: string | undefined;
+      if (replacement?.fileId === fileId) {
+        const id = replacement.blockId;
+        const parsed = collectIds(document as unknown as ObjectValue).get(id);
+        if (parsed && !sameValue(collectIds(raw).get(id), parsed)) normalizedReplacementId = id;
+      }
       // /snapshot has no sequence number. Expose a positive safe integer
       // derived from the exact Yjs state as the tool's optimistic revision.
-      const revision = Number.parseInt(createHash("sha256").update(state).digest("hex").slice(0, 13), 16) || 1;
-      return { document, revision, epoch: payload.epoch, role: payload.role };
+      const stateHash = createHash("sha256").update(state).digest("hex");
+      const revision = Number.parseInt(stateHash.slice(0, 13), 16) || 1;
+      return { document, revision, epoch: payload.epoch, role: payload.role, stateHash, pdfRevision: payload.pdfRevision, normalizedReplacementId };
     } finally {
       shared.destroy();
     }

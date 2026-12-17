@@ -47,6 +47,12 @@ import type {
 
 import type { PageArrangementMode } from "@/features/rendering/core";
 
+export interface PendingContentDeletion {
+  docId: string;
+  revision: number;
+  deletedIds: readonly string[];
+}
+
 export interface PageCanvasEditorProps {
   document: SigmaDocument;
   selectedId: string | null;
@@ -78,6 +84,8 @@ export interface PageCanvasEditorProps {
    * フラグを受け取って自分で降りる必要がある。
    */
   shortcutsSuppressed?: boolean;
+  /** 画面外の段落と見出しを計測用の表示に切り替える。出力では使わない。 */
+  progressiveOpen?: boolean;
   /** Optional desktop features composed around the reusable page editor. */
   editorExtensions?: EditorExtensionContextValue;
   /** Optional feature presentation layered into the reusable page editor. */
@@ -121,6 +129,7 @@ export interface PageCanvasEditorProps {
   canPasteProblem?: boolean;
   onWrapBlockInColumns?: (blockIds: string[], columnCount: number) => void;
   onUnwrapColumns?: (sectionId: string) => void;
+  onUnwrapBox?: (boxId: string) => boolean;
   onResizeLayoutColumns?: (sectionId: string, dividerIndex: number, leftWidth: number, rightWidth: number) => void;
   onBlockSpaceAfterChange?: (blockId: string, spaceAfterPx: number) => void;
   onDuplicate: (blockId: string) => void;
@@ -150,7 +159,7 @@ export interface PageCanvasEditorProps {
   onBodyBlockCommand?: (request: TextFlowBodyBlockCommandRequest) => boolean;
   onHeadingCommand?: (request: TextFlowHeadingCommandRequest) => boolean;
   /** Signals a content deletion so figures anchored to removed blocks can re-anchor and move up. */
-  pendingDeletion: { revision: number; deletedIds: string[] } | null;
+  pendingDeletion: PendingContentDeletion | null;
   /** Persists an automatic re-anchor without adding a separate undo entry (folds into the deletion). */
   onReanchorOverlay: (overlay: PageOverlay) => void;
   overlayCommandRequest: OverlayCommandRequest | null;

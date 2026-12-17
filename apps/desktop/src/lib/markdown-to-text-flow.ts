@@ -10,9 +10,18 @@ import type { TextFlowBlock } from "@/features/text-editing";
 import { createId } from "@/lib/id";
 
 const ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})[\t ]+(.+?)\s*$/;
-/** groups: 1 indent, 2 marker, 3 `(n)` number, 4 `n.` / `n)` number, 5 `①` number, 6 item text. */
+/** groups: 1 indent, 2 marker, 3 `(n)` number, 4 `n.` / `n)` number, 5 `①` number, 6 separator, 7 item text. */
 const LIST_ITEM_PATTERN = new RegExp(
-  `^(\\s*)([-+*]|\\((\\d+)\\)|(\\d+)[.)]|(${CIRCLED_NUMBER_CHARACTER_CLASS}))[\\t ]+(.+?)\\s*$`,
+  `^(\\s*)([-+*]|\\((\\d+)\\)|(\\d+)[.)]|(${CIRCLED_NUMBER_CHARACTER_CLASS}))([\\t \\u3000]+)(.+?)\\s*$`,
+);
+
+// A diagram legend ("①　　②（図）") or a reference ("① の境界") is
+// not an item. Limit these hints to markers, particles and their boundaries:
+// "①　より大きい値" and "①　のこり" are valid item text.
+const CIRCLED_REFERENCE = new RegExp(
+  // eslint-disable-next-line no-restricted-syntax -- Japanese grammar in the input document, not localized UI copy.
+  `^(?:${CIRCLED_NUMBER_CHARACTER_CLASS}(?=[（(\\s]|$)|の(?=[\\p{Script=Han}]|とき)|(?:より|から)(?=[、，。\\s$]|$))`,
+  "u",
 );
 
 interface MarkdownListItemLine {
@@ -55,7 +64,7 @@ export function parseMarkdownToTextFlowBlocks(
       continue;
     }
 
-    const fencedCode = parseMarkdownCodeFence(lines, lineIndex);
+    const fencedCode = parseMarkdownCodeFence(lines, lineIndex, blocks.at(-1)?.type === "list");
     if (fencedCode) {
       blocks.push(fencedCode.block);
       lineIndex = fencedCode.nextLineIndex;
@@ -91,6 +100,11 @@ export function parseMarkdownToTextFlowBlocks(
       if (!line.trim() || matchCodeFenceOpening(line) || matchHeading(line) || matchListItem(line)) {
         break;
       }
+      const mathEnd = multilineMathEnd(lines, lineIndex);
+      if (mathEnd !== undefined) {
+        while (lineIndex < mathEnd) paragraphLines.push(lines[lineIndex++].trim());
+        continue;
+      }
       paragraphLines.push(line.trim());
       lineIndex += 1;
     }
@@ -123,8 +137,12 @@ function looksLikeMarkdown(lines: readonly string[]): boolean {
 function parseMarkdownCodeFence(
   lines: readonly string[],
   startLineIndex: number,
+  afterList: boolean,
 ): MarkdownCodeFenceParseResult | null {
-  const opening = matchCodeFenceOpening(lines[startLineIndex]);
+  // A list item cannot contain a code block. Keep the full fenced source
+  // as a sibling even when the surrounding list indented it by 4+ spaces.
+  const line = lines[startLineIndex];
+  const opening = matchCodeFenceOpening(afterList ? line.trimStart() : line);
   if (!opening) {
     return null;
   }
@@ -198,9 +216,14 @@ function matchHeading(line: string): { level: 1 | 2 | 3; text: string } | null {
 
 function matchListItem(line: string): MarkdownListItemLine | null {
   const match = line.replace(/\t/g, "    ").match(LIST_ITEM_PATTERN);
-  if (!match || !match[6].trim()) {
+  // A Japanese full-width space can separate an explicit circled label from
+  // its text. Keep ordinary Markdown's requirement for an ASCII separator.
+  if (!match || !match[7].trim() || (!match[5] && match[6].startsWith("\u3000"))) {
     return null;
   }
+
+  const text = match[7].trim();
+  if (match[5] && CIRCLED_REFERENCE.test(text)) return null;
 
   const parenStart = match[3] ? Number(match[3]) : undefined;
   const decimalStart = match[4] ? Number(match[4]) : undefined;
@@ -212,7 +235,7 @@ function matchListItem(line: string): MarkdownListItemLine | null {
     listType: orderedStart === undefined ? "bullet" : "ordered",
     ...(markerStyle ? { markerStyle } : {}),
     ...(orderedStart !== undefined ? { start: orderedStart } : {}),
-    text: match[6].trim(),
+    text,
   };
 }
 
@@ -243,13 +266,20 @@ function parseMarkdownList(
     if (!itemLine || itemLine.indent !== indent || !isSameListRun(itemLine, run)) {
       break;
     }
+    // Unlike ordinary Markdown numbers, these are deliberately written labels.
+    // A jump or restart opens another list instead of silently renumbering it.
+    if (run.markerStyle === "circled" && orderedStart !== undefined && itemLine.start !== orderedStart + items.length) {
+      break;
+    }
     if (orderedStart === undefined) {
       orderedStart = itemLine.start;
     }
 
     const itemTextLines = [itemLine.text];
     const nested: ListNode[] = [];
+    const firstLineEnd = multilineMathEnd(lines, lineIndex) ?? lineIndex + 1;
     lineIndex += 1;
+    while (lineIndex < firstLineEnd) itemTextLines.push(lines[lineIndex++].trim());
 
     while (lineIndex < lines.length) {
       const line = lines[lineIndex];
@@ -274,8 +304,13 @@ function parseMarkdownList(
       }
 
       const continuationIndent = leadingSpaceCount(line);
-      if (continuationIndent <= indent || matchHeading(line)) {
+      if (continuationIndent <= indent || matchHeading(line) || matchCodeFenceOpening(line.trimStart())) {
         break;
+      }
+      const mathEnd = multilineMathEnd(lines, lineIndex);
+      if (mathEnd !== undefined) {
+        while (lineIndex < mathEnd) itemTextLines.push(lines[lineIndex++].trim());
+        continue;
       }
       itemTextLines.push(line.trim());
       lineIndex += 1;
@@ -328,6 +363,36 @@ function leadingSpaceCount(line: string): number {
 
 function joinParagraphLines(lines: readonly string[]): string {
   return lines.join(" ");
+}
+
+/** A complete $ or $$ span may start after prose, a marker, or another span.
+ * Use the same escaping and delimiter boundaries as parseInlineMarkdown.
+ * Never swallow a following block just because a delimiter was left open. */
+function multilineMathEnd(lines: readonly string[], lineIndex: number): number | undefined {
+  if (!lines[lineIndex].includes("$")) return undefined;
+  let pending: "$" | "$$" | null = null;
+  let lastEnd: number | undefined;
+  for (let index = lineIndex; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!line.trim() || matchCodeFenceOpening(line.trimStart())) break;
+    let cursor = 0;
+    while (cursor < line.length) {
+      if (!pending) {
+        const at = line.indexOf("$", cursor);
+        if (at < 0) break;
+        pending = inlineMathDelimiterAt(line, at);
+        cursor = at + (pending?.length ?? 1);
+        continue;
+      }
+      const close = findClosingMathDelimiter(line, cursor, pending);
+      if (close < 0) break;
+      cursor = close + pending.length;
+      pending = null;
+      if (index > lineIndex) lastEnd = index + 1;
+    }
+    if (!pending) break;
+  }
+  return lastEnd;
 }
 
 /**

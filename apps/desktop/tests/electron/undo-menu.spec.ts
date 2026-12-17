@@ -252,7 +252,9 @@ test.describe("Electron native menu and undo", () => {
     expect(redo).toMatchObject({ accelerator: "CmdOrCtrl+Shift+Z", role: null });
   });
 
-  test("undoes one step when the Edit menu item is clicked", async () => {
+  test("undoes one step when the Edit menu item is clicked", {
+    annotation: { type: "sigma-surface", description: "electron-menu-api" },
+  }, async () => {
     // 「メニュー項目が SigmaDoc の undo を呼ぶ」の唯一の自動検証。
     // accelerator を手放した以上、クリックが到達経路として生きていることは実測が要る。
     const typed = "SmokeMenuUndo";
@@ -265,7 +267,9 @@ test.describe("Electron native menu and undo", () => {
     await expect(page.locator(CRASH_SCREEN)).toHaveCount(0);
   });
 
-  test("redoes one step when the Edit menu item is clicked", async () => {
+  test("redoes one step when the Edit menu item is clicked", {
+    annotation: { type: "sigma-surface", description: "electron-menu-api" },
+  }, async () => {
     // Redo も accelerator を手放しているので、クリック経路が生きていることを実測する。
     const typed = "SmokeMenuRedo";
     await typeIntoBody(typed);
@@ -278,7 +282,9 @@ test.describe("Electron native menu and undo", () => {
     await expect(page.locator(CRASH_SCREEN)).toHaveCount(0);
   });
 
-  test("keeps the renderer shortcut path alive under Electron", async () => {
+  test("keeps the renderer shortcut path alive under Electron", {
+    annotation: { type: "sigma-surface", description: "renderer-key" },
+  }, async () => {
     // ⚠️ page.keyboard は CDP 注入なのでメニューのキー等価を通らない。
     // ここで見ているのは「Electron 環境でもレンダラのショートカット層が生きている」ことだけ。
     // 実機の ⌘Z はメニュー側が消費して click 経路 (上のテスト) を通る。

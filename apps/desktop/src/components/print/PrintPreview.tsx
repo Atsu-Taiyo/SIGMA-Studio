@@ -1527,6 +1527,8 @@ export function paginateMeasuredPrintBlocks(
       block.block.type === "boxBlock"
         ? boxHasOverTallChild(block.block)
         : block.block.type !== "layoutSection" && !fitsEmptyColumn(unitBox)
+          // PDF と同じく、段の残りに入らないリストは次の段へ送らず、行の切れ目で分ける。
+          || (block.block.type === "list" && !fitsCurrentColumn(unitBox))
     );
 
     if (isBreakableBox || mustSlice) {

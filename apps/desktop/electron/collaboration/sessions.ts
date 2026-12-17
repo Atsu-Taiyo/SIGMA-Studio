@@ -52,6 +52,15 @@ import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./jour
 import { logLedgerEvent } from "../ledger-log";
 import { isRemoteId, readAgentTokenCreation, readAgentTokenList, readAgentTokenRevocation, readAgentTokenRevocations, validBackup, validateAcknowledgements, validateApproval, validateDocumentIdentity, validateSnapshot, validateSync } from "./response-validation";
 import type { CreateAgentToken } from "@/features/collaboration/model/agent-tokens";
+import {
+  deleteAccount,
+  previewAccountDeletion,
+  readAccountDeletionFetchResponse,
+  type AccountDeletionConsent,
+  type AccountDeletionPreviewResult,
+  type AccountDeletionResult,
+  type AccountDeletionTransport,
+} from "@/features/collaboration/model/account-deletion";
 import type { DeviceProtocolAction, DeviceProtocolMove } from "@/features/collaboration/model/sync-protocol";
 
 import { isNetworkUnavailable, transportFailure } from "../network-unavailable";
@@ -3075,6 +3084,34 @@ export class CollaborationSessions {
   }
   async revokeAllAgentTokens() {
     return readAgentTokenRevocations(await this.request("/agent-tokens/revoke-all", {}));
+  }
+  /** Sends an account request with this account's own sign-in. Every answer, refusals included, goes back to the caller. */
+  private readonly accountTransport: AccountDeletionTransport = async ({ method, route, body }) => {
+    if (!this.auth) throw new Error("COLLABORATION_NOT_CONFIGURED");
+    const actor = this.auth.user()?.id;
+    const accountSignal = this.auth.accountSignal();
+    const authorization = await this.auth.authorization();
+    if (accountSignal.aborted || actor !== this.auth.user()?.id) throw new Error("ACCOUNT_CHANGED");
+    const response = await fetch(new URL(route, this.auth.config.apiUrl), {
+      method,
+      headers: { Authorization: authorization, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.any([AbortSignal.timeout(60_000), accountSignal, this.lifetime.signal]),
+      redirect: "error",
+    });
+    return readAccountDeletionFetchResponse(response);
+  };
+  async previewAccountDeletion(): Promise<AccountDeletionPreviewResult> {
+    const result = await previewAccountDeletion(this.accountTransport);
+    // Deleted already (e.g. from the CLI): this device keeps a sign-in that no longer works.
+    if (result.state === "deleted") await this.signOut();
+    return result;
+  }
+  /** Deletes the account and, once the server has, signs out and forgets the sign-in on this device. */
+  async deleteAccount(consent: AccountDeletionConsent): Promise<AccountDeletionResult> {
+    const result = await deleteAccount(this.accountTransport, consent);
+    if (result.state === "deleted") await this.signOut();
+    return result;
   }
   async request<T>(route: string, body?: unknown, check?: () => void): Promise<T> {
     const actor = this.auth?.user()?.id;

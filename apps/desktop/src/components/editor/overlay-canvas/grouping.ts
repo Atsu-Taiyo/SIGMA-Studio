@@ -1,5 +1,5 @@
-import { normalizeOverlayGroups } from "@/features/document";
-import { getShapeSelectionBounds } from "@/features/drawing";
+import { normalizeOverlayGroups as normalizeGroups } from "@/features/document";
+import { getShapeSelectionBounds, resolveConnectorEndpoints } from "@/features/drawing";
 import {
   getEffectiveShapeOpacity,
   getRenderableShapes,
@@ -23,9 +23,14 @@ export {
   getShapesInVisualStackOrder,
   isOverlayGroupShape,
   isShapeInBackgroundStack,
-  normalizeOverlayGroups,
   orderShapeIdsByVisualStackOrder,
 };
+
+// The editor stores absolute member positions. Route first so group bounds include the new
+// line, including during rotate/resize previews and on whiteboards without block measurements.
+export function normalizeOverlayGroups(shapes: OverlayShape[]): OverlayShape[] {
+  return normalizeGroups(resolveConnectorEndpoints(shapes));
+}
 
 type GroupOperationResult = {
   shapes: OverlayShape[];

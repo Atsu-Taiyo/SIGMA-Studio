@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "preflight=接続確認 / submit=審査提出 / status=審査状況"
+        description: "preflight=接続確認 / submit=審査提出 / status=審査状況 / discard-failed=CommitFailedの下書きだけ削除"
         type: choice
-        options: [preflight, submit, status]
+        options: [preflight, submit, status, discard-failed]
         default: preflight
       release_tag:
-        description: "submit時の既存Releaseタグ (v0.500.0など)"
+        description: "submit時の既存Releaseタグ (v0.2026.925など)"
         type: string
       package_sha256:
         description: "submit時の検証済みAppXのSHA-256 (64文字)"

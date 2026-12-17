@@ -217,6 +217,31 @@ describe("document block operations", () => {
     expect(createId.mock.calls).toEqual([["p"], ["p"]]);
   });
 
+  it("indexes only changed roots for nested anchor targets, keeping moves and reorders", () => {
+    const item = (id: string) => ({ type: "listItem" as const, id, children: [] });
+    const list = (id: string, ids: string[]): SigmaBlock => ({
+      type: "list", id, listType: "ordered", markerStyle: "circled", items: ids.map(item),
+    });
+    const untouched = list("long-list", ["unchanged"]);
+    const previous = documentWith([list("a", ["moved", "deleted", "kept"]), untouched, list("b", ["other"])]);
+    const next = documentWith([untouched, list("b", ["moved", "other"]), list("a", ["kept"])]);
+    const index = vi.fn((blocks: readonly SigmaBlock[]) => {
+      const result = new Map<string, unknown>();
+      for (const block of blocks) {
+        result.set(block.id, block);
+        if (block.type === "list") for (const child of block.items) result.set(child.id, child);
+      }
+      return result;
+    });
+
+    expect(diffDeletedContentIds(previous, next, index)).toEqual(["deleted"]);
+    expect(index.mock.calls.map(([blocks]) => blocks.map((block) => block.id))).toEqual([["a", "b"], ["b", "a"]]);
+    index.mockClear();
+    expect(diffDeletedContentIds(previous, { ...previous }, index)).toEqual([]);
+    expect(diffDeletedContentIds(previous, documentWith([...previous.content].reverse()), index)).toEqual([]);
+    expect(index).not.toHaveBeenCalled();
+  });
+
   it("reports only deleted top-level ids in their previous order", () => {
     const previousProblem = nestedProblem();
     const nextProblem = {

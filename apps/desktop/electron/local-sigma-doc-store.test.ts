@@ -1939,7 +1939,11 @@ describe("LocalSigmaDocStore write durability (#B4)", () => {
     // ことで) 半端な内容に書き換わらず、直前の内容のまま残ること。
     const documentPath = path.join(documentsDir, `${encodeURIComponent(file.fileId)}.sigmadoc.json`);
     const beforeFailedWrite = await fs.readFile(documentPath, "utf8");
-    const renameSpy = vi.spyOn(fs, "rename").mockRejectedValueOnce(new Error("simulated rename failure"));
+    const rename = fs.rename;
+    const renameSpy = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === documentPath) throw new Error("simulated rename failure");
+      await rename(from, to);
+    });
     try {
       const crashResult = await store.saveDocument(
         file.fileId,
@@ -2178,6 +2182,40 @@ describe("LocalSigmaDocStore write durability (#B4)", () => {
 
     const logContent = await fs.readFile(path.join(userDataDir, "data", "logs", "ledger.log"), "utf8");
     expect(logContent).toContain("file-body-unreadable-by-reconcile");
+  });
+
+  it("keeps a saved document visible and editable after a transient peer read error outside the grace window", async () => {
+    const { file, document } = await store.createFileFromDocument({ document: createBlankDocument("演習問題") });
+    const peer = new LocalSigmaDocStore(userDataDir, { missingBodyGraceMs: 0 });
+    const body = store.documentBodyPath(file);
+    const raw = await fs.readFile(body, "utf8");
+    const before = await readRawLibrary(userDataDir);
+    const events: LocalStoreChangeEvent[] = [];
+    const read = fs.readFile;
+    let failed = false;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation(async (...args) => {
+      if (!failed && args[0] === body) {
+        failed = true;
+        throw Object.assign(new Error("temporarily busy"), { code: "EBUSY" });
+      }
+      return read(...args);
+    });
+    try {
+      await (peer as unknown as StoreReconcileInternals).reconcileDocumentFile(file.fileId, event => events.push(event));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(failed).toBe(true);
+    expect(events).toEqual([{ type: "document", fileId: file.fileId, change: "changed", timestamp: expect.any(Number) }]);
+    expect(await fs.readFile(body, "utf8")).toBe(raw);
+    expect(await readRawLibrary(userDataDir)).toEqual(before);
+    const fresh = new LocalSigmaDocStore(userDataDir);
+    expect(await fresh.listFiles()).toContainEqual(expect.objectContaining({ fileId: file.fileId, revision: file.revision }));
+    await expect(fresh.loadDocumentWithRecovery(file.fileId))
+      .resolves.toMatchObject({ ok: true, revision: file.revision, document: { docId: document.docId } });
+    const updated = { ...document, metadata: { ...document.metadata, title: "演習問題 続き" } };
+    await expect(fresh.saveDocument(file.fileId, updated, { expectedRevision: file.revision }))
+      .resolves.toMatchObject({ ok: true, revision: file.revision + 1 });
   });
 
   it("reconcile does soft-delete a row whose body is missing after the grace window has elapsed", async () => {

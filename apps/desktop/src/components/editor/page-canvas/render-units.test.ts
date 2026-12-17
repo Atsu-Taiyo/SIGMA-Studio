@@ -106,6 +106,21 @@ describe("reconcileRenderUnits with problem areas", () => {
     reconciled.forEach((unit, index) => expect(unit).toBe(previous[index]));
   });
 
+  it("reuses the cloned columns of an unchanged problem only", () => {
+    const question = {
+      ...problem("問"),
+      prompt: [{
+        type: "layoutSection", id: "choices", layout: { columnCount: 2 },
+        children: [paragraph("a"), paragraph("b")],
+      }],
+    } as SigmaBlock;
+    const original = buildRenderUnits([question]);
+    const columns = (units: RenderUnit[]) => units.find(unit => unit.type === "problemLayoutSection");
+    expect(columns(original)).toBeDefined();
+    expect(columns(reconcileRenderUnits(original, buildRenderUnits([question])))).toBe(columns(original));
+    expect(columns(reconcileRenderUnits(original, buildRenderUnits([{ ...question }])))).not.toBe(columns(original));
+  });
+
   it("drops the reuse when the problem itself changed", () => {
     const previous = buildRenderUnits([problem("問題文")] as SigmaBlock[]);
     const next = buildRenderUnits([problem("問題文あ")] as SigmaBlock[]);

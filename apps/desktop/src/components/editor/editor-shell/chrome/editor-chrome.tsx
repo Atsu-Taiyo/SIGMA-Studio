@@ -34,7 +34,8 @@ import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overl
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { Button, IconButton } from "@/components/ui/Button";
-import { FlaskConical } from "lucide-react";
+import { TabCloseButton } from "@/components/ui/TabCloseButton";
+import { Beaker, FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
@@ -286,6 +287,11 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             <span>{t("appMenu.insert.graph3d")}</span>
             {renderMenuShortcut("overlay.graph3d")}
           </button>
+          <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
+            onClick={() => { setActiveMenu(null); chrome.editing.openMaterialSearch(t("insert.apparatus")); }}>
+            <Beaker size={16} />
+            <span>{t("insert.apparatus")}</span>
+          </Button>
           {chrome.shared.openChemicalStructure && (
             <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
               onClick={() => { setActiveMenu(null); chrome.shared.openChemicalStructure?.(); }}>
@@ -500,7 +506,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         {openDocumentTabs.map((tab) => {
           const active = tab.fileId === activeFileId;
           return (
-            <div className={`document-tab ${active ? "active" : ""}`} key={tab.fileId}>
+            <div className={`document-tab ${active ? "active" : ""}`} data-closable-tab key={tab.fileId}>
               <button
                 type="button"
                 role="tab"
@@ -530,18 +536,12 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 <span className="document-tab-title"><DocumentTitleText title={tab.title} nodes={active ? documentTitle.nodes : undefined} /></span>
                 {active && !chrome.shared.hasDocumentSession && <DocumentTabSaveDot />}
               </button>
-              <button
-                type="button"
+              <TabCloseButton
                 className="document-tab-close"
                 title={t("tabs.close")}
-                aria-label={t("tabs.closeNamed", { title: tab.title })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void closeDocumentTab(tab.fileId);
-                }}
-              >
-                <X size={13} />
-              </button>
+                label={t("tabs.closeNamed", { title: tab.title })}
+                onClose={() => void closeDocumentTab(tab.fileId)}
+              />
             </div>
           );
         })}

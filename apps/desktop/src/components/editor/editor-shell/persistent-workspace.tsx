@@ -69,13 +69,19 @@ export class PersistentWorkspace {
     if (bounds.width <= 0 || bounds.height <= 0) return;
     const shell = slot.closest<HTMLElement>(".app-shell");
     if (shell) {
-      this.frame.dataset.uiLayout = shell.dataset.uiLayout;
-      this.frame.dataset.pocket = shell.dataset.pocket;
-      this.frame.style.cssText = shell.style.cssText;
+      // Rewriting a layout attribute invalidates styles throughout the document.
+      for (const name of ["uiLayout", "pocket"]) {
+        const value = shell.dataset[name];
+        if (this.frame.dataset[name] === value) continue;
+        if (value === undefined) delete this.frame.dataset[name];
+        else this.frame.dataset[name] = value;
+      }
+      if (this.frame.style.cssText !== shell.style.cssText) this.frame.style.cssText = shell.style.cssText;
       // Backstage が本文 (<main inert>) を覆う間だけ、body に置いた枠の中の本文も不活性にする。
       // <main> の inert そのものは写さない。印刷プレビューの背面の隔離も <main> に inert を付けるが、
       // その間この枠は body の子として隔離済みで、写すと閉じたあとも残って焦点が本文へ戻れない。
-      this.gridRoot.inert = shell.dataset.backstageOpen === "true";
+      const inert = shell.dataset.backstageOpen === "true";
+      if (this.gridRoot.inert !== inert) this.gridRoot.inert = inert;
     }
     Object.assign(this.gridRoot.style, { left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
   }

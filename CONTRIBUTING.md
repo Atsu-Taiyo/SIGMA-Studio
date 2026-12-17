@@ -96,6 +96,7 @@ pnpm run electron:build
 境界の変更は対応するarchitectureテストにも反映します。
 
 ブラウザでしか分からない選択・フォーカス・貼り付け・ページ配置は該当するPlaywrightテストを実行します。
+Playwright で選定された検査と実行結果の照合は [実行証跡の確認](docs/playwright-evidence.md) を参照してください。
 
 Web版もデスクトップ版と同じフォントメニューを使います。PC版Chrome / Edge等のLocal Font Access対応環境では、
 メニューの「このPCのフォントを使う」からブラウザのアクセス許可を与えると、OSにインストールされた書体を選べます。

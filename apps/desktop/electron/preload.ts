@@ -73,6 +73,10 @@ const desktopAPI = {
       revokeAll: (actorId: string) => ipcRenderer.invoke("collaboration:agent-tokens-revoke-all", actorId),
       targets: (actorId: string) => ipcRenderer.invoke("collaboration:agent-tokens-targets", actorId),
     },
+    accountDeletion: {
+      preview: (actorId: string) => ipcRenderer.invoke("collaboration:account-deletion-preview", actorId),
+      delete: (actorId: string, consent: unknown) => ipcRenderer.invoke("collaboration:delete-account", actorId, consent),
+    },
     info: () => ipcRenderer.invoke("collaboration:info"),
     signInWithGoogle: () => ipcRenderer.invoke("collaboration:sign-in-google"),
     cancelSignIn: () => ipcRenderer.invoke("collaboration:cancel-sign-in"),

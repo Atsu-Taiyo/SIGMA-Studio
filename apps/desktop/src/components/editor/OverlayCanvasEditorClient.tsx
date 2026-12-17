@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/settings";
 import type { PageMetrics } from "@/features/document";
 import { FigurePlacementDialog } from "./overlay-canvas/FigurePlacementDialog";
+import { useStructureEditor } from "./chemistry/use-structure-editor";
 import { FloatingEditorToolbar } from "./overlay-canvas/floating-editor-toolbar";
 import { placementArea } from "./overlay-canvas/figure-placement";
 import { useMemo } from "react";
@@ -66,6 +67,7 @@ import {
 import {
   boundsIntersect,
   createOverlaySnapGeometry,
+  resolveConnectorEndpoints,
   getShapeSelectionBounds,
   hitTestShape,
   isOverlayRichTextShape,
@@ -1646,11 +1648,15 @@ export default function OverlayCanvasEditorClient({
     selectedIdsRef,
     editPolicyLockedShapeIdsRef
   });
+  const displayShapes = useMemo(
+    () => movingShapeIds && dragOffset ? resolveConnectorEndpoints(shapes, movingShapeIds, dragOffset) : shapes,
+    [dragOffset, movingShapeIds, shapes],
+  );
   const { backgroundVisibleShapes, chartSourceTables, foregroundVisibleShapes, selectedIdSet } = useOverlayVisibleShapes({
     separateBackground: !!backgroundLayerElement,
     selectedIds,
     preview,
-    shapes,
+    shapes: displayShapes,
     visibleOriginPickPreview,
     movingShapeIds,
     editingShapeId,
@@ -1665,6 +1671,10 @@ export default function OverlayCanvasEditorClient({
     && canPlaceSelection(shapes, selectedShapes, editPolicyLockedShapeIds);
   // A deleted or newly locked selection must not reopen the dialog on the next click.
   if (placementOpen && !canPlace) setPlacementOpen(false);
+  const { editChemistry, editor: structureEditor } = useStructureEditor({
+    documentId, writable, shapes, shapesRef, locked: editPolicyLockedShapeIds, setShapes,
+    explicitlySavedShapeStatesRef, flushOverlayChange, commitOverlayChangeNow,
+  });
   const contextMenuSelectionCount = contextMenu ? selectedShapes.length : 0;
   const { convertSvg, svgConversionMessage } = useSvgConversion({
     documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef, explicitlySavedShapeStatesRef,
@@ -1688,6 +1698,7 @@ export default function OverlayCanvasEditorClient({
     })
     : [];
   const { handleCanvasContextMenu, handleCanvasDoubleClick, handleShapeDoubleClick, runContextMenuAction, changeSelectedShapeType } = useOverlayContextInteraction({
+    editChemistry,
     shapesRef,
     selectedIdsRef,
     editPolicyLockedShapeIdsRef,
@@ -1749,6 +1760,9 @@ export default function OverlayCanvasEditorClient({
       case "shapeCommand":
         // 選択カードのボタン (外からの要求) と同じ実装を通す。
         extendedActionRunnerRef.current?.(action);
+        break;
+      case "editChemistry":
+        if (selectedShapes.length === 1) editChemistry(selectedShapes[0].id);
         break;
       case "svgConvert":
         if (contextImageShape) void convertSvg(contextImageShape.id);
@@ -1823,6 +1837,7 @@ export default function OverlayCanvasEditorClient({
       onPointerCancel={handlePointerCancel}
       onPointerLeave={() => {
         setHoverSolidEdge(null);
+        if (mode.id === "overlay.select") clearSnapGuides();
         if (originPickShapeId) {
           setOriginPickPreview(null);
         }
@@ -2020,8 +2035,9 @@ export default function OverlayCanvasEditorClient({
           </OverlayPageShift>
         )}
 
-        {snapGuides.length > 0 && (
-          <OverlayPageShift arrangement={activePageArrangement} y={selectionDisplayPageY}>
+        {snapGuides.length > 0 && (mode.id !== "overlay.select" || mode.tool.kind === "insert") && (
+          <OverlayPageShift arrangement={activePageArrangement} y={snapGuides[0].type === "connection"
+            ? snapGuides[0].paths[0][0].y : selectionDisplayPageY}>
             <SnapGuides guides={snapGuides} />
           </OverlayPageShift>
         )}
@@ -2074,6 +2090,7 @@ export default function OverlayCanvasEditorClient({
         <Button size="sm" tone="ghost" onClick={runningPlacement.onReturnToBody}>{tShape("placement.exit")}</Button>
       </FloatingEditorToolbar>
     )}
+    {structureEditor}
     {placementOpen && canPlace && placementMetrics && (
       <FigurePlacementDialog selection={selectedShapes}
         area={placementArea(placementMetrics, insertionBounds ?? { x: 0, y: bodyPageTop })}
@@ -2087,12 +2104,24 @@ export default function OverlayCanvasEditorClient({
 
 function SnapGuides({ guides }: { guides: OverlaySnapGuide[] }) {
   const lineGuides = guides.filter((guide): guide is Extract<OverlaySnapGuide, { type: "line" }> => guide.type === "line");
-  if (lineGuides.length === 0) {
-    return null;
-  }
+  const connection = guides.find((guide) => guide.type === "connection");
+  if (lineGuides.length === 0 && !connection) return null;
 
   return (
     <svg className="overlay-snap-guides" aria-hidden="true">
+      {connection && (
+        <g className="overlay-connection-guide">
+          {connection.paths.map((path, index) => (
+            <polyline key={index} points={path.map(({ x, y }) => `${x},${y}`).join(" ")} />
+          ))}
+          {connection.points.map(({ x, y }, index) => (
+            <circle key={index} cx={x} cy={y} r={connection.radius} />
+          ))}
+          {connection.active && (
+            <circle className="active" cx={connection.active.x} cy={connection.active.y} r={connection.radius} />
+          )}
+        </g>
+      )}
       {lineGuides.map((guide, index) => (
         <line
           key={`line-${guide.axis}-${guide.value}-${index}`}

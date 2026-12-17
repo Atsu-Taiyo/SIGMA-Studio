@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { EXTENSION_MENU_LIMITS } from "@/lib/extension-contracts";
 
-import { digest, MAX_FILE_BYTES, MAX_PACKAGE_BYTES, MAX_PACKAGE_FILES, validateCatalog, verifyCatalog, type CatalogPlugin } from "./manifest";
+import { compareVersions, digest, isVersion, MAX_FILE_BYTES, MAX_PACKAGE_BYTES, MAX_PACKAGE_FILES, validateCatalog, verifyCatalog, type CatalogPlugin } from "./manifest";
 
 const worker = Buffer.from("// worker\nmodule.exports = {};\n");
 
@@ -124,5 +124,18 @@ describe("folder import actions", () => {
     { type: "import-folder", command: "convert", extensions: ["../smp"] },
   ])("rejects invalid action %j", action => {
     expect(() => validateCatalog(catalog(plugin(menu(button("folder", { action })))))).toThrow("verification-failed");
+  });
+});
+
+describe("app versions", () => {
+  it("treats the 0.<year>.<pr> releases as newer than the 0.557.0 numbering", () => {
+    for (const version of ["0.2026.916", "0.2027.1"]) {
+      expect(isVersion(version)).toBe(true);
+      expect(compareVersions(version, "0.557.0")).toBe(1);
+      // Plugins published for the old numbering stay compatible.
+      expect(compareVersions(version, "0.510.0")).toBe(1);
+    }
+    expect(compareVersions("0.2026.917", "0.2026.916")).toBe(1);
+    expect(compareVersions("0.2027.1", "0.2026.916")).toBe(1);
   });
 });

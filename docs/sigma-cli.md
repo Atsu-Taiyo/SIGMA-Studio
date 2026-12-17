@@ -1,5 +1,29 @@
 # 手元の教材と共有教材を CLI（macOS / Linux）から操作する
 
+## 配布版を導入・更新する
+
+CLI を**実行する環境**（Mac、Linux、エージェントの VM など）で、[公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest) の **Assets** に `sigma.cjs` がある版を選びます。「Source code」は CLI の配布ファイルではありません。まず新しい作業フォルダに取得して、同じ Assets の SHA-256 と照合してください。一致しないときは実行・上書きしません。
+
+例: [v0.555.0 の Assets](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/expanded_assets/v0.555.0) の場合。別の版にするなら URL と SHA-256 の両方を変更します。
+
+```sh
+set -e
+node --version  # v24.x を使う
+node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+mkdir sigma-cli-v0.555.0
+cd sigma-cli-v0.555.0
+curl -fsSLo sigma.cjs https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/download/v0.555.0/sigma.cjs
+printf '%s  %s\n' '5b5060db9334546b1769997e5d203de3e45d9ea95e2f422ae3f8777d7e73ed29' sigma.cjs | shasum -a 256 -c -
+node sigma.cjs --version
+node sigma.cjs doctor --verify-chromium
+node sigma.cjs skill print
+node sigma.cjs skill list
+```
+
+`shasum` がなければ同じ入力を `sha256sum -c -` に渡します。Chromium の起動確認で止まったときは[環境の準備](#環境の準備)を参照し、起動を確認してからスキルを読みます。版と設定を確認してから、この検証済みファイルを利用する場所に切り替えます（別 VM や別パスも `node /実際のパス/sigma.cjs --version` で確認）。配布済み CLI の同梱スキルと `help <command>` を、その版で実行できる機能の目安にします。このページには開発中の main の機能も含みます。
+
+共有教材を使う場合は、まずトークン不要の `node sigma.cjs check-server` で接続先との互換を確認し、次に安全にトークンを設定して `node sigma.cjs status` でそのトークンの範囲を確認してください。互換と編集権限は別です。手元の `.sigma` だけならこの2コマンドとトークンは不要です。
+
 ## 手元の .sigma を作る
 
 `local` は指定したファイルやディレクトリだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。
@@ -60,6 +84,18 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 `local call <file.sigma> <tool> --input-file input.json` は共有教材の公開ツールと同じ入力を受け取ります。fileId を省くとパスから補います。編集は検証した下書きをその場で保存します。`--dry-run` なら下書きを返すだけです。削除には利用者の許可と `--yes` が必要です。revision はパスと内容で決まり、連番ではありません。競合したら `local read` で読み直してください。
 
+### 作成日時と更新日時
+
+`local read` などの `data.file` では、教材そのものの作成日時と最後に保存した日時を分けます。
+
+- `createdAtSource: "local-id"`：この版から `local create` で白紙の教材を作ると、`docId`（`doc_local_` と [UUIDv7](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.7)）に作成時刻がミリ秒単位で入ります。`createdAt` はその UTC 時刻です。ID を共有すると作成日時も伝わります。端末の時計に基づく値で、証明書ではありません。
+- `createdAtSource: "unknown"`：従来の教材や他の形式の ID からは作成日時を推定しません。従来の ISO 文字列型を保つため `createdAt` は `1970-01-01T00:00:00.000Z` になります。台帳では不明として扱い、作成順の集計から外してください。旧 CLI の出力に `createdAtSource` がない場合も、作成日時は確認できません。
+- `updatedAt` は教材内の更新日時です。CLI で編集を保存すると変わります。値のない教材は従来どおり上記の不明値になります。
+
+ファイル名の変更、ファイルの複製、`local create --input-file` では元の `docId` と日時を引き継ぎます。別のパスでは `fileId` と `revision` が変わるため、編集前に読み直してください。インポート日時やコピー日時を作成日時にはしません。旧版でも同じ SigmaDoc 2.0 として読み書きでき、既存教材の ID は変えません。
+
+### ファイルの保存と競合
+
 既存のファイルは同じディレクトリに書き終えてから入れ替えます。リンクは編集できません。元の所有者、グループ、アクセス権、拡張属性を引き継げない場合や、排他ロックが使えない場所では、CLI は編集を保存しません。アプリはロック非対応の場所でも、元のファイルの内容と実体を照合し、属性を引き継いでから置き換えます。
 
 `local call` で編集している間に SIGHUP・SIGINT・SIGTERM を受けると、置き換え前なら元の教材を残して中断します。ハードリンクを作れない USB メモリなどでも新規作成はできます。中断すると指定した名前で空のファイルや作成途中の教材が残ることがあります。保存先のファイルは自動で削除しません。開いて内容を確かめ、不要な場合だけ削除してください。
@@ -68,9 +104,109 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 配布版で `insert_graph3d` と `update_graph3d` を保存するときは、紙面用の静止画を作るために Chromium が必要です。`--dry-run` では静止画を作りません。薄い部分に穴があく、何も写らない部分があるなど、教材のとおりの静止画にならない図は、静止画を付けずに保存し、理由をすべて `warnings` で知らせます。更新のときは前の静止画も外します。
 
-### 図を置き、紙面を確かめる
+### 表紙を除いて柱とページ番号を入れる
+
+`local tools update_page_layout` の入力に `header`・`footer` がある版で使えます。`local read lesson.sigma --full` で直前の `data.file.revision` と `pageLayout` を確認し、次の例の 123 をその版に替えて `layout.json` に保存します。
+
+```json
+{
+  "expectedRevision": 123,
+  "pageNumberStart": 0,
+  "header": { "enabled": true, "text": "数学III　{title}", "align": "right", "showOnFirstPage": false, "heightMm": 9, "offsetMm": 5 },
+  "footer": { "enabled": true, "text": "{page}/{total}", "align": "center", "showOnFirstPage": false }
+}
+```
+
+```sh
+node sigma.cjs local call lesson.sigma update_page_layout --input-file layout.json --dry-run
+# 変更先と差分を確認してから同じ入力で保存
+node sigma.cjs local call lesson.sigma update_page_layout --input-file layout.json
+node sigma.cjs local read lesson.sigma --full
+node sigma.cjs local preview lesson.sigma --png-dir pages-with-numbers --pdf numbered.pdf
+```
+
+3枚なら表紙に柱と番号は出ず、次の2枚に教材名と「1/2」「2/2」が出ます。`pageNumberStart` は0〜9999の整数、既定の1に戻すと表紙も数えます。`{total}` は最後の表示番号です。初頁の判定は常に紙面の1枚目です。紙端からの距離＋高さが余白を超えるときは、同じ入力で `marginsMm.top` または `marginsMm.bottom` を広げます。長い柱の折り返しは実際の紙面で確認してください。
+
+`enabled:false` は文字と図を残して非表示にし、`text:""` は指定した文字だけを消します。共通の `blocks` が複数なら変更対象の段落・見出しの `blockId`、`children` が複数なら文字の `runIndex`（数式も含めた配列の0始まり）を帯の中に指定します。数式、図、ページ専用の文は置換しません。共有教材でも同じ入力に `fileId` を加え、`check-server` で互換を確認してから `call update_page_layout` を使います。
+
+### 最初に用紙と授業プリントの型を選ぶ
+
+```sh
+node sigma.cjs local create memo.sigma --paper-size A5
+node sigma.cjs local create exercise.sigma --title 二次関数 --paper-size B5 --template classroom-thirds
+node sigma.cjs local create answer.sigma --paper-size B4 --template classroom-columns
+node sigma.cjs local create custom.sigma --paper-size 170.5x241.7
+```
+
+`--paper-size` だけなら白紙です。指定がなければ従来どおり A4 縦の白紙です。授業プリントを選ぶと、「見通し」「解答」「検算」の記入用紙から始めます。
+
+| 型 | 規格名を指定したときの向き・既定の紙 | 本文の並び方 |
+| --- | --- | --- |
+| `classroom-thirds` | 縦・A4 | 一段の本文幅いっぱいに、上・中・下の順で同じ高さの問題枠を3つ。枠の間は4 mm、各見出しは10 mm、端数調整用に下に約1 mmを残します。 |
+| `classroom-columns` | 横・B4 | 細い縦罫で区切った左右3段組。左から読み、2問目と3問目の前で改段します。独立した固定枠ではありません。 |
+
+規格名は A3・A4・A5・B4・B5（B 系列は JIS、B5 は 182 × 257 mm）。A5 は既存のアプリでも開けるよう、148 × 210 mm（横なら 210 × 148 mm）の `custom` として保存します。別寸法は幅と高さを mm 単位で、`x` または `×` で区切ります。各辺 70～1000 mm。型を選ぶ場合は短辺 100 mm 以上・長辺 148 mm 以上で、その型と同じ向きにします。寸法を自動で入れ替えません。規格名と寸法の重複、向きの違い、`--input-file` との併用は保存前に止まります。
+
+この2つは `local create` 専用で、公式ギャラリーの ID を指定する機能ではありません。共有する場合は、手元で検品してから `create 教材名 --from exercise.sigma` を使います。
+
+**編集と検品**：`local read exercise.sigma --full` で `data.document.content` の各問題の ID を調べます。`edit_problem` の `action:"update"` で見出しは `lead`、本文は `prompt` を別々に差し替えられます。省略した側は残ります。図表は本文を決めてから段落の ID に固定します。解答欄の記入指示と模範解答は別です。後者は生徒版に出ないよう `solution` に入れます。
+
+縦3分割は作成時の用紙に合わせた**最小高**です。後で用紙や内容を変えても文字や枠を自動で縮めません。長文や解説は後続の枠を押し下げ、次の段やページに続くことがあります。1枚で配る場合は、終了コードだけでなく `data.pageCount` が 1 であること、数式の右端や図表が切れていないことを配布する版で確かめます。
+
+```sh
+node sigma.cjs local check exercise.sigma --paper --output-profile student
+node sigma.cjs local preview exercise.sigma --output-profile student --pdf exercise.pdf --png-dir exercise-pages
+```
+
+### 数学プリントの書体を役割別に揃える
+
+教材を組み終えたら、手元の `.sigma` にだけ `local typography` を明示して使えます。新規作成時の既定値やほかの教材は変わりません。書体の指定先は次のとおりです。
+
+| 役割 | 対象 | `juku-print` | `tex-print` |
+| --- | --- | --- | --- |
+| `body` | 問題・解答を含む段落、リストの本文 | Noto Serif JP | 欧文・数字は KaTeX_Main、和文は Noto Serif JP |
+| `heading` | 見出し、囲みの題と副題 | M PLUS 1p | 同左 |
+| `number` | 表示する問題番号 | M PLUS 1p | 同左 |
+| `figure` | 図の文字・吹き出し（グラフに付く編集可能なテキストも含む） | M PLUS 1p | 同左 |
+| `table` | 表のセルの文字・増減の矢印につく文字 | M PLUS 1p | 同左 |
+
+すべて同梱の書体です。数式の TeX と書式、表の計算式、コード、セクションの帯、ヘッダー・フッター、画像・立体の中の文字は変えません。非表示またはロックされた図形とその配下も対象外です。文字の大きさ、太さ、色、参照はそのままです。講師用と生徒用は同じ原本から出すため、書体の変更は解答・ヒントにも及びます。
+
+```sh
+node sigma.cjs local typography lesson.sigma juku-print --dry-run --paper
+# 123 を上の data.file.revision に置き換えます。
+node sigma.cjs local typography lesson.sigma juku-print --revision 123
+node sigma.cjs local preview lesson.sigma --png-dir pages-after --pdf lesson-after.pdf
+```
+
+`--dry-run` は保存せず、`data.wouldChange` と、変更するブロック・図形の ID（`data.typography.changedIds`）を返します。`data.typography.targets` は役割ごとの指定候補、変更件数（`changed`）、既に一致（`matching`）、別の指定を保持（`preserved`）、最初に保持した箇所（`firstPreserved`）です。件数の単位は文字列の区間または問題番号です。数式は `math.runs`、対象外の図形と表の計算式は `skippedShapes` と `formulaCells` に数えます。
+
+`--dry-run --paper` では変更案を実際に組み、`local check --paper` と同じく、残った文字欠けを `data.missingGlyphs` に、同梱書体で補った箇所を `data.fontFallbacks` に返します。これらは発生したときだけ付きます。保存時は `--paper` を外します。紙面の検査だけでは行末や添字の読みやすさまでは分からないので、最後に PDF も原寸で確かめます。
+
+既定の `replace:"keep"` は文字や親の問題・囲み・セルにある個別指定を残します。以前のプリセットなど、SIGMA の標準スタックだけを切り替えたいときは `replace:"bundled"` を選びます。独自の書体はどちらでも残ります。本文だけを切り替える例です。保存時も同じ `--input` を指定します。
+
+```sh
+node sigma.cjs local typography lesson.sigma tex-print --input '{"roles":["body"],"replace":"bundled"}' --dry-run
+```
+
+### 小問や手順を編集できるリストにする
 
 問題は `edit_problem` の作成時に `edit.frame.enabled` を true にします。小問は `prompt` に `listType:"ordered"`、`markerStyle:"paren"` のリストを置き、解答は `solution` の先頭に見出しを入れます。編集画面の区分名は印刷されません。`node sigma.cjs skill print` の冒頭に入力例があります。
+
+鉄則や手順を丸数字で並べるなら、丸数字を段落に書き込まず、`insert_content` の `content` を `{"format":"blocks","blocks":[…]}` にして、次のブロックを `blocks` 配列に入れます。問題の中なら `edit_problem` の `edit.prompt` / `edit.solution` 配列に入れます。項目の文に番号を重ねず、途中番号から始めるときだけ `start` を指定します。
+
+```json
+{"type":"list","listType":"ordered","markerStyle":"circled","start":3,"items":[
+  {"runs":["係数 ",{"type":"math","tex":"a"}," の符号を確かめる。"]},
+  {"runs":["頂点と対称軸を記録する。"]}
+]}
+```
+
+これで紙面の③④と、編集できる2つのリスト項目ができます。式番号や文中の参照「……①」「① より」はリストではありません。行頭の参照は `{"type":"paragraph","runs":["① より、…"]}` とし、番号付きリストに変換しません。v0.555.0 の Markdown では `① `（半角空白）はリストとして解釈されますが、`①　`（全角空白）や空白なしは段落のままです。飛び番号を1つのリストにまとめると連番になります。①と③を維持するにはリストを分け、後者を `start:3` で始めます。
+
+保存後は `local read lesson.sigma --full`（共有なら `read "$file_id" --full`）で `type:"list"`・`listType`・`markerStyle`・`start`・`items` を確認し、別に SIGMA の PDF で番号と本文を目視します。
+
+### 図を置き、紙面を確かめる
 
 式を含む段落の例は `{"type":"paragraph","runs":["方程式 ",{"type":"math","tex":"x+2=5"}," を解け。"]}` です。`local check` は通常の文字で書かれた式の候補を `data.warnings` に返します。警告だけなら終了コードは 0 です。`id` は本文ブロック、`offset` はブロック内の UTF-16 単位の位置（先頭は 0、数式は 1 文字分）、`text` は該当箇所です。`--paper` では判明したページ番号も付きます。記号を含む識別子や単位も候補になることがあります。文脈を見て判断してください。
 
@@ -98,6 +234,7 @@ node sigma.cjs local preview lesson.sigma --png-dir before
 node sigma.cjs local preview lesson.sigma --png-dir changed --compare-dir before
 node sigma.cjs local preview lesson.sigma --flow-width 1280 --png-dir wide
 node sigma.cjs local preview lesson.sigma --flow-width 360 --png-dir narrow
+node sigma.cjs local preview lesson.sigma --flow-width 360 --output-profile student --png-dir narrow-student
 ```
 
 `fit` は教員用の確定紙面から本文に固定した図の座標を読み、連動する図の位置と一緒に保存します。本文に固定していない図の配置や、必要な余白は自動で決まりません。
@@ -123,9 +260,83 @@ node sigma.cjs local lint lessons --recursive --input-file rules.json
 }
 ```
 
-`--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
+`--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。紙面と同じく教材の出力設定（既定は teacher、指定は student / teacher / answerBook）で、対象の本文とその段落に固定した図を絞り込んでから撮ります。生徒用で解答を出さないときは、教材の student 設定も確認してください。結果の `data.flowWidth`、`data.outputProfile`、`data.file.revision` で同じ版の画像かを照合できます。流し表示は PNG のみで、紙面用の `--pdf` や `--compare-dir` とは別に実行します。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
+
+### 変更前と変更後の紙面を左右で比べる
+
+例えば、1ページ目の枠の余白を直した後に、2ページ目のグラフまで動いていないかを調べます。入力は PDF ファイルではなく、手元の教材2版、または共有教材と反映前の下書きです。
+
+```sh
+# 手元の2版。変更後を先に指定します。
+node sigma.cjs local preview after.sigma --compare-with before.sigma --png-dir diff --pdf after.pdf
+# 共有教材。call --dry-run --draft-out draft.json の後に、書き込まずに比較します。
+node sigma.cjs preview draft.json --compare-with base --png-dir review --output-profile student
+```
+
+両方を同じ Chromium・同梱フォント・出力プロファイルで、PDF と同じ確定紙面まで描画します。`--png-dir` は空または新規のフォルダが必要で、`--flow-width`・`--compare-dir` とは併用できません。左が変更前、右が変更後です。両側の差分を囲んだ `diff-<比較順>.png` を、変化のある組にだけ保存します。変更なしなら `pngFiles` は空です。`--pdf` は任意で、**変更後だけ**を通常の PDF で保存します。比較画像は校正用です。配布する PDF の全ページも別途確認してください。
+
+結果は手元なら `data.comparison`、共有なら `comparison` です。
+
+- `before` と `after` はページ数・寸法・版です。共有下書きには未発行の版番号を付けず `after.draftBaseRevision` を返します。版が異なると従来どおり停止します。`--allow-stale` を明示した場合は現在の共有版と、そこに下書きを重ねた結果を比べ、過去の版との比較ではないことを警告します。
+- `changedPages` は変更後の修正ページ、`addedPages` は変更後の追加ページ、`removedPages` は変更前の削除ページです（1始まり）。`pages` の `beforePage`・`afterPage` で対応を読みます。存在しない側は `null` です。問題・本文・図の ID を使い、ページをまたいで繰り返す ID は対応付けに使いません。共通の ID がなければ順番で比べます。途中に1ページを差し込んだとき、後続のページ番号の変化も差分になります。
+- 各組の `kind` は `unchanged`・`modified`・`added`・`removed` です。`image` は比較画像のパス、`regions` は近接した画素差をまとめた矩形です。`left`・`top`・`width`・`height` は各紙面の左上基準の CSS px で、比較画像の座標ではありません。`targetIds` はその矩形に重なる両版の問題・本文・図の ID です。編集原因を断定するものではありません。
+- 比較条件の違い（用紙寸法・フォントの指定・解答などの表示設定）や別教材の比較は `warnings` に出ます。用紙が異なる場合でも、拡大縮小せずに左上を揃えます。
+
+### 図のラベルだけを数式書体にそろえる
+
+`local math-labels` は手元の教材の本文に置いた図を調べます。まず **保存せずに** 候補を確認します。
+
+```sh
+node sigma.cjs local math-labels lesson.sigma --dry-run
+node sigma.cjs local math-labels lesson.sigma --input '{"styles":{"vertex":"roman","axis":"italic","variable":"italic"}}' --dry-run --paper
+```
+
+- `data.mathLabels.entries` は図中の文字・吹き出し、2D グラフの所有ラベル、立体の注釈・寸法の一覧です。`before`・`after` が同じでも `convertedToMath:true` なら通常の文字から編集可能な数式に変わります。`--dry-run` 中の `data.changed` は常に false、保存時に変わるかは `data.wouldChange` で分かります。
+- `styles` を省略すると頂点だけを立体（ローマン体）にします。指定した場合は、記載のない役割は変更しません。各役割に `roman`（例: `\mathrm{A}_1`）、`italic`（例: `x`）、`keep` が使えます。英字1文字と簡単な添字・プライムだけを扱い、添字には書体をかけません。
+- 2D の点・原点の大文字は `vertex`、軸名は `axis`、変数指定の数式と小文字の寸法は `variable` と判断します。平面図の単独の文字や立体の自由な注釈など、役割が分からないものは `status:"review"`、`reason:"ambiguous"` として残します。
+- `targets` があればその一覧**だけ**が対象です。2D はグラフ本体の `ownerId` ではなく文字の `shapeId`、立体は本体の `shapeId` と `annotationId` を使います。役割を確認したものには `role` を足せます。重複・不明な ID、空の一覧では保存しません。別途 `update_graph` でグラフを編集すると所有ラベルの ID が変わる場合があるため、一覧を取り直してください。
+
+例えば次を `labels.json` に保存し、ID を実際の一覧から置き換えます。
+
+```json
+{
+  "styles": {"vertex":"roman","axis":"italic","variable":"italic"},
+  "targets": [
+    {"shapeId":"triangle-a","role":"vertex"},
+    {"shapeId":"x-axis-label"},
+    {"shapeId":"solid","annotationId":"top","role":"vertex"},
+    {"shapeId":"solid","annotationId":"height","role":"variable"}
+  ]
+}
+```
+
+```sh
+node sigma.cjs local math-labels lesson.sigma --input-file labels.json --dry-run --paper
+# 123 は上の data.file.revision。設定を変えずに適用します。
+node sigma.cjs local math-labels lesson.sigma --input-file labels.json --revision 123
+node sigma.cjs local read lesson.sigma --full
+node sigma.cjs local preview lesson.sigma --output-profile student --pdf student.pdf --png-dir student
+node sigma.cjs local preview lesson.sigma --output-profile teacher --pdf teacher.pdf --png-dir teacher
+```
+
+`review` は変更しなかった箇所です。ギリシャ文字・特殊記号（`unsupported-symbol`）、和文・座標・式、リンクや複雑な装飾、ロック・非表示の箇所、数式を表示できない図形の文字（`plain-only`）には書体を強制しません。画像の中身は編集しません。`generatedAxes` はアプリが自動表示する x・y・z 軸名を持つ立体の ID です。軸名自体は編集できません。
+
+`--paper` は変更案を SIGMA の印刷面で検査します。図の中の重なりや書体の違いまでは保証しません。保存後は両方の PDF とページ画像で、特に添字・ギリシャ文字の欠け、点や線との重なり、位置ずれを確認してください。
+
+### 実験器具とひな形
+
+「挿入」→「実験装置」と同じ一覧から器具やひな形を名前で挿入します。中和滴定、水の電気分解、ダニエル電池、蒸留、気体の発生と水上置換の5つのひな形があります。単体の器具も `name` に「ビーカー」などを指定して挿入できます。
+
+```sh
+node sigma.cjs local call lesson.sigma search_apparatus --input '{"query":"滴定"}'
+node sigma.cjs local read lesson.sigma
+# 123 は直前の data.file.revision に置き換えます。
+node sigma.cjs local call lesson.sigma insert_apparatus --input '{"targetId":"END_OF_DOCUMENT","expectedRevision":123,"name":"中和滴定","scale":0.8}'
+```
+
+共有教材では `call` で同じツールを使い、`fileId` も渡します。挿入には編集権限が必要です。挿入したグループは通常の図形編集で移動・拡大縮小・色変更・グループ解除ができます。
 
 ### 構造式を探して入れる
 
@@ -166,6 +377,18 @@ node sigma.cjs local call lesson.sigma update_chemical_structure --input '{"shap
 ## 共有教材を扱う
 
 `sigma.cjs` は Sigma Studio で共有した教材を共同編集サーバー経由で扱います。Mac や Linux VM から、教材の読み書き・適用前プレビュー・PDF 出力を行えます。編集はサーバーに反映され、利用者のアプリに同期されます。変更を戻すときはアプリの「過去の版」を使います。
+
+### 共有教材とフォルダの一覧を読む
+
+`list` はトークンで見える共有カタログの一覧です。本文も、手元の `.sigma` も読みません。`data.overview.overview` に `workspaces[]`・`folders[]`・`files[]` が入ります。`--workspace <id>` は教材とフォルダをワークスペースに絞ります。フォルダの ID には `folders[].id`、ワークスペースには `workspaces[].id`、教材を読むときは `files[].fileId` を使います。`nodeId` はカタログ上のノードの ID で、`read` 用の `fileId` とは別です。
+
+```sh
+node sigma.cjs list
+node sigma.cjs list --workspace "$workspace_id"
+node sigma.cjs read "$file_id" --full
+```
+
+`workspace_id` と `file_id` は一覧で調べた値です。`files[].folderId` と `folders[].parentFolderId` でツリーをたどれます。v0.557.0 以降は `list --folder <id>`（`--recursive` で子孫も）で、本文を取得せずにフォルダ内の題名と ID を一覧できます。v0.556.0 以前の `list` に `--folder` はなく、本文検索をフォルダで絞る `search --folder` を使います。共有一覧の `revision:0` は本文未読を示す値で、編集の `expectedRevision` には使わず、直前の `read` の `data.file.revision` を使います。
 
 ### 共有教材を検索する
 
@@ -210,11 +433,65 @@ node sigma.cjs read <返されたfileId>
 
 図の位置だけを直すときは、図を消して作り直さず、`update_shape` に `shapeId` と `x`・`y`（ページ左上基準の絶対座標）だけを渡します。グラフと増減表も、ID・軸ラベル・固定先の段落を保ったまま動きます。内容を変えるときは `update_graph`・`update_table` を使います。
 
+### 共有ライブラリを整理する・ワークスペースを作る（対応サーバーが必要）
+
+`organize` と `create-workspace` は、共有ライブラリのフォルダや教材を整理し、新しいワークスペースを作ります。**対応するサーバーが必要で、サーバーでこの機能が有効になる前は使えません。** 未対応のサーバーでは `CATALOG_ACTIONS_UNSUPPORTED` が返ります。書き込み権限を持つトークンが必要で、読み取り専用トークンでは `CATALOG_ACTION_FORBIDDEN` で止まります。
+
+```sh
+node sigma.cjs organize rename <nodeId> --name 新しい名前 --dry-run
+node sigma.cjs organize move <nodeId> --parent <parentId> --dry-run
+node sigma.cjs organize copy <nodeId> --parent <parentId> --name 控え --dry-run
+node sigma.cjs organize delete <nodeId> --dry-run
+node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run
+```
+
+`organize <rename|move|copy|delete> <nodeId>` は、`rename` に `--name <name>`、`move` に `--parent <nodeId>`、`copy` に `--parent <nodeId>` または `--name <name>` を指定します。`delete` には `--parent` と `--name` を指定できません。`create-workspace <name>` はワークスペース名を位置引数で指定し、必要なら `--organization <id>` を付けます。`--name` は `organize`、`--organization` は `create-workspace`、`--plan` はこの2つの確認実行だけに使い、ほかのコマンドには付けられません（`INVALID_INPUT`）。
+
+既定は変更しない計画のプレビューです。`data.planId` と `data.operationId` を確認し、必要なら利用者の許可を得てから、同じコマンドに `--yes --plan <planId> --operation-id <uuid>` を付けて反映します。`--dry-run` を付けると `--yes` があっても反映しません。`--yes` で実行するときは、プレビューで返った `planId` と `operationId` をそのまま使います。応答が失われた場合は同じ `--plan` と `--operation-id` で再実行し、サーバーの状態を確認してください。計画や結果が指定した操作と一致しない場合は `CATALOG_PLAN_MISMATCH` または `CATALOG_RECEIPT_MISMATCH` で止まります。サーバーが計画を `allowed: false` と `reason` で拒否した場合（現在は複製に `COPY_UNSUPPORTED`、組織へのワークスペース作成に `ORGANIZATION_UNSUPPORTED`）、CLI は何も変更せずに `CATALOG_ACTION_NOT_ALLOWED`（`error.details.reason`）で止まります。
+
+### 共有教材を一括で変更する（対応サーバーが必要）
+
+`batch plan <input.json> <dir>` は、複数の共有教材への変更をまとめて計画します。共有教材は変更せず、指定したディレクトリに計画ファイル（`plan-<planId>.json`）と教材ごとの下書き（`draft-<operationId>.json`）を作り、`data.planId`・`data.manifestFile`・`data.targets[].draftFile`・`data.diff`・`data.excluded`・`data.status` を返します。入力 JSON は次の形式です。
+
+```json
+{
+  "documents": [
+    {
+      "fileId": "<fileId>",
+      "expectedRevision": 12,
+      "operations": [
+        {
+          "tool": "edit_text",
+          "input": { "edit": { "action": "update", "targetId": "<blockId>", "text": "新しい本文" } }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`documents[].expectedRevision` は省略できます。指定して現在の revision と違えば、その教材は `STALE_REVISION` として `data.excluded` に入り、計画から外れます。同じ `fileId` を複数回指定できません。反映する前に、`data.targets`・`data.diff`・`data.excluded` の内容を利用者に示し、各 `draftFile` を `node sigma.cjs preview <draftFile> --pdf preview.pdf --png-dir ./pages` で確認して承認を得てから `--yes` を付けます。計画ディレクトリと下書き・計画ファイルには教材の内容が入るため、共有先や公開リポジトリに置かず、権限を絞った場所で扱ってください。
+
+図表の固定先だけを直すときは、`operations` に `{"tool":"place_figure_after","input":{"shapeId":"<shapeId>","targetId":"<段落ID>","spaceAfterPx":320,"overlay":false}}` を入れます（`spaceAfterPx` と `overlay` は省略可）。増減表と2Dグラフだけが対象で、`shapeId` と段落 ID は保たれます。`overlay` が false（既定）なら必要な余白を自動で確保し、`overlay:true` は自動確保をしません。
+
+`batch status <manifest.json>` は読み取り専用で、計画した操作の状態を教材ごとに返します。`batch apply <manifest.json> --yes`・`batch resume <manifest.json> --yes`・`batch undo <manifest.json> --yes` は共有教材を変更します。**変更操作と status は対応サーバーが必要で、未対応のサーバーでは `BATCH_UNSUPPORTED` で止まり、書き込みません。** `--yes` を付けたときだけ書き込み、`--dry-run` は受け付けません（計画の確認は `batch plan`、状態確認は `batch status` を使います）。`--document <fileId>`（または `operationId`）で計画内の1教材だけを対象にできます。使えるオプションは、`batch plan` では `--profile`・`--state-dir` などの共通オプションだけ、`batch apply|resume|undo|status` では `--document` と `--yes` だけです。
+
+結果は `data.results[]` に教材ごとの `operationId`・`fileId`・`ok`・`state`・`error` を返します。一部でも失敗したときは終了コード 1 で `data.results` を返します。`state` が `unknown` のときや `BATCH_OUTCOME_UNKNOWN` のときは応答を失った可能性があるため、同じ操作を再送せず、まず `batch status <manifest.json>` で反映有無を確認してください。未反映と確定したものだけ `batch resume <manifest.json> --yes` で再開します。
+
+```sh
+node sigma.cjs batch plan batch-input.json ./batch-plan
+node sigma.cjs preview ./batch-plan/draft-<operationId>.json --pdf preview.pdf --png-dir ./pages
+node sigma.cjs batch status ./batch-plan/plan-<planId>.json
+node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --yes
+node sigma.cjs batch apply ./batch-plan/plan-<planId>.json --document <fileId> --yes
+node sigma.cjs batch undo ./batch-plan/plan-<planId>.json --yes
+```
+
 ## 環境の準備
 
 macOS（arm64 / x64）または Linux（x64 / arm64）と Node.js 24 が必要です。配布元が用意した `sigma.cjs` を配置するか、`install-sigma.sh` で配置します（`install-sigma.sh` は SHA-256 を検証して `sigma.cjs` を配置し、Chromium が無ければヘッドレスシェルも自動で導入します）。ソースから作る場合は、デスクトップと同じ `SIGMA_COLLABORATION_URL` を設定して、リポジトリルートで `pnpm run sigma:build` を実行します。成果物は `apps/desktop/dist-cli/sigma.cjs` です。サーバーの revision は要りません。作ったときのファイルの内容が自動で入り、それで互換を確かめます（[サーバーとの互換](#サーバーとの互換)）。
 
-導入直後に `node sigma.cjs doctor` で Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキルを、`node sigma.cjs check-server` で接続先のサーバーとの互換を、どちらもトークンなしで確認できます。Chromium が見つからない場合は `node sigma.cjs setup-chromium` で導入できます。
+導入直後に `node sigma.cjs doctor` で Node.js 24・Chromium・PDF 表示部品・同梱フォント・同梱スキルを、`node sigma.cjs check-server` で接続先のサーバーとの互換を、どちらもトークンなしで確認できます。`doctor --verify-chromium` は実際にブラウザを起動して確認します。起動できる Chromium が見つからない場合は、既存の実行ファイルを `SIGMA_CHROMIUM` で指定するか、`node sigma.cjs setup-chromium` で導入します。
 
 VM の secret に、アプリで発行したエージェント用トークンを `SIGMA_AGENT_TOKEN` として設定します。端末で設定する場合は `node sigma.cjs login` の標準入力へトークンを渡す方法もあります。接続を確認してから `$XDG_CONFIG_HOME/sigma/agent-token`（未設定なら `~/.config/sigma/agent-token`）に所有者専用の権限で保存します。環境変数がある場合は環境変数が優先されます。
 
@@ -222,8 +499,8 @@ VM の secret に、アプリで発行したエージェント用トークンを
 node sigma.cjs doctor
 node sigma.cjs check-server
 node sigma.cjs status
+node sigma.cjs skill print
 node sigma.cjs skill list
-node sigma.cjs preflight --profile juku-math --json --non-interactive
 node sigma.cjs list
 node sigma.cjs tools read_local_document
 ```
@@ -292,17 +569,22 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
+| `account delete [--yes] [--delete-shared-materials] [--cancel-subscription]` | アカウントを削除する（[アカウントを削除する](#アカウントを削除する)）。エージェント用トークンでは使えず、毎回ブラウザで Google にサインインする |
 | `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
 | `status` | 接続先、ラベル、権限、共有範囲、期限、サーバー revision を返す |
-| `list [--workspace <id>]` | トークンの範囲にある共有教材とフォルダを一覧する |
+| `list [--workspace <id>] [--folder <id> [--recursive]]` | 共有範囲を一覧する。フォルダ ID 指定時は `data.overview.overview` にそのフォルダと直下のフォルダ・教材を返す。`--recursive` で子孫も含む。本文は取得しない。対象が見えない場合やワークスペース不一致は `NOT_FOUND` |
 | `search <query> [--workspace <id>] [--folder <id>] [--recursive] [--scope all\|problems] [--limit <1-20>] [--cursor <nextCursor>] [--exclude-file-id <fileId>] [--progress]` | 共有教材の題名・本文を横断検索する。フォルダ・問題・ページング・除外・進捗に対応し、`data.documents[]` に `workspaceId`・`folderId`・`fileId`・`matches[].areaPath` を返す |
+| `organize <rename\|move\|copy\|delete> <nodeId> [--name <name>] [--parent <nodeId>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]` | 共有ライブラリのフォルダや教材を整理する（対応サーバーが必要で、機能が有効になる前は使えない）。既定は計画のプレビューで、`--yes` と `--plan`・`--operation-id` を指定したときだけ反映する |
+| `create-workspace <name> [--organization <id>] [--dry-run] [--yes --plan <planId> --operation-id <uuid>]` | 共有ライブラリにワークスペースを作る（対応サーバーが必要で、機能が有効になる前は使えない）。既定は計画のプレビューで、`--yes` と `--plan`・`--operation-id` を指定したときだけ反映する |
+| `batch plan <input.json> <dir>` | 共有教材の一括変更を計画する（共有教材は変更しない）。計画ファイルと下書きを `dir` に保存し、`data.planId`・`data.manifestFile`・`data.targets[].draftFile`・`data.diff`・`data.excluded`・`data.status` を返す |
+| `batch apply\|resume\|undo\|status <manifest.json> [--document <fileId>] [--yes]` | 計画した一括変更を反映・再開・取り消し・状態確認する。`status` は読み取り専用。変更操作は対応サーバーが必要で、`--yes` を付けたときだけ書き込む（`--dry-run` は不可）。一部失敗時は終了コード 1 で `data.results` を返す |
 | `read <fileId> [--full]` | 最新の文書 revision と教材の概要を読む。`--full` で SigmaDoc JSON を読む |
 | `tools [name]` | 利用できるツールの一覧、または指定ツールの説明と `inputSchema` を返す |
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する。`--inspect` は `get_document_outline` / `get_edit_context` だけで使え、共有教材の現在版を実測する（`--dry-run`・`--draft-out` とは併用不可）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する |
 | `operations [id]` | 保存された編集操作の状態と再開手順を一覧、または操作IDで表示する（リクエスト本文は含まない） |
 | `resume <id> --yes` | 未反映と確定した操作を、書き込み権限・元の教材の範囲・同じ epoch と revision のときだけ明示的に再開する。反映有無が不明・競合の操作は再送しない |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
-| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook] [--confirm-revision <confirmation>]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
 編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。`--dry-run --draft-out draft.json` で保存した下書きを `preview draft.json --pdf preview.pdf --png-dir ./pages` に渡すと、共有教材の revision を変えずに実レンダラーの紙面を検品できます。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。`preview` は下書きの `baseRevision` と現在の revision を照合して `revisionMatches` を返し、一致しなければ `REVISION_MISMATCH` で止まります。修正後は同じ revision の下書きで再レンダーし、反映後は `pdf` の最終 PDF を承認済みの preview と見比べます。
@@ -313,23 +595,91 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 - `preflight` は夜間バッチや無人運用向けに、対話なしで必須条件を検証して JSON を返します。プロファイルは `default` / `juku-math` / `math` / `print-layout` / `read-only` を選べます（状態ディレクトリを同時に指定するときは `--state-dir <dir>` または `--task-profile <name>` を使います）。対象教材の編集可否（閲覧者権限など）まで確認するには `--document <fileId>` を指定します（未指定時は `checks.auth.writeCheckScope: "token_only"` となり、トークン自体の権限のみを確認したことを明示します）。
 - スキルの状態は ① CLI が同梱または `--skill-dir` で発見した（`discovered`）、② プロファイルで選んだ（`selected`）、③ 実行側から `--skills-read` で読込報告があった（`readStatus: "reported_read"`。報告がない外部エージェントは `"unverified"`）を区別します。ファイルが存在するだけでは読込済みにしません。必須スキル不足（または `--strict-skills-read` で未報告）の場合は書き込み前に `SKILL_REQUIRED` と終了コード 1 で止まります。任意スキル不足は `warnings` に留まります。
 
+エージェントには、実行する環境で `skill print` と `skill show <name>` を呼び、**返った本文を作業指示として読ませます**。直接読み込めない場合は `node sigma.cjs skill export ./skills --all` を同じ版で実行し、エージェントが読むスキルとして配置するか、対象の `SKILL.md` を渡します。配置先や自動読込はエージェントごとに異なります。塾独自のスキルを発見させる場合は `preflight --skill-dir ./skills` を使い、別途本文を読ませます。
+
+```sh
+# 初回の診断（読込報告のない状態では SKILL_REQUIRED、終了コード 1）
+node sigma.cjs preflight --task-profile juku-math --offline --strict-skills-read --json --non-interactive
+```
+
+`checks.skills.items[]` で `required:true` の各 `readCommand` を確認し、例えば `node sigma.cjs skill show sigma-hs-math-answers` で本文を読みます。必須の本文をすべて読んだ後だけ、実際に読んだ名前を申告します。次は v0.555.0 の `juku-math` で必須の7件を読んだ例です。
+
+```sh
+skills_read='sigma,sigma-hs-math-answers,sigma-problem-authoring,sigma-table-editing,sigma-graph-editing,sigma-page-layout,sigma-svg-figure'
+node sigma.cjs preflight --task-profile juku-math --offline --strict-skills-read --skills-read "$skills_read" --json --non-interactive
+# 実際の共有編集中は --offline を外し、対象教材の ID を渡して確認する。
+node sigma.cjs preflight --task-profile juku-math --document "$file_id" --strict-skills-read --skills-read "$skills_read" --json --non-interactive
+```
+
+`--offline` の成功は共有権限の確認ではありません（`checks.auth.checked:false`）。`preflight` は実行側が書き込み前に行い、`ok:false` なら先に解消します。スキルを読んだフラグを渡すだけで内容を理解したことにはならず、`call` が毎回ディスク上のスキルを読んだり確認ダイアログを出したりするわけでもありません。
+
 書き込みはトークンと教材の組み合わせごとに UTC の各分30件までです。まとめられる変更は1回の編集ツール呼び出しにまとめてください。上限に達すると `AGENT_APPROVAL_LIMIT` と再試行できる時刻 `error.details.retryAt`（UTC）が返ります。CLI は次の UTC の分の開始時刻と `Retry-After` の指定のうち遅い方まで、同じ状態ディレクトリからの承認送信を見合わせます。時刻を過ぎた後に同じ引数で実行すると、保存済みの操作 ID で処理を再開します。
 
 元に戻す場合は、利用者がアプリの「過去の版」を開きます。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、サーバーが保護版として残し、一覧でも保護版と分かるように表示されます（表示はアプリのトークン管理 #554 に含まれます）。エージェントが続けて編集した場合は同じ保護版が残ります。
 
-すでに送った操作の応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作をサーバーの最新状態と照合し、反映済みなら再送せず重複した編集を作りません。照合しても反映有無を確定できないときや競合したときは自動でも明示的にも再送しません。状態と手順は `operations [id]`（MCP では `list_edit_operations`・`get_edit_operation`）で確認でき、リクエスト本文は返しません。未反映と確定した操作だけ、書き込み権限・元の教材の範囲・同じ epoch と revision を確かめて `resume <id> --yes`（MCP では `resume_edit_operation` に `confirmNotApplied: true`）で明示的に再開できます。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です（`pdf`・`preview` を SIGHUP・SIGINT・SIGTERM で書き出しを中断したときはそれぞれ 129・130・143）。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
+### 共有教材の編集が重なったとき
 
-`preflight --offline --json` でも `checks.storage` を確認でき、サーバーへ接続せずに状態ディレクトリ（既定は `$XDG_STATE_HOME/sigma`、未設定時は `~/.local/state/sigma`。`--state-dir <dir>` で指定）の空き容量とカテゴリ別使用量を返します。`level` は `freeBytes` が `minFreeBytes`（64MiB）未満で `critical`、`warningFreeBytes`（512MiB）未満で `warning`、取得できなければ `unknown` です。`cleanupCandidates` は `cache` の既知の再生成可能ファイルだけの手動整理候補（`cleanupCandidate: true`）で、`originals`・`recovery`・`proposals`・`histories`・`data`・`unknown` などその他のカテゴリは `protected: true` として `protectedBytes` に含まれます。`preflight` は自動削除を行いません。書き込みが `ENOSPC`・`EDQUOT` で失敗すると `STORAGE_FULL` を返し、`error.details.errno`・`phase`・`remoteOutcome` で状態を示します。`remoteOutcome` が `not-attempted` / `not-applied` なら不要なキャッシュを整理するか空き容量を確保して再実行し、`unknown` なら再実行せず `operations [id]` で共有側の状態を確認して、未反映と確定したときだけ `resume <id> --yes` で再開してください（`applied` は共有側が保存済みなので、空き容量を確保してから共有側を確認します）。
+共有教材の `call` と同じ MCP 編集ツールでは、読み取った版と、承認直前の版、今回の変更を比較します。たとえば同じ囲みでも、相手が本文や右余白、こちらが左余白を直した場合は両方を残します。相手がすでに同じ値にしていて差分が残らないときは、新たに保存せず `data.operationId: null` と `data.changedIds: []` を返します。
+
+同じ左余白に別々の値を指定した場合は、`EDIT_FIELD_CONFLICT`（終了コード 1）で止まります。**同じ呼び出しで右余白も直す予定だった場合、右余白だけを先に反映することもありません。** `error.details.conflicts` には例として `[{"targetId":"box","field":"frame.paddingPx.left"}]` が入ります。本文や入力値は返さず、表示対象外の項目名は `other`、表示できない ID は省略します。
+
+この操作は `resume` できません。`node sigma.cjs read <fileId> --full` で最新の内容を読み、どちらの値を使うか利用者に確認してください。古い入力の `expectedRevision` だけを変えず、最新の内容をもとに必要な変更だけを作り直し、`--dry-run` で確かめてください。最初から古い版を指定した場合の `REVISION_MISMATCH` と、別経路の `batch` の版チェックは変わりません。
+
+応答を受け取れなかったときは、同じ引数で再実行すると保存済みの操作をサーバーの最新状態と照合します。変更後の内容と一致すれば再送しません。ただし別の編集者が同じ値にした可能性があるため、**内容の一致とサーバーからの受領確認を区別**します。`data.receiptVerified: false` は照合時点での内容の一致だけを表します。`data.operationId`（`data.attemptedOperationId`）は送信を試みた ID で、受領の証拠ではありません。`data.changedIds` は空です。`operations <data.statusOperationId>` では、再送しない終端状態（`phase: applied`）と `receiptVerified: false` を確認できます。
+
+照合しても反映有無を確定できないときや競合したときは自動でも明示的にも再送しません。状態と手順は `operations [id]`（MCP では `list_edit_operations`・`get_edit_operation`）で確認でき、リクエスト本文は返しません。未反映と確定した操作だけ、書き込み権限・元の教材の範囲・同じ epoch と revision を確かめて `resume <id> --yes`（MCP では `resume_edit_operation` に `confirmNotApplied: true`）で明示的に再開できます。そのための状態は `$XDG_STATE_HOME/sigma`（未設定なら `~/.local/state/sigma`）にサーバーとトークンごとに分けて保持します。`--profile <directory>` でその親ディレクトリを指定できます。通常の出力は JSON で、失敗時は終了コード 1 です（`pdf`・`preview` を SIGHUP・SIGINT・SIGTERM で書き出しを中断したときはそれぞれ 129・130・143）。共同編集サーバーが要求を断ったときは、どの要求（認証の確認、一覧、読み取り、画像、承認）でも、サーバーの理由をそのまま `error.code` に入れ、HTTP の状態を `error.details.status` に添えます。`error.message` と `error.nextAction` は、理由ごとの意味と次にすることです（`apps/desktop/cli/server-failure.ts` の表。同じ理由でも、読み取り・画像・承認のどれを断ったかで意味が変わるものは分けています）。`error.retryable` が true なら、エージェントが待つか読み直すか編集を作り直せば通ります。false なら、利用者かサーバーの側で何かが変わるまで通りません。たとえば承認の時点でトークンが失効していれば `AGENT_TOKEN_INVALID`、書き込みが許されていなければ `AGENT_TOKEN_FORBIDDEN` で、トークンや権限を確かめるよう案内します。共有したアプリが最初の内容をまだ送っていない教材を読めば `NOT_INITIALIZED` で、そのアプリでの同期を待つよう案内します。この CLI の知らない理由のときだけ、HTTP の状態から案内を決めます。`mcp` はプロトコル、`skill print` は Markdown を出力します。
+
+対応する版では `preflight --offline --json` の `checks.storage` から確認できます（v0.555.0 の配布版には未収録）。サーバーへ接続せずに状態ディレクトリ（既定は `$XDG_STATE_HOME/sigma`、未設定時は `~/.local/state/sigma`。`--state-dir <dir>` で指定）の空き容量とカテゴリ別使用量を返します。`level` は `freeBytes` が `minFreeBytes`（64MiB）未満で `critical`、`warningFreeBytes`（512MiB）未満で `warning`、取得できなければ `unknown` です。`cleanupCandidates` は `cache` の既知の再生成可能ファイルだけの手動整理候補（`cleanupCandidate: true`）で、`originals`・`recovery`・`proposals`・`histories`・`data`・`unknown` などその他のカテゴリは `protected: true` として `protectedBytes` に含まれます。`preflight` は自動削除を行いません。書き込みが `ENOSPC`・`EDQUOT` で失敗すると `STORAGE_FULL` を返し、`error.details.errno`・`phase`・`remoteOutcome` で状態を示します。`remoteOutcome` が `not-attempted` / `not-applied` なら不要なキャッシュを整理するか空き容量を確保して再実行し、`unknown` なら再実行せず `operations [id]` で共有側の状態を確認して、未反映と確定したときだけ `resume <id> --yes` で再開してください（`applied` は共有側が保存済みなので、空き容量を確保してから共有側を確認します）。
+
+## 一括出力で既存の PDF を保護する
+
+生徒版と講師版を別のファイルに出し、結果を1行ずつ出力表に残す例です。終了コードが 0 でないときは配布を止めてください。
+
+```sh
+for profile in student teacher; do
+  node sigma.cjs local pdf lesson.sigma "$profile.pdf" --output-profile "$profile" --no-clobber >> exports.jsonl || exit 1
+done
+```
+
+`--no-clobber` は既存のパス（リンクを含む）を `ALREADY_EXISTS` で拒否します。検査後に別の処理が同じ名前で保存した場合も上書きしません。完成した PDF のハードリンクで確定するため、対応しない保存先では別の場所を指定してください。省略時または `--overwrite` では従来どおり置き換えます。両方の指定はできません。`pdf`、`preview --pdf`、`call export_pdf`（それぞれ `local` を含む）で使えます。PNG フォルダの保護は変わりません。
+
+各行の `data.pdf`、`data.file.revision`、`data.outputProfile`、`data.sha256`（完成した PDF の SHA-256、16進小文字）を照合してください。共有教材の `pdf` では保存先と版が `data.file`・`data.revision`、下書きの `preview` では `pdf`・`baseRevision`・`currentRevision`・`outputProfile`・`sha256` です。生徒版と講師版の版が違う場合は、同じ版から別名で出し直します。
 
 ## PDF に書き出す
 
 ```sh
-node sigma.cjs pdf <fileId> ./教材.pdf
+node sigma.cjs pdf "$file_id" ./review.pdf  # 共有。確認用に未使用のファイル名を使う
+node sigma.cjs local pdf lesson.sigma ./local-review.pdf  # 手元の .sigma の場合
 ```
+
+**共有教材の版を確認する。** 前回の PDF 以降に別アカウントの変更がある場合、確認なしでは出力しません。初回は共有開始から判定します。相手の編集の後に自分で編集しても、相手の変更が確認済みにはなりません。復元後の初回や、誰の変更か判定できない版も確認が必要です。教師用・生徒用・解答用、共有下書きの `preview --pdf`（確認対象は下書きの適用先の共有版）、`call export_pdf`、共有 MCP が対象です。手元の `local`、PNG だけの下書きプレビュー、デスクトップアプリの操作は変わりません。
+
+1. `PDF_REVISION_CONFIRMATION_REQUIRED`（未確認）または `PDF_REVISION_CHANGED`（確認した版が古い、または作成中に更新）で止まったら、自動再試行しないでください。`error.details` の `reason`、`fileId`、`currentRevision`、記録があれば `previousRevision` を見ます。revision は連番ではありません。
+2. `node sigma.cjs read <fileId> --full` で内容を読み、`data.file.revision` が `currentRevision` に一致する版を利用者に確認します。違う場合はその確認値を使わず、最新版を確認し直します。
+3. 了承されたときだけ `node sigma.cjs pdf <fileId> ./教材.pdf --confirm-revision <confirmation>` の最後の値に、対応する `error.details.confirmation` をそのまま指定します。`export_pdf` は入力 `confirmRevision` です。数字だけ、`latest`、`--yes`、下書きの `--allow-stale` は確認になりません。画面や入力待ちのない実行でも同じです。
+
+最初に読んだ版を描画し、PDF の置き換え直前にサーバーから取り直します。版や変更履歴が変わった場合は書き出しを取り消し、元の PDF は維持します。最後の照合後に届いた変更は次回の対象です（共同編集をロックしません）。成功したときだけ、接続先・アカウント・トークン・教材別に版の確認記録を状態ディレクトリへ保存します。誰の編集かは端末・トークンではなく、認証されたアカウントで判定します。ただし同じアカウントでも、トークンや `--profile` を切り替えると以前の他者変更に再確認を求めることがあります。記録には教材本文やトークンを含めません。`revisionCheckpointSaved: false` なら PDF は保存済みですが次回に再確認が必要な場合があります。
+
+共同編集サーバーは、エージェントの `GET /documents/{id}/snapshot` で対象版と一緒に `pdfRevision: { actorId, lastOtherSeq }` を返せます。`actorId` は現在のアカウント。`lastOtherSeq` は同じ epoch でそのアカウント以外の最後の確定操作番号（他者による初期作成や復元等は 0）。他者の変更がないと証明できる場合だけ `null`。履歴が不完全な場合は `pdfRevision` を省略します。CLI はこの情報を返さない従来のサーバーでも、直前に確認済みの同一版を除き、版ごとに確認を求めます。教材の所有者・最後の編集者・時刻からは推定しません。
 
 デスクトップ版の「PDFを書き出し」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で印刷します。確定済みのページをまとめて印刷し（長い教材は最大4枚の隠しページで並列）、ページ数と用紙サイズを検証してから結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
 
-成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。教材のとおりに出ていない図があるときは、そのページ・図（同じページに複数あれば「3D図2（右上）」のように番号と場所）・理由を `data.warnings` に1件ずつ文章で入れます。表示できる書体が無く、□のまま残った文字は `data.missingGlyphs` に、同梱の書体で補った書体は `data.fontFallbacks` に入れます（どちらも後述）。`preview` ではそれぞれ `warnings`・`missingGlyphs`・`fontFallbacks` です。どれも、無ければ項目ごと省きます。PDF は作られますが、紙面には何も書かれないので、渡す前に確かめてください。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます。PDF は出力先の隣にその実行だけの一時フォルダ（`.sigma-pending-` で始まる隠しフォルダ）を作って短い名前で書き、できてから名前を変えるので、途中で失敗しても元のファイルは壊れず、同じ名前のほかのファイルにも触れません。出力先がリンクのときは、リンクそのものを PDF に置き換え、リンク先には触れません。教材は変更しません。
+### 共有教材の確認済みの版を渡す
+
+v0.555.0 の配布版の `pdf` には、他のアカウントの変更を検出して事前確認を求める機能や、確認した版に固定するオプションはありません（[#829](https://github.com/Atsu-Taiyo/SIGMA-Studio/pull/829) は未公開の提案）。共同編集で変わった可能性があるときは、アプリの「過去の版」や `read --full` で前に確認した版との違いを見て、利用者に確認します。現在の版を読むだけでは、変更者は分かりません。
+
+確認後は、承認済みの PDF と別のファイル名へ `pdf "$file_id" review.pdf` で書き出します。出力 JSON の `data.revision` が、確認した `read --full` の `data.file.revision` と同じで、紙面の内容も意図した版のときだけ渡します。異なる版を出したときは元の成果物を置き換えず、読み直して差分を確認します。
+
+| コマンド | PDF の保存先 | 書き出した版 |
+| --- | --- | --- |
+| 共有の `pdf` | `data.file` | `data.revision` |
+| 手元の `local pdf` | `data.pdf` | `data.file.revision` |
+
+どちらも `data.pageCount`・`data.bytes` と実ファイルを照合し、全ページを確認します。エージェントから渡すのはパスや成功 JSON だけではなく、その版の PDF ファイルです。
+
+共有の `pdf` が成功すると、書き出したファイルの絶対パス（`data.file`）、ページ数（`data.pageCount`）、用紙の幅と高さ（`data.pageWidthMm`・`data.pageHeightMm`）、バイト数（`data.bytes`）、読んだ教材の revision（`data.revision`）を返します。教材のとおりに出ていない図があるときは、そのページ・図（同じページに複数あれば「3D図2（右上）」のように番号と場所）・理由を `data.warnings` に1件ずつ文章で入れます。表示できる書体が無く、□のまま残った文字は `data.missingGlyphs` に、同梱の書体で補った書体は `data.fontFallbacks` に入れます（どちらも後述）。`preview` ではそれぞれ `warnings`・`missingGlyphs`・`fontFallbacks` です。どれも、無ければ項目ごと省きます。PDF は作られますが、紙面には何も書かれないので、渡す前に確かめてください。出力先は `.pdf` で終わるファイル名で、フォルダは先に作っておきます。同名のファイルは置き換えます。PDF は出力先の隣にその実行だけの一時フォルダ（`.sigma-pending-` で始まる隠しフォルダ）を作って短い名前で書き、できてから名前を変えるので、途中で失敗しても元のファイルは壊れず、同じ名前のほかのファイルにも触れません。出力先がリンクのときは、リンクそのものを PDF に置き換え、リンク先には触れません。教材は変更しません。
+
+既定の講師版（`teacher`）には解説（`solution`）が載りますが、短答（`answerText` / `answerTex`）は自動では載りません。PDF・ページ PNG では `omittedShortAnswers.count` が載らなかった短答の件数、`omittedShortAnswers.problemIds` が対象の問題 ID です。解説もある問題の短答を含め、1問につき1件と数えます。短答の値そのものは返しません。`local pdf`・`local preview`・共有教材の `pdf` は `data` 配下、下書きの `preview` は直下で、`outputProfile` と一緒に確認できます。採点用には同じ版を `--output-profile answerBook` でも書き出してください。`student`・`answerBook`・フロー表示にはこの診断は付きません。
 
 ### 書き出しの途中で止まったとき
 
@@ -370,9 +720,11 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 [{ "character": "\uF0B7", "codePoint": "U+F0B7", "page": 2, "id": "p_14", "count": 3 }]
 ```
 
-1件は、あるページのある対象（`id`）にある1種類の文字で、`count` はそこに出てくる個数です。渡す前に、その文字を別の文字か画像に替えてください。書体を指定していない文字は M PLUS 1p・Noto Sans Symbols・STIX Two Math で描くので、この3つに無い漢字は、日本語フォントの無い環境ではここに入ります。組み直しで表示できた文字は、指定の書体と補った書体の組ごとに `data.fontFallbacks`（`font` と `fallback`、最初に出てくる `page` と `id`）へ返します。どちらも、あるだけなら終了コードは 0 で、PDF を書き出します。数式の中で指定した書体は補わず、`missingGlyphs` だけを返します。四角の記号「□」は、指定の書体が描けるなら補わず、欠けた文字にも数えません。画像内の文字や絵文字の組み合わせは調べないので、目で確認してください。
+1件は、あるページのある対象（`id`）にある1種類の文字で、`count` はそこに出てくる個数です。渡す前に、その文字を別の文字か画像に替えてください。書体を指定していない文字は M PLUS 1p・Noto Sans Symbols・STIX Two Math で描くので、この3つに無い漢字は、日本語フォントの無い環境ではここに入ります。組み直しで表示できた文字は、指定の書体と補った書体の組ごとに `data.fontFallbacks`（`font` と `fallback`、最初に出てくる `page` と `id`）へ返します。どちらも、あるだけなら終了コードは 0 で、PDF を書き出します。数式の中で指定した書体は補いません。ただし、数式の否定記号の欠落は等号などの意味が逆になるため、`local check --paper` では `missingGlyphs` に残し、PDF・ページ PNG の出力時はエラーで止めます。四角の記号「□」は、指定の書体が描けるなら補わず、欠けた文字にも数えません。画像内の文字や絵文字の組み合わせは調べないので、目で確認してください。
 
 **フォント**はアプリと同じ書体を同梱しています（M PLUS 1p・Noto Serif JP・Noto Sans Symbols・STIX Two Math は SIL OFL 1.1、KaTeX と MathLive の数式フォントは MIT。WOFF2 でおよそ 9MB）。VM に日本語フォントを入れる必要はありません。Linux の Chromium は画面倍率 1 で字送りを整数ピクセルに丸めるため、文字の位置がアプリの画面から1ピクセル未満ずれます（見本の教材では行とページは同じで、96dpi で文字の位置のずれは最大 0.69px。アプリの PDF と同じ比較・同じ上限で CI の `cli-pdf` が確かめています）。`sigma.cjs` を配布するときは、リポジトリの `THIRD_PARTY_NOTICES.md` を一緒に置いてください。
+
+`local preview --flow-width` の PNG でも、本文に指定した M PLUS 1p・Noto Serif JP と補助記号の書体を同梱ファイルから読みます。指定のない本文は M PLUS 1p です。公開サイトの閲覧環境や独自の CSS は再現しません。同梱外の書体や字形の欠落は、紙面用の `local check --paper` と PDF でも確認してください。
 
 **通信**: 教材と画像は CLI が共同編集サーバーから読み、Chromium に渡します。共有したときの画像は保存時のハッシュを確かめ、合わなければ `INVALID_ASSET_RESPONSE` で止まります（共有を始めたあとにアプリで足した画像は、アプリと同じくサーバーが返したものを使います）。Chromium は名前解決を止めて起動し、同梱した表示部品以外への要求はすべて断るので、描画中に外部と通信しません。一時的なプロファイルは終了時に消します。
 
@@ -383,6 +735,7 @@ Chrome for Testing のヘッドレスシェル（展開後およそ 200MB）を�
 | `CHROMIUM_NOT_FOUND` | Chromium が見つからない。`error.nextAction` のコマンドで入れるか、`SIGMA_CHROMIUM` を指定する |
 | `CHROMIUM_LAUNCH_FAILED` | Chromium を起動できない。OS のライブラリが足りないことが多い（`setup-chromium --with-deps` で OS のライブラリを入れて確かめ直す） |
 | `PDF_LAYOUT_FAILED` | 紙面の準備が期限内に終わらない、ページの読み込み中に Chromium が終了した、または途中でページ割りが変わった。1回だけ再試行する |
+| `PDF_MATH_NEGATION_MISSING` | 数式の否定記号を描けない。対象のページ・ID・文字コードを確認し、数式の書体を標準に戻してから再確認する |
 | `PDF_IMAGE_UNAVAILABLE` | 教材の画像を読めない。画像を欠いた PDF は作らない |
 | `INVALID_ASSET_RESPONSE` | サーバーが返した画像が、教材が名指しした中身（ハッシュ）と違う。PDF は作らない |
 | `PDF_ASSETS_MISSING` | この `sigma.cjs` に表示部品が含まれていない、または壊れている |
@@ -397,10 +750,23 @@ NEXT_PUBLIC_TARGET=desktop pnpm exec next build
 pnpm run sigma:build --require-pdf
 ```
 
+## アカウントを削除する
+
+`account delete` は、アプリのアカウントメニューにある「アカウントを削除」と同じ操作です。共有サーバーはエージェント用トークンでの削除を断るので、実行するたびにブラウザで Google にサインインします。このサインインは保存せず、終わったら破棄します。ブラウザが開かないときは、標準エラーに出る URL を同じコンピューターのブラウザで開いてください。
+
+`--yes` を付けずに実行すると、削除されるもの、残るもの、ほかの人がメンバーの共有教材の一覧、支払い中の購読を `data` に返すだけで、何も削除しません。内容を利用者に見せて同意を得てから、`--yes` を付けて実行します。ほかの人がメンバーの共有教材があるときは `--delete-shared-materials`、支払い中の購読があるときは `--cancel-subscription` も必要です。足りないときは `OWNED_SHARED_MATERIALS` か `SUBSCRIPTION_ACTIVE` で止まり、何も削除しません。購読はすぐに解約し、残りの期間は返金しません。この端末の中だけにある教材と、`sigma` の状態ディレクトリは消えません。
+
+```sh
+node sigma.cjs account delete
+node sigma.cjs account delete --yes --delete-shared-materials --cancel-subscription
+```
+
+接続先がまだ削除に対応していないときは `ACCOUNT_DELETION_UNAVAILABLE` を返し、何も削除しません。`ACCOUNT_DELETION_INTERRUPTED` は途中で止まった可能性があることを表します。同じコマンドをもう一度実行すると、続きから最後まで削除します。どちらも解決しないときは、プライバシーポリシーの窓口（X の @chocoschools）へ連絡してください。
+
 ## ボットで使う
 
 - **Grok Bot** はクラウドの computer に `sigma.cjs` を配置し、`node --version` と `node sigma.cjs status` を実行します。Grok Bot のクラウド computer とコマンドラインの資格情報はアカウント内の Bot 間で共有されるため、トークンをその computer 上の Bot が利用できる前提でスコープを設定します。 [Grok Bot のクラウド computer](https://docs.grok.com/grok-bot/computer-and-apps)
-- **OpenAI dots** のクラウド computer で任意の CLI を常用できるかは未確認です。クラウドの Codex タスクを使える環境では、そのタスク内で Node.js の版、成果物へのアクセス、共同編集サーバーへの HTTPS 接続を `node sigma.cjs status` で確認します。 [dot の computers](https://learn.chatgpt.com/docs/dots/computers-and-apps) ・ [Codex Cloud](https://learn.chatgpt.com/docs/cloud)
+- **OpenAI dots / Codex** などで実行環境を使える場合は、その環境に検証済みの `sigma.cjs` を置き、Node.js と CLI の版、`doctor` と同梱スキルで作業前に確認します。v0.555.0 は Linux x64 でローカル教材の作成・読込・PDF 出力を確認しました。次回も同じ作業フォルダ、CLI、Chromium や secret を使えるとは仮定せず、毎回確認します。共有接続は `check-server`、トークンで使える範囲は `status` で別々に確認します。 [dot の computers](https://learn.chatgpt.com/docs/dots/computers-and-apps) ・ [Codex Cloud](https://learn.chatgpt.com/docs/cloud)
 - **Claude Duet** の VM での任意コマンド実行と HTTPS の外部接続は未確認です。VM 上でファイルを配置でき、端末を使える場合は `node --version` と `node sigma.cjs status` を順に実行します。
 
 ### Meta Muse
@@ -413,12 +779,14 @@ Muse の実 VM での Node.js の標準搭載、カスタムコネクタへの�
 
 ## 配布方法
 
-配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
+配布する `sigma.cjs` は、Release が済んだコミットから作ります。接続先だけを渡し、サーバーの revision は渡しません（渡しても使いません）。`account delete` のサインインに使う認証サーバーの接続先と公開用の key も渡します（アプリと同じ値で、秘密の key ではありません）。`SIGMA_STUDIO_REQUIRE_COLLABORATION_CONFIG=true` を付けると、アプリの Release と同じく、この3つが無い・公開の HTTPS オリジンでない・公開用の key でないときに作らずに止まります。作ったら、配る前に今の本番との互換を確かめます。読むのは公開の `/health` と `/contract` だけで、トークンは使いません。
 
 ```sh
 cd apps/desktop
 NEXT_PUBLIC_TARGET=desktop pnpm exec next build
-SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" node scripts/build-sigma-cli.mjs --require-pdf
+SIGMA_STUDIO_REQUIRE_COLLABORATION_CONFIG=true SIGMA_COLLABORATION_URL="<本番の共有サーバーの HTTPS オリジン>" \
+  SIGMA_SUPABASE_URL="<本番の認証サーバーの HTTPS オリジン>" SIGMA_SUPABASE_ANON_KEY="<公開用の publishable key>" \
+  node scripts/build-sigma-cli.mjs --require-pdf
 # 手元の環境変数に頼らず、作ったファイルだけで確かめる
 env -u SIGMA_COLLABORATION_URL -u SIGMA_COLLABORATION_REVISION node dist-cli/sigma.cjs check-server
 ```

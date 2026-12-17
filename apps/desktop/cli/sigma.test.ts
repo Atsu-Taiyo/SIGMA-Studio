@@ -17,6 +17,7 @@ import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
 import { AiEditSessionDraftSchema, createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
+import { createBoxBlock } from "@/lib/box-blocks";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import {
@@ -68,6 +69,9 @@ let approvals: SharedApproval[];
 let storedAssets: Map<string, Buffer>;
 let status: typeof auth;
 let refusedOnce: boolean;
+let editBeforeApproval: (() => void) | undefined;
+let onSnapshot: (() => void) | undefined;
+let peerInsteadOfCommit: (() => void) | undefined;
 let loseReceipt: boolean;
 let failSnapshotsAfterLostReceipt: boolean;
 let snapshotsUnavailable: boolean;
@@ -86,6 +90,7 @@ let replyHealth: (response: ServerResponse) => void;
 let applySeq: number;
 let receipt: { operationId: string; update: string; seq: number } | undefined;
 let role: "editor" | "viewer";
+let pdfRevision: unknown;
 
 async function readBody(request: IncomingMessage): Promise<Buffer> {
   const buffers = [];
@@ -114,8 +119,9 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (request.url === "/agent/whoami") return refused("whoami") || json(response, status);
   if (request.url === "/catalog/delta") return refused("catalog") || json(response, catalog);
   if (request.url === `/documents/${fileId}/snapshot`) {
+    onSnapshot?.();
     if (snapshotsUnavailable) return json(response, { error: "UNAVAILABLE" }, 503);
-    return refused("snapshot") || json(response, { state: toBase64(document.snapshot()), role, epoch: 1, protocol: 1 });
+    return refused("snapshot") || json(response, { state: toBase64(document.snapshot()), role, epoch: document.identity().epoch, protocol: 1, pdfRevision });
   }
   if (request.url?.startsWith(`/documents/${fileId}/assets/`)) {
     if (refused(request.method === "PUT" ? "asset-put" : "asset-get")) return;
@@ -143,6 +149,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (approvalLimit.retryAfter) response.setHeader("Retry-After", approvalLimit.retryAfter);
     return json(response, { error: "AGENT_APPROVAL_LIMIT" }, 429);
   }
+  editBeforeApproval?.();
+  editBeforeApproval = undefined;
   if (refusedOnce) {
     refusedOnce = false;
     const before = document.project();
@@ -156,6 +164,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     await assertReadPreconditions(before, approval.preconditions);
   } catch (error) {
     return json(response, { error: (error as Error).message }, 409);
+  }
+  if (peerInsteadOfCommit) {
+    peerInsteadOfCommit();
+    peerInsteadOfCommit = undefined;
+    response.destroy();
+    return;
   }
   let next = parseSigmaDocument(before);
   for (const draft of approval.drafts ?? (approval.draft ? [approval.draft] : [])) {
@@ -175,7 +189,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
 beforeEach(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), "sigma-shared-cli-"));
   status = { ...auth };
+  pdfRevision = { actorId: status.userId, lastOtherSeq: null };
   role = "editor";
+  editBeforeApproval = undefined;
+  onSnapshot = undefined;
+  peerInsteadOfCommit = undefined;
   refusedOnce = false;
   loseReceipt = false;
   failSnapshotsAfterLostReceipt = false;
@@ -245,6 +263,32 @@ it("reports the token scope, lists shared library nodes and projects snapshots t
   expect(await sigma("tools", "delete_local_document")).toMatchObject({ output: { ok: false, error: { code: "NOT_FOUND" } } });
 });
 
+it("includes running text in the guarded page layout draft, approval and shared re-read", async () => {
+  const expectedRevision = await readRevision();
+  const patch = { header: { enabled: true, text: "講座　{title}", showOnFirstPage: false }, footer: { enabled: true, text: "{page}/{total}" }, pageNumberStart: 0 };
+  const args = ["call", "update_page_layout", "--input", JSON.stringify({ fileId, expectedRevision, ...patch })];
+  expect(await sigma(...args, "--dry-run")).toMatchObject({
+    output: { ok: true, data: { draft: { mutationOperations: [{ operation: "updatePageLayout", patch }] } } },
+  });
+  expect(approvals).toHaveLength(0);
+  expect(await readRevision()).toBe(expectedRevision);
+  expect(await sigma(...args)).toMatchObject({ output: { ok: true, data: { operationId: expect.any(String) } } });
+  expect(approvals[0].preconditions).toContainEqual({ id: "$pageLayout", hash: expect.any(String) });
+  expect(await sigma("read", fileId, "--full")).toMatchObject({
+    output: { data: { document: { pageLayout: {
+      pageNumberStart: 0,
+      header: { showOnFirstPage: false, blocks: [{ children: [{ text: "講座　{title}" }] }] },
+      footer: { blocks: [{ children: [{ text: "{page}/{total}" }] }] },
+    } } } },
+  });
+  // 同じ入力の再送には元の受領記録が返る。古い版で別の柱を保存しようとした場合だけを検査する。
+  const stale = JSON.stringify({ fileId, expectedRevision, header: { text: "誤上書き" } });
+  expect(await sigma("call", "update_page_layout", "--input", stale)).toMatchObject({
+    output: { ok: false, error: { code: "REVISION_MISMATCH" } },
+  });
+  expect(approvals).toHaveLength(1);
+});
+
 it("previews a draft then applies it through the approval path after a competing edit", async () => {
   const before = await readRevision();
   const inputFile = path.join(directory, "edit.json");
@@ -268,6 +312,166 @@ it("previews a draft then applies it through the approval path after a competing
     output: { ok: false, error: { code: "REVISION_MISMATCH" } },
   });
   expect(approvals).toHaveLength(2);
+});
+
+describe("shared field merge", () => {
+  const box = (left = 78, right = 78, text = "テスト用の本文") => {
+    const block = createBoxBlock("fancybox", "", { id: "box", bodyId: "body", bodyText: text });
+    return { ...block, frame: { ...block.frame, paddingPx: { top: 0, bottom: 0, left, right } } };
+  };
+  const replace = (block: ReturnType<typeof createBoxBlock>) => {
+    const before = document.project();
+    document.change(before, JSON.parse(JSON.stringify({ ...before, content: [block] })) as ObjectValue);
+  };
+  const write = async (block: ReturnType<typeof createBoxBlock>) => {
+    const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "replace_structure", blockId: block.id, block } });
+    return () => sigma("call", "edit_text", "--input", input);
+  };
+
+  beforeEach(() => replace(box()));
+
+  it.each([
+    ["left", box(0), box(11), "frame.paddingPx.left"],
+    ["right", box(78, 0), box(78, 11), "frame.paddingPx.right"],
+    ["part of a write", box(0, 7), box(11), "frame.paddingPx.left"],
+  ] as const)("requires a fresh choice for %s, without committing a subset", async (_, requested, peer, field) => {
+    const submit = await write(requested);
+    editBeforeApproval = () => replace(peer);
+    const failure = { exitCode: 1, output: { ok: false, error: {
+      code: "EDIT_FIELD_CONFLICT", retryable: false,
+      message: expect.stringContaining(field), nextAction: expect.stringContaining("read <fileId> --full"),
+      details: { phase: "unapplied", conflicts: [{ targetId: "box", field }] },
+    } } };
+    const result = await submit();
+    expect(result).toMatchObject(failure);
+    expect(JSON.stringify(result)).not.toContain("テスト用の本文");
+    expect(await submit()).toMatchObject(failure);
+    const operationId = (result!.output as { error: { details: { operationId: string } } }).error.details.operationId;
+    const status = await sigma("operations", operationId);
+    expect(status).toMatchObject({ output: { data: { operation: {
+      phase: "unapplied", reconciliation: "concurrent", resumable: false, errorCode: "EDIT_FIELD_CONFLICT",
+    } } } });
+    expect(JSON.stringify(status)).not.toContain("テスト用の本文");
+    expect(await sigma("resume", operationId, "--yes")).toMatchObject({ exitCode: 1, output: { ok: false } });
+    expect(approvals).toHaveLength(1);
+    expect(applySeq).toBe(0);
+    expect(document.project().content).toMatchObject([peer]);
+
+    // A new request based on the version the user reviewed can still apply the chosen values.
+    expect(await (await write(requested))()).toMatchObject({ output: { ok: true } });
+    expect(document.project().content).toMatchObject([requested]);
+    expect(applySeq).toBe(1);
+  });
+
+  it("stops before the first approval when both fields have competing values on refresh", async () => {
+    const submit = await write(box(0, 7));
+    let snapshots = 0;
+    onSnapshot = () => { if (++snapshots === 2) replace(box(11, 13)); };
+    expect(await submit()).toMatchObject({ exitCode: 1, output: { error: {
+      code: "EDIT_FIELD_CONFLICT",
+      details: { conflicts: expect.arrayContaining([
+        { targetId: "box", field: "frame.paddingPx.left" },
+        { targetId: "box", field: "frame.paddingPx.right" },
+      ]) },
+    } } });
+    expect(approvals).toHaveLength(0);
+    expect(document.project().content).toMatchObject([box(11, 13)]);
+  });
+
+  it.each([true, false])("does not silently conflate a reset to defaults with zero (reset by peer: %s)", async (peerResets) => {
+    const block = box();
+    const reset = { ...block, frame: { ...block.frame, paddingPx: undefined } };
+    const submit = await write(peerResets ? box(0) : reset);
+    editBeforeApproval = () => replace(peerResets ? reset : box(0));
+    expect(await submit()).toMatchObject({ exitCode: 1, output: { error: {
+      code: "EDIT_FIELD_CONFLICT", details: { conflicts: [{ targetId: "box", field: "frame.paddingPx" }] },
+    } } });
+    expect(approvals).toHaveLength(1);
+    expect(applySeq).toBe(0);
+  });
+
+  it("does not send another approval or invent a receipt when the peer already set zero", async () => {
+    const submit = await write(box(0));
+    editBeforeApproval = () => replace(box(0));
+    for (let i = 0; i < 2; ++i) {
+      expect(await submit()).toMatchObject({ output: { ok: true, data: { operationId: null, changedIds: [] } } });
+    }
+    expect(approvals).toHaveLength(1);
+    expect(applySeq).toBe(0);
+    expect(document.project().content).toMatchObject([box(0)]);
+    expect(await sigma("operations")).toMatchObject({ output: { data: { operations: [{
+      phase: "applied", noChange: true, changedIds: [], resumable: false,
+    }] } } });
+  });
+
+  it("does not attribute a matching peer write to an unacknowledged rebased request", async () => {
+    const submit = await write(box(0));
+    editBeforeApproval = () => replace(box(78, 13));
+    // No receipt exists: the sender lost the connection *before* the second
+    // request was committed and another writer independently chose the same value.
+    peerInsteadOfCommit = () => replace(box(0, 13));
+    const result = await submit();
+    expect(approvals).toHaveLength(2);
+    const match = { output: { ok: true, message: expect.stringContaining("受理したかは未確認"), data: {
+      receiptVerified: false, operationId: approvals[1].operationId,
+      attemptedOperationId: approvals[1].operationId, changedIds: [],
+    } } };
+    expect(result).toMatchObject(match);
+    expect(await submit()).toMatchObject(match);
+    const statusId = (result!.output as { data: { statusOperationId: string } }).data.statusOperationId;
+    expect(await sigma("operations", statusId)).toMatchObject({ output: { data: { operation: {
+      receiptVerified: false, resumable: false, procedure: expect.stringContaining("受理したかは未確認"),
+    } } } });
+    expect(await sigma("resume", statusId, "--yes")).toMatchObject({ exitCode: 1, output: { error: {
+      code: "EDIT_CONTENT_MATCH", retryable: false,
+    } } });
+    expect(receipt).toBeUndefined();
+    expect(applySeq).toBe(0);
+    expect(approvals).toHaveLength(2);
+  });
+
+  it.each([
+    ["other side", box(78, 13), box(0, 13)],
+    ["child", box(78, 78, "別の本文"), box(0, 78, "別の本文")],
+    ["text inserted in the same gap", box(78, 78, "テスト用の本文人"), box(0, 78, "テスト用の本文人追記")],
+  ] as const)("retains the %s and reconciles a lost reply against the actual merged write", async (name, peer, expected) => {
+    const submit = await write(name === "text inserted in the same gap" ? box(0, 78, "テスト用の本文追記") : box(0));
+    editBeforeApproval = () => replace(peer);
+    loseReceipt = true;
+    const result = await submit();
+    expect(approvals).toHaveLength(2);
+    expect(approvals[0].operationId).not.toBe(approvals[1].operationId);
+    const success = { output: { ok: true, message: expect.stringContaining("受理したかは未確認"), data: {
+      operationId: approvals[1].operationId, receiptVerified: false, changedIds: [],
+    } } };
+    expect(result).toMatchObject(success);
+    expect(await submit()).toMatchObject(success);
+    expect(applySeq).toBe(1);
+    expect(approvals).toHaveLength(2);
+    expect(document.project().content).toMatchObject([expected]);
+  });
+});
+
+it("applies circled Japanese items to the shared snapshot using existing list types", async () => {
+  const before = await readRevision();
+  const input = edit(before, "⑳　前半 $x^2$\n㉑　次の項目\n㊱　別条件\n\n答えは ⑳ を参照");
+  expect(await sigma("call", "insert_content", "--input", input, "--dry-run"))
+    .toMatchObject({ output: { ok: true, data: { proposalCreated: false } } });
+  expect(approvals).toHaveLength(0);
+  expect(await readRevision()).toBe(before);
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: true } });
+  expect(approvals).toHaveLength(1);
+  expect(await readRevision()).not.toBe(before);
+  const expected = [
+    paragraph("p_fixture", "二次関数のグラフ"),
+    { type: "list", listType: "ordered", markerStyle: "circled", start: 20, items: [
+      { children: [{ type: "text", text: "前半 " }, { type: "mathInline", tex: "x^2" }] }, { children: [{ text: "次の項目" }] },
+    ] },
+    { type: "list", listType: "ordered", markerStyle: "circled", start: 36, items: [{ children: [{ text: "別条件" }] }] },
+    { type: "paragraph", children: [{ text: "答えは ⑳ を参照" }] },
+  ];
+  expect(document.project().content).toMatchObject(expected);
+  expect(await sigma("read", fileId, "--full")).toMatchObject({ output: { data: { document: { content: expected } } } });
 });
 
 describe("references to other shared materials", () => {
@@ -307,7 +511,7 @@ describe("references to other shared materials", () => {
     expect(await patch({ op: "format_inline", target: remove.target, style: { fontSizePt: 18 } })).toMatchObject({ output: { ok: true, message: "共有教材に変更を反映しました。" } });
     const input = JSON.stringify({ fileId, expectedRevision: await readRevision(), edit: { action: "patch", operations: [remove] } });
     loseReceipt = true;
-    const message = expect.stringMatching(/^共有教材に変更を反映しました。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
+    const message = expect.stringMatching(/^照合時点の教材は変更後の内容と一致しました。この操作をサーバーが受理したかは未確認です。再送しません。 (消えた書式: 文字サイズの「関数」。|Formatting that went: 「関数」 \(size\)\.)$/);
     expect(await sigma("call", "edit_text", "--input", input)).toMatchObject({ output: { ok: true, message } });
     expect(applySeq).toBe(2);
     expect(approvals).toHaveLength(2);
@@ -700,6 +904,56 @@ describe("a server judged by its contract, not by its revision", () => {
   });
 });
 
+it.each(["unknown", "legacy-units", "current"])("preflights exact structural replacement of a shared box (%s)", async (kind) => {
+  const before = document.project();
+  const box = {
+    id: "box", type: "boxBlock", styleId: "fancybox", blocks: [
+      { id: "list", type: "list", listType: "ordered", markerStyle: "circled", items: [
+        { id: "first", type: "listItem", children: [{ type: "text", text: "先頭" }] },
+      ] },
+      { id: "second", type: "paragraph", children: [{ type: "text", text: "② 次", fontSize: 12 }],
+        ...(kind === "unknown" ? { futureField: "not-in-errors" } : {}) },
+    ],
+  };
+  const metadata = { title: "検査", ...(kind === "legacy-units" ? {} : { styleUnits: { fontSize: "pt" } }) };
+  document.change(before, { ...before, metadata, content: [box] } as unknown as ObjectValue);
+  const untouched = document.project();
+  const revision = await readRevision();
+  const input = JSON.stringify({
+    fileId, expectedRevision: revision,
+    edit: { action: "replace_structure", blockId: box.id, block: {
+      ...box, blocks: [{ ...box.blocks[0], items: [
+        ...box.blocks[0].items!,
+        { type: "listItem", id: "second", children: [{ type: "text", text: "次", fontSize: kind === "legacy-units" ? 9 : 12 }] },
+      ] }],
+    } },
+  });
+  const dry = await sigma("call", "edit_text", "--input", input, "--dry-run");
+  expect(approvals).toHaveLength(0);
+  expect(document.project()).toEqual(untouched);
+  const result = await sigma("call", "edit_text", "--input", input);
+  if (kind === "current") {
+    expect(dry).toMatchObject({ output: { ok: true } });
+    expect(result).toMatchObject({ output: { ok: true } });
+    expect(approvals).toHaveLength(1);
+    expect(document.project().content).toMatchObject([{ id: "box", blocks: [
+      { id: "list", markerStyle: "circled", items: [{ id: "first" }, { type: "listItem", id: "second", children: [{ text: "次", fontSize: 12 }] }] },
+    ] }]);
+    return;
+  }
+  for (const response of [dry, result]) {
+    expect(response).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+      code: "SHARED_TARGET_NORMALIZED", retryable: false, details: { blockId: "box", revision },
+    } } });
+    expect(JSON.stringify(response)).not.toMatch(/not-in-errors|futureField|先頭/);
+  }
+  expect(approvals).toHaveLength(0);
+  expect(document.project()).toEqual(untouched);
+  expect(await readRevision()).toBe(revision);
+  const stale = await sigma("call", "edit_text", "--input", JSON.stringify({ ...JSON.parse(input), expectedRevision: 0 }));
+  expect(stale).toMatchObject({ output: { ok: false, error: { code: "REVISION_MISMATCH" } } });
+});
+
 // A server newer than the CLI may hold fields the CLI's schema drops while reading.
 it("never overwrites a block that holds a field this CLI does not know", async () => {
   const before = document.project();
@@ -710,8 +964,9 @@ it("never overwrites a block that holds a field this CLI does not know", async (
     edit: { action: "replace_structure", blockId, block: paragraph(blockId, "書き換え") },
   }));
   expect(await replace("p_fixture")).toMatchObject({ exitCode: 1, output: { ok: false, error: {
-    code: "PROPOSAL_CONFLICT", nextAction: expect.stringContaining("新しい sigma.cjs"),
+    code: "SHARED_TARGET_NORMALIZED", nextAction: expect.stringContaining("新しい sigma.cjs"),
   } } });
+  expect(approvals).toHaveLength(0);
   expect(applySeq).toBe(0);
   expect((document.project().content as ObjectValue[])[0]).toEqual({ ...known, addedLater: "keep" });
   approvals = [];
@@ -889,6 +1144,93 @@ it("checks the PDF output path, the material and Chromium before printing, with 
   await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+describe("shared PDF revision confirmation", () => {
+  const args = () => ["pdf", fileId, path.join(directory, "review.pdf")];
+  const confirmation = (result: Awaited<ReturnType<typeof sigma>>) =>
+    (result?.output as { error: { details: { confirmation: string } } }).error.details.confirmation;
+  const blocked = (reason: string) => ({
+    exitCode: 1, output: { ok: false, error: {
+      code: "PDF_REVISION_CONFIRMATION_REQUIRED", retryable: false, nextAction: expect.stringContaining("--confirm-revision"),
+      details: { fileId, reason, currentRevision: expect.any(Number), confirmation: expect.stringMatching(/^[1-9]\d*\.[a-f0-9]{32}$/u) },
+    } },
+  });
+  beforeEach(() => vi.stubEnv("SIGMA_CHROMIUM", path.join(directory, "no-browser")));
+
+  it.each([undefined, null, {}, { actorId: auth.userId }, { actorId: auth.userId, lastOtherSeq: -1 },
+    { actorId: auth.userId, lastOtherSeq: "0" }, { actorId: auth.userId, lastOtherSeq: 1.5 }])(
+    "requires confirmation when the server cannot prove attribution (%j)", async (marker) => {
+      pdfRevision = marker;
+      const result = await sigma(...args(), "--non-interactive", "--yes", "--force");
+      expect(result).toMatchObject(blocked("history_unavailable"));
+      const pin = confirmation(result);
+      expect(pin.split(".")[0]).toBe(String(await readRevision()));
+      expect(await sigma(...args(), "--confirm-revision", pin)).toMatchObject({
+        exitCode: 1, output: { error: { code: "CHROMIUM_NOT_FOUND" } },
+      });
+      // Reading the material or passing the gate and failing to render is not a successful export.
+      expect(await sigma(...args())).toMatchObject(blocked("history_unavailable"));
+    },
+  );
+
+  it("requires a real version for every shared profile, MCP and PDF preview, but not for local output", async () => {
+    pdfRevision = { actorId: auth.userId, lastOtherSeq: 0 };
+    const outputPath = args()[2];
+    await writeFile(outputPath, "preserve-me");
+    for (const profile of ["teacher", "student", "answerBook"]) {
+      expect(await sigma(...args(), "--output-profile", profile)).toMatchObject(blocked("other_account"));
+    }
+    expect(await sigma("tools", "export_pdf")).toMatchObject({ output: { tool: { inputSchema: { properties: {
+      confirmRevision: { type: "string" }, outputProfile: { enum: ["teacher", "student", "answerBook"] },
+    } } } } });
+    expect(await sigma("call", "export_pdf", "--input", JSON.stringify({ fileId, outputPath }))).toMatchObject(blocked("other_account"));
+    const draft = path.join(directory, "draft.json");
+    expect(await sigma("call", "insert_content", "--input", edit(await readRevision()), "--dry-run", "--draft-out", draft))
+      .toMatchObject({ output: { ok: true } });
+    await expect(sigma("preview", draft, "--pdf", outputPath, "--allow-stale")).rejects.toMatchObject({
+      code: "PDF_REVISION_CONFIRMATION_REQUIRED",
+    });
+    expect(await readFile(outputPath, "utf8")).toBe("preserve-me");
+    expect(approvals).toHaveLength(0);
+    const local = await sigma("local", "tools", "export_pdf");
+    expect(local).toMatchObject({ output: { ok: true } });
+    expect(JSON.stringify(local)).not.toContain("confirmRevision");
+  });
+
+  it("requires a new confirmation after a restore even if the document content is identical", async () => {
+    pdfRevision = { actorId: auth.userId, lastOtherSeq: 0 };
+    const old = confirmation(await sigma(...args()));
+    const initial = document.project();
+    document.destroy();
+    document = new SharedDocument();
+    document.initialize(initial, { sharedDocumentId: fileId, epoch: 2 });
+    expect(await sigma(...args())).toMatchObject(blocked("epoch_changed"));
+    expect(await sigma(...args(), "--confirm-revision", old)).toMatchObject({
+      output: { error: { code: "PDF_REVISION_CHANGED", details: { epoch: 2 } } },
+    });
+  });
+
+  it("does not reuse a confirmation across actors or state changes, even for a self-only snapshot", async () => {
+    pdfRevision = undefined;
+    const pin = confirmation(await sigma(...args()));
+    status = { ...status, userId: "another-user" };
+    expect(await sigma(...args(), "--confirm-revision", pin)).toMatchObject({
+      output: { error: { code: "PDF_REVISION_CHANGED", details: { reason: "stale_confirmation" } } },
+    });
+    pdfRevision = { actorId: auth.userId, lastOtherSeq: null };
+    expect(await sigma(...args())).toMatchObject({ output: { error: { code: "PDF_ACCOUNT_CHANGED" } } });
+    status = { ...auth };
+    for (const wrong of [pin, "*", "latest", String(await readRevision())]) {
+      expect(await sigma(...args(), "--confirm-revision", wrong)).toMatchObject({
+        exitCode: 1, output: { error: { code: "PDF_REVISION_CHANGED", retryable: false } },
+      });
+    }
+    expect(await sigma(...args(), "--confirm-revision", pin, "--confirm-revision", pin)).toMatchObject({
+      exitCode: 1, output: { error: { code: "INVALID_INPUT" } },
+    });
+    expect(await sigma(...args())).toMatchObject({ output: { error: { code: "CHROMIUM_NOT_FOUND" } } });
+  });
+});
+
 it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {
   const other = "muse-surrogate/" + "a".repeat(150) + "+=";
   await saveAgentToken(other);
@@ -929,6 +1271,20 @@ it("keeps read-only tokens in a read-only tool catalog", async () => {
   expect(await sigma("read", fileId)).toMatchObject({ output: { ok: true } });
   expect(await sigma("tools", "insert_content")).toMatchObject({ output: { ok: false } });
   expect(approvals).toHaveLength(0);
+});
+
+it("keeps the apparatus group and both liquids through shared approval", async () => {
+  const result = await sigma("call", "insert_apparatus", "--input", JSON.stringify({
+    fileId, expectedRevision: await readRevision(), targetId: "p_fixture", name: "titration",
+  }));
+  expect(result).toMatchObject({ output: { ok: true } });
+  expect(approvals).toHaveLength(1);
+  const shapes = parseSigmaDocument(document.project()).pageLayout!.overlay!.overlaySnapshot!.shapes;
+  expect(shapes.filter(s => !s.parentId)).toMatchObject([{ type: "group", props: { name: expect.stringMatching(/^(中和滴定|Neutralization titration)$/u) } }]);
+  expect(shapes.filter(s => s.type === "line" && s.props.fillPattern)).toHaveLength(2);
+  status = { ...auth, access: "read" };
+  expect(await sigma("tools", "insert_apparatus")).toMatchObject({ output: { ok: false } });
+  expect(await sigma("tools", "search_apparatus")).toMatchObject({ output: { ok: true } });
 });
 
 it("inserts and updates charged Lewis diagrams through shared approvals", async () => {

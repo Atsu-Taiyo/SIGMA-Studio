@@ -252,7 +252,16 @@ export type OverlayArcShape = OverlayBaseShape<"arc", {
   size: OverlayTextSize;
 }>;
 
+/** Position in the target's unrotated, unflipped box. Concrete line points remain authoritative without a target. */
+export interface OverlayConnection {
+  shapeId: OverlayShapeId;
+  rx: number;
+  ry: number;
+}
+
 export type OverlayArrowShape = OverlayBaseShape<"arrow", {
+  startConnection?: OverlayConnection;
+  endConnection?: OverlayConnection;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */
   strokeScale?: number;
   start: OverlayPoint;
@@ -272,6 +281,8 @@ export type OverlayArrowShape = OverlayBaseShape<"arrow", {
 }>;
 
 export type OverlayLineShape = OverlayBaseShape<"line", {
+  startConnection?: OverlayConnection;
+  endConnection?: OverlayConnection;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */
   strokeScale?: number;
   /** Select only the stroke even if this closed line has a fill. */

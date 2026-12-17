@@ -6,6 +6,7 @@ import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
 import { readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
+import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
 
 export async function webRequest<T>(path: string, body?: unknown, actorId?: string): Promise<T> {
@@ -19,8 +20,21 @@ type Entry = {
   shared: SharedDocument; record: BrowserSharedRecord; info: SessionInfo;
   tail: Promise<unknown>; syncing?: Promise<void>; socket?: WebSocket;
   visible: boolean; retry?: ReturnType<typeof setTimeout>; failures: number;
+  stopped?: "epoch-error" | "permission-error";
 };
+// A restored document or revoked subscription invalidates this open record.
+// Late HTTP responses must not promote the old epoch to a writable "saved" state.
+function requireCurrentRecord(entry: Entry) {
+  if (entry.stopped) throw new Error(entry.stopped === "epoch-error" ? "EPOCH_CHANGED" : "READ_ONLY");
+}
 const unavailable = (): never => { throw new Error("WEB_SHARED_ONLY"); };
+/** The web server forwards `/api/account/…` with this browser's session, and drops the session once the account is deleted. */
+const accountTransport = (actorId: string): AccountDeletionTransport => async ({ method, route, body }) => readAccountDeletionFetchResponse(
+  await fetch(`/api${route}`, {
+    method, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(60_000),
+    headers: { "X-Sigma-Actor": actorId, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
 
 export class BrowserSharedClient {
   readonly bridge: CollaborationBridge;
@@ -55,6 +69,10 @@ export class BrowserSharedClient {
       asset: (file, id, source) => this.asset(file, id, source),
       assetUrl: (file, id) => this.entry(file).record.assets[id]?.source ?? `/api/collaboration/documents/${this.entry(file).record.sharedDocumentId}/assets/${id}?actor=${encodeURIComponent(this.user.actorId)}`,
       onEvent: listener => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; },
+      accountDeletion: {
+        preview: actor => previewAccountDeletion(accountTransport(actor)),
+        delete: (actor, consent) => deleteAccount(accountTransport(actor), consent),
+      },
     };
   }
   private entry(file: string): Entry {
@@ -67,6 +85,7 @@ export class BrowserSharedClient {
   private status(file: string, state: SaveState) {
     const entry = this.entries.get(file);
     if (!entry || this.closed) return;
+    if (entry.stopped) state = entry.stopped;
     entry.info.status = state;
     entry.info.role = entry.record.role;
     this.emit({ type: "status", fileId: file, status: state, role: entry.record.role });
@@ -77,6 +96,13 @@ export class BrowserSharedClient {
     const pending = entry.tail.catch(() => {}).then(run);
     entry.tail = pending;
     return pending;
+  }
+  private async acceptResponse(entry: Entry, run: () => Promise<void>): Promise<void> {
+    // Leave the journal tail usable for release(). An obsolete response is not
+    // a failed disk write, and must not strand the tab's exclusive lease.
+    requireCurrentRecord(entry);
+    await this.serial(entry, () => entry.stopped ? Promise.resolve() : run());
+    requireCurrentRecord(entry);
   }
   async catalog(): Promise<CatalogNode[]> {
     const value = await this.request<CatalogDelta>("/catalog/delta", { since: 0, knownIds: [] });
@@ -124,6 +150,7 @@ export class BrowserSharedClient {
   }
   private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number): Promise<void> {
     const entry = this.entry(file);
+    requireCurrentRecord(entry);
     await this.serial(entry, async () => {
       if (epoch !== entry.record.epoch) throw new Error("EPOCH_CHANGED");
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
@@ -143,7 +170,7 @@ export class BrowserSharedClient {
   }
   private async receive(file: string, update: string, identity: OperationIdentity): Promise<void> {
     const entry = this.entry(file);
-    await this.serial(entry, async () => {
+    await this.acceptResponse(entry, async () => {
       const bytes = fromBase64(update, MAX_DOCUMENT_BYTES);
       const candidate = new SharedDocument(entry.shared.snapshot());
       try {
@@ -167,60 +194,80 @@ export class BrowserSharedClient {
         this.retry(file, error);
         throw error;
       }).finally(() => { entry.syncing = undefined; });
+    } else if (entry.visible && !entry.socket && !entry.retry) {
+      // The tab may have hidden and come back while that sync was still in flight.
+      this.connect(file);
     }
     if (online) await entry.syncing;
     else await entry.syncing.catch(() => {});
   }
   private async synchronize(file: string): Promise<void> {
     const entry = this.entry(file);
+    requireCurrentRecord(entry);
     this.status(file, "syncing");
     const prefix = `/documents/${entry.record.sharedDocumentId}`;
     this.connect(file);
     const result = await this.request<{ update: string; role: MemberRole; epoch: number }>(`${prefix}/sync`, { protocol: 1, epoch: entry.record.epoch, vector: toBase64(entry.shared.vector()) });
     validateSync(result, entry.record.epoch);
-    await this.serial(entry, async () => {
+    await this.acceptResponse(entry, async () => {
       const next = { ...entry.record, role: result.role };
       await this.store.put(next);
       entry.record = next;
     });
     await this.receive(file, result.update, { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
     if (entry.record.role === "viewer" && entry.record.outbox.length) throw new Error("READ_ONLY");
-    for (const [id, asset] of Object.entries(entry.record.assets)) {
-      if (!asset.pending) continue;
-      const source = await fetch(asset.source);
-      const bytes = await source.blob();
-      const response = await fetch(`/api/collaboration${prefix}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw await responseError(response);
-      if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
-      await response.body?.cancel();
-      await this.serial(entry, async () => {
-        const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { ...asset, pending: false } } };
-        await this.store.put(next); entry.record = next;
-      });
-    }
-    while (entry.record.outbox.length) {
-      const operations = entry.record.outbox.slice(0, 1);
-      const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
-        operations: operations.map(item => ({ ...item.identity, update: item.update })) });
-      validateAcknowledgements(result, operations.map(item => item.identity.operationId));
-      await this.serial(entry, async () => {
-        const next = { ...entry.record, outbox: entry.record.outbox.filter(item => !operations.some(sent => sent.identity.operationId === item.identity.operationId)) };
-        await this.store.put(next); entry.record = next;
-      });
-    }
+    // An edit can be journaled during any PUT or POST below. Only publish the
+    // edits from the same journal snapshot as the images just uploaded.
+    do {
+      const round = entry.record;
+      for (const [id, asset] of Object.entries(round.assets)) {
+        if (!asset.pending) continue;
+        const source = await fetch(asset.source);
+        const bytes = await source.blob();
+        requireCurrentRecord(entry);
+        const response = await fetch(`/api/collaboration${prefix}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
+        if (!response.ok) throw await responseError(response);
+        if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
+        await response.body?.cancel();
+        await this.acceptResponse(entry, async () => {
+          const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { ...asset, pending: false } } };
+          await this.store.put(next); entry.record = next;
+        });
+      }
+      for (const operation of round.outbox) {
+        requireCurrentRecord(entry);
+        const operationId = operation.identity.operationId;
+        const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
+          operations: [{ ...operation.identity, update: operation.update }] });
+        validateAcknowledgements(result, [operationId]);
+        await this.acceptResponse(entry, async () => {
+          const next = { ...entry.record, outbox: entry.record.outbox.filter(item => item.identity.operationId !== operationId) };
+          await this.store.put(next); entry.record = next;
+        });
+      }
+    } while (entry.record.outbox.length);
+    requireCurrentRecord(entry);
     entry.failures = 0;
     this.status(file, entry.record.outbox.length ? "local-saved" : "saved");
   }
   private connect(file: string) {
     const entry = this.entry(file);
-    if (!entry.visible || entry.socket || typeof location === "undefined") return;
+    if (!entry.visible || entry.stopped || entry.socket || typeof location === "undefined") return;
     const url = new URL(`/api/collaboration/documents/${entry.record.sharedDocumentId}/socket`, location.origin);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("actor", this.user.actorId);
     const socket = new WebSocket(url);
     entry.socket = socket;
+    const current = () => !this.closed && entry.visible && entry.socket === socket && this.entries.get(file) === entry;
+    socket.onopen = async () => {
+      // HTTP need not wait for a socket. But the first diff may predate this
+      // subscription. Joining a still-pending flush would reuse that stale diff.
+      try { await entry.syncing; } catch { return; } // Preserve the normal retry/backoff on failure.
+      if (!current() || !["saved", "local-saved"].includes(entry.info.status)) return;
+      void this.flush(file).catch(() => {});
+    };
     socket.onmessage = message => {
-      if (this.closed || entry.socket !== socket) return;
+      if (!current()) return;
       try {
         if (typeof message.data !== "string" || message.data.length > MAX_DOCUMENT_BYTES * 1.4) throw new Error("PAYLOAD_LIMIT");
         const event = JSON.parse(message.data);
@@ -239,12 +286,16 @@ export class BrowserSharedClient {
       } catch { socket.close(1002); }
     };
     socket.onclose = event => {
-      if (this.closed || entry.socket !== socket) return;
+      if (!current()) return;
       entry.socket = undefined;
-      this.status(file, event.code === 4409 ? "epoch-error" : event.code === 4403 ? "permission-error" : "offline");
-      if (![4403, 4409].includes(event.code)) this.retry(file);
+      if (event.code === 4409 || event.code === 4403) {
+        entry.stopped = event.code === 4409 ? "epoch-error" : "permission-error";
+        clearTimeout(entry.retry); entry.retry = undefined;
+      }
+      this.status(file, entry.stopped ?? "offline");
+      if (!entry.stopped) this.retry(file);
     };
-    socket.onerror = () => { if (!this.closed) this.status(file, "offline"); };
+    socket.onerror = () => { if (current()) this.status(file, "offline"); };
   }
   private retry(file: string, error?: unknown) {
     const entry = this.entries.get(file);

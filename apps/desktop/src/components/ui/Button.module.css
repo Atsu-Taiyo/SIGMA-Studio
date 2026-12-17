@@ -57,6 +57,22 @@
   color: var(--text-secondary);
 }
 
+.button[data-tone="tab-close"] {
+  background: transparent;
+  color: var(--tab-inactive);
+  transition: color 140ms ease;
+}
+
+.button[data-tone="tab-close"]:hover:not(:disabled),
+.button[data-tone="tab-close"]:focus-visible {
+  color: var(--text-primary);
+}
+
+.button[data-tone="tab-close"]:focus-visible {
+  /* 高さ28pxのタブ列の内側にフォーカスリングを収める。 */
+  outline-offset: -2px;
+}
+
 .button[data-tone="danger"] {
   border-color: var(--border);
   background: var(--background);
