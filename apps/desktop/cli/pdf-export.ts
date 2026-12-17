@@ -7,6 +7,7 @@ import { walkDocumentBlocks } from "@/lib/document-tree";
 import { resolveOutputProfile, shouldRenderAnswer } from "@/lib/print-renderer";
 import { inspectSurface, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
+import { getPrintableDocument } from "@/lib/print-renderer";
 import { PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import {
   pdfPrintPageSize,
@@ -151,10 +152,13 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
   const pngDirectory = request.pngDir ? await preparePngDirectory(request.pngDir) : undefined;
   const previous = request.compareDir ? await previousPages(request.compareDir) : undefined;
   const material = await request.load();
-  const document = await inlineStoredImages(material.document, material.readImage);
+  const profile = request.profile ?? "teacher";
+  // The paper renderer applies the profile itself. The flow viewer deliberately shows
+  // all input, so remove excluded areas and their anchored figures before it sees them.
+  const sourceDocument = request.flowWidth ? getPrintableDocument(material.document, profile) : material.document;
+  const document = await inlineStoredImages(sourceDocument, material.readImage);
   const executable = findChromium();
   const assets = withAbsentGlyph(loadPrintAssets());
-  const profile = request.profile ?? "teacher";
   // Nothing is written before this point. From here a signal lets the export take back what it wrote.
   return interruptible(async (signal) => {
     const userDataDir = await mkdtemp(path.join(os.tmpdir(), "sigma-pdf-"));

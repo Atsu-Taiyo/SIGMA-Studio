@@ -65,6 +65,7 @@ export const localHelp = {
     "node sigma.cjs local organize lessons mkdir 数学",
     "node sigma.cjs local organize lessons copy 教材.sigma 数学/教材.sigma --dry-run",
     "node sigma.cjs local organize lessons delete 数学/教材.sigma --yes",
+    "node sigma.cjs local preview a.sigma --png-dir student-mobile --flow-width 360 --output-profile student",
     "node sigma.cjs local pdf a.sigma a.pdf",
     "node sigma.cjs local preview a.sigma --png-dir pages --output-profile student",
   ],
@@ -314,6 +315,22 @@ async function save(file: string, document: SigmaDocument, signal: AbortSignal, 
   return metadata(file, document);
 }
 
+function flowPreviewWidth(verb: string, options: Options, profile: PrintOutputProfile) {
+  const value = options["flow-width"];
+  if (value === undefined) return;
+  const width = Number(value);
+  const example = "node sigma.cjs local preview a.sigma --flow-width 360 --output-profile " + profile + " --png-dir mobile";
+  if (verb !== "preview" || options.pdf !== undefined || options["compare-dir"] !== undefined || !options["png-dir"]) {
+    throw new AgentCliError("INVALID_INPUT",
+      "--flow-width は local preview の --png-dir 専用です。紙面の --pdf や --compare-dir と一緒には使えません。",
+      example + " の形で実行してください。紙面の PDF が必要なら --flow-width を外して --pdf a.pdf を指定してください。");
+  }
+  if (!Number.isInteger(width) || width < 240 || width > 4096) {
+    throw new AgentCliError("INVALID_INPUT", "--flow-width に 240〜4096 の整数を指定してください。", example);
+  }
+  return width;
+}
+
 export async function runLocal([verb, name, detail, ...rest]: string[], options: Options, profile: PrintOutputProfile, runClient: RunClient): Promise<Result> {
   const invalid = () => { throw new AgentCliError("INVALID_INPUT", localHelp.usage, help); };
   let lintRules: ConsistencyRules | undefined;
@@ -363,6 +380,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     });
     return { output: { ok: true, data } };
   }
+  const flowWidth = flowPreviewWidth(verb, options, profile);
   const typography = verb === "typography";
   const planOnly = typography && options["dry-run"];
   if ((options.recursive && verb !== "lint") || options.scope !== undefined ||
@@ -373,7 +391,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       ((verb === "image" || typography) && options["input-file"] !== undefined) ||
       (verb !== "create" && (options.title !== undefined || options["paper-size"] || options.template)) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
-      (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && (options["flow-width"] || options["compare-dir"])) ||
+      (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && options["compare-dir"]) ||
       (!["call", "create", "image", "typography"].includes(verb) && options.input !== undefined) ||
       (!["call", "create", "image", "lint"].includes(verb) && options["input-file"] !== undefined)) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
@@ -528,10 +546,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     const pngDir = options["png-dir"];
     if (!pdfPath && !pngDir) return invalid();
     const compareDir = options["compare-dir"];
-    const flowWidth = options["flow-width"] === undefined ? undefined : Number(options["flow-width"]);
     if (compareDir && !pngDir) return invalid();
-    if (flowWidth !== undefined && (!pngDir || pdfPath || compareDir || profile !== "teacher" ||
-        !Number.isInteger(flowWidth) || flowWidth < 240 || flowWidth > 4096)) return invalid();
     const start = performance.now();
     const inspect = verb === "preview" && flowWidth === undefined;
     const { inspection, ...result } = await renderDocumentPreview({
