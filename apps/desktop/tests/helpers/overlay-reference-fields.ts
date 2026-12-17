@@ -1,3 +1,4 @@
+import type { OverlayLineShape } from "../../src/features/document/overlay-model";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,11 +15,26 @@ export function shapeReferenceFieldsInOverlayModel(): string[] {
   const source = readFileSync(modelPath, "utf8");
   const fields = new Set<string>();
   for (const declaration of source.split(/[;\n]/u)) {
-    for (const match of declaration.matchAll(/(\w+)\??:\s*([^;{}]*?OverlayShapeId)/gu)) {
+    for (const match of declaration.matchAll(/(\w+)\??:\s*([^;{}]*?(?:OverlayShapeId|OverlayConnection))/gu)) {
       const [, name] = match;
       if (name === "id") continue;
       fields.add(name === "shapeId" ? "anchor.shapeId" : name);
     }
   }
   return [...fields].sort();
+}
+
+/** Attach one end at the target's top left. Across paragraphs keep the last measured position
+ * (the print fixture places the second paragraph 1000px below the first). */
+export function connectedLine(field: "startConnection" | "endConnection", otherParagraph: boolean): OverlayLineShape {
+  const attached = { x: -180, y: otherParagraph ? 900 : -100 };
+  const free = { x: 0, y: 0 };
+  return {
+    id: "referrer", type: "line", x: 210, y: 120, anchor: { type: "block", blockId: "p_a", dx: 210, dy: 120 },
+    props: {
+      points: field === "startConnection" ? [attached, free] : [free, attached],
+      [field]: { shapeId: "target", rx: 0, ry: 0 },
+      closed: false, dash: "solid", color: "black", size: "m",
+    },
+  };
 }

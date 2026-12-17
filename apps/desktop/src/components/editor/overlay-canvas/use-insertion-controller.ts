@@ -3,6 +3,8 @@ import {
   upsertShape
 } from "@/features/document";
 import {
+  type DrawingPoint,
+  isConnector,
   isOverlayRichTextShape,
   pickStyleDefaultsForInsert,
   removeNearDuplicateDrawingPoints
@@ -88,8 +90,8 @@ export function useOverlayInsertionController({
 
   const createShapeFromInsertDrag = useCallback((
     tool: InsertTool,
-    start: OverlayPoint,
-    end: OverlayPoint,
+    start: DrawingPoint,
+    end: DrawingPoint,
     points?: OverlayPoint[],
     closed = false,
   ): OverlayShapeId | null => {
@@ -107,6 +109,10 @@ export function useOverlayInsertionController({
     );
     if (!baseShape) {
       return null;
+    }
+    if (isConnector(baseShape)) {
+      if (start.connection) baseShape.props.startConnection = start.connection;
+      if (end.connection) baseShape.props.endConnection = end.connection;
     }
     // Nothing is learned here on purpose. The shape that comes back also carries the builder's own
     // fallbacks (a sector's shading, an arrow's head), and storing those would turn one shape's

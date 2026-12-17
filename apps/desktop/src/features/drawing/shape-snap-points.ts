@@ -18,20 +18,22 @@ export function getShapeSnapPoints(shape: OverlayShape): OverlayPoint[] | null {
     return null;
   }
 
-  let points = localPoints.map((point) => ({ x: shape.x + point.x, y: shape.y + point.y }));
+  const transform = shapePointTransform(shape);
+  return localPoints.map((point) => transform({ x: shape.x + point.x, y: shape.y + point.y }));
+}
+
+/** From untransformed page coordinates to painted coordinates, around the same pivot as hit testing. */
+export function shapePointTransform(shape: OverlayShape): (point: OverlayPoint) => OverlayPoint {
+  const rotation = getShapeRotation(shape);
+  if (!rotation && !shape.flipX && !shape.flipY) return (point) => point;
   const pivot = getShapeRotationPivot(shape);
-  if (shape.flipX || shape.flipY) {
-    points = points.map((point) => ({
+  return (point) => {
+    const mirrored = {
       x: shape.flipX ? pivot.x * 2 - point.x : point.x,
       y: shape.flipY ? pivot.y * 2 - point.y : point.y,
-    }));
-  }
-  const rotation = getShapeRotation(shape);
-  if (rotation === 0) {
-    return points;
-  }
-
-  return points.map((point) => rotatePointAround(point, pivot, rotation));
+    };
+    return rotation ? rotatePointAround(mirrored, pivot, rotation) : mirrored;
+  };
 }
 
 function getLocalShapeSnapPoints(shape: OverlayShape): OverlayPoint[] | null {
@@ -77,7 +79,7 @@ function getLocalShapeSnapPoints(shape: OverlayShape): OverlayPoint[] | null {
   return polygon ? withSegmentMidpoints(polygon, true) : null;
 }
 
-function getLocalGeoPolygonPoints(shape: Extract<OverlayShape, { type: "geo" }>): OverlayPoint[] | null {
+export function getLocalGeoPolygonPoints(shape: Extract<OverlayShape, { type: "geo" }>): OverlayPoint[] | null {
   const { w, h } = shape.props;
   switch (shape.props.geo) {
     case "triangle":
