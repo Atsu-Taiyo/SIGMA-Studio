@@ -449,6 +449,9 @@ export function collectNonMergeableTargets(
         case "deleteBlocks":
           operation.blockIds.filter((id) => !hasSnapshot(id, "block")).forEach((id) => blockIds.add(id));
           break;
+        case "unwrapBoxBlock":
+          blockIds.add(operation.boxId);
+          break;
         case "updateLayoutSection":
           blockIds.add(operation.sectionId);
           break;

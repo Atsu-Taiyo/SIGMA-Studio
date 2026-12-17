@@ -1,4 +1,7 @@
 "use client";
+import { measureInlineMath } from "./measure-inline-math";
+import { atPaperScale, captureTextMeasurements, type TextMeasurements } from "./measured-text";
+import { useMathRenderEnvironment } from "@/features/rendering/adapters/react";
 import { type TextFlowBoxFragmentSourceLayout } from "@/components/editor/TextFlowEditor";
 import type { PageMetrics,SigmaDocument } from "@/features/document";
 import { normalizeOverlaySnapshot,PAGE_GAP_PX,type PageOverlay } from "@/features/document";
@@ -100,6 +103,8 @@ interface MeasurementDocument {
    * 本文へ繋ぐのは絞りを外すまで待つ。
    */
   layoutFiltered?: boolean;
+  windowed?: boolean;
+  preparing?: boolean;
   /**
    * フロー内の拡張ノードの並びと中身の版 (`PageCanvasInlineContent.measureRevision`)。拡張ノードは
    * 文書ではないので、中身が同じ高さで変わっても文書の変化・ResizeObserver のどちらも鳴らない。
@@ -150,6 +155,18 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   const marginTopPx = metrics.margins.topPx;
   const contentHeightPx = metrics.content.heightPx;
   const isColumnPage = metrics.flow.columnCount > 1;
+
+  const math = useMathRenderEnvironment();
+  const preparing = content.preparing ?? false;
+  const windowed = content.windowed ?? false;
+  const [openedDocument, setOpenedDocument] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ key: object; values: TextMeasurements } | null>(null);
+  // Unit identity tracks immutable content, including numbering. Changes to
+  // shared typography or paper geometry invalidate even unchanged units.
+  const measurementKey = useMemo(() => ({
+    windowed, math, width: metrics.content.widthPx, docId: pageDocument.docId, zoom, fontSize, historyRevision,
+  }), [windowed, math, metrics.content.widthPx, pageDocument.docId, zoom, fontSize, historyRevision]);
+  const textMeasurements = windowed && saved?.key === measurementKey ? saved.values : null;
 
   const layoutInput = useMemo(() => ({
     documentId: pageDocument.docId, content: pageDocument.content, geometry: metrics, zoom, fontSize,
@@ -434,7 +451,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
    */
   const recomputeLayout = useCallback((): "measured" | "skipped" | "unavailable" => {
     const flow = flowRef.current;
-    if (!flow) {
+    if (!flow || (windowed && !flow.firstElementChild)) {
       return "unavailable";
     }
     // 描かれていない本文 (display: none の中など、矩形がすべて 0) は測らない。0 の矩形から
@@ -444,13 +461,27 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     if (flowRect.width <= 0 || flowRect.height <= 0) {
       return "unavailable";
     }
+    const measuringText = windowed && !!flow.querySelector("[data-measure-text]");
+    if (measuringText) {
+      measureInlineMath(flow, math);
+    }
+    // A font requested by this layout can still change wrapping. Leave the
+    // measurement shells intact until the font set has settled.
+    if (measuringText && flow.ownerDocument.fonts?.status === "loading") {
+      // This layout can start a new load *after* the mount effect observed
+      // fonts.ready. WebKit may resolve it without dispatching loadingdone.
+      void flow.ownerDocument.fonts.ready.then(() => {
+        if (flowRef.current === flow) scheduleRecomputeRef.current();
+      });
+      return "skipped";
+    }
     const selfTriggered = displacementRemeasurePendingRef.current;
     displacementRemeasurePendingRef.current = false;
     lastRecomputeWasDisplacementRemeasureRef.current = selfTriggered;
 
-    const zoomFactor = zoom / 100;
+    const zoomFactor = windowed ? 1 : zoom / 100;
     const pageStride = pageHeightPx + PAGE_GAP_PX;
-    const incrementalEligible = canMeasureIncrementally(units, false);
+    const incrementalEligible = canMeasureIncrementally(units, isColumnPage);
     // 前回の計測を持ち越せるのは、描かれている変位が同じときだけ (変位が変われば表示位置が変わる)。
     const appliedSpacerSignature = readFlowDisplacementSignature(flow);
 
@@ -528,8 +559,16 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         breakIds: breakBeforeIdsRef.current,
         breakHostIds: breakHostIdsRef.current,
         cache: flowProbeCacheRef.current,
+        segments: measurement.segments,
         cacheEpoch: fontRevisionRef.current,
       }));
+      if (windowed && (!textMeasurements || measuringText)) {
+        const values = captureTextMeasurements(flow, units, tree, measurement, zoomFactor, textMeasurements);
+        if (values !== textMeasurements) {
+          setOpenedDocument(pageDocument.docId);
+          setSaved({ key: measurementKey, values });
+        }
+      }
       const built = buildFlowModel(tree, { breakTarget: isColumnPage ? "column" : "page" });
       const placement = placeFlow(built.model, {
         pageHeight: pageHeightPx,
@@ -687,14 +726,16 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       return next;
     });
     return "measured";
-  }, [flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
+  }, [math, windowed, measurementKey, textMeasurements, flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
 
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。
   const recompute = useCallback(
     (): "measured" | "skipped" | "unavailable" =>
-      measurePerformance("PageCanvasEditor.recompute", recomputeLayout),
-    [recomputeLayout],
+      measurePerformance("PageCanvasEditor.recompute", () => windowed && zoom !== 100
+        ? atPaperScale(flowRef.current, recomputeLayout)
+        : recomputeLayout()),
+    [flowRef, recomputeLayout, windowed, zoom],
   );
 
   // A queued frame can outlive a zoom/document commit. It must measure the DOM
@@ -908,6 +949,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   } | null>(null);
 
   useLayoutEffect(() => {
+    if (preparing) return;
     // 予約はこのフェーズで必ず使い切る。持ち越すと、無関係な次のレンダーが同期計測を背負う。
     const paginateBeforePaint = paginateBeforePaintRef.current;
     paginateBeforePaintRef.current = false;
@@ -988,7 +1030,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       // recompute per frame. The deferred run refreshes prevMeasureRef itself.
       scheduleRecompute(true);
     }
-  }, [overlaySource, fontSize, historyRevision, markFullMeasureDirty, metrics, pageDocument.docId, recompute, scheduleRecompute, units, zoom, spaceAfterSessionRef, arrangement]);
+  }, [preparing, overlaySource, fontSize, historyRevision, markFullMeasureDirty, metrics, pageDocument.docId, recompute, scheduleRecompute, units, zoom, spaceAfterSessionRef, arrangement]);
 
   // Webfonts land after the first layout and shift blocks by a pixel or two. That does
   // not always change the flow's own size, so the ResizeObserver below can miss it — and
@@ -1010,6 +1052,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       // A previously registered font can finish loading without changing size.
       // Repeated notifications coalesce in scheduleRecompute, not by font count.
       fontRevisionRef.current += 1;
+      setSaved(null);
       lineMeasureCacheRef.current.clear();
       markFullMeasureDirty();
       // `scheduleRecompute` は打鍵のたびに identity が変わるので ref 越しに呼ぶ。deps に
@@ -1017,7 +1060,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       // 走らせて「全体を測り直せ」が立ちっぱなしになる (増分計測が一度も効かない)。
       scheduleRecomputeRef.current();
     };
-    void fonts.ready.then(remeasure).catch(() => undefined);
+    if (!windowed || fonts.status === "loading") void fonts.ready.then(remeasure).catch(() => undefined);
     // `fonts.ready` は読み込みが再開すると別の promise に差し替わる。後から要求される字体
     // (数式フォント等) を取りこぼさないよう、完了イベントも購読しておく。
     fonts.addEventListener?.("loadingdone", remeasure);
@@ -1025,7 +1068,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       cancelled = true;
       fonts.removeEventListener?.("loadingdone", remeasure);
     };
-  }, [markFullMeasureDirty]);
+  }, [markFullMeasureDirty, windowed]);
 
   // ResizeObserver は 1 個だけ作って使い回す。`units` を deps に入れていたときは打鍵の
   // たびに disconnect → 再生成 → 全ユニット再 observe が走っていた。
@@ -1075,8 +1118,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
   // ユニット・拡張ノードの増減にだけ反応して差分を observe/unobserve する。
   useEffect(() => {
-    syncObservedFlowUnits();
-  }, [extensionMeasureKey, syncObservedFlowUnits, units]);
+    if (!preparing) syncObservedFlowUnits();
+  }, [preparing, extensionMeasureKey, syncObservedFlowUnits, units]);
 
   // 保留中の recompute を取り消すのは unmount のときだけ。ResizeObserver の cleanup に
   // 相乗りさせていたときは、`units` が変わるたびに保留 rAF が巻き添えで消えていた。
@@ -1087,6 +1130,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     }
   }, []);
   return {
+    opening: windowed && openedDocument !== pageDocument.docId,
+    textMeasurements,
     layoutViewState,
     layoutViewStateRef,
     cancelBlockSpaceAfterDragRef,

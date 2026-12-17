@@ -183,6 +183,7 @@ import {
   inlineNodesToPlainText,
 } from "@/lib/tiptap-adapter";
 
+import { ProblemLayoutPatchSchema, patchProblemLayout } from "@/lib/ai/problem-layout-patch";
 import { normalizeProblemFrameInput } from "@/lib/problem-frame";
 import type { MaterialItem } from "@/types/material";
 
@@ -304,7 +305,7 @@ export const NULLABLE_SIGMA_DOC_AGENT_DRAFT_TOOL_ARGUMENT_KEYS: Partial<Record<S
     "frame",
     "areaLayout",
   ],
-  draft_update_problem_content: ["targetId", "lead", "prompt", "answerText", "answerTex", "solution", "hints"],
+  draft_update_problem_content: ["targetId", "lead", "prompt", "answerText", "answerTex", "solution", "hints", "areaLayout", "frame", "numbering"],
   draft_insert_table: [
     "targetId",
     "area",
@@ -634,6 +635,7 @@ export const DraftCreateProblemContentArgsSchema = z.object({
 });
 
 export const DraftUpdateProblemSolutionArgsSchema = z.object({
+  ...ProblemLayoutPatchSchema.shape,
   targetId: z.string().min(1).optional(),
   lead: AiUpdateLeadRichBlockListSchema.optional(),
   prompt: AiRichBlockListSchema.optional(),
@@ -645,6 +647,9 @@ export const DraftUpdateProblemSolutionArgsSchema = z.object({
   pagination: PaginationInputSchema.nullable().optional(),
   discardFormatting: DiscardFormattingSchema,
 }).refine((value) => (
+  value.areaLayout !== undefined ||
+  value.frame !== undefined ||
+  value.numbering !== undefined ||
   value.lead !== undefined ||
   value.prompt !== undefined ||
   value.answer !== undefined ||
@@ -1177,6 +1182,9 @@ export function summarizeSigmaDocMutationOps(ops: SigmaDocMutationOp[]): SigmaDo
 }
 
 function summarizeSigmaDocMutationOp(op: SigmaDocMutationOp): SigmaDocOperationSummary {
+  if (op.operation === "unwrapBoxBlock") {
+    return { type: op.operation, targetId: op.boxId, summaryText: op.summary };
+  }
   if (op.operation === "deleteBlocks") {
     return { type: op.operation, blockIds: op.blockIds, summaryText: op.summary };
   }
@@ -1739,7 +1747,14 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
       replacementSource.answer = answer;
     }
   }
-  const { content: replacementBlock, notes } = carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
+  // Layout edits must not send untouched text, references or TeX through the AI text normalizer.
+  const layoutFields = Object.keys(ProblemLayoutPatchSchema.shape).filter(key => rawArgs[key] !== undefined);
+  const layoutOnly = layoutFields.length > 0 && !answerWasSpecified && args.pagination === undefined
+    && args.lead === undefined && args.prompt === undefined && args.solution === undefined && args.hints === undefined;
+  const { content, notes } = layoutOnly
+    ? { content: problem, notes: [] }
+    : carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
+  const replacementBlock = patchProblemLayout(content, args);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
 
   // A figure refers to the original block, not to its old position. Reordering or moving
@@ -1757,7 +1772,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
 
   return commitOperation(session, {
     operation: "replace",
-    summary: tv("tools.draftUpdateProblemSolution2"),
+    summary: [tv("tools.draftUpdateProblemSolution2"), ...layoutFields].join(" "),
     targetId: problem.id,
     replacementBlock,
   }, [problem.id], notes);
@@ -3024,6 +3039,7 @@ function readReplaced(operation: AiEditDraft | SigmaDocMutationOp, before: Sigma
     case "insertTableShape":
     case "insertOverlayShape":
     case "moveBlocks":
+    case "unwrapBoxBlock":
     case "alignOverlayShapes":
     case "updatePageLayout":
     case "setDocumentColumns":
@@ -3156,6 +3172,7 @@ export function tellLostGraphLabels(session: SigmaDocAgentSession, shapeId: stri
 }
 
 function collectSigmaDocMutationChangedIds(op: SigmaDocMutationOp): string[] {
+  if (op.operation === "unwrapBoxBlock") return [op.boxId];
   if (op.operation === "deleteBlocks") {
     return op.blockIds;
   }
@@ -4612,7 +4629,10 @@ function normalizeTableColumn(
   const isPointColumn = kind === "variation" && index > 0 && index % 2 === 0;
   const hardcodedDefault: SigmaTableTrackSize = {
     mode: isLabelColumn || isPointColumn ? "auto" : "fr",
-    ...(isLabelColumn ? { min: 48, max: 110 } : isPointColumn ? { min: 52, max: 110 } : { value: 1, min: 64 }),
+    // Plain row headings can be longer than 110px in Japanese. Let local fit raise
+    // their minimum to measured text width; preserve explicit caps and variation defaults.
+    ...(isLabelColumn ? { min: 48, ...(kind === "variation" ? { max: 110 } : {}) }
+      : isPointColumn ? { min: 52, max: 110 } : { value: 1, min: 64 }),
   } as SigmaTableTrackSize;
   return {
     id: nonEmptyStringOr(input?.id, baseColumn?.id ?? `ai_table_col_${index + 1}`),

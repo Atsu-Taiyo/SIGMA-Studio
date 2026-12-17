@@ -17,6 +17,7 @@ export const BODY_IMPLEMENTATION_ROUTES = {
   update_problem_content: { name: "edit_problem", action: "update" },
   delete_blocks: { name: "organize_blocks", action: "delete" },
   move_blocks: { name: "organize_blocks", action: "move" },
+  unwrap_box: { name: "organize_blocks", action: "unwrap_box" },
 } as const;
 
 export type BodyImplementationName = keyof typeof BODY_IMPLEMENTATION_ROUTES;
@@ -137,13 +138,13 @@ export function createAppBodyTools(
     ),
     editTool(
       "edit_problem", "問題を作成・更新",
-      "Create or partially update a semantic teaching problem with edit.action:create/update. create needs prompt and targetId or selectedId; update targets a problem or its inner block and preserves omitted fields and the problem ID. Use frame:{enabled:true} on create to frame the prompt. Use paragraphs, headings or lists. Only solution also accepts boxBlock (styleId, title, blocks). To append, send the full solution including existing blocks with their IDs. Use insert_content for public body boxes. Set columns afterwards with update_column_layout. Use paragraph runs with type:math for formulas, ordered lists with markerStyle:paren for subquestions. Problem numbers are automatic. For print, start solution with a heading such as 解法. Only include answers/solutions/hints when supplied by the source or requested by the user. For update, [] clears lead/solution/hints, null or an empty answerText/answerTex clears the answer; specify only one of answer/answerText/answerTex. pagination:null clears pagination. Body tools are unavailable on whiteboards.",
+      "Create or partially update a semantic teaching problem with edit.action:create/update. create needs prompt and targetId or selectedId; update targets a problem or its inner block and preserves omitted fields and the problem ID. Use frame:{enabled:true} to frame the prompt. Use paragraphs, headings or lists. Only solution also accepts boxBlock (styleId, title, blocks). To append, send the full solution including existing blocks with their IDs. Use insert_content for public body boxes. Set columns afterwards with update_column_layout. Use paragraph runs with type:math for formulas, ordered lists with markerStyle:paren for subquestions. On update, set areaLayout.prompt.minHeightMm (including the prompt), areaLayout.prompt.paddingPx (top/right/bottom/left), frame or numbering. numbering.value:null restores automatic numbering. For print, start solution with a heading such as 解法. Only include answers/solutions/hints when supplied by the source or requested by the user. For update, [] clears lead/solution/hints, null or an empty answerText/answerTex clears the answer; specify only one of answer/answerText/answerTex. pagination:null clears pagination. Body tools are unavailable on whiteboards.",
       ["create_problem_content", "update_problem_content"],
     ),
     editTool(
-      "organize_blocks", "本文ブロックを移動・削除",
-      "Organize body blocks using edit.action:move/delete and blockIds. move preserves relative order and needs targetId plus position:before/after; END_OF_DOCUMENT with after moves to the end. It does not move blocks between problem areas. delete removes the specified body blocks. Tables, graphs and shapes are overlays and use delete_shapes/update_shape instead.",
-      ["move_blocks", "delete_blocks"],
+      "organize_blocks", "本文ブロックを整理",
+      "Organize body blocks using edit.action:move/delete and blockIds. move preserves relative order and needs targetId plus position:before/after; END_OF_DOCUMENT with after moves to the end. It does not move blocks between problem areas. delete removes the specified body blocks. On a local document, unwrap_box takes boxId and removes only its frame, preserving titles and children; do not use delete for that. Tables, graphs and shapes are overlays and use delete_shapes/update_shape instead.",
+      ["move_blocks", "delete_blocks", "unwrap_box"],
       { destructiveHint: true },
     ),
   ];

@@ -325,6 +325,8 @@ function collectConsoleErrors(page: Page): string[] {
 
 function relevantConsoleErrors(errors: string[]): string[] {
   return errors.filter((text) => !text.includes("favicon")
+    // Chromium versions without the WebRTC CSP directive report this exact diagnostic.
+    && text !== "Unrecognized Content-Security-Policy directive 'webrtc'."
     && !text.includes("Download the React DevTools")
     && !text.includes("hydration-mismatch")
     && !text.includes("hydrated"));

@@ -53,6 +53,7 @@ interface StaticBoxedRunTarget {
 }
 
 interface RenderInlineContentOptions {
+  measureMath?: boolean;
   preserveInheritedFontSize?: boolean;
   alignmentStyles?: BoxedInlineRunAlignmentStyles;
   keyPrefix?: string;
@@ -243,6 +244,7 @@ function renderRichTextDomNode(node: RichTextDomNode, options: RenderInlineConte
     return <br key={node.key} />;
   }
   if (node.kind === "mathBody") {
+    if (options.measureMath) return <span key={node.key} data-measure-formula={node.tex} />;
     return (
       <MathPreview
         key={node.key}

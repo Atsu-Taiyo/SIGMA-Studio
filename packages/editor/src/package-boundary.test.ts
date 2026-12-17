@@ -40,6 +40,7 @@ describe("Editor package boundary", () => {
       "ai-edit-reference.ts",
       "ai-overlay-placement.ts",
       "applied-document-diff.ts",
+      "problem-layout-patch.ts",
       "proposal-merge-basis.ts",
       "proposal-merge-metrics.ts",
       "proposal-replay.ts",

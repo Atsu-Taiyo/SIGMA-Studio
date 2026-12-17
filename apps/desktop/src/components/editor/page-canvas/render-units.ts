@@ -563,8 +563,8 @@ function isSameRenderUnit(previous: RenderUnit, next: RenderUnit): boolean {
       && isSameHeadingNumbers(previous.headingNumbers, next.headingNumbers);
   }
   if (previous.type === "problemLayoutSection" && next.type === "problemLayoutSection") {
-    return previous.section === next.section
-      && previous.problem === next.problem
+    // 問題内の段組みはエリアの展開時に複製される。元の問題と位置が同じなら同じ段組み。
+    return previous.problem === next.problem
       && previous.area === next.area
       && previous.problemNumber === next.problemNumber
       && previous.isFirstProblemArea === next.isFirstProblemArea

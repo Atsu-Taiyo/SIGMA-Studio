@@ -527,6 +527,7 @@ function serializeAttributes(
         continue;
       }
       seen.add(name);
+      if (/(?:^|;)\s*font-family\s*:/i.test(rawValue)) serialized += ' data-math-font=""';
       serialized += ` ${name}="${rawValue}"`;
       continue;
     }
