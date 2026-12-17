@@ -5,6 +5,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
 import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
+import type { PendingContentDeletion } from "./page-canvas/editor-contracts";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
@@ -1287,7 +1288,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       window.removeEventListener(TEXT_FLOW_CHANGE_START_EVENT, captureChangeStart);
     };
   }, [ownsWorkspaceInput]);
-  const [pendingDeletion, setPendingDeletion] = useState<{ revision: number; deletedIds: string[] } | null>(null);
+  const [pendingDeletion, setPendingDeletion] = useState<PendingContentDeletion | null>(null);
   const deletionSeqRef = useRef(0);
   /** Web版 = ブラウザで直接開かれたアプリ。Electronでも埋め込みSDKでもないときだけ
    * WebMCPのツール登録とAI面 (キャンバス左上のdock) を出す。 */
@@ -2356,23 +2357,24 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     documentRef.current = next;
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
+    const deletedIds = diffDeletedContentIds(current, next);
+    const deletion = deletedIds.length > 0
+      ? { docId: next.docId, revision: ++deletionSeqRef.current, deletedIds }
+      : null;
+    const publish = () => {
+      setDocument(next);
+      setDocumentStateStamp(nextDocumentStateStamp);
+      // The anchor repair must observe the same committed body as the deletion,
+      // never an urgent notice while the text change is still deferred.
+      if (deletion) setPendingDeletion(deletion);
+    };
     // Shared views also project remote changes into the focused editor. A deferred
     // local render can otherwise land after another keystroke and replace its
     // newer ProseMirror content with the older projection.
     if (options?.deferRender && !session) {
-      startTransition(() => {
-        setDocument(next);
-        setDocumentStateStamp(nextDocumentStateStamp);
-      });
+      startTransition(publish);
     } else {
-      setDocument(next);
-      setDocumentStateStamp(nextDocumentStateStamp);
-    }
-
-    const deletedIds = diffDeletedContentIds(current, next);
-    if (deletedIds.length > 0) {
-      deletionSeqRef.current += 1;
-      setPendingDeletion({ revision: deletionSeqRef.current, deletedIds });
+      publish();
     }
     return true;
   }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);

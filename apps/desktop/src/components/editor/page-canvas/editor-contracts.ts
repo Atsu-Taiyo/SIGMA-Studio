@@ -47,6 +47,12 @@ import type {
 
 import type { PageArrangementMode } from "@/features/rendering/core";
 
+export interface PendingContentDeletion {
+  docId: string;
+  revision: number;
+  deletedIds: readonly string[];
+}
+
 export interface PageCanvasEditorProps {
   document: SigmaDocument;
   selectedId: string | null;
@@ -150,7 +156,7 @@ export interface PageCanvasEditorProps {
   onBodyBlockCommand?: (request: TextFlowBodyBlockCommandRequest) => boolean;
   onHeadingCommand?: (request: TextFlowHeadingCommandRequest) => boolean;
   /** Signals a content deletion so figures anchored to removed blocks can re-anchor and move up. */
-  pendingDeletion: { revision: number; deletedIds: string[] } | null;
+  pendingDeletion: PendingContentDeletion | null;
   /** Persists an automatic re-anchor without adding a separate undo entry (folds into the deletion). */
   onReanchorOverlay: (overlay: PageOverlay) => void;
   overlayCommandRequest: OverlayCommandRequest | null;

@@ -84,6 +84,34 @@ describe("reanchorAfterDeletion", () => {
     expect(next[0].y).toBe(110); // 150 - (20 for h above + 20 for anchor a); b below is excluded
   });
 
+  it("uses a single newer measured snapshot if the baseline missed this deleted block", () => {
+    const shape: TestShape = { id: "f", x: 120, y: 300, anchor: blockAnchor("a", 50) };
+    const stale = new Map([["h", { top: 50, height: 999 }]]);
+    const latest = pre();
+    const surviving: MeasuredBlock[] = [
+      { id: "b", top: 70 },
+      { id: "a", top: 125 }, // stale DOM must not be chosen
+      { id: "placeholder", top: 108, derived: true },
+    ];
+    const repair = reanchorAfterDeletion([shape], new Set(["h", "a"]), stale, surviving, latest);
+    expect(repair).toEqual({ shapes: [
+      { ...shape, y: 110, anchor: blockAnchor("b", 40) },
+    ], changed: true });
+    expect(shape.anchor).toEqual(blockAnchor("a", 50));
+  });
+
+  it("preserves cached position as paper-fixed if the deleted block was never measurable", () => {
+    const shape: TestShape = { id: "f", x: 120, y: 300, anchor: blockAnchor("unmeasured", 40) };
+    const repair = reanchorAfterDeletion([shape], new Set(["unmeasured"]), pre(), [{ id: "h", top: 50 }], pre());
+    expect(repair).toEqual({ shapes: [{ ...shape, anchor: { type: "page" } }], changed: true });
+  });
+
+  it("falls back to the page instead of storing the id of an editor-only placeholder", () => {
+    const shape: TestShape = { id: "f", x: 120, y: 300, anchor: blockAnchor("a", 50) };
+    const repair = reanchorAfterDeletion([shape], new Set(["a"]), pre(), [{ id: "placeholder", top: 125, derived: true }]);
+    expect(repair).toEqual({ shapes: [{ ...shape, y: 130, anchor: { type: "page" } }], changed: true });
+  });
+
   it("leaves page-anchored shapes untouched", () => {
     const shapes: TestShape[] = [{ id: "fig", y: 150, anchor: { type: "page" } }];
 

@@ -18,9 +18,10 @@ import type { OverlayShape } from "../overlay-canvas/types";
 export function reanchorOverlayShapesAfterDeletion(
   shapes: OverlayShape[],
   deletedIds: ReadonlySet<string>,
-  preMeasure: Map<string, BlockExtent>,
+  preMeasure: ReadonlyMap<string, BlockExtent>,
   anchorable: MeasuredBlock[],
+  latestMeasure?: ReadonlyMap<string, BlockExtent>,
 ): OverlayShape[] | null {
-  const { shapes: reanchored, changed } = reanchorAfterDeletion(shapes, deletedIds, preMeasure, anchorable);
+  const { shapes: reanchored, changed } = reanchorAfterDeletion(shapes, deletedIds, preMeasure, anchorable, latestMeasure);
   return changed ? resolveShapeAnchorPositions(reanchored) : null;
 }
