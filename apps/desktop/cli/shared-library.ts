@@ -6,7 +6,8 @@ import { validateApproval, validateCatalogDelta, validateSnapshot } from "@/feat
 import { readResponseBytes } from "@/features/collaboration/client/transport";
 import type { CatalogDelta, CatalogNode } from "@/features/collaboration/model/catalog";
 import { fromBase64, MAX_ASSET_BYTES, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
-import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import { collectIds, SharedDocument } from "@/features/collaboration/model/shared-document";
+import { sameValue, type ObjectValue } from "@/features/collaboration/model/value";
 import type { MemberRole } from "@/features/collaboration/model/protocol";
 import type { SigmaDocument } from "@/features/document";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
@@ -25,9 +26,12 @@ interface SharedSnapshot {
   epoch: number;
   revision: number;
   role: MemberRole;
+  /** Only the ID, never the raw or unsupported content. */
+  normalizedReplacementId?: string;
 }
 
 interface ToolLibrary {
+  replacement?: { fileId: string; blockId: string };
   nodes: Map<string, CatalogNode>;
   files: Map<string, CatalogNode>;
   snapshots: Map<string, Promise<SharedSnapshot>>;
@@ -108,8 +112,8 @@ export class SharedLibrary {
 
   // Each tool gets one catalog view and one snapshot per accessed document.
   // Nothing survives into the next tool call or bypasses the server's scope checks.
-  async run<T>(callback: () => Promise<T>): Promise<T> {
-    return this.scope.run(await this.loadCatalog(), callback);
+  async run<T>(callback: () => Promise<T>, replacement?: ToolLibrary["replacement"]): Promise<T> {
+    return this.scope.run({ ...await this.loadCatalog(), replacement }, callback);
   }
 
   async node(fileId: string): Promise<CatalogNode> {
@@ -272,11 +276,22 @@ export class SharedLibrary {
     const state = fromBase64(payload.state, MAX_DOCUMENT_BYTES);
     const shared = new SharedDocument(state);
     try {
-      const document = readableDocument(shared.project());
+      const raw = shared.project();
+      const document = readableDocument(raw);
+      // Approval checks the target in the raw projection; our proposal uses
+      // the parsed block. Detect the mismatch on this exact snapshot, not by
+      // re-reading, weakening preconditions, or keeping a second document.
+      const replacement = this.scope.getStore()?.replacement;
+      let normalizedReplacementId: string | undefined;
+      if (replacement?.fileId === fileId) {
+        const id = replacement.blockId;
+        const parsed = collectIds(document as unknown as ObjectValue).get(id);
+        if (parsed && !sameValue(collectIds(raw).get(id), parsed)) normalizedReplacementId = id;
+      }
       // /snapshot has no sequence number. Expose a positive safe integer
       // derived from the exact Yjs state as the tool's optimistic revision.
       const revision = Number.parseInt(createHash("sha256").update(state).digest("hex").slice(0, 13), 16) || 1;
-      return { document, revision, epoch: payload.epoch, role: payload.role };
+      return { document, revision, epoch: payload.epoch, role: payload.role, normalizedReplacementId };
     } finally {
       shared.destroy();
     }

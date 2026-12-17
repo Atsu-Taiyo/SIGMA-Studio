@@ -700,6 +700,56 @@ describe("a server judged by its contract, not by its revision", () => {
   });
 });
 
+it.each(["unknown", "legacy-units", "current"])("preflights exact structural replacement of a shared box (%s)", async (kind) => {
+  const before = document.project();
+  const box = {
+    id: "box", type: "boxBlock", styleId: "fancybox", blocks: [
+      { id: "list", type: "list", listType: "ordered", markerStyle: "circled", items: [
+        { id: "first", type: "listItem", children: [{ type: "text", text: "先頭" }] },
+      ] },
+      { id: "second", type: "paragraph", children: [{ type: "text", text: "② 次", fontSize: 12 }],
+        ...(kind === "unknown" ? { futureField: "not-in-errors" } : {}) },
+    ],
+  };
+  const metadata = { title: "検査", ...(kind === "legacy-units" ? {} : { styleUnits: { fontSize: "pt" } }) };
+  document.change(before, { ...before, metadata, content: [box] } as unknown as ObjectValue);
+  const untouched = document.project();
+  const revision = await readRevision();
+  const input = JSON.stringify({
+    fileId, expectedRevision: revision,
+    edit: { action: "replace_structure", blockId: box.id, block: {
+      ...box, blocks: [{ ...box.blocks[0], items: [
+        ...box.blocks[0].items!,
+        { type: "listItem", id: "second", children: [{ type: "text", text: "次", fontSize: kind === "legacy-units" ? 9 : 12 }] },
+      ] }],
+    } },
+  });
+  const dry = await sigma("call", "edit_text", "--input", input, "--dry-run");
+  expect(approvals).toHaveLength(0);
+  expect(document.project()).toEqual(untouched);
+  const result = await sigma("call", "edit_text", "--input", input);
+  if (kind === "current") {
+    expect(dry).toMatchObject({ output: { ok: true } });
+    expect(result).toMatchObject({ output: { ok: true } });
+    expect(approvals).toHaveLength(1);
+    expect(document.project().content).toMatchObject([{ id: "box", blocks: [
+      { id: "list", markerStyle: "circled", items: [{ id: "first" }, { type: "listItem", id: "second", children: [{ text: "次", fontSize: 12 }] }] },
+    ] }]);
+    return;
+  }
+  for (const response of [dry, result]) {
+    expect(response).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+      code: "SHARED_TARGET_NORMALIZED", retryable: false, details: { blockId: "box", revision },
+    } } });
+    expect(JSON.stringify(response)).not.toMatch(/not-in-errors|futureField|先頭/);
+  }
+  expect(approvals).toHaveLength(0);
+  expect(document.project()).toEqual(untouched);
+  expect(await readRevision()).toBe(revision);
+  const stale = await sigma("call", "edit_text", "--input", JSON.stringify({ ...JSON.parse(input), expectedRevision: 0 }));
+  expect(stale).toMatchObject({ output: { ok: false, error: { code: "REVISION_MISMATCH" } } });
+});
+
 // A server newer than the CLI may hold fields the CLI's schema drops while reading.
 it("never overwrites a block that holds a field this CLI does not know", async () => {
   const before = document.project();
@@ -710,8 +760,9 @@ it("never overwrites a block that holds a field this CLI does not know", async (
     edit: { action: "replace_structure", blockId, block: paragraph(blockId, "書き換え") },
   }));
   expect(await replace("p_fixture")).toMatchObject({ exitCode: 1, output: { ok: false, error: {
-    code: "PROPOSAL_CONFLICT", nextAction: expect.stringContaining("新しい sigma.cjs"),
+    code: "SHARED_TARGET_NORMALIZED", nextAction: expect.stringContaining("新しい sigma.cjs"),
   } } });
+  expect(approvals).toHaveLength(0);
   expect(applySeq).toBe(0);
   expect((document.project().content as ObjectValue[])[0]).toEqual({ ...known, addedLater: "keep" });
   approvals = [];
