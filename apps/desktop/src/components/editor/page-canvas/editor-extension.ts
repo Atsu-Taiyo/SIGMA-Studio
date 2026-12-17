@@ -105,7 +105,7 @@ export interface PageCanvasSelectionAction {
    * (書式の帯が無い本文の選択では、選んだところの右下のチップ)。`position` は開く面の錨 (画面座標)
    * で、その下に開けば選んだものを隠さない。
    */
-  render?: (position: SelectionActionPopoverPosition) => ReactNode;
+  render?: (position: SelectionActionPopoverPosition, surface?: "menu") => ReactNode;
   /** 選んだものを直す操作 (書式・図形の操作)。選択に添える帯に出す (本文は選択の下、図形はマウスの近く)。 */
   renderTools?: (surface?: "overlayMenu" | "textMenu") => ReactNode;
   notifyCandidate?: () => void;

@@ -1,5 +1,6 @@
 "use client";
 
+import { ContextMenuItem } from "@/components/ui/ContextMenu";
 import { WandSparkles } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -824,30 +825,37 @@ function createSelectionAction({
     notifyCandidate: source.kind === "textRange"
       ? () => onReferenceCandidateChange?.(buildReference(getDocument()).reference)
       : undefined,
-    render: (position: SelectionActionPopoverPosition) => (
-      <button
-        type="button"
-        title={t("reference.addToAi")}
-        aria-label={t("reference.addToAi")}
-        data-reference-kind={referenceKind}
-        className="selection-action-labeled"
-        onClick={(event) => {
-          event.stopPropagation();
-          const latest = buildReference(getDocument());
-          if (!latest.reference) {
-            return;
-          }
-          onReferenceRequest(
-            latest.reference,
-            position,
-            latest.reference.overlaySelection ? latest.overlayPreview : undefined,
-          );
-        }}
-      >
-        <WandSparkles size={16} aria-hidden="true" />
-        <span>{t("reference.addToAiShort")}</span>
-      </button>
-    ),
+    render: (position: SelectionActionPopoverPosition, surface?: "menu") => {
+      const request = () => {
+        const latest = buildReference(getDocument());
+        if (latest.reference) {
+          onReferenceRequest(latest.reference, position, latest.reference.overlaySelection ? latest.overlayPreview : undefined);
+        }
+      };
+      if (surface === "menu") {
+        return (
+          <ContextMenuItem icon={<WandSparkles size={14} />} data-reference-kind={referenceKind} onSelect={request}>
+            {t("reference.addToAiShort")}
+          </ContextMenuItem>
+        );
+      }
+      return (
+        <button
+          type="button"
+          title={t("reference.addToAi")}
+          aria-label={t("reference.addToAi")}
+          data-reference-kind={referenceKind}
+          className="selection-action-labeled"
+          onClick={(event) => {
+            event.stopPropagation();
+            request();
+          }}
+        >
+          <WandSparkles size={16} aria-hidden="true" />
+          <span>{t("reference.addToAiShort")}</span>
+        </button>
+      );
+    },
   };
 }
 

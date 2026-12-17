@@ -1,5 +1,6 @@
 "use client";
 
+import { ContextMenuGroup, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
@@ -38,12 +39,13 @@ export function SelectionMenuExtras({ popover, onCommentAnchorRequest, renderSel
 }) {
   const { extensionAction, commentAnchor, position } = popover;
   return (
-    <div className="overlay-menu-format" onMouseDown={keepEditorSelection}>
+    <ContextMenuGroup onMouseDown={keepEditorSelection}>
+      {overlay && <ContextMenuSeparator />}
       {extensionAction?.renderTools?.(overlay ? "overlayMenu" : "textMenu")}
-      {extensionAction?.render?.(position)}
-      <CommentActions anchor={commentAnchor} renderSelectionActions={renderSelectionActions}
+      {extensionAction?.render?.(position, "menu")}
+      <CommentActions menu anchor={commentAnchor} renderSelectionActions={renderSelectionActions}
         onCommentAnchorRequest={onCommentAnchorRequest} />
-    </div>
+    </ContextMenuGroup>
   );
 }
 
@@ -308,11 +310,13 @@ function SelectionActionBand({
 }
 
 function CommentActions({
+  menu,
   anchor,
   placement,
   renderSelectionActions,
   onCommentAnchorRequest,
 }: {
+  menu?: boolean;
   anchor: SigmaCommentAnchor | null;
   placement?: { left: number; top: number };
   renderSelectionActions?: (anchor: SigmaCommentAnchor) => ReactNode;
@@ -326,7 +330,11 @@ function CommentActions({
   return (
     <>
       {renderSelectionActions?.(anchor)}
-      {onCommentAnchorRequest && (
+      {onCommentAnchorRequest && (menu ? (
+        <ContextMenuItem icon={<MessageSquarePlus size={14} />} onSelect={() => onCommentAnchorRequest(anchor, placement)}>
+          {commentLabel}
+        </ContextMenuItem>
+      ) : (
         <button
           type="button"
           className="selection-action-icon"
@@ -339,7 +347,7 @@ function CommentActions({
         >
           <MessageSquarePlus size={16} aria-hidden="true" />
         </button>
-      )}
+      ))}
     </>
   );
 }

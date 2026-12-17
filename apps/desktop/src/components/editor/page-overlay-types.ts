@@ -182,6 +182,8 @@ export interface OverlaySelectionSummary {
   solidEdge?: OverlaySolidEdgeSelection;
   /** 選択カードの「…」から開いた図形のメニューが開いている (ボタンを押された状態で見せ、押し直すと閉じる)。 */
   shapeMenuOpen?: boolean;
+  /** 右クリック中は選択カードを隠す。 */
+  shapeContextMenuOpen?: boolean;
 }
 
 export type OverlayActionRequestInput =

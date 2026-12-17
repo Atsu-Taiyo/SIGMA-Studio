@@ -1,6 +1,7 @@
 "use client";
 
 import type { PageCanvasSelectionExtension } from "@/components/editor/page-canvas/editor-extension";
+import { ContextMenuItem } from "@/components/ui/ContextMenu";
 import { addSelectionToPocket, PocketIcon } from "@/features/pocket";
 import { useT } from "@/lib/i18n/react";
 
@@ -28,7 +29,7 @@ export function createSelectionToolbarExtension(): PageCanvasSelectionExtension 
       if (source.kind === "overlaySelection" && source.selection.selectedCount > 0) {
         return {
           key: JSON.stringify(["tools", "overlay", source.selection.selectedShapeIds]),
-          renderTools: surface => surface === "overlayMenu" ? <PocketAddTool /> : <ShapeToolsHost />,
+          renderTools: surface => surface === "overlayMenu" ? <PocketAddTool menu /> : <ShapeToolsHost />,
         };
       }
       return null;
@@ -41,8 +42,15 @@ export function createSelectionToolbarExtension(): PageCanvasSelectionExtension 
  * 続けて別のものを選んで入れられる。入れ方は ⌘⇧C と同じ。
  * アイコンだけでは「何が起きるか」が読み取れないので、AI への依頼と同じく言葉を添える。
  */
-function PocketAddTool() {
+function PocketAddTool({ menu = false }: { menu?: boolean }) {
   const t = useT("editor");
+  if (menu) {
+    return (
+      <ContextMenuItem icon={<PocketIcon size={14} />} onSelect={() => { addSelectionToPocket(); }}>
+        {t("pocket.addToPocket")}
+      </ContextMenuItem>
+    );
+  }
   return (
     <ToolLabelButton label={t("pocket.addToPocket")} onClick={() => { addSelectionToPocket(); }}>
       <PocketIcon size={TOOLBAR_ICON_SIZE} />
@@ -57,9 +65,11 @@ function TextToolsHost({ compact }: { compact: boolean }) {
   }
   return (
     <>
-      <TextSelectionTools text={binding.text} compact={compact} />
-      <ToolDivider />
-      <PocketAddTool />
+      {compact ? <TextSelectionTools text={binding.text} compact /> : (
+        <div className="overlay-menu-format"><TextSelectionTools text={binding.text} /></div>
+      )}
+      {compact && <ToolDivider />}
+      <PocketAddTool menu={!compact} />
     </>
   );
 }
