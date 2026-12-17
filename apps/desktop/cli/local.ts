@@ -29,6 +29,7 @@ import { assertNothingLost, lostFields } from "./document-loss";
 import { applyCliDraftToDocument } from "./draft";
 import { interruptible } from "./interruption";
 import { localCreationTime, stampNewLocalDocument } from "./local-created-at";
+import { checkHistograms, editHistogram, hasHistograms, reconcileHistograms } from "./local-histogram";
 import { renderSvgPng } from "./render-svg";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
@@ -55,6 +56,7 @@ export const localHelp = {
     "node sigma.cjs local call a.sigma search_chemical_structures --input '{\"query\":\"石炭酸\"}'",
     "node sigma.cjs local call a.sigma insert_content --input-file input.json --dry-run",
     "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
+    "node sigma.cjs local histogram a.sigma --revision 123 --input-file bins.json --dry-run",
     "node sigma.cjs local fit a.sigma --revision 123",
     "node sigma.cjs local typography a.sigma juku-print --dry-run --paper",
     "node sigma.cjs local typography a.sigma juku-print --revision 123",
@@ -386,18 +388,18 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   const typography = verb === "typography";
   const planOnly = typography && options["dry-run"];
   if ((options.recursive && verb !== "lint") || options.scope !== undefined ||
-      rest.length || options["draft-out"] !== undefined || (verb !== "call" && !typography && options["dry-run"]) ||
+      rest.length || options["draft-out"] !== undefined || (!["call", "histogram"].includes(verb) && !typography && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
-      (!["fit", "image", "typography"].includes(verb) && options.revision !== undefined) ||
+      (!["fit", "image", "typography", "histogram"].includes(verb) && options.revision !== undefined) ||
       ((verb === "image" || typography) && options["input-file"] !== undefined) ||
       (verb !== "create" && (options.title !== undefined || options["paper-size"] || options.template)) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && options["compare-dir"]) ||
-      (!["call", "create", "image", "typography"].includes(verb) && options.input !== undefined) ||
-      (!["call", "create", "image", "lint"].includes(verb) && options["input-file"] !== undefined)) return invalid();
+      (!["call", "create", "image", "typography", "histogram"].includes(verb) && options.input !== undefined) ||
+      (!["call", "create", "image", "lint", "histogram"].includes(verb) && options["input-file"] !== undefined)) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint", "typography"].includes(verb)
+  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint", "typography", "histogram"].includes(verb)
       || Boolean(detail) !== ["call", "pdf", "image", "typography"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
@@ -424,7 +426,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     }
     if (hasUnknownFigures(candidate)) {
       figureWarning = createTranslator("ja", "error")("unsupportedFigures");
-      if (create || typography || verb === "image" || verb === "fit" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
+      if (create || typography || verb === "image" || verb === "fit" || verb === "histogram" || (verb === "call" && isWriteCapableMcpToolName(detail))) {
         return { exitCode: 1, output: { ok: false, error: describeFailure(new AgentCliError(
           "UNSUPPORTED_FIGURES", figureWarning, "この種類の図に対応した版に更新してください。",
         )) } };
@@ -457,7 +459,8 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       ...(lost.length ? ["この CLI が扱えない項目は、書き込むと教材から無くなります。場所は data.lostFields にあります。"] : []),
     ],
   };
-  if (create || typography || verb === "fit" || verb === "image") checkLoss();
+  if (create || typography || verb === "fit" || verb === "image" || verb === "histogram") checkLoss();
+  if (verb !== "read" && verb !== "lint") checkHistograms(document);
   const info = metadata(file, document);
   if (verb === "lint") {
     if (!lintRules) return invalid();
@@ -491,18 +494,27 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     });
     return { output: { ok: true, data } };
   }
-  if (typography || verb === "fit" || verb === "image") {
+  if (typography || verb === "fit" || verb === "image" || verb === "histogram") {
     if ((!planOnly || options.revision !== undefined) && String(info.revision) !== options.revision) {
       throw new AgentCliError("REVISION_MISMATCH", "--revision に直前の版を指定してください。", reread);
     }
     return interruptible(async signal => {
+      if (verb === "histogram" && (options.input === undefined) === (options["input-file"] === undefined)) return invalid();
+      const chart = verb === "histogram" ? editHistogram(document, options.input ?? await readFile(options["input-file"]!, "utf8")
+        .catch(() => { throw new AgentCliError("INVALID_INPUT", "ヒストグラムの入力ファイルを読み込めませんでした。"); })) : undefined;
       const plan = typography ? planTypography(document, detail, options.input) : undefined;
-      const next = plan?.document ?? (verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document));
+      const next = plan?.document ?? chart?.document ?? (verb === "image" ? await insertImage(document, detail, options.input) : await fitDocument(document));
       signal.throwIfAborted();
       const checked = parseSigmaDocument(next);
+      checkHistograms(checked);
       const { issues } = getWriteIssues(checked, [document]);
       if (issues.length) return issueResult(issues);
-      const report = plan ? { typography: plan.typography } : {};
+      const report = plan ? { typography: plan.typography } : chart ? { histogram: chart.histogram } : {};
+      if (options["dry-run"] && chart) {
+        // A new graph receives a real ID only on commit.
+        const { mode, bars } = chart.histogram;
+        return { output: { ok: true, data: { file: info, changed: false, dryRun: true, histogram: { mode, bars } } } };
+      }
       const changed = metadata(file, checked).revision !== info.revision;
       if (planOnly) {
         const inspection = options.paper ? await inspectDocument(checked, profile) : undefined;
@@ -628,13 +640,15 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
               saving = input.writeMode !== "dryRun";
               const result = await execute({ ...input, runId: undefined, writeMode: "dryRun" });
               signal.throwIfAborted();
-              if (result.isError || !saving) return result;
-              if (name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
+              if (result.isError || (!saving && !hasHistograms(document))) return result;
+              if (saving && name === "organize_blocks" && (input.edit as { action?: string })?.action === "delete" && !options.yes) {
                 throw new AgentCliError("INVALID_INPUT", "本文の削除には利用者の許可と --yes が必要です。", "許可を確認して --yes を付けてください。");
               }
               const data = result.structuredContent?.data as { draft?: unknown; documentSummary?: { changedIds?: string[] }; verification?: { preview3d?: { warnings: string[] } } };
               const draft = AiEditSessionDraftSchema.parse(data.draft);
               const next = parseSigmaDocument({ ...pruneUnusedDocumentOverlayAssets(applyCliDraftToDocument(document, draft)), updatedAt: new Date().toISOString() });
+              reconcileHistograms(document, next);
+              if (!saving) return result;
               const { issues } = getWriteIssues(next, [document]);
               if (issues.length) throw new AgentCliError("DOCUMENT_INVALID", issues.join("\n"), "入力を直し、--dry-run で確かめてください。");
               const saved = await save(file, next, signal, bytes);

@@ -57,6 +57,7 @@ const commands = [
   "batch plan <input.json> <dir>",
   "batch apply|resume|undo|status <manifest.json> [--document <fileId>] [--yes]",
   localHelp.usage,
+  "local histogram <file.sigma> --revision <revision> (--input <json> | --input-file <bins.json>) [--dry-run]",
   "doctor [--chromium-only] [--verify-chromium]",
   "setup-chromium [--with-deps | --without-deps] [--force] [--dry-run] [--verify]",
   "preflight [--profile <name> | --task-profile <name>] [--document <fileId>] [--json] [--non-interactive] [--skill-dir <dir>] [--skills-read <ids>] [--require-skill <ids>] [--strict-skills-read] [--require-write] [--offline]",
