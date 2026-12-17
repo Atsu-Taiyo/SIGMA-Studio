@@ -53,20 +53,25 @@ function firstLineOf(block: OverlayTextBlockLike | undefined): InlineNode[] {
  * thing, without anything ever throwing.
  */
 export function overlayTextBlockInlineRuns(block: OverlayTextBlockLike | undefined): InlineNode[] {
+  return overlayTextBlockInlineLines(block).flat();
+}
+
+/** Keep list items, continuations and quoted paragraphs separate when searching a shape. */
+export function overlayTextBlockInlineLines(block: OverlayTextBlockLike | undefined): InlineNode[][] {
   if (!block || block.type === "divider") {
     return [];
   }
   if (block.type === "list") {
     return block.items.flatMap((item) => [
-      ...(item?.children ?? []),
-      ...(item?.continuations ?? []).flatMap(overlayTextBlockInlineRuns),
-      ...(item?.nested ?? []).flatMap(overlayTextBlockInlineRuns),
+      item?.children ?? [],
+      ...(item?.continuations ?? []).flatMap(overlayTextBlockInlineLines),
+      ...(item?.nested ?? []).flatMap(overlayTextBlockInlineLines),
     ]);
   }
   if (block.type === "quote") {
-    return block.blocks.flatMap(overlayTextBlockInlineRuns);
+    return block.blocks.flatMap(overlayTextBlockInlineLines);
   }
-  return block.children ?? [];
+  return [block.children ?? []];
 }
 
 /** Compatibility helper for callers that already hold one semantic inline array. */
