@@ -609,6 +609,10 @@ export const DraftUpdateBlockArgsSchema = z.object({
   discardFormatting: DiscardFormattingSchema,
 });
 
+function hasAtMostOneAnswer(value: { answer?: unknown; answerText?: string; answerTex?: string }) {
+  return [value.answer, value.answerText, value.answerTex].filter((item) => item !== undefined).length <= 1;
+}
+
 export const DraftCreateProblemContentArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
@@ -625,6 +629,8 @@ export const DraftCreateProblemContentArgsSchema = z.object({
   frame: LooseRecordSchema.optional(),
   areaLayout: LooseRecordSchema.optional(),
   pagination: PaginationInputSchema.optional(),
+}).refine(hasAtMostOneAnswer, {
+  error: () => tv("tools.updateProblemSolution2"),
 });
 
 export const DraftUpdateProblemSolutionArgsSchema = z.object({
@@ -649,7 +655,7 @@ export const DraftUpdateProblemSolutionArgsSchema = z.object({
   value.pagination !== undefined
 ), {
   error: () => tv("tools.updateProblemSolution1"),
-}).refine((value) => [value.answer, value.answerText, value.answerTex].filter((item) => item !== undefined).length <= 1, {
+}).refine(hasAtMostOneAnswer, {
   error: () => tv("tools.updateProblemSolution2"),
 });
 
