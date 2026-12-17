@@ -53,7 +53,8 @@ import {
 import { isShapeAdjustmentHandle } from "./shape-adjustment";
 import {
   isArcInsertTool,
-  isPointSnappedClickDrawingTool
+  isPointSnappedClickDrawingTool,
+  isPointSnappedInsertDragTool
 } from "./shapes/create-shape";
 import { bindTablePlacementFeedback, finishTablePlacementFeedback, hasTablePlacementFeedback } from "./table-placement-feedback";
 import type {
@@ -181,6 +182,10 @@ export function useOverlayPointerLifecycle({
   ) => {
     const interaction = modeRef.current;
     if (!isInteractionMode(interaction)) {
+      const { tool } = interaction;
+      if (tool.kind === "insert" && (isPointSnappedInsertDragTool(tool) || isPointSnappedClickDrawingTool(tool))) {
+        getSnappedDrawingPoint(pagePointFromClient(clientX, clientY, cachedCanvasRect));
+      }
       return;
     }
 

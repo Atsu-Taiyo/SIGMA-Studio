@@ -17,7 +17,7 @@ import {
 import { moveShape, resolveShapesPosition, type MeasuredBlock } from "@/features/drawing";
 import { exportOverlaySvg } from "@/features/rendering/adapters/svg";
 
-import { shapeReferenceFieldsInOverlayModel } from "../../../tests/helpers/overlay-reference-fields";
+import { connectedLine, shapeReferenceFieldsInOverlayModel } from "../../../tests/helpers/overlay-reference-fields";
 
 /**
  * 流す形は段落ごとに図を分けて描く。図形どうしの参照は、紙面と同じ中身にならなければいけない。
@@ -40,7 +40,19 @@ interface ReferenceCase {
 
 const PLACEMENTS: readonly Placement[] = ["same", "other", "page"];
 
+function connectionCase(field: "startConnection" | "endConnection"): ReferenceCase {
+  return {
+    direction: "data",
+    build: (placement) => [
+      textShape("target", "REF_TARGET_TEXT", placedAnchor(placement), 30, 20),
+      connectedLine(field, placement === "other"),
+    ],
+  };
+}
+
 const REFERENCE_CASES = {
+  startConnection: connectionCase("startConnection"),
+  endConnection: connectionCase("endConnection"),
   "anchor.shapeId": {
     direction: "position",
     build: (placement) => [

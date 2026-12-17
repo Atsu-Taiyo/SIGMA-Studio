@@ -5,6 +5,7 @@ import type {
   OverlayShapeId,
 } from "@/features/document";
 
+import type { ConnectionGuide } from "./connector-snap";
 import type { ResizeHandle } from "./interaction-mode";
 import { boundsFromPoints } from "./math";
 import { getShapeSnapPoints } from "./shape-snap-points";
@@ -15,6 +16,7 @@ export const DEFAULT_OVERLAY_SNAP_THRESHOLD = 8;
 export type OverlaySnapAxis = "x" | "y";
 
 export type OverlaySnapGuide =
+  | ConnectionGuide
   | {
       type: "line";
       axis: OverlaySnapAxis;
