@@ -383,6 +383,59 @@ it("inserts a charged Lewis diagram and updates the same figure", async () => {
   ]);
 });
 
+it("keeps populated tables intact across width/height-only updates, including the dry-run", async () => {
+  const targetId = (await read()).content[0].id;
+  const doc = await write("insert_table", {
+    targetId, kind: "plain", w: 444, h: 142,
+    cells: [
+      [{ text: "人数", style: { fontWeight: "bold" } }, "運動する", "運動しない", "計"],
+      ["読書する", 24, 16, 40],
+      ["読書しない", 12, 28, 40],
+      ["計", 36, 44, { tex: "80" }],
+    ],
+  });
+  const shape = doc.pageLayout.overlay.overlaySnapshot.shapes[0];
+  const table = shape.props.table;
+  const columns = [129, 119, 129, 67].map(value => ({ width: { mode: "fixed", value } }));
+  const defaultCellStyle = { fontSize: 14, paddingX: 4 };
+  const input = { shapeId: shape.id, columns, defaultCellStyle };
+  const expected = {
+    ...table,
+    columns: columns.map((column, index) => ({ ...table.columns[index], ...column })),
+    defaultCellStyle: { ...table.defaultCellStyle, ...defaultCellStyle },
+  };
+  const dry = await local("call", file, "update_table", "--input", JSON.stringify({ expectedRevision: revision, ...input }), "--dry-run");
+  expect(dry?.output).toMatchObject({ ok: true, data: { draft: { mutationOperations: [
+    { operation: "updateOverlayShape", shapeId: shape.id, patch: { props: { table: expected } } },
+  ] } } });
+  const saved = await write("update_table", input);
+  expect(saved.pageLayout.overlay.overlaySnapshot.shapes[0]).toEqual({ ...shape, props: { ...shape.props, table: expected } });
+  const height = { mode: "fixed", value: 42 };
+  const resized = await write("update_table", { shapeId: shape.id, rows: [{ id: table.rows[0].id, height }, {}, {}, {}] });
+  expect(resized.pageLayout.overlay.overlaySnapshot.shapes[0].props.table).toEqual({
+    ...expected, rows: [{ ...table.rows[0], height }, ...table.rows.slice(1)],
+  });
+});
+
+it("refuses structural track edits without content and keeps the original revision", async () => {
+  const targetId = (await read()).content[0].id;
+  const doc = await write("insert_table", { targetId, cells: [["a", "b"], ["1", "2"]] });
+  const shape = doc.pageLayout.overlay.overlaySnapshot.shapes[0];
+  const initial = await readFile(file);
+  for (const patch of [
+    { columns: [{ width: { mode: "fixed", value: 90 } }] },
+    { rows: [{}, {}, {}] },
+    { columns: [{ id: shape.props.table.columns[1].id }, {}] },
+    { rows: [{ id: "replacement" }, {}] },
+  ]) {
+    const input = JSON.stringify({ expectedRevision: revision, shapeId: shape.id, ...patch });
+    expect((await local("call", file, "update_table", "--input", input, "--yes"))?.output).toMatchObject({ ok: false });
+    expect(await readFile(file)).toEqual(initial);
+  }
+  const replaced = await write("update_table", { shapeId: shape.id, columns: [{}], cells: [["new"]] });
+  expect(replaced.pageLayout.overlay.overlaySnapshot.shapes[0].props.table.cells).toHaveLength(1);
+});
+
 it("updates and converts an SVG", async () => {
   const targetId = (await read()).content[0].id;
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80"><rect x="5" y="5" width="30" height="20" fill="#ff0000"/></svg>';

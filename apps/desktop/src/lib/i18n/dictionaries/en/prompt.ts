@@ -544,6 +544,7 @@ export const prompt = {
       draftInsertTable3: "Inserted the table.",
       draftInsertTable4: "Inserted the variation table.",
       draftInsertTable5: "Inserted the table.",
+      tableTrackMismatch: "Keep the existing row and column counts and ID order when resizing a table. Supply cells to replace the table contents.",
       applyAiTableCellPatches1: "cellPatches: content is not specified for cell (row:{{p0}}, col:{{p1}}). To leave it empty, explicitly specify null or an empty string.",
       applyAiTableCellPatches2: "cellPatches: the specified cell (row:{{p0}}, col:{{p1}}) is outside the table. rows={{p2}}, columns={{p3}}.",
       applyAiTableCellPatches3: "cellPatches: the specified cell (row:{{p0}}, col:{{p1}}) is part of a merged cell and cannot be updated individually.",

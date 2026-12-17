@@ -60,7 +60,8 @@ description: "教材に表や増減表を挿入・更新するときに使う。
 セル単位の `style` を省略した場合：
 
 - 1セルだけなら `cellPatches`（`row` / `col` は0始まり、`content` は必須。空にするなら null か空文字を明示）。他のセル・列幅・行高さ・罫線・スタイルは一切変わらない。
-- `cells` `rows` `columns` で内容を組み替えても、明示しなかった列幅・行高さ・`grid`・`defaultCellStyle` は既存の表から引き継がれる。
+- 列幅だけなら `columns`、行高さだけなら `rows` を既存の数・順に合わせて渡す。変更しない列・行は `{}`。セルやセルごとの書式を保ったまま調整できる。
+- `cells` やセル内容を含む `rows` で内容を組み替えても、明示しなかった列幅・行高さ・`grid`・`defaultCellStyle` は既存の表から引き継がれる。
 - `w` / `h` だけを渡すと、内容を保ったままサイズだけが変わる。
 - 位置・anchor・shapeId は保たれる。
 - 増減表の見出しだけを直すときは `functionLabel` など変更する項目だけを送る。`criticalPoints` は省略する。左右端の値を変えるなら `endpointValues` に左右両方、極値や各区間の符号・矢印を変えるなら該当する配列を既存の個数で送る。`cells`・`rows`・`columns` とは分ける。独自の配置では `cellPatches` を使う。
