@@ -365,21 +365,34 @@ function joinParagraphLines(lines: readonly string[]): string {
   return lines.join(" ");
 }
 
-/** A complete $$ span may start after prose or a list marker. Its body is not Markdown blocks. */
+/** A complete $ or $$ span may start after prose, a marker, or another span.
+ * Use the same escaping and delimiter boundaries as parseInlineMarkdown.
+ * Never swallow a following block just because a delimiter was left open. */
 function multilineMathEnd(lines: readonly string[], lineIndex: number): number | undefined {
-  const opening = lines[lineIndex];
-  let pending = false;
-  for (let at = findClosingMathDelimiter(opening, 0, "$$"); at >= 0; at = findClosingMathDelimiter(opening, at + 2, "$$")) {
-    pending = !pending;
-  }
-  if (!pending) return undefined;
-  for (let index = lineIndex + 1; index < lines.length; index += 1) {
+  if (!lines[lineIndex].includes("$")) return undefined;
+  let pending: "$" | "$$" | null = null;
+  let lastEnd: number | undefined;
+  for (let index = lineIndex; index < lines.length; index += 1) {
     const line = lines[index];
-    // The inline Markdown parser works within paragraphs; do not cross a blank line or code fence.
-    if (!line.trim() || matchCodeFenceOpening(line.trimStart())) return undefined;
-    if (findClosingMathDelimiter(line, 0, "$$") >= 0) return index + 1;
+    if (!line.trim() || matchCodeFenceOpening(line.trimStart())) break;
+    let cursor = 0;
+    while (cursor < line.length) {
+      if (!pending) {
+        const at = line.indexOf("$", cursor);
+        if (at < 0) break;
+        pending = inlineMathDelimiterAt(line, at);
+        cursor = at + (pending?.length ?? 1);
+        continue;
+      }
+      const close = findClosingMathDelimiter(line, cursor, pending);
+      if (close < 0) break;
+      cursor = close + pending.length;
+      pending = null;
+      if (index > lineIndex) lastEnd = index + 1;
+    }
+    if (!pending) break;
   }
-  return undefined;
+  return lastEnd;
 }
 
 /**

@@ -254,6 +254,21 @@ describe("parsePastedMarkdown", () => {
     ]);
   });
 
+  it("protects single-dollar math and chained spans, without consuming a list after an unmatched opener", () => {
+    expect(parsePastedMarkdown([
+      "$x+", "①　+2$", "", "$$x+y", "①　+2$$ $$ z", "②　+4$$", "",
+      "①　$x+", "  ②　+3$", "②　次", "", "$$未完", "③　別の項目",
+    ].join("\n"))).toMatchObject([
+      { type: "paragraph", children: [{ type: "mathInline", tex: "x+ ①　+2" }] },
+      { type: "paragraph", children: [
+        { type: "mathInline", tex: "x+y ①　+2" }, { text: " " }, { type: "mathInline", tex: "z ②　+4" },
+      ] },
+      { type: "list", items: [{ children: [{ type: "mathInline", tex: "x+ ②　+3" }] }, { children: [{ text: "次" }] }] },
+      { type: "paragraph", children: [{ text: "$$未完" }] },
+      { type: "list", start: 3, items: [{ children: [{ text: "別の項目" }] }] },
+    ]);
+  });
+
   it.each(["  ", "    "])("does not turn indented fenced code into child lists (%j)", (indent) => {
     expect(parsePastedMarkdown([
       "①　メイン", indent + "```", indent + "②　コード例", indent + "```", "②　次",
