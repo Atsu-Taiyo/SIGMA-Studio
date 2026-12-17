@@ -64,6 +64,9 @@ class FakeClient:
             return data
         if suffix.endswith("/commit"):
             return None
+        if method == "DELETE":
+            self.app.pop("pendingApplicationSubmission", None)
+            return None
         if suffix.endswith("/status"):
             value = next(self.states)
             return {"status": value} if isinstance(value, str) else value
@@ -224,6 +227,39 @@ class StoreTests(unittest.TestCase):
             self.assertNotIn(PRIVATE_URL, combined)
             self.assertNotIn(ENV["WINDOWS_STORE_CLIENT_SECRET"], combined)
             self.assertNotIn(ENV["WINDOWS_STORE_CERTIFICATION_NOTES"], combined)
+
+    def test_status_prints_only_documented_detail_codes(self):
+        client = FakeClient([{"status": "CommitFailed", "statusDetails": {
+            "errors": [{"code": "InvalidState", "details": PRIVATE_URL}],
+            "warnings": [{"code": PRIVATE_URL, "details": "private"}],
+        }}])
+        output = io.StringIO()
+        with patch.dict("os.environ", {}, clear=True), redirect_stdout(output):
+            with self.assertRaises(store.StoreError):
+                store.read_status(client, "2")
+        self.assertIn("codes=InvalidState,Other.", output.getvalue())
+        self.assertNotIn(PRIVATE_URL, output.getvalue())
+        self.assertNotIn("private", output.getvalue())
+
+    def test_discard_deletes_only_commit_failed_draft(self):
+        client = FakeClient([{"status": "CommitFailed", "statusDetails": {"errors": [{"code": "ServiceError"}]}}])
+        client.app["pendingApplicationSubmission"] = {"id": "2"}
+        output = io.StringIO()
+        with patch.dict("os.environ", {}, clear=True), redirect_stdout(output):
+            store.discard_failed(client, self.env)
+        self.assertIn(("DELETE", "/submissions/2"), client.calls)
+        self.assertIn("Discarded", output.getvalue())
+        for state in ["PendingCommit", "CommitStarted", "Certification", "PendingPublication", "CertificationFailed"]:
+            client = FakeClient([state])
+            client.app["pendingApplicationSubmission"] = {"id": "2"}
+            with patch.dict("os.environ", {}, clear=True), redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(store.StoreError, "nothing was deleted"):
+                    store.discard_failed(client, self.env)
+            self.assertFalse(any(method == "DELETE" for method, _ in client.calls))
+        client = FakeClient()
+        with patch.dict("os.environ", {}, clear=True), redirect_stdout(io.StringIO()):
+            store.discard_failed(client, self.env)
+        self.assertEqual(client.calls, [("GET", "")])
 
     def test_status_prefers_current_submission_and_never_writes(self):
         client = FakeClient(["PendingPublication"])

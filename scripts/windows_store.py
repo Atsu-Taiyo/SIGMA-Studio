@@ -28,6 +28,13 @@ FAILED = {"Canceled", "CommitFailed", "PublishFailed", "PreProcessingFailed",
           "CertificationFailed", "ReleaseFailed"}
 ACCEPTED = {"PreProcessing", "Certification", "PendingPublication", "Publishing",
             "Published", "Release"}
+# Documented statusDetails codes. Only these fixed names are printed; provider
+# "details" text is never rendered.
+DETAIL_CODES = {
+    "None", "InvalidArchive", "MissingFiles", "PackageValidationFailed", "InvalidParameterValue",
+    "InvalidOperation", "InvalidState", "ResourceNotFound", "ServiceError", "ListingOptOutWarning",
+    "ListingOptInWarning", "UpdateOnlyWarning", "Other", "PackageValidationWarning",
+}
 MAX_PACKAGE_BYTES = 2 * 1024**3
 MAX_JSON_BYTES = 16 * 1024**2
 
@@ -49,11 +56,22 @@ def numeric_id(value):
     return value
 
 
-def report(state, *, message="", errors=0, warnings=0):
+def detail_codes(items):
+    codes = []
+    for item in items or []:
+        code = item.get("code") if isinstance(item, dict) else None
+        codes.append(code if code in DETAIL_CODES else "Other")
+    return codes
+
+
+def report(state, *, message="", errors=0, warnings=0, codes=()):
     # Do not render arbitrary provider strings, IDs, URLs, notes or error bodies.
-    if state not in STATES | {"Ready", "PackageVerified", "NoSubmission", "Deferred", "Current"}:
+    if state not in STATES | {"Ready", "PackageVerified", "NoSubmission", "Deferred", "Current", "Discarded"}:
         raise StoreError("Store returned an unknown status; inspect Partner Center privately.")
-    line = f"Microsoft Store: {state}; errors={int(errors)}, warnings={int(warnings)}. {message}".strip()
+    if any(code not in DETAIL_CODES for code in codes):
+        raise StoreError("Unexpected status detail code.")
+    listed = f" codes={','.join(codes)}." if codes else ""
+    line = f"Microsoft Store: {state}; errors={int(errors)}, warnings={int(warnings)}.{listed} {message}".strip()
     print(line, flush=True)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -136,14 +154,19 @@ class StoreClient:
         )
 
 
-def read_status(client, submission_id):
+def fetch_status(client, submission_id):
     result = client.call(f"/submissions/{numeric_id(submission_id)}/status")
     state = result.get("status")
     if state not in STATES:
         raise StoreError("Store returned an unknown status; inspect Partner Center privately.")
     details = result.get("statusDetails") or {}
-    errors = len(details.get("errors") or [])
-    warnings = len(details.get("warnings") or [])
+    return state, details.get("errors") or [], details.get("warnings") or []
+
+
+def read_status(client, submission_id):
+    state, error_items, warning_items = fetch_status(client, submission_id)
+    errors = len(error_items)
+    warnings = len(warning_items)
     meaning = {
         "Published": "Publication complete.",
         "PendingPublication": "Certification complete; publication is held.",
@@ -151,7 +174,8 @@ def read_status(client, submission_id):
         "PreProcessing": "Submission accepted; certification is not yet complete.",
         "PendingCommit": "Draft only; not submitted for certification.",
     }.get(state, "Certification/publication is not confirmed.")
-    report(state, message=meaning, errors=errors, warnings=warnings)
+    report(state, message=meaning, errors=errors, warnings=warnings,
+           codes=detail_codes(error_items) + detail_codes(warning_items))
     if state in FAILED or errors:
         raise StoreError("Submission needs attention; inspect error details in Partner Center privately.")
     return state
@@ -307,6 +331,24 @@ def status(client):
     return read_status(client, submission.get("id"))
 
 
+def discard_failed(client, env):
+    """Delete only an API draft whose commit failed; such a draft cannot proceed."""
+    app = checked_application(client, env)
+    pending = app.get("pendingApplicationSubmission") or {}
+    if not pending.get("id"):
+        report("NoSubmission", message="No pending submission; nothing was deleted.")
+        return
+    submission_id = numeric_id(pending["id"])
+    state, errors, warnings = fetch_status(client, submission_id)
+    if state != "CommitFailed":
+        raise StoreError("Only a CommitFailed submission can be discarded; nothing was deleted.")
+    client.call(f"/submissions/{submission_id}", method="DELETE", expect_json=False)
+    if (checked_application(client, env).get("pendingApplicationSubmission") or {}).get("id"):
+        raise StoreError("A pending submission is still present after deletion; inspect Partner Center privately.")
+    report("Discarded", message="The CommitFailed draft was deleted; the next CD run may submit again.",
+           errors=len(errors), warnings=len(warnings), codes=detail_codes(errors) + detail_codes(warnings))
+
+
 def github_json(args):
     result = subprocess.run(["gh", *args], capture_output=True, check=False)
     if result.returncode:
@@ -384,10 +426,12 @@ def main():
         report("Ready", message="API access and published baseline verified; no submission was created.")
     elif action == "status":
         status(client)
+    elif action == "discard-failed":
+        discard_failed(client, env)
     elif action == "submit" and len(sys.argv) == 3:
         submit(client, env, Path(sys.argv[2]))
     else:
-        raise StoreError("Usage: windows_store.py preflight|status|submit <appx>|inspect <appx>|download <directory>")
+        raise StoreError("Usage: windows_store.py preflight|status|discard-failed|submit <appx>|inspect <appx>|download <directory>")
 
 
 if __name__ == "__main__":

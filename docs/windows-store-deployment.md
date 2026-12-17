@@ -153,6 +153,15 @@ POSTを自動再試行せず、残った下書きや審査中提出も自動削�
 変更せず、障害調査後にAPIで復旧するか、明示的に破棄して新しい提出を作る方針を決めます。
 本workflowには無条件削除・commitだけの再実行機能はありません。
 
+状態のログには、Microsoftが定めるエラー・警告のコード名（`InvalidState`、`ServiceError` など）だけを
+`codes=` として出します。一覧にないコードは `Other` と表示し、詳細文は出しません。
+
+`CommitFailed` の提出はそのまま進められず、残っている間はCDが毎回失敗して新版を提出しません。
+コードで原因を確かめ、パッケージ側の問題でなければ **Microsoft Store deployment** を
+`operation=discard-failed` で手動実行します。進行中の提出が `CommitFailed` のときだけ削除し、
+それ以外の状態では何も消しません。その後 **Microsoft Store continuous delivery** を
+`verify_only=false` で実行するか、次回の定期確認で最新の正式版が提出されます。
+
 ## 公開済みバージョンにAppXがない場合
 
 古いAppXのファイル名を変えても中身のバージョンは変わりません。新しいReleaseタグから作成します。
