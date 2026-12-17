@@ -33,6 +33,7 @@ export function FileTreeList({ rows, children, label, onKeyDown }: TreeRows & {
   const list = useRef<HTMLUListElement>(null);
   const more = useRef<HTMLDivElement>(null);
   const focusNext = useRef<number | null>(null);
+  const focused = useRef<{ button: HTMLButtonElement; index: number } | null>(null);
   const remaining = rows.length - limit;
 
   const showMore = () => {
@@ -48,6 +49,18 @@ export function FileTreeList({ rows, children, label, onKeyDown }: TreeRows & {
     list.current?.children[index]?.querySelector<HTMLButtonElement>("[data-tree-item]")?.focus();
   }, [limit]);
 
+  // 外部の改題や移動で注目行が未表示の範囲まで移ったら、全件を一気に描かずに
+  // 同じ位置の行からキー操作を続けられるようにする。別の操作に移った場合は奪わない。
+  useLayoutEffect(() => {
+    const previous = focused.current;
+    const tree = list.current;
+    if (!previous || previous.button.isConnected || !tree) return;
+    focused.current = null;
+    if (document.activeElement !== document.body || tree.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    const index = Math.min(previous.index, tree.children.length - 1);
+    tree.children[index]?.querySelector<HTMLButtonElement>("[data-tree-item]")?.focus();
+  }, [rows]);
+
   return (
     <div className={styles.list}>
       <ul
@@ -56,7 +69,16 @@ export function FileTreeList({ rows, children, label, onKeyDown }: TreeRows & {
         role="tree"
         aria-label={label}
         onKeyDown={onKeyDown}
+        onBlurCapture={() => {
+          const previous = focused.current;
+          // DOM の差し替えで blur が先に届く場合は、上の layout effect を待つ。
+          queueMicrotask(() => {
+            if (focused.current === previous) focused.current = null;
+          });
+        }}
         onFocusCapture={(event) => {
+          const button = event.target.closest<HTMLButtonElement>("[data-tree-item]");
+          if (button) focused.current = { button, index: Array.prototype.indexOf.call(event.currentTarget.children, button.parentElement) };
           // 次の ↓ / Tab を押す前に続きが必要。IntersectionObserver の発火を待たない。
           if (event.currentTarget.lastElementChild?.contains(event.target)) showMore();
         }}

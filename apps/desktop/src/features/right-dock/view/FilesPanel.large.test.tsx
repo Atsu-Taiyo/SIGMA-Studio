@@ -96,6 +96,33 @@ describe("FilesPanel long lists", () => {
     expect(document.activeElement).toBe(rows()[100]);
   });
 
+  it.each([3, 98])("retains a keyboard position if row %i is renamed beyond the loaded prefix", async (index) => {
+    act(() => rows()[index].focus());
+    const renamed = { fileId: "file-" + index, title: "教材9999", workspaceId: "w1" } as DocumentMetadata;
+    await act(async () => {
+      root.render(
+        <FilesPanel documents={[renamed]} activeFileId="file-234" openFileIds={["file-234"]} onOpenFile={onOpenFile} onOpenWorkspaces={vi.fn()} />,
+      );
+    });
+    expect(rows()).toHaveLength(100);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("「教材" + (index + 1) + "」を開く");
+    pressDown();
+    expect(document.activeElement).toBe(rows()[index + 1]);
+  });
+
+  it("does not redirect focus from the toolbar when a previously focused row is moved", async () => {
+    const toolbar = container.querySelector<HTMLButtonElement>('[aria-label="教材を検索"]')!;
+    act(() => rows()[3].focus());
+    act(() => toolbar.focus());
+    const renamed = { fileId: "file-3", title: "教材9999", workspaceId: "w1" } as DocumentMetadata;
+    await act(async () => {
+      root.render(
+        <FilesPanel documents={[renamed]} activeFileId="file-234" openFileIds={["file-234"]} onOpenFile={onOpenFile} onOpenWorkspaces={vi.fn()} />,
+      );
+    });
+    expect(document.activeElement).toBe(toolbar);
+  });
+
   it("announces position within the folder, not within the flattened prefix", async () => {
     vi.mocked(listWorkspaceOverview).mockResolvedValueOnce({
       state: "ready",
