@@ -47,7 +47,8 @@ export const REFUSAL_REASON_CODES: ReadonlySet<string> = new Set(REASON_CODES);
  *   `ACCESS_DENIED`) and its integrations' answers (Internal `auth.ts`, `juken.ts`);
  * - the codes of the web app's own server (`apps/web/worker.mjs`), which the web viewer reads the same way;
  * - ones this app reads that older servers sent (`PARTICIPANT_LIMIT`, the invitation codes);
- * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`).
+ * - the one this app raises as a refusal itself (`ASSET_RECOVERY_REQUIRED`);
+ * - the answers of deleting the account (`model/account-deletion.ts`).
  * `refusal-reason.test.ts` checks that every code this app compares a refusal with is here or raised by the app,
  * and that every code of `apps/web/worker.mjs` is here.
  */
@@ -60,6 +61,9 @@ export const REFUSAL_ERROR_CODES: ReadonlySet<string> = new Set([
   "ACCOUNT_CHANGED", "AUTH_CALLBACK_INVALID", "WEB_NOT_CONFIGURED",
   "PARTICIPANT_LIMIT", "INVITE_UNAVAILABLE", "INVITE_CONSUMED",
   "ASSET_RECOVERY_REQUIRED",
+  // Deleting the account (Internal `apps/collaboration/src/account.ts`, `model/account-deletion.ts`).
+  "ACCOUNT_DELETED", "ACCOUNT_DELETION_PENDING", "ACCOUNT_DELETION_UNAVAILABLE", "CONFIRMATION_REQUIRED",
+  "OWNED_SHARED_MATERIALS", "SUBSCRIPTION_ACTIVE",
 ]);
 
 /**
@@ -98,7 +102,7 @@ export const REFUSAL_PATH_FIELDS: ReadonlySet<string> = new Set([
   "background", "backgroundColor", "baseBodyWidthPx", "baselineShiftPx", "bindingColor", "bindingStrokeOpacity",
   "bindingWidthPx", "bindingXPx", "blockId", "blockIds", "blocks", "blurPx", "body", "bodyAlign", "bodyColor",
   "bodyFontFamily", "bodyFontSizePx", "bodyLineHeight", "borderColor", "borderPx", "borderRadiusPx", "borderStyle",
-  "borderWidthPx", "bottom", "bounds", "boxedPaddingY", "boxedRoundness", "boxedTone", "boxedVariant", "break",
+  "borderWidthPx", "bottom", "bounds", "boxId", "boxedPaddingY", "boxedRoundness", "boxedTone", "boxedVariant", "break",
   "children", "color", "columnCount", "columnGapMm", "columnRule", "columnSpan", "columnStartIds", "columnWidths",
   "comments", "content", "continuations", "cornerStyle", "createdAt", "custom", "decorations", "depth", "display",
   "docId", "emoji", "enabled", "end", "environment", "expected", "flow", "fontFamily", "fontKerning", "fontSize",
@@ -109,14 +113,14 @@ export const REFUSAL_PATH_FIELDS: ReadonlySet<string> = new Set([
   "libraries", "lineColor", "lineGapPx", "lineHeight", "lineOffsetPx", "lineWidthPx", "listType", "marginBottomPx",
   "marginTopPx", "marginsMm", "markerStyle", "marks", "mathFractionSizing", "mathInlineId", "mathInlineIds", "mathTex",
   "mentionUserId", "messages", "metadata", "minHeightMm", "minHeightPx", "mode", "model", "mutationOperations",
-  "nested", "numbering", "offset", "offsetMm", "offsetPx", "offsetXPx", "offsetYPx", "onlySolutions", "operation",
+  "nested", "newParagraphIds", "numbering", "offset", "offsetMm", "offsetPx", "offsetXPx", "offsetYPx", "onlySolutions", "operation",
   "operationOrder", "operations", "order", "orientation", "originalFileName", "outlineOffsetPx", "outlineWidthPx",
   "outputProfiles", "overlay", "overlayShape", "overlaySnapshot", "packages", "paddingPx", "page", "pageColumnRules",
   "pageContents", "pageLayout", "pageNumberStart", "pageSize", "pagination", "patch", "plan", "position", "preamble",
   "preset", "printFlowContent", "prompt", "quote", "radiusPx", "reactions", "reference", "replacementBlock", "resolved",
   "right", "rightOverhangPx", "ringColor", "ringCount", "ringGapPx", "ringHeightPx", "ringLeftOverhangPx",
-  "ringStrokePx", "ringTopPx", "ringWidthPx", "rule", "ruleColor", "ruleWidthPx", "sectionId", "semanticRole",
-  "shapeId", "shapeIds", "shapes", "showHints", "showOnFirstPage", "showOnLaterPages", "showSolutions", "shownPages",
+  "ringStrokePx", "ringTopPx", "ringWidthPx", "rule", "ruleColor", "ruleWidthPx", "runIndex", "sectionId",
+  "semanticRole", "shapeId", "shapeIds", "shapes", "showHints", "showOnFirstPage", "showOnLaterPages", "showSolutions", "shownPages",
   "sizePx", "slice", "slideCount", "solution", "source", "spaceAfterPx", "spreadPx", "start", "student", "style",
   "styleId", "styleUnits", "subtitle", "subtitleAlign", "subtitleBackgroundColor", "subtitleColor", "subtitleShare",
   "summary", "svg", "tableShape", "tags", "targetId", "teacher", "tex", "texPreamble", "text", "textAlign",

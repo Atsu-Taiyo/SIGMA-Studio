@@ -56,6 +56,7 @@ export function BlockContextMenuItems({
   onBoxTitleEditRequest,
   onBoxSettingsRequest,
   onBoxCopy,
+  onBoxUnwrap,
   onBoxDelete,
   onInsertBreak,
   onRemoveBreak,
@@ -84,6 +85,7 @@ export function BlockContextMenuItems({
   onBoxTitleEditRequest?: (boxId: string) => void;
   onBoxSettingsRequest?: (boxId: string) => void;
   onBoxCopy?: (boxId: string) => void;
+  onBoxUnwrap?: (boxId: string) => void;
   onBoxDelete?: (boxId: string) => void;
   onInsertBreak: () => void;
   onRemoveBreak: () => void;
@@ -159,7 +161,7 @@ export function BlockContextMenuItems({
         </>
       )}
       {boxId && <BoxActions boxId={boxId} surface="page" onClose={onClose}
-        handlers={{ editTitle: onBoxTitleEditRequest, settings: onBoxSettingsRequest, copy: onBoxCopy, delete: onBoxDelete }} />}
+        handlers={{ editTitle: onBoxTitleEditRequest, settings: onBoxSettingsRequest, copy: onBoxCopy, unwrap: onBoxUnwrap, delete: onBoxDelete }} />}
       {(selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) || onMaterialSaveRequest ? (
         <ContextMenuItem
           icon={<PackagePlus size={15} />}

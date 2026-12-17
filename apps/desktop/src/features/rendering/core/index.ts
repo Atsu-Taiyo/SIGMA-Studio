@@ -32,3 +32,5 @@ export * from "./text-block-typography";
 export * from "./text-box-decoration";
 
 export { resolveGraph2DParameters, resolveGraphParameterCurve, resolveGraphParameterExpression } from "./graph-parameters";
+
+export { mathLineFonts } from "./math-line-fonts";

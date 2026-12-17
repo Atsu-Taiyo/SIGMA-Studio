@@ -86,6 +86,7 @@ export function TextFormatContextMenu({
   onBoxEditTitle,
   onBoxSettings,
   onBoxCopy,
+  onBoxUnwrap,
   onBoxDelete,
   onFontFamilyChange,
   onLineHeightChange,
@@ -94,6 +95,7 @@ export function TextFormatContextMenu({
   onClose: () => void;
   onBoxEditTitle?: (boxId: string) => void;
   onBoxSettings?: (boxId: string) => void;
+  onBoxUnwrap?: (boxId: string) => void;
   onBoxCopy?: (boxId: string) => void;
   onBoxDelete?: (boxId: string) => void;
   onFontFamilyChange: (fontFamily: string) => void;
@@ -250,7 +252,7 @@ export function TextFormatContextMenu({
         </>
       )}
       {state.boxId && <BoxActions boxId={state.boxId} surface="text"
-        handlers={{ editTitle: onBoxEditTitle, settings: onBoxSettings, copy: onBoxCopy, delete: onBoxDelete }} />}
+        handlers={{ editTitle: onBoxEditTitle, settings: onBoxSettings, copy: onBoxCopy, unwrap: onBoxUnwrap, delete: onBoxDelete }} />}
     </div>,
     document.body,
   );
@@ -263,6 +265,7 @@ export function BoxActionDialog({
   onEditTitle,
   onSettings,
   onCopy,
+  onUnwrap,
   onDelete,
 }: {
   state: BoxActionDialogState | null;
@@ -270,6 +273,7 @@ export function BoxActionDialog({
   onEditTitle: (boxId: string) => void;
   onSettings: (boxId: string) => void;
   onCopy: (boxId: string) => void;
+  onUnwrap?: (boxId: string) => void;
   onDelete: (boxId: string) => void;
 }) {
   const t = useT("editor");
@@ -312,7 +316,7 @@ export function BoxActionDialog({
       onClick={(event) => event.stopPropagation()}
     >
       <BoxActions boxId={state.boxId} surface="button"
-        handlers={{ editTitle: onEditTitle, settings: onSettings, copy: onCopy, delete: onDelete }} />
+        handlers={{ editTitle: onEditTitle, settings: onSettings, copy: onCopy, unwrap: onUnwrap, delete: onDelete }} />
     </div>,
     document.body,
   );

@@ -127,6 +127,7 @@ export interface TextFlowEditorProps {
    * 文書全体を持つホストが、空のページができないかを見て区切る。入れたら true。
    * 渡さない面 (ヘッダー・図中文字など) では区切りの操作を出さない。
    */
+  onUnwrapBox?: (boxId: string) => void;
   onManualBreakCommand?: (selection: import("@/features/text-editing/model").ManualTextPageBreakSelection) => boolean;
   columnFlowBlockLayouts?: Record<string, TextFlowColumnBlockLayout>;
   /**

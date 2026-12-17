@@ -230,6 +230,7 @@ export function OverlayShapeContextMenu({
               </ContextMenuGroup>
             );
           case "separator":
+            if (!renderFormat && entries[index - 1]?.kind === "format") return null;
             return <ContextMenuSeparator key={`separator-${index}`} />;
           case "item":
             return entry.id === "changeShapeType" && shapeTypePickerOpen && !entry.disabled

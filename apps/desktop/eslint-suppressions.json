@@ -51,7 +51,7 @@
   },
   "src/app/styles/graph-and-text-editing.css": {
     "design-system/color-token": {
-      "count": 61
+      "count": 60
     },
     "design-system/font-size-scale": {
       "count": 5
@@ -60,7 +60,7 @@
       "count": 48
     },
     "design-system/shadow-token": {
-      "count": 23
+      "count": 22
     },
     "design-system/spacing-token": {
       "count": 79
@@ -490,11 +490,6 @@
     }
   },
   "src/components/editor/page-canvas/SelectionActionPopover.tsx": {
-    "design-system/use-icon-button": {
-      "count": 1
-    }
-  },
-  "src/components/editor/page-canvas/problem-area-view.tsx": {
     "design-system/use-icon-button": {
       "count": 1
     }

@@ -112,7 +112,7 @@ export const MATH_FACE_RULES: readonly FaceRule[] = [
   { classes: ["ML__op-symbol", "ML__large-op"], family: "Size2" },
   { classes: ["ML__placeholder"], family: null },
 ];
-/** 著者が選んだ書体を継ぐ、字の書体クラス (`document-surface.css` の `[style*="font-family"]` の規則)。 */
+/** 著者が選んだ書体を継ぐ、字の書体クラス (`document-surface.css` の `[data-math-font]` の規則)。 */
 const CHOSEN_FAMILY_CLASSES = new Set(["ML__text", "ML__cmr", "ML__mathit", "ML__mathbf", "ML__mathbfit"]);
 
 interface Frame { invisible: boolean; transparent: boolean; svg: boolean; face: Face }

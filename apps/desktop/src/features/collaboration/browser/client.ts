@@ -6,6 +6,7 @@ import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
 import { readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
+import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
 
 export async function webRequest<T>(path: string, body?: unknown, actorId?: string): Promise<T> {
@@ -27,6 +28,13 @@ function requireCurrentRecord(entry: Entry) {
   if (entry.stopped) throw new Error(entry.stopped === "epoch-error" ? "EPOCH_CHANGED" : "READ_ONLY");
 }
 const unavailable = (): never => { throw new Error("WEB_SHARED_ONLY"); };
+/** The web server forwards `/api/account/…` with this browser's session, and drops the session once the account is deleted. */
+const accountTransport = (actorId: string): AccountDeletionTransport => async ({ method, route, body }) => readAccountDeletionFetchResponse(
+  await fetch(`/api${route}`, {
+    method, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(60_000),
+    headers: { "X-Sigma-Actor": actorId, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
 
 export class BrowserSharedClient {
   readonly bridge: CollaborationBridge;
@@ -61,6 +69,10 @@ export class BrowserSharedClient {
       asset: (file, id, source) => this.asset(file, id, source),
       assetUrl: (file, id) => this.entry(file).record.assets[id]?.source ?? `/api/collaboration/documents/${this.entry(file).record.sharedDocumentId}/assets/${id}?actor=${encodeURIComponent(this.user.actorId)}`,
       onEvent: listener => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; },
+      accountDeletion: {
+        preview: actor => previewAccountDeletion(accountTransport(actor)),
+        delete: (actor, consent) => deleteAccount(accountTransport(actor), consent),
+      },
     };
   }
   private entry(file: string): Entry {
@@ -204,31 +216,36 @@ export class BrowserSharedClient {
     });
     await this.receive(file, result.update, { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
     if (entry.record.role === "viewer" && entry.record.outbox.length) throw new Error("READ_ONLY");
-    for (const [id, asset] of Object.entries(entry.record.assets)) {
-      if (!asset.pending) continue;
-      const source = await fetch(asset.source);
-      const bytes = await source.blob();
-      requireCurrentRecord(entry);
-      const response = await fetch(`/api/collaboration${prefix}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw await responseError(response);
-      if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
-      await response.body?.cancel();
-      await this.acceptResponse(entry, async () => {
-        const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { ...asset, pending: false } } };
-        await this.store.put(next); entry.record = next;
-      });
-    }
-    while (entry.record.outbox.length) {
-      requireCurrentRecord(entry);
-      const operations = entry.record.outbox.slice(0, 1);
-      const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
-        operations: operations.map(item => ({ ...item.identity, update: item.update })) });
-      validateAcknowledgements(result, operations.map(item => item.identity.operationId));
-      await this.acceptResponse(entry, async () => {
-        const next = { ...entry.record, outbox: entry.record.outbox.filter(item => !operations.some(sent => sent.identity.operationId === item.identity.operationId)) };
-        await this.store.put(next); entry.record = next;
-      });
-    }
+    // An edit can be journaled during any PUT or POST below. Only publish the
+    // edits from the same journal snapshot as the images just uploaded.
+    do {
+      const round = entry.record;
+      for (const [id, asset] of Object.entries(round.assets)) {
+        if (!asset.pending) continue;
+        const source = await fetch(asset.source);
+        const bytes = await source.blob();
+        requireCurrentRecord(entry);
+        const response = await fetch(`/api/collaboration${prefix}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
+        if (!response.ok) throw await responseError(response);
+        if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
+        await response.body?.cancel();
+        await this.acceptResponse(entry, async () => {
+          const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { ...asset, pending: false } } };
+          await this.store.put(next); entry.record = next;
+        });
+      }
+      for (const operation of round.outbox) {
+        requireCurrentRecord(entry);
+        const operationId = operation.identity.operationId;
+        const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
+          operations: [{ ...operation.identity, update: operation.update }] });
+        validateAcknowledgements(result, [operationId]);
+        await this.acceptResponse(entry, async () => {
+          const next = { ...entry.record, outbox: entry.record.outbox.filter(item => item.identity.operationId !== operationId) };
+          await this.store.put(next); entry.record = next;
+        });
+      }
+    } while (entry.record.outbox.length);
     requireCurrentRecord(entry);
     entry.failures = 0;
     this.status(file, entry.record.outbox.length ? "local-saved" : "saved");

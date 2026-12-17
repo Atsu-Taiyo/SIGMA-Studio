@@ -551,7 +551,7 @@ export function underlineStyle(style: UnderlineStyle = "solid"): RichTextDomStyl
     "text-decoration-thickness": "1px",
     "text-decoration-color": "currentColor",
     "text-underline-offset": "0.12em",
-    "text-decoration-skip-ink": "auto",
+    "text-decoration-skip-ink": "none",
   };
 }
 

@@ -29,7 +29,8 @@ const outDir = path.join(desktopDir, "out");
 // 計測用ビルドは `out/` から退避して配る。`next build` の出力先は 1 つしかないので、
 // ここで分けておかないと後続の `test:e2e:export` / `csp:smoke` が計測入りビルドを掴む。
 const perfOutDir = path.join(desktopDir, "perf-out");
-const specPath = "tests/e2e/perf-probe.spec.ts";
+const scale = process.argv.includes("--scale");
+const specPath = scale ? "tests/e2e/perf-scale.spec.ts" : "tests/e2e/perf-probe.spec.ts";
 
 /**
  * 計測対象。`tests/e2e/perf-probe.spec.ts` の `FIXTURES` と同じ並び。
@@ -41,7 +42,7 @@ const KNOWN_FIXTURES = ["body-150", "body-600", "body", "problem"];
 const args = process.argv.slice(2);
 const skipBuild = args.includes("--no-build");
 // 予算 assert は既定で有効。`--report-only` / `SIGMA_PERF_REPORT_ONLY=1` でだけ外す。
-const reportOnly = args.includes("--report-only") || process.env.SIGMA_PERF_REPORT_ONLY === "1";
+const reportOnly = scale || args.includes("--report-only") || process.env.SIGMA_PERF_REPORT_ONLY === "1";
 const fixture = readOption(args, "--fixture") ?? process.env.SIGMA_PERF_FIXTURE ?? "all";
 
 // 名前を打ち間違えると playwright は「全部 skip」で **exit 0** を返す。
@@ -143,18 +144,20 @@ console.log(`[perf-probe] 予算 assert: ${reportOnly ? "報告のみ (無効)" 
 
 const playwrightCode = await run(
   path.join(desktopDir, "node_modules", ".bin", "playwright"),
-  ["test", specPath],
+  scale ? ["test", specPath, "tests/e2e/problem-opening.spec.ts"] : ["test", specPath],
   {
     SIGMA_STUDIO_E2E_BASE_URL: baseURL,
     SIGMA_PERF_PROBE: "1",
     SIGMA_PERF_OUT: outputDir,
     SIGMA_PERF_FIXTURE: fixture,
+    SIGMA_PERF_REVISION: builtRevision,
     // 継承させない。一度 export された `SIGMA_PERF_REPORT_ONLY=1` が、以後ずっと
     // 黙って門を無効化するのを防ぐ (報告のみは今や「危ない側」なので明示だけで入れる)。
     SIGMA_PERF_REPORT_ONLY: reportOnly ? "1" : "",
   },
 );
 server.close();
+if (scale) process.exit(playwrightCode);
 
 // summary は **各フィクスチャが書いた断片から組み直す**。
 // spec の `afterAll` が書く summary.md は、落ちたフィクスチャのワーカーが止まった後に

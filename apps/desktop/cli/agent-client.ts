@@ -162,7 +162,7 @@ export async function saveAgentToken(token: string): Promise<void> {
   await durableWrite(file, requireAgentToken(token) + "\n");
 }
 
-function agentServerOrigin(): string {
+export function agentServerOrigin(): string {
   const source = process.env.SIGMA_COLLABORATION_URL
     ?? (typeof __SIGMA_CLI_COLLABORATION_URL__ === "string" ? __SIGMA_CLI_COLLABORATION_URL__ : null);
   if (!source) throw new AgentCliError("SERVER_URL_REQUIRED", "SIGMA_COLLABORATION_URL に共同編集サーバーを指定してください。");

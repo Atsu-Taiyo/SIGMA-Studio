@@ -4,7 +4,7 @@ const formats = [
   "font", "size", "align", "blocks",
 ] as const;
 type TextFormat = typeof formats[number];
-const frequent = new Set<TextFormat>(["bold", "underline", "color", "highlight", "font", "size"]);
+const frequent = new Set<TextFormat>(["bold", "italic", "underline", "boxed", "color", "highlight", "font", "size"]);
 
 export function textActions(scope: "body" | "shape") {
   const full = formats.filter(id => scope === "body" || id !== "blocks");

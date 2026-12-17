@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
@@ -5,8 +6,9 @@ import path from "node:path";
 import { DEFAULT_BODY_FONT_FAMILY, isWhiteboardPageLayout, type SigmaDocument } from "@/features/document";
 import { walkDocumentBlocks } from "@/lib/document-tree";
 import { resolveOutputProfile, shouldRenderAnswer } from "@/lib/print-renderer";
-import { inspectSurface, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
+import { inspectSurface, type SurfaceGraph, type SurfaceInspection } from "@/components/print/paged-render/inspect-surface";
 import { createCurrentLocaleTranslator, type AppLocale } from "@/lib/i18n";
+import { getPrintableDocument } from "@/lib/print-renderer";
 import { PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import {
   pdfPrintPageSize,
@@ -21,6 +23,7 @@ import { tryLockFileDescriptor } from "../electron/file-lock-native";
 import { AgentCliError } from "./agent-client";
 import { Chromium, findChromium, pdfLoadTimeoutMs } from "./chromium";
 import { interruptible } from "./interruption";
+import { comparePagePixels, comparisonReport, measureTargets, pageDifference, pairPages, type ComparisonBase, type Difference } from "./preview-diff";
 import { loadPrintAssets, type PrintAssets } from "./print-assets";
 import { fillMissing, inspectPrintFonts, withAbsentGlyph, type CopyInspection, type FontReport } from "./print-fonts";
 
@@ -42,11 +45,14 @@ export type PrintOutputProfile = "teacher" | "student" | "answerBook";
 
 export interface PdfExportRequest {
   output: string;
+  noClobber?: boolean;
   locale: AppLocale;
   profile?: PrintOutputProfile;
   /** Reads the material, once the output path is known to be usable. */
   load: () => Promise<{
     document: SigmaDocument;
+    /** Shared PDF exports recheck the pinned revision just before publishing the staged PDF. */
+    beforeCommit?: () => Promise<void>;
     /** Resolves a `sigma-doc-storage://` image to a data URL, or undefined when it cannot. */
     readImage: (source: string) => Promise<string | undefined>;
   }>;
@@ -74,6 +80,7 @@ export function shortAnswerReport(document: SigmaDocument, profile: PrintOutputP
 
 export interface PdfExportResult extends FontReport, ShortAnswerReport {
   file: string;
+  sha256: string;
   pageCount: number;
   pageWidthMm: number;
   pageHeightMm: number;
@@ -86,8 +93,10 @@ export interface DocumentPreviewRequest {
   timings?: boolean;
   inspect?: boolean;
   compareDir?: string;
+  compareWith?: ComparisonBase;
   flowWidth?: number;
   pdfPath?: string;
+  noClobber?: boolean;
   pngDir?: string;
   locale: AppLocale;
   profile?: PrintOutputProfile;
@@ -95,13 +104,15 @@ export interface DocumentPreviewRequest {
 }
 
 export interface DocumentPreviewResult extends FontReport, ShortAnswerReport {
-  timingsMs?: { setup: number; launch: number; load: number; layout: number; output: number };
+  timingsMs?: { setup: number; launch: number; baseline?: number; load: number; layout: number; output: number };
   inspection?: SurfaceInspection;
   removedPages?: number[];
+  comparison?: ReturnType<typeof comparisonReport>;
   pageCount: number;
   pageWidthMm: number;
   pageHeightMm: number;
   pdf?: string;
+  sha256?: string;
   bytes?: number;
   pngDir?: string;
   pngFiles?: string[];
@@ -122,12 +133,14 @@ export function drawingReport({ warnings, missingGlyphs, fontFallbacks }: FontRe
 export async function exportPdf(request: PdfExportRequest): Promise<PdfExportResult> {
   const result = await renderDocumentPreview({
     pdfPath: request.output,
+    noClobber: request.noClobber,
     locale: request.locale,
     profile: request.profile,
     load: request.load,
   });
   return {
     file: result.pdf!,
+    sha256: result.sha256!,
     pageCount: result.pageCount,
     pageWidthMm: result.pageWidthMm,
     pageHeightMm: result.pageHeightMm,
@@ -147,14 +160,20 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
   if (!request.pdfPath && !request.pngDir && !request.inspect) {
     throw new AgentCliError("INVALID_OUTPUT", "--pdf または --png-dir の少なくとも一方を指定してください。");
   }
-  const output = request.pdfPath ? await outputPath(request.pdfPath) : undefined;
+  if (request.compareWith && (!request.pngDir || request.compareDir || request.flowWidth)) {
+    throw new AgentCliError("INVALID_INPUT", "--compare-with は --png-dir と一緒に使い、--compare-dir・--flow-width は外してください。");
+  }
+  const output = request.pdfPath ? await outputPath(request.pdfPath, request.noClobber) : undefined;
   const pngDirectory = request.pngDir ? await preparePngDirectory(request.pngDir) : undefined;
   const previous = request.compareDir ? await previousPages(request.compareDir) : undefined;
   const material = await request.load();
-  const document = await inlineStoredImages(material.document, material.readImage);
+  const profile = request.profile ?? "teacher";
+  // The paper renderer applies the profile itself. The flow viewer deliberately shows
+  // all input, so remove excluded areas and their anchored figures before it sees them.
+  const sourceDocument = request.flowWidth ? getPrintableDocument(material.document, profile) : material.document;
+  const document = await inlineStoredImages(sourceDocument, material.readImage);
   const executable = findChromium();
   const assets = withAbsentGlyph(loadPrintAssets());
-  const profile = request.profile ?? "teacher";
   // Nothing is written before this point. From here a signal lets the export take back what it wrote.
   return interruptible(async (signal) => {
     const userDataDir = await mkdtemp(path.join(os.tmpdir(), "sigma-pdf-"));
@@ -172,33 +191,24 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       }
       const answers = shortAnswerReport(document, profile);
       const url = `${ORIGIN}/print.html?renderId=${RENDER_ID}&profile=${encodeURIComponent(profile)}`;
-      const open = async (browser: Chromium, assets: PrintAssets, bytes: Buffer) => {
-        const page = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, bytes);
-        await page.addInitScript(renderBridgeScript(request.locale));
-        return page;
-      };
-      let source = await open(browser, assets, Buffer.from(JSON.stringify(document)));
-      const load = performance.now();
-      await source.navigate(url);
-      const layout = performance.now();
-      let { expectation, missing, problems } = await waitForSettledSurface(source);
-      const { fill, report } = await fillMissing(document, missing, assets, async (assets, file, script) => {
-        signal.throwIfAborted();
-        const page = await ChromiumPage.open(browser!, assets, SOURCE_VIEWPORT);
-        await page.navigate(`${ORIGIN}/${file}`);
-        const result = await page.evaluate<CopyInspection>(script);
-        await page.close();
-        return result;
-      });
-      if (fill) {
-        await source.close();
-        signal.throwIfAborted();
-        source = await open(browser, fill.assets, fill.bytes);
-        await source.navigate(url);
-        ({ expectation, missing, problems } = await waitForSettledSurface(source));
+      const baselineStart = performance.now();
+      let before: CapturedBaseline | undefined;
+      if (request.compareWith) {
+        const baseline = await inlineStoredImages(request.compareWith.document, material.readImage);
+        const base = await settleDocument(browser, assets, baseline, url, request.locale, signal, true);
+        try {
+          before = await captureBaseline(base.source, base.expectation, userDataDir, signal);
+          before.warnings.push(...base.problems);
+          if (base.fontReport.missingGlyphs?.length) before.warnings.push("一部の文字が□のままです。");
+        } finally {
+          await base.source.close();
+        }
       }
+      const baselineMs = before ? performance.now() - baselineStart : 0;
+      const { source, expectation, problems, missing, fontReport, load, layout } =
+        await settleDocument(browser, assets, document, url, request.locale, signal, !!request.compareWith);
       const settled = performance.now();
-      const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots) : undefined;
+      const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots, graphTargets(document)) : undefined;
 
       // Inspection still reports the page and block. Never publish a page
       // where a missing negation glyph could turn an inequality into equality.
@@ -221,18 +231,29 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         : undefined;
       signal.throwIfAborted();
 
-      // The PDF is written into a folder of this run's own before the page images go out, and renamed into
+      // The PDF is written into a folder of this run's own before the page images go out, and published in
       // place only after they are published: a PDF that cannot be saved, or a signal before then, takes
       // back this export's images, so the same command can run again.
-      const pdfStage = output && pdf ? await stagePdf(output, pdf) : undefined;
+      const pdfStage = output && pdf ? await stagePdf(output, pdf, request.noClobber) : undefined;
       try {
         signal.throwIfAborted();
         const commitPdf = async () => {
           signal.throwIfAborted();
+          if (pdfStage && material.beforeCommit) {
+            await material.beforeCommit();
+            signal.throwIfAborted();
+          }
           await pdfStage?.commit();
         };
         let pngFiles: string[] | undefined;
-        if (pngDirectory) {
+        let comparison: DocumentPreviewResult["comparison"];
+        if (before && request.compareWith && pngDirectory) {
+          const result = await captureDifferences(source, expectation, pngDirectory, signal, commitPdf, before, request.locale);
+          comparison = comparisonReport(request.compareWith, document, profile, before.expectation, expectation,
+            result.fontsChanged, result.pages);
+          comparison.warnings.push(...before.warnings.map(message => "基準版: " + message));
+          pngFiles = result.files;
+        } else if (pngDirectory) {
           pngFiles = await captureSettledPagePngs(source, expectation, pngDirectory, signal, commitPdf, previous);
         } else {
           await commitPdf();
@@ -241,16 +262,18 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
           pageCount: expectation.pageCount,
           ...answers,
           ...(request.timings ? { timingsMs: {
-            setup: Math.round(launch - started), launch: Math.round(load - launch), load: Math.round(layout - load),
+            setup: Math.round(launch - started), launch: Math.round(load - launch - baselineMs), load: Math.round(layout - load),
+            ...(before ? { baseline: Math.round(baselineMs) } : {}),
             layout: Math.round(settled - layout), output: Math.round(performance.now() - settled),
           } } : {}),
           ...(inspection ? { inspection } : {}),
           ...(problems.length ? { warnings: problems } : {}),
-          ...report(missing),
+          ...fontReport,
+          ...(comparison ? { comparison } : {}),
           ...(previous ? { removedPages: [...previous.keys()].filter(n => n > expectation.pageCount).sort((a, b) => a - b) } : {}),
           pageWidthMm: expectation.pageWidthMm,
           pageHeightMm: expectation.pageHeightMm,
-          ...(output && pdf ? { pdf: output, bytes: pdf.length } : {}),
+          ...(output && pdf ? { pdf: output, bytes: pdf.length, sha256: createHash("sha256").update(pdf).digest("hex") } : {}),
           ...(pngDirectory ? { pngDir: pngDirectory, pngFiles } : {}),
         };
       } finally {
@@ -262,6 +285,45 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
       await rm(userDataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     }
   });
+}
+
+/** Both sides of a comparison use the same browser, bundled assets, locale and profile. */
+async function settleDocument(browser: Chromium, assets: PrintAssets, document: SigmaDocument, url: string, locale: AppLocale, signal: AbortSignal, comparing: boolean) {
+  signal.throwIfAborted();
+  const open = async (browser: Chromium, assets: PrintAssets, bytes: Buffer) => {
+    const page = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT, bytes);
+    await page.addInitScript(renderBridgeScript(locale));
+    return page;
+  };
+  let source = await open(browser, assets, Buffer.from(JSON.stringify(document)));
+  const load = performance.now();
+  const settle = async (source: ChromiumPage) => {
+    // Load the comparison labels before the stability check. Loading a font during capture can
+    // invalidate the entire settled revision, especially when the document does not use this face.
+    if (comparing && locale === "ja") {
+      await source.evaluate(`document.fonts.load('bold 28px "M PLUS 1p"', '変更前後追加削除なし0123456789/').then(() => true)`);
+    }
+    return waitForSettledSurface(source);
+  };
+  await source.navigate(url);
+  const layout = performance.now();
+  let { expectation, missing, problems } = await settle(source);
+  const { fill, report } = await fillMissing(document, missing, assets, async (assets, file, script) => {
+    signal.throwIfAborted();
+    const page = await ChromiumPage.open(browser, assets, SOURCE_VIEWPORT);
+    await page.navigate(`${ORIGIN}/${file}`);
+    const result = await page.evaluate<CopyInspection>(script);
+    await page.close();
+    return result;
+  });
+  if (fill) {
+    await source.close();
+    signal.throwIfAborted();
+    source = await open(browser, fill.assets, fill.bytes);
+    await source.navigate(url);
+    ({ expectation, missing, problems } = await settle(source));
+  }
+  return { source, expectation, problems, missing, fontReport: report(missing), load, layout };
 }
 
 /**
@@ -285,6 +347,11 @@ function pdfNotWritten(output: string, error: unknown): AgentCliError {
   return new AgentCliError("INVALID_OUTPUT", `PDF を書き込めませんでした: ${output}（${(error as NodeJS.ErrnoException).code ?? "UNKNOWN"}）`);
 }
 
+function pdfAlreadyExists(output: string): AgentCliError {
+  return new AgentCliError("ALREADY_EXISTS", `--no-clobber: 保存先がすでにあります: ${output}`,
+    "出力プロファイルごとに別のファイル名を指定してください。上書きする場合だけ --no-clobber を --overwrite に替えてください。");
+}
+
 interface PdfStage {
   /** Puts the PDF in place of the output. */
   commit(): Promise<void>;
@@ -296,7 +363,7 @@ interface PdfStage {
  * Writes the PDF under a short name in a folder of this run's own next to the output (`mkdtemp`), so it
  * never meets a file already there, nor makes the output's name longer.
  */
-async function stagePdf(output: string, pdf: Uint8Array): Promise<PdfStage> {
+export async function stagePdf(output: string, pdf: Uint8Array, noClobber = false): Promise<PdfStage> {
   let folder: string | undefined;
   try {
     folder = await mkdtemp(path.join(path.dirname(output), PENDING_OUTPUT_PREFIX));
@@ -304,7 +371,17 @@ async function stagePdf(output: string, pdf: Uint8Array): Promise<PdfStage> {
     await writeFile(file, pdf, { mode: 0o644 });
     const staged = folder;
     return {
-      commit: () => rename(file, output).catch((error: unknown) => { throw pdfNotWritten(output, error); }),
+      commit: async () => {
+        try {
+          // Another job may have published after the preflight. Link the complete file
+          // exclusively; never fall back to replacement or exposing a partial copy.
+          if (noClobber) await link(file, output);
+          else await rename(file, output);
+        } catch (error) {
+          if (noClobber && (error as NodeJS.ErrnoException).code === "EEXIST") throw pdfAlreadyExists(output);
+          throw pdfNotWritten(output, error);
+        }
+      },
       discard: () => rm(staged, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }),
     };
   } catch (error) {
@@ -336,13 +413,13 @@ export async function preparePngDirectory(directory: string): Promise<string> {
 }
 
 /**
- * Writes `count` page images to `directory` (checked by `preparePngDirectory`) as `page-1.png`, … all
+ * Writes `count` page images to `directory` (checked by `preparePngDirectory`) as `page-1.png` (or `diff-1.png`), … all
  * or nothing. The pages are built in a staging folder inside `directory`, on the same filesystem, and
  * published only once all of them are written and the folder still holds nothing else. Each page is
  * linked in without replacing a file of the same name. Comparisons can have no page names in common,
  * so lock the folder from the final check through commit or rollback.
  * `commit` finishes the rest of the export once the pages are out
- * (the PDF's rename). A failed export, `commit` included, takes back what it published and the folder it
+ * (the PDF's publication). A failed export, `commit` included, takes back what it published and the folder it
  * created, so the same command can run again.
  */
 export async function writePngPages(
@@ -350,6 +427,7 @@ export async function writePngPages(
   count: number,
   capture: (index: number) => Promise<Buffer | undefined>,
   commit?: () => Promise<void>,
+  prefix: "page" | "diff" = "page",
 ): Promise<string[]> {
   // A filesystem error is the output's; a page that could not be captured keeps its own error.
   const failure = (error: unknown) => !(error instanceof AgentCliError) && typeof (error as NodeJS.ErrnoException | null)?.code === "string"
@@ -365,7 +443,7 @@ export async function writePngPages(
     staging = await mkdtemp(path.join(directory, PENDING_OUTPUT_PREFIX));
     const names: string[] = [];
     for (let index = 0; index < count; index += 1) {
-      const name = `page-${index + 1}.png`;
+      const name = `${prefix}-${index + 1}.png`;
       const png = await capture(index);
       if (!png) continue;
       await writeFile(path.join(staging, name), png, { mode: 0o644 });
@@ -520,18 +598,23 @@ async function previousPages(directory: string) {
   return files;
 }
 
-async function readSurface(page: ChromiumPage, selector: string, slots: string[]) {
-  return page.evaluate<SurfaceInspection>(`(${inspectSurface.toString()})(document.querySelector(${JSON.stringify(selector)}),${JSON.stringify(slots)})`);
+function graphTargets(document: SigmaDocument): SurfaceGraph[] {
+  const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const graphs = new Map<string, SurfaceGraph>();
+  for (const { type, id, anchor } of shapes) {
+    if (type === "graph2dShape") graphs.set(id, { id, blockId: anchor?.type === "block" ? anchor.blockId : undefined, labels: [] });
+  }
+  for (const { type, id, anchor } of shapes) {
+    if (type === "text" && anchor?.type === "shape") graphs.get(anchor.shapeId)?.labels.push(id);
+  }
+  return [...graphs.values()];
 }
 
-async function captureSettledPagePngs(
-  page: ChromiumPage,
-  expectation: PdfOutputSessionExpectation,
-  pngDirectory: string,
-  signal: AbortSignal,
-  commit: () => Promise<void>,
-  previous?: Map<number, string>,
-): Promise<string[]> {
+async function readSurface(page: ChromiumPage, selector: string, slots: string[], graphs: SurfaceGraph[] = []) {
+  return page.evaluate<SurfaceInspection>(`(${inspectSurface.toString()})(document.querySelector(${JSON.stringify(selector)}),${JSON.stringify(slots)},${JSON.stringify(graphs)})`);
+}
+
+async function pageRects(page: ChromiumPage, expectation: PdfOutputSessionExpectation) {
   await assertSettledSurfaceImagesReady(page, expectation);
   const rects = await page.evaluate<PageClipRect[]>(`(() => {
     const surface = Array.from(document.querySelectorAll(".paged-surface"))
@@ -551,6 +634,89 @@ async function captureSettledPagePngs(
   if (rects.length !== expectation.pageCount || rects.some((rect) => rect.width <= 0 || rect.height <= 0)) {
     throw new AgentCliError("PDF_LAYOUT_FAILED", `ページ画像を取得できませんでした（検出 ${rects.length} / 期待 ${expectation.pageCount}）。`);
   }
+  return rects;
+}
+
+const DIFF_SCALE = 2;
+type CapturedBaseline = {
+  expectation: PdfOutputSessionExpectation;
+  targets: ReturnType<typeof measureTargets>;
+  files: string[];
+  warnings: string[];
+};
+
+async function readTargets(page: ChromiumPage, expectation: PdfOutputSessionExpectation) {
+  const targets = await page.evaluate<ReturnType<typeof measureTargets>>(
+    `(${measureTargets.toString()})(Array.from(document.querySelectorAll(".paged-surface")).find(el =>
+      el.getAttribute("data-paged-surface-id") === ${JSON.stringify(expectation.surfaceId)}))`);
+  if (targets.pages.length !== expectation.pageCount) throw new AgentCliError("PDF_LAYOUT_FAILED", "比較中にページ数が変わりました。");
+  return targets;
+}
+
+async function assertComparisonStable(page: ChromiumPage, expectation: PdfOutputSessionExpectation) {
+  const stable = await page.evaluate<boolean>(`Array.from(document.querySelectorAll(".paged-surface")).some(el =>
+    el.getAttribute("data-paged-surface-id") === ${JSON.stringify(expectation.surfaceId)} &&
+    el.getAttribute("data-paged-surface-state") === "ready" &&
+    Number(el.getAttribute("data-paged-surface-revision")) === ${expectation.revision})`);
+  if (!stable) throw new AgentCliError("PDF_LAYOUT_FAILED", "比較中に紙面が変わりました。");
+}
+
+/** Keep the baseline in the private per-render temporary folder. Never publish raw baseline pages
+ * as part of a student handout, and never keep a whole workbook of full-size bitmaps in memory. */
+async function captureBaseline(page: ChromiumPage, expectation: PdfOutputSessionExpectation, folder: string, signal: AbortSignal): Promise<CapturedBaseline> {
+  const rects = await pageRects(page, expectation);
+  const targets = await readTargets(page, expectation);
+  const files: string[] = [];
+  for (const rect of rects) {
+    signal.throwIfAborted();
+    const file = path.join(folder, `before-${files.length + 1}.png`);
+    await writeFile(file, await page.capturePng(rect, DIFF_SCALE), { flag: "wx", mode: 0o600 });
+    files.push(file);
+  }
+  await assertComparisonStable(page, expectation);
+  return { expectation, targets, files, warnings: [] };
+}
+
+async function captureDifferences(page: ChromiumPage, expectation: PdfOutputSessionExpectation, directory: string,
+  signal: AbortSignal, commit: () => Promise<void>, baseline: CapturedBaseline, locale: AppLocale) {
+  const rects = await pageRects(page, expectation);
+  const targets = await readTargets(page, expectation);
+  const pairs = pairPages(baseline.targets.pages, targets.pages);
+  const pages: Difference[] = [];
+  const files = await writePngPages(directory, pairs.length, async index => {
+    signal.throwIfAborted();
+    const pair = pairs[index];
+    const { beforePage: a, afterPage: b } = pair;
+    const before = a && await readFile(baseline.files[a - 1]);
+    const after = b && await page.capturePng(rects[b - 1], DIFF_SCALE);
+    const labels = [...(a ? baseline.targets.pages[a - 1] : []), ...(b ? targets.pages[b - 1] : [])];
+    let diff: Awaited<ReturnType<typeof comparePagePixels>> = null;
+    if (!before || !after || !before.equals(after)) {
+      const args = [before ? before.toString("base64") : null, after ? after.toString("base64") : null, pair, DIFF_SCALE, locale];
+      diff = await page.evaluate<Awaited<ReturnType<typeof comparePagePixels>>>(
+        `(${comparePagePixels.toString()})(...${JSON.stringify(args)})`).catch((error: unknown) => {
+          if (error instanceof AgentCliError) throw error;
+          throw new AgentCliError("PDF_LAYOUT_FAILED", "差分画像を生成できませんでした。");
+        });
+    }
+    pages.push(pageDifference(pair, diff?.regions ?? [], labels, path.join(directory, `diff-${index + 1}.png`)));
+    return diff ? Buffer.from(diff.png, "base64") : undefined;
+  }, async () => {
+    await assertComparisonStable(page, expectation);
+    await commit();
+  }, "diff");
+  return { files, pages, fontsChanged: JSON.stringify(targets.fonts) !== JSON.stringify(baseline.targets.fonts) };
+}
+
+async function captureSettledPagePngs(
+  page: ChromiumPage,
+  expectation: PdfOutputSessionExpectation,
+  pngDirectory: string,
+  signal: AbortSignal,
+  commit: () => Promise<void>,
+  previous?: Map<number, string>,
+): Promise<string[]> {
+  const rects = await pageRects(page, expectation);
   return writePngPages(pngDirectory, rects.length, async (index) => {
     signal.throwIfAborted();
     const png = await page.capturePng(rects[index]!);
@@ -559,13 +725,22 @@ async function captureSettledPagePngs(
   }, commit);
 }
 
-async function outputPath(file: string): Promise<string> {
+async function outputPath(file: string, noClobber = false): Promise<string> {
   const resolved = path.resolve(file);
   if (path.extname(resolved).toLowerCase() !== ".pdf") {
     throw new AgentCliError("INVALID_OUTPUT", "出力先には .pdf で終わるファイル名を指定してください。");
   }
   const directory = await stat(path.dirname(resolved)).catch(() => null);
   if (!directory?.isDirectory()) throw new AgentCliError("INVALID_OUTPUT", `出力先のフォルダがありません: ${path.dirname(resolved)}`);
+  if (noClobber) {
+    // A dangling symlink is an occupied name too. Refuse before loading the document or launching Chromium.
+    const entry = await lstat(resolved).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw pdfNotWritten(resolved, error);
+    });
+    if (entry) throw pdfAlreadyExists(resolved);
+    return resolved;
+  }
   const existing = await stat(resolved).catch(() => null);
   if (existing && !existing.isFile()) throw new AgentCliError("INVALID_OUTPUT", `出力先がファイルではありません: ${resolved}`);
   return resolved;

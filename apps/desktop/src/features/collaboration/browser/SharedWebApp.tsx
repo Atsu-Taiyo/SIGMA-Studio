@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, LogOut, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, LogOut, RefreshCw, Search, Trash2 } from "lucide-react";
 import { EditorShell } from "@/components/editor/EditorShell";
 import { Button } from "@/components/ui/Button";
 import { APP_READY_EVENT } from "@/components/StartupSplash";
@@ -8,6 +8,7 @@ import { useT } from "@/lib/i18n/react";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import type { CollaborationProfile, SessionInfo } from "../model/bridge";
 import type { CatalogNode } from "../model/catalog";
+import { AccountDeletionDialog } from "../renderer/AccountDeletionDialog";
 import { RendererDocumentSession } from "../renderer/session";
 import { BrowserSharedClient, webRequest } from "./client";
 import styles from "./SharedWebApp.module.css";
@@ -26,6 +27,7 @@ function locationName(node: CatalogNode, nodes: CatalogNode[]): string {
 
 export function SharedWebApp() {
   const t = useT("workspace");
+  const tc = useT("chrome");
   const [client, setClient] = useState<BrowserSharedClient | null>(null);
   const clientRef = useRef<BrowserSharedClient | null>(null);
   const [nodes, setNodes] = useState<CatalogNode[]>([]);
@@ -33,6 +35,7 @@ export function SharedWebApp() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<{ info: SessionInfo; session: RendererDocumentSession } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const openedRef = useRef(opened);
   useEffect(() => { openedRef.current = opened; }, [opened]);
 
@@ -85,6 +88,12 @@ export function SharedWebApp() {
     opened?.session.destroy(); await client?.close(); clientRef.current = null;
     setOpened(null); setClient(null); setNodes([]);
   });
+  // The server has deleted the account and the web server dropped this browser's session: back to sign-in.
+  const accountDeleted = async () => {
+    setDeleting(false);
+    await client?.close().catch(() => {}); clientRef.current = null;
+    setOpened(null); setClient(null); setNodes([]);
+  };
   const open = (node: CatalogNode) => void run(async () => {
     if (!client || !node.sharedDocumentId) return;
     const info = await client.open(node.sharedDocumentId);
@@ -124,7 +133,10 @@ export function SharedWebApp() {
     <header className={styles.header}><div><div className={styles.brand}>Σ Studio</div><h1>{t("webShared.title")}</h1></div>
       {client && <div className={styles.actions}><span>{client.user.displayName || client.user.email}</span>
         <Button onClick={refresh} disabled={busy}><RefreshCw size={16} />{t("webShared.refresh")}</Button>
-        <Button onClick={logout} disabled={busy}><LogOut size={16} />{t("webShared.logout")}</Button></div>}</header>
+        <Button onClick={logout} disabled={busy}><LogOut size={16} />{t("webShared.logout")}</Button>
+        {client.bridge.accountDeletion && <Button tone="danger" onClick={() => setDeleting(true)} disabled={busy}><Trash2 size={16} />{tc("collaboration.accountDeletion.menu")}</Button>}</div>}</header>
+    {deleting && client?.bridge.accountDeletion && <AccountDeletionDialog actorId={client.user.actorId} bridge={client.bridge.accountDeletion}
+      onClose={() => setDeleting(false)} onDeleted={accountDeleted} openExternal={url => { window.open(url, "_blank", "noopener,noreferrer"); }} />}
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {!client ? <section className={styles.login}><p>{t("webShared.loginHelp")}</p><Button tone="primary" onClick={login} disabled={busy}>{t(busy ? "webShared.loading" : "webShared.login")}</Button></section> : <>
       <label className={styles.search}><Search size={16} /><input type="search" aria-label={t("webShared.search")} placeholder={t("webShared.search")} value={query} onChange={event => setQuery(event.target.value)} /></label>

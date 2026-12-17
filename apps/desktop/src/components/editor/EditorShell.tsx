@@ -1,5 +1,6 @@
 "use client";
 
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Inset } from "@/components/ui/layout";
 
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
@@ -759,6 +760,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   /** 新規教材を作った直後に、作った場所を示すダイアログの中身。 */
   const [createdMaterialNotice, setCreatedMaterialNotice] = useState<CreatedMaterialNotice | null>(null);
   /** 公開サイトのリンクで教材を開けなかった理由。 */
+  const [sharedBoxNoticeOpen, setSharedBoxNoticeOpen] = useState(false);
   const [materialLinkFailure, setMaterialLinkFailure] = useState<MaterialLinkFailureNotice | null>(null);
   const [ledgerFailure, setLedgerFailure] = useState<LedgerSchemaFailure | null>(null);
   const [workspaceReloadNonce, setWorkspaceReloadNonce] = useState(0);
@@ -3321,7 +3323,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = next;
     setSelectedId(next);
   }, [setSelectedId]);
-  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
+  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
 
   const insertTemplate = useCallback((template: TemplateItem) => {
     insertContentAt(templateInsertContent(template), null, { x: 24, y: 24 }, tEditor("status.templateInserted"));
@@ -3666,6 +3668,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || ribbonBackstageOpen
     || commandPaletteOpen
     || versionHistoryPreviewActive
+    || sharedBoxNoticeOpen
     || confirmingCopy
     || createdMaterialNotice !== null
     || materialLinkFailure !== null
@@ -5451,6 +5454,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             key={`${activeFileId}:${documentInstanceRevision}`}
             publishesSessionPresence={paneFocused}
             aiEnabled={!isEmbedded}
+            progressiveOpen={!isEmbedded && !searchOpen && !replaceOpen && !previewOpen && !visibleAiEditPreviewGroups.length}
             onPageCountChange={setEditorPageCount}
             onMeasuredBlockRectsChange={captureMeasuredBodyBlockRects}
             // Backstage は本文を覆うので、その間は本文側の window ショートカットも降ろす。
@@ -5497,6 +5501,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             canPasteProblem={canPasteProblem}
             onWrapBlockInColumns={wrapBlockInColumns}
             onUnwrapColumns={unwrapColumns}
+            onUnwrapBox={(boxId) => {
+              if (activeFileShared || documentSessionRef.current) {
+                setSharedBoxNoticeOpen(true);
+                return false;
+              }
+              return unwrapBox(boxId);
+            }}
             onResizeLayoutColumns={resizeLayoutColumns}
             onBlockSpaceAfterChange={updateBlockSpaceAfter}
             onDuplicate={handleDuplicateBlock}
@@ -5804,6 +5815,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {(folderProgress || folderResult) && <FolderImportDialog progress={folderProgress} result={folderResult} onClose={() => setFolderResult(null)} />}
 
       {figureNotice}
+      {sharedBoxNoticeOpen && (
+        <ModalFrame open size="sm" onDismiss={() => setSharedBoxNoticeOpen(false)}>
+          <ModalHeader title={tE("pageMenu.boxUnwrap")} onClose={() => setSharedBoxNoticeOpen(false)} />
+          <ModalBody padding="lg">{tE("status.boxUnwrapSharedUnsupported")}</ModalBody>
+        </ModalFrame>
+      )}
       {!extensionImportBusy && importNotice !== null && (
         <ImportResultNotice issues={importNotice} onClose={() => setImportNotice(null)} />
       )}

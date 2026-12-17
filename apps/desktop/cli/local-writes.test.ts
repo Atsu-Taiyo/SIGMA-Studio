@@ -22,7 +22,8 @@ const read = async () => JSON.parse(await readFile(file, "utf8"));
 async function write(name: string, input: object) {
   const args = ["call", file, name, "--input", JSON.stringify({ expectedRevision: revision, ...input })];
   const initial = await readFile(file);
-  expect((await local(...args, "--dry-run"))?.output, name).toMatchObject({ ok: true, data: { draft: { plan: expect.arrayContaining([expect.any(String)]) } } });
+  const dryRun = (await local(...args, "--dry-run"))?.output;
+  expect(dryRun, name + " " + JSON.stringify(dryRun).slice(0, 800)).toMatchObject({ ok: true, data: { draft: { plan: expect.arrayContaining([expect.any(String)]) } } });
   expect(await readFile(file)).toEqual(initial);
   const result = await local(...args, "--yes");
   expect(result?.output, name + " " + JSON.stringify(result?.output).slice(0, 400)).toMatchObject({ ok: true, data: { revision: expect.any(Number) } });
@@ -89,6 +90,26 @@ it.each(["move", "delete"])("saves organize_blocks %s", async action => {
   expect(content.map((block: { id: string }) => block.id)).toEqual(action === "move" ? [second.id, first.id] : [first.id]);
 });
 
+it("saves organize_blocks unwrap_box without changing ordered child ids, math, or formatting", async () => {
+  const id = (await read()).content[0].id;
+  const added = await write("insert_content", { targetId: id, content: { format: "blocks", blocks: [{
+    id: "frame", type: "boxBlock", styleId: "fancybox", title: [{ type: "text", text: "Idea" }],
+    blocks: [{ id: "steps", type: "list", listType: "ordered", markerStyle: "circled", start: 2, items: [
+      { id: "step", type: "listItem", children: [{ type: "mathInline", id: "eq", display: "inline", tex: "x+1", fontSize: 17 }] },
+    ] }, { id: "explanation", type: "paragraph", children: [{ type: "text", text: "keep", marks: ["bold"] }] }],
+  }] } });
+  const before = added.content.find((block: { type: string }) => block.type === "boxBlock");
+  expect((await local("actions", file, before.id))?.output).toMatchObject({ ok: true, data: {
+    full: expect.arrayContaining([{ kind: "item", id: "unwrap", disabled: false }]), quick: [],
+  } });
+  const result = await write("organize_blocks", { edit: { action: "unwrap_box", boxId: before.id } });
+  expect(result.content).toEqual([added.content[0], { type: "paragraph", id: before.id, children: before.title }, ...before.blocks]);
+  expect((await local("call", file, "organize_blocks", "--input", JSON.stringify({
+    expectedRevision: revision, edit: { action: "unwrap_box", boxId: before.id },
+  }), "--yes"))?.output).toMatchObject({ ok: false });
+  expect(await read()).toEqual(result);
+});
+
 it("refuses patches under merged headers even when a placeholder exists, but updates their origins", async () => {
   const targetId = (await read()).content[0].id;
   const inserted = await write("insert_table", {
@@ -118,6 +139,67 @@ it("refuses patches under merged headers even when a placeholder exists, but upd
   expect(next.props.table.cells[0]).toMatchObject({ id: table.cells[0].id, rowSpan: 2, content: [{ children: [{ text: "学級" }] }] });
   expect(next.props.table.cells[1]).toMatchObject({ id: table.cells[1].id, colSpan: 2, content: [{ children: [{ text: "前期課題" }] }] });
   expect(next.props.table.cells.slice(2)).toEqual(table.cells.slice(2));
+});
+
+it("publishes and edits running text without replacing IDs, body, columns or the other region", async () => {
+  const schema = (await local("tools", "update_page_layout"))!.output;
+  expect(schema).toMatchObject({ tool: { inputSchema: { properties: {
+    header: { properties: { text: { type: "string" }, showOnFirstPage: { type: "boolean" } } },
+    footer: { properties: { align: { enum: ["left", "center", "right"] } } },
+    pageNumberStart: { type: "integer", minimum: 0, maximum: 9999 },
+  } } } });
+  const original = await write("update_column_layout", { scope: "document", columnCount: 2 });
+  const first = await write("update_page_layout", {
+    preset: "B5", pageNumberStart: 0,
+    header: { enabled: true, text: "数学III　{title}", align: "right", showOnFirstPage: false, heightMm: 9, offsetMm: 4.5 },
+    footer: { enabled: true, text: "{page}/{total}", showOnFirstPage: false },
+  });
+  const { header, footer } = first.pageLayout;
+  expect(first.pageLayout).toMatchObject({
+    preset: "B5", pageNumberStart: 0, flow: original.pageLayout.flow, marginsMm: original.pageLayout.marginsMm,
+    header: { enabled: true, showOnFirstPage: false, heightMm: 9, offsetMm: 4.5,
+      blocks: [{ id: original.pageLayout.header.blocks[0].id, align: "right", children: [{ text: "数学III　{title}" }] }] },
+    footer: { enabled: true, showOnFirstPage: false,
+      blocks: [{ id: original.pageLayout.footer.blocks[0].id, align: "center", children: [{ text: "{page}/{total}" }] }] },
+  });
+  const hidden = await write("update_page_layout", { header: { enabled: false } });
+  expect(hidden.pageLayout.header).toEqual({ ...header, enabled: false });
+  const cleared = await write("update_page_layout", { header: { text: "" }, pageNumberStart: 1 });
+  expect(cleared.pageLayout.header.blocks).toEqual([{ ...header.blocks[0], children: [{ type: "text", text: "" }] }]);
+  expect(cleared.pageLayout.pageNumberStart).toBeUndefined();
+  expect(cleared.pageLayout.footer).toEqual(footer);
+  expect(cleared.content).toEqual(original.content);
+});
+
+it("creates a paragraph for an empty header without reusing an existing ID", async () => {
+  const original = await read();
+  original.pageLayout.header.blocks = [];
+  original.content[0].id = "page_header_running_body";
+  await writeFile(file, JSON.stringify(original));
+  const opened = await local("read", file, "--full");
+  revision = (opened!.output as { data: { file: { revision: number } } }).data.file.revision;
+  const first = await write("update_page_layout", { header: { enabled: true, text: "演習" } });
+  const [{ id }] = first.pageLayout.header.blocks;
+  expect(id).not.toBe(original.content[0].id);
+  const second = await write("update_page_layout", { header: { text: "補習" } });
+  expect(second.pageLayout.header.blocks).toEqual([{ type: "paragraph", id, children: [{ type: "text", text: "補習" }] }]);
+});
+
+it("refuses oversized running regions without hiding earlier settings", async () => {
+  const initial = await readFile(file);
+  for (const [patch, message] of [
+    [{ footer: { enabled: true, offsetMm: 5, heightMm: 15 } }, "marginsMm.bottom"],
+    [{ header: { enabled: true, heightMm: 14 } }, "marginsMm.top"],
+  ] as const) {
+    const args = ["call", file, "update_page_layout", "--input", JSON.stringify({ expectedRevision: revision, ...patch })];
+    for (const flag of ["--dry-run", "--yes"]) {
+      const result = await local(...args, flag);
+      expect(result?.output).toMatchObject({ ok: false, error: { message: expect.stringContaining(message) } });
+      expect(await readFile(file)).toEqual(initial);
+    }
+  }
+  const saved = await write("update_page_layout", { marginsMm: { top: 19 }, header: { enabled: true, heightMm: 14 } });
+  expect(saved.pageLayout.marginsMm.top).toBe(19);
 });
 
 it("edits text, problems and layouts", async () => {

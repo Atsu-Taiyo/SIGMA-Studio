@@ -353,7 +353,7 @@ const EMPTY_BLOCK_COMMAND_IDS: readonly string[] = [];
 /** 箱を置けないときの棚。同じく不変配列。 */
 const NO_FRAMES: readonly FrameLibraryEntry[] = [];
 const BOX_ACTION_DIALOG_WIDTH = 188;
-const BOX_ACTION_DIALOG_HEIGHT = 180;
+const BOX_ACTION_DIALOG_HEIGHT = 216;
 const BOX_ACTION_DIALOG_MARGIN = 12;
 const CODE_SETTINGS_POPOVER_WIDTH = 260;
 const CODE_SETTINGS_POPOVER_HEIGHT = 214;
@@ -772,6 +772,7 @@ function TextFlowEditorImpl({
   leadingManualBreak = false,
   trailingManualBreak = false,
   onManualBreakCommand,
+  onUnwrapBox,
   columnFlowBlockLayouts,
   nodeDisplacements,
   boxFragmentSourceLayouts,
@@ -3396,6 +3397,10 @@ function TextFlowEditorImpl({
         onEditTitle={(boxId) => openBoxSettingsDialog(boxId, { focusTitle: true })}
         onSettings={openBoxSettingsDialog}
         onCopy={copyBoxBlock}
+        onUnwrap={onUnwrapBox ? (boxId) => {
+          setBoxActionDialog(null);
+          onUnwrapBox(boxId);
+        } : undefined}
         onDelete={deleteBoxBlock}
       />
       {activeBoxSettingsDialog ? (
@@ -3469,6 +3474,10 @@ function TextFlowEditorImpl({
           setTextFormatContextMenu(null);
           openBoxSettingsDialog(boxId);
         }}
+        onBoxUnwrap={onUnwrapBox ? (boxId) => {
+          setTextFormatContextMenu(null);
+          onUnwrapBox(boxId);
+        } : undefined}
         onBoxCopy={(boxId) => {
           setTextFormatContextMenu(null);
           copyBoxBlock(boxId);

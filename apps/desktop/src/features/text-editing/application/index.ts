@@ -39,3 +39,5 @@ export {
   type TextFlowBoundaryDeleteInput,
   type TextFlowBoundaryDeleteResult,
 } from "./text-flow-boundary";
+
+export { unwrapBoxBlock, type BoxUnwrapResult } from "./unwrap-box";

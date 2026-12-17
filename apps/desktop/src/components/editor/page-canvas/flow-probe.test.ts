@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { captureTextMeasurements, measuredText } from "./measured-text";
+import { measureFlowBlocks } from "./layout-measure";
 import { createFlowProbeCache, probeFlow } from "./flow-probe";
 
 /**
@@ -247,4 +249,50 @@ it("carries a unit's explicit top margin into the pagination probe", () => {
   const flow = html('<section data-flow-unit-id="spaced" style="margin-top: 7.25px"></section>');
   place(find(flow, '[data-flow-unit-id="spaced"]'), { top: 7.25, bottom: 40 });
   expect(probeFlow(flow, OPTIONS).units[0].leadingSpace).toBe(7.25);
+});
+
+it("reuses only the carried segment and discards it on font changes", () => {
+  const { flow, card } = cardFlow();
+  card.remove();
+  const cache = createFlowProbeCache();
+  const options = { ...OPTIONS, cache, segments: [{ unitId: "unit" }] };
+  const initial = probeFlow(flow, options).units[0];
+  expect(probeFlow(flow, options).units[0]).toBe(initial);
+  const fresh = probeFlow(flow, { ...options, segments: [{ unitId: "unit" }] }).units[0];
+  expect(fresh).not.toBe(initial);
+  expect(fresh).toEqual(initial);
+  expect(probeFlow(flow, { ...options, cacheEpoch: 1 }).units[0]).not.toBe(initial);
+});
+
+it("keeps line breaks and anchors when an earlier edit moves a released shell", () => {
+  const flow = html(`<div data-flow-unit-id="unit" data-flow-dy="40">
+    <div data-measure-text="p"><div class="ProseMirror"><p data-sigma-doc-id="p">本文</p></div></div>
+  </div>`);
+  const unit = find(flow, "[data-flow-unit-id]");
+  const shell = find(flow, "[data-measure-text]");
+  const paragraph = find(flow, "p");
+  place(unit, { top: 90, bottom: 170 });
+  place(shell, { top: 100, bottom: 160 });
+  place(paragraph, { top: 110, bottom: 150 });
+  placeText(paragraph, { top: 111, bottom: 125 }, { top: 131, bottom: 145 });
+  const options = { ...OPTIONS, breakIds: new Set(["p"]) };
+  const tree = probeFlow(flow, options);
+  const source = { type: "textFlow" as const, id: "unit", blocks: [] };
+  const measurements = captureTextMeasurements(flow, [source], tree, measureFlowBlocks(flow, 1, 0), 1, null);
+  const saved = measurements.get(source)!.get("p")!;
+  expect(saved.height).toBe("60px");
+  expect(measurements.has({ ...source })).toBe(false);
+  shell.replaceChildren();
+  shell.removeAttribute("data-measure-text");
+  shell.setAttribute("data-measured-text", "");
+  measuredText.set(shell, saved);
+  expect(probeFlow(flow, options)).toEqual(tree);
+  unit.dataset.flowDy = "140";
+  place(unit, { top: 210, bottom: 290 });
+  place(shell, { top: 220, bottom: 280 });
+  const [node] = probeFlow(flow, options).units[0].nodes;
+  expect(node.breakBefore).toBe(true);
+  expect(node.rect.top).toBe(90);
+  expect(node.ink.map(ink => ink.top)).toEqual([91, 111]);
+  expect(measureFlowBlocks(flow, 1, 0).rects.get("p")?.top).toBe(230);
 });

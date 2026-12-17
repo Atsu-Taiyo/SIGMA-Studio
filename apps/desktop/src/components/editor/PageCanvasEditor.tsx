@@ -1,6 +1,8 @@
 "use client";
+import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
-import { useDocumentWritable } from "./document-session-context";
+import { useOpeningWindow } from "./page-canvas/use-opening-window";
+import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
 
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
@@ -58,7 +60,7 @@ import {
   type ProblemNode,
   findPreviousProblem,
 } from "@/features/document";
-import { EmbeddedDocumentFonts, PageColumnRules, type ApplicationFontResolver } from "@/features/rendering/adapters/react";
+import { EmbeddedDocumentFonts, PageColumnRules, useMathLineFonts, type ApplicationFontResolver } from "@/features/rendering/adapters/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import {
   createPageArrangement,
@@ -253,6 +255,7 @@ import {
   FlowExtensionFragmentPreview,
   FlowExtensionLayoutContext,
   hasNewTopLevelBlockIds,
+  MeasureOnlyContext,
   TextFlowWithInlineContent,
 } from "./page-canvas/text-flow-view";
 import { PAGE_CONTROL_SELECTOR, PageControlsLayerContext } from "./page-canvas/page-controls-layer";
@@ -341,6 +344,7 @@ function PageCanvasEditorImpl({
   overlaySelection,
   overlayCommentAnchor = null,
   shortcutsSuppressed = false,
+  progressiveOpen = false,
   onPageCountChange,
   onMeasuredBlockRectsChange,
   editorExtensions,
@@ -366,6 +370,7 @@ function PageCanvasEditorImpl({
   canPasteProblem = false,
   onWrapBlockInColumns,
   onUnwrapColumns,
+  onUnwrapBox,
   onResizeLayoutColumns,
   onBlockSpaceAfterChange,
   onDuplicate,
@@ -419,6 +424,7 @@ function PageCanvasEditorImpl({
   const publishesSessionPresence = !isPagedRender && publishesSessionPresenceProp !== false;
     countPerformanceEvent("PageCanvasEditor.render");
   const mathFractionSizing = (document.metadata.mathFractionSizing || 'uniform') as "uniform" | "texDefault";
+  const mathLineFont = useMathLineFonts(document.content);
   const pageDocument = useMemo(() => ensurePageLayout(document), [document]);
   // 「いまの本文」を読むだけのコールバックが打鍵のたびに作り直されないよう、内容は ref で渡す。
   // ここを deps に入れると、memo 済みの本文ユニット全部に新しい関数が流れて memo が無効になる。
@@ -718,6 +724,11 @@ const {
       detail: { boxId, focusTitle: true },
     }));
   }, []);
+  const unwrapBoxFromContextMenu = useCallback((boxId: string) => {
+    if (!onUnwrapBox?.(boxId)) return;
+    blockSelectionAnchorRef.current = null;
+    setBlockSelection(EMPTY_BLOCK_SELECTION);
+  }, [onUnwrapBox]);
   const deleteBoxFromContextMenu = useCallback((boxId: string) => {
     onDelete(boxId);
     onSelect(null);
@@ -899,6 +910,13 @@ const {
     canvasRef.current = node;
     setCanvasElement((current) => current === node ? current : node);
   }, []);
+  const session = useDocumentSession();
+  const { start: windowStart, end: windowEnd, pending: loadingBody, preparing } = useOpeningWindow(pageDocument.docId, units,
+    progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
+      && !pendingDeletion && !largePasteHydration && !runningRegionEditKind
+      && !inlineContentByTargetId.size && !problemDisplay && !shortcutsSuppressed
+      && arrangement.columns === 1 && !overlay.overlaySnapshot?.shapes.some(shape => shape.anchor?.type !== "block"),
+    flowRef);
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [stackElement, setStackElement] = useState<HTMLDivElement | null>(null);
   const extensionPortalRef = useRef<HTMLDivElement | null>(null);
@@ -925,7 +943,10 @@ const {
       return;
     }
     const publish = () => {
-      mode.style.setProperty("--page-stack-natural-height", `${stack.offsetHeight}px`);
+      const height = `${stack.offsetHeight}px`;
+      if (mode.style.getPropertyValue("--page-stack-natural-height") !== height) {
+        mode.style.setProperty("--page-stack-natural-height", height);
+      }
     };
     publish();
     const observer = new ResizeObserver(publish);
@@ -933,6 +954,8 @@ const {
     return () => observer.disconnect();
   }, [stackElement]);
   const {
+    opening,
+    textMeasurements,
     layoutViewState,
     layoutViewStateRef,
     cancelBlockSpaceAfterDragRef,
@@ -944,7 +967,7 @@ const {
     markFullMeasureDirty,
     bleed
   } = usePageCanvasMeasurement({
-    content: { pageDocument, units, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay) },
+    content: { windowed: loadingBody, preparing, pageDocument, units, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: loadingBody || (problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay)) },
     geometry: { metrics, zoom, fontSize, isWhiteboard, isPagedRender, arrangement },
     surface: { flowRef, canvasRef, flowElement },
     spaceAfter: { spaceAfterSessionRef, setSpaceAfterDrag, setBlockAffordance },
@@ -984,8 +1007,8 @@ const {
     onPageCountChange?.(pageCount);
   }, [onPageCountChange, pageCount]);
   useLayoutEffect(() => {
-    onMeasuredBlockRectsChange?.(blockRects);
-  }, [blockRects, onMeasuredBlockRectsChange]);
+    onMeasuredBlockRectsChange?.(loadingBody ? new Map() : blockRects);
+  }, [blockRects, loadingBody, onMeasuredBlockRectsChange]);
   // 問題そのものを対象にした差し込みは、問題ごとに 1 つのユニットの後ろにだけ描く。
   const problemAfterContentUnitIds = useMemo(() => getProblemAfterContentUnitIds(units), [units]);
   // 拡張ノードが読むページ割りの答え。編集面は自分のブロックの分だけを props で受けるので、
@@ -1039,10 +1062,16 @@ const {
     }
     return map;
   }, [units]);
-  const editorBoxBlockFragments = useMemo(
-    () => Object.values(boxBlockFragmentLayouts).flat(),
-    [boxBlockFragmentLayouts],
-  );
+  const editorBoxBlockFragments = useMemo(() => {
+    const fragments = Object.values(boxBlockFragmentLayouts).flat();
+    if (!loadingBody) return fragments;
+    // Continuations are editing surfaces too. They do not participate in measurement.
+    const mounted = new Set<string>();
+    for (const unit of units.slice(windowStart, windowEnd)) {
+      if ("blocks" in unit) for (const block of unit.blocks) mounted.add(block.id);
+    }
+    return fragments.filter(fragment => mounted.has(fragment.blockId));
+  }, [boxBlockFragmentLayouts, loadingBody, units, windowEnd, windowStart]);
   /**
    * 箱の続きプレビューにキャレットを戻すためのブックマーク。
    *
@@ -1160,6 +1189,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   );
   // ホワイトボードにページは無い。図形の層は 1 枚の面 (20000px) として扱う。
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
+  // Before the first measurement every unresolved block anchor falls on page one.
+  const showAnchoredShapes = !loadingBody || layoutViewState.input?.documentId === pageDocument.docId;
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
       overlay,
@@ -2168,10 +2199,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     }
     // 同期でページ割りを取り直す打鍵は、描画も遅らせない。transition に載せると
     // ProseMirror が書いた DOM だけが先に 1 フレーム描かれ、同期計測の意味が消える。
-    onReplaceTextFlow(previousIds, nextBlocks, context, beforePaint ? { immediateRender: true } : undefined);
-  }, [breakBeforeIdsRef, editTouchesPageSplitBlock, layoutViewStateRef, markUnitMeasureDirty, onReplaceTextFlow, paginateBeforePaintRef]);
+    // A window jump can unmount the editor before a deferred render publishes the latest text.
+    onReplaceTextFlow(previousIds, nextBlocks, context, beforePaint || loadingBody ? { immediateRender: true } : undefined);
+  }, [breakBeforeIdsRef, editTouchesPageSplitBlock, layoutViewStateRef, loadingBody, markUnitMeasureDirty, onReplaceTextFlow, paginateBeforePaintRef]);
 
-  const updateProblemAreaBlocks = useCallback((
+  const updateProblemAreaBlocks = useStableCallback((
     problemId: string,
     area: ProblemAreaKind,
     previousIds: string[],
@@ -2179,10 +2211,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     activeBlockId?: string | null,
     context?: TextFlowChangeContext,
   ) => {
-    // 問題エリアと段組みセクションは、1 つの編集がまわりのユニットの配置まで動かす
-    // (エリアの高さ・段の割り付け・枠の分割)。どこが動くかを id で言い切れないので、
-    // 増分計測には載せず全体を測り直す — 安全側 (`incremental-layout.ts` の等価性が前提)。
-    markFullMeasureDirty();
+    const owner = previousUnitsRef.current.find(unit => unit.type === "problemArea"
+      && unit.problem.id === problemId && unit.area === area
+      && unit.blocks.some(block => block.id === previousIds[0]));
+    markUnitMeasureDirty(owner?.id);
     if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
       paginateBeforePaintRef.current = true;
     }
@@ -2198,17 +2230,16 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       requestCaret(selection);
     }
     onChange(transition.targetId, transition.reduce, context);
-  }, [editTouchesPageSplitBlock, markFullMeasureDirty, onChange, paginateBeforePaintRef]);
+  });
 
-  const updateLayoutSectionBlocks = useCallback((
+  const updateLayoutSectionBlocks = useStableCallback((
     sectionId: string,
     previousIds: string[],
     nextBlocks: TextFlowBlock[],
     activeBlockId?: string | null,
     context?: TextFlowChangeContext,
   ) => {
-    // 問題エリアと同じ理由で全体を測り直す (段組みは 1 ブロックの変化が段全体に波及する)。
-    markFullMeasureDirty();
+    markUnitMeasureDirty(sectionId);
     const selection = context?.selection;
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
@@ -2220,7 +2251,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       requestCaret(selection);
     }
     onChange(transition.targetId, transition.reduce, context);
-  }, [markFullMeasureDirty, onChange]);
+  });
 
   // 描き直しが落ち着いてから 1 回だけ配る。2 rAF 待つのは、断片の複製がマウントされて
   // レイアウトが確定するまで宛先が決まらないため。
@@ -3259,7 +3290,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       {graph3DPictureFinisher}
       <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
       <TextRunSelectionOverlay />
+      {mathLineFont.css && <style>{mathLineFont.css}</style>}
       <section
+        data-math-line-font-scope={mathLineFont.scope}
         className={`page-mode${isPagedRender ? " paged-render" : ""}`}
         style={pageStyle}
         data-overlay-editing={isOverlayEditing ? "true" : "false"}
@@ -3294,6 +3327,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           ref={setCanvasRef}
           style={canvasDisplayStyle}
           data-page-count={pageCount}
+          data-body-loading={loadingBody || undefined}
+          data-window-start={loadingBody ? windowStart : undefined}
+          data-window-end={loadingBody ? windowEnd : undefined}
           data-page-height={pageHeightPx}
           data-page-stride={pageHeightPx + PAGE_GAP_PX}
           {...getCanvasArrangementAttributes(arrangement)}
@@ -3359,6 +3395,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 arrangement={arrangement}
                 resolvedView={overlayView}
                 visiblePageRange={visiblePageRange}
+                renderShapes={showAnchoredShapes}
                 stackLayer="background"
                 pinnedShapeIds={pinnedOverlayShapeIds}
                 commentThreads={displayedCommentThreads}
@@ -3477,8 +3514,12 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             className={`page-flow ${isColumnPage ? "page-columns" : ""}`}
             ref={setFlowRef}
           >
-            {units.map((unit) =>
-              unit.type === "textFlow" ? (
+            {!preparing && units.map((unit, index) => (
+              <MeasureOnlyContext.Provider key={unit.type === "textFlow" ? unit.renderKey ?? unit.id : unit.id}
+                value={index < windowStart || index >= windowEnd
+                  ? textMeasurements?.get(unit) ?? "measure"
+                  : opening ? "opening" : null}>
+              {unit.type === "textFlow" ? (
                 <div
                   key={`text-flow-${unit.renderKey ?? unit.id}`}
                   className={spaceAfterFollowerUnitClass(unit.id) || undefined}
@@ -3520,6 +3561,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                         leadingManualBreak={unitManualBreakEdges.get(unit.id)?.leading}
                         trailingManualBreak={unitManualBreakEdges.get(unit.id)?.trailing}
                         onManualBreakCommand={isPagedRender ? undefined : handleManualBreakCommand}
+                        onUnwrapBox={!isPagedRender && onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
                         boxFragmentSourceLayouts={pickTextFlowBoxFragmentSourceLayouts(unit.blocks, boxFragmentSourceLayouts)}
                         showPlaceholder={units[0]?.type === "textFlow" && unit.id === units[0].id}
                         onSelect={onSelect}
@@ -3547,6 +3589,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   unit={unit}
                   manualBreakEdges={unitManualBreakEdges.get(unit.id)}
                   onManualBreakCommand={isPagedRender ? undefined : handleManualBreakCommand}
+                  onUnwrapBox={!isPagedRender && onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
                   textRunAssignment={textRunGroupByUnitId.get(unit.id)}
                   selectedId={selectedId}
                   mathFractionSizing={mathFractionSizing}
@@ -3587,6 +3630,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   unit={unit}
                   manualBreakEdges={unitManualBreakEdges.get(unit.id)}
                   onManualBreakCommand={isPagedRender ? undefined : handleManualBreakCommand}
+                  onUnwrapBox={!isPagedRender && onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
                   textRunAssignment={textRunGroupByUnitId.get(unit.id)}
                   selectedId={selectedId}
                   mathFractionSizing={mathFractionSizing}
@@ -3652,8 +3696,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     activeThreadId={highlightedCommentThreadId}
                   />
                 </div>
-              ),
-            )}
+              )}
+              </MeasureOnlyContext.Provider>
+            ))}
           </div>
           </PageControlsLayerContext.Provider>
           </FlowExtensionLayoutContext.Provider>
@@ -3943,6 +3988,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 arrangement={arrangement}
                 resolvedView={overlayView}
                 visiblePageRange={visiblePageRange}
+                renderShapes={showAnchoredShapes}
                 stackLayer="foreground"
                 pinnedShapeIds={pinnedOverlayShapeIds}
                 commentThreads={displayedCommentThreads}
@@ -4073,6 +4119,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               onBoxTitleEditRequest={requestBoxTitleEdit}
               onBoxSettingsRequest={requestBoxSettings}
               onBoxCopy={onCopyBlock}
+              onBoxUnwrap={onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
               onBoxDelete={deleteBoxFromContextMenu}
               onInsertBreak={() => applyProblemContextMenuBreak(true)}
               onRemoveBreak={() => applyProblemContextMenuBreak(false)}
@@ -4172,6 +4219,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             onBoxTitleEditRequest={requestBoxTitleEdit}
             onBoxSettingsRequest={requestBoxSettings}
             onBoxCopy={onCopyBlock}
+            onBoxUnwrap={onUnwrapBox ? unwrapBoxFromContextMenu : undefined}
             onBoxDelete={deleteBoxFromContextMenu}
             onInsertBreak={() => applyBodyContextMenuBreak(true)}
             onRemoveBreak={() => applyBodyContextMenuBreak(false)}

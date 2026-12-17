@@ -56,11 +56,14 @@ test("selection card, more and context menu on the same material", async ({}, te
     await capture("box-selected");
     await dots.click();
     await expect(page.locator(".box-action-dialog")).toBeVisible();
+    await expect(page.locator(".box-action-dialog").getByRole("button", { name: "枠だけ外す" })).toBeVisible();
+    await expect(page.locator(".selection-action-popover")).toBeHidden();
     await capture("box-more");
     await page.keyboard.press("Escape");
     await inside.click({ button: "right" });
     await expect(page.locator(".page-context-menu")).toBeVisible();
     await expect(page.locator(".selection-action-popover")).toBeHidden();
+    await expect(page.locator(".page-context-menu").getByRole("menuitem", { name: "枠だけ外す" })).toBeVisible();
     await capture("box-right");
     await page.keyboard.press("Escape");
     const rect = page.locator('.page-stack .overlay-shape[data-overlay-shape-id="rect"]').first();
@@ -103,6 +106,15 @@ test("selection card, more and context menu on the same material", async ({}, te
       await page.keyboard.press("Escape");
       await expect(card).toBeVisible();
     }
+    await openMaterial(page, fileId);
+    await inside.click({ button: "right" });
+    await page.locator(".page-context-menu").getByRole("menuitem", { name: "枠だけ外す" }).click();
+    await expect.poll(async () => page.evaluate(async id =>
+      (await window.desktopAPI!.storage.loadDocument(id))?.content.map(block => block.type), fileId),
+    ).toEqual(["paragraph", "paragraph"]);
+    await openMaterial(page, fileId);
+    await expect(inside).toHaveText("長方形と円の面積を求めよう。");
+    await expect(page.locator(".sigma-doc-box-block")).toHaveCount(0);
   } finally {
     await app.close();
     await rm(profile, { recursive: true, force: true });

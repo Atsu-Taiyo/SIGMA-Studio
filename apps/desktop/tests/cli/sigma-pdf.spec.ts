@@ -13,12 +13,13 @@ import * as opentype from "opentype.js";
 import { toBase64 } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
-import type { InlineNode, ParagraphNode, SigmaDocument } from "@/features/document";
+import { createGraph2DSpecPreset } from "@/lib/graph2d";
+import type { InlineNode, ListNode, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
 import type { PrintInspection } from "../../cli/print-inspection";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
 import { denseGraph3DSpec, graph3DMaterial } from "../electron/pdf-dense-graph3d.fixture";
-import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf } from "../electron/pdf-parity-metrics";
+import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, PDF_TO_CSS_SCALE } from "../electron/pdf-parity-metrics";
 import { BUNDLED_FONT, PT_PER_MM } from "../helpers/pdf-file";
 import { CLI_PARITY_MATERIALS, licensedSvg, parityProbeMaterial, readReference, type CliParityMaterial, type ProbeDefect } from "./pdf-parity-reference";
 
@@ -63,6 +64,8 @@ class SharingServer {
   readonly materials = new Map<string, SharedMaterial>();
   access: "read" | "write" = "read";
   approveRequests = 0;
+  pdfRevision: { actorId: string; lastOtherSeq: number | null } | undefined = { actorId: "fixture-user", lastOtherSeq: null };
+  beforeSnapshot?: () => void;
   refuseSnapshot: { status: number; error: string } | undefined;
   private readonly server = createServer((request, response) => {
     void this.handle(request, response).catch(() => this.json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
@@ -132,8 +135,12 @@ class SharingServer {
     const [, fileId, rest] = /^\/documents\/([^/]+)\/(.*)$/u.exec(request.url ?? "") ?? [];
     const material = this.materials.get(fileId ?? "");
     if (material && rest === "snapshot") {
+      this.beforeSnapshot?.();
       if (this.refuseSnapshot) return this.json(response, { error: this.refuseSnapshot.error }, this.refuseSnapshot.status);
-      return this.json(response, { state: toBase64(material.document.snapshot()), role: this.access === "write" ? "editor" : "viewer", epoch: 1, protocol: 1 });
+      return this.json(response, {
+        state: toBase64(material.document.snapshot()), role: this.access === "write" ? "editor" : "viewer",
+        epoch: 1, protocol: 1, pdfRevision: this.pdfRevision,
+      });
     }
     if (material && rest === "approve" && request.method === "POST") {
       this.approveRequests += 1;
@@ -281,6 +288,42 @@ for (const { defect, caughtBy } of DEFECTS) {
   });
 }
 
+test("problem layout updates reserve student writing space while keeping teacher reading order", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const file = path.join(directory, "writing.sigma");
+  const doc = worksheet(1);
+  doc.content = [
+    { type: "problem", id: "q1", tags: [], lead: [], hints: [],
+      prompt: [paragraph("prompt1", [text("First")])], solution: [paragraph("sol1", [text("Proof")])] },
+    { type: "problem", id: "q2", tags: [], lead: [], hints: [],
+      prompt: [paragraph("prompt2", [text("Next")])], solution: [] },
+  ];
+  writeFileSync(file, JSON.stringify(doc));
+  const render = async (name: string, profile: string) => {
+    const output = testInfo.outputPath(name + ".pdf");
+    const result = await runCli(["local", "pdf", file, output, "--output-profile", profile], env);
+    expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: { pageCount: 1 } });
+    const { pages } = await inspectPdf(readFileSync(output), { renderPageIndices: [] });
+    const baseline = (word: string) => pages[0]!.textItems.find(item => item.str === word)!.baselineY;
+    return { text: pdfText(pages), gap: baseline("Next") - baseline("First") };
+  };
+  const before = await render("original", "student");
+  const read = await runCli(["local", "read", file], env);
+  const update = await runCli(["local", "call", file, "edit_problem", "--input", JSON.stringify({
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    edit: { action: "update", targetId: "q1", areaLayout: { prompt: { minHeightMm: 35,
+      paddingPx: { top: 8, right: 12, bottom: 8, left: 12 } } }, frame: { enabled: true }, numbering: { value: 3, format: "decimal" } },
+  })], env);
+  expect(update.output, JSON.stringify(update.output)).toMatchObject({ ok: true });
+  const student = await render("student", "student");
+  const teacher = await render("teacher", "teacher");
+  expect(student.text).toBe("3First4Next");
+  expect(teacher.text).toBe("3FirstProof4Next");
+  // The 35 mm minimum includes the prompt and padding; it is not 35 mm of extra whitespace.
+  expect(student.gap - before.gap).toBeGreaterThan(20 * 96 / 25.4);
+  expect(teacher.gap).toBeGreaterThan(student.gap);
+});
+
 test("empty titles, formulas and figures print without the editor's guides", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const output = testInfo.outputPath("guides.pdf");
@@ -311,9 +354,49 @@ test("a 3D figure too dense to draw is named in the command's result, and one th
   };
   const refused = await pdf(tooDense, testInfo.outputPath("too-dense.pdf"), japanese);
   expect(refused.output, JSON.stringify(refused.output)).toMatchObject({ ok: true, data });
-  // Another output profile is printed by another path in the CLI.
+  // All output profiles pass through the same shared export path.
   const student = await runCli(["--profile", path.join(directory, "profile"), "pdf", tooDense, testInfo.outputPath("student.pdf"), "--output-profile", "student"], { ...env, ...japanese });
   expect(student.output, JSON.stringify(student.output)).toMatchObject({ ok: true, data });
+});
+
+test("no-clobber protects the student PDF and reports a hash for each profile", async () => {
+  const file = path.join(directory, "lesson.sigma");
+  const student = path.join(directory, "approved-student.pdf");
+  const teacher = path.join(directory, "teacher.pdf");
+  const doc = worksheet(1);
+  doc.content = [{
+    type: "problem", id: "drill", tags: [], lead: [], hints: [],
+    prompt: [paragraph("prompt", [text("Question")])], solution: [paragraph("key", [text("PrivateAnswer")])],
+  }];
+  writeFileSync(file, JSON.stringify(doc));
+  const print = (output: string, profile: string, mode = "--no-clobber") =>
+    runCli(["local", "pdf", file, output, "--output-profile", profile, mode], env);
+  const check = async (output: string, profile: string) => {
+    const result = await print(output, profile);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: {
+      pdf: output, outputProfile: profile, file: { revision: expect.any(Number) },
+    } } });
+    const bytes = readFileSync(output);
+    expect(result.output.data!.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    const { pages } = await inspectPdf(bytes, { renderPageIndices: [] });
+    expect(pdfText(pages)).toContain("Question");
+    expect(pdfText(pages).includes("PrivateAnswer")).toBe(profile === "teacher");
+    return { bytes, file: result.output.data!.file };
+  };
+  const first = await check(student, "student");
+  expect(await print(student, "teacher")).toMatchObject({ exitCode: 1, output: { error: { code: "ALREADY_EXISTS" } } });
+  expect(readFileSync(student).equals(first.bytes)).toBe(true);
+  expect((await check(teacher, "teacher")).file).toEqual(first.file);
+  expect(readFileSync(student).equals(first.bytes)).toBe(true);
+
+  const id = server.share(doc);
+  for (const profile of ["teacher", "student"]) {
+    const result = await runCli(["pdf", id, student, "--output-profile", profile, "--no-clobber"], env);
+    expect(result).toMatchObject({ exitCode: 1, output: { error: { code: "ALREADY_EXISTS" } } });
+  }
+  expect(readFileSync(student).equals(first.bytes)).toBe(true);
+  expect(await print(teacher, "student", "--overwrite")).toMatchObject({ exitCode: 0, output: { ok: true } });
+  expect(pdfText((await inspectPdf(readFileSync(teacher), { renderPageIndices: [] })).pages)).not.toContain("PrivateAnswer");
 });
 
 test("an image added in the app after sharing began (named by a UUID) is in the CLI's PDF", async ({}, testInfo) => {
@@ -535,6 +618,217 @@ test("local check --paper accepts automatic column breaks within one B5 text run
   expect(server.approveRequests).toBe(0);
 });
 
+test("update_page_layout prints the common header and numbers after the cover on three B5 pages", async () => {
+  const file = path.join(directory, "numbered.sigma");
+  const doc = worksheet(3);
+  doc.metadata.title = "微分と接線";
+  doc.content = ["表紙", "演習", "解答"].map((label, index) => paragraph("p" + index, [text(label)],
+    index === 0 ? {} : { pagination: { break: true } }));
+  writeFileSync(file, JSON.stringify(doc));
+  const read = await runCli(["local", "read", file], env);
+  expect(read.exitCode, JSON.stringify(read.output)).toBe(0);
+  const input = JSON.stringify({
+    expectedRevision: (read.output.data as { file: { revision: number } }).file.revision,
+    preset: "B5", pageNumberStart: 0,
+    header: { enabled: true, text: "講座　{title}", showOnFirstPage: false, align: "right" },
+    footer: { enabled: true, text: "{page}/{total}", showOnFirstPage: false },
+  });
+  const edit = await runCli(["local", "call", file, "update_page_layout", "--input", input], env);
+  expect(edit.exitCode, JSON.stringify(edit.output)).toBe(0);
+  const output = path.join(directory, "numbered.pdf");
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({
+    ok: true, data: { pageCount: 3, pageWidthMm: 182, pageHeightMm: 257 },
+  });
+  const { pages } = await inspectPdf(readFileSync(output));
+  expect(pdfText([pages[0]])).toBe("表紙");
+  for (const index of [1, 2]) {
+    const printed = pdfText([pages[index]]);
+    expect(printed).toContain("講座微分と接線");
+    expect(printed).toContain(index + "/2");
+    expect(printed).not.toMatch(/\{(?:title|page|total)\}/);
+  }
+});
+
+test("a 360px flow preview applies the paper profile to both problem text and anchored figures", async () => {
+  const doc = worksheet(1);
+  const file = path.join(directory, "flow.sigma");
+  // Unique inks let the test read the PNG itself, not the requested profile or pre-render text.
+  const prompt = "#008000", solution = "#ff0000", promptFigure = "#0000ff", solutionFigure = "#ff00ff";
+  const marker = (id: string, color: string) =>
+    paragraph(id, [{ type: "text", text: id, color, fontSize: 16, marks: ["bold"] }]);
+  doc.content = [{
+    id: "exercise", type: "problem", tags: [], lead: [], hints: [],
+    prompt: [marker("PROMPT_ONLY", prompt)], solution: [marker("SOLUTION_ONLY", solution)],
+  }];
+  const figure = (id: string, blockId: string, color: string): OverlayShape => ({
+    type: "geo", id, x: 12, y: 72, anchor: { type: "block", blockId, dx: 12, dy: 42 },
+    props: { geo: "rectangle", w: 90, h: 28, color, fillColor: color, fill: "solid", labelColor: color, size: "m", dash: "solid" },
+  });
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [
+    figure("prompt-image", "PROMPT_ONLY", promptFigure), figure("solution-image", "SOLUTION_ONLY", solutionFigure),
+  ] } };
+  const original = JSON.stringify(doc);
+  writeFileSync(file, original);
+  let revision: number | undefined;
+  for (const profile of ["teacher", "student", "answerBook"]) {
+    const pngDir = path.join(directory, profile);
+    const result = await runCli(["local", "preview", file, "--flow-width", "360", "--png-dir", pngDir, "--output-profile", profile], env);
+    const png = path.join(pngDir, "page-1.png");
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: {
+      flowWidth: 360, outputProfile: profile, file: { revision: revision ?? expect.any(Number) }, pngFiles: [png],
+    } } });
+    revision = (result.output.data!.file as { revision: number }).revision;
+    const image = await loadImage(png);
+    expect(image.width).toBe(360);
+    const context = createCanvas(image.width, image.height).getContext("2d");
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    const hasInk = (color: string) => {
+      const rgb = parseInt(color.slice(1), 16);
+      for (let i = 0; i < data.length; i += 4) {
+        if (((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]) === rgb && data[i + 3] === 255) return true;
+      }
+      return false;
+    };
+    for (const ink of [prompt, promptFigure]) expect(hasInk(ink), profile + ink).toBe(profile !== "answerBook");
+    for (const ink of [solution, solutionFigure]) expect(hasInk(ink), profile + ink).toBe(profile !== "student");
+  }
+  expect(readFileSync(file, "utf8")).toBe(original);
+});
+
+test("a 30:70 local section prints the right column after 30% of the usable width and one gap", async () => {
+  const file = path.join(directory, "columns.sigma");
+  const pdfFile = path.join(directory, "columns.pdf");
+  const doc = worksheet(1);
+  doc.pageLayout!.marginsMm = { top: 18, bottom: 18, left: 17, right: 17 };
+  doc.content = [paragraph("q", [text("発問")]), paragraph("note", [text("ノート")])];
+  writeFileSync(file, JSON.stringify(doc));
+  const opened = await runCli(["local", "read", file, "--full"], env);
+  const input = { scope: "blocks", blockIds: ["q", "note"], columnCount: 2, columnGapMm: 8,
+    columnWidths: [3000, 7000], expectedRevision: (opened.output.data!.file as { revision: number }).revision };
+  const changed = await runCli(["local", "call", file, "update_column_layout", "--input", JSON.stringify(input)], env);
+  expect(changed.output).toMatchObject({ ok: true });
+  const result = await runCli(["local", "pdf", file, pdfFile], env);
+  expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1 } });
+  const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
+  const left = pages[0]!.textItems.find(item => item.str.includes("発"))!;
+  const right = pages[0]!.textItems.find(item => item.str.includes("ノ"))!;
+  expect(left).toBeDefined();
+  expect(right).toBeDefined();
+  const expectedMm = (210 - 2 * 17 - 8) * 0.3 + 8;
+  const actualMm = (right.x - left.x) / (PT_PER_MM * PDF_TO_CSS_SCALE);
+  expect(Math.abs(actualMm - expectedMm)).toBeLessThan(0.6);
+  expect(Math.abs(right.baselineY - left.baselineY)).toBeLessThan(2);
+});
+
+/** Simulate committed remote edits between real, separate CLI invocations. */
+function appendSharedLine(fileId: string, id: string, label: string) {
+  const document = server.materials.get(fileId)!.document;
+  const before = document.project();
+  const next = { ...before, content: [...(before.content as ObjectValue[]), paragraph(id, [text(label)])] };
+  document.change(before, JSON.parse(JSON.stringify(next)) as ObjectValue);
+}
+
+test("shared PDF pins peer edits even after a self edit, and remembers only the successful version", async () => {
+  const fileId = server.share(worksheet(1));
+  const output = path.join(directory, "copy.pdf");
+  const profile = ["--profile", path.join(directory, "profile")];
+  const first = await pdf(fileId, output);
+  expect(first.output).toMatchObject({ ok: true, data: { revisionCheckpointSaved: true } });
+  const original = readFileSync(output);
+  appendSharedLine(fileId, "peer", "変更した問題");
+  server.pdfRevision!.lastOtherSeq = 2;
+  appendSharedLine(fileId, "self", "見直した問題");
+  const blocked = await pdf(fileId, output);
+  expect(blocked).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", retryable: false,
+    details: { fileId, previousRevision: first.output.data!.revision, reason: "other_account" },
+  } } });
+  const details = blocked.output.error!.details as { currentRevision: number; confirmation: string };
+  expect(details.currentRevision).not.toBe(first.output.data!.revision);
+  expect(readFileSync(output).equals(original)).toBe(true);
+
+  // An edit between the user's review and export invalidates that pin, even if ours.
+  appendSharedLine(fileId, "self2", "確認後の変更");
+  const stale = await runCli([...profile, "pdf", fileId, output, "--confirm-revision", details.confirmation], env);
+  expect(stale).toMatchObject({ exitCode: 1, output: { error: {
+    code: "PDF_REVISION_CHANGED", details: { reason: "stale_confirmation" },
+  } } });
+  expect(readFileSync(output).equals(original)).toBe(true);
+  const next = stale.output.error!.details as { currentRevision: number; confirmation: string };
+  const accepted = await runCli([...profile, "call", "export_pdf", "--input", JSON.stringify({
+    fileId, outputPath: output, confirmRevision: next.confirmation, outputProfile: "student",
+  })], env);
+  expect(accepted.output, JSON.stringify(accepted.output)).toMatchObject({ ok: true, data: {
+    revision: next.currentRevision, outputProfile: "student", revisionCheckpointSaved: true,
+  } });
+  const printed = pdfText((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages);
+  for (const line of ["変更した問題", "見直した問題", "確認後の変更"]) expect(printed).toContain(line);
+  expect(printed).not.toContain("平方完成すると");
+
+  // The watermark did not advance: only the same account made the next change.
+  appendSharedLine(fileId, "self3", "本人の追記");
+  const own = await pdf(fileId, output);
+  expect(own.output).toMatchObject({ ok: true, data: { revisionCheckpointSaved: true } });
+  expect(own.output.data!.revision).not.toBe(next.currentRevision);
+  expect(pdfText((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages)).toContain("本人の追記");
+  server.pdfRevision!.lastOtherSeq = 6;
+  appendSharedLine(fileId, "peer2", "別の追記");
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", details: { previousRevision: own.output.data!.revision },
+  } });
+  expect(server.approveRequests).toBe(0);
+});
+
+test("shared PDF rechecks the version after rendering and preserves the old PDF on a racing change", async () => {
+  const fileId = server.share(worksheet(1));
+  const out = path.join(directory, "out");
+  mkdirSync(out);
+  const output = path.join(out, "handout.pdf");
+  writeFileSync(output, "existing PDF");
+  let requests = 0;
+  server.beforeSnapshot = () => {
+    if (++requests === 2) {
+      appendSharedLine(fileId, "concurrent-peer", "描画中の変更");
+      server.pdfRevision!.lastOtherSeq = 1;
+    }
+  };
+  const result = await pdf(fileId, output);
+  expect(requests).toBe(2);
+  expect(result).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+    code: "PDF_REVISION_CHANGED", retryable: false, details: {
+      reason: "changed_during_export", renderingRevision: expect.any(Number), currentRevision: expect.any(Number),
+    },
+  } } });
+  expect(readFileSync(output, "utf8")).toBe("existing PDF");
+  expect(readdirSync(out)).toEqual(["handout.pdf"]);
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: false, error: { code: "PDF_REVISION_CONFIRMATION_REQUIRED" } });
+  expect(server.approveRequests).toBe(0);
+});
+
+test("shared PDF on an older server confirms one exact snapshot, not the next unknown change", async () => {
+  server.pdfRevision = undefined;
+  const fileId = server.share(worksheet(1));
+  const output = path.join(directory, "legacy.pdf");
+  const blocked = await pdf(fileId, output);
+  expect(blocked.output).toMatchObject({ ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", details: { reason: "history_unavailable" },
+  } });
+  expect(existsSync(output)).toBe(false);
+  const details = blocked.output.error!.details as { currentRevision: number; confirmation: string };
+  const accepted = await runCli(["--profile", path.join(directory, "profile"), "pdf", fileId, output,
+    "--confirm-revision", details.confirmation, "--output-profile", "answerBook"], env);
+  expect(accepted.output).toMatchObject({ ok: true, data: { revision: details.currentRevision, outputProfile: "answerBook" } });
+  expect(pdfText((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages)).toContain("平方完成すると");
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: true, data: { revision: details.currentRevision } });
+  appendSharedLine(fileId, "new", "不明な変更");
+  expect((await pdf(fileId, output)).output).toMatchObject({ ok: false, error: {
+    code: "PDF_REVISION_CONFIRMATION_REQUIRED", details: { previousRevision: details.currentRevision, reason: "history_unavailable" },
+  } });
+  expect(server.approveRequests).toBe(0);
+});
+
 test("readable text keeps its typeface and missing glyphs only warn on paper and PDF", async () => {
   const file = path.join(directory, "font.sigma");
   const output = path.join(directory, "font.pdf");
@@ -608,15 +902,114 @@ test("a teacher PDF reports omitted short answers without changing the student o
   } });
 });
 
+test("the bare Linux font fixture does not search extra directories from system fontconfig", () => {
+  test.skip(process.platform !== "linux", "uses fontconfig");
+  const bare = bareLinux();
+  const files = execFileSync("fc-list", ["--format", "%{file}\\n"], { env: { ...process.env, ...bare }, encoding: "utf8" }).trim().split("\n");
+  const liberation = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
+  expect(files).toContain(liberation);
+  expect([...new Set(files.map(file => path.dirname(file)))]).toEqual([path.dirname(liberation)]);
+});
+
 /** The environment of a Linux that has only Liberation and the fonts in the test's own folder. */
 function bareLinux() {
   const fonts = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
   expect(fonts, "fonts-liberation, which Chromium's dependencies install").toContain("Liberation");
   const config = path.join(directory, "fonts.conf");
-  const folders = [path.dirname(fonts), directory].map(folder => `<dir>${folder}</dir>`).join("");
+  // Keep system aliases (e.g. Arial → Liberation Sans), but discard any font
+  // directories they registered: Latin Modern Math can otherwise supply ≦.
+  const folders = "<reset-dirs/>" + [path.dirname(fonts), directory].map(folder => `<dir>${folder}</dir>`).join("");
   writeFileSync(config, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/conf.d</include>${folders}<cachedir>${path.join(directory, "fontcache")}</cachedir></fontconfig>`);
   return { ...env, FONTCONFIG_FILE: config };
 }
+
+test("native circled-list markers have ink in PDFs without a system symbol font", async ({}, testInfo) => {
+  test.skip(process.platform !== "linux", "isolates host fonts with fontconfig");
+  const file = testInfo.outputPath("circled.sigma");
+  const bare = bareLinux();
+  const make = (family: string): SigmaDocument => {
+    const run = (value: string): InlineNode => ({ type: "text", text: value, fontFamily: family, fontSize: 12 });
+    const list = (id: string, start: number, labels: string[], markerStyle: ListNode["markerStyle"] = "circled"): ListNode => ({
+      type: "list", id, listType: "ordered", markerStyle, start,
+      items: labels.map(label => ({ type: "listItem", id: label, children: [run(label)] })),
+    });
+    const first = list("main", 1, ["ItemOne", "ItemTwo", "ItemThree", "ItemFour", "ItemFive"]);
+    first.items[2]!.nested = [list("nested", 20, ["ItemTwenty", "ItemTwentyOne"])];
+    return {
+      ...worksheet(1),
+      docId: "doc_circled_marker_pdf",
+      content: [
+        paragraph("intro", [{ type: "text", text: "【検証】　①。", fontFamily: "serif", fontSize: 12 }]),
+        first,
+        list("tail", 49, ["ItemFortyNine", "ItemFifty", "ItemFiftyOne"]),
+        list("paren", 2, ["ItemParen"], "paren"),
+        list("decimal", 7, ["ItemDecimal"], "decimal"),
+      ],
+    };
+  };
+  const draw = async (name: string, family: string) => {
+    const output = testInfo.outputPath(name + ".pdf");
+    const source = JSON.stringify(make(family));
+    writeFileSync(file, source);
+    const result = await runCli(["local", "pdf", file, output], bare);
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { pageCount: 1 } } });
+    expect(readFileSync(file, "utf8")).toBe(source);
+    const { pages } = await inspectPdf(readFileSync(output));
+    return { page: pages[0]!, output: result.output.data! };
+  };
+  const candidate = await draw("circled", "serif");
+  const labeled = candidate.page.textItems.filter(item => item.str.startsWith("Item"));
+  const labels = ["ItemOne", "ItemTwo", "ItemThree", "ItemFour", "ItemFive", "ItemTwenty", "ItemTwentyOne", "ItemFortyNine", "ItemFifty"];
+  const ordinals = ["①", "②", "③", "④", "⑤", "⑳", "㉑", "㊾", "㊿"];
+  const findMarker = (label: string, ordinal: string) => {
+    const body = labeled.find(item => item.str === label)!;
+    expect(body, label).toBeDefined();
+    return candidate.page.textItems.find(item => item.str.trim() === ordinal && item.x < body.x
+      && Math.abs(item.baselineY - body.baselineY) < 3);
+  };
+  for (const [index, label] of labels.entries()) {
+    const marker = findMarker(label, ordinals[index]!);
+    expect(marker, label + " has its own ordinal").toBeDefined();
+    // ToUnicode may claim a circled digit for a .notdef. Prove there is dark ink in the
+    // left gutter around the marker, not just an extractable character or the body label.
+    const image = candidate.page.image!;
+    const left = Math.floor(marker!.x);
+    const top = Math.floor(marker!.baselineY - marker!.height * .9);
+    const right = Math.ceil(marker!.x + marker!.width);
+    const bottom = Math.ceil(marker!.baselineY + marker!.height * .15);
+    let inkPixels = 0;
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+      const offset = (y * image.width + x) * 4;
+      if (image.rgba[offset]! < 160) inkPixels++;
+    }
+    expect(inkPixels, label + " visible marker").toBeGreaterThan(8);
+  }
+  expect(pdfText([candidate.page])).toContain("51ItemFiftyOne");
+  expect(pdfText([candidate.page])).toContain("(2)ItemParen");
+  expect(pdfText([candidate.page])).toContain("7.ItemDecimal");
+  expect(candidate.output).not.toHaveProperty("missingGlyphs");
+  const control = await draw("explicit-marker-fallback", 'serif, "Noto Sans Symbols", "Noto Serif JP"');
+  const nonCircled = (page: typeof candidate.page) => pdfText([page]).replace(/[①-⑳㉑-㉟㊱-㊿\0\uFFFD]/gu, "");
+  expect(nonCircled(candidate.page)).toBe(nonCircled(control.page));
+  expect(candidate.page.widthPt).toBe(control.page.widthPt);
+  expect(candidate.page.heightPt).toBe(control.page.heightPt);
+  const actualImage = candidate.page.image!;
+  const controlImage = control.page.image!;
+  for (const label of labels) {
+    const body = labeled.find(item => item.str === label)!;
+    // PDF.js can fuse the visible marker and the following body text in one
+    // text item. Compare the actual body pixels regardless of PDF text runs.
+    const left = Math.floor(body.x);
+    const right = Math.ceil(body.x + body.width) + 1;
+    const top = Math.floor(body.baselineY - body.height * .9);
+    const bottom = Math.ceil(body.baselineY + body.height * .2);
+    for (let y = top; y < bottom; y++) {
+      const row = (y * actualImage.width + left) * 4;
+      const end = row + (right - left) * 4;
+      expect(Buffer.from(actualImage.rgba.subarray(row, end)).equals(Buffer.from(controlImage.rgba.subarray(row, end))), label).toBe(true);
+    }
+  }
+});
 
 test("math negation survives a chosen typeface in PDF text and pixels", async ({}, testInfo) => {
   const file = testInfo.outputPath("negation.sigma");
@@ -823,6 +1216,57 @@ test("filling a character leaves the rest to the material's own fonts: a □ tha
   expect(filled.image.equals(readable.image), "the first page, pixel for pixel").toBe(true);
 });
 
+for (const [template, size, width, height] of [
+  ["classroom-thirds", "A5", 148, 210],
+  ["classroom-columns", "B4", 364, 257],
+] as const) {
+  test(`classroom handout: ${template} keeps native paper dimensions and reading order`, async () => {
+    const file = path.join(directory, "授業.sigma");
+    const pdfFile = path.join(directory, "授業.pdf");
+    const created = await runCli(["local", "create", file, "--template", template, "--paper-size", size], env);
+    expect(created.output).toMatchObject({ ok: true });
+    const result = await runCli(["local", "pdf", file, pdfFile, "--output-profile", "student"], env);
+    expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1, pageWidthMm: width, pageHeightMm: height } });
+    const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
+    expect(pages).toHaveLength(1);
+    const page = pages[0]!;
+    expect(page.widthPt).toBeCloseTo(width * PT_PER_MM, 0);
+    expect(page.heightPt).toBeCloseTo(height * PT_PER_MM, 0);
+    const stacked = template === "classroom-thirds";
+    const labels = ["見", "解", "検"].map(ch => page.textItems.find(item => item.str.includes(ch))!);
+    for (const label of labels) expect(label).toBeDefined();
+    const starts = labels.map(item => stacked ? item.baselineY : item.x);
+    const cross = labels.map(item => stacked ? item.x : item.baselineY);
+    expect(Math.max(...cross) - Math.min(...cross)).toBeLessThan(2);
+    expect(starts[1] - starts[0]).toBeGreaterThan(100);
+    expect(Math.abs((starts[2] - starts[1]) - (starts[1] - starts[0]))).toBeLessThan(3);
+  });
+}
+
+test("classroom handout: long working rolls over instead of losing the last section", async () => {
+  const file = path.join(directory, "演習.sigma");
+  const pdfFile = path.join(directory, "演習.pdf");
+  const created = await runCli(["local", "create", file, "--template", "classroom-thirds", "--paper-size", "A5"], env);
+  expect(created.output).toMatchObject({ ok: true });
+  const doc = JSON.parse(readFileSync(file, "utf8")) as SigmaDocument;
+  const edit = {
+    action: "update", targetId: doc.content[1].id,
+    prompt: Array.from({ length: 24 }, (_, i) => ({
+      type: "paragraph", runs: [`式 ${i + 1}　`, { type: "math", tex: "(x+1)^2+(x-1)^2=2x^2+2" }],
+    })),
+  };
+  const expectedRevision = (created.output.data!.file as { revision: number }).revision;
+  const edited = await runCli(["local", "call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision, edit })], env);
+  expect(edited.output, JSON.stringify(edited.output)).toMatchObject({ ok: true });
+  const result = await runCli(["local", "pdf", file, pdfFile, "--output-profile", "student"], env);
+  expect(result.output).toMatchObject({ ok: true });
+  const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
+  expect(pages.length).toBeGreaterThan(1);
+  expect(result.output.data!.pageCount).toBe(pages.length);
+  expect(pdfText(pages)).toContain("式24");
+  expect(pdfText(pages.slice(1))).toContain("検算");
+});
+
 test("one character no face has changes neither the typeface nor the lines and pages of the rest", async () => {
   const file = path.join(directory, "one-missing.sigma");
   const output = path.join(directory, "one-missing.pdf");
@@ -980,6 +1424,113 @@ test("call --dry-run --draft-out and preview render PDF and PNGs with the real r
   // Reusing a non-empty --png-dir is refused so stale page PNGs from an earlier preview cannot mix in.
   const reusePngDir = await runCli(["--profile", profileDir, "preview", draftPath, "--png-dir", pngDir], env);
   expect(reusePngDir).toMatchObject({ exitCode: 1, output: { ok: false, error: { code: "INVALID_OUTPUT" } } });
+
+  // Even if the content hash stays the same, a newly reported peer edit must roll back both outputs.
+  const unpublished = path.join(directory, "cancelled-pages");
+  let reads = 0;
+  server.beforeSnapshot = () => {
+    if (++reads === 2) server.pdfRevision!.lastOtherSeq = 1;
+  };
+  const raced = await runCli(["--profile", profileDir, "preview", draftPath, "--pdf", previewPdf,
+    "--png-dir", unpublished, "--allow-stale"], env);
+  expect(raced).toMatchObject({ exitCode: 1, output: { error: { code: "PDF_REVISION_CHANGED" } } });
+  expect(readFileSync(previewPdf).equals(pdfBytes)).toBe(true);
+  expect(existsSync(unpublished)).toBe(false);
+});
+
+test("visual comparison uses the current shared snapshot and the dry-run draft without approval", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  server.access = "write";
+  const fileId = server.share(worksheet(1));
+  const draft = await saveDraft(fileId, "comparison", "平方完成の確認");
+  const { baseRevision } = JSON.parse(readFileSync(draft, "utf8"));
+  const pngDir = testInfo.outputPath("dry-run");
+  const profile = path.join(directory, "profile");
+  const pdfPath = testInfo.outputPath("proposed.pdf");
+  const result = await runCli(["--profile", profile, "preview", draft, "--compare-with", "base", "--png-dir", pngDir, "--pdf", pdfPath], env);
+  const image = path.join(pngDir, "diff-1.png");
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({
+    ok: true, revisionMatches: true, unchangedSharedRevision: true, pngFiles: [image],
+    comparison: {
+      before: { pageCount: 1, revision: baseRevision }, after: { pageCount: 1, draftBaseRevision: baseRevision },
+      changedPages: [1], addedPages: [], removedPages: [], pages: [{ kind: "modified", image }],
+    },
+  });
+  const png = readFileSync(image);
+  expect(png.readUInt32BE(16)).toBeGreaterThan(png.readUInt32BE(20)); // two A4 sheets side by side
+  expect((await inspectPdf(readFileSync(pdfPath), { renderPageIndices: [] })).pages[0].fullText).toContain("平方完成の確認");
+  expect(server.approveRequests).toBe(0);
+  expect((await runCli(["--profile", profile, "read", fileId], env)).output).toMatchObject({ data: { file: { revision: baseRevision } } });
+});
+
+test("visual comparison locates frame padding and a moved graph, and skips the unchanged page", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const doc = worksheet(3);
+  const problem = doc.content[0];
+  if (problem.type !== "problem") throw new Error("problem expected");
+  problem.frame = { enabled: true };
+  const padding = { top: 8, right: 8, bottom: 8, left: 8 };
+  problem.areaLayout = { prompt: { paddingPx: padding } };
+  const anchor = { type: "block" as const, blockId: "speed_solution_2", dx: 0, dy: 8 };
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+    id: "quadratic", type: "graph2dShape", x: 0, y: 0, anchor,
+    props: { w: 240, h: 190, spec: { ...createGraph2DSpecPreset("quadratic"), width: 240, height: 190 } },
+  }] } };
+  const before = path.join(directory, "before.sigma"), after = path.join(directory, "after.sigma");
+  writeFileSync(before, JSON.stringify(doc));
+  padding.left += 14;
+  anchor.dx += 24;
+  writeFileSync(after, JSON.stringify(doc));
+  const pngDir = testInfo.outputPath("two-changes");
+  const compare = ["local", "preview", after, "--compare-with", before, "--png-dir", pngDir];
+  const result = await runCli(compare, env);
+  const includes = (id: string) => expect.arrayContaining([expect.objectContaining({
+    targetIds: expect.arrayContaining([id]), top: expect.any(Number), width: expect.any(Number),
+  })]);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: {
+    pngFiles: [path.join(pngDir, "diff-1.png"), path.join(pngDir, "diff-3.png")],
+    comparison: { changedPages: [1, 3], pages: [
+      { kind: "modified", regions: includes("speed_problem_0") },
+      { kind: "unchanged", regions: [] },
+      { kind: "modified", regions: includes("quadratic") },
+    ] },
+  } });
+  expect((await runCli(compare, env)).output).toMatchObject({ ok: false, error: { code: "INVALID_OUTPUT" } });
+});
+
+test("visual comparison pairs the same problem across a middle page break in either direction", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const doc = worksheet(3);
+  // The moved problem can legitimately have different pixels (its number and subpixel rounding
+  // of fractional rules). Give its prompt a deterministic edit and require that exact target.
+  const two = path.join(directory, "two.sigma"), three = path.join(directory, "three.sigma");
+  writeFileSync(three, JSON.stringify(doc));
+  doc.content.splice(1, 1);
+  const last = doc.content[1];
+  if (last.type !== "problem") throw new Error("problem expected");
+  last.prompt[0] = paragraph("speed_prompt_2", [text("第2問　次の関数の最小値を平方完成で求めよ。")]);
+  writeFileSync(two, JSON.stringify(doc));
+  const compare = async (from: string, to: string, dir: string) =>
+    (await runCli(["local", "preview", to, "--compare-with", from, "--png-dir", testInfo.outputPath(dir), "--output-profile", "student"], env)).output;
+  const promptRegion = expect.arrayContaining([expect.objectContaining({
+    targetIds: expect.arrayContaining(["speed_problem_2", "speed_prompt_2"]),
+  })]);
+  const forward = await compare(two, three, "insert");
+  expect(forward, JSON.stringify(forward)).toMatchObject({ ok: true, data: { comparison: {
+    outputProfile: "student", addedPages: [2], removedPages: [], changedPages: [3], pages: [
+      { beforePage: 1, afterPage: 1, kind: "unchanged" },
+      { beforePage: null, afterPage: 2, kind: "added" },
+      { beforePage: 2, afterPage: 3, kind: "modified", regions: promptRegion },
+    ],
+  } } });
+  const backward = await compare(three, two, "remove");
+  expect(backward, JSON.stringify(backward)).toMatchObject({ ok: true, data: { comparison: {
+    addedPages: [], removedPages: [2], changedPages: [2], pages: [
+      { beforePage: 1, afterPage: 1, kind: "unchanged" },
+      { beforePage: 2, afterPage: null, kind: "removed" },
+      { beforePage: 3, afterPage: 2, kind: "modified", regions: promptRegion },
+    ],
+  } } });
 });
 
 test("two previews into the same new PNG folder at once: one succeeds, and the folder holds only its pages", async () => {
@@ -1652,4 +2203,45 @@ test("pdf stopped by SIGTERM after writing its PDF keeps the file it was to repl
   expect(retried.exitCode, JSON.stringify(retried.output)).toBe(0);
   expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
   expect(readdirSync(out)).toEqual(["worksheet.pdf"]);
+});
+
+test("math-only rows use the preceding text face and size without changing TeX glyph roles", async () => {
+  const file = path.join(directory, "math-row-font.sigma");
+  const output = path.join(directory, "math-row-font.pdf");
+  const doc: SigmaDocument = {version: "2.0", docId: "math-row-font", metadata: {title: "Math row fonts", styleUnits: {fontSize: "pt"}},
+    content: [], outputProfiles: {student:{}, teacher:{}, answerBook:{}}};
+  const font = { fontFamily: "monospace", fontSize: 24 };
+  const tex = "x+\\mathrm{A}+\\text{Sample}";
+  const eq = (id: string, explicit = false): InlineNode =>
+    ({ type: "mathInline", display: "inline", id, tex, ...(explicit ? font : {}) });
+  doc.content = [
+    paragraph("number", [{type: "text", text: "(1)", ...font}]),
+    paragraph("spacer", [text("　 ")]), paragraph("implicit", [eq("a")]),
+    paragraph("explicit", [eq("b", true)]), paragraph("next-part", [text("(2)")]),
+    paragraph("default", [eq("c")]),
+    {type:"problem",id:"parent-face",tags:[],lead:[],solution:[],hints:[],fontFamily:"monospace",
+      prompt:[paragraph("parent-label",[text("(3)")]),paragraph("parent-math",[math("d","\\text{Scoped}")])]},
+    {type:"boxBlock",id:"box-face",styleId:"fancybox",frame:{bodyFontFamily:"monospace",bodyFontSizePx:32},
+      blocks:[paragraph("box-label",[text("(4)")]),paragraph("box-math",[math("e","\\text{Scoped}")])]},
+  ];
+  const original = JSON.stringify(doc);
+  writeFileSync(file, original);
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result, JSON.stringify(result.output)).toMatchObject({exitCode: 0, output: {ok: true}});
+  const {pages} = await inspectPdf(readFileSync(output), {renderPageIndices: []});
+  expect(pages).toHaveLength(1);
+  const runs = (word: string) => pages[0].textItems.filter(item => item.str.trim() === word);
+  for (const word of ["x", "Sample"]) {
+    const rows = runs(word);
+    expect(rows, word).toHaveLength(3);
+    expect(rows[0].fontName).toBe(rows[1].fontName);
+    expect(rows[0].width).toBeCloseTo(rows[1].width, 1);
+    expect(rows[0].width).toBeGreaterThan(rows[2].width * 1.5);
+  }
+  expect(runs("Scoped")).toHaveLength(2);
+  for (const row of runs("Scoped")) expect(row.fontName).toBe(runs("Sample")[0].fontName);
+  expect(runs("Scoped")[1].width).toBeCloseTo(runs("Scoped")[0].width * 2, 1);
+  expect(runs("x")[0].fontName).toBe(runs("x")[2].fontName);
+  expect(runs("Sample")[0].fontName).not.toBe(runs("Sample")[2].fontName);
+  expect(readFileSync(file, "utf8")).toBe(original);
 });

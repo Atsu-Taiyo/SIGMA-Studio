@@ -1,3 +1,4 @@
+import { measuredText, shiftEntry } from "./measured-text";
 import {
   findMeasurableContainerId,
   isEditorOnlyBlockElement,
@@ -49,7 +50,7 @@ const MEASURABLE_BLOCK_SELECTOR = "[data-sigma-doc-id], [data-page-block]";
  * are measured too, but they are laid out by their container, never paginated
  * on their own.
  */
-const FLOW_UNIT_SELECTOR = ".ProseMirror > [data-sigma-doc-id], [data-page-block]";
+const FLOW_UNIT_SELECTOR = ".ProseMirror > [data-sigma-doc-id], [data-page-block], [data-measured-text]";
 /** 本文ユニットの入れ物。増分計測の単位はこれ (紙面全体でも数十件)。 */
 const FLOW_UNIT_ID_ATTRIBUTE = "data-flow-unit-id";
 const FLOW_UNIT_CONTAINER_SELECTOR = `[${FLOW_UNIT_ID_ATTRIBUTE}]`;
@@ -105,6 +106,7 @@ export function measureFlowBlocks(
   cache?: LineMeasureCache,
   options: MeasureFlowBlocksOptions = {},
 ): FlowMeasurement {
+  const range = flow.ownerDocument.createRange();
   const flowRect = flow.getBoundingClientRect();
   const contentOriginY = flowRect.top + marginTopPx * zoomFactor;
   const previous = options.previous ?? null;
@@ -129,6 +131,21 @@ export function measureFlowBlocks(
   let geometryChanged = false;
 
   const measureElement = (el: HTMLElement, isFlowUnit: boolean, into: MeasuredBlockEntry[]): void => {
+    const saved = measuredText.get(el);
+    if (saved) {
+      const top = (el.getBoundingClientRect().top - flowRect.top) / zoomFactor;
+      for (const entry of saved.entries) {
+        if (seen.has(entry.block.id)) continue;
+        seen.add(entry.block.id);
+        // The shell owns the measurements now. Do not retain its former DOM.
+        cache?.delete(entry.block.id);
+        const moved = shiftEntry(entry, top);
+        if (!isSameBlockGeometry(moved.block, previous?.rects.get(entry.block.id))) geometryChanged = true;
+        measuredBlocks.push(moved.block);
+        into.push(moved);
+      }
+      return;
+    }
     const id = el.getAttribute("data-sigma-doc-id") ?? el.id;
     if (!id || seen.has(id)) {
       return;
@@ -183,7 +200,7 @@ export function measureFlowBlocks(
       }));
     } else {
       countPerformanceEvent("PageCanvasEditor.lineBoxMeasure");
-      lines = measureElementLineBoxes(el, flowRect, 1 / zoomFactor, 1 / zoomFactor);
+      lines = measureElementLineBoxes(el, flowRect, 1 / zoomFactor, 1 / zoomFactor, range);
       if (pageShift !== IDENTITY_PAGE_SHIFT) {
         lines = lines.map((line) => ({ ...line, top: line.top - pageShift.y, left: (line.left ?? 0) - pageShift.x }));
       }
@@ -227,9 +244,11 @@ export function measureFlowBlocks(
   };
 
   /** ある入れ物の中を測る。フローユニットを先に測るのは下のコメントのとおり。 */
-  const measureWithin = (root: ParentNode, into: MeasuredBlockEntry[]): void => {
+  const measureWithin = (root: HTMLElement, into: MeasuredBlockEntry[]): void => {
     // Flow units first, so a block rendered both as a flow unit and (as part of a
     // clipped box fragment) deeper in the tree still reports its flow geometry.
+    // 問題の先頭と段組みでは入れ物自身も計測対象になる。
+    if (root.matches(FLOW_UNIT_SELECTOR)) measureElement(root, true, into);
     root.querySelectorAll<HTMLElement>(FLOW_UNIT_SELECTOR).forEach((el) => measureElement(el, true, into));
     root.querySelectorAll<HTMLElement>(MEASURABLE_BLOCK_SELECTOR).forEach((el) => measureElement(el, false, into));
   };
@@ -327,7 +346,7 @@ export function measureFlowBlocks(
   // `isSameBlockGeometry(x, undefined) === false` で `geometryChanged` を立てるので、
   // ここへ来た時点で「今回見た id ⊆ 前回の id」かつ件数が同じ = 同じ集合。
   if (previous && !geometryChanged && seen.size === previous.rects.size) {
-    return patchFlowMeasurement(previous, measuredBlocks);
+    return patchFlowMeasurement(previous, measuredBlocks, segments);
   }
   return composeFlowMeasurement(segments);
 }

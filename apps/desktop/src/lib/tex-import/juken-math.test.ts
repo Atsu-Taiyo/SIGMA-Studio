@@ -73,6 +73,23 @@ describe("entrance-exam TeX import", () => {
     ]);
   });
 
+  it("keeps explicit circled itemize labels as native lists without changing equation references", () => {
+    const document = importTexDocument(String.raw`\begin{itemize}
+\item[①] 条件 $x+1$
+\item[\textcircled{2}] 説明
+\item[\maru{5}] 別条件
+\end{itemize}
+式 $x+y=2$　……①`);
+    expect(document.content).toMatchObject([
+      { type: "list", listType: "ordered", markerStyle: "circled", start: 1, items: [
+        { children: [{ text: "条件 " }, { type: "mathInline", tex: "x+1" }] },
+        { children: [{ text: "説明" }] },
+      ] },
+      { type: "list", listType: "ordered", markerStyle: "circled", start: 5, items: [{ children: [{ text: "別条件" }] }] },
+      { type: "paragraph", children: [{ text: "式 " }, { type: "mathInline", tex: "x+y=2" }, { text: "　……①" }] },
+    ]);
+  });
+
   it("keeps paragraphs and display equations under the same item number", () => {
     const document = importTexDocument(String.raw`\begin{enumerate}[label=(\arabic*)]
 \item 計算せよ。

@@ -1,12 +1,12 @@
 "use client";
 
-import { Copy, Heading, Settings2, Trash2 } from "lucide-react";
+import { Copy, Heading, ScanLine, Settings2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ContextMenuItem } from "@/components/ui/ContextMenu";
 import { useT } from "@/lib/i18n/react";
 import { boxActions, type BoxAction } from "./box-actions";
 
-const icons = { editTitle: Heading, settings: Settings2, copy: Copy, delete: Trash2 };
+const icons = { editTitle: Heading, settings: Settings2, copy: Copy, unwrap: ScanLine, delete: Trash2 };
 
 export function BoxActions({ boxId, handlers, surface, onClose }: {
   boxId: string;
@@ -19,7 +19,7 @@ export function BoxActions({ boxId, handlers, surface, onClose }: {
     const handle = handlers[id];
     if (!handle) return null;
     const Icon = icons[id];
-    const label = t(`box.${id}`);
+    const label = id === "unwrap" ? t("pageMenu.boxUnwrap") : t(`box.${id}`);
     const run = () => {
       handle(boxId);
       onClose?.();

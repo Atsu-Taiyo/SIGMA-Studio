@@ -110,7 +110,7 @@ describe("TextSelectionTools", () => {
     const html = render(<TextSelectionTools text={text} compact />);
     expect(html).toContain('aria-label="フォントサイズ"');
     expect(html).toContain("ヒラギノ角ゴ");
-    expect(html).not.toContain("囲み文字の種類");
+    expect(html).toContain("囲み文字の種類");
     expect(html).not.toContain("その他のブロック");
   });
 
