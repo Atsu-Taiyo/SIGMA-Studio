@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { OverlayShape } from "@/features/document";
 import { futureFigureDocument } from "../tests/helpers/future-figure";
 import { isWriteCapableMcpToolName } from "../electron/ai-edit-shared";
 import { getPrintableDocument } from "../src/lib/print-renderer";
@@ -370,6 +371,17 @@ it("updates a table and graph", async () => {
   const graph = await write("insert_graph", { targetId, curves: [{ id: "c_1", expr: "x" }] });
   const shapeId = graph.pageLayout.overlay.overlaySnapshot.shapes.find((shape: { type: string }) => shape.type === "graph2dShape").id;
   await write("update_graph", { shapeId, curves: [{ id: "c_1", expr: "x^2" }] });
+});
+
+it("saves water electrolysis as a group with two editable electrodes", async () => {
+  const targetId = (await read()).content[0].id;
+  const inserted = await write("insert_apparatus", { targetId, name: "electrolysis" });
+  const shapes: OverlayShape[] = inserted.pageLayout.overlay.overlaySnapshot.shapes;
+  const [setup] = shapes;
+  expect(setup).toMatchObject({ type: "group", props: { name: "水の電気分解" } });
+  const electrodes = shapes.filter(s => s.parentId === setup.id && s.type === "group" && s.props.name === "電極");
+  expect(electrodes).toHaveLength(2);
+  expect(electrodes[0].id).not.toBe(electrodes[1].id);
 });
 
 it("inserts a charged Lewis diagram and updates the same figure", async () => {

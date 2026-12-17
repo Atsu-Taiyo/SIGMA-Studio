@@ -135,6 +135,8 @@ import { WorkspaceTabStrip } from "@/components/editor/WorkspaceTabStrip";
 import { isOverlayDragHistoryGroup } from "./overlay-canvas/drag-history-group";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
+import { isApparatusMaterial } from "@/features/apparatus/catalog";
+import { createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { chemicalPayload } from "./chemistry/insertion";
 
 import { HeldBodySelectionOverlay } from "@/components/editor/editor-shell/HeldBodySelectionOverlay";
@@ -3763,6 +3765,16 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return () => window.removeEventListener(BODY_SELECTION_SHAPES_REQUEST_EVENT, handleBodySelectionShapesRequest);
   }, [ownsWorkspaceInput, materialEditingOpenRef, requestOverlayAction]);
 
+  const pasteFigure = (payload: ReturnType<typeof createOverlayClipboardPayload>) => {
+    const rect = editorCanvasRef.current?.getBoundingClientRect();
+    requestOverlayAction({
+      type: "pasteShapes", payload,
+      centerAt: isWhiteboardDocument ? getWhiteboardViewportCenter() ?? undefined : undefined,
+      unbounded: isWhiteboardDocument,
+      pointerClient: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined,
+    });
+  };
+
   const applyOverlayStyle = (style: OverlaySelectionStylePatch) => {
     if (!hasOverlaySelection) {
       return;
@@ -5003,6 +5015,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       versionHistoryPreviewActive,
     },
     editing: {
+      openMaterialSearch: openReferencedMaterial,
       setMaterialLibraryOpen,
     },
     format: {
@@ -5753,7 +5766,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {overlayChartSettingsDialog}
       {overlayGraph3DSettingsDialog}
 
-      <MaterialLibraryDialogs controller={materialLibrary} />
+      <MaterialLibraryDialogs controller={{
+        ...materialLibrary,
+        insertMaterialFromDialog: material => {
+          if (!isApparatusMaterial(material)) return materialLibrary.insertMaterialFromDialog(material);
+          setMaterialLibraryOpen(false);
+          setMaterialActionMenu(null);
+          setMaterialSearch("");
+          const snapshot = material.content.overlaySnapshot;
+          pasteFigure(createOverlayClipboardPayload(snapshot.shapes, snapshot.assets));
+        },
+      }} />
 
       <TemplateGallery
         open={templateGalleryMode !== null}
@@ -5861,13 +5884,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onClose={() => setChemicalFileId(null)}
             onInsert={spec => {
               setChemicalFileId(null);
-              const rect = editorCanvasRef.current?.getBoundingClientRect();
-              requestOverlayAction({
-                type: "pasteShapes", payload: chemicalPayload(spec),
-                centerAt: isWhiteboardDocument ? getWhiteboardViewportCenter() ?? undefined : undefined,
-                unbounded: isWhiteboardDocument,
-                pointerClient: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined,
-              });
+              pasteFigure(chemicalPayload(spec));
             }}
           />
         </Suspense>

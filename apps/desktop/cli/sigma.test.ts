@@ -1136,6 +1136,20 @@ it("keeps read-only tokens in a read-only tool catalog", async () => {
   expect(approvals).toHaveLength(0);
 });
 
+it("keeps the apparatus group and both liquids through shared approval", async () => {
+  const result = await sigma("call", "insert_apparatus", "--input", JSON.stringify({
+    fileId, expectedRevision: await readRevision(), targetId: "p_fixture", name: "titration",
+  }));
+  expect(result).toMatchObject({ output: { ok: true } });
+  expect(approvals).toHaveLength(1);
+  const shapes = parseSigmaDocument(document.project()).pageLayout!.overlay!.overlaySnapshot!.shapes;
+  expect(shapes.filter(s => !s.parentId)).toMatchObject([{ type: "group", props: { name: expect.stringMatching(/^(中和滴定|Neutralization titration)$/u) } }]);
+  expect(shapes.filter(s => s.type === "line" && s.props.fillPattern)).toHaveLength(2);
+  status = { ...auth, access: "read" };
+  expect(await sigma("tools", "insert_apparatus")).toMatchObject({ output: { ok: false } });
+  expect(await sigma("tools", "search_apparatus")).toMatchObject({ output: { ok: true } });
+});
+
 it("inserts and updates charged Lewis diagrams through shared approvals", async () => {
   const call = (name: string, args: object) => sigma("call", name, "--input", JSON.stringify({ fileId, ...args }));
   const expectedRevision = await readRevision();
