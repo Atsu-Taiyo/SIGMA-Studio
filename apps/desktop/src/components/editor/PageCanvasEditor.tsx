@@ -903,7 +903,7 @@ const {
     setCanvasElement((current) => current === node ? current : node);
   }, []);
   const session = useDocumentSession();
-  const { start: windowStart, end: windowEnd, pending: loadingBody } = useOpeningWindow(pageDocument.docId, units,
+  const { start: windowStart, end: windowEnd, pending: loadingBody, preparing } = useOpeningWindow(pageDocument.docId, units,
     progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
       && !pendingDeletion && !largePasteHydration && !runningRegionEditKind
       && !inlineContentByTargetId.size && !problemDisplay && !shortcutsSuppressed
@@ -946,6 +946,8 @@ const {
     return () => observer.disconnect();
   }, [stackElement]);
   const {
+    opening,
+    textMeasurements,
     layoutViewState,
     layoutViewStateRef,
     cancelBlockSpaceAfterDragRef,
@@ -957,7 +959,7 @@ const {
     markFullMeasureDirty,
     bleed
   } = usePageCanvasMeasurement({
-    content: { pageDocument, units, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: loadingBody || (problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay)) },
+    content: { windowed: loadingBody, preparing, pageDocument, units, historyRevision, overlay, overlaySource: document.pageLayout?.overlay, pendingDeletion, onReanchorOverlay, extensionMeasureKey, preservedShapeIds: editorExtensions?.overlayEditPolicy?.preservedShapeIds, lockedShapeIds: editorExtensions?.overlayEditPolicy?.lockedShapeIds, layoutFiltered: loadingBody || (problemDisplay !== undefined && isProblemDisplayFiltered(problemDisplay)) },
     geometry: { metrics, zoom, fontSize, isWhiteboard, isPagedRender, arrangement },
     surface: { flowRef, canvasRef, flowElement },
     spaceAfter: { spaceAfterSessionRef, setSpaceAfterDrag, setBlockAffordance },
@@ -1047,10 +1049,16 @@ const {
     }
     return map;
   }, [units]);
-  const editorBoxBlockFragments = useMemo(
-    () => Object.values(boxBlockFragmentLayouts).flat(),
-    [boxBlockFragmentLayouts],
-  );
+  const editorBoxBlockFragments = useMemo(() => {
+    const fragments = Object.values(boxBlockFragmentLayouts).flat();
+    if (!loadingBody) return fragments;
+    // Continuations are editing surfaces too. They do not participate in measurement.
+    const mounted = new Set<string>();
+    for (const unit of units.slice(windowStart, windowEnd)) {
+      if ("blocks" in unit) for (const block of unit.blocks) mounted.add(block.id);
+    }
+    return fragments.filter(fragment => mounted.has(fragment.blockId));
+  }, [boxBlockFragmentLayouts, loadingBody, units, windowEnd, windowStart]);
   /**
    * 箱の続きプレビューにキャレットを戻すためのブックマーク。
    *
@@ -1168,6 +1176,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   );
   // ホワイトボードにページは無い。図形の層は 1 枚の面 (20000px) として扱う。
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
+  // Before the first measurement every unresolved block anchor falls on page one.
+  const showAnchoredShapes = !loadingBody || layoutViewState.input?.documentId === pageDocument.docId;
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
       overlay,
@@ -3368,6 +3378,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 arrangement={arrangement}
                 resolvedView={overlayView}
                 visiblePageRange={visiblePageRange}
+                renderShapes={showAnchoredShapes}
                 stackLayer="background"
                 pinnedShapeIds={pinnedOverlayShapeIds}
                 commentThreads={displayedCommentThreads}
@@ -3486,9 +3497,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             className={`page-flow ${isColumnPage ? "page-columns" : ""}`}
             ref={setFlowRef}
           >
-            {units.map((unit, index) => (
+            {!preparing && units.map((unit, index) => (
               <MeasureOnlyContext.Provider key={unit.type === "textFlow" ? unit.renderKey ?? unit.id : unit.id}
-                value={index < windowStart || index >= windowEnd}>
+                value={index < windowStart || index >= windowEnd
+                  ? textMeasurements?.get(unit) ?? "measure"
+                  : opening ? "opening" : null}>
               {unit.type === "textFlow" ? (
                 <div
                   key={`text-flow-${unit.renderKey ?? unit.id}`}
@@ -3953,6 +3966,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 arrangement={arrangement}
                 resolvedView={overlayView}
                 visiblePageRange={visiblePageRange}
+                renderShapes={showAnchoredShapes}
                 stackLayer="foreground"
                 pinnedShapeIds={pinnedOverlayShapeIds}
                 commentThreads={displayedCommentThreads}

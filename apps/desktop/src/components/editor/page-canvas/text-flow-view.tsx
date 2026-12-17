@@ -34,6 +34,7 @@ import type { MaterialItem } from "@/types/material";
 import type { CSSProperties,ReactElement } from "react";
 import { TextFlowStaticBlock, type TextFlowStaticBlockNode } from "../text-flow/TextFlowStaticBlock";
 import { createContext,memo,useContext,useEffect,useMemo,useRef,useState } from "react";
+import { measuredText, type MeasuredText } from "./measured-text";
 import { hasBreakBefore } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
 import { FlowExtensionReplicaContext } from "./flow-extension-replica";
@@ -132,14 +133,14 @@ export function DeferredLargePasteTextFlowUnit({
 
 // The same natural flow feeds the editor and output. Keep offscreen blocks
 // measurable without creating an editor or a selection for each of them.
-export const MeasureOnlyContext = createContext(false);
+export const MeasureOnlyContext = createContext<"measure" | "opening" | Map<string, MeasuredText> | null>(null);
 
 const MeasureTextFlow = memo(function MeasureTextFlow({ blocks, mathFractionSizing }: {
   blocks: TextFlowStaticBlockNode[];
   mathFractionSizing: "uniform" | "texDefault";
 }) {
   return (
-    <div className="text-flow-shell" aria-hidden="true" style={{ visibility: "hidden" }}>
+    <div data-measure-text={blocks[0].id} className="text-flow-shell" aria-hidden="true" style={{ visibility: "hidden" }}>
       <div><div className="tiptap ProseMirror text-flow-editor">
         {blocks.map(block => <TextFlowStaticBlock editorTrailingBreak key={block.id} block={block} mathFractionSizing={mathFractionSizing} />)}
       </div></div>
@@ -298,8 +299,16 @@ export function TextFlowWithInlineContent({
   // 取り消し履歴・選択・IME 入力が失われる。範囲が 1 つのときは、このユニットの値を同じ参照で配る。
   const measureOnly = useContext(MeasureOnlyContext);
   if (measureOnly && blocks.length > 0 && blocks.every((block): block is TextFlowStaticBlockNode =>
-    block.type === "paragraph" || block.type === "heading"
+    ((block.type === "paragraph" || block.type === "heading") && !block.children.some(child => child.marks?.includes("boxed")))
+      || (block.type === "list" && block.items.every(item => !item.nested?.length && !item.continuations?.length
+        && !item.children.some(child => child.marks?.includes("boxed"))))
   )) {
+    const saved = typeof measureOnly !== "string" && measureOnly.get(blocks[0].id);
+    if (saved) {
+      return <div className="text-flow-shell" data-measured-text="" aria-hidden="true"
+        ref={el => { if (el) measuredText.set(el, saved); }}
+        style={{ height: saved.height, boxSizing: "border-box", visibility: "hidden" }} />;
+    }
     return <MeasureTextFlow blocks={blocks} mathFractionSizing={mathFractionSizing} />;
   }
   const whole = parts.length === 1;

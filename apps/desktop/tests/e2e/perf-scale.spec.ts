@@ -47,6 +47,12 @@ for (const engine of ["electron", "webkit"]) {
         const block = (i: number) => page.locator(`.ProseMirror[contenteditable=true] > [data-sigma-doc-id="perf_prob_${i}_prompt_0"]`).first();
         await page.goto(process.env.SIGMA_STUDIO_E2E_BASE_URL!, { waitUntil: "domcontentloaded", timeout: 300_000 });
         await block(0).waitFor({ timeout: 300_000 });
+        // Slow opens can outlast the idle delay for either home-screen invitation.
+        const invitation = page.getByRole("dialog").filter({ hasText: /使い方を見て|GitHubのStar/ });
+        if (await invitation.isVisible()) {
+          await page.keyboard.press("Escape");
+          await invitation.waitFor({ state: "hidden" });
+        }
         const focus = async (index: number) => {
           const target = block(index);
           await target.evaluate(element => {

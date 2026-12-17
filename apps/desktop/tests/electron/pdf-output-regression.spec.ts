@@ -332,8 +332,8 @@ test("editing: typing, bold, a formula, copy and paste, a page break and undo re
   }
 });
 
-for (const edited of [false, true]) {
-  test(`problem window page boundaries match saved PDF ${edited ? "after typing at start" : "on open"}`, async ({}, info) => {
+for (const scenario of ["on open", "after typing at start", "from the end"]) {
+  test(`problem window page boundaries match saved PDF ${scenario}`, async ({}, info) => {
     test.setTimeout(300_000);
     const doc = createScaledProblems(36);
     let serial = 0;
@@ -354,20 +354,24 @@ for (const edited of [false, true]) {
     let editorPages = 0;
     try {
       const canvas = page.locator(".editor-canvas .page-canvas").first();
-      if (edited) {
+      if (scenario === "after typing at start") {
         const first = canvas.locator('.ProseMirror > [data-sigma-doc-id="intro_0"]').first();
         await placeClipboardCaret(page, first);
         await page.keyboard.insertText("先頭への追記です。".repeat(95));
         await expect(first).toContainText("先頭への追記です。");
       }
-      for (const i of [0, 18, 35]) {
+      // Start with a direct jump, then cover every intervening problem. Use
+      // actual unit positions so a large edit at the top cannot skew the targets.
+      const jumps = scenario === "from the end" ? [35, 18, 0] : [0, 18, 35];
+      for (const i of [...jumps, ...Array.from({ length: 17 }, (_, i) => 2 * (i + 1))]) {
+        if (!jumps.includes(i) && observed.has(markers.get(`perf_prob_${i}_prompt_0`)!)) continue;
         await expect(canvas).toHaveAttribute("data-body-loading", "true");
-        const scroll = await canvas.evaluate((el, ratio) => {
+        const scroll = await canvas.evaluate((el, index) => {
           const scroller = el.closest(".editor-canvas")!;
           const rect = scroller.getBoundingClientRect();
           return [rect.left + rect.width / 2, rect.top + rect.height / 2,
-            ratio * (scroller.scrollHeight - scroller.clientHeight) - scroller.scrollTop];
-        }, i / 35);
+            el.querySelector(`[data-problem-id="perf_problem_${index}"]`)!.getBoundingClientRect().top - rect.top - rect.height / 2];
+        }, i);
         await page.mouse.move(scroll[0], scroll[1]);
         await page.mouse.wheel(0, scroll[2]);
         await expect(canvas.locator(`.ProseMirror[contenteditable=true] > [data-sigma-doc-id="perf_prob_${i}_prompt_0"]`).first()).toBeAttached({ timeout: 30_000 });
@@ -388,13 +392,16 @@ for (const edited of [false, true]) {
           await page.waitForTimeout(350);
           return JSON.stringify(before) === JSON.stringify(await read());
         }).toBe(true);
+        const count = Number(await canvas.getAttribute("data-page-count"));
+        if (editorPages) expect(count).toBe(editorPages);
+        editorPages = count;
         for (const [id, number] of await read()) {
           const marker = markers.get(id);
           if (marker) observed.set(marker, number);
         }
         expect(observed.has(markers.get(`perf_prob_${i}_prompt_0`)!)).toBe(true);
       }
-      editorPages = Number(await canvas.getAttribute("data-page-count"));
+      expect(editorPages).toBeGreaterThan(1);
       expect(await savePdf(app, page, output)).toBe(editorPages);
     } finally {
       await session.close();
@@ -410,7 +417,7 @@ for (const edited of [false, true]) {
         const text = content.items.map(item => "str" in item ? item.str : "").join("").replace(/\s/g, "");
         for (const marker of text.match(/Q\d{4}X/g) ?? []) printed.set(marker, n);
       }
-      expect(observed.size).toBeGreaterThan(50);
+      expect([...markers.values()].filter(marker => !observed.has(marker))).toEqual([]);
       const differences = [...observed].filter(([id, n]) => printed.get(id) !== n);
       expect(differences.map(([id, editor]) => ({ id, editor, pdf: printed.get(id) }))).toEqual([]);
     } finally {

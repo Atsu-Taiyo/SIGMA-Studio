@@ -260,7 +260,7 @@ function TextFlowStaticHeading({
 
   return (
     <HeadingTag
-      ref={ref}
+      ref={shared.editorTrailingBreak ? undefined : ref}
       data-boxed-run-aligned={aligned ? "true" : undefined}
       data-editor-layout-capped={layoutChildren.capped ? "" : undefined}
       data-editor-layout-chars={layoutChildren.capped ? String(layoutChildren.originalLength) : undefined}
@@ -277,6 +277,7 @@ function TextFlowStaticHeading({
     >
       {headingNumber ? <span className="heading-number-prefix">{headingNumber} </span> : null}
       {renderInlineContent(layoutChildren.children, {
+        measureMath: shared.editorTrailingBreak,
         preserveInheritedFontSize: Boolean(typographyVars),
         alignmentStyles,
         keyPrefix: block.id,
@@ -303,7 +304,7 @@ function TextFlowStaticParagraph({
 
   return (
     <p
-      ref={ref}
+      ref={shared.editorTrailingBreak ? undefined : ref}
       data-boxed-run-aligned={aligned ? "true" : undefined}
       data-editor-layout-capped={layoutChildren.capped ? "" : undefined}
       data-editor-layout-chars={layoutChildren.capped ? String(layoutChildren.originalLength) : undefined}
@@ -319,6 +320,7 @@ function TextFlowStaticParagraph({
       } as CSSProperties}
     >
       {renderInlineContent(layoutChildren.children, {
+        measureMath: shared.editorTrailingBreak,
         preserveInheritedFontSize: Boolean(typographyVars),
         alignmentStyles,
         keyPrefix: block.id,
@@ -504,15 +506,19 @@ function TextFlowStaticList({
     return (
       <li
         key={item.id}
-        data-sigma-doc-id={blockIdAttr(item.id, omitBlockIds)}
+        data-sigma-doc-id={blockIdAttr(item.id, omitBlockIds || shared.editorTrailingBreak === true)}
         {...markerTypography?.attrs}
         style={{ ...markerTypography?.style, ...listItemSpaceAfterStyleVars(item) } as CSSProperties}
       >
-        <TextFlowStaticListItemContent
-          item={item}
-          shared={shared}
-          edgePaddingPx={continuations.length === 0 ? edgePx : undefined}
-        />
+        {shared.editorTrailingBreak ? (
+          <TextFlowStaticParagraph block={{ ...item, type: "paragraph", spaceAfterPx: undefined }} shared={shared} />
+        ) : (
+          <TextFlowStaticListItemContent
+            item={item}
+            shared={shared}
+            edgePaddingPx={continuations.length === 0 ? edgePx : undefined}
+          />
+        )}
         {continuations.map((continuation, index) => (
           <TextFlowStaticBlock
             key={continuation.id}

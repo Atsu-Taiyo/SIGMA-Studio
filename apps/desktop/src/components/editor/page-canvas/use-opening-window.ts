@@ -4,7 +4,7 @@ import { selectEntireTextRun } from "../text-flow/text-run-span";
 import type { RenderUnit } from "./types";
 
 // Keep whole problems on both edges of the viewport.
-const WINDOW_UNITS = 48;
+const WINDOW_UNITS = 28;
 const MIN_UNITS = 240;
 
 export function openBoundary(units: readonly RenderUnit[], requested: number): number {
@@ -47,6 +47,15 @@ export function useOpeningWindow(
     setProgress({ docId, position: pending || !units.length ? 0 : Infinity });
   }
   const { start, end } = pending ? problemWindow(units, position) : { start: 0, end: units.length };
+  // The persistent workspace attaches and sizes the paper in its first
+  // commit. Mount the measurement DOM only once the host has that size.
+  const [ready, setReady] = useState<string | null>(null);
+  const preparing = pending && ready !== docId;
+  useEffect(() => {
+    if (!preparing) return;
+    const frame = requestAnimationFrame(() => setReady(docId));
+    return () => cancelAnimationFrame(frame);
+  }, [docId, preparing]);
   const composing = useRef(false);
   const edge = useRef<"start" | "end" | null>(null);
   // Cmd+A must include the last problem. Wait for Tiptap's editor registrations,
@@ -98,7 +107,7 @@ export function useOpeningWindow(
         const surfaces = root.querySelectorAll('.ProseMirror[contenteditable="true"]');
         const target = destination === "start" ? surfaces[0] : surfaces[surfaces.length - 1];
         const handle = target && getTextRunSurfaceByViewDom(target);
-        if (handle && !root.querySelector(".text-flow-shell:not(:has(.ProseMirror))")) {
+        if (handle && !root.querySelector(".text-flow-shell:not([data-measured-text]):not(:has(.ProseMirror))")) {
           edge.current = null;
           handle.editor.commands.focus(destination);
           // Focus can precede the first measured page breaks in the new window.
@@ -134,7 +143,7 @@ export function useOpeningWindow(
         if (children[mid].getBoundingClientRect().bottom < center) left = mid + 1;
         else right = mid;
       }
-      if ((start === 0 || left >= start + 12) && (end === units.length || left < end - 12)) return;
+      if ((start === 0 || left >= start + 7) && (end === units.length || left < end - 7)) return;
       const target = left / units.length;
       const next = problemWindow(units, target);
       if (next.start !== start || next.end !== end) setProgress({ docId, position: target });
@@ -186,5 +195,5 @@ export function useOpeningWindow(
       root.removeEventListener("keydown", command, true);
     };
   }, [docId, end, flow, pending, start, units]);
-  return { start, end, pending };
+  return { start, end, pending, preparing };
 }
