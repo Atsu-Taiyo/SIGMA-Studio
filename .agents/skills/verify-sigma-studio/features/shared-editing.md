@@ -28,6 +28,7 @@ Preconditions:
 - **接続先が無いとき (`share-unconfigured`)。** `sv launch --run shared --fresh`、`sv click --role button --name 共有 --exact`。ダイアログ「「無題の教材」を共有」に「このアプリでは共有が設定されていません。」が出る。`sv snapshot --within 'role=dialog >> nth=-1' --out shared/01-unconfigured.aria.yml`。
 - **共有教材の編集 (`open-shared`・`edit-sync`・`edit-offline`)。** 使い捨てのデータで前提を満たす手段は、まだこのスキルに無い。共有サーバーの代わりに手元で動く検証用サーバーを立てる e2e がある: `pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/shared-split-pane-save.spec.ts` (オフラインで編集して、つながったときに一度だけ送る)、`tests/electron/shared-lazy-open.spec.ts`、`tests/electron/shared-version-history.spec.ts`、`tests/electron/pocket-shared-table.spec.ts`。スクリーンショットと記録は `apps/desktop/test-results/` に出る。これは利用者の操作を通した確認ではなく、回帰の検査として報告する。
 - **Web 版 (`web-shared`)。** `pnpm run electron:build`、`pnpm run web:build` のあと `pnpm run test:e2e:web`。実際の Worker の実行環境・ブラウザ・Electron を、手元の検証用サーバーにつないで相互の編集・再読み込み・閲覧者の権限を確かめる。本番の Google ログインや本番の教材での相互編集は証明しない。
+- **接続前後のすれ違い (`edit-offline`・`web-shared`)。** `pnpm run web:build` のあと `pnpm run test:e2e:web:reconnect`（`test:e2e:web` にも含む）。A がオフラインで書いて終了、B が別の段落を Web で編集。A の再起動後、サーバーが受理した応答だけを1回落とし、同じ操作 ID で再送する。B の接続成立をその後まで保留し、操作なしで両段落がそろうことを確かめる。Chromium の実画面・IndexedDB、デスクトップのセッションとディスク上の記録、検証サーバーが書いたデータ、再起動・再読み込みを比較する。認証・接続のタイミング・共有サーバーはローカルのテスト用。本番 Worker、Electron のウィンドウや PDF の確認ではない。
 
 ## Gotchas
 
