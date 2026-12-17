@@ -302,6 +302,7 @@ resolveDocumentTitleContent
 } from "@/lib/document-title";
 import {
 addRichBlockToProblem,
+collectBlocksById,
 createParagraph,
 duplicateTopLevelBlock,
 ensureEditableBody,
@@ -2357,7 +2358,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     documentRef.current = next;
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
-    const deletedIds = diffDeletedContentIds(current, next);
+    // A list, box or problem can survive the deletion of the actual figure
+    // target inside it. Do not index the body for text-only materials.
+    const hasBlockAnchors = current.content !== next.content && next.pageLayout?.overlay?.overlaySnapshot?.shapes.some(
+      (shape) => shape.anchor?.type === "block",
+    );
+    const deletedIds = hasBlockAnchors && current.docId === next.docId
+      ? diffDeletedContentIds(current, next, collectBlocksById)
+      : [];
     const deletion = deletedIds.length > 0
       ? { docId: next.docId, revision: ++deletionSeqRef.current, deletedIds }
       : null;

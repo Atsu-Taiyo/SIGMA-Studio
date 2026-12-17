@@ -63,6 +63,29 @@ describe("reanchorAfterDeletion", () => {
     expect(next[0].y).toBe(110); // 150 - (20 + 20)
   });
 
+  it("counts the vertical span of a removed parent and its nested children only once", () => {
+    const shape: TestShape = { id: "fig", y: 300, anchor: blockAnchor("child", 50) };
+    const extents = new Map([
+      ["above", { top: 30, height: 10 }],
+      ["parent", { top: 80, height: 60 }],
+      ["child", { top: 100, height: 20 }],
+      ["sibling", { top: 120, height: 20 }],
+    ]);
+    const result = reanchorAfterDeletion([shape], new Set(["sibling", "above", "child", "parent"]), extents, []);
+    expect(result.shapes[0]).toEqual({ ...shape, y: 80, anchor: { type: "page" } }); // 150 − (10 + 60)
+  });
+
+  it("does not pull the first item's figure above the paper when a tall list is removed", () => {
+    const shape: TestShape = { id: "fig", y: 300, anchor: blockAnchor("first", 40) };
+    const before = new Map([
+      ["list", { top: 93.625, height: 249.75 }],
+      ["first", { top: 93.625, height: 29.46875 }],
+      ["second", { top: 125, height: 29.46875 }],
+    ]);
+    const result = reanchorAfterDeletion([shape], new Set(before.keys()), before, [{ id: "intro", top: 70 }]);
+    expect(result.shapes[0]).toEqual({ ...shape, y: 93.625, anchor: blockAnchor("intro", 23.625) });
+  });
+
   it("ignores deleted blocks that sit below the figure", () => {
     const preWithBelow = pre();
     preWithBelow.set("c", { top: 300, height: 20 }); // below the figure (fOld = 150)
