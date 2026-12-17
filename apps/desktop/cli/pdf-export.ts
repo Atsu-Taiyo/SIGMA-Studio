@@ -51,6 +51,8 @@ export interface PdfExportRequest {
   /** Reads the material, once the output path is known to be usable. */
   load: () => Promise<{
     document: SigmaDocument;
+    /** Shared PDF exports recheck the pinned revision just before publishing the staged PDF. */
+    beforeCommit?: () => Promise<void>;
     /** Resolves a `sigma-doc-storage://` image to a data URL, or undefined when it cannot. */
     readImage: (source: string) => Promise<string | undefined>;
   }>;
@@ -237,6 +239,10 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         signal.throwIfAborted();
         const commitPdf = async () => {
           signal.throwIfAborted();
+          if (pdfStage && material.beforeCommit) {
+            await material.beforeCommit();
+            signal.throwIfAborted();
+          }
           await pdfStage?.commit();
         };
         let pngFiles: string[] | undefined;

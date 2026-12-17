@@ -582,8 +582,8 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する。`--inspect` は `get_document_outline` / `get_edit_context` だけで使え、共有教材の現在版を実測する（`--dry-run`・`--draft-out` とは併用不可）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する |
 | `operations [id]` | 保存された編集操作の状態と再開手順を一覧、または操作IDで表示する（リクエスト本文は含まない） |
 | `resume <id> --yes` | 未反映と確定した操作を、書き込み権限・元の教材の範囲・同じ epoch と revision のときだけ明示的に再開する。反映有無が不明・競合の操作は再送しない |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
-| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
+| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook] [--confirm-revision <confirmation>]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
 編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。`--dry-run --draft-out draft.json` で保存した下書きを `preview draft.json --pdf preview.pdf --png-dir ./pages` に渡すと、共有教材の revision を変えずに実レンダラーの紙面を検品できます。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。`preview` は下書きの `baseRevision` と現在の revision を照合して `revisionMatches` を返し、一致しなければ `REVISION_MISMATCH` で止まります。修正後は同じ revision の下書きで再レンダーし、反映後は `pdf` の最終 PDF を承認済みの preview と見比べます。
@@ -650,6 +650,16 @@ done
 node sigma.cjs pdf "$file_id" ./review.pdf  # 共有。確認用に未使用のファイル名を使う
 node sigma.cjs local pdf lesson.sigma ./local-review.pdf  # 手元の .sigma の場合
 ```
+
+**共有教材の版を確認する。** 前回の PDF 以降に別アカウントの変更がある場合、確認なしでは出力しません。初回は共有開始から判定します。相手の編集の後に自分で編集しても、相手の変更が確認済みにはなりません。復元後の初回や、誰の変更か判定できない版も確認が必要です。教師用・生徒用・解答用、共有下書きの `preview --pdf`（確認対象は下書きの適用先の共有版）、`call export_pdf`、共有 MCP が対象です。手元の `local`、PNG だけの下書きプレビュー、デスクトップアプリの操作は変わりません。
+
+1. `PDF_REVISION_CONFIRMATION_REQUIRED`（未確認）または `PDF_REVISION_CHANGED`（確認した版が古い、または作成中に更新）で止まったら、自動再試行しないでください。`error.details` の `reason`、`fileId`、`currentRevision`、記録があれば `previousRevision` を見ます。revision は連番ではありません。
+2. `node sigma.cjs read <fileId> --full` で内容を読み、`data.file.revision` が `currentRevision` に一致する版を利用者に確認します。違う場合はその確認値を使わず、最新版を確認し直します。
+3. 了承されたときだけ `node sigma.cjs pdf <fileId> ./教材.pdf --confirm-revision <confirmation>` の最後の値に、対応する `error.details.confirmation` をそのまま指定します。`export_pdf` は入力 `confirmRevision` です。数字だけ、`latest`、`--yes`、下書きの `--allow-stale` は確認になりません。画面や入力待ちのない実行でも同じです。
+
+最初に読んだ版を描画し、PDF の置き換え直前にサーバーから取り直します。版や変更履歴が変わった場合は書き出しを取り消し、元の PDF は維持します。最後の照合後に届いた変更は次回の対象です（共同編集をロックしません）。成功したときだけ、接続先・アカウント・トークン・教材別に版の確認記録を状態ディレクトリへ保存します。誰の編集かは端末・トークンではなく、認証されたアカウントで判定します。ただし同じアカウントでも、トークンや `--profile` を切り替えると以前の他者変更に再確認を求めることがあります。記録には教材本文やトークンを含めません。`revisionCheckpointSaved: false` なら PDF は保存済みですが次回に再確認が必要な場合があります。
+
+共同編集サーバーは、エージェントの `GET /documents/{id}/snapshot` で対象版と一緒に `pdfRevision: { actorId, lastOtherSeq }` を返せます。`actorId` は現在のアカウント。`lastOtherSeq` は同じ epoch でそのアカウント以外の最後の確定操作番号（他者による初期作成や復元等は 0）。他者の変更がないと証明できる場合だけ `null`。履歴が不完全な場合は `pdfRevision` を省略します。CLI はこの情報を返さない従来のサーバーでも、直前に確認済みの同一版を除き、版ごとに確認を求めます。教材の所有者・最後の編集者・時刻からは推定しません。
 
 デスクトップ版の「PDFを書き出し」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で印刷します。確定済みのページをまとめて印刷し（長い教材は最大4枚の隠しページで並列）、ページ数と用紙サイズを検証してから結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
 

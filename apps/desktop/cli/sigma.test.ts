@@ -90,6 +90,7 @@ let replyHealth: (response: ServerResponse) => void;
 let applySeq: number;
 let receipt: { operationId: string; update: string; seq: number } | undefined;
 let role: "editor" | "viewer";
+let pdfRevision: unknown;
 
 async function readBody(request: IncomingMessage): Promise<Buffer> {
   const buffers = [];
@@ -120,7 +121,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (request.url === `/documents/${fileId}/snapshot`) {
     onSnapshot?.();
     if (snapshotsUnavailable) return json(response, { error: "UNAVAILABLE" }, 503);
-    return refused("snapshot") || json(response, { state: toBase64(document.snapshot()), role, epoch: 1, protocol: 1 });
+    return refused("snapshot") || json(response, { state: toBase64(document.snapshot()), role, epoch: document.identity().epoch, protocol: 1, pdfRevision });
   }
   if (request.url?.startsWith(`/documents/${fileId}/assets/`)) {
     if (refused(request.method === "PUT" ? "asset-put" : "asset-get")) return;
@@ -188,6 +189,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
 beforeEach(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), "sigma-shared-cli-"));
   status = { ...auth };
+  pdfRevision = { actorId: status.userId, lastOtherSeq: null };
   role = "editor";
   editBeforeApproval = undefined;
   onSnapshot = undefined;
@@ -1118,6 +1120,93 @@ it("checks the PDF output path, the material and Chromium before printing, with 
     code: "CHROMIUM_NOT_FOUND", retryable: false, nextAction: expect.stringContaining(CHROMIUM_INSTALL_COMMAND),
   } } });
   await expect(stat(output)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+describe("shared PDF revision confirmation", () => {
+  const args = () => ["pdf", fileId, path.join(directory, "review.pdf")];
+  const confirmation = (result: Awaited<ReturnType<typeof sigma>>) =>
+    (result?.output as { error: { details: { confirmation: string } } }).error.details.confirmation;
+  const blocked = (reason: string) => ({
+    exitCode: 1, output: { ok: false, error: {
+      code: "PDF_REVISION_CONFIRMATION_REQUIRED", retryable: false, nextAction: expect.stringContaining("--confirm-revision"),
+      details: { fileId, reason, currentRevision: expect.any(Number), confirmation: expect.stringMatching(/^[1-9]\d*\.[a-f0-9]{32}$/u) },
+    } },
+  });
+  beforeEach(() => vi.stubEnv("SIGMA_CHROMIUM", path.join(directory, "no-browser")));
+
+  it.each([undefined, null, {}, { actorId: auth.userId }, { actorId: auth.userId, lastOtherSeq: -1 },
+    { actorId: auth.userId, lastOtherSeq: "0" }, { actorId: auth.userId, lastOtherSeq: 1.5 }])(
+    "requires confirmation when the server cannot prove attribution (%j)", async (marker) => {
+      pdfRevision = marker;
+      const result = await sigma(...args(), "--non-interactive", "--yes", "--force");
+      expect(result).toMatchObject(blocked("history_unavailable"));
+      const pin = confirmation(result);
+      expect(pin.split(".")[0]).toBe(String(await readRevision()));
+      expect(await sigma(...args(), "--confirm-revision", pin)).toMatchObject({
+        exitCode: 1, output: { error: { code: "CHROMIUM_NOT_FOUND" } },
+      });
+      // Reading the material or passing the gate and failing to render is not a successful export.
+      expect(await sigma(...args())).toMatchObject(blocked("history_unavailable"));
+    },
+  );
+
+  it("requires a real version for every shared profile, MCP and PDF preview, but not for local output", async () => {
+    pdfRevision = { actorId: auth.userId, lastOtherSeq: 0 };
+    const outputPath = args()[2];
+    await writeFile(outputPath, "preserve-me");
+    for (const profile of ["teacher", "student", "answerBook"]) {
+      expect(await sigma(...args(), "--output-profile", profile)).toMatchObject(blocked("other_account"));
+    }
+    expect(await sigma("tools", "export_pdf")).toMatchObject({ output: { tool: { inputSchema: { properties: {
+      confirmRevision: { type: "string" }, outputProfile: { enum: ["teacher", "student", "answerBook"] },
+    } } } } });
+    expect(await sigma("call", "export_pdf", "--input", JSON.stringify({ fileId, outputPath }))).toMatchObject(blocked("other_account"));
+    const draft = path.join(directory, "draft.json");
+    expect(await sigma("call", "insert_content", "--input", edit(await readRevision()), "--dry-run", "--draft-out", draft))
+      .toMatchObject({ output: { ok: true } });
+    await expect(sigma("preview", draft, "--pdf", outputPath, "--allow-stale")).rejects.toMatchObject({
+      code: "PDF_REVISION_CONFIRMATION_REQUIRED",
+    });
+    expect(await readFile(outputPath, "utf8")).toBe("preserve-me");
+    expect(approvals).toHaveLength(0);
+    const local = await sigma("local", "tools", "export_pdf");
+    expect(local).toMatchObject({ output: { ok: true } });
+    expect(JSON.stringify(local)).not.toContain("confirmRevision");
+  });
+
+  it("requires a new confirmation after a restore even if the document content is identical", async () => {
+    pdfRevision = { actorId: auth.userId, lastOtherSeq: 0 };
+    const old = confirmation(await sigma(...args()));
+    const initial = document.project();
+    document.destroy();
+    document = new SharedDocument();
+    document.initialize(initial, { sharedDocumentId: fileId, epoch: 2 });
+    expect(await sigma(...args())).toMatchObject(blocked("epoch_changed"));
+    expect(await sigma(...args(), "--confirm-revision", old)).toMatchObject({
+      output: { error: { code: "PDF_REVISION_CHANGED", details: { epoch: 2 } } },
+    });
+  });
+
+  it("does not reuse a confirmation across actors or state changes, even for a self-only snapshot", async () => {
+    pdfRevision = undefined;
+    const pin = confirmation(await sigma(...args()));
+    status = { ...status, userId: "another-user" };
+    expect(await sigma(...args(), "--confirm-revision", pin)).toMatchObject({
+      output: { error: { code: "PDF_REVISION_CHANGED", details: { reason: "stale_confirmation" } } },
+    });
+    pdfRevision = { actorId: auth.userId, lastOtherSeq: null };
+    expect(await sigma(...args())).toMatchObject({ output: { error: { code: "PDF_ACCOUNT_CHANGED" } } });
+    status = { ...auth };
+    for (const wrong of [pin, "*", "latest", String(await readRevision())]) {
+      expect(await sigma(...args(), "--confirm-revision", wrong)).toMatchObject({
+        exitCode: 1, output: { error: { code: "PDF_REVISION_CHANGED", retryable: false } },
+      });
+    }
+    expect(await sigma(...args(), "--confirm-revision", pin, "--confirm-revision", pin)).toMatchObject({
+      exitCode: 1, output: { error: { code: "INVALID_INPUT" } },
+    });
+    expect(await sigma(...args())).toMatchObject({ output: { error: { code: "CHROMIUM_NOT_FOUND" } } });
+  });
 });
 
 it("preserves a saved secret's permissions and prefers SIGMA_AGENT_TOKEN", async () => {
