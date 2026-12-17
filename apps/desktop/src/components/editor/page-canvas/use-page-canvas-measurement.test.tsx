@@ -146,3 +146,26 @@ it("resumes a window when a later font load finishes without a loadingdone event
   expect(owner.opening).toBe(false);
   expect(owner.layoutViewState.input?.documentId).toBe("window");
 });
+
+it("measures the window at paper scale even at 67% and restores the zoom when measurement is deferred", async () => {
+  const stack = document.createElement("div");
+  stack.className = "page-stack";
+  stack.style.transform = "scale(0.67)";
+  flow.replaceWith(stack);
+  stack.append(flow);
+  const scales: string[] = [];
+  flow.getBoundingClientRect = () => {
+    scales.push(stack.style.transform);
+    return new DOMRect(0, 0, 0, 0);
+  };
+  inputs = { ...inputs, geometry: { ...inputs.geometry, zoom: 67 }, content: { ...inputs.content, windowed: true } };
+  try {
+    await act(async () => render());
+    await flushFrames();
+    expect(scales.length).toBeGreaterThan(0);
+    expect(new Set(scales)).toEqual(new Set(["scale(1)"]));
+    expect(stack.style.transform).toBe("scale(0.67)");
+  } finally {
+    stack.remove();
+  }
+});

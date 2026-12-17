@@ -71,3 +71,20 @@ export function shiftProbe(node: ProbeNode, dy: number): ProbeNode {
     innerBreaks: node.innerBreaks?.map(b => ({ top: b.top + dy, contentEnd: b.contentEnd + dy })),
   };
 }
+
+// A scaled DOMRect divided by the zoom can be slightly smaller than its
+// CSS box. Feeding that value back as a shell height or a formula width
+// rounds down again at layout and the loss accumulates through the book.
+// Read at the same 1:1 scale as PDF. Only the paint transform changes,
+// synchronously, and it is restored even when the pass has to wait for fonts.
+export function atPaperScale<T>(flow: HTMLElement | null, measure: () => T): T {
+  const stack = flow?.closest<HTMLElement>(".page-stack");
+  if (!stack) return measure();
+  const previous = stack.style.transform;
+  try {
+    stack.style.transform = "scale(1)";
+    return measure();
+  } finally {
+    stack.style.transform = previous;
+  }
+}

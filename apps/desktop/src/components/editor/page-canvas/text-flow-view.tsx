@@ -148,7 +148,30 @@ const MeasureTextFlow = memo(function MeasureTextFlow({ blocks, mathFractionSizi
   );
 });
 
-export function TextFlowWithInlineContent({
+const MeasuredTextShell = memo(function MeasuredTextShell({ saved }: { saved: MeasuredText }) {
+  return <div className="text-flow-shell" data-measured-text="" aria-hidden="true"
+    ref={el => { if (el) measuredText.set(el, saved); }}
+    style={{ height: saved.height, boxSizing: "border-box", visibility: "hidden" }} />;
+});
+
+// Only an editor needs selection, comments and per-block displacement state.
+// The offscreen pass can reuse the unit's immutable measurement directly.
+export function TextFlowWithInlineContent(props: Parameters<typeof EditableTextFlow>[0]) {
+  const { blocks, mathFractionSizing } = props;
+  const measureOnly = useContext(MeasureOnlyContext);
+  if (measureOnly && blocks.length > 0) {
+    const saved = typeof measureOnly !== "string" && measureOnly.get(blocks[0].id);
+    if (saved) return <MeasuredTextShell saved={saved} />;
+    if (blocks.every((block): block is TextFlowStaticBlockNode =>
+      ((block.type === "paragraph" || block.type === "heading") && !block.children.some(child => child.marks?.includes("boxed")))
+        || (block.type === "list" && block.items.every(item => !item.nested?.length && !item.continuations?.length
+          && !item.children.some(child => child.marks?.includes("boxed"))))
+    )) return <MeasureTextFlow blocks={blocks} mathFractionSizing={mathFractionSizing} />;
+  }
+  return <EditableTextFlow {...props} />;
+}
+
+function EditableTextFlow({
   blocks,
   selectedId,
   mathFractionSizing,
@@ -297,20 +320,6 @@ export function TextFlowWithInlineContent({
   // 差し込みの有無で木の形を変えない: 編集面は常に同じ並びの中に置き、先頭の範囲は差し込みが
   // 現れても同じ key のまま (`splitTextFlowBlocksByInlineContent`)。差し込みの直前の面が作り直されると、
   // 取り消し履歴・選択・IME 入力が失われる。範囲が 1 つのときは、このユニットの値を同じ参照で配る。
-  const measureOnly = useContext(MeasureOnlyContext);
-  if (measureOnly && blocks.length > 0 && blocks.every((block): block is TextFlowStaticBlockNode =>
-    ((block.type === "paragraph" || block.type === "heading") && !block.children.some(child => child.marks?.includes("boxed")))
-      || (block.type === "list" && block.items.every(item => !item.nested?.length && !item.continuations?.length
-        && !item.children.some(child => child.marks?.includes("boxed"))))
-  )) {
-    const saved = typeof measureOnly !== "string" && measureOnly.get(blocks[0].id);
-    if (saved) {
-      return <div className="text-flow-shell" data-measured-text="" aria-hidden="true"
-        ref={el => { if (el) measuredText.set(el, saved); }}
-        style={{ height: saved.height, boxSizing: "border-box", visibility: "hidden" }} />;
-    }
-    return <MeasureTextFlow blocks={blocks} mathFractionSizing={mathFractionSizing} />;
-  }
   const whole = parts.length === 1;
   const lastBlocksIndex = parts.reduce((last, part, index) => (part.type === "blocks" ? index : last), -1);
   return (

@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "@/components/ui/Button";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import { type TextRunScopeContainer } from "@/components/editor/text-flow/text-run-span";
 import {
@@ -239,11 +240,10 @@ export function ProblemAreaFlowUnit({
             activeThreadId={highlightedCommentThreadId}
           />
         )}
-        <button
-          type="button"
+        <IconButton
+          size="sm"
           className="problem-action-button"
-          aria-label={tEditor("pageCanvas.problemActions")}
-          title={tEditor("pageCanvas.problemActions")}
+          label={tEditor("pageCanvas.problemActions")}
           onPointerDown={(event) => event.stopPropagation()}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -253,7 +253,7 @@ export function ProblemAreaFlowUnit({
           }}
         >
           <MoreHorizontal size={16} aria-hidden="true" />
-        </button>
+        </IconButton>
         {area !== "lead" && (
           <div className="problem-area-side-note">
             <SideNoteChip

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import type { InlineNode, SigmaDocument } from "@/features/document";
+import { selectUiOptionInPage } from "../e2e/ui-select";
 import { placeClipboardCaret } from "../e2e/clipboard-caret";
 import { BUNDLED_FONT, PT_PER_MM, readPdf } from "../helpers/pdf-file";
 import {
@@ -332,6 +333,47 @@ test("editing: typing, bold, a formula, copy and paste, a page break and undo re
   }
 });
 
+// One distinct, full-width character per paragraph. Counting its visible
+// occurrences on each baseline detects even a one-character wrap difference.
+// None occur in the surrounding fixture or in the inserted text.
+const lineCharacters = "アイウエオカキケコサシスセソタチツテナニヌネノハヒヘホマミムメモヤユヨリ";
+type WrappedLine = { page: number; length: number };
+
+async function readWrappedLines(canvas: Locator) {
+  return canvas.evaluate((el, characters) => {
+    const bounds = el.getBoundingClientRect();
+    const zoom = Number(getComputedStyle(el).getPropertyValue("--editor-zoom")) || 1;
+    const stride = Number(el.getAttribute("data-page-stride")) * zoom;
+    const rows = new Map<string, Map<number, number>>();
+    const range = document.createRange();
+    for (const p of el.querySelectorAll<HTMLElement>('.ProseMirror[contenteditable=true] > p')) {
+      const viewport = p.closest("[data-box-fragment-index]")?.getBoundingClientRect();
+      const sourceHeight = parseFloat(p.style.getPropertyValue("--text-flow-box-fragment-visible-height"));
+      const top = viewport?.top ?? -Infinity;
+      const bottom = viewport?.bottom ?? (Number.isFinite(sourceHeight)
+        ? p.getBoundingClientRect().top + sourceHeight * zoom : Infinity);
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (!characters.includes(ch)) continue;
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rect = range.getBoundingClientRect();
+          const y = rect.top + rect.height / 2;
+          if (y < top || y >= bottom || !rect.width) continue;
+          const lines = rows.get(ch) ?? new Map<number, number>();
+          lines.set(y, (lines.get(y) ?? 0) + 1);
+          rows.set(ch, lines);
+        }
+      }
+    }
+    return [...rows].map(([ch, lines]) => [ch, [...lines].sort(([a], [b]) => a - b)
+      .map(([y, length]) => ({ page: 1 + Math.floor((y - bounds.top) / stride), length }))] as const);
+  }, lineCharacters);
+}
+
 for (const scenario of ["on open", "after typing at start", "from the end"]) {
   test(`problem window page boundaries match saved PDF ${scenario}`, async ({}, info) => {
     test.setTimeout(300_000);
@@ -347,6 +389,18 @@ for (const scenario of ["on open", "after typing at start", "from the end"]) {
         block.children.unshift({ type: "text", text: marker, fontFamily: "serif" });
       }
     }
+    const expectedLengths = new Map<string, number>();
+    for (const [index, problem] of doc.content.filter(block => block.type === "problem").entries()) {
+      const paragraph = problem.prompt[1];
+      if (paragraph.type !== "paragraph") throw new Error("Expected a prompt paragraph");
+      const ch = lineCharacters[index];
+      // A long paragraph forces real continuation surfaces on subsequent pages.
+      const length = index === 18 ? 2800 : 140 + index;
+      expectedLengths.set(ch, length);
+      paragraph.children.splice(1, 1, { type: "text", text: ch.repeat(53), fontFamily: "serif" });
+      paragraph.children.push({ type: "text", text: ch.repeat(length - 53), fontFamily: "serif" });
+    }
+    const observedLines = new Map<string, WrappedLine[]>();
     const session = await openMaterial(doc, "intro_0");
     const { app, page } = session;
     const output = info.outputPath("window.pdf");
@@ -354,6 +408,12 @@ for (const scenario of ["on open", "after typing at start", "from the end"]) {
     let editorPages = 0;
     try {
       const canvas = page.locator(".editor-canvas .page-canvas").first();
+      if (scenario === "from the end") {
+        // Non-binary scale exposed accumulated rounding in released shell heights.
+        await selectUiOptionInPage(page, "ズーム", "67");
+        await expect.poll(() => canvas.evaluate(el =>
+          Number(getComputedStyle(el).getPropertyValue("--editor-zoom")))).toBe(0.67);
+      }
       if (scenario === "after typing at start") {
         const first = canvas.locator('.ProseMirror > [data-sigma-doc-id="intro_0"]').first();
         await placeClipboardCaret(page, first);
@@ -392,6 +452,10 @@ for (const scenario of ["on open", "after typing at start", "from the end"]) {
           await page.waitForTimeout(350);
           return JSON.stringify(before) === JSON.stringify(await read());
         }).toBe(true);
+        for (const [ch, lines] of await readWrappedLines(canvas)) {
+          if (observedLines.has(ch)) expect(lines, ch).toEqual(observedLines.get(ch));
+          observedLines.set(ch, lines);
+        }
         const count = Number(await canvas.getAttribute("data-page-count"));
         if (editorPages) expect(count).toBe(editorPages);
         editorPages = count;
@@ -412,11 +476,37 @@ for (const scenario of ["on open", "after typing at start", "from the end"]) {
       const pdf = await loading.promise;
       expect(pdf.numPages).toBe(editorPages);
       const printed = new Map<string, number>();
+      const printedLines = new Map<string, WrappedLine[]>();
+      writeFileSync(info.outputPath("lines.json"), JSON.stringify(Object.fromEntries(observedLines)));
       for (let n = 1; n <= pdf.numPages; n++) {
         const content = await (await pdf.getPage(n)).getTextContent();
+        const rows = new Map<string, Map<number, number>>();
+        for (const item of content.items) {
+          if (!("str" in item)) continue;
+          for (const ch of item.str) {
+            if (!expectedLengths.has(ch)) continue;
+            const lines = rows.get(ch) ?? new Map<number, number>();
+            const baseline = item.transform[5];
+            lines.set(baseline, (lines.get(baseline) ?? 0) + 1);
+            rows.set(ch, lines);
+          }
+        }
+        for (const [ch, lines] of rows) {
+          const prior = printedLines.get(ch) ?? [];
+          for (const [, length] of [...lines].sort(([a], [b]) => b - a)) prior.push({ page: n, length });
+          printedLines.set(ch, prior);
+        }
         const text = content.items.map(item => "str" in item ? item.str : "").join("").replace(/\s/g, "");
         for (const marker of text.match(/Q\d{4}X/g) ?? []) printed.set(marker, n);
       }
+      writeFileSync(info.outputPath("pdf-lines.json"), JSON.stringify(Object.fromEntries(printedLines)));
+      for (const [ch, length] of expectedLengths) {
+        const lines = observedLines.get(ch)!;
+        expect(lines.reduce((n, row) => n + row.length, 0), ch).toBe(length);
+        expect(lines.length, ch).toBeGreaterThan(1);
+        expect(printedLines.get(ch), ch).toEqual(lines);
+      }
+      expect(new Set(observedLines.get(lineCharacters[18])!.map(row => row.page)).size).toBeGreaterThan(1);
       expect([...markers.values()].filter(marker => !observed.has(marker))).toEqual([]);
       const differences = [...observed].filter(([id, n]) => printed.get(id) !== n);
       expect(differences.map(([id, editor]) => ({ id, editor, pdf: printed.get(id) }))).toEqual([]);

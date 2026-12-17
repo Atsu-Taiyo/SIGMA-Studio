@@ -1248,18 +1248,6 @@
   top: var(--space-xs);
   right: var(--space-xs);
   z-index: 24;
-  display: inline-flex;
-  width: 28px;
-  height: 28px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--background) 94%, transparent);
-  box-shadow: 0 4px 14px rgb(15 23 42 / 10%);
-  color: var(--text-secondary);
-  cursor: pointer;
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease, background 120ms ease, border-color 120ms ease, color 120ms ease;

@@ -1,6 +1,6 @@
 "use client";
 import { measureInlineMath } from "./measure-inline-math";
-import { captureTextMeasurements, type TextMeasurements } from "./measured-text";
+import { atPaperScale, captureTextMeasurements, type TextMeasurements } from "./measured-text";
 import { useMathRenderEnvironment } from "@/features/rendering/adapters/react";
 import { type TextFlowBoxFragmentSourceLayout } from "@/components/editor/TextFlowEditor";
 import type { PageMetrics,SigmaDocument } from "@/features/document";
@@ -461,12 +461,13 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     if (flowRect.width <= 0 || flowRect.height <= 0) {
       return "unavailable";
     }
-    if (windowed && flow.querySelector("[data-measure-formula]")) {
-      measureInlineMath(flow, math, zoom / 100);
+    const measuringText = windowed && !!flow.querySelector("[data-measure-text]");
+    if (measuringText) {
+      measureInlineMath(flow, math);
     }
     // A font requested by this layout can still change wrapping. Leave the
     // measurement shells intact until the font set has settled.
-    if (windowed && flow.ownerDocument.fonts?.status === "loading" && flow.querySelector("[data-measure-text]")) {
+    if (measuringText && flow.ownerDocument.fonts?.status === "loading") {
       // This layout can start a new load *after* the mount effect observed
       // fonts.ready. WebKit may resolve it without dispatching loadingdone.
       void flow.ownerDocument.fonts.ready.then(() => {
@@ -478,7 +479,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     displacementRemeasurePendingRef.current = false;
     lastRecomputeWasDisplacementRemeasureRef.current = selfTriggered;
 
-    const zoomFactor = zoom / 100;
+    const zoomFactor = windowed ? 1 : zoom / 100;
     const pageStride = pageHeightPx + PAGE_GAP_PX;
     const incrementalEligible = canMeasureIncrementally(units, isColumnPage);
     // 前回の計測を持ち越せるのは、描かれている変位が同じときだけ (変位が変われば表示位置が変わる)。
@@ -561,7 +562,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         segments: measurement.segments,
         cacheEpoch: fontRevisionRef.current,
       }));
-      if (windowed && (!textMeasurements || flow.querySelector("[data-measure-text]"))) {
+      if (windowed && (!textMeasurements || measuringText)) {
         const values = captureTextMeasurements(flow, units, tree, measurement, zoomFactor, textMeasurements);
         if (values !== textMeasurements) {
           setOpenedDocument(pageDocument.docId);
@@ -731,8 +732,10 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。
   const recompute = useCallback(
     (): "measured" | "skipped" | "unavailable" =>
-      measurePerformance("PageCanvasEditor.recompute", recomputeLayout),
-    [recomputeLayout],
+      measurePerformance("PageCanvasEditor.recompute", () => windowed && zoom !== 100
+        ? atPaperScale(flowRef.current, recomputeLayout)
+        : recomputeLayout()),
+    [flowRef, recomputeLayout, windowed, zoom],
   );
 
   // A queued frame can outlive a zoom/document commit. It must measure the DOM

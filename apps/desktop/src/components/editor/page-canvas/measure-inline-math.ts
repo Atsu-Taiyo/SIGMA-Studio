@@ -8,7 +8,7 @@ const rendered = new WeakMap<HTMLElement, { tex: string; environment: MathRender
 // The inline frame is an unbreakable atom in probeFlow. Measure one real
 // MathLive box per formula and inherited type style. A zero-height inline
 // block inside it marks the baseline, including for fractions and radicals.
-export function measureInlineMath(flow: HTMLElement, environment: MathRenderEnvironment, zoom: number) {
+export function measureInlineMath(flow: HTMLElement, environment: MathRenderEnvironment) {
   const groups = new Map<string, HTMLElement[]>();
   for (const slot of flow.querySelectorAll<HTMLElement>("[data-measure-formula]")) {
     const frame = slot.parentElement!;
@@ -39,7 +39,7 @@ export function measureInlineMath(flow: HTMLElement, environment: MathRenderEnvi
     if (!copies.length) continue;
     const rect = slot.parentElement!.getBoundingClientRect();
     const baseline = slot.lastElementChild!.getBoundingClientRect().top;
-    measurements.push({ copies, width: rect.width / zoom, height: rect.height / zoom, descent: (rect.bottom - baseline) / zoom });
+    measurements.push({ copies, width: rect.width, height: rect.height, descent: rect.bottom - baseline });
   }
   for (const { copies, width, height, descent } of measurements) {
     for (const copy of copies) {
