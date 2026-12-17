@@ -205,7 +205,7 @@ export async function renderDocumentPreview(request: DocumentPreviewRequest): Pr
         }
       }
       const baselineMs = before ? performance.now() - baselineStart : 0;
-      const { source, expectation, problems, fontReport, load, layout } =
+      const { source, expectation, problems, missing, fontReport, load, layout } =
         await settleDocument(browser, assets, document, url, request.locale, signal, !!request.compareWith);
       const settled = performance.now();
       const inspection = request.inspect ? await readSurface(source, ".paged-surface", slots, graphTargets(document)) : undefined;
@@ -323,7 +323,7 @@ async function settleDocument(browser: Chromium, assets: PrintAssets, document: 
     await source.navigate(url);
     ({ expectation, missing, problems } = await settle(source));
   }
-  return { source, expectation, problems, fontReport: report(missing), load, layout };
+  return { source, expectation, problems, missing, fontReport: report(missing), load, layout };
 }
 
 /**

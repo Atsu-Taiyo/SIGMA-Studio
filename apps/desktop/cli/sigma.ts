@@ -750,7 +750,7 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     const profile = parseOutputProfile(values["output-profile"]);
     if (!profile) return usage(localHelp.usage, "local");
     return runLocal(positionals.slice(1), values, profile, (server, verb, args, fileId) =>
-      runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), fileId));
+      runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
   }
 
   if (!["login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace", "batch"].includes(command)) {
@@ -980,14 +980,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     await server.connect(new StdioServerTransport());
     return;
   }
-  return runClient(server, command, positionals.slice(1), values, usage);
+  return runClient(server, command, positionals.slice(1), values, usage, library, locale);
 }
 
 async function runClient(
   server: ReturnType<typeof createSigmaDocMcpServer>, command: string, args: string[],
   values: ReturnType<typeof parseArgs<{ options: typeof SIGMA_CLI_OPTIONS; allowPositionals: true }>>["values"],
   usage: (syntax: string, topic?: string) => CliResult,
-  localFileId?: string,
+  library?: SharedLibrary, locale: Parameters<typeof setAppLocale>[0] = "ja", localFileId?: string,
 ) {
   const [argument, detail] = args;
   const positionals = [command, ...args];

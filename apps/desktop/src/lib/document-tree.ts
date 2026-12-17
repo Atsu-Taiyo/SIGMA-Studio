@@ -602,7 +602,7 @@ export function wrapTextFlowBlocksInLayoutSection(
   columnWidths?: readonly number[],
 ): SigmaDocument {
   const wrap: LayoutSectionFactory = children => createLayoutSection(children, columnCount, columnGapMm, columnWidths);
-  const result = wrapBlocksInLayoutSectionInContent(document.content, blockIds, wrap);
+  const result = wrapBlocksInLayoutSectionInContent(document.content, blockIds, wrap, columnCount);
   if (!result.changed) {
     return document;
   }
@@ -782,12 +782,13 @@ function wrapBlocksInLayoutSectionInContent(
   blocks: SigmaBlock[],
   blockIds: readonly string[],
   wrap: LayoutSectionFactory,
+  columnCount: number,
 ): { blocks: SigmaBlock[]; changed: boolean } {
   if (blockIds.length === columnCount && columnCount >= 2 && columnCount <= 4) {
     const range = problemColumnRange(blocks, blockIds[0], blockIds[columnCount - 1]);
     if (range && range.columns.length === columnCount && range.columns.every(([problem], i) => problem.id === blockIds[i])) {
       const columns = range.columns.map((column) => problemColumn(column));
-      const section = createLayoutSection(columns, columnCount, columnGapMm);
+      const section = wrap(columns);
       return { blocks: [...blocks.slice(0, range.start), section, ...blocks.slice(range.end)], changed: true };
     }
   }

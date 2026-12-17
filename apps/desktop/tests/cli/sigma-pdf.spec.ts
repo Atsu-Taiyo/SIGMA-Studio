@@ -905,7 +905,7 @@ test("a teacher PDF reports omitted short answers without changing the student o
 test("the bare Linux font fixture does not search extra directories from system fontconfig", () => {
   test.skip(process.platform !== "linux", "uses fontconfig");
   const bare = bareLinux();
-  const files = execFileSync("fc-list", ["--format", "%{file}\\n"], { env: bare, encoding: "utf8" }).trim().split("\n");
+  const files = execFileSync("fc-list", ["--format", "%{file}\\n"], { env: { ...process.env, ...bare }, encoding: "utf8" }).trim().split("\n");
   const liberation = execFileSync("fc-list", [":family=Liberation Sans", "file"], { encoding: "utf8" }).split(":")[0];
   expect(files).toContain(liberation);
   expect([...new Set(files.map(file => path.dirname(file)))]).toEqual([path.dirname(liberation)]);
