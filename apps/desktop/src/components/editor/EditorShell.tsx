@@ -3251,6 +3251,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     getActiveFileId: getActiveWorkspaceFileId,
     hasDocumentOpenFailed: () => documentOpenFailureRef.current?.fileId === activeFileIdRef.current,
     flushOverlayChanges,
+    inFlightSavePromiseRef,
     saveCurrentDocumentRecord,
     setSaveState,
     setStatusMessage,
