@@ -55,6 +55,41 @@ it("accepts the bundled skill's first problem on a new document", async () => {
   expect(await local("check", file)).toMatchObject({ output: { ok: true, data: { warnings: [] } } });
 });
 
+it("saves Japanese circled items as native lists and retains nonconsecutive numbering", async () => {
+  const args = JSON.stringify({
+    expectedRevision: revision, targetId: "END_OF_DOCUMENT", content: {
+      format: "markdown", markdown: [
+        "①　全角区切り $x+1$", "②　次の項目", "", "⑤ 番号を飛ばす", "", "① 番号を戻す", "",
+        "$x+y=2$　……①", "", "答えは ① の通り", "", "①②③から選ぶ",
+        "", "```", "①　コードの例", "```", "", "1. 通常", "3. 通常の連番",
+      ].join("\n"),
+    },
+  });
+  const before = await readFile(file, "utf8");
+  expect(await local("call", file, "insert_content", "--input", args, "--dry-run")).toMatchObject({ output: { ok: true } });
+  expect(await readFile(file, "utf8")).toBe(before);
+  expect(await local("call", file, "insert_content", "--input", args)).toMatchObject({ output: { ok: true } });
+  const reloaded = await local("read", file, "--full");
+  expect(reloaded).toMatchObject({ output: { data: { document: { content: [
+    { type: "paragraph" },
+    { type: "list", listType: "ordered", markerStyle: "circled", items: [
+      { children: [{ type: "text", text: "全角区切り " }, { type: "mathInline", tex: "x+1" }] },
+      { children: [{ type: "text", text: "次の項目" }] },
+    ] },
+    { type: "list", listType: "ordered", markerStyle: "circled", start: 5, items: [{ children: [{ text: "番号を飛ばす" }] }] },
+    { type: "list", listType: "ordered", markerStyle: "circled", items: [{ children: [{ text: "番号を戻す" }] }] },
+    { type: "paragraph", children: [{ type: "mathInline", tex: "x+y=2" }, { type: "text", text: "　……①" }] },
+    { type: "paragraph", children: [{ text: "答えは ① の通り" }] },
+    { type: "paragraph", children: [{ text: "①②③から選ぶ" }] },
+    { type: "codeBlock", children: [{ text: "①　コードの例" }] },
+    { type: "list", listType: "ordered", items: [{ children: [{ text: "通常" }] }, { children: [{ text: "通常の連番" }] }] },
+  ] } } } });
+  const { content } = JSON.parse(await readFile(file, "utf8"));
+  expect(content[1]).not.toHaveProperty("start"); // ① keeps the default start.
+  expect(content[3]).not.toHaveProperty("start"); // ① here is an explicit restart.
+  expect(content.at(-1)).not.toHaveProperty("markerStyle"); // Decimal Markdown unchanged.
+});
+
 it("warns without blocking on plain text equations, including styled runs and list items", async () => {
   const doc = JSON.parse(await readFile(file, "utf8"));
   const t = (text: string) => ({ type: "text", text });

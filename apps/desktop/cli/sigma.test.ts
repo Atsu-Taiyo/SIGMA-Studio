@@ -270,6 +270,28 @@ it("previews a draft then applies it through the approval path after a competing
   expect(approvals).toHaveLength(2);
 });
 
+it("applies circled Japanese items to the shared snapshot using existing list types", async () => {
+  const before = await readRevision();
+  const input = edit(before, "⑳　前半 $x^2$\n㉑　次の項目\n㊱　別条件\n\n答えは ⑳ を参照");
+  expect(await sigma("call", "insert_content", "--input", input, "--dry-run"))
+    .toMatchObject({ output: { ok: true, data: { proposalCreated: false } } });
+  expect(approvals).toHaveLength(0);
+  expect(await readRevision()).toBe(before);
+  expect(await sigma("call", "insert_content", "--input", input)).toMatchObject({ output: { ok: true } });
+  expect(approvals).toHaveLength(1);
+  expect(await readRevision()).not.toBe(before);
+  const expected = [
+    paragraph("p_fixture", "二次関数のグラフ"),
+    { type: "list", listType: "ordered", markerStyle: "circled", start: 20, items: [
+      { children: [{ type: "text", text: "前半 " }, { type: "mathInline", tex: "x^2" }] }, { children: [{ text: "次の項目" }] },
+    ] },
+    { type: "list", listType: "ordered", markerStyle: "circled", start: 36, items: [{ children: [{ text: "別条件" }] }] },
+    { type: "paragraph", children: [{ text: "答えは ⑳ を参照" }] },
+  ];
+  expect(document.project().content).toMatchObject(expected);
+  expect(await sigma("read", fileId, "--full")).toMatchObject({ output: { data: { document: { content: expected } } } });
+});
+
 describe("references to other shared materials", () => {
   const nodeId = "99999999-9999-4999-8999-999999999999", targetFileId = "77777777-7777-4777-8777-777777777777";
   const reference = (mark = "") => ({ kind: "document", id: `catalog_${nodeId}${mark}` });
