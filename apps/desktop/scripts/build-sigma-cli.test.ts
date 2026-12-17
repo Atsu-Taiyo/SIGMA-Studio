@@ -49,4 +49,32 @@ describe("build-sigma-cli.mjs", () => {
     expect(script.sigmaCliBuildOptions).toBeTypeOf("function");
     expect(await readdir(copied)).toEqual(["scripts"]);
   });
+
+  it("reuses the print font files for flow, without leaking desktop CSS or duplicating viewer math faces", async () => {
+    const { flowFontCss } = await import(
+      /* @vite-ignore */ pathToFileURL(path.join(linked, "scripts", "build-sigma-cli.mjs")).href
+    ) as { flowFontCss: (files: { path: string; bytes: Buffer }[]) => string };
+    const css = {
+      path: "_next/static/chunks/print.css",
+      bytes: Buffer.from(`
+        @font-face { font-family: "M PLUS 1p"; font-weight: 700; unicode-range: U+4E00-9FFF; src: url(../media/one.woff2) }
+        @font-face { font-family: Noto Serif JP; src: url("./_next/static/media/two.woff2") }
+        @font-face { font-family: Noto Sans Symbols; src: url(/_next/static/media/three.woff2) }
+        @font-face { font-family: STIX Two Math; src: url('../media/four.woff2?v=1') }
+        @font-face { font-family: KaTeX_Main; src: url(../media/other.woff2) }
+        body { color: red }
+      `),
+    };
+    const fonts = ["one", "two", "three", "four"].map(name => ({
+      path: `_next/static/media/${name}.woff2`, bytes: Buffer.of(1),
+    }));
+    const generated = flowFontCss([css, ...fonts]);
+    expect(generated.match(/@font-face/g)).toHaveLength(4);
+    for (const font of fonts) expect(generated).toContain(`url(/${font.path}`);
+    expect(generated).toContain("font-weight:700");
+    expect(generated).toContain("unicode-range:U+4E00-9FFF");
+    expect(generated).not.toMatch(/KaTeX|body|other\.woff2/);
+    expect(() => flowFontCss([css, ...fonts.slice(1)])).toThrow(/M PLUS 1p/);
+    expect(() => flowFontCss(fonts)).toThrow(/M PLUS 1p/);
+  });
 });

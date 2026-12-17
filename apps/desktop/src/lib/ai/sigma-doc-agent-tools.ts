@@ -31,6 +31,7 @@ import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
   formatInlineNodeRange,
+  getTableCellMatrix,
   inlineNodesReferenceLength,
   isGraph3DSpec,
   listInlineFields,
@@ -121,6 +122,7 @@ import { readDocumentReference, referenceTargetId } from "@/lib/document-referen
 import { resolveDocumentTitle } from "@/lib/document-title";
 
 import {
+  collectBlocksById,
   collectOutline,
   findBlock,
   findContainingProblem,
@@ -607,6 +609,10 @@ export const DraftUpdateBlockArgsSchema = z.object({
   discardFormatting: DiscardFormattingSchema,
 });
 
+function hasAtMostOneAnswer(value: { answer?: unknown; answerText?: string; answerTex?: string }) {
+  return [value.answer, value.answerText, value.answerTex].filter((item) => item !== undefined).length <= 1;
+}
+
 export const DraftCreateProblemContentArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
@@ -623,6 +629,8 @@ export const DraftCreateProblemContentArgsSchema = z.object({
   frame: LooseRecordSchema.optional(),
   areaLayout: LooseRecordSchema.optional(),
   pagination: PaginationInputSchema.optional(),
+}).refine(hasAtMostOneAnswer, {
+  error: () => tv("tools.updateProblemSolution2"),
 });
 
 export const DraftUpdateProblemSolutionArgsSchema = z.object({
@@ -647,7 +655,7 @@ export const DraftUpdateProblemSolutionArgsSchema = z.object({
   value.pagination !== undefined
 ), {
   error: () => tv("tools.updateProblemSolution1"),
-}).refine((value) => [value.answer, value.answerText, value.answerTex].filter((item) => item !== undefined).length <= 1, {
+}).refine(hasAtMostOneAnswer, {
   error: () => tv("tools.updateProblemSolution2"),
 });
 
@@ -1713,7 +1721,7 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
   const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, {
     ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
     ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
-    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution") }),
+    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution", { allowBox: true }) }),
     ...(args.hints === undefined ? {} : { hints: normalizeAiRichBlockList(args.hints, "ai_hint") }),
   });
   if (args.pagination !== undefined) {
@@ -1733,6 +1741,19 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
   }
   const { content: replacementBlock, notes } = carryFormatting(problem, normalizeProblemMath(replacementSource), args.discardFormatting);
   assertProblemDoesNotContainVariationTableArray(replacementBlock);
+
+  // A figure refers to the original block, not to its old position. Reordering or moving
+  // the block between problem areas is fine; losing its ID would silently hide the figure.
+  const { shapes } = normalizeOverlaySnapshot(session.draftDocument.pageLayout?.overlay?.overlaySnapshot);
+  if (shapes.length) {
+    const before = collectBlocksById([problem]);
+    const after = collectBlocksById([replacementBlock]);
+    for (const { id, anchor } of shapes) {
+      if (anchor?.type === "block" && before.has(anchor.blockId) && !after.has(anchor.blockId)) {
+        throw new Error(tv("tools.problemAnchorLost", { p0: id, p1: anchor.blockId }));
+      }
+    }
+  }
 
   return commitOperation(session, {
     operation: "replace",
@@ -1798,8 +1819,43 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
  */
 export function createTableSpecFromAiToolArgs(rawArgs: Record<string, unknown>, baseTable?: SigmaTableSpec, discardFormatting?: boolean): SigmaTableSpec {
   const args = DraftInsertTableArgsSchema.parse(rawArgs);
+  // Both local/desktop MCP and WebMCP route track edits here. Track metadata does not
+  // supply a cell matrix, even when the caller repeats kind:"variation" or the IDs.
+  if (baseTable && (args.columns || args.rows) && !args.table && !args.cells &&
+      !args.rows?.some(row => row.cells !== undefined || row.label !== undefined) &&
+      !hasVariationTableSemanticArgs(args) && args.variableLabel === undefined &&
+      args.derivativeLabel === undefined && args.functionLabel === undefined &&
+      args.leftEndpoint === undefined && args.rightEndpoint === undefined && args.endpointValues === undefined) {
+    const { columns, rows } = args;
+    // Cells (including merged cells) and grid line overrides refer to the existing IDs.
+    // Never guess whether a change in length/order was meant to replace or move them.
+    for (const [edits, tracks] of [[columns, baseTable.columns], [rows, baseTable.rows]] as const) {
+      if (edits && (edits.length !== tracks.length ||
+          edits.some((edit, i) => edit.id !== undefined && edit.id !== tracks[i]?.id))) {
+        throw new Error(tv("tools.tableTrackMismatch"));
+      }
+    }
+    const table = mergeAiTableStyle(baseTable, args);
+    return {
+      ...table,
+      columns: table.columns.map((column, i) => ({
+        ...column,
+        ...(columns?.[i]?.width === undefined ? {} : { width: normalizeTableTrackSize(columns[i].width, column.width) }),
+        ...(columns?.[i]?.role === undefined ? {} : { role: normalizeTableColumnRole(columns[i].role, table.kind, i) }),
+      })),
+      rows: table.rows.map((row, i) => ({
+        ...row,
+        ...(rows?.[i]?.height === undefined ? {} : { height: normalizeTableTrackSize(rows[i].height, row.height) }),
+        ...(rows?.[i]?.role === undefined ? {} : { role: normalizeTableRowRole(rows[i].role, table.kind, i) }),
+      })),
+    };
+  }
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
+  if (baseTable && !args.table) {
+    const patched = patchVariationTable(args, baseTable, discardFormatting);
+    if (patched) return patched;
+  }
   const table = args.table ?? (isSemanticVariationTable
     ? createVariationTableSpecFromToolArgs(args, baseTable)
     : createTableSpecFromToolArgs(args, baseTable));
@@ -1827,22 +1883,32 @@ export interface AiTableCellPatch {
 
 /**
  * Applies `cellPatches` (update_table, core.ts) to an EXISTING table spec by replacing only the
- * targeted cells' `content` — columns/rows/grid/defaultCellStyle and every other cell are left
+ * targeted cells' content and/or style — columns/rows/grid/defaultCellStyle and every other cell are left
  * byte-for-byte untouched. This is the granular alternative to a full content-mode rebuild, and
  * is what lets a single-cell AI edit preserve a user's manual column-width/row-height resize
  * with zero risk (no rebuild happens at all). Cells are matched by rowId/columnId at the given
  * row/col index; an out-of-range row/col throws a Japanese error.
  */
 export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableCellPatch[], discardFormatting?: boolean): SigmaTableSpec {
+  // A merged cell may still have physical placeholders beneath it. Use the same ownership
+  // matrix as the editor and print renderer. Content patches do not change the spans.
+  const { occupants } = getTableCellMatrix(table);
   let cells = table.cells;
   for (const patch of patches) {
-    // undefined content would normalize to an empty paragraph = silent wipe. Require the caller
-    // to be explicit (the MCP schema already makes content required; this guards the exported
-    // helper / any direct caller). Clearing a cell is still possible via null / "".
-    if (patch.content === undefined) {
-      throw new Error(
-        tv("tools.applyAiTableCellPatches1", { p0: patch.row, p1: patch.col }),
-      );
+    const input = patch.content;
+    const style = isRecord(input) && isRecord(input.style) ? normalizeTableCellStyle(input.style, true) : undefined;
+    const hasStyle = style && Object.keys(style).length > 0;
+    // Only explicit content may replace the existing paragraphs. In addition to
+    // MCP's text/tex cells, WebMCP accepts the richer forms in normalizeTableCellContent.
+    const hasContent = input === null || typeof input === "string" || typeof input === "number" || (isRecord(input) && (
+      typeof input.text === "string" || typeof input.tex === "string" ||
+      Array.isArray(input.content) || Array.isArray(input.children) || Array.isArray(input.runs) ||
+      input.type === "trend" || typeof input.trend === "string" ||
+      input.type === "convexity" || typeof input.convexity === "string" || typeof input.curvature === "string"
+    ));
+    if (!hasContent && !hasStyle) {
+      const key = input === undefined ? "tools.applyAiTableCellPatches1" : "tools.tablePatchEmptyObject";
+      throw new Error(tv(key, { p0: patch.row, p1: patch.col }));
     }
     const row = table.rows[patch.row];
     const column = table.columns[patch.col];
@@ -1851,13 +1917,24 @@ export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableC
         tv("tools.applyAiTableCellPatches2", { p0: patch.row, p1: patch.col, p2: table.rows.length, p3: table.columns.length }),
       );
     }
+    const owner = occupants[patch.row]?.[patch.col];
+    if (owner && (owner.rowIndex !== patch.row || owner.columnIndex !== patch.col)) {
+      throw new Error(tv("tools.tablePatchCovered", {
+        row: patch.row, col: patch.col, originRow: owner.rowIndex, originCol: owner.columnIndex,
+      }));
+    }
     const cellIndex = cells.findIndex((cell) => cell.rowId === row.id && cell.columnId === column.id);
     if (cellIndex === -1) {
       // row/colは範囲内なのにセルが無い = 別セルのrowSpan/colSpanに覆われた位置。個別更新はできない。
       throw new Error(tv("tools.applyAiTableCellPatches3", { p0: patch.row, p1: patch.col }));
     }
-    const content = writeInPlaceOf(cells[cellIndex]!.content, createTableCellContentFromAiInput(patch.content, table.kind), discardFormatting);
-    cells = cells.map((cell, index) => (index === cellIndex ? { ...cell, content } : cell));
+    const cell = cells[cellIndex]!;
+    const updated = {
+      ...cell,
+      ...(hasContent ? { content: writeInPlaceOf(cell.content, createTableCellContentFromAiInput(input, table.kind), discardFormatting) } : {}),
+      ...(hasStyle ? { style: { ...cell.style, ...style } } : {}),
+    };
+    cells = cells.map((other, index) => index === cellIndex ? updated : other);
   }
   return { ...table, cells };
 }
@@ -3339,7 +3416,7 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     lead,
     prompt: normalizeAiRichBlockList(args.prompt, "ai_problem_prompt"),
     ...(answer ? { answer } : {}),
-    solution: normalizeAiRichBlockList(args.solution, "ai_problem_solution"),
+    solution: normalizeAiRichBlockList(args.solution, "ai_problem_solution", { allowBox: true }),
     hints: normalizeAiRichBlockList(args.hints, "ai_problem_hint"),
     ...(pagination ? { pagination } : {}),
     ...(isRecord(args.areaLayout) ? { areaLayout: args.areaLayout as ProblemNode["areaLayout"] } : {}),
@@ -3377,6 +3454,7 @@ function normalizeAnswerDefinition(
 function normalizeAiRichBlockList(
   input: z.infer<typeof AiRichBlockListSchema> | undefined,
   idPrefix: string,
+  { allowBox = false }: { allowBox?: boolean } = {},
 ): ProblemAreaBlock[] {
   if (input === undefined) {
     return [];
@@ -3385,7 +3463,7 @@ function normalizeAiRichBlockList(
   const blocks = Array.isArray(input) ? input : [input];
   return blocks.map((block, index) => {
     const normalized = normalizeAiRichBlockInput(block, idPrefix, index);
-    if (normalized.type === "boxBlock" || normalized.type === "layoutSection") {
+    if ((normalized.type === "boxBlock" && !allowBox) || normalized.type === "layoutSection") {
       throw new Error(tv("tools.normalizeAiRichBlockList1"));
     }
     return normalized;
@@ -3414,14 +3492,18 @@ function normalizeAiRichBlockInput(
     const normalizedBlocks: BoxBlockChildBlock[] = blocksList.map((block, blockIndex) =>
       normalizeAiRichBlockInput(block, `${idPrefix}_box_${index + 1}`, blockIndex)
     );
-    const titleText = typeof source.title === "string" ? source.title : "";
-    const subtitleText = typeof source.subtitle === "string" ? source.subtitle : "";
+    // Reading back an existing solution returns inline runs, not the shorthand string.
+    const boxTitle = (value: unknown) => Array.isArray(value)
+      ? normalizeAiInlineNodes(value)
+      : typeof value === "string" ? inlineTitleFromText(value) : undefined;
+    const title = boxTitle(source.title);
+    const subtitle = boxTitle(source.subtitle);
     return {
       type: "boxBlock",
       id: nonEmptyStringOr(source.id, createId(`${idPrefix}_box_${index + 1}`)),
       styleId: style.id,
-      ...(titleText ? { title: inlineTitleFromText(titleText) } : {}),
-      ...(subtitleText ? { subtitle: inlineTitleFromText(subtitleText) } : {}),
+      ...(title ? { title } : {}),
+      ...(subtitle ? { subtitle } : {}),
       blocks: normalizedBlocks,
       ...(isRecord(source.frame) ? { frame: source.frame as BoxFrameSpec } : {}),
       ...(pagination ? { pagination } : {}),
@@ -3917,6 +3999,9 @@ function contentOf(item: IdentifiedValue): string {
   const byPlace = followIdReferences(item, (id) => (inside.includes(id) ? `#${inside.indexOf(id)}` : id));
   return JSON.stringify(byPlace, (key, value: unknown) => {
     if (key === "id") return undefined;
+    // normalizeInlineMathTex materializes this default on save. The unstated role in
+    // an otherwise identical run must match it for both the formula and its parent.
+    if (key === "semanticRole" && value === "expression") return undefined;
     if (key === "reference" && isRecord(value)) return `${String(value.kind)}:${referenceTargetId(String(value.id))}`;
     return isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : value;
   });
@@ -4234,6 +4319,56 @@ function hasVariationTableSemanticArgs(args: z.infer<typeof DraftInsertTableArgs
     (args.functionValues?.length ?? 0) > 0
   );
   return hasSemanticVariationInput && args.kind !== "plain";
+}
+
+/** Omitting criticalPoints is a patch, not a request to generate a new zero-point table. */
+function patchVariationTable(
+  args: z.infer<typeof DraftInsertTableArgsSchema>,
+  table: SigmaTableSpec,
+  discardFormatting?: boolean,
+): SigmaTableSpec | undefined {
+  const labels = [args.variableLabel, args.derivativeLabel, args.functionLabel];
+  const values = [args.leftEndpoint, args.rightEndpoint, args.endpointValues, args.criticalValues, args.intervalSigns, args.trends,
+    args.criticalDerivativeValues, args.derivativeSigns, args.functionValues];
+  if (args.criticalPoints !== undefined || ![...labels, ...values].some(value => value !== undefined)) return undefined;
+
+  const ambiguous = () => new Error(tv("tools.variationPatchAmbiguous"));
+  if (table.kind !== "variation" || args.kind === "plain" || args.cells || args.rows || args.columns ||
+      args.derivativeSigns || args.functionValues || args.criticalDerivativeValues ||
+      table.columns[0]?.role !== "label" || table.rows[0]?.role !== "variable" ||
+      table.rows[1]?.role !== "derivative" || table.rows[2]?.role !== "variation") {
+    throw ambiguous();
+  }
+  const patches: AiTableCellPatch[] = [];
+  const put = (row: number, col: number, content: unknown) => {
+    if (content === undefined) return;
+    const cell = table.cells.find(c => c.rowId === table.rows[row]?.id && c.columnId === table.columns[col]?.id);
+    if (!cell || (cell.rowSpan ?? 1) > 1 || (cell.colSpan ?? 1) > 1) throw ambiguous();
+    patches.push({ row, col, content });
+  };
+  labels.forEach((label, row) => put(row, 0, label));
+  if (values.some(value => value !== undefined)) {
+    // The editor's compact variation tables omit endpoints. Never overwrite their
+    // first and last arrows as though they were the bounds of a semantic table.
+    const points = (table.columns.length - 4) / 2;
+    const last = table.columns.length - 1;
+    if (points < 0 || !Number.isInteger(points)) throw ambiguous();
+    for (let col = 1; col <= last; col++) {
+      const x = table.cells.find(c => c.rowId === table.rows[0]!.id && c.columnId === table.columns[col]!.id);
+      const filled = x?.content.some(part => part.type === "trend" || part.children.some(node => node.type !== "text" || node.text.trim()));
+      if (!x || filled !== (col % 2 === 1)) throw ambiguous();
+    }
+    for (const [field, count] of [["endpointValues", 2], ["criticalValues", points], ["intervalSigns", points + 1], ["trends", points + 1]] as const) {
+      if (args[field] && args[field].length !== count) throw new Error(tv("tools.variationPatchCount", { field, count }));
+    }
+    if (args.leftEndpoint !== undefined) put(0, 1, normalizeVariationTableValue(args.leftEndpoint, "-\\infty"));
+    if (args.rightEndpoint !== undefined) put(0, last, normalizeVariationTableValue(args.rightEndpoint, "\\infty"));
+    normalizeVariationTableValues(args.endpointValues).forEach((value, i) => put(2, i === 0 ? 1 : last, value));
+    normalizeVariationTableValues(args.criticalValues).forEach((value, i) => put(2, 3 + 2 * i, value));
+    normalizeVariationTableValues(args.intervalSigns).forEach((value, i) => put(1, 2 + 2 * i, value));
+    args.trends?.forEach((trend, i) => put(2, 2 + 2 * i, { tex: trendDirectionTex(normalizeTrendDirection(trend)) }));
+  }
+  return applyAiTableCellPatches(mergeAiTableStyle(table, args), patches, discardFormatting);
 }
 
 function createVariationTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSchema>, baseTable?: SigmaTableSpec): SigmaTableSpec {

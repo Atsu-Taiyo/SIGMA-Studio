@@ -92,6 +92,48 @@ describe("searchSigmaDocLibrary", () => {
     expect(result.documents[0].matches[0]).toMatchObject({ blockId: "problem_1", blockType: "problem" });
   });
 
+  it("finds each boxed problem once, not its surrounding handout or an enclosing problem", () => {
+    const child = createProblem("child", { tags: ["整数演習"], prompt: [richParagraph("inside", "奇数の平方")] });
+    const docs = [libraryDoc("file", "教材", [
+      paragraph("prose", "奇数の平方（この段落は解説資料）"),
+      { type: "layoutSection", id: "cols", layout: { columnCount: 2 }, children: [
+        { type: "boxBlock", id: "column", styleId: "fancybox", blocks: [
+          createProblem("parent", { prompt: [
+            { type: "boxBlock", id: "inner", styleId: "fancybox", blocks: [child] },
+          ] }),
+        ] },
+      ] },
+      createProblem("last", { prompt: [richParagraph("last_text", "奇数の平方")] }),
+    ])];
+    const problems = (query: string) => searchSigmaDocLibrary(docs, query, { scope: "problems" });
+    expect(problems("奇数の平方").documents[0].matches.map(({ blockId, areaPath }) => [blockId, areaPath]))
+      .toEqual([["child", "problem_2"], ["last", "problem_3"]]);
+    expect(problems("整数演習").documents[0].matches).toMatchObject([{ blockId: "child" }]);
+    expect(problems("解説資料").totalMatchingDocuments).toBe(0);
+    expect(searchSigmaDocLibrary(docs, "奇数の平方").documents[0].matches.map((match) => match.blockId).sort())
+      .toEqual(["inside", "last_text", "prose"]);
+  });
+
+  it("uses the same problem positions in both scopes for exercises in hints and solutions", () => {
+    const box = (id: string): ProblemAreaBlock => ({
+      type: "boxBlock", id: `${id}_box`, styleId: "fancybox",
+      blocks: [createProblem(id, { prompt: [richParagraph(`${id}_text`, "余りの演習")] })],
+    });
+    const parent = createProblem("parent", { solution: [box("solution_child")] });
+    if (parent.type !== "problem") throw new Error("Expected a problem");
+    parent.hints = [box("hint_child")];
+    const docs = [libraryDoc("file", "教材", [parent])];
+    const matches = (scope: "all" | "problems") =>
+      searchSigmaDocLibrary(docs, "余りの演習", { scope }).documents[0].matches
+        .map(({ blockId, areaPath }) => [blockId, areaPath]);
+    expect(matches("all")).toEqual([
+      ["hint_child_text", "problem_2.prompt"], ["solution_child_text", "problem_3.prompt"],
+    ]);
+    expect(matches("problems")).toEqual([
+      ["hint_child", "problem_2"], ["solution_child", "problem_3"],
+    ]);
+  });
+
   it("ranks a document matching all terms above one matching only one term", () => {
     const documents = [
       libraryDoc("file_both", "両方ヒット", [paragraph("p_1", "二次関数と放物線の頂点について説明する。")]),

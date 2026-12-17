@@ -12,7 +12,7 @@ import {
   type MathRenderEnvironment,
 } from "@/lib/math-environment";
 import { convertLatexToMarkupCached, toDrawnMathTex, toKatexPreviewTex } from "@/lib/math-tex";
-import { trustSigmaKatexMacro, type MathMacroSet } from "@/lib/math-macros";
+import { trustSigmaKatexPreview, type MathMacroSet } from "@/lib/math-macros";
 
 /**
  * Box metrics for a TeX formula, in em units relative to the formula's own font size (i.e. not
@@ -64,14 +64,8 @@ const KATEX_MEASURE_OPTIONS = {
   output: "html" as const,
   strict: "ignore" as const,
   throwOnError: true,
-  // This tree is inspected for dimensions and is never inserted into the DOM.
-  // Without accepting a font-only wrapper, KaTeX measures the red unsupported
-  // command name instead of its operand, inflating editable formula boxes.
-  // The displayed markup continues to use the separate sanitizer/trust policy.
-  trust: (context: { command: string; class?: string; style?: string }) =>
-    trustSigmaKatexMacro(context)
-    || (context.command === "\\htmlStyle"
-      && /^\s*font-family\s*:\s*[\p{L}\p{N} ,'_.-]+\s*;?\s*$/u.test(context.style ?? "")),
+  // A font wrapper must measure its operand, not the unsupported-command label.
+  trust: trustSigmaKatexPreview,
 };
 
 // Macros whose rendered box is reliably taller than one text line even when both measurers fail

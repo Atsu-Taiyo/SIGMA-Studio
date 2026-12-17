@@ -97,14 +97,16 @@ const DOCS_MENUBAR_SIGNATURE: readonly string[] = [
   "brand>app-menu-list>app-menu-anchor|BUTTON|app-menu-button ||||false||ファイル|",
   "brand>app-menu-list>app-menu-anchor|BUTTON|app-menu-button ||||false||挿入|",
   "brand>app-menu-list>app-menu-anchor|BUTTON|app-menu-button ||||false||AI|",
+  "brand>app-menu-list|BUTTON|app-menu-button||||false||問題|",
   "brand>app-menu-list>app-menu-anchor|BUTTON|app-menu-button ||||false||設定|",
   // 分割ペインを扱うタブ列に差し替えたので、タブはペインごとの囲み (.workspace-tab-cluster)
   // の中に入る。囲みは 1 ペインのときも DOM に居るが、見た目は従来のタブ列のまま。
   "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|document-tab-main|複素数平面の正方形と積の範囲|||false|||",
-  "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|document-tab-close|複素数平面の正方形と積の範囲 のタブを閉じる|||false|||",
+  "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|Button-module__button document-tab-close|複素数平面の正方形と積の範囲 のタブを閉じる|||false|||",
   "|BUTTON|version-history-button|過去の版|false||false|||",
   "|BUTTON|report-issue-button|問題を報告|||false|||",
   "menubar-right-actions>workspace-account-actions|BUTTON|workspace-open-button|ワークスペース|||false|||",
+  "menubar-right-actions>workspace-account-actions|BUTTON|Button-module__button|サイドバーを開く|||false|||",
   "menubar-right-actions>document-tab-actions>document-tab-action-hover|BUTTON|document-tab-action|新規教材|||false|||",
 ];
 
@@ -230,8 +232,13 @@ async function readSignature(page: Page, scope: string): Promise<string[]> {
         };
         // Same CSS Module hash normalisation as `describe`, but without its trim/tagName
         // fallback: this field pins the raw class attribute, trailing space and all.
-        const className = (typeof element.className === "string" ? element.className : "")
+        let className = (typeof element.className === "string" ? element.className : "")
           .replace(/-module__[^\s]*?__/g, "-module__");
+        // Static exports shorten the IconButton module prefix to a hash (e.g. b2aHHG_button).
+        // Keep the local class and any caller classes, including document-tab-close.
+        if (element.matches('button[data-icon-only="true"]')) {
+          className = className.replace(/^[\w-]{6}_button(?=\s|$)/, "Button-module__button");
+        }
         const label = element.getAttribute("aria-label") ?? "";
         // The app menu buttons (ファイル / 挿入 / AI / 設定) carry no aria-label and no
         // distinguishing class, so without their text they would all serialize to the same

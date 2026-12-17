@@ -46,6 +46,41 @@ describe("searchSigmaDocument", () => {
     expect(result.matches[0]).toMatchObject({ blockId: "p_1", field: "text" });
   });
 
+  it("matches adjacent text across formatting and reference boundaries, preserving all source runs", () => {
+    const document = createDocument([{
+      type: "paragraph", id: "prompt", children: [
+        { type: "text", text: "二つの" },
+        { type: "text", text: "奇数", marks: ["boxed"], reference: { kind: "document", id: "file_integer" } },
+        { type: "text", text: "の平方と", marks: ["bold"] },
+        { type: "text", text: "二つの奇数の平方" },
+      ],
+    }]);
+    const source = structuredClone(document);
+    const result = searchSigmaDocument(document, "二つの奇数の平方");
+    expect(result.totalMatches).toBe(2);
+    expect(result.matches.map((hit) => hit.matchIndex)).toEqual([0, 9]);
+    expect(result.matches[0]).toMatchObject({ blockId: "prompt", excerpt: "「二つの奇数の平方」と二つの奇数の平方" });
+    expect(document).toEqual(source);
+  });
+
+  it("never forms a word through math, a paragraph break or a different shape list item", () => {
+    const document = createDocument([
+      { type: "paragraph", id: "p", children: [
+        { type: "text", text: "文頭" }, { type: "mathInline", id: "x", tex: "x", display: "inline" }, { type: "text", text: "文末" },
+      ] },
+      paragraph("next", "次の段落"),
+    ]);
+    for (const query of ["文頭文末", "文頭x", "文末次"]) expect(searchSigmaDocument(document, query).matches).toEqual([]);
+    const overlay = listTextShape("annotation");
+    const list = overlay.props.blocks[0];
+    if (list.type !== "list") throw new Error("Expected a list");
+    list.items[0].children = [{ type: "text", text: "親" }, { type: "text", text: "項目", marks: ["bold"] }];
+    const annotated = documentWithOverlayShapes([overlay]);
+    expect(searchSigmaDocument(annotated, "親項目").matches).toMatchObject([{ blockId: "annotation", field: "text" }]);
+    expect(searchSigmaDocument(annotated, "項目続き").totalMatches).toBe(0);
+    expect(searchSigmaDocument(annotated, "段落入れ子").totalMatches).toBe(0);
+  });
+
   it("matches mathInline tex as a separate field from text", () => {
     const document = createDocument([
       {
@@ -165,6 +200,23 @@ describe("searchSigmaDocument", () => {
       blockId: "boxed_p",
       areaPath: "content[0].children[0].blocks[0]",
     });
+  });
+
+  it("walks problem areas inside boxes without skipping or double-counting subsequent problems", () => {
+    const document = createDocument([
+      { type: "boxBlock", id: "box", styleId: "fancybox", blocks: [
+        createProblem("first", [richParagraph("s1", "余り")]),
+        { type: "quote", id: "quote", blocks: [
+          { type: "codeBlock", id: "code", children: [{ type: "text", text: "余り" }] },
+        ] },
+      ] },
+      createProblem("last", [richParagraph("s2", "余り")]),
+    ]);
+    const { matches, totalMatches } = searchSigmaDocument(document, "余り");
+    expect(totalMatches).toBe(3);
+    expect(matches.map(({ blockId, areaPath }) => [blockId, areaPath])).toEqual([
+      ["s1", "problem_1.solution"], ["code", "content[0].blocks[1].blocks[0]"], ["s2", "problem_2.solution"],
+    ]);
   });
 
   it("finds matches inside table-shape cells, addressing the shape id", () => {

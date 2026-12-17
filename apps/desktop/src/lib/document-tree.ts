@@ -1,5 +1,6 @@
 import { createTranslator, DEFAULT_LOCALE, type Translate } from "@/lib/i18n";
 import { createId } from "@/lib/id";
+import { areStructurallyEqual } from "@/lib/structural-equality";
 import { createBoxBlock } from "@/lib/box-blocks";
 import { inlineNodesToPlainText, overlayTextBlocksToInlineNodes } from "@/lib/tiptap-adapter";
 import {
@@ -619,6 +620,8 @@ export function resolveTextFlowBlockRangeIds(
   startBlockId: string,
   endBlockId: string,
 ): string[] | null {
+  const problems = problemColumnRange(document.content, startBlockId, endBlockId);
+  if (problems) return problems.columns.map(([problem]) => problem.id);
   return resolveTextFlowBlockRangeIdsInContent(document.content, startBlockId, endBlockId);
 }
 
@@ -736,12 +739,55 @@ function resolveTextFlowBlockRangeIdsInLayoutChildren(
   return null;
 }
 
+/**
+ * Only top-level problems, in document order, one per column. Creating at END_OF_DOCUMENT
+ * can leave a blank insertion paragraph between problems. Carry it (including its id) with
+ * the preceding problem, never move unrelated body text into a column.
+ */
+function problemColumnRange(blocks: readonly SigmaBlock[], firstId: string, lastId: string) {
+  const start = blocks.findIndex((block) => block.id === firstId && block.type === "problem");
+  if (start < 0 || firstId === lastId) return null;
+  const columns: [ProblemNode, ...ParagraphNode[]][] = [];
+  for (let i = start; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (block.type === "problem") {
+      columns.push([block]);
+      if (block.id === lastId) return { start, end: i + 1, columns };
+    } else if (block.type === "paragraph" && !block.pagination && !block.spaceAfterPx
+      && block.children.every((node) => node.type === "text" && node.text === "")) {
+      columns[columns.length - 1].push(block);
+    } else {
+      return null;
+    }
+  }
+  return null;
+}
+
+// The portable document format permits a problem in a box but not directly under a
+// layoutSection. A borderless native box gives each problem an editable column owner
+// without flattening its areas or teaching older readers a new child type.
+function problemColumn(blocks: SigmaBlock[], id = createId("problem_column")): BoxBlockNode {
+  return {
+    type: "boxBlock", id, styleId: "fancybox", blocks,
+    frame: { titleVisible: false, borderStyle: "none", borderWidthPx: 0, paddingPx: { top: 0, right: 0, bottom: 0, left: 0 } },
+  };
+}
+
 function wrapBlocksInLayoutSectionInContent(
   blocks: SigmaBlock[],
   blockIds: readonly string[],
   columnCount: number,
   columnGapMm: number,
 ): { blocks: SigmaBlock[]; changed: boolean } {
+  if (blockIds.length === columnCount && columnCount >= 2 && columnCount <= 4) {
+    const range = problemColumnRange(blocks, blockIds[0], blockIds[columnCount - 1]);
+    if (range && range.columns.length === columnCount && range.columns.every(([problem], i) => problem.id === blockIds[i])) {
+      const columns = range.columns.map((column) => problemColumn(column));
+      const section = createLayoutSection(columns, columnCount, columnGapMm);
+      return { blocks: [...blocks.slice(0, range.start), section, ...blocks.slice(range.end)], changed: true };
+    }
+  }
+
   const blockIdSet = new Set(blockIds);
   const contiguous = findContiguousLayoutSectionChildSelection(blocks, blockIdSet);
   if (contiguous) {
@@ -956,7 +1002,16 @@ function unwrapLayoutSectionInContent(
     }
 
     if (!changed && block.type === "layoutSection" && block.id === sectionId) {
-      nextBlocks.push(...layoutSectionChildrenForUnwrap(block) as ProblemAreaBlock[]);
+      for (const column of layoutSectionChildrenForUnwrap(block)) {
+        // A user may have given the column a title or a frame since creation. Only
+        // remove an untouched layout shell; the problem and all edits survive either way.
+        if (column.type === "boxBlock" && column.id.startsWith("problem_column_")
+          && areStructurallyEqual(column, problemColumn(column.blocks, column.id))) {
+          nextBlocks.push(...column.blocks);
+        } else {
+          nextBlocks.push(column);
+        }
+      }
       changed = true;
       continue;
     }
@@ -2137,7 +2192,7 @@ function updateListItem(
 
 /**
  * Single shared traversal used by both `findBlock` and `collectBlocksById`: every top-level block,
- * plus (recursively) problem.lead/prompt/solution/hints, layoutSection.children, boxBlock.blocks and
+ * plus (recursively) problem.lead/prompt/hints/solution, layoutSection.children, boxBlock.blocks and
  * list items. A generator so `findBlock` can still short-circuit on first match instead of always
  * walking the whole document.
  */
@@ -2156,10 +2211,7 @@ function* walkBlockDeep(block: SigmaBlock): Generator<EditableBlock> {
   }
 
   if (block.type === "problem") {
-    yield* walkBlocksDeep(block.lead);
-    yield* walkBlocksDeep(block.prompt);
-    yield* walkBlocksDeep(block.solution);
-    yield* walkBlocksDeep(block.hints);
+    for (const area of PROBLEM_AREA_ORDER) yield* walkBlocksDeep(block[area]);
     return;
   }
 

@@ -5,6 +5,7 @@ import { createTranslator } from "@/lib/i18n";
 import { ensurePageLayout, getDefaultPageLayout, MM_TO_PX } from "@/lib/page-layout";
 import { getPrintableDocument, getShapeSelectionDocument, hidesContent, SHAPE_SELECTION_PRINT_PADDING_PX, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
+import { getProblemNumberMap } from "@/lib/problem-numbering";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 const profileFilteringDocument: SigmaDocument = {
@@ -183,6 +184,27 @@ describe("print renderer profile filtering", () => {
     ).toBe(true);
   });
 
+  it.each([
+    "25%増加",
+    "I used to walk to school, but now I take the bus.",
+    String.raw`x_1 + \alpha = $5`,
+  ])("keeps a plain-text short answer literal only in the answer book: %s", (text) => {
+    const source = structuredClone(profileFilteringDocument);
+    const problem = source.content[0];
+    if (problem.type !== "problem") throw new Error("Expected a problem");
+    problem.answer = { type: "text", expected: text };
+    problem.solution = [];
+
+    expect(getPrintableDocument(source, "answerBook").content).toContainEqual(expect.objectContaining({
+      type: "paragraph",
+      children: [{ type: "text", text }],
+    }));
+    const student = getPrintableDocument(source, "student");
+    expect(student.content).toMatchObject([{ type: "problem", prompt: problem.prompt, answer: undefined }]);
+    expect(JSON.stringify(student.content)).not.toContain(text);
+    expect(problem.answer).toEqual({ type: "text", expected: text });
+  });
+
   it("bakes answer-book labels in the requested language without changing the source", () => {
     const source = structuredClone(profileFilteringDocument);
     const printable = getPrintableDocument(source, "answerBook", createTranslator("en", "print"));
@@ -197,6 +219,38 @@ describe("print renderer profile filtering", () => {
       children: [{ type: "text", text: "Problem 1" }],
     });
     expect(source).toEqual(profileFilteringDocument);
+  });
+
+  it("keeps unnumbered warm-ups and their answers without shifting the numbered questions", () => {
+    const problem = (id: string, enabled = true, value?: number) => ({
+      type: "problem" as const, id, tags: [], numbering: { enabled, value },
+      lead: [], prompt: [], hints: [],
+      solution: [{ type: "paragraph" as const, id: id + "_solution", children: [{ type: "text" as const, text: id }] }],
+    });
+    const source: SigmaDocument = { ...profileFilteringDocument, content: [
+      problem("warm_up", false), problem("first"),
+      { type: "boxBlock", id: "review", styleId: "fancybox", blocks: [
+        problem("specified", true, 7), problem("example", false, 20),
+      ] },
+      problem("last"),
+    ] };
+    for (const profile of ["student", "teacher"] as const) {
+      expect([...getProblemNumberMap(getPrintableDocument(source, profile).content)])
+        .toEqual([["first", 1], ["specified", 7], ["last", 8]]);
+    }
+    const answerBook = getPrintableDocument(source, "answerBook", createTranslator("en", "print"));
+    expect(answerBook.content.slice(1).map((block) => block.type === "heading" ? block.children[0] : block.id))
+      .toEqual([
+        { type: "text", text: "Unnumbered problem" }, "warm_up_solution",
+        { type: "text", text: "Problem 1" }, "first_solution",
+        { type: "text", text: "Problem 7" }, "specified_solution",
+        { type: "text", text: "Unnumbered problem" }, "example_solution",
+        { type: "text", text: "Problem 8" }, "last_solution",
+      ]);
+    const ids = answerBook.content.map((block) => block.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(getPrintableDocument(source, "answerBook", createTranslator("ja", "print")).content[1])
+      .toMatchObject({ children: [{ type: "text", text: "番号なしの問題" }] });
   });
 
   it("never appends comments when a stored output profile includes comments", () => {

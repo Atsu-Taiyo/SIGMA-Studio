@@ -7,7 +7,7 @@ description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版
 
 このスキルは、手元のチェックアウトのアプリを使い捨てのデータで起動し、ボタンの名前や役割で操作し、画面・保存データ・PDF を証拠として残す。道具は `scripts/sigma-verify.mjs` (ファイルへの書き込みはすべて `scripts/own-files.mjs` を通す) で、中身は既存の e2e と同じ Playwright (`@playwright/test` の Electron / Chromium 起動) を使う。新しい依存は足していない。
 
-対象の画面ごとの手順は [機能マップ](features/README.md) にある。確かめる前に、該当する機能のファイルを読む。
+対象の画面ごとの手順は [機能マップ](features/README.md) にある。確かめる前に、該当する機能のファイルを読む。変更パスから手順・関連テストを探すときは [検査索引](feature-map/README.md) を使える。索引は計画用で、操作や合格の証拠にはならない。
 
 ## 前提
 

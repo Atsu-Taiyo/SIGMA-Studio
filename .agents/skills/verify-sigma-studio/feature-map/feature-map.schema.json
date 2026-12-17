@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "repository", "baselineJob", "escalatePrefixes", "features"],
+  "properties": {
+    "$schema": {"const": "./feature-map.schema.json"},
+    "schemaVersion": {"const": 1},
+    "repository": {"const": "Atsu-Taiyo/SIGMA-Studio"},
+    "baselineJob": {"const": "Required CI"},
+    "escalatePrefixes": {"$ref": "#/$defs/list"},
+    "features": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/feature"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"},
+    "list": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "stage", "owner", "priority", "entryPoints", "subFeatures", "targetOS",
+        "invariant", "oracle", "negativeControl", "sourcePrefixes", "alsoCheck", "knownGap", "relatedTests"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"$ref": "#/$defs/text"},
+        "stage": {"enum": ["guide", "probe", "proposal"]},
+        "owner": {"$ref": "#/$defs/text"},
+        "priority": {"enum": ["P0", "P1", "P2"]},
+        "entryPoints": {"$ref": "#/$defs/list"},
+        "subFeatures": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "targetOS": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["linux", "darwin", "win32"]}},
+        "invariant": {"$ref": "#/$defs/text"},
+        "oracle": {"$ref": "#/$defs/text"},
+        "negativeControl": {"$ref": "#/$defs/text"},
+        "sourcePrefixes": {"$ref": "#/$defs/list"},
+        "relatedTests": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+        "assertion": {
+          "type": "object", "additionalProperties": false, "required": ["file", "contains"],
+          "properties": {"file": {"$ref": "#/$defs/text"}, "contains": {"$ref": "#/$defs/text"}}
+        },
+        "deferred": {
+          "type": "object", "additionalProperties": false, "required": ["reason", "until"],
+          "properties": {"reason": {"$ref": "#/$defs/text"}, "until": {"type": "string", "format": "date"}}
+        },
+        "alsoCheck": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "knownGap": {"$ref": "#/$defs/text"},
+        "probe": {"enum": ["reference", "profiles"]}
+      },
+      "if": {"properties": {"stage": {"const": "probe"}}},
+      "then": {"required": ["probe"]},
+      "else": {"not": {"required": ["probe"]}},
+      "oneOf": [
+        {"required": ["assertion"], "not": {"required": ["deferred"]}, "properties": {"relatedTests": {"minItems": 1}}},
+        {"required": ["deferred"], "not": {"required": ["assertion"]}, "properties": {"relatedTests": {"maxItems": 0}}}
+      ]
+    }
+  }
+}

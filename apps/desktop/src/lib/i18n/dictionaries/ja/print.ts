@@ -84,5 +84,6 @@ formulas/ がある場合は、標準の組版に移せなかった式 (Web専�
     answerBookTitle: "{{title}} 解答冊子",
     answerHeading: "解答",
     problemHeading: "問題 {{number}}",
+    unnumberedProblemHeading: "番号なしの問題",
   },
 } as const;

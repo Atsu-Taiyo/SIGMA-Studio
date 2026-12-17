@@ -55,6 +55,39 @@ it("accepts the bundled skill's first problem on a new document", async () => {
   expect(await local("check", file)).toMatchObject({ output: { ok: true, data: { warnings: [] } } });
 });
 
+it("rejects competing short answers before creating or updating a problem, including dry runs", async () => {
+  const call = (edit: object, ...flags: string[]) => local("call", file, "edit_problem", "--input",
+    JSON.stringify({ expectedRevision: revision, edit }), ...flags);
+  const create = { action: "create", targetId: "END_OF_DOCUMENT", prompt: ["2 と 3 の和を英語で書け。"] };
+  const saved = await call({ ...create, answerText: "five" });
+  expect(saved).toMatchObject({ output: { ok: true } });
+  revision = (saved!.output as { data: { revision: number } }).data.revision;
+  const before = await readFile(file, "utf8");
+  const problem = JSON.parse(before).content[1];
+  expect(problem.answer).toEqual({ type: "text", expected: "five" });
+
+  for (const edit of [create, { action: "update", targetId: problem.id }]) {
+    for (const flags of [[], ["--dry-run"]]) {
+      const rejected = await call({ ...edit, answerText: "five", answerTex: "5" }, ...flags);
+      expect(rejected).toMatchObject({ exitCode: 1, output: { ok: false, error: {
+        code: "DOCUMENT_INVALID", message: expect.stringContaining("answer、answerText、answerTex は同時に指定せず、いずれか1つ"),
+        details: { file: { revision }, toolResult: { changedIds: [] } },
+      } } });
+      expect(await readFile(file, "utf8")).toBe(before);
+    }
+  }
+  // An explicitly empty string is still an instruction, not an omitted field.
+  expect(await call({ ...create, answerText: "", answerTex: "5" }))
+    .toMatchObject({ exitCode: 1, output: { error: { code: "DOCUMENT_INVALID" } } });
+  expect(await readFile(file, "utf8")).toBe(before);
+
+  expect(await call({ ...create, answerTex: "5" })).toMatchObject({ output: { ok: true } });
+  const after = JSON.parse(await readFile(file, "utf8"));
+  expect(after.content.filter((block: { type: string }) => block.type === "problem")).toEqual([
+    problem, expect.objectContaining({ answer: { type: "math", expected: "5" } }),
+  ]);
+}, 30000);
+
 it("warns without blocking on plain text equations, including styled runs and list items", async () => {
   const doc = JSON.parse(await readFile(file, "utf8"));
   const t = (text: string) => ({ type: "text", text });
@@ -158,16 +191,16 @@ it("reloads a two-column solution with a graph and variation table anchored to i
   }
 }, 30000);
 
-it("guides a local problem author away from nested boxes and places SVG in reserved space", async () => {
+it("guides a local problem author to solution boxes and places SVG in reserved space", async () => {
   const help = JSON.stringify((await local("tools", "edit_problem"))?.output);
   expect(help).not.toContain("Pass expectedRevision and your runId");
   expect(help).toContain("boxBlock");
   const targetId = "END_OF_DOCUMENT";
   const rejected = await local("call", file, "edit_problem", "--input", JSON.stringify({
-    expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
-      solution: [{ type: "boxBlock", styleId: "fancybox", blocks: ["解法"] }] },
+    expectedRevision: revision, edit: { action: "create", targetId,
+      prompt: [{ type: "boxBlock", styleId: "fancybox", blocks: ["問題"] }] },
   }));
-  expect(rejected).toMatchObject({ exitCode: 1, output: { error: { nextAction: expect.stringContaining("heading") } } });
+  expect(rejected).toMatchObject({ exitCode: 1, output: { error: { nextAction: expect.stringContaining("solution") } } });
   const created = await local("call", file, "edit_problem", "--input", JSON.stringify({
     expectedRevision: revision, edit: { action: "create", targetId, prompt: ["問題"],
       solution: [{ type: "heading", level: 2, text: "解法" }, { type: "paragraph", text: "図1", spaceAfterPx: 150 }] },

@@ -23,7 +23,7 @@ const listFiles = (page: Page) => page.evaluate(() => window.desktopAPI!.storage
 const loadDocument = (page: Page, fileId: string) => page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId);
 
 /**
- * 公式テンプレート: ギャラリーの「公式」タブに同梱の紙面 (青・赤チャート、Focus Gold、共通テスト、東大) が並び、
+ * 公式テンプレート: ギャラリーの「公式」タブに同梱の紙面 (参考書・入試・授業用) が並び、
  * 名前の変更・削除はできない。選ぶと用紙 (A5 など) ごと新しい教材ができ、再起動後も同じ。
  * 部品は公式素材として `/` から挿せる。
  */
@@ -58,8 +58,13 @@ test("official templates create materials with their page setup, and their parts
     const gallery = page.locator(".template-gallery-dialog");
     await gallery.getByRole("tab", { name: "公式" }).click();
     const cards = gallery.locator(".template-gallery-card");
-    await expect(cards).toHaveCount(5);
-    for (const name of ["青チャート型 例題ページ", "赤チャート型 例題ページ", "Focus Gold型 例題ページ", "共通テスト型 数学Ⅰ，数学A", "東大型 数学 問題冊子"]) {
+    const names = [
+      "青チャート型 例題ページ", "赤チャート型 例題ページ", "Focus Gold型 例題ページ",
+      "共通テスト型 数学Ⅰ，数学A", "東大型 数学 問題冊子",
+      "入試演習　整数の定石", "自習例題　誤答の点検", "発展演習　解法の比較",
+    ];
+    await expect(cards).toHaveCount(names.length);
+    for (const name of names) {
       await expect(cards.filter({ hasText: name })).toHaveCount(1);
     }
     // 同梱品なので、名前の変更・削除の操作は出ない。保存先にも選べない。

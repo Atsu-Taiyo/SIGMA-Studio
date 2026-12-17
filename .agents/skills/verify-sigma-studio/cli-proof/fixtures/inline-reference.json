@@ -1,0 +1,67 @@
+{
+  "version": "2.0",
+  "docId": "doc_verify_ref",
+  "metadata": {
+    "title": "教材参照の検証",
+    "styleUnits": {
+      "fontSize": "pt"
+    }
+  },
+  "content": [
+    {
+      "id": "p_verify",
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "先に"
+        },
+        {
+          "type": "text",
+          "text": "鉄則1",
+          "reference": {
+            "kind": "document",
+            "id": "catalog_99999999-9999-4999-8999-999999999999"
+          }
+        }
+      ]
+    }
+  ],
+  "outputProfiles": {
+    "student": {
+      "showSolutions": false,
+      "showHints": false,
+      "includeAnswers": false
+    },
+    "teacher": {
+      "showSolutions": true,
+      "showHints": true,
+      "includeAnswers": true
+    },
+    "answerBook": {
+      "showSolutions": true,
+      "onlySolutions": true,
+      "includeAnswers": true,
+      "showHints": false
+    }
+  },
+  "pageLayout": {
+    "preset": "B5",
+    "orientation": "portrait",
+    "pageSize": {
+      "widthMm": 182,
+      "heightMm": 257
+    },
+    "marginsMm": {
+      "top": 18,
+      "right": 17,
+      "bottom": 18,
+      "left": 17
+    },
+    "flow": {
+      "type": "columns",
+      "columnCount": 1,
+      "columnGapMm": 8
+    }
+  }
+}
