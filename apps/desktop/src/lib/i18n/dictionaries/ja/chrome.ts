@@ -580,6 +580,7 @@ export const chrome = {
       label: "3D教材",
       tooltip: "3D教材を挿入",
     },
+    apparatus: "実験装置",
     chemistry: {
       label: "構造式",
       title: "化学構造式を挿入",

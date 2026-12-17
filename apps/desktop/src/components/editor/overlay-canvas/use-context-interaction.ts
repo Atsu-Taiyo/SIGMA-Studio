@@ -6,6 +6,7 @@ import {
 import {
   OPEN_OVERLAY_GRAPH3D_SETTINGS_EVENT,
 } from "@/components/editor/Graph3DSettingsPanel";
+import { OPEN_APPARATUS_EVENT } from "../apparatus/editor";
 import type { OverlayFlipAxis } from "@/features/drawing";
 import {
   hitTestShape,
@@ -291,6 +292,10 @@ export function useOverlayContextInteraction({
       }));
     } else if (editTarget.type === "tableShape") {
       transitionMode({ type: "editTable", shapeId: editTarget.id });
+    } else if (editTarget.type === "apparatusShape") {
+      event.preventDefault();
+      event.stopPropagation();
+      window.dispatchEvent(new CustomEvent(OPEN_APPARATUS_EVENT, { detail: editTarget.id }));
     } else if (editTarget.type === "chartShape") {
       // A chart has no in-place editing mode — its settings live in the floating panel — so this
       // opens the panel instead of transitioning. `graph2d`/`graph3d` are handled at the capture

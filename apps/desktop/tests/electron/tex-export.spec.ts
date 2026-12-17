@@ -85,6 +85,8 @@ async function openMaterial(material: SigmaDocument, readyId: string, options: {
   await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
   const fileId = await page.evaluate(async doc => {
     localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
+    localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
+    localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
     await window.desktopAPI!.settings!.setUiLocale!("ja");
     const storage = window.desktopAPI!.storage;
     const { file } = await storage.createFileFromDocument({ document: doc });

@@ -135,6 +135,8 @@ import { WorkspaceTabStrip } from "@/components/editor/WorkspaceTabStrip";
 import { isOverlayDragHistoryGroup } from "./overlay-canvas/drag-history-group";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
+import { apparatusPayload } from "./apparatus/editor";
+import { useApparatusEditor } from "./apparatus/use-apparatus-editor";
 import { chemicalPayload } from "./chemistry/insertion";
 
 import { HeldBodySelectionOverlay } from "@/components/editor/editor-shell/HeldBodySelectionOverlay";
@@ -617,7 +619,7 @@ function canScrollWithin(
 }
 
 function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
-  const { assistance, chemicalInsertionEnabled = false } = useEditorHost();
+  const { assistance, apparatusInsertionEnabled = false, chemicalInsertionEnabled = false } = useEditorHost();
   const {
     EMPTY_AI_LOCKED_TARGETS,
     AiEditPanel,
@@ -3763,6 +3765,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return () => window.removeEventListener(BODY_SELECTION_SHAPES_REQUEST_EVENT, handleBodySelectionShapesRequest);
   }, [ownsWorkspaceInput, materialEditingOpenRef, requestOverlayAction]);
 
+  const apparatusEditor = useApparatusEditor({
+    enabled: apparatusInsertionEnabled && !activeFileShared && !documentSession,
+    writable: !documentWriteBlocked, fileId: activeFileId, document, ownsInput: ownsWorkspaceInput, commit: commitDocumentChange,
+    insert: spec => {
+      const rect = editorCanvasRef.current?.getBoundingClientRect();
+      requestOverlayAction({
+        type: "pasteShapes", payload: apparatusPayload(spec),
+        centerAt: isWhiteboardDocument ? getWhiteboardViewportCenter() ?? undefined : undefined,
+        unbounded: isWhiteboardDocument,
+        pointerClient: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined,
+      });
+    },
+  });
+
   const applyOverlayStyle = (style: OverlaySelectionStylePatch) => {
     if (!hasOverlaySelection) {
       return;
@@ -4996,6 +5012,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       hasDocumentSession: Boolean(documentSession),
       activeMenu, aiDocumentWriteInProgress: documentWriteBlocked, colorStylePanel, document, getActiveTextTarget,
       imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand,
+      openApparatus: apparatusEditor.open,
       openChemicalStructure: chemicalInsertionEnabled ? () => setChemicalFileId(activeFileId) : undefined,
       // `saveState` / `statusMessage` は渡さない。打鍵のたびに動く値なので、
       // 購読は葉 (`SaveStatusIndicators`) に閉じ込めてある。
@@ -5855,6 +5872,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <TexCommandReferenceDialog onClose={() => setTexCommandReferenceOpen(false)} />
       )}
       {tikzEditor.dialog}
+      {apparatusEditor.dialog}
       {chemicalFileId === activeFileId && chemicalInsertionEnabled && !documentWriteBlocked && (
         <Suspense fallback={null}>
           <ChemicalStructureDialog

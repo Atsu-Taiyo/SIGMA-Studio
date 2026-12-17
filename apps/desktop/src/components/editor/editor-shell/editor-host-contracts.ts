@@ -60,6 +60,7 @@ export interface EditorAssistanceServices {
 }
 
 export interface EditorHostServices {
+  apparatusInsertionEnabled?: boolean;
   chemicalInsertionEnabled?: boolean;
   assistance: EditorAssistanceServices;
 }

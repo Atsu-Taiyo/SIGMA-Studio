@@ -571,6 +571,7 @@ export const chrome = {
       label: "3D figure",
       tooltip: "Insert a 3D figure",
     },
+    apparatus: "Experiment apparatus",
     chemistry: {
       label: "Chemical structure",
       title: "Insert a chemical structure",

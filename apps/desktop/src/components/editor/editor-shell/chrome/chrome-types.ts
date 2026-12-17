@@ -107,6 +107,7 @@ export interface EditorChromeShared {
   versionHistoryPreviewActive: boolean;
   runEditCommand: (command: "bold" | "italic" | "underline" | "boxed" | "undo" | "redo") => void;
   runOverlayCommand: (command: OverlayCommand, graphPreset?: Graph2DPreset) => void;
+  openApparatus?: () => void;
   openChemicalStructure?: () => void;
   setStatusMessage: Dispatch<SetStateAction<string>>;
   toggleMenu: (menu: NonNullable<EditorMenu>) => void;

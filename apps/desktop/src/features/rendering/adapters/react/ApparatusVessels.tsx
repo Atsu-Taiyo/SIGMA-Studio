@@ -91,6 +91,7 @@ export function ApparatusVessel({ p, prefix }: Props) {
         y={h * .91 - 5 * Math.floor(i / 5)} width="4" height="3" fill="white" />)}
     </g>
     <path d={outline} />
+    {kind === "uTube" && p.divider && <path d={`M${m} ${h - .22 * w} V${h}`} strokeDasharray="3 2" />}
     {kind === "cell" && p.divider && <path d={`M${m} 0 V${h}`} strokeDasharray="3 2" />}
     {kind === "cylinder" && <path d={`M0 ${h - 4} l-7 4 H${w + 7} l-7 -4`} />}
     {kind === "sideFlask" && <path d={`M${m + (p.reverse ? -rim : rim) / 2} ${.18 * h} L${p.reverse ? 0 : w} ${.28 * h}`} strokeWidth="4" />}

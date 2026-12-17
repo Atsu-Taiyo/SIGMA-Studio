@@ -332,6 +332,8 @@ jobs:
     timeout-minutes: 25
     env:
       NODE_OPTIONS: --max-old-space-size=4096
+      # Only this journey build opts into creating apparatus figures.
+      NEXT_PUBLIC_SIGMA_APPARATUS_PREVIEW: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -373,6 +375,7 @@ jobs:
           --output=test-results/additional-journeys
           tests/electron/box-design.spec.ts
           tests/electron/chemical-insertion.spec.ts
+          tests/electron/apparatus.spec.ts
           tests/electron/tikz.spec.ts
           tests/electron/whiteboard-region.spec.ts
           tests/electron/workspace-search-links.spec.ts

@@ -1,6 +1,7 @@
 "use client";
 
 export { EmbeddedDocumentFonts, type ApplicationFontResolver } from "./EmbeddedDocumentFonts";
+export { apparatusRoute } from "../apparatus-geometry";
 export { ApparatusView } from "./ApparatusView";
 export { ChemicalStructureView } from "./ChemicalStructureView";
 

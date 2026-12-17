@@ -1,0 +1,139 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  font-size: 13px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 196px minmax(220px, 1fr) 264px;
+  gap: var(--space-lg);
+  height: min(60vh, 600px);
+  min-height: 300px;
+}
+
+.palette, .inspector {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  gap: var(--space-xs);
+  padding-right: var(--space-xs);
+}
+
+.inspector {
+  gap: var(--space-md);
+  color: var(--text-secondary);
+}
+.inspector > *, .palette > * {
+  flex-shrink: 0;
+}
+
+.palette .instrument {
+  justify-content: flex-start;
+  height: auto;
+  padding: var(--space-xs);
+  white-space: normal;
+  text-align: left;
+}
+
+.thumbnail {
+  background: var(--background);
+  border-radius: var(--radius-inner);
+  padding: var(--space-xs);
+}
+
+.stage {
+  position: relative;
+  min-height: 0;
+  border: 1px solid var(--border);
+  background: var(--background);
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  display: grid;
+  place-items: center;
+}
+
+.stage > p {
+  margin: var(--space-lg);
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.stage > svg {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.handles {
+  touch-action: none;
+}
+
+.handles rect {
+  fill: transparent;
+  cursor: move;
+}
+
+.handles polyline {
+  stroke: transparent;
+  stroke-width: 10;
+  fill: none;
+  cursor: pointer;
+}
+
+.handles [data-selected="true"] {
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+  stroke-width: 2;
+}
+
+.actions, .row {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.row {
+  justify-content: space-between;
+}
+
+.field {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.field input {
+  padding: var(--space-sm);
+  min-width: 0;
+  color: var(--text-primary);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-sm);
+}
+
+.pair:empty {
+  display: none;
+}
+
+@media (max-width: 790px) {
+  .columns {
+    grid-template-columns: minmax(200px, 1fr) 248px;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .palette {
+    flex-direction: row;
+    align-items: center;
+    grid-column: 1 / -1;
+    white-space: nowrap;
+  }
+}
