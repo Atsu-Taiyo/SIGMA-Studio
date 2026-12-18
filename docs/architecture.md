@@ -66,7 +66,7 @@ AI編集toolの拡張計画は `docs/ai-edit-tool-roadmap.md` に置きます。
 
 共有カタログの読み取りはElectron mainの`DesktopSharedCatalog`が所有する。表示中の初回差分取得は5秒後で、revisionが変わらなければ間隔を倍増して最大30秒にする。revision更新の観測と明示的な再取得では5秒に戻す。失敗時はequal-jitter付き指数バックオフを最大60秒まで使い、`Retry-After`があればその最小待機時間も守る。画面が非表示の間は次の取得を予約しない。能力情報・差分・ローカル走査は同時に読む。能力情報は30秒だけキャッシュし、明示的な更新と変更操作の後にだけ再取得する。共有者の取得は同期と並列に行い、キャッシュ済みの対象が同期中に失効した場合は同期後の状態で判定し直す。フォルダ・ワークスペースの共有は、親を先に確定できるようフォルダを順に、教材の本文アップロードは最大4件を並列に処理する。ローカルのカタログキャッシュは内容が変わったときだけ`fsync`付きで書く。
 
-共同編集の利用方法は [共同編集ガイド](collaboration-user-guide.md) を参照。
+共同編集の操作手順は Web の使い方ガイドの[「共同編集」](https://sigma.chocoschools.com/docs/sharing/)、ガイドにない細かな動作は [共同編集の細かな動作](collaboration-user-guide.md) を参照。
 
 本文のローカル選択は `DocumentSession.setSelection/getSelection` を通す。共有sessionは他端末の更新とundo/redoの直前にYjsの相対位置を作り、適用後の位置を投影へ渡す。Tiptap adapterは更新後の文書と選択を同じtransactionで反映し、遠隔更新をローカルの編集履歴へ追加しない。日本語変換中の遠隔更新は既存のcomposition待ちを通す。ブラウザは選択をすぐ動かすが、ProseMirrorは1フレーム後の`selectionchange`で知り、その間のdispatchは古い選択を画面へ書き戻す。sessionは更新の直前に`subscribeBeforeUpdate`で編集面へ知らせ、編集面は`readBrowserSelection` (`components/tiptap/document-projection.ts`) で選択を読んで渡す。利用者の操作によらないdispatch (他端末のカーソル・改ページなどの装飾の描き直し) も、直前に同じ関数を呼ぶ。
 

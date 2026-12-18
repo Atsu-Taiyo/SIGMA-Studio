@@ -8,6 +8,9 @@ import type { OverlayActionRequestInput, OverlaySelectionSummary } from "@/compo
 import type { OverlayShape } from "@/components/editor/overlay-canvas/types";
 
 import type { SelectionToolbarShapeBinding, SelectionToolbarTextBinding } from "./binding";
+import { SelectionToolbarProvider } from "./binding";
+import { OverlayShapeContextMenu } from "../../overlay-canvas/context-menu";
+import { buildShapeActionMenu } from "../../overlay-canvas/shape-action-menu";
 import { ShapeSelectionTools } from "./ShapeSelectionTools";
 
 /**
@@ -168,4 +171,24 @@ describe("the selection card's 「…」 button", () => {
     act(() => more().click());
     expect(closed.request).toHaveBeenCalledWith(expect.objectContaining({ type: "openShapeMenu" }));
   });
+});
+
+it.each(["pointer", "button"])("renders the shared format controls and full commands via %s", async targetKey => {
+  const { shape } = binding([rect], {});
+  const entries = buildShapeActionMenu({
+    shapes: [rect], locked: false, writable: true, policyLocked: false,
+    canSaveAsMaterial: true, canExportPdf: true, svgConvertible: false,
+  });
+  await act(async () => root.render(
+    <SelectionToolbarProvider value={{ shape, text }}>
+      <OverlayShapeContextMenu x={20} y={30} targetKey={targetKey} entries={entries}
+        onClose={vi.fn()} onSelect={vi.fn()} onChangeShapeType={vi.fn()} onImageOpacityChange={vi.fn()} />
+    </SelectionToolbarProvider>,
+  ));
+  const menu = document.querySelector(".overlay-shape-context-menu")!;
+  expect(menu.querySelector('[aria-label="枠線"]')).not.toBeNull();
+  expect(menu.querySelector('[aria-label="内部塗りつぶし"]')).not.toBeNull();
+  expect(menu.textContent).toContain("図形の種類を変更");
+  expect(menu.textContent).toContain("PDFを書き出し");
+  expect(menu.querySelector('[aria-label="その他"]')).toBeNull();
 });

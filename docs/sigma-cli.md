@@ -1,26 +1,21 @@
 # 手元の教材と共有教材を CLI（macOS / Linux）から操作する
 
+利用者向けの手順（`sigma.cjs` の入手、手元の教材の作成と検査、PDF の書き出し、共有教材の検索、コマンド一覧）は、Web の使い方ガイドの [「CLI の使い方とコマンド一覧」](https://sigma.chocoschools.com/docs/cli/) にあります。この文書はエージェントと開発者向けに、各コマンドの細かな使い方と、配布・互換の決まりをまとめます。
+
 ## 配布版を導入・更新する
 
-CLI を**実行する環境**（Mac、Linux、エージェントの VM など）で、[公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest) の **Assets** に `sigma.cjs` がある版を選びます。「Source code」は CLI の配布ファイルではありません。まず新しい作業フォルダに取得して、同じ Assets の SHA-256 と照合してください。一致しないときは実行・上書きしません。
+CLI を**実行する環境**（Mac、Linux、エージェントの VM など）で、ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/) の手順に沿って `sigma.cjs` を新しい作業フォルダに取得し、SHA-256 を照合します。ガイドには最新版の URL と SHA-256 が載っています。別の版を使うときは、[公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases) の **Assets** にある `sigma.cjs` と、同じ Assets の SHA-256 を使います（「Source code」は CLI の配布ファイルではありません）。一致しないときは実行・上書きしません。
 
-例: [v0.555.0 の Assets](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/expanded_assets/v0.555.0) の場合。別の版にするなら URL と SHA-256 の両方を変更します。
+照合が済んだら、エージェントが使う前に次を確かめます。
 
 ```sh
-set -e
-node --version  # v24.x を使う
-node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
-mkdir sigma-cli-v0.555.0
-cd sigma-cli-v0.555.0
-curl -fsSLo sigma.cjs https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/download/v0.555.0/sigma.cjs
-printf '%s  %s\n' '5b5060db9334546b1769997e5d203de3e45d9ea95e2f422ae3f8777d7e73ed29' sigma.cjs | shasum -a 256 -c -
 node sigma.cjs --version
 node sigma.cjs doctor --verify-chromium
 node sigma.cjs skill print
 node sigma.cjs skill list
 ```
 
-`shasum` がなければ同じ入力を `sha256sum -c -` に渡します。Chromium の起動確認で止まったときは[環境の準備](#環境の準備)を参照し、起動を確認してからスキルを読みます。版と設定を確認してから、この検証済みファイルを利用する場所に切り替えます（別 VM や別パスも `node /実際のパス/sigma.cjs --version` で確認）。配布済み CLI の同梱スキルと `help <command>` を、その版で実行できる機能の目安にします。このページには開発中の main の機能も含みます。
+Chromium の起動確認で止まったときは[環境の準備](#環境の準備)を参照し、起動を確認してからスキルを読みます。版と設定を確認してから、この検証済みファイルを利用する場所に切り替えます（別 VM や別パスも `node /実際のパス/sigma.cjs --version` で確認）。配布済み CLI の同梱スキルと `help <command>` を、その版で実行できる機能の目安にします。このページには開発中の main の機能も含みます。
 
 共有教材を使う場合は、まずトークン不要の `node sigma.cjs check-server` で接続先との互換を確認し、次に安全にトークンを設定して `node sigma.cjs status` でそのトークンの範囲を確認してください。互換と編集権限は別です。手元の `.sigma` だけならこの2コマンドとトークンは不要です。
 

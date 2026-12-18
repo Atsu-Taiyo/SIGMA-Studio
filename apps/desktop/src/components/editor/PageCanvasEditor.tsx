@@ -239,7 +239,8 @@ import {
 } from "./page-canvas/render-units";
 import { RunningRegionControls, RunningRegionPageView } from "./page-canvas/running-region-view";
 import { mergeSelectionExtensions } from "./page-canvas/selection-extension-merge";
-import { SelectionActionPopover } from "./page-canvas/SelectionActionPopover";
+import { OverlayMenuExtras } from "./overlay-canvas/menu-slots";
+import { SelectionActionPopover, SelectionMenuExtras } from "./page-canvas/SelectionActionPopover";
 import { SideNoteChip } from "./page-canvas/side-note-chip";
 import { SpaceAfterDragSession } from "./page-canvas/space-after-drag-session";
 import {
@@ -991,6 +992,11 @@ const {
   } = layoutViewState;
   // 図形の選択ポップオーバーの描いた幅 (中身で変わる)。紙面に浮かべる部品が避ける矩形に使う。
   const { overlaySelectionKey, selectionActionPopover, selectionControlsRect, onOverlayCardBoundsChange } = usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision: layoutViewState.revision, blockHandleSelected: selectedId !== null && blockSelection.ids.includes(selectedId) });
+  const showSelectionCard = !overlaySelection.shapeContextMenuOpen && !activeBodyContextMenu && !problemContextMenu;
+  const selectionMenuExtras = selectionActionPopover && (
+    <SelectionMenuExtras popover={selectionActionPopover} overlay={pageOverlayEditing}
+      onCommentAnchorRequest={onCommentAnchorRequest} renderSelectionActions={renderSelectionActions} />
+  );
   useLayoutEffect(() => {
     requestCaretKeeperReanchor();
   }, [layoutViewState]);
@@ -3157,6 +3163,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           >
             <div className="whiteboard-background" style={whiteboardBackgroundStyle ?? undefined} />
             <div className="whiteboard-canvas page-overlay-layer editing">
+              <OverlayMenuExtras.Provider value={selectionMenuExtras}>
               <OverlayCanvasEditor
                 key="overlay-canvas"
                 externalRevision={historyRevision}
@@ -3204,6 +3211,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 diffShapeClassNames={overlayShapeClassNames}
                 publishesSessionPresence={publishesSessionPresence}
               />
+              </OverlayMenuExtras.Provider>
               {!isPagedRender && <RemoteOverlayPresenceLayer shapes={overlayView.shapes} arrangement={arrangement} />}
               <OverlayPreview
                 arrangement={arrangement}
@@ -3261,7 +3269,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             </div>
           </div>
         </div>
-        {selectionActionPopover && (
+        {showSelectionCard && selectionActionPopover && (
           <SelectionActionPopover
             popover={selectionActionPopover}
             onCommentAnchorRequest={onCommentAnchorRequest}
@@ -3917,6 +3925,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           <div className={`page-overlay-layer ${pageOverlayEditing ? "editing" : ""}`}>
             {pageOverlayEditing ? (
               <>
+                <OverlayMenuExtras.Provider value={selectionMenuExtras}>
                 <OverlayCanvasEditor
                   key="overlay-canvas"
                   externalRevision={historyRevision}
@@ -3961,6 +3970,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   diffShapeClassNames={overlayShapeClassNames}
                   publishesSessionPresence={publishesSessionPresence}
                 />
+                </OverlayMenuExtras.Provider>
                 <OverlayPreview
                   arrangement={arrangement}
                   resolvedView={overlayView}
@@ -4018,7 +4028,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           )}
         </div>
       </div>
-      {selectionActionPopover && (
+      {showSelectionCard && selectionActionPopover && (
         <SelectionActionPopover
           popover={selectionActionPopover}
           onCommentAnchorRequest={onCommentAnchorRequest}
@@ -4033,6 +4043,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           point={{ x: problemContextMenu.left, y: problemContextMenu.top }}
           onClose={() => setProblemContextMenu(null)}
         >
+          {!pageOverlayEditing && selectionMenuExtras}
           {contextMenuProblemNode && (
             <ContextMenuItem
               icon={<Settings2 size={15} />}
@@ -4188,6 +4199,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           point={{ x: activeBodyContextMenu.left, y: activeBodyContextMenu.top }}
           onClose={() => setBodyContextMenu(null)}
         >
+          {!pageOverlayEditing && selectionMenuExtras}
           <BlockContextMenuItems
             targetBlockId={activeBodyContextMenu.blockId}
             selectionBlockIds={activeBodyContextMenu.selectionBlockIds}

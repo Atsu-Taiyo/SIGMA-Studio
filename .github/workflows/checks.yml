@@ -367,6 +367,7 @@ jobs:
           tests/electron/box-design.spec.ts
           tests/electron/chemical-insertion.spec.ts
           tests/electron/apparatus.spec.ts
+          tests/electron/menu-roles.spec.ts
           tests/electron/tikz.spec.ts
           tests/electron/whiteboard-region.spec.ts
           tests/electron/workspace-search-links.spec.ts
