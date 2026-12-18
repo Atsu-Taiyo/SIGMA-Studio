@@ -55,6 +55,10 @@ const OPTIONAL_COLLABORATION_PATHS = [
   // The built-in AI gateway is deployed to the same project. Only its guide may name the host;
   // the deployment entry lives outside this repository and the app never talks to the host directly.
   /^docs\/sigma-ai\.md$/u,
+  // The ChatGPT app's remote MCP signs in through the same provider's OAuth 2.1 server. Only the
+  // plugin's connection settings and its submission guide may name the host.
+  /^apps\/chatgpt-plugin\/mcp\.json$/u,
+  /^docs\/chatgpt-app-submission\.md$/u,
   /^CONTRIBUTING\.md$/u,
   /^supabase\/.*$/u,
   /^docs\/collaboration.*$/u,
