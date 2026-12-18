@@ -3,7 +3,7 @@
   "name": "sigma-studio",
   "version": "1.0.0",
   "description": "Find, read and create printable math teaching materials in your Sigma Studio account from ChatGPT.",
-  "author": { "name": "__OWNER_VERIFIED_DEVELOPER_NAME__", "url": "https://chocoschools.com/sigma-studio/" },
+  "author": { "name": "CHOCO", "url": "https://chocoschools.com/sigma-studio/" },
   "homepage": "https://chocoschools.com/sigma-studio/",
   "license": "Proprietary",
   "keywords": ["math", "worksheet", "teaching materials", "education", "TeX"],
@@ -13,7 +13,7 @@
         "displayName": "Sigma Studio",
         "shortDescription": "Math worksheets, print-ready",
         "longDescription": "Sigma Studio is an editor for printable math teaching materials: worksheets, problem sets with solutions, and handouts with formulas.\n\nWith this app, ChatGPT works with the materials saved to your Sigma Studio account:\n\n- Find your materials by title, text, formula or problem, and read them with every formula as TeX.\n- Summarize a material, or use it as the starting point for similar practice problems.\n- Turn what you write with ChatGPT into a new Sigma Studio material: headings, text, formulas and numbered problems with solutions and hints. Open it in Sigma Studio to lay out the pages and print a student copy, a teacher copy with solutions, or an answer book.\n- Add new text or problems to the end of a material you already have.\n\nThe app never deletes, moves or rewrites what is already in your materials. Before the first change by an AI, Sigma Studio keeps the earlier version, which you can restore from the version history.\n\nOnly materials saved to your Sigma Studio account (shared materials) are available. Materials kept only on your computer stay there. You choose what this connection may do when you connect: read only, or read and add.",
-        "developerName": "__OWNER_VERIFIED_DEVELOPER_NAME__",
+        "developerName": "CHOCO",
         "category": "Education & Research",
         "capabilities": [
           "List and search the materials in your Sigma Studio account",
@@ -28,9 +28,9 @@
           "Summarize my latest Sigma Studio material and suggest similar problems"
         ],
         "websiteURL": "https://chocoschools.com/sigma-studio/",
-        "supportURL": "__OWNER_SUPPORT_URL__",
+        "supportURL": "https://chocoschools.com/sigma-studio-support/",
         "privacyPolicyURL": "https://chocoschools.com/sigma-studio-privacy/",
-        "termsOfServiceURL": "__OWNER_TERMS_URL__",
+        "termsOfServiceURL": "https://chocoschools.com/sigma-studio-terms/",
         "logo": "./assets/logo.png",
         "composerIcon": "./assets/logo.png"
       },
@@ -83,11 +83,10 @@
             }
           ]
         },
-        "demo_recording_url": "__OWNER_DEMO_RECORDING_URL__",
         "commerce": false
       },
       "publication": {
-        "countries": ["JP"],
+        "countries": [],
         "release_notes": "First version. Find, search and read the materials in your Sigma Studio account, create a new material from text, formulas and problems, and add to the end of an existing one.",
         "translations": {
           "ja": {
