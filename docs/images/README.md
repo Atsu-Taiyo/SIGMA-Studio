@@ -13,3 +13,5 @@ chocoweb掲載素材を、プロジェクト紹介と支援元の紹介に再利
 
 `download-macos.svg` と `demo.svg` はREADME用に作成したリンクボタンです。
 Windows版のボタンは、Microsoftが配布するStoreバッジ（`get.microsoft.com`）を直接参照しています。
+
+`videos/` の GIF は、README の「動画で見る」に載せる操作の動画です。撮影用のアプリで `apps/desktop/tests/docs-shots/videos.ts` の手順どおりに撮り、`apps/desktop/scripts/encode-docs-videos.mjs` で GIF にしています。教材と参加者は撮影用のダミーです。撮り方は `apps/desktop/tests/docs-shots/README.md` にあります。
