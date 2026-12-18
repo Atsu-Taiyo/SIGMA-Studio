@@ -22,13 +22,14 @@ interface PrintPorts {
   getActiveFileId: () => string;
   hasDocumentOpenFailed: () => boolean;
   flushOverlayChanges: () => void;
+  inFlightSavePromiseRef: { readonly current: Promise<unknown> | null };
   saveCurrentDocumentRecord: () => Promise<{ ok: boolean; error?: string; skippedReason?: "document-open-failed" }>;
   setSaveState: (state: SaveState) => void;
   setStatusMessage: (message: string) => void;
 }
 export function useDocumentPrintController({
   figureWarning, isDesktopApp, isEmbedded, getDocument, getActiveFileId, hasDocumentOpenFailed,
-  flushOverlayChanges, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
+  flushOverlayChanges, inFlightSavePromiseRef, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -127,6 +128,11 @@ export function useDocumentPrintController({
         setStatusMessage(tEditor("status.pdfPreviewNotReady"));
         setPdfExportError(tEditor("status.pdfPreviewNotReady"));
         return;
+      }
+      // An autosave may still be publishing the revision needed by the export save.
+      while (inFlightSavePromiseRef.current) {
+        await inFlightSavePromiseRef.current;
+        if (!isCurrent()) return;
       }
       setSaveState("saving");
       setStatusMessage(tEditor(format === "tex" ? "status.texExporting" : "status.pdfExporting"));

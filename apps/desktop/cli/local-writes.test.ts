@@ -99,6 +99,9 @@ it("saves organize_blocks unwrap_box without changing ordered child ids, math, o
     ] }, { id: "explanation", type: "paragraph", children: [{ type: "text", text: "keep", marks: ["bold"] }] }],
   }] } });
   const before = added.content.find((block: { type: string }) => block.type === "boxBlock");
+  expect((await local("actions", file, before.id))?.output).toMatchObject({ ok: true, data: {
+    full: expect.arrayContaining([{ kind: "item", id: "unwrap", disabled: false }]), quick: [],
+  } });
   const result = await write("organize_blocks", { edit: { action: "unwrap_box", boxId: before.id } });
   expect(result.content).toEqual([added.content[0], { type: "paragraph", id: before.id, children: before.title }, ...before.blocks]);
   expect((await local("call", file, "organize_blocks", "--input", JSON.stringify({

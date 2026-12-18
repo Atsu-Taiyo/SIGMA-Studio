@@ -3,7 +3,7 @@
 OpenAI に申請する ZIP の中身、テストケース、掲載文、デモ動画の台本をまとめます。道具そのものは [chatgpt-app.md](chatgpt-app.md) にあります。
 
 **印の意味**
-- **[確認]**: 2026-12-17 に OpenAI の公式ページで読んだことです。対象は [Submit](https://developers.openai.com/plugins/deploy/submission)、[Submission errors](https://developers.openai.com/plugins/deploy/submission-errors)、[Plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines)、[App review](https://developers.openai.com/plugins/deploy/app-review) です。
+- **[確認]**: 2026-12-17 と 2026-12-18 に OpenAI の公式ページで読んだことです。対象は [Submit](https://developers.openai.com/plugins/deploy/submission)、[Submission errors](https://developers.openai.com/plugins/deploy/submission-errors)、[Plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines)、[App review](https://developers.openai.com/plugins/deploy/app-review)、[Build plugins](https://developers.openai.com/plugins/build/plugins) です。
 - **[推測]**: 私の判断です。
 
 ## 置き場所と作り方
@@ -12,28 +12,46 @@ OpenAI に申請する ZIP の中身、テストケース、掲載文、デモ�
   - `plugin.json`: manifest。掲載文、テストケース、公開の設定を含みます。
   - `mcp.json`: リモート MCP の接続先と OAuth。
   - `skills/sigma-materials/SKILL.md`: 同梱するスキル。
-- ロゴはアプリのアイコン（`apps/desktop/build/icon.png`、1024 px の正方形）を ZIP に入れます。
+- アイコンはアプリのアイコン（`apps/desktop/build/icon.png`、1024 px の正方形の PNG）1枚を `assets/logo.png` として ZIP に入れ、`logo` と `composerIcon` の両方から指します。
+  - 申請に要るのは `logo` だけで、`composerIcon` は Codex 用に要ります。`logoDark`・`composerIconDark` は任意です。**[確認]**
+  - Submit の例の「assets/ の4つのアイコン」は例の中身の説明で、4つは要件ではありません。**[確認]**
+  - 暗い背景でも枠が見えるアイコンなので、暗い色用は入れていません。**[推測]**
 - 作り方:
   - `pnpm chatgpt-plugin:build`: 下書きの ZIP を作ります。仮の値があっても作れます。出力先は `tmp/chatgpt-plugin/sigma-studio-<版>.zip` です。
-  - `pnpm chatgpt-plugin:build --release`: 申請用です。仮の値が残っていると、作らずに一覧を出します。
+  - `pnpm chatgpt-plugin:build --release`: 申請用です。仮の値（`__OWNER_…__`、example.com）が残っていると、作らずに一覧を出します。
 - どちらも先に `validatePlugin`（`apps/desktop/scripts/build-chatgpt-plugin.mjs`）で OpenAI の制限を確かめます。
-  - 字数、禁止語、テストケースの数と項目、URL、スキルの見出し、ロゴの寸法。
+  - 字数、禁止語、テストケースの数と項目、URL、スキルの見出し、アイコンの置き場所と寸法、`author.name`。
   - テストケースとスキルに書いた道具名が、サーバーの公開する道具と一致すること。
   - テストは `apps/desktop/scripts/build-chatgpt-plugin.test.ts` です。
 
-### 申請前に埋める仮の値
+### 申請に使う値
 
-| 項目 | 今の値 | 決める人・決まる時期 |
+仮の値はすべて埋めました（2026-12-18）。
+
+| 項目 | 値 | 根拠 |
 |---|---|---|
-| `author.name`、`developerName` | `__OWNER_VERIFIED_DEVELOPER_NAME__` | オーナー（OpenAI で本人確認した名義。個人か法人か） |
-| `supportURL` | `__OWNER_SUPPORT_URL__` | 法務ページの PR（choco-web）の公開後 |
-| `termsOfServiceURL` | `__OWNER_TERMS_URL__` | 同上 |
-| `demo_recording_url` | `__OWNER_DEMO_RECORDING_URL__` | 下の台本で撮った動画の公開 URL |
-| `mcp.json` の `url` と OAuth の各 URL | `https://sigma-studio-mcp.example.com/…` | Internal のリモート MCP Worker（PR 3）と OAuth（PR 2）を本番に置いた後 |
-| `publication.countries` | `["JP"]` | オーナー（英語の画面もあるので、ほかの国を足すか） |
+| `author.name`、`developerName` | `CHOCO` | 利用規約・プライバシーポリシーの冒頭が日本語版・英語版とも「CHOCO（以下「運営者」）」。オーナーの決定も CHOCO 名義 |
+| `websiteURL` | `https://chocoschools.com/sigma-studio/` | Sigma Studio の紹介ページ。`https://sigma.chocoschools.com/` は受験数学の問題集（SIGMA）のページで、Sigma Studio の紹介ではない |
+| `supportURL` | `https://chocoschools.com/sigma-studio-support/` | 公開中（200） |
+| `termsOfServiceURL` | `https://chocoschools.com/sigma-studio-terms/` | 公開中（200） |
+| `privacyPolicyURL` | `https://chocoschools.com/sigma-studio-privacy/` | 公開中（200）。利用規約とサポートのページが指す先。ChatGPT 連携の記述あり（最終改定 2026-12-17） |
+| `publication.countries` | `[]` | オーナーの決定（すべての国）。Submit に「[] removes country restrictions」**[確認]** |
+| `demo_recording_url` | ZIP に入れない | 下の「デモ動画の URL」 |
+| `mcp.json` の `url` | `https://mcp.sigma.chocoschools.com/mcp` | 本番。認証なしの呼び出しに 401 と `WWW-Authenticate`（resource_metadata）を返す |
+| `authorizationUrl` | `https://rhosppiepmvrpgonbzml.supabase.co/auth/v1/oauth/authorize` | `https://mcp.sigma.chocoschools.com/.well-known/oauth-authorization-server` の `authorization_endpoint` |
+| `tokenUrl` | `https://rhosppiepmvrpgonbzml.supabase.co/auth/v1/oauth/token` | 同じメタデータの `token_endpoint` |
+| `registrationUrl` | `https://rhosppiepmvrpgonbzml.supabase.co/auth/v1/oauth/clients/register` | 同じメタデータの `registration_endpoint` |
+| `client.mode` | `dcr` | Supabase Auth の OAuth 2.1 サーバーが DCR に対応している（上の `registration_endpoint`） |
 
-- プライバシーポリシーの URL は今の `https://chocoschools.com/sigma-studio-privacy/` です。ただし文面は、共有教材と ChatGPT 連携に合わせて改める必要があります（計画の PR 1）。
-- OAuth の方式は、計画の推奨 A（Internal 側の OAuth 2.1 サーバー。DCR に対応）に合わせて `dcr` にしてあります。CIMD にするなら `client.mode` を `cimd` にし、`registrationUrl` を消します。
+- ZIP にはクライアントの秘密も審査用アカウントのパスワードも入れません。審査用アカウントは Review details に入力します。**[確認]**
+- 運営者の表記について: サポートのページは運営者を「木村 淳（屋号：CHOCO）」と書いています（英語版は「Atsushi Kimura, trading as CHOCO」）。OpenAI は公開名を本人確認の名義から取り、確認していない名義での公開は審査で落とします。CHOCO 名義で出すには、法人（business）の確認が CHOCO の名前で通る必要があります。個人の確認になるなら、表示名は個人名になります。**[確認]**
+
+### デモ動画の URL
+
+- `review.demo_recording_url` は「ZIP では任意、MCP の審査には必須」です。**[確認]**
+- ZIP に書いた値は「ZIP が管理する」扱いになり、ダッシュボードでは直せません。ZIP から外すと、Review details で入れた値が使われます。**[確認]**（Build plugins の「Remove a scalar declaration from the package if you want to use an edited dashboard value.」）
+- そこで manifest から外し、`--release` でも求めないようにしました。動画を撮ったら、ZIP を作り直さずに Review details に URL を入れます。`--release` は終わりにそのことを表示します。
+- ZIP で渡したくなったら、`plugin.json` の `review` に `demo_recording_url` を足せば `validatePlugin` が https の URL かを確かめます。
 
 ## 未確定だった点の答え（OpenAI の今のページ）
 
@@ -133,10 +151,20 @@ OpenAI に申請する ZIP の中身、テストケース、掲載文、デモ�
 | 2:20–2:45 | ChatGPT → Sigma Studio | 正5 を入力し、Sigma Studio で末尾に2問が増え、既存の問題が変わっていないことを見せる。「過去の版」に AI の変更の前の版があることを見せる |
 | 2:45–3:00 | ChatGPT | 負1 を入力し、削除はできないと答える様子を見せる。「This app never deletes, moves or rewrites your materials.」 |
 
+## オーナーの手順
+
+1. 本人確認: [組織の設定](https://platform.openai.com/settings/organization/general)で、CHOCO の名義で確認を済ませる（上の「運営者の表記について」）。
+2. 試す: [chatgpt.com/plugins](https://chatgpt.com/plugins) で `https://mcp.sigma.chocoschools.com/mcp` をつなぎ、審査用テストアカウントで正例5件と負例3件を流す。
+3. 動画: 下の台本で撮り、審査する人が見られる URL に置く。
+4. 申請: `pnpm chatgpt-plugin:build --release` で作った ZIP を [platform.openai.com/plugins](https://platform.openai.com/plugins) の「Upload new or existing plugin」から上げる。Metadata & Skills の指摘を直す（スキルの検査は最大2時間）。Review details に審査用アカウントと動画の URL を入れて「Save details」を押す。
+5. ドメイン確認: MCPs で「Connect」を押し、示されたトークンを `https://mcp.sigma.chocoschools.com/.well-known/openai-apps-challenge` からテキストで返す（Internal のリモート MCP Worker 側の作業）。つないだ後の道具の検査で出た指摘を直す。
+6. 審査: 「Submit for review」で出す。結果はメールで届く。
+7. 公開: 承認された版を開いて「Publish」を押す。押すまで一覧には出ない。
+
 ## 残っていること
 
-- 仮の値を埋めることと、本番の MCP の URL。
-- テストアカウントとサンプル教材の作成と、正例の実地確認。
-- 動画の撮影と公開。
-- `--release` で ZIP を作り、platform.openai.com/plugins から申請すること（オーナーの操作）。
-- 申請フォームの実物で、スキルと理由説明の扱いを確かめること（上の2つの答えは、ページ同士の食い違いを踏まえた判断です）。
+- 審査用テストアカウントとサンプル教材を作り、正例を本番で流して確かめること。
+- 動画を撮って置き、Review details に URL を入れること。
+- `/.well-known/openai-apps-challenge` を本番の MCP で返すこと（ドメイン確認のトークンは申請画面で出る）。
+- OpenAI の本人確認を CHOCO 名義で通すこと。
+- 申請フォームの実物で、スキルと annotations の理由説明の扱いを確かめること（上の答えは、ページ同士の食い違いを踏まえた判断です）。

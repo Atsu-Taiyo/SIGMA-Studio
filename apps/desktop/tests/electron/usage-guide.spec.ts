@@ -61,9 +61,9 @@ test("usage guide opens the manual through Electron and remembers opt-out after 
     await link.click();
     await expect(guide).toBeHidden();
     const confirmation = page.getByRole("dialog", { name: "リンク先を確認" });
-    await expect(confirmation).toContainText("https://chocoschools.com/sigma-studio/manual/");
+    await expect(confirmation).toContainText("https://sigma.chocoschools.com/docs/");
     await confirmation.getByRole("button", { name: "確認して外部アプリで開く" }).click();
-    await expect.poll(() => app!.evaluate(() => process.env.SIGMA_TEST_EXTERNAL_URL)).toBe("https://chocoschools.com/sigma-studio/manual/");
+    await expect.poll(() => app!.evaluate(() => process.env.SIGMA_TEST_EXTERNAL_URL)).toBe("https://sigma.chocoschools.com/docs/");
     expect(await page.evaluate((key) => localStorage.getItem(key), dismissedKey)).toBeNull();
     await page.reload();
     await expect(page.locator(".page-flow .ProseMirror").first()).toBeVisible();

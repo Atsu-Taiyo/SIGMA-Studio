@@ -1,5 +1,8 @@
 "use client";
 
+import { OverlayFormatControls } from "../../overlay-canvas/menu-slots";
+import { ShapeSelectionTools } from "./ShapeSelectionTools";
+
 import { createContext, useContext, type ReactNode } from "react";
 
 import type { FontFamilyMenuModel } from "@/components/editor/editor-shell/FontFamilyMenuContent";
@@ -87,7 +90,17 @@ export function SelectionToolbarProvider({
   value: SelectionToolbarBinding;
   children: ReactNode;
 }) {
-  return <SelectionToolbarContext.Provider value={value}>{children}</SelectionToolbarContext.Provider>;
+  return (
+    <SelectionToolbarContext.Provider value={value}>
+      <OverlayFormatControls.Provider value={entry => (
+        <ShapeSelectionTools format={entry.controls}
+          shape={{ ...value.shape, enabled: value.shape.enabled && !entry.disabled }}
+          text={{ ...value.text, enabled: value.text.enabled && !entry.disabled }} />
+      )}>
+        {children}
+      </OverlayFormatControls.Provider>
+    </SelectionToolbarContext.Provider>
+  );
 }
 
 export function useSelectionToolbarBinding(): SelectionToolbarBinding | null {

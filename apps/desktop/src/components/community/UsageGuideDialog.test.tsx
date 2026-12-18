@@ -100,7 +100,7 @@ it("persists opt-out across new sessions and leaves the star invitation availabl
   await mount();
   await advance(30_000);
   const link = dialog()!.querySelector("a")!;
-  expect(link.href).toBe("https://chocoschools.com/sigma-studio/manual/");
+  expect(link.href).toBe("https://sigma.chocoschools.com/docs/");
   expect(link.rel).toBe("noopener noreferrer");
   expect(link.dataset.tone).toBe("primary");
   await act(async () => { Array.from(dialog()!.querySelectorAll("button")).find(b => b.textContent === "もう表示しない")!.click(); });

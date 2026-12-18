@@ -1,3 +1,4 @@
+import { canShapeStyleStroke, canShapeStyleFill, canShapeStyleLine, canShapeStyleLineEndpoints } from "./style-patch";
 import type {
   OverlayActionRequestInput,
   OverlayAlignAction,
@@ -51,7 +52,10 @@ export interface ShapeMenuItem {
   disabled: boolean;
 }
 
+export type FormatControl = "text" | "stroke" | "fill" | "lineStyle" | "lineEndpoints" | "opacity";
+
 export type ShapeMenuEntry =
+  | { kind: "format"; controls: FormatControl[]; disabled: boolean }
   | ShapeMenuItem
   | { kind: "separator" }
   /** 重なり順・回転反転は、それぞれ 1 つの項目から開く下位メニューにまとめる。 */
@@ -96,6 +100,16 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
   const item = (id: ShapeMenuItemId, disabled = !canEdit): ShapeMenuItem => ({ kind: "item", id, disabled });
 
   const sections: ShapeMenuEntry[][] = [];
+
+  const controls: FormatControl[] = [];
+  if (only?.type === "text") controls.push("text");
+  if (shapes.some(canShapeStyleStroke)) controls.push("stroke");
+  if (shapes.some(canShapeStyleFill)) controls.push("fill");
+  if (shapes.some(canShapeStyleLine)) controls.push("lineStyle");
+  if (shapes.some(canShapeStyleLineEndpoints)) controls.push("lineEndpoints");
+  if (only?.type !== "image" && ((!controls.includes("fill") && !controls.includes("stroke")) ||
+      shapes.some(shape => (shape.opacity ?? 1) !== 1))) controls.push("opacity");
+  if (controls.length) sections.push([{ kind: "format", controls, disabled: !canEdit }]);
 
   if (only?.type === "tableShape") {
     sections.push([item("chartFromTable")]);
@@ -215,4 +229,20 @@ export function listShapeMenuItems(entries: readonly ShapeMenuEntry[]): ShapeMen
     if (entry.kind === "submenu" || entry.kind === "grid") return entry.items;
     return [];
   });
+}
+
+/** 選択カードは、詳細に存在する項目からだけ選ぶ。 */
+export function quickShapeActions(entries: readonly ShapeMenuEntry[]) {
+  const ids = new Set(listShapeMenuItems(entries).map(item => item.id));
+  if (ids.has("unlock")) return ["unlock"] as const;
+  const quick: (ShapeMenuItemId | FormatControl)[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "format") quick.push(...entry.controls.filter(id => id !== "lineEndpoints"));
+    if (entry.kind === "opacity") quick.push("opacity");
+    if (entry.kind === "item" && [
+      "imageCrop", "imageReplace", "graphSettings", "graphCrop", "graph3dSettings",
+      "chartSettings", "chartFromTable", "group", "ungroup",
+    ].includes(entry.id)) quick.push(entry.id);
+  }
+  return quick;
 }

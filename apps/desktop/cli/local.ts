@@ -37,7 +37,7 @@ import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
+  usage: "local actions <file.sigma> <id> [id ...] | local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
   summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。紙面の preview は切れ（clip）があれば指定の出力を残して終了コード 1 を返します。その他の検査には check --paper を使います。check の issues はエラーです。warnings（通常の文字で書かれた式の候補）や check --paper の missingGlyphs（□のまま残った文字）だけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template classroom-thirds（縦・上中下）|classroom-columns（横・左右3段）] または --input-file <source.json>",
   examples: [
@@ -52,6 +52,7 @@ export const localHelp = {
     "node sigma.cjs local lint a.sigma",
     "node sigma.cjs local lint lessons --recursive --input-file rules.json",
     "node sigma.cjs local read a.sigma --full",
+    "node sigma.cjs local actions a.sigma shape1 shape2",
     "node sigma.cjs local tools insert_content",
     "node sigma.cjs local tools insert_chemical_structure",
     "node sigma.cjs local call a.sigma search_chemical_structures --input '{\"query\":\"石炭酸\"}'",
@@ -395,7 +396,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   const mathLabels = verb === "math-labels";
   const planOnly = (typography || mathLabels) && options["dry-run"];
   if ((options.recursive && verb !== "lint") || options.scope !== undefined ||
-      rest.length || options["draft-out"] !== undefined || (!["call", "histogram"].includes(verb) && !typography && !mathLabels && options["dry-run"]) ||
+      (verb !== "actions" && rest.length) || options["draft-out"] !== undefined || (!["call", "histogram"].includes(verb) && !typography && !mathLabels && options["dry-run"]) ||
       options.from !== undefined || options.parent !== undefined || options["operation-id"] !== undefined ||
       (verb !== "preview" && (options.pdf !== undefined || options["png-dir"] !== undefined)) ||
       (!["fit", "image", "typography", "histogram", "math-labels"].includes(verb) && options.revision !== undefined) ||
@@ -407,8 +408,8 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       (!["call", "create", "image", "typography", "histogram", "math-labels"].includes(verb) && options.input !== undefined) ||
       (!["call", "create", "image", "lint", "histogram", "math-labels"].includes(verb) && options["input-file"] !== undefined)) return invalid();
   if (verb === "tools" && !detail) return withLocalServer(runClient, options, verb, name ? [name] : []);
-  if (!name || !/\.sigma$/i.test(name) || !["read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint", "typography", "histogram", "math-labels"].includes(verb)
-      || Boolean(detail) !== ["call", "pdf", "image", "typography"].includes(verb)) return invalid();
+  if (!name || !/\.sigma$/i.test(name) || !["actions", "read", "call", "create", "pdf", "preview", "check", "fit", "image", "lint", "typography", "histogram", "math-labels"].includes(verb)
+      || Boolean(detail) !== ["actions", "call", "pdf", "image", "typography"].includes(verb)) return invalid();
   const file = path.resolve(name);
   const create = verb === "create";
   let bytes: Buffer | undefined;
@@ -450,6 +451,12 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     if (error instanceof SyntaxError) return issueResult([{ code: "INVALID_JSON", message: error.message }]);
     if (error instanceof AgentCliError) throw error;
     throw new AgentCliError("INVALID_INPUT", "教材を読み込めませんでした。", "ファイル名と読み取り権限を確認してください。");
+  }
+  if (verb === "actions") {
+    const { selectionActions } = await import("./selection-actions");
+    const data = selectionActions(document, [detail, ...rest]);
+    if (!data) throw new AgentCliError("INVALID_INPUT", "本文の段落・数式・図形・box の ID を指定してください。", help);
+    return { output: { ok: true, data } };
   }
   // Writing back what this CLI could not read would strip the file, and `create --from` could not tell afterwards.
   // The app opens and saves such a material all the same, so the user may choose that here too, knowing what goes.

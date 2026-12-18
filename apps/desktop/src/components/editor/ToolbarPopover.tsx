@@ -117,7 +117,9 @@ export function ToolbarPopover({
         const maxLeft = window.innerWidth - margin - popoverWidth;
         left = Math.max(margin, Math.min(left, Math.max(margin, maxLeft)));
       }
-      setStyle({ position: "fixed", top, left, zIndex });
+      // A portalled palette must stay above its menu even when it flips over the menu items.
+      const layer = anchor.closest("[data-radix-menu-content]") ? "var(--z-tooltip)" : zIndex;
+      setStyle({ position: "fixed", top, left, zIndex: layer });
     };
 
     update();

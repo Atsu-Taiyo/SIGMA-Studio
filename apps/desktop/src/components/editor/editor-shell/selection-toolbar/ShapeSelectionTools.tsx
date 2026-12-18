@@ -3,17 +3,13 @@
 import {
   ChartColumnBig,
   Crop,
-  Crosshair,
   Droplets,
-  FileDown,
   Group,
   LockOpen,
-  Maximize2,
   MoreHorizontal,
   PaintBucket,
   PenLine,
   RefreshCw,
-  RotateCcw,
   Settings2,
   Ungroup,
 } from "lucide-react";
@@ -21,8 +17,8 @@ import { useRef } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { LineEndpointMenuButton } from "@/components/editor/editor-shell/formatting-icons";
-import { ShapeTypeMenuButton } from "@/components/editor/editor-shell/shape-type-menu";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
+import type { FormatControl } from "../../overlay-canvas/shape-action-menu";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { useT } from "@/lib/i18n/react";
 
@@ -50,7 +46,6 @@ import {
 import { TextSelectionTools } from "./TextSelectionTools";
 
 type ShapeMenuId =
-  | "shapeType"
   | "stroke"
   | "fill"
   | "lineWidth"
@@ -62,25 +57,12 @@ type ShapeMenuId =
 /** 図形のメニューの最小幅 (`.overlay-shape-context-menu`)。「…」の右端にメニューの右端をそろえる。 */
 const SHAPE_MENU_WIDTH = 224;
 
-/**
- * 図形・画像・グラフ・表を選んだときの操作バー。何を選んだかで並びが変わる:
- *
- * 並びは上部ツールバーと同じ: 枠線色 → 塗りつぶし → 線種・線幅・両端 → 図形の種類を変更。
- *
- * - 四角・円など: 枠線 / 塗りつぶし / 線種・線幅 / 図形の種類
- * - 直線・矢印・弧: 枠線 / 線種・線幅 / 左端・右端 (矢印の向きや丸など) / 図形の種類
- * - 画像: トリミング / 差し替え / 元のサイズ / トリミング解除
- * - グラフ・表: 設定 / トリミング / 原点 / 領域の塗り / グラフ化
- * - 文字図形: 本文と同じ文字書式
- * - 塗り・枠線の不透明度は、それぞれの色パレットの中で決める (専用のボタンは出さない)
- *   色を選べない図形 (画像・グラフなど) だけ、図形まるごとの透明度ボタンが出る
- * - 右上の「…」: 右クリックと同じ図形のメニューを開く (`OverlayShapeContextMenu`)。メニューの項目はカードに
- *   持たず、図形の編集面が `shape-action-menu.ts` の一覧から作る。ここに項目を足さない。
- */
 export function ShapeSelectionTools({
   shape,
   text,
+  format,
 }: {
+  format?: readonly FormatControl[];
   shape: SelectionToolbarShapeBinding;
   text: SelectionToolbarTextBinding;
 }) {
@@ -109,8 +91,8 @@ export function ShapeSelectionTools({
   const strokeOpacity = readSharedStrokeOpacity(selection.selectedShapes);
 
   // 図中の文字を編集している最中は、本文と同じ文字書式を出す。
-  if (selection.textEditing) {
-    return <TextSelectionTools text={text} scope="shape" />;
+  if (!format && selection.textEditing) {
+    return <TextSelectionTools text={text} scope="shape" compact={!format} />;
   }
 
   // 右クリックと同じメニューを「…」の下に開く。閲覧だけのときも開き、書き換える項目はメニューが灰色にする。
@@ -145,7 +127,7 @@ export function ShapeSelectionTools({
     </div>
   );
 
-  if (selection.locked) {
+  if (!format && plan.quick.has("unlock")) {
     return (
       <>
         {moreButton}
@@ -156,22 +138,23 @@ export function ShapeSelectionTools({
     );
   }
 
-  const hasStyleControls = plan.shapeType || plan.fill || plan.stroke || plan.lineStyle || plan.lineEndpoints;
+  const show = (id: FormatControl) =>
+    format ? format.includes(id) : plan.quick.has(id);
 
   return (
     <>
       {/* 「…」はカードの右上に置く (CSS で右に寄せ、残りの操作はその左から自然に折り返す)。右上に置くため、
           DOM では先頭に置く。 */}
-      {moreButton}
+      {!format && moreButton}
 
-      {plan.text && (
+      {show("text") && (
         <>
-          <TextSelectionTools text={text} scope="shape" />
+          <TextSelectionTools text={text} scope="shape" compact={!format} />
           <ToolDivider />
         </>
       )}
 
-      {plan.stroke && (
+      {show("stroke") && (
         <ToolColorMenu
           id="stroke"
           openId={openId}
@@ -207,7 +190,7 @@ export function ShapeSelectionTools({
         />
       )}
 
-      {plan.fill && (
+      {show("fill") && (
         <ToolColorMenu
           id="fill"
           openId={openId}
@@ -243,7 +226,7 @@ export function ShapeSelectionTools({
         />
       )}
 
-      {plan.lineStyle && (
+      {show("lineStyle") && (
         <>
           <OverlayLineDashMenuButton
             buttonRef={lineDashRef}
@@ -270,7 +253,7 @@ export function ShapeSelectionTools({
         </>
       )}
 
-      {plan.lineEndpoints && (
+      {show("lineEndpoints") && (
         <>
           <LineEndpointMenuButton
             endpoint="start"
@@ -297,61 +280,29 @@ export function ShapeSelectionTools({
         </>
       )}
 
-      {plan.shapeType && (
-        <ShapeTypeMenuButton
-          className="selection-toolbar-button"
-          iconSize={TOOLBAR_ICON_SIZE}
-          placement="top"
-          disabled={!canEdit}
-          open={openId === "shapeType"}
-          onToggle={() => menus.toggle("shapeType")}
-          onSelect={(command) => run({ type: "changeShapeType", command })}
-        />
-      )}
-
-      {hasStyleControls && <ToolDivider />}
-
-      {plan.image && (
-        <>
+      {!format && plan.quick.has("imageCrop") && (
           <ToolLabelButton label={tEditor("selectionToolbar.crop")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "imageCrop" })}>
             <Crop size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </ToolLabelButton>
+      )}
+      {!format && plan.quick.has("imageReplace") && (
           <ToolLabelButton label={tEditor("selectionToolbar.replaceImage")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "imageReplace" })}>
             <RefreshCw size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </ToolLabelButton>
-          <ToolIconButton label={tShape("menu.imageNaturalSize")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "imageNaturalSize" })}>
-            <Maximize2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-          </ToolIconButton>
-          {plan.image.hasCrop && (
-            <ToolIconButton label={tShape("menu.imageResetCrop")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "imageResetCrop" })}>
-              <RotateCcw size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-            </ToolIconButton>
-          )}
-          <ToolDivider />
-        </>
       )}
 
-      {plan.graph && (
-        <>
-          <ToolLabelButton label={tShape("menu.graphSettings").replace(/…$/, "")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graphSettings" })}>
-            <Settings2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-          </ToolLabelButton>
+      {!format && plan.quick.has("graphSettings") && (
+        <ToolLabelButton label={tShape("menu.graphSettings").replace(/…$/, "")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graphSettings" })}>
+          <Settings2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+        </ToolLabelButton>
+      )}
+      {!format && plan.quick.has("graphCrop") && (
           <ToolIconButton label={tShape("graph.trim")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graphCrop" })}>
             <Crop size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </ToolIconButton>
-          <ToolIconButton label={tShape("graph.pickOrigin")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graphOriginPick" })}>
-            <Crosshair size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-          </ToolIconButton>
-          {plan.graph.canFillArea && (
-            <ToolIconButton label={tShape("graph.fillArea")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graphFillPick" })}>
-              <PaintBucket size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-            </ToolIconButton>
-          )}
-          <ToolDivider />
-        </>
       )}
 
-      {plan.graph3d && (
+      {!format && plan.quick.has("graph3dSettings") && (
         <>
           <ToolLabelButton label={tShape("graph3d.menuSettings")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graph3dSettings" })}>
             <Settings2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
@@ -360,7 +311,7 @@ export function ShapeSelectionTools({
         </>
       )}
 
-      {plan.chart && (
+      {!format && plan.quick.has("chartSettings") && (
         <>
           <ToolLabelButton label={tShape("chartPanel.title")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "chartSettings" })}>
             <Settings2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
@@ -369,7 +320,7 @@ export function ShapeSelectionTools({
         </>
       )}
 
-      {plan.table && (
+      {!format && plan.quick.has("chartFromTable") && (
         <>
           <ToolLabelButton label={tShape("table.createChart")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "chartFromTable" })}>
             <ChartColumnBig size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
@@ -378,26 +329,20 @@ export function ShapeSelectionTools({
         </>
       )}
 
-      {plan.group && (
+      {!format && plan.quick.has("group") && (
         <ToolIconButton label={tShape("menu.group")} disabled={!canEdit} onClick={() => run({ type: "group" })}>
           <Group size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
         </ToolIconButton>
       )}
-      {plan.ungroup && (
+      {!format && plan.quick.has("ungroup") && (
         <ToolIconButton label={tShape("menu.ungroup")} disabled={!canEdit} onClick={() => run({ type: "ungroup" })}>
           <Ungroup size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
         </ToolIconButton>
       )}
 
-      {plan.exportPdf && shape.exportPdf && (
-        <ToolLabelButton label={tShape("menu.exportPdf")} onClick={shape.exportPdf}>
-          <FileDown size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-        </ToolLabelButton>
-      )}
-
-      {/* 図形まるごとの透明度。色パレットに不透明度がある図形には出さない (plan.opacity)。
+      {/* 図形まるごとの透明度。色パレットに不透明度がある図形には出さない (show("opacity"))。
           開いている間は、つまみを 1 まで動かしても (= 出す理由が消えても) 閉じない。 */}
-      {(plan.opacity || openId === "opacity") && (
+      {(show("opacity") || openId === "opacity") && (
         <div className="shape-menu-anchor">
           <EditorToolbarMenuButton
             buttonRef={opacityRef}
