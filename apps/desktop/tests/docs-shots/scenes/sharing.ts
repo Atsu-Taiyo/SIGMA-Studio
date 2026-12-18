@@ -42,7 +42,7 @@ const sharing = (kind: "workspace" | "document", catalogNodeId: string, placemen
 });
 
 /** The sharing service's answers for a document and a workspace this account shares. */
-async function stubSharing(app: ElectronApplication, documentTitle: string): Promise<void> {
+export async function stubSharing(app: ElectronApplication, documentTitle: string): Promise<void> {
   const details = {
     document: {
       target: { kind: "document", catalogNodeId: DOCUMENT_NODE }, name: documentTitle,
@@ -92,9 +92,9 @@ async function stubSharedSession(app: ElectronApplication, fileId: string, docum
   }, { session, me: ME });
 }
 
-const shareButton = (page: Page) => page.getByRole("banner").getByRole("button", { name: "共有", exact: true });
+export const shareButton = (page: Page) => page.getByRole("banner").getByRole("button", { name: "共有", exact: true });
 
-async function signIn(session: Session): Promise<void> {
+export async function signIn(session: Session): Promise<void> {
   await stubAccount(session.app, ME);
   await session.page.reload();
   await session.page.waitForFunction(() => Boolean(window.desktopAPI?.storage));

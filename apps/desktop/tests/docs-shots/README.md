@@ -40,3 +40,22 @@ pnpm --filter @sigma-studio/desktop run docs:shots --grep sharing   # グルー�
 4. `pnpm --filter @sigma-studio/desktop exec vitest run tests/docs-shots-manifest.test.ts` で、一覧と撮影が食い違っていないかを確かめる。
 
 画面そのものが無くなった写真や、実際の AI との会話の写真は撮らない。`manifest.ts` で `gone` に理由と代わりにどうするかを書く。
+
+## README の操作動画
+
+README の「動画で見る」に載せる GIF（`docs/images/videos/`）も、同じ仕組みで撮る。撮る動画と手順は `videos.ts` にある。
+
+```sh
+pnpm --filter @sigma-studio/desktop run electron:prepare      # 済んでいれば不要
+pnpm --filter @sigma-studio/desktop run docs:videos           # 全部撮る（1本ずつ順に、2分ほど）
+pnpm --filter @sigma-studio/desktop run docs:videos --grep shape-menu   # 1本だけ撮り直す
+pnpm --filter @sigma-studio/desktop run docs:videos:encode    # GIF にして docs/images/videos/ に置く
+```
+
+- 写真と同じく、1本ごとに新しいアプリと使い捨てのプロファイルで始め、教材は `fixtures.ts` で作り、時刻をずらす。共有とログインは IPC の答えを差し替え、外へは出ない。
+- 撮るのは操作の部分だけ（`page.screencast.start` から `stop` まで）。準備の画面は映らない。動画は `tmp/docs-videos/<名前>.webm` に出る。
+- 動画にはマウスの矢印が映らないので、`drawPointer` が画面に矢印とクリックの輪を描く。矢印は `glide` で手の速さで動かす。
+- OS の保存ダイアログやクリップボードには触れない。PDF は「PDF保存」の上で止め、招待リンクはコピーボタンの上で止める。
+- GIF にするには PATH 上の ffmpeg が要る（Playwright 同梱の ffmpeg は webm しか書けない）。幅 1200px・10 コマ/秒・128 色にし、1本 2 MB を超えたら止まる。
+
+GitHub は、リポジトリに置いた mp4 を README の中で再生しない（再生されるのは Web 画面からアップロードした動画だけ）。リリースの資産は版ごとに置き場所が変わるので、README から指し続けられない。そのため、README と一緒に版で管理できる GIF をリポジトリに置いている。
