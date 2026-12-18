@@ -7,8 +7,9 @@
  *   node apps/desktop/scripts/build-chatgpt-plugin.mjs --release  refuses placeholders and example URLs
  *   ... --out <file.zip>                                          default: tmp/chatgpt-plugin/sigma-studio-<version>.zip
  *
- * The ZIP holds only what OpenAI reads: `plugin.json`, `mcp.json`, `skills/`, `assets/`. The logo is the
- * app icon (`apps/desktop/build/icon.png`). Rules and limits: docs/chatgpt-app-submission.md.
+ * The ZIP holds only what OpenAI reads: `plugin.json`, `mcp.json`, `skills/`, `assets/`. The logo (also the
+ * composer icon) is the app icon (`apps/desktop/build/icon.png`). The demo video URL is not in the ZIP: it is
+ * entered in the dashboard's Review details. Rules and limits: docs/chatgpt-app-submission.md.
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -21,6 +22,8 @@ export const PLUGIN_SOURCE = path.join(repository, "apps/chatgpt-plugin");
 const LOGO_SOURCE = path.join(desktop, "build/icon.png");
 const TOOLS_SOURCE = path.join(desktop, "src/features/chatgpt-app/tools.ts");
 const LOGO_PATH = "assets/logo.png";
+/** Icon fields besides `logo` (required for submission). `composerIcon` is required for Codex; the dark ones are optional. */
+const OTHER_ICON_FIELDS = ["composerIcon", "logoDark", "composerIconDark"];
 
 export const CATEGORIES = [
   "Productivity", "Creativity", "Developer Tools", "Business & Operations", "Data & Analytics", "Communication",
@@ -64,7 +67,7 @@ function pngSize(bytes) {
 
 /**
  * What would make OpenAI refuse the package, as sentences. `release` also refuses what is still a
- * placeholder (the owner's developer name, URLs not yet public, the demo video, the production MCP host).
+ * placeholder (`__OWNER_…__` or an example host).
  */
 export function validatePlugin({ manifest, mcp, skills, logo }, { release = false, toolNames }) {
   const problems = [];
@@ -88,6 +91,8 @@ export function validatePlugin({ manifest, mcp, skills, logo }, { release = fals
   check(/^\d+\.\d+\.\d+$/u.test(manifest.version ?? ""), "version must be semantic (1.0.0)");
   check(manifest.$schema === "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "plugin.json needs the Agent Plugins $schema");
   check(typeof manifest.description === "string" && length(manifest.description) <= 1024, "description must be at most 1,024 characters");
+  if (PLACEHOLDER.test(manifest.author?.name ?? "")) check(!release, "author.name is still a placeholder");
+  else line(manifest.author?.name, 120, "author.name");
 
   const openai = manifest.extensions?.["com.openai"] ?? {};
   const listing = openai.interface ?? {};
@@ -109,6 +114,9 @@ export function validatePlugin({ manifest, mcp, skills, logo }, { release = fals
   check(new Set(prompts.map((prompt) => prompt.trim().toLowerCase())).size === prompts.length, "defaultPrompt entries must differ");
   for (const key of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) url(listing[key], key);
   check(listing.logo === `./${LOGO_PATH}`, `logo must be ./${LOGO_PATH}`);
+  for (const key of OTHER_ICON_FIELDS.filter((field) => listing[field] !== undefined)) {
+    check(listing[key] === `./${LOGO_PATH}`, `${key} must be ./${LOGO_PATH} (the only icon in the ZIP)`);
+  }
   const size = pngSize(logo);
   check(size && size.width === size.height && size.width >= 48 && size.width <= 4096 && logo.byteLength <= 5 * 1024 * 1024,
     "logo must be a square PNG of 48–4,096 px and at most 5 MiB");
@@ -138,7 +146,8 @@ export function validatePlugin({ manifest, mcp, skills, logo }, { release = fals
   }
   const covered = new Set((cases.positive ?? []).flatMap((item) => String(item.tools_triggered ?? "").split(",").map((name) => name.trim())));
   for (const tool of toolNames) check(covered.has(tool), `no positive test case triggers ${tool}`);
-  url(openai.review?.demo_recording_url, "demo_recording_url");
+  // Optional in the ZIP; a value here is managed by the ZIP and cannot be edited in Review details.
+  if (openai.review?.demo_recording_url !== undefined) url(openai.review.demo_recording_url, "demo_recording_url");
   check(openai.review?.commerce === false, "commerce must be false (no goods are sold)");
   check(typeof openai.publication?.release_notes === "string" && openai.publication.release_notes.trim(), "release_notes are required");
   check(Array.isArray(openai.publication?.countries) && openai.publication.countries.every((code) => /^[A-Z]{2}$/u.test(code)), "countries must be uppercase country codes");
@@ -202,6 +211,9 @@ async function main(argv) {
   await mkdir(path.dirname(out), { recursive: true });
   await writeFile(out, await packPlugin(source));
   console.log(`${release ? "Release" : "Draft"} plugin package: ${path.relative(process.cwd(), out)}`);
+  if (release && !source.manifest.extensions["com.openai"].review?.demo_recording_url) {
+    console.log("Enter the demo video URL in Review details on platform.openai.com/plugins before submitting.");
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

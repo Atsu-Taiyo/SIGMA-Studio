@@ -2,16 +2,20 @@
 export interface PluginManifest {
   [key: string]: unknown;
   name: string;
+  author: { name: string; url?: string };
   extensions: {
     "com.openai": {
       interface: { [key: string]: unknown; defaultPrompt: string[] };
-      review: { test_cases: { positive: Record<string, string>[]; negative: Record<string, string>[] } };
+      review: {
+        test_cases: { positive: Record<string, string>[]; negative: Record<string, string>[] };
+        demo_recording_url?: string;
+      };
     };
   };
 }
 export interface PluginSource {
   manifest: PluginManifest;
-  mcp: Record<string, unknown>;
+  mcp: { [key: string]: unknown; mcpServers: Record<string, { [key: string]: unknown; url: string }> };
   skills: Record<string, string>;
   logo: Uint8Array;
 }
