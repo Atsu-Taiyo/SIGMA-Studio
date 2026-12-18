@@ -1,0 +1,21 @@
+import { defineConfig } from "@playwright/test";
+
+/**
+ * 使い方ガイド (chocoschools.com の /docs/) の画面写真を撮り直す設定。検査ではなく写真の生成なので、
+ * `pnpm test` や CI の検査には入れない。手順と撮る一覧は `tests/docs-shots/README.md`。
+ *
+ * 実行前に `pnpm run electron:prepare` が要る (配布版と同じ静的ビルドを撮る)。
+ * 写真はリポジトリ直下の `tmp/docs-shots/` に出る (git の対象外)。
+ */
+process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
+
+export default defineConfig({
+  testDir: "./tests/docs-shots",
+  testMatch: "*.shots.ts",
+  timeout: 300_000,
+  expect: { timeout: 15_000 },
+  use: { trace: "retain-on-failure" },
+  fullyParallel: false,
+  workers: 1,
+  reporter: "list",
+});
