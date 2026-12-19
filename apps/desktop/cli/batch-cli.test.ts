@@ -675,3 +675,72 @@ it("requires --yes and write access, while status stays read-only", async () => 
   expect(server.requests.filter((request) => request.path === "/agent/batch/apply")).toHaveLength(0);
   expect(JSON.stringify(readDocument(doc).content)).not.toContain("書き込まない段落");
 });
+
+function syntheticDiagram(label:string) {
+  const doc=addDocument({title:label,text:"Unrelated point R and radius R in prose."});
+  const raw=doc.shared.project();
+  const body=readDocument(doc);
+  body.pageLayout!.overlay={updatedAt:"2026-01-01T00:00:00.000Z",overlaySnapshot:{version:1,assets:{},shapes:[{
+    id:"test_figure",type:"text",x:35,y:48,props:{w:150,h:36,size:"m",color:"#440033",blocks:[{
+      id:"test_label_line",type:"paragraph",children:[
+        {type:"text",text:"Point "},{type:"mathInline",id:"test_point",tex:"\\mathrm{R}",display:"inline"},
+        {type:"text",text:", radius "},{type:"mathInline",id:"test_radius",tex:"\\mathrm{R}",display:"inline",fontSize:11,color:"#225599"},
+      ],
+    }]},
+  }]}};
+  body.comments=[{id:"test_comment",anchor:{type:"overlayMath",shapeId:"test_figure",mathInlineId:"test_radius",tex:"\\mathrm{R}"},
+    messages:[{id:"test_msg",body:[{type:"text",text:"The radius comment"}],createdAt:"2026-01-01T00:00:00.000Z"}],createdAt:"2026-01-01T00:00:00.000Z"}];
+  doc.shared.change(raw,JSON.parse(JSON.stringify(body)) as ObjectValue);
+  const canonical=readDocument(doc).pageLayout!.overlay!.overlaySnapshot!.shapes[0];
+  if(canonical.type!=="text"||canonical.props.blocks[0].type!=="paragraph"||
+      canonical.props.blocks[0].children[3].type!=="mathInline") throw Error("fixture");
+  const operation={tool:"edit_overlay_math",input:{shapeId:canonical.id,blockId:canonical.props.blocks[0].id,
+    mathInlineId:canonical.props.blocks[0].children[3].id,expectedTex:"\\mathrm{R}",tex:"R"}};
+  return {doc,operation};
+}
+
+it("CLI roundtrip keeps point R, radius ID and comments while the selected radius TeX changes", async()=>{
+  const {doc,operation}=syntheticDiagram("Synthetic #898 exact math");
+  const before=readDocument(doc);
+  const file=await writeInput("exact-roundtrip.json",[{fileId:doc.fileId,expectedRevision:revisionOf(doc),operations:[operation]}]);
+  vi.setSystemTime(new Date("2026-12-18T01:00:00Z"));
+  const plan=outputData<BatchPlanData>(await sigma("batch","plan",file,path.join(directory,"exact-plan")));
+  expect(plan.excluded).toEqual([]);
+  expect(doc.applyCount).toEqual(0);
+  expect(readDocument(doc)).toEqual(before);
+  vi.setSystemTime(new Date("2026-12-18T02:00:00Z"));
+  const receipt=outputData<BatchActionData>(await sigma("batch","apply",plan.manifestFile,"--yes"));
+  expect(receipt.results).toMatchObject([{state:"applied",ok:true}]);
+  const received=outputData<{document:SigmaDocument;file:{revision:number}}>(await sigma("read",doc.fileId,"--full"));
+  const expected=structuredClone(before);
+  const shape=expected.pageLayout!.overlay!.overlaySnapshot!.shapes[0];
+  if(shape.type!=="text"||shape.props.blocks[0].type!=="paragraph"||shape.props.blocks[0].children[3].type!=="mathInline")throw Error("fixture");
+  shape.props.blocks[0].children[3].tex="R";
+  expect({...received.document,updatedAt:before.updatedAt}).toEqual(expected);
+  expect(received.file.revision).toEqual(revisionOf(doc));
+  expect(doc.applyCount).toBe(1);
+  const repeat=outputData<BatchActionData>(await sigma("batch","apply",plan.manifestFile,"--yes"));
+  expect(repeat.results).toMatchObject([{state:"already_applied",ok:true}]);
+  expect(doc.applyCount).toBe(1);
+  const undo=outputData<BatchActionData>(await sigma("batch","undo",plan.manifestFile,"--yes"));
+  expect(undo.results).toMatchObject([{state:"undone",ok:true}]);
+  expect(readDocument(doc)).toEqual(before);
+  vi.useRealTimers();
+});
+
+it("CLI sends no exact math write after a peer revision", async()=>{
+  const {doc,operation}=syntheticDiagram("Synthetic peer edit");
+  const file=await writeInput("exact-peer.json",[{fileId:doc.fileId,expectedRevision:revisionOf(doc),operations:[operation]}]);
+  const plan=outputData<BatchPlanData>(await sigma("batch","plan",file,path.join(directory,"pending-peer-plan")));
+  expect(plan.excluded).toEqual([]);
+  const peer=readDocument(doc);
+  peer.content.push({
+    id: "test_peer", type: "paragraph", children: [{ type: "text", text: "Peer's unrelated new content" }],
+  });
+  doc.shared.change(doc.shared.project(),JSON.parse(JSON.stringify(peer)) as ObjectValue);
+  const attempt=batchFailureData<BatchActionData>(await sigma("batch","apply",plan.manifestFile,"--yes"));
+  expect(attempt.results).toMatchObject([{state:"conflict",ok:false,error:{code:"BATCH_STALE_REVISION"}}]);
+  expect(server.requests.some(request=>request.path==="/agent/batch/apply")).toBe(false);
+  expect(readDocument(doc)).toEqual(peer);
+  expect(doc.applyCount).toBe(0);
+});

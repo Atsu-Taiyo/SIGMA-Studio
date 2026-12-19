@@ -1052,6 +1052,73 @@ function applyPlaceFigureAfter(session: SigmaDocAgentSession, input: Record<stri
   }
 }
 
+const EditOverlayMathInputSchema = z.object({
+  shapeId: z.string().min(1),
+  blockId: z.string().min(1),
+  mathInlineId: z.string().min(1),
+  expectedTex: z.string().min(1).max(4096),
+  tex: z.string().min(1).max(4096),
+}).strict();
+
+function applyEditOverlayMath(session: SigmaDocAgentSession, input: Record<string, unknown>): void {
+  const parsed = EditOverlayMathInputSchema.safeParse(withoutKeys(input, CONTROL_KEYS));
+  if (!parsed.success) {
+    throw new PlanExclusion("INVALID_INPUT", "edit_overlay_math の入力が不正です。", {
+      issues: parsed.error.issues.slice(0, MAX_ISSUES).map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+    });
+  }
+  const { shapeId, blockId, mathInlineId, expectedTex, tex } = parsed.data;
+  const shapes = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const targets = shapes.filter((shape) => shape.id === shapeId);
+  const shape = targets[0];
+  const invalidTarget = () => new PlanExclusion(
+    "INVALID_OPERATION", "対象の図形・段落・数式を一意に特定できません。現在の形状IDと数式IDを確認してください。",
+  );
+  if (targets.length !== 1 || !shape || shape.type !== "text" && shape.type !== "callout") throw invalidTarget();
+  // The label can be an independently editable child of a drawing. Do not modify it through a
+  // hidden or locked parent, and fail closed on broken/ambiguous parent references.
+  const ancestors = new Set<string>();
+  const visiting = new Set<string>();
+  function assertEditable(candidate: OverlayShape): void {
+    if (visiting.has(candidate.id)) throw invalidTarget();
+    if (ancestors.has(candidate.id)) return;
+    if (candidate.locked || candidate.hidden) {
+      throw new PlanExclusion("INVALID_OPERATION", "保護された図形・ラベルは変更できません。");
+    }
+    visiting.add(candidate.id);
+    const parents = new Set([candidate.parentId, candidate.anchor?.type === "shape" ? candidate.anchor.shapeId : undefined]);
+    for (const id of parents) {
+      if (id === undefined) continue;
+      const matches = shapes.filter((shape) => shape.id === id);
+      if (matches.length !== 1 || !matches[0]) throw invalidTarget();
+      assertEditable(matches[0]);
+    }
+    visiting.delete(candidate.id);
+    ancestors.add(candidate.id);
+  }
+  assertEditable(shape);
+
+  const original = shape.props.blocks;
+  const candidates = original.filter((block) => block.id === blockId);
+  const block = candidates[0];
+  if (candidates.length !== 1 || !block || block.type !== "paragraph" && block.type !== "heading") throw invalidTarget();
+  const runs = block.children.filter((child) => child.type === "mathInline" && child.id === mathInlineId);
+  const run = runs[0];
+  if (runs.length !== 1 || !run || run.type !== "mathInline") throw invalidTarget();
+  if (run.tex === tex) return;
+  if (run.tex !== expectedTex) {
+    throw new PlanExclusion("STALE_OVERLAY_TEX", "対象の数式が変更されています。最新の版・数式を確認してください。");
+  }
+  const result = commitSigmaDocMutation(session, {
+    operation: "updateOverlayShape",
+    summary: "図中の既存の数式だけを変更しました。",
+    shapeId,
+    patch: {},
+    exactMath: { blockId, mathInlineId, expectedTex, tex },
+  });
+  if (!result.ok) throw new PlanExclusion("INVALID_OPERATION", result.message);
+}
+
 function applyDirectDraftTool(
   session: SigmaDocAgentSession,
   tool: SigmaDocAgentDraftToolName,
@@ -1103,6 +1170,10 @@ function applyBatchOperation(session: SigmaDocAgentSession, rawTool: string, inp
   }
   if (tool === "insert_graph" || tool === "draft_insert_graph") {
     applyInsertGraph(session, input);
+    return;
+  }
+  if (tool === "edit_overlay_math") {
+    applyEditOverlayMath(session, input);
     return;
   }
   if (tool === "place_figure_after") {
@@ -1170,6 +1241,16 @@ export async function planBatch(library: SharedLibrary, input: unknown, outputDi
           excluded.push(excludedRecord(fileId, "EDIT_ACCESS_DENIED", "この共有教材には編集する権限がありません。"));
           continue;
         }
+        const toolNames = document.operations.map((operation) => normalizeToolName(operation.tool));
+        const hasExactOverlayMath = toolNames.includes("edit_overlay_math");
+        if (hasExactOverlayMath && document.expectedRevision === undefined) {
+          excluded.push(excludedRecord(fileId, "INVALID_INPUT", "edit_overlay_math には教材ごとの expectedRevision が必要です。"));
+          continue;
+        }
+        if (hasExactOverlayMath && toolNames.some((tool) => tool !== "edit_overlay_math")) {
+          excluded.push(excludedRecord(fileId, "INVALID_INPUT", "同じ教材の計画に edit_overlay_math と他の操作を混在させられません。別の計画に分けてください。"));
+          continue;
+        }
         if (document.expectedRevision !== undefined && document.expectedRevision !== snapshot.revision) {
           excluded.push(excludedRecord(
             fileId,
@@ -1211,7 +1292,9 @@ export async function planBatch(library: SharedLibrary, input: unknown, outputDi
           }
         }
 
-        const toolNames = document.operations.map((operation) => normalizeToolName(operation.tool));
+        if (hasExactOverlayMath && operationOrder.length === 0) {
+          throw new PlanExclusion("NO_CHANGES", "操作を適用しても教材の内容が変わりません。");
+        }
         const plan = [
           ...session.toolEvents
             .filter((event) => event.status === "ok" && event.message.trim())
@@ -1229,7 +1312,12 @@ export async function planBatch(library: SharedLibrary, input: unknown, outputDi
         if (operationOrder.length > 0 && session.operations.length > 0 && session.mutationOperations.length > 0) {
           compositeInput.operationOrder = operationOrder;
         }
-        const validatedDraft = AiEditSessionDraftSchema.safeParse(compositeInput);
+        // Overlay patch props can contain optional keys set to undefined by the in-memory model.
+        // Hash/replay the draft in exactly the shape that survives the manifest and HTTP body.
+        const wireDraft = hasExactOverlayMath
+          ? JSON.parse(JSON.stringify(compositeInput)) as unknown
+          : compositeInput;
+        const validatedDraft = AiEditSessionDraftSchema.safeParse(wireDraft);
         if (!validatedDraft.success) {
           throw new PlanExclusion("INVALID_DRAFT", "作成した変更案が下書き形式に合いません。");
         }
