@@ -17,7 +17,7 @@ import {
 import { SigmaDocTextAttrs } from "@/components/tiptap/sigma-doc-text-attributes";
 import { SigmaDocTextIdentity } from "@/components/tiptap/sigma-doc-text-identity";
 import type { TextFlowBlock } from "@/features/text-editing";
-import type { TiptapDoc } from "@/lib/tiptap-adapter";
+import { inlineNodesToTiptapDoc, tiptapDocToInlineNodes, type TiptapDoc } from "@/lib/tiptap-adapter";
 
 /**
  * 編集面のスキーマが作れる構造は、どれも保存の変換で文字を保つ。
@@ -26,16 +26,20 @@ import type { TiptapDoc } from "@/lib/tiptap-adapter";
  * 許すと、利用者がそこへ書いた文字は画面に出たあと、保存の変換で黙って捨てられる (`> ` で作った
  * 引用、囲み枠の中の引用、箇条書きの項目の中の引用・コードで実際に起きた)。
  *
- * ここでは編集面ごとに、スキーマから「親の中に子を置いた文書」を全部の組で作り、子の中の文字が
- * 保存の変換の後にも残ることを確かめる。新しいノードを足したり content 式を広げたりして変換が
- * 追いついていなければ、その組が落ちる。
+ * ここでは編集面ごとに、スキーマから「親の中に子を置いた文書」と「親の中に子を 2 つ並べた文書」を
+ * 全部の組で作り、子の中の文字が保存の変換の後にも残ることを確かめる。新しいノードを足したり
+ * content 式を広げたりして変換が追いついていなければ、その組が落ちる。
  */
 interface EditingSurface {
   name: string;
   extensions: () => Extensions;
   /** 編集面の JSON を、保存される形へ変換する。 */
   save: (doc: TiptapDoc, previous: TextFlowBlock[]) => unknown;
+  /** スキーマが作れるはずの構造。これが消えていたら、検査が空回りしている。 */
+  covers: string[];
 }
+
+const LIST_AND_BODY_BLOCKS = ["doc > bulletList > listItem > paragraph", "doc > quote > codeBlock", "doc > paragraph + paragraph"];
 
 const SURFACES: EditingSurface[] = [
   {
@@ -56,6 +60,7 @@ const SURFACES: EditingSurface[] = [
       searchHighlight: true,
     }),
     save: (doc, previous) => tiptapToTextFlow(doc, previous),
+    covers: LIST_AND_BODY_BLOCKS,
   },
   {
     // `text-shape-editor.tsx` と同じ構成。
@@ -73,6 +78,49 @@ const SURFACES: EditingSurface[] = [
       previous.filter((block) => block.type !== "section" && block.type !== "problem"
         && block.type !== "boxBlock" && block.type !== "layoutSection"),
     ),
+    covers: LIST_AND_BODY_BLOCKS,
+  },
+];
+
+/** 1 ブロックぶんの inline だけを保存する編集面。 */
+const SINGLE_BLOCK_SURFACES: EditingSurface[] = [
+  {
+    // `table-cell-content-editor.tsx` と同じ構成。
+    name: "表のセル",
+    extensions: () => createRichTextEngineExtensions({
+      drawBoxedRunFrames: false,
+      enableMathDelimiters: true,
+      heading: false,
+      placeholder: "",
+      singleBlock: true,
+      textBlockStyle: true,
+    }),
+    save: tiptapDocToInlineNodes,
+    covers: ["doc > paragraph"],
+  },
+  {
+    // `CommentRichTextEditor.tsx` と同じ構成。
+    name: "コメント",
+    extensions: () => createRichTextEngineExtensions({
+      heading: false,
+      localHistory: true,
+      placeholder: "",
+      singleBlock: true,
+    }),
+    save: tiptapDocToInlineNodes,
+    covers: ["doc > paragraph"],
+  },
+  {
+    // `RichTextEditor.tsx` と同じ構成 (揃えの属性だけを足す拡張は構造を変えないので省く)。
+    name: "ブロックエディタ",
+    extensions: () => createRichTextEngineExtensions({
+      lineHeight: true,
+      placeholder: "",
+      searchHighlight: true,
+      singleBlock: true,
+    }),
+    save: tiptapDocToInlineNodes,
+    covers: ["doc > paragraph", "doc > heading"],
   },
 ];
 
@@ -84,11 +132,11 @@ afterEach(() => {
   }
 });
 
-function createEditor(surface: EditingSurface, blocks: TextFlowBlock[] = []): Editor {
+function createEditor(surface: EditingSurface, content?: TiptapDoc): Editor {
   const editor = new Editor({
     element: document.createElement("div"),
     extensions: surface.extensions(),
-    ...(blocks.length > 0 ? { content: textFlowToTiptap(blocks) } : {}),
+    ...(content ? { content } : {}),
   });
   editors.push(editor);
   return editor;
@@ -151,29 +199,53 @@ function nodeHoldingText(schema: Schema, type: NodeType, marker: string, depth =
   return null;
 }
 
-interface NestingCase {
+interface StructureCase {
   name: string;
   doc: ProseMirrorNode;
-  marker: string;
+  markers: string[];
 }
 
-function nestingCases(schema: Schema): NestingCase[] {
-  const cases: NestingCase[] = [];
+/** `path` の末尾の親に `children` を入れた文書。スキーマが許さない並びなら null。 */
+function docHolding(path: NodeType[], children: ProseMirrorNode[]): ProseMirrorNode | null {
+  const parent = path[path.length - 1];
+  if (!parent.validContent(Fragment.from(children))) {
+    return null;
+  }
+  return path.slice(0, -1).reduceRight<ProseMirrorNode | null>(
+    (node, ancestor) => node && ancestor.createAndFill(null, Fragment.from(node)),
+    parent.create(null, children),
+  );
+}
+
+function structureCases(schema: Schema): StructureCase[] {
+  const cases: StructureCase[] = [];
   for (const parent of Object.values(schema.nodes)) {
-    if (parent.isInline || parent.isLeaf || parent.isTextblock) {
+    const path = parent.isInline || parent.isLeaf || parent.isTextblock ? null : pathFromDoc(schema, parent);
+    if (!path) {
       continue;
     }
-    const path = pathFromDoc(schema, parent);
-    for (const child of path ? childTypes(parent) : []) {
+    const pathName = path.map((type) => type.name).join(" > ");
+    const children = childTypes(parent).filter((child) => !child.isInline);
+    for (const child of children) {
       const marker = `文字_${parent.name}_${child.name}`;
-      const inner = child.isInline ? null : nodeHoldingText(schema, child, marker);
-      const doc = inner && path!.reduceRight<ProseMirrorNode | null>(
+      const inner = nodeHoldingText(schema, child, marker);
+      const doc = inner && (docHolding(path, [inner]) ?? path.reduceRight<ProseMirrorNode | null>(
         (node, ancestor) => node && ancestor.createAndFill(null, Fragment.from(node)),
         inner,
-      );
+      ));
       if (doc) {
         doc.check();
-        cases.push({ name: `${path!.map((type) => type.name).join(" > ")} > ${child.name}`, doc, marker });
+        cases.push({ name: `${pathName} > ${child.name}`, doc, markers: [marker] });
+      }
+      for (const sibling of children) {
+        const markers = [`一つ目_${parent.name}_${child.name}`, `二つ目_${parent.name}_${sibling.name}`];
+        const first = nodeHoldingText(schema, child, markers[0]);
+        const second = nodeHoldingText(schema, sibling, markers[1]);
+        const pair = first && second && docHolding(path, [first, second]);
+        if (pair) {
+          pair.check();
+          cases.push({ name: `${pathName} > ${child.name} + ${sibling.name}`, doc: pair, markers });
+        }
       }
     }
   }
@@ -202,29 +274,77 @@ function positionOfText(editor: Editor, text: string): number {
   return position;
 }
 
-function savedText(surface: EditingSurface, editor: Editor, previous: TextFlowBlock[]): string {
+function savedText(surface: EditingSurface, editor: Editor, previous: TextFlowBlock[] = []): string {
   return JSON.stringify(surface.save(editor.getJSON() as TiptapDoc, previous));
 }
 
-for (const surface of SURFACES) {
+function typeText(editor: Editor, text: string) {
+  for (const character of text) {
+    const { from, to } = editor.state.selection;
+    const handled = editor.view.someProp("handleTextInput", (handle) => (
+      handle(editor.view, from, to, character, () => editor.state.tr.insertText(character, from, to))
+    ));
+    if (!handled) {
+      editor.view.dispatch(editor.state.tr.insertText(character, from, to));
+    }
+  }
+}
+
+for (const surface of [...SURFACES, ...SINGLE_BLOCK_SURFACES]) {
   describe(`${surface.name}: スキーマが作れる構造は保存しても文字を保つ`, () => {
-    const cases = nestingCases(createEditor(surface).schema);
+    const cases = structureCases(createEditor(surface).schema);
     editors.pop()?.destroy();
 
-    it("covers lists, quotes and code blocks", () => {
-      const names = cases.map((testCase) => testCase.name);
-      expect(names).toContain("doc > bulletList > listItem > paragraph");
-      expect(names).toContain("doc > quote > codeBlock");
+    it("builds the structures this surface is known to allow", () => {
+      expect(cases.map((testCase) => testCase.name)).toEqual(expect.arrayContaining(surface.covers));
     });
 
-    it.each(cases)("$name", ({ doc, marker }) => {
-      expect(JSON.stringify(surface.save(doc.toJSON() as TiptapDoc, []))).toContain(marker);
+    it.each(cases)("$name", ({ doc, markers }) => {
+      const saved = JSON.stringify(surface.save(doc.toJSON() as TiptapDoc, []));
+      for (const marker of markers) {
+        expect(saved).toContain(marker);
+      }
     });
   });
+}
 
+for (const surface of SINGLE_BLOCK_SURFACES) {
+  describe(`${surface.name}: 打った文字`, () => {
+    function editorWithText(text: string): Editor {
+      const editor = createEditor(surface, inlineNodesToTiptapDoc([{ type: "text", text }]));
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      return editor;
+    }
+
+    it("keeps what is typed after Enter", () => {
+      const editor = editorWithText("一行目");
+
+      editor.view.someProp("handleKeyDown", (handle) => (
+        handle(editor.view, new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+      ));
+      typeText(editor, "二行目");
+
+      const saved = savedText(surface, editor);
+      expect(saved).toContain("一行目");
+      expect(saved).toContain("二行目");
+    });
+
+    it.each(["- ", "1. "])("keeps %j as typed, because a list would not be saved", (typed) => {
+      const editor = editorWithText("文");
+      editor.commands.setTextSelection(1);
+
+      typeText(editor, typed);
+
+      expect(editor.getText()).toBe(`${typed}文`);
+      expect(savedText(surface, editor)).toContain(`${typed}文`);
+    });
+  });
+}
+
+for (const surface of SURFACES) {
   describe(`${surface.name}: 箇条書きの項目の続きの文`, () => {
     it("keeps the text when the quote command is used on it", () => {
-      const editor = createEditor(surface, LIST_WITH_CONTINUATION);
+      const editor = createEditor(surface, textFlowToTiptap(LIST_WITH_CONTINUATION));
       editor.commands.setTextSelection(positionOfText(editor, "続きの文") + 1);
 
       editor.commands.toggleQuoteBlock();
@@ -233,25 +353,17 @@ for (const surface of SURFACES) {
     });
 
     it.each(["> ", "``` "])("keeps the text when %j is typed at its start", (typed) => {
-      const editor = createEditor(surface, LIST_WITH_CONTINUATION);
+      const editor = createEditor(surface, textFlowToTiptap(LIST_WITH_CONTINUATION));
       const start = positionOfText(editor, "続きの文");
       editor.commands.setTextSelection(start);
 
-      for (const character of typed) {
-        const { from, to } = editor.state.selection;
-        const handled = editor.view.someProp("handleTextInput", (handle) => (
-          handle(editor.view, from, to, character, () => editor.state.tr.insertText(character, from, to))
-        ));
-        if (!handled) {
-          editor.view.dispatch(editor.state.tr.insertText(character, from, to));
-        }
-      }
+      typeText(editor, typed);
 
       expect(savedText(surface, editor, LIST_WITH_CONTINUATION)).toContain("続きの文");
     });
 
     it("keeps every text of pasted HTML whose list item holds a quote and code", () => {
-      const editor = createEditor(surface, LIST_WITH_CONTINUATION);
+      const editor = createEditor(surface, textFlowToTiptap(LIST_WITH_CONTINUATION));
       editor.commands.setTextSelection(positionOfText(editor, "続きの文") + "続きの文".length);
 
       editor.view.pasteHTML(
@@ -266,7 +378,7 @@ for (const surface of SURFACES) {
     });
 
     it("keeps a pasted code block and the item it was pasted into", () => {
-      const editor = createEditor(surface, LIST_WITH_CONTINUATION);
+      const editor = createEditor(surface, textFlowToTiptap(LIST_WITH_CONTINUATION));
       editor.commands.setTextSelection(positionOfText(editor, "項目") + "項目".length);
       const code = editor.schema.nodes.codeBlock.create({ sigmaDocId: "pasted_code" }, editor.schema.text("print(1)"));
 
