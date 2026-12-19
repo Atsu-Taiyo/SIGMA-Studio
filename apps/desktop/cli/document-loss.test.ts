@@ -309,7 +309,7 @@ it("knows every field of the schema, so that none is abolished or rewritten unno
     codeBlock: id pagination* spaceAfterPx* type children language* theme*
     divider: id pagination* spaceAfterPx* type
     list: id pagination* spaceAfterPx* type listType start markerStyle* indentEm* items
-    listItem: type id children align spaceAfterPx* continuations nested
+    listItem: type id children align spaceAfterPx* continuations nested nestedAfter*
     quote: id pagination* spaceAfterPx* type blocks
     problem: id pagination* spaceAfterPx* type tags lead prompt answer solution hints areaLayout fontFamily numbering* frame
     layoutSection: id pagination* spaceAfterPx* type layout children

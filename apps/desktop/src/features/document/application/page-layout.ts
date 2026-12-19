@@ -2,6 +2,8 @@ import { normalizeColumnRule, type ColumnRule } from "../model/column-rule";
 import type {
   BoxBlockChildBlock,
   InlineNode,
+  ListItemContinuationNode,
+  ListNode,
   PageBackground,
   PageLayout,
   PageOrientation,
@@ -14,7 +16,14 @@ import type {
   SigmaBlock,
   SigmaDocument,
 } from "../model";
-import { listItemContinuationInlineNodes, normalizeListIndentEm, normalizeOrderedListMarkerStyle } from "../model/blocks";
+import {
+  listItemBodyBlocks,
+  listItemBodyFields,
+  listItemContinuationInlineNodes,
+  normalizeListIndentEm,
+  normalizeListItemNestedAfter,
+  normalizeOrderedListMarkerStyle,
+} from "../model/blocks";
 import { normalizeBoxedRoundness } from "../boxed-roundness";
 import { blockSpaceAfterPx } from "./block-space-after";
 import { normalizeOverlaySnapshot } from "../overlay-snapshot";
@@ -844,20 +853,23 @@ function normalizeListItems(input: unknown[]): Extract<RichBlock, { type: "list"
       return [];
     }
 
-    const nested = Array.isArray(item.nested)
-      ? normalizePageRunningBlocks(item.nested)?.filter((block): block is Extract<RichBlock, { type: "list" }> => block.type === "list")
-      : undefined;
-    const continuations = Array.isArray(item.continuations)
-      ? normalizePageRunningBlocks(item.continuations)?.filter((block): block is Extract<RichBlock, { type: "paragraph" | "heading" }> => block.type === "paragraph" || block.type === "heading")
-      : undefined;
+    // 続きの文と入れ子のリストは描く順のまま 1 つずつ確かめ、落ちたものを除いて並びを作り直す。
+    const body = listItemBodyBlocks({
+      continuations: Array.isArray(item.continuations) ? item.continuations as ListItemContinuationNode[] : undefined,
+      nested: Array.isArray(item.nested) ? item.nested as ListNode[] : undefined,
+      nestedAfter: normalizeListItemNestedAfter(item.nestedAfter),
+    }).flatMap((block): Array<ListItemContinuationNode | ListNode> => (
+      normalizePageRunningBlocks([block])?.filter((normalized): normalized is ListNode | Extract<RichBlock, { type: "paragraph" | "heading" }> => (
+        block.type === "list" ? normalized.type === "list" : normalized.type === "paragraph" || normalized.type === "heading"
+      )) ?? []
+    ));
 
     return [{
       type: "listItem" as const,
       id: typeof item.id === "string" && item.id ? item.id : "running_list_item",
       children: normalizeInlineNodes(item.children),
       align: normalizeTextAlign(item.align),
-      ...(continuations && continuations.length > 0 ? { continuations } : {}),
-      ...(nested && nested.length > 0 ? { nested } : {}),
+      ...listItemBodyFields(body),
     }];
   });
 }

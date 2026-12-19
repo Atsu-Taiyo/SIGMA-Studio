@@ -1,4 +1,4 @@
-import { PROBLEM_AREA_ORDER, type SigmaDocument } from "@/features/document";
+import { listItemBodyBlocks, PROBLEM_AREA_ORDER, type ListItemNode, type SigmaDocument } from "@/features/document";
 
 type Node = Record<string, unknown>;
 
@@ -13,7 +13,11 @@ function innerBlocks(node: Node): readonly Node[] {
   switch (node.type) {
     case "problem": return PROBLEM_AREA_ORDER.flatMap((area) => blocksOf(node[area]));
     case "list": return blocksOf(node.items);
-    case "listItem": return [...blocksOf(node.continuations), ...blocksOf(node.nested)];
+    case "listItem": return blocksOf(listItemBodyBlocks({
+      continuations: blocksOf(node.continuations) as unknown as ListItemNode["continuations"],
+      nested: blocksOf(node.nested) as unknown as ListItemNode["nested"],
+      nestedAfter: node.nestedAfter as ListItemNode["nestedAfter"],
+    }));
     case "layoutSection": return blocksOf(node.children);
     case "boxBlock":
     case "quote": return blocksOf(node.blocks);

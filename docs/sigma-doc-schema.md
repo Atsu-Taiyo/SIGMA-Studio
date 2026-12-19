@@ -340,12 +340,17 @@ interface ListItemNode {
   align?: TextAlign;
   continuations?: Array<ParagraphNode | HeadingNode>;
   nested?: ListNode[];
+  nestedAfter?: number[];
 }
 ```
 
 `list` は箇条書きと番号付きリストの本文ブロックです。`items` は1件以上必要です。各 `listItem` は独立した `id` を持ち、コメント、選択、将来のアンカー対象として扱えます。
 
-`children` は項目の先頭段落、`align` はその段落の文字揃えです。同じマーカーの下に続く本文は `continuations` に通常の段落または見出しとして保持するため、段落ごとに異なる文字揃えを指定できます。入れ子リストは `nested` に `ListNode[]` として保持します。Tiptapの `bulletList` / `orderedList` / `listItem` は編集用の内部表現であり、保存時はこのSigmaDoc構造へ変換します。
+`children` は項目の先頭段落、`align` はその段落の文字揃えです。同じマーカーの下に続く本文は `continuations` に通常の段落または見出しとして保持するため、段落ごとに異なる文字揃えを指定できます。入れ子リストは `nested` に `ListNode[]` として保持します。
+
+`nestedAfter` は続きの本文と入れ子リストの順番です。`nested[i]` は `continuations` の先頭から `nestedAfter[i]` 個の後に描きます (「次のいずれかにいる。」+ 箇条書き + 「ことを示せ。」のように、入れ子リストの後にも項目の字下げのまま本文を続けられます)。欄が無い・足りない入れ子リストは、すべての続きの後に描きます (この欄ができる前の並び)。範囲を超える値は続きの数に、前の入れ子より小さい値は前の入れ子と同じ位置に揃えて読み、0 以上の整数の配列でない値は読み込み時に欄ごと落ちます。保存では、すべての入れ子リストが続きの後にあるときは書きません (古い文書・古いアプリと同じ形)。読む側は `listItemBody`、書く側は `listItemBodyFields` (`features/document/model/blocks.ts`) を通します。この欄を知らないアプリが共有教材の項目を書き換えても、欄は残るか、落ちて続きが入れ子の前に戻るかのどちらかで、本文が消えたり重なったりはしません。
+
+Tiptapの `bulletList` / `orderedList` / `listItem` は編集用の内部表現であり、保存時はこのSigmaDoc構造へ変換します。
 
 `markerStyle` は `listType: "ordered"` の番号マーカーの見せ方だけを表します。未指定は `"decimal"`（`1.`）、`"paren"` は `(1)`、`"parenLowerAlpha"` / `"parenUpperAlpha"` は `(a)` / `(A)`、`"parenLowerRoman"` / `"parenUpperRoman"` は `(i)` / `(I)`、`"circled"` は `①` 形式です。Unicode の丸数字は `㊿` (50) までなので、`"circled"` の 51 以降は丸の無い数字 (`51`) で描きます (書式なしテキストへの書き出しも同じ)。未知の値は読み込み時に `"decimal"` へ落ちます。構造は通常の番号付きリストのままなので、`listType === "ordered"` を見ている処理はそのまま動きます。マーカーの描画は `apps/desktop/src/app/document-surface.css` の `@counter-style` 1箇所だけが出典で、編集画面・印刷・PDF・埋め込みビューアすべてがそこを読みます。`"bullet"` では無視されます。
 

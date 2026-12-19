@@ -15,8 +15,11 @@
 import { createId } from "@/lib/id";
 import { createParagraph, type EditableBlock } from "@/lib/document-tree";
 import {
+  listItemBodyBlocks,
   PROBLEM_AREA_ORDER,
+  withListItemBody,
   type LayoutSectionNode,
+  type ListItemContinuationNode,
   type ListItemNode,
   type ListNode,
   type ProblemAreaKind,
@@ -51,8 +54,8 @@ export type DragContainerKind =
   | "box"
   | "quote"
   | "list"
-  | "nested"
-  | "continuations";
+  /** 項目の 1 行目の後 (続きの文と入れ子のリスト)。描く順の 1 列 (`listItemBodyBlocks`)。 */
+  | "itemBody";
 
 export interface DragContainerRef {
   kind: DragContainerKind;
@@ -127,23 +130,12 @@ function mapNode(node: AnyNode, visit: Visitor): AnyNode {
       return items === node.items ? node : { ...node, items: items as ListItemNode[] };
     }
     case "listItem": {
-      let changed = false;
-      const next = { ...node };
-      if (node.continuations && node.continuations.length > 0) {
-        const continuations = mapTree(node.continuations, { kind: "continuations", ownerId: node.id }, visit);
-        if (continuations !== node.continuations) {
-          changed = true;
-          next.continuations = continuations as ListItemNode["continuations"];
-        }
+      const body = listItemBodyBlocks(node);
+      if (body.length === 0) {
+        return node;
       }
-      if (node.nested && node.nested.length > 0) {
-        const nested = mapTree(node.nested, { kind: "nested", ownerId: node.id }, visit);
-        if (nested !== node.nested) {
-          changed = true;
-          next.nested = nested as ListNode[];
-        }
-      }
-      return changed ? next : node;
+      const mapped = mapTree(body, { kind: "itemBody", ownerId: node.id }, visit);
+      return mapped === body ? node : withListItemBody(node, mapped as Array<ListItemContinuationNode | ListNode>);
     }
     default:
       return node;
@@ -178,11 +170,8 @@ function forEachContainer(
         forEachContainer(node.items, { kind: "list", ownerId: node.id }, chain, fn);
         break;
       case "listItem":
-        if (node.continuations?.length) {
-          forEachContainer(node.continuations, { kind: "continuations", ownerId: node.id }, chain, fn);
-        }
-        if (node.nested?.length) {
-          forEachContainer(node.nested, { kind: "nested", ownerId: node.id }, chain, fn);
+        if (node.continuations?.length || node.nested?.length) {
+          forEachContainer(listItemBodyBlocks(node), { kind: "itemBody", ownerId: node.id }, chain, fn);
         }
         break;
       default:
@@ -241,11 +230,8 @@ function indexNodes(content: readonly AnyNode[], includeLists: boolean): Map<str
           visitInOrder(node.items, { kind: "list", ownerId: node.id }, chain);
           break;
         case "listItem":
-          if (node.continuations?.length) {
-            visitInOrder(node.continuations, { kind: "continuations", ownerId: node.id }, chain);
-          }
-          if (node.nested?.length) {
-            visitInOrder(node.nested, { kind: "nested", ownerId: node.id }, chain);
+          if (node.continuations?.length || node.nested?.length) {
+            visitInOrder(listItemBodyBlocks(node), { kind: "itemBody", ownerId: node.id }, chain);
           }
           break;
         default:
@@ -322,9 +308,8 @@ export function isTypeAllowedInContainer(kind: DragContainerKind, type: string):
       return type !== "listItem" && type !== "problem";
     case "quote":
       return ["heading", "paragraph", "list", "codeBlock", "divider"].includes(type);
-    case "continuations":
-      return ["heading", "paragraph", "divider"].includes(type);
-    case "nested":
+    case "itemBody":
+      return ["heading", "paragraph", "divider", "list"].includes(type);
     case "list":
       return type === "list";
     default:
@@ -567,7 +552,8 @@ function insertAsSibling(
     if (!units.every((unit) => unit.type === "list" || isTypeAllowedInContainer(parentKind, unitBlockType(unit)))) {
       return null;
     }
-    if (parentKind === "nested" && !units.every((unit) => unit.type === "list")) {
+    // 入れ子のリストの項目の間には、リスト (の項目) だけを落とす。
+    if (parentKind === "itemBody" && !units.every((unit) => unit.type === "list")) {
       return null;
     }
     const list = listLocated.node;
@@ -929,7 +915,8 @@ export function canDropUnits(
         if (!list) {
           return false;
         }
-        return types.every((type) => type === "list" || isTypeAllowedInContainer(list.ref.kind, type));
+        // 入れ子のリストの項目の間には、リスト (の項目) だけを落とす (`insertAsSibling` と同じ規則)。
+        return types.every((type) => type === "list" || (list.ref.kind !== "itemBody" && isTypeAllowedInContainer(list.ref.kind, type)));
       }
       return types.every((type) => isTypeAllowedInContainer(anchor.container.kind, type));
     }

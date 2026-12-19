@@ -25,6 +25,7 @@ import { sliceToTextFlowBlocks } from "./text-run-slice";
 import { cloneDocumentBlocksForPaste } from "@/lib/editor-clipboard";
 import { collectBlocksById, findContainingProblem, removeBlockFromDocument } from "@/lib/document-tree";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import type { ListItemNode } from "@/features/document";
 import { sampleDocument } from "@/lib/sample-document";
 
 function createEditor(blocks: TextFlowBlock[]) {
@@ -709,5 +710,52 @@ describe("入れ物の中の本文ブロック", () => {
     expect(restored[0]).toBe(block);
     expect(restored[1]).toEqual(neighbor);
     expect(tiptapToTextFlow({ type: "doc", content: [doc.content![1]] }, [block, neighbor])).toEqual([neighbor]);
+  });
+});
+
+describe("text after a nested list (item 308)", () => {
+  const firstItem: ListItemNode = {
+      type: "listItem",
+      id: "item",
+      children: [{ type: "text", text: "ある時刻で P が次のいずれかにいる。" }],
+      continuations: [{ type: "paragraph", id: "after", children: [{ type: "text", text: "ことを示せ。" }] }],
+      nested: [{
+        type: "list",
+        id: "cases",
+        listType: "bullet",
+        items: [{ type: "listItem", id: "case_a", children: [{ type: "text", text: "頂点 A" }] }],
+      }],
+      nestedAfter: [0],
+  };
+  const listWith = (item: ListItemNode): TextFlowBlock => ({ type: "list", id: "list", listType: "ordered", items: [item] });
+  const itemWithTextAfterNested = listWith(firstItem);
+
+  it("lays the continuation out after the nested list and writes the same order back", () => {
+    const editor = createEditor([itemWithTextAfterNested]);
+    const item = editor.view.dom.querySelector("li")!;
+    expect([...item.children].map((child) => child.tagName === "UL" ? "ul" : child.getAttribute("data-sigma-doc-id"))).toEqual(["item", "ul", "after"]);
+    expect(tiptapToTextFlow(editor.getJSON())).toEqual([itemWithTextAfterNested]);
+    editor.destroy();
+  });
+
+  it("keeps a paragraph typed after the nested list there", () => {
+    const editor = createEditor([listWith({ ...firstItem, continuations: undefined, nestedAfter: undefined })]);
+    // Cursor at the end of the last nested item, then a paragraph lifted out of the nested list.
+    const json = editor.getJSON();
+    const listItem = json.content![0].content![0] as { content: unknown[] };
+    listItem.content.push({ type: "paragraph", content: [{ type: "text", text: "ことを示せ。" }] });
+    const [list] = tiptapToTextFlow(json) as [Extract<TextFlowBlock, { type: "list" }>];
+    expect(list.items[0].nestedAfter).toEqual([0]);
+    expect(list.items[0].continuations?.map((block) => block.type === "paragraph" ? block.children : [])).toEqual([
+      [{ type: "text", text: "ことを示せ。" }],
+    ]);
+    editor.destroy();
+  });
+
+  it("writes no nestedAfter for an item whose continuations all come first (materials before the field)", () => {
+    const editor = createEditor([listWith({ ...firstItem, nestedAfter: undefined })]);
+    const [list] = tiptapToTextFlow(editor.getJSON()) as [Extract<TextFlowBlock, { type: "list" }>];
+    expect("nestedAfter" in list.items[0]).toBe(false);
+    editor.destroy();
   });
 });
