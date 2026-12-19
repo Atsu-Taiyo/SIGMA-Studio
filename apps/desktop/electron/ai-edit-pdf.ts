@@ -1,4 +1,5 @@
 import path from "node:path";
+import { pdfJsResourceDirs } from "./pdfjs-resource-dirs";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
 const te = createCurrentLocaleTranslator("error");
@@ -27,10 +28,8 @@ export async function renderAttachedPdfPages(
   const packageRoot = path.dirname(require.resolve("pdfjs-dist/package.json"));
   const loading = getDocument({
     data: Uint8Array.from(bytes),
-    cMapUrl: path.join(packageRoot, "cmaps") + path.sep,
+    ...pdfJsResourceDirs(packageRoot),
     cMapPacked: true,
-    standardFontDataUrl: path.join(packageRoot, "standard_fonts") + path.sep,
-    wasmUrl: path.join(packageRoot, "wasm") + path.sep,
     // PDF.js 6 renders without generated JavaScript; no viewer or scripting manager is used.
     verbosity: 0,
   });

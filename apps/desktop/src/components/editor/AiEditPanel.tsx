@@ -874,7 +874,7 @@ export function AiEditPanel({
 
 export { MAX_AI_EDIT_MENTIONED_DOCUMENTS, MAX_SIGMA_DOC_MENTION_CANDIDATES, type ActiveMentionQuery, type ActiveSlashQuery, type ContextPickerItem, getReferenceContextText, getActiveSigmaDocMentionQuery, getActiveAiResourceSlashQuery, removeActiveTriggerRange, filterAiResourceSlashCandidates, toggleAiResourceSelection, upsertMentionedDocument, removeMentionedDocumentByFileId, filterSigmaDocMentionCandidates, createMentionedDocumentContext } from "@/features/ai-edit/application/ai-chat-context";
 
-export { MAX_AI_EDIT_ATTACHMENTS, buildSelectedOverlayShapePreview, buildStoredOverlaySelectionPreview, hasSelectedOverlayImageAttachments, isImageFile, isImageAttachment, getClipboardImageFiles, createAttachmentId, createAttachmentName, createAiEditAttachmentFromFile, readFileAsDataUrl, readImageDimensions } from "@/features/ai-edit/application/ai-chat-attachments";
+export { MAX_AI_EDIT_ATTACHMENTS, buildSelectedOverlayShapePreview, buildStoredOverlaySelectionPreview, hasSelectedOverlayImageAttachments, isImageFile, isImageAttachment, getClipboardImageFiles, createAttachmentId, createAttachmentName, createAiEditAttachmentFromFile, splitHeicFiles, readFileAsDataUrl, readImageDimensions } from "@/features/ai-edit/application/ai-chat-attachments";
 
 export { AI_ACTION_PRESET_IDS } from "@/features/ai-edit/view/ai-chat-presets";
 

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptions } from "node:child_process";
+import { fork, spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptions } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -367,4 +367,68 @@ export function spawnCliProcess(
   }
   const [command, ...encodedArgs] = encoded.argv;
   return spawn(command, encodedArgs, { ...options, shell: true }) as ChildProcessWithoutNullStreams;
+}
+
+/**
+ * CLI 子プロセスを **子孫ごと** 止める。
+ *
+ * Windows で `.cmd` / `.bat` のシムを `shell: true` で起動すると、Node が握っているのは cmd.exe で、
+ * 実際の CLI (npm の `codex.cmd` → node → codex.exe) はその孫になる。`ChildProcess.kill()` は
+ * cmd.exe の `TerminateProcess` だけなので、孫は stdio のパイプを握ったまま残り続ける
+ * (常駐 app-server を作り直すたびに 1 組ずつ増える)。Windows では `taskkill /T /F` で木ごと止める。
+ *
+ * taskkill は PATH から引かない (カレントディレクトリへの binary planting を避ける)。起動できなければ
+ * `kill()` に戻す。どちらの失敗も呼び出し側へ投げない — 止める処理がメインプロセスを落とさないように。
+ */
+export function killCliProcessTree(
+  child: Pick<ChildProcessWithoutNullStreams, "pid" | "kill" | "exitCode" | "signalCode">,
+  platform: NodeJS.Platform = process.platform,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  spawnProcess: typeof spawn = spawn,
+): void {
+  const alreadyExited = child.exitCode !== null || child.signalCode !== null;
+  if (platform === "win32" && typeof child.pid === "number" && !alreadyExited) {
+    const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? env.WINDIR ?? "C:\\Windows";
+    const taskkill = path.win32.join(systemRoot, "System32", "taskkill.exe");
+    try {
+      const killer = spawnProcess(taskkill, ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        shell: false,
+      });
+      killer.on("error", () => {
+        safeKill(child);
+      });
+      killer.unref?.();
+      return;
+    } catch {
+      // 下の kill() へ。
+    }
+  }
+  safeKill(child);
+}
+
+function safeKill(child: Pick<ChildProcessWithoutNullStreams, "kill">): void {
+  try {
+    child.kill();
+  } catch {
+    // 既に終わっている・権限が無いなど。止められなくてもアプリは続ける。
+  }
+}
+
+/**
+ * アプリに同梱したスクリプトを、Electron を Node として (`ELECTRON_RUN_AS_NODE=1`) 別プロセスで動かす。
+ *
+ * ネイティブの処理やメモリを大きく使う処理をメインプロセスから外すための入口。shell は使わず、
+ * 起動するのは常にこのアプリ自身 (`process.execPath`) で、引数はスクリプトのパスだけ。やり取りは
+ * IPC (advanced serialization なので Uint8Array をそのまま渡せる) で行う。
+ */
+export function forkBundledNodeScript(scriptPath: string): ChildProcess {
+  return fork(scriptPath, [], {
+    execPath: process.execPath,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    serialization: "advanced",
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    windowsHide: true,
+  });
 }

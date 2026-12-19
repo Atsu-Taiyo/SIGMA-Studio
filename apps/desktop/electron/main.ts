@@ -1,6 +1,6 @@
 import { authorizePreviewSender, configureTrustedIpc, holdTrustedIpcUntil, ipcMain, isTrustedRendererUrl } from "./trusted-ipc";
 import { fetchProblemSearch } from "./problem-search-client";
-import { app, BrowserWindow, Menu, nativeImage, shell, protocol } from "electron";
+import { app, BrowserWindow, crashReporter, Menu, nativeImage, shell, protocol } from "electron";
 import crypto from "node:crypto";
 import { fetchProblemSolution } from "./problem-solution-client";
 import { fetchLibraryAccess, fetchLibraryCounts, fetchLibraryPage, fetchLibraryFacets, fetchLibraryProblem, fetchLibrarySearch } from "./problem-library-client";
@@ -53,7 +53,9 @@ import {
   resolveDesktopPromptLocale,
 } from "./desktop-settings";
 import { AUTO_APPLY_DEFER_MS, shouldDeferAutoApply } from "./auto-apply-defer";
-import { LocalSigmaDocStore, type LocalStoreChangeEvent } from "./local-sigma-doc-store";
+import { DATA_DIR_NAME, LocalSigmaDocStore, type LocalStoreChangeEvent } from "./local-sigma-doc-store";
+import { logRendererConsole, startCrashReporting } from "./crash-reporting";
+import { exportDiagnosticsLogs, registerDiagnosticsIpc } from "./ipc/diagnostics";
 import { appSettingsPart } from "./app-settings-sync";
 import { workspaceKey } from "./authoring-style-sync";
 import { LocalAuthoringStyleStore } from "./authoring-style-store";
@@ -155,6 +157,20 @@ if (!hasSingleInstanceLock) {
     console.error("[desktop] This development data directory is already open in another instance.");
     app.exit(1);
   } else app.exit(0);
+}
+// 落ちたときとエラーの記録 (手元のログと Sentry)。ほかの準備より先、ready の前に始める。
+// 2つ目の起動は依頼を渡して終わるだけなので始めない (1つ目とクラッシュの記録を取り合わない)。
+if (hasSingleInstanceLock) {
+  startCrashReporting({
+    app,
+    crashReporter,
+    userDataPath: USER_DATA_PATH,
+    settingsDir: path.join(USER_DATA_PATH, DATA_DIR_NAME),
+    distribution: process.windowsStore ? "store" : "direct",
+  });
+  app.on("web-contents-created", (_event, contents) => {
+    logRendererConsole(contents, url => isTrustedRendererUrl(url, DIST_RENDERER_DIR, DEV_SERVER_URL));
+  });
 }
 let mainWindow: BrowserWindow | null = null;
 const linkConfirmation = new LinkConfirmation(() => {
@@ -631,6 +647,7 @@ function createWindow() {
     event.preventDefault();
     if (!openAppLink(url)) openExternalUrl(url);
   });
+  // 落ちた理由は logRendererConsole が、どの窓の分もまとめて残す。
   win.webContents.on("render-process-gone", () => {
     activeWindowCloseHandshake?.forceFinish();
   });
@@ -1337,6 +1354,15 @@ function buildMenu() {
           label: "Check for Updates…",
           click: sendMenuAction("check-updates"),
         },
+        // 画面が落ちていても書き出せるよう、main が直接保存先を聞く。書けなかったときだけ画面に知らせる。
+        {
+          label: "Export Logs…",
+          click: () => {
+            void exportDiagnosticsLogs(mainWindow).then((result) => {
+              if (!result.ok && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("diagnostics:export-failed", result.error);
+            });
+          },
+        },
         { type: "separator" },
         {
           label: "Project Page",
@@ -1815,6 +1841,8 @@ function registerIpc() {
   });
 
   registerWorkspaceSearchIpc(workspaceBodySearch);
+
+  registerDiagnosticsIpc({ getMainWindow: () => mainWindow });
 }
 
 app.whenReady().then(async () => {
@@ -1838,6 +1866,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("share-link:acknowledge", (event, id: unknown) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("MAIN_FRAME_REQUIRED");
     if (typeof id === "string") shareLinkQueue.acknowledge(id);
+  });
+  // GPU・utility などの子プロセスが落ちた理由。Windows でウィンドウが消える不具合を調べるために残す
+  // (console.error は手元のログにも書かれる。diagnostics-log.ts)。
+  app.on("child-process-gone", (_event, details) => {
+    console.error("[desktop] child process gone", details);
   });
   codexAppServerClient.on("statusChanged", broadcastCodexStatusChange);
   claudeStreamClient.on("statusChanged", broadcastClaudeStatusChange);

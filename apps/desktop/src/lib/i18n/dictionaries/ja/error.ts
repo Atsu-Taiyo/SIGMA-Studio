@@ -147,6 +147,7 @@ export const error = {
       cancelled: "PDFの読み込みを中止しました。",
       unavailable: "PDFの読み込みはデスクトップ版で使えます。",
       busy: "別のPDFを読み込んでいます。終わってからもう一度お試しください。",
+      readerStopped: "PDFを読み込む処理が途中で止まりました。ページ数を減らすか、PDFを分けてから読み込んでください（{{detail}}）。",
     },
     pdfAttachment: {
       invalidPageStart: "PDFのpageStartは1以上の整数で指定してください。",
@@ -195,6 +196,12 @@ export const error = {
       addFont: "フォントを追加",
       addFontFailed: "フォントを追加できませんでした。",
       fontNotFound: "フォントが見つかりませんでした。",
+    },
+    diagnostics: {
+      exportTitle: "ログを書き出す",
+      exportFilter: "ZIP",
+      exportFailed: "ログを書き出せませんでした（{{detail}}）。別の場所を選んで、もう一度お試しください。",
+      invalidSetting: "エラーの記録の設定が正しくありません。",
     },
     file: {
       pdfSessionMissing: "PDFプレビューの出力セッションが指定されていません。",
@@ -422,6 +429,7 @@ export const error = {
     codexClient: {
       commandNotFound: "`codex` コマンドが見つかりません。",
       configuredCliNotFound: "Codex CLIが見つかりません: {{binPath}}",
+      cliTooOld: "Codex CLI {{version}} は古いため使えません。Codex CLI {{minimum}} 以降に更新してください（AI設定の「更新」、またはターミナルで `codex update`）。",
       statusFailed: "Codex状態を確認できませんでした。",
       loginUrlFailed: "CodexログインURLを取得できませんでした。",
       loginStartFailed: "Codexログインを開始できませんでした。",

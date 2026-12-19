@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocalMaterialStore } from "./local-material-store";
 import type { MaterialContent } from "@/types/material";
@@ -17,6 +17,7 @@ describe("LocalMaterialStore", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await fs.rm(userDataDir, { recursive: true, force: true });
   });
 
@@ -69,6 +70,30 @@ describe("LocalMaterialStore", () => {
     }), "utf8");
 
     expect((await store.listMaterials()).map((material) => material.id)).toEqual(["material_valid"]);
+  });
+
+  describe("the materials saved earlier", () => {
+    const names = async () => (await store.listMaterials()).map((material) => material.name).sort();
+    const create = (name: string) => store.createMaterial({ name, content: emptyMaterialContent() });
+
+    beforeEach(async () => {
+      await create("放物線");
+      await create("単位円");
+    });
+
+    it("stay when the file cannot be read once", async () => {
+      vi.spyOn(fs, "readFile").mockRejectedValueOnce(Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }));
+
+      await expect(create("数直線")).rejects.toThrow("EBUSY");
+
+      expect(await names()).toEqual(["単位円", "放物線"]);
+    });
+
+    it("stay when two materials are saved at the same time", async () => {
+      await Promise.all([create("数直線"), create("座標平面")]);
+
+      expect(await names()).toEqual(["単位円", "座標平面", "放物線", "数直線"].sort());
+    });
   });
 
   it("returns an error result when deleting a missing material", async () => {

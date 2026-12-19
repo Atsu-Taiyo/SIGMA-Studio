@@ -81,7 +81,7 @@ export type { LocalStoreChangeEvent } from "./local-store-change-events";
 
 const te = createCurrentLocaleTranslator("error");
 
-const DATA_DIR_NAME = "data";
+export const DATA_DIR_NAME = "data";
 const DOCUMENTS_DIR_NAME = "documents";
 const DOC_BLOCK_HASHES_DIR_NAME = "doc-block-hashes";
 const DOC_VERSIONS_DIR_NAME = "doc-versions";

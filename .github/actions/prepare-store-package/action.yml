@@ -19,6 +19,18 @@ inputs:
   SIGMA_EXTENSIONS_PUBLIC_KEY:
     description: Optional. The Ed25519 public key that verifies the catalog, supplied by the caller from GitHub Secrets.
     required: false
+  SIGMA_SENTRY_DSN:
+    description: Optional. The Sentry DSN for error reports, supplied by the caller from GitHub Secrets.
+    required: false
+  SENTRY_AUTH_TOKEN:
+    description: Optional. Uploads source maps and debug files to Sentry, supplied by the caller from GitHub Secrets.
+    required: false
+  SENTRY_ORG:
+    description: Optional. The Sentry organization slug.
+    required: false
+  SENTRY_PROJECT:
+    description: Optional. The Sentry project slug.
+    required: false
   RELEASE_CONTENT_RULES:
     description: Supplied by the caller from GitHub Secrets.
     required: true
@@ -129,6 +141,12 @@ runs:
         SIGMA_SUPABASE_ANON_KEY: ${{ inputs.SIGMA_SUPABASE_ANON_KEY }}
         SIGMA_EXTENSIONS_CATALOG_URL: ${{ inputs.SIGMA_EXTENSIONS_CATALOG_URL }}
         SIGMA_EXTENSIONS_PUBLIC_KEY: ${{ inputs.SIGMA_EXTENSIONS_PUBLIC_KEY }}
+        SIGMA_SENTRY_DSN: ${{ inputs.SIGMA_SENTRY_DSN }}
+        SIGMA_STUDIO_ELECTRON_SOURCEMAP: ${{ inputs.SENTRY_AUTH_TOKEN != '' && 'true' || '' }}
+        SIGMA_STUDIO_RENDERER_SOURCEMAP: ${{ inputs.SENTRY_AUTH_TOKEN != '' && 'true' || '' }}
+        SENTRY_AUTH_TOKEN: ${{ inputs.SENTRY_AUTH_TOKEN }}
+        SENTRY_ORG: ${{ inputs.SENTRY_ORG }}
+        SENTRY_PROJECT: ${{ inputs.SENTRY_PROJECT }}
         SIGMA_STUDIO_REQUIRE_RELEASE_AUDIT: 'true'
         RELEASE_CONTENT_RULES: ${{ inputs.RELEASE_CONTENT_RULES }}
         WINDOWS_STORE_IDENTITY_NAME: ${{ inputs.WINDOWS_STORE_IDENTITY_NAME }}

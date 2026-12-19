@@ -899,7 +899,8 @@ function DesktopSettingsBody({
                 id="desktop-settings-codex-version"
                 name="Codex CLI"
                 provider="codex"
-                available={codexStatus.available}
+                // 古すぎて使えない CLI も、ここから最新にできるようにする。
+                available={codexStatus.available || Boolean(codexStatus.outdatedVersion)}
                 binPath={codexStatus.codexBin}
                 disabled={codexBusy}
               />
@@ -1116,6 +1117,8 @@ function DesktopSettingsBody({
             description={<span className="desktop-settings-path">{dataDir ?? t("app.localData.checking")}</span>}
           />
         </SettingsSection>
+
+        <DiagnosticsSettingsSection />
         </>)}
       </ModalBody>
       <LanguageChangeDialog
@@ -1601,4 +1604,89 @@ function getUpdateStatusMessage(state: DesktopUpdateState | null, t: Translate<"
 function formatUpdatePercent(state: DesktopUpdateState | null): string {
   const percent = state?.progress?.percent ?? 0;
   return `${Math.max(0, Math.min(100, percent)).toFixed(1)}%`;
+}
+
+/** 落ちたときとエラーの記録 (Sentry) を送るかどうかと、手元のログの書き出し。 */
+function DiagnosticsSettingsSection() {
+  const t = useT("settings");
+  const diagnostics = getDesktopBridge()?.diagnostics;
+  const [enabled, setEnabled] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<SettingsMessage | null>(null);
+
+  useEffect(() => {
+    if (!diagnostics) return;
+    let cancelled = false;
+    void diagnostics.getState().then((state) => {
+      if (!cancelled) setEnabled(state.enabled);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [diagnostics]);
+
+  if (!diagnostics) return null;
+
+  const changeEnabled = async (next: boolean) => {
+    setEnabled(next);
+    setBusy(true);
+    setMessage(null);
+    try {
+      const state = await diagnostics.setEnabled(next);
+      setEnabled(state.enabled);
+      // 入れたとき、この起動で動いていなければ次の起動から送る。
+      if (state.enabled && !state.active && state.inactiveReason === "opted-out") {
+        setMessage({ kind: "info", text: t("app.diagnostics.enabledNextLaunch") });
+      }
+    } catch {
+      setEnabled(!next);
+      setMessage({ kind: "error", text: t("app.diagnostics.saveFailed") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportLogs = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await diagnostics.exportLogs();
+      if (!result.ok) setMessage({ kind: "error", text: result.error });
+      else if (!result.canceled) setMessage({ kind: "success", text: t("app.diagnostics.exported") });
+    } catch {
+      setMessage({ kind: "error", text: t("app.diagnostics.exportFailed") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsSection id="desktop-settings-diagnostics" title={t("app.diagnostics.section")}>
+      <SettingsRow
+        id="desktop-settings-crash-reports"
+        label={t("app.diagnostics.sendLabel")}
+        description={t("app.diagnostics.sendDescription")}
+        control={(
+          <Switch
+            label={t("app.diagnostics.sendLabel")}
+            checked={enabled}
+            disabled={busy}
+            onCheckedChange={(next) => void changeEnabled(next)}
+          />
+        )}
+      />
+      <SettingsRow
+        id="desktop-settings-export-logs"
+        label={t("app.diagnostics.exportLabel")}
+        description={t("app.diagnostics.exportDescription")}
+        control={(
+          <Button tone="secondary" onClick={() => void exportLogs()} disabled={busy}>
+            <Download size={14} />
+            {t("app.diagnostics.exportAction")}
+          </Button>
+        )}
+      />
+      {message && <SettingsStatusMessage message={message} />}
+    </SettingsSection>
+  );
 }

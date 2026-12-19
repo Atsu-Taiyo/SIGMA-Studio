@@ -766,7 +766,7 @@ test("the stand-in save dialog checks every name the app writes for an answer (t
       }
     });
   }
-  assert.deepEqual(dialogs.map((site) => site.replace(/:\d+$/, "")), ["ipc/file.ts", "ipc/file.ts", "ipc/file.ts"],
+  assert.deepEqual(dialogs.map((site) => site.replace(/:\d+$/, "")), ["ipc/diagnostics.ts", "ipc/diagnostics.ts", "ipc/file.ts", "ipc/file.ts", "ipc/file.ts"],
     `a save dialog was added or moved (${dialogs.join(", ")}): check the name it writes, then update app-save-names.mjs and this test`);
   const fileIpc = parse(path.join(electron, "ipc/file.ts"));
   for (const [module, name, what] of [["../pdf-file-path", "ensurePdfFilePath", "PDF"], ["../tex-file-path", "ensureTexZipFilePath", "TeX"]]) {
@@ -778,6 +778,10 @@ test("the stand-in save dialog checks every name the app writes for an answer (t
     });
     assert.deepEqual(ownCopies, [], `ipc/file.ts has its own copy of ${name}`);
   }
+  // The log export (Help > Export Logs…) adds ".zip" with the TeX export's function.
+  const diagnosticsIpc = parse(path.join(electron, "ipc/diagnostics.ts"));
+  assert.deepEqual(moduleUses(diagnosticsIpc).filter((use) => use.module === "../tex-file-path").flatMap((use) => use.names), ["ensureTexZipFilePath"],
+    "the log export names its file with apps/desktop/electron/tex-file-path.ts");
 });
 
 // ---------- The run record names the run ----------

@@ -1,5 +1,6 @@
 import {
   PROBLEM_AREA_ORDER,
+  listItemBody,
   listItemContinuationInlineNodes,
   normalizeOverlaySnapshot,
   overlayTextBlockInlineLines,
@@ -9,7 +10,6 @@ import {
   type SigmaTableSpec,
   type InlineNode,
   type ListItemNode,
-  type ListNode,
   type ProblemNode,
   type RichBlock,
   type SigmaBlock,
@@ -146,18 +146,19 @@ function searchListItems(items: ListItemNode[], areaPath: string, context: Searc
   items.forEach((item, index) => {
     const itemPath = `${areaPath}.items[${index}]`;
     searchInlineNodes(item.children, item.id, "listItem", itemPath, context);
-    (item.continuations ?? []).forEach((continuation, continuationIndex) =>
-      searchInlineNodes(
-        listItemContinuationInlineNodes(continuation),
-        continuation.id,
-        continuation.type,
-        `${itemPath}.continuations[${continuationIndex}]`,
-        context,
-      ),
-    );
-    (item.nested ?? []).forEach((nested: ListNode, nestedIndex) =>
-      searchListItems(nested.items, `${itemPath}.nested[${nestedIndex}]`, context),
-    );
+    for (const entry of listItemBody(item)) {
+      if (entry.kind === "nested") {
+        searchListItems(entry.block.items, `${itemPath}.nested[${entry.index}]`, context);
+      } else {
+        searchInlineNodes(
+          listItemContinuationInlineNodes(entry.block),
+          entry.block.id,
+          entry.block.type,
+          `${itemPath}.continuations[${entry.index}]`,
+          context,
+        );
+      }
+    }
   });
 }
 

@@ -40,6 +40,7 @@ import {
   isWhiteboardPageLayout,
   migrateLegacyGraphShapeToPlotBounds,
   normalizeListIndentEm,
+  normalizeListItemNestedAfter,
   normalizeOrderedListMarkerStyle,
   normalizeOverlaySnapshot,
   overlayTextSizeToPx,
@@ -47,6 +48,7 @@ import {
   rewriteContent,
   rewriteInlineNodeRange,
   settleContent,
+  type ListItemNode,
   type SigmaTableBorderStyle,
   type SigmaTableCell,
   type SigmaTableCellContent,
@@ -3582,6 +3584,10 @@ function normalizeAiRichBlockInput(
   };
 }
 
+function nestedAfterField(nestedAfter: number[] | undefined, continuationCount: number): Pick<ListItemNode, "nestedAfter"> {
+  return nestedAfter?.some((position) => position < continuationCount) ? { nestedAfter } : {};
+}
+
 function normalizeAiListInput(
   source: Record<string, unknown>,
   idPrefix: string,
@@ -3624,6 +3630,8 @@ function normalizeAiListInput(
       ...(normalizeTextAlign(itemRecord.align) ? { align: normalizeTextAlign(itemRecord.align) } : {}),
       ...(continuations.length > 0 ? { continuations } : {}),
       ...(nested.length > 0 ? { nested } : {}),
+      // 入れ子のリストの後に続く文の位置。省略・すべて続きの後なら書かない (`listItemBodyFields` と同じ形)。
+      ...(nested.length > 0 ? nestedAfterField(normalizeListItemNestedAfter(itemRecord.nestedAfter), continuations.length) : {}),
     };
   });
   const start = positiveIntegerOrUndefined(source.start);

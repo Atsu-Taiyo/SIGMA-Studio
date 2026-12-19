@@ -788,6 +788,8 @@ env -u SIGMA_COLLABORATION_URL -u SIGMA_COLLABORATION_REVISION node dist-cli/sig
 
 `ok` が true で、`server` と `revision` が今の本番のものなら配れます。`SERVER_CONTRACT_MISMATCH` なら、作ったコミットがサーバーの写しとずれています。サーバーを配備し直した後も、配布済みの `sigma.cjs` で同じ確認をすると、つながらなくなっていないかが分かります。
 
+アプリを出さずに CLI だけを配るときは、版を上げてマージしたコミットに `cli-v<版>` のタグを付け、`gh release create cli-v<版> --latest=false` で Release を作ります。`v*` のタグはアプリの Release と npm の公開を動かし、latest の Release はアプリの自動更新と Microsoft Store の配布が読むためです。
+
 配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
 
 ```sh

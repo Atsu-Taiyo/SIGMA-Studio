@@ -8,7 +8,7 @@ import type {
 } from "./overlay-model";
 import type { InlineNode } from "./model";
 import { normalizeBlockSpaceAfterPx } from "./application/block-space-after";
-import { normalizeCodeBlockTheme } from "./model/blocks";
+import { normalizeCodeBlockTheme, normalizeListItemNestedAfter } from "./model/blocks";
 import { isAllowedOverlayAssetSource, normalizeOverlayAssetSource } from "./asset-source";
 import { isSafeCssColor, isSafeCssFontFamily, SAFE_FALLBACK_COLOR } from "./css-safety";
 import { normalizeOverlayGroups } from "./overlay-group-normalization";
@@ -631,7 +631,8 @@ function canonicalizeOverlayTextBlock(block: OverlayTextBlock): OverlayTextBlock
         ...pickDefined({
           ...(item as unknown as Record<string, unknown>),
           spaceAfterPx: normalizeBlockSpaceAfterPx(item.spaceAfterPx),
-        }, ["type", "id", "align", "spaceAfterPx"]),
+          nestedAfter: normalizeListItemNestedAfter(item.nestedAfter),
+        }, ["type", "id", "align", "spaceAfterPx", "nestedAfter"]),
         children: item.children.map(canonicalizeInlineNode),
         ...(item.continuations === undefined
           ? {}
