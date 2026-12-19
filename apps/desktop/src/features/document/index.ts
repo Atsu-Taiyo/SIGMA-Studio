@@ -20,12 +20,18 @@ export {
   LIST_INDENT_EM_MAX,
   LIST_INDENT_EM_MIN,
   LIST_INDENT_EM_STEP,
+  listItemBody,
+  listItemBodyBlocks,
+  listItemBodyFields,
   listItemContinuationInlineNodes,
+  listItemNestedPositions,
   normalizeCodeBlockTheme,
   normalizeListIndentEm,
+  normalizeListItemNestedAfter,
   normalizeOrderedListMarkerStyle,
   ORDERED_LIST_MARKER_STYLES,
   PROBLEM_AREA_ORDER,
+  withListItemBody,
 } from "./model/blocks";
 export {
   DEFAULT_GRAPH3D_AXIS_COLORS,

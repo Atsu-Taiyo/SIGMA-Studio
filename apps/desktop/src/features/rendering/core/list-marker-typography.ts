@@ -1,4 +1,4 @@
-import { resolveDocumentFontFamily, type InlineNode, type ListNode } from "@/features/document";
+import { listItemBodyBlocks, resolveDocumentFontFamily, type InlineNode, type ListNode } from "@/features/document";
 
 import { hasVisibleInlineText } from "./boxed-inline-runs";
 
@@ -107,7 +107,7 @@ export function resolveListItemMarkerTypography(
 /**
  * SigmaDoc のリスト 1 つ (入れ子を含む) の各項目のマーカー。値が無い項目は入れない。
  *
- * 「前に書かれた」の順は描かれる順: 項目の 1 行目 → 続きの段落 → 入れ子のリスト。
+ * 「前に書かれた」の順は描かれる順: 項目の 1 行目 → 続きの段落と入れ子のリスト (`listItemBody` の順)。
  */
 export function resolveListMarkerTypographies(list: ListNode): Map<string, ListMarkerTypography> {
   const typographies = new Map<string, ListMarkerTypography>();
@@ -122,12 +122,13 @@ export function resolveListMarkerTypographies(list: ListNode): Map<string, ListM
         typographies.set(item.id, typography);
       }
       follow(item.children);
-      for (const continuation of item.continuations ?? []) {
-        if (continuation.type !== "divider") {
-          follow(continuation.children);
+      for (const block of listItemBodyBlocks(item)) {
+        if (block.type === "list") {
+          visit(block);
+        } else if (block.type !== "divider") {
+          follow(block.children);
         }
       }
-      item.nested?.forEach(visit);
     }
   };
   visit(list);

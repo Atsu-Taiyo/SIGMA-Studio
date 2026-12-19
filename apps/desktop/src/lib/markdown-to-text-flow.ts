@@ -1,7 +1,9 @@
 import {
   CIRCLED_NUMBER_CHARACTER_CLASS,
   circledNumberValue,
+  listItemBodyFields,
   type InlineNode,
+  type ListItemContinuationNode,
   type ListNode,
   type TextMark,
 } from "@/features/document";
@@ -276,7 +278,16 @@ function parseMarkdownList(
     }
 
     const itemTextLines = [itemLine.text];
-    const nested: ListNode[] = [];
+    // 入れ子のリストより後の字下げした行は、その入れ子の後に続く段落にする (項目の 1 行目へ戻さない)。
+    const body: Array<ListItemContinuationNode | ListNode> = [];
+    let trailingLines: string[] = [];
+    const flushTrailing = () => {
+      if (trailingLines.length > 0) {
+        body.push({ type: "paragraph", id: createId("p"), children: parseInlineMarkdown(joinParagraphLines(trailingLines)) });
+        trailingLines = [];
+      }
+    };
+    const textLines = () => (body.length > 0 ? trailingLines : itemTextLines);
     const firstLineEnd = multilineMathEnd(lines, lineIndex) ?? lineIndex + 1;
     lineIndex += 1;
     while (lineIndex < firstLineEnd) itemTextLines.push(lines[lineIndex++].trim());
@@ -298,7 +309,8 @@ function parseMarkdownList(
           nextItem.indent,
           { listType: nextItem.listType, markerStyle: nextItem.markerStyle },
         );
-        nested.push(parsedNested.list);
+        flushTrailing();
+        body.push(parsedNested.list);
         lineIndex = parsedNested.nextLineIndex;
         continue;
       }
@@ -309,18 +321,20 @@ function parseMarkdownList(
       }
       const mathEnd = multilineMathEnd(lines, lineIndex);
       if (mathEnd !== undefined) {
-        while (lineIndex < mathEnd) itemTextLines.push(lines[lineIndex++].trim());
+        const target = textLines();
+        while (lineIndex < mathEnd) target.push(lines[lineIndex++].trim());
         continue;
       }
-      itemTextLines.push(line.trim());
+      textLines().push(line.trim());
       lineIndex += 1;
     }
+    flushTrailing();
 
     items.push({
       type: "listItem",
       id: createId("li"),
       children: parseInlineMarkdown(joinParagraphLines(itemTextLines)),
-      ...(nested.length > 0 ? { nested } : {}),
+      ...listItemBodyFields(body),
     });
 
     if (!lines[lineIndex]?.trim()) {

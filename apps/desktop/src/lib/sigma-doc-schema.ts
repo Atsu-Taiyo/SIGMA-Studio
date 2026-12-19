@@ -25,6 +25,7 @@ import {
   normalizeCodeLanguage,
   normalizeLineHeight,
   normalizeListIndentEm,
+  normalizeListItemNestedAfter,
   normalizeOrderedListMarkerStyle,
   expandMarginsForRunningRegions,
   getPageLayoutIssues,
@@ -289,6 +290,8 @@ const ListItemNodeSchema: z.ZodType<ListItemNode> = z.lazy(() => z.object({
     DividerNodeSchema,
   ])).optional(),
   nested: z.array(ListNodeSchema).optional(),
+  // 入れ子のリストの位置。形の違う値 (新しいビルドの値) は欄ごと落とし、この欄ができる前の並びで読む。
+  nestedAfter: z.unknown().transform(normalizeListItemNestedAfter).optional(),
 }));
 
 /**
