@@ -11,6 +11,8 @@ import {
 } from "./tex-import/macros";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
+  listItemBodyFields,
+  type ListItemContinuationNode,
   circledNumber,
   ensurePageLayout,
   type AnswerDefinition,
@@ -525,17 +527,22 @@ function createListBlocks(environment: TexEnvironment, createId: TexIdFactory, f
     const explicitNumber = readNumericItemLabel(item.label);
     const numbering = explicitNumber ?? { start: nextNumber, markerStyle: options.markerStyle };
     const label = explicitNumber ? [] : listItemLabelNodes(environment.name, nextNumber, item.label, createId);
-    const { body, nested } = extractNestedListsFromItemSource(item.source, createId, forcedAlign);
-    const itemBlocks = texSourceToRichBlocks(body, createId, forcedAlign);
+    const [lead, ...rest] = splitItemSourceAtNestedLists(item.source, createId, forcedAlign);
     // SigmaDoc list continuations support paragraphs/headings; preserve code as literal text here.
-    const paragraphs = itemBlocks.flatMap((block): Array<ParagraphNode | HeadingNode> => {
-      if (block.type === "list") return [];
-      if (block.type === "codeBlock") return [{ ...block, type: "paragraph" }];
-      return [block];
-    });
-    const [first, ...continuations] = paragraphs;
+    const paragraphsOf = (source: string) => texSourceToRichBlocks(source.trim(), createId, forcedAlign)
+      .flatMap((block): Array<ParagraphNode | HeadingNode> => {
+        if (block.type === "list") return [];
+        if (block.type === "codeBlock") return [{ ...block, type: "paragraph" }];
+        return [block];
+      });
+    const [first, ...continuations] = typeof lead === "string" ? paragraphsOf(lead) : [];
+    // 入れ子のリストの後に続く文は、その入れ子の後に置く (項目の 1 行目へ繋げない)。
+    const body: Array<ListItemContinuationNode | ListNode> = [
+      ...continuations,
+      ...rest.flatMap((segment): Array<ListItemContinuationNode | ListNode> => (typeof segment === "string" ? paragraphsOf(segment) : segment)),
+    ];
     const children = prefixInlineNodes(label, first?.children ?? []);
-    if (!children.length && !nested.length) continue;
+    if (!children.length && !body.some((block) => block.type === "list")) continue;
     const listType = explicitNumber || environment.name === "enumerate" ? "ordered" : "bullet";
     let list = lists.at(-1);
     if (!list || list.listType !== listType || list.markerStyle !== numbering.markerStyle
@@ -547,20 +554,23 @@ function createListBlocks(environment: TexEnvironment, createId: TexIdFactory, f
     list.items.push({
       type: "listItem", id: createId("li"), children,
       ...(first?.align ? { align: first.align } : {}),
-      ...(continuations.length ? { continuations } : {}),
-      ...(nested.length ? { nested } : {}),
+      ...listItemBodyFields(body),
     });
     nextNumber = (numbering.start ?? nextNumber) + 1;
   }
   return lists;
 }
 
-function extractNestedListsFromItemSource(
+/**
+ * 項目の TeX を、入れ子のリストの環境で区切る。先頭は必ず文 (空でもよい)、その後は入れ子のリストと
+ * 文が交互に並ぶ (`string` は文、配列は 1 つの環境から作ったリスト)。
+ */
+function splitItemSourceAtNestedLists(
   source: string,
   createId: TexIdFactory,
   forcedAlign?: TextAlign,
-): { body: string; nested: ListNode[] } {
-  const nested: ListNode[] = [];
+): Array<string | ListNode[]> {
+  const segments: Array<string | ListNode[]> = [];
   let body = "";
   let index = 0;
 
@@ -574,8 +584,9 @@ function extractNestedListsFromItemSource(
 
     const environment = readEnvironmentAt(source, index);
     if (environment && LIST_ENVIRONMENTS.has(environment.name)) {
-      nested.push(...createListBlocks(environment, createId, forcedAlign));
-      body += " ";
+      segments.push(body);
+      segments.push(createListBlocks(environment, createId, forcedAlign));
+      body = "";
       index = environment.endIndex;
       continue;
     }
@@ -583,11 +594,8 @@ function extractNestedListsFromItemSource(
     body += source[index];
     index += 1;
   }
-
-  return {
-    body: body.trim(),
-    nested,
-  };
+  segments.push(body);
+  return segments.filter((segment, position) => position === 0 || typeof segment !== "string" || segment.trim() !== "");
 }
 
 function createItemboxBlocks(environment: TexEnvironment, createId: TexIdFactory, forcedAlign?: TextAlign): Array<RichBlock | CodeBlockNode> {

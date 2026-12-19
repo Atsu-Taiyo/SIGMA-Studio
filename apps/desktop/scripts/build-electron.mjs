@@ -14,7 +14,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 
+const BUNDLED_DEV_DEPENDENCIES = new Set(["@sentry/electron", "electron-log"]);
+// main.cjs が送る起動のときだけ読む、隣の束 (electron/crash-reporting.ts)。
+const SENTRY_BUNDLE = "./crash-reporting-sentry.cjs";
+
+/**
+ * エラーの記録 (Sentry) の送り先。ビルド時の環境変数からだけ埋め込み、リポジトリには置かない。
+ * 無ければ空で、アプリは何も送らない (electron/crash-reporting-options.ts)。
+ */
+export function sentryDsnFromEnv(env = process.env) {
+  return (env.SIGMA_SENTRY_DSN ?? "").trim();
+}
+
 const external = [
+  SENTRY_BUNDLE,
   "electron",
   // mathlive / i18next は main.cjs へ束ねる。external のままだと実行時に node_modules を
   // 要求し、electron-builder の `files` に載っていないパッケージング事故になる。
@@ -23,7 +36,10 @@ const external = [
   // 関数を名前空間の getter 越しに呼ぶので、起動時に共有教材の journal を全部復号する処理が
   // ESM 版の約2.5倍かかる (#204)。3つとも束ねて Yjs の実体を1つに保つ (2つ読むと型判定が壊れる)。
   ...Object.keys(pkg.dependencies ?? {}).filter((name) => name !== "mathlive" && name !== "i18next" && name !== "unused-filename" && name !== "yjs" && name !== "y-protocols" && name !== "lib0"),
-  ...Object.keys(pkg.devDependencies ?? {}),
+  // Sentry と electron-log は束ねる (devDependencies に置き、配布物の node_modules には入れない)。
+  // @sentry/electron を dependencies にすると、使わないビルド用の道具 (oxc-parser のネイティブ版など)
+  // まで配布物に入る。Sentry は送る設定のときだけ読む別の束 (crash-reporting-sentry.cjs) に入れる。
+  ...Object.keys(pkg.devDependencies ?? {}).filter((name) => !BUNDLED_DEV_DEPENDENCIES.has(name)),
 ];
 const emitSourceMaps = process.env.SIGMA_STUDIO_ELECTRON_SOURCEMAP === "true";
 
@@ -57,6 +73,8 @@ export function findUnpackagedExternals(metafile, dependencyNames) {
       if (!item.external) continue;
       const specifier = item.path;
       if (specifier === "electron" || specifier.startsWith("node:") || isBuiltin(specifier)) continue;
+      // 束ねたパッケージの中の相対パス (Sentry の preload を探す require.resolve など)。パッケージではない。
+      if (specifier.startsWith(".")) continue;
       const name = specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0];
       if (!packaged.has(name)) missing.set(name, [...(missing.get(name) ?? []), path.basename(output)]);
     }
@@ -84,6 +102,7 @@ export function electronBuildOptions() {
     define: {
       __SIGMA_COLLABORATION_DEFAULTS__: JSON.stringify(releaseCollaborationDefaults()),
       __SIGMA_EXTENSIONS_CONFIG__: JSON.stringify(releaseExtensionDefaults()),
+      __SIGMA_SENTRY_DSN__: JSON.stringify(sentryDsnFromEnv()),
     },
     entryPoints: {
       main: path.join(root, "electron/main.ts"),
@@ -91,6 +110,8 @@ export function electronBuildOptions() {
       "preview-preload": path.join(root, "electron/preview-preload.ts"),
       "tikz-worker": path.join(root, "electron/tikz-worker.ts"),
       "workspace-body-search-worker": path.join(root, "electron/workspace-body-search-worker.ts"),
+      "pdf-reader-process": path.join(root, "electron/pdf-reader-process.ts"),
+      "crash-reporting-sentry": path.join(root, "electron/crash-reporting-sentry.ts"),
       "sigma-doc-mcp-server": path.join(root, "mcp/sigma-doc-mcp-server.ts"),
     },
     outdir: path.join(root, "dist-electron"),
@@ -131,6 +152,7 @@ export async function buildElectron({ watch = false, onBuilt } = {}) {
       rm(path.join(root, "dist-electron/main.cjs.map"), { force: true }),
       rm(path.join(root, "dist-electron/preload.cjs.map"), { force: true }),
       rm(path.join(root, "dist-electron/preview-preload.cjs.map"), { force: true }),
+      rm(path.join(root, "dist-electron/crash-reporting-sentry.cjs.map"), { force: true }),
     ]);
   }
 

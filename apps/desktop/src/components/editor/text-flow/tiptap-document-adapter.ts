@@ -9,6 +9,8 @@ import {
   normalizeListIndentEm,
   normalizeOrderedListMarkerStyle,
   inlineNodesToPlainText,
+  listItemBody,
+  listItemBodyFields,
   PROBLEM_AREA_ORDER,
   type ProblemNode,
   type ProblemAreaBlock,
@@ -486,8 +488,9 @@ function listItemNodeToTiptapNode(item: ListItemNode): TiptapNode {
         },
         content: inlineNodesToTiptapNodes([...capInlineNodesForEditorLayout(item.children).children]),
       },
-      ...(item.continuations ?? []).map(textFlowBlockToTiptapNode),
-      ...(item.nested ?? []).map(listNodeToTiptapNode),
+      ...listItemBody(item).map((entry) => (
+        entry.kind === "nested" ? listNodeToTiptapNode(entry.block) : textFlowBlockToTiptapNode(entry.block)
+      )),
     ],
   };
 }
@@ -929,15 +932,20 @@ function tiptapListItemNodeToSigmaNode(node: TiptapNode): ListItemNode {
   const children = tiptapTextBlockChildren(firstBody).filter(node => isNonEmptyInlineNode(node) || (node.type === "text" && (node.fontSize !== undefined || node.fontFamily !== undefined)));
   const align = normalizeTextAlign(firstBody?.attrs?.textAlign);
   const spaceAfterPx = normalizeBlockSpaceAfterPx(firstBody?.attrs?.listItemSpaceAfterPx);
-  const continuations = bodyBlocks
-    .filter((_, index) => index !== firstTextBlock)
-    .map(tiptapNodeToTextBlock)
-    .filter((body): body is ListItemContinuationNode => (
-      body.type === "paragraph" || body.type === "heading" || body.type === "divider"
-    ));
-  const nested = (node.content ?? [])
-    .filter(isTiptapListNode)
-    .map(tiptapListNodeToTextBlock);
+  // 続きの文と入れ子のリストは、編集面に並んだ順のまま残す (入れ子の後にも文を続けられる)。
+  const body = (node.content ?? []).flatMap((child): Array<ListItemContinuationNode | ListNode> => {
+    if (child === firstBody) {
+      return [];
+    }
+    if (isTiptapListNode(child)) {
+      return [tiptapListNodeToTextBlock(child)];
+    }
+    if (!bodyBlocks.includes(child)) {
+      return [];
+    }
+    const block = tiptapNodeToTextBlock(child);
+    return block.type === "paragraph" || block.type === "heading" || block.type === "divider" ? [block] : [];
+  });
 
   return {
     type: "listItem",
@@ -945,8 +953,7 @@ function tiptapListItemNodeToSigmaNode(node: TiptapNode): ListItemNode {
     children,
     ...(align && align !== "left" ? { align } : {}),
     ...(spaceAfterPx ? { spaceAfterPx } : {}),
-    ...(continuations.length > 0 ? { continuations } : {}),
-    ...(nested.length > 0 ? { nested } : {}),
+    ...listItemBodyFields(body),
   };
 }
 

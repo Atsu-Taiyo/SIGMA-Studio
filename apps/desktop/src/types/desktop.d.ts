@@ -387,6 +387,8 @@ export interface DesktopCodexStatus {
     planType?: string;
   } | null;
   error: string | null;
+  /** 見つかったが古すぎて使えない Codex CLI の版。古い main プロセスは送らない。 */
+  outdatedVersion?: string | null;
 }
 
 export interface DesktopAiReasoningEffortOption {
@@ -1063,6 +1065,7 @@ export interface DesktopAPI {
   updater?: DesktopUpdaterAPI;
   shell: DesktopShellAPI;
   settings?: DesktopSettingsAPI;
+  diagnostics?: import("@/lib/diagnostics/diagnostics-bridge").DesktopDiagnosticsAPI;
   fonts?: DesktopFontsAPI;
   codex: DesktopCodexAPI;
   claude?: DesktopClaudeAPI;

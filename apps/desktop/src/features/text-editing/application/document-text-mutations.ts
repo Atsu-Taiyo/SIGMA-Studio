@@ -1,4 +1,4 @@
-import { listItemContinuationInlineNodes } from "@/features/document";
+import { listItemBody, listItemContinuationInlineNodes } from "@/features/document";
 import type {
   BoxBlockChildBlock,
   BoxBlockNode,
@@ -314,14 +314,22 @@ export function replaceInDocument(
       return item;
     }
 
+    // 「最初の 1 つだけ置き換える」は描く順で数える (入れ子のリストの後の続きの文は入れ子より後)。
+    const children = replaceInlineNodes(item.children);
+    const continuations = item.continuations ? [...item.continuations] : undefined;
+    const nested = item.nested ? [...item.nested] : undefined;
+    for (const entry of listItemBody(item)) {
+      if (entry.kind === "nested") {
+        nested![entry.index] = replaceListBlock(entry.block);
+      } else if (entry.block.type !== "divider") {
+        continuations![entry.index] = { ...entry.block, children: replaceInlineNodes(entry.block.children) };
+      }
+    }
     return {
       ...item,
-      children: replaceInlineNodes(item.children),
-      continuations: item.continuations?.map((continuation) => ({
-        ...continuation,
-        children: replaceInlineNodes(listItemContinuationInlineNodes(continuation)),
-      })),
-      nested: shouldReplace() ? item.nested?.map(replaceListBlock) : item.nested,
+      children,
+      ...(continuations ? { continuations } : {}),
+      ...(nested ? { nested } : {}),
     };
   };
   const replaceListBlock = (list: ListNode): ListNode => ({

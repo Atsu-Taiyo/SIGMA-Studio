@@ -338,6 +338,7 @@ export const ai = {
     modelCatalogFailed: "Could not load the model list.",
     attachmentLimit: "You can attach at most {{max}} files.",
     fileReadFailed: "Could not read the file.",
+    heicUnsupported: "\"{{name}}\" is a HEIC image and cannot be attached. Convert it to JPEG or PNG first (on iPhone, Settings > Camera > Formats > Most Compatible takes JPEG photos).",
     mentionLimit: "You can add at most {{max}} SigmaDoc references.",
     mentionLoadFailed: "Could not load the SigmaDoc to mention.",
     placeholder: "Keep instructing, @ to reference, / for actions",
@@ -473,6 +474,7 @@ export const ai = {
       pendingLogin: "Finish signing in in your browser and this will connect automatically.",
       browserNote: "Your browser will open. After you sign in, you will come back to this app automatically.",
       unavailableTitle: "Codex CLI not found",
+      outdatedTitle: "Update Codex CLI",
       stepPastePath: "Paste the full path it printed into Open settings \u2192 Codex CLI and save",
     },
     claude: {

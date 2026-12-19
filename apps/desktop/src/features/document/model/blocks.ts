@@ -191,6 +191,12 @@ export interface ListItemNode {
   /** Additional text blocks that stay under the same list marker. */
   continuations?: ListItemContinuationNode[];
   nested?: ListNode[];
+  /**
+   * 入れ子のリストの位置。`nested[i]` は `continuations` の先頭から `nestedAfter[i]` 個の後に置く
+   * (入れ子のリストの後にも項目の文を続けられる)。欄が無い・足りない入れ子は、すべての続きの後
+   * (この欄ができる前の並び)。読む側は `listItemBody` を通し、書く側は `listItemBodyFields` で作る。
+   */
+  nestedAfter?: number[];
 }
 
 export interface ProblemNode extends BaseNode {
@@ -268,6 +274,95 @@ export function normalizeListIndentEm(value: unknown): number | undefined {
   }
   const clamped = Math.min(LIST_INDENT_EM_MAX, Math.max(LIST_INDENT_EM_MIN, value));
   return Math.round(clamped / LIST_INDENT_EM_STEP) * LIST_INDENT_EM_STEP;
+}
+
+/** 項目の 1 行目の後に並ぶもの (続きの文と入れ子のリスト) の 1 つ。`index` は元の配列での位置。 */
+export type ListItemBodyEntry =
+  | { kind: "continuation"; block: ListItemContinuationNode; index: number }
+  | { kind: "nested"; block: ListNode; index: number };
+
+/**
+ * `nested[i]` の前に来る続きの数。欄が無い・数でない・足りない入れ子は全部の続きの後。範囲を超える値は
+ * 続きの数に、前の入れ子より小さい値は前の入れ子と同じ位置に揃える (配列の順は入れ子どうしの順)。
+ */
+export function listItemNestedPositions(item: Pick<ListItemNode, "continuations" | "nested" | "nestedAfter">): number[] {
+  const count = item.continuations?.length ?? 0;
+  let floor = 0;
+  return (item.nested ?? []).map((_, index) => {
+    const raw = item.nestedAfter?.[index];
+    const position = typeof raw === "number" && Number.isInteger(raw) ? Math.min(Math.max(raw, floor), count) : count;
+    floor = position;
+    return position;
+  });
+}
+
+/** 項目の 1 行目の後に並ぶものを、描く順に返す。順番の決まりは `nestedAfter` の 1 か所だけ。 */
+export function listItemBody(item: Pick<ListItemNode, "continuations" | "nested" | "nestedAfter">): ListItemBodyEntry[] {
+  const continuations = item.continuations ?? [];
+  const nested = item.nested ?? [];
+  const positions = listItemNestedPositions(item);
+  const body: ListItemBodyEntry[] = [];
+  let nestedIndex = 0;
+  for (let index = 0; index <= continuations.length; index += 1) {
+    while (nestedIndex < nested.length && positions[nestedIndex] === index) {
+      body.push({ kind: "nested", block: nested[nestedIndex], index: nestedIndex });
+      nestedIndex += 1;
+    }
+    if (index < continuations.length) {
+      body.push({ kind: "continuation", block: continuations[index], index });
+    }
+  }
+  return body;
+}
+
+/** `listItemBody` の各ブロックを描く順に返す。 */
+export function listItemBodyBlocks(item: Pick<ListItemNode, "continuations" | "nested" | "nestedAfter">): Array<ListItemContinuationNode | ListNode> {
+  return listItemBody(item).map((entry) => entry.block);
+}
+
+/**
+ * 描く順に並べた続きの文と入れ子のリストから、項目の欄を作る。すべての入れ子が続きの後にあるとき
+ * (この欄ができる前と同じ並び) は `nestedAfter` を書かない。古い文書と古いアプリの書く形のまま残す。
+ */
+export function listItemBodyFields(
+  body: ReadonlyArray<ListItemContinuationNode | ListNode>,
+): Pick<ListItemNode, "continuations" | "nested" | "nestedAfter"> {
+  const continuations: ListItemContinuationNode[] = [];
+  const nested: ListNode[] = [];
+  const positions: number[] = [];
+  for (const block of body) {
+    if (block.type === "list") {
+      nested.push(block);
+      positions.push(continuations.length);
+    } else {
+      continuations.push(block);
+    }
+  }
+  const reordered = positions.some((position) => position < continuations.length);
+  return {
+    ...(continuations.length > 0 ? { continuations } : {}),
+    ...(nested.length > 0 ? { nested } : {}),
+    ...(reordered ? { nestedAfter: positions } : {}),
+  };
+}
+
+/** 項目の続きの文と入れ子のリストを、描く順のまま差し替える (`nestedAfter` も作り直す)。 */
+export function withListItemBody<T extends ListItemNode>(item: T, body: ReadonlyArray<ListItemContinuationNode | ListNode>): T {
+  const rest: Partial<T> = { ...item };
+  delete rest.continuations;
+  delete rest.nested;
+  delete rest.nestedAfter;
+  return { ...rest, ...listItemBodyFields(body) } as T;
+}
+
+/** 保存・受信した `nestedAfter`。0 以上の整数の配列だけを残し、それ以外は欄ごと落とす (= この欄ができる前の並び)。 */
+export function normalizeListItemNestedAfter(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) {
+    return undefined;
+  }
+  return value.every((entry) => typeof entry === "number" && Number.isInteger(entry) && entry >= 0)
+    ? value as number[]
+    : undefined;
 }
 
 export type ProblemAreaColumnSpan = "column" | "full";

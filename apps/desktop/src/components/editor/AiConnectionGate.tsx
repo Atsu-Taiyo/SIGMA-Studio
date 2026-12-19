@@ -26,6 +26,8 @@ export function AiConnectionGate({
   const { state, loading, busy, pendingLogin, error, login, refresh } = connection;
   const [installPageError, setInstallPageError] = useState<string | null>(null);
   const kind = loading ? "checking" : state.kind;
+  // 見つかったが古すぎる CLI。「見つかりません」と PATH の手順ではなく、更新を頼む。
+  const outdatedVersion = connection.status?.outdatedVersion ?? null;
   const statusError = installPageError ?? error ?? connection.status?.error ?? null;
 
   const openInstallPage = async () => {
@@ -100,7 +102,25 @@ export function AiConnectionGate({
           </>
         )}
 
-        {kind === "unavailable" && (
+        {kind === "unavailable" && outdatedVersion && (
+          <>
+            <h3 className="ai-connection-title">{t("gate.codex.outdatedTitle")}</h3>
+            <div className="ai-connection-actions">
+              <button type="button" className="ai-connection-login" onClick={refresh} disabled={busy}>
+                <RefreshCw size={15} className={busy ? "ai-spin" : undefined} />
+                <span>{t("gate.recheck")}</span>
+              </button>
+              {onOpenSettings && (
+                <button type="button" className="ai-connection-secondary" onClick={onOpenSettings}>
+                  <Settings size={14} />
+                  <span>{t("gate.openSettings")}</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        {kind === "unavailable" && !outdatedVersion && (
           <>
             <h3 className="ai-connection-title">{t("gate.codex.unavailableTitle")}</h3>
             <p className="ai-connection-text">

@@ -48,6 +48,7 @@ const text: SelectionToolbarTextBinding = {
   applyBlockStyle: noop,
   applyBlockStructure: noop,
   setFontSize: noop,
+  stepFontSize: noop,
   toggleBoxed: noop,
   selectBoxedVariant: noop,
   setBoxedPaddingY: noop,

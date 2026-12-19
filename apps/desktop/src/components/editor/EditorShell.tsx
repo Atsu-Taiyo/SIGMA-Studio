@@ -255,6 +255,7 @@ type SigmaDocument,
 type SigmaTextRangeCommentAnchor,
 type TextAlign,
   establishedBodyFontFamily,
+  stepFontSize,
 } from "@/features/document";
 import type { MeasuredBlock } from "@/features/drawing";
 import { MathEnvironmentProvider } from "@/features/rendering/adapters/react";
@@ -3813,7 +3814,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
   }, [setColorStylePanel, setLineDashMenuOpen, setLineWidthMenuOpen]);
 
-  const applyInlineFormat = (command: "color" | "backgroundColor" | "fontFamily" | "fontSize" | "lineHeight" | "boxedPaddingY" | "boxedVariant" | "boxedRoundness", value: string, options?: { restoreFocus?: boolean; focusOnly?: boolean }) => {
+  const applyInlineFormat = (command: "color" | "backgroundColor" | "fontFamily" | "fontSize" | "fontSizeStep" | "lineHeight" | "boxedPaddingY" | "boxedVariant" | "boxedRoundness", value: string, options?: { restoreFocus?: boolean; focusOnly?: boolean }) => {
     if (!canUseTextToolbar) {
       return false;
     }
@@ -4955,6 +4956,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setFontSize: (size) => {
         setTextFontSize(size);
         applyInlineFormat("fontSize", String(size));
+      },
+      stepFontSize: (direction) => {
+        // 表示は先頭の大きさを 1 段動かした値。各部分はそれぞれの大きさから 1 段動く。
+        if (activeTextFontSize !== null) setTextFontSize(stepFontSize(activeTextFontSize, direction));
+        applyInlineFormat("fontSizeStep", String(direction));
       },
       toggleBoxed: toggleBoxedText,
       selectBoxedVariant: selectBoxedTextVariant,

@@ -33,14 +33,7 @@ jobs:
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
           const required = ["ci-scope", "selection-proof", "desktop", "dependency-security", "electron-smoke", "electron-smoke-required", "public-packages", "file-lock", "file-lock-macos", "pdf-parity", "cli-pdf", "windows-pocket-tex", "user-journeys", "sigma-ai-package", "tex-export-lualatex", "shared-sync-model"];
-          // macOS-only jobs may be skipped only when ci-scope chose the ordinary set; one that ran must succeed.
-          const full = results["ci-scope"]?.outputs?.full === "true";
-          const macOnly = ["file-lock-macos"];
-          const incomplete = required.filter((name) => {
-            const result = results[name]?.result;
-            if (result === "success") return false;
-            return !(macOnly.includes(name) && result === "skipped" && results["ci-scope"]?.result === "success" && !full);
-          });
+          const incomplete = required.filter((name) => results[name]?.result !== "success");
           if (incomplete.length > 0) {
             for (const name of incomplete) {
               console.error(`${name}: ${results[name]?.result ?? "missing"}`);
@@ -50,7 +43,7 @@ jobs:
           console.log("All mandatory CI jobs succeeded.");
           NODE
 
-  # GitHub-hosted macOS runners are few and slow, so ordinary PRs skip the macOS legs. They run on
+  # Ordinary PRs run macOS file locking. The full set adds the heavier macOS legs. It runs on
   # pushes to main, integration PRs (head Atsu-Taiyo/integrate-*), PRs labelled full-ci, and on
   # release or manual runs. CONTRIBUTING.md documents the rule.
   ci-scope:
@@ -68,7 +61,7 @@ jobs:
         run: |
           if [ "$FULL" != true ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | grep -qx full-ci; then FULL=true; fi
           echo "full=$FULL" >> "$GITHUB_OUTPUT"
-          if [ "$FULL" = true ]; then echo "Full set: macOS jobs run."; else echo "Ordinary PR: macOS jobs are skipped (add the full-ci label to run them)."; fi
+          if [ "$FULL" = true ]; then echo "Full set: all macOS jobs run."; else echo "Ordinary PR: macOS file locking runs. Add the full-ci label for the full macOS set."; fi
 
   # Announces drift early; release.yml is what stops it. Forks have no secret, so they are skipped.
   sharing-server:
@@ -365,6 +358,15 @@ jobs:
           tests/electron/shared-updated-time.spec.ts
           tests/electron/problem-library-insert.spec.ts
           tests/electron/shape-drag-undo.spec.ts
+      - name: Read PDFs with pdf.js (AI chat attachment through Codex and its MCP server, PDF import); keep crash records on the machine or send them through Sentry
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          --output=test-results/ai-attachments
+          tests/electron/ai-pdf-attachment.spec.ts
+          tests/electron/pdf-import.spec.ts
+          tests/electron/local-crash-records.spec.ts
+          tests/electron/crash-reporting.spec.ts
       # Playwright clears its output directory on each run. Keep the first suite's failure traces.
       - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
         if: ${{ !cancelled() }}
@@ -570,7 +572,7 @@ jobs:
               tests/electron/selection-links.spec.ts tests/electron/workspace-body-search.spec.ts \
               tests/electron/comment-composer.spec.ts tests/electron/comment-profiles.spec.ts \
               tests/electron/list-items.spec.ts tests/electron/list-indent.spec.ts tests/electron/preferred-font.spec.ts \
-              tests/electron/split-list-markers.spec.ts \
+              tests/electron/split-list-markers.spec.ts tests/electron/list-text-after-nested.spec.ts \
               tests/electron/running-region-resize.spec.ts tests/electron/new-document-page-setup.spec.ts \
               tests/electron/running-region-insertion-layout.spec.ts \
               tests/electron/usage-guide.spec.ts tests/electron/tiff-image-import.spec.ts \
@@ -772,12 +774,9 @@ jobs:
       - name: Load the native lock in the shipped Electron runtime
         run: pnpm --filter @sigma-studio/desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/check-native-lock.cjs
 
-  # Its own job, not a matrix leg: the ruleset requires this check by name, and a job skipped by its
-  # condition still reports that name as passed.
+  # The Ruleset requires this check by name on every PR.
   file-lock-macos:
     name: File locking (macos-latest)
-    needs: ci-scope
-    if: ${{ needs.ci-scope.outputs.full == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 10
     steps:

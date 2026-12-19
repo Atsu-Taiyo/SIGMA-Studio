@@ -14,6 +14,7 @@ import {
   normalizeOrderedListMarkerStyle,
   type OrderedListMarkerStyle,
 } from "@/features/document";
+import { parseFontSizeStepDirection } from "@/features/document/font-size-step";
 import { normalizeCodeLanguage } from "@/features/rendering/adapters";
 import { resolveEffectiveFontFamily } from "@/features/text-editing";
 import { boxFrameAppliesFontFamily } from "@/lib/box-blocks";
@@ -133,6 +134,7 @@ const CARET_SCOPED_TEXT_FORMAT_COMMANDS = new Set([
   "backgroundColor",
   "fontFamily",
   "fontSize",
+  "fontSizeStep",
 ]);
 
 export function isCaretScopedTextFormatCommand(command: unknown): boolean {
@@ -270,6 +272,15 @@ export function applyTextFormatCommand(
       return false;
     }
     runSelected((chain) => chain.setFontSize(fontSize));
+    return true;
+  }
+  if (request.command === "fontSizeStep") {
+    // ＋ / − は選択の各部分をそれぞれ 1 段動かす (大きさの違いを保つ)。数値の指定は上の fontSize。
+    const direction = parseFontSizeStepDirection(request.value);
+    if (!direction) {
+      return false;
+    }
+    runSelected((chain) => chain.stepFontSize(direction));
     return true;
   }
   if (request.command === "codeLanguage") {

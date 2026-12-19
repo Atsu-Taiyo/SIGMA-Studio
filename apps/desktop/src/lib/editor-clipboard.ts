@@ -5,6 +5,7 @@ import { SigmaBlockSchema } from "@/lib/sigma-doc-schema";
 import { isTextFlowBlock } from "@/features/text-editing";
 import { inlineNodesToPlainText } from "@/lib/tiptap-adapter";
 import {
+  listItemBodyBlocks,
   listItemContinuationInlineNodes,
   isValidOverlaySnapshot,
   normalizeOrderedListMarkerStyle,
@@ -1296,11 +1297,12 @@ function listBlockToPlainText(list: ListNode, depth = 0): string {
       : `${orderedListMarkerText(list.markerStyle, number)} `;
     const indent = "  ".repeat(depth);
     const body = `${indent}${marker}${inlineNodesToPlainText(item.children)}`;
-    const continuations = (item.continuations ?? []).map((continuation) => (
-      `${indent}  ${inlineNodesToPlainText(listItemContinuationInlineNodes(continuation))}`
-    ));
-    const nested = (item.nested ?? []).map((child) => listBlockToPlainText(child, depth + 1)).filter(Boolean);
-    return [body, ...continuations, ...nested].join("\n");
+    const rest = listItemBodyBlocks(item).map((child) => (
+      child.type === "list"
+        ? listBlockToPlainText(child, depth + 1)
+        : `${indent}  ${inlineNodesToPlainText(listItemContinuationInlineNodes(child))}`
+    )).filter((line) => line !== "");
+    return [body, ...rest].join("\n");
   }).join("\n");
 }
 

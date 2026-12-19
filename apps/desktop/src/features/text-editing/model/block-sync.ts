@@ -1,4 +1,9 @@
-import { normalizeBlockSpaceAfterPx, normalizeListIndentEm } from "@/features/document";
+import {
+  listItemBodyBlocks,
+  listItemNestedPositions,
+  normalizeBlockSpaceAfterPx,
+  normalizeListIndentEm,
+} from "@/features/document";
 import type {
   BoxBlockChildBlock,
   BoxFrameSpec,
@@ -160,6 +165,8 @@ function getListItemSyncKey(item: ListItemNode): string {
     item.spaceAfterPx ?? "",
     (item.continuations ?? []).map(getTextFlowBlockSyncKey).join("\u0002"),
     (item.nested ?? []).map(getTextFlowBlockSyncKey).join("\u0002"),
+    // 入れ子のリストの位置だけが変わっても描き直す (`listItemBody`)。
+    listItemNestedPositions(item).join(","),
   ].join(":");
 }
 
@@ -270,8 +277,9 @@ function getTextFlowBlockIdsForBlock(block: TextFlowBlock): string[] {
     block.id,
     ...block.items.flatMap((item) => [
       item.id,
-      ...(item.continuations ?? []).map((paragraph) => paragraph.id),
-      ...(item.nested ?? []).flatMap(getTextFlowBlockIdsForBlock),
+      ...listItemBodyBlocks(item).flatMap((child) => (
+        child.type === "list" ? getTextFlowBlockIdsForBlock(child) : [child.id]
+      )),
     ]),
   ];
 }

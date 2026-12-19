@@ -5,7 +5,10 @@ import { createBoxBlock } from "@/lib/box-blocks";
 import { inlineNodesToPlainText, overlayTextBlocksToInlineNodes } from "@/lib/tiptap-adapter";
 import {
   getTableCellDisplayNodes,
+  listItemBodyBlocks,
   listItemContinuationInlineNodes,
+  withListItemBody,
+  type ListItemContinuationNode,
   normalizeOverlaySnapshot,
   PROBLEM_AREA_ORDER,
   inheritPreviousProblemStyle,
@@ -2171,25 +2174,19 @@ function updateListItem(
     return null;
   }
 
-  let continuations = current.continuations;
-  if (current.continuations) {
-    const nextContinuations = current.continuations.flatMap((continuation) => {
-      const updated = updateBlock(continuation, blockId, updater);
-      return updated.type === "paragraph" || updated.type === "heading" ? [updated] : [];
-    });
-    if (
-      nextContinuations.length !== current.continuations.length ||
-      nextContinuations.some((continuation, index) => continuation !== current.continuations?.[index])
-    ) {
-      continuations = nextContinuations;
+  const body = listItemBodyBlocks(current);
+  const nextBody = body.flatMap((block): Array<ListItemContinuationNode | ListNode> => {
+    if (block.type === "list") {
+      return updateRichBlocks([block], blockId, updater) as ListNode[];
     }
+    const updated = updateBlock(block, blockId, updater);
+    return updated.type === "paragraph" || updated.type === "heading" || updated.type === "divider" ? [updated] : [];
+  });
+  const bodyChanged = nextBody.length !== body.length || nextBody.some((block, index) => block !== body[index]);
+  if (!bodyChanged) {
+    return current === item ? item : current;
   }
-  const nested = current.nested ? updateRichBlocks(current.nested, blockId, updater) as ListNode[] : undefined;
-  if (current === item && continuations === current.continuations && nested === current.nested) {
-    return item;
-  }
-
-  return { ...current, continuations, nested };
+  return withListItemBody(current, nextBody);
 }
 
 /**
@@ -2239,11 +2236,12 @@ function* walkBlockDeep(block: SigmaBlock): Generator<EditableBlock> {
 function* walkListDeep(list: ListNode): Generator<EditableBlock> {
   for (const item of list.items) {
     yield item;
-    for (const continuation of item.continuations ?? []) {
-      yield continuation;
-    }
-    for (const nested of item.nested ?? []) {
-      yield* walkListDeep(nested);
+    for (const block of listItemBodyBlocks(item)) {
+      if (block.type === "list") {
+        yield* walkListDeep(block);
+      } else {
+        yield block;
+      }
     }
   }
 }
@@ -2439,14 +2437,10 @@ function removeFromList(list: ListNode, blockId: string): ListNode {
     ...list,
     items: list.items
       .filter((item) => item.id !== blockId)
-      .map((item) => ({
-        ...item,
-        continuations: item.continuations?.filter((continuation) => continuation.id !== blockId),
-        nested: item.nested
-          ?.filter((nested) => nested.id !== blockId)
-          .map((nested) => removeFromList(nested, blockId))
-          .filter((nested) => nested.items.length > 0),
-      })),
+      .map((item) => (item.continuations || item.nested ? withListItemBody(item, listItemBodyBlocks(item)
+        .filter((block) => block.id !== blockId)
+        .map((block) => (block.type === "list" ? removeFromList(block, blockId) : block))
+        .filter((block) => block.type !== "list" || block.items.length > 0)) : item)),
   };
 }
 

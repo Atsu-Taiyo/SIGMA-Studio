@@ -6,6 +6,7 @@ import {
   blockSpaceAfterPx,
   blockSpaceAfterStyleVars,
   listIndentStyleVars,
+  listItemBody,
   listItemSpaceAfterStyleVars,
   normalizeBlockSpaceAfterPx,
   normalizeCodeBlockTheme,
@@ -519,17 +520,16 @@ function TextFlowStaticList({
             edgePaddingPx={continuations.length === 0 ? edgePx : undefined}
           />
         )}
-        {continuations.map((continuation, index) => (
+        {listItemBody(item).map((entry) => (entry.kind === "nested" ? (
+          <TextFlowStaticList key={entry.block.id} block={entry.block} shared={shared} markerTypographies={ownMarkerTypographies} />
+        ) : (
           <TextFlowStaticBlock
-            key={continuation.id}
-            block={continuation}
+            key={entry.block.id}
+            block={entry.block}
             {...shared}
-            styles={edgePx && index === continuations.length - 1 ? withEdgePadding(shared.styles, edgePx) : shared.styles}
+            styles={edgePx && entry.index === continuations.length - 1 ? withEdgePadding(shared.styles, edgePx) : shared.styles}
           />
-        ))}
-        {(item.nested ?? []).map((nested) => (
-          <TextFlowStaticList key={nested.id} block={nested} shared={shared} markerTypographies={ownMarkerTypographies} />
-        ))}
+        )))}
       </li>
     );
   });

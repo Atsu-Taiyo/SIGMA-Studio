@@ -170,6 +170,7 @@ function OverlayTableParagraphEditor({
       enableMathDelimiters: true,
       heading: false,
       placeholder: "",
+      singleBlock: true,
       textBlockStyle: true,
     }),
     content: initialDoc,

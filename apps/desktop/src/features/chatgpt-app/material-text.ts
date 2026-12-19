@@ -1,4 +1,4 @@
-import { normalizeOverlaySnapshot, type SigmaBlock, type SigmaDocument } from "@/features/document";
+import { listItemBodyBlocks, normalizeOverlaySnapshot, type ListItemNode, type SigmaBlock, type SigmaDocument } from "@/features/document";
 
 /**
  * A material as text ChatGPT can read: Markdown, with every formula as TeX between `$`.
@@ -37,16 +37,22 @@ function listLines(list: unknown, depth: number, lines: string[]): void {
   if (!value || !Array.isArray(value.items)) return;
   const ordered = value.listType === "ordered";
   let number = typeof value.start === "number" ? value.start : 1;
-  for (const item of value.items as { children?: unknown; continuations?: unknown; nested?: unknown }[]) {
+  for (const item of value.items as { children?: unknown; continuations?: unknown; nested?: unknown; nestedAfter?: unknown }[]) {
     const marker = ordered ? `${number++}.` : "-";
     lines.push(`${"  ".repeat(depth)}${marker} ${inline(item?.children)}`);
-    if (Array.isArray(item?.continuations)) {
-      for (const continuation of item.continuations) {
-        const text = blockLines(continuation).join(" ");
-        if (text) lines.push(`${"  ".repeat(depth + 1)}${text}`);
+    const body = listItemBodyBlocks({
+      continuations: Array.isArray(item?.continuations) ? item.continuations as ListItemNode["continuations"] : undefined,
+      nested: Array.isArray(item?.nested) ? item.nested as ListItemNode["nested"] : undefined,
+      nestedAfter: Array.isArray(item?.nestedAfter) ? item.nestedAfter as number[] : undefined,
+    });
+    for (const block of body) {
+      if (block.type === "list") {
+        listLines(block, depth + 1, lines);
+        continue;
       }
+      const text = blockLines(block).join(" ");
+      if (text) lines.push(`${"  ".repeat(depth + 1)}${text}`);
     }
-    if (Array.isArray(item?.nested)) for (const nested of item.nested) listLines(nested, depth + 1, lines);
   }
 }
 

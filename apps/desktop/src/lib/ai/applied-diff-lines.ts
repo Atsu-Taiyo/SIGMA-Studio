@@ -1,6 +1,6 @@
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
 import { inlineNodesToPlainText } from "@/lib/tiptap-adapter";
-import { listItemContinuationInlineNodes } from "@/features/document";
+import { listItemBodyBlocks, listItemContinuationInlineNodes } from "@/features/document";
 import type { EditableBlock } from "@/lib/document-tree";
 import type { AiAppliedDocumentDiff } from "@/lib/ai/applied-document-diff";
 import { diffArrays, diffInlineNodes, type InlineDiffSegment } from "@/lib/ai/inline-diff";
@@ -41,11 +41,12 @@ function textLine(key: string, text: string, label: string | undefined): DiffLin
 
 function flattenListItem(item: ListItemNode, label: string | undefined): DiffLine[] {
   const lines: DiffLine[] = [{ key: item.id, label, nodes: item.children }];
-  for (const continuation of item.continuations ?? []) {
-    lines.push({ key: continuation.id, label, nodes: listItemContinuationInlineNodes(continuation) });
-  }
-  for (const nested of item.nested ?? []) {
-    lines.push(...flattenList(nested, label));
+  for (const block of listItemBodyBlocks(item)) {
+    if (block.type === "list") {
+      lines.push(...flattenList(block, label));
+    } else {
+      lines.push({ key: block.id, label, nodes: listItemContinuationInlineNodes(block) });
+    }
   }
   return lines;
 }

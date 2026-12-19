@@ -2,11 +2,14 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import {
   assertUsableCliBinPath,
   encodeWindowsShellArgv,
+  killCliProcessTree,
   spawnCliProcess,
   isShellSpawnRequired,
   resolveBareBinNames,
@@ -432,5 +435,72 @@ describe("spawnCliProcess", () => {
       .toThrow(/改行/u);
     expect(() => spawnCliProcess("C:\\npm\\agy.cmd", ["--print=100%"], {}, "win32"))
       .toThrow(/%/u);
+  });
+});
+
+describe("killCliProcessTree", () => {
+  function fakeChild(overrides: { exitCode?: number | null; killThrows?: boolean } = {}) {
+    return {
+      pid: 4242,
+      exitCode: overrides.exitCode ?? null,
+      signalCode: null,
+      kill: vi.fn(() => {
+        if (overrides.killThrows) throw new Error("kill EPERM");
+        return true;
+      }),
+    };
+  }
+
+  function fakeSpawn(behavior: "ok" | "throw" | "error-event") {
+    const calls: Array<{ command: string; args: readonly string[]; options: Record<string, unknown> }> = [];
+    const spawnProcess = vi.fn((command: string, args: readonly string[], options: Record<string, unknown>) => {
+      calls.push({ command, args, options });
+      if (behavior === "throw") throw new Error("spawn EINVAL");
+      const killer = Object.assign(new EventEmitter(), { unref: vi.fn() });
+      if (behavior === "error-event") queueMicrotask(() => killer.emit("error", new Error("spawn ENOENT")));
+      return killer;
+    });
+    return { calls, spawnProcess: spawnProcess as unknown as Parameters<typeof killCliProcessTree>[3] };
+  }
+
+  it("kills the whole tree with System32's taskkill on Windows (a .cmd shim leaves codex.exe as a grandchild)", () => {
+    const child = fakeChild();
+    const { calls, spawnProcess } = fakeSpawn("ok");
+
+    killCliProcessTree(child, "win32", { SystemRoot: "C:\\Windows" }, spawnProcess);
+
+    expect(calls).toEqual([{
+      command: "C:\\Windows\\System32\\taskkill.exe",
+      args: ["/pid", "4242", "/T", "/F"],
+      options: { stdio: "ignore", windowsHide: true, shell: false },
+    }]);
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it("falls back to kill() when taskkill cannot be launched, synchronously or later", async () => {
+    const syncChild = fakeChild();
+    killCliProcessTree(syncChild, "win32", { SystemRoot: "C:\\Windows" }, fakeSpawn("throw").spawnProcess);
+    expect(syncChild.kill).toHaveBeenCalledTimes(1);
+
+    const asyncChild = fakeChild();
+    killCliProcessTree(asyncChild, "win32", {}, fakeSpawn("error-event").spawnProcess);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(asyncChild.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses plain kill() off Windows and for a process that already exited", () => {
+    const { calls, spawnProcess } = fakeSpawn("ok");
+    const posixChild = fakeChild();
+    killCliProcessTree(posixChild, "darwin", {}, spawnProcess);
+    const exitedChild = fakeChild({ exitCode: 0 });
+    killCliProcessTree(exitedChild, "win32", {}, spawnProcess);
+
+    expect(calls).toEqual([]);
+    expect(posixChild.kill).toHaveBeenCalledTimes(1);
+    expect(exitedChild.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("never throws, even when kill() itself fails", () => {
+    expect(() => killCliProcessTree(fakeChild({ killThrows: true }), "darwin")).not.toThrow();
   });
 });

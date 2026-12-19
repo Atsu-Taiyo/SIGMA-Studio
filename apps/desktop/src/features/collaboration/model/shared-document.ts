@@ -713,7 +713,9 @@ export class SharedDocument {
           typeof value.x === "number" &&
           typeof value.y === "number" &&
           !value.id) ||
-        (["points", "controlPoints"].includes(key) && Array.isArray(value))
+        // A list item's `nestedAfter` is one placement, not a list of entries: two writers' numbers
+        // never merge into a third order.
+        (["points", "controlPoints", "nestedAfter"].includes(key) && Array.isArray(value))
       ) {
         target.set(key, structuredClone(value));
       } else if (
