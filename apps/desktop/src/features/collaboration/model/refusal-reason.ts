@@ -105,7 +105,7 @@ export const REFUSAL_PATH_FIELDS: ReadonlySet<string> = new Set([
   "borderWidthPx", "bottom", "bounds", "boxId", "boxedPaddingY", "boxedRoundness", "boxedTone", "boxedVariant", "break",
   "children", "color", "columnCount", "columnGapMm", "columnRule", "columnSpan", "columnStartIds", "columnWidths",
   "comments", "content", "continuations", "cornerStyle", "createdAt", "custom", "decorations", "depth", "display",
-  "docId", "emoji", "enabled", "end", "environment", "expected", "flow", "fontFamily", "fontKerning", "fontSize",
+  "docId", "emoji", "enabled", "end", "environment", "exactMath", "expected", "expectedTex", "flow", "fontFamily", "fontKerning", "fontSize",
   "fontWeight", "footer", "format", "frame", "frameHeightPx", "frameLeftPx", "frameStrokeOpacity",
   "fullwidthSingleDigit", "gapPx", "guideColor", "h", "header", "headingNumbering", "height", "heightMm", "heightPx",
   "hidden", "hiddenPages", "hints", "id", "importedAt", "includeAnswers", "includeComments", "indentEm", "index",

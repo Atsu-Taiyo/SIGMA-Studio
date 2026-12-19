@@ -469,6 +469,11 @@ node sigma.cjs create-workspace 数学 --organization <organizationId> --dry-run
 
 図表の固定先だけを直すときは、`operations` に `{"tool":"place_figure_after","input":{"shapeId":"<shapeId>","targetId":"<段落ID>","spaceAfterPx":320,"overlay":false}}` を入れます（`spaceAfterPx` と `overlay` は省略可）。増減表と2Dグラフだけが対象で、`shapeId` と段落 ID は保たれます。`overlay` が false（既定）なら必要な余白を自動で確保し、`overlay:true` は自動確保をしません。
 
+図中の既存の数式だけを直すときは、`operations` に `{"tool":"edit_overlay_math","input":{"shapeId":"<図形ID>","blockId":"<図形内の段落ID>","mathInlineId":"<数式ID>","expectedTex":"\\mathrm{R}","tex":"R"}}` を入れます。この操作では `documents[].expectedRevision` が必須です。対象はテキスト図形・吹き出しの最上位段落または見出しの中にある編集可能な数式で、図形・段落・数式の ID、アンカー、書式、ほかの文字や数式は変えません。指定した版が古い、対象を一意に見つけられない、保護されている、または現在の式が `expectedTex` と異なる場合は書き込み用の計画を作りません。すでに `tex` と一致する場合は変更しません。図形の内容全体を差し替えたい場合は従来の `update_shape` と使い分けてください。
+同じ教材の計画には `edit_overlay_math` だけを入れます。他の操作を行う場合は別の計画を作り、反映後の最新の版を読み直してください。同じバッチでも、別の教材は従来の操作を使えます。
+この操作の反映には `exactMath` に対応する共同編集サーバーが必要です。配布前に公開契約へ同じ変更を同期し、`check-server` で互換を確認します。旧サーバーの契約を固定指定して検査を省略しないでください。
+
+
 `batch status <manifest.json>` は読み取り専用で、計画した操作の状態を教材ごとに返します。`batch apply <manifest.json> --yes`・`batch resume <manifest.json> --yes`・`batch undo <manifest.json> --yes` は共有教材を変更します。**変更操作と status は対応サーバーが必要で、未対応のサーバーでは `BATCH_UNSUPPORTED` で止まり、書き込みません。** `--yes` を付けたときだけ書き込み、`--dry-run` は受け付けません（計画の確認は `batch plan`、状態確認は `batch status` を使います）。`--document <fileId>`（または `operationId`）で計画内の1教材だけを対象にできます。使えるオプションは、`batch plan` では `--profile`・`--state-dir` などの共通オプションだけ、`batch apply|resume|undo|status` では `--document` と `--yes` だけです。
 
 結果は `data.results[]` に教材ごとの `operationId`・`fileId`・`ok`・`state`・`error` を返します。一部でも失敗したときは終了コード 1 で `data.results` を返します。`state` が `unknown` のときや `BATCH_OUTCOME_UNKNOWN` のときは応答を失った可能性があるため、同じ操作を再送せず、まず `batch status <manifest.json>` で反映有無を確認してください。未反映と確定したものだけ `batch resume <manifest.json> --yes` で再開します。
