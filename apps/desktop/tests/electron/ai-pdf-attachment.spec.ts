@@ -94,7 +94,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     const id = 'turn_' + (++turn);
     send({ id: m.id, result: { turn: { id } } });
     const prompt = m.params.input.map(item => item.text || '').join('\\n');
-    const runId = /runIdは「([^」]+)」/.exec(prompt)?.[1] ?? /runId[^A-Za-z0-9]+([A-Za-z0-9_-]{6,})/.exec(prompt)?.[1];
+    // UI の言語でプロンプトが変わる (ja: runIdは「…」、en: Your runId is '…')。CI の Runner は英語。
+    const runId = /runIdは「([^」]+)」/.exec(prompt)?.[1] ?? /runId is '([^']+)'/.exec(prompt)?.[1];
     callAttachedMedia(runId).then(outcome => {
       record({ runId, imageInputs: m.params.input.filter(item => item.type === 'image').length, outcome });
       send({ method: 'item/completed', params: { turnId: id, item: { type: 'agentMessage', text: 'Read the attachment.' } } });
@@ -169,8 +170,10 @@ test("a 21-page PDF attached in the AI chat reaches Codex's MCP server without t
     expect(turns[0].imageInputs).toBe(0);
     expect(turns[0].outcome.exited, turns[0].outcome.stderr).toBeFalsy();
     const payloadText = turns[0].outcome.result?.content?.find(item => item.type === "text")?.text ?? "";
-    const payload = JSON.parse(payloadText) as { data: { data: { attachments: Array<{ name: string; pdf?: { pageCount: number; pages: unknown[] }; error?: string }> } } };
-    const attachment = payload.data.data.attachments[0];
+    const payload = JSON.parse(payloadText) as { data?: { data?: { attachments?: Array<{ name: string; pdf?: { pageCount: number; pages: unknown[] }; error?: string }> } } };
+    const attachment = payload.data?.data?.attachments?.[0];
+    expect(attachment, payloadText.slice(0, 2000)).toBeDefined();
+    if (!attachment) return;
     expect(attachment.error).toBeUndefined();
     expect(attachment.name).toBe("練習問題1.pdf");
     expect(attachment.pdf?.pageCount).toBe(21);
