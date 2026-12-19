@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 
 import { createId } from "@/lib/id";
@@ -6,28 +5,30 @@ import { normalizeMaterialMetadata, normalizeMaterialName, parseMaterialContent,
 import type { MaterialContent, MaterialItem } from "@/types/material";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
+import { UserListFile } from "./user-list-file";
+
 const te = createCurrentLocaleTranslator("error");
 
 const DATA_DIR_NAME = "data";
 const MATERIALS_FILE_NAME = "materials.json";
 
-interface LocalMaterialLibrary {
-  version: 1;
-  materials: MaterialItem[];
-}
-
 export class LocalMaterialStore {
-  private readonly dataDir: string;
-  private readonly materialsPath: string;
+  private readonly file: UserListFile<MaterialItem>;
 
   constructor(userDataPath: string) {
-    this.dataDir = path.join(userDataPath, DATA_DIR_NAME);
-    this.materialsPath = path.join(this.dataDir, MATERIALS_FILE_NAME);
+    this.file = new UserListFile({
+      filePath: path.join(userDataPath, DATA_DIR_NAME, MATERIALS_FILE_NAME),
+      listKey: "materials",
+      // 利用者の一覧に公式素材は置かない。読んだものは必ず利用者のものとして扱う。
+      parseItem: (row) => {
+        const material = parseMaterialItem(row);
+        return material ? { ...material, source: "user" } : null;
+      },
+    });
   }
 
   async listMaterials(): Promise<MaterialItem[]> {
-    const library = await this.readLibrary();
-    return [...library.materials].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return (await this.file.list()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async createMaterial(input: { name: string; content: MaterialContent } & Parameters<typeof normalizeMaterialMetadata>[0]): Promise<MaterialItem> {
@@ -36,7 +37,6 @@ export class LocalMaterialStore {
       throw new Error(te("electron.material.invalidContent"));
     }
 
-    const library = await this.readLibrary();
     const now = new Date().toISOString();
     const material: MaterialItem = {
       version: 1,
@@ -48,11 +48,7 @@ export class LocalMaterialStore {
       createdAt: now,
       updatedAt: now,
     };
-    await this.writeLibrary({
-      version: 1,
-      materials: [material, ...library.materials],
-    });
-    return material;
+    return this.file.update((materials) => ({ items: [material, ...materials], result: material }));
   }
 
   async renameMaterial(id: string, name: string): Promise<MaterialItem> {
@@ -63,77 +59,43 @@ export class LocalMaterialStore {
     id: string,
     input: { name?: string; content?: MaterialContent } & Parameters<typeof normalizeMaterialMetadata>[0],
   ): Promise<MaterialItem> {
-    const library = await this.readLibrary();
-    const index = library.materials.findIndex((material) => material.id === id);
-    if (index < 0) {
-      throw new Error(te("electron.material.notFound"));
-    }
-
-    let content: MaterialContent | undefined;
-    if (input.content !== undefined) {
-      const parsedContent = parseMaterialContent(input.content);
-      if (!parsedContent) {
-        throw new Error(te("electron.material.invalidContent"));
+    return this.file.update((materials) => {
+      const index = materials.findIndex((material) => material.id === id);
+      if (index < 0) {
+        throw new Error(te("electron.material.notFound"));
       }
-      content = parsedContent;
-    }
 
-    const material: MaterialItem = {
-      ...library.materials[index],
-      ...(input.name === undefined ? {} : { name: normalizeMaterialName(input.name) }),
-      ...(content === undefined ? {} : { content }),
-      updatedAt: new Date().toISOString(),
-    };
-    for (const key of ["description", "tags", "usage", "visualConcepts", "transformPolicy", "ports"] as const) {
-      if (key in input) {
-        delete material[key];
+      let content: MaterialContent | undefined;
+      if (input.content !== undefined) {
+        const parsedContent = parseMaterialContent(input.content);
+        if (!parsedContent) {
+          throw new Error(te("electron.material.invalidContent"));
+        }
+        content = parsedContent;
       }
-    }
-    Object.assign(material, normalizeMaterialMetadata(input));
-    const materials = [...library.materials];
-    materials[index] = material;
-    await this.writeLibrary({ version: 1, materials });
-    return material;
+
+      const material: MaterialItem = {
+        ...materials[index],
+        ...(input.name === undefined ? {} : { name: normalizeMaterialName(input.name) }),
+        ...(content === undefined ? {} : { content }),
+        updatedAt: new Date().toISOString(),
+      };
+      for (const key of ["description", "tags", "usage", "visualConcepts", "transformPolicy", "ports"] as const) {
+        if (key in input) {
+          delete material[key];
+        }
+      }
+      Object.assign(material, normalizeMaterialMetadata(input));
+      return { items: materials.with(index, material), result: material };
+    });
   }
 
   async deleteMaterial(id: string): Promise<{ ok: boolean; error?: string }> {
-    const library = await this.readLibrary();
-    const materials = library.materials.filter((material) => material.id !== id);
-    if (materials.length === library.materials.length) {
-      return { ok: false, error: te("electron.material.notFound") };
-    }
-
-    await this.writeLibrary({ version: 1, materials });
-    return { ok: true };
+    return this.file.update<{ ok: boolean; error?: string }>((materials) => {
+      const remaining = materials.filter((material) => material.id !== id);
+      return remaining.length === materials.length
+        ? { result: { ok: false, error: te("electron.material.notFound") } }
+        : { items: remaining, result: { ok: true } };
+    });
   }
-
-  private async readLibrary(): Promise<LocalMaterialLibrary> {
-    await fs.mkdir(this.dataDir, { recursive: true });
-    try {
-      const raw = await fs.readFile(this.materialsPath, "utf8");
-      const parsed = JSON.parse(raw) as unknown;
-      if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.materials)) {
-        return { version: 1, materials: [] };
-      }
-
-      return {
-        version: 1,
-        materials: parsed.materials
-          .map(parseMaterialItem)
-          .filter((material): material is MaterialItem => Boolean(material))
-          .map((material) => ({ ...material, source: "user" })),
-      };
-    } catch {
-      return { version: 1, materials: [] };
-    }
-  }
-
-  private async writeLibrary(library: LocalMaterialLibrary): Promise<void> {
-    await fs.mkdir(this.dataDir, { recursive: true });
-    await fs.writeFile(this.materialsPath, JSON.stringify(library, null, 2), "utf8");
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
