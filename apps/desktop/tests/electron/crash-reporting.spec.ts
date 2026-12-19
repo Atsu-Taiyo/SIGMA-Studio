@@ -270,6 +270,20 @@ test("the reporting preference applies to queued reports as well as new reports"
       void Promise.reject(new Error(message));
     }, queuedMessage);
     await expect.poll(() => attempts, { timeout: 20_000 }).toBeGreaterThan(0);
+    const queueDirectory = path.join(profile, "sentry", "queue");
+    // Confirm that the artificial report has actually reached the persisted queue.
+    // A failed request alone does not establish that the SDK has stored the envelope.
+    await expect.poll(() => {
+      try {
+        const entries = JSON.parse(readFileSync(path.join(queueDirectory, "queue-v2.json"), "utf8")) as Array<{ id: string }>;
+        return entries.some(entry => /^[a-f0-9]{32}$/u.test(entry.id)
+          && existsSync(path.join(queueDirectory, entry.id))
+          && readFileSync(path.join(queueDirectory, entry.id), "utf8").includes(queuedMessage));
+      } catch {
+        // The SDK may be writing the queue index while the assertion polls it.
+        return false;
+      }
+    }, { timeout: 20_000 }).toBe(true);
     await page.evaluate(() => window.desktopAPI!.diagnostics!.setEnabled(false));
     offline = false;
     // The SDK's retry timer starts at five seconds. Wait long enough for a normal retry
