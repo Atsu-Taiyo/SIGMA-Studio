@@ -15,7 +15,7 @@ supportedArchitectures:
 overrides:
   undici@^6: ^6.29.1
   undici@^7: ^7.30.1
-  postcss: 8.5.34
+  postcss: 8.5.35
   http-cache-semantics: 4.3.0
   # css-what < 8.1.0 has GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff and GHSA-4x64-245j-54h4, with no 6.x
   # backport. Its only consumers, svgo 3 and css-select 5 (via node-tikzjax), declare ^6.1.0 and use the
