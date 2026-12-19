@@ -8,6 +8,7 @@ import { buildCliChildEnv, getProcessPathEnv } from "./cli-child-env";
 import { killCliProcessTree, resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
 import { CLI_VERSION_TIMEOUT_MS, parseCliVersion, type CliUpdateTarget } from "./cli-update";
 
+import { reportChildProcessExit } from "./diagnostics-log";
 import { SIGMA_DOC_MCP_SERVER_NAME } from "./sigma-studio-mcp-launch";
 import {
   areAiSubagentPoliciesEqual,
@@ -895,7 +896,9 @@ export class CodexAppServerClient extends EventEmitter {
       this.availableCache = null;
       this.handleProcessFailure(proc, new Error(te("electron.codexClient.serverLaunchFailed", { detail: error.message })));
     });
-    proc.once("exit", () => {
+    proc.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
+      // 止めた後 (this.proc が替わった後) の終わりは想定どおり。
+      reportChildProcessExit("codex-app-server", { code, signal, unexpected: this.proc === proc });
       this.handleProcessFailure(proc, new Error(te("electron.codexClient.serverExited")));
     });
     proc.stdin.on("error", (error: Error) => {

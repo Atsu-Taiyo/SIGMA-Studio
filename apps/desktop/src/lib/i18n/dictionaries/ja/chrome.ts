@@ -5,6 +5,15 @@
  * ここが日本語の SSoT で、`../en/chrome.ts` が型で網羅性を強制される。
  */
 export const chrome = {
+  // 落ちたときとエラーの記録 (DiagnosticsReporting)。最初の起動で一度だけ知らせる。
+  diagnostics: {
+    noticeTitle: "エラーの記録を送ります",
+    noticeBody: "アプリが落ちたときやエラーが起きたときに、原因を調べるための記録を開発者 (Sentry) へ送ります。教材の本文、AIとのやりとり、ユーザー名、メールアドレスは送りません。",
+    noticeSettings: "送らないようにするには、設定の「エラーの記録を送る」を切ってください。",
+    noticeOk: "OK",
+    exportFailedTitle: "ログを書き出せませんでした",
+    close: "閉じる",
+  },
   linkConfirmation: {
     title: "リンク先を確認",
     description: "開こうとしているリンク先が、意図した相手・サイトか確認してください。",

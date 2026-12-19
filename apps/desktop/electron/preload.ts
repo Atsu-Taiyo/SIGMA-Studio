@@ -229,6 +229,19 @@ const desktopAPI = {
     },
   },
 
+  /** 落ちたときとエラーの記録 (Sentry) の設定と、手元のログの書き出し。 */
+  diagnostics: {
+    getState: () => ipcRenderer.invoke("diagnostics:get-state"),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke("diagnostics:set-enabled", enabled),
+    acknowledgeNotice: () => ipcRenderer.invoke("diagnostics:acknowledge-notice"),
+    exportLogs: () => ipcRenderer.invoke("diagnostics:export-logs"),
+    onExportFailed(handler: (message: string) => void): () => void {
+      const listener = (_: unknown, message: string) => handler(message);
+      ipcRenderer.on("diagnostics:export-failed", listener);
+      return () => ipcRenderer.removeListener("diagnostics:export-failed", listener);
+    },
+  },
+
   fonts: {
     resolve(resourceIds: string[]): Promise<unknown> {
       return ipcRenderer.invoke("fonts:resolve", resourceIds);

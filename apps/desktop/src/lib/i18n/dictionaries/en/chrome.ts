@@ -3,6 +3,14 @@ import type { TranslationsOf } from "../types";
 
 /** 対応する日本語 namespace と同時に埋める。詳細は `../ja/chrome.ts` を参照。 */
 export const chrome = {
+  diagnostics: {
+    noticeTitle: "Error reports are sent",
+    noticeBody: "When the app crashes or an error occurs, Sigma Studio sends a report to the developer (Sentry) to find the cause. Your material text, AI conversations, user name and email address are not sent.",
+    noticeSettings: "To stop sending them, turn off \"Send error reports\" in Settings.",
+    noticeOk: "OK",
+    exportFailedTitle: "Could not export the logs",
+    close: "Close",
+  },
   linkConfirmation: {
     title: "Check the link destination",
     description: "Check that this is the person or website you intended to visit.",

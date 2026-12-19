@@ -197,6 +197,12 @@ export const error = {
       addFontFailed: "フォントを追加できませんでした。",
       fontNotFound: "フォントが見つかりませんでした。",
     },
+    diagnostics: {
+      exportTitle: "ログを書き出す",
+      exportFilter: "ZIP",
+      exportFailed: "ログを書き出せませんでした（{{detail}}）。別の場所を選んで、もう一度お試しください。",
+      invalidSetting: "エラーの記録の設定が正しくありません。",
+    },
     file: {
       pdfSessionMissing: "PDFプレビューの出力セッションが指定されていません。",
       pdfRevisionInvalid: "PDFプレビューのrevisionが不正です。",
