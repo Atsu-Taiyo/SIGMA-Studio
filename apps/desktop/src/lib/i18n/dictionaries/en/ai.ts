@@ -473,6 +473,7 @@ export const ai = {
       pendingLogin: "Finish signing in in your browser and this will connect automatically.",
       browserNote: "Your browser will open. After you sign in, you will come back to this app automatically.",
       unavailableTitle: "Codex CLI not found",
+      outdatedTitle: "Update Codex CLI",
       stepPastePath: "Paste the full path it printed into Open settings \u2192 Codex CLI and save",
     },
     claude: {

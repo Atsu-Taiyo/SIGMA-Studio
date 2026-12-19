@@ -534,6 +534,7 @@ export const ai = {
       pendingLogin: "ブラウザでログインを完了すると、自動的に接続されます。",
       browserNote: "ブラウザが開きます。ログイン後、このアプリに自動で戻ります。",
       unavailableTitle: "Codex CLI が見つかりません",
+      outdatedTitle: "Codex CLI を更新してください",
       stepPastePath: "表示されたフルパスを「設定を開く」→「Codex CLI」に貼り付けて保存",
     },
     claude: {

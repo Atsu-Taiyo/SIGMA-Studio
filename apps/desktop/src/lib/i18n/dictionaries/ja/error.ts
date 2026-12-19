@@ -422,6 +422,7 @@ export const error = {
     codexClient: {
       commandNotFound: "`codex` コマンドが見つかりません。",
       configuredCliNotFound: "Codex CLIが見つかりません: {{binPath}}",
+      cliTooOld: "Codex CLI {{version}} は古いため使えません。Codex CLI {{minimum}} 以降に更新してください（AI設定の「更新」、またはターミナルで `codex update`）。",
       statusFailed: "Codex状態を確認できませんでした。",
       loginUrlFailed: "CodexログインURLを取得できませんでした。",
       loginStartFailed: "Codexログインを開始できませんでした。",

@@ -5,8 +5,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { buildCliChildEnv, getProcessPathEnv } from "./cli-child-env";
 
-import { resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
-import type { CliUpdateTarget } from "./cli-update";
+import { killCliProcessTree, resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
+import { CLI_VERSION_TIMEOUT_MS, parseCliVersion, type CliUpdateTarget } from "./cli-update";
 
 import { SIGMA_DOC_MCP_SERVER_NAME } from "./sigma-studio-mcp-launch";
 import {
@@ -126,6 +126,8 @@ export interface CodexStatus {
   configuredCodexBin: string | null;
   account: CodexAccountSummary | null;
   error: string | null;
+  /** 見つかったが {@link MINIMUM_CODEX_CLI_VERSION} より古くて使えない CLI の版。そうでなければ null。 */
+  outdatedVersion?: string | null;
 }
 
 export interface CodexReasoningEffortOption {
@@ -286,6 +288,29 @@ export function parseCodexReconnectProgress(message: string | undefined): CodexR
 // generous headroom rather than tuning this down again later.
 const DEFAULT_CODEX_RUN_TURN_TIMEOUT_MS = 1000 * 60 * 30;
 
+/**
+ * app-server を使える最も古い Codex CLI。アプリが送る要求 (initialize の experimentalApi、
+ * account/read・model/list・thread/start・thread/resume・turn/start・turn/interrupt・
+ * account/rateLimits/read、mcpServer/elicitation/request への応答) を 0.135.0 の
+ * `codex app-server generate-json-schema` がすべて持ち、実際に thread/start まで通ることを確かめた。
+ * それより前の版は確かめられていないので、起動せずに更新を頼む。
+ */
+export const MINIMUM_CODEX_CLI_VERSION = "0.135.0";
+
+/** `a` が `b` より古いか。`major.minor.patch` だけを比べる (プレリリースの印は見ない)。 */
+export function isCliVersionOlder(a: string, b: string): boolean {
+  const parse = (value: string) => value.split("-")[0].split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const left = parse(a);
+  const right = parse(b);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) {
+      return difference < 0;
+    }
+  }
+  return false;
+}
+
 const CODEX_WORKSPACE_DIR_NAME = "codex-agent-workspace";
 const CODEX_AVAILABILITY_CACHE_MS = 10_000;
 const CODEX_CHILD_ENV_KEYS = [
@@ -358,6 +383,9 @@ export class CodexAppServerClient extends EventEmitter {
   private readonly queuedServerRequestTimers = new Map<string, NodeJS.Timeout>();
   // CLI を更新しているあいだは app-server を起動しない (入れ替え途中の bin を起動させない)。
   private cliUpdating = false;
+  // 見つかったが古すぎて使えない CLI。起動はしないが、アプリの中からの更新には使う。
+  private outdatedCodexBin: string | null = null;
+  private outdatedCodexVersion: string | null = null;
 
   constructor(options: CodexAppServerClientOptions) {
     super();
@@ -490,7 +518,10 @@ export class CodexAppServerClient extends EventEmitter {
    */
   async getCliUpdateTarget(): Promise<CliUpdateTarget | null> {
     if (!(await this.isCodexAvailable())) {
-      return null;
+      // 古すぎて使えない CLI も、アプリの中から更新できるようにする。
+      return this.outdatedCodexBin
+        ? { bin: resolveCliBinForSpawn(this.outdatedCodexBin, process.platform, process.env), env: buildCodexUpdateEnv() }
+        : null;
     }
     return { bin: this.getCodexBinForSpawn(), env: buildCodexUpdateEnv() };
   }
@@ -510,6 +541,8 @@ export class CodexAppServerClient extends EventEmitter {
   endCliUpdate(): void {
     this.cliUpdating = false;
     this.resolvedCodexBin = null;
+    this.outdatedCodexBin = null;
+    this.outdatedCodexVersion = null;
     this.availableCache = null;
     this.lastError = null;
     this.emit("statusChanged");
@@ -523,10 +556,11 @@ export class CodexAppServerClient extends EventEmitter {
         running: false,
         loggedIn: false,
         codexHome: this.codexHome,
-        codexBin: this.getDisplayCodexBin(),
+        codexBin: this.outdatedCodexBin ?? this.getDisplayCodexBin(),
         configuredCodexBin: this.configuredCodexBin,
         account: null,
         error: this.lastError ?? te("electron.codexClient.commandNotFound"),
+        outdatedVersion: this.outdatedCodexVersion,
       };
     }
 
@@ -543,6 +577,7 @@ export class CodexAppServerClient extends EventEmitter {
         configuredCodexBin: this.configuredCodexBin,
         account,
         error: null,
+        outdatedVersion: null,
       };
     } catch (error) {
       return {
@@ -554,6 +589,7 @@ export class CodexAppServerClient extends EventEmitter {
         configuredCodexBin: this.configuredCodexBin,
         account: null,
         error: error instanceof Error ? error.message : te("electron.codexClient.statusFailed"),
+        outdatedVersion: null,
       };
     }
   }
@@ -797,7 +833,10 @@ export class CodexAppServerClient extends EventEmitter {
     this.rl = null;
     const proc = this.proc;
     this.proc = null;
-    proc?.kill();
+    if (proc) {
+      // Windows の `.cmd` 経由では、kill() だと cmd.exe だけが止まり app-server が残る。
+      killCliProcessTree(proc);
+    }
     this.initialized = false;
     this.startPromise = null;
   }
@@ -832,15 +871,27 @@ export class CodexAppServerClient extends EventEmitter {
       throw new Error(te("electron.cli.updatingCli"));
     }
     const codexBin = this.getCodexBinForSpawn();
-    const proc = spawnCliProcess(codexBin, ["app-server"], {
-      cwd: this.codexWorkspace,
-      env: buildCodexChildEnv(this.codexHome),
-      stdio: "pipe",
-      windowsHide: true,
-    });
+    let proc: CliChildProcess;
+    try {
+      proc = spawnCliProcess(codexBin, ["app-server"], {
+        cwd: this.codexWorkspace,
+        env: buildCodexChildEnv(this.codexHome),
+        stdio: "pipe",
+        windowsHide: true,
+      });
+    } catch (error) {
+      // Windows では `.cmd` を shell 無しで渡したときの EINVAL などが同期で投げられる。
+      this.availableCache = null;
+      this.lastError = te("electron.codexClient.serverLaunchFailed", {
+        detail: error instanceof Error ? error.message : String(error),
+      });
+      throw new Error(this.lastError);
+    }
     this.proc = proc;
 
-    proc.once("error", (error: Error) => {
+    // `on` にする (`once` だと 2 度目の error が未処理になり、メインプロセスごと落ちる)。
+    // 起動の失敗のほか、kill の失敗でも error が来る。
+    proc.on("error", (error: Error) => {
       this.availableCache = null;
       this.handleProcessFailure(proc, new Error(te("electron.codexClient.serverLaunchFailed", { detail: error.message })));
     });
@@ -850,6 +901,10 @@ export class CodexAppServerClient extends EventEmitter {
     proc.stdin.on("error", (error: Error) => {
       this.handleProcessFailure(proc, new Error(te("electron.codexClient.serverWriteFailed", { detail: error.message })));
     });
+    proc.stdout.on("error", () => {
+      // 読み取り側の失敗は exit / error で扱う。ここで拾わないと未処理の error になる。
+    });
+    proc.stderr.on("error", () => {});
     proc.stderr.on("data", (data: Buffer) => {
       const text = data.toString().trim();
       if (text) {
@@ -858,7 +913,15 @@ export class CodexAppServerClient extends EventEmitter {
     });
 
     this.rl = readline.createInterface({ input: proc.stdout });
-    this.rl.on("line", (line) => this.handleLine(line));
+    this.rl.on("line", (line) => {
+      // 1 行の処理で投げた例外 (通知を受ける側の不具合や、版によって形の違う通知) を
+      // readline の外へ出さない。出すとメインプロセスの未処理例外になり、アプリごと落ちる。
+      try {
+        this.handleLine(line);
+      } catch (error) {
+        console.error("[codex] failed to handle an app-server message", error);
+      }
+    });
 
     await this.request("initialize", {
       clientInfo: CLIENT_INFO,
@@ -895,21 +958,34 @@ export class CodexAppServerClient extends EventEmitter {
       return true;
     }
 
+    let outdated: { bin: string; version: string } | null = null;
     for (const candidate of this.getCodexBinCandidates()) {
-      const available = await canSpawnCodex(candidate, this.codexHome);
-      if (available) {
-        this.resolvedCodexBin = candidate;
-        this.availableCache = { available: true, checkedAt: now, pathEnv, codexBin: this.getDisplayCodexBin() };
-        this.lastError = null;
-        return true;
+      const probe = await probeCodexCli(candidate, this.codexHome);
+      if (!probe.ok) {
+        continue;
       }
+      if (probe.version && isCliVersionOlder(probe.version, MINIMUM_CODEX_CLI_VERSION)) {
+        // 古い版は app-server の要求が通らない。ほかの候補に新しい版があればそちらを使う。
+        outdated ??= { bin: candidate, version: probe.version };
+        continue;
+      }
+      this.resolvedCodexBin = candidate;
+      this.outdatedCodexBin = null;
+      this.outdatedCodexVersion = null;
+      this.availableCache = { available: true, checkedAt: now, pathEnv, codexBin: this.getDisplayCodexBin() };
+      this.lastError = null;
+      return true;
     }
 
     this.resolvedCodexBin = null;
+    this.outdatedCodexBin = outdated?.bin ?? null;
+    this.outdatedCodexVersion = outdated?.version ?? null;
     this.availableCache = { available: false, checkedAt: now, pathEnv, codexBin: this.getDisplayCodexBin() };
-    this.lastError = this.configuredCodexBin
-      ? te("electron.codexClient.configuredCliNotFound", { binPath: this.configuredCodexBin })
-      : te("electron.codexClient.commandNotFound");
+    this.lastError = outdated
+      ? te("electron.codexClient.cliTooOld", { version: outdated.version, minimum: MINIMUM_CODEX_CLI_VERSION })
+      : this.configuredCodexBin
+        ? te("electron.codexClient.configuredCliNotFound", { binPath: this.configuredCodexBin })
+        : te("electron.codexClient.commandNotFound");
     return false;
   }
 
@@ -1639,24 +1715,60 @@ function getExtraPathEntries(): string[] {
     .map((candidate) => path.dirname(candidate));
 }
 
-async function canSpawnCodex(codexBin: string, codexHome: string): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    const child = spawnCliProcess(codexBin, ["--version"], {
-      env: buildCodexChildEnv(codexHome),
-      stdio: "ignore",
-      windowsHide: true,
-    });
+export interface CodexCliProbe {
+  ok: boolean;
+  /** `--version` から読めた版。読めなければ null (版の確認は飛ばし、起動できることだけで判断する)。 */
+  version: string | null;
+}
+
+/**
+ * `codex --version` を走らせ、起動できるかと版を調べる。
+ *
+ * 待つ長さは CLI の版の表示と同じ {@link CLI_VERSION_TIMEOUT_MS}。Windows の npm 版は
+ * cmd.exe → node → codex.exe と 3 段で起動し、初回はウイルス対策の検査も挟まるので、以前の
+ * 3 秒では「入っているのに見つからない」になりえた。止めるときは子孫ごと止める。
+ */
+export async function probeCodexCli(
+  codexBin: string,
+  codexHome: string,
+  timeoutMs = CLI_VERSION_TIMEOUT_MS,
+): Promise<CodexCliProbe> {
+  return new Promise<CodexCliProbe>((resolve) => {
+    let child: CliChildProcess;
+    try {
+      child = spawnCliProcess(codexBin, ["--version"], {
+        env: buildCodexChildEnv(codexHome),
+        stdio: "pipe",
+        windowsHide: true,
+      });
+    } catch {
+      // Windows の EINVAL・表せない引数などの同期の失敗。この候補は使えない。
+      resolve({ ok: false, version: null });
+      return;
+    }
+    let output = "";
+    let settled = false;
+    const finish = (result: CodexCliProbe) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve(result);
+    };
     const timeout = setTimeout(() => {
-      child.kill();
-      resolve(false);
-    }, 3000);
-    child.on("error", () => {
-      clearTimeout(timeout);
-      resolve(false);
+      killCliProcessTree(child);
+      finish({ ok: false, version: null });
+    }, timeoutMs);
+    child.stdin.on("error", () => {});
+    child.stdin.end();
+    child.stdout.on("error", () => {});
+    child.stderr.on("error", () => {});
+    child.stdout.on("data", (data: Buffer) => {
+      output = `${output}${data.toString()}`.slice(-4000);
     });
-    child.on("exit", (code: number | null) => {
-      clearTimeout(timeout);
-      resolve(code === 0);
+    child.stderr.on("data", () => {});
+    child.on("error", () => finish({ ok: false, version: null }));
+    child.on("close", (code: number | null) => {
+      finish(code === 0 ? { ok: true, version: parseCliVersion(output) } : { ok: false, version: null });
     });
   });
 }

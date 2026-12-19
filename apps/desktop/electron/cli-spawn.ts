@@ -368,3 +368,50 @@ export function spawnCliProcess(
   const [command, ...encodedArgs] = encoded.argv;
   return spawn(command, encodedArgs, { ...options, shell: true }) as ChildProcessWithoutNullStreams;
 }
+
+/**
+ * CLI 子プロセスを **子孫ごと** 止める。
+ *
+ * Windows で `.cmd` / `.bat` のシムを `shell: true` で起動すると、Node が握っているのは cmd.exe で、
+ * 実際の CLI (npm の `codex.cmd` → node → codex.exe) はその孫になる。`ChildProcess.kill()` は
+ * cmd.exe の `TerminateProcess` だけなので、孫は stdio のパイプを握ったまま残り続ける
+ * (常駐 app-server を作り直すたびに 1 組ずつ増える)。Windows では `taskkill /T /F` で木ごと止める。
+ *
+ * taskkill は PATH から引かない (カレントディレクトリへの binary planting を避ける)。起動できなければ
+ * `kill()` に戻す。どちらの失敗も呼び出し側へ投げない — 止める処理がメインプロセスを落とさないように。
+ */
+export function killCliProcessTree(
+  child: Pick<ChildProcessWithoutNullStreams, "pid" | "kill" | "exitCode" | "signalCode">,
+  platform: NodeJS.Platform = process.platform,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  spawnProcess: typeof spawn = spawn,
+): void {
+  const alreadyExited = child.exitCode !== null || child.signalCode !== null;
+  if (platform === "win32" && typeof child.pid === "number" && !alreadyExited) {
+    const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? env.WINDIR ?? "C:\\Windows";
+    const taskkill = path.win32.join(systemRoot, "System32", "taskkill.exe");
+    try {
+      const killer = spawnProcess(taskkill, ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        shell: false,
+      });
+      killer.on("error", () => {
+        safeKill(child);
+      });
+      killer.unref?.();
+      return;
+    } catch {
+      // 下の kill() へ。
+    }
+  }
+  safeKill(child);
+}
+
+function safeKill(child: Pick<ChildProcessWithoutNullStreams, "kill">): void {
+  try {
+    child.kill();
+  } catch {
+    // 既に終わっている・権限が無いなど。止められなくてもアプリは続ける。
+  }
+}

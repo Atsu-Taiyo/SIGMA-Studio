@@ -899,7 +899,8 @@ function DesktopSettingsBody({
                 id="desktop-settings-codex-version"
                 name="Codex CLI"
                 provider="codex"
-                available={codexStatus.available}
+                // 古すぎて使えない CLI も、ここから最新にできるようにする。
+                available={codexStatus.available || Boolean(codexStatus.outdatedVersion)}
                 binPath={codexStatus.codexBin}
                 disabled={codexBusy}
               />
