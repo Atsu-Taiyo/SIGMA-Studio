@@ -41,7 +41,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
 // Tabs コンポーネント自体は使わない（Settings.module.css をクロームへ漏らさないため）。
 import { resolveTabsKeyboardIndex } from "@/components/ui/settings/Tabs";
-import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText } from "@/features/document";
+import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText, stepFontSize, type FontSizeStepDirection } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
@@ -1068,17 +1068,23 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     if (!restoreFocus) applyInlineFormat("fontSize", String(size));
   };
 
-  const adjustFontSize = (delta: number) => {
+  const adjustFontSize = (delta: FontSizeStepDirection) => {
     const draft = fontSizeInput.trim();
     const parsedInput = Number(draft);
-    const baseSize = draft !== shownFontSize && Number.isFinite(parsedInput) && parsedInput > 0
-      ? parsedInput
-      : activeTextFontSize;
-    if (baseSize === null) return;
-    const size = Math.max(0.1, Math.round((baseSize + delta) * 1000) / 1000);
+    // 打ちかけの数値から動かすのは数値の指定。選択全体をその大きさにそろえる。
+    if (draft !== shownFontSize && Number.isFinite(parsedInput) && parsedInput > 0) {
+      const size = stepFontSize(parsedInput, delta);
+      setTextFontSize(size);
+      setFontSizeInput(formatFontSize(size));
+      applyInlineFormat("fontSize", String(size));
+      return;
+    }
+    if (activeTextFontSize === null) return;
+    // ＋ / − は各部分をそれぞれの大きさから 1 段動かす。表示は先頭の大きさの次の段。
+    const size = stepFontSize(activeTextFontSize, delta);
     setTextFontSize(size);
     setFontSizeInput(formatFontSize(size));
-    applyInlineFormat("fontSize", String(size));
+    applyInlineFormat("fontSizeStep", String(delta));
   };
 
   const fontSizeSelect = (

@@ -477,7 +477,7 @@ export const chrome = {
       aria: "Font size",
       increase: "Increase font size",
       decrease: "Decrease font size",
-      mixedHelp: "Sizes vary. The first size is shown; changes apply to the entire selection.",
+      mixedHelp: "Sizes vary. The first size is shown. + and − change each size by one step; entering a number sets the whole selection to that size.",
     },
     bold: {
       label: "Bold",

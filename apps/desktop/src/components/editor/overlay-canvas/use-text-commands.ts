@@ -8,11 +8,15 @@ import {
   fontSizeToOverlaySize,
   formatOverlayTextBlocks,
   normalizeLineHeight,
+  parseFontSizeStepDirection,
+  stepFontSize,
+  type FontSizeStepDirection,
   type InlineNode,
   type OverlayTextCommand
 } from "@/features/document";
 import {
-  getOnlySelectedTextShape
+  getOnlySelectedTextShape,
+  getTextShapeFontSizePt
 } from "@/features/drawing";
 import { createId } from "@/lib/id";
 import type { Editor as TiptapEditor } from "@tiptap/core";
@@ -91,6 +95,25 @@ export function useOverlayTextCommands({ shapesRef, selectedIdsRef, editingShape
     }, { commit: true });
   }, [editingShapeId, selectedIdsRef, shapesRef, updateShape]);
 
+  /** ＋ / −: the shape's size and every run's own size each move one step, keeping their difference. */
+  const stepSelectedTextShapeFont = useCallback((direction: FontSizeStepDirection): void => {
+    const shape = getOnlySelectedTextShape(shapesRef.current, selectedIdsRef.current, editingShapeId);
+    if (!shape) {
+      return;
+    }
+
+    const fontSize = stepFontSize(getTextShapeFontSizePt(shape), direction);
+    updateShape({
+      id: shape.id,
+      type: shape.type,
+      props: {
+        fontSize,
+        size: fontSizeToOverlaySize(fontSize),
+        blocks: formatOverlayTextBlocks(shape.props.blocks, "fontSizeStep", String(direction)),
+      },
+    }, { commit: true });
+  }, [editingShapeId, selectedIdsRef, shapesRef, updateShape]);
+
   useEffect(() => {
     const insertInlineMath = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : null;
@@ -142,6 +165,7 @@ export function useOverlayTextCommands({ shapesRef, selectedIdsRef, editingShape
       }
 
       const command = detail.command as OverlayTextCommand | "blockStyle" | "fontSize";
+      const stepDirection = command === "fontSizeStep" ? parseFontSizeStepDirection(detail.value) : null;
       const value = typeof detail.value === "string" ? detail.value : undefined;
       const textEditor = activeTextEditorRef.current;
 
@@ -149,6 +173,8 @@ export function useOverlayTextCommands({ shapesRef, selectedIdsRef, editingShape
       if (textSession && textEditor && !textEditor.isDestroyed) {
         if (command === "fontSize" && value) {
           textEditor.chain().focus().setFontSize(Number(value)).run();
+        } else if (stepDirection) {
+          textEditor.chain().focus().stepFontSize(stepDirection).run();
         } else if (command === "bold") {
           textEditor.chain().focus().toggleBold().run();
         } else if (command === "italic") {
@@ -202,16 +228,19 @@ export function useOverlayTextCommands({ shapesRef, selectedIdsRef, editingShape
             allowBlockStyle: true,
           });
         }
-      } else if (command !== "fontSize" && command !== "blockStyle") {
+      } else if (command !== "fontSize" && command !== "fontSizeStep" && command !== "blockStyle") {
         formatSelectedTextShape(command, value);
       }
 
       if (!textSession && command === "fontSize" && value) {
         resizeSelectedTextShapeFont(Number(value));
       }
+      if (!textSession && stepDirection) {
+        stepSelectedTextShapeFont(stepDirection);
+      }
     };
 
     window.addEventListener(FORMAT_TEXT_EVENT, formatText);
     return () => window.removeEventListener(FORMAT_TEXT_EVENT, formatText);
-  }, [activeTextEditorRef, formatSelectedTextShape, modeRef, resizeSelectedTextShapeFont]);
+  }, [activeTextEditorRef, formatSelectedTextShape, modeRef, resizeSelectedTextShapeFont, stepSelectedTextShapeFont]);
 }
