@@ -1,5 +1,5 @@
 import { Extension, Node, type Extensions } from "@tiptap/core";
-import type { EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { ListItem } from "@tiptap/extension-list";
 import Placeholder from "@tiptap/extension-placeholder";
 import StarterKit from "@tiptap/starter-kit";
@@ -135,6 +135,29 @@ const SingleBlockDocument = Node.create({
   content: "block",
 });
 
+/**
+ * 日本語入力の変換を確定した Enter を、キーの割り当てに渡さない。
+ *
+ * 確定の keydown (keyCode 229) は、変換が終わった後に届くことがある。そのときは ProseMirror が
+ * 変換中の入力として捨てないので、ここで受けて、改行にも面ごとの Enter (コメントの送信) にも
+ * 使わせない。面ごとの割り当て (priority 1000) より先に見る。
+ */
+const ImeConfirmEnterGuardExtension = Extension.create({
+  name: "imeConfirmEnterGuard",
+  priority: 1100,
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey("imeConfirmEnterGuard"),
+        props: {
+          handleKeyDown: (_view, event) => event.key === "Enter" && event.keyCode === 229,
+        },
+      }),
+    ];
+  },
+});
+
 /** 1 ブロックの面の Enter。ブロックは増やせないので、同じブロックの中の改行にする。 */
 const SingleBlockLineBreakExtension = Extension.create({
   name: "singleBlockLineBreak",
@@ -259,7 +282,7 @@ export function createRichTextEngineExtensions({
       underline: false,
     }),
     ...(singleBlock
-      ? [SingleBlockDocument, SingleBlockLineBreakExtension]
+      ? [SingleBlockDocument, ImeConfirmEnterGuardExtension, SingleBlockLineBreakExtension]
       : [
           createListItemExtension([
             ...(heading === false ? [] : ["heading"]),
