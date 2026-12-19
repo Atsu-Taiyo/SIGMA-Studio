@@ -1,6 +1,6 @@
 {
   "name": "@sigma-studio/desktop",
-  "version": "0.2026.941",
+  "version": "0.2026.946",
   "description": "数式と図形を扱う教材エディタ / A teaching-material editor for mathematics and diagrams",
   "private": true,
   "main": "dist-electron/main.cjs",
@@ -75,6 +75,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "@sentry/electron": "^8.5.0",
     "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-list": "^3.35.2",
     "@tiptap/extension-placeholder": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",

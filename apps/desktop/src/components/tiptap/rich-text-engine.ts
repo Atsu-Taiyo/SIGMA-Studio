@@ -1,11 +1,13 @@
-import { Extension, type Extensions } from "@tiptap/core";
-import type { EditorState } from "@tiptap/pm/state";
+import { Extension, Node, type Extensions } from "@tiptap/core";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { ListItem } from "@tiptap/extension-list";
 import Placeholder from "@tiptap/extension-placeholder";
 import StarterKit from "@tiptap/starter-kit";
 
 import {
   BodyBlockCommandsExtension,
   CodeBlockExtension,
+  DIVIDER_NODE_NAME,
   DividerExtension,
   QuoteBlockExtension,
 } from "@/components/tiptap/body-block-extensions";
@@ -108,7 +110,67 @@ const ListKeyboardShortcutsExtension = Extension.create({
   },
 });
 
-interface RichTextEngineOptions {
+/**
+ * 箇条書きの項目。子は SigmaDoc の `ListItemNode` が持てるものだけにする: 1 行目の段落、続きの
+ * 段落・見出し・区切り線 (`ListItemContinuationNode`)、入れ子のリスト。
+ *
+ * Tiptap の既定 (`paragraph block*`) は引用・コードブロック・囲み枠・段組も受け取るが、SigmaDoc
+ * にはその置き場所が無く、保存の変換で文字ごと消える。
+ */
+function createListItemExtension(continuationBlocks: readonly string[]) {
+  return ListItem.extend({
+    content: `paragraph (${["paragraph", ...continuationBlocks, "bulletList", "orderedList"].join(" | ")})*`,
+  });
+}
+
+/**
+ * 1 ブロックだけの文書。StarterKit の `doc` (`block+`) の代わりに使う。
+ *
+ * 保存が先頭ブロックの inline だけを取る面 (`tiptapDocToInlineNodes`) では、2 つ目のブロックは
+ * 画面に出たあと保存で消える。作れないようにしておく。
+ */
+const SingleBlockDocument = Node.create({
+  name: "doc",
+  topNode: true,
+  content: "block",
+});
+
+/**
+ * 日本語入力の変換を確定した Enter を、キーの割り当てに渡さない。
+ *
+ * 確定の keydown (keyCode 229) は、変換が終わった後に届くことがある。そのときは ProseMirror が
+ * 変換中の入力として捨てないので、ここで受けて、改行にも面ごとの Enter (コメントの送信) にも
+ * 使わせない。面ごとの割り当て (priority 1000) より先に見る。
+ */
+const ImeConfirmEnterGuardExtension = Extension.create({
+  name: "imeConfirmEnterGuard",
+  priority: 1100,
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey("imeConfirmEnterGuard"),
+        props: {
+          handleKeyDown: (_view, event) => event.key === "Enter" && event.keyCode === 229,
+        },
+      }),
+    ];
+  },
+});
+
+/** 1 ブロックの面の Enter。ブロックは増やせないので、同じブロックの中の改行にする。 */
+const SingleBlockLineBreakExtension = Extension.create({
+  name: "singleBlockLineBreak",
+  priority: 110,
+
+  addKeyboardShortcuts() {
+    return {
+      Enter: () => this.editor.commands.setHardBreak(),
+    };
+  },
+});
+
+interface BlockStructureOptions {
   blockExtensions?: Extensions;
   /**
    * Draw one rectangle per connected boxed run (`BoxedTextRunHeightOptions.drawRunFrames`).
@@ -166,6 +228,17 @@ interface RichTextEngineOptions {
   textBlockStyle?: boolean;
 }
 
+/**
+ * 1 ブロックぶんの inline だけを保存する面 (表のセル・コメント・ブロックエディタ) は `singleBlock` を付ける。
+ *
+ * 文書は 1 ブロックに限り、リストも持たない。`- ` や `1. ` は打ったままの文字で残り、Enter は
+ * ブロックの中の改行になる。リストや本文ブロックを作る指定とは一緒に使えない。
+ */
+type RichTextEngineOptions = BlockStructureOptions & (
+  | { singleBlock?: false }
+  | { singleBlock: true; bodyBlocks?: false; listMarkerTypography?: false; orderedListMarkerStyles?: false }
+);
+
 export function createRichTextEngineExtensions({
   blockExtensions = [],
   drawBoxedRunFrames = true,
@@ -180,6 +253,7 @@ export function createRichTextEngineExtensions({
   orderedListMarkerStyles = false,
   placeholder,
   searchHighlight = false,
+  singleBlock = false,
   textBlockStyle = false,
 }: RichTextEngineOptions = {}): Extensions {
   return [
@@ -199,12 +273,23 @@ export function createRichTextEngineExtensions({
       blockquote: false,
       codeBlock: false,
       horizontalRule: false,
+      // 子を SigmaDoc に合わせた項目を下で足す。
+      listItem: false,
+      ...(singleBlock ? { document: false, bulletList: false, orderedList: false, listKeymap: false } : {}),
       heading: heading === false ? false : { levels: heading?.levels ?? DEFAULT_HEADING_LEVELS },
       trailingNode: false,
       undoRedo: localHistory ? {} : false,
       underline: false,
     }),
-    ListKeyboardShortcutsExtension,
+    ...(singleBlock
+      ? [SingleBlockDocument, ImeConfirmEnterGuardExtension, SingleBlockLineBreakExtension]
+      : [
+          createListItemExtension([
+            ...(heading === false ? [] : ["heading"]),
+            ...(bodyBlocks ? [DIVIDER_NODE_NAME] : []),
+          ]),
+          ListKeyboardShortcutsExtension,
+        ]),
     // 面ごとの opt-in にしない。**新しい編集面が増えたときに素通しになるのが一番怖い**ので、
     // 共通エンジンを通るものは全部守る (本文・RichTextEditor・図形テキスト・表セル・コメント)。
     localHistory
