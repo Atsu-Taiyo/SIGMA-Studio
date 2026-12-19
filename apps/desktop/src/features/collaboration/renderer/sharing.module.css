@@ -4,6 +4,7 @@
 }
 .roster {
   display: inline-flex;
+  flex: none;
   align-items: center;
   padding-left: 4px;
 }
@@ -457,6 +458,7 @@
    whole document is for once it is ready to hand to someone. */
 .shareButton {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   height: 28px;
