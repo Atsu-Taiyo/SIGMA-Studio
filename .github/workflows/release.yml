@@ -94,6 +94,20 @@ jobs:
           SIGMA_SUPABASE_ANON_KEY: ${{ secrets.SIGMA_SUPABASE_ANON_KEY }}
           SIGMA_EXTENSIONS_CATALOG_URL: ${{ secrets.SIGMA_EXTENSIONS_CATALOG_URL }}
           SIGMA_EXTENSIONS_PUBLIC_KEY: ${{ secrets.SIGMA_EXTENSIONS_PUBLIC_KEY }}
+          # Error reports (Sentry). Without the DSN the app sends nothing. Source maps are built only
+          # when they can be uploaded, and the next step removes them before packaging.
+          SIGMA_SENTRY_DSN: ${{ secrets.SIGMA_SENTRY_DSN }}
+          SIGMA_STUDIO_ELECTRON_SOURCEMAP: ${{ secrets.SENTRY_AUTH_TOKEN != '' && 'true' || '' }}
+          SIGMA_STUDIO_RENDERER_SOURCEMAP: ${{ secrets.SENTRY_AUTH_TOKEN != '' && 'true' || '' }}
+
+      # Skipped (and the maps only removed) without SENTRY_AUTH_TOKEN.
+      - name: Upload source maps to Sentry
+        working-directory: apps/desktop
+        run: node scripts/sentry-release-artifacts.mjs sourcemaps
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
 
       - name: Build and publish installer
         working-directory: apps/desktop
@@ -102,6 +116,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_CONTENT_RULES: ${{ secrets.RELEASE_CONTENT_RULES }}
           SIGMA_STUDIO_REQUIRE_RELEASE_AUDIT: "true"
+          # Windows debug files go to Sentry from the afterPack hook; skipped without the token.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
           # macOS signing + notarization. Scoped to the mac job so the Windows
           # build never mistakes the .p12 for a Windows cert. Public macOS
           # releases require these secrets; missing values fail the mac job.

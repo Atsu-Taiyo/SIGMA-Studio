@@ -788,6 +788,18 @@ export const settings = {
       path: "保存先",
       checking: "確認中",
     },
+    diagnostics: {
+      section: "エラーの記録",
+      sendLabel: "エラーの記録を送る",
+      sendDescription: "アプリが落ちたときやエラーが起きたときに、原因を調べるための記録を開発者 (Sentry、米国) へ送ります。教材の本文、AIとのやりとり、ユーザー名、メールアドレスは送りません。",
+      enabledNextLaunch: "次の起動から送ります。",
+      saveFailed: "設定を保存できませんでした。",
+      exportLabel: "ログ",
+      exportDescription: "このPCに残しているログと版の情報を ZIP にまとめます。不具合を問い合わせるときに添えてください。",
+      exportAction: "ログを書き出す",
+      exported: "ログを書き出しました。",
+      exportFailed: "ログを書き出せませんでした。",
+    },
   },
   // --- AI プロバイダの接続 (DesktopSettingsModal の AI タブ) ---
   /** AI設定の「使用状況」(AIごとの利用枠)。窓の呼び名や使用率の文言は ai 側の usage が持つ。 */
@@ -913,6 +925,8 @@ export const settings = {
       fonts: "フォント font typeface 書体 追加フォント",
       update: "更新 update version バージョン アップデート",
       dataDir: "保存先 data directory folder 保存 フォルダ",
+      crashReports: "エラーの記録 エラー報告 クラッシュ 落ちた 送信 Sentry プライバシー error report crash privacy telemetry",
+      logs: "ログ 書き出す 問い合わせ 不具合 log export diagnostics support",
       aiAgents: "AI エージェント agent codex claude antigravity gemini 接続 CLI バージョン 更新 アップデート version update",
       autoApply: "権限 permission 読み取りのみ read only 承認 approval 自動適用 auto apply 提案 proposal 検証済み",
       usage: "使用状況 使用量 利用枠 上限 レート制限 コンテキスト usage limit quota rate context",

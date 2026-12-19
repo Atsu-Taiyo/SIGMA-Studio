@@ -2,6 +2,7 @@ import path from "node:path";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type { PdfImportProgress, PdfImportResult } from "@/lib/pdf-import/types";
 import { forkBundledNodeScript } from "./cli-spawn";
+import { reportChildProcessExit } from "./diagnostics-log";
 import type { PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
 
 const te = createCurrentLocaleTranslator("error");
@@ -89,6 +90,7 @@ export function extractPdfInChildProcess(
       });
     });
     child.on("exit", (code, signal) => {
+      reportChildProcessExit("pdf-reader", { code, signal, unexpected: !settled });
       settle(() => reject(new Error(te("electron.pdfImport.readerStopped", { detail: signal ?? `exit ${code}` }))));
     });
     try {

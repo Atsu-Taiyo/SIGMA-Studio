@@ -76,6 +76,22 @@ export const SETTINGS_ENTRIES: readonly SettingsEntryDefinition[] = [
     labelKey: "app.localData.path",
     keywordsKey: "catalog.keywords.dataDir",
   },
+  {
+    id: "settings.app.crashReports",
+    surface: "desktopApp",
+    anchorId: "desktop-settings-crash-reports",
+    labelKey: "app.diagnostics.sendLabel",
+    descriptionKey: "app.diagnostics.sendDescription",
+    keywordsKey: "catalog.keywords.crashReports",
+  },
+  {
+    id: "settings.app.exportLogs",
+    surface: "desktopApp",
+    anchorId: "desktop-settings-export-logs",
+    labelKey: "app.diagnostics.exportAction",
+    descriptionKey: "app.diagnostics.exportDescription",
+    keywordsKey: "catalog.keywords.logs",
+  },
   // --- 拡張機能 (ExtensionsDialog) ---
   // フォントの id は、アプリ設定に居た頃のまま使う (id は永続する契約。最近使った履歴が参照する)。
   {
