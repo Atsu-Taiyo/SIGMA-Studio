@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { Editor, type Extensions } from "@tiptap/core";
+import { Editor, Extension, type Extensions } from "@tiptap/core";
 import { Fragment, Slice, type Node as ProseMirrorNode, type NodeType, type Schema } from "@tiptap/pm/model";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -290,6 +290,16 @@ function typeText(editor: Editor, text: string) {
   }
 }
 
+/** 日本語入力が処理したキーの keyCode。変換を確定した Enter もこれで届く。 */
+const IME_KEY_CODE = 229;
+
+/** ProseMirror が keydown を渡すのと同じ順でキーの処理を呼ぶ。 */
+function pressEnter(editor: Editor, keyCode = 13) {
+  const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  Object.defineProperty(event, "keyCode", { value: keyCode });
+  editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event));
+}
+
 for (const surface of [...SURFACES, ...SINGLE_BLOCK_SURFACES]) {
   describe(`${surface.name}: スキーマが作れる構造は保存しても文字を保つ`, () => {
     const cases = structureCases(createEditor(surface).schema);
@@ -319,14 +329,43 @@ for (const surface of SINGLE_BLOCK_SURFACES) {
     it("keeps what is typed after Enter", () => {
       const editor = editorWithText("一行目");
 
-      editor.view.someProp("handleKeyDown", (handle) => (
-        handle(editor.view, new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
-      ));
+      pressEnter(editor);
       typeText(editor, "二行目");
 
       const saved = savedText(surface, editor);
       expect(saved).toContain("一行目");
       expect(saved).toContain("二行目");
+    });
+
+    it("adds no line break when the Enter that confirmed a conversion arrives after the composition ended", () => {
+      const editor = editorWithText("日本語");
+
+      pressEnter(editor, IME_KEY_CODE);
+
+      expect(savedText(surface, editor)).not.toContain("\\n");
+      expect(editor.state.doc.childCount).toBe(1);
+    });
+
+    it("does not hand that Enter to the surface's own Enter shortcut, such as sending a comment", () => {
+      let sent = 0;
+      const editor = new Editor({
+        element: document.createElement("div"),
+        extensions: [
+          ...surface.extensions(),
+          Extension.create({
+            name: "sendOnEnter",
+            priority: 1000,
+            addKeyboardShortcuts: () => ({ Enter: () => { sent += 1; return true; } }),
+          }),
+        ],
+        content: inlineNodesToTiptapDoc([{ type: "text", text: "日本語" }]),
+      });
+      editors.push(editor);
+
+      pressEnter(editor, IME_KEY_CODE);
+      expect(sent).toBe(0);
+      pressEnter(editor);
+      expect(sent).toBe(1);
     });
 
     it.each(["- ", "1. "])("keeps %j as typed, because a list would not be saved", (typed) => {
