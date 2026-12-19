@@ -6,6 +6,8 @@ import type { OverlayTextShape, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { computeUpdatedOverlayShapes } from "@/lib/ai/sigma-doc-edit-schema";
+import { setValidationLocale } from "@/lib/ai/validation-locale";
 import { planBatch } from "./batch-plan";
 import { applyCliDraftToDocument, CliDraftFileSchema } from "./draft";
 import type { SharedLibrary } from "./shared-library";
@@ -109,4 +111,27 @@ it("does not mix exact math with legacy overlay changes to the same document", a
   }, path.join(root, "mixed"));
   expect(result.excluded).toEqual([expect.objectContaining({ fileId, reason: "INVALID_INPUT" })]);
   expect(JSON.parse(await readFile(result.manifestFile, "utf8")).documents).toEqual([]);
+});
+
+it.each([
+  ["ja", "保護された図形や親を特定できない図形の数式は更新できません。"],
+  ["en", "Cannot update the equation in a protected shape or a shape whose parent could not be identified."],
+] as const)("reports the protected-shape guard in %s without changing the draft", (locale, message) => {
+  const document = fixture(oldTex, true);
+  const original = structuredClone(document);
+  const shapes = document.pageLayout!.overlay!.overlaySnapshot!.shapes;
+  setValidationLocale(locale);
+  try {
+    const { shapeId, ...exactMath } = edit;
+    expect(() => computeUpdatedOverlayShapes(shapes, {
+      operation: "updateOverlayShape",
+      summary: "Edit one label equation",
+      shapeId,
+      patch: {},
+      exactMath,
+    })).toThrow(message);
+    expect(document).toEqual(original);
+  } finally {
+    setValidationLocale(null);
+  }
 });

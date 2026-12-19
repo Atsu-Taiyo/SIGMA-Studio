@@ -1138,20 +1138,20 @@ export function computeUpdatedOverlayShapes(
     if (Object.keys(op.patch).length !== 0 || op.assets !== undefined ||
         shapes.filter((item) => item.id === shape.id).length !== 1 ||
         (shape.type !== "text" && shape.type !== "callout")) {
-      throw new Error("図中数式の差分と図形全体の更新は同時に指定できません。");
+      throw new Error(tv("schema.exactOverlayMathMixedUpdate"));
     }
     const guarded = new Set<string>();
     const checking = new Set<string>();
     function checkVisible(candidate: OverlayShape): void {
       if (candidate.locked || candidate.hidden || checking.has(candidate.id)) {
-        throw new Error("保護された図形や親を特定できない図形の数式は更新できません。");
+        throw new Error(tv("schema.exactOverlayMathProtectedShape"));
       }
       if (guarded.has(candidate.id)) return;
       checking.add(candidate.id);
       for (const parentId of [candidate.parentId, candidate.anchor?.type === "shape" ? candidate.anchor.shapeId : undefined]) {
         if (parentId === undefined) continue;
         const parents = shapes.filter((item) => item.id === parentId);
-        if (parents.length !== 1 || !parents[0]) throw new Error("保護された図形や親を特定できない図形の数式は更新できません。");
+        if (parents.length !== 1 || !parents[0]) throw new Error(tv("schema.exactOverlayMathProtectedShape"));
         checkVisible(parents[0]);
       }
       checking.delete(candidate.id);
@@ -1162,13 +1162,13 @@ export function computeUpdatedOverlayShapes(
     const blocks = shape.props.blocks.filter((item) => item.id === blockId);
     const block = blocks[0];
     if (blocks.length !== 1 || !block || block.type !== "paragraph" && block.type !== "heading") {
-      throw new Error("図中数式の段落を一意に特定できません。");
+      throw new Error(tv("schema.exactOverlayMathBlockNotUnique"));
     }
     const runs = block.children.filter((item) => item.type === "mathInline" && item.id === mathInlineId);
     const run = runs[0];
-    if (runs.length !== 1 || !run || run.type !== "mathInline") throw new Error("図中数式を一意に特定できません。");
+    if (runs.length !== 1 || !run || run.type !== "mathInline") throw new Error(tv("schema.exactOverlayMathRunNotUnique"));
     if (run.tex === tex) return shapes;
-    if (run.tex !== expectedTex) throw new Error("図中数式が変更されたため反映できません。");
+    if (run.tex !== expectedTex) throw new Error(tv("schema.exactOverlayMathStaleTex"));
     const nextBlock = { ...block, children: block.children.map((item) => item === run ? { ...run, tex } : item) };
     const nextBlocks = shape.props.blocks.map((item) => item === block ? nextBlock : item);
     // Narrow the shape before spreading its props so callout geometry stays mandatory.
@@ -1207,7 +1207,7 @@ function applyUpdateOverlayShape(
     const layout = document.pageLayout;
     const overlay = layout?.overlay;
     const snapshot = overlay?.overlaySnapshot;
-    if (!layout || !overlay || !snapshot) throw new Error("対象の図形が見つかりません。");
+    if (!layout || !overlay || !snapshot) throw new Error(tv("schema.exactOverlayMathShapeMissing"));
     const shapes = computeUpdatedOverlayShapes(snapshot.shapes, op);
     if (shapes === snapshot.shapes) return document;
     const overlaySnapshot = { ...snapshot, shapes };
