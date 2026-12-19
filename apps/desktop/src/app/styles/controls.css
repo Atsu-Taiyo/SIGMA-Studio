@@ -572,11 +572,12 @@ button:disabled {
 
 .menubar-row {
   display: grid;
+  --menubar-column-gap: var(--space-sm);
   grid-template-columns: 42px max-content minmax(0, 1fr) minmax(0, var(--save-state-width, 220px)) auto auto auto max-content;
   grid-template-rows: 32px 32px;
   align-items: center;
   align-content: end;
-  column-gap: var(--space-sm);
+  column-gap: var(--menubar-column-gap);
   row-gap: 0;
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -828,7 +829,7 @@ button:disabled {
   }
 
   .app-shell[data-chrome-notice-compact="true"] .menubar-row:has(.shared-title-status) {
-    column-gap: var(--space-xs);
+    --menubar-column-gap: var(--space-xs);
   }
 
   .app-shell[data-right-dock-open="true"][data-chrome-compact="true"] :is(.workspace-open-button, .version-history-button, .report-issue-button) > span {
@@ -836,13 +837,28 @@ button:disabled {
   }
 
   .app-shell[data-right-dock-open="true"][data-chrome-compact="true"] .menubar-row {
-    column-gap: var(--space-xs);
+    --menubar-column-gap: var(--space-xs);
   }
 
   /* 保存状態の列 (4列目) は上限が 220px 固定なので、余った幅を中身が無くても共有ボタンと等分してしまう。
      狭いときは中身の幅までにして、共有ボタンが本来の幅を取れるようにする。 */
   .app-shell[data-ui-layout="docs"][data-right-dock-open="true"][data-chrome-compact="true"] .menubar-row {
     grid-template-columns: 42px max-content minmax(0, 1fr) minmax(0, auto) auto auto auto max-content;
+  }
+}
+
+/* 2列目 (max-content) にメニューがあると、メニューの幅がタイトルの列の下限になり、狭いときは
+   タイトルではなく共有・過去の版などのボタンの列が削られる。メニューの幅が測れたら
+   (use-compact-chrome.ts が .app-shell に --app-menu-width と印を付ける)、メニューを行の幅いっぱいの範囲に置き、
+   教材タブはその幅だけずらして始める。2列目は空になり、タイトルの列だけが縮む。 */
+@media (min-width: 821px) {
+  .app-shell[data-ui-layout="docs"][data-app-menu-measured="true"] .menubar-row > .brand > .app-menu-list {
+    grid-column: 2 / -1;
+  }
+
+  .app-shell[data-ui-layout="docs"][data-app-menu-measured="true"] .menubar-row > .brand > .document-tabs-row {
+    grid-column: 2 / -1;
+    margin-left: calc(var(--app-menu-width) + var(--menubar-column-gap));
   }
 }
 
