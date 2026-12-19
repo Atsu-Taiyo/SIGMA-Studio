@@ -30,7 +30,8 @@ jobs:
   dispatch:
     if: >-
       github.event_name == 'release' && vars.WINDOWS_STORE_AUTO_SUBMIT == 'true' &&
-      !github.event.release.draft && !github.event.release.prerelease
+      !github.event.release.draft && !github.event.release.prerelease &&
+      startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
