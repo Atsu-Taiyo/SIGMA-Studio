@@ -74,6 +74,7 @@
     "@playwright/test": "^1.65.2",
     "@resvg/resvg-js": "^2.6.2",
     "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-list": "^3.35.2",
     "@tiptap/extension-placeholder": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",

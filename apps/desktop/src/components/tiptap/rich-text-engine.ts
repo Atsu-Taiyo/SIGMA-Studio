@@ -1,11 +1,13 @@
 import { Extension, type Extensions } from "@tiptap/core";
 import type { EditorState } from "@tiptap/pm/state";
+import { ListItem } from "@tiptap/extension-list";
 import Placeholder from "@tiptap/extension-placeholder";
 import StarterKit from "@tiptap/starter-kit";
 
 import {
   BodyBlockCommandsExtension,
   CodeBlockExtension,
+  DIVIDER_NODE_NAME,
   DividerExtension,
   QuoteBlockExtension,
 } from "@/components/tiptap/body-block-extensions";
@@ -108,6 +110,19 @@ const ListKeyboardShortcutsExtension = Extension.create({
   },
 });
 
+/**
+ * 箇条書きの項目。子は SigmaDoc の `ListItemNode` が持てるものだけにする: 1 行目の段落、続きの
+ * 段落・見出し・区切り線 (`ListItemContinuationNode`)、入れ子のリスト。
+ *
+ * Tiptap の既定 (`paragraph block*`) は引用・コードブロック・囲み枠・段組も受け取るが、SigmaDoc
+ * にはその置き場所が無く、保存の変換で文字ごと消える。
+ */
+function createListItemExtension(continuationBlocks: readonly string[]) {
+  return ListItem.extend({
+    content: `paragraph (${["paragraph", ...continuationBlocks, "bulletList", "orderedList"].join(" | ")})*`,
+  });
+}
+
 interface RichTextEngineOptions {
   blockExtensions?: Extensions;
   /**
@@ -199,11 +214,17 @@ export function createRichTextEngineExtensions({
       blockquote: false,
       codeBlock: false,
       horizontalRule: false,
+      // 子を SigmaDoc に合わせた項目を下で足す。
+      listItem: false,
       heading: heading === false ? false : { levels: heading?.levels ?? DEFAULT_HEADING_LEVELS },
       trailingNode: false,
       undoRedo: localHistory ? {} : false,
       underline: false,
     }),
+    createListItemExtension([
+      ...(heading === false ? [] : ["heading"]),
+      ...(bodyBlocks ? [DIVIDER_NODE_NAME] : []),
+    ]),
     ListKeyboardShortcutsExtension,
     // 面ごとの opt-in にしない。**新しい編集面が増えたときに素通しになるのが一番怖い**ので、
     // 共通エンジンを通るものは全部守る (本文・RichTextEditor・図形テキスト・表セル・コメント)。
