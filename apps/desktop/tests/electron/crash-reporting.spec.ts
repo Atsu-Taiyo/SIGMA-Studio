@@ -57,7 +57,7 @@ function eventOf(envelope: Envelope): Record<string, unknown> | null {
   return item ? JSON.parse(item.payload) as Record<string, unknown> : null;
 }
 
-async function startFakeSentry() {
+async function startFakeSentry(accept: (envelope: Envelope) => boolean = () => true) {
   const envelopes: Envelope[] = [];
   const server = http.createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -65,7 +65,14 @@ async function startFakeSentry() {
     request.on("end", () => {
       let body = Buffer.concat(chunks);
       if (request.headers["content-encoding"] === "gzip") body = gunzipSync(body);
-      if (request.url?.includes("/envelope/")) envelopes.push(parseEnvelope(body));
+      if (request.url?.includes("/envelope/")) {
+        const envelope = parseEnvelope(body);
+        if (!accept(envelope)) {
+          request.socket.destroy();
+          return;
+        }
+        envelopes.push(envelope);
+      }
       response.writeHead(200, { "content-type": "application/json" });
       response.end("{}");
     });
@@ -226,6 +233,56 @@ test("sends scrubbed error and crash reports, stops when turned off, and keeps a
     expect(existsSync(path.join(profile, "CrashpadLocal"))).toBe(false);
     expect(log).toContain("renderer failure for [email]");
     if (OS_USER.length >= 2) expect(log).not.toMatch(new RegExp(`[\\\\/]${OS_USER}[\\\\/]`, "u"));
+  } finally {
+    await app?.close().catch(() => {});
+    await sentry.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test("the reporting preference applies to queued reports as well as new reports", async () => {
+  test.skip(!PREPARED, "Build Electron and either the static renderer or a private development server first.");
+  const root = mkdtempSync(path.join(os.tmpdir(), "sigma-report-queue-"));
+  const profile = path.join(root, "profile");
+  const queuedMessage = "synthetic offline report";
+  let offline = true;
+  let attempts = 0;
+  const sentry = await startFakeSentry(envelope => {
+    if (!envelope.raw.includes(queuedMessage)) return true;
+    attempts++;
+    return !offline;
+  });
+  const env: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    SIGMA_STUDIO_USER_DATA_DIR: profile,
+    SIGMA_STUDIO_CODEX_BIN: path.join(profile, "no-codex"),
+    SIGMA_COLLABORATION_URL: "", SIGMA_SUPABASE_URL: "", SIGMA_SUPABASE_ANON_KEY: "",
+    SIGMA_STUDIO_CRASH_REPORTING: "force", SIGMA_SENTRY_DSN: sentry.dsn,
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env, chromiumSandbox: true });
+    const page = await app.firstWindow();
+    await handleSessionPrompts(page);
+    await app.evaluate((_electron, message) => {
+      void Promise.reject(new Error(message));
+    }, queuedMessage);
+    await expect.poll(() => attempts, { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.evaluate(() => window.desktopAPI!.diagnostics!.setEnabled(false));
+    offline = false;
+    // The SDK's retry timer starts at five seconds. Wait long enough for a normal retry
+    // and for a pending successful session request to trigger a queue flush.
+    await page.waitForTimeout(12_000);
+    expect(sentry.envelopes.some(envelope => envelope.raw.includes(queuedMessage))).toBe(false);
+
+    await page.evaluate(() => window.desktopAPI!.diagnostics!.setEnabled(true));
+    const enabledMessage = "synthetic report after enable";
+    await app.evaluate((_electron, message) => {
+      void Promise.reject(new Error(message));
+    }, enabledMessage);
+    await expect.poll(() => sentry.envelopes.some(envelope => envelope.raw.includes(enabledMessage)), { timeout: 20_000 }).toBe(true);
   } finally {
     await app?.close().catch(() => {});
     await sentry.close();
