@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 
-import type { App, WebContents } from "electron";
+import type { App, CrashReporter, WebContents } from "electron";
 import JSZip from "jszip";
 
 import type { DesktopDiagnosticsState } from "@/lib/diagnostics/diagnostics-bridge";
@@ -27,6 +27,12 @@ import { diagnosticsLogDirectory, setChildProcessExitSink, startDiagnosticsLog, 
 
 declare const __SIGMA_SENTRY_DSN__: string | undefined;
 const BUILT_SENTRY_DSN = typeof __SIGMA_SENTRY_DSN__ === "string" ? __SIGMA_SENTRY_DSN__ : "";
+
+/**
+ * 送らない起動で minidump を残すフォルダ (userData の下)。Sentry は始まるときに既定の `Crashpad` にある
+ * minidump をすべて送って消すので、送らない約束で残した分が後の起動で送られないよう、別の場所にする。
+ */
+export const LOCAL_CRASH_DUMPS_DIR_NAME = "CrashpadLocal";
 
 export type CrashReportingState = DesktopDiagnosticsState;
 
@@ -53,6 +59,7 @@ function osUserName(): string | null {
  */
 export function startCrashReporting(input: {
   app: App;
+  crashReporter: Pick<CrashReporter, "start">;
   userDataPath: string;
   settingsDir: string;
   distribution: "direct" | "store";
@@ -91,7 +98,16 @@ export function startCrashReporting(input: {
       });
     } catch (error) {
       decision = { active: false, reason: "no-dsn" };
+      // Sentry が crashReporter を始めた後の失敗かもしれないので、ここで手元用には始め直さない。
       console.error("[desktop] crash reporting could not start", error);
+    }
+  } else {
+    // crashReporter は1つの起動で1度だけ始められる。送る起動では Sentry が始める。
+    try {
+      input.app.setPath("crashDumps", path.join(input.userDataPath, LOCAL_CRASH_DUMPS_DIR_NAME));
+      input.crashReporter.start({ uploadToServer: false, compress: true });
+    } catch (error) {
+      console.error("[desktop] local crash dumps could not start", error);
     }
   }
   initDurationMs = performance.now() - started;
@@ -115,7 +131,8 @@ export function logRendererConsole(contents: WebContents, isTrusted: (url: strin
     } catch {
       // 読み込み前に消えた窓
     }
-    writeDiagnosticsLog("error", `[desktop] renderer gone: reason=${details.reason} exitCode=${details.exitCode} page=${scheme}`);
+    // console.error は端末と手元のログの両方に出る。
+    console.error(`[desktop] renderer gone: reason=${details.reason} exitCode=${details.exitCode} page=${scheme}`);
   });
   contents.on("console-message", (event) => {
     const { level, message, sourceId, lineNumber } = event;

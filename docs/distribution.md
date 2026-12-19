@@ -94,7 +94,8 @@ Microsoft Storeへのアップロード・審査提出・状態確認は、ビ�
 - 送る前に、教材の本文・AIへの指示と返事 (引用された文字列・console の breadcrumb・局所変数)、パスのユーザー名、メールアドレス、トークン類、IPアドレス、PC名を消します。設定「エラーの記録を送る」(既定はオン) を切ると、その場から何も送りません。
 - Sentry のコードは別の束 `dist-electron/crash-reporting-sentry.cjs` にあり、送る起動のときだけ読みます。送る起動で増える時間は、main の最初の約0.1秒 (多くは crashReporter の起動) です。
 - 手元のログは `userData/logs/sigma-studio-YYYY-MM-DD.log` (1ファイル1MB、7日、合計16MBまで)。「ヘルプ > Export Logs…」か設定の「ログを書き出す」で、版の情報と一緒に ZIP にします。
-- 実アプリでの確認は `tests/electron/crash-reporting.spec.ts`。`SIGMA_STUDIO_CRASH_REPORTING=force` と仮の `SIGMA_SENTRY_DSN` で開発版を送らせ、手元の受け口で中身を確かめます。
+- 送らない起動 (DSN なし・開発版・設定で切ったとき) では、minidump を手元の `userData/CrashpadLocal` にだけ残します。Sentry は始まるときに既定の `userData/Crashpad` の minidump をすべて送って消すので、場所を分けています。`crashReporter.start` は、送る起動では Sentry、送らない起動では `crash-reporting.ts` が1度だけ呼びます。
+- 実アプリでの確認は `tests/electron/local-crash-records.spec.ts` (送らない起動) と `tests/electron/crash-reporting.spec.ts`。後者は、`SIGMA_STUDIO_CRASH_REPORTING=force` と仮の `SIGMA_SENTRY_DSN` で開発版を送らせ、手元の受け口で中身を確かめます。
 
 リリースの設定:
 

@@ -114,6 +114,8 @@ test("sends scrubbed error and crash reports, stops when turned off, and keeps a
   try {
     app = await launch();
     const page = await app.firstWindow();
+    // 送る起動の minidump は Sentry が読む既定の場所。手元だけに残す場所 (CrashpadLocal) は使わない。
+    expect(await app.evaluate(({ app: electronApp }) => electronApp.getPath("crashDumps"))).toBe(path.join(profile, "Crashpad"));
     await handleSessionPrompts(page);
     await page.evaluate(() => window.desktopAPI!.settings!.setUiLocale!("ja"));
 
@@ -221,6 +223,7 @@ test("sends scrubbed error and crash reports, stops when turned off, and keeps a
     const log = readdirSync(logsDir).filter(name => name.endsWith(".log")).map(name => readFileSync(path.join(logsDir, name), "utf8")).join("\n");
     expect(log).toContain("crash reporting: on");
     expect(log).toContain("renderer gone: reason=crashed");
+    expect(existsSync(path.join(profile, "CrashpadLocal"))).toBe(false);
     expect(log).toContain("renderer failure for [email]");
     if (OS_USER.length >= 2) expect(log).not.toMatch(new RegExp(`[\\\\/]${OS_USER}[\\\\/]`, "u"));
   } finally {
