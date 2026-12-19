@@ -12,6 +12,7 @@ import {
   setCrashReportingEnabled,
   writeDiagnosticsArchive,
 } from "../crash-reporting";
+import { ensureTexZipFilePath } from "../tex-file-path";
 import { ipcMain } from "../trusted-ipc";
 
 const te = createCurrentLocaleTranslator("error");
@@ -27,7 +28,8 @@ export async function exportDiagnosticsLogs(parent: BrowserWindow | null): Promi
   };
   const result = parent && !parent.isDestroyed() ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
   if (result.canceled || !result.filePath) return { ok: true, canceled: true };
-  const filePath = result.filePath.toLowerCase().endsWith(".zip") ? result.filePath : `${result.filePath}.zip`;
+  // TeX の書き出しと同じく ".zip" を足す。verify-sigma-studio の代わりの保存ダイアログもこの名前を確かめる。
+  const filePath = ensureTexZipFilePath(result.filePath);
   try {
     await writeDiagnosticsArchive(filePath, diagnosticsAbout({ version: app.getVersion(), locale: getAppLocale() }));
   } catch (error) {
