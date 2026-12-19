@@ -25,9 +25,9 @@ interface ListContents<Item> {
  * それまでの全件が消える。ここでは空と扱うのを「ファイルが無い」ときだけにする。
  *
  * - 読めなかった (EBUSY・EACCES など) ら失敗させ、書かない。
- * - 中身を解釈できないファイルは、上書きする前に `recovery/` へ写す。
+ * - 中身を解釈できないファイルは、上書きする前に `recovery/` へバイトのまま写す。
  * - この版が読めない行は、そのまま書き戻す。
- * - 一時ファイルに書き終えてから置き換える。変更は 1 つずつ行う。
+ * - 一覧も写しも、一時ファイルに書き終えてから置く。変更は 1 つずつ行う。
  */
 export class UserListFile<Item> {
   private queue: Promise<unknown> = Promise.resolve();
@@ -54,9 +54,9 @@ export class UserListFile<Item> {
   }
 
   private async read(): Promise<ListContents<Item>> {
-    let raw: string;
+    let raw: Buffer;
     try {
-      raw = await fs.readFile(this.options.filePath, "utf8");
+      raw = await fs.readFile(this.options.filePath);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         return { items: [], unreadRows: [] };
@@ -64,7 +64,7 @@ export class UserListFile<Item> {
       throw error;
     }
 
-    const rows = listRows(raw, this.options.listKey);
+    const rows = listRows(raw.toString("utf8"), this.options.listKey);
     if (!rows) {
       await this.keepUnreadableFile(raw);
       return { items: [], unreadRows: [] };
@@ -83,31 +83,35 @@ export class UserListFile<Item> {
 
   private async write({ items, unreadRows }: ListContents<Item>): Promise<void> {
     const { filePath, listKey } = this.options;
-    const data = JSON.stringify({ version: 1, [listKey]: [...items, ...unreadRows] }, null, 2);
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-      await fs.writeFile(temporaryPath, data, { encoding: "utf8", flush: true });
-      await atomicRename(temporaryPath, filePath);
-    } catch (error) {
-      await fs.rm(temporaryPath, { force: true }).catch(() => undefined);
-      throw error;
-    }
+    await writeWholeFile(filePath, JSON.stringify({ version: 1, [listKey]: [...items, ...unreadRows] }, null, 2));
   }
 
-  /** `library.json` と同じく `recovery/<名前>-<hash>.json` へ、中身を解釈せずに写す。 */
-  private async keepUnreadableFile(raw: string): Promise<void> {
+  /**
+   * `library.json` と同じく `recovery/<名前>-<hash>.json` へ、中身を解釈せずに写す。
+   *
+   * 名前が中身のハッシュで、書き終えたものしかその名前にならないので、同じ名前があれば写し済み。
+   */
+  private async keepUnreadableFile(raw: Buffer): Promise<void> {
     const { filePath } = this.options;
     const hash = createHash("sha256").update(raw).digest("hex").slice(0, 16);
-    const recoveryDir = path.join(path.dirname(filePath), "recovery");
-    await fs.mkdir(recoveryDir, { recursive: true });
-    try {
-      await fs.writeFile(path.join(recoveryDir, `${path.parse(filePath).name}-${hash}.json`), raw, { encoding: "utf8", flag: "wx" });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-        throw error;
-      }
+    const copyPath = path.join(path.dirname(filePath), "recovery", `${path.parse(filePath).name}-${hash}.json`);
+    const copied = await fs.access(copyPath).then(() => true, () => false);
+    if (!copied) {
+      await writeWholeFile(copyPath, raw);
     }
+  }
+}
+
+/** 一時ファイルに書き終えてから `filePath` に置く。途中で止まっても `filePath` は前のまま。 */
+async function writeWholeFile(filePath: string, data: string | Buffer): Promise<void> {
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temporaryPath, data, { flush: true });
+    await atomicRename(temporaryPath, filePath);
+  } catch (error) {
+    await fs.rm(temporaryPath, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 
