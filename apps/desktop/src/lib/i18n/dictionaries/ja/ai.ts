@@ -389,6 +389,7 @@ export const ai = {
     modelCatalogFailed: "モデル一覧を取得できませんでした。",
     attachmentLimit: "ファイルは{{max}}件まで添付できます。",
     fileReadFailed: "ファイルを読み込めませんでした。",
+    heicUnsupported: "「{{name}}」は HEIC 形式のため添付できません。JPEG か PNG に変換してから添付してください（iPhone では「設定」→「カメラ」→「フォーマット」→「互換性優先」で JPEG で撮れます）。",
     mentionLimit: "SigmaDoc参照は{{max}}件まで追加できます。",
     mentionLoadFailed: "メンションするSigmaDocを読み込めませんでした。",
     placeholder: "続けて指示、@で参照、/で操作",

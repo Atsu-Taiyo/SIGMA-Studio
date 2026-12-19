@@ -440,7 +440,7 @@
   },
   "src/components/editor/editor-shell/selection-toolbar/TextSelectionTools.tsx": {
     "design-system/use-icon-button": {
-      "count": 6
+      "count": 4
     }
   },
   "src/components/editor/editor-shell/shape-type-menu.tsx": {

@@ -358,6 +358,15 @@ jobs:
           tests/electron/shared-updated-time.spec.ts
           tests/electron/problem-library-insert.spec.ts
           tests/electron/shape-drag-undo.spec.ts
+      - name: Read PDFs with pdf.js (AI chat attachment through Codex and its MCP server, PDF import); keep crash records on the machine or send them through Sentry
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm --filter @sigma-studio/desktop run test:e2e:electron
+          --output=test-results/ai-attachments
+          tests/electron/ai-pdf-attachment.spec.ts
+          tests/electron/pdf-import.spec.ts
+          tests/electron/local-crash-records.spec.ts
+          tests/electron/crash-reporting.spec.ts
       # Playwright clears its output directory on each run. Keep the first suite's failure traces.
       - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
         if: ${{ !cancelled() }}

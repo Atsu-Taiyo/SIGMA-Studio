@@ -1,6 +1,8 @@
 import type { EditorView } from "@tiptap/pm/view";
 import type { Mark } from "@tiptap/pm/model";
+import type { Transaction } from "@tiptap/pm/state";
 
+import { stepFontSize, type FontSizeStepDirection } from "@/features/document/font-size-step";
 import { pxToPt } from "@/features/document/overlay-text-font";
 
 export interface SelectionFontSize {
@@ -48,25 +50,7 @@ export function readSelectionFontSizeDetails(
   range: { from: number; to: number } = view.state.selection,
 ): SelectionFontSize & { hasInlineContent: boolean } {
   const { state } = view;
-  const styleCache = new Map<Element, number | null>();
-  const readSize = (pos: number, marks: readonly Mark[], caret = false): number | null => {
-    const size = marks.find((mark) => mark.type.name === "styledText")?.attrs.fontSize;
-    if (typeof size === "number" && Number.isFinite(size) && size > 0) return size;
-
-    // nodeDOM gives the run wrapper rather than internally scaled math glyphs.
-    // At a caret, domAtPos also handles empty paragraphs.
-    const at = view.domAtPos(pos, caret ? -1 : 1);
-    const node = caret
-      ? (at.node.nodeType === 3 ? at.node : at.node.childNodes[at.offset] ?? at.node)
-      : view.nodeDOM(pos) ?? at.node;
-    const element = node.nodeType === 1 ? node as Element : node.parentElement;
-    if (!element) return null;
-    if (!styleCache.has(element)) {
-      const px = Number.parseFloat(view.dom.ownerDocument.defaultView!.getComputedStyle(element).fontSize);
-      styleCache.set(element, Number.isFinite(px) && px > 0 ? pxToPt(px) : null);
-    }
-    return styleCache.get(element) ?? null;
-  };
+  const readSize = createEffectiveFontSizeReader(view);
 
   if (range.from === range.to) {
     const $pos = state.doc.resolve(range.from);
@@ -115,4 +99,70 @@ export function readSelectionFontSizeDetails(
     fontSize = readSize(range.from, state.storedMarks ?? $from.marks(), true);
   }
   return { fontSize, fontSizeMixed, hasInlineContent };
+}
+
+/**
+ * A run's own size, or — when it names none — the size it inherits from its paragraph, heading or
+ * document default, read from the rendered DOM so no derived size is written into SigmaDoc.
+ */
+function createEffectiveFontSizeReader(view: EditorView) {
+  const styleCache = new Map<Element, number | null>();
+  return (pos: number, marks: readonly Mark[], caret = false): number | null => {
+    const size = marks.find((mark) => mark.type.name === "styledText")?.attrs.fontSize;
+    if (typeof size === "number" && Number.isFinite(size) && size > 0) return size;
+
+    // nodeDOM gives the run wrapper rather than internally scaled math glyphs.
+    // At a caret, domAtPos also handles empty paragraphs.
+    const at = view.domAtPos(pos, caret ? -1 : 1);
+    const node = caret
+      ? (at.node.nodeType === 3 ? at.node : at.node.childNodes[at.offset] ?? at.node)
+      : view.nodeDOM(pos) ?? at.node;
+    const element = node.nodeType === 1 ? node as Element : node.parentElement;
+    if (!element) return null;
+    if (!styleCache.has(element)) {
+      const px = Number.parseFloat(view.dom.ownerDocument.defaultView!.getComputedStyle(element).fontSize);
+      styleCache.set(element, Number.isFinite(px) && px > 0 ? pxToPt(px) : null);
+    }
+    return styleCache.get(element) ?? null;
+  };
+}
+
+/**
+ * Steps every selected run by one size from its own effective size (10 and 14 → 11 and 15), in
+ * the given transaction so one undo reverts the whole step. Runs without a size of their own start
+ * from the size they inherit. Returns false when the selection holds no inline content (a caret or
+ * empty paragraphs): the caller then steps the one size the toolbar shows, as before.
+ */
+export function stepSelectedRunFontSizes(
+  tr: Transaction,
+  view: EditorView,
+  direction: FontSizeStepDirection,
+): boolean {
+  const markType = tr.doc.type.schema.marks.styledText;
+  if (!markType || tr.selection.empty) return false;
+  const readSize = createEffectiveFontSizeReader(view);
+  // Measure every run before changing any: the DOM still shows the state the sizes were read from.
+  const segments: Array<{ from: number; to: number; attrs: Record<string, unknown> }> = [];
+  for (const { $from, $to } of tr.selection.ranges) {
+    const from = $from.pos;
+    const to = $to.pos;
+    tr.doc.nodesBetween(from, to, (node, pos, parent) => {
+      if (!node.isInline) return true;
+      if (!parent?.type.allowsMarkType(markType)) return false;
+      const size = readSize(pos, node.marks);
+      if (size === null) return false;
+      const existing = markType.isInSet(node.marks);
+      segments.push({
+        from: Math.max(pos, from),
+        to: Math.min(pos + node.nodeSize, to),
+        attrs: { ...existing?.attrs, fontSize: stepFontSize(size, direction) },
+      });
+      return false;
+    });
+  }
+  if (segments.length === 0) return false;
+  for (const { from, to, attrs } of segments) {
+    if (from < to) tr.addMark(from, to, markType.create(attrs));
+  }
+  return true;
 }

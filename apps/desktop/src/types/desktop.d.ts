@@ -1065,6 +1065,7 @@ export interface DesktopAPI {
   updater?: DesktopUpdaterAPI;
   shell: DesktopShellAPI;
   settings?: DesktopSettingsAPI;
+  diagnostics?: import("@/lib/diagnostics/diagnostics-bridge").DesktopDiagnosticsAPI;
   fonts?: DesktopFontsAPI;
   codex: DesktopCodexAPI;
   claude?: DesktopClaudeAPI;

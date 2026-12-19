@@ -57,6 +57,7 @@ export * from "./overlay-group-normalization";
 export * from "./overlay-inline-projection";
 export * from "./overlay-rich-text";
 export * from "./overlay-rich-text-format";
+export * from "./font-size-step";
 export * from "./overlay-snapshot";
 export * from "./overlay-reference-scope";
 export * from "./overlay-assets";

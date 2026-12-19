@@ -223,3 +223,21 @@ it("drops shape-preview comments once the shape's preview changes, so they never
   expect(selectVisibleOverlayAnnotations(stored, [preview("<svg>moved</svg>")])).toEqual({});
   expect(selectVisibleOverlayAnnotations(stored, [])).toEqual({});
 });
+
+it("refuses an iPhone HEIC photo with a clear message and still attaches the other files", async () => {
+  await act(async () => mount());
+  await act(async () => composer.view.handleAttachmentFiles([
+    new File(["heic"], "IMG_0001.HEIC", { type: "" }),
+    new File(["%PDF"], "練習問題1.pdf", { type: "application/pdf" }),
+  ] as unknown as FileList));
+  // HEIC は読み込みもしない (FileReader は PDF の 1 つだけ)。
+  expect(pendingReaders).toHaveLength(1);
+  await act(async () => pendingReaders[0].finish());
+  expect(composer.draft.attachments.map((attachment) => attachment.name)).toEqual(["練習問題1.pdf"]);
+  expect(composer.composerError).toContain("IMG_0001.HEIC");
+  expect(composer.composerError).toContain("HEIC");
+
+  await act(async () => composer.view.handleAttachmentFiles([new File(["heif"], "photo.jpg.heif", { type: "image/heif" })] as unknown as FileList));
+  expect(pendingReaders).toHaveLength(1);
+  expect(composer.composerError).toContain("photo.jpg.heif");
+});
