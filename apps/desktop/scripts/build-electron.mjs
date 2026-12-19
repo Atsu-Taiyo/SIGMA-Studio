@@ -91,6 +91,7 @@ export function electronBuildOptions() {
       "preview-preload": path.join(root, "electron/preview-preload.ts"),
       "tikz-worker": path.join(root, "electron/tikz-worker.ts"),
       "workspace-body-search-worker": path.join(root, "electron/workspace-body-search-worker.ts"),
+      "pdf-reader-process": path.join(root, "electron/pdf-reader-process.ts"),
       "sigma-doc-mcp-server": path.join(root, "mcp/sigma-doc-mcp-server.ts"),
     },
     outdir: path.join(root, "dist-electron"),

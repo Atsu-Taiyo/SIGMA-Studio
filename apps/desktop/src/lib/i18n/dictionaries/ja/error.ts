@@ -147,6 +147,7 @@ export const error = {
       cancelled: "PDFの読み込みを中止しました。",
       unavailable: "PDFの読み込みはデスクトップ版で使えます。",
       busy: "別のPDFを読み込んでいます。終わってからもう一度お試しください。",
+      readerStopped: "PDFを読み込む処理が途中で止まりました。ページ数を減らすか、PDFを分けてから読み込んでください（{{detail}}）。",
     },
     pdfAttachment: {
       invalidPageStart: "PDFのpageStartは1以上の整数で指定してください。",

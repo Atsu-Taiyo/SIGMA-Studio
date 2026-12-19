@@ -631,7 +631,9 @@ function createWindow() {
     event.preventDefault();
     if (!openAppLink(url)) openExternalUrl(url);
   });
-  win.webContents.on("render-process-gone", () => {
+  win.webContents.on("render-process-gone", (_event, details) => {
+    // 理由は不具合の調べに要る (Windows で起動した端末やログへ出す)。
+    console.error("[desktop] renderer process gone", details);
     activeWindowCloseHandshake?.forceFinish();
   });
 
@@ -1838,6 +1840,10 @@ app.whenReady().then(async () => {
   ipcMain.handle("share-link:acknowledge", (event, id: unknown) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("MAIN_FRAME_REQUIRED");
     if (typeof id === "string") shareLinkQueue.acknowledge(id);
+  });
+  // GPU・utility などの子プロセスが落ちた理由。Windows でウィンドウが消える不具合を調べるために残す。
+  app.on("child-process-gone", (_event, details) => {
+    console.error("[desktop] child process gone", details);
   });
   codexAppServerClient.on("statusChanged", broadcastCodexStatusChange);
   claudeStreamClient.on("statusChanged", broadcastClaudeStatusChange);

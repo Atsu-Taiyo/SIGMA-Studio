@@ -86,7 +86,7 @@ export const error = {
       tooManyPages: "This PDF has {{count}} pages. Up to 2000 pages can be imported at once.",
       cancelled: "PDF import was cancelled.",
       unavailable: "PDF import is available in the desktop app.",
-      busy: "Another PDF is being imported. Try again when it finishes.",
+      busy: "Another PDF is being imported. Try again when it finishes.", readerStopped: "The PDF import process stopped before finishing. Reduce the page count or split the PDF, then import it again ({{detail}}).",
     },
     pdfAttachment: {
       invalidPageStart: "Set PDF pageStart to an integer of 1 or greater.",
