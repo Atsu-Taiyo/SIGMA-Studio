@@ -402,6 +402,11 @@ function coalesceAdjacentLists(
 }
 
 /** 項目 `itemIndex` の前 (`position: before`) または後ろに `inserted` を挟み、リストを分ける。 */
+/** 入れ子のリストの外側の端 (最初の項目の前か最後の項目の後)。そこに落とした文はリストを割らない。 */
+function isNestedListEdge(list: ListNode, itemIndex: number, position: "before" | "after"): boolean {
+  return position === "before" ? itemIndex === 0 : itemIndex === list.items.length - 1;
+}
+
 function splitListAround(
   list: ListNode,
   itemIndex: number,
@@ -552,8 +557,10 @@ function insertAsSibling(
     if (!units.every((unit) => unit.type === "list" || isTypeAllowedInContainer(parentKind, unitBlockType(unit)))) {
       return null;
     }
-    // 入れ子のリストの項目の間には、リスト (の項目) だけを落とす。
-    if (parentKind === "itemBody" && !units.every((unit) => unit.type === "list")) {
+    // 入れ子のリストの項目の間には、リスト (の項目) だけを落とす。文は入れ子の外側 (最初の項目の前・
+    // 最後の項目の後) にだけ落とせ、親の項目の中で入れ子の前後に並ぶ (`nestedAfter`)。
+    if (parentKind === "itemBody" && !units.every((unit) => unit.type === "list")
+      && !isNestedListEdge(listLocated.node, located.index, position)) {
       return null;
     }
     const list = listLocated.node;
@@ -916,7 +923,9 @@ export function canDropUnits(
           return false;
         }
         // 入れ子のリストの項目の間には、リスト (の項目) だけを落とす (`insertAsSibling` と同じ規則)。
-        return types.every((type) => type === "list" || (list.ref.kind !== "itemBody" && isTypeAllowedInContainer(list.ref.kind, type)));
+        const edge = list.node.type === "list" && isNestedListEdge(list.node, anchor.index, target.position);
+        return types.every((type) => type === "list"
+          || ((list.ref.kind !== "itemBody" || edge) && isTypeAllowedInContainer(list.ref.kind, type)));
       }
       return types.every((type) => isTypeAllowedInContainer(anchor.container.kind, type));
     }

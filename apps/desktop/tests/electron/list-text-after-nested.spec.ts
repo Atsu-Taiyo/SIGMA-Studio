@@ -1,5 +1,7 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import type { ListNode, ParagraphNode, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { captureEditorPages, inspectPdf, waitForEditorSettled, type PdfTextItem } from "./pdf-parity-metrics";
@@ -51,12 +53,24 @@ async function editorLines(page: Page): Promise<Line[]> {
   });
 }
 
-/** 保存した PDF の 1 ページ目で、各文の始まりの位置 (px)。 */
+/** 保存した PDF の 1 ページ目で、各文の始まりの位置 (px)。PDF の文字は行の中で細かく分かれるので、行ごとにつなぐ。 */
 function pdfLines(items: readonly PdfTextItem[]): Line[] {
+  const rows = new Map<number, PdfTextItem[]>();
+  for (const item of items) {
+    const key = [...rows.keys()].find((baseline) => Math.abs(baseline - item.baselineY) < 2) ?? item.baselineY;
+    rows.set(key, [...(rows.get(key) ?? []), item]);
+  }
   return [LEAD, ...CASES, AFTER, NEXT].map((value) => {
-    const item = items.find((candidate) => candidate.str.includes(value.slice(0, 4)));
-    if (!item) throw new Error(`PDF に「${value}」が無い`);
-    return { str: value, x: item.x, top: item.baselineY };
+    const wanted = value.replace(/\s/g, "");
+    for (const [baseline, row] of rows) {
+      const glyphs = [...row].sort((a, b) => a.x - b.x).flatMap((item) => {
+        const chars = [...item.str.replace(/\s/g, "")];
+        return chars.map((ch, index) => ({ ch, x: item.x + (item.width * index) / chars.length }));
+      });
+      const at = glyphs.map((glyph) => glyph.ch).join("").indexOf(wanted);
+      if (at >= 0) return { str: value, x: glyphs[at].x, top: baseline };
+    }
+    throw new Error(`PDF に「${value}」が無い`);
   });
 }
 
@@ -102,5 +116,84 @@ test("text after a nested list stays under it, at the item's indent, in the edit
     expect(Math.abs(offset(pdf).y - offset(editor).y)).toBeLessThanOrEqual(3);
   } finally {
     await opened.close();
+  }
+});
+
+const APP_ROOT = path.resolve(__dirname, "../..");
+
+async function launch(profile: string, file?: string): Promise<{ app: ElectronApplication; page: Page }> {
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.SIGMA_STUDIO_DEV_SERVER_URL;
+  env.SIGMA_STUDIO_USER_DATA_DIR = profile;
+  const app = await electron.launch({ args: [APP_ROOT, `--user-data-dir=${profile}`, ...(file ? [file] : [])], cwd: APP_ROOT, env });
+  const page = await app.firstWindow();
+  await page.waitForFunction(() => Boolean(window.desktopAPI));
+  return { app, page };
+}
+
+async function waitForList(page: Page): Promise<void> {
+  await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
+  await expect(page.locator('.page-flow [data-sigma-doc-id="q2"]')).toBeVisible({ timeout: 60_000 });
+}
+
+/** 項目 (1) の 1 行目の後に並ぶもの。入れ子のリストは "list"。 */
+async function drawnOrder(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const item = document.querySelector('.page-flow [data-sigma-doc-id="q1"]')!.closest("li")!;
+    return Array.from(item.children).slice(1).map((child) => (child.matches("ul, ol") ? "list" : (child.textContent ?? "").trim()));
+  });
+}
+
+test("editing the text after the nested list keeps it there through saving and reopening", async () => {
+  test.setTimeout(180_000);
+  const profile = mkdtempSync(path.join(tmpdir(), "sigma-list-text-after-nested-"));
+  const material0 = material();
+  const file = path.join(profile, `${material0.metadata.title}.sigma`);
+  writeFileSync(file, JSON.stringify(material0));
+  let { app, page } = await launch(profile, file);
+  try {
+    await page.evaluate(async () => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
+      await window.desktopAPI!.settings!.setUiLocale!("ja");
+    });
+    await page.reload();
+    await waitForList(page);
+    const fileId = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((entry) => entry.title === material0.metadata.title)!.fileId;
+    expect(await drawnOrder(page)).toEqual(["list", AFTER]);
+
+    // 続きの文の行末に打ち足す (編集面が書き戻した項目でも、続きの文は入れ子の後のまま)。
+    await page.locator('.page-flow [data-sigma-doc-id="q1_after"]').click();
+    await page.evaluate(() => {
+      const block = globalThis.document.querySelector('.page-flow [data-sigma-doc-id="q1_after"]')!;
+      const walker = globalThis.document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let last: Text | null = null;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) last = node as Text;
+      window.getSelection()!.collapse(last!, last!.length);
+    });
+    await page.waitForTimeout(100);
+    await page.keyboard.insertText("（証明）");
+    const edited = `${AFTER}（証明）`;
+    await expect.poll(() => drawnOrder(page)).toEqual(["list", edited]);
+
+    const saved = async () => page.evaluate(async (id) => {
+      const loaded = await window.desktopAPI!.storage.loadDocument(id);
+      const list = loaded?.content.find((block) => block.id === "questions");
+      if (list?.type !== "list") return null;
+      const item = list.items[0];
+      return {
+        nestedAfter: item.nestedAfter,
+        after: item.continuations?.map((block) => (block.type === "divider" ? "" : block.children.map((child) => (child.type === "text" ? child.text : "")).join(""))),
+      };
+    }, fileId);
+    await expect.poll(saved, { timeout: 20_000 }).toEqual({ nestedAfter: [0], after: [edited] });
+
+    await app.close();
+    ({ app, page } = await launch(profile));
+    await waitForList(page);
+    expect(await drawnOrder(page)).toEqual(["list", edited]);
+  } finally {
+    await app.close().catch(() => undefined);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
