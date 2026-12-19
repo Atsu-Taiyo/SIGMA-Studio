@@ -247,7 +247,9 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     return { filePath, dataBase64 };
   });
 
-  // PDF の読み込みは主プロセスで 1 件ずつ行う。pdf.js と画像の符号化は Node の canvas を使う。
+  // PDF の読み込みは 1 件ずつ、別プロセス (Electron を Node として起動) で行う。pdf.js と画像の符号化は
+  // Node の canvas (ネイティブ) を使い、大きな PDF では 1GB を超えるメモリを使う。主プロセスで
+  // 走らせると、そこでの異常終了やメモリ不足がアプリごと落とす。
   let pdfImportRunning = false;
   ipcMain.handle("file:import-pdf", async (event, payload: unknown) => {
     const bytes = payload instanceof Uint8Array ? payload : null;
@@ -263,8 +265,8 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
     const abort = () => controller.abort();
     sender.once("destroyed", abort);
     try {
-      const { extractPdfForImport } = await import("../pdf-import");
-      return await extractPdfForImport(bytes, {
+      const { extractPdfInChildProcess } = await import("../pdf-reader-client");
+      return await extractPdfInChildProcess(bytes, {
         signal: controller.signal,
         onProgress: (progress) => {
           if (!sender.isDestroyed()) sender.send("file:import-pdf-progress", progress);
