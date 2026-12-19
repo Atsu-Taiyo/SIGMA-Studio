@@ -91,7 +91,7 @@
     "electron-builder": "^26.18.0",
     "electron-log": "^5.4.4",
     "esbuild": "^0.28.2",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-config-next": "^16.5.1",
     "happy-dom": "^21.0.4",
     "lucide-react": "^1.91.0",
