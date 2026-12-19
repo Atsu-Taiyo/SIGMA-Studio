@@ -338,6 +338,7 @@ export const ai = {
     modelCatalogFailed: "Could not load the model list.",
     attachmentLimit: "You can attach at most {{max}} files.",
     fileReadFailed: "Could not read the file.",
+    heicUnsupported: "\"{{name}}\" is a HEIC image and cannot be attached. Convert it to JPEG or PNG first (on iPhone, Settings > Camera > Formats > Most Compatible takes JPEG photos).",
     mentionLimit: "You can add at most {{max}} SigmaDoc references.",
     mentionLoadFailed: "Could not load the SigmaDoc to mention.",
     placeholder: "Keep instructing, @ to reference, / for actions",

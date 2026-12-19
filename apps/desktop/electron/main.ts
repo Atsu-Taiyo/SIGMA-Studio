@@ -1,6 +1,7 @@
 import { authorizePreviewSender, configureTrustedIpc, holdTrustedIpcUntil, ipcMain, isTrustedRendererUrl } from "./trusted-ipc";
 import { fetchProblemSearch } from "./problem-search-client";
-import { app, BrowserWindow, Menu, nativeImage, shell, protocol } from "electron";
+import { app, BrowserWindow, crashReporter, Menu, nativeImage, shell, protocol } from "electron";
+import { appendProcessGoneLog } from "./process-gone-log";
 import crypto from "node:crypto";
 import { fetchProblemSolution } from "./problem-solution-client";
 import { fetchLibraryAccess, fetchLibraryCounts, fetchLibraryPage, fetchLibraryFacets, fetchLibraryProblem, fetchLibrarySearch } from "./problem-library-client";
@@ -144,6 +145,10 @@ if (DEV_SERVER_URL) {
   });
 }
 const USER_DATA_PATH = resolveUserDataPath();
+// 落ちたときのダンプを手元にだけ残す (送信しない)。Windows で窓ごと消える報告を調べるため、
+// `<userData>/Crashpad/reports` に minidump が残るようにする。
+app.setPath("crashDumps", path.join(USER_DATA_PATH, "Crashpad"));
+crashReporter.start({ uploadToServer: false, compress: true });
 // Shared items (`sigma-studio://share/…`) and public materials (`sigma-studio://open?url=…`) go to the link queues,
 // local files to the file queue. Windows and Linux deliver both in argv (macOS through open-url and open-file); a
 // link is never also read as a file.
@@ -634,6 +639,7 @@ function createWindow() {
   win.webContents.on("render-process-gone", (_event, details) => {
     // 理由は不具合の調べに要る (Windows で起動した端末やログへ出す)。
     console.error("[desktop] renderer process gone", details);
+    appendProcessGoneLog(path.join(SIGMA_STUDIO_DATA_PATH, "logs"), "renderer", details);
     activeWindowCloseHandshake?.forceFinish();
   });
 
@@ -1844,6 +1850,7 @@ app.whenReady().then(async () => {
   // GPU・utility などの子プロセスが落ちた理由。Windows でウィンドウが消える不具合を調べるために残す。
   app.on("child-process-gone", (_event, details) => {
     console.error("[desktop] child process gone", details);
+    appendProcessGoneLog(path.join(SIGMA_STUDIO_DATA_PATH, "logs"), "child", details);
   });
   codexAppServerClient.on("statusChanged", broadcastCodexStatusChange);
   claudeStreamClient.on("statusChanged", broadcastClaudeStatusChange);
