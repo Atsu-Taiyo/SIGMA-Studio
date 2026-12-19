@@ -69,6 +69,7 @@ const text: SelectionToolbarTextBinding = {
   applyBlockStyle: vi.fn(),
   applyBlockStructure: vi.fn(),
   setFontSize: vi.fn(),
+  stepFontSize: vi.fn(),
   toggleBoxed: vi.fn(),
   selectBoxedVariant: vi.fn(),
   setBoxedPaddingY: vi.fn(),

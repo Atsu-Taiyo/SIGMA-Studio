@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
-import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
+import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { FontFamilyMenuContent } from "@/components/editor/editor-shell/FontFamilyMenuContent";
 import { BoxedTextIcon, BoxedTextStylePreview } from "@/components/editor/editor-shell/formatting-icons";
 import { useT } from "@/lib/i18n/react";
@@ -46,7 +46,7 @@ import {
   TOOLBAR_ICON_SIZE,
   useToolbarMenus,
 } from "./controls";
-import { FONT_SIZE_PRESETS, formatFontSize, stepFontSize } from "./text-model";
+import { FONT_SIZE_PRESETS, formatFontSize } from "./text-model";
 
 type TextMenuId = "font" | "size" | "boxed" | "color" | "highlight" | "align" | "more";
 
@@ -312,21 +312,19 @@ export function TextSelectionTools({
         </div>}
         {/* フォントサイズ: − 12 ＋。数字を押すと候補の一覧。入力欄は置かない (フォーカスが移ると選択が外れる)。 */}
         {visible.includes("size") && <div className="selection-toolbar-size" title={sizeReason ?? (text.fontSizeMixed ? t("format.fontSize.mixedHelp") : text.fontSize === null ? t("format.fontSize.aria") : `${displayFontSize}pt`)}>
-          <button
-            type="button"
+          <EditorToolbarIconButton
             className="selection-toolbar-step"
             aria-label={t("format.fontSize.decrease")}
             title={sizeReason ?? t("format.fontSize.decrease")}
             disabled={!text.enabled || text.fontSize === null}
-            onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
               if (text.fontSize === null) return;
-              text.setFontSize(stepFontSize(text.fontSize, -1));
+              text.stepFontSize(-1);
             }}
           >
             <Minus size={12} aria-hidden="true" />
-          </button>
+          </EditorToolbarIconButton>
           <button
             ref={sizeRef}
             type="button"
@@ -343,21 +341,19 @@ export function TextSelectionTools({
           >
             {sizeLabel}
           </button>
-          <button
-            type="button"
+          <EditorToolbarIconButton
             className="selection-toolbar-step"
             aria-label={t("format.fontSize.increase")}
             title={sizeReason ?? t("format.fontSize.increase")}
             disabled={!text.enabled || text.fontSize === null}
-            onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
               if (text.fontSize === null) return;
-              text.setFontSize(stepFontSize(text.fontSize, 1));
+              text.stepFontSize(1);
             }}
           >
             <Plus size={12} aria-hidden="true" />
-          </button>
+          </EditorToolbarIconButton>
           <ToolMenu id="size" openId={openId} onClose={onClose} buttonRef={sizeRef} className="shape-menu selection-toolbar-size-menu" ariaLabel={t("format.fontSize.aria")}>
             {FONT_SIZE_PRESETS.map((size) => {
               const checked = !text.fontSizeMixed && displayFontSize === formatFontSize(size);
