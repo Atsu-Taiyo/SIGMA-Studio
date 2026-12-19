@@ -14,8 +14,6 @@ const APP_ROOT = path.resolve(__dirname, "../..");
  * 偽の Codex (app-server) は、本物と同じく CODEX_HOME/config.toml の [mcp_servers] から MCP サーバーを
  * 起動し、get_attached_media を呼ぶ。Windows でこの操作の直後に窓ごと消えた報告 (0.2026.919) の再現用。
  */
-test.skip(process.platform === "win32", "the fake CLI is a POSIX node script");
-
 async function buildPdf(pageCount: number): Promise<string> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -113,9 +111,14 @@ test("a 21-page PDF attached in the AI chat reaches Codex's MCP server without t
   let app: ElectronApplication | undefined;
   const capture = path.join(profile, "codex-turns.jsonl");
   try {
-    const fakeCodex = path.join(profile, "codex.cjs");
-    await writeFile(fakeCodex, FAKE_CODEX(capture));
-    await chmod(fakeCodex, 0o755);
+    const fakeCodexScript = path.join(profile, "codex.cjs");
+    await writeFile(fakeCodexScript, FAKE_CODEX(capture));
+    await chmod(fakeCodexScript, 0o755);
+    // Windows は shebang で起動できないので、npm のシムと同じ形の .cmd から node で動かす。
+    const fakeCodex = process.platform === "win32" ? path.join(profile, "codex.cmd") : fakeCodexScript;
+    if (process.platform === "win32") {
+      await writeFile(fakeCodex, `@echo off\r\n"${process.execPath}" "%~dp0codex.cjs" %*\r\n`);
+    }
     const source = createBlankDocument("添付の確認");
     source.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "練習問題を読み取る。" }] }];
     const sourcePath = path.join(profile, "添付の確認.sigma");
