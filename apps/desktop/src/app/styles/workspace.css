@@ -1085,13 +1085,16 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 /* 共有 (教材ごとの操作) は「過去の版」の左に置く。どちらも教材そのものに対する操作なので
-   隣り合わせ、ワークスペース・アカウントなどアプリ全体の操作とは右端で分ける。 */
+   隣り合わせ、ワークスペース・アカウントなどアプリ全体の操作とは右端で分ける。
+   列が狭くても縮ませない。0 まで縮めてよいことにすると、共有ボタンが「過去の版」の下へ
+   はみ出して押しつぶされる。狭いときに縮むのは教材タイトルの列 (…で省略) だけにする。 */
 .menubar-document-actions {
   display: inline-flex;
   grid-column: 5;
   grid-row: 1;
+  flex: none;
   align-items: center;
-  min-width: 0;
+  min-width: max-content;
 }
 
 .version-history-button {
