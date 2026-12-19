@@ -362,6 +362,21 @@ for (const surface of SURFACES) {
       expect(savedText(surface, editor, LIST_WITH_CONTINUATION)).toContain("続きの文");
     });
 
+    it("keeps every text of pasted HTML whose list item holds a quote and code", () => {
+      const editor = createEditor(surface, textFlowToTiptap(LIST_WITH_CONTINUATION));
+      editor.commands.setTextSelection(positionOfText(editor, "続きの文") + "続きの文".length);
+
+      editor.view.pasteHTML(
+        "<ul><li><p>貼った項目</p><blockquote><p>貼った引用</p></blockquote>"
+          + "<pre><code>貼ったコード</code></pre><p>貼った続き</p></li></ul>",
+      );
+
+      const saved = savedText(surface, editor, LIST_WITH_CONTINUATION);
+      for (const text of ["項目", "続きの文", "貼った項目", "貼った引用", "貼ったコード", "貼った続き"]) {
+        expect(saved).toContain(text);
+      }
+    });
+
     it("keeps a pasted code block and the item it was pasted into", () => {
       const editor = createEditor(surface, textFlowToTiptap(LIST_WITH_CONTINUATION));
       editor.commands.setTextSelection(positionOfText(editor, "項目") + "項目".length);
