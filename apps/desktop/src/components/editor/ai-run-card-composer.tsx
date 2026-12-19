@@ -51,6 +51,7 @@ import  {
   MentionedDocumentChip,
   SigmaDocMentionPopover,
   createAiEditAttachmentFromFile,
+  splitHeicFiles,
   createMentionedDocumentContext,
   filterAiResourceSlashCandidates,
   filterSigmaDocMentionCandidates,
@@ -323,8 +324,11 @@ export function AiRunCardComposer({
     updateQueriesFromInput(event.currentTarget.value, event.currentTarget.selectionStart);
   };
 
-  const addFileAttachments = async (files: File[]) => {
+  const addFileAttachments = async (requestedFiles: File[]) => {
+    const { accepted: files, heic } = splitHeicFiles(requestedFiles);
+    const heicError = heic.length > 0 ? t("composer.heicUnsupported", { replace: { name: heic[0].name } }) : null;
     if (files.length === 0) {
+      if (heicError) setError(heicError);
       return;
     }
     const remaining = MAX_AI_EDIT_ATTACHMENTS - attachments.length;
@@ -337,7 +341,7 @@ export function AiRunCardComposer({
         files.slice(0, remaining).map((file) => createAiEditAttachmentFromFile(file, "file")),
       );
       setAttachments((current) => [...current, ...next].slice(0, MAX_AI_EDIT_ATTACHMENTS));
-      setError(files.length > remaining ? t("composer.attachmentLimit", { replace: { max: MAX_AI_EDIT_ATTACHMENTS } }) : null);
+      setError(heicError ?? (files.length > remaining ? t("composer.attachmentLimit", { replace: { max: MAX_AI_EDIT_ATTACHMENTS } }) : null));
     } catch {
       setError(t("composer.fileReadFailed"));
     }
