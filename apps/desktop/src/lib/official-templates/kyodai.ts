@@ -40,14 +40,14 @@ export function createKyodaiTemplate(): OfficialTemplateBuild {
   const problem = (points: number, prompt: Parameters<typeof b.problem>[0]["prompt"], options: { breakBefore?: boolean; spaceAfterPx?: number } = {}) => b.problem({
     breakBefore: options.breakBefore,
     // 配点は番号の枠の中ほどの高さ。冊子は数字が本文より少し大きい (括弧と「点」は本文と同じ)。
-    lead: [b.p([b.text("("), b.text(`${points}`, { size: 10.5 }), b.text(" 点)")].map((run) => ({ ...run, baselineShiftPx: -9 })), { align: "right", lineHeight: "0.8" })],
+    lead: [b.p([b.text("("), b.text(`${points}`, { size: 10.5 }), b.text(" 点)")].map((run) => ({ ...run, baselineShiftPx: -9 })), { align: "right", lineHeight: "1" })],
     prompt,
     numbering: {
       enabled: true, fontSize: 14, fontFamily: NUMBER_FONT, fontWeight: 300,
-      widthPx: NUMBER_BOX_PX, heightPx: NUMBER_BOX_PX, borderWidthPx: 1.4, borderRadiusPx: 0, gapPx: 0, offsetYPx: 6.4,
+      widthPx: NUMBER_BOX_PX, heightPx: NUMBER_BOX_PX, borderWidthPx: 1.4, borderRadiusPx: 0, gapPx: 0, offsetYPx: 8.7,
     },
     // 本文は配点の行のすぐ下から始まる。枠はその行より背が高いので、下へずらして本文の 1.3mm 上で終わらせる
-    // (配点の行は高さを詰め、文字だけ下げてある)。
+    // (配点は文字だけ下げてある。行の高さを 1 より詰めると、サムネイルを描く間に画面が止まる)。
     layout: { lead: { marginTopPx: 0, marginBottomPx: 0 }, prompt: { marginTopPx: 0, marginBottomPx: options.spaceAfterPx ?? 52, paddingPx: { top: 0, right: 0, bottom: 0, left: NUMBER_BOX_PX } } },
   });
 
@@ -73,7 +73,7 @@ export function createKyodaiTemplate(): OfficialTemplateBuild {
     ]),
     problem(35, [
       body("　複素数$z$が$|z|=1$を満たしながら動くとき，$w=z+\\dfrac{1}{2z}$とおく．複素数平面上で点$w$が描く図形を図示せよ．また，$|w-1|$の最小値を求めよ．"),
-    ], { spaceAfterPx: 271 }),
+    ], { spaceAfterPx: 266 }),
   ];
 
   const closing = b.p([b.text("問題は，このページで終わりである。", { font: GOTHIC, size: 14 })], { align: "center" });
@@ -89,7 +89,7 @@ export function createKyodaiTemplate(): OfficialTemplateBuild {
       pageLayout: {
         preset: "B5",
         pageSize: { widthMm: 182, heightMm: 257 },
-        marginsMm: { top: 24.3, right: 24.5, bottom: 27, left: 22.9 },
+        marginsMm: { top: 23.7, right: 24.5, bottom: 27, left: 22.9 },
         footer: runningRegion([b.p([b.text("—　{page}　—", { size: 9 })], { align: "center" })], { heightMm: 8, offsetMm: 18 }),
       },
       content: [...problems, closing],
