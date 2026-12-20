@@ -34,6 +34,7 @@ it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "
       await render();
       await act(async () => open(methanol.id));
       await click('[aria-label="原子 1 H3C"]');
+      await click('[aria-pressed="false"][data-charge-tool]');
       await click('[aria-label="上の電子点"]');
       await click('[aria-label="上の電子点"]');
       await click('[aria-label="原子の電荷を増やす"]');
@@ -43,7 +44,7 @@ it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "
       expect(svg().querySelectorAll("circle")).toHaveLength(2);
       const button = (name: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === name)!;
       await act(async () => button("ラベルを変更").click());
-      await act(async () => button("N").click());
+      await click('button[aria-label="N"]');
       expect(svg().textContent).toBe("N2+OH");
       await act(async () => button("削除").click());
       expect(svg().textContent).toBe("OH");

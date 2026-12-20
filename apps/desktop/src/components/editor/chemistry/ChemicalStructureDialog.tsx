@@ -7,6 +7,8 @@ import { searchChemicalTemplates, templateName } from "@/features/chemistry/cata
 import type { ChemicalStructureSpec } from "@/features/document";
 import { ChemicalStructureView } from "@/features/rendering/adapters/react";
 import { useAppLocale, useT } from "@/lib/i18n/react";
+import { StructureEditor } from "./StructureEditor";
+import { seed } from "./structure-tools";
 import styles from "./ChemicalStructureDialog.module.css";
 
 interface Props {
@@ -19,6 +21,8 @@ export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
   const tShape = useT("shape");
   const locale = useAppLocale();
   const [query, setQuery] = useState("");
+  const [drawing, setDrawing] = useState(false);
+  if (drawing) return <StructureEditor initial={seed} stale={false} onClose={() => setDrawing(false)} onApply={onInsert} />;
   const results = searchChemicalTemplates(query);
   // Formula matches can include different isomers. Never pick one by list order.
   const choice = results.length === 1 ? results[0] : undefined;
@@ -27,7 +31,8 @@ export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
       onKeyDown={event => {
         if (event.key === "Escape" && query && !event.nativeEvent.isComposing) setQuery("");
       }}>
-      <ModalHeader title={t("insert.chemistry.title")} onClose={onClose} />
+      <ModalHeader title={t("insert.chemistry.title")} onClose={onClose}
+        actions={<Button size="sm" onClick={() => setDrawing(true)}>{t("chemistryEditor.reset")}</Button>} />
       <Inset className={styles.search}>
         <SearchField
           data-modal-initial-focus=""

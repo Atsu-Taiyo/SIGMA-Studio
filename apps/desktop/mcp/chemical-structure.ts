@@ -13,12 +13,14 @@ const spec = z.strictObject({
   version: z.literal(1), ...size,
   nodes: z.array(z.strictObject({
     ...position, label: z.string().describe("元素記号、CH3・OH・COOH などの原子団。空文字は骨格の炭素。"),
+    manualLabelOrder: z.literal(true).optional().describe("表記の左右を固定する場合のみ true。"),
     charge: charge.optional(), attachment: z.enum(["first", "last"]).optional(),
     electrons: z.strictObject({ top: dots, bottom: dots, left: dots, right: dots }).optional()
       .describe("上下左右の電子数。電子式の共有電子対は同じ行か列で44px以内にある相手に向け、片側だけに2を指定。結合線とは重ねない。"),
   })).min(1).max(512),
   bonds: z.array(z.strictObject({
     key, from: key, to: key, order: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    style: z.enum(["wedge", "hashed", "bold"]).optional().describe("単結合のみ。from が細い端、to が手前（wedge）または奥（hashed）。bold は環の手前の太線。"),
     inset: z.enum(["left", "right"]).optional(),
   })).max(1024),
   brackets: z.array(z.union([
