@@ -24,8 +24,8 @@ export async function openExportPreview(page: Page, material: SigmaDocument) {
   await page.reload();
   await expect(page.locator(".page-flow [data-sigma-doc-id]").first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
   await expect(page.locator('.preview-drawer .paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
 }
 

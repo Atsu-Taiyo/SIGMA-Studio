@@ -56,8 +56,8 @@ async function openPreview(run: (app: ElectronApplication, page: Page, preview: 
     await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes("Sigma Custom Font")).map(face => face.status))).toEqual(["loaded"]);
 
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await run(app, page, preview);
@@ -126,12 +126,12 @@ test("a preview that changes while the save dialog is open says so, and its retr
     const notice = preview.getByRole("alert");
     await expect(notice).toBeVisible({ timeout: 60_000 });
     // Either answer is the truth, depending on whether the preview had finished preparing again.
-    await expect(notice).toContainText(/PDFプレビューのレイアウトが確定していません。|PDFプレビューが更新されたため、書き出しを中止しました。/);
+    await expect(notice).toContainText(/PDFプレビューのレイアウトが確定していません|PDFプレビューが更新されたため、書き出しを中止しました。/);
     await expect(notice).not.toContainText("Script failed to execute");
     expect(existsSync(output)).toBe(false);
 
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
-    await notice.getByRole("button", { name: "再試行" }).click();
+    await notice.getByRole("button", { name: "もう一度書き出す" }).click();
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });

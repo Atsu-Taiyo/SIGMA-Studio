@@ -46,6 +46,17 @@ export const error = {
     templatesUnavailable: "Templates are unavailable.",
     materialsUnavailable: "Materials are unavailable.",
   },
+  rendererCrash: {
+    title: "The screen stopped working",
+    repeatedTitle: "The screen stopped again after reopening",
+    kept: "Everything already saved is still there. Reopen to continue from it.",
+    lost: "Edits made just before it stopped may not have been saved. Unsent comments and AI requests, and the undo history, are lost.",
+    repeatedInMaterial: "The open material may be the cause. Open the library and check whether other materials open.",
+    repeatedInLibrary: "Quit the app and start it again.",
+    reopen: "Reopen",
+    openLibrary: "Open the library",
+    close: "Close",
+  },
   crash: {
     unknownError: "An unknown error occurred.", title: "The screen couldn't be displayed", subtitle: "An error occurred while rendering the app. Your teaching-material data was not changed.", errorHeading: "Error", locationHeading: "Location", locationAria: "Error location", promptTitle: "Ready-to-use AI repair prompt", promptHint: "Copy this prompt and paste it into an AI. After it is fixed, select Reload to recover.", copied: "Copied", copyPrompt: "Copy prompt", promptAria: "Prompt for repairing the error", copyFailed: "Couldn't copy the prompt. Select the text above and copy it manually.", reload: "Reload",
     prompt: {

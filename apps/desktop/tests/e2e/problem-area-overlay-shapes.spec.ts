@@ -40,8 +40,8 @@ test("anchors problem-area overlay shapes and filters them by output profile", a
   });
 
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+  await page.getByRole("menuitem", { name: "書き出す" }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
   const dialog = page.getByRole("dialog", { name: "PDFプレビュー" });
   await expect(dialog).toBeVisible();
 

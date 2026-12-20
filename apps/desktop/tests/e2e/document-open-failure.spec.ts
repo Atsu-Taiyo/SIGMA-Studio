@@ -64,7 +64,7 @@ test("教材を直したあとは再読み込みでその場で開ける", async
   await page.evaluate(() => {
     (window as unknown as { __sigmaRepairFailedDocument: () => void }).__sigmaRepairFailedDocument();
   });
-  await panel.getByRole("button", { name: "再読み込み" }).click();
+  await panel.getByRole("button", { name: "もう一度読み込む" }).click();
 
   await expect(page.getByTestId("document-open-failure")).toHaveCount(0);
   await expect(page.locator(".ProseMirror").first()).toBeVisible();

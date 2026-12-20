@@ -186,7 +186,7 @@ export function importTexProblem(input: TexProblemInput): SigmaDocument {
   const convert = (source: string) => texSourceToRichBlocks(expandTexMacros(extractDocumentBody(source), macros), createId);
   const prompt = convert(bodies[1]);
   if (!prompt.length) throw new Error("TeXファイル内に取り込める本文が見つかりませんでした。");
-  const title = input.title.trim() || "TeXインポート";
+  const title = input.title.trim() || "TeXから取り込んだ教材";
   return parseSigmaDocument(ensurePageLayout({
     version: "2.0", docId: createDocumentImportId("doc"), metadata: { title },
     content: [{
@@ -1093,7 +1093,7 @@ function extractDocumentBody(source: string): string {
 }
 
 function titleFromFilename(filename: string): string {
-  return filename.replace(/\.[^.]+$/, "") || "TeXインポート";
+  return filename.replace(/\.[^.]+$/, "") || "TeXから取り込んだ教材";
 }
 
 function isAlignedTextEnvironment(environmentName: string): boolean {

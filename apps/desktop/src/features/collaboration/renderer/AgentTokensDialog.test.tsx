@@ -56,7 +56,7 @@ it("issues a scoped token, shows the secret once, and updates the list after con
   const bridge = fixture();
   const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await mount(bridge);
-  expect(dialog().textContent).toContain("発行済みのトークンはありません。");
+  expect(dialog().textContent).toContain("発行済みのトークンはありません");
   await click(button("トークンを発行"));
   expect(dialog().querySelector<HTMLInputElement>('input[type="number"]')!.value).toBe("90");
   const [read, write, , selected] = Array.from(dialog().querySelectorAll<HTMLInputElement>('input[type="radio"]'));
@@ -231,9 +231,9 @@ it("shows service and account states without treating an error as an empty list"
   await mount(bridge);
   expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("共有が設定されていません");
   expect(button("トークンを発行").disabled).toBe(true);
-  await click(button("再試行"));
+  await click(button("もう一度読み込む"));
   expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Googleでログイン");
-  await click(button("再試行"));
+  await click(button("もう一度読み込む"));
   expect(dialog().textContent).toContain("期限切れ");
   expect(dialog().textContent).not.toContain("すべて失効");
 });
@@ -245,8 +245,8 @@ it("says the sharing server does not support tokens yet instead of failing to lo
   await mount(bridge);
   expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("まだエージェント用トークンに対応していません");
   expect(button("トークンを発行").disabled).toBe(true);
-  await click(button("再試行"));
-  expect(dialog().textContent).toContain("発行済みのトークンはありません。");
+  await click(button("もう一度読み込む"));
+  expect(dialog().textContent).toContain("発行済みのトークンはありません");
   expect(button("トークンを発行").disabled).toBe(false);
 });
 

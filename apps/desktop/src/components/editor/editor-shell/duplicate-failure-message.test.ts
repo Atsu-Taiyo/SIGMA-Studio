@@ -18,7 +18,7 @@ describe("duplicate failure messages", () => {
     const t = createTranslator("ja", "editor");
     const cases: [unknown, string][] = [
       [ipc("TARGET_UNAVAILABLE"), "複製元の教材が見つからないか、アクセスできなくなっています。教材一覧を開き直して確認してください。"],
-      [ipc("FORBIDDEN"), "この場所に教材を作成する権限がありません。"],
+      [ipc("FORBIDDEN"), "この場所に教材を作成する権限がありません"],
       [ipc("READ_ONLY"), "複製元の教材が見つからないか、アクセスできなくなっています。教材一覧を開き直して確認してください。"],
       [ipc("HIERARCHY_SHARE_IN_PROGRESS"), "共有の準備が終わっていないため、複製できません。準備が終わってから、もう一度お試しください。"],
       [ipc("AUTH_REQUIRED"), "共有教材を複製するにはサインインが必要です。サインインしてから、もう一度お試しください。"],

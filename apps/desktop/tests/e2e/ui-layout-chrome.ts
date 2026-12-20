@@ -24,7 +24,7 @@ export const BACKSTAGE_SECTIONS = [
   "新規",
   "開く",
   "情報",
-  "エクスポート",
+  "書き出す",
   "オプション",
   "ヘルプ",
 ] as const;
@@ -166,8 +166,8 @@ async function collectMenuItems(
 /**
  * アクセシブル名から「現在の状態」だけを落とし、コマンド名は全文を残す。
  * 例: 「線種（現在: 実線）」→ 線種 /「フォント: 標準ゴシック」→ フォント。
- * 「インポート（JSON / TeX）」のように名前の一部である括弧は **落とさない** —
- * 前方一致にすると別物（例: インポート（JSONのみ））でも満たされてしまう。
+ * 「取り込む（.sigma / TeX）」のように名前の一部である括弧は **落とさない** —
+ * 前方一致にすると別物（例: 取り込む（.sigmaのみ））でも満たされてしまう。
  * docs 側は無選択、Word風は図形選択中に読むので、状態語だけは必ず落とす。
  * 制約:
  * - コロン以降を落とすので、名前自体にコロンを含むコマンドを足すときはここを見直すこと
@@ -233,7 +233,7 @@ export async function insertSquare(page: Page): Promise<void> {
  * Googleドキュメント風クロームから到達できるコマンドを全部集める。
  *
  * 常設面（1段ツールバー / 右上アクション / 問題を報告 / タイトル行）に加えて、
- * **開かないと見えない面**（4つのアプリメニュー・エクスポートのサブメニュー・
+ * **開かないと見えない面**（4つのアプリメニュー・書き出すのサブメニュー・
  * 新規教材のホバーメニュー）も開いて読む。開かずに済ませると、そこにしか無い
  * コマンドが「docs に無い」と誤読され、Word風にだけ在る扱いになってしまう。
  */
@@ -266,15 +266,15 @@ export async function collectDocsCommands(page: Page): Promise<CommandIndex> {
       addCommand(commands, commandName(item.label), item.enabled);
     }
     if (menuName === "ファイル") {
-      // エクスポートの子（JSON / PDF）は同じポップオーバーの中に **インラインで存在** し、
+      // 書き出すの子（JSON / PDF）は同じポップオーバーの中に **インラインで存在** し、
       // CSS の display:none で隠れているだけなので、上のファイルメニューの走査で既に
       // 読めている（evaluateAll は可視性で絞らない）。それでもここで開くのは、将来
       // このサブメニューが portal 型のポップオーバーに変わったときに **黙って集合から
       // 落ちない** ようにするため。
-      await menu.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-      const submenu = page.getByRole("menu", { name: "エクスポート" });
-      await expect(submenu.getByRole("menuitem", { name: "sigmaファイルをエクスポート", exact: true })).toBeVisible();
-      for (const item of await collectMenuItems(page, '[role="menu"][aria-label="エクスポート"]')) {
+      await menu.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+      const submenu = page.getByRole("menu", { name: "書き出す" });
+      await expect(submenu.getByRole("menuitem", { name: "sigmaファイルを書き出す", exact: true })).toBeVisible();
+      for (const item of await collectMenuItems(page, '[role="menu"][aria-label="書き出す"]')) {
         addCommand(commands, commandName(item.label), item.enabled);
       }
     }
@@ -338,7 +338,7 @@ export async function collectWordCommands(page: Page): Promise<CommandIndex> {
   }
 
   // ファイルタブはリボン本体ではなく Backstage を開く。設定・ワークスペース・
-  // 新規/開く・エクスポート・ヘルプはそこにしか無いので、全セクションを巡る。
+  // 新規/開く・書き出す・ヘルプはそこにしか無いので、全セクションを巡る。
   await openBackstage(page);
   for (const sectionName of BACKSTAGE_SECTIONS) {
     await openBackstageSection(page, sectionName);

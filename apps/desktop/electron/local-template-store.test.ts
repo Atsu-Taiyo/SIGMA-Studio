@@ -56,7 +56,7 @@ describe("LocalTemplateStore", () => {
         name: "壊れた",
         document: { version: "1.0" } as unknown as SigmaDocument,
       }),
-    ).rejects.toThrow("テンプレートの内容が正しくありません。");
+    ).rejects.toThrow("テンプレートの内容が正しくありません");
   });
 
   it("ignores invalid JSON and invalid template rows", async () => {
@@ -194,7 +194,7 @@ describe("LocalTemplateStore", () => {
   it("returns an error result when deleting a missing template", async () => {
     await expect(store.deleteTemplate("missing")).resolves.toEqual({
       ok: false,
-      error: "テンプレートが見つかりません。",
+      error: "テンプレートが見つかりません",
     });
   });
 });

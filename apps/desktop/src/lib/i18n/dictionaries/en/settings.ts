@@ -496,7 +496,7 @@ export const settings = {
         noticeKept: "The border stays in your conversation with the AI. Use it any time from “Draw with AI” in the problem settings.",
       },
       box: {
-        notOnShelf: "This box's border is not in your list yet.",
+        notOnShelf: "The border this box uses is not in your list yet.",
         noticeDrawnBody: "The AI finished drawing the border. Use it on this box?",
         noticeUse: "Use on this box",
         noticeKept: "The border stays in your conversation with the AI. Use it any time from “Draw with AI” in the box settings.",

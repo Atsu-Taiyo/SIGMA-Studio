@@ -65,7 +65,7 @@ it("lists the learned habits by section with their evidence, and lets the user d
     expect(view.host.querySelector("#authoring-style-learned")).toBeNull();
     expect([...view.host.querySelectorAll("h5")].map(h => h.textContent)).toEqual(["語尾・文体2", "自分で書いた項目1"]);
     for (const text of ["自分の文章 4箇所・教材2件", "AIによる要約・教材3件", "自分で書いた項目", "1項目を追加、0件を書き換え、0件を削除、1件が確認待ち", "2行あり、AIへは渡していません",
-      "確認待ちの変更", "根拠3箇所", "メモが上限に達しているため保留しています。 · 根拠2箇所", "そのまま 5", "手直し 2", "取り消し 1", "却下した提案 3"]) {
+      "確認待ちの変更", "根拠3箇所", "メモが上限に達しているため保留しています · 根拠2箇所", "そのまま 5", "手直し 2", "取り消し 1", "却下した提案 3"]) {
       expect(view.host.textContent).toContain(text);
     }
     expect(view.host.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("採用したAI案: そのまま 5・手直し 2・取り消し 1 / 却下した提案 3");
@@ -107,7 +107,7 @@ it("says the review is running until it is done", async () => {
   const view = mount(fakeApi({ review }, profile), "ws1");
   try {
     await view.render();
-    expect(view.host.textContent).toContain("教材を書き進めると、繰り返し見られる書き方がここに表示されます。");
+    expect(view.host.textContent).toContain("教材を書き進めると、繰り返し見られる書き方がここに表示されます");
     await act(async () => view.button("今すぐ見直す").click());
     expect(view.button("見直しています…").disabled).toBe(true);
     await act(async () => finish({ ...profile, items: [{ id: "auto:tone.explanation", section: "style", text: "解説・説明は常体（だ・である）で書く。", origin: "auto", basis: "writing", support: 4, documents: 2, firstSeenAt: "", lastConfirmedAt: "" }] }));
@@ -187,13 +187,13 @@ it("offers account sync only on the global page, says what state it is in, and a
     expect(view.button("サーバーのデータを削除").disabled).toBe(true);
     await act(async () => view.button("このアカウントと同期し直す").click());
     expect(relinkSync).toHaveBeenCalledWith(null);
-    expect(view.host.textContent).toContain("同期しています。");
+    expect(view.host.textContent).toContain("同期しています");
     await act(async () => view.button("サーバーのデータを削除").click());
     expect(deleteSynced).not.toHaveBeenCalled();
     const confirm = [...document.body.querySelectorAll("button")].filter(b => b.textContent === "サーバーのデータを削除").at(-1)!;
     await act(async () => confirm.click());
     expect(deleteSynced).toHaveBeenCalledWith(null);
-    expect(view.host.textContent).toContain("同期していません。");
+    expect(view.host.textContent).toContain("同期していません");
   } finally { await view.unmount(); }
 
   const workspace = mount(fakeApi({}, { ...synced, workspaceId: "ws1" }), "ws1");

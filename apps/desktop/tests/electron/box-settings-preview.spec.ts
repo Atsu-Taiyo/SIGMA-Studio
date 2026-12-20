@@ -58,7 +58,7 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     await expect(page.locator('.page-flow [data-sigma-doc-id="fancybox"]')).toBeVisible();
     await page.evaluate(async () => { await window.document.fonts.ready; });
 
-    const dialog = page.getByRole("dialog", { name: "ボックス設定" });
+    const dialog = page.getByRole("dialog", { name: "囲み枠の設定" });
     const previewBox = dialog.getByTestId("box-live-preview").locator(".print-box-block");
     for (const box of content.filter((box) => box.id !== "numbered")) {
       const paperBox = await openSettings(page, box.id);
@@ -121,7 +121,7 @@ async function openSettings(page: Page, boxId: string) {
   await element.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const bounds = (await element.boundingBox())!;
   await page.locator(`.page-flow [data-sigma-doc-id="${boxId}"] .sigma-doc-box-body p`).first().click({ button: "right" });
-  await page.locator(".page-context-menu").getByRole("menuitem", { name: "boxの設定…" }).click();
-  await expect(page.getByRole("dialog", { name: "ボックス設定" })).toBeVisible();
+  await page.locator(".page-context-menu").getByRole("menuitem", { name: "囲み枠の設定…" }).click();
+  await expect(page.getByRole("dialog", { name: "囲み枠の設定" })).toBeVisible();
   return bounds;
 }

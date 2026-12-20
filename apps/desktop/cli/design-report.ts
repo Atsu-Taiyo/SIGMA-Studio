@@ -189,7 +189,7 @@ export function designReport(document: SigmaDocument, inspection: SurfaceInspect
     const pageBoxes = boxes.filter(box => onPage(box.id));
     if (pageBoxes.length > DESIGN_LIMITS.boxesPerPage) {
       notes.push({ code: "boxes", page, ids: pageBoxes.map(box => box.id),
-        message: `囲みが${pageBoxes.length}個あります。定理・要点だけに絞り、1ページ${DESIGN_LIMITS.boxesPerPage}個までにします。` });
+        message: `囲み枠が${pageBoxes.length}個あります。定理・要点だけに絞り、1ページ${DESIGN_LIMITS.boxesPerPage}個までにします。` });
     }
     const empty = Math.min(1, Math.max(0, (areaBottom - bottom) / metrics.content.heightPx));
     if (empty > DESIGN_LIMITS.emptyBottom && index < ink.length - 1) {
@@ -200,7 +200,7 @@ export function designReport(document: SigmaDocument, inspection: SurfaceInspect
   });
 
   const nested = nestedBoxes(document.content);
-  if (nested.length) notes.push({ code: "nested-box", ids: nested, message: "囲みが別の囲みや問題枠の中にあります。外側か内側の一方だけにします。" });
+  if (nested.length) notes.push({ code: "nested-box", ids: nested, message: "囲み枠が別の囲み枠や問題枠の中にあります。外側か内側の一方だけにします。" });
 
   const spacings = new Set<number>();
   for (const block of blocks) {
@@ -226,7 +226,7 @@ export function designReport(document: SigmaDocument, inspection: SurfaceInspect
     const parts = [...(pagesOf.get(box.id) ?? [])].sort((a, b) => a - b);
     const first = parts[0];
     if (first && parts.length > 1 && !ink[first - 1]?.lines.some(line => line.id !== box.id && box.blocks.some(block => containsBlock(block, line.id)))) {
-      notes.push({ code: "orphan-heading", page: first, ids: [box.id], message: "囲みの題だけがページの終わりに残っています。囲みの前で改ページします。" });
+      notes.push({ code: "orphan-heading", page: first, ids: [box.id], message: "囲み枠の題だけがページの終わりに残っています。囲み枠の前で改ページします。" });
     }
   }
   for (const issue of inspection.issues) {

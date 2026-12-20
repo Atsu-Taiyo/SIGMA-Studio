@@ -542,7 +542,7 @@ describe("SigmaDoc schema", () => {
             {
               type: "paragraph",
               id: "box_cornerbox_schema_body",
-              children: [{ type: "text", text: "箱の中身" }],
+              children: [{ type: "text", text: "囲み枠の中身" }],
             },
           ],
         },
@@ -852,7 +852,7 @@ describe("SigmaDoc schema", () => {
     };
 
     expect(getDocumentIssues(document)).toContain(
-      "数式 m_bad に未許可のTeXコマンド \\unknown があります。",
+      "数式 m_bad に未許可のTeXコマンド \\unknown があります",
     );
   });
 
@@ -1097,8 +1097,8 @@ describe("SigmaDoc schema", () => {
       ],
     };
 
-    expect(getDocumentIssues(document)).toContain("コメント comment_thread_missing_overlay_math の図中数式が見つかりません。");
-    expect(getDocumentIssues(document)).not.toContain("コメント comment_thread_idless_overlay_math の図中数式が見つかりません。");
+    expect(getDocumentIssues(document)).toContain("コメント comment_thread_missing_overlay_math の図中数式が見つかりません");
+    expect(getDocumentIssues(document)).not.toContain("コメント comment_thread_idless_overlay_math の図中数式が見つかりません");
   });
 
   it("reports empty comment bodies, duplicate comment ids, and invalid anchors", () => {
@@ -1143,9 +1143,9 @@ describe("SigmaDoc schema", () => {
 
     const issues = getDocumentIssues(document);
 
-    expect(issues).toContain("ID comment_thread_1 が重複しています。");
-    expect(issues).toContain("コメント comment_thread_1 の返信 comment_thread_1 に本文がありません。");
-    expect(issues).toContain("コメント comment_thread_1 のブロック missing_block が見つかりません。");
+    expect(issues).toContain("ID comment_thread_1 が重複しています");
+    expect(issues).toContain("コメント comment_thread_1 の返信 comment_thread_1 に本文がありません");
+    expect(issues).toContain("コメント comment_thread_1 のブロック missing_block が見つかりません");
   });
 
   it("accepts inline text font size styling", () => {

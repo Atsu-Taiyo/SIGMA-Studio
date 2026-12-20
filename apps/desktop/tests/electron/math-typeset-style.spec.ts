@@ -74,8 +74,8 @@ test("legacy math sizing is ignored in Electron editing and PDF preview, explici
     await expect(page.getByText("分数を常に同じ大きさで表示", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "適用", exact: true }).click();
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface-page [data-id="m_integral"] .ML__large-op').first()).toBeVisible();
     await expect(preview.locator('.paged-surface-page [data-id="m_explicit"] .ML__small-op').first()).toBeVisible();

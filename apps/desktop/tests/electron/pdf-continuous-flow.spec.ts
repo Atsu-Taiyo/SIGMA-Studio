@@ -60,8 +60,8 @@ test("continuous B4 text keeps its settled baselines in the saved vector PDF", a
     await page.reload();
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     await waitForPagedSurfaceSettled(page);
     const expected = await page.locator(".paged-surface-page").evaluateAll(papers => papers.flatMap((paper, index) => {
       const origin = paper.getBoundingClientRect();

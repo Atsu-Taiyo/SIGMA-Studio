@@ -101,8 +101,8 @@ for (const fontSize of [10, 18]) {
       expect((await read())!.content).toEqual(saved.content);
       expect(await blankGeometry()).toEqual(geometry);
       await page.getByRole("button", { name: "ファイル", exact: true }).click();
-      await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-      await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+      await page.getByRole("menuitem", { name: "書き出す" }).hover();
+      await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
       const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
       await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
       const outputBlank = preview.locator(`[data-sigma-doc-id="${blankId}"]`).first();

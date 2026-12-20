@@ -25,8 +25,8 @@ test("saves the PDF to the PC from the final preview", async ({ page }) => {
   await expect(page.getByText("準備完了")).toBeVisible();
 
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+  await page.getByRole("menuitem", { name: "書き出す" }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
 
   const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
   await expect(preview).toBeVisible();
@@ -47,7 +47,7 @@ test("saves the PDF to the PC from the final preview", async ({ page }) => {
   });
   const savedDialog = page.getByRole("dialog", { name: "PDFを保存しました" });
   await expect(savedDialog).toBeVisible();
-  await expect(savedDialog).toContainText("PDFをこのPCに保存しました。");
+  await expect(savedDialog).toContainText("PDFをこのPCに保存しました");
   await expect(savedDialog).toContainText("/Users/e2e/Downloads/二次関数 テスト.pdf");
   await savedDialog.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(savedDialog).toHaveCount(0);

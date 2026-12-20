@@ -251,7 +251,7 @@ export async function installWorkspaceRuntimeMock(
       }
       const folder = findFolder(workspaceId, normalized);
       if (!folder) {
-        return { ok: false, error: "フォルダが見つかりません。" };
+        return { ok: false, error: "フォルダが見つかりません" };
       }
       return { ok: true, folderId: folder.id };
     };
@@ -330,7 +330,7 @@ export async function installWorkspaceRuntimeMock(
     ) => {
       const workspace = resolveWorkspace(workspaceIdInput ?? null);
       if (!workspace) {
-        throw new Error("ワークスペースが見つかりません。");
+        throw new Error("ワークスペースが見つかりません");
       }
       const folderResult = resolveFolderId(workspace.id, folderIdInput ?? null);
       if (!folderResult.ok) {
@@ -429,7 +429,7 @@ export async function installWorkspaceRuntimeMock(
         renameTemplate: async (id: string, name: string) => {
           const template = currentTemplates.find((item) => item.id === id);
           if (!template) {
-            throw new Error("テンプレートが見つかりません。");
+            throw new Error("テンプレートが見つかりません");
           }
           template.name = name.trim() || "無題のテンプレート";
           template.updatedAt = now();
@@ -438,7 +438,7 @@ export async function installWorkspaceRuntimeMock(
         deleteTemplate: async (id: string) => {
           const next = currentTemplates.filter((item) => item.id !== id);
           if (next.length === currentTemplates.length) {
-            return { ok: false, error: "テンプレートが見つかりません。" };
+            return { ok: false, error: "テンプレートが見つかりません" };
           }
           currentTemplates = next;
           return { ok: true };
@@ -467,7 +467,7 @@ export async function installWorkspaceRuntimeMock(
                 revision: file.revision,
                 recoveryIssues: [],
               }
-            : { ok: false as const, error: "教材を読み込めませんでした。" };
+            : { ok: false as const, error: "教材を読み込めませんでした" };
         },
         saveDocument: async (
           fileId: string,
@@ -479,7 +479,7 @@ export async function installWorkspaceRuntimeMock(
           }
           const file = findFile(fileId);
           if (!file) {
-            return { ok: false, error: "保存先の教材ファイルが見つかりません。" };
+            return { ok: false, error: "保存先の教材ファイルが見つかりません" };
           }
           if (
             saveOptions?.expectedRevision !== undefined
@@ -512,7 +512,7 @@ export async function installWorkspaceRuntimeMock(
           const source = findFile(fileId);
           const sourceDocument = documentsByFileId.get(fileId);
           if (!source || !sourceDocument) {
-            throw new Error("複製する教材ファイルが見つかりません。");
+            throw new Error("複製する教材ファイルが見つかりません");
           }
           const copy: SigmaDocument = {
             ...structuredClone(sourceDocument),
@@ -528,7 +528,7 @@ export async function installWorkspaceRuntimeMock(
         deleteFile: async (fileId: string) => {
           const file = findFile(fileId);
           if (!file) {
-            return { ok: false, error: "削除する教材ファイルが見つかりません。" };
+            return { ok: false, error: "削除する教材ファイルが見つかりません" };
           }
           const timestamp = now();
           file.deletedAt = timestamp;
@@ -549,7 +549,7 @@ export async function installWorkspaceRuntimeMock(
           }
           const workspace = resolveWorkspace(workspaceId ?? null);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           if (activeWorkspaceId !== workspace.id) {
             activeWorkspaceId = workspace.id;
@@ -572,7 +572,7 @@ export async function installWorkspaceRuntimeMock(
         renameWorkspace: async (workspaceId: string, name: string) => {
           const workspace = findWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           workspace.name = name.trim() || workspace.name;
           workspace.updatedAt = now();
@@ -581,12 +581,12 @@ export async function installWorkspaceRuntimeMock(
         deleteWorkspace: async (workspaceId: string) => {
           const workspace = findWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const remaining = workspaces.filter((candidate) =>
             !candidate.deletedAt && candidate.id !== workspaceId);
           if (remaining.length === 0) {
-            return { state: "error", error: "最後のワークスペースは削除できません。" };
+            return { state: "error", error: "最後のワークスペースは削除できません" };
           }
           const timestamp = now();
           folders.forEach((folder) => {
@@ -610,7 +610,7 @@ export async function installWorkspaceRuntimeMock(
         createFolder: async (workspaceId: string, name: string, parentFolderId?: string | null) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const parentResult = resolveFolderId(workspace.id, parentFolderId ?? null);
           if (!parentResult.ok) {
@@ -633,11 +633,11 @@ export async function installWorkspaceRuntimeMock(
         updateFolder: async (workspaceId: string, folderId: string, patch: { name?: string; parentFolderId?: string | null }) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const folder = findFolder(workspace.id, folderId);
           if (!folder) {
-            return { state: "error", error: "フォルダが見つかりません。" };
+            return { state: "error", error: "フォルダが見つかりません" };
           }
           let nextParentFolderId = folder.parentFolderId;
           if (patch.parentFolderId !== undefined) {
@@ -648,7 +648,7 @@ export async function installWorkspaceRuntimeMock(
             nextParentFolderId = parentResult.folderId;
           }
           if (nextParentFolderId && (nextParentFolderId === folder.id || isFolderDescendant(workspace.id, nextParentFolderId, folder.id))) {
-            return { state: "error", error: "自分自身または配下のフォルダへ移動できません。" };
+            return { state: "error", error: "自分自身または配下のフォルダへ移動できません" };
           }
           const timestamp = now();
           if (patch.name !== undefined) {
@@ -662,18 +662,18 @@ export async function installWorkspaceRuntimeMock(
         deleteFolder: async (workspaceId: string, folderId: string) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const folder = findFolder(workspace.id, folderId);
           if (!folder) {
-            return { state: "error", error: "フォルダが見つかりません。" };
+            return { state: "error", error: "フォルダが見つかりません" };
           }
           const hasChildFolder = folders.some((candidate) =>
             candidate.workspaceId === workspace.id && candidate.parentFolderId === folderId && !candidate.deletedAt);
           const hasFile = files.some((candidate) =>
             candidate.workspaceId === workspace.id && candidate.folderId === folderId && !candidate.deletedAt);
           if (hasChildFolder || hasFile) {
-            return { state: "error", error: "中身があるフォルダは削除できません。" };
+            return { state: "error", error: "中身があるフォルダは削除できません" };
           }
           const timestamp = now();
           folder.deletedAt = timestamp;
@@ -684,11 +684,11 @@ export async function installWorkspaceRuntimeMock(
         moveFileToFolder: async (workspaceId: string, fileId: string, folderId?: string | null) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const file = findFile(fileId);
           if (!file || file.workspaceId !== workspace.id) {
-            return { state: "error", error: "教材ファイルが見つかりません。" };
+            return { state: "error", error: "教材ファイルが見つかりません" };
           }
           const folderResult = resolveFolderId(workspace.id, folderId ?? null);
           if (!folderResult.ok) {
@@ -703,11 +703,11 @@ export async function installWorkspaceRuntimeMock(
         moveFileToWorkspace: async (fileId: string, targetWorkspaceId: string, folderId?: string | null) => {
           const file = findFile(fileId);
           if (!file) {
-            return { state: "error", error: "教材ファイルが見つかりません。" };
+            return { state: "error", error: "教材ファイルが見つかりません" };
           }
           const targetWorkspace = resolveWorkspace(targetWorkspaceId);
           if (!targetWorkspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const folderResult = resolveFolderId(targetWorkspace.id, folderId ?? null);
           if (!folderResult.ok) {

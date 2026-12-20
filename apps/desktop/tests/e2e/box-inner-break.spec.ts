@@ -121,9 +121,9 @@ test("a direct child of a box can be wrapped in columns and can break the box in
   const menu = page.getByRole("menu", { name: "本文操作" });
 
   await expect(menu.getByRole("menuitem", { name: "ここを段組にする", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "boxの設定…", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "boxをコピー", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "boxを削除", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "囲み枠の設定…", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "囲み枠をコピー", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "囲み枠を削除", exact: true })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "改ページを挿入", exact: true })).toHaveCount(0);
   // 箱も TeX の breakable な箱と同じく、中の区切りで次の段へ続く。
   await menu.getByRole("menuitem", { name: "改段を挿入", exact: true }).click();
@@ -174,7 +174,7 @@ test("can delete the containing box from its inner context menu", async ({ page 
   const target = page.locator('.page-flow [data-sigma-doc-id="inner_break_2"]').first();
   await target.click({ button: "right" });
   const menu = page.getByRole("menu", { name: "本文操作" });
-  await menu.getByRole("menuitem", { name: "boxを削除", exact: true }).click();
+  await menu.getByRole("menuitem", { name: "囲み枠を削除", exact: true }).click();
 
   await expect(page.locator('.sigma-doc-box-block[data-sigma-doc-id="inner_break_box"]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => {

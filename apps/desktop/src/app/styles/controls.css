@@ -1046,7 +1046,7 @@ button:disabled {
   left: calc(100% - 1px);
   z-index: 1;
   display: none;
-  width: min(220px, calc(100vw - 16px));
+  width: min(240px, calc(100vw - 16px));
   min-width: min(188px, calc(100vw - 16px));
   padding: 6px;
   border: 1px solid var(--border);

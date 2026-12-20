@@ -195,12 +195,12 @@ export const CLIPS: readonly Clip[] = [
         await press(page, menuButton(page, "ファイル"));
         const file = page.getByRole("menu", { name: "ファイル" });
         await expect(file).toBeVisible();
-        const exportItem = file.getByRole("menuitem", { name: "エクスポート", exact: true }).first();
+        const exportItem = file.getByRole("menuitem", { name: "書き出す", exact: true }).first();
         const exportAt = await centre(exportItem);
         // Down the menu first, then onto the item: a diagonal would leave the menu.
         await glide(page, { x: (await boxOf(exportItem)).x + 20, y: exportAt.y });
         await glide(page, exportAt, 300);
-        const pdfItem = page.getByRole("menuitem", { name: "PDFを書き出し", exact: true });
+        const pdfItem = page.getByRole("menuitem", { name: "PDFを書き出す", exact: true });
         await expect(pdfItem).toBeVisible();
         await hold(page, 400);
         await glide(page, { x: (await boxOf(pdfItem)).x + 20, y: exportAt.y }, 300);

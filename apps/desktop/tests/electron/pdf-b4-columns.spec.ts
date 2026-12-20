@@ -186,8 +186,8 @@ for (const orientation of ["landscape", "portrait"] as const) for (const display
     expect(new Set(marks.slice(0, 6).map(mark => Math.round(editing[mark.id].x))).size).toBe(3);
 
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await waitForPagedSurfaceSettled(page);

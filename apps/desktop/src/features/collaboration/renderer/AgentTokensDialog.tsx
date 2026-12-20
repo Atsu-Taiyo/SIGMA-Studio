@@ -139,7 +139,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
             {tokens && "error" in tokens && (
               <Inline gap="md" wrap>
                 <p className={sharingStyles.error} role="alert">{t(errorKey(tokens.error, "loadError"))}</p>
-                <Button size="sm" onClick={reloadList}>{common("actions.retry")}</Button>
+                <Button size="sm" onClick={reloadList}>{common("actions.reload")}</Button>
               </Inline>
             )}
             {listed && listed.unreadable > 0 && (
@@ -338,7 +338,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
                     {!targets && <p role="status" className={styles.note}>{t("collaboration.agentTokens.targetsLoading")}</p>}
                     {targets && "error" in targets && <Inline wrap>
                       <p role="alert" className={sharingStyles.error}>{t(errorKey(targets.error, "targetsError"))}</p>
-                      <Button size="sm" onClick={retryTargets}>{common("actions.retry")}</Button>
+                      <Button size="sm" onClick={retryTargets}>{common("actions.reload")}</Button>
                     </Inline>}
                     {targets && "value" in targets && (targetMap.size === 0
                       ? <p className={styles.note}>{t("collaboration.agentTokens.noSharedItems")}</p>

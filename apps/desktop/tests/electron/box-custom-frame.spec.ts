@@ -39,8 +39,8 @@ test("a hand-drawn box frame is saved with the file, drawn again after reload, a
     await expect(page.locator(".startup-splash")).toBeHidden();
 
     await box.hover();
-    await box.getByRole("button", { name: "box操作" }).click();
-    await page.getByRole("dialog", { name: "box操作" }).getByRole("button", { name: "boxの設定…" }).click();
+    await box.getByRole("button", { name: "囲み枠の操作" }).click();
+    await page.getByRole("dialog", { name: "囲み枠の操作" }).getByRole("button", { name: "囲み枠の設定…" }).click();
     await page.getByTestId("box-style-picker").click();
     await page.getByTestId("box-frame-new").click();
     await page.getByTestId("custom-frame-preset-double-diamond").click();
@@ -130,9 +130,9 @@ test("the AI frame chat draws a box's frame, keeps going after the dialog is clo
     await expect(page.locator(".startup-splash")).toBeHidden();
 
     await box.hover();
-    await box.getByRole("button", { name: "box操作" }).click();
-    await page.getByRole("dialog", { name: "box操作" }).getByRole("button", { name: "boxの設定…" }).click();
-    const settings = page.getByRole("dialog", { name: "ボックス設定" });
+    await box.getByRole("button", { name: "囲み枠の操作" }).click();
+    await page.getByRole("dialog", { name: "囲み枠の操作" }).getByRole("button", { name: "囲み枠の設定…" }).click();
+    const settings = page.getByRole("dialog", { name: "囲み枠の設定" });
     await settings.getByTestId("box-style-picker").click();
     await settings.getByTestId("box-frame-new").click();
     await settings.getByRole("tab", { name: "AIで描く" }).click();
@@ -148,9 +148,9 @@ test("the AI frame chat draws a box's frame, keeps going after the dialog is clo
 
     const notice = page.getByRole("dialog", { name: "枠を描き終えました" });
     await expect(notice).toBeVisible({ timeout: 15_000 });
-    await expect(notice).toContainText("この箱に使いますか？");
+    await expect(notice).toContainText("この囲み枠に使いますか？");
     await expect(box).not.toHaveClass(/box-frame--custom/);
-    await notice.getByRole("button", { name: "この箱に使う" }).click();
+    await notice.getByRole("button", { name: "この囲み枠に使う" }).click();
     await expect(notice).toBeHidden();
     await expect(box).toHaveClass(/box-frame--custom/);
     await expect.poll(async () => {
@@ -197,7 +197,7 @@ function createDocument(): SigmaDocument {
   return ensurePageLayout({
     version: "2.0",
     docId: "box_custom_frame_doc",
-    metadata: { title: "自作の枠の箱" },
+    metadata: { title: "自作の枠を使う囲み枠" },
     content: [paragraph("before_box", "相加平均と相乗平均"), box, paragraph("after_box", "")],
     outputProfiles: { student: {}, teacher: {}, answerBook: {} },
   });
