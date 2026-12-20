@@ -11,6 +11,7 @@ import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Stack } from "@/components/ui/layout";
 import { SettingsField, SettingsRow, SettingsSection, SettingsStatus, Switch, Tabs } from "@/components/ui/settings";
+import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { SUPPORTED_LOCALES, type AppLocale } from "@/lib/i18n";
 import type { Translate } from "@/lib/i18n";
@@ -797,7 +798,7 @@ function DesktopSettingsBody({
   }) => (
     <SettingsField className="desktop-settings-field" label={label} htmlFor={id} description={help}>
       <Inline className="desktop-settings-input-row" gap="sm" align="center">
-        <input
+        <TextField
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}

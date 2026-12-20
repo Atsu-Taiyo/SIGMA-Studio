@@ -22,6 +22,7 @@ import  {
   useState,
 } from "react";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { TextField } from "@/components/ui/TextField";
 import { FloatingEditorToolbar } from "./floating-editor-toolbar";
 
 import type { TextAlign } from "@/features/document";
@@ -1089,7 +1090,7 @@ export function OverlayTableShapeEditor({
                 <>
                   <label className="overlay-table-toolbar-number">
                     <MoveHorizontal size={14} aria-label={tShape("table.columnWidth")} />
-                    <input
+                    <TextField size="sm"
                       type="number"
                       min="0"
                       step="1"
@@ -1106,7 +1107,7 @@ export function OverlayTableShapeEditor({
                   </label>
                   <label className="overlay-table-toolbar-number">
                     <MoveVertical size={14} aria-label={tShape("table.rowHeight")} />
-                    <input
+                    <TextField size="sm"
                       type="number"
                       min="0"
                       step="1"
@@ -1123,7 +1124,7 @@ export function OverlayTableShapeEditor({
                   </label>
                   <label className="overlay-table-toolbar-number">
                     <Type size={14} aria-label={tShape("table.fontSize")} />
-                    <input
+                    <TextField size="sm"
                       type="number"
                       min="1"
                       step="0.5"

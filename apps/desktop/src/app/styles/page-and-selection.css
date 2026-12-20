@@ -220,7 +220,7 @@ code {
 .whiteboard-background-controls button:focus-visible {
   background: var(--surface-muted);
   color: var(--text-primary);
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -505,38 +505,7 @@ code {
 
 /* 表示するページのまとまり (すべて / 先頭ページのみ / 先頭ページ以外)。選んだものだけ面を持つ。 */
 .page-running-options-range {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
   margin: 2px var(--space-xs) var(--space-xs);
-  padding: 2px;
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-}
-
-.page-running-options-range-option {
-  min-width: 0;
-  padding: var(--space-xs) 2px;
-  border: 0;
-  border-radius: var(--radius-tool);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.page-running-options-range-option:hover,
-.page-running-options-range-option:focus-visible {
-  color: var(--text-primary);
-  outline: none;
-}
-
-.page-running-options-range-option[aria-checked="true"] {
-  background: var(--background);
-  color: var(--text-primary);
-  font-weight: 650;
 }
 
 .page-running-options-item,
@@ -781,7 +750,11 @@ code {
 .page-column-rule-control:hover,
 .page-column-rule-control:focus-visible {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-  outline: 1px solid var(--border-strong);
+}
+
+.page-column-rule-control:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .page-column-rule-control span {
@@ -1072,7 +1045,7 @@ code {
 
 .page-break-marker-remove:focus-visible {
   opacity: 1;
-  outline: 2px solid currentColor;
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -1127,7 +1100,7 @@ code {
 }
 
 .ai-run-anchor-badge-logo:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -1626,7 +1599,7 @@ body.page-block-dragging * {
 }
 
 .page-block-space-handle:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2164,7 +2137,7 @@ body.page-block-dragging * {
 }
 
 .overlay-anchor-handle:focus-visible .overlay-anchor-grip {
-  outline: 2px solid color-mix(in srgb, var(--overlay-anchor-color) 34%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2937,14 +2910,7 @@ body.page-block-dragging * {
 
 .overlay-table-toolbar-number input {
   width: 52px;
-  height: 26px;
   padding: 0 var(--space-xs);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-inner);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 11px;
-  font-weight: 650;
 }
 
 @keyframes overlay-table-toolbar-in {
@@ -3163,11 +3129,6 @@ body:has(> .box-action-dialog) .selection-action-popover {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.overlay-shape-context-menu-opacity input {
-  width: 100%;
-  accent-color: var(--accent);
 }
 
 .overlay-shape-context-menu-opacity output {
@@ -3567,9 +3528,9 @@ body:has(> .box-action-dialog) .selection-action-popover {
 }
 
 .graph-tool-button.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: transparent;
+  background: var(--primary-surface-selected);
+  color: var(--text-primary);
 }
 
 .graph-tool-row {
@@ -3827,9 +3788,9 @@ body:has(> .box-action-dialog) .selection-action-popover {
 }
 
 .list-indent-slider-knob:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: 1px;
   border-radius: var(--radius-inner);
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .list-indent-slider-guide,
@@ -3961,13 +3922,6 @@ body:has(> [data-table-placement-feedback]) .whiteboard-style-card {
   border-radius: var(--radius-inner);
 }
 
-.whiteboard-options button[aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--accent-soft);
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-}
-
 .whiteboard-options button svg {
   min-width: 0;
   max-width: 100%;
@@ -3977,13 +3931,6 @@ body:has(> [data-table-placement-feedback]) .whiteboard-style-card {
   width: 18px;
   height: 18px;
   border-radius: var(--radius-round);
-}
-
-.whiteboard-options input[type="range"] {
-  accent-color: var(--accent);
-  min-width: 0;
-  flex: 1;
-  margin: 0;
 }
 
 .whiteboard-options output {

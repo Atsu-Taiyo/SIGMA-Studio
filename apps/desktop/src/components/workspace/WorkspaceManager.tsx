@@ -39,6 +39,7 @@ import type { CommentUserIdentity } from "@/features/document";
 import { useCollaborationProfile } from "@/features/collaboration/renderer/use-collaboration-profile";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
+import { TextField } from "@/components/ui/TextField";
 
 import {
   createDocumentInWorkspace,
@@ -1562,7 +1563,7 @@ export function WorkspaceManager() {
 
             {selectedFolder && editingFolderId === selectedFolder.id && (
               <div className="folder-edit-row">
-                <input
+                <TextField
                   aria-label={t("label.folderName")}
                   value={folderNameDraft}
                   onChange={(event) => setFolderNameDraft(event.target.value)}

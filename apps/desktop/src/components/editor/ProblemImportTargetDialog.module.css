@@ -1,43 +1,5 @@
-/* 取り込み先の二択。問題ライブラリの取得元の切り替え (`.sourceSwitch`) と同じ、枠の中の薄いグレーの面で選択を示す。 */
-.kinds {
-  display: flex;
-  gap: var(--space-xs);
-  /* 2px は外枠と選択面の間の光学補正。 */
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-}
-
-.kinds button {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 30px;
-  padding: 0 var(--space-md);
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.kinds button:hover {
-  color: var(--text-primary);
-}
-
-.kinds button[aria-checked="true"] {
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  font-weight: 650;
-}
-
-.kinds button:focus-visible,
 .slot:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 

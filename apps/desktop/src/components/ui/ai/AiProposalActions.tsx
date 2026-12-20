@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline } from "@/components/ui/layout";
+import { TextArea } from "../TextField";
 import { useT } from "@/lib/i18n/react";
 
 import { AiProposalDecisionButton } from "./AiProposalDecisionButton";
@@ -342,7 +343,7 @@ export function AiProposalActions({
             <X size={14} aria-hidden="true" />
           </IconButton>
         </div>
-        <textarea
+        <TextArea
           className="ai-inline-preview-reason-textarea"
           value={draft}
           maxLength={200}

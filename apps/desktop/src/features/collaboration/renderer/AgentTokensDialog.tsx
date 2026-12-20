@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { Inline, Inset, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
+import { TextField } from "@/components/ui/TextField";
+import { Checkbox, Radio } from "@/components/ui/Checkable";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import {
   AGENT_TOKEN_DEFAULT_DAYS,
@@ -271,7 +273,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
             )}
             <p className={styles.note}>{t("collaboration.agentTokens.secretHint")}</p>
             <Inline gap="sm">
-              <input type="text" readOnly aria-label={t("collaboration.agentTokens.secretLabel")}
+              <TextField type="text" readOnly aria-label={t("collaboration.agentTokens.secretLabel")}
                 value={secret} onFocus={event => event.currentTarget.select()} className={sharingStyles.code} />
               <Button ref={copyButton} tone="primary" onClick={() => {
                 void navigator.clipboard.writeText(secret).then(() => setCopy("copied"), () => setCopy("error"));
@@ -300,7 +302,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
               <Stack gap="xs">
                 <label className={sharingStyles.field}>
                   <span>{t("collaboration.agentTokens.name")}</span>
-                  <input value={name} onChange={event => setName(event.target.value)} disabled={busy} aria-invalid={invalidLabel}
+                  <TextField value={name} onChange={event => setName(event.target.value)} disabled={busy} aria-invalid={invalidLabel}
                     aria-describedby={invalidLabel ? `${fieldId}-name-error` : undefined}
                     placeholder={t("collaboration.agentTokens.namePlaceholder")} data-modal-initial-focus="" />
                 </label>
@@ -313,13 +315,13 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
                 <legend>{t("collaboration.agentTokens.access")}</legend>
                 <Inline wrap>
                   {(["read", "write"] as const).map(value => <label key={value}>
-                    <input type="radio" name={`${fieldId}-access`} checked={access === value} onChange={() => { setAccess(value); setCanCreate(false); }} />
+                    <Radio name={`${fieldId}-access`} checked={access === value} onChange={() => { setAccess(value); setCanCreate(false); }} />
                     {t(`collaboration.agentTokens.${value}`)}
                   </label>)}
                 </Inline>
                 {access === "write" && <p className={styles.note}>{t("collaboration.agentTokens.writeHint")}</p>}
                 {access === "write" && <label>
-                  <input type="checkbox" name="canCreate" checked={canCreate} onChange={event => setCanCreate(event.currentTarget.checked)} />
+                  <Checkbox name="canCreate" checked={canCreate} onChange={event => setCanCreate(event.currentTarget.checked)} />
                   {t("collaboration.agentTokens.canCreate")}
                 </label>}
               </fieldset>
@@ -327,7 +329,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
                 <legend>{t("collaboration.agentTokens.scope")}</legend>
                 <Inline wrap>
                   {(["all", "selected"] as const).map(value => <label key={value}>
-                    <input type="radio" name={`${fieldId}-scope`} checked={scope === value} onChange={() => setScope(value)} />
+                    <Radio name={`${fieldId}-scope`} checked={scope === value} onChange={() => setScope(value)} />
                     {t(`collaboration.agentTokens.${value}`)}
                   </label>)}
                 </Inline>
@@ -350,7 +352,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
                                 const selected = nodeIds.includes(target.id);
                                 return <li key={target.id}>
                                   <label className={styles.target}>
-                                    <input type="checkbox" checked={selected} disabled={atScopeLimit && !selected}
+                                    <Checkbox checked={selected} disabled={atScopeLimit && !selected}
                                       onChange={event => {
                                         const enabled = event.currentTarget.checked;
                                         setChecked(previous => {
@@ -377,7 +379,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
               </fieldset>
               <label className={`${sharingStyles.field} ${styles.days}`}>
                 <span>{t("collaboration.agentTokens.expiresInDays")}</span>
-                <input type="number" min={1} max={AGENT_TOKEN_MAX_DAYS} step={1} value={days} required
+                <TextField type="number" min={1} max={AGENT_TOKEN_MAX_DAYS} step={1} value={days} required
                   disabled={busy} aria-describedby={`${fieldId}-days`} onChange={event => setDays(event.target.value)} />
                 <small id={`${fieldId}-days`} className={styles.note}>{t("collaboration.agentTokens.daysHint")}</small>
               </label>

@@ -9,7 +9,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 33
+      "count": 30
     },
     "design-system/z-index-token": {
       "count": 2
@@ -26,7 +26,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 35
+      "count": 34
     },
     "design-system/z-index-token": {
       "count": 5
@@ -43,10 +43,10 @@
       "count": 7
     },
     "design-system/shadow-token": {
-      "count": 4
+      "count": 3
     },
     "design-system/spacing-token": {
-      "count": 79
+      "count": 77
     },
     "design-system/z-index-token": {
       "count": 10
@@ -54,7 +54,7 @@
   },
   "src/app/styles/materials-and-dialogs.css": {
     "design-system/spacing-token": {
-      "count": 46
+      "count": 42
     }
   },
   "src/app/styles/math-and-comments.css": {
@@ -65,7 +65,7 @@
       "count": 2
     },
     "design-system/spacing-token": {
-      "count": 75
+      "count": 72
     },
     "design-system/z-index-token": {
       "count": 10
@@ -104,7 +104,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 29
+      "count": 28
     },
     "design-system/z-index-token": {
       "count": 3
@@ -118,7 +118,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 60
+      "count": 59
     },
     "design-system/z-index-token": {
       "count": 8
@@ -143,10 +143,10 @@
       "count": 1
     },
     "design-system/shadow-token": {
-      "count": 3
+      "count": 1
     },
     "design-system/spacing-token": {
-      "count": 10
+      "count": 7
     }
   },
   "src/components/editor/BoxSettingsDialog.tsx": {
@@ -198,16 +198,6 @@
       "count": 1
     }
   },
-  "src/components/editor/CustomFrameEditor.module.css": {
-    "design-system/spacing-token": {
-      "count": 2
-    }
-  },
-  "src/components/editor/DefaultFontSetting.module.css": {
-    "design-system/shadow-token": {
-      "count": 1
-    }
-  },
   "src/components/editor/EditorSettings.tsx": {
     "design-system/use-menu": {
       "count": 1
@@ -236,7 +226,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 12
+      "count": 11
     }
   },
   "src/components/editor/OutlineDock.module.css": {
@@ -257,11 +247,6 @@
       "count": 3
     }
   },
-  "src/components/editor/PageSettingsDialog.module.css": {
-    "design-system/shadow-token": {
-      "count": 2
-    }
-  },
   "src/components/editor/ProblemImportTargetDialog.module.css": {
     "design-system/font-size-scale": {
       "count": 1
@@ -276,9 +261,6 @@
     "design-system/font-size-scale": {
       "count": 1
     },
-    "design-system/shadow-token": {
-      "count": 1
-    },
     "design-system/spacing-token": {
       "count": 1
     }
@@ -289,9 +271,6 @@
     }
   },
   "src/components/editor/SettingsNumberField.module.css": {
-    "design-system/shadow-token": {
-      "count": 1
-    },
     "design-system/spacing-token": {
       "count": 1
     }
@@ -382,7 +361,7 @@
       "count": 1
     },
     "design-system/shadow-token": {
-      "count": 2
+      "count": 1
     }
   },
   "src/components/ui/Button.module.css": {
@@ -401,9 +380,6 @@
     }
   },
   "src/components/ui/Select.module.css": {
-    "design-system/shadow-token": {
-      "count": 1
-    },
     "design-system/spacing-token": {
       "count": 1
     }
@@ -436,9 +412,6 @@
       "count": 1
     },
     "design-system/shadow-token": {
-      "count": 1
-    },
-    "design-system/spacing-token": {
       "count": 1
     }
   },

@@ -350,6 +350,7 @@ const COMPONENT_COLUMNS = [
   ["use-button", "旧来の .button → Button"],
   ["use-icon-button", "素のアイコンボタン → IconButton"],
   ["use-search-field", "素の検索欄 → SearchField"],
+  ["use-form-control", "素のチェック・ラジオ・スライダー → Checkbox・Radio・Slider"],
   ["no-os-picker", "OSの選択UI → Select など"],
 ];
 

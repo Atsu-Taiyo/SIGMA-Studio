@@ -13,6 +13,7 @@ import type { SelectionToolbarBinding, SelectionToolbarShapeBinding } from "./bi
 import { ToolIconButton } from "./controls";
 import { Ban, ChevronLeft, SlidersHorizontal } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Slider } from "@/components/ui/Slider";
 import { DEFAULT_SIMPLE_COLORS } from "../../ColorPalette";
 import { LineDashMenuPreview, LineWidthPreview, OVERLAY_LINE_DASH_VALUES, OVERLAY_LINE_WIDTH_VALUES } from "../../overlay-line-style-menus";
 import { getSharedOverlayLineDash, getSharedOverlayLineSize } from "../overlay-helpers";
@@ -74,7 +75,7 @@ function Opacity({ label, opacity, disabled, apply, axis, selected }: {
     setDraft(null);
   };
   return <Row label={label}>
-    <input type="range" aria-label={label} min={0} max={100} value={percent} disabled={disabled}
+    <Slider aria-label={label} min={0} max={100} value={percent} disabled={disabled}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragging.current = true;

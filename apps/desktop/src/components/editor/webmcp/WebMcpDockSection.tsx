@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { WEBMCP_STATUS_EVENT, type WebMcpUiStatus } from "@/features/webmcp/model/ui-status";
 import { getWebMcpAgentInstructionsStorageKey } from "@/lib/webmcp-tools";
 import { useT } from "@/lib/i18n/react";
+import { TextArea } from "@/components/ui/TextField";
 
 const EMPTY_STATUS: WebMcpUiStatus = { state: "loading", registeredToolCount: 0, failedToolNames: [], operationCount: 0, changedIds: [], conflictTargetIds: [], conflictTargets: "" };
 
@@ -63,9 +64,8 @@ export function WebMcpDockSection({ instructionScopeId, onDismissProposal }: { i
       )}
       {status.state === "unavailable" && <p className="ai-task-dock-webmcp-note">{t("webPlaceholder.enableSteps")}</p>}
       <h3 id={`${instructionsId}-title`} className="ai-task-dock-webmcp-title">{t("webPlaceholder.instructionsTitle")}</h3>
-      <textarea
+      <TextArea
         id={instructionsId}
-        className="ai-task-dock-webmcp-input"
         aria-label={t("webPlaceholder.instructionsDescription")}
         value={instructions}
         onChange={(event) => saveInstructions(event.target.value)}

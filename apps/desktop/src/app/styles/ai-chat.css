@@ -153,7 +153,10 @@
 .ai-chat-room-dialog-item:focus-visible {
   background: var(--surface-soft);
   color: var(--text-primary);
-  outline: 2px solid color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.ai-chat-room-dialog-item:focus-visible {
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -931,7 +934,6 @@
   min-width: 0;
 }
 
-
 .ai-chat-thread .ai-agent-activity {
   display: none;
 }
@@ -1444,7 +1446,7 @@
 }
 
 .ai-chat-input-shell:focus-within {
-  border-color: var(--border-strong);
+  border-color: var(--accent);
   box-shadow: var(--shadow-focus-ring);
 }
 
@@ -1622,7 +1624,7 @@
 }
 
 .ai-chat-attachment-annotate:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2288,55 +2290,8 @@
 /* AIの切り替え (SIGMA AI / ChatGPT / Claude / Antigravity) — 接続の案内の上に出す。
    1 行のセグメントで、選んでいるAIだけを白い面で持ち上げる (色ではなく面で示す)。 */
 .ai-provider-switch {
-  display: flex;
   flex: 0 0 auto;
-  gap: 2px;
-  min-width: 0;
   margin: var(--space-md) var(--space-md) 0;
-  padding: 2px;
-  border-radius: var(--radius-control);
-  background: var(--surface-muted);
-}
-
-.ai-provider-switch-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--space-sm);
-  border: 1px solid transparent;
-  border-radius: var(--radius-tool);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
-}
-
-.ai-provider-switch-item:hover:not(:disabled):not([data-active="true"]),
-.ai-provider-switch-item:focus-visible:not([data-active="true"]) {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  color: var(--text-secondary);
-}
-
-.ai-provider-switch-item:focus-visible {
-  outline: 2px solid var(--border-strong);
-  outline-offset: 1px;
-}
-
-.ai-provider-switch-item[data-active="true"] {
-  border-color: var(--border-subtle);
-  background: var(--background);
-  color: var(--text-primary);
-}
-
-.ai-provider-switch-item:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 /* Claudeの初回ターミナルログイン手順 */
@@ -2461,33 +2416,6 @@
   }
 }
 
-.segmented {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
-  background: var(--surface);
-}
-
-.segmented button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-tool-sm);
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.segmented button.selected {
-  border-color: var(--border);
-  background: var(--background);
-  color: var(--text-primary);
-}
-
 .muted-line {
   margin: 8px 0 0;
   color: var(--text-muted);
@@ -2539,22 +2467,6 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.checkbox-field input {
-  width: 16px;
-  height: 16px;
-  min-height: 16px;
-  margin: 0;
-}
-
-.inline-math-input-mode-row {
-  display: inline-flex;
-  overflow: hidden;
-  margin-top: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool-sm);
-  background: var(--background);
 }
 
 .print-preview-toolbar {

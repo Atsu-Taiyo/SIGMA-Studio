@@ -116,44 +116,6 @@
   margin: 0;
 }
 
-/* 余白のプリセット。小さな排他選択なので、選択中は濃い枠ではなく薄いグレーの面で示す。 */
-.segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-}
-
-.segment {
-  min-height: 26px;
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.segment:hover {
-  color: var(--text-primary);
-}
-
-.segment[aria-pressed="true"] {
-  background: var(--background);
-  box-shadow: 0 0 0 1px var(--border-subtle);
-  color: var(--text-primary);
-  font-weight: 650;
-}
-
-.segment:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 /* 選択欄は数値欄と同じ箱に揃える (Select はトリガーの見た目を画面側に任せている)。 */
 .select {
   width: 100%;
@@ -172,9 +134,9 @@
 }
 
 .select:focus-visible {
-  border-color: var(--border-strong);
+  border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 0 2px var(--surface-strong);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .errors {

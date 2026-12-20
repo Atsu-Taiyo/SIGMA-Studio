@@ -50,6 +50,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/ContextMenu";
+import { Slider } from "@/components/ui/Slider";
 import { type OverlayArrangeAction } from "./reorder-shapes";
 import type { ShapeMenuEntry, ShapeMenuItem, ShapeMenuItemId } from "./shape-action-menu";
 import { buildShapeTypeChangeSections } from "./shape-gallery";
@@ -268,11 +269,10 @@ export function OverlayShapeContextMenu({
             return (
               <label key="opacity" className="overlay-shape-context-menu-opacity">
                 <span>{labels.opacity}</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
+                <Slider
+                  min={0}
+                  max={1}
+                  step={0.01}
                   value={entry.value}
                   disabled={entry.disabled}
                   aria-label={labels.opacityAria}

@@ -238,7 +238,7 @@ describe("unified 2D graph settings panel", () => {
     const fontSize = container.querySelector<HTMLInputElement>('[data-testid="overlay-graph-tick-font-size"]')!;
     expect(container.querySelector(`label[for="${CSS.escape(fontSize.id)}"]`)?.textContent).toBe("目盛文字サイズ");
 
-    const checkboxNames = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    const checkboxNames = Array.from(container.querySelectorAll<HTMLElement>('input[type="checkbox"], [role="switch"]'))
       .map((input) => input.closest("label")?.textContent?.trim());
     expect(checkboxNames).toEqual(expect.arrayContaining([
       "グラフ上に式を表示", "軸範囲と同じ", "x軸", "y軸", "目盛", "グリッド",
@@ -276,9 +276,9 @@ describe("unified 2D graph settings panel", () => {
     expect(graph.onFormulaLabelChange).toHaveBeenCalledWith("curve_quadratic", true);
 
     await render({ ...graph, formulaLabelShapeIdsByCurveId: { curve_quadratic: "text_1" } });
-    const checkbox = container.querySelector<HTMLInputElement>('[data-testid="overlay-graph-formula-label"]')!;
-    expect(checkbox.checked).toBe(true);
-    await click(checkbox);
+    const toggle = container.querySelector('[data-testid="overlay-graph-formula-label"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await click(toggle);
     expect(graph.onFormulaLabelChange).toHaveBeenLastCalledWith("curve_quadratic", false);
   });
 
@@ -326,9 +326,8 @@ describe("unified 2D graph settings panel", () => {
     expect(container.querySelector('[data-testid="overlay-graph-domain-input-min"]')?.textContent).toContain("-1");
     expect(container.querySelector('[data-testid="overlay-graph-domain-input-max"]')?.textContent).toContain("3");
     expect(container.querySelector('[data-testid="overlay-graph-display-x-range-pair"]')).toBeTruthy();
-    const sameAsAxis = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
-      .find((input) => input.closest("label")?.textContent?.includes("軸範囲と同じ"))!;
-    expect(sameAsAxis.checked).toBe(false);
+    const sameAsAxis = container.querySelector('[role="switch"][aria-label="軸範囲と同じ"]')!;
+    expect(sameAsAxis.getAttribute("aria-checked")).toBe("false");
     expect(container.querySelector('[data-testid="overlay-graph-tick-font-size"]')).toHaveProperty("value", "9");
 
     const grid = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))

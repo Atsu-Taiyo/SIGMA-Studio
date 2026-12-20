@@ -167,7 +167,8 @@ describe("design tokens", () => {
     expect(base).toContain("color: var(--text-secondary);");
     // A ring mixed down to a pale tint cannot carry the focus indicator on its own, and arrow keys
     // move focus onto the already-grey selected card — so it has to be a solid accent.
-    expect(focus).toMatch(/outline:\s*2px solid var\(--accent\);/);
+    expect(focus).toContain("outline: var(--outline-focus);");
+    expect(rootCustomProperties().get("--outline-focus")).toBe("2px solid var(--accent)");
   });
 
   it("wraps a long choice label instead of clipping it", () => {
@@ -203,19 +204,15 @@ describe("design tokens", () => {
     }
   });
 
-  it("gives the chart title input exactly one focus treatment", () => {
-    // A second `:focus-visible` block at the same specificity does not replace the first, it wins
-    // per-property: the later `outline` overrode `outline: none` and the field drew a ring *and*
-    // an outline at once. Counting the rule is what catches that, since both blocks look fine
-    // read on their own.
-    const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
-    const blocks = [...globalCss.matchAll(/\.chart-settings-text-input:focus-visible\s*\{([^}]*)\}/g)];
+  it("draws one focus treatment on text fields: the accent border and the shared ring", () => {
+    // 同じ詳細度の :focus が2つあると、後の outline が `outline: none` を上書きし、輪と枠が二重に出る。
+    const css = readFileSync(new URL("./TextField.module.css", import.meta.url), "utf8");
+    const blocks = [...css.matchAll(/\.field:focus[\w-]*\s*\{([^}]*)\}/g)];
 
     expect(blocks).toHaveLength(1);
-    // The house idiom for this family of inputs (`.graph-number-input`): move the border to the
-    // accent and add a soft ring, rather than painting a separate outline.
     expect(blocks[0][1]).toContain("border-color: var(--accent);");
     expect(blocks[0][1]).toContain("outline: none;");
+    expect(blocks[0][1]).toContain("box-shadow: var(--shadow-focus-ring);");
   });
 
   it("keeps modal stacking on shared tokens instead of feature-level overrides", () => {

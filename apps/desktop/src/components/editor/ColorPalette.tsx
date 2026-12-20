@@ -349,6 +349,7 @@ export function ColorPalette({
               </span>
             </div>
             {hasOpacitySlider && (
+              // eslint-disable-next-line design-system/use-form-control -- OS の形ではなく、編集する色そのものを帯に敷いた色選びのスライダー (DESIGN.md > Color)
               <input
                 ref={opacitySliderRef}
                 type="range"

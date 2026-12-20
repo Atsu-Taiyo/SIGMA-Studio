@@ -4,6 +4,7 @@ import { BoxActions } from "../BoxActions";
 import { FONT_FAMILY_GROUPS, LINE_HEIGHT_OPTIONS } from "@/components/editor/editor-shell/constants";
 import { MaterialContentPreview } from "@/components/editor/MaterialPreview";
 import { Select } from "@/components/ui/Select";
+import { Segmented } from "@/components/ui/Segmented";
 import  {
   MAX_LINE_HEIGHT,
   MIN_LINE_HEIGHT,
@@ -414,12 +415,11 @@ export function CodeBlockSettingsPopover({
       </label>
       <fieldset className="code-block-settings-field">
         <legend>{t("codeBlock.background")}</legend>
-        <div className="code-block-theme-options" role="radiogroup" aria-label={t("codeBlock.backgroundAria")}>
+        <Segmented fill role="radiogroup" aria-label={t("codeBlock.backgroundAria")}>
           <button
             type="button"
             role="radio"
             aria-checked={state.theme === "light"}
-            className={state.theme === "light" ? "selected" : ""}
             onClick={() => onThemeChange("light")}
           >
             <Sun size={14} aria-hidden="true" />
@@ -429,13 +429,12 @@ export function CodeBlockSettingsPopover({
             type="button"
             role="radio"
             aria-checked={state.theme === "dark"}
-            className={state.theme === "dark" ? "selected" : ""}
             onClick={() => onThemeChange("dark")}
           >
             <Moon size={14} aria-hidden="true" />
             <span>{t("codeBlock.dark")}</span>
           </button>
-        </div>
+        </Segmented>
       </fieldset>
     </div>,
     document.body,

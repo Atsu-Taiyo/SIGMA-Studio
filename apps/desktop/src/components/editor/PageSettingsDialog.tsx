@@ -24,6 +24,7 @@ import { Inline, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { SettingsField, SettingsRow, SettingsSection, Switch } from "@/components/ui/settings";
+import { Segmented } from "@/components/ui/Segmented";
 import {
   applyPageMarginPreset,
   expandMarginsForRunningRegions,
@@ -275,12 +276,11 @@ export function PageSettingsDialog({
                     id="page-settings-margins"
                     title={t("page.margins")}
                     actions={(
-                      <div className={styles.segmented} role="group" aria-label={t("page.marginPresets")}>
+                      <Segmented role="group" aria-label={t("page.marginPresets")}>
                         {MARGIN_PRESETS.map((preset) => (
                           <button
                             key={preset}
                             type="button"
-                            className={styles.segment}
                             aria-pressed={activeMarginPreset === preset}
                             title={formatMarginPreset(PAGE_MARGIN_PRESETS_MM[preset])}
                             onClick={() => update((current) => applyPageMarginPreset(current, preset))}
@@ -288,7 +288,7 @@ export function PageSettingsDialog({
                             {t(MARGIN_PRESET_LABEL_KEYS[preset])}
                           </button>
                         ))}
-                      </div>
+                      </Segmented>
                     )}
                   >
                     <div className={styles.fieldGrid} data-columns="4">

@@ -38,9 +38,9 @@
 }
 
 .field:focus-visible {
-  border-color: var(--border-strong);
+  border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 0 2px var(--surface-strong);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .field:disabled {

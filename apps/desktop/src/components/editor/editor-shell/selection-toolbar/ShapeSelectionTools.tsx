@@ -46,6 +46,7 @@ import {
   strokePreviewPatch,
 } from "./model";
 import { TextSelectionTools } from "./TextSelectionTools";
+import { Slider } from "@/components/ui/Slider";
 
 type ShapeMenuId =
   | "stroke"
@@ -366,11 +367,10 @@ export function ShapeSelectionTools({
           <ToolMenu id="opacity" openId={openId} onClose={onClose} buttonRef={opacityRef} className="shape-menu selection-toolbar-opacity" role="dialog" ariaLabel={tShape("menu.opacity")}>
             <label>
               <span>{tShape("menu.opacity")}</span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
+              <Slider
+                min={0}
+                max={1}
+                step={0.01}
                 value={opacity ?? 1}
                 aria-label={tShape("menu.opacity")}
                 onChange={(event) => shape.applyStyle({ opacity: Number(event.target.value) })}

@@ -41,6 +41,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
 // Tabs コンポーネント自体は使わない（Settings.module.css をクロームへ漏らさないため）。
 import { resolveTabsKeyboardIndex } from "@/components/ui/settings/Tabs";
+import { TextField } from "@/components/ui/TextField";
 import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText, stepFontSize, type FontSizeStepDirection } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
@@ -1564,7 +1565,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                     </button>
                   </div>
                   <div className="line-height-custom-row">
-                    <input
+                    <TextField size="sm"
                       id="line-height-custom-input"
                       type="number"
                       inputMode="decimal"
@@ -2434,7 +2435,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 {replaceOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
               <div className="find-input-wrap">
-                <input
+                <TextField size="sm"
                   className="find-input"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
@@ -2465,7 +2466,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             {replaceOpen && (
               <div className="find-row replace-row">
                 <span className="find-disclosure-spacer" />
-                <input
+                <TextField size="sm"
                   className="find-input"
                   value={replaceText}
                   onChange={(event) => setReplaceText(event.target.value)}

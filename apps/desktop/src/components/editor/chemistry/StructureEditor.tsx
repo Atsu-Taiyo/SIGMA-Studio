@@ -11,6 +11,7 @@ import { useT } from "@/lib/i18n/react";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 import { isComposingKeyboardEvent } from "../overlay-canvas/selection-command-model";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { TextField } from "@/components/ui/TextField";
 import { expectedBonds } from "@/features/chemistry/check-molecule";
 import { seed, extend, paint, paste, ringAt, transform, type Pen, type Point } from "./structure-tools";
 import { chemicalTemplates } from "@/features/chemistry/catalog";
@@ -308,7 +309,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
               {t("chemistryEditor.rename")}
             </Button>
             <Inline>
-              <input aria-label={t("chemistryEditor.label")} placeholder={t("chemistryEditor.label")} id={fieldId} ref={setField} className={styles.input} value={input} disabled={!atom}
+              <TextField aria-label={t("chemistryEditor.label")} placeholder={t("chemistryEditor.label")} id={fieldId} ref={setField} className={styles.input} value={input} disabled={!atom}
                 onChange={event => setInput(event.target.value)} autoComplete="off" spellCheck={false} />
               <Button size="sm" disabled={!canSubmit} onClick={() => submit(label)}>
                 {common(rename ? "actions.edit" : "actions.add")}

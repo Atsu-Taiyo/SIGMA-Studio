@@ -18,7 +18,7 @@
   cursor: grabbing;
 }
 .stage:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 .frame {
@@ -43,56 +43,6 @@
   border-radius: var(--radius-round);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 85%), 0 0 0 100vmax rgb(17 17 17 / 52%);
   pointer-events: none;
-}
-
-.slider {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 20px;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  appearance: none;
-}
-.slider:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.slider:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.slider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: var(--radius-inner);
-  background: linear-gradient(to right, var(--text-secondary) var(--slider-fill), var(--surface-strong) var(--slider-fill));
-}
-.slider::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-round);
-  background: var(--background);
-  box-shadow: none;
-  appearance: none;
-}
-.slider::-moz-range-track {
-  height: 4px;
-  border-radius: var(--radius-inner);
-  background: var(--surface-strong);
-}
-.slider::-moz-range-progress {
-  height: 4px;
-  background: var(--text-secondary);
-}
-.slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-round);
-  background: var(--background);
 }
 
 /* 表示する大きさの見本。ダイアログの見本 (64px) とヘッダー (28px) に揃える。 */

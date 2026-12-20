@@ -189,24 +189,6 @@
   font-weight: 650;
 }
 
-.ai-task-dock-webmcp-input {
-  width: 100%;
-  resize: vertical;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-tool);
-  padding: 6px 8px;
-  color: var(--text-primary);
-  background: var(--background);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ai-task-dock-webmcp-input:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 34%, transparent);
-  outline-offset: 1px;
-}
-
 .ai-task-dock-webmcp-note {
   margin: 0;
   color: var(--text-muted);
@@ -775,9 +757,7 @@
 }
 
 .command-palette-entry.selected {
-  /* 実在するトークンを使う (存在しない名前を書くとフォールバック側が常に効いて
-     テーマに追随しない)。 */
-  background: var(--accent-soft);
+  background: var(--surface-muted);
 }
 
 .command-palette-entry-label {

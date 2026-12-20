@@ -19,6 +19,7 @@ import { ModalFrame, ModalHeader, ModalBody } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { Stack, Inline } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
+import { TextField } from "@/components/ui/TextField";
 import { useT } from "@/lib/i18n/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -405,7 +406,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     {invite && (
                       <>
                         <Inline gap="sm">
-                          <input
+                          <TextField
                             className={styles.code}
                             aria-label={t("collaboration.invitation")}
                             readOnly
@@ -525,7 +526,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                 </Button>
                 <label className={styles.field}>
                   {t("collaboration.invitation")}
-                  <input
+                  <TextField
                     value={joinCode}
                     onChange={(event) => setJoinCode(event.target.value.trim())}
                   />

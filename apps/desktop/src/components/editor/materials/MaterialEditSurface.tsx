@@ -74,6 +74,7 @@ import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
 import { applyRememberedBoxFrame } from "@/lib/remembered-box-style";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { TextField } from "@/components/ui/TextField";
 
 const INSERT_INLINE_MATH_EVENT = "sigma-studio:insert-inline-math";
 const FORMAT_TEXT_EVENT = "sigma-studio:format-text";
@@ -616,7 +617,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
       <div className="material-edit-number-grid">
         <label>
           <span>X</span>
-          <input
+          <TextField
             type="number"
             value={formatMaterialNumber(shape.x)}
             disabled={saving}
@@ -625,7 +626,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>Y</span>
-          <input
+          <TextField
             type="number"
             value={formatMaterialNumber(shape.y)}
             disabled={saving}
@@ -634,7 +635,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>{t("asset.width")}</span>
-          <input
+          <TextField
             type="number"
             min={1}
             disabled={saving || !canResize}
@@ -646,7 +647,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>{t("asset.height")}</span>
-          <input
+          <TextField
             type="number"
             min={1}
             disabled={saving || !canResize}
@@ -658,7 +659,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>{t("asset.rotation")}</span>
-          <input
+          <TextField
             type="number"
             step={5}
             disabled={saving || !canRotate}

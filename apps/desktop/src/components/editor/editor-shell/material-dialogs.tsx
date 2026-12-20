@@ -5,6 +5,7 @@ import { MaterialEditSurface } from "@/components/editor/materials/MaterialEditS
 import { Button, IconButton } from "@/components/ui/Button";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextArea, TextField } from "@/components/ui/TextField";
 import { isOfficialMaterial } from "@/lib/official-materials";
 import type { Graph3DPictureRequests } from "@/components/editor/overlay-canvas/graph3d-picture";
 import type { MaterialContent, MaterialItem } from "@/types/material";
@@ -147,7 +148,7 @@ export function MaterialMetadataDraftFields({
       {!hideName && (
         <label>
           <span>{nameLabel}</span>
-          <input
+          <TextField
             type="text"
             value={value.name}
             aria-label={nameLabel}
@@ -159,7 +160,7 @@ export function MaterialMetadataDraftFields({
       )}
       <label>
         <span>{t("asset.useCasesShort")}</span>
-        <textarea
+        <TextArea
           value={value.description}
           aria-label={t("asset.useCases")}
           rows={compact ? 2 : 3}
@@ -169,7 +170,7 @@ export function MaterialMetadataDraftFields({
       </label>
       <label>
         <span>{t("asset.useCasesExampleShort")}</span>
-        <textarea
+        <TextArea
           value={value.useCases}
           aria-label={t("asset.useCasesExample")}
           rows={compact ? 2 : 3}
@@ -180,7 +181,7 @@ export function MaterialMetadataDraftFields({
       </label>
       <label>
         <span>{t("asset.imageTagsShort")}</span>
-        <input
+        <TextField
           type="text"
           value={value.visualConcepts}
           aria-label={t("asset.imageTags")}
@@ -191,7 +192,7 @@ export function MaterialMetadataDraftFields({
       </label>
       <label>
         <span>{t("asset.aliasesShort")}</span>
-        <input
+        <TextField
           type="text"
           value={value.aliases}
           aria-label={t("asset.aliases")}
@@ -203,7 +204,7 @@ export function MaterialMetadataDraftFields({
       {!compact && (
         <label>
           <span>{t("asset.avoidWhenShort")}</span>
-          <textarea
+          <TextArea
             value={value.avoidWhen}
             aria-label={t("asset.avoidWhen")}
             rows={2}

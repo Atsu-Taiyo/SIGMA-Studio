@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextArea } from "@/components/ui/TextField";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
 import {
   classifyPastedDocumentText,
@@ -73,7 +74,7 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
       />
       <ModalBody padding="xl">
         <Stack gap="md">
-          <textarea
+          <TextArea
             ref={textAreaRef}
             className={styles.textArea}
             data-modal-initial-focus
@@ -154,7 +155,7 @@ export function DocumentTextImportDialog({ onImport, onClose }: DocumentTextImpo
       />
       <ModalBody padding="xl">
         <Stack gap="md">
-          <textarea
+          <TextArea
             className={styles.textArea}
             data-modal-initial-focus
             spellCheck={false}

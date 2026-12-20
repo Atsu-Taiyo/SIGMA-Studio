@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextArea } from "@/components/ui/TextField";
 import {
   createAiImageAnnotationId,
   createAiImageAnnotationShape,
@@ -361,9 +362,8 @@ export function AiImageAnnotationDialog({
                 aria-label={t("imageAnnotation.mark", { replace: { index: draftIndex + 1 } })}
               >
                 <span className={styles.cardBadge} aria-hidden="true">{draftIndex + 1}</span>
-                <textarea
+                <TextArea
                   ref={textareaRef}
-                  className={styles.cardInput}
                   rows={3}
                   value={draft.text}
                   maxLength={MAX_AI_IMAGE_ANNOTATION_COMMENT_LENGTH}

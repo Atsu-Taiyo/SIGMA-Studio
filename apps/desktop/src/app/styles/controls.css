@@ -65,6 +65,9 @@
   --shadow-floating: 0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%);
   /* 入力欄など、枠を primary にした要素へ足す薄いフォーカスの輪 (DESIGN.md > Inputs)。 */
   --shadow-focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  /* ボタンや行など、入力欄のほかの焦点の輪。枠の色が変わらない部品では輪だけが手がかりなので、
+     灰色の選択中の面の上でも見えるよう薄めない。 */
+  --outline-focus: 2px solid var(--accent);
   /* 紙面に残って浮かぶカード (AI の実行中カード、ヘッダー・フッターの設定カード)。紙面の操作や
      ツールバーより上、画像の拡大表示 (4000)・ダイアログ (--z-modal) より下。後から開いた用紙設定などを覆わない。 */
   --z-page-floating: 246;
@@ -124,11 +127,14 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-button,
-input,
-textarea,
-select {
+:where(button, input, textarea, select) {
   font: inherit;
+}
+
+/* 画面の CSS が焦点の見た目を書いていない所も、ブラウザ任せの枠 (OS の強調色) にしない。 */
+:where(a, button, input, textarea, summary, [role="button"], [role="tab"], [role="option"]):where(:focus-visible) {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 button {
@@ -699,7 +705,7 @@ button:disabled {
 }
 
 [data-closable-tab] > [role="tab"]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -1159,19 +1165,18 @@ button:disabled {
   gap: var(--space-sm);
 }
 
-.custom-command-panel input,
 .custom-command-panel .ui-select,
 .custom-command-color-button {
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: 34px;
   padding: 0 var(--space-sm);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--background);
   color: var(--text-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .custom-command-color-button {
@@ -1586,7 +1591,7 @@ button:disabled {
 }
 
 .shape-menu button.active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -1637,8 +1642,8 @@ button:disabled {
 }
 
 .shape-gallery-grid button.active {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -1668,8 +1673,8 @@ button:disabled {
 }
 
 .shape-menu button.boxed-text-style-option.selected {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -1761,7 +1766,7 @@ button:disabled {
 }
 
 .shape-menu.line-dash-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -1826,7 +1831,7 @@ button:disabled {
 }
 
 .shape-menu.line-width-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -1929,20 +1934,21 @@ button:disabled {
 }
 
 .endpoint-menu button.endpoint-menu-cell.selected {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 
 .endpoint-menu button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
 .endpoint-menu button.selected {
-  background: var(--surface-soft);
+  background: var(--surface-muted);
 }
 
 .endpoint-menu button.selected .endpoint-menu-check {
-  color: var(--accent);
+  color: var(--text-primary);
 }
 
 .endpoint-menu-check {
@@ -2091,7 +2097,7 @@ button:disabled {
 }
 
 .shape-menu.line-height-menu > button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -2192,21 +2198,7 @@ button:disabled {
 }
 
 .line-height-custom-row input {
-  width: 100%;
-  min-height: 30px;
-  padding: 0 var(--space-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool-sm);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-
-.line-height-custom-row input:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
-  outline: 2px solid color-mix(in srgb, var(--accent) 18%, transparent);
-  outline-offset: 1px;
 }
 
 .line-height-custom-help {
@@ -2236,8 +2228,8 @@ button:disabled {
 }
 
 .shape-menu.text-align-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  background: var(--surface-muted);
+  color: var(--text-primary);
 }
 
 .toolbar-select {
@@ -2459,7 +2451,7 @@ button:disabled {
 }
 
 .toolbar-font-size-step:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -2483,7 +2475,7 @@ button:disabled {
 }
 
 .toolbar-font-size-input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -2550,11 +2542,6 @@ button:disabled {
 .toolbar-icon-color.disabled {
   color: var(--text-disabled);
   cursor: default;
-}
-
-.toolbar-range {
-  width: 76px;
-  accent-color: var(--accent);
 }
 
 .color-palette {
@@ -2655,7 +2642,7 @@ button:disabled {
 }
 
 .color-palette-swatch.selected {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text-primary);
   outline-offset: 1px;
 }
 
@@ -2681,8 +2668,9 @@ button:disabled {
 }
 
 .color-palette-transparent.active {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-primary);
 }
 
 /* Fill opacity: the summary row, and the dialog that creates a colour and its opacity together. */
@@ -2796,7 +2784,7 @@ button:disabled {
 }
 
 .color-picker-area:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2851,7 +2839,7 @@ button:disabled {
 
 .color-picker-sliders input[type="range"]:focus-visible,
 .color-palette-opacity-slider:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2920,20 +2908,7 @@ button:disabled {
 }
 
 .color-picker-field-input {
-  width: 100%;
-  min-width: 0;
-  height: 26px;
   padding: 0 var(--space-xs);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 12px;
-}
-
-.color-picker-field-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
 }
 
 .color-picker-actions {
@@ -3021,27 +2996,11 @@ button:disabled {
 }
 
 .find-input {
-  width: 100%;
-  height: 27px;
-  padding: 4px 54px 4px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-inner);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 13px;
+  padding-right: var(--space-4xl);
 }
 
 .replace-row .find-input {
-  padding-right: 7px;
-}
-
-.find-input::placeholder {
-  color: var(--text-muted);
-}
-
-.find-input:focus-visible {
-  border-color: var(--accent);
-  outline: none;
+  padding-right: var(--space-sm);
 }
 
 .find-count {
@@ -3245,7 +3204,6 @@ button:disabled {
   font-size: 13px;
   line-height: 1.65;
 }
-
 
 .column-rule-fields { display: flex; align-items: end; gap: var(--space-lg); flex-wrap: wrap; }
 .column-rule-field { display: grid; gap: var(--space-xs); }

@@ -78,7 +78,7 @@
   cursor: pointer;
 }
 .accountButton:focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 /* The ring is the button's own padding, pulled back by the same margin so a Pro
@@ -176,16 +176,6 @@
   gap: var(--space-sm);
   font-size: 13px;
 }
-.field input,
-.code {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  padding: var(--space-sm) var(--space-md);
-}
 .caption {
   margin: 0;
   font-size: 12px;
@@ -197,10 +187,6 @@
   min-width: 0;
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-.code {
-  font-family: monospace;
-  font-size: 11px;
 }
 .error {
   margin: 0;
@@ -290,7 +276,7 @@
 }
 /* The invite role reads as a form field next to its action button. */
 .roleField {
-  height: 36px;
+  height: 34px;
   padding: 0 var(--space-sm) 0 var(--space-md);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -303,8 +289,8 @@
 }
 .roleField:focus-visible,
 .roleSelect:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 /* A member's role is quiet text until hovered: the menu is there when needed. */
 .roleSelect {
@@ -334,11 +320,6 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: var(--space-xs);
   align-items: center;
-}
-.code {
-  height: 36px;
-  font-size: 12px;
-  letter-spacing: 0.02em;
 }
 .memberList {
   display: flex;
@@ -480,7 +461,7 @@
   background: color-mix(in srgb, var(--text-primary) 82%, var(--background));
 }
 .shareButton:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text-primary) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 .syncRow {
@@ -497,7 +478,7 @@
   cursor: pointer;
 }
 .statusButton:focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 /* Someone else restored the material and editing stopped: the status says so in words (a warning, like
@@ -533,7 +514,7 @@
   background: var(--surface-muted);
 }
 .statusAlert:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 .syncDetail {
@@ -591,4 +572,33 @@
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* 招待リンクとコード。1文字ずつ見比べる値なので等幅にする。 */
+.code {
+  font-family: monospace;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+/* 共有した教材への直リンク。隣のコピーのボタンと1行に並べ、長い名前は「…」で切る。 */
+.itemLink {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 同意のチェック。文が折り返しても、四角は1行目の横に置く。 */
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.consent input {
+  margin-top: 2px;
 }

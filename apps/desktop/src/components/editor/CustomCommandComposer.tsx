@@ -7,6 +7,7 @@ import { ColorPalette } from "@/components/editor/ColorPalette";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Select, type SelectItem } from "@/components/ui/Select";
+import { TextField } from "@/components/ui/TextField";
 import { normalizeLineHeight } from "@/features/document";
 import {
   CUSTOM_BLOCK_STYLE_VALUES,
@@ -121,7 +122,7 @@ export function CustomCommandComposer({
         <strong>{t("commands.customPanelTitle")}</strong>
         <span>{t("commands.customPanelHint")}</span>
       </div>
-      <input
+      <TextField
         className="custom-command-name"
         value={label}
         aria-label={t("commands.customName")}
@@ -317,7 +318,7 @@ function CustomCommandValueField({
 
   if (actionKind === "fontSize") {
     return (
-      <input
+      <TextField
         type="number"
         min={8}
         max={96}
@@ -331,7 +332,7 @@ function CustomCommandValueField({
 
   if (actionKind === "lineHeight") {
     return (
-      <input
+      <TextField
         type="number"
         min={0.8}
         max={3}

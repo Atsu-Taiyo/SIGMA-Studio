@@ -1,0 +1,67 @@
+/* 2〜4択の切り替え。灰色の溝の上で、選んでいる1つだけが白い面になって浮く (DESIGN.md > Selection)。 */
+.track {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.track[data-fill] {
+  display: flex;
+}
+
+.track > button {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 var(--space-md);
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.track[data-fill] > button {
+  flex: 1 1 0;
+  padding: 0 var(--space-sm);
+}
+
+.track > button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track > button:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.track > button:is([aria-pressed="true"], [aria-checked="true"]) {
+  border-color: var(--border-subtle);
+  background: var(--background);
+  color: var(--text-primary);
+}
+
+.track > button:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 0;
+}
+
+.track > button:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}

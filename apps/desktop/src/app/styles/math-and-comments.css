@@ -60,10 +60,6 @@
   border-bottom: 0;
 }
 
-.inline-math-toolbar-popover .inline-math-input-mode-row {
-  margin-top: 0;
-}
-
 /* ============================================================
    UI motion & loading
    Quiet, short transitions so panels, menus, and dialogs stop
@@ -609,7 +605,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-
 .comment-text-highlight {
   border-radius: var(--radius-inner);
   background: transparent;
@@ -823,40 +818,7 @@
 /* 未解決 / すべて の切り替え。チェックボックスより現在の絞り込みが読み取りやすく、
    件数もその場に出せる (Figma のコメントサイドバーと同じ形)。 */
 .comment-filter-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--background);
   box-shadow: var(--shadow-floating);
-}
-
-.comment-filter-switch button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 11px;
-  border: 0;
-  border-radius: var(--radius-round);
-  color: var(--text-secondary);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.comment-filter-switch button:hover,
-.comment-filter-switch button:focus-visible {
-  color: var(--text-primary);
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.comment-filter-switch button.is-active {
-  color: var(--background);
-  background: var(--text-primary);
 }
 
 .comment-filter-switch button em {
@@ -1422,7 +1384,6 @@
   background: var(--surface-muted);
   outline: none;
 }
-
 
 .comment-reaction-bar {
   position: relative;
@@ -2101,11 +2062,6 @@
 .comment-dock .comment-filter-switch {
   width: 100%;
   box-shadow: none;
-}
-
-.comment-dock .comment-filter-switch button {
-  flex: 1 1 0;
-  justify-content: center;
 }
 
 @keyframes comment-dock-expand {

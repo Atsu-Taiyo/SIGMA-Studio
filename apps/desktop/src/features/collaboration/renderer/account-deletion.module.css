@@ -72,14 +72,13 @@
 
 .check {
   display: inline-flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: var(--space-xs);
   font-weight: 650;
 }
 
 .check input {
-  margin: var(--space-xs);
-  accent-color: var(--danger);
+  margin: 2px var(--space-xs) 0;
 }
 
 .changed {

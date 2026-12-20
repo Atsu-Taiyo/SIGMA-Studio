@@ -9,38 +9,6 @@
   flex-direction: column;
 }
 
-.material-library-item input,
-.material-metadata-fields input,
-.material-metadata-fields textarea {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
-}
-
-.material-library-item input,
-.material-metadata-fields input {
-  height: 34px;
-  padding: 0 10px;
-}
-
-.material-metadata-fields textarea {
-  min-height: 64px;
-  resize: vertical;
-  padding: 8px 10px;
-  line-height: 1.5;
-}
-
-.material-library-item input:focus-visible,
-.material-metadata-fields input:focus-visible,
-.material-metadata-fields textarea:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: var(--shadow-focus-ring);
-}
-
 .material-library-toolbar {
   display: flex;
   flex: 0 0 auto;
@@ -124,7 +92,7 @@
 }
 
 .material-library-item-insert:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -476,8 +444,7 @@
 
 .material-edit-shape-row:hover,
 .material-edit-shape-row.selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -520,28 +487,6 @@
   font-weight: 650;
 }
 
-.material-edit-number-grid input {
-  min-width: 0;
-  height: 32px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
-  padding: 0 8px;
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
-}
-
-.material-edit-number-grid input:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: var(--shadow-focus-ring);
-}
-
-.material-edit-number-grid input:disabled {
-  color: var(--text-muted);
-  background: var(--surface-muted);
-}
-
 .material-edit-delete-shape {
   justify-self: start;
 }
@@ -573,23 +518,6 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.material-add-name-field input {
-  min-width: 0;
-  height: 36px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
-  padding: 0 10px;
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
-}
-
-.material-add-name-field input:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: var(--shadow-focus-ring);
 }
 
 .material-metadata-fields {
@@ -873,8 +801,8 @@
 }
 
 .template-gallery-tab:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .template-gallery-search {
@@ -954,7 +882,7 @@
 }
 
 .template-gallery-card-apply:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -1024,20 +952,6 @@
 
 .template-gallery-card-rename input {
   flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--space-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-}
-
-.template-gallery-card-rename input:focus-visible {
-  border-color: var(--border-strong);
-  outline: none;
 }
 
 .template-gallery-card-actions {

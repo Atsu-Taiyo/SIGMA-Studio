@@ -361,7 +361,7 @@ test("a newly inserted box focuses its title and can hide it without losing text
   const box = title.locator('xpath=ancestor::section[@data-sigma-doc-type="boxBlock"]');
   await box.getByRole("button", { name: "box操作", exact: true }).click();
   await page.getByRole("button", { name: "boxの設定…", exact: true }).click();
-  const show = page.getByRole("checkbox", { name: "タイトルを表示" });
+  const show = page.getByRole("switch", { name: "タイトルを表示" });
   await show.uncheck();
   await page.getByRole("button", { name: "閉じる", exact: true }).last().click();
   await expect(title).toBeHidden();
@@ -389,7 +389,7 @@ test("a pasted shared link reaches the existing sharing confirmation", async () 
   await url.click({ modifiers: ["ControlOrMeta"] });
   await expect(page.getByRole("textbox", { name: "招待リンク・コード", exact: true })).toHaveValue(link);
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  await expect(dialog.getByRole("switch", { name: "タイトルを表示" })).not.toBeChecked();
   await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 });

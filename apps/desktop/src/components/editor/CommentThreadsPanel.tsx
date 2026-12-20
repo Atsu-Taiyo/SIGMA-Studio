@@ -6,6 +6,7 @@ import { Check, MessageSquarePlus, MoreHorizontal, Pencil, Reply, RotateCcw, Smi
 import { SearchField } from "@/components/ui/SearchField";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Segmented } from "@/components/ui/Segmented";
 
 import { CommentAuthorAvatar } from "@/components/editor/CommentAuthorAvatar";
 import { CommentComposer } from "@/components/editor/CommentComposer";
@@ -517,10 +518,9 @@ export function CommentThreadsPanel({
 
       {resolvedCount > 0 && (
         <div className="comment-thread-panel-footer">
-          <div className="comment-filter-switch" role="group" aria-label={t("comment.filterAria")}>
+          <Segmented fill className="comment-filter-switch" role="group" aria-label={t("comment.filterAria")}>
             <button
               type="button"
-              className={showResolved ? "" : "is-active"}
               aria-pressed={!showResolved}
               onClick={() => onShowResolvedChange(false)}
             >
@@ -529,14 +529,13 @@ export function CommentThreadsPanel({
             </button>
             <button
               type="button"
-              className={showResolved ? "is-active" : ""}
               aria-pressed={showResolved}
               onClick={() => onShowResolvedChange(true)}
             >
               <span>{t("comment.filterAll")}</span>
               <em>{allThreads.length}</em>
             </button>
-          </div>
+          </Segmented>
         </div>
       )}
     </aside>

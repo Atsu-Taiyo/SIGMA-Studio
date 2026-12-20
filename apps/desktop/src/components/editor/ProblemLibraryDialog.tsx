@@ -10,6 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Switch } from "@/components/ui/settings";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { Segmented } from "@/components/ui/Segmented";
 import { MathEnvironmentProvider } from "@/features/rendering/adapters/react";
 import type { SigmaDocument } from "@/features/document";
 import { PrintBlock } from "@/components/print/print-static-blocks";
@@ -469,13 +470,13 @@ function SourceSwitch({ value, libraryLabel, disabled, onChange }: { value: Sour
     onChange(options[next].value);
     refs.current[next]?.focus();
   };
-  return <div className={styles.sourceSwitch} role="radiogroup" aria-label={t("problemLibrary.source")}>
+  return <Segmented className={styles.sourceSwitch} role="radiogroup" aria-label={t("problemLibrary.source")}>
     {options.map((option, index) => <button key={option.value} ref={element => { refs.current[index] = element; }} type="button" role="radio"
       aria-checked={value === option.value} tabIndex={value === option.value ? 0 : -1} disabled={disabled}
       title={option.label} onClick={() => onChange(option.value)} onKeyDown={event => move(event, index)}>
       <span>{option.label}</span>
     </button>)}
-  </div>;
+  </Segmented>;
 }
 
 function SourceBadge({ name, kind }: { name: string; kind: "jukenmath" | "library" }) {

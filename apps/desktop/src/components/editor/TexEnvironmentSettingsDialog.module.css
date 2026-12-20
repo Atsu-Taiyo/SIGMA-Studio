@@ -39,25 +39,14 @@
 
 .codeEditor,
 .previewInput {
-  width: 100%;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-  color: var(--text-primary);
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 13px;
 }
 
 .codeEditor {
   min-height: 220px;
-  resize: vertical;
   padding: var(--space-lg);
   line-height: 1.6;
   tab-size: 2;
-}
-
-.previewInput {
-  padding: var(--space-sm) var(--space-md);
 }
 
 .exampleList {
@@ -83,25 +72,14 @@
 }
 
 .exampleButton:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
 .exampleButton[data-selected="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
   color: var(--text-primary);
-}
-
-.codeEditor:focus,
-.previewInput:focus {
-  border-color: var(--accent);
-  outline: 2px solid color-mix(in srgb, var(--accent) 24%, transparent);
-  outline-offset: 1px;
-}
-
-.codeEditor[aria-invalid="true"] {
-  border-color: var(--danger);
 }
 
 .issueList {

@@ -115,7 +115,7 @@
 }
 
 .workspace-new-button:focus-visible:not(:disabled) {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -181,8 +181,8 @@
 }
 
 .workspace-nav-item.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--surface-muted);
+  color: var(--text-primary);
   font-weight: 650;
 }
 
@@ -465,16 +465,16 @@ button.workspace-breadcrumb-item:focus-visible {
    so it still wins the background when a row happens to be both selected
    and a valid drop target mid multi-selection drag. */
 .workspace-list-row[aria-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 8%, var(--background));
+  background: var(--surface-muted);
 }
 
 /* 左端の線は、先頭のセルの左端に 2px の帯を描く (行の面の色は透ける)。 */
 .workspace-list-row[aria-selected="true"] > td:first-child {
-  background-image: linear-gradient(to right, var(--accent) 2px, transparent 2px);
+  background-image: linear-gradient(to right, var(--text-primary) 2px, transparent 2px);
 }
 
 .workspace-list-row[aria-selected="true"]:hover {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-muted));
+  background: var(--surface-strong);
 }
 
 /* 高さを固定しないと、操作ボタンを持つ教材行だけがフォルダ行より高くなる
@@ -542,19 +542,17 @@ button.workspace-breadcrumb-item:focus-visible {
   min-width: 0;
 }
 
-.folder-edit-row input,
 .folder-edit-row .ui-select {
   min-width: 0;
-  height: 36px;
+  height: 34px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
+  border-radius: var(--radius-control);
   background: var(--background);
   color: var(--text-primary);
 }
 
 .folder-edit-row input {
   flex: 1 1 auto;
-  padding: 0 var(--space-sm);
 }
 
 .folder-edit-row .ui-select {
@@ -637,25 +635,6 @@ button.workspace-breadcrumb-item:focus-visible {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.workspace-create-form input {
-  width: 100%;
-  height: 40px;
-  min-width: 0;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 14px;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.workspace-create-form input:focus {
-  border-color: var(--text-primary);
-  box-shadow: var(--shadow-focus-ring);
-  outline: none;
 }
 
 .workspace-delete-warning {
@@ -981,7 +960,7 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .save-state-retry:focus-visible {
-  outline: 2px solid currentColor;
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -1452,7 +1431,7 @@ nav.app-menu-list[inert] *,
 }
 
 .version-history-row:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -1681,7 +1660,7 @@ nav.app-menu-list[inert] *,
 }
 
 .problem-display-chip-action:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2366,8 +2345,7 @@ nav.app-menu-list[inert] *,
 }
 
 .print-preview-page-nav-item.selected .print-preview-page-nav-paper-selection {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-focus-ring);
+  border-color: var(--text-primary);
 }
 
 .print-preview-page-nav-label {
@@ -2393,7 +2371,8 @@ nav.app-menu-list[inert] *,
 }
 
 .print-preview-page-nav-item.selected .print-preview-page-nav-label {
-  color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 650;
 }
 
 .print-preview-page-nav-viewport {
@@ -2610,43 +2589,6 @@ nav.app-menu-list[inert] *,
   gap: var(--space-md);
 }
 
-.workspace-segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: var(--radius-round);
-  background: var(--surface-muted);
-}
-
-.workspace-segmented button {
-  height: 28px;
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.workspace-segmented button[aria-pressed="true"] {
-  background: var(--background);
-  color: var(--text-primary);
-}
-
-.workspace-segmented button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  outline-offset: 1px;
-}
-
-.workspace-panel-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-
 .workspace-panel-status {
   display: flex;
   align-items: center;
@@ -2687,7 +2629,7 @@ nav.app-menu-list[inert] *,
 }
 
 .workspace-comment-item:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2832,7 +2774,7 @@ nav.app-menu-list[inert] *,
 }
 
 .workspace-bookmark-open:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 

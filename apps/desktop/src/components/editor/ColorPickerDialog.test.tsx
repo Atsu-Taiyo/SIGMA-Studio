@@ -35,16 +35,15 @@ describe("ColorPickerDialog", () => {
 
     expect(html).toContain('aria-label="不透明度"');
     expect(html).toContain('value="#3366cc59"');
-    expect(html).toContain('aria-label="不透明度 (%)" min="0" max="100" step="1" value="35"');
+    expect(html).toMatch(/aria-label="不透明度 \(%\)" min="0" max="100" step="1"[^>]* value="35"/);
   });
 
   it("reads a fully transparent fill as 0%, not as unset", () => {
     const html = render({ opacity: 0 });
 
-    expect(html).toContain('aria-label="不透明度 (%)" min="0" max="100" step="1" value="0"');
+    expect(html).toMatch(/aria-label="不透明度 \(%\)" min="0" max="100" step="1"[^>]* value="0"/);
     expect(html).toContain('value="#3366cc00"');
-    expect(html).not.toContain('aria-label="不透明度 (%)" min="0" max="100" step="1" value="100"');
-    expect(html).not.toContain('aria-label="不透明度" min="0" max="100" step="1" value="100"');
+    expect(html).not.toMatch(/aria-label="不透明度( \(%\))?"[^>]* value="100"/);
   });
 
   it("is a dialog that does not claim to be modal", () => {

@@ -41,11 +41,6 @@
   font-weight: 650;
 }
 
-.graph-item-opacity-field input {
-  width: 100%;
-  accent-color: var(--accent);
-}
-
 .graph-item-opacity-field output {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -65,10 +60,6 @@
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 650;
-}
-
-.graph-item-number-field input {
-  width: 100%;
 }
 
 .graph-item-checkboxes .checkbox-field {
@@ -91,11 +82,8 @@
 }
 
 .graph-fill-pattern-button:hover,
-.graph-fill-pattern-button:focus-visible,
 .graph-fill-pattern-button.active {
-  border-color: var(--accent) !important;
-  outline: none;
-  box-shadow: var(--shadow-focus-ring);
+  border-color: var(--border-strong);
 }
 
 .graph-fill-pattern-menu {
@@ -108,7 +96,7 @@
 }
 
 .shape-menu.graph-fill-pattern-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--surface-muted);
 }
 
 .graph-style-field {
@@ -130,7 +118,7 @@
 .graph-number-input {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) auto;
-  min-height: 32px;
+  min-height: 30px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -171,7 +159,7 @@
   align-items: center;
   width: 100%;
   min-width: 0;
-  min-height: 32px;
+  min-height: 30px;
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -236,7 +224,6 @@
   opacity: 0.5;
   pointer-events: none;
 }
-
 
 .graph-function-row {
   min-width: 0;
@@ -337,12 +324,9 @@
 }
 
 .graph-mode-button:hover,
-.graph-mode-button:focus-visible,
 .graph-mode-button.active {
-  border-color: var(--accent);
-  background: var(--background);
-  box-shadow: var(--shadow-focus-ring);
-  outline: none;
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 
 .graph-mode-preview {
@@ -385,11 +369,9 @@
 }
 
 .graph-color-button:hover,
-.graph-color-button:focus-visible,
 .graph-color-button.active {
-  border-color: var(--accent);
-  background: var(--surface-soft);
-  outline: none;
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 
 .graph-color-button:focus-visible {
@@ -419,32 +401,6 @@
   color: var(--text-secondary);
 }
 
-/* 枠と focus の出し方は隣に並ぶ `.graph-number-input` と同じ作法にする
-   (border は `--border`、focus は border-color を `--accent` へ動かして 18% のリングを足す)。 */
-.chart-settings-text-input {
-  width: 100%;
-  min-width: 0;
-  min-height: 32px;
-  padding: var(--space-xs) var(--space-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.chart-settings-text-input::placeholder {
-  color: var(--text-muted);
-}
-
-.chart-settings-text-input:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: var(--shadow-focus-ring);
-}
-
 /* このパネルの縦リズムは Stack の gap が持つ。`.field-label` と `.checkbox-field` が自前で持つ
    margin と二重に効かせない (DESIGN.md > Layout: 子要素の margin で間隔を作らず親の gap で管理する)。 */
 .chart-settings-panel .field-label,
@@ -463,38 +419,6 @@
   height: 14px;
   border: 1px solid rgb(0 0 0 / 20%);
   border-radius: var(--radius-inner);
-}
-
-.graph-segmented {
-  padding: var(--space-xs);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-muted);
-}
-
-.graph-segmented button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-height: 26px;
-  padding: 0 var(--space-sm);
-  border: none;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.graph-segmented button.selected {
-  background: var(--background);
-  color: var(--text-primary);
-  box-shadow: none;
-}
-
-.graph-segmented button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  outline-offset: 1px;
 }
 
 .graph-fill-swatch {
@@ -829,8 +753,11 @@
 .sigma-doc-block-action-button:focus-visible {
   background: var(--background);
   color: var(--text-primary);
-  outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  outline-offset: 1px;
+}
+
+.sigma-doc-block-action-button:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .print-code[data-code-theme="dark"] > .sigma-doc-code-action-button {
@@ -908,43 +835,9 @@
 }
 
 .code-block-settings-field > .ui-select:focus-visible {
-  border-color: var(--border-strong);
-  outline: 2px solid color-mix(in srgb, var(--accent) 18%, transparent);
-  outline-offset: 1px;
-}
-
-.code-block-theme-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm);
-}
-
-.code-block-theme-options button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  gap: var(--space-sm);
-  padding-inline: var(--space-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.code-block-theme-options button:hover,
-.code-block-theme-options button:focus-visible,
-.code-block-theme-options button.selected {
-  border-color: var(--border);
-  background: var(--surface-muted);
-  color: var(--text-primary);
-}
-
-.code-block-theme-options button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  outline-offset: 1px;
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .text-format-context-menu {
@@ -1022,9 +915,9 @@
 }
 
 .text-format-context-field > .ui-select:focus-visible {
-  border-color: var(--border-strong);
-  outline: 2px solid color-mix(in srgb, var(--accent) 16%, transparent);
-  outline-offset: 1px;
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .text-format-context-action {
@@ -1049,8 +942,8 @@
 }
 
 .text-format-context-action:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  outline-offset: -1px;
+  outline: var(--outline-focus);
+  outline-offset: -2px;
 }
 
 .text-format-context-action.danger {
@@ -1862,7 +1755,7 @@ body.page-block-dragging .layout-section-column-resize-knob {
 }
 
 .problem-area-resize-handle:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2081,20 +1974,6 @@ button.ai-source-ref-chip--document:focus-visible {
 .ai-inline-preview-reason-textarea {
   resize: none;
   height: 64px;
-  padding: var(--space-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ai-inline-preview-reason-textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--shadow-focus-ring);
 }
 
 .ai-inline-preview-reason-actions {
@@ -2613,27 +2492,6 @@ button.ai-source-ref-chip--document:focus-visible {
   pointer-events: auto;
 }
 
-.inline-math-input-mode-row button {
-  min-height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-left: 1px solid var(--border-subtle);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.inline-math-input-mode-row button:first-child {
-  border-left: 0;
-}
-
-.inline-math-input-mode-row button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, var(--background));
-  color: var(--accent);
-}
-
 .inline-math-field {
   --caret-color: currentColor;
   /* 開き括弧を打つと MathLive (smartFence) が閉じ括弧も入れる。既定ではその閉じ括弧を
@@ -2744,17 +2602,14 @@ button.ai-source-ref-chip--document:focus-visible {
   text-align: left;
 }
 
-.problem-frame-style-button:hover,
-.problem-frame-style-button:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
-  background: var(--accent-soft);
-  outline: none;
+.problem-frame-style-button:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-soft);
 }
 
 .problem-frame-style-button.selected {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 74%, var(--background));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 
 .problem-frame-style-label {
@@ -2886,7 +2741,7 @@ button.ai-source-ref-chip--document:focus-visible {
 
 .problem-tag-input-shell {
   display: flex;
-  min-height: 32px;
+  min-height: 30px;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
@@ -2964,14 +2819,7 @@ button.ai-source-ref-chip--document:focus-visible {
 }
 
 .mono-input {
-  width: 100%;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
-  background: var(--background);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: 13px;
-  resize: vertical;
 }
 
 .nested-group {

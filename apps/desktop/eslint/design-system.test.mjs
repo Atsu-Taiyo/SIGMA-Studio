@@ -568,6 +568,30 @@ describe("design-system/use-search-field", () => {
   });
 });
 
+describe("design-system/use-form-control", () => {
+  jsxTester.run("jsx", rules["use-form-control"], {
+    valid: ["<Checkbox checked={on} />", "<Slider min={0} max={1} value={v} />", "<input type='text' />", "<input type={kind} />"],
+    invalid: ["checkbox", "radio", "range"].map((type) => ({ code: `<input type="${type}" />`, errors: [component] })),
+  });
+});
+
+describe("design-system/focus-ring", () => {
+  cssTester.run("css", rules["focus-ring"], {
+    valid: [
+      ".a:focus-visible { outline: var(--outline-focus); outline-offset: 2px; }",
+      ".a:focus { outline: none; box-shadow: var(--shadow-focus-ring); }",
+      ".a:focus-within { outline: 0; }",
+      // 焦点の印でない outline (紙面の選択枠など) は見ない。
+      ".a.selected { outline: 1px solid var(--accent); }",
+    ],
+    invalid: [
+      { code: ".a:focus-visible { outline: 2px solid var(--accent); }", errors: [{ messageId: "outline" }] },
+      { code: ".a:hover, .b:focus { outline: 1px solid var(--border-strong); }", errors: [{ messageId: "outline" }] },
+      { code: ".a:focus-visible { outline: auto; }", errors: [{ messageId: "outline" }] },
+    ],
+  });
+});
+
 describe("design-system/document-value", () => {
   const recorded = (values) => [{ recorded: values }];
   cssTester.run("css", rules["document-value"], {

@@ -64,16 +64,9 @@
 
 .code,
 .prompt {
-  width: 100%;
   min-height: 120px;
-  padding: var(--space-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
   font-size: 12px;
   line-height: 1.5;
-  resize: vertical;
 }
 
 .code {
@@ -118,52 +111,6 @@
   text-align: right;
 }
 
-.slider {
-  width: 100%;
-  height: 20px;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  appearance: none;
-}
-
-.slider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: var(--radius-inner);
-  background: linear-gradient(to right, var(--text-secondary) var(--slider-fill), var(--surface-strong) var(--slider-fill));
-}
-
-.slider::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-round);
-  background: var(--background);
-  box-shadow: none;
-  appearance: none;
-}
-
-.slider::-moz-range-track {
-  height: 4px;
-  border-radius: var(--radius-inner);
-  background: var(--surface-strong);
-}
-
-.slider::-moz-range-progress {
-  height: 4px;
-  background: var(--text-secondary);
-}
-
-.slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-round);
-  background: var(--background);
-}
-
 .shelf {
   display: grid;
   gap: var(--space-sm);
@@ -177,17 +124,6 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.nameField input {
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 13px;
 }
 
 .note {

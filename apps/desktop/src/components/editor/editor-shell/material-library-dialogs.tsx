@@ -6,6 +6,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
+import { TextField } from "@/components/ui/TextField";
 
 import { MaterialContentPreview, MaterialPreview } from "@/components/editor/MaterialPreview";
 import { useT } from "@/lib/i18n/react";
@@ -218,7 +219,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
               <MaterialContentPreview content={materialAddContent} title={materialAddName || tE("material.title")} />
               <label className="material-add-name-field">
                 <span>{tE("material.name")}</span>
-                <input
+                <TextField
                   type="text"
                   value={materialAddName}
                   aria-label={tE("material.name")}

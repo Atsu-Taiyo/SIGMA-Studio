@@ -74,7 +74,7 @@
 }
 
 .tagFilter .tagTrigger:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -125,58 +125,11 @@
 
 /* 取得元の切り替え。選択中は濃い枠ではなく薄いグレーの面で示す (タブと同じ扱い)。 */
 .sourceSwitch {
-  display: inline-flex;
   flex: 0 1 auto;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-  max-width: 100%;
-  /* 2px は外枠と選択面の間の光学補正。 */
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-}
-
-.sourceSwitch button {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 400;
-  cursor: pointer;
 }
 
 .sourceSwitch button span {
   max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sourceSwitch button:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-
-.sourceSwitch button[aria-checked="true"] {
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  font-weight: 650;
-}
-
-.sourceSwitch button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  outline-offset: 2px;
-}
-
-.sourceSwitch button:disabled {
-  color: var(--text-disabled);
-  cursor: default;
 }
 
 /* 「解答を含める」。スイッチと短いラベルを道具列の右端へ置く。 */
@@ -305,8 +258,8 @@
 .facetOption:focus-visible,
 .facetSectionToggle:focus-visible,
 .chipRemove:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .facetLabel {
@@ -633,7 +586,7 @@
 
 .sourceLink:focus-visible {
   border-radius: var(--radius-control);
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 

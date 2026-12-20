@@ -9,6 +9,7 @@ import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Stack } from "@/components/ui/layout";
 import { SettingsRow, SettingsSection, SettingsStatus, Switch } from "@/components/ui/settings";
+import { TextArea } from "@/components/ui/TextField";
 import {
   AUTHORING_STYLE_LEARNED_LIMIT, AUTHORING_STYLE_NOTE_LIMIT, AUTHORING_STYLE_SECTIONS,
   type AuthoringStyleAPI, type AuthoringStyleItemView, type AuthoringStyleOutcomes, type AuthoringStyleProfile,
@@ -348,7 +349,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
       {editing ? (
         <Stack gap="sm">
           {/* The memo is edited as the Markdown file it is kept in; saving goes through the same adoption as an external edit. */}
-          <textarea id="authoring-style-learned" aria-label={t("authoringStyle.learned")} className={`ai-settings-textarea ${styles.textarea}`} rows={14}
+          <TextArea id="authoring-style-learned" aria-label={t("authoringStyle.learned")} className={`ai-settings-textarea ${styles.textarea}`} rows={14}
             value={learned} maxLength={AUTHORING_STYLE_LEARNED_LIMIT} disabled={busy} placeholder={t("authoringStyle.empty")} autoFocus onChange={event => setLearned(event.target.value)} />
           <div className={styles.editorFooter}>
             <p className={styles.hint}>{t("authoringStyle.learnedHint")}</p>
@@ -396,7 +397,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
   const note = profile && (
     <Block title={t("authoringStyle.manual")} titleFor="authoring-style-note" meta={<Usage characters={content.length} limit={AUTHORING_STYLE_NOTE_LIMIT} t={t} />}
       actions={fileMenu(t("authoringStyle.manual"), profile.userPath, [{ key: "reload", label: t("authoringStyle.reload"), icon: <RotateCcw size={14} />, onSelect: () => void run(() => api.read(workspaceId), "all") }])}>
-      <textarea id="authoring-style-note" className={`ai-settings-textarea ${styles.noteTextarea}`} rows={5} value={content} maxLength={AUTHORING_STYLE_NOTE_LIMIT} disabled={busy} onChange={event => setContent(event.target.value)} />
+      <TextArea id="authoring-style-note" className={`ai-settings-textarea ${styles.noteTextarea}`} rows={5} value={content} maxLength={AUTHORING_STYLE_NOTE_LIMIT} disabled={busy} onChange={event => setContent(event.target.value)} />
       <Inline gap="sm" justify="end">
         <Button tone="primary" size="sm" disabled={busy || !dirty} onClick={() => void run(() => api.save({ workspaceId, content, expectedRevision: draftRevision }), "note")}>{t("authoringStyle.save")}</Button>
       </Inline>

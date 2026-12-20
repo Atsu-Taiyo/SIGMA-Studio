@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
+import { Checkbox } from "@/components/ui/Checkable";
 import { useT } from "@/lib/i18n/react";
 import {
   ACCOUNT_DELETION_SUPPORT_CONTACT,
@@ -126,7 +127,7 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
                 </li>)}
               </ul>
               <label className={styles.check}>
-                <input type="checkbox" name="deleteSharedMaterials" checked={sharedAgreed} disabled={busy}
+                <Checkbox name="deleteSharedMaterials" checked={sharedAgreed} disabled={busy}
                   onChange={event => setSharedAgreed(event.currentTarget.checked)} />
                 {t("collaboration.accountDeletion.shared.confirm")}
               </label>
@@ -138,14 +139,14 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
                 ? t("collaboration.accountDeletion.subscription.descriptionUntil", { date: subscriptionUntil })
                 : t("collaboration.accountDeletion.subscription.description")}</p>
               <label className={styles.check}>
-                <input type="checkbox" name="cancelSubscription" checked={subscriptionAgreed} disabled={busy}
+                <Checkbox name="cancelSubscription" checked={subscriptionAgreed} disabled={busy}
                   onChange={event => setSubscriptionAgreed(event.currentTarget.checked)} />
                 {t("collaboration.accountDeletion.subscription.confirm")}
               </label>
             </section>}
 
             <label className={styles.check}>
-              <input type="checkbox" name="understood" checked={understood} disabled={busy}
+              <Checkbox name="understood" checked={understood} disabled={busy}
                 onChange={event => setUnderstood(event.currentTarget.checked)} />
               {t("collaboration.accountDeletion.understood")}
             </label>

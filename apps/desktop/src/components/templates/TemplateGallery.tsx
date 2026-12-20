@@ -16,6 +16,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
+import { TextField } from "@/components/ui/TextField";
 
 import { PagedThumbnailRenderer } from "@/components/print/paged-render/PagedThumbnailRenderer";
 import { getAppRuntime } from "@/lib/runtime";
@@ -386,7 +387,7 @@ export function TemplateGallery({
                   {editingId === template.id && (
                     <div className="template-gallery-card-rename">
                       {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。変換を確定する Enter では保存しない。 */}
-                      <input
+                      <TextField size="sm"
                         type="text"
                         value={editingName}
                         aria-label={t("template.editName")}

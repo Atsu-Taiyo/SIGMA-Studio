@@ -601,7 +601,7 @@ describe("AiTaskDockPanel (Web版のWebMCP区画)", () => {
 
     expect(html).toContain("ai-task-dock-webmcp");
     expect(html).toContain("エージェントへの指示");
-    expect(html).toContain("ai-task-dock-webmcp-input");
+    expect(html).toMatch(/<textarea[^>]*placeholder=/);
   });
 
   it("shows nothing web-specific on desktop", () => {

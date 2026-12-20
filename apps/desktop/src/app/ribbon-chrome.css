@@ -292,7 +292,7 @@ body:has(.app-shell[data-ui-layout="word"]) .overlay-drawing-hint {
 /* 選択中タブは面もホバーも同じ表現なので、フォーカスだけは細い輪郭で別に示す。
    これが無いと、矢印キーで選択中のタブへ移ったときに何も変化が見えない。 */
 .app-shell[data-ui-layout="word"] .ribbon-tab:focus-visible {
-  outline: 1px solid var(--border-strong);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 

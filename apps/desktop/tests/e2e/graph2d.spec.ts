@@ -102,7 +102,7 @@ test("shares compact parameter cards, animates 2D curves, and reloads the saved 
   expect((await addTile.boundingBox())!.height).toBeLessThanOrEqual(48);
   await panel.getByRole("button", { name: "s の詳細設定" }).click();
   const details = page.getByRole("dialog", { name: "s の詳細設定" });
-  await details.getByRole("checkbox", { name: "ページ上でも動かす" }).check();
+  await details.getByRole("switch", { name: "ページ上でも動かす" }).check();
   await page.mouse.move(0, 0);
   await page.keyboard.press("Escape");
   await closeGraphSettingsPanel(page);
@@ -546,7 +546,7 @@ test("edits a curve from its card rows, deletes it from the hover menu, and show
   await expect(page.locator('[data-testid="graph2d-curve"]').first()).toHaveAttribute("stroke-width", "3.4");
 
   // 式ラベルはグラフが所有する兄弟 text 図形。曲線と一緒に消えないと所有者不明の図形が残る。
-  await curveCard.getByRole("checkbox", { name: "グラフ上に式を表示" }).check();
+  await curveCard.getByRole("switch", { name: "グラフ上に式を表示" }).check();
   await expect(page.locator(".overlay-text-shape")).toHaveCount(1);
 
   await openGraphItemActions(page, "overlay-graph-curve-actions", "関数 1 の操作");

@@ -1002,6 +1002,31 @@ const floatingRadius = {
   },
 };
 
+const focusRing = {
+  meta: {
+    type: "problem",
+    languages: ["css/css"],
+    docs: { description: "焦点の輪を1つの濃さと太さにそろえる", url: DESIGN_DOC },
+    schema: [],
+    messages: {
+      outline: "焦点の輪を直書きしない。ボタンや行は outline: var(--outline-focus)、入力欄は @/components/ui/TextField (枠を var(--accent)、輪を var(--shadow-focus-ring)) を使う (DESIGN.md > Focus)",
+    },
+  },
+  create(context) {
+    const { sourceCode } = context;
+    return {
+      Rule(node) {
+        if (!/:focus(?:-visible|-within)?(?![\w-])/i.test(rawText(sourceCode, node.prelude))) return;
+        for (const declaration of node.block.children) {
+          if (declaration.type !== "Declaration" || normalizeProperty(declaration.property) !== "outline") continue;
+          const value = rawText(sourceCode, declaration.value).trim();
+          if (!/^(?:none|0|var\(--outline-focus\))$/i.test(value)) context.report({ node: declaration, messageId: "outline" });
+        }
+      },
+    };
+  },
+};
+
 // 閉じられるタブ。CSS Modules の .tab は設定のタブにもあるので右サイドバーだけを見る。
 const TAB_CLASSES = new Set(["document-tab", "workspace-tab", "document-tab-main", "document-tab-title", "document-tab-close"]);
 const DOCK_TAB_CLASSES = new Set(["tab", "tabMain", "tabTitle", "tabIcon", "tabClose"]);
@@ -1287,6 +1312,23 @@ const useSearchField = componentRule({
   },
 });
 
+const FORM_CONTROLS = new Set(["checkbox", "radio", "range"]);
+
+const useFormControl = componentRule({
+  description: "チェックボックス・ラジオ・スライダーは共通部品を使う",
+  message:
+    "OS の形のチェック・ラジオ・スライダーを置かない。@/components/ui/Checkable の Checkbox・Radio、@/components/ui/Slider、すぐ効く1つだけの入り切りは @/components/ui/settings の SwitchField を使う (DESIGN.md > Checks And Sliders)",
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (jsxName(node.name) === "input" && FORM_CONTROLS.has(attributeKeyword(attribute(node, "type")))) {
+          context.report({ node, messageId: "component" });
+        }
+      },
+    };
+  },
+});
+
 const iconScale = {
   meta: {
     type: "suggestion",
@@ -1527,11 +1569,12 @@ export const componentRules = {
   "use-button": useButton,
   "use-icon-button": useIconButton,
   "use-search-field": useSearchField,
+  "use-form-control": useFormControl,
 };
 
 const designSystem = {
   meta: { name: "design-system" },
-  rules: { ...valueRules, ...componentRules, "closable-tab": closableTab, "floating-radius": floatingRadius, "icon-scale": iconScale, "document-value": documentValue, "explained-exception": explainedException },
+  rules: { ...valueRules, ...componentRules, "closable-tab": closableTab, "floating-radius": floatingRadius, "focus-ring": focusRing, "icon-scale": iconScale, "document-value": documentValue, "explained-exception": explainedException },
 };
 
 /** 規則を全部 error にした設定値。`eslint.config.mjs` から使う。 */

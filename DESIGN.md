@@ -165,6 +165,46 @@ components:
     backgroundColor: "{colors.border-subtle}"
     width: 1px
     height: 28px
+  text-field:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.text-primary}"
+    rounded: "{rounded.control}"
+    height: 34px
+    padding: 12px
+  text-field-sm:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.text-primary}"
+    rounded: "{rounded.control}"
+    height: 30px
+    padding: 8px
+  checkbox:
+    backgroundColor: "{colors.background}"
+    rounded: "{rounded.inner}"
+    size: 16px
+  checkbox-checked:
+    backgroundColor: "{colors.text-primary}"
+    textColor: "{colors.background}"
+  radio:
+    backgroundColor: "{colors.background}"
+    rounded: "{rounded.round}"
+    size: 16px
+  slider-track:
+    backgroundColor: "{colors.surface-strong}"
+    rounded: "{rounded.round}"
+    height: 4px
+  slider-thumb:
+    backgroundColor: "{colors.text-primary}"
+    rounded: "{rounded.round}"
+    size: 14px
+  segmented:
+    backgroundColor: "{colors.surface-muted}"
+    textColor: "{colors.text-secondary}"
+    rounded: "{rounded.control}"
+    padding: 2px
+  segmented-selected:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.text-primary}"
+    height: 28px
   search-field:
     backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.text-primary}"
@@ -208,7 +248,7 @@ components:
     backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.text-primary}"
   list-row-selected:
-    backgroundColor: "{colors.primary-50}"
+    backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.text-primary}"
   document-tab:
     textColor: "{colors.tab-inactive}"
@@ -310,8 +350,8 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 
 | トークン | 値 | 役割 |
 | --- | --- | --- |
-| `primary` | `#1F5EFF` | フォーカスリング、挿入線とドロップ先の線、一覧で選んだ行の左端の線、並び替え中の列の印、共同編集者のキャレット |
-| `primary-50` | `#EDF2FF` | 選んだ行や情報パネルの薄い下地 (`--accent-soft`) |
+| `primary` | `#1F5EFF` | フォーカスリング、挿入線とドロップ先の線、並び替え中の列の印、共同編集者のキャレット |
+| `primary-50` | `#EDF2FF` | 情報パネルやドロップ先の薄い下地 (`--accent-soft`)。選択中の印には使わない |
 | `primary-100` | `#E0E8FF` | ツールバーのトグルがONであることを示す面 |
 | `primary-200` | `#D2DFFF` | ONのトグルにホバーしたときの面 |
 
@@ -537,8 +577,11 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | 選択肢から値を選ぶ欄 | `Select` (設定フォームでは `variant="field"`) | `no-os-picker` (`<select>`) |
 | 少数の排他の選択で、形が意味を持つもの | `ChoiceGroup` | |
 | 検索欄 | `SearchField` (`size`: `sm`・`md`・`lg`) | `use-search-field` (`<input type="search">`) |
+| 文字や数の入力欄 | `TextField`・`TextArea`。増減ボタン付きの数は `SettingsNumberField` | |
+| 複数選び・同意、言葉の排他の選択、連続した値 | `Checkbox`・`Radio`・`Slider` | `use-form-control` |
+| 2〜4択の切り替え | `Segmented` | |
 | 色の入力 | `ColorPalette`・色作成パネル | `no-os-picker` (`<input type="color">`) |
-| 二値の設定、設定のタブ、設定の行 | `Switch`・`Tabs`・`SettingsSection`・`SettingsRow`・`SettingsField` | |
+| 二値の設定、設定のタブ、設定の行 | `Switch`・`SwitchField`・`Tabs`・`SettingsSection`・`SettingsRow`・`SettingsField` | |
 | 補助設定の開閉 | `Disclosure` | |
 | 結果が曖昧なアイコン操作の説明 | `Tooltip` | |
 | 何も無いとき、読み込めなかったとき | `EmptyState` | |
@@ -562,7 +605,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - アイコンだけのボタンには `xs` (24px) もある。カードの見出し・一覧の行・タブ・画像に重ねる操作のような密な場所で、行の高さを変えずに置くときに使う。20・26・28px のような中間の大きさは作らず、24px か 30px にそろえる。文字のボタンは `sm` 以上にする
 - 24px より小さくしてよいのは、文中のチップの × のように文字の行の高さに収める操作だけ (WCAG 2.5.8 の inline の例外)。理由を書いて検査を止める ([Checks](#checks))
 - 通常のボタンのホバーは `surface-muted` の面、押し込んだ状態 (`aria-pressed`) は `surface-muted` の面と `border-strong` の枠、無効は不透明度 0.45
-- フォーカスは2pxの青いアウトラインを、2px離して出す。タブ列では枠が切れないよう内側に出す
+- フォーカスは `--outline-focus` を2px離して出す ([Focus](#focus))
 - アイコンだけの操作は `IconButton` を使い、`label` を必ず渡す。形は真円で、画面ごとの CSS で角丸へ戻さない
 - 削除のボタン・アイコン・メニュー項目は、ホバーしたときに赤くする (`danger`)。削除など取り消せない操作を確かめるダイアログの実行ボタンだけは、はじめから赤い面にする (`danger-solid`)。確かめる前の、ダイアログを開くボタンは `danger` のままにする
 - ツールバーでは文字のボタンよりアイコンのボタンを優先し、文字を添えるのはユーザーが迷いやすい主要なコマンドに限る
@@ -588,7 +631,22 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - 数値欄にOS標準のスピナーを見せない。増減が要るときは、直接入力と併用できる `−` / `＋` のボタンを持つ `SettingsNumberField` (`components/editor/SettingsNumberField.tsx`) を使う
 - 角丸のように連続して見た目を調整する値には、数値欄と同期するスライダーを併用する
 - 数値の単位・最小値・最大値・刻みを揃え、空欄や小数の入力途中を妨げない。確定したときに範囲内の値へ整え、上限と下限では増減ボタンを無効にする
-- フォーカスしたら、枠を `primary` にして薄いリングを足す。別のアウトラインを重ねない
+- 1行の欄は `TextField`、複数行は `TextArea` (`components/ui/TextField.tsx`) を使う。ダイアログと設定は `md` (34px・13px)、道具列と狭いパネルは `sm` (30px・12px)。面は `background`、枠は `border`、角丸は `control`。画面の CSS には幅と配置だけを書く
+- フォーカスしたら、枠を `primary` にして薄いリング (`--shadow-focus-ring`) を足す。別のアウトラインを重ねない。増減ボタンや単位と一緒に枠で囲む欄は、囲みのほうに同じ見た目を付ける
+
+### Checks And Sliders
+
+OS の形のチェック・ラジオ・スライダーは使わず、黒でそろえた共通部品を使う (`use-form-control`)。
+
+| 使いどころ | 部品 | 形 |
+| --- | --- | --- |
+| すぐ効く1つだけの入り切り | `SwitchField` (名前を隣に見せる)、`Switch` (設定の行) | 34×20px。入で黒い面 |
+| 同意、並んだ項目からの複数選び | `Checkbox` | 16px の四角 (角丸 `inner`)。選ぶと黒い面に白いチェック |
+| 言葉で並べた排他の選択 | `Radio` | 16px の円。選ぶと黒い面に 6px の白い点 |
+| 連続した値 | `Slider` | 高さ 20px の中に 4px の帯と 14px の黒いつまみ。つまみまでの帯も黒 |
+
+- 名前は `<label>` で囲んで結び、文字を押しても切り替わるようにする。押した時に効かない入り切り (送信して初めて効くもの) にスイッチを使わない
+- 色相と不透明度の帯は、編集する色そのものを見せるので例外 ([Color](#color))
 
 ### Search Fields
 
@@ -681,13 +739,18 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 | 対象 | 選択中の表し方 |
 | --- | --- |
-| ナビゲーションの項目、リボンのタブ、`ChoiceGroup` のカード | `surface-muted` の薄いグレーの面 |
+| ナビゲーションの項目、リボンのタブ、メニューの中の見本 | `surface-muted` の薄いグレーの面。文字は `text-primary` |
+| カード (`ChoiceGroup`、枠線や囲みの見本) | `surface-muted` の面。もともと枠のあるカードは枠を `border-strong` にする |
+| 2〜4択の切り替え | `Segmented`。`surface-muted` の溝の上で、選んだ1つが `background` の白い面になって浮く |
 | ツールバーのトグル | `primary-100` の面。アイコンの色は変えない |
-| 一覧の行 | `primary-50` の面と、左端に2pxの `primary` の線 |
+| 一覧の行 | `surface-muted` の面と、左端に2pxの `text-primary` の線 (ホバーの面と見分けるため) |
+| 色見本 | 2px の `text-primary` の輪 |
 | 閉じられるタブ (教材・AI編集・右サイドバー) | タイトルとアイコンを選択中だけ `text-primary`、ほかは `tab-inactive` にする |
 | 本文のブロック、図形 | `primary` の選択枠とハンドル |
 
 閉じられるタブには `data-closable-tab` を付け、`role="tab"` の `aria-selected` に合わせて濃淡だけを変える。上線・枠・下線・影・背景色・太字を選択の印にしない。閉じる操作は共通の `TabCloseButton` (細い ×、押せる範囲は24px四方) を使う。タブ名にも × にもホバーで背景を付けず、× に重ねたときだけ記号を濃くする。キーボードのフォーカス枠とドラッグの挿入線は残す。
+
+項目やカードの選択に青い面・青い文字・青い枠は使わない。青は「いまさわっている所」(フォーカス、本文や図形の選択、挿入位置) に取っておく。
 
 ほかの項目のホバーは `surface-muted` の面で示し、青は使わない。ドラッグの落とし先は `primary` の線か薄い面で示す。
 
@@ -747,9 +810,20 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 - 状態の違いを色だけに頼らない。面、境界線、アイコン、Tooltip、補助の文を組み合わせる
 - アイコンボタンにはアクセシブルな名前を付ける
-- キーボードのフォーカスは2pxの `primary` のアウトラインで示す。共通の `Button` は32%に薄めた色を使い、グレーの面に載る `ChoiceGroup` は薄めない色を使う (選択中のグレーの上では、薄い色のリングが見えない)
 - 見た目を変えても、入力の意味、アクセシブルな名前、キーボード操作を失わない
 - 破壊的な操作は確認するか取り消せるようにする
+
+### Focus
+
+焦点の見た目は3通りだけで、濃さと太さは1つのトークンから取る (`focus-ring`)。
+
+| 対象 | 見た目 |
+| --- | --- |
+| ボタン、行、カード、チェックなど | `outline: var(--outline-focus)` (2px の `primary`)。2px 離して出し、はみ出すと切れる所では `-2px` で内側に出す。輪だけが手がかりで、選択中の灰色の面にも載るので薄めない |
+| 入力欄と選択欄 | 枠を `primary` にし、`--shadow-focus-ring` (`primary` の22%、2px) を足す |
+| 検索欄 | 白い面と `border-subtle` の枠に変わる ([Search Fields](#search-fields)) |
+
+画面の CSS が何も書いていないボタンや入力欄にも、`controls.css` が `--outline-focus` を付ける。ブラウザ任せの枠 (Mac の強調色) にはならない。
 
 ## Checks
 
@@ -765,6 +839,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
 | `floating-radius` | `--shadow-floating` を持つルールの、`control`・`dialog`・`round` 以外の角丸 | `var(--radius-control)`、ダイアログは `var(--radius-dialog)` |
 | `icon-scale` | Lucide のアイコンの 14・16・18 以外の `size` と、2 以外の `strokeWidth` | 14・16・18、空の画面は `EmptyState` |
+| `focus-ring` | `:focus` の付いたセレクタで、`none`・`var(--outline-focus)` 以外の `outline` | `var(--outline-focus)`、入力欄は `TextField` |
 | `closable-tab` | 閉じられるタブや × の CSS に付けた背景・枠線・下線・影 | [Selection](#selection) の共通色と `TabCloseButton` |
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
@@ -773,6 +848,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `use-button` | 旧来の `.button` クラスのボタン | `Button` |
 | `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |
+| `use-form-control` | `<input>` の `checkbox`・`radio`・`range` | `Checkbox`・`Radio`・`Slider`・`SwitchField` |
 | `explained-exception` | 理由のない例外、仮の言葉 (`TODO` など) だけの理由、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」。理由の中身は PR のレビューで見る |
 
 - 値の規則は CSS (`src/**/*.css`) と、`src` 以下の JS・TS のすべて (`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`) に掛かる。JS・TS では JSX の `style={{…}}` と `CSS.registerProperty` の初期値を見る

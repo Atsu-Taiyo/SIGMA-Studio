@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
 import type { CollaborationProfile, CollaborationProfileRecord } from "../model/bridge";
@@ -200,7 +201,7 @@ export function CollaborationProfileDialog({ user, onClose, onSaved }: {
           </Inline>
           <label className={styles.field} htmlFor={nameId}>
             <span>{t("collaboration.profile.name")}</span>
-            <input
+            <TextField
               id={nameId}
               value={name ?? ""}
               maxLength={MAX_DISPLAY_NAME_LENGTH}

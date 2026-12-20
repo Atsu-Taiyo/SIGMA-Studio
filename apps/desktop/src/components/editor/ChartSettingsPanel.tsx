@@ -10,6 +10,8 @@ import { GraphSettingsPanelFrame } from "@/components/editor/GraphSettingsPanel"
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { ChoiceGroup } from "@/components/ui/ChoiceGroup";
 import { Inline, Stack } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/TextField";
+import { Checkbox } from "@/components/ui/Checkable";
 import { resolveChartSeriesColor, type SigmaChartKind, type SigmaChartSpec } from "@/features/document";
 import { getChartColorTargets } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
@@ -91,8 +93,7 @@ export function ChartSettingsPanel({
 
         <Stack gap="xs">
           <label className="field-label" htmlFor="chart-title">{tShape("chartPanel.chartTitle")}</label>
-          <input
-            className="chart-settings-text-input"
+          <TextField size="sm"
             id="chart-title"
             onChange={(event) => patch({ title: event.target.value })}
             placeholder={tShape("chartPanel.chartTitlePlaceholder")}
@@ -103,35 +104,31 @@ export function ChartSettingsPanel({
 
         <Stack gap="xs">
           <label className="checkbox-field">
-            <input
+            <Checkbox
               checked={spec.orientation === "rows"}
               onChange={(event) => patch({ orientation: event.target.checked ? "rows" : "columns" })}
-              type="checkbox"
             />
             <span>{tShape("chartPanel.orientation")}</span>
           </label>
           <label className="checkbox-field">
-            <input
+            <Checkbox
               checked={spec.headerRow}
               onChange={(event) => patch({ headerRow: event.target.checked })}
-              type="checkbox"
             />
             <span>{tShape("chartPanel.headerRow")}</span>
           </label>
           <label className="checkbox-field">
-            <input
+            <Checkbox
               checked={spec.labelColumn}
               onChange={(event) => patch({ labelColumn: event.target.checked })}
-              type="checkbox"
             />
             <span>{tShape("chartPanel.labelColumn")}</span>
           </label>
           <label className="checkbox-field">
-            <input
+            <Checkbox
               checked={spec.legend && !legendDisabled}
               disabled={legendDisabled}
               onChange={(event) => patch({ legend: event.target.checked })}
-              type="checkbox"
             />
             <span>{tShape("chartPanel.legend")}</span>
           </label>
