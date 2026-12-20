@@ -183,7 +183,7 @@ describe("file:export-pdf", () => {
     })).resolves.toEqual({ filePath: "/Users/test/Downloads/教材.pdf", pageCount: 2 });
 
     expect(mocks.showSaveDialog).toHaveBeenCalledWith(expect.objectContaining({
-      title: "PDFを書き出し",
+      title: "PDFを書き出す",
       defaultPath: "高校数学　高校3年 A-B組.pdf",
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     }));
@@ -571,7 +571,7 @@ describe("file:save-to-downloads", () => {
     expect(mocks.open).toHaveBeenCalledWith("/Users/test/Downloads/3D.mp4", "wx");
 
     await expect(save({ fileName: "run.sh", dataBase64: Buffer.from("x").toString("base64") }))
-      .rejects.toThrow("この形式のファイルは保存できません。");
+      .rejects.toThrow("この形式のファイルは保存できません");
   });
 
   it("accepts a screenshot only when the bytes really are a PNG", async () => {
@@ -582,7 +582,7 @@ describe("file:save-to-downloads", () => {
 
     mocks.writeFile.mockClear();
     await expect(save({ fileName: "fake.png", dataBase64: Buffer.from("#!/bin/sh").toString("base64") }))
-      .rejects.toThrow("この形式のファイルは保存できません。");
+      .rejects.toThrow("この形式のファイルは保存できません");
     expect(mocks.writeFile).not.toHaveBeenCalled();
   });
 
@@ -596,7 +596,7 @@ describe("file:save-to-downloads", () => {
   });
 
   it("refuses an empty payload", async () => {
-    await expect(save({ fileName: "3D.mp4", dataBase64: "" })).rejects.toThrow("保存する内容が指定されていません。");
+    await expect(save({ fileName: "3D.mp4", dataBase64: "" })).rejects.toThrow("保存する内容が指定されていません");
   });
 });
 

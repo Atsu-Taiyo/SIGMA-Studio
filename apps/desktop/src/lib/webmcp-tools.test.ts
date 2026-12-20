@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createTableShapeProps } from "@/components/editor/overlay-canvas/shapes/table";
+import { resolveShapePosition } from "@/features/drawing";
 import { blockToReferenceText } from "@/lib/ai/ai-edit-reference";
 import { createEmptyProposalMergeReport } from "@/lib/ai/proposal-merge-basis";
 import { findBlock } from "@/lib/document-tree";
@@ -692,6 +693,17 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     await harness.tool("update_shape").execute({ expectedRevision: 0, shapeId: "shape_1", expectedShape: shape, x: 64, rotationDeg: 90, color: "#dc2626" });
     harness.apply();
     expect(currentShape(harness.getDocument(), "shape_1")).toMatchObject({ id: "shape_1", type: "geo", x: 64, y: 30, rotation: Math.PI / 2, props: { w: 120, h: 80, color: "#dc2626", fill: "none" } });
+  });
+
+  it.each([["with the line it hangs from", true], ["without one", false]])("draws a shape that hangs from a paragraph where update_shape puts it, %s", async (_name, hasLine) => {
+    const anchor = { type: "block" as const, blockId: "p_existing", dx: 20, dy: 50, ...(hasLine ? { line: { index: 1, dy: 26 } } : {}) };
+    const shape: OverlayShape = { id: "shape_1", type: "geo", x: 100, y: 150, rotation: 0, anchor, props: { w: 120, h: 80, geo: "rectangle", fill: "none", color: "#111827", labelColor: "#111827", dash: "solid", size: "m" } };
+    const measured = new Map([["p_existing", { id: "p_existing", left: 80, top: 100, width: 400, height: 48, lines: [{ index: 0, top: 100, height: 24 }, { index: 1, top: 124, height: 24 }] }]]);
+    expect(resolveShapePosition(shape, measured)).toBe(shape);
+    const harness = createHarness(baseDocument([shape]));
+    await harness.tool("update_shape").execute({ expectedRevision: 0, shapeId: "shape_1", expectedShape: shape, x: 140, y: 230, reserveSpace: false });
+    harness.apply();
+    expect(resolveShapePosition(currentShape(harness.getDocument(), "shape_1"), measured)).toMatchObject({ x: 140, y: 230, anchor: { reserveSpace: false } });
   });
 
   it("updates text shapes through the canonical overlay block model", async () => {

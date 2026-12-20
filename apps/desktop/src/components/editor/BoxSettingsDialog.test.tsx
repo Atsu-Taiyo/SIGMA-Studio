@@ -106,7 +106,7 @@ describe("BoxSettingsDialog custom frames", () => {
     expect(text).toContain("タイトルの文字色");
     expect(text).not.toContain("枠線幅（px）");
     expect(text).not.toContain("パディング");
-    expect(text).not.toContain("箱の地色");
+    expect(text).not.toContain("囲み枠の地色");
     expect(byTestId("custom-frame-editor")).not.toBeNull();
   });
 

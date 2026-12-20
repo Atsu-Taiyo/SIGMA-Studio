@@ -460,7 +460,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   if (verb === "actions") {
     const { selectionActions } = await import("./selection-actions");
     const data = selectionActions(document, [detail, ...rest]);
-    if (!data) throw new AgentCliError("INVALID_INPUT", "本文の段落・数式・図形・box の ID を指定してください。", help);
+    if (!data) throw new AgentCliError("INVALID_INPUT", "本文の段落・数式・図形・囲み枠の ID を指定してください。", help);
     return { output: { ok: true, data } };
   }
   // Writing back what this CLI could not read would strip the file, and `create --from` could not tell afterwards.
@@ -562,7 +562,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       : result.issues.some(issue => issue.code === "clip" && issue.id && tableIds.has(issue.id))
       ? "local preview で表の位置とセル内の数式を確認してください。行見出しや式が切れる場合は update_table で列幅・行の高さ・文字サイズを調整してください。"
       : result.issues.some(issue => issue.code === "blank")
-      ? "local read <file.sigma> --full で該当 ID の本文を確認してください。空の囲みタイトルには文字を入れるか、frame.titleVisible を false にしてください。空段落で図の場所を取るときは図の targetId にその段落の ID を指定してください。"
+      ? "local read <file.sigma> --full で該当 ID の本文を確認してください。空の囲み枠のタイトルには文字を入れるか、frame.titleVisible を false にしてください。空段落で図の場所を取るときは図の targetId にその段落の ID を指定してください。"
       : result.issues.some(issue => issue.code === "orphan-heading")
       ? "local preview で見出しと続く本文の位置を確認してください。見出しだけが段末・ページ末に残った場合は、改段・改ページを見出しの前に移すなどして本文と同じ段に収め、local check --paper を再実行してください。"
       : undefined;
@@ -730,7 +730,7 @@ async function withLocalServer(runClient: RunClient, options: Options, verb: str
     if (verb === "call" && args[0] === "edit_problem" && response.exitCode) {
       const { error } = response.output as { error?: { message?: string; nextAction?: string } };
       if (error?.message?.includes("boxBlock")) {
-        error.nextAction = "解答の囲みは edit_problem の solution に styleId と blocks を指定します。ほかの問題エリアの帯は heading、本文の囲みは insert_content を使ってください。";
+        error.nextAction = "解答の囲み枠は edit_problem の solution に styleId と blocks を指定します。ほかの問題エリアの帯は heading、本文の囲み枠は insert_content を使ってください。";
       }
     }
     if (verb === "tools" && response.output && typeof response.output === "object") {

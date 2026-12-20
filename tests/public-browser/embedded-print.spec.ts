@@ -35,8 +35,8 @@ async function openEditor(page: Page) {
 /** プレビューを開いて「PDF保存」を押し、そのときの紙面を PDF にして各ページの文字を返す。 */
 async function printFromPreview(page: Page) {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
   const preview = page.locator(".preview-drawer");
   await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
   await preview.getByRole("button", { name: "PDF保存", exact: true }).click();

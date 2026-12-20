@@ -1,6 +1,6 @@
 import { authorizePreviewSender, configureTrustedIpc, holdTrustedIpcUntil, ipcMain, isTrustedRendererUrl } from "./trusted-ipc";
 import { fetchProblemSearch } from "./problem-search-client";
-import { app, BrowserWindow, crashReporter, Menu, nativeImage, shell, protocol } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, Menu, nativeImage, shell, protocol } from "electron";
 import crypto from "node:crypto";
 import { fetchProblemSolution } from "./problem-solution-client";
 import { fetchLibraryAccess, fetchLibraryCounts, fetchLibraryPage, fetchLibraryFacets, fetchLibraryProblem, fetchLibrarySearch } from "./problem-library-client";
@@ -111,6 +111,7 @@ import { createProposalApprovalCoordinator } from "./proposal-approval";
 import { registerWorkspacePreviewIpc, removeRetiredWorkspacePreviewCaches } from "./ipc/workspace-preview";
 import { registerWorkspaceSearchIpc } from "./ipc/workspace-search";
 import { createWorkspaceBodySearchService } from "./workspace-body-search";
+import { createRendererCrashRecovery } from "./renderer-crash-recovery";
 import { createWindowCloseHandshake, type WindowCloseHandshake } from "./window-close-handshake";
 import {
   getPageMetrics,
@@ -590,6 +591,15 @@ function applyDockIcon(): void {
   }
 }
 
+/** アプリの画面の URL から、その名前 ("index"・"workspace"・"recovery" など) を取り出す。 */
+function rendererRouteName(value: string): string {
+  try {
+    return path.posix.basename(new URL(value).pathname, ".html") || "index";
+  } catch {
+    return "";
+  }
+}
+
 function createWindow() {
   allowMainWindowClose = false;
   quitAfterMainWindowClose = false;
@@ -653,10 +663,43 @@ function createWindow() {
     event.preventDefault();
     if (!openAppLink(url)) openExternalUrl(url);
   });
+  const loadRoute = (route: "" | "workspace" | "recovery", query: Record<string, string> = {}) => {
+    if (!DEV_SERVER_URL) return win.loadFile(path.join(DIST_RENDERER_DIR, `${route || "index"}.html`), { query });
+    const url = new URL(route, DEV_SERVER_URL);
+    url.search = new URLSearchParams(query).toString();
+    return win.loadURL(url.href);
+  };
+  let sessionEnding = false;
+  win.on("session-end", () => { sessionEnding = true; });
+  const crashRecovery = createRendererCrashRecovery({
+    isClosing: () => win.isDestroyed() || allowMainWindowClose || sessionEnding,
+    isNoticeUrl: (url) => rendererRouteName(url) === "recovery",
+    loadNotice: ({ repeated, crashedUrl }) => loadRoute("recovery", {
+      ...(repeated ? { repeated: "1" } : {}),
+      ...(rendererRouteName(crashedUrl) === "workspace" ? { from: "workspace" } : {}),
+    }),
+    showFallback: async () => {
+      // eslint-disable-next-line no-restricted-properties -- 案内を描くプロセスも動かないときだけの最後の手段 (DESIGN.md)。
+      const { response } = await dialog.showMessageBox(win, {
+        type: "error",
+        message: te("rendererCrash.title"),
+        detail: `${te("rendererCrash.kept")}\n${te("rendererCrash.lost")}`,
+        buttons: [te("rendererCrash.reopen"), te("rendererCrash.close")],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      return response === 0;
+    },
+    reopen: () => loadRoute(""),
+    closeWindow: () => win.close(),
+  });
   // 落ちた理由は logRendererConsole が、どの窓の分もまとめて残す。
   win.webContents.on("render-process-gone", () => {
-    activeWindowCloseHandshake?.forceFinish();
+    // 閉じる途中なら、画面の返事を待たずに閉じる。
+    if (activeWindowCloseHandshake?.forceFinish()) return;
+    crashRecovery.processGone(win.webContents.getURL());
   });
+  win.webContents.on("did-navigate", (_event, url) => crashRecovery.navigated(url));
 
   win.webContents.on("will-redirect", (event, url) => {
     if (!isTrustedRendererUrl(url, DIST_RENDERER_DIR, DEV_SERVER_URL)) {
@@ -664,15 +707,15 @@ function createWindow() {
     }
   });
 
-  const initialRoute = shareLinkQueue.peek() ? "workspace" : "";
-  const indexPath = path.join(DIST_RENDERER_DIR, initialRoute ? "workspace.html" : "index.html");
-  (DEV_SERVER_URL ? win.loadURL(new URL(initialRoute, DEV_SERVER_URL).href) : win.loadFile(indexPath)).catch((err) => {
+  loadRoute(shareLinkQueue.peek() ? "workspace" : "").catch((err) => {
     console.error("Failed to load renderer", err);
   });
   win.on("close", (event) => {
     if (allowMainWindowClose) return;
     event.preventDefault();
     activeWindowCloseHandshake?.requestClose();
+    // 落ちた後の案内には保存するものも返事をする編集画面も無いので、待たずに閉じる。
+    if (crashRecovery.isShowingNotice()) setImmediate(() => activeWindowCloseHandshake?.forceFinish());
   });
   win.on("closed", () => {
     activeWindowCloseHandshake?.dispose();

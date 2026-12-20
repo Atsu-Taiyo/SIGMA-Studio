@@ -13,10 +13,10 @@ it("shows empty results, closes, and reports an output-open failure", async () =
   window.sigmaExtensions = { menu: async () => [], run: async () => ({ ok: false, error: "canceled" }), onMenuChange: () => () => {}, openFolderResult: async () => false };
   try {
     act(() => root.render(<FolderImportDialog progress={null} result={{ ok: true, kind: "folder", jobId: "job", outputDirectory: "/output", counts: { success: 0, failed: 0, skipped: 0 }, entries: [], truncated: false }} onClose={close} />));
-    expect(document.body.textContent).toContain("処理対象はありませんでした。");
+    expect(document.body.textContent).toContain("処理対象はありませんでした");
     const buttons = Array.from(document.body.querySelectorAll("button"));
     await act(async () => buttons.find(button => button.textContent === "保存先を開く")!.click());
-    expect(document.body.textContent).toContain("保存先を開けませんでした。");
+    expect(document.body.textContent).toContain("保存先を開けませんでした");
     act(() => buttons.find(button => button.textContent === "閉じる")!.click());
     expect(close).toHaveBeenCalledOnce();
   } finally { act(() => root.unmount()); container.remove(); }

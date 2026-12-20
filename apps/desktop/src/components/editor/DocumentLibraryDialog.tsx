@@ -161,7 +161,7 @@ function OpenDocumentLibraryDialog({
             </p>
             <Inline gap="sm" justify="end">
               <Button tone="secondary" onClick={() => setDeleteTargetId(null)}>
-                {t("action.cancelLong")}
+                {t("action.cancel")}
               </Button>
               <Button tone="danger-solid" onClick={() => void confirmDelete()}>
                 {t("action.deleteShort")}

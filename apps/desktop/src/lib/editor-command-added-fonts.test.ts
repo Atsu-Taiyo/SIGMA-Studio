@@ -88,7 +88,7 @@ describe("added font commands", () => {
     expect(resolveEditorCommand(command, createTranslator("ja", "command"))).toMatchObject({
       label: "フォント: しろくま明朝",
       category: "フォント",
-      description: "選択範囲のフォントを「しろくま明朝」にします",
+      description: "選択範囲のフォントを「しろくま明朝」にします。",
     });
     expect(resolveEditorCommand(command, createTranslator("en", "command"))).toMatchObject({
       label: "Font: しろくま明朝",

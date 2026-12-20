@@ -169,12 +169,12 @@ const DOCS_APP_MENU_ITEMS: Readonly<Record<string, readonly string[]>> = {
   "ファイル": [
     "menuitem|現在の教材を複製||false|true",
     "menuitem|現在の教材を削除||true|true",
-    "menuitem|インポート（.sigma / TeX）||false|true",
-    "menuitem|PowerPointをインポート||false|true",
-    "menuitem|テキストから読み込み||false|true",
-    "menuitem|エクスポート||false|true",
-    "menuitem|sigmaファイルをエクスポート||false|false",
-    "menuitem|PDFを書き出し||false|false",
+    "menuitem|取り込む（.sigma / TeX）||false|true",
+    "menuitem|PowerPoint・PDFを取り込む||false|true",
+    "menuitem|テキストから取り込む||false|true",
+    "menuitem|書き出す||false|true",
+    "menuitem|sigmaファイルを書き出す||false|false",
+    "menuitem|PDFを書き出す||false|false",
     "menuitem|テキストでコピー||false|false",
   ],
   "挿入": [

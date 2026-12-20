@@ -62,8 +62,8 @@ for (const fontSize of [9, 18]) for (const coldFonts of [false, true]) test(`PDF
     await openMaterial(page, fileId);
     await expect(page.locator('.page-flow [data-id="formula"] .ML__frac-line').first()).toBeVisible();
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
     const bar = await preview.locator(".paged-surface-page .ML__frac-line").first().evaluate(element => {

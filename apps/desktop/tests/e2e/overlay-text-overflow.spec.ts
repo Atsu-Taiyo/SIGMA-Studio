@@ -146,8 +146,8 @@ test("draws overflowing overlay text at its content height in the PDF preview", 
     .toBeGreaterThan(TEXT_SHAPE_STORED_HEIGHT * 1.8);
 
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+  await page.getByRole("menuitem", { name: "書き出す" }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
   await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
   await waitForPagedSurfaceSettled(page);
 

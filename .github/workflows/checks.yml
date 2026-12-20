@@ -366,6 +366,7 @@ jobs:
           tests/electron/ai-pdf-attachment.spec.ts
           tests/electron/pdf-import.spec.ts
           tests/electron/local-crash-records.spec.ts
+          tests/electron/renderer-crash-recovery.spec.ts
           tests/electron/crash-reporting.spec.ts
           tests/electron/crash-reporting-opt-out.spec.ts
       # Playwright clears its output directory on each run. Keep the first suite's failure traces.
@@ -514,7 +515,7 @@ jobs:
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
             pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/2 \
-              tests/electron/ai-svg-conversion.spec.ts \
+              tests/electron/ai-svg-conversion.spec.ts tests/electron/ai-move-anchored-shape.spec.ts \
               tests/electron/svg-to-sigma-double-arrows.spec.ts \
               tests/electron/svg-small-circles.spec.ts tests/electron/svg-to-sigma-crop-arrows.spec.ts \
               tests/electron/open-document.spec.ts tests/electron/material-link.spec.ts tests/electron/ipc-sender-security.spec.ts \
@@ -569,6 +570,7 @@ jobs:
               tests/electron/shared-same-spot-typing.spec.ts \
               tests/electron/shared-document-references.spec.ts \
               tests/electron/extensions-menu.spec.ts tests/electron/folder-import.spec.ts tests/electron/official-templates.spec.ts \
+              tests/electron/thumbnail-tight-line-pagination.spec.ts \
               tests/electron/local-fonts-menu.spec.ts tests/electron/math-ime-composition-scroll.spec.ts \
               tests/electron/graph-expression-backspace.spec.ts tests/electron/math-unclosed-paren.spec.ts \
               tests/electron/quote-empty-paragraph-delete.spec.ts \

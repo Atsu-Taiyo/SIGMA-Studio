@@ -997,7 +997,7 @@ describe("LocalSigmaDocStore", () => {
 
     // Gone from any subsequent overview lookup for that workspace id.
     const deletedWorkspaceOverview = await store.getWorkspaceOverview(secondWorkspaceId);
-    expect(deletedWorkspaceOverview).toEqual({ state: "error", error: "ワークスペースが見つかりません。" });
+    expect(deletedWorkspaceOverview).toEqual({ state: "error", error: "ワークスペースが見つかりません" });
 
     // ensureLibrary's auto-create branch must not fire: exactly one 「マイ教材」, not a fresh second one.
     const overviewAfter = await store.getWorkspaceOverview();
@@ -1013,7 +1013,7 @@ describe("LocalSigmaDocStore", () => {
 
     expect((await store.deleteWorkspace(secondWorkspaceId)).state).toBe("ready");
     const result = await store.deleteWorkspace(secondWorkspaceId);
-    expect(result).toEqual({ state: "error", error: "ワークスペースが見つかりません。" });
+    expect(result).toEqual({ state: "error", error: "ワークスペースが見つかりません" });
   });
 
   it("a soft-deleted personal マイ教材 is restored rather than replaced", async () => {

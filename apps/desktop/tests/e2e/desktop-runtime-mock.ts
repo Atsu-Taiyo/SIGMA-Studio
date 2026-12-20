@@ -683,11 +683,11 @@ export async function installDesktopRuntimeMock(
         const schedule = (callback: () => void, delay: number) => timers.push(window.setTimeout(callback, delay));
         runCancellations.set(runId, () => {
           timers.forEach((id) => window.clearTimeout(id));
-          emit({ kind: "error", phase: "complete", message: "生成を中止しました。", timestamp: Date.now() });
-          reject(new Error("生成を中止しました。"));
+          emit({ kind: "error", phase: "complete", message: "生成を中止しました", timestamp: Date.now() });
+          reject(new Error("生成を中止しました"));
         });
         onRunId?.(runId);
-        emit({ kind: "phase", phase: "preparing", message: "準備中...", timestamp: Date.now() });
+        emit({ kind: "phase", phase: "preparing", message: "準備中…", timestamp: Date.now() });
         schedule(() => {
           emit({ kind: "phase", phase: "thinking", message: "編集内容を検討中...", timestamp: Date.now() });
         }, Math.round(duration * 0.2));
@@ -1219,7 +1219,7 @@ export async function installDesktopRuntimeMock(
         renameMaterial: async (id: string, name: string) => {
           const material = currentMaterials.find((item) => item.id === id);
           if (!material) {
-            throw new Error("素材が見つかりません。");
+            throw new Error("素材が見つかりません");
           }
           material.name = name.trim() || "無題の素材";
           material.updatedAt = new Date().toISOString();
@@ -1228,7 +1228,7 @@ export async function installDesktopRuntimeMock(
         updateMaterialMetadata: async (id: string, input: Partial<MaterialItem>) => {
           const material = currentMaterials.find((item) => item.id === id);
           if (!material) {
-            throw new Error("素材が見つかりません。");
+            throw new Error("素材が見つかりません");
           }
           if (typeof input.name === "string") {
             material.name = input.name.trim() || "無題の素材";
@@ -1253,7 +1253,7 @@ export async function installDesktopRuntimeMock(
         deleteMaterial: async (id: string) => {
           const nextMaterials = currentMaterials.filter((item) => item.id !== id);
           if (nextMaterials.length === currentMaterials.length) {
-            return { ok: false, error: "素材が見つかりません。" };
+            return { ok: false, error: "素材が見つかりません" };
           }
           currentMaterials = nextMaterials;
           return { ok: true };
@@ -1282,7 +1282,7 @@ export async function installDesktopRuntimeMock(
         renameTemplate: async (id: string, name: string) => {
           const template = currentTemplates.find((item) => item.id === id);
           if (!template) {
-            throw new Error("テンプレートが見つかりません。");
+            throw new Error("テンプレートが見つかりません");
           }
           template.name = name.trim() || "無題のテンプレート";
           template.updatedAt = new Date().toISOString();
@@ -1291,7 +1291,7 @@ export async function installDesktopRuntimeMock(
         deleteTemplate: async (id: string) => {
           const nextTemplates = currentTemplates.filter((item) => item.id !== id);
           if (nextTemplates.length === currentTemplates.length) {
-            return { ok: false, error: "テンプレートが見つかりません。" };
+            return { ok: false, error: "テンプレートが見つかりません" };
           }
           currentTemplates = nextTemplates;
           return { ok: true };
@@ -1319,7 +1319,7 @@ export async function installDesktopRuntimeMock(
             await new Promise((resolve) => window.setTimeout(resolve, storageLoadDelayMs));
           }
           if (requestedFileId !== fileId) {
-            return { ok: false as const, error: "教材を読み込めませんでした。", failureKind: "missing" as const };
+            return { ok: false as const, error: "教材を読み込めませんでした", failureKind: "missing" as const };
           }
           if (currentDocumentLoadFailure) {
             return {
@@ -1344,7 +1344,7 @@ export async function installDesktopRuntimeMock(
           saveOptions: { expectedRevision: number; origin?: "user" | "ai" | "restore-backup" | "tab-switch" | "app-close" },
         ) => {
           if (requestedFileId !== fileId) {
-            return { ok: false, error: "教材が見つかりません。" };
+            return { ok: false, error: "教材が見つかりません" };
           }
           if (saveOptions.expectedRevision !== currentRevision) {
             return {

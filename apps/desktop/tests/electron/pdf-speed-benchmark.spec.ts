@@ -155,8 +155,8 @@ for (const caseKey of CASES) {
 
       const previewStart = performance.now();
       await page.locator('button:text-is("ファイル")').first().click({ timeout: 60_000 });
-      await page.locator('[role="menuitem"]:has-text("エクスポート")').first().hover({ timeout: 60_000 });
-      await page.locator('[role="menuitem"]:has-text("PDFを書き出し")').first().click({ timeout: 180_000 });
+      await page.locator('[role="menuitem"]:has-text("書き出す")').first().hover({ timeout: 60_000 });
+      await page.locator('[role="menuitem"]:has-text("PDFを書き出す")').first().click({ timeout: 180_000 });
       const previewState = await page.waitForFunction(() => {
         const el = document.querySelector(".paged-surface");
         const state = el?.getAttribute("data-paged-surface-state");

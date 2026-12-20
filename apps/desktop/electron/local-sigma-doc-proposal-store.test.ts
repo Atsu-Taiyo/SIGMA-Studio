@@ -1366,7 +1366,7 @@ describe("LocalMcpEditProposalStore#rejectProposals (reject with reason)", () =>
     const { rejected, failed } = await store.rejectProposals([a.proposalId, b.proposalId], "理由。");
 
     expect(rejected.map((p) => p.proposalId)).toEqual([a.proposalId]);
-    expect(failed).toEqual([{ proposalId: b.proposalId, error: "このMCP編集提案はすでに処理済みです。" }]);
+    expect(failed).toEqual([{ proposalId: b.proposalId, error: "このMCP編集提案はすでに処理済みです" }]);
   });
 });
 
@@ -1657,13 +1657,13 @@ describe("LocalMcpEditProposalStore#rebaseProposal", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.reason).toBe("処理済みの提案は再適用(rebase)できません。");
+      expect(result.reason).toBe("処理済みの提案は再適用(rebase)できません");
     }
   });
 
   it("returns a Japanese not-found reason for an unknown proposalId", async () => {
     const result = await store.rebaseProposal("mcp_proposal_missing", sampleDocument, 1);
-    expect(result).toEqual({ ok: false, reason: "MCP編集提案が見つかりません。" });
+    expect(result).toEqual({ ok: false, reason: "MCP編集提案が見つかりません" });
   });
 });
 
@@ -1765,7 +1765,7 @@ describe("LocalMcpEditProposalStore approve extras (appliedRevision/revertDocume
 
     await expect(
       store.resolveProposal(proposal.proposalId, "approved", "二重承認しようとした。", { appliedRevision: 2, revertDocument: sampleDocument }),
-    ).rejects.toThrow("このMCP編集提案はすでに処理済みです。");
+    ).rejects.toThrow("このMCP編集提案はすでに処理済みです");
   });
 
   it("getRevertPlan/markReverted: happy path (mode: full) when revisions still match", async () => {
@@ -1846,14 +1846,14 @@ describe("LocalMcpEditProposalStore approve extras (appliedRevision/revertDocume
     const conflictPlan = await store.getRevertPlan(proposal.proposalId, 3, currentWithConflict);
     expect(conflictPlan).toEqual({
       ok: false,
-      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません。",
+      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません",
     });
   });
 
   it("getRevertPlan refuses for a proposal that was never approved", async () => {
     const proposal = await createPending();
     const plan = await store.getRevertPlan(proposal.proposalId, 1, sampleDocument);
-    expect(plan).toEqual({ ok: false, reason: "承認済みの提案のみ取り消せます。" });
+    expect(plan).toEqual({ ok: false, reason: "承認済みの提案のみ取り消せます" });
   });
 
   it("getRevertPlan refuses for a legacy proposal approved without recording appliedRevision", async () => {
@@ -1861,7 +1861,7 @@ describe("LocalMcpEditProposalStore approve extras (appliedRevision/revertDocume
     await store.resolveProposal(proposal.proposalId, "approved", "承認しました。");
 
     const plan = await store.getRevertPlan(proposal.proposalId, 1, sampleDocument);
-    expect(plan).toEqual({ ok: false, reason: "この適用には取り消しに必要な情報が記録されていません。" });
+    expect(plan).toEqual({ ok: false, reason: "この適用には取り消しに必要な情報が記録されていません" });
   });
 
   it("getRevertPlan groups the whole approval batch (same fileId + appliedRevision) and reverts all of it in one call", async () => {
@@ -2889,9 +2889,9 @@ describe("LocalMcpEditProposalStore#autoRebaseProposalsForFile", () => {
     const paragraph = (id: string, text: string): ParagraphNode => ({ type: "paragraph", id, children: [{ type: "text", text }] });
     const baseDocument: SigmaDocument = { ...paragraphDocument([]), content: [box([paragraph("c", "c"), paragraph("d", "d")]), paragraph("tail", "tail")] };
     const draft: AiEditSessionDraft = {
-      summary: "箱",
-      plan: ["箱"],
-      operations: [{ operation: "replace", summary: "箱", targetId: "box", replacementBlock: box([paragraph("c", "c by AI"), paragraph("d", "d")]) }],
+      summary: "囲み枠",
+      plan: ["囲み枠"],
+      operations: [{ operation: "replace", summary: "囲み枠", targetId: "box", replacementBlock: box([paragraph("c", "c by AI"), paragraph("d", "d")]) }],
       warnings: [],
     };
     const proposal = await store.createProposal({

@@ -248,9 +248,9 @@ describe("AiFrameDrawingPanel", () => {
     installBridge();
     mount();
     await send("何か");
-    await finish(runs[0], { ok: false, error: "生成がタイムアウトしました。", message: "少し複雑すぎました。" });
+    await finish(runs[0], { ok: false, error: "生成がタイムアウトしました", message: "少し複雑すぎました。" });
 
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("生成がタイムアウトしました。");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("生成がタイムアウトしました");
     expect(container.querySelector('[role="log"]')?.textContent).toContain("少し複雑すぎました。");
   });
 
@@ -268,7 +268,7 @@ describe("AiFrameDrawingPanel", () => {
 
     act(() => testId("custom-frame-ai-stop")!.click());
     expect(cancel).toHaveBeenCalledWith("run-1");
-    expect(container.textContent).toContain("中止しました。");
+    expect(container.textContent).toContain("中止しました");
     expect(sendButton()).not.toBeNull();
   });
 

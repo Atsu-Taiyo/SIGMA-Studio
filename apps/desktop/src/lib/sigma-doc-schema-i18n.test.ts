@@ -35,13 +35,13 @@ describe("SigmaDoc schema and recovery i18n", () => {
 
     setAppLocale("ja");
     expect(getTexIssues(String.raw`\unknown`, "math_1", DEFAULT_MATH_MACRO_SET))
-      .toContain("数式 math_1 に未許可のTeXコマンド \\unknown があります。");
+      .toContain("数式 math_1 に未許可のTeXコマンド \\unknown があります");
     const recoveredInJapanese = recoverSigmaDocument({
       ...ensurePageLayout(sampleDocument),
       comments: { invalid: true },
     });
     expect(recoveredInJapanese.ok && recoveredInJapanese.issues[0]?.message)
-      .toBe("コメント一覧の形式が異なるため除外しました。");
+      .toBe("コメント一覧の形式が異なるため除外しました");
   });
 
   it("localizes whiteboard validation without changing the document", () => {

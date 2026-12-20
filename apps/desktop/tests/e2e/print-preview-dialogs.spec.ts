@@ -211,7 +211,7 @@ test.describe("pdf export success dialog", () => {
     await expect(success).toHaveAttribute("aria-modal", "true");
     await expect(previewSurface).toHaveAttribute("aria-modal", "false");
     expect(await previewSurface.evaluate((element) => element.closest('[aria-hidden="true"]') !== null)).toBe(true);
-    await expect(success).toContainText("PDFをこのPCに保存しました。");
+    await expect(success).toContainText("PDFをこのPCに保存しました");
     await expect(success.locator("code")).toHaveAttribute("title", /\.pdf$/u);
     expect(await backdropZIndex(success)).toBe(5000);
     expect(await success.evaluate((element, previewElement) => {

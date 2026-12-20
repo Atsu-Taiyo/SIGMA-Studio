@@ -101,8 +101,8 @@ test("box design catalogue in the desktop editor", async ({}, testInfo) => {
     });
     expect.soft(gap).toBeLessThan(2);
     await page.locator('.page-flow [data-sigma-doc-id="titlebox-empty-body"]').click({ button: "right" });
-    await page.locator(".page-context-menu").getByRole("menuitem", { name: "boxの設定…" }).click();
-    const dialog = page.getByRole("dialog", { name: "ボックス設定" });
+    await page.locator(".page-context-menu").getByRole("menuitem", { name: "囲み枠の設定…" }).click();
+    const dialog = page.getByRole("dialog", { name: "囲み枠の設定" });
     await expect(dialog).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("box-settings.png") });
     await page.getByTestId("box-style-picker").click();
@@ -164,7 +164,7 @@ test("box design catalogue in the desktop editor", async ({}, testInfo) => {
     await expect(radius).toHaveCSS("appearance", "textfield");
     await page.screenshot({ path: testInfo.outputPath("box-settings-adjusted.png") });
     await page.setViewportSize({ width: 760, height: 960 });
-    await dialog.getByRole("heading", { name: "ボックス設定" }).scrollIntoViewIfNeeded();
+    await dialog.getByRole("heading", { name: "囲み枠の設定" }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("box-settings-compact.png") });
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({ width: 1440, height: 1100 });

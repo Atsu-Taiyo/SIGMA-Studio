@@ -52,8 +52,8 @@ test("a PDF export that fails says why over the preview, and its retry saves the
     await expect(page.locator('.page-flow [data-sigma-doc-id="paragraph_body"]').first()).toBeVisible();
 
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
 
@@ -75,7 +75,7 @@ test("a PDF export that fails says why over the preview, and its retry saves the
     await page.screenshot({ path: testInfo.outputPath("pdf-export-failure-notice.png") });
 
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-    await notice.getByRole("button", { name: "再試行" }).click();
+    await notice.getByRole("button", { name: "もう一度書き出す" }).click();
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
     await expect(saved).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");

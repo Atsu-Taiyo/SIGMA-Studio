@@ -55,7 +55,7 @@ If formulas/ is present, it holds expressions requiring a native replacement (we
     cancelled: "PDF export cancelled",
     failed: "Couldn't export the PDF",
     retryAfterReady: "You can try again when the preview is ready",
-    retry: "Try again",
+    retry: "Export again",
     closeError: "Dismiss error",
     texSavedTitle: "TeX saved",
     texSavedBody: "Extract the ZIP and edit the text and math in pages, then compile main.tex with LuaLaTeX.",
@@ -81,7 +81,7 @@ If formulas/ is present, it holds expressions requiring a native replacement (we
     preview: "Page preview",
     stalledTitle: "Couldn't display the preview",
     stalledBody: "Couldn't finish preparing the pages. Try again.",
-    retry: "Try again",
+    retry: "Prepare again",
   },
   baked: {
     answerBookTitle: "{{title}} Answer Book",

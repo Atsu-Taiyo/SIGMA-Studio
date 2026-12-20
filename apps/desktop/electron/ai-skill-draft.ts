@@ -230,9 +230,9 @@ const FRAME_DRAWING_HISTORY_ITEM_MAX_LENGTH = 400;
 const FRAME_DRAWING_SUBJECTS: Record<FrameDrawingTarget, { encloses: string; size: string; extra: string[] }> = {
   problem: { encloses: "問題を囲む枠線", size: "問題", extra: [] },
   box: {
-    encloses: "教材の囲み記事 (タイトル付きの箱) を囲む枠線",
-    size: "箱",
-    extra: ["- 箱のタイトルは、アプリが枠の内側の先頭行に文字で入れます。絵に見出しの帯・欄やタイトルの文字は描かないでください。"],
+    encloses: "教材の囲み枠 (タイトル付き) を囲む枠線",
+    size: "囲み枠",
+    extra: ["- 囲み枠のタイトルは、アプリが枠の内側の先頭行に文字で入れます。絵に見出しの帯・欄やタイトルの文字は描かないでください。"],
   },
 };
 

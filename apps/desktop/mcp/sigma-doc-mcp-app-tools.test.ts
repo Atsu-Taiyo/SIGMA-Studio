@@ -149,6 +149,39 @@ describe("MCP body tools", () => {
     expect(await store.loadDocument(fileId)).toEqual(savedBefore);
   });
 
+  // `=` は数式、それ以外は文字。書き込みの層は文字の中の `$…$` をもう一度数式として読むので、2つ目からで確かめる。
+  it.each([
+    ["two in a paragraph", String.raw`\$5 と \$3`, "$5 と $3"],
+    ["three", String.raw`\$5 と \$3 と \$1`, "$5 と $3 と $1"],
+    ["next to each other", String.raw`\$\$x\$\$`, "$$x$$"],
+    ["around a formula", String.raw`\$5 と $x$ と \$3 と \$1`, "$5 と =x= と $3 と $1"],
+    ["inside bold", String.raw`**\$5 と \$3** と \$1`, "$5 と $3 と $1"],
+    ["in a heading", String.raw`## \$5 と \$3`, "$5 と $3"],
+    ["after an unpaired one", String.raw`$5 と \$3`, "$5 と $3"],
+    ["in formulas", String.raw`$\$5$ と $\$3$`, String.raw`=\$5= と =\$3=`],
+    ["not at all", "$x$ と $$y$$", "=x= と =y="],
+  ])("keeps escaped dollars in Markdown as written: %s", async (_name, markdown, expected) => {
+    const client = await connect();
+    const data = await call(client, "insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "markdown", markdown } });
+    const read = (document: SigmaDocument) => (findBlock(document, createdIds(data)[0]!) as { children: InlineNode[] }).children
+      .map((node) => node.type === "mathInline" ? `=${node.tex}=` : inlineNodesToPlainText([node])).join("");
+    const proposal = await pending();
+    expect(read(proposal.nextDocument)).toBe(expected);
+    // 承認も同じ層をもう一度通る。
+    const approved = replayProposalDraftMerging((await store.loadDocument(fileId))!, proposal.draft, proposal.mergeBasis!);
+    expect(read(approved.nextDocument)).toBe(expected);
+  });
+
+  it("keeps escaped dollars in list items and their nested items", async () => {
+    const client = await connect();
+    const data = await call(client, "insert_content", { targetId: "END_OF_DOCUMENT",
+      content: { format: "markdown", markdown: String.raw`- \$5 と \$3
+  - \$2 と \$1` } });
+    const list = JSON.stringify(findBlock((await pending()).nextDocument, createdIds(data)[0]!));
+    expect(list).not.toContain("mathInline");
+    expect(list.match(/\$/g)).toHaveLength(4);
+  });
+
   it("routes patch, formatting, paragraph update and structural replacement into the same proposal", async () => {
     const client = await connect();
     await call(client, "edit_text", { edit: { action: "patch", operations: [{

@@ -17,6 +17,7 @@ import {
   getSigmaDocAgentSessionDraft,
   mergeAiTableStyle,
   normalizeAiShapeGeometryPatch,
+  recomputeBlockAnchorForMovedOrigin,
   summarizeSigmaDocMutationOps,
   summarizeSessionDraftForToolResult,
   summarizeToolBlock,
@@ -1860,7 +1861,9 @@ export function createSigmaWebMcpTools(
         throw new Error(`Text/markdown properties are not supported for shape type ${current.type}.`);
       }
       const mergedProps = { ...props, ...geometry.props };
-      return runMutation(args, { operation: "updateOverlayShape", summary: "Update shape", shapeId, patch: { ...(geometry.x ?? x) === undefined ? {} : { x: geometry.x ?? x }, ...(geometry.y ?? y) === undefined ? {} : { y: geometry.y ?? y }, ...(rotation === undefined ? {} : { rotation }), ...(opacity === undefined ? {} : { opacity }), ...(stackLayer === undefined ? {} : { stackLayer }), ...(locked === undefined ? {} : { locked }), ...(hidden === undefined ? {} : { hidden }), ...(geometry.anchor === undefined ? {} : { anchor: geometry.anchor }), ...(Object.keys(mergedProps).length === 0 ? {} : { props: mergedProps }), ...(reserveSpace === undefined ? {} : { anchor: current.anchor?.type === "block" ? { ...current.anchor, reserveSpace } : current.anchor }) } }, discardFormatting);
+      const movedAnchor = geometry.anchor ?? (x === undefined && y === undefined ? undefined : recomputeBlockAnchorForMovedOrigin(current, { x: (x as number | undefined) ?? current.x, y: (y as number | undefined) ?? current.y }));
+      const anchor = reserveSpace === undefined ? movedAnchor : current.anchor?.type === "block" ? { ...(movedAnchor ?? current.anchor), reserveSpace } : current.anchor;
+      return runMutation(args, { operation: "updateOverlayShape", summary: "Update shape", shapeId, patch: { ...(geometry.x ?? x) === undefined ? {} : { x: geometry.x ?? x }, ...(geometry.y ?? y) === undefined ? {} : { y: geometry.y ?? y }, ...(rotation === undefined ? {} : { rotation }), ...(opacity === undefined ? {} : { opacity }), ...(stackLayer === undefined ? {} : { stackLayer }), ...(locked === undefined ? {} : { locked }), ...(hidden === undefined ? {} : { hidden }), ...(anchor === undefined ? {} : { anchor }), ...(Object.keys(mergedProps).length === 0 ? {} : { props: mergedProps }) } }, discardFormatting);
     }),
     makeWriteTool("align_shapes", "Align or distribute two or more overlay shapes without rebuilding them.", {
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, shapeIds: { type: "array", minItems: 2, items: { type: "string" } }, expectedShapes: { type: "array", minItems: 2, items: COMPLETE_SHAPE_SCHEMA }, mode: { type: "string", enum: ["left", "right", "top", "bottom", "centerX", "centerY", "distributeX", "distributeY"] } }, required: ["expectedRevision", "shapeIds", "expectedShapes", "mode"], additionalProperties: false,

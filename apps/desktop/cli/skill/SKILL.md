@@ -90,7 +90,7 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 図中の頂点名をそろえるときは `local math-labels a.sigma --dry-run` で `data.mathLabels.entries` を見る。既定は頂点だけ立体にする。軸・変数も斜体にする例は `--input '{"styles":{"vertex":"roman","axis":"italic","variable":"italic"}}'`。対象を限定するには `targets` に `shapeId`（立体は `annotationId` も）と、確認した `role` を指定する。`review` は未変更。同じ設定で `--dry-run --paper` → `--revision 直前の版` → 再読込し、PDF で添字・ギリシャ文字・位置を確かめる。
 
-題のない囲みは `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
+題のない囲み枠は `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
 
 `local typography` は、すでにある書体と大きさの指定を残す。今ある教材では `--dry-run --paper` で変更箇所を見てから使う。大きさを変えずに書体だけそろえるなら `juku-print`（本文が明朝、図表はゴシック）か `tex-print`。
 

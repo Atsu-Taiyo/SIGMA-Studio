@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { createTranslator } from "@/lib/i18n";
 
 it.each([
-  ["ja", "作成して開く", "作成のみ", "sigmaファイルをエクスポート"],
+  ["ja", "作成して開く", "作成のみ", "sigmaファイルを書き出す"],
   ["en", "Create and open", "Create only", "Export sigma file"],
 ] as const)("keeps the %s workspace actions and export label in sync", (locale, createOpen, createOnly, exportLabel) => {
   const workspace = createTranslator(locale, "workspace");

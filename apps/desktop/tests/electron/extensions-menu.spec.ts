@@ -150,7 +150,7 @@ test("the Extensions menu at the right end of the menu bar is drawn from the ext
     await page.reload();
     await bar.getByRole("button", { name: "拡張機能", exact: true }).click();
     await page.getByRole("menuitem", { name: "別の形式を取り込む" }).click();
-    await expect(page.getByText("このアカウントではこの拡張機能を使えません。")).toBeVisible();
+    await expect(page.getByText("このアカウントではこの拡張機能を使えません")).toBeVisible();
     expect(await page.evaluate(async () => (await window.desktopAPI!.storage.listFiles()).length)).toBe(before + 1);
 
     // 権限が外れた通知が来たら、メニューはその場で消える。

@@ -202,7 +202,7 @@ test("a shared approval goes through after another participant edited what the A
     await expect(apply).toBeVisible({ timeout: 30_000 });
     await apply.click();
     await expect.poll(async () => (await pending()).length, { timeout: 30_000 }).toBe(0);
-    await expect(page.getByText("AI提案が上書きする対象が承認前に変更されているため、承認できませんでした。")).toHaveCount(0);
+    await expect(page.getByText("AI提案が上書きする対象が承認前に変更されているため、承認できませんでした")).toHaveCount(0);
     expect(approvals.map((approval) => approval.status)).toEqual([200]);
     expect(approvals[0]!.preconditions.map((condition) => condition.id)).not.toContain("p_problem");
     const shared = remote.project() as unknown as SigmaDocument;
