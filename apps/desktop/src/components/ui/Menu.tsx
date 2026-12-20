@@ -25,8 +25,21 @@ const TriggerRefContext = createContext<RefObject<HTMLButtonElement | null> | nu
 interface MenuAnchor {
   anchorRef: RefObject<HTMLElement | null>;
   returnFocusRef: RefObject<HTMLElement | null>;
+  /** 項目の処理のために焦点を先に戻している間。外側へ出た焦点で面を閉じない (閉じるのは項目の側)。 */
+  returningFocusRef: RefObject<boolean>;
 }
 const MenuAnchorContext = createContext<MenuAnchor | null>(null);
+
+/**
+ * 焦点を戻す。本文 (ProseMirror) は、項目の操作で段落の見た目が変わると DOM の選択が作り直しで隣へずれる。
+ * そのまま `focus()` するとずれた所をカーソルの位置として読み込むので、エディタの `focus()` で、
+ * エディタが持つ選択を DOM へ書き戻す。`editor` は Tiptap が本文の要素に付ける。
+ */
+function focusWithSelection(target: HTMLElement) {
+  const { editor } = target as HTMLElement & { editor?: { isDestroyed?: boolean; view?: { focus?: () => void } } };
+  target.focus({ preventScroll: true });
+  if (editor && !editor.isDestroyed) editor.view?.focus?.();
+}
 
 /**
  * 閉じたメニューの焦点の始末。焦点がメニューと一緒に消えていれば `target` へ戻す。項目の操作が焦点を別の所へ
@@ -36,8 +49,32 @@ export function restoreFocusAfterMenu(content: HTMLElement | null, target: HTMLE
   if (!target?.isConnected) return;
   const active = document.activeElement;
   const focusLeftWithMenu = !active || active === document.body || Boolean(content?.contains(active));
-  if (focusLeftWithMenu) target.focus({ preventScroll: true });
+  if (focusLeftWithMenu) focusWithSelection(target);
   else returnModalFocusTo(active, target);
+}
+
+/**
+ * 本文を書いている途中で開いたメニューは、項目の処理を呼ぶ前に焦点を本文へ戻す。書式などの命令は、焦点のある
+ * 本文のカーソルに効く。焦点がメニューにあるまま呼ぶと、本文はカーソルを失ったとみなして段落全体を選ぶ。
+ */
+function useSelectFromAnchor(onSelect: ((event: Event) => void) | undefined): (event: Event) => void {
+  const anchored = useContext(MenuAnchorContext);
+  return (event) => {
+    const target = anchored?.returnFocusRef.current;
+    const returned = Boolean(anchored && target?.isConnected && target.isContentEditable && document.activeElement !== target);
+    if (anchored && target && returned) {
+      anchored.returningFocusRef.current = true;
+      focusWithSelection(target);
+      anchored.returningFocusRef.current = false;
+    }
+    onSelect?.(event);
+    if (!returned || !event.defaultPrevented) return;
+    // 閉じない項目 (チェックの切り替えなど) なら、続けて矢印キーで動けるように項目へ戻す。
+    const item = event.currentTarget;
+    setTimeout(() => {
+      if (item instanceof HTMLElement && item.isConnected && document.activeElement === target) item.focus({ preventScroll: true });
+    });
+  };
 }
 
 function readAnchorStyle(anchor: HTMLElement | null): CSSProperties {
@@ -46,12 +83,12 @@ function readAnchorStyle(anchor: HTMLElement | null): CSSProperties {
 }
 
 /** 呼び出し側のボタンに重ねる見えない基準点。Radix はトリガーからしか面の位置を決められない。 */
-function AnchorOverlay({ anchorRef, returnFocusRef, host }: MenuAnchor & { host: HTMLElement | null }) {
+function AnchorOverlay({ anchorRef, returnFocusRef, returnFocusToAnchor, host }: Omit<MenuAnchor, "returningFocusRef"> & { returnFocusToAnchor: boolean; host: HTMLElement | null }) {
   const [style, setStyle] = useState<CSSProperties>(() => readAnchorStyle(null));
   useLayoutEffect(() => {
     const anchor = anchorRef.current;
     const active = document.activeElement;
-    returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : anchor;
+    returnFocusRef.current = !returnFocusToAnchor && active instanceof HTMLElement && active !== document.body ? active : anchor;
     // ダイアログとグラフの設定は、この印のあるボタンの Esc と焦点をメニューに譲る (`ToolbarPopover` と同じ)。
     anchor?.setAttribute("data-toolbar-popover-anchor-open", "");
     const update = () => setStyle(readAnchorStyle(anchor));
@@ -66,7 +103,7 @@ function AnchorOverlay({ anchorRef, returnFocusRef, host }: MenuAnchor & { host:
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
     };
-  }, [anchorRef, returnFocusRef]);
+  }, [anchorRef, returnFocusRef, returnFocusToAnchor]);
   return createPortal(
     <MenuPrimitive.Trigger asChild>
       <span aria-hidden="true" data-menu-anchor="" style={style} />
@@ -95,11 +132,16 @@ export function Menu({
   onOpenChange,
   modal = false,
   anchorRef,
+  returnFocusToAnchor = false,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.Root> & { anchorRef?: RefObject<HTMLElement | null> }) {
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Root> & {
+  anchorRef?: RefObject<HTMLElement | null>;
+  /** `anchorRef` のとき、閉じた焦点を開く前の所ではなくボタンへ戻す。戻すと選択が変わる所 (表の罫線) で使う。 */
+  returnFocusToAnchor?: boolean;
+}) {
   if (anchorRef) {
     return (
-      <AnchoredMenu {...props} modal={modal} anchorRef={anchorRef} onOpenChange={onOpenChange}>
+      <AnchoredMenu {...props} modal={modal} anchorRef={anchorRef} returnFocusToAnchor={returnFocusToAnchor} onOpenChange={onOpenChange}>
         {children}
       </AnchoredMenu>
     );
@@ -111,9 +153,11 @@ function AnchoredMenu({
   children,
   open = false,
   anchorRef,
+  returnFocusToAnchor,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.Root> & { anchorRef: RefObject<HTMLElement | null> }) {
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Root> & { anchorRef: RefObject<HTMLElement | null>; returnFocusToAnchor: boolean }) {
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const returningFocusRef = useRef(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   // 置き場所は開くたびに決め直す。決まるまでは面を作らない (作ってから移すと、焦点が外れて閉じる)。
   const [hostReady, setHostReady] = useState(false);
@@ -123,10 +167,10 @@ function AnchoredMenu({
   }, [open, anchorRef]);
   if (!open || !hostReady) return null;
   return (
-    <MenuAnchorContext.Provider value={{ anchorRef, returnFocusRef }}>
+    <MenuAnchorContext.Provider value={{ anchorRef, returnFocusRef, returningFocusRef }}>
       <PortalHostContext.Provider value={portalHost}>
         <MenuPrimitive.Root {...props} open>
-          <AnchorOverlay anchorRef={anchorRef} returnFocusRef={returnFocusRef} host={portalHost} />
+          <AnchorOverlay anchorRef={anchorRef} returnFocusRef={returnFocusRef} returnFocusToAnchor={returnFocusToAnchor} host={portalHost} />
           {children}
         </MenuPrimitive.Root>
       </PortalHostContext.Provider>
@@ -201,6 +245,10 @@ export function MenuContent({
         {...props}
         ref={contentRef}
         onInteractOutside={(event) => {
+          if (anchored?.returningFocusRef.current) {
+            event.preventDefault();
+            return;
+          }
           onInteractOutside?.(event);
           // 開いたボタンを押し直したときは、ボタンの側が閉じる。ここでも閉じると、続くクリックで開き直す。
           if (event.target instanceof Node && anchored?.anchorRef.current?.contains(event.target)) event.preventDefault();
@@ -247,10 +295,12 @@ export function MenuItem({
   danger = false,
   className,
   children,
+  onSelect,
   ...props
 }: ComponentPropsWithoutRef<typeof MenuPrimitive.Item> & MenuItemFace & { danger?: boolean }) {
+  const select = useSelectFromAnchor(onSelect);
   return (
-    <MenuPrimitive.Item {...props} className={join(styles.item, danger && styles.danger, className)}>
+    <MenuPrimitive.Item {...props} onSelect={select} className={join(styles.item, danger && styles.danger, className)}>
       <ItemFace icon={icon} shortcut={shortcut}>{children}</ItemFace>
     </MenuPrimitive.Item>
   );
@@ -260,9 +310,10 @@ export const MenuGroup = MenuPrimitive.Group;
 export const MenuRadioGroup = MenuPrimitive.RadioGroup;
 
 /** 排他の選択肢 (`role="menuitemradio"`)。選択中は末尾にチェックを出す。 */
-export function MenuRadioItem({ icon, className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.RadioItem> & Pick<MenuItemFace, "icon">) {
+export function MenuRadioItem({ icon, className, children, onSelect, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.RadioItem> & Pick<MenuItemFace, "icon">) {
+  const select = useSelectFromAnchor(onSelect);
   return (
-    <MenuPrimitive.RadioItem {...props} className={join(styles.item, className)}>
+    <MenuPrimitive.RadioItem {...props} onSelect={select} className={join(styles.item, className)}>
       <ItemFace icon={icon}>{children}</ItemFace>
       <MenuPrimitive.ItemIndicator className={styles.indicator}>
         <Check size={14} aria-hidden="true" />
@@ -272,9 +323,10 @@ export function MenuRadioItem({ icon, className, children, ...props }: Component
 }
 
 /** 切り替えの選択肢 (`role="menuitemcheckbox"`)。オンのときは末尾にチェックを出す。 */
-export function MenuCheckboxItem({ icon, className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.CheckboxItem> & Pick<MenuItemFace, "icon">) {
+export function MenuCheckboxItem({ icon, className, children, onSelect, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.CheckboxItem> & Pick<MenuItemFace, "icon">) {
+  const select = useSelectFromAnchor(onSelect);
   return (
-    <MenuPrimitive.CheckboxItem {...props} className={join(styles.item, className)}>
+    <MenuPrimitive.CheckboxItem {...props} onSelect={select} className={join(styles.item, className)}>
       <ItemFace icon={icon}>{children}</ItemFace>
       <MenuPrimitive.ItemIndicator className={styles.indicator}>
         <Check size={14} aria-hidden="true" />

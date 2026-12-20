@@ -1050,6 +1050,7 @@ export function OverlayTableShapeEditor({
                 <>
                   <OverlayLineDashMenuButton
                     buttonRef={lineStyleButtonRef}
+                    returnFocusToButton
                     options={buildTableLineStyleOptions(tChrome)}
                     currentValue={sharedLineStyle}
                     open={lineStyleMenuOpen}
@@ -1074,6 +1075,7 @@ export function OverlayTableShapeEditor({
                   />
                   <OverlayLineWidthMenuButton
                     buttonRef={lineWidthButtonRef}
+                    returnFocusToButton
                     currentValue={sharedLineSize}
                     open={lineWidthMenuOpen}
                     onToggle={() => {

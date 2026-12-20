@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NON_MODAL_KEYBOARD_SURFACE_SELECTOR } from "@/components/editor/overlay-canvas/selection-command-model";
 
-import { Menu, MenuContent, MenuItem, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "./Menu";
+import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, restoreFocusAfterMenu } from "./Menu";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -162,5 +162,53 @@ describe("Menu opened from a button the caller owns (anchorRef)", () => {
     button().focus();
     act(() => button().click());
     expect(menu()!.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("restoreFocusAfterMenu", () => {
+  it("lets a rich text editor write its own selection back instead of keeping the caret the browser guessed", () => {
+    // A command that rebuilds the paragraph while the menu holds the focus leaves the DOM caret in the next one.
+    const surface = document.createElement("div");
+    surface.tabIndex = 0;
+    let editorFocused = 0;
+    Object.assign(surface, { editor: { isDestroyed: false, view: { focus: () => { editorFocused += 1; } } } });
+    document.body.append(surface);
+    restoreFocusAfterMenu(null, surface);
+    expect(document.activeElement).toBe(surface);
+    expect(editorFocused).toBe(1);
+    surface.remove();
+  });
+
+  it("hands the focus back to the text being edited before running the command", () => {
+    const seen: string[] = [];
+    function Alignment() {
+      const buttonRef = useRef<HTMLButtonElement>(null);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <div id="text" contentEditable tabIndex={0} suppressContentEditableWarning>本文</div>
+          <button ref={buttonRef} type="button" id="align" onClick={() => setOpen((current) => !current)}>揃え</button>
+          <Menu open={open} anchorRef={buttonRef} onOpenChange={(next) => { seen.push(`open:${next}`); setOpen(next); }}>
+            <MenuContent aria-label="揃え">
+              <MenuRadioGroup value="left">
+                <MenuRadioItem value="center" onSelect={() => seen.push(document.activeElement?.id ?? "")}>中央</MenuRadioItem>
+                <MenuRadioItem value="keep" onSelect={(event) => { event.preventDefault(); seen.push("keep"); }}>閉じない</MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
+        </>
+      );
+    }
+    act(() => root.render(<Alignment />));
+    const text = container.querySelector<HTMLElement>("#text")!;
+    text.focus();
+    act(() => container.querySelector<HTMLButtonElement>("#align")!.click());
+    const items = document.querySelectorAll<HTMLElement>('[role="menuitemradio"]');
+    act(() => { items[1].focus(); items[1].click(); });
+    // 閉じない項目のときは面を閉じない。
+    expect(seen).toEqual(["keep"]);
+    act(() => { items[0].focus(); items[0].click(); });
+    expect(seen).toEqual(["keep", "text", "open:false"]);
+    expect(document.activeElement).toBe(text);
   });
 });

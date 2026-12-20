@@ -2322,7 +2322,7 @@ test("creates and persists lists inside a text shape from the toolbar", async ({
   const orderedList = page.getByRole("button", { name: "番号付きリスト", exact: true });
   await expect(orderedList).toBeEnabled();
   await orderedList.click();
-  await page.getByRole("menuitem", { name: "1. 2. 3.", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "1. 2. 3.", exact: true }).click();
   await expect(editor.locator("ol > li")).toHaveCount(2);
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-studio:flush-overlay-changes")));

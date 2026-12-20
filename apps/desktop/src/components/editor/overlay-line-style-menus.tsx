@@ -158,6 +158,7 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
   disabled = false,
   onToggle,
   onSelect,
+  returnFocusToButton = false,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   options?: OverlayLineDashOption<T>[];
@@ -166,6 +167,8 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
   disabled?: boolean;
   onToggle: () => void;
   onSelect: (value: T) => void;
+  /** 閉じた焦点をこのボタンへ戻す。表の罫線は、セルの本文へ戻すと選択が外れる。 */
+  returnFocusToButton?: boolean;
 }) {
   const t = useT("chrome");
   // 呼び出し側が選択肢を渡さないときは既定の3種。ラベルは chrome namespace から引くので、
@@ -193,7 +196,7 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
       >
         <LineDashButtonPreview options={resolvedOptions} value={currentValue} mixed={!currentValue} />
       </EditorToolbarMenuButton>
-      <Menu open={open} anchorRef={buttonRef} onOpenChange={onToggle}>
+      <Menu open={open} anchorRef={buttonRef} returnFocusToAnchor={returnFocusToButton} onOpenChange={onToggle}>
         <MenuContent aria-label={t("format.lineDash.label")}>
           <MenuRadioGroup value={currentValue ?? ""}>
             {resolvedOptions.map((option) => (
@@ -216,6 +219,7 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
   disabled = false,
   onToggle,
   onSelect,
+  returnFocusToButton = false,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   options?: OverlayLineWidthOption<T>[];
@@ -224,6 +228,8 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
   disabled?: boolean;
   onToggle: () => void;
   onSelect: (value: T) => void;
+  /** 閉じた焦点をこのボタンへ戻す。表の罫線は、セルの本文へ戻すと選択が外れる。 */
+  returnFocusToButton?: boolean;
 }) {
   const t = useT("chrome");
   const resolvedOptions = options ?? (OVERLAY_LINE_WIDTH_VALUES.map((option) => ({
@@ -252,7 +258,7 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
       >
         <LineWidthPreview size={previewValue} mixed={!currentValue} variant="button" options={options} />
       </EditorToolbarMenuButton>
-      <Menu open={open} anchorRef={buttonRef} onOpenChange={onToggle}>
+      <Menu open={open} anchorRef={buttonRef} returnFocusToAnchor={returnFocusToButton} onOpenChange={onToggle}>
         <MenuContent aria-label={t("format.lineWidth.label")}>
           <MenuRadioGroup value={currentValue ?? ""}>
             {resolvedOptions.map((option) => (
