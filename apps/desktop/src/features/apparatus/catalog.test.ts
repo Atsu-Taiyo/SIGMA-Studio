@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
-import { isValidOverlaySnapshot, normalizeOverlaySnapshot } from "@/features/document";
+import { isValidOverlaySnapshot, normalizeOverlaySnapshot, type OverlayShape } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { cloneMaterialContentForInsert, materialMatchesQuery } from "@/lib/materials";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -66,12 +66,16 @@ it("resolves names before use cases and avoids ambiguous insertions", () => {
   expect(materialMatchesQuery(findApparatus("daniell")!, "電極反応")).toBe(true);
 });
 
+function particleSites(shapes: OverlayShape[]) {
+  return shapes.flatMap(s => s.type === "geo" && s.props.geo === "ellipse"
+    ? [{ x: s.x + s.props.w / 2, y: s.y + s.props.h / 2, r: s.props.w / 2 }] : []);
+}
+
 it.each(["bcc", "fcc", "diamond", "zincBlende", "rockSalt", "cscl"])(
   "separates projected sites and dashes the three rear edges in %s", name => {
     const { shapes } = findApparatus(name)!.content.overlaySnapshot;
     expect(shapes.filter(s => s.type === "line" && s.props.dash === "dashed")).toHaveLength(3);
-    const sites = shapes.flatMap(s => s.type === "geo" && s.props.geo === "ellipse"
-      ? [{ x: s.x + s.props.w / 2, y: s.y + s.props.h / 2, r: s.props.w / 2 }] : []);
+    const sites = particleSites(shapes);
     for (const [i, a] of sites.entries()) for (const b of sites.slice(i + 1)) {
       expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r);
     }
@@ -88,3 +92,21 @@ it.each(["reflux", "ester", "distillation", "fractionation"])(
     expect(arrow.props.points.at(-1)!.y).toBeLessThan(arrow.props.points[0].y);
   },
 );
+
+it.each(["states", "dialysis", "hcp"])("leaves space between particles in %s", name => {
+  const { shapes } = findApparatus(name)!.content.overlaySnapshot;
+  const sites = particleSites(shapes);
+  expect(sites.length).toBeGreaterThan(1);
+  for (const [i, a] of sites.entries()) for (const b of sites.slice(i + 1)) {
+    expect(Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r).toBeGreaterThan(2);
+  }
+  if (name === "hcp") {
+    const middle = sites.filter(p => p.y > 50 && p.y < 115);
+    expect(middle).toHaveLength(3);
+    for (const atom of middle) for (const edge of shapes) {
+      if (edge.type !== "line" || edge.props.points.length !== 2) continue;
+      const [a, b] = edge.props.points;
+      if (a.x === b.x) expect(Math.abs(atom.x - edge.x - a.x)).toBeGreaterThan(atom.r);
+    }
+  }
+});

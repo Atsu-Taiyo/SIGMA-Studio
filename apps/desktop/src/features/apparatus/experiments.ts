@@ -26,13 +26,13 @@ function air(d: Drawing, inverted: boolean) {
 
 export const experiments = {
   filtration(d: Drawing, place: Place) {
-    place("beaker", 100, 148, p => tank(p, 108, 100, .35, "diagonalHatch", true));
+    place("beaker", 91, 148, p => tank(p, 108, 100, .35, "diagonalHatch", true));
     place("funnel", 57, 68, p => funnel(p, true));
     place("glassRod", 0, 0, p => p.tube([[18, 1], [83, 96]]));
     place("stand", 14, 36, p => {
       p.rect(0, 0, 5, 205);
       p.rect(-12, 205, 83, 7);
-      p.rect(2, 66, 130, 4);
+      p.rect(2, 80, 130, 4);
     });
   },
   extraction(d: Drawing, place: Place) {
@@ -71,7 +71,6 @@ export const experiments = {
   gasVolume(d: Drawing, place: Place) {
     place("trough", 0, 102, p => tank(p, 214, 118, .68, "dots"));
     place("cylinder", 82, 0, p => {
-      p.rect(0, 0, 50, 140);
       p.line([[0, 190], [0, 0], [50, 0], [50, 190]]);
       for (let i = 1; i <= 30; i++) p.line([[50, i * 5], [i % 5 ? 44 : 38, i * 5]], { size: "xs" });
       p.formula(22, 65, "O2");

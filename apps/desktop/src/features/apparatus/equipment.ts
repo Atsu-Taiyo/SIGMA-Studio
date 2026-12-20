@@ -63,7 +63,7 @@ export const equipment = {
   pipetteAid(d: Drawing) {
     d.rect(34,0,12,157);
     d.circle(40,59,39);
-    d.rect(46,114,49,10);
+    d.rect(46, 114, 37, 10);
     for (const [x,y,s] of [[40,9,"A"],[40,119,"S"],[83,119,"E"]] as const) {
       d.circle(x,y,11);
       d.label(x,y,s,12);

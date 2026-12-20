@@ -4,6 +4,8 @@
 
 [実験別の照合資料と保留した図](apparatus-sources.md)
 
+![ひな形の選択中にポインターを重ねた状態](images/apparatus-library.png)
+
 ## 公式素材92点
 
 ### 実験装置（35点）

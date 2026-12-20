@@ -2,12 +2,14 @@ import { bowl } from "./glassware";
 import type { Drawing } from "./drawing";
 
 export function funnel(d: Drawing, paper = false) {
-  d.line([[0, 0], [43, 57], [43, 112], [49, 106], [49, 57], [92, 0]]);
+  // Angle the stem so only its longer tip touches the receiving beaker.
+  const offset = paper ? 9 : 0;
+  d.line([[0, 0], [43, 57], [43 - offset, 112], [49 - offset, 106], [49, 57], [92, 0]]);
   d.line([[-2, 0], [94, 0]]);
   if (paper) {
     d.line([[10, 7], [46, 54], [82, 7], [10, 7]]);
     d.liquid([[20, 20], [46, 54], [72, 20]]);
-    for (const x of [39, 46, 53]) d.circle(x, 34, 2);
+    for (const [x, y] of [[41, 38], [47, 37], [51, 40], [45, 43]]) d.circle(x, y, 2, "#444444");
   }
 }
 
@@ -49,8 +51,13 @@ export const separation = {
     d.curve([[-5, 0], ...rim]);
   },
   dropper(d: Drawing) {
-    d.polygon([[7, 38], [7, 110], [10, 128], [13, 110], [13, 38]]);
+    const side = Array.from({ length: 33 }, (_, i): Point => [
+      7 - 7 * Math.sin(Math.PI * i / 32) ** 2, 50 + i * 1.5,
+    ]);
+    const tip: Point[] = [[7, 120], [10, 141], [13, 120]];
+    const right = side.toReversed().map(([x,y]): Point => [20 - x,y]);
+    d.liquid([...side.slice(16), ...tip, ...right.slice(0, 17)]);
+    d.line([[7, 38], ...side, ...tip, ...right, [13, 38]]);
     d.rect(0, 0, 20, 40, "#ffffff", 9);
-    d.liquid([[7, 76], [7, 110], [10, 128], [13, 110], [13, 76]]);
   },
 };

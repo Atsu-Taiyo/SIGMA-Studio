@@ -44,10 +44,16 @@ export function bowl(cx: number, cy: number, rx: number, ry: number, start = 0, 
   });
 }
 
-export function round(d: Drawing, side: boolean, chips: number) {
+export function round(d: Drawing, side: boolean, chips: number, immersed = false) {
   const shoulder = Math.acos(14 / 59);
   const arc = bowl(59, 108, 59, 55, -shoulder, 48);
-  tapered(d, [[45, 0], ...arc, [73, 0]], 118, 163, 108);
+  const wall: Point[] = [[45, 0], ...arc, [73, 0]];
+  if (immersed) {
+    // A rectangular mask would erase the water bath beyond the glass.
+    d.line(wall, { closed: true, fill: "solid", fillColor: "#ffffff", strokeOpacity: 0 });
+    d.liquid(bowl(59, 108, 59, 55, 0, 48));
+    d.line(wall);
+  } else tapered(d, wall, 118, 163, 108);
   d.line([[43, 0], [75, 0]]);
   if (side) d.tube([[73, 30], [118, 46]]);
   for (let i = 0; i < chips; i++) d.rect(57 + (i - (chips - 1) / 2) * 11, 148, 4, 3);
@@ -56,7 +62,7 @@ export function round(d: Drawing, side: boolean, chips: number) {
 export function burette(d: Drawing, h = 252) {
   const stop = .78 * h;
   tapered(d, [[0, 0], [0, stop], [8.5, .89 * h], [17, stop], [17, 0]], 17, .89 * h, .18 * stop);
-  graduations(d, 17, stop, 50, 50, true);
+  graduations(d, 17, stop - 11, 50, 50, true);
   d.rect(-2, stop - 2, 21, 6);
   d.line([[19, stop + 1], [26, stop + 1]]);
   d.line([[26, stop - 5], [26, stop + 7]]);

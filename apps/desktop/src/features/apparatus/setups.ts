@@ -37,6 +37,8 @@ export const setups = {
     place("meter", 217, 20, p => meter(p, "V"));
     d.line([[217, 41], [85, 41], [85, 108]]);
     d.line([[259, 41], [391, 41], [391, 108]]);
+    d.label(68, 86, "−");
+    d.label(408, 86, "+");
     d.formula(238, 93, "KCl");
     d.formula(111, 289, "ZnSO4 (aq)");
     d.formula(365, 289, "CuSO4 (aq)");

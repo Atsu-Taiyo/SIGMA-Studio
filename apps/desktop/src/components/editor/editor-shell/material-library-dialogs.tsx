@@ -95,7 +95,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
           {category && (
             <div className="material-library-toolbar" role="group" aria-label={categories[0]}>
               {categories.map(name => (
-                <Button key={name} size="sm" tone={category === name ? "primary" : "secondary"}
+                <Button key={name} size="sm" tone="secondary"
                   aria-pressed={category === name} onClick={() => setApparatusCategory(name)}>
                   {name}
                 </Button>

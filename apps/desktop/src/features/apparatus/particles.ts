@@ -72,7 +72,7 @@ export const particles = {
   hcp(d: Drawing) {
     const ring = (y: number, r: number, phase = 0, count = 6) =>
       Array.from({ length: count }, (_, i): Point => {
-        const a = phase + 2 * Math.PI * i / count;
+        const a = Math.PI / 14 + phase + 2 * Math.PI * i / count;
         return [r * Math.cos(a), y + .45 * r * Math.sin(a)];
       });
     const bottom = ring(165, 100), top = ring(0, 100);
@@ -98,13 +98,19 @@ export const particles = {
     d.label(a / 2, a + 58, "√2 a = 4r", 16, "\\sqrt{2}a=4r");
   },
   states(d: Drawing) {
+    const gas: Point[] = [
+      [14,15], [48,22], [76,11], [99,30], [23,44],
+      [65,44], [43,62], [91,61], [13,73], [69,79],
+      [28,99], [52,105], [98,96], [79,108], [39,83],
+    ];
     for (let i = 0; i < 3; i++) {
       const x = i * 155;
       d.rect(x, 0, 112, 120);
       for (let j = 0; j < 15; j++) {
         const row = Math.floor(j / 5), col = j % 5;
-        const px = i === 2 ? 11 + col * 20 + (j * 7 % 12) : 14 + 20 * col + (i ? row % 2 * 7 : 0);
-        const py = i === 2 ? 10 + row * 36 + (j * 13 % 28) : 109 - row * 20 - (i ? (j * 3 % 5) : 0);
+        const [px, py] = i === 2 ? gas[j] : [
+          14 + 20 * col + (i ? row % 2 * 7 : 0), 109 - row * 20 - (i ? j * 3 % 5 : 0),
+        ];
         d.circle(x + px, py, 8, grey);
       }
       if (i < 2) d.arrow([x + 119, 60], [x + 148, 60]);
