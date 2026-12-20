@@ -75,7 +75,7 @@ import  {
   updateCaretSurfaceFacets,
   type CaretSurfaceFacets,
 } from "@/components/editor/text-flow/caret-router";
-import { flushDeferredCaretScroll, getCaretSurfaceBand, getCaretZoomScale, scrollCaretIntoView } from "@/components/editor/text-flow/caret-scroll";
+import { flushDeferredCaretScroll, getCaretSurfaceBand, getCaretZoomScale, scrollCaretIntoView, scrollShownCaretIntoView } from "@/components/editor/text-flow/caret-scroll";
 import { resolveTextFormatRecipient } from "./text-flow/text-format-recipient";
 import { writeMathTextFormat } from "@/lib/math-text-format";
 import { posAtClientPoint } from "@/components/editor/text-flow/pos-at-client-point";
@@ -195,6 +195,7 @@ import { inlineNodesToTiptapNodes, tiptapNodesToInlineNodes, type TiptapDoc, typ
 import { SELECT_BODY_WITH_SHAPES_EVENT, collectSelectedBlockIds, requestBodySelectionShapes } from "./text-flow/body-shape-selection";
 import  {
   clearBoxFragmentSelection,
+  fragmentReplicaOwner,
   getBoxFragmentSelectionRanges,
   selectWithinBoxFragments,
   SELECTION_MIRROR_META,
@@ -1376,6 +1377,8 @@ function TextFlowEditorImpl({
           const boxId = surface?.surface.kind === "fragmentReplica" ? surface.surface.blockId : undefined;
           const anchor = getTextFlowCaretAddress(doc, selection.anchor, DEFAULT_CARET_AFFINITY);
           if (surface && boxId && anchor) selectWithinBoxFragments(boxId, anchor, head, surface);
+          const owner = surface && boxId ? fragmentReplicaOwner(surface)?.editor.view : view;
+          if (owner) scrollShownCaretIntoView(owner);
         });
       }),
       handleKeyDown: (view, event) => {
