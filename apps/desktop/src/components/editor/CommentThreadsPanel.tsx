@@ -4,7 +4,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Check, MessageSquarePlus, MoreHorizontal, Pencil, Reply, RotateCcw, Smile, Trash2 } from "lucide-react";
 import { SearchField } from "@/components/ui/SearchField";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
 import { Segmented } from "@/components/ui/Segmented";
@@ -658,10 +658,10 @@ function CommentMessageToolbar({
         </button>
       ))}
       <div className="comment-reaction-picker-root">
-        <button
-          type="button"
-          className="comment-toolbar-icon-button"
-          aria-label={t("comment.pickReaction")}
+        <IconButton
+          label={t("comment.pickReaction")}
+          tone="ghost"
+          size="sm"
           aria-expanded={pickerOpen}
           onMouseDown={(event) => {
             event.preventDefault();
@@ -676,7 +676,7 @@ function CommentMessageToolbar({
           }}
         >
           <Smile size={14} />
-        </button>
+        </IconButton>
         {pickerOpen && (
           <CommentReactionPicker
             frequentEmojis={frequentEmojis}
@@ -689,13 +689,13 @@ function CommentMessageToolbar({
       </div>
       {showMenu && (
         <div className={`comment-thread-menu-root ${menuOpen ? "open" : ""}`}>
-          <button
+          <IconButton
             ref={menuButtonRef}
-            type="button"
-            className="comment-toolbar-icon-button comment-thread-menu-button"
+            label={t("comment.menu")}
+            tone="ghost"
+            size="sm"
+            className="comment-thread-menu-button"
             aria-haspopup="menu"
-            title={t("comment.menu")}
-            aria-label={t("comment.menu")}
             aria-expanded={menuOpen}
             onMouseDown={(event) => {
               event.preventDefault();
@@ -710,7 +710,7 @@ function CommentMessageToolbar({
             }}
           >
             <MoreHorizontal size={16} />
-          </button>
+          </IconButton>
           <Menu open={menuOpen} anchorRef={menuButtonRef} onOpenChange={onMenuClose}>
             {/* 面は body に描かれるが、操作は React の親 (コメントのカード) へ伝わる。カードを選ぶ操作にしない。 */}
             <MenuContent align="end" aria-label={t("comment.menu")} onClick={(event) => event.stopPropagation()}>

@@ -750,7 +750,7 @@
   gap: 10px;
   width: calc(100% - 2 * var(--space-sm));
   margin-inline: var(--space-sm);
-  padding: 6px var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
   border: 0;
   border-radius: var(--radius-tool);
   background: transparent;

@@ -65,7 +65,7 @@
       "count": 2
     },
     "design-system/spacing-token": {
-      "count": 69
+      "count": 68
     },
     "design-system/z-index-token": {
       "count": 10
@@ -104,7 +104,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 28
+      "count": 27
     },
     "design-system/z-index-token": {
       "count": 3
@@ -188,11 +188,6 @@
     },
     "design-system/z-index-token": {
       "count": 1
-    }
-  },
-  "src/components/editor/CommentThreadsPanel.tsx": {
-    "design-system/use-icon-button": {
-      "count": 2
     }
   },
   "src/components/editor/EditorShell.tsx": {

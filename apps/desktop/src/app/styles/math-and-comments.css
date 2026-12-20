@@ -1036,36 +1036,6 @@
   flex: 0 0 auto;
 }
 
-.comment-thread-menu-button {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-tool-sm);
-  background: var(--background);
-  color: var(--text-secondary);
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(2px);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-
-.comment-thread-card:hover .comment-thread-menu-button,
-.comment-thread-card:focus-within .comment-thread-menu-button,
-.comment-thread-menu-root.open .comment-thread-menu-button {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-.comment-thread-menu-button:hover,
-.comment-thread-menu-button:focus-visible {
-  background: var(--surface);
-  outline: none;
-}
-
 /* 本文を見ても分からない状態 (対象なし・解決済み) だけを、本文の位置に揃えて小さく出す。
    「ブロック」「図形」のような付け先の種別は、本文のハイライトで分かるので出さない。 */
 .comment-thread-status {
@@ -1166,7 +1136,7 @@
   display: inline-flex;
   align-items: center;
   gap: 1px;
-  padding: 4px;
+  padding: var(--space-xs);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   color: var(--text-primary);
@@ -1182,17 +1152,16 @@
 .comment-thread-card:hover .comment-message.root .comment-message-hover-toolbar,
 .comment-message:focus-within .comment-message-hover-toolbar,
 .comment-message-hover-toolbar:focus-within,
-.comment-thread-menu-root.open .comment-message-hover-toolbar {
+.comment-message-hover-toolbar:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(1);
 }
 
-.comment-toolbar-emoji-button,
-.comment-toolbar-icon-button {
+.comment-toolbar-emoji-button {
   display: inline-grid;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   border: 0;
   border-radius: var(--radius-tool);
@@ -1205,8 +1174,6 @@
   font-size: 14px;
 }
 
-.comment-toolbar-icon-button:hover,
-.comment-toolbar-icon-button:focus-visible,
 .comment-toolbar-emoji-button:hover,
 .comment-toolbar-emoji-button:focus-visible {
   color: var(--text-primary);
@@ -1216,13 +1183,6 @@
 
 .comment-message-hover-toolbar .comment-thread-menu-root {
   display: inline-flex;
-}
-
-.comment-message-hover-toolbar .comment-thread-menu-button {
-  border: 0;
-  opacity: 1;
-  pointer-events: auto;
-  transform: none;
 }
 
 .comment-message.reply .comment-author-line {
