@@ -173,7 +173,9 @@ POSTを自動再試行せず、残った下書きや審査中提出も自動削�
    配布内容の機密情報検査、Windowsでのfile-lockテストとElectronでのファイル読込・保存・再読込、
    梱包済みnative moduleの実行確認、
    AppXのmanifest・識別情報・ハッシュ検証を通してからartifactを保存します。
-   このElectronテストはタグの静的出力を使います。AppXのインストール・Store経由の起動確認とは別です。
+   このElectronテストはタグの静的出力と、タグに入っているテストを使います（画面の言葉がタグと合うため）。
+   Windowsの起動修正（#30）より前のタグだけは、mainのテストを使います。
+   AppXのインストール・Store経由の起動確認とは別です。
 3. 成功したrunのSummaryにある **Package run ID** と **AppX SHA-256** を控えます。
    artifactは `sigma-studio-windows-store-<release_tag>` で、保存期間は14日です。
 4. AppXのWindows動作確認と既存ドラフトの整理後、**Microsoft Store deployment** を手動実行します。
