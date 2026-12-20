@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  resolveClickDragSelectionHead,
   resolveDoubleClickTextRange,
   resolveHorizontalExtensionTarget,
   resolveTextRunSpanCollapsePoint,
-  type TextRunClickDragHeadContext,
   type TextRunHorizontalExtensionContext,
 } from "./text-run-span";
 
@@ -140,40 +138,5 @@ describe("resolveHorizontalExtensionTarget", () => {
     expect(resolveHorizontalExtensionTarget({ ...base, active: false })).toBeNull();
     expect(resolveHorizontalExtensionTarget({ ...base, active: false, pos: 10 }))
       .toEqual({ kind: "adjacent" });
-  });
-});
-
-describe("resolveClickDragSelectionHead", () => {
-  const base: TextRunClickDragHeadContext = {
-    detail: 2,
-    extendsBackward: false,
-    initialRange: { from: 4, to: 9 },
-    pos: 22,
-    posRange: { from: 20, to: 26 },
-  };
-
-  it("snaps a forward word drag to the end of the word under the pointer", () => {
-    expect(resolveClickDragSelectionHead(base)).toBe(26);
-  });
-
-  it("snaps a backward word drag to the start of the word under the pointer", () => {
-    expect(resolveClickDragSelectionHead({
-      ...base,
-      extendsBackward: true,
-      pos: 2,
-      posRange: { from: 1, to: 3 },
-    })).toBe(1);
-  });
-
-  it("snaps a triple-click drag to the paragraph boundary the same way", () => {
-    expect(resolveClickDragSelectionHead({ ...base, detail: 3 })).toBe(26);
-  });
-
-  it("keeps the raw position for a plain (single-click) drag", () => {
-    expect(resolveClickDragSelectionHead({ ...base, detail: 1 })).toBe(22);
-  });
-
-  it("falls back to the raw position when the initial click found no range (empty line)", () => {
-    expect(resolveClickDragSelectionHead({ ...base, initialRange: { from: 4, to: 4 } })).toBe(22);
   });
 });

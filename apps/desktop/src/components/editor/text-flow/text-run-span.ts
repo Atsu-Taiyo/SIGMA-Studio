@@ -4,13 +4,14 @@ import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
 import { AllSelection, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
-import { getEditorSideAtClientPoint, startExpandedTextSelection } from "@/components/editor/expanded-text-selection";
+import { startExpandedTextSelection } from "@/components/editor/expanded-text-selection";
 import {
   isMultiEditorRunSelection,
-  resolveRunEditorAtPoint,
+  resolvePointerSelectionEnds,
   resolveRunSelectionRanges,
   type TextRunCaretPoint,
   type TextRunEditorRange,
+  type TextRunPointerHit,
 } from "@/components/editor/page-canvas/text-run-selection";
 import { readSelectionFontSizeDetails, type SelectionFontSize } from "@/components/tiptap/text-format-font-size";
 import { isBoxTitleNodeName } from "@/components/tiptap/node-queries";
@@ -25,8 +26,13 @@ import {
   writeTextSliceClipboardData,
 } from "@/lib/editor-clipboard";
 import { PROBLEM_AREA_ORDER, type SigmaBlock } from "@/features/document";
-import { posAtClientPoint } from "@/components/editor/text-flow/pos-at-client-point";
-import { getEditorVisualRectAtPoint, getEditorVisualRects } from "./editor-visual-rects";
+import { getEditorVisualRects } from "./editor-visual-rects";
+import {
+  clearBoxFragmentSelection,
+  commonFragmentedBoxId,
+  fragmentReplicaOwner,
+  selectWithinBoxFragments,
+} from "./box-fragment-selection";
 import { localColumnAtPoint } from "./local-column-dom";
 import { retainedSelectionFingerprint } from "./retained-selection-fingerprint";
 import { createId } from "@/lib/id";
@@ -62,7 +68,14 @@ import {
 import { emptyTextFlowParagraph, sliceToTextFlowBlocks } from "./text-run-slice";
 import { textFlowBlockToTiptapNode } from "./tiptap-document-adapter";
 import {
+  textRunMarginSide,
+  textRunTargetAtPoint,
+  textRunTargetInEditor,
+  type TextRunPointerTarget,
+} from "./text-run-hit-test";
+import {
   getCaretSurface,
+  getCaretSurfaces,
   getTextRunSurface,
   getTextRunSurfaceByViewDom,
   getTextRunSurfaces,
@@ -614,7 +627,7 @@ export function startLocalColumnPointerSelection(event: ReactMouseEvent<HTMLElem
   const editors = [...column.querySelectorAll<HTMLElement>(".text-flow-editor")]
     .map(dom => getTextRunSurfaceByViewDom(dom))
     .filter((handle): handle is TextRunEditorHandle => handle !== null);
-  const handle = editorAtPoint(editors, event.clientX, event.clientY);
+  const handle = textRunTargetAtPoint(editors, event.clientX, event.clientY)?.handle;
   if (!handle) return false;
   const handled = startTextRunPointerSelection(event, handle.editor, handle.groupId);
   if (handled) event.stopPropagation();
@@ -634,119 +647,39 @@ export function startTextRunPointerSelection(
     return false;
   }
   // 編集面が一つでも、本文の左ドラッグは同じ追跡処理が担当する。
-  const runEditors = getTextRunEditors(groupId);
-  const handle = getTextRunSurface(editor);
-  if (!handle) {
+  const startPoint = { x: event.clientX, y: event.clientY };
+  const drawnAt = textRunTargetAtPoint(getTextRunEditors(groupId), startPoint.x, startPoint.y);
+  const start = textRunTargetInEditor(editor, startPoint.x, startPoint.y);
+  if (!start) {
     return startExpandedTextSelection(event, editor);
   }
 
-  const startPos = posInEditor(editor, event.clientX, event.clientY);
-  if (startPos === null) {
-    return startExpandedTextSelection(event, editor);
-  }
-
-  const shiftAnchor = event.shiftKey ? getPointerSelectionAnchor(handle) : null;
-  const initialRange = shiftAnchor
-    ? { from: startPos, to: startPos }
-    : getClickSelectionRange(editor, startPos, event.detail);
+  const shiftAnchor = event.shiftKey ? getPointerSelectionAnchor(start.handle) : null;
+  const startRange = shiftAnchor ? start : getClickHit(start, event.detail);
   event.preventDefault();
   // preventDefault でブラウザ既定のフォーカス移動を止めたので自前で当てる。Tiptap の
   // focus コマンドは実際の view.focus() を requestAnimationFrame へ遅延するため、クリック
   // 直後 (次フレーム前) のキー入力が body へ落ちる — 同期の view.focus() で当てる。
   focusEditorViewNow(editor);
   if (!shiftAnchor) {
-    setNativeEditorRange(editor, initialRange.from, initialRange.to);
     clearTextRunSpan();
+    placeStartRange(start, startRange);
   }
 
-  const startPoint = { x: event.clientX, y: event.clientY };
-  const clickDetail = event.detail;
-  const gutterSide = !shiftAnchor && clickDetail <= 1
-    ? getEditorSideAtClientPoint(editor, startPoint)
+  const gutterSide = !shiftAnchor && event.detail <= 1 && drawnAt
+    ? textRunMarginSide(drawnAt, startPoint.x, startPoint.y)
     : null;
-  let clickAnchor: TextRunCaretPoint | null = gutterSide ? null : {
-    unitId: handle.unitId,
-    pos: initialRange.from,
-  };
-  const ownerWindow = editor.view.dom.ownerDocument.defaultView ?? window;
-
-  let selectionEditor = editor;
-  const updateSelection = (clientX: number, clientY: number) => {
-    const target = editorAtPoint(runEditors, clientX, clientY) ?? handle;
-    // 余白からのドラッグは、本文へ入った行の端を起点にする。単一編集面の
-    // startExpandedTextSelection と同じ規約を、編集面をまたぐ本文にも適用する。
-    if (!clickAnchor) {
-      const rect = getEditorVisualRectAtPoint(target.editor.view, clientX, clientY);
-      if (!rect || clientX < rect.left || clientX > rect.right) {
-        return;
-      }
-      const edgePos = posInEditor(target.editor, gutterSide === "left" ? rect.left + 1 : rect.right - 1, clientY);
-      if (edgePos === null) return;
-      clickAnchor = { unitId: target.unitId, pos: edgePos };
-    }
-    const pos = posInEditor(target.editor, clientX, clientY);
-    if (pos === null) {
-      return;
-    }
-    const extendsBackward = isExpandedClickDragBackward(runEditors, handle, target, initialRange, pos);
-    const anchor = shiftAnchor
-      ?? resolveExpandedClickAnchor(handle, initialRange, extendsBackward, clickAnchor);
-    // ダブル/トリプルクリックからのドラッグは head も mousedown と同じ粒度 (単語/段落) の
-    // 境界へ吸着させる。編集面の分割や文書の長さによって選択の粒度を変えない。
-    const headPos = shiftAnchor ? pos : resolveClickDragSelectionHead({
-      detail: clickDetail,
-      extendsBackward,
-      initialRange,
-      pos,
-      posRange: getClickSelectionRange(target.editor, pos, clickDetail),
-    });
-    selectionEditor = target.editor;
-    applySpan(groupId, anchor, { unitId: target.unitId, pos: headPos }, target);
-  };
-
-  // preventDefault でネイティブ選択を全面代替しているため、ビューポート端へのドラッグで
-  // 画面が流れるネイティブの自動スクロールも自前で行う。mousemove はポインタが止まると
-  // 来ないので、端の帯にいる間は rAF で回し続ける。
-  const scrollContainer = findDragAutoScrollScroller(editor.view.dom);
-  const autoScroller = scrollContainer
-    ? createDragAutoScroller({
-        ownerWindow,
-        getViewportBounds: () => getDragAutoScrollViewportBounds(scrollContainer, ownerWindow),
-        panBy: (_dx, dy) => panDragAutoScrollElement(scrollContainer, 0, dy),
-        onPan: updateSelection,
-        maxSpeedPxPerSec: TEXT_SELECTION_AUTO_SCROLL_MAX_SPEED_PX_PER_SEC,
-        horizontal: false,
-      })
-    : null;
-
-  let dragging = false;
-  const handleMouseMove = (moveEvent: MouseEvent) => {
-    dragging ||= hasDragged(startPoint, moveEvent.clientX, moveEvent.clientY);
-    if (!dragging) {
-      return;
-    }
-    moveEvent.preventDefault();
-    updateSelection(moveEvent.clientX, moveEvent.clientY);
-    autoScroller?.update(moveEvent.clientX, moveEvent.clientY);
-  };
-
-  const handleMouseUp = (upEvent: MouseEvent) => {
-    if (dragging || hasDragged(startPoint, upEvent.clientX, upEvent.clientY) || shiftAnchor) {
-      updateSelection(upEvent.clientX, upEvent.clientY);
-      // span 確定。焦点エディタのネイティブ DOM 選択を担当範囲へ合わせる (ドラッグ中の
-      // dispatch は PM が DOM 選択へ同期しないため、放置すると IME 置換の対象が
-      // アンカー位置の collapsed 選択になる)。
-      syncFocusedEditorDomSelectionToSpan();
-      if (dragging || hasDragged(startPoint, upEvent.clientX, upEvent.clientY)) {
-        finishTextPointerSelection(firstSelectedSpanEditor(selectionEditor), upEvent);
-      }
-    }
-    autoScroller?.stop();
-    ownerWindow.removeEventListener("mousemove", handleMouseMove);
-  };
-
-  ownerWindow.addEventListener("mousemove", handleMouseMove);
-  ownerWindow.addEventListener("mouseup", handleMouseUp, { once: true });
+  trackTextRunPointerDrag({
+    groupId,
+    editor,
+    startPoint,
+    detail: shiftAnchor ? 1 : event.detail,
+    anchor: shiftAnchor
+      ? { unitId: shiftAnchor.unitId, from: shiftAnchor.pos, to: shiftAnchor.pos }
+      : gutterSide ? null : startRange,
+    marginSide: gutterSide,
+    selectWithoutMoving: shiftAnchor !== null,
+  });
   return true;
 }
 
@@ -757,10 +690,8 @@ export function startTextRunPointerSelection(
  * 通らない。ノードビューが自分の編集面の中だけで伸ばしていたため、数式から押し始めると隣の
  * ユニットへ選択が伸びなかった。ここでは本文と同じ追跡で編集面をまたいで伸ばす。
  *
- * 起点は原子ノードの手前か後ろ: 文書の後ろへ伸ばすなら手前、前へ伸ばすなら後ろに置き、押した
- * 数式が必ず範囲に入るようにする。数式の上で向きを決めるのはポインタの動き (縦に大きく動けば
- * 上下、そうでなければ左右) で、ノードビューの従来の規則と同じ。押しただけ (クリック) なら
- * `onClick` で数式を開くので、焦点も選択もドラッグが始まるまで動かさない。
+ * 押した数式はどちらへ伸ばしても必ず範囲に入る (`resolvePointerSelectionEnds`)。押しただけ
+ * (クリック) なら `onClick` で数式を開くので、焦点も選択もドラッグが始まるまで動かさない。
  */
 export function startTextRunAtomPointerSelection(
   event: MouseEvent,
@@ -779,34 +710,121 @@ export function startTextRunAtomPointerSelection(
   if (!handle) {
     return false;
   }
-  const runEditors = getTextRunEditors(groupId);
   event.preventDefault();
+  trackTextRunPointerDrag({
+    groupId,
+    editor,
+    startPoint: { x: event.clientX, y: event.clientY },
+    detail: 1,
+    anchor: { unitId: handle.unitId, from: atom.from, to: atom.to },
+    marginSide: null,
+    onDragStart: () => {
+      focusEditorViewNow(editor);
+      clearTextRunSpan();
+    },
+    onClick: () => {
+      clearTextRunSpan();
+      onClick();
+    },
+  });
+  return true;
+}
 
+/**
+ * 本文の外の何も無いところ (用紙の右・上・下の余白、ページの間) で押したドラッグ。
+ *
+ * 左の余白は本文の面が受けるが、ほかの余白は紙面が受けるので、そのままではどこへ動かしても
+ * 選択が始まらない。押しただけなら紙面の操作 (選択の解除) のまま何も変えない。
+ */
+export function startTextRunMarginPointerSelection(
+  event: ReactMouseEvent<HTMLElement>,
+  canvas: HTMLElement,
+): boolean {
+  if (
+    event.button !== 0 || event.defaultPrevented || event.detail > 1
+    || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey
+  ) {
+    return false;
+  }
+  const groupIds = new Set(getCaretSurfaces().flatMap(({ editor, textRun }) => (
+    textRun && canvas.contains(editor.view.dom) ? [textRun.groupId] : []
+  )));
   const startPoint = { x: event.clientX, y: event.clientY };
+  const start = textRunTargetAtPoint([...groupIds].flatMap(getTextRunEditors), startPoint.x, startPoint.y);
+  if (!start) {
+    return false;
+  }
+  event.preventDefault();
+  const marginSide = textRunMarginSide(start, startPoint.x, startPoint.y);
+  trackTextRunPointerDrag({
+    groupId: start.handle.groupId,
+    editor: start.handle.editor,
+    startPoint,
+    detail: 1,
+    anchor: marginSide ? null : start,
+    marginSide,
+    onDragStart: () => {
+      clearTextRunSpan();
+      focusEditorViewNow(start.handle.editor);
+    },
+    onClick: () => {
+      // 既定のフォーカス移動を止めたぶん、余白のクリックで本文や入力欄から焦点を外す動きを補う。
+      const active = canvas.ownerDocument.activeElement;
+      if (active instanceof HTMLElement) active.blur();
+    },
+  });
+  return true;
+}
+
+interface TextRunPointerDrag {
+  groupId: string;
+  /** 押したときの面。スクロールする紙面とウィンドウをここから決める。 */
+  editor: Editor;
+  startPoint: { x: number; y: number };
+  /** mousedown のクリック回数。2 以上は動かした先も単語・段落の単位で選ぶ。 */
+  detail: number;
+  /** 押した所。余白から始めたときは、本文へ入った行の端が決まるまで null。 */
+  anchor: TextRunPointerHit | null;
+  marginSide: "left" | "right" | null;
+  /** 動かさずに離しても範囲を作る (Shift+クリック)。 */
+  selectWithoutMoving?: boolean;
+  onDragStart?: () => void;
+  onClick?: () => void;
+}
+
+/** 押した所から動かした先までを選ぶ追跡。文字・数式・余白のどこから始めても同じ処理を通る。 */
+function trackTextRunPointerDrag(drag: TextRunPointerDrag): void {
+  const { groupId, editor, startPoint, marginSide } = drag;
   const ownerWindow = editor.view.dom.ownerDocument.defaultView ?? window;
-  let selectionEditor = editor;
+  let anchor = drag.anchor;
+  let selectedEditor = editor;
+
   const updateSelection = (clientX: number, clientY: number) => {
-    const target = editorAtPoint(runEditors, clientX, clientY) ?? handle;
-    const pos = posInEditor(target.editor, clientX, clientY);
-    if (pos === null) {
+    const runEditors = getTextRunEditors(groupId);
+    const target = textRunTargetAtPoint(runEditors, clientX, clientY);
+    if (!target) {
       return;
     }
-    const originIndex = runEditors.indexOf(handle);
-    const targetIndex = runEditors.indexOf(target);
+    if (!anchor) {
+      // 余白からのドラッグは、本文へ入った行の端を起点にする。
+      const { rect } = target;
+      if (marginSide === "left" ? clientX < rect.left : clientX > rect.right) {
+        return;
+      }
+      anchor = textRunTargetAtPoint(runEditors, marginSide === "left" ? rect.left + 1 : rect.right - 1, clientY);
+      if (!anchor) return;
+    }
+    const head = anchor.from === anchor.to ? target : getClickHit(target, drag.detail);
     const deltaX = clientX - startPoint.x;
     const deltaY = clientY - startPoint.y;
-    const pointerBackward = Math.abs(deltaY) > Math.abs(deltaX) ? deltaY < 0 : deltaX < 0;
-    const backward = targetIndex !== originIndex
-      ? targetIndex < originIndex
-      : pos < atom.from || (pos <= atom.to && pointerBackward);
-    selectionEditor = target.editor;
-    applySpan(
-      groupId,
-      { unitId: handle.unitId, pos: backward ? atom.to : atom.from },
-      { unitId: target.unitId, pos },
-      target,
-    );
+    const movedBackward = Math.abs(deltaY) > Math.abs(deltaX) ? deltaY < 0 : deltaX < 0;
+    const ends = resolvePointerSelectionEnds(runEditors.map(({ unitId }) => unitId), anchor, head, movedBackward);
+    selectedEditor = applyPointerSelection(groupId, ends.anchor, ends.head, editor) ?? target.handle.editor;
   };
+
+  // preventDefault でネイティブ選択を全面代替しているため、ビューポート端へのドラッグで
+  // 画面が流れるネイティブの自動スクロールも自前で行う。mousemove はポインタが止まると
+  // 来ないので、端の帯にいる間は rAF で回し続ける。
   const scrollContainer = findDragAutoScrollScroller(editor.view.dom);
   const autoScroller = scrollContainer
     ? createDragAutoScroller({
@@ -821,17 +839,15 @@ export function startTextRunAtomPointerSelection(
 
   let dragging = false;
   const beginDrag = () => {
+    if (dragging) return;
     dragging = true;
-    focusEditorViewNow(editor);
-    clearTextRunSpan();
+    drag.onDragStart?.();
   };
   const handleMouseMove = (moveEvent: MouseEvent) => {
-    if (!dragging) {
-      if (!hasDragged(startPoint, moveEvent.clientX, moveEvent.clientY)) {
-        return;
-      }
-      beginDrag();
+    if (!dragging && !hasDragged(startPoint, moveEvent.clientX, moveEvent.clientY)) {
+      return;
     }
+    beginDrag();
     moveEvent.preventDefault();
     updateSelection(moveEvent.clientX, moveEvent.clientY);
     autoScroller?.update(moveEvent.clientX, moveEvent.clientY);
@@ -839,23 +855,71 @@ export function startTextRunAtomPointerSelection(
   const handleMouseUp = (upEvent: MouseEvent) => {
     autoScroller?.stop();
     ownerWindow.removeEventListener("mousemove", handleMouseMove);
-    if (!dragging && !hasDragged(startPoint, upEvent.clientX, upEvent.clientY)) {
-      clearTextRunSpan();
-      onClick();
-      return;
-    }
-    if (!dragging) {
+    if (hasDragged(startPoint, upEvent.clientX, upEvent.clientY)) {
       beginDrag();
     }
-    upEvent.preventDefault();
+    if (!dragging && !drag.selectWithoutMoving) {
+      drag.onClick?.();
+      return;
+    }
     updateSelection(upEvent.clientX, upEvent.clientY);
+    // span 確定。焦点エディタのネイティブ DOM 選択を担当範囲へ合わせる (ドラッグ中の
+    // dispatch は PM が DOM 選択へ同期しないため、放置すると IME 置換の対象が
+    // アンカー位置の collapsed 選択になる)。
     syncFocusedEditorDomSelectionToSpan();
-    finishTextPointerSelection(firstSelectedSpanEditor(selectionEditor), upEvent);
+    if (dragging) {
+      finishTextPointerSelection(firstSelectedSpanEditor(selectedEditor), upEvent);
+    }
   };
 
   ownerWindow.addEventListener("mousemove", handleMouseMove);
   ownerWindow.addEventListener("mouseup", handleMouseUp, { once: true });
-  return true;
+}
+
+/**
+ * ドラッグの両端を選択にする。ページをまたぐ枠の中に収まるなら枠の断片の選択、それ以外は本文の
+ * 連なりの選択。どちらから押し始めたかではなく、両端がどこにあるかだけで決める。
+ */
+function applyPointerSelection(
+  groupId: string,
+  anchor: TextRunCaretPoint,
+  head: TextRunCaretPoint,
+  pressedEditor: Editor,
+): Editor | null {
+  const owner = anchor.unitId === head.unitId
+    ? getCaretSurface(getTextRunEditors(groupId).find(({ unitId }) => unitId === anchor.unitId)?.editor ?? pressedEditor)
+    : null;
+  const anchorAddress = owner?.addressAt(anchor.pos);
+  const headAddress = owner?.addressAt(head.pos);
+  const boxId = owner && anchorAddress && headAddress ? commonFragmentedBoxId(owner, anchorAddress, headAddress) : null;
+  if (owner && boxId && anchorAddress && headAddress) {
+    if (activeSpan) clearTextRunSpan();
+    const pressed = getCaretSurface(pressedEditor);
+    selectWithinBoxFragments(boxId, anchorAddress, headAddress, pressed?.ownsBlock(anchorAddress.blockId) ? pressed : owner);
+    return owner.editor;
+  }
+  clearBoxFragmentSelection();
+  return applySpan(groupId, anchor, head);
+}
+
+/** 押した直後の選択 (キャレット、または単語・段落) を、押した面に張る。 */
+function placeStartRange(start: TextRunPointerTarget, range: TextRunPointerHit): void {
+  if (start.editor === start.handle.editor) {
+    setNativeEditorRange(start.editor, range.from, range.to);
+    return;
+  }
+  applyPointerSelection(
+    start.handle.groupId,
+    { unitId: range.unitId, pos: range.from },
+    { unitId: range.unitId, pos: range.to },
+    start.editor,
+  );
+}
+
+/** 続きの複製の上でも、本文の面と同じ追跡を使うための連なりの id。 */
+export function getFragmentTextRunGroupId(editor: Editor): string | null {
+  const surface = getCaretSurface(editor);
+  return surface ? fragmentReplicaOwner(surface)?.textRun?.groupId ?? null : null;
 }
 
 export function selectEntireTextRun(editor: Editor): boolean {
@@ -875,7 +939,6 @@ export function selectEntireTextRun(editor: Editor): boolean {
     handle.groupId,
     { unitId: first.unitId, pos: 0 },
     { unitId: last.unitId, pos: last.editor.state.doc.content.size },
-    handle,
   );
   return true;
 }
@@ -919,6 +982,20 @@ export function getTextRunSpanPaintModel(): TextRunSpanPaintModel {
     );
   });
   return model;
+}
+
+/** 跨ぎ選択の面ごとの範囲を文書順で。選択のカードの位置と対象を決めるのに使う。 */
+export function getTextRunSpanPieces(canvas: Element | null): Array<{ editor: Editor; range: Range }> {
+  const span = activeSpan;
+  if (!span || (canvas && spanCanvas !== canvas) || !isMultiEditorTextRunSpan()) {
+    return [];
+  }
+  const handles = handlesForSpan(span);
+  return rangesForSpan(span).flatMap(({ unitId, from, to }) => {
+    const editor = handles.find((handle) => handle.unitId === unitId)?.editor;
+    const range = editor ? getEditorDomRange(editor, from, to) : null;
+    return editor && range ? [{ editor, range }] : [];
+  });
 }
 
 /**
@@ -1137,9 +1214,7 @@ export function handleTextRunSpanKeyDown(event: KeyboardEvent, viewDom: HTMLElem
         pos: handle.editor.state.selection.anchor,
       };
       event.preventDefault();
-      const headHandle = getTextRunEditors(handle.groupId)
-        .find((candidate) => candidate.unitId === nextHead.unitId) ?? handle;
-      applySpan(handle.groupId, anchor, nextHead, headHandle);
+      applySpan(handle.groupId, anchor, nextHead);
       return true;
     }
   }
@@ -1567,10 +1642,26 @@ function getPointerSelectionAnchor(handle: TextRunEditorHandle): TextRunCaretPoi
   }
   const focused = getTextRunEditors(handle.groupId)
     .find((candidate) => candidate.editor.isFocused);
+  if (!focused) {
+    // 枠の続きにキャレットがあるときは、本文の面の位置へ直して起点にする。
+    const replica = getCaretSurfaces().find(({ editor, surface }) => surface.kind === "fragmentReplica" && editor.isFocused);
+    const owner = replica ? fragmentReplicaOwner(replica) : null;
+    const address = replica?.addressAt(replica.editor.state.selection.anchor);
+    const pos = address ? owner?.posFor(address) : null;
+    if (owner?.textRun?.groupId === handle.groupId && pos != null) {
+      return { unitId: owner.textRun.unitId, pos };
+    }
+  }
   return {
     unitId: focused?.unitId ?? handle.unitId,
     pos: focused?.editor.state.selection.anchor ?? handle.editor.state.selection.anchor,
   };
+}
+
+/** クリック回数に応じて、指した所を単語・段落へ広げる。指した数式はそのまま。 */
+function getClickHit(target: TextRunPointerTarget, detail: number): TextRunPointerHit {
+  if (detail <= 1) return target;
+  return { unitId: target.unitId, ...getClickSelectionRange(target.handle.editor, target.from, detail) };
 }
 
 function getClickSelectionRange(
@@ -1698,65 +1789,6 @@ function isRegionalIndicator(text: string): boolean {
   }
   const codePoint = codePoints[0].codePointAt(0);
   return codePoint !== undefined && codePoint >= 0x1f1e6 && codePoint <= 0x1f1ff;
-}
-
-/**
- * ダブル/トリプルクリック起点のドラッグが文書順で後方 (mousedown の初期範囲より前) へ
- * 向いているか。anchor の据え方 (`resolveExpandedClickAnchor`) と head の粒度吸着
- * (`resolveClickDragSelectionHead`) が同じ向き判定を共有する。
- */
-function isExpandedClickDragBackward(
-  editors: readonly TextRunEditorHandle[],
-  origin: TextRunEditorHandle,
-  target: TextRunEditorHandle,
-  initialRange: { from: number; to: number },
-  targetPos: number,
-): boolean {
-  const originIndex = editors.indexOf(origin);
-  const targetIndex = editors.indexOf(target);
-  return targetIndex < originIndex
-    || (targetIndex === originIndex && targetPos < initialRange.from);
-}
-
-function resolveExpandedClickAnchor(
-  origin: TextRunEditorHandle,
-  initialRange: { from: number; to: number },
-  extendsBackward: boolean,
-  fallback: TextRunCaretPoint,
-): TextRunCaretPoint {
-  if (initialRange.from === initialRange.to) {
-    return fallback;
-  }
-  return {
-    unitId: origin.unitId,
-    pos: extendsBackward ? initialRange.to : initialRange.from,
-  };
-}
-
-export interface TextRunClickDragHeadContext {
-  /** mousedown のクリック回数 (event.detail)。1 以下は通常ドラッグ = 生の位置のまま。 */
-  detail: number;
-  /** ドラッグ方向が文書順で後方か (`isExpandedClickDragBackward` = anchor 側と同じ判定)。 */
-  extendsBackward: boolean;
-  /** mousedown 時の初期範囲 (単語/段落)。 */
-  initialRange: { from: number; to: number };
-  /** ドラッグ先の生の位置。 */
-  pos: number;
-  /** ドラッグ先の位置を mousedown と同じ粒度で広げた範囲 (`getClickSelectionRange` の結果)。 */
-  posRange: { from: number; to: number };
-}
-
-/**
- * ダブル/トリプルクリックから続くドラッグの head 位置。前方への拡張は粒度範囲の末尾、
- * 後方は先頭へ吸着させる (アンカー側の単語/段落は `resolveExpandedClickAnchor` が丸ごと
- * 保つ)。ダブルクリックで空の範囲しか取れなかったとき (空行など) は通常ドラッグと同じく
- * 生の位置。
- */
-export function resolveClickDragSelectionHead(context: TextRunClickDragHeadContext): number {
-  if (context.detail <= 1 || context.initialRange.from === context.initialRange.to) {
-    return context.pos;
-  }
-  return context.extendsBackward ? context.posRange.from : context.posRange.to;
 }
 
 function isTextRunExtensionKey(key: string): boolean {
@@ -2017,12 +2049,12 @@ function findLineBoundaryPosition(editor: Editor, pos: number, direction: -1 | 1
   return current;
 }
 
+/** アンカーとヘッドを選択にする。範囲を持つ (先頭の) 面を返す。 */
 function applySpan(
   groupId: string,
   anchor: TextRunCaretPoint,
   head: TextRunCaretPoint,
-  focused: TextRunEditorHandle,
-): void {
+): Editor | null {
   const runEditors = getTextRunEditors(groupId);
   const ranges = resolveRunSelectionRanges(
     runEditors.map((handle) => ({
@@ -2032,37 +2064,40 @@ function applySpan(
     anchor,
     head,
   );
+  const editorOf = (unitId: string) => runEditors.find((handle) => handle.unitId === unitId)?.editor ?? null;
   if (!isMultiEditorRunSelection(ranges)) {
     clearTextRunSpan();
+    // 面の端から端まで伸ばすと、両端の面が違っても範囲を持つ面は 1 つになる。どちらの端の面に
+    // 範囲が残ったかではなく、範囲のある面へドラッグの向きのまま張る。空の選択 (開始位置まで
+    // 戻したとき) もアンカーに張る — 放っておくと、それまでの選択が残り次の入力が置換する。
     const range = ranges[0];
-    const directional = anchor.unitId === focused.unitId && head.unitId === focused.unitId;
-    // 開始位置まで戻した空の選択も反映する。ranges は空になるため、範囲がある場合
-    // だけ更新すると、それまでの選択が残り次の入力で意図しない本文を置換してしまう。
-    const localRange = directional
-      ? { from: anchor.pos, to: head.pos }
-      : range?.unitId === focused.unitId ? range : null;
-    if (localRange) {
-      // 単一エディタへ畳まれた span は anchor 据え置き・head のみ移動。正規化済みの
-      // from/to を渡すと Cmd/Ctrl+Shift+↑ のような後方拡張で anchor が動いてしまう。
-      const applied = setNativeEditorRange(
-        focused.editor,
-        localRange.from,
-        localRange.to,
-      );
-      // 状態選択だけでは足りない: PM は mousedown 中の dispatch を DOM 選択へ同期せず
-      // (mouseup の遅延同期も実測では戻らない)、span も無いので Highlight も描かない。
-      // 放置すると multi-unit 文書で単一ユニットに収まるドラッグ選択が完全に不可視のまま
-      // 状態選択にだけ残り、次の打鍵が見えない範囲を置換してしまう。跨ぎ span の mouseup
-      // 同期と同じく、焦点エディタのネイティブ DOM 選択もここで張って ::selection に描かせる。
-      if (applied) {
-        syncEditorDomSelectionToState(focused.editor);
-      }
+    const editor = editorOf(range?.unitId ?? anchor.unitId);
+    if (!editor) return null;
+    const local = !range || anchor.unitId === head.unitId
+      ? { anchor: anchor.pos, head: range ? head.pos : anchor.pos }
+      : isSpanBackward(runEditors, anchor, head)
+        ? { anchor: range.to, head: range.from }
+        : { anchor: range.from, head: range.to };
+    // 状態選択だけでは足りない: PM は mousedown 中の dispatch を DOM 選択へ同期せず
+    // (mouseup の遅延同期も実測では戻らない)、span も無いので Highlight も描かない。
+    // 放置すると multi-unit 文書で単一ユニットに収まるドラッグ選択が完全に不可視のまま
+    // 状態選択にだけ残り、次の打鍵が見えない範囲を置換してしまう。跨ぎ span の mouseup
+    // 同期と同じく、焦点エディタのネイティブ DOM 選択もここで張って ::selection に描かせる。
+    focusEditorViewNow(editor);
+    if (setNativeEditorRange(editor, local.anchor, local.head)) {
+      syncEditorDomSelectionToState(editor);
     }
-    return;
+    return editor;
   }
 
+  // 日本語入力は焦点のある面のネイティブ選択を置換する。範囲を持たない面に焦点を残さない。
+  if (!ranges.some(({ unitId }) => editorOf(unitId)?.view.hasFocus())) {
+    const editor = editorOf(anchor.unitId);
+    if (editor) focusEditorViewNow(editor);
+  }
   setActiveTextRunSpan({ groupId, anchor, head });
   syncSpanEditorSelections({ groupId, anchor, head });
+  return editorOf(ranges[0].unitId);
 }
 
 function syncSpanEditorSelections(span: TextRunSpan): void {
@@ -2090,7 +2125,11 @@ function syncSpanEditorSelections(span: TextRunSpan): void {
     // 比較は clamp 済みの選択オブジェクトで行う。生の from/to は選択可能位置に丸められる
     // (TextSelection.between) ため、数値比較だと一致せず mousemove のたびに同値の
     // dispatch が全ユニットへ流れてしまう。
-    const nextSelection = buildEditorRangeSelection(handle.editor, target.anchor, target.head);
+    // 面を丸ごと覆う範囲は、向きに関係なく全選択にする (向きは span が持つ)。前向きだけ全選択に
+    // すると、間に挟まれた面の端の空のブロックが、逆向きのときだけ選択から抜ける。
+    const nextSelection = range.from <= 0 && range.to >= handle.editor.state.doc.content.size
+      ? new AllSelection(handle.editor.state.doc)
+      : buildEditorRangeSelection(handle.editor, target.anchor, target.head);
     if (nextSelection && !nextSelection.eq(handle.editor.state.selection)) {
       handle.editor.view.dispatch(handle.editor.state.tr.setSelection(nextSelection));
     }
@@ -2267,32 +2306,6 @@ function buildEditorRangeSelection(
   } catch {
     return null;
   }
-}
-
-function editorAtPoint(
-  runEditors: readonly TextRunEditorHandle[],
-  x: number,
-  y: number,
-): TextRunEditorHandle | null {
-  // 本文の上ならその場所に描かれている編集面。最上位ブロックはページ・段へずらして描かれるので、
-  // 編集面の root の矩形 (自然配置) では 2 ページ目以降の本文を取り違える。
-  const hitDocument = runEditors[0]?.editor.view.dom.ownerDocument;
-  const hitEditor = hitDocument?.elementFromPoint(x, y)?.closest(".ProseMirror");
-  const hit = hitEditor ? runEditors.find((handle) => handle.editor.view.dom === hitEditor) : undefined;
-  if (hit) return hit;
-  const unitId = resolveRunEditorAtPoint(
-    runEditors.flatMap((handle) => getEditorVisualRects(handle.editor.view).map((rect) => ({
-      unitId: handle.unitId,
-      rect,
-    }))),
-    x,
-    y,
-  );
-  return runEditors.find((handle) => handle.unitId === unitId) ?? null;
-}
-
-function posInEditor(editor: Editor, clientX: number, clientY: number): number | null {
-  return posAtClientPoint(editor.view, clientX, clientY);
 }
 
 function getEditorDomRange(editor: Editor, from: number, to: number): Range | null {

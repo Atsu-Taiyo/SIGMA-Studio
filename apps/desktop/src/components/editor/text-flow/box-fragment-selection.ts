@@ -15,6 +15,8 @@ import { posAtClientPoint } from "./pos-at-client-point";
 import { retainedSelectionFingerprint } from "./retained-selection-fingerprint";
 
 const SELECTION_SYNC_META = "sigmaBoxFragmentSelectionSync";
+/** 枠の続きへ選択を写しただけの操作。利用者が選び直したのではないので「今いるブロック」を変えない。 */
+export const SELECTION_MIRROR_META = "sigmaBoxFragmentSelectionMirror";
 
 /** 断片跨ぎ選択が面に求めるもの。面そのものは `caret-router` が持つ。 */
 type BoxFragmentSelectionHandle = CaretSurfaceHandle;
@@ -177,11 +179,145 @@ export function startBoxFragmentPointerSelection(
   return true;
 }
 
+/**
+ * ページ・段をまたぐ枠の中に収まる選択。正本と続きの複製のすべてに同じ範囲を張る。
+ * 枠の外まで伸びる選択は本文の連なり (`text-run-span.ts`) が持つ。
+ */
+export function selectWithinBoxFragments(
+  boxId: string,
+  anchor: CaretAddress,
+  head: CaretAddress,
+  focused: CaretSurfaceHandle,
+): void {
+  applySelection(boxId, anchor, head, focused);
+}
+
+/** 2 点がどちらも、続きの複製を持つ同じ枠の中にあるなら、その枠の id。 */
+export function commonFragmentedBoxId(
+  owner: CaretSurfaceHandle,
+  anchor: CaretAddress,
+  head: CaretAddress,
+): string | null {
+  return fragmentReplicasOf(owner).find((replica) => (
+    replica.ownsBlock(anchor.blockId) && replica.ownsBlock(head.blockId)
+  ))?.surface.blockId ?? null;
+}
+
+/** 正本の面が持つ枠の、続きの複製。 */
+export function fragmentReplicasOf(owner: CaretSurfaceHandle): CaretSurfaceHandle[] {
+  const canvas = owner.editor.view.dom.closest(".page-canvas");
+  return getCaretSurfaces().filter((handle) => (
+    handle.surface.kind === "fragmentReplica"
+    && handle.surface.blockId !== undefined
+    && owner.ownsBlock(handle.surface.blockId)
+    && (!canvas || canvas.contains(handle.editor.view.dom))
+  ));
+}
+
+/** 続きの複製が写している、本文の面。複製でなければ null。 */
+export function fragmentReplicaOwner(replica: CaretSurfaceHandle): CaretSurfaceHandle | null {
+  const { kind, blockId } = replica.surface;
+  if (kind !== "fragmentReplica" || blockId === undefined) return null;
+  const canvas = replica.editor.view.dom.closest(".page-canvas");
+  return getCaretSurfaces().find((handle) => (
+    handle.textRun !== null && handle.ownsBlock(blockId)
+    && (!canvas || canvas.contains(handle.editor.view.dom))
+  )) ?? null;
+}
+
+const mirroredReplicas = new Set<Editor>();
+
+/**
+ * 枠の外まで伸びる選択を、枠の続きの複製にも写す。正本の続きの部分は切り抜かれて見えないので、
+ * 写さないと、選ばれているのに次のページの枠の中だけ色が付かない。
+ */
+export function syncFragmentMirrors(): Range[] {
+  const ranges: Range[] = [];
+  const mirrored = new Set<Editor>();
+  for (const replica of getCaretSurfaces()) {
+    if (replica.surface.kind !== "fragmentReplica" || replica.editor.view.hasFocus()) continue;
+    const boxId = replica.surface.blockId;
+    const owner = fragmentReplicaOwner(replica);
+    if (!boxId || !owner || activeSelection?.boxId === boxId || !showsSelection(owner.editor)) continue;
+    const range = mirroredRange(owner.editor, replica.editor, boxId);
+    if (!range) continue;
+    try {
+      const { doc, selection } = replica.editor.state;
+      const next = TextSelection.between(doc.resolve(range.from), doc.resolve(range.to));
+      if (next.empty) continue;
+      if (!next.eq(selection)) {
+        replica.editor.view.dispatch(replica.editor.state.tr.setSelection(next).setMeta(SELECTION_MIRROR_META, true));
+      }
+      const start = replica.editor.view.domAtPos(next.from);
+      const end = replica.editor.view.domAtPos(next.to);
+      const domRange = replica.editor.view.dom.ownerDocument.createRange();
+      domRange.setStart(start.node, start.offset);
+      domRange.setEnd(end.node, end.offset);
+      ranges.push(domRange);
+      replica.editor.view.dom.setAttribute("data-text-run-span", "");
+      replica.editor.view.dom.setAttribute("data-selection-mirror", "");
+      mirrored.add(replica.editor);
+    } catch {
+      // ページ割りの途中で入れ替わる複製。次の更新で写し直す。
+    }
+  }
+  for (const editor of mirroredReplicas) {
+    if (mirrored.has(editor) || editor.isDestroyed) continue;
+    editor.view.dom.removeAttribute("data-text-run-span");
+    editor.view.dom.removeAttribute("data-selection-mirror");
+    const { doc, selection, tr } = editor.state;
+    if (!editor.view.hasFocus() && !selection.empty && !editor.view.dom.hasAttribute("data-box-fragment-span")) {
+      editor.view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(selection.head))).setMeta(SELECTION_MIRROR_META, true));
+    }
+  }
+  mirroredReplicas.clear();
+  mirrored.forEach((editor) => mirroredReplicas.add(editor));
+  return ranges;
+}
+
+/** 写しを作り直す必要があるか。枠がページをまたがない教材では何もしない。 */
+export function hasFragmentMirrorWork(): boolean {
+  return mirroredReplicas.size > 0
+    || getCaretSurfaces().some((handle) => handle.surface.kind === "fragmentReplica");
+}
+
+function showsSelection(editor: Editor): boolean {
+  const dom = editor.view.dom;
+  return !editor.state.selection.empty
+    && (editor.view.hasFocus() || dom.hasAttribute("data-text-run-span") || dom.hasAttribute("data-held-body-selection"));
+}
+
+/** 正本の選択のうち枠に入る部分を、複製の位置に直す。 */
+function mirroredRange(owner: Editor, replica: Editor, boxId: string): { from: number; to: number } | null {
+  const source = blockRange(owner, boxId);
+  const copy = blockRange(replica, boxId);
+  if (!source || !copy || source.to - source.from !== copy.to - copy.from) return null;
+  const { from, to } = owner.state.selection;
+  const start = Math.max(from, source.from);
+  const end = Math.min(to, source.to);
+  return end > start ? { from: start - source.from + copy.from, to: end - source.from + copy.from } : null;
+}
+
+function blockRange(editor: Editor, blockId: string): { from: number; to: number } | null {
+  let range: { from: number; to: number } | null = null;
+  editor.state.doc.descendants((node, pos) => {
+    if (range) return false;
+    if (node.attrs.sigmaDocId === blockId) range = { from: pos, to: pos + node.nodeSize };
+    return !range && !node.isTextblock;
+  });
+  return range;
+}
+
 export function getBoxFragmentSelectionRanges(): Range[] {
+  return getBoxFragmentSelectionPieces().map(({ range }) => range);
+}
+
+/** 枠の断片ごとの範囲。 */
+export function getBoxFragmentSelectionPieces(): Array<{ editor: Editor; range: Range }> {
   if (!activeSelection) {
     return [];
   }
-  const ranges: Range[] = [];
+  const ranges: Array<{ editor: Editor; range: Range }> = [];
   for (const handle of boxHandles(activeSelection.boxId)) {
     const anchor = handle.posFor(activeSelection.anchor);
     const head = handle.posFor(activeSelection.head);
@@ -194,7 +330,7 @@ export function getBoxFragmentSelectionRanges(): Range[] {
       const range = handle.editor.view.dom.ownerDocument.createRange();
       range.setStart(from.node, from.offset);
       range.setEnd(to.node, to.offset);
-      ranges.push(range);
+      ranges.push({ editor: handle.editor, range });
     } catch {
       // A replica may be lazily unmounted while scrolling; the remaining visible
       // replicas still paint the logical selection.
@@ -298,7 +434,7 @@ function handleAtPoint(
   return nearest?.handle ?? null;
 }
 
-function visibleBoxRect(
+export function visibleBoxRect(
   handle: BoxFragmentSelectionHandle,
   boxId: string,
 ): { bottom: number; left: number; right: number; top: number } | null {
