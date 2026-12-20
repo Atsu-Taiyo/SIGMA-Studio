@@ -2,8 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 import type { SigmaBlock, SigmaDocument } from "@/features/document";
 import { createBoxBlock } from "@/lib/box-blocks";
+import type { DesktopMcpEditProposalSummary } from "@/types/desktop";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { waitForPagedSurfaceSettled } from "./paged-surface";
 import { selectUiOptionInPage } from "./ui-select";
 
 /**
@@ -69,11 +71,17 @@ const VIEWS: View[] = [
   { name: "1 column, pages side by side", columnCount: 1, spread: true },
 ];
 
-async function open(page: Page, document: SigmaDocument, view: View, ai = false): Promise<void> {
+async function open(
+  page: Page,
+  document: SigmaDocument,
+  view: View,
+  ai = false,
+  { initialProposals, location }: { initialProposals?: DesktopMcpEditProposalSummary[]; location?: object } = {},
+): Promise<void> {
   await page.setViewportSize({ width: 1500, height: 1000 });
-  await installDesktopRuntimeMock(page, document, { ai: { enabled: ai } });
+  await installDesktopRuntimeMock(page, document, { ai: { enabled: ai, initialProposals } });
   await page.addInitScript(() => localStorage.setItem("sigma-studio:ai-edit-model-preferences", JSON.stringify({ provider: "chatgpt" })));
-  await page.goto("/");
+  await page.goto(location ? `/?fileId=file_e2e_document&location=${encodeURIComponent(JSON.stringify(location))}` : "/");
   await expect(page.locator(".startup-splash")).toBeHidden();
   await page.evaluate(() => globalThis.document.fonts.ready);
   if (view.zoom) await selectUiOptionInPage(page, "ズーム", view.zoom);
@@ -141,8 +149,94 @@ async function scrollToText(page: Page, text: string): Promise<void> {
   await page.waitForTimeout(200);
 }
 
+/** 文字列の行が、本文の窓の中ほどからどれだけ離れて見えているか。紙面の終わりで寄せ切れない分は数えない。 */
+async function distanceFromCenter(page: Page, text: string): Promise<number> {
+  const [line] = await shownText(page, text);
+  return page.locator(".editor-canvas").first().evaluate((scroller, y) => {
+    const view = scroller.getBoundingClientRect();
+    const off = y - (view.top + view.height / 2);
+    const room = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    return off > 0 && room <= 1 ? 0 : Math.abs(off);
+  }, (line.top + line.bottom) / 2);
+}
+
+/** 何ページ・何段にも分かれる枠。終わりの行は、正本の自然配置の位置から大きく離れた所に描かれる。 */
+const longBox = () => ({
+  ...createBoxBlock("fancybox", "", { id: "box", bodyId: "unused" }),
+  blocks: [paragraph("b1", 45), paragraph("b2", 45), paragraph("b3", 1)],
+}) as SigmaBlock;
+const longDocument = (columnCount: number) => documentOf([paragraph("before", 4), longBox(), paragraph("after", 60)], columnCount);
+
 for (const view of VIEWS) {
   const { columnCount } = view;
+  test(`finding text scrolls to the line it is drawn on (${view.name})`, async ({ page }) => {
+    await open(page, longDocument(columnCount), view);
+    await page.keyboard.press("ControlOrMeta+f");
+    const input = page.locator(".find-input");
+    for (const [direction, text] of [["次", "b3 の 1 行目"], ["次", "b2 の 40 行目"], ["前", "b1 の 44 行目"]] as const) {
+      await input.fill(text);
+      await page.locator(".find-icon-button").nth(direction === "前" ? 0 : 1).click();
+      await expect.poll(() => distanceFromCenter(page, text), { message: text }).toBeLessThanOrEqual(20);
+    }
+  });
+
+  test(`a cited or linked place in a continuation is scrolled to where it is drawn (${view.name})`, async ({ page }) => {
+    const draft = {
+      summary: "段落を直す",
+      plan: ["段落を直す"],
+      warnings: [],
+      operations: [{ operation: "replace" as const, summary: "段落を直す", targetId: "before", replacementBlock: paragraph("before", 3) as never }],
+    };
+    const proposal = {
+      proposalId: "proposal_1", fileId: "file_e2e_document", baseRevision: 1, baseDocId: "doc_e2e_split_anchors", title: "またぐブロックの印",
+      summary: draft.summary, plan: draft.plan, warnings: [], changedIds: ["before"], provider: "chatgpt", runId: "run_1", roomId: "room_1",
+      draft, status: "pending", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      sourceReferences: [{ type: "document", fileId: "file_e2e_document", title: "参照した行", blockId: "b3" }],
+    } as DesktopMcpEditProposalSummary;
+    await open(page, longDocument(columnCount), view, true, { initialProposals: [proposal] });
+    await page.locator(".ai-source-ref-chip--document:visible").first().click();
+    await expect.poll(() => distanceFromCenter(page, "b3 の 1 行目")).toBeLessThanOrEqual(20);
+
+    // 「この場所へのリンク」も同じ所へ着く。
+    await open(page, longDocument(columnCount), { name: view.name, columnCount }, false, {
+      location: { type: "textRange", start: { blockId: "b2", offset: 390 }, end: { blockId: "b2", offset: 395 } },
+    });
+    await expect.poll(() => distanceFromCenter(page, "b2 の 40 行目")).toBeLessThanOrEqual(20);
+  });
+
+  test(`a comment in a box quotes the marked line (${view.name})`, async ({ page }) => {
+    await open(page, documentOf([paragraph("before", 4), splitBox(), paragraph("after", 12)], columnCount, [
+      comment("t_last", ["b3", 27], ["b3", 36]),
+      comment("t_gone", ["missing", 0], ["missing", 3]),
+    ]), view);
+    const card = page.locator(".comment-thread-card", { hasText: "t_last について" });
+    await expect(card.locator(".comment-anchor-quote")).toHaveText("b3 の 4 行目");
+    await expect(card).not.toContainText("対象なし");
+    await expect(page.locator(".comment-thread-card", { hasText: "t_gone について" })).toContainText("対象なし");
+  });
+
+  test(`an AI run on one paragraph is badged once, on its lines (${view.name})`, async ({ page }) => {
+    await open(page, documentOf([paragraph("before", 2), paragraph("p", 3), splitBox()], columnCount), view, true);
+    const [line] = await shownText(page, "p の 1 行目");
+    const y = (line.top + line.bottom) / 2;
+    await page.mouse.move(line.left + 2, y);
+    await page.mouse.down();
+    await page.mouse.move(line.right - 4, y, { steps: 5 });
+    await page.mouse.up();
+    await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
+    const composer = page.locator(".ai-chat-composer--inline");
+    await composer.locator("textarea").fill("SLOW");
+    await composer.locator(".ai-chat-send-button").click();
+    // 実行中の段落には「AIを停止して編集」が重なる。行の外に置くボタンなので、行として数えない。
+    await expect(page.locator(".ai-edit-lock-stop-button")).toBeAttached();
+    const badge = page.locator(".ai-run-anchor-badge");
+    await expect(badge).toHaveCount(1);
+    await page.waitForTimeout(500);
+    await expect(badge).toHaveCount(1);
+    const box = (await badge.boundingBox())!;
+    expect(box.x + box.width / 2).toBeLessThanOrEqual(line.right);
+  });
+
   test(`comments in a continuation are marked, clickable and reachable (${view.name})`, async ({ page }) => {
     await open(page, documentOf([paragraph("before", 4), splitBox(), paragraph("after", 12)], columnCount, [
       comment("t_first", ["b1", 0], ["b1", 9]),
@@ -251,3 +345,54 @@ for (const view of VIEWS) {
     }
   });
 }
+
+/** 枠の下の線の太さ (黒に直した px。枠の線は 0.7px 以上、欠けると 0.05 未満)。線が画素の境目にまたがると 2 行に薄く分かれるので、下の縁の前後 3px を足す。 */
+async function bottomLineInk(page: Page, box: { x: number; width: number; bottom: number }): Promise<number> {
+  const shot = await page.screenshot({ clip: { x: Math.round(box.x + box.width / 2), y: Math.round(box.bottom) - 3, width: 20, height: 6 } });
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const rows = Array.from({ length: image.height }, (_, y) => {
+      const pixels = context.getImageData(0, y, image.width, 1).data;
+      return pixels.filter((_, index) => index % 4 === 0).reduce((sum, value) => sum + value, 0) / image.width;
+    });
+    return rows.reduce((sum, value) => sum + (255 - value) / 255, 0);
+  }, shot.toString("base64"));
+}
+
+/** 最後の帯の窓と、その中の枠の下端。 */
+async function lastBand(page: Page, root: string) {
+  // PDF の面は、ページごとに紙面全体の複製を窓で切って見せる。その窓の中に見えているものだけを測る。
+  const viewport = await page.evaluateHandle((selector) => (
+    Array.from(document.querySelectorAll<HTMLElement>(`${selector} .editor-box-fragment-viewport`)).filter((element) => {
+      const sheet = element.closest(selector)!.getBoundingClientRect();
+      const { top, bottom } = element.getBoundingClientRect();
+      return element.querySelector(".sigma-doc-box-block") && top >= sheet.top && bottom <= sheet.bottom;
+    }).at(-1)!
+  ), root);
+  await viewport.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(200);
+  return viewport.evaluate((element) => {
+    const box = element.querySelector(".sigma-doc-box-block")!.getBoundingClientRect();
+    return { x: box.x, width: box.width, bottom: box.bottom, windowBottom: element.getBoundingClientRect().bottom };
+  });
+}
+
+test("the last band of a split box draws its bottom line, on screen and on paper", async ({ page }) => {
+  for (const lines of [3, 4, 5, 6]) {
+    await open(page, documentOf([paragraph("before", lines), splitBox(), paragraph("after", 12)], 1), VIEWS[0]);
+    const edited = await lastBand(page, ".page-canvas");
+    expect(edited.windowBottom, `editor, ${lines} lines before`).toBeGreaterThanOrEqual(edited.bottom);
+    expect(await bottomLineInk(page, edited), `editor, ${lines} lines before`).toBeGreaterThan(0.5);
+
+    await page.goto("/print?fileId=file_e2e_document&profile=teacher");
+    await waitForPagedSurfaceSettled(page);
+    const printed = await lastBand(page, ".paged-surface-page");
+    expect(printed.windowBottom, `paper, ${lines} lines before`).toBeGreaterThanOrEqual(printed.bottom);
+    expect(await bottomLineInk(page, printed), `paper, ${lines} lines before`).toBeGreaterThan(0.5);
+  }
+});

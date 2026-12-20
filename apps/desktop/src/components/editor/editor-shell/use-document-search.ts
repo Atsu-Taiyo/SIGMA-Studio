@@ -2,6 +2,7 @@
 
 import { SEARCH_QUERY_EVENT } from "@/components/editor/editor-shell/constants";
 import type { DocumentChange } from "@/components/editor/editor-shell/types";
+import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import { shouldDispatchSearchQuery } from "@/components/editor/search-query-dispatch";
 import { setLatestSearchQuery } from "@/components/tiptap/search-highlight-extension";
 import { type SigmaDocument } from "@/features/document";
@@ -37,6 +38,17 @@ export function useDocumentSearchState() {
   }, [searchQuery]);
 
   return { searchOpen, setSearchOpen, replaceOpen, setReplaceOpen, searchQuery, setSearchQuery, replaceText, setReplaceText };
+}
+
+/**
+ * 見つけた文字が描かれている行へ送る。印の付かない所 (数式など) はブロックの始まりへ送る。
+ * 印は打鍵から少し遅れて付くので、すぐに次へ進むと前の検索語の印が残っている。先に今の検索語を知らせる。
+ */
+function scrollToMatch(blockId: string, query: string): void {
+  window.dispatchEvent(new CustomEvent(SEARCH_QUERY_EVENT, { detail: { query } }));
+  const block = window.document.getElementById(blockId);
+  const target = block?.querySelector<HTMLElement>(".search-match-highlight") ?? block;
+  if (target) scrollToShownElement(target);
 }
 
 interface SearchCommandPorts {
@@ -76,7 +88,7 @@ export function useDocumentSearchCommands({ document, selectedId, searchQuery, r
     }
 
     setSelectedId(match.id);
-    window.document.getElementById(match.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    scrollToMatch(match.id, searchQuery);
     setStatusMessage(tEditor("status.searchResultSelected"));
   };
 
@@ -88,7 +100,7 @@ export function useDocumentSearchCommands({ document, selectedId, searchQuery, r
     }
 
     setSelectedId(match.id);
-    window.document.getElementById(match.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    scrollToMatch(match.id, searchQuery);
     setStatusMessage(tEditor("status.searchResultSelected"));
   };
 
