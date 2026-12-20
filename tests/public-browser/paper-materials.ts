@@ -44,6 +44,16 @@ const solution = Array.from({ length: 14 }, (_, index) => (
   index % 2 === 0 ? heading(`solution_h${index}`, `解答の見出し ${index}`) : paragraph(`solution_p${index}`, `解答の行 ${index}`)
 ));
 
+/** 話し手と発言を左右に並べた段組みを、段落ではさんだもの。 */
+const talkColumns = (name: string, count: number): Block[] => [
+  paragraph(`${name}_first`, "会話の前の行"),
+  ...Array.from({ length: count }, (_, index) => ({
+    ...section([[paragraph(`${name}_who${index}`, "話し手")], [paragraph(`${name}_says${index}`, `発言 ${index}`)]]),
+    id: `${name}_row${index}`,
+  })),
+  paragraph(`${name}_last`, "会話の後の行"),
+];
+
 export const MATERIALS: Record<string, Block[]> = {
   ...Object.fromEntries(["doublebox", "cornerbox"].map((styleId) => [
     `a framed problem (${styleId}) before a solution that starts with a heading`,
@@ -102,6 +112,15 @@ export const MATERIALS: Record<string, Block[]> = {
         ],
       })),
     } as Block,
+  ],
+  // 囲みの中の段組みは、上下に余白を持つ (本文・問題に直に置いた段組みは持たない)。囲みの最初と最後では外側の余白が消える。
+  "boxes with columns inside": [
+    box("talk", "会話", talkColumns("talk", 4)),
+    problem({ prompt: [box("problem_talk", "問題の中の会話", talkColumns("problem_talk", 5))] }),
+    section([
+      [box("column_talk", "段組みの中の会話", talkColumns("column_talk", 3).slice(1, -1))],
+      [paragraph("column_right", "右の列")],
+    ]),
   ],
   "a box and a list in a section with columns": [
     section([

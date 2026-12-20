@@ -214,7 +214,8 @@ describe("viewer stylesheet size", () => {
   // 約 0.6KB 増え、上限を超えたので 114KiB へ上げた。
   // ページを拡大した WebKit・Firefox で流す形の図の SVG だけが倍率ぶん大きく描かれる直し (紙面での幅の登録と、
   // WebKit だけの幅の補正) と、WebKit で下線の中の分数・根号の行の高さを戻す規則で約 0.5KB 増えたので 115KiB へ上げた。
-  const MAX_AUTHORED_CSS_BYTES = 115 * 1024;
+  // 囲みの中の段組みの余白 (編集画面・PDF と同じ 2px) で約 0.2KB 増え、残りが無かったので 116KiB へ上げた。
+  const MAX_AUTHORED_CSS_BYTES = 116 * 1024;
   const MAX_DIST_CSS_BYTES = 128 * 1024;
 
   it("keeps the authored CSS (viewer + shared document surface and its values) small", () => {

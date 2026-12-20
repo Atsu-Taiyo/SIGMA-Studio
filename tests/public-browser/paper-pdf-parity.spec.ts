@@ -28,8 +28,18 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page.js";
  */
 const FULL = process.env.SIGMA_PAPER_PARITY === "full";
 const SCENARIO_NAMES = ["problem", "framed", "quote", "box", "fullspan", "fullspanAfterFrame", "local", "nested", "breaks"] as const;
-const TEMPLATES = ["guided_examples", "stepped_examples", "keypoint_examples", "kyotsu_test", "todai"];
-const REPRESENTATIVE_TEMPLATES = ["guided_examples", "kyotsu_test"];
+/** 公式テンプレートと、その中の図の数。 */
+const TEMPLATE_IMAGE_COUNTS: Record<string, number> = {
+  guided_examples: 0,
+  stepped_examples: 0,
+  keypoint_examples: 0,
+  kyotsu_test: 1,
+  todai: 0,
+  kyodai: 0,
+  english_reading: 0,
+  english_grammar: 0,
+  english_writing: 0,
+};
 
 interface Corpus {
   SCENARIOS: Record<string, (filler: number) => SigmaDocument["content"]>;
@@ -66,7 +76,7 @@ for (const [index, name] of SCENARIO_NAMES.entries()) {
 }
 
 // PDF の写し方だけで行がずれたことのある教材は、CI でも 1 つずつ流す。
-const IN_CI = ["a problem with its own font", "a list whose items mix text sizes"];
+const IN_CI = ["a problem with its own font", "a list whose items mix text sizes", "boxes with columns inside"];
 for (const [name, blocks] of Object.entries(MATERIALS)) {
   if (FULL || IN_CI.includes(name)) {
     for (const columnCount of FULL ? [1, 2] : [2]) {
@@ -92,15 +102,20 @@ if (FULL) {
   }
 }
 
-for (const name of FULL ? TEMPLATES : REPRESENTATIVE_TEMPLATES) {
+test("every official template is compared with the exported PDF", async () => {
+  const { listOfficialTemplates } = await loadAppModule<OfficialTemplates>("src/lib/official-templates/index.ts");
+  expect(listOfficialTemplates().map(({ id }) => id.replace("official_template_", "")).sort()).toEqual(Object.keys(TEMPLATE_IMAGE_COUNTS).sort());
+});
+
+for (const [name, imageCount] of Object.entries(TEMPLATE_IMAGE_COUNTS)) {
   test(`the paper breaks pages like the exported PDF: official template ${name}`, async ({ page, browserName }) => {
     test.setTimeout(120_000);
     // 約物の詰めと数式の高さはブラウザごとに違い、折り返しも変わる。ほかのブラウザでは、字が欠けないことを見る。
     const tolerancePx = browserName === "chromium" ? 1 : Infinity;
     const { listOfficialTemplates } = await loadAppModule<OfficialTemplates>("src/lib/official-templates/index.ts");
-    const template = listOfficialTemplates().find(({ id }) => id.endsWith(name));
+    const template = listOfficialTemplates().find(({ id }) => id === `official_template_${name}`);
     expect(template, name).toBeDefined();
-    expect(await comparePaperToPdf(page, template!.document, { tolerancePx })).toEqual([]);
+    expect(await comparePaperToPdf(page, template!.document, { imageCount, tolerancePx })).toEqual([]);
   });
 }
 
