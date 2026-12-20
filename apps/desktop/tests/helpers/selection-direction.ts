@@ -127,7 +127,7 @@ export const PAGE_CASES: SelectionCase[] = [
 
 export const SPLIT_BOX_CASES: SelectionCase[] = [
   { name: "枠の前と、枠の前半", from: inText("above_22"), to: inText("boxed_2") },
-  { name: "枠の前と、次のページの枠の続き", from: inText("above_22"), to: inText("boxed_13") },
+  { name: "枠の前と、次のページの枠の続き", from: inText("above_23"), to: inText("boxed_12") },
   { name: "枠の前半と続き", from: inText("boxed_2"), to: inText("boxed_13") },
   { name: "枠の前半と、枠の後", from: inText("boxed_2"), to: inText("below_1") },
   { name: "枠の続きと、枠の後", from: inText("boxed_13"), to: inText("below_1") },
@@ -193,6 +193,26 @@ export async function pointOf(page: Page, point: SelectionPoint): Promise<{ x: n
       default: return { x: rect.left + target.at, y };
     }
   }, point);
+}
+
+/**
+ * 2点を画面に入れてから、その座標を返す。窓は画面より大きくできず (macOS の CI は 1024×645)、外の点は
+ * 押せないので、どちらかが紙面の見えている範囲の外なら、2点の真ん中が中央に来るよう紙面を動かす。
+ * 端から 30px ほどの所までドラッグすると、その行を見せるために紙面が動き、2つの向きで絵が変わる。端からは離す。
+ */
+export async function showPoints(page: Page, from: SelectionPoint, to: SelectionPoint) {
+  for (let attempt = 0; ; attempt += 1) {
+    const points = { from: await pointOf(page, from), to: await pointOf(page, to) };
+    const view = await page.locator(".editor-canvas").first().boundingBox();
+    if (!view) throw new Error("紙面が画面に無い");
+    const inside = [points.from, points.to].every(({ y }) => y >= view.y + 32 && y <= view.y + view.height - 32);
+    if (inside) return points;
+    // 画面の外のブロックは、見えてから描き直されて位置が変わることがある。動かした後にもう一度測る。
+    if (attempt === 3) throw new Error(`${from.block} と ${to.block} の2点が、高さ ${view.height}px の紙面に入らない`);
+    await page.locator(".editor-canvas").first().evaluate((canvas, offset) => { canvas.scrollTop += offset; },
+      (points.from.y + points.to.y) / 2 - (view.y + view.height / 2));
+    await page.waitForTimeout(600);
+  }
 }
 
 export interface SelectionReading {
@@ -282,11 +302,13 @@ async function selectAndRead(page: Page, start: { x: number; y: number }, end: {
   return { ...await readSelection(page), picture: await photographPage(page) };
 }
 
-/** 選ぶ前の状態をそろえる。カードに隠れていない段落の頭を押して、キャレットだけにする。 */
+/** 選ぶ前の状態をそろえる。カードに隠れていない段落の頭を押して、キャレットだけにする。数式で始まる段落は、押すと数式が選ばれるので使わない。 */
 export async function clearSelection(page: Page): Promise<void> {
   const caret = await page.evaluate(() => {
     for (const element of document.querySelectorAll<HTMLElement>(".page-flow p[data-sigma-doc-id]")) {
       const rect = element.getBoundingClientRect();
+      const formula = element.querySelector(".inline-math-node")?.getBoundingClientRect();
+      if (formula && formula.left < rect.left + 4) continue;
       const point = { x: rect.left + 1, y: rect.top + 8 };
       const hit = document.elementFromPoint(point.x, point.y);
       if (hit && element.contains(hit) && !hit.closest(".inline-math-node")) return point;
@@ -301,8 +323,7 @@ export async function clearSelection(page: Page): Promise<void> {
 
 /** 2点を両方の向きでドラッグし、結果が同じことを確かめる。 */
 export async function expectSameInBothDirections(page: Page, selection: SelectionCase): Promise<void> {
-  const from = await pointOf(page, selection.from);
-  const to = await pointOf(page, selection.to);
+  const { from, to } = await showPoints(page, selection.from, selection.to);
   await clearSelection(page);
   const forward = await selectAndRead(page, from, to);
   await clearSelection(page);

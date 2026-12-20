@@ -1068,6 +1068,10 @@ const {
     return map;
   }, [units]);
   const fragmentTypesetting = useMemo(() => buildFragmentTypesetting(units, inlineContentByTargetId), [inlineContentByTargetId, units]);
+  /** ブロック id -> 同じ編集面に並ぶブロック。続きの複製が、前後のブロックから続くコメントの範囲を読む。 */
+  const unitBlocksByBlockId = useMemo(() => new Map(units.flatMap((unit) => (
+    "blocks" in unit ? unit.blocks.map((block) => [block.id, unit.blocks as TextFlowBlock[]] as const) : []
+  ))), [units]);
   const editorBoxBlockFragments = useMemo(() => {
     const fragments = Object.values(boxBlockFragmentLayouts).flat();
     if (!loadingBody) return fragments;
@@ -3748,6 +3752,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     selectedId={selectedId}
                     onSelect={onSelect}
                     changeDecorationState={textFlowChangeDecorationState}
+                    unitBlocks={unitBlocksByBlockId.get(fragment.blockId)}
+                    commentThreads={displayedCommentThreads}
+                    activeCommentThreadId={activeCommentThreadId}
+                    highlightedCommentThreadId={highlightedCommentThreadId}
+                    onCommentThreadSelect={onCommentThreadSelect}
                     pagedRender={isPagedRender}
                     paginationMarkerKind={resolvePageBreakMarkerKind(isColumnPage)}
                     fragmentPageIndex={pageIndexAtDisplayPoint(arrangement, fragment)}
@@ -4033,6 +4042,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             inlineContentTargetIds,
             canvasElement,
             pageArrangement: arrangement.columns > 1 ? arrangement : null,
+            splitLayouts: layoutViewState,
           })}
           {pageExtension?.portal && (
             <div ref={extensionPortalRef} className={pageExtension.portal.className} />

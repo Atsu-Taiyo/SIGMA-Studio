@@ -1,8 +1,8 @@
 import { type SigmaCommentAnchor,type SigmaCommentThread } from "@/features/document";
 
-import { shownClientTop } from "./layout-snapshot";
+import { shownClientRects } from "./layout-snapshot";
 import { isUndrawnElement } from "./undrawn-blocks";
-import { firstVisibleElement } from "./visible-block-pieces";
+import { firstVisibleElement, sourceElements } from "./visible-block-pieces";
 
 export function getMathTexFromRange(range: Range): string[] {
   const fragment = range.cloneContents();
@@ -19,11 +19,6 @@ function blockSelector(blockId: string): string {
 /** The block in the main flow; a split block's continuation shares its id but comes later. */
 export function findBlockElement(root: HTMLElement, blockId: string): HTMLElement | null {
   return root.querySelector<HTMLElement>(blockSelector(blockId));
-}
-
-/** The copy the reader sees: the source, or the continuation once the source is clipped past it. */
-export function findVisibleBlockElement(root: HTMLElement, blockId: string): HTMLElement | null {
-  return firstVisibleElement(root, blockSelector(blockId));
 }
 
 export function measureCommentThreadTop(canvas: HTMLElement, thread: SigmaCommentThread, zoom: number): number | null {
@@ -65,10 +60,30 @@ export function measureCommentAnchorTop(canvas: HTMLElement, anchor: SigmaCommen
 }
 
 export function findCommentThreadElement(canvas: HTMLElement, threadId: string): HTMLElement | null {
+  return sourceElements(canvas, commentThreadSelector(threadId))[0] ?? null;
+}
+
+function commentThreadSelector(threadId: string): string {
   const escaped = CSS.escape(threadId);
-  return canvas.querySelector<HTMLElement>(
-    `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`,
-  );
+  return `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`;
+}
+
+/** コメントの印が見えている矩形 (画面座標)。ページ・段をまたぐ印は帯ごとに分かれる。 */
+export function commentMarkRects(canvas: HTMLElement, threadId: string): DOMRect[] {
+  return sourceElements(canvas, commentThreadSelector(threadId)).flatMap((element) => shownClientRects(element));
+}
+
+/** コメントの印の始まりを、本文の窓の中ほどへ送る。見えている印の要素を返す。 */
+export function scrollToCommentMark(scroller: HTMLElement, threadId: string): HTMLElement | null {
+  const source = findCommentThreadElement(scroller, threadId);
+  if (!source) return null;
+  if (!isUndrawn(source)) {
+    const mark = shownClientRects(source)[0];
+    const view = scroller.getBoundingClientRect();
+    const left = mark.left < view.left ? mark.left - view.left : Math.max(0, Math.min(mark.right - view.right, mark.left - view.left));
+    scroller.scrollBy({ top: (mark.top + mark.bottom - view.top - view.bottom) / 2, left, behavior: "smooth" });
+  }
+  return firstVisibleElement(scroller, commentThreadSelector(threadId));
 }
 
 export function findOverlayShapeElement(canvas: HTMLElement, shapeId: string): HTMLElement | null {
@@ -94,7 +109,7 @@ const isUndrawn = (element: Element) => isUndrawnElement(element, element.getBou
  */
 function drawnTopOf(element: HTMLElement): number | null {
   if (!isUndrawn(element)) {
-    return shownClientTop(element, element.getBoundingClientRect().top);
+    return shownClientRects(element)[0].top;
   }
   let folded: Element = element;
   while (folded.parentElement && isUndrawn(folded.parentElement)) {

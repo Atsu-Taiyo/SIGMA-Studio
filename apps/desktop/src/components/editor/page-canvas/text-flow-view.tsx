@@ -47,6 +47,7 @@ import {
 import { getFlowExtensionNodeId,splitTextFlowBlocksByInlineContent } from "./inline-content-composition";
 import {
   type FragmentTypesetting,
+  pickFragmentCommentThreads,
   pickTextFlowBoxFragmentSourceLayouts,
   pickTextFlowColumnBlockLayouts,
   pickUnitBreakGaps,
@@ -545,6 +546,11 @@ export function EditorBoxBlockFragmentPreview({
   pagedRender,
   fragmentPageIndex,
   paginationMarkerKind,
+  unitBlocks,
+  commentThreads,
+  activeCommentThreadId,
+  highlightedCommentThreadId,
+  onCommentThreadSelect,
 }: {
   block: TextFlowBlock;
   fragment: EditorBoxBlockFragmentLayout;
@@ -557,6 +563,12 @@ export function EditorBoxBlockFragmentPreview({
   pagedRender: boolean;
   fragmentPageIndex: number;
   paginationMarkerKind: PageBreakMarkerKind;
+  /** 分かれたブロックと同じ編集面に並ぶブロック。 */
+  unitBlocks: TextFlowBlock[] | undefined;
+  commentThreads: readonly SigmaCommentThread[];
+  activeCommentThreadId: string | null;
+  highlightedCommentThreadId: string | null;
+  onCommentThreadSelect?: (threadId: string) => void;
   /** この複製が続きを見せているブロックを持つユニットの文書順。 */
   textRunOrder?: number;
 }) {
@@ -594,6 +606,10 @@ export function EditorBoxBlockFragmentPreview({
       setIsNearViewport(true);
     }
   }), [fragment.blockId, fragment.fragmentIndex]);
+  const fragmentCommentThreads = useMemo(
+    () => pickFragmentCommentThreads(block, unitBlocks ?? [block], commentThreads),
+    [block, commentThreads, unitBlocks],
+  );
   const selected = selectedId === block.id
     || (block.type === "boxBlock" && bodyTextFlowBlockContainsId(block, selectedId));
   const viewportStyle: CSSProperties = {
@@ -645,6 +661,10 @@ export function EditorBoxBlockFragmentPreview({
                 enableBoxCommands={false}
                 readOnlyBoxTitle
                 changeDecorationState={changeDecorationState}
+                commentThreads={fragmentCommentThreads}
+                activeCommentThreadId={activeCommentThreadId}
+                highlightedCommentThreadId={highlightedCommentThreadId}
+                onCommentThreadSelect={onCommentThreadSelect}
                 editPolicy={textFlowEditPolicy}
                 boxFragmentReplicaId={fragment.blockId}
                 boxFragmentReplicaIndex={fragment.fragmentIndex}
