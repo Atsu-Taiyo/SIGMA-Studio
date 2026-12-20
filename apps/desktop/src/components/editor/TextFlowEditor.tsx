@@ -1368,6 +1368,9 @@ function TextFlowEditorImpl({
         }
       }),
       handleKeyDown: (view, event) => {
+        // 押し続けると、前の打鍵で動いたカーソルを ProseMirror が知る (`selectionchange`) より先に次の打鍵が来る。
+        // 古い位置から行き先を決めると、ページを跨ぐ枠の切れ目や端で止まる。
+        readBrowserSelection(view);
         if (handleTextRunSpanKeyDown(event, view.dom)) {
           return true;
         }

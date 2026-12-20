@@ -147,7 +147,7 @@ test("矢印キーで箱のタイトルと本文へ入り、また出られる",
   await expectCaretAt(page, "entry_box_body2");
 });
 
-test("ページを跨ぐ箱を ↓ で通り抜け、端で迷子にならない", async ({ page }) => {
+async function openCrossPageBox(page: Page): Promise<void> {
   const box = createBoxBlock("fancybox", "題名", { id: "cross_box", bodyId: "cross_box_1" });
   box.blocks = Array.from({ length: 14 }, (_, index) => (
     paragraph(`cross_box_${index + 1}`, `枠の中の本文 ${index + 1} 行目`)
@@ -158,6 +158,18 @@ test("ページを跨ぐ箱を ↓ で通り抜け、端で迷子にならない
     paragraph("cross_after", "後の本文"),
   ], true));
   await expect.poll(() => page.locator(".editor-box-fragment-viewport").count()).toBeGreaterThan(0);
+}
+
+/** `cross_before` から `cross_after` まで、上から順に通る行。 */
+const CROSS_PAGE_LINES = [
+  "cross_before",
+  "cross_box",
+  ...Array.from({ length: 14 }, (_, index) => `cross_box_${index + 1}`),
+  "cross_after",
+];
+
+test("ページを跨ぐ箱を ↓ で通り抜け、端で迷子にならない", async ({ page }) => {
+  await openCrossPageBox(page);
 
   // ↓ 連打で前の本文からタイトル・箱の全段落 (ページ境界を跨いで複製へ) を通り、後の本文へ。
   await clickAtLineStart(page, "cross_before");
@@ -193,6 +205,61 @@ test("ページを跨ぐ箱を ↓ で通り抜け、端で迷子にならない
   await expectCaretAt(page, "cross_box_14");
   expect((await caretBlock(page)).inReplica).toBe(true);
 });
+
+/** カーソルのある行と、その行が実際に見えている面か。切れ目で隠れた写しに居ると `shown: false`。 */
+async function caretLine(page: Page): Promise<{ blockId: string | null; shown: boolean }> {
+  return page.evaluate(() => {
+    const node = window.getSelection()?.anchorNode ?? null;
+    const element = node instanceof Element ? node : node?.parentElement ?? null;
+    const block = element?.closest("[data-sigma-doc-id]") ?? null;
+    const rect = block?.getBoundingClientRect();
+    const hit = rect ? document.elementFromPoint(rect.left + 4, rect.top + Math.min(rect.height / 2, 12)) : null;
+    return {
+      blockId: block?.getAttribute("data-sigma-doc-id") ?? null,
+      shown: Boolean(hit && block?.closest(".text-flow-editor")?.contains(hit)),
+    };
+  });
+}
+
+for (const [key, lines] of [
+  ["ArrowDown", CROSS_PAGE_LINES],
+  ["ArrowUp", [...CROSS_PAGE_LINES].reverse()],
+] as const) {
+  // ブラウザはカーソルをすぐ動かすが、ProseMirror がそれを知るのは `selectionchange` の後。遅い
+  // パソコンで押し続けると、その前に次の打鍵が来る。ここでは知らせを止めて、毎回そうなる形にする。
+  test(`カーソルの知らせより先に次の ${key} が来ても、ページを跨ぐ箱を1行ずつ通る`, async ({ page }) => {
+    await openCrossPageBox(page);
+    await clickAtLineStart(page, lines[0]!);
+    await page.evaluate(() => {
+      window.addEventListener("selectionchange", (event) => event.stopImmediatePropagation(), true);
+    });
+    const visited = [await caretLine(page)];
+    for (let index = 1; index < lines.length; index += 1) {
+      await page.keyboard.press(key);
+      visited.push(await caretLine(page));
+    }
+    expect(visited).toEqual(lines.map((blockId) => ({ blockId, shown: true })));
+  });
+
+  // 切れ目の前後と出口のどこで手を離しても、押した数だけ進んでいること。
+  for (const presses of [8, 9, 10, 16]) {
+    test(`遅い画面で ${key} を ${presses} 回続けて押しても、押した数だけ進む`, async ({ page }) => {
+      await openCrossPageBox(page);
+      await clickAtLineStart(page, lines[0]!);
+      const client = await page.context().newCDPSession(page);
+      // 画面のプロセスだけを遅くする。Mac 全体の混み具合には左右されない。
+      await client.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+      const sent: Promise<void>[] = [];
+      for (let index = 0; index < presses; index += 1) {
+        sent.push(page.keyboard.down(key));
+        await page.waitForTimeout(15);
+      }
+      await Promise.all(sent);
+      await page.keyboard.up(key);
+      await expect.poll(() => caretLine(page)).toEqual({ blockId: lines[presses], shown: true });
+    });
+  }
+}
 
 test("矢印キーで n 段組の中へ入り、また出られる", async ({ page }) => {
   await openDocument(page, createDocument([
