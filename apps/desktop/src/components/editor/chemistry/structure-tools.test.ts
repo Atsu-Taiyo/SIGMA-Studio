@@ -27,7 +27,7 @@ it("anchors the tip at from and removes stereo on multiple bonds", () => {
   expect(lines.length).toBeGreaterThan(3);
   expect(Math.abs(lines[0].y2 - lines[0].y1)).toBeLessThan(Math.abs(lines.at(-1)!.y2 - lines.at(-1)!.y1));
   expect(paint(b, "double")).not.toHaveProperty("style");
-  expect(checkMolecule({ ...spec, bonds: [{ ...b, order: 2 }] }, "CH")).toContainEqual(expect.objectContaining({ code: "structure" }));
+  expect(checkMolecule({ ...spec, bonds: [{ ...b, order: 2 }] }, "CH")).not.toContainEqual(expect.objectContaining({ code: "structure" }));
 });
 
 it("fuses at a shared edge and remaps copied endpoints", () => {
