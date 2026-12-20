@@ -146,7 +146,7 @@ test("the realtime graph expression field deletes sin(x) one element per Backspa
     expect(await readFieldState(field)).toEqual({ value: "", focused: true });
     // 式の行のエラー。定義域や座標軸と範囲の入力も同じ部品なので、関数カードの式の行に絞る。
     const expressionError = panel.getByTestId("overlay-graph-curve-card").locator(".graph-function-row .graph-expression-error");
-    await expect(expressionError).toHaveText("数値や変数を使った式を入力してください。");
+    await expect(expressionError).toHaveText("数値や変数を使った式を入力してください");
 
     // 新しい式を Ctrl+^ のテンプレートで打っても、通常の冪と同じようにグラフへ反映される。
     await page.keyboard.type("x");

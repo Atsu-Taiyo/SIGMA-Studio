@@ -47,5 +47,5 @@ Windowsではユーザー単位/全ユーザーのインストールとAppXも�
 
 ## PDF・PowerPoint の取り込み
 
-「ファイル > PowerPoint・PDFをインポート」で `.pptx` と `.pdf` を、見た目を保ったページ固定の新しい教材として取り込めます。
+「ファイル > PowerPoint・PDFを取り込む」で `.pptx` と `.pdf` を、見た目を保ったページ固定の新しい教材として取り込めます。
 PDF の取り込みの仕組みと確認方法は [pdf-import.md](pdf-import.md) を参照してください。

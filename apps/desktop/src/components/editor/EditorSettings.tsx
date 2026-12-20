@@ -162,7 +162,7 @@ export { GRAPH_SETTINGS_POPOVER_Z_INDEX, GraphItemActionsMenu } from "./GraphIte
  * schema 側は WI-12 の担当なので、あちらがコード化されたらここも合わせて畳むこと。
  */
 export function formatTexIssueForClient(message: string, tShape: Translate<"shape">): string {
-  const command = message.match(/未許可のTeXコマンド (.+) があります。$/)?.[1];
+  const command = message.match(/未許可のTeXコマンド (.+) があります。?$/)?.[1];
   return command
     ? tShape("tex.disallowedCommand", { replace: { command } })
     : tShape("tex.cannotRender");

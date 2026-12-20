@@ -241,7 +241,7 @@ test("deleting the second workspace removes it and its contents, then disables d
   const remainingMenu = page.getByRole("menu", { name: `${MOCK_WORKSPACE_1_NAME} の操作` });
   const deleteItem = remainingMenu.getByRole("menuitem", { name: "ワークスペースを削除" });
   await expect(deleteItem).toBeDisabled();
-  await expect(deleteItem).toHaveAttribute("title", "最後のワークスペースは削除できません。");
+  await expect(deleteItem).toHaveAttribute("title", "最後のワークスペースは削除できません");
 });
 
 test("opening an empty folder shows the folder empty-state variant", async ({ page }) => {

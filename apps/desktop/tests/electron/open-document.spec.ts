@@ -153,7 +153,7 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     }, original);
     const menu = page.getByRole("button", { name: "ファイル", exact: true });
     await menu.click();
-    await page.getByRole("menuitem", { name: "インポート（.sigma / TeX）" }).click();
+    await page.getByRole("menuitem", { name: "取り込む（.sigma / TeX）" }).click();
     const message = /この版では表示できない種類の図.*読み取り専用.*更新/;
     await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toBeDisabled();
@@ -174,8 +174,8 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, pdf);
     await menu.click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.getByTestId("figure-problems")).toContainText("図は書き出されません");
     await preview.getByRole("button", { name: "PDF保存", exact: true }).click({ timeout: 60_000 });
@@ -196,8 +196,8 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     const fileMenu = reopened.getByRole("button", { name: "ファイル", exact: true });
     const exportCopy = async () => {
       await fileMenu.click();
-      await reopened.getByRole("menuitem", { name: "エクスポート" }).hover();
-      await reopened.getByRole("menuitem", { name: "sigmaファイルをエクスポート" }).click();
+      await reopened.getByRole("menuitem", { name: "書き出す" }).hover();
+      await reopened.getByRole("menuitem", { name: "sigmaファイルを書き出す" }).click();
     };
     await exportCopy();
     const confirmation = reopened.getByRole("dialog", { name: "一部の図を除いてコピーしますか？" });
@@ -272,8 +272,8 @@ test("quitting after a managed document fails to open preserves its bytes and re
     const failedPage = await app.firstWindow();
     await expect(failedPage.getByTestId("document-open-failure")).toBeVisible({ timeout: 30_000 });
     await failedPage.getByRole("button", { name: "ファイル", exact: true }).click();
-    await failedPage.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await failedPage.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await failedPage.getByRole("menuitem", { name: "書き出す" }).hover();
+    await failedPage.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     await expect(failedPage.getByRole("dialog", { name: "PDFプレビュー" })).toHaveCount(0);
     await expect(failedPage.getByTestId("document-open-failure")).toBeVisible();
     expect(readFileSync(filePath)).toEqual(damaged);
@@ -289,8 +289,8 @@ test("quitting after a managed document fails to open preserves its bytes and re
     await expect(repairedPage.locator(BODY).first()).toContainText("RECOVERED_BODY", { timeout: 30_000 });
     await expect(repairedPage.getByTestId("document-open-failure")).toHaveCount(0);
     await repairedPage.getByRole("button", { name: "ファイル", exact: true }).click();
-    await repairedPage.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await repairedPage.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await repairedPage.getByRole("menuitem", { name: "書き出す" }).hover();
+    await repairedPage.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = repairedPage.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toContainText("RECOVERED_BODY");
   } finally {

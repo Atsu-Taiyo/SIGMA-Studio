@@ -228,8 +228,8 @@ async function setMathFieldValue(page: Page, testId: string, tex: string): Promi
 
 async function openPdfPreview(page: Page): Promise<void> {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+  await page.getByRole("menuitem", { name: "書き出す" }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
   await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
   await waitForPagedSurfaceSettled(page);
 }

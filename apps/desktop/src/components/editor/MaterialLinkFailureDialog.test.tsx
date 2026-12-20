@@ -21,7 +21,7 @@ describe("MaterialLinkFailureDialog", () => {
     try {
       const dialog = document.querySelector('[role="dialog"]');
       expect(dialog?.textContent).toContain("教材を開けませんでした");
-      expect(dialog?.textContent).toContain("この配り元の教材は、リンクからは開けません。");
+      expect(dialog?.textContent).toContain("この配り元の教材は、リンクからは開けません");
       expect(document.querySelector("[data-material-link-source]")?.textContent).toBe("example.com");
       expect(dialog?.textContent).toContain("サイトから教材ファイル（.sigma）をダウンロードし、ファイルを開いて使うこともできます。");
       act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
@@ -34,7 +34,7 @@ describe("MaterialLinkFailureDialog", () => {
   it("omits the source when the link named none, and renders nothing without a failure", async () => {
     const unnamed = await renderDialog({ reason: "invalid", host: "" });
     try {
-      expect(document.querySelector('[role="dialog"]')?.textContent).toContain("リンクの形が正しくありません。");
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain("リンクの形が正しくありません");
       expect(document.querySelector("[data-material-link-source]")).toBeNull();
     } finally {
       unnamed.dispose();

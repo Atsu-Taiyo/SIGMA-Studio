@@ -54,8 +54,8 @@ test("a document whose application font is not on this PC still exports to PDF i
     await expect.poll(() => page.evaluate(family => Array.from(document.fonts).filter(face => face.family.replace(/"/g, "") === family).map(face => face.status), FAMILY)).toEqual([]);
 
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);

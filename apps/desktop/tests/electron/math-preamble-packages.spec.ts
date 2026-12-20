@@ -151,8 +151,8 @@ test("preamble circled numbers and built-in quantities agree in desktop settings
     expect((await saved())!.content).toEqual(savedContent);
 
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const pdfPreview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
     await expect(pdfPreview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
     const pdfCircle = pdfPreview.locator('[data-id="fallback_math"]').first();

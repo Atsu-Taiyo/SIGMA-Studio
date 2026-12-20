@@ -66,15 +66,15 @@ describe("plan paywall", () => {
   it("keeps checkout disabled until a purchase handler exists", async () => {
     act(() => root.render(<CollaborationPlanDialog plan="trial" onClose={vi.fn()} />));
     expect(button("Proにアップグレード").disabled).toBe(true);
-    expect(document.body.textContent).toContain("お支払い手続きは準備中です。");
-    expect(document.body.textContent).toContain("Proを試用中です。");
+    expect(document.body.textContent).toContain("お支払い手続きは準備中です");
+    expect(document.body.textContent).toContain("Proを試用中です");
     expect(Array.from(document.querySelectorAll("button")).some((item) => item.textContent === "現在のプラン")).toBe(false);
 
     const onUpgrade = vi.fn();
     act(() => root.render(<CollaborationPlanDialog plan="free" onClose={vi.fn()} onUpgrade={onUpgrade} />));
     await click(button("Proにアップグレード"));
     expect(onUpgrade).toHaveBeenCalledOnce();
-    expect(document.body.textContent).not.toContain("お支払い手続きは準備中です。");
+    expect(document.body.textContent).not.toContain("お支払い手続きは準備中です");
   });
 
   it("confirms an active Pro plan without an upgrade action", async () => {

@@ -120,7 +120,7 @@ describe("ExtensionsDialog", () => {
     expect(onFontsChanged).toHaveBeenCalledTimes(1);
     expect(menu()).toBeNull();
     expect(tiles().map((tile) => tile.textContent)).toEqual([expect.stringContaining("Example Sans")]);
-    expect(fontStatus()?.textContent).toBe("フォントを削除しました。");
+    expect(fontStatus()?.textContent).toBe("フォントを削除しました");
   });
 
   it("closes the menu with Escape and returns focus to its trigger without closing the dialog", async () => {
@@ -149,7 +149,7 @@ describe("ExtensionsDialog", () => {
     installFonts([]);
     await render();
     expect(tiles()).toHaveLength(0);
-    expect(fontsSection()?.textContent).toContain("追加済みフォントはありません。");
+    expect(fontsSection()?.textContent).toContain("追加済みフォントはありません");
     expect(buttonByText("フォントを追加")?.disabled).toBe(false);
   });
 
@@ -165,7 +165,7 @@ describe("ExtensionsDialog", () => {
     expect(importFont).toHaveBeenCalledTimes(2);
     expect(onFontsChanged).toHaveBeenCalledTimes(2);
     expect(tiles()).toHaveLength(1);
-    expect(fontStatus()?.textContent).toBe("フォントを追加しました。");
+    expect(fontStatus()?.textContent).toBe("フォントを追加しました");
   });
 
   it("reports a failed delete and keeps the font", async () => {

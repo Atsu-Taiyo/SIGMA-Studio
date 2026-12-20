@@ -190,7 +190,7 @@ test("sends scrubbed error and crash reports, stops when turned off, and keeps a
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog;
     }, archive);
     await section.getByRole("button", { name: "ログを書き出す" }).click();
-    await expect(section.getByText("ログを書き出しました。")).toBeVisible();
+    await expect(section.getByText("ログを書き出しました")).toBeVisible();
     const zip = await JSZip.loadAsync(readFileSync(archive));
     const names = Object.keys(zip.files);
     expect(names).toContain("about.json");

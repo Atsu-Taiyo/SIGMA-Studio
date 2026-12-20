@@ -237,7 +237,7 @@ const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはedit_problemのsolution、またはinsert_contentで問題の外の本文に追加できます。解答専用の囲みはsolutionに入れます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲みはframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはedit_problemのsolution、またはinsert_contentで問題の外の本文に追加できます。解答専用の囲み枠はsolutionに入れます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲み枠はframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -3340,7 +3340,7 @@ export interface CreateSigmaDocMcpServerOptions {
   readSvgSource?: (fileId: string, source: string) => Promise<string | undefined>;
   tools?: Pick<Parameters<typeof createMcpToolRegistrar>[1], "runTool" | "isToolAvailable">;
   /**
-   * Prints a material to a PDF file the way the app's「PDFを書き出し」does. Only the Sigma CLI has
+   * Prints a material to a PDF file the way the app's「PDFを書き出す」does. Only the Sigma CLI has
    * a browser to print with; the app's own export stays in its PDF preview.
    */
   exportPdf?: (request: {
@@ -3848,7 +3848,7 @@ if (options.exportPdf) {
       title: "教材をPDFに書き出す",
       description: (options.sharedPdf
         ? "別のアカウントの変更や履歴不明で停止したら、利用者に版を確認し、自動で再試行しないでください。"
-        : "") + "fileIdの教材を、アプリの「PDFを書き出し」と同じ紙面(既定は教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
+        : "") + "fileIdの教材を、アプリの「PDFを書き出す」と同じ紙面(既定は教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
       inputSchema: {
         fileId: z.string().min(1),
         outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),
@@ -4615,7 +4615,7 @@ registerTool(
   {
     title: "段組みを変更",
     description:
-      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。局所段組みの幅はcolumnWidthsを使い、幅だけの変更では各段の先頭と罫線を保ちます。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にできます。本文直下の連続する問題を文書順に段数と同じ数だけ指定すると、問題IDを保ったまま1段に1問ずつ左から並びます。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。箱・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、箱や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
+      "教材全体または連続した本文ブロックの段組みを変更します。scope:documentはページ全体(expectedRevision完全一致)、scope:blocksは指定ブロックを新しいlayoutSectionで囲み、scope:sectionは既存layoutSectionを部分更新します。局所段組みの幅はcolumnWidthsを使い、幅だけの変更では各段の先頭と罫線を保ちます。scope:blocksは問題のsolutionエリアやboxBlock内の段落も対象にできます。本文直下の連続する問題を文書順に段数と同じ数だけ指定すると、問題IDを保ったまま1段に1問ずつ左から並びます。独立した複数段のlayoutSectionではlayout.columnStartIdsが各段の先頭を決めます。保存後に確認し、必要ならedit_textのreplace_structureで段組み全体を読み直して変更してください。囲み枠・引用・問題エリアの中のブロックのpagination.breakはその位置で改ページ(段組みのページでは改段)し、囲み枠や引用はそこで分割されて次のページへ続きます。ローカル段組みの解除はscope:section + unwrap:trueだけを指定します(columnCount:1は1段のsectionとして保持)。実行前にget_document_outlineで現在の段組みとIDを確認してください。",
     inputSchema: UpdateColumnLayoutToolSchema,
   },
   async (rawArgs) => withToolErrorHandling(async () => {

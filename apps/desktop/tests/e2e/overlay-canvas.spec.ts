@@ -520,8 +520,8 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await expect(page.locator(".overlay-shape-image")).toHaveCount(0);
 
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
   // The PDF path no longer runs the separate print renderer that drew overlays into
   // `.print-page-overlay-layer`; since the PDF-parity rewrite the preview and the exported PDF are

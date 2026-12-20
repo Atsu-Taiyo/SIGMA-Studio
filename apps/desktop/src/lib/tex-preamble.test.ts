@@ -43,7 +43,7 @@ describe("parseTexPreamble", () => {
     }]);
     expect(parseTexPreamble(String.raw`\usepackage[d]{esvect,physics}`).issues.map((issue) => issue.message))
       .toEqual(["パッケージphysicsにはまだ対応していません。\\usepackage[d]{esvect}だけを読み込めます。"]);
-    expect(parseTexPreamble(String.raw`\usepackage[d]`).issues[0]?.message).toBe("この行はTeXコマンドの定義として読み取れません。");
+    expect(parseTexPreamble(String.raw`\usepackage[d]`).issues[0]?.message).toBe("この行はTeXコマンドの定義として読み取れません");
   });
 
   it("requires renewcommand to follow an existing file definition", () => {

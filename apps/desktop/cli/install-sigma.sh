@@ -75,29 +75,28 @@ if (actual !== process.argv[2].toLowerCase()) {
   process.exit(1);
 }' "$temporary" "$checksum"
 
-# Atomic, non-overwriting placement portable across macOS (BSD) and Linux (GNU).
-# If the destination already holds a regular file with the exact requested SHA-256, keep it untouched
-# and resume from Chromium setup so a retry after a transient Chromium download failure succeeds.
+# Atomically place the verified file, replacing only an existing regular file (never a symlink or directory).
+# If the destination already has the requested SHA-256, keep it untouched so Chromium setup can be retried.
 node -e 'const {createHash} = require("node:crypto");
-const {linkSync, lstatSync, readFileSync} = require("node:fs");
+const {lstatSync, readFileSync, renameSync} = require("node:fs");
 const [src, dst, expected] = process.argv.slice(1);
 try {
-  linkSync(src, dst);
-} catch (error) {
-  if (error && error.code === "EEXIST") {
-    try {
-      const info = lstatSync(dst);
-      if (info.isFile() && !info.isSymbolicLink()) {
-        const existingDigest = createHash("sha256").update(readFileSync(dst)).digest("hex");
-        if (existingDigest === expected.toLowerCase()) {
-          console.error(`検証済みの同一 sigma.cjs が配置済みのため、上書きせずに続行します: ${dst}`);
-          process.exit(0);
-        }
-      }
-    } catch {}
-    console.error(`Failed to place sigma.cjs at ${dst}: EEXIST (existing path does not match the requested SHA-256)`);
-    process.exit(1);
+  try {
+    const info = lstatSync(dst);
+    if (!info.isFile() || info.isSymbolicLink()) {
+      console.error(`Failed to place sigma.cjs at ${dst}: existing path is not a regular file`);
+      process.exit(1);
+    }
+    const existingDigest = createHash("sha256").update(readFileSync(dst)).digest("hex");
+    if (existingDigest === expected.toLowerCase()) {
+      console.error(`検証済みの同一 sigma.cjs が配置済みのため、上書きせずに続行します: ${dst}`);
+      process.exit(0);
+    }
+  } catch (error) {
+    if (!error || error.code !== "ENOENT") throw error;
   }
+  renameSync(src, dst);
+} catch (error) {
   console.error(`Failed to place sigma.cjs at ${dst}: ${(error && error.code) || error}`);
   process.exit(1);
 }' "$temporary" "$destination" "$checksum"

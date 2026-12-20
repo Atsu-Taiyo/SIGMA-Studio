@@ -4,8 +4,8 @@ import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
 /** File > Export > TeX (or PDF), then save through a stand-in save dialog that answers `output`. */
 export async function exportFile(app: ElectronApplication, page: Page, format: "TeX" | "PDF", output: string) {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: `${format}を書き出し` }).click();
+  await page.getByRole("menuitem", { name: "書き出す" }).hover();
+  await page.getByRole("menuitem", { name: `${format}を書き出す` }).click();
   await waitForPagedSurfaceSettled(page);
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
   const preview = page.getByRole("dialog", { name: `${format}プレビュー` });

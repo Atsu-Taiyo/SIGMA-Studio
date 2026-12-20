@@ -30,8 +30,24 @@ jobs:
         env:
           SIGMA_COLLABORATION_URL: ${{ secrets.SIGMA_COLLABORATION_URL }}
 
-  release:
+  prepare-release:
     needs: sharing-server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or reuse the tag's draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Reusing release for $RELEASE_TAG"
+          else
+            gh release create "$RELEASE_TAG" --draft --generate-notes
+          fi
+
+  release:
+    needs: [sharing-server, prepare-release]
     strategy:
       fail-fast: false
       matrix:

@@ -17,7 +17,7 @@
 - ツールバーの「新規教材」ボタンを押す (`create-direct`)。
 - 「新規教材」ボタンに重ねて (またはフォーカスして ↓)、メニューの「空の教材」や「〇〇に作成」を選ぶ (`create-menu`)。
 - ワークスペース画面 (右上の「ワークスペース」) の「新規」を押す。
-- アプリのメニュー「ファイル」→「インポート（.sigma / TeX）」で `.sigma` を選ぶ。
+- アプリのメニュー「ファイル」→「取り込む（.sigma / TeX）」で `.sigma` を選ぶ。
 - ローカルブラウザの再読み込みボタン (`reload-browser`)。
 - Finder / エクスプローラで `.sigma` を開く、または起動時に渡す (`open-file`)。
 
@@ -37,7 +37,7 @@ Preconditions:
 - **保存を別の見方で読む。** `sv saved`。題名「検証 二次関数の演習」の教材が1件あり、`text` が「放物線 y=x^2 の頂点を求めよ。」、`workspace` が「マイ教材」。
 - **起動し直す (`reopen-restart`)。** `sv restart`。続けて `sv doctor` が `HEALTHY`。`sv assert --role tab --name "検証 二次関数の演習" --visible` と `sv assert --selector ".page-flow .ProseMirror" --nth 0 --text "放物線 y=x^2 の頂点を求めよ。"` で、本文がそのまま。`sv screenshot --out create/03-after-restart.png`。
 - **ワークスペース画面から開く (`reopen-workspace`)。** `sv click --role button --name ワークスペース --exact --nth 1` で一覧を開き、`sv snapshot --out create/04-workspace.aria.yml`。行「検証 二次関数の演習 …」がある。`sv dblclick --role row --name "/^検証 二次関数の演習/"` で開き、本文が同じことを `sv assert --selector ".page-flow .ProseMirror" --nth 0 --text "放物線 y=x^2 の頂点を求めよ。"` で確かめる。
-- **ファイルに書き出す。** `sv dialog --save evidence:create/exported.sigma`、`sv click --role button --name ファイル --exact`、`sv hover --role menuitem --name エクスポート`、`sv click --role menuitem --name sigmaファイルをエクスポート`。状態表示が「保存しました: <パス>」になり、`sv dialog --calls` の既定の名前が「検証 二次関数の演習.sigma」。
+- **ファイルに書き出す。** `sv dialog --save evidence:create/exported.sigma`、`sv click --role button --name ファイル --exact`、`sv hover --role menuitem --name 書き出す`、`sv click --role menuitem --name sigmaファイルを書き出す`。状態表示が「保存しました: <パス>」になり、`sv dialog --calls` の既定の名前が「検証 二次関数の演習.sigma」。
 - **ファイルから開く (`open-file`)。** 書き出したファイルのハッシュを取り (`shasum tmp/verify/create/evidence/create/exported.sigma`)、別の run で渡して起動する: `sv launch --run open-file --fresh --open tmp/verify/create/evidence/create/exported.sigma`。状態表示「JSONを読み込みました」とともに、ファイル名を名前にしたタブ「exported」が開き (`sv assert --run open-file --role tab --name exported --visible`)、本文が「放物線 y=x^2 の頂点を求めよ。」(`sv assert --run open-file --selector ".page-flow .ProseMirror" --nth 0 --text "放物線 y=x^2 の頂点を求めよ。"`)。`sv saved --run open-file` に「exported」の教材が1件ある。もう一度 `shasum` を取り、元のファイルが変わっていない。
 - **メニューから作る (`create-menu`)。** run `create` に戻って (`export SIGMA_VERIFY_RUN=create`) `sv hover --role button --name 新規教材 --exact` でメニュー「新規教材」が開き、「空の教材」「ホワイトボード」「テンプレートから新規」「テンプレートを挿入」と「マイ教材に作成」が並ぶ (`sv snapshot --within 'role=menu[name="新規教材"]' --out create/06-new-menu.aria.yml`)。`sv click --role menuitem --name 空の教材 --exact` でダイアログ「教材を作成しました」が開き、`sv saved` の件数が1つ増える。
 - **後片付けと証拠。** `sv stop --run create`、`sv stop --run open-file`。`tmp/verify/create/evidence/` に `create/*.png`・`create/*.aria.yml`・`create/exported.sigma`・`commands.log` が残り、`sv runs` で両方の run が `stopped`。

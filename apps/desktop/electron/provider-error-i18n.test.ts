@@ -19,7 +19,7 @@ describe("provider error i18n", () => {
     });
 
     setAppLocale("ja");
-    expect(new GeminiResumeUnavailableError().message).toBe("Antigravityの会話を再開できませんでした。");
+    expect(new GeminiResumeUnavailableError().message).toBe("Antigravityの会話を再開できませんでした");
   });
 
   it("localizes the app-generated cancellation state", () => {

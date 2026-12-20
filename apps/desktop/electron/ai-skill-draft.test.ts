@@ -255,7 +255,7 @@ describe("generateAiSkillDraft (codex provider, via a fake `codex exec --json` b
     const cancelled = cancelAiSkillDraftCodexRun(runId);
     expect(cancelled).toBe(true);
     const result = await pending;
-    expect(result).toEqual({ ok: false, error: "生成を中止しました。" });
+    expect(result).toEqual({ ok: false, error: "生成を中止しました" });
   });
 
   it("cancelAiSkillDraftCodexRun returns false for an unknown runId", () => {
@@ -328,8 +328,8 @@ describe("frame drawing (purpose: frameDrawing)", () => {
   it("tells the model it frames a problem, or a titled box whose title is not part of the drawing", () => {
     expect(buildFrameDrawingPrompt("枠", "")).toContain("問題を囲む枠線");
     const box = buildFrameDrawingPrompt("枠", "", [], "box");
-    expect(box).toContain("タイトル付きの箱");
-    expect(box).toContain("四辺は箱の大きさに合わせて");
+    expect(box).toContain("囲み枠 (タイトル付き)");
+    expect(box).toContain("四辺は囲み枠の大きさに合わせて");
     expect(box).toContain("タイトルの文字は描かないでください");
     expect(box).not.toContain("問題を囲む枠線");
   });
@@ -410,7 +410,7 @@ describe("frame drawing (purpose: frameDrawing)", () => {
       deps,
       "box-run",
     );
-    expect(runTurn.mock.calls[0][0].instruction).toContain("タイトル付きの箱");
+    expect(runTurn.mock.calls[0][0].instruction).toContain("囲み枠 (タイトル付き)");
   });
 
   it("runs the model the caller chose, and the provider default when none is given", async () => {

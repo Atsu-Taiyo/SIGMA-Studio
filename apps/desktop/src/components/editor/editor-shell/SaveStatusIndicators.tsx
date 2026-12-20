@@ -58,7 +58,6 @@ export function SaveStatusBadge({ errorsOnly = false }: { errorsOnly?: boolean }
  */
 export function UnsharedTitleStatus() {
   const t = useT("chrome");
-  const common = useT("common");
   const unshared = useUnsharedTitle();
   if (!unshared) return null;
   const { nodeId, title, retrying } = unshared;
@@ -68,7 +67,7 @@ export function UnsharedTitleStatus() {
       <AlertTriangle size={14} aria-hidden="true" />
       <span>{denied ? t("title.sharedRenameDenied") : t("title.sharedRenameFailed")}</span>
       <Button size="sm" disabled={retrying} onClick={() => void getDesktopBridge()?.sharedCatalog?.retryTitle?.(nodeId).catch(() => {})}>
-        {common("actions.retry")}
+        {t("title.sharedRenameRetry")}
       </Button>
     </div>
   );

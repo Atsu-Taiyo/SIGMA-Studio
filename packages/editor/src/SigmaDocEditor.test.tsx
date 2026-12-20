@@ -157,7 +157,7 @@ describe("SigmaDocEditor", () => {
     );
 
     await clickButton(findButton(container, "ファイル"));
-    await clickButton(findButton(document, "PDFを書き出し"));
+    await clickButton(findButton(document, "PDFを書き出す"));
 
     expect(document.querySelector("[role='dialog'][aria-label='PDFプレビュー']")).not.toBeNull();
     expect(findButton(document, "別画面")).toBeUndefined();

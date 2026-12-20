@@ -114,8 +114,8 @@ export async function openPreviewAndExportTwice(
 ) {
   const previewStart = performance.now();
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+  await page.getByRole("menuitem", { name: "書き出す" }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
   const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
   await page.waitForFunction(() => document.querySelector('.paged-surface[data-paged-surface-state="ready"]'), null, { timeout: 120_000 });
   const previewMs = performance.now() - previewStart;

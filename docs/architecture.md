@@ -399,7 +399,7 @@ Word風クロームは Word 365 の画面構成に倣って5つの面を持ち�
 | タイトル行 | `.menubar-row` | アプリアイコン / クイックアクセスツールバー `.ribbon-qat`（保存状態・元に戻す・やり直す）/ 中央の教材タイトル / 右端の常設アクション `.ribbon-titlebar-actions`（ワークスペース） |
 | タブ行 | `.ribbon-tabs-row` | `.ribbon-tabs`（`role="tablist"`）と右端の `.ribbon-tab-actions`（コメント表示・AIチャット） |
 | リボン本体 | `.ribbon-body` | グループごとに「大ボタンのスロット + 小ボタンの段（2段）+ 下端の見出し行（ラベルとダイアログランチャー）」。右端に折りたたみボタン |
-| Backstage | `.ribbon-backstage` | ファイルタブで開く全画面。左ナビ7セクション（ホーム/新規/開く/情報/エクスポート/オプション/ヘルプ）と右の内容 |
+| Backstage | `.ribbon-backstage` | ファイルタブで開く全画面。左ナビ7セクション（ホーム/新規/開く/情報/書き出す/オプション/ヘルプ）と右の内容 |
 | ステータスバー | `.ribbon-statusbar` | 画面下端。左に「ページ N / M」、右にズーム |
 
 - **大ボタンの見た目はスロットが与えます。** リボンに並ぶコントロールの多くは docs のツールバーと**同じelement**を共有していて（`ref` を持つものは複製もできません）、element側に `large` を付けると docs 側の見た目とDOM署名まで変わります。`.ribbon-group-large` の中身を大きく描くCSSに寄せ、`EditorToolbarIconButton` の `large` はリボン専用のボタンにだけ使います。
