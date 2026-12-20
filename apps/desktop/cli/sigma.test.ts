@@ -1105,6 +1105,14 @@ it("reads an image the server never received as a missing image, not a missing m
   expect(JSON.stringify(result)).not.toMatch(/削除されたか|共有範囲/u);
 });
 
+it("explains when an edit contains a formula the app cannot render", () => {
+  expect(refusalMeaning("UNDRAWABLE_FORMULA", "approve")).toEqual({
+    message: "編集後の教材に、共有サーバーで描画できない数式があります。",
+    retryable: false,
+    nextAction: "数式をアプリで表示できる形に直してから、編集を作り直してください。",
+  });
+});
+
 it("gives every reason the server names a meaning of its own at every request, not the HTTP status's", () => {
   for (const code of REFUSAL_REASON_CODES) expect(KNOWN_REFUSALS, code).toContain(code);
   // The other codes it means are the server's own failed database calls, which the app reads too.
