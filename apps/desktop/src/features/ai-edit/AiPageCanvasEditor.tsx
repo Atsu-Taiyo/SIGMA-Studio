@@ -700,6 +700,7 @@ function useAiPageCanvasExtension({
         openCardRequest={activeRunCardOpenRequest}
         onFocusSession={onFocusSession}
         pageArrangement={context.pageArrangement}
+        splitLayouts={context.splitLayouts}
       />
     );
   }, [activeRunCardOpenRequest, documentIdentityKey, documentWorkspaceId, onFocusSession, roomIdsWithCards]);

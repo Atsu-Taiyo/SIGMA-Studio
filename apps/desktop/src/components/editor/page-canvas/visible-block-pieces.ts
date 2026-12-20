@@ -1,4 +1,4 @@
-import { readFlowUnitPieces } from "./layout-snapshot";
+import { readFlowUnitPieces, shownClientRects } from "./layout-snapshot";
 import { visibleBlockClientRect } from "./visible-block-rect";
 
 /**
@@ -58,6 +58,27 @@ export function flowUnitPieces(elements: readonly HTMLElement[]): VisiblePiece[]
     hasVisibleStart: index === 0,
     hasVisibleEnd: index === merged.length - 1,
   }));
+}
+
+/** 同じ id の要素を持つが、本文の正本ではない層 (続きの複製・ドラッグ中の影)。 */
+const COPY_LAYER_SELECTOR = ".page-box-fragment-layer, .page-block-drag-ghost-layer";
+
+/** 正本だけを文書順に返す。続きの複製はブロック全体を写しているので、位置を読む相手にしない。 */
+export function sourceElements(root: ParentNode, selector: string): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector))
+    .filter((element) => !element.closest(COPY_LAYER_SELECTOR));
+}
+
+/** ブロックが見えている矩形を、帯ごとに読む順で返す (画面座標)。 */
+export function blockPieceRects(root: ParentNode, blockId: string): DOMRect[] {
+  const id = CSS.escape(blockId);
+  const areas = sourceElements(root, `[data-problem-id="${id}"]`);
+  if (areas.length > 0) return flowUnitPieces(areas).map(({ rect }) => rect);
+  const element = sourceElements(root, `#${id}, [data-sigma-doc-id="${id}"]`)[0];
+  if (!element) return [];
+  return element.hasAttribute("data-flow-unit-id")
+    ? flowUnitPieces([element]).map(({ rect }) => rect)
+    : shownClientRects(element);
 }
 
 /**
