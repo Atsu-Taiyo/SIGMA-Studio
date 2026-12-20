@@ -7,7 +7,7 @@ import type { AiEditPlanStep, AiEditRunEvent, AiEditRunResult } from "@/lib/ai/a
 import type { AiEditSessionDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import type { AiAppliedDocumentDiff } from "@/lib/ai/applied-document-diff";
 import type { ProposalMergeBasis, ProposalMergeReport } from "@/lib/ai/proposal-merge-basis";
-import type { NewDocumentPageSetup, SigmaDocument } from "@/features/document";
+import type { NewDocumentPageSetup, OutputProfileName, SigmaDocument } from "@/features/document";
 import type { LedgerSchemaFailure } from "@/lib/library-schema";
 import type { SigmaDocumentRecoveryIssue, SigmaDocumentSchemaFailure } from "@/lib/sigma-doc-schema";
 import type { MaterialContent, MaterialItem } from "@/types/material";
@@ -372,6 +372,11 @@ export interface DesktopTemplatesAPI {
   createTemplate(input: { workspaceId: string; name: string; document: SigmaDocument }): Promise<TemplateItem>;
   renameTemplate(id: string, name: string): Promise<TemplateItem>;
   deleteTemplate(id: string): Promise<DesktopStorageResult>;
+  /**
+   * The top half of the document's first page as a PNG data URL, drawn in a hidden window so the app's
+   * window stays responsive. `null` when it could not be drawn.
+   */
+  renderThumbnail?(document: SigmaDocument, profile: OutputProfileName): Promise<string | null>;
 }
 
 export interface DesktopCodexStatus {

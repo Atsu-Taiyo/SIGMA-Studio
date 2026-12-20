@@ -66,7 +66,8 @@ test("a thumbnail of a page with a tightened line does not repeat its pagination
     });
     await openMaterial(page, fileId);
 
-    await page.evaluate(() => {
+    // サムネイルは隠した窓の印刷ページで描かれる (`renderTemplateThumbnail`)。開く前に、その窓にも数え上げを入れる。
+    await app.context().addInitScript(() => {
       const reads: Record<string, number> = { MARKNORMAL: 0, MARKTIGHT: 0 };
       (window as unknown as { __flowReads: typeof reads }).__flowReads = reads;
       const original = Element.prototype.getBoundingClientRect;
@@ -87,7 +88,9 @@ test("a thumbnail of a page with a tightened line does not repeat its pagination
       await expect(cards.filter({ hasText: name }).locator("img.template-gallery-card-image")).toBeVisible({ timeout: 60_000 });
     }
 
-    const reads = await page.evaluate(() => (window as unknown as { __flowReads: Record<string, number> }).__flowReads);
+    const thumbnailPage = app.windows().find((candidate) => candidate.url().includes("task=thumbnail"));
+    expect(thumbnailPage, "サムネイルを描いた隠し窓").toBeTruthy();
+    const reads = await thumbnailPage!.evaluate(() => (window as unknown as { __flowReads: Record<string, number> }).__flowReads);
     test.info().annotations.push({ type: "page-flow reads", description: JSON.stringify(reads) });
     for (const [marker, count] of Object.entries(reads)) {
       expect(count, `${marker}: ページ割りを数えられている`).toBeGreaterThan(0);

@@ -121,6 +121,69 @@ function auditGit(cwd, mode) {
   return auditGitEntries(entries, (oid) => git(cwd, "cat-file", "blob", oid));
 }
 
+// Bound both the metadata request and the total buffered payload. A single
+// larger blob still fits under the existing 32 MiB source limit.
+const MAX_BATCH_OBJECTS = 2048;
+const TARGET_BATCH_BYTES = 8 * 1024 * 1024;
+
+function catFileBatch(cwd, option, entries) {
+  const input = entries.map(({ oid }) => oid + "\n").join("");
+  return execFileSync("git", ["cat-file", option], { cwd, input, maxBuffer: 64 * 1024 * 1024 });
+}
+
+function auditBlobBatch(cwd, entries, report) {
+  if (!entries.length) return;
+  const output = catFileBatch(cwd, "--batch", entries);
+  let offset = 0;
+  for (const { oid, name, size } of entries) {
+    const header = Buffer.from(`${oid} blob ${size}\n`);
+    const start = offset + header.length;
+    const end = start + size;
+    if (!output.subarray(offset, start).equals(header) || output[end] !== 10) {
+      throw new Error(`Invalid Git blob response for ${oid}`);
+    }
+    const reason = privateContentReason(output.subarray(start, end));
+    if (reason) report(name, reason);
+    offset = end + 1;
+  }
+  if (offset !== output.length) throw new Error("Unexpected trailing Git blob data");
+}
+
+function auditObjectBatch(cwd, entries, report) {
+  if (!entries.length) return;
+  const lines = catFileBatch(cwd, "--batch-check", entries).toString("utf8").split("\n");
+  if (lines.pop() !== "" || lines.length !== entries.length) throw new Error("Invalid Git object count");
+  let pending = [];
+  let bytes = 0;
+  function flush() {
+    auditBlobBatch(cwd, pending, report);
+    pending = [];
+    bytes = 0;
+  }
+  for (const [index, { oid, name }] of entries.entries()) {
+    const match = /^([0-9a-f]+) (blob|tree|commit|tag) (\d+)$/.exec(lines[index]);
+    if (!match || match[1] !== oid || !Number.isSafeInteger(Number(match[3]))) {
+      throw new Error(`Invalid Git object response for ${oid}`);
+    }
+    if (match[2] !== "blob") continue;
+    const size = Number(match[3]);
+    if (bytes + size > TARGET_BATCH_BYTES) flush();
+    if (size > MAX_TEXT_BYTES) {
+      report(name, "source file exceeds audit limit");
+      continue;
+    }
+    pending.push({ oid, name, size });
+    bytes += size;
+  }
+  flush();
+}
+
+function gitRecords(output, delimiter) {
+  const records = output.toString("utf8").split(delimiter);
+  if (records.pop() !== "") throw new Error("Truncated Git history output");
+  return records;
+}
+
 export function auditPushedRefs(cwd, input) {
   const findings = [];
   const checkedBlobs = new Set();
@@ -134,13 +197,15 @@ export function auditPushedRefs(cwd, input) {
     const range = /^0+$/.test(remoteOid)
       ? [localOid]
       : [localOid, `^${remoteOid}`];
-    const changedPaths = git(cwd, "log", "-m", "--format=", "--name-only", "-z", ...range)
-      .toString("utf8").split("\0").map((name) => name.replace(/^\n+/, "")).filter(Boolean);
+    const changedPaths = gitRecords(git(cwd, "log", "-m", "--format=", "--name-only", "-z", ...range), "\0")
+      .map((name) => name.replace(/^\n+/, "")).filter(Boolean);
     for (const name of changedPaths) {
       const reason = privatePathReason(name);
       if (reason) findings.push(`${localRef}: ${name}: ${reason}`);
     }
-    const objects = git(cwd, "rev-list", "--objects", ...range).toString("utf8").split("\n");
+    const objects = gitRecords(git(cwd, "rev-list", "--objects", ...range), "\n");
+    const report = (name, reason) => findings.push(`${localRef}: ${name}: ${reason}`);
+    const entries = [];
     for (const object of objects) {
       const separator = object.indexOf(" ");
       if (separator < 0) continue; // Commit objects have no path.
@@ -148,15 +213,13 @@ export function auditPushedRefs(cwd, input) {
       const name = object.slice(separator + 1);
       if (!SOURCE_EXTENSIONS.test(name) || name === "scripts/audit-private-conversion.mjs" || checkedBlobs.has(oid)) continue;
       checkedBlobs.add(oid);
-      if (git(cwd, "cat-file", "-t", oid).toString("utf8").trim() !== "blob") continue;
-      const size = Number(git(cwd, "cat-file", "-s", oid).toString("utf8"));
-      if (size > MAX_TEXT_BYTES) {
-        findings.push(`${localRef}: ${name}: source file exceeds audit limit`);
-        continue;
+      entries.push({ oid, name });
+      if (entries.length === MAX_BATCH_OBJECTS) {
+        auditObjectBatch(cwd, entries, report);
+        entries.length = 0;
       }
-      const reason = privateContentReason(git(cwd, "cat-file", "blob", oid));
-      if (reason) findings.push(`${localRef}: ${name}: ${reason}`);
     }
+    auditObjectBatch(cwd, entries, report);
   }
   return findings;
 }

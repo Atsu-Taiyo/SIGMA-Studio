@@ -570,7 +570,7 @@ jobs:
               tests/electron/shared-same-spot-typing.spec.ts \
               tests/electron/shared-document-references.spec.ts \
               tests/electron/extensions-menu.spec.ts tests/electron/folder-import.spec.ts tests/electron/official-templates.spec.ts \
-              tests/electron/thumbnail-tight-line-pagination.spec.ts \
+              tests/electron/thumbnail-tight-line-pagination.spec.ts tests/electron/template-thumbnail-responsiveness.spec.ts \
               tests/electron/local-fonts-menu.spec.ts tests/electron/math-ime-composition-scroll.spec.ts \
               tests/electron/graph-expression-backspace.spec.ts tests/electron/math-unclosed-paren.spec.ts \
               tests/electron/quote-empty-paragraph-delete.spec.ts \
