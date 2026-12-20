@@ -23,14 +23,13 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page.js";
  * 教材は、編集画面の改ページの受入 (`apps/desktop/tests/e2e/pagination-corpus.spec.ts`) と同じもの、紙面の検査の教材、
  * 公式テンプレート。CI は組み合わせを間引いて流す。全部は `SIGMA_PAPER_PARITY=full` で流す (手元で約 6 分)。
  *
- * 比べない違いが 2 つある。
+ * 比べない違いが 1 つある。
  * - 段より長い数式で始まる段落。編集画面は先頭にカーソル用の幅 0 の字を置くので、PDF では数式の前に空の行が 1 つ入る。
- * - 赤チャート型のテンプレート。見出しの背景がグラデーションで、ビューアは色として受け付けないので開けない。
  */
 const FULL = process.env.SIGMA_PAPER_PARITY === "full";
 const SCENARIO_NAMES = ["problem", "framed", "quote", "box", "fullspan", "fullspanAfterFrame", "local", "nested", "breaks"] as const;
-const TEMPLATES = ["chart_blue", "focus_gold", "kyotsu_test", "todai", "integer_workshop", "correction", "proof_comparison"];
-const REPRESENTATIVE_TEMPLATES = ["chart_blue", "kyotsu_test"];
+const TEMPLATES = ["guided_examples", "stepped_examples", "keypoint_examples", "kyotsu_test", "todai"];
+const REPRESENTATIVE_TEMPLATES = ["guided_examples", "kyotsu_test"];
 
 interface Corpus {
   SCENARIOS: Record<string, (filler: number) => SigmaDocument["content"]>;
