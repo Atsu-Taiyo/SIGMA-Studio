@@ -17,6 +17,7 @@
 - 検査のスクリプト（`hs_check.py`）と `references/` を読む指示を外し、その代わりに「書いた後の点検」の表を置く
 - 「出力形式」を「SIGMA Studio で書く」に置き換える: `edit_problem` の `solution`（問題の外の本文は `insert_content` の `blocks`）へ同じ配列で入れる、`$…$` だけが数式になり Markdown は効かない、別行の式・式番号・ドル記号・太字の「答」の書き方、SIGMA で描けない命令、作風・既存の教材の書き方を優先する
 - 図は svg-figures の代わりに `sigma-svg-figure`（`insert_svg_image`）と `sigma-graph-editing`（`insert_graph`）
+- 用語と範囲の誤りの修正（「多項式」を「整式」に直させない、行列の積は数学Cにある、など）。公開版の [PR #4](https://github.com/Atsu-Taiyo/high-school-skills/pull/4) が入る前の写しなので、差分で先に直してある。文は PR #4 にそろえた。出典の表は同じ PR の `references/term-sources.md`。用語の規則を足すときは、一次資料で誤りと示せるものに限る
 - 証明の型（帰納法・背理法）は `references/answer-style.md` を読めないので、型を1項目で本文に書く
 
 「SIGMA Studio で書く」の例とコードは、`apps/desktop/mcp/sigma-doc-mcp-official-skill-examples.test.ts` が実際の `edit_problem` / `insert_content` に通して、できる教材を確かめる。節にコードを足したら、そのテストの `HS_WRITING_GUIDE` に確かめ方を足す（足さないとテストが落ちる）。
