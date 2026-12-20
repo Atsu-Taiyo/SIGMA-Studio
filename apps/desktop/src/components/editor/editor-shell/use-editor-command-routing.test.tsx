@@ -202,7 +202,7 @@ describe("command execution ports", () => {
   it("applies an added font's own family like the built-in font commands", () => {
     const f = fixture();
     const fonts = createAddedFontCommands([
-      { id: "plugin-9f8e7d", displayName: "数研ゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
+      { id: "plugin-9f8e7d", displayName: "みかんゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
     ]);
     createEditorCommandRunner(fonts, f.actions)("format.font.added.plugin-9f8e7d");
     expect(f.calls[0]).toEqual(["close-transient"]);
@@ -214,7 +214,7 @@ describe("command execution ports", () => {
   it("dispatches a key assigned to an added font through the shared runner", () => {
     const f = fixture();
     const fonts = createAddedFontCommands([
-      { id: "plugin-9f8e7d", displayName: "数研ゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
+      { id: "plugin-9f8e7d", displayName: "みかんゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
     ]);
     f.options.configuration = {
       ...f.options.configuration,

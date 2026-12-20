@@ -4884,7 +4884,7 @@ registerTool(
 
 registerTool("search_apparatus", {
   title: "実験器具とひな形を探す",
-  description: "器具・実験装置の名前を日本語または英語で検索します。空文字で全件。見つけた name を insert_apparatus に指定します。",
+  description: "器具・実験装置・粒子・結晶を日本語または英語の名前・別名・用途で検索します。空文字で全件。見つけた name を insert_apparatus に指定します。",
   inputSchema: { query: z.string().default("") },
 }, async ({ query }) => withToolErrorHandling(async () => ({
   ok: true,
@@ -4895,7 +4895,7 @@ registerTool("search_apparatus", {
 
 registerTool("insert_apparatus", {
   title: "実験器具・ひな形を挿入",
-  description: "search_apparatus の name または別名で、器具や実験のひな形を通常図形のグループとして挿入します。液体も高さを変えられるグループです。",
+  description: "search_apparatus の name または別名で、器具・実験装置・粒子・結晶を通常図形のグループとして挿入します。液体も高さを変えられるグループです。",
   inputSchema: {
     ...DocumentTargetSchema,
     name: z.string().trim().min(1),

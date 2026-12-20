@@ -5,7 +5,7 @@ function graduations(d: Drawing, w: number, h: number, count: number, capacity =
     const y = h * (.04 + .92 * i / count);
     const major = i % 5 === 0;
     d.line([[w, y], [w - Math.min(major ? 10 : 5, w * .45), y]], { size: "xs" });
-    if (capacity && major) d.label(w + 12, y, String(capacity * (downward ? i : count - i) / count), 10);
+    if (capacity && major) d.label(w + 12, y, String(capacity * (downward ? i : count - i) / count), 10, String(capacity * (downward ? i : count - i) / count));
   }
 }
 
@@ -37,17 +37,23 @@ export function flask(d: Drawing, h = 128, level = .30) {
 }
 
 // Reuse one sampled semicircle for the neck, bowl and U-tube walls.
-function bowl(cx: number, cy: number, rx: number, ry: number, start = 0, steps = 24): Point[] {
+export function bowl(cx: number, cy: number, rx: number, ry: number, start = 0, steps = 24): Point[] {
   return Array.from({ length: steps + 1 }, (_, i) => {
     const a = start + (Math.PI - 2 * start) * i / steps;
     return [cx - rx * Math.cos(a), cy + ry * Math.sin(a)];
   });
 }
 
-export function round(d: Drawing, side: boolean, chips: number) {
+export function round(d: Drawing, side: boolean, chips: number, immersed = false) {
   const shoulder = Math.acos(14 / 59);
   const arc = bowl(59, 108, 59, 55, -shoulder, 48);
-  tapered(d, [[45, 0], ...arc, [73, 0]], 118, 163, 108);
+  const wall: Point[] = [[45, 0], ...arc, [73, 0]];
+  if (immersed) {
+    // A rectangular mask would erase the water bath beyond the glass.
+    d.line(wall, { closed: true, fill: "solid", fillColor: "#ffffff", strokeOpacity: 0 });
+    d.liquid(bowl(59, 108, 59, 55, 0, 48));
+    d.line(wall);
+  } else tapered(d, wall, 118, 163, 108);
   d.line([[43, 0], [75, 0]]);
   if (side) d.tube([[73, 30], [118, 46]]);
   for (let i = 0; i < chips; i++) d.rect(57 + (i - (chips - 1) / 2) * 11, 148, 4, 3);
@@ -56,7 +62,7 @@ export function round(d: Drawing, side: boolean, chips: number) {
 export function burette(d: Drawing, h = 252) {
   const stop = .78 * h;
   tapered(d, [[0, 0], [0, stop], [8.5, .89 * h], [17, stop], [17, 0]], 17, .89 * h, .18 * stop);
-  graduations(d, 17, stop, 50, 50, true);
+  graduations(d, 17, stop - 11, 50, 50, true);
   d.rect(-2, stop - 2, 21, 6);
   d.line([[19, stop + 1], [26, stop + 1]]);
   d.line([[26, stop - 5], [26, stop + 7]]);
@@ -67,7 +73,7 @@ export function burette(d: Drawing, h = 252) {
 
 export function jar(d: Drawing, inverted = false) {
   const w = inverted ? 100 : 80, h = inverted ? 193 : 130;
-  const left: Point[] = [[.21 * w, 0], [.21 * w, 24], [7, 27], [2, 32], [0, 40], [0, h]];
+  const left: Point[] = [[.21 * w, 0], [.21 * w, 24], ...bowl(.21 * w, 40, .21 * w, -16).slice(0, 12).reverse(), [0, h]];
   const walls: Point[] = [...left, ...left.toReversed().map(([x,y]): Point => [w - x, y])];
   if (inverted) {
     d.liquid([[0, 112], [0, 153], [2, 161], [7, 166], [21, 169], [21, h],
@@ -98,20 +104,24 @@ export const glassware = {
   },
   burette: (d: Drawing) => burette(d),
   pipette(d: Drawing) {
-    const bulb: Point[] = [[9, 72], [4, 77], [1, 82], [0, 88], [0, 112], [2, 120], [9, 128],
-      [12, 200], [15, 128], [22, 120], [24, 112], [24, 88], [23, 82], [20, 77], [15, 72]];
-    tapered(d, [[9, 0], ...bulb, [15, 0]], 24, 200, 46);
+    // Walk down the left wall and back up the reflected right wall.
+    const left = [...bowl(12, 87, 12, -15).slice(0, 11).reverse(), ...bowl(12, 112, 12, 16).slice(0, 11)];
+    const outline: Point[] = [...left, [12, 200], ...left.toReversed().map(([x,y]): Point => [24-x,y])];
+    tapered(d, [[9, 0], ...outline, [15, 0]], 24, 200, 46);
     d.line([[6, 46], [18, 46]]);
-    d.label(38, 46, "10 mL", 11);
+    d.label(38, 46, "10 mL", 11, "10\\,\\mathrm{mL}");
   },
   volumetricFlask(d: Drawing) {
-    const body: Point[] = [[36, 72], [34, 79], [27, 89], [12, 105], [5, 116], [2, 124], [2, 134],
-      [5, 141], [10, 146], [17, 151], [73, 151], [80, 146], [85, 141], [88, 134], [88, 124],
-      [85, 116], [78, 105], [63, 89], [56, 79], [54, 72]];
+    const side = Array.from({ length: 33 }, (_, i): Point => {
+      const t = i / 32;
+      return [36 - 34 * (1 - Math.cos(Math.PI * t)) / 2, 72 + 56 * t];
+    });
+    const left: Point[] = [...side, ...bowl(20, 128, 18, 23).slice(1, 13)];
+    const body: Point[] = [...left, ...left.toReversed().map(([x,y]): Point => [90-x,y])];
     tapered(d, [[36, 8], ...body, [54, 8]], 90, 151, 35);
     d.rect(36, 0, 18, 8, "#000000");
     d.line([[33, 35], [57, 35]]);
-    d.label(83, 35, "100 mL", 11);
+    d.label(83, 35, "100 mL", 11, "100\\,\\mathrm{mL}");
   },
   cell: (d: Drawing) => tank(d, 230, 136, .73, "diagonalHatch"),
   roundFlask: (d: Drawing) => round(d, false, 3),

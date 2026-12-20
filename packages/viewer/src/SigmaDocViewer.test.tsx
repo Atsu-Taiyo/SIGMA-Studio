@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { chargedStructures } from "../../../apps/desktop/tests/helpers/charged-structures";
-import { CHEMISTRY_CASES, methanol, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
+import { apparatusReactions, CHEMISTRY_CASES, methanol, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
 import {
   SigmaDocViewer,
   parseSigmaDocument,
@@ -96,6 +96,30 @@ describe("SigmaDocViewer", () => {
       expect(math.querySelectorAll("svg")).toHaveLength(arrows);
     });
     expect(document).toEqual(before);
+  });
+
+  it("typesets chemical labels in ordinary text shapes", async () => {
+    const document = createDocument({ bodyText: "APPARATUS" });
+    document.pageLayout = {
+      preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: apparatusReactions.map(({ tex }, i) => ({
+        id: "label_" + i, type: "text" as const, x: 20, y: 40 + i * 40,
+        anchor: { type: "block" as const, blockId: "prompt", dy: 40 + i * 40 },
+        props: { w: 240, h: 30, size: "s" as const, color: "#000000", blocks: [{
+          type: "paragraph" as const, id: "p_" + i, children: [
+            { type: "mathInline" as const, id: "formula_" + i, tex, display: "inline" as const },
+          ],
+        }] },
+      })) } },
+    };
+    const { container } = await renderViewer(<SigmaDocViewer document={document} />);
+    apparatusReactions.forEach(({ text, tex }, i) => {
+      const math = container.querySelector('[data-id="formula_' + i + '"] .ML__latex')!;
+      expect(visibleFormulaText(math)).toBe(text);
+      expect(math.querySelectorAll("svg")).toHaveLength(Number(tex.includes("->")));
+    });
   });
 
   it("draws a chemical structure from the saved overlay without mutating it", async () => {

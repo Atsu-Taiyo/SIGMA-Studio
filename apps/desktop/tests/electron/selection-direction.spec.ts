@@ -6,8 +6,8 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import {
-  createMixedMaterial, createSplitBoxMaterial, dragBetween, expectSameInBothDirections, MIXED_CASES, pointOf,
-  readBody, showBlock, SPLIT_BOX_CASES, waitForMaterial,
+  createMixedMaterial, createSplitBoxMaterial, dragBetween, expectSameInBothDirections, MIXED_CASES,
+  readBody, showBlock, showPoints, SPLIT_BOX_CASES, waitForMaterial,
 } from "../helpers/selection-direction";
 import { openMaterial } from "./open-material";
 
@@ -67,8 +67,7 @@ test("ページをまたぐ枠の続きから選んでも、同じ範囲が同�
 
 test("右の余白から上へ選んで消すと、その範囲だけが消えて保存される", async () => {
   const fileId = await open(createMixedMaterial(), "tail_29");
-  const start = await pointOf(page, { block: "prompt_1", at: "right" });
-  const end = await pointOf(page, { block: "after_box", at: "left" });
+  const { from: start, to: end } = await showPoints(page, { block: "prompt_1", at: "right" }, { block: "after_box", at: "left" });
   await dragBetween(page, start, end);
   await page.keyboard.press("Backspace");
   expect(await readBody(page)).not.toContain("問題文の一行目。");

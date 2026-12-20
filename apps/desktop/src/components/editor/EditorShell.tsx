@@ -5025,7 +5025,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       versionHistoryPreviewActive,
     },
     editing: {
-      openMaterialSearch: openReferencedMaterial,
+      openMaterialSearch: name => {
+        materialLibrary.setApparatusCategory(name);
+        setMaterialSearch("");
+      },
       setMaterialLibraryOpen,
     },
     format: {

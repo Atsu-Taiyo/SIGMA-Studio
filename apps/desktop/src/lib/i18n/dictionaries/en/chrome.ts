@@ -5,8 +5,10 @@ import type { TranslationsOf } from "../types";
 export const chrome = {
   diagnostics: {
     noticeTitle: "Error reports are sent",
-    noticeBody: "When the app crashes or an error occurs, Sigma Studio sends a report to the developer (Sentry) to find the cause. Your material text, AI conversations, user name and email address are not sent.",
-    noticeSettings: "To stop sending them, turn off \"Send error reports\" in Settings.",
+    noticeBody: "When the app crashes or an error occurs, Sigma Studio sends a report to Sentry, a service in the United States, to find the cause. Material text, AI conversations and personal information are removed automatically from error messages and locations, but some may remain.",
+    noticeMemory: "If the app or one of its windows crashes, part of its memory at that moment is also sent. Nothing can be removed from this record, so it may contain fragments of the material you had open, text you were typing, or AI conversations.",
+    noticeLaunch: "Even when there is no error, each launch sends when the app was started, how long it ran, whether it closed normally, the number of errors and the app version.",
+    noticeSettings: "To stop sending all of these, turn off \"Send error reports\" in Settings.",
     noticeOk: "OK",
     exportFailedTitle: "Could not export the logs",
     close: "Close",
