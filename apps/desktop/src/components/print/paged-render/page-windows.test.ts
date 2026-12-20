@@ -179,7 +179,7 @@ describe("buildPageWindows", () => {
     canvas.className = "page-canvas";
     canvas.innerHTML = `
       <pre class="print-code text-flow-box-fragment-source" data-sigma-doc-id="large_code"
-        style="--text-flow-box-fragment-visible-height:100px;--text-flow-box-fragment-hidden-bottom:100px"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
+        data-flow-dx="0" data-flow-dy="267" style="position:relative;top:267px;left:0px;--text-flow-box-fragment-visible-height:100px;--text-flow-box-fragment-hidden-bottom:100px"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
       <div class="editor-box-fragment-viewport" data-paged-code-fragment
         data-fragment-page-index="1" data-box-source-id="large_code">
         <div class="editor-box-fragment-editor"></div>
@@ -208,6 +208,10 @@ describe("buildPageWindows", () => {
     expect(continuation?.classList.contains("text-flow-box-fragment-source")).toBe(false);
     expect(continuation?.style.getPropertyValue("--text-flow-box-fragment-visible-height")).toBe("");
     expect(continuation?.hasAttribute("data-sigma-doc-id")).toBe(false);
+    // ページ割りのずらしは続きには付かない (残ると、次のページのコードが消える)。
+    expect(continuation?.style.position).toBe("");
+    expect(continuation?.style.top).toBe("");
+    expect(continuation?.hasAttribute("data-flow-dy")).toBe(false);
   });
 
   it("prunes off-page backdrop sheets and collapses off-page flow units with exact collapsed-margin spacers", () => {

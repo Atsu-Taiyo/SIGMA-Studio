@@ -173,8 +173,8 @@ export function ProblemAreaFlowUnit({
   const showNumber = isFirstArea && typeof problemNumber === "number";
   const problemNumberStyle = showNumber ? { fontSize: `${getProblemNumberFontSize(problem)}pt` } : undefined;
   const frameClasses = hasFrame ? problemFrameClassName("with-frame", frameStyleId) : "";
-  // A manual break can split a framed area into several page/column segments (see
-  // isProblemAreaColumnBlockFlowEligible). When that happens, the border can no
+  // A framed area can be split into several page/column segments (`planFlowRender`).
+  // When that happens, the border can no
   // longer be a single CSS box around the whole (now multi-segment) section — it
   // is drawn instead as one open-ended overlay piece per segment, reusing the
   // exact same with-frame/first-frame-area/last-frame-area CSS that already draws
