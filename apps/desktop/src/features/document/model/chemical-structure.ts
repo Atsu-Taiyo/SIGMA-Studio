@@ -40,7 +40,9 @@ export interface ChemicalBond {
   from: string;
   to: string;
   order: 1 | 2 | 3;
-  /** For a ring, inset the second stroke on this side looking from 'from' to 'to'. Default is centred. */
+  /** Single bonds only. The narrow end of a wedge is at `from`. */
+  style?: "wedge" | "hashed" | "bold";
+  /** For a ring, inset the second stroke looking from `from` to `to`. */
   inset?: "left" | "right";
 }
 

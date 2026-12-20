@@ -24,7 +24,7 @@ function addFormula(counts: Map<string, number>, formula: string) {
   return true;
 }
 
-function expectedBonds(label: string, charge: number): number | undefined {
+export function expectedBonds(label: string, charge: number): number | undefined {
   if (ions.has(label)) return charge === ions.get(label) ? 0 : undefined;
   const neutral = valences.get(label);
   if (neutral === undefined || Math.abs(charge) > 2) return undefined;

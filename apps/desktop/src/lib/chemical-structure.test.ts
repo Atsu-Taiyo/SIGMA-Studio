@@ -32,7 +32,7 @@ const material = (shapes: unknown[]) => ({
 });
 
 it("keeps unknown v1 fields on recovery, resize, save and reload", () => {
-  const extended = { ...spec, note: "v1", nodes: spec.nodes.map(node => ({ ...node, future: { colorIndex: 3 } })) };
+  const extended = { ...spec, note: "v1", bonds: spec.bonds.map(b => ({ ...b, style: "wedge" as const })), nodes: spec.nodes.map(node => ({ ...node, future: { colorIndex: 3 } })) };
   const loaded = recoverSigmaDocument(material([{ ...shape, props: { ...shape.props, spec: extended } }]));
   if (!loaded.ok) throw new Error(loaded.error);
   expect(loaded.issues).toEqual([]);

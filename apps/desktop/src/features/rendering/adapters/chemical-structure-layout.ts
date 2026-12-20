@@ -9,7 +9,7 @@ const GAP = 3;
 
 interface Box { left: number; top: number; right: number; bottom: number }
 interface Label { x: number; y: number; text: string; size: number; width: number; italic?: boolean }
-interface Stroke { x1: number; y1: number; x2: number; y2: number }
+interface Stroke { strokeWidth?: number; x1: number; y1: number; x2: number; y2: number }
 
 export function chargeText(value: number) {
   return (Math.abs(value) === 1 ? "" : Math.abs(value)) + (value < 0 ? "−" : "+");
@@ -57,6 +57,7 @@ export function electronPosition(node: ChemicalNode, box: Box, side: keyof NonNu
 
 export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
   const labels: Label[] = [];
+  const wedges: string[] = [];
   const lines: Stroke[] = [];
   const dots: { x: number; y: number; r: number }[] = [];
   const nodes = new Map<string, { node: ChemicalNode; box?: Box }>();
@@ -115,7 +116,28 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
       const inset = bond.inset && offset ? 6 : 0;
       const start = Math.max(inset, trim(a.box, x, y, dx, dy));
       const end = Math.max(inset, trim(b.box, endX, endY, -dx, -dy));
-      if (start + end < distance) line(x + dx * start, y + dy * start, endX - dx * end, endY - dy * end);
+      const span = distance - start - end;
+      if (span <= 0) continue;
+      const x1 = x + dx * start, y1 = y + dy * start;
+      const x2 = endX - dx * end, y2 = endY - dy * end;
+      if (!bond.style) {
+        line(x1, y1, x2, y2);
+        continue;
+      }
+      include(x1, y1, 3);
+      include(x2, y2, 6);
+      if (bond.style === "bold") {
+        lines.push({ x1, y1, x2, y2, strokeWidth: 5 });
+      } else if (bond.style === "wedge") {
+        wedges.push([x1, y1, x2 - dy * 5, y2 + dx * 5, x2 + dy * 5, y2 - dx * 5].join(" "));
+      } else {
+        const count = Math.max(2, Math.min(80, Math.round(span / 5)));
+        for (let i = 0; i <= count; i++) {
+          const t = i / count, radius = 0.4 + 4 * t;
+          const cx = x1 + dx * span * t, cy = y1 + dy * span * t;
+          line(cx - dy * radius, cy + dx * radius, cx + dy * radius, cy - dx * radius);
+        }
+      }
     }
   }
 
@@ -153,5 +175,5 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
     include(run.x + run.width, run.y + run.size * 0.3);
   }
   const viewBox = [bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top].join(" ");
-  return { viewBox, labels, lines, dots };
+  return { viewBox, labels, lines, dots, wedges };
 }

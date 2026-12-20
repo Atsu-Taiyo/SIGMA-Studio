@@ -4,7 +4,7 @@ import { atomLabel } from "@/features/rendering/adapters";
 export type ElectronSide = keyof NonNullable<ChemicalNode["electrons"]>;
 type Ion = Extract<ChemicalBracket, { kind: "ion" }>;
 
-function nextKey(spec: Spec, prefix: string) {
+export function nextKey(spec: Spec, prefix: string) {
   const keys = new Set([...spec.nodes, ...spec.bonds, ...spec.brackets ?? [], ...spec.arrows ?? [], ...spec.pluses ?? []]
     .map(part => part.key));
   let index = keys.size;
@@ -56,20 +56,28 @@ function fitIon(ion: Ion, atoms: ChemicalNode[]): Ion {
 }
 
 // Keep every part in the same coordinate system when a branch grows above or left of the origin.
-export function addAtom(spec: Spec, atom: ChemicalNode, label: string): Spec {
+export function addAtom(spec: Spec, atom: ChemicalNode, label: string, point = additionPoint(spec, atom)): Spec {
   const key = nextKey(spec, "atom");
-  const added = { ...additionPoint(spec, atom), label, key };
-  const dx = Math.max(0, 20 - added.x);
-  const dy = Math.max(0, 20 - added.y);
-  const move = <T extends { x: number; y: number }>(p: T) => ({ ...p, x: p.x + dx, y: p.y + dy });
+  const added = { ...point, label, key };
   const ion = enclosingIon(spec, atom);
+  return fitNodes({
+    ...spec,
+    nodes: [...spec.nodes, added],
+    bonds: [...spec.bonds, { key: nextKey(spec, "bond"), from: atom.key, to: key, order: 1 }],
+    ...(spec.brackets && { brackets: spec.brackets.map(b => b === ion ? fitIon(ion, [added]) : b) }),
+  }, [added]);
+}
+
+export function fitNodes(spec: Spec, points = spec.nodes): Spec {
+  const dx = Math.max(0, ...points.map(n => 20 - n.x));
+  const dy = Math.max(0, ...points.map(n => 20 - n.y));
+  const move = <T extends { x: number; y: number }>(p: T) => ({ ...p, x: p.x + dx, y: p.y + dy });
   return {
     ...spec,
-    width: Math.max(spec.width, added.x + 20) + dx,
-    height: Math.max(spec.height, added.y + 20) + dy,
-    nodes: [...spec.nodes, added].map(move),
-    bonds: [...spec.bonds, { key: nextKey(spec, "bond"), from: atom.key, to: key, order: 1 }],
-    ...(spec.brackets && { brackets: spec.brackets.map(b => move(b === ion ? fitIon(ion, [added]) : b)) }),
+    width: Math.max(spec.width, ...points.map(n => n.x + 20)) + dx,
+    height: Math.max(spec.height, ...points.map(n => n.y + 20)) + dy,
+    nodes: spec.nodes.map(move),
+    ...(spec.brackets && { brackets: spec.brackets.map(move) }),
     ...(spec.pluses && { pluses: spec.pluses.map(move) }),
     ...(spec.arrows && { arrows: spec.arrows.map(a => ({ ...move(a), endX: a.endX + dx })) }),
   };
@@ -125,6 +133,7 @@ export function cycleBond(spec: Spec, key: string, initial: Spec): Spec {
     next.order = b.order === 3 ? 1 : b.order === 2 ? 3 : 2;
     // v1 only allows the inset side on double bonds. Restore it when cycling a ring back to 2.
     const inset = initial.bonds.find(old => old.key === key && old.from === b.from && old.to === b.to)?.inset;
+    delete next.style;
     if (next.order === 2 && inset) next.inset = inset;
     else delete next.inset;
     return next;

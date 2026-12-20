@@ -19,6 +19,7 @@ const spec = z.strictObject({
   })).min(1).max(512),
   bonds: z.array(z.strictObject({
     key, from: key, to: key, order: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    style: z.enum(["wedge", "hashed", "bold"]).optional().describe("単結合のみ。from が細い端、to が手前（wedge）または奥（hashed）。bold は環の手前の太線。"),
     inset: z.enum(["left", "right"]).optional(),
   })).max(1024),
   brackets: z.array(z.union([

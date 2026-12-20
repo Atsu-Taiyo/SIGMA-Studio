@@ -111,3 +111,12 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.viewport {
+  height: clamp(240px, 36vh, 380px);
+  overflow: auto;
+}
+
+.canvas { touch-action: none; }
+circle.guide { cursor: pointer; }
+circle.guide:hover, circle.guide:focus-visible { fill: var(--primary-500); }

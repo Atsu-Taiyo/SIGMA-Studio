@@ -112,3 +112,13 @@ it("distinguishes the Fischer projections and keeps the two aspirin substituents
   const { bonds } = searchChemicalTemplates("aspirin")[0].spec;
   expect(bonds.slice(6, 8).map(b => b.from)).toEqual(["a1", "a2"]);
 });
+
+it("distinguishes the glucose anomers and retains the front edge", () => {
+  for (const id of ["alphaGlucose", "betaGlucose"]) {
+    const { nodes, bonds } = chemicalTemplates.find(t => t.id === id)!.spec;
+    const [c1, c2, c3] = nodes;
+    expect(bonds.find(b => b.style === "bold")).toMatchObject({ from: c2.key, to: c3.key });
+    const oh = nodes.find(n => n.label === "OH" && n.x === c1.x)!;
+    expect(oh.y < c1.y).toBe(id === "betaGlucose");
+  }
+});

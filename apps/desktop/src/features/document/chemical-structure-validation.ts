@@ -40,6 +40,7 @@ export function isChemicalStructureSpec(value: unknown): value is ChemicalStruct
     const { from, to, order, inset } = bond;
     if (typeof from !== "string" || typeof to !== "string" || from === to || !nodes.has(from) || !nodes.has(to) ||
         (order !== 1 && order !== 2 && order !== 3) ||
+        (bond.style !== undefined && (order !== 1 || (bond.style !== "wedge" && bond.style !== "hashed" && bond.style !== "bold"))) ||
         (inset !== undefined && (order !== 2 || (inset !== "left" && inset !== "right")))) return false;
     // Multiple strokes belong to one bond, including when the ends are reversed.
     const pair = JSON.stringify(from < to ? [from, to] : [to, from]);
