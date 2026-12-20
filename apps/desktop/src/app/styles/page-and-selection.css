@@ -3875,6 +3875,11 @@ body:has(> .box-action-dialog) .selection-action-popover {
   container-type: inline-size;
 }
 
+/* Table placement listens immediately, before the next tool renders. */
+body:has(> [data-table-placement-feedback]) .whiteboard-style-card {
+  display: none;
+}
+
 .whiteboard-style-card {
   position: absolute;
   z-index: var(--z-page-floating);

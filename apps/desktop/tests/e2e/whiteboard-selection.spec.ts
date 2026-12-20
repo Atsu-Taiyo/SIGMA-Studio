@@ -147,7 +147,15 @@ test("ホワイトボードで拡大とパンの後もクリック位置に2行2
   await page.mouse.move(viewportBeforePan!.x + 480, viewportBeforePan!.y + 320);
   await page.mouse.wheel(-180, -120);
 
-  await page.getByRole("button", { name: "表", exact: true }).first().click();
+  // Placement feedback starts two frames before React switches tools. A fast
+  // pointer move in that interval must reach the canvas under the style card.
+  const cardIntercepts = await page.getByRole("button", { name: "表", exact: true }).first().evaluate(button => {
+    const card = document.querySelector(".whiteboard-style-card")!;
+    const { x, y } = card.getBoundingClientRect();
+    (button as HTMLElement).click();
+    return card.contains(document.elementFromPoint(x + 30, y + 30));
+  });
+  expect(cardIntercepts).toBe(false);
   await expect(page.getByRole("dialog", { name: "表を挿入" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "図形", exact: true }).click();
