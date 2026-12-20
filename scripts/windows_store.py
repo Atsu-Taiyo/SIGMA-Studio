@@ -410,6 +410,26 @@ def download(env, destination):
     report("PackageVerified", message="Existing Store package downloaded and hash verified; no build was run.")
 
 
+ELECTRON_TEST = "apps/desktop/tests/electron/open-document.spec.ts"
+# #30 made this test launch the second Electron process directly instead of through cmd.exe on Windows.
+# Releases from before it cannot pass their own copy, so only they borrow the test from main.
+ELECTRON_HARNESS_FIX = "0db8283169bf30db8dc56ecb2cc24eb1f775754f"
+
+
+def select_electron_test(release_commit, main_test, *, repo=Path("."), harness_fix=ELECTRON_HARNESS_FIX):
+    # The release's own test matches its screen wording; main's test follows later copy changes.
+    check = subprocess.run(["git", "merge-base", "--is-ancestor", harness_fix, release_commit],
+                           cwd=repo, capture_output=True)
+    if check.returncode == 0:
+        print("Electron test: the release's own open-document test.", flush=True)
+        return
+    if check.returncode != 1:
+        raise StoreError("Cannot decide which Electron test matches the release.")
+    (Path(repo) / ELECTRON_TEST).write_bytes(Path(main_test).read_bytes())
+    print("Electron test: main's open-document test, because the release predates the Windows launch fix.",
+          flush=True)
+
+
 def main():
     env = os.environ
     action = sys.argv[1] if len(sys.argv) > 1 else "preflight"
@@ -419,6 +439,9 @@ def main():
     if action == "inspect" and len(sys.argv) == 3:
         package_details(Path(sys.argv[2]), env)
         report("PackageVerified", message="AppX manifest and hash verified; no Store API access was used.")
+        return
+    if action == "select-electron-test" and len(sys.argv) == 4:
+        select_electron_test(sys.argv[2], Path(sys.argv[3]))
         return
     client = StoreClient(env)
     if action == "preflight":
@@ -431,7 +454,8 @@ def main():
     elif action == "submit" and len(sys.argv) == 3:
         submit(client, env, Path(sys.argv[2]))
     else:
-        raise StoreError("Usage: windows_store.py preflight|status|discard-failed|submit <appx>|inspect <appx>|download <directory>")
+        raise StoreError("Usage: windows_store.py preflight|status|discard-failed|submit <appx>|inspect <appx>|download <directory>"
+                         "|select-electron-test <release-commit> <main-test>")
 
 
 if __name__ == "__main__":
