@@ -110,7 +110,6 @@ const EDITOR_CHROME_CLASSES = new Set([
   "page-running-options-item",
   "page-running-options-link",
   "page-running-options-range",
-  "page-running-options-range-option",
   "page-running-options-row",
   "page-running-options-section",
   "page-running-options-toggle",
