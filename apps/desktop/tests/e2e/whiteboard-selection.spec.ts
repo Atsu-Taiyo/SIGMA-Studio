@@ -153,7 +153,9 @@ test("ホワイトボードで拡大とパンの後もクリック位置に2行2
   await page.getByRole("button", { name: "図形", exact: true }).click();
   await page.getByRole("menu").getByRole("menuitem", { name: "表", exact: true }).click();
   const placementViewport = await viewport.boundingBox();
-  const placement = { x: placementViewport!.x + 320, y: placementViewport!.y + 240 };
+  const placement = { x: placementViewport!.x + 100, y: placementViewport!.y + 420 };
+  await page.mouse.move(placement.x, placement.y);
+  await expect(page.locator("[data-table-placement-preview] .overlay-insert-preview-shape")).toBeVisible({ timeout: 5000 });
   await page.mouse.click(placement.x, placement.y);
 
   const insertedTable = page.locator(".overlay-shape-tableShape").last();
