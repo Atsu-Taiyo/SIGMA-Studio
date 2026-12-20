@@ -169,7 +169,8 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
     await button("頂点 1").click();
     await button("OH").click();
     await expect(diagram).toHaveText("OH");
-    // Select and cycle the new bond. Undo the deletion and the order change separately.
+    // Change the new bond with the double bond tool. Undo the deletion and the order change separately.
+    await button("二重結合").click();
     await button("結合 7（1 本）").click();
     await expect(button("結合 7（2 本）")).toBeVisible();
     await page.keyboard.press("Delete");
@@ -193,6 +194,7 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
     await page.keyboard.press("Enter");
     await expect(diagram).toHaveText("NHHHH");
     await button("原子 1 N").click();
+    await button("電荷と電子").click();
     await button("括弧の外の電荷を増やす").click();
     await expect(diagram).toHaveText("NHHHH+");
     await shot("03-ammonium");
@@ -301,6 +303,7 @@ test("a CLI-created material prints the chemical diagrams shown in the editor", 
     const editor = page.getByRole("dialog", { name: "構造式を編集" });
     const part = (name: string) => editor.getByRole("button", { name, exact: true });
     await part("原子 1 O").click();
+    await part("電荷と電子").click();
     const dots = editor.locator(".chemical-structure-svg circle");
     for (const count of [6, 7, 8]) {
       await part("上の電子点").click();
@@ -348,40 +351,49 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
       steps++;
       await click(`右から時計回りに${angle}°へ追加`);
     }
+    async function progressShot(name: string) {
+      await page.mouse.move(5, 5);
+      await editor.screenshot({ path: info.outputPath(`chemistry-progress-${name}.png`), animations: "disabled" });
+    }
     async function capture(name: string) {
       await expect(editor.locator('[role="status"]').filter({ hasText: "原子価" })).toHaveCount(0);
       await editor.screenshot({ path: info.outputPath(`chemistry-${name}-${steps}.png`), animations: "disabled" });
       await click("新しく描く");
       steps = 0;
     }
+    await editor.screenshot({ path: info.outputPath("chemistry-start.png") });
     await rename("CH3");
     await add("CH2", 0);
-    await add("OH", 0);
+    await editor.getByRole("textbox", { name: "元素・原子団" }).fill("OH");
+    steps++;
+    await editor.getByRole("button", { name: "右から時計回りに0°へ追加" }).hover();
+    await editor.screenshot({ path: info.outputPath("chemistry-drawing.png") });
+    await click("右から時計回りに0°へ追加");
     await expect(svg).toHaveText("CH3CH2OH");
     await capture("ethanol");
     await add("CH3", 180);
     await click("原子 1 C");
     await add("OH", 0);
     await click("原子 1 C");
-    await click("二重");
+    await progressShot("acetic-acid");
+    await click("二重結合");
     await add("O", 270);
     await expect(svg.locator("line")).toHaveCount(4);
     await capture("acetic-acid");
     for (const l of [true, false]) {
-      await click("単結合");
       await add("CH3", 180);
       await click("原子 1 C");
       await add("COOH", 0);
       await click("原子 1 C");
-      await click(l ? "◢ 手前" : "┊ 奥");
+      await click(l ? "手前" : "奥");
       await add("NH2", 90);
       await click("原子 1 C");
-      await click(l ? "┊ 奥" : "◢ 手前");
+      await progressShot(l ? "alanine-L" : "alanine-D");
+      await click(l ? "奥" : "手前");
       await add("H", 270);
       await expect(svg.locator("polygon")).toHaveCount(1);
       await capture(l ? "alanine-L" : "alanine-D");
     }
-    await click("単結合");
     await click("6員環");
     for (let i = 1; i <= 6; i++) {
       await click(`原子 ${i} CH2`);
@@ -390,18 +402,37 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
     for (const [i, label, angle] of [[1, "OH", 90], [2, "CH2OH", 270], [4, "OH", 270], [5, "OH", 90], [6, "OH", 270]] as const) {
       await click(`原子 ${i} CH`);
       await add(label, angle);
+      if (i === 4) await progressShot("beta-glucose");
     }
     await click("太線");
     await click("結合 5（1 本）");
     await expect(svg.locator('line[stroke-width="5"]')).toHaveCount(1);
+    await capture("manual-glucose");
+    await click("ハース式");
+    await expect(svg.locator('line[stroke-width="5"]')).toHaveCount(1);
     await capture("beta-glucose");
-    await click("単結合");
     await click("ベンゼン環");
     await click("原子 4 CH");
     await rename("C");
+    await progressShot("toluene");
     await add("CH3", 0);
     await expect(svg.locator("line")).toHaveCount(10);
     await capture("toluene");
+    await click("いす形");
+    await click("原子 7 OH");
+    await click("OHを上下に反転");
+    await click("OHを上下に反転");
+    await editor.screenshot({ path: info.outputPath("chemistry-chair.png") });
+    await click("選択・移動");
+    await click("結合 1（1 本）");
+    await editor.screenshot({ path: info.outputPath("chemistry-bond.png") });
+    await editor.getByRole("button", { name: "原子 1 CH", exact: true }).click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "複製" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("chemistry-context.png") });
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 650, height: 780 });
+    await click("拡大");
+    await editor.screenshot({ path: info.outputPath("chemistry-narrow.png") });
   } finally {
     await close();
   }

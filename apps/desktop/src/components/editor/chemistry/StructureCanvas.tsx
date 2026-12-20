@@ -3,7 +3,7 @@ import type { ChemicalNode, ChemicalStructureSpec } from "@/features/document";
 import { atomLabel, chemicalStructureLayout, electronPosition } from "@/features/rendering/adapters";
 import { ChemicalStructureView } from "@/features/rendering/adapters/react";
 import { useT } from "@/lib/i18n/react";
-import { endpoint, type Point } from "./structure-tools";
+import { endpoint, nearSegment, orientedGroup, paint, type Pen, type Point } from "./structure-tools";
 import { additionPoint, type ElectronSide } from "./structure-edits";
 import styles from "./StructureEditor.module.css";
 
@@ -15,6 +15,9 @@ interface Props {
   keys: string[];
   zoom: number;
   moving: boolean;
+  pen: Pen;
+  group: string;
+  electrons: boolean;
   onDraw: (node: ChemicalNode, point: Point, target?: string) => void;
   onMove: (node: ChemicalNode, delta: Point) => void;
   menu: (key: string, point: Point) => void;
@@ -35,12 +38,20 @@ function target(label: string, activate: () => void) {
   };
 }
 
-export function StructureCanvas({ spec, atom, selected, keys, moving, zoom, menu, onDraw, onMove, extending, onSelect, onBond, onDots }: Props) {
+export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group, electrons, zoom, menu, onDraw, onMove, extending, onSelect, onBond, onDots }: Props) {
   const t = useT("chrome");
   const [x, y, width, height] = chemicalStructureLayout(spec).viewBox.split(" ").map(Number);
   const byKey = new Map(spec.nodes.map(n => [n.key, n]));
   const suggested = atom && extending && !moving ? additionPoint(spec, atom) : null;
   const [drag, setDrag] = useState<{ node: ChemicalNode; origin: Point; end?: Point }>();
+  const [hover, setHover] = useState<Point>();
+  const source = drag?.node ?? atom;
+  const end = drag?.end ?? hover;
+  const preview = source && end && !moving && extending && chemicalStructureLayout({
+    version: 1, width, height,
+    nodes: [{ ...source, key: "start" }, { ...end, ...orientedGroup(group, source, end), key: "end" }],
+    bonds: [paint({ key: "preview", from: "start", to: "end", order: 1 }, pen)],
+  });
   const [skip, setSkip] = useState(false);
   function point(e: PointerEvent<SVGRectElement>) {
     return new DOMPoint(e.clientX, e.clientY).matrixTransform(e.currentTarget.ownerSVGElement!.getScreenCTM()!.inverse());
@@ -76,13 +87,19 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, zoom, menu
       <g transform={`translate(${x} ${y})`} pointerEvents="none" aria-hidden="true">
         <ChemicalStructureView spec={spec} width={width} height={height} />
       </g>
-      {atom && suggested && !drag && (
+      {atom && suggested && !drag && !preview && (
         <g className={styles.guide} pointerEvents="none" aria-hidden="true">
-          <line x1={atom.x} y1={atom.y} x2={suggested.x} y2={suggested.y} strokeDasharray="1 5" />
-          <circle cx={suggested.x} cy={suggested.y} r={3} />
+          <line x1={atom.x + (suggested.x - atom.x) * 0.45} y1={atom.y + (suggested.y - atom.y) * 0.45} x2={suggested.x} y2={suggested.y} strokeDasharray="1 5" />
+          <circle cx={suggested.x} cy={suggested.y} r={1} />
         </g>
       )}
-      {drag?.end && (
+      {preview && <g pointerEvents="none" aria-hidden="true" opacity={0.5} fill="currentColor">
+        {preview.lines.map((line, i) => <line key={i} stroke="currentColor" strokeWidth={1.6} {...line} />)}
+        {preview.wedges.map(points => <polygon key={points} points={points} />)}
+        {preview.labels.map(({ x, y, size, text, width }, i) => <text key={i} x={x} y={y} fontSize={size}
+          textLength={width} lengthAdjust="spacingAndGlyphs">{text}</text>)}
+      </g>}
+      {drag?.end && moving && (
         <g className={styles.guide} pointerEvents="none" aria-hidden="true">
           <line x1={drag.node.x} y1={drag.node.y} x2={drag.end.x} y2={drag.end.y} strokeDasharray="1 5" />
           <circle cx={drag.end.x} cy={drag.end.y} r={3} />
@@ -134,11 +151,20 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, zoom, menu
       {atom && extending && !moving && !drag && Array.from({ length: 12 }, (_, i) => {
         const angle = i * Math.PI / 6;
         const p = { x: atom.x + Math.round(66 * Math.cos(angle)), y: atom.y + Math.round(66 * Math.sin(angle)) };
-        if (spec.nodes.some(n => Math.hypot(n.x - p.x, n.y - p.y) < 26)) return null;
-        return <circle className={styles.guide} key={i} cx={p.x} cy={p.y} r={8}
-          {...target(t("chemistryEditor.direction", { angle: i * 30 }), () => onDraw(atom, p))} />;
+        if (spec.nodes.some(n => {
+          const { box } = atomLabel(n);
+          return (p.x > box.left - 13 && p.x < box.right + 13 && p.y > box.top - 13 && p.y < box.bottom + 13)
+            || (n !== atom && nearSegment(n, atom, p, 18));
+        }) || spec.bonds.some(b => {
+          const a = byKey.get(b.from)!, z = byKey.get(b.to)!;
+          const other = a === atom ? z : z === atom ? a : undefined;
+          return nearSegment(p, a, z, 18) || (other && nearSegment(other, atom, p, 18));
+        })) return null;
+        return <circle className={styles.guide} opacity={hover ? (hover.x === p.x && hover.y === p.y ? 0 : 0.25) : 1} key={i} cx={p.x} cy={p.y} r={i % 3 ? 5 : 8}
+          onPointerEnter={() => setHover(p)} onPointerLeave={() => setHover(undefined)}
+          {...target(t("chemistryEditor.direction", { angle: i * 30 }), () => { setHover(undefined); onDraw(atom, p); })} />;
       })}
-      {atom && box && dotTargets.map(([side, label]) => {
+      {electrons && atom && box && dotTargets.map(([side, label]) => {
         const { x, y } = electronPosition(atom, box, side);
         return (
           <circle key={side} className={styles.dot} cx={x} cy={y} r={atom.label ? 6 : 4}

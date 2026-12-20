@@ -122,3 +122,14 @@ it("distinguishes the glucose anomers and retains the front edge", () => {
     expect(oh.y < c1.y).toBe(id === "betaGlucose");
   }
 });
+
+it("keeps the equatorial substituents of β-D-glucopyranose on alternating sides", () => {
+  const { nodes, bonds } = chemicalTemplates.find(t => t.id === "glucoseChair")!.spec;
+  const byKey = new Map(nodes.map(n => [n.key, n]));
+  const sides = bonds.slice(6).map(b => {
+    const source = byKey.get(b.from)!;
+    const end = byKey.get(b.to)!;
+    return [end.label, Math.sign(end.y - source.y)];
+  });
+  expect(sides).toEqual([["OH", -1], ["OH", 1], ["OH", -1], ["OH", 1], ["CH2OH", -1]]);
+});

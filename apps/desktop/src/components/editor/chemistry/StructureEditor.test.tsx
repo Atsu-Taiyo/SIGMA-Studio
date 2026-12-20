@@ -34,6 +34,7 @@ it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "
       await render();
       await act(async () => open(methanol.id));
       await click('[aria-label="原子 1 H3C"]');
+      await click('[aria-pressed="false"][data-charge-tool]');
       await click('[aria-label="上の電子点"]');
       await click('[aria-label="上の電子点"]');
       await click('[aria-label="原子の電荷を増やす"]');

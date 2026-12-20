@@ -55,6 +55,7 @@ export const chemicalNames = {
   glycine: ["グリシン", "Glycine", "アミノ酢酸"],
   alanine: ["アラニン", "Alanine"],
   serine: ["セリン", "Serine"],
+  glucoseChair: ["β-グルコース（いす形）", "β-D-Glucopyranose chair", "グルコースのいす形"],
   chair: ["シクロヘキサン（いす形）", "Cyclohexane chair", "椅子形"],
   alphaGlucose: ["α-グルコース", "α-D-Glucopyranose", "αグルコース", "alpha glucose"],
   betaGlucose: ["β-グルコース", "β-D-Glucopyranose", "βグルコース", "beta glucose"],

@@ -1,7 +1,7 @@
 .body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 276px;
-  gap: var(--space-xl);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
 }
 
 .canvas {
@@ -50,6 +50,11 @@
   stroke-width: 2;
   stroke-linecap: round;
   fill: var(--background);
+}
+
+.section {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--space-sm);
 }
 
 .tools {
@@ -113,7 +118,7 @@
 }
 
 .viewport {
-  height: clamp(240px, 36vh, 380px);
+  height: clamp(235px, 40vh, 440px);
   overflow: auto;
 }
 

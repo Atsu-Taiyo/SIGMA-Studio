@@ -24,3 +24,7 @@
 ![アラニンの立体結合。中央の炭素からNH₂が手前、Hが奥](chemical-alanine.png)
 
 単結合の `style` を `wedge`（手前）、`hashed`（奥）、`bold`（太線）から選ぶ。くさびは `from` が細い端。描き始めた原子を細い端にし、「向き反転」で両端を交換する。通常の線は指定を省く。
+
+β-D-グルコピラノースのいす形（⁴C₁）は [OpenStax 25.5](https://openstax.org/books/organic-chemistry/pages/25-5-cyclic-structures-of-monosaccharides-anomers) と照合した。C1からC4までのOHは順に上・下・上・下、C5のCH₂OHは上で、いずれもエクアトリアル位にある。
+
+アラニンの作図例では NH₂、COOH、CH₃、H の順に優先順位が下がる。NH₂を下、COOHを右、CH₃を左に置くと、Hを奥にした図は反時計回りで [L体（S）](https://pubchem.ncbi.nlm.nih.gov/compound/5950)。NH₂とHの手前と奥を入れ替えると [D体（R）](https://pubchem.ncbi.nlm.nih.gov/compound/71080) になる。

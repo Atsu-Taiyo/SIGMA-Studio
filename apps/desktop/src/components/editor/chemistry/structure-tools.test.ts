@@ -42,3 +42,13 @@ it("fuses at a shared edge and remaps copied endpoints", () => {
   expect(reflected.nodes.slice(0, 6)).toEqual(ring.nodes);
   expect(reflected.bonds[6].inset).toBe("left");
 });
+
+it("leaves the same amount of bond visible on either side of the central carbon", () => {
+  const center = seed.nodes[0];
+  const left = extend(seed, center, { x: center.x - 66, y: center.y }, "CH3", "single");
+  expect(left.nodes[1]).toMatchObject({ label: "H3C", attachment: "last" });
+  const a = left.nodes[0];
+  const spec = extend(left, a, { x: a.x + 66, y: a.y }, "COOH", "single");
+  const [first, second] = chemicalStructureLayout(spec).lines;
+  expect(first.x1 - first.x2).toBeCloseTo(second.x2 - second.x1);
+});

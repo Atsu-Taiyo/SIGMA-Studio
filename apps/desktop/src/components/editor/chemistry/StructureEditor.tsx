@@ -1,4 +1,4 @@
-import { Minus, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import { MousePointer2, BoxSelect, RotateCw, FlipHorizontal2, FlipVertical2, Grid3X3, Copy, CopyPlus, ClipboardPaste, ZoomIn, ZoomOut, Minus, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { useId, useLayoutEffect, useState } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -11,8 +11,10 @@ import { isComposingKeyboardEvent } from "../overlay-canvas/selection-command-mo
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { expectedBonds } from "@/features/chemistry/check-molecule";
 import { seed, extend, paint, paste, ringAt, transform, type Pen, type Point } from "./structure-tools";
+import { chemicalTemplates } from "@/features/chemistry/catalog";
+import { StructureIcon } from "./StructureIcon";
 import { StructureCanvas } from "./StructureCanvas";
-import { addAtom, changeCharge, cycleBond, cycleDots, deletePart, enclosingIon, replaceAtom } from "./structure-edits";
+import { addAtom, changeCharge, cycleDots, deletePart, fitNodes, enclosingIon, replaceAtom } from "./structure-edits";
 import styles from "./StructureEditor.module.css";
 
 function ChargeControl({ label, value = 0, disabled, change }: {
@@ -46,7 +48,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   const spec = steps[index];
   const [selected, setSelected] = useState<string | null>(initial.nodes.length === 1 ? initial.nodes[0].key : null);
   const [rename, setRename] = useState(false);
-  const [pen, setPen] = useState<Pen | "cycle">("cycle");
+  const [pen, setPen] = useState<Pen>("single");
   const [zoom, setZoom] = useState(100);
   const [moving, setMoving] = useState(false);
   const [multi, setMulti] = useState(false);
@@ -66,8 +68,23 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
     for (const key of [b.from, b.to]) orders.set(key, (orders.get(key) ?? 0) + b.order);
   }
   const over = spec.nodes.filter(n => (orders.get(n.key) ?? 0) > (expectedBonds(n.label || "C", n.charge ?? 0) ?? Infinity));
-  const pens = ["cycle", "single", "double", "triple", "wedge", "hashed", "bold"] as const;
+  const pens = ["single", "double", "triple", "wedge", "hashed", "bold"] as const;
   const rings = ["five", "six", "benzene"] as const;
+  const [charges, showCharges] = useState(false);
+  const transforms = { rotate: RotateCw, leftRight: FlipHorizontal2, upDown: FlipVertical2, tidy: Grid3X3 };
+  const actions = Object.keys(transforms) as (keyof typeof transforms)[];
+  const attached = spec.bonds.find(b => b.from === selected || b.to === selected);
+  const parent = attached && spec.nodes.find(n => n.key === (attached.from === selected ? attached.to : attached.from));
+  function swapOH() {
+    if (atom && parent) record(fitNodes(replaceAtom(spec, { ...atom, y: 2 * parent.y - atom.y })));
+  }
+  function sugar(kind: "haworth" | "chair") {
+    const template = chemicalTemplates.find(item => item.id === (kind === "chair" ? "glucoseChair" : "betaGlucose"))!.spec;
+    record(areStructurallyEqual(spec, seed) ? template : paste(spec, template), null);
+  }
+  function arrange(action: keyof typeof transforms) {
+    record(transform(spec, keys.length > 1 ? keys : spec.nodes.map(n => n.key), action));
+  }
   const fragment = { nodes: spec.nodes.filter(n => keys.includes(n.key)), bonds: spec.bonds };
   function duplicate(source = fragment) {
     if (!source.nodes.length) return;
@@ -78,8 +95,13 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   }
   function applyPen(tool: typeof pen) {
     setPen(tool);
+    setMulti(false);
+    setExtra([]);
+    setRename(false);
+    if (rename) setInput("");
     setMoving(false);
-    if (bond && tool !== "cycle") record({ ...spec, bonds: spec.bonds.map(b => b === bond ? paint(b, tool) : b) });
+    field?.focus();
+    if (bond) record({ ...spec, bonds: spec.bonds.map(b => b === bond ? paint(b, tool) : b) });
   }
 
   function reverse() {
@@ -89,8 +111,8 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   const canSubmit = atom && (rename ? label !== atom.label : Boolean(label));
 
   useLayoutEffect(() => {
-    if (atom?.key) field?.select();
-  }, [atom?.key, rename, field]);
+    if (atom?.key && !menu) field?.select();
+  }, [atom?.key, rename, field, menu]);
 
   function select(node: ChemicalNode, editLabel = false) {
     if (multi && !editLabel && keys.includes(node.key)) {
@@ -99,9 +121,9 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
       return;
     }
     setSelected(node.key);
-    setRename(editLabel);
+    setRename(editLabel || moving);
     setExtra(multi && !editLabel ? keys : []);
-    setInput(editLabel ? node.label : "");
+    setInput(editLabel || moving ? node.label : "");
     field?.select();
   }
 
@@ -139,7 +161,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
       record(replaceAtom(spec, next));
     } else if (value) {
       const next = addAtom(spec, atom, value);
-      if (pen !== "cycle") next.bonds[next.bonds.length - 1] = paint(next.bonds.at(-1)!, pen);
+      next.bonds[next.bonds.length - 1] = paint(next.bonds.at(-1)!, pen);
       record(next, null);
     }
   }
@@ -179,95 +201,120 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
         </>} />
       <ModalBody className={styles.body}>
         <Stack gap="xs" className={styles.tools}>
-          <Inline gap="xs" wrap>
-            {pens.map(p => <Button size="sm" key={p} aria-pressed={pen === p && !moving}
-              onClick={() => applyPen(p)}>{t(`chemistryEditor.${p}`)}</Button>)}
-            <Button size="sm" disabled={!bond?.style || bond.style === "bold"} onClick={reverse}>{t("chemistryEditor.reverse")}</Button>
-            <Button size="sm" aria-pressed={moving} onClick={() => setMoving(!moving)}>{t("chemistryEditor.move")}</Button>
-            <Button size="sm" aria-pressed={multi} onClick={() => { setMulti(!multi); setExtra([]); }}>{t("chemistryEditor.multi")}</Button>
+          <Inline gap="sm" wrap>
+            <Inline gap="xs">
+              <IconButton size="sm" label={t("chemistryEditor.move")} aria-pressed={moving && !multi}
+                onClick={() => { setMoving(true); setMulti(false); setExtra([]); if (atom) { setRename(true); setInput(atom.label); } }}><MousePointer2 size={17} /></IconButton>
+              <IconButton size="sm" label={t("chemistryEditor.multi")} aria-pressed={multi}
+                onClick={() => { setMulti(true); setMoving(true); setExtra([]); }}><BoxSelect size={17} /></IconButton>
+            </Inline>
+            <Inline gap="xs" className={styles.section}>
+              <span className={styles.hint}>{t("chemistryEditor.cycle")}</span>
+              {pens.map(p => <IconButton size="sm" key={p} aria-pressed={!moving && pen === p}
+                label={t(`chemistryEditor.${p}`)} tooltip={{ label: t(`chemistryEditor.${p}`) }}
+                onClick={() => applyPen(p)}><StructureIcon tool={p} /></IconButton>)}
+            </Inline>
+            <Inline gap="xs" className={styles.section}>
+              <span className={styles.hint}>{t("chemistryEditor.ringTools")}</span>
+              {rings.map(k => <IconButton size="sm" key={k} label={t(`chemistryEditor.${k}`)} tooltip={{ label: t(`chemistryEditor.${k}`) }}
+                onClick={() => record(ringAt(spec, selected, k), null)}><StructureIcon tool={k} /></IconButton>)}
+              {(["haworth", "chair"] as const).map(k => <IconButton size="sm" key={k} label={t(`chemistryEditor.${k}`)}
+                tooltip={{ label: t(`chemistryEditor.${k}`) }} onClick={() => sugar(k)}><StructureIcon tool={k} /></IconButton>)}
+            </Inline>
+            <Inline gap="xs" className={styles.section}>
+              <IconButton size="sm" label={t("chemistryEditor.zoomOut")} disabled={zoom <= 100} onClick={() => setZoom(zoom - 25)}><ZoomOut size={16} /></IconButton>
+              <Button size="sm" onClick={() => setZoom(100)}>{zoom}%</Button>
+              <IconButton size="sm" label={t("chemistryEditor.zoomIn")} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}><ZoomIn size={16} /></IconButton>
+            </Inline>
           </Inline>
           <div className={styles.viewport}>
-        <StructureCanvas spec={spec} selected={selected} atom={atom} extending={!rename} keys={keys} zoom={zoom} moving={moving}
-          menu={(key, p) => { setSelected(key); setExtra([]); setMenu(p); }}
+        <StructureCanvas electrons={charges} spec={spec} selected={selected} atom={atom} extending={!rename} keys={keys} zoom={zoom} moving={moving} pen={pen} group={label || "C"}
+          menu={(key, p) => { setSelected(key); setExtra([]); setInput(""); setRename(false); setMenu(p); }}
           onMove={(node, delta) => record(transform(spec, keys.includes(node.key) ? keys : [node.key], delta), keys.includes(node.key) ? selected : node.key)}
           onDraw={(node, point, target) => {
-            const next = extend(spec, node, point, rename ? "C" : label || "C", pen === "cycle" ? "single" : pen, target);
+            const next = extend(spec, node, point, rename ? "C" : label || "C", pen, target);
             record(next, target ?? next.nodes.at(-1)!.key);
           }}
           onSelect={node => select(node)}
           onBond={key => {
             setExtra([]);
             setSelected(key);
-            if (!moving) record(pen === "cycle" ? cycleBond(spec, key, initial)
-              : { ...spec, bonds: spec.bonds.map(b => b.key === key ? paint(b, pen) : b) }, key);
+            if (!moving) record({ ...spec, bonds: spec.bonds.map(b => b.key === key ? paint(b, pen) : b) }, key);
           }}
           onDots={side => atom && record(cycleDots(spec, atom, side))} />
           </div>
           {over.length > 0 && <span role="status">{t("chemistryEditor.warning")} ({over.map(n => n.label || "C").join(", ")})</span>}
           <Inline gap="xs" wrap>
-            {rings.map(k => <Button key={k} size="sm" onClick={() => record(ringAt(spec, selected, k), null)}>{t(`chemistryEditor.${k}`)}</Button>)}
-            {(["rotate", "leftRight", "upDown", "tidy"] as const).map(k =>
-              <Button key={k} size="sm" onClick={() => record(transform(spec, keys.length ? keys : spec.nodes.map(n => n.key), k))}>{t(`chemistryEditor.${k}`)}</Button>)}
-            <Button size="sm" disabled={!keys.length} onClick={() => setClip(fragment)}>{t("chemistryEditor.copy")}</Button>
-            <Button size="sm" disabled={!clip} onClick={() => duplicate(clip)}>{t("chemistryEditor.paste")}</Button>
-            <Button size="sm" disabled={!keys.length} onClick={() => duplicate()}>{t("chemistryEditor.duplicate")}</Button>
-            <Button size="sm" disabled={zoom <= 100} onClick={() => setZoom(zoom - 25)}>−</Button>
-            <Button size="sm" onClick={() => setZoom(100)}>{zoom}%</Button>
-            <Button size="sm" disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}>＋</Button>
-            <Button size="sm" onClick={() => {
+            {bond?.style && bond.style !== "bold" && <Button size="sm" onClick={reverse}>{t("chemistryEditor.reverse")}</Button>}
+            {atom?.label === "OH" && parent && <Button size="sm" onClick={swapOH}>{t("chemistryEditor.swapOH")}</Button>}
+            {keys.length > 0 && <>
+              <IconButton size="sm" label={t("chemistryEditor.copy")} onClick={() => setClip(fragment)}><Copy size={16} /></IconButton>
+              <IconButton size="sm" label={t("chemistryEditor.duplicate")} onClick={() => duplicate()}><CopyPlus size={16} /></IconButton>
+            </>}
+            {clip && <IconButton size="sm" label={t("chemistryEditor.paste")} onClick={() => duplicate(clip)}><ClipboardPaste size={16} /></IconButton>}
+            {spec.nodes.length > 1 && <span className={styles.hint}>{t("chemistryEditor.arrange")}</span>}
+            {spec.nodes.length > 1 && actions.map(k => {
+              const Icon = transforms[k];
+              return <IconButton key={k} size="sm" label={t(`chemistryEditor.${k}`)} onClick={() => arrange(k)}><Icon size={16} /></IconButton>;
+            })}
+            {index > 0 && <Button size="sm" onClick={() => {
               setMoving(false);
               setMulti(false);
               setExtra([]);
-              setPen("cycle");
+              setPen("single");
               setZoom(100);
               record(seed, "start");
-            }}>{t("chemistryEditor.reset")}</Button>
+            }}>{t("chemistryEditor.reset")}</Button>}
           </Inline>
           {menu && <ContextMenu point={menu} onClose={() => setMenu(undefined)}>
-            {bond && pens.slice(1).map(p => <ContextMenuItem key={p} onSelect={() => applyPen(p)}>{t(`chemistryEditor.${p}`)}</ContextMenuItem>)}
+            {bond && pens.map(p => <ContextMenuItem key={p} onSelect={() => applyPen(p)}>{t(`chemistryEditor.${p}`)}</ContextMenuItem>)}
             {bond?.style && bond.style !== "bold" && <ContextMenuItem onSelect={reverse}>{t("chemistryEditor.reverse")}</ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => select(atom, true)}>{t("chemistryEditor.rename")}</ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => duplicate()}>{t("chemistryEditor.duplicate")}</ContextMenuItem>}
+            {atom && <ContextMenuItem onSelect={() => setClip(fragment)}>{t("chemistryEditor.copy")}</ContextMenuItem>}
+            {clip && <ContextMenuItem onSelect={() => duplicate(clip)}>{t("chemistryEditor.paste")}</ContextMenuItem>}
+            {atom && <ContextMenuItem onSelect={() => { select(atom); setMoving(false); }}>{t("chemistryEditor.extend")}</ContextMenuItem>}
+            {atom && <ContextMenuItem onSelect={() => showCharges(true)}>{t("chemistryEditor.chargeTools")}</ContextMenuItem>}
+            {atom?.label === "OH" && parent && <ContextMenuItem onSelect={swapOH}>{t("chemistryEditor.swapOH")}</ContextMenuItem>}
+            {actions.map(k => <ContextMenuItem key={k} onSelect={() => arrange(k)}>{t(`chemistryEditor.${k}`)}</ContextMenuItem>)}
             {rings.map(k => <ContextMenuItem key={k} onSelect={() => record(ringAt(spec, selected, k), null)}>{t(`chemistryEditor.${k}`)}</ContextMenuItem>)}
             <ContextMenuItem disabled={!canDelete} onSelect={remove}>{common("actions.delete")}</ContextMenuItem>
           </ContextMenu>}
         </Stack>
-        <Stack gap="md" className={styles.tools}>
-          <Inline gap="xs">
-            <Button size="sm" aria-pressed={!rename} disabled={!atom} onClick={() => atom && select(atom)}>
+        {atom && !multi && <Stack gap="xs" className={styles.tools}>
+          <Inline gap="xs" wrap>
+            <Button size="sm" aria-pressed={!rename} disabled={!atom} onClick={() => { setMoving(false); setRename(false); setInput(""); field?.focus(); }}>
               {t("chemistryEditor.extend")}
             </Button>
             <Button size="sm" aria-pressed={rename} disabled={!atom} onClick={() => atom && select(atom, true)}>
               {t("chemistryEditor.rename")}
             </Button>
-          </Inline>
-          <div className={styles.label}>
-            <label htmlFor={fieldId}>{t("chemistryEditor.label")}</label>
             <Inline>
-              <input id={fieldId} ref={setField} className={styles.input} value={input} disabled={!atom}
+              <input aria-label={t("chemistryEditor.label")} placeholder={t("chemistryEditor.label")} id={fieldId} ref={setField} className={styles.input} value={input} disabled={!atom}
                 onChange={event => setInput(event.target.value)} autoComplete="off" spellCheck={false} />
               <Button size="sm" disabled={!canSubmit} onClick={() => submit(label)}>
                 {common(rename ? "actions.edit" : "actions.add")}
               </Button>
             </Inline>
-          </div>
+            <Button size="sm" data-charge-tool="" aria-pressed={charges} onClick={() => showCharges(!charges)}>{t("chemistryEditor.chargeTools")}</Button>
+          </Inline>
           <Inline gap="xs" wrap>
+            <span className={styles.hint}>{t("chemistryEditor.groups")}</span>
             {["OH", "H", "O", "N", "C", "CH", "CH2", "CH3", "CH2OH", "NH2", "COOH", "Cl"].map(group =>
               <Button key={group} size="sm" disabled={!atom} onClick={() => submit(group)}>{group}</Button>)}
           </Inline>
-          <Stack className={styles.charges}>
+          {charges && <Inline gap="md" wrap className={styles.charges}>
             <ChargeControl label={t("chemistryEditor.atomCharge")} value={atom?.charge} disabled={!atom}
               change={n => atom && record(changeCharge(spec, atom, n, false))} />
             <ChargeControl label={t("chemistryEditor.ionCharge")} value={ion?.charge} disabled={!atom}
               change={n => atom && record(changeCharge(spec, atom, n, true))} />
-          </Stack>
-          <span className={styles.hint}>{t("chemistryEditor.electrons")}</span>
-        </Stack>
+          </Inline>}
+        </Stack>}
       </ModalBody>
       <Inline className={styles.footer} justify="between">
-        <Button tone="danger" disabled={!canDelete} onClick={remove}>
+        {canDelete && <Button tone="danger" onClick={remove}>
           <Trash2 size={15} />{common("actions.delete")}
-        </Button>
+        </Button>}
         {stale && <span role="alert">{t("chemistryEditor.stale")}</span>}
         <Inline>
           <Button onClick={onClose}>{common("actions.cancel")}</Button>

@@ -31,7 +31,9 @@ export function extend(spec: Spec, a: ChemicalNode, point: Point, label: string,
     const bond = paint({ key: nextKey(spec, "bond"), from: a.key, to: target, order: 1 }, pen);
     return { ...spec, bonds: [...spec.bonds, bond] };
   }
-  const result = addAtom(spec, a, label, point);
+  const group = orientedGroup(label, a, point);
+  const result = addAtom(spec, a, group.label, point);
+  if (group.attachment) result.nodes.at(-1)!.attachment = group.attachment;
   result.bonds[result.bonds.length - 1] = paint(result.bonds.at(-1)!, pen);
   return fitNodes(result);
 }
@@ -77,7 +79,8 @@ export function ringAt(spec: Spec, selected: string | null, kind: Ring) {
   }
   const count = kind === "five" ? 5 : 6;
   const start = anchor ?? { x: Math.max(...spec.nodes.map(n => n.x)) + 80, y: 90 };
-  const length = second ? Math.hypot(second.x - start.x, second.y - start.y) : 60;
+  // At 60px the CH₂ labels hide vertical OH branches on adjacent vertices.
+  const length = second ? Math.hypot(second.x - start.x, second.y - start.y) : kind === "benzene" ? 60 : 104;
   const angle = second ? Math.atan2(second.y - start.y, second.x - start.x) : -Math.PI / 2 + Math.PI / count;
   const vertices: string[] = [];
   let { x, y } = start;
@@ -95,4 +98,17 @@ export function ringAt(spec: Spec, selected: string | null, kind: Ring) {
       order: double ? 2 : 1, ...(double && { inset: "right" as const }) });
   }
   return fitNodes(result);
+}
+
+export function orientedGroup(label: string, source: Point, end: Point): Pick<ChemicalNode, "label" | "attachment"> {
+  if (end.x < source.x - 20 && (label === "CH3" || label === "OH")) {
+    return { label: label === "CH3" ? "H3C" : "HO", attachment: "last" };
+  }
+  return { label };
+}
+
+export function nearSegment(p: Point, a: Point, b: Point, gap: number) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) < gap;
 }
