@@ -1,5 +1,6 @@
 import type { ChemicalStructureSpec } from "@/features/document";
 import { chemicalNames } from "@/lib/i18n/dictionaries/chemical-names";
+import { orientGroups } from "./group-orientation";
 import { haworth } from "./haworth";
 import { chain, diagram, hydride, polymer, ring, sugar } from "./structures";
 
@@ -13,7 +14,7 @@ export interface ChemicalTemplate {
 }
 
 function entry(id: ChemicalTemplate["id"], cid: number | null, formula: string, spec: ChemicalStructureSpec, charge = 0): ChemicalTemplate {
-  return { id, cid, formula, charge, spec };
+  return { id, cid, formula, charge, spec: orientGroups(spec) };
 }
 
 const carbonyl = (groups: string[], at: number) => chain(groups, [], [[at, "O", 2]]);

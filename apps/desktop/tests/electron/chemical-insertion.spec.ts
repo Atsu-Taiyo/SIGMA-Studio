@@ -367,9 +367,14 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
     await editor.getByRole("textbox", { name: "元素・原子団" }).fill("OH");
     steps++;
     await editor.getByRole("button", { name: "右から時計回りに0°へ追加" }).hover();
+    const ghost = editor.locator('svg > g[opacity="0.5"] text');
+    await expect(ghost).toHaveCount(1);
+    await expect(ghost).toHaveText("OH");
+    expect(await ghost.evaluate(el => getComputedStyle(el).fontFamily))
+      .toBe(await svg.locator("text").first().evaluate(el => getComputedStyle(el).fontFamily));
     await editor.screenshot({ path: info.outputPath("chemistry-drawing.png") });
     await click("右から時計回りに0°へ追加");
-    await expect(svg).toHaveText("CH3CH2OH");
+    await expect(svg).toHaveText("H3CCH2OH");
     await capture("ethanol");
     await add("CH3", 180);
     await click("原子 1 C");

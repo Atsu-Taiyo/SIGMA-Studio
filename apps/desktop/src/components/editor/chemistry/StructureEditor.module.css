@@ -125,3 +125,7 @@
 .canvas { touch-action: none; }
 circle.guide { cursor: pointer; }
 circle.guide:hover, circle.guide:focus-visible { fill: var(--primary-500); }
+
+.footerActions {
+  margin-inline-start: auto;
+}

@@ -1,4 +1,5 @@
 import type { ChemicalBond, ChemicalNode, ChemicalStructureSpec as Spec } from "@/features/document";
+import { orientedGroup, orientGroups } from "@/features/chemistry/group-orientation";
 import { addAtom, fitNodes, nextKey } from "./structure-edits";
 
 export const seed: Spec = { version: 1, width: 80, height: 80, nodes: [{ key: "start", label: "C", x: 40, y: 40 }], bonds: [] };
@@ -35,7 +36,7 @@ export function extend(spec: Spec, a: ChemicalNode, point: Point, label: string,
   const result = addAtom(spec, a, group.label, point);
   if (group.attachment) result.nodes.at(-1)!.attachment = group.attachment;
   result.bonds[result.bonds.length - 1] = paint(result.bonds.at(-1)!, pen);
-  return fitNodes(result);
+  return orientGroups(fitNodes(result));
 }
 
 export function transform(spec: Spec, keys: string[], action: Action | Point): Spec {
@@ -43,14 +44,14 @@ export function transform(spec: Spec, keys: string[], action: Action | Point): S
   if (!nodes.length) return spec;
   const x = nodes.reduce((s, n) => s + n.x, 0) / nodes.length;
   const y = nodes.reduce((s, n) => s + n.y, 0) / nodes.length;
-  return fitNodes({ ...spec, nodes: spec.nodes.map(n => {
+  return orientGroups(fitNodes({ ...spec, nodes: spec.nodes.map(n => {
     if (!keys.includes(n.key)) return n;
     if (typeof action !== "string") return { ...n, x: n.x + action.x, y: n.y + action.y };
     if (action === "rotate") return { ...n, x: x - (n.y - y), y: y + n.x - x };
     if (action === "tidy") return { ...n, x: Math.round(n.x / 18) * 18, y: Math.round(n.y / 18) * 18 };
     return action === "leftRight" ? { ...n, x: 2 * x - n.x } : { ...n, y: 2 * y - n.y };
   }), bonds: spec.bonds.map(b => b.inset && (action === "leftRight" || action === "upDown") &&
-    keys.includes(b.from) && keys.includes(b.to) ? { ...b, inset: b.inset === "left" ? "right" : "left" } : b) });
+    keys.includes(b.from) && keys.includes(b.to) ? { ...b, inset: b.inset === "left" ? "right" : "left" } : b) }));
 }
 
 export function paste(spec: Spec, fragment: Pick<Spec, "nodes" | "bonds">) {
@@ -98,13 +99,6 @@ export function ringAt(spec: Spec, selected: string | null, kind: Ring) {
       order: double ? 2 : 1, ...(double && { inset: "right" as const }) });
   }
   return fitNodes(result);
-}
-
-export function orientedGroup(label: string, source: Point, end: Point): Pick<ChemicalNode, "label" | "attachment"> {
-  if (end.x < source.x - 20 && (label === "CH3" || label === "OH")) {
-    return { label: label === "CH3" ? "H3C" : "HO", attachment: "last" };
-  }
-  return { label };
 }
 
 export function nearSegment(p: Point, a: Point, b: Point, gap: number) {

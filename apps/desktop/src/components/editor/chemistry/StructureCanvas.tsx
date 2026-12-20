@@ -1,9 +1,10 @@
 import { useState, type PointerEvent, type KeyboardEvent } from "react";
-import type { ChemicalNode, ChemicalStructureSpec } from "@/features/document";
+import { TEX_BODY_FONT_FAMILY, type ChemicalNode, type ChemicalStructureSpec } from "@/features/document";
 import { atomLabel, chemicalStructureLayout, electronPosition } from "@/features/rendering/adapters";
 import { ChemicalStructureView } from "@/features/rendering/adapters/react";
 import { useT } from "@/lib/i18n/react";
-import { endpoint, nearSegment, orientedGroup, paint, type Pen, type Point } from "./structure-tools";
+import { orientedGroup } from "@/features/chemistry/group-orientation";
+import { endpoint, nearSegment, paint, type Pen, type Point } from "./structure-tools";
 import { additionPoint, type ElectronSide } from "./structure-edits";
 import styles from "./StructureEditor.module.css";
 
@@ -47,9 +48,12 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group
   const [hover, setHover] = useState<Point>();
   const source = drag?.node ?? atom;
   const end = drag?.end ?? hover;
-  const preview = source && end && !moving && extending && chemicalStructureLayout({
+  const existing = end && "key" in end ? byKey.get(String(end.key)) : undefined;
+  const tip = source && end && !existing ? { ...end, ...orientedGroup(group, source, end), key: "end" } : undefined;
+  const targetNode = existing ?? tip;
+  const preview = source && targetNode && !moving && extending && chemicalStructureLayout({
     version: 1, width, height,
-    nodes: [{ ...source, key: "start" }, { ...end, ...orientedGroup(group, source, end), key: "end" }],
+    nodes: [{ ...source, key: "start" }, { ...targetNode, key: "end" }],
     bonds: [paint({ key: "preview", from: "start", to: "end", order: 1 }, pen)],
   });
   const [skip, setSkip] = useState(false);
@@ -93,10 +97,10 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group
           <circle cx={suggested.x} cy={suggested.y} r={1} />
         </g>
       )}
-      {preview && <g pointerEvents="none" aria-hidden="true" opacity={0.5} fill="currentColor">
+      {preview && <g fontFamily={TEX_BODY_FONT_FAMILY} fontWeight="normal" pointerEvents="none" aria-hidden="true" opacity={0.5} fill="currentColor">
         {preview.lines.map((line, i) => <line key={i} stroke="currentColor" strokeWidth={1.6} {...line} />)}
         {preview.wedges.map(points => <polygon key={points} points={points} />)}
-        {preview.labels.map(({ x, y, size, text, width }, i) => <text key={i} x={x} y={y} fontSize={size}
+        {tip && atomLabel(tip).labels.map(({ x, y, size, text, width }, i) => <text key={i} x={x} y={y} fontSize={size}
           textLength={width} lengthAdjust="spacingAndGlyphs">{text}</text>)}
       </g>}
       {drag?.end && moving && (

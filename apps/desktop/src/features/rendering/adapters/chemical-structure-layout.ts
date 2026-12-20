@@ -23,7 +23,8 @@ export function atomLabel(node: ChemicalNode) {
   });
   // Place the attachment element, not the centre of the entire group, on the bond axis.
   const elements = Array.from(node.label.matchAll(/[A-Z][a-z]?/gu));
-  const element = node.attachment === "last" ? elements.at(-1) : elements[0];
+  // The trailing H₂ in HOCH₂ belongs to C; its hydrogens are not the anchor.
+  const element = node.attachment === "last" ? elements.at(node.label === "HOCH2" ? -2 : -1) : elements[0];
   const prefix = node.label.slice(0, element?.index ?? 0);
   const offset = prefix.split(/(\d+)/u).reduce((sum, text, i) =>
     sum + uprightMathWidthEm(text) * (i % 2 ? SMALL : FONT), 0);

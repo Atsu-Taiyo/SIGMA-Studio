@@ -44,7 +44,7 @@ it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "
       expect(svg().querySelectorAll("circle")).toHaveLength(2);
       const button = (name: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === name)!;
       await act(async () => button("ラベルを変更").click());
-      await act(async () => button("N").click());
+      await click('button[aria-label="N"]');
       expect(svg().textContent).toBe("N2+OH");
       await act(async () => button("削除").click());
       expect(svg().textContent).toBe("OH");

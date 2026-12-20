@@ -23,6 +23,10 @@ const groups: Record<string, [string[], number[][]]> = {
   COOH: [["C", "O", "O", "H"], [[0, 1], [0, 1], [0, 2], [2, 3]]],
   CH2OH: [["C", "H", "H", "O", "H"], [[0, 1], [0, 2], [0, 3], [3, 4]]],
 };
+groups.H2N = groups.NH2;
+groups.HOOC = groups.COOH;
+groups.HOCH2 = groups.CH2OH;
+groups.OHC = groups.CHO;
 groups.HO = groups.OH;
 groups.H3C = groups.CH3;
 const valence: Record<string, number> = { C: 4, O: 2, N: 3, H: 1, Cl: 1, S: 2 };
@@ -131,5 +135,5 @@ it("keeps the equatorial substituents of β-D-glucopyranose on alternating sides
     const end = byKey.get(b.to)!;
     return [end.label, Math.sign(end.y - source.y)];
   });
-  expect(sides).toEqual([["OH", -1], ["OH", 1], ["OH", -1], ["OH", 1], ["CH2OH", -1]]);
+  expect(sides).toEqual([["OH", -1], ["OH", 1], ["HO", -1], ["HO", 1], ["HOCH2", -1]]);
 });

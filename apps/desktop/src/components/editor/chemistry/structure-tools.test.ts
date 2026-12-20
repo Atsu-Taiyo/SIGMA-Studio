@@ -52,3 +52,29 @@ it("leaves the same amount of bond visible on either side of the central carbon"
   const [first, second] = chemicalStructureLayout(spec).lines;
   expect(first.x1 - first.x2).toBeCloseTo(second.x2 - second.x1);
 });
+
+it.each([
+  ["OH", "HO"], ["NH2", "H2N"], ["COOH", "HOOC"], ["CH2OH", "HOCH2"], ["CH3", "H3C"],
+])("orients %s at both ends and after rotation without reversing the wedge", (normal, left) => {
+  const spec = extend(seed, seed.nodes[0], { x: -50, y: 40 }, normal, "wedge");
+  const keys = spec.nodes.map(n => n.key);
+  expect(spec.nodes[1]).toMatchObject({ label: left, attachment: "last" });
+  const flipped = transform(spec, keys, "leftRight");
+  expect(flipped.nodes[1].label).toBe(normal);
+  expect(flipped.nodes[1].attachment).toBeUndefined();
+  expect(flipped.bonds).toEqual(spec.bonds);
+  expect(transform(flipped, keys, "leftRight").nodes).toEqual(spec.nodes);
+  for (const horizontal of [spec, flipped]) {
+    const vertical = transform(horizontal, keys, "rotate");
+    expect(vertical.bonds).toEqual(spec.bonds);
+    const end = vertical.nodes[1];
+    const { labels, wedges } = chemicalStructureLayout(vertical);
+    expect(end.label).toBe(normal);
+    const [tipX, , a, , b] = wedges[0].split(" ").map(Number);
+    expect(tipX).toBeCloseTo(end.x);
+    expect((a + b) / 2).toBeCloseTo(end.x);
+    const first = labels[1];
+    const { labels: [element] } = chemicalStructureLayout({ ...vertical, nodes: [{ ...end, label: normal[0] }], bonds: [] });
+    expect(first.x).toBeCloseTo(element.x);
+  }
+});

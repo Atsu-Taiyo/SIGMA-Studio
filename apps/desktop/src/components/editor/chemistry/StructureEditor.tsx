@@ -4,6 +4,8 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Inline, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import type { ChemicalNode, ChemicalStructureSpec } from "@/features/document";
+import { orientGroups } from "@/features/chemistry/group-orientation";
+import { MathPreview } from "@/features/rendering/adapters/react";
 import { chargeText } from "@/features/rendering/adapters";
 import { useT } from "@/lib/i18n/react";
 import { areStructurallyEqual } from "@/lib/structural-equality";
@@ -16,6 +18,10 @@ import { StructureIcon } from "./StructureIcon";
 import { StructureCanvas } from "./StructureCanvas";
 import { addAtom, changeCharge, cycleDots, deletePart, fitNodes, enclosingIon, replaceAtom } from "./structure-edits";
 import styles from "./StructureEditor.module.css";
+
+function GroupFormula({ group }: { group: string }) {
+  return <MathPreview tex={`\\mathrm{${group.replace(/(\d+)/gu, "_{$1}")}}`} />;
+}
 
 function ChargeControl({ label, value = 0, disabled, change }: {
   label: string; value?: number; disabled: boolean; change: (delta: number) => void;
@@ -75,6 +81,10 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   const actions = Object.keys(transforms) as (keyof typeof transforms)[];
   const attached = spec.bonds.find(b => b.from === selected || b.to === selected);
   const parent = attached && spec.nodes.find(n => n.key === (attached.from === selected ? attached.to : attached.from));
+  const swapLabel = t("chemistryEditor.swapOH");
+  const [beforeOH, afterOH] = swapLabel.split("OH");
+  const swapContent = (atom?.label === "OH" || atom?.label === "HO") && parent &&
+    <span>{beforeOH}<GroupFormula group="OH" />{afterOH}</span>;
   function swapOH() {
     if (atom && parent) record(fitNodes(replaceAtom(spec, { ...atom, y: 2 * parent.y - atom.y })));
   }
@@ -136,7 +146,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   function record(next: ChemicalStructureSpec, key: string | null = selected) {
     if (areStructurallyEqual(spec, next)) return;
     if (!key || key !== selected) focusDialog();
-    setHistory({ steps: [...steps.slice(0, index + 1), next], index: index + 1 });
+    setHistory({ steps: [...steps.slice(0, index + 1), orientGroups(next)], index: index + 1 });
     setSelected(key);
     if (!key || key !== selected) setExtra([]);
     setInput("");
@@ -246,7 +256,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           {over.length > 0 && <span role="status">{t("chemistryEditor.warning")} ({over.map(n => n.label || "C").join(", ")})</span>}
           <Inline gap="xs" wrap>
             {bond?.style && bond.style !== "bold" && <Button size="sm" onClick={reverse}>{t("chemistryEditor.reverse")}</Button>}
-            {atom?.label === "OH" && parent && <Button size="sm" onClick={swapOH}>{t("chemistryEditor.swapOH")}</Button>}
+            {swapContent && <Button size="sm" aria-label={swapLabel} onClick={swapOH}>{swapContent}</Button>}
             {keys.length > 0 && <>
               <IconButton size="sm" label={t("chemistryEditor.copy")} onClick={() => setClip(fragment)}><Copy size={16} /></IconButton>
               <IconButton size="sm" label={t("chemistryEditor.duplicate")} onClick={() => duplicate()}><CopyPlus size={16} /></IconButton>
@@ -275,7 +285,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
             {clip && <ContextMenuItem onSelect={() => duplicate(clip)}>{t("chemistryEditor.paste")}</ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => { select(atom); setMoving(false); }}>{t("chemistryEditor.extend")}</ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => showCharges(true)}>{t("chemistryEditor.chargeTools")}</ContextMenuItem>}
-            {atom?.label === "OH" && parent && <ContextMenuItem onSelect={swapOH}>{t("chemistryEditor.swapOH")}</ContextMenuItem>}
+            {swapContent && <ContextMenuItem aria-label={swapLabel} onSelect={swapOH}>{swapContent}</ContextMenuItem>}
             {actions.map(k => <ContextMenuItem key={k} onSelect={() => arrange(k)}>{t(`chemistryEditor.${k}`)}</ContextMenuItem>)}
             {rings.map(k => <ContextMenuItem key={k} onSelect={() => record(ringAt(spec, selected, k), null)}>{t(`chemistryEditor.${k}`)}</ContextMenuItem>)}
             <ContextMenuItem disabled={!canDelete} onSelect={remove}>{common("actions.delete")}</ContextMenuItem>
@@ -301,7 +311,9 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           <Inline gap="xs" wrap>
             <span className={styles.hint}>{t("chemistryEditor.groups")}</span>
             {["OH", "H", "O", "N", "C", "CH", "CH2", "CH3", "CH2OH", "NH2", "COOH", "Cl"].map(group =>
-              <Button key={group} size="sm" disabled={!atom} onClick={() => submit(group)}>{group}</Button>)}
+              <Button key={group} size="sm" aria-label={group} onClick={() => submit(group)}>
+                <GroupFormula group={group} />
+              </Button>)}
           </Inline>
           {charges && <Inline gap="md" wrap className={styles.charges}>
             <ChargeControl label={t("chemistryEditor.atomCharge")} value={atom?.charge} disabled={!atom}
@@ -316,7 +328,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           <Trash2 size={15} />{common("actions.delete")}
         </Button>}
         {stale && <span role="alert">{t("chemistryEditor.stale")}</span>}
-        <Inline>
+        <Inline className={styles.footerActions}>
           <Button onClick={onClose}>{common("actions.cancel")}</Button>
           <Button tone="primary" disabled={stale || areStructurallyEqual(spec, initial)}
             onClick={() => onApply(spec)}>{common("actions.apply")}</Button>
