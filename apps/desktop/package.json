@@ -57,7 +57,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "roughjs": "4.6.6",
-    "tldts": "^7.6.6",
+    "tldts": "^7.6.9",
     "unused-filename": "^4.0.1",
     "ws": "8.23.4",
     "y-protocols": "1.0.7",
