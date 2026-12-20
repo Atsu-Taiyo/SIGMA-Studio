@@ -61,10 +61,16 @@ describe("planPrintPages", () => {
     const pieces = pages.map((page) => page.filter((piece) => piece.kind === "block"));
     expect(pieces.map((page) => page.length)).toEqual([1, 1, 1]);
     expect(pieces.flat()).toMatchObject([
-      { fragmentIndex: 0, y: 10, height: 100, sourceOffsetY: 0, split: true },
-      { fragmentIndex: 1, y: 10, height: 100, sourceOffsetY: 100, split: true },
-      { fragmentIndex: 2, y: 10, height: 40, sourceOffsetY: 200, split: true },
+      { fragmentIndex: 0, y: 10, height: 100, sourceOffsetY: 0, split: true, endsBlock: false },
+      { fragmentIndex: 1, y: 10, height: 100, sourceOffsetY: 100, split: true, endsBlock: false },
+      { fragmentIndex: 2, y: 10, height: 40, sourceOffsetY: 200, split: true, endsBlock: true },
     ]);
+  });
+
+  it("still finds the band that ends a block when the bands round short of its height", () => {
+    const tall = node("a", 10, 8);
+    const pages = plan([probe("u", [{ ...tall, rect: { ...tall.rect, bottom: tall.rect.bottom + 0.03 } }])], [textUnit("u")]);
+    expect(pages.flat()).toMatchObject([{ endsBlock: false }, { endsBlock: true }]);
   });
 
   it("continues in the next column of the same page, and limits only the columns that have a neighbour", () => {
