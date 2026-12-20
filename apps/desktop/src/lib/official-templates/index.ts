@@ -4,8 +4,10 @@ import type { MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
 
 import { OFFICIAL_TEMPLATE_UPDATED_AT, type OfficialTemplateBuild } from "./build";
+import { createEnglishGrammarTemplate, createEnglishReadingTemplate, createEnglishWritingTemplate } from "./english";
 import { createGuidedExamplesTemplate } from "./guided-examples";
 import { createKeypointExamplesTemplate } from "./keypoint-examples";
+import { createKyodaiTemplate } from "./kyodai";
 import { createKyotsuTestTemplate } from "./kyotsu-test";
 import { createSteppedExamplesTemplate } from "./stepped-examples";
 import { createTodaiTemplate } from "./todai";
@@ -33,6 +35,10 @@ const DEFINITIONS: readonly OfficialTemplateDefinition[] = [
   { key: "keypoint_examples", name: "例題ページ　考え方と要点つき", create: createKeypointExamplesTemplate },
   { key: "kyotsu_test", name: "共通テスト型 数学Ⅰ，数学A", create: createKyotsuTestTemplate },
   { key: "todai", name: "東大型 数学 問題冊子", create: createTodaiTemplate },
+  { key: "kyodai", name: "京大型 数学 問題冊子", create: createKyodaiTemplate },
+  { key: "english_reading", name: "英語長文　本文と設問", create: createEnglishReadingTemplate },
+  { key: "english_grammar", name: "英文法　要点と演習", create: createEnglishGrammarTemplate },
+  { key: "english_writing", name: "英作文　課題と書く欄", create: createEnglishWritingTemplate },
 ];
 
 let cache: { templates: TemplateItem[]; materials: MaterialItem[] } | null = null;

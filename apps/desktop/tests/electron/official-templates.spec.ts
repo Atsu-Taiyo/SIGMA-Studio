@@ -23,7 +23,7 @@ const listFiles = (page: Page) => page.evaluate(() => window.desktopAPI!.storage
 const loadDocument = (page: Page, fileId: string) => page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId);
 
 /**
- * 公式テンプレート: ギャラリーの「公式」タブに同梱の紙面 (例題ページ・入試) が並び、
+ * 公式テンプレート: ギャラリーの「公式」タブに同梱の紙面 (例題ページ・入試・英語) が並び、
  * 名前の変更・削除はできない。選ぶと用紙 (A5 など) ごと新しい教材ができ、再起動後も同じ。
  * 部品は公式素材として `/` から挿せる。
  */
@@ -61,6 +61,7 @@ test("official templates create materials with their page setup, and their parts
     const names = [
       "例題ページ　指針と練習つき", "例題ページ　例から例題へ", "例題ページ　考え方と要点つき",
       "共通テスト型 数学Ⅰ，数学A", "東大型 数学 問題冊子",
+      "京大型 数学 問題冊子", "英語長文　本文と設問", "英文法　要点と演習", "英作文　課題と書く欄",
     ];
     await expect(cards).toHaveCount(names.length);
     for (const name of names) {
