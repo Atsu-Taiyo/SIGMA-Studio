@@ -252,6 +252,7 @@ export function buildMcpRefusedOperationContinuationPrompt(
 export function buildMcpEditInvariantGuidanceSection(t: PromptTranslate): string {
   return [
     section(t, "editInvariantGuidanceHead"),
+    section(t, "materialDesign"),
     section(t, "svgImageGuidance"),
     section(t, "apparatusGuidance"),
     section(t, "chemicalStructureGuidance"),

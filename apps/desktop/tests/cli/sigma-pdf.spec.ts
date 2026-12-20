@@ -1463,6 +1463,47 @@ test("visual comparison uses the current shared snapshot and the dry-run draft w
   expect((await runCli(["--profile", profile, "read", fileId], env)).output).toMatchObject({ data: { file: { revision: baseRevision } } });
 });
 
+test("a review numbers the blocks of every page, then shows only what the next edit changed", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const doc = worksheet(2);
+  const file = path.join(directory, "review.sigma"), root = testInfo.outputPath("review");
+  const review = async () => (await runCli(["local", "preview", file, "--review", root], env)).output as {
+    ok: boolean; data: { round: number; design: { notes: unknown[]; previousNotes?: number }; review: {
+      sheet: string; marks: Array<{ page: number; id: string }>; pages: Array<{ kind: string; image?: string; diff?: string; changedIds?: string[] }>;
+    } };
+  };
+  writeFileSync(file, JSON.stringify(doc));
+  const first = await review();
+  const at = (round: number, name: string) => path.join(root, `round-${round}`, name);
+  expect(first, JSON.stringify(first)).toMatchObject({ ok: true, data: { round: 1, review: { sheet: at(1, "sheet.png"), pages: [
+    { page: 1, kind: "first", image: at(1, "page-1.png") }, { page: 2, kind: "first", image: at(1, "page-2.png") },
+  ] } } });
+  expect(first.data.review.marks).toEqual(expect.arrayContaining([expect.objectContaining({ page: 2, id: "speed_prompt_1" })]));
+  const problem = doc.content[1];
+  if (problem.type !== "problem") throw new Error("problem expected");
+  problem.prompt[0] = paragraph("speed_prompt_1", [text("第2問　直した問題文。")]);
+  writeFileSync(file, JSON.stringify(doc));
+  const second = await review();
+  expect(second, JSON.stringify(second)).toMatchObject({ ok: true, data: { round: 2, previousRound: 1,
+    design: { previousNotes: first.data.design.notes.length }, review: { pages: [
+      { page: 1, kind: "unchanged" },
+      { page: 2, kind: "modified", image: at(2, "page-2.png"), diff: at(2, "diff-2.png"), changedIds: expect.arrayContaining(["speed_prompt_1"]) },
+    ] } } });
+  expect(second.data.review.pages[0]).not.toHaveProperty("image");
+  expect(readdirSync(path.join(root, "round-2")).sort()).toEqual(["diff-2.png", "material.json", "page-2.png", "sheet.png"]);
+});
+
+test("a shared material is reviewed by its file ID without being changed", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const fileId = server.share(worksheet(1));
+  const root = testInfo.outputPath("shared-review");
+  const result = await runCli(["--profile", path.join(directory, "profile"), "preview", fileId, "--review", root], env);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true, data: {
+    fileId, draft: false, round: 1, review: { pages: [{ kind: "first", image: path.join(root, "round-1", "page-1.png") }] },
+  } });
+  expect(server.approveRequests).toBe(0);
+});
+
 test("visual comparison locates frame padding and a moved graph, and skips the unchanged page", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const doc = worksheet(3);

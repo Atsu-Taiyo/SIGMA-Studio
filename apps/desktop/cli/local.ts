@@ -32,12 +32,13 @@ import { localCreationTime, stampNewLocalDocument } from "./local-created-at";
 import { checkHistograms, editHistogram, hasHistograms, reconcileHistograms } from "./local-histogram";
 import { planMathLabels } from "./local-math-labels";
 import { renderSvgPng } from "./render-svg";
+import { nextReviewRound, reviewBaseline, saveReviewRound } from "./review";
 import { exportPdf, renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 
 export const localHelp = {
-  usage: "local actions <file.sigma> <id> [id ...] | local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
+  usage: "local actions <file.sigma> <id> [id ...] | local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> textbook|juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
   summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。紙面の preview は切れ（clip）があれば指定の出力を残して終了コード 1 を返します。その他の検査には check --paper を使います。check の issues はエラーです。warnings（通常の文字で書かれた式の候補）や check --paper の missingGlyphs（□のまま残った文字）だけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
   create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template classroom-thirds（縦・上中下）|classroom-columns（横・左右3段）] または --input-file <source.json>",
   examples: [
@@ -60,6 +61,7 @@ export const localHelp = {
     "node sigma.cjs local image a.sigma photo.png --revision 123 --input '{\"targetId\":\"p1\",\"w\":160}'",
     "node sigma.cjs local histogram a.sigma --revision 123 --input-file bins.json --dry-run",
     "node sigma.cjs local fit a.sigma --revision 123",
+    "node sigma.cjs local typography a.sigma textbook --revision 123",
     "node sigma.cjs local typography a.sigma juku-print --dry-run --paper",
     "node sigma.cjs local typography a.sigma juku-print --revision 123",
     "node sigma.cjs local typography a.sigma tex-print --input '{\"roles\":[\"body\"],\"replace\":\"bundled\"}' --dry-run",
@@ -68,6 +70,8 @@ export const localHelp = {
     "node sigma.cjs local math-labels a.sigma --dry-run --paper",
     "node sigma.cjs local math-labels a.sigma --input '{\"styles\":{\"vertex\":\"roman\",\"axis\":\"italic\",\"variable\":\"italic\"}}' --dry-run",
     "node sigma.cjs local math-labels a.sigma --input-file labels.json --revision 123",
+    "node sigma.cjs local preview a.sigma --review review",
+    "node sigma.cjs local preview a.sigma --review review",
     "node sigma.cjs local preview after.sigma --compare-with before.sigma --png-dir diff",
     "node sigma.cjs local preview a.sigma --png-dir mobile --flow-width 360",
     "node sigma.cjs local organize lessons mkdir 数学",
@@ -101,6 +105,7 @@ interface Options {
   pdf?: string;
   "no-clobber"?: boolean;
   "png-dir"?: string;
+  review?: string;
   recursive?: boolean;
   scope?: string;
 }
@@ -578,6 +583,20 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   if (verb === "pdf" || verb === "preview") {
     const pdfPath = verb === "pdf" ? detail : options.pdf;
     const pngDir = options["png-dir"];
+    if (options.review !== undefined) {
+      const round = await nextReviewRound(options.review, info.docId, info.title);
+      const start = performance.now();
+      const { inspection, ...result } = await renderDocumentPreview({
+        inspect: true, timings: true, locale: "ja", profile, load: async () => localMaterial(document),
+        review: { directory: round.directory, baseline: reviewBaseline(round, info.revision) },
+      });
+      if (!inspection) throw new AgentCliError("PDF_LAYOUT_FAILED", "紙面を測定できませんでした。");
+      await saveReviewRound(round, document, info.revision, info.title);
+      const issues = previewClips(document, profile, inspection);
+      const data = withLoss({ file: info, outputProfile: profile, round: round.round, ...(round.previous ? { previousRound: round.previous.round } : {}),
+        ...result, elapsedMs: Math.round(performance.now() - start) });
+      return issues.length ? issueResult(issues, data, "切れている図や文字を直し、同じ --review をもう一度実行してください。") : { output: { ok: true, data } };
+    }
     if (!pdfPath && !pngDir) return invalid();
     const compareDir = options["compare-dir"];
     if (compareDir && !pngDir) return invalid();
