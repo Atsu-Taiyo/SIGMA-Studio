@@ -377,6 +377,7 @@ jobs:
           --output=test-results/additional-journeys
           tests/electron/box-design.spec.ts
           tests/electron/selection-direction.spec.ts
+          tests/electron/split-box-arrow-keys.spec.ts
           tests/electron/shape-selection-pdf.spec.ts
           tests/electron/chemical-insertion.spec.ts
           tests/electron/apparatus.spec.ts
@@ -703,6 +704,14 @@ jobs:
             export XDG_CURRENT_DESKTOP=GNOME
             pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/tex-export.spec.ts --grep LuaLaTeX
           '
+      # Not about TeX. This job is the shortest one that already has the static build and Chromium, so the
+      # browser spec adds its own 3-4 minutes here and no build, and the whole run does not end later.
+      - name: Ask the AI for several edits at once in the browser, with a stand-in AI (ran nowhere and fell behind the app)
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm --filter @sigma-studio/desktop run test:e2e:export
+          --output=test-results/ai-parallel-run
+          tests/e2e/ai-parallel-run.spec.ts
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

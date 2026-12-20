@@ -69,12 +69,13 @@ import  {
   focusCaretAddress,
   moveCaretHorizontally,
   moveCaretVertically,
+  getCaretSurfaceByViewDom,
   registerCaretSurface,
   requestCaret,
   updateCaretSurfaceFacets,
   type CaretSurfaceFacets,
 } from "@/components/editor/text-flow/caret-router";
-import { flushDeferredCaretScroll, getCaretSurfaceBand, getCaretZoomScale, scrollCaretIntoView } from "@/components/editor/text-flow/caret-scroll";
+import { flushDeferredCaretScroll, getCaretSurfaceBand, getCaretZoomScale, scrollCaretIntoView, scrollShownCaretIntoView } from "@/components/editor/text-flow/caret-scroll";
 import { resolveTextFormatRecipient } from "./text-flow/text-format-recipient";
 import { writeMathTextFormat } from "@/lib/math-text-format";
 import { posAtClientPoint } from "@/components/editor/text-flow/pos-at-client-point";
@@ -194,7 +195,9 @@ import { inlineNodesToTiptapNodes, tiptapNodesToInlineNodes, type TiptapDoc, typ
 import { SELECT_BODY_WITH_SHAPES_EVENT, collectSelectedBlockIds, requestBodySelectionShapes } from "./text-flow/body-shape-selection";
 import  {
   clearBoxFragmentSelection,
+  fragmentReplicaOwner,
   getBoxFragmentSelectionRanges,
+  selectWithinBoxFragments,
   SELECTION_MIRROR_META,
   validateBoxFragmentSelectionTransaction,
   refreshBoxFragmentSelectionSurfaces,
@@ -1358,16 +1361,30 @@ function TextFlowEditorImpl({
       handleScrollToSelection: (view) => scrollCaretIntoView(view, () => {
         // この面が見せていない位置へキャレットが動いた (矢印・Home/End・クリック)。
         // 紙面を動かすのではなく、見せている面へ配り直す。PM の更新中なので次のフレームで。
-        const address = getTextFlowCaretAddress(
-          view.state.doc,
-          view.state.selection.head,
-          DEFAULT_CARET_AFFINITY,
-        );
-        if (address) {
-          window.requestAnimationFrame(() => focusCaretAddress(address));
-        }
+        // その間に次の打鍵で動いていることがあるので、位置は配るときに読む。
+        window.requestAnimationFrame(() => {
+          if (view.isDestroyed) return;
+          const { doc, selection } = view.state;
+          const head = getTextFlowCaretAddress(doc, selection.head, DEFAULT_CARET_AFFINITY);
+          if (!head) return;
+          if (selection.empty) {
+            focusCaretAddress(head);
+            return;
+          }
+          // 範囲を 1 点に畳むと、Shift+矢印で選んできた起点が失われる。本文の面の範囲は続きの複製へ
+          // 写されるのでそのまま残し、複製の面の範囲は枠の断片すべてへ張る。
+          const surface = getCaretSurfaceByViewDom(view.dom);
+          const boxId = surface?.surface.kind === "fragmentReplica" ? surface.surface.blockId : undefined;
+          const anchor = getTextFlowCaretAddress(doc, selection.anchor, DEFAULT_CARET_AFFINITY);
+          if (surface && boxId && anchor) selectWithinBoxFragments(boxId, anchor, head, surface);
+          const owner = surface && boxId ? fragmentReplicaOwner(surface)?.editor.view : view;
+          if (owner) scrollShownCaretIntoView(owner);
+        });
       }),
       handleKeyDown: (view, event) => {
+        // 押し続けると、前の打鍵で動いたカーソルを ProseMirror が知る (`selectionchange`) より先に次の打鍵が来る。
+        // 古い位置から行き先を決めると、ページを跨ぐ枠の切れ目や端で止まる。
+        readBrowserSelection(view);
         if (handleTextRunSpanKeyDown(event, view.dom)) {
           return true;
         }
