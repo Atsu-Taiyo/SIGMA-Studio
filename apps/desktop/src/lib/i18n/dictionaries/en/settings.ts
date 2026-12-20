@@ -408,7 +408,7 @@ export const settings = {
       softRound: "Soft rounded",
       notched: "Notched corners",
       scoopedDotted: "Scooped corners, dotted rule",
-      cutCorner: "Cut corner, red rule (CHART)",
+      cutCorner: "Cut top-right corner, red rule",
       roundedInk: "Rounded black frame (example)",
     },
     sourceAria: "How to make the border",

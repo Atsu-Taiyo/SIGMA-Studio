@@ -1,5 +1,7 @@
 import {
+  CUSTOM_FRAME_STYLE_ID,
   ensurePageLayout,
+  listItemBodyFields,
   normalizeFrameSvg,
   type BoxBlockNode,
   type BoxFrameSpec,
@@ -9,12 +11,15 @@ import {
   type InlineNode,
   type LayoutSectionChildBlock,
   type LayoutSectionNode,
+  type ListItemContinuationNode,
   type ListNode,
   type OrderedListMarkerStyle,
   type PageLayout,
   type ParagraphNode,
   type ProblemAreaBlock,
+  type ProblemFrame,
   type ProblemNode,
+  type ProblemNumbering,
   type RichBlock,
   type SigmaBlock,
   type SigmaDocument,
@@ -63,6 +68,12 @@ export interface OfficialTemplatePart {
   blocks: SigmaBlock[];
 }
 
+/** 1 行目の下に、途中式や場合分けのリストを続ける項目。 */
+export interface TemplateListItem {
+  text: InlineNode[] | string;
+  body: Array<ListItemContinuationNode | ListNode>;
+}
+
 export interface OfficialTemplateBuild {
   document: SigmaDocument;
   /** テンプレートの中から、単体で挿せる部品 (公式素材になる)。 */
@@ -73,7 +84,7 @@ export class TemplateBuilder {
   private next = 0;
   readonly parts: OfficialTemplatePart[] = [];
   /**
-   * `mathFont`: 数式の書体。参考書・共通テストは Times 系なので、数式を `\htmlStyle{font-family:…}` で包む
+   * `mathFont`: 数式の書体。例題ページ・共通テスト型は Times 系なので、数式を `\htmlStyle{font-family:…}` で包む
    * (数式の書体メニューと同じ書き方。利用者がそのまま変えられる)。省略すると TeX の既定 (Computer Modern)。
    */
   constructor(private readonly prefix: string, private readonly base: RunStyle = {}, private readonly mathFont?: string) {}
@@ -152,7 +163,7 @@ export class TemplateBuilder {
   }
 
   list(
-    items: Array<InlineNode[] | string>,
+    items: Array<InlineNode[] | string | TemplateListItem>,
     options: { markerStyle?: OrderedListMarkerStyle; start?: number; indentEm?: number; spaceAfterPx?: number; itemSpaceAfterPx?: number } = {},
   ): ListNode {
     return {
@@ -163,13 +174,22 @@ export class TemplateBuilder {
       ...(options.start ? { start: options.start } : {}),
       ...(options.indentEm !== undefined ? { indentEm: options.indentEm } : {}),
       ...(options.spaceAfterPx ? { spaceAfterPx: options.spaceAfterPx } : {}),
-      items: items.map((item) => ({
-        type: "listItem" as const,
-        id: this.id("li"),
-        children: typeof item === "string" ? this.rich(item) : item,
-        ...(options.itemSpaceAfterPx ? { spaceAfterPx: options.itemSpaceAfterPx } : {}),
-      })),
+      items: items.map((item) => {
+        const { text, body } = typeof item === "string" || Array.isArray(item) ? { text: item, body: undefined } : item;
+        return {
+          type: "listItem" as const,
+          id: this.id("li"),
+          children: this.withMarkerFont(typeof text === "string" ? this.rich(text) : text),
+          ...(body ? listItemBodyFields(body) : {}),
+          ...(options.itemSpaceAfterPx ? { spaceAfterPx: options.itemSpaceAfterPx } : {}),
+        };
+      }),
     };
+  }
+
+  /** 番号は項目の文字の書体で描かれる。式だけの項目は末尾に空白を足し、番号を本文の書体に揃える。 */
+  private withMarkerFont(children: InlineNode[]): InlineNode[] {
+    return children.some((node) => node.type === "text") ? children : [...children, this.text(" ")];
   }
 
   box(
@@ -187,23 +207,6 @@ export class TemplateBuilder {
       blocks,
       ...(options.spaceAfterPx ? { spaceAfterPx: options.spaceAfterPx } : {}),
     };
-  }
-
-  /**
-   * 解答の右の補足欄。区切りの縦線は段組みの罫ではなく、この欄の左罫で引く (補足の高さに合わせて
-   * どの描画経路でも同じ位置に出る)。
-   */
-  sideNotes(blocks: SigmaBlock[], color: string): BoxBlockNode {
-    return this.box({
-      titleVisible: false,
-      borderWidthPx: 0,
-      borderColor: "transparent",
-      borderStyle: "none",
-      backgroundColor: "#ffffff",
-      cornerStyle: "sharp",
-      paddingPx: { top: 0, right: 0, bottom: 0, left: 8 },
-      decorations: [{ type: "leftBar", widthPx: 0.8, color }],
-    }, blocks, { styleId: "leftbar" });
   }
 
   /** 列の幅の比と区切り線を決めた段組み。`columns` の要素ごとに 1 段。 */
@@ -228,15 +231,17 @@ export class TemplateBuilder {
   }
 
   /**
-   * 問題ブロック。参考書・試験の見出しは問題文の側 (箱や段落) が描くので、自動の番号と
-   * 導入文の行は既定で畳む。指針・解答は問題の「コメント」「解答」に入れ、生徒用の出力で
-   * 隠せるようにする。
+   * 問題ブロック。問題文を囲うのは問題そのものの枠 (`frame`) で、囲み枠 (`box`) では包まない。番号を
+   * 出すときは `numbering` を渡す (続き番号はアプリが付ける)。指針・解答は問題の「コメント」「解答」に
+   * 入れ、生徒用の出力で隠せるようにする。
    */
   problem(parts: {
     lead?: ProblemAreaBlock[];
     prompt: ProblemAreaBlock[];
     hints?: ProblemAreaBlock[];
     solution?: ProblemAreaBlock[];
+    frame?: CustomFrame;
+    numbering?: ProblemNumbering;
     breakBefore?: boolean;
     tags?: string[];
   }): ProblemNode {
@@ -249,11 +254,32 @@ export class TemplateBuilder {
       prompt: parts.prompt,
       solution: parts.solution ?? [],
       hints: parts.hints ?? [],
-      numbering: { enabled: false },
-      ...(hasLead ? {} : { areaLayout: { lead: { hidden: true } } }),
+      numbering: parts.numbering ?? { enabled: false },
+      ...(parts.frame ? { frame: { enabled: true, styleId: CUSTOM_FRAME_STYLE_ID, custom: parts.frame } satisfies ProblemFrame } : {}),
+      ...(this.base.font ? { fontFamily: this.base.font } : {}),
+      ...(!hasLead || parts.frame ? {
+        areaLayout: {
+          ...(hasLead ? {} : { lead: { hidden: true } }),
+          // 枠のすぐ下に指針が付かないようにする。
+          ...(parts.frame ? { hints: { marginTopPx: 10 } } : {}),
+        },
+      } : {}),
       ...(parts.breakBefore ? { pagination: { break: true } } : {}),
     };
   }
+}
+
+/** 例題の番号。続き番号はアプリが付け、見出しと同じゴシックの小さな四角に入れる。 */
+export function exampleNumbering(): ProblemNumbering {
+  return { enabled: true, fontSize: 11, fontFamily: NUMERAL, fontWeight: 700, gapPx: 8 };
+}
+
+/** 色を決めた細い罫の枠。組み込みの枠は黒だけなので、色が要るときに使う。 */
+export function ruleFrame(color: string): CustomFrame {
+  return customFrame(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><rect x="1.5" y="1.5" width="157" height="97" fill="none" stroke="${color}" stroke-width="3"/></svg>`,
+    { slice: 24, borderPx: 8, paddingPx: 4 },
+  );
 }
 
 /** 自作枠 (9分割の SVG) を、設定画面と同じ正規化を通して箱・問題の枠にする。 */
@@ -301,7 +327,7 @@ export function templateDocument(input: TemplateDocumentInput): SigmaDocument {
 }
 
 /** 公式テンプレートの版。中身を変えたら進める (サムネイルのキャッシュのキーになる)。 */
-export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-12-15T00:00:00.000Z";
+export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-12-20T00:00:00.000Z";
 
 export function runningRegion(blocks: RichBlock[], options: { heightMm?: number; offsetMm?: number; showOnFirstPage?: boolean } = {}) {
   return {
