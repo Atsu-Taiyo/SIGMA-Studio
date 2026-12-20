@@ -1,5 +1,6 @@
 "use client";
 
+import { isApparatusMaterial } from "@/features/apparatus/catalog";
 import { Library, Loader2, MoreHorizontal, Plus, PlusCircle } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
@@ -22,7 +23,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
     setMaterialSearch,
     materialError,
     materials,
-    visibleMaterials,
+    visibleMaterials: matches,
     materialActionMenu,
     setMaterialActionMenu,
     openMaterialActionMenu,
@@ -50,6 +51,12 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
     setMaterialAddDraft,
     openMaterialAddDialog,
   } = controller;
+  const tShape = useT("shape");
+  const categories = (["title", "part", "preset", "particle"] as const).map(key => tShape(`apparatus.${key}`));
+  const { apparatusCategory: category, setApparatusCategory } = controller;
+  const visibleMaterials = category
+    ? matches.filter(item => isApparatusMaterial(item) && item.tags?.includes(category))
+    : matches;
   const searching = materialSearch.trim().length > 0;
 
   return (
@@ -85,6 +92,16 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
               {tE("material.saveSelection")}
             </Button>
           </div>
+          {category && (
+            <div className="material-library-toolbar" role="group" aria-label={categories[0]}>
+              {categories.map(name => (
+                <Button key={name} size="sm" tone={category === name ? "primary" : "secondary"}
+                  aria-pressed={category === name} onClick={() => setApparatusCategory(name)}>
+                  {name}
+                </Button>
+              ))}
+            </div>
+          )}
           {materialError && <p className="material-library-error" role="alert">{materialError}</p>}
           <div className="material-library-list">
             {materialsLoading && materials.length === 0 ? (

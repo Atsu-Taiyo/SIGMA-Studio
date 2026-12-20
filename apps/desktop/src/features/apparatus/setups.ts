@@ -1,3 +1,7 @@
+import { additional } from "./additional";
+import { analysis } from "./analysis";
+import { electric } from "./electric";
+import { organic } from "./reflux";
 import type { Drawing } from "./drawing";
 import { burette, flask, jar, round, tank } from "./glassware";
 import { bridge, electrode, meter, parts, source, stand, stopper, thermometer, type PartName } from "./parts";
@@ -47,6 +51,10 @@ export const setups = {
     receiver(d, place, 160);
   },
   ...experiments,
+  ...analysis,
+  ...additional,
+  ...electric,
+  ...organic,
   waterDisplacement(d: Drawing, place: Place) {
     place("roundFlask", 31, 98, p => round(p, false, 0));
     place("stopper", 72, 94, stopper);

@@ -61,18 +61,26 @@ export class Drawing {
   }
 
   formula(cx: number, cy: number, source: string, size = 14) {
-    this.label(cx, cy, source, size, true);
+    this.label(cx, cy, source, size, "\\ce{" + source + "}");
   }
 
-  label(cx: number, cy: number, text: string, size = 14, chemical = false) {
+  label(cx: number, cy: number, text: string, size = 14, tex?: string) {
     const w = Math.max(12, text.length * size * .8 + 4);
     const base = this.at(cx - w / 2, cy - size / 2);
     this.shapes.push({ ...base, type: "text", props: {
       w, h: size, fontSize: pxToPt(size), textWrap: "none", size: "s", color: pen.color,
-      blocks: [{ id: base.id + "_label", type: "paragraph", align: "center", children: chemical
-        ? [{ type: "mathInline", id: base.id + "_math", display: "inline", tex: "\\ce{" + text + "}" }]
+      blocks: [{ id: base.id + "_label", type: "paragraph", align: "center", children: tex
+        ? [{ type: "mathInline", id: base.id + "_math", display: "inline", tex }]
         : [{ type: "text", text }] }],
     } });
+  }
+
+  curve(points: Point[], options: Stroke = {}) {
+    this.line(points, { kind: "curve", ...options });
+  }
+
+  arrow(from: Point, to: Point) {
+    this.line([from, to], { arrowheadEnd: "openArrow" });
   }
 
   tube(points: Point[]) {

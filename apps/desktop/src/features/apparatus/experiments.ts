@@ -76,7 +76,8 @@ export const experiments = {
       for (let i = 1; i <= 30; i++) p.line([[50, i * 5], [i % 5 ? 44 : 38, i * 5]], { size: "xs" });
       p.formula(22, 65, "O2");
     });
-    d.formula(37, 123, "H2O");
+    d.formula(37, 118, "H2O");
+    d.line([[37, 130], [37, 169]]);
   },
   upward: (d: Drawing) => air(d, true),
   downward: (d: Drawing) => air(d, false),
@@ -89,11 +90,12 @@ export const experiments = {
     d.tube([[112, 139], [112, 181]]);
     d.rect(104, 180, 16, 29, "#ffffff", 7);
     for (const sign of [-1, 1]) {
-      d.line([[98, 99], [98 + sign * 6, 66], [98 + sign * 15, 57], [98 + sign * 24, 62]]);
+      d.curve(Array.from({ length: 25 }, (_, i) => [98 + sign * i, 57 + 42 * ((i - 17) / 17) ** 2]));
       d.circle(98 + sign * 29, 71, 2);
       d.circle(98 + sign * 32, 84, 2);
     }
     d.formula(103, 32, "NH3");
     d.formula(202, 269, "H2O");
+    d.line([[184,269],[146,269]]);
   },
 };

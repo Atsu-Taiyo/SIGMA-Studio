@@ -17,6 +17,12 @@ test("insert titration, resize the liquid with a group handle, save and reopen",
       (await window.desktopAPI!.storage.loadDocument(id))?.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [], fileId);
     await page.getByRole("button", { name: "挿入", exact: true }).click();
     await page.getByRole("menuitem", { name: "実験装置", exact: true }).click();
+    const category = (name: string) => page.getByRole("button", { name, exact: true });
+    await category("粒子と結晶").click();
+    await expect(page.getByRole("button", { name: "面心立方格子 を挿入", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "中和滴定 を挿入", exact: true })).toHaveCount(0);
+    await category("ひな形").click();
+    await page.locator(".material-library-toolbar input").fill("酸塩基滴定");
     const insert = page.getByRole("button", { name: "中和滴定 を挿入", exact: true }).first();
     await expect(insert).toBeVisible();
     await page.screenshot({ path: info.outputPath("apparatus-library.png") });

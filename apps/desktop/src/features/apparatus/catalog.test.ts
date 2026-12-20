@@ -8,9 +8,9 @@ import { apparatusMaterials, findApparatus } from "./catalog";
 
 const materials = apparatusMaterials("ja");
 
-it("finds all 30 parts, 14 setups and four particle diagrams in both languages", () => {
-  expect(new Set(materials.map(m => m.id)).size).toBe(48);
-  expect(materials.filter(m => m.tags?.includes("ひな形"))).toHaveLength(14);
+it("finds all 45 parts, 35 setups and twelve particle diagrams in both languages", () => {
+  expect(new Set(materials.map(m => m.id)).size).toBe(92);
+  expect(materials.filter(m => m.tags?.includes("ひな形"))).toHaveLength(35);
   for (const item of apparatusMaterials("en")) {
     expect(findApparatus(item.name)?.id).toBe(item.id);
     expect(materialMatchesQuery(item, "Experiment apparatus")).toBe(true);
@@ -65,3 +65,26 @@ it("resolves names before use cases and avoids ambiguous insertions", () => {
   expect(materialMatchesQuery(findApparatus("bcc")!, "粒子と結晶")).toBe(true);
   expect(materialMatchesQuery(findApparatus("daniell")!, "電極反応")).toBe(true);
 });
+
+it.each(["bcc", "fcc", "diamond", "zincBlende", "rockSalt", "cscl"])(
+  "separates projected sites and dashes the three rear edges in %s", name => {
+    const { shapes } = findApparatus(name)!.content.overlaySnapshot;
+    expect(shapes.filter(s => s.type === "line" && s.props.dash === "dashed")).toHaveLength(3);
+    const sites = shapes.flatMap(s => s.type === "geo" && s.props.geo === "ellipse"
+      ? [{ x: s.x + s.props.w / 2, y: s.y + s.props.h / 2, r: s.props.w / 2 }] : []);
+    for (const [i, a] of sites.entries()) for (const b of sites.slice(i + 1)) {
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r);
+    }
+  },
+);
+
+it.each(["reflux", "ester", "distillation", "fractionation"])(
+  "shows cooling water flowing uphill in %s", name => {
+    const { shapes } = findApparatus(name)!.content.overlaySnapshot;
+    const arrows = shapes.filter(s => s.type === "line" && s.props.arrowheadEnd);
+    expect(arrows).toHaveLength(1);
+    const [arrow] = arrows;
+    if (arrow.type !== "line") throw new Error("Missing flow arrow");
+    expect(arrow.props.points.at(-1)!.y).toBeLessThan(arrow.props.points[0].y);
+  },
+);
