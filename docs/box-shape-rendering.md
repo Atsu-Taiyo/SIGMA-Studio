@@ -84,6 +84,6 @@
 
 - **作る道具は問題と共通**: 箱の設定のスタイル一覧の後ろに、棚 (`lib/frame-library.ts`、問題と共通) の枠と「枠を追加」が並ぶ。選ぶと `CustomFrameEditor` (見本・SVG・TikZ・AIで描く・角の大きさ／太さ／内側の余白) が開く。AI のチャットは `frame-chat-store` が「教材 × 対象」ごとに持ち、閉じても続く。終わると `FrameChatNotices` が「この箱に使う」を出す。
 - **見た目**: 罫・余白・角は絵が決める (`resolveBoxFrame` が `decorations`・地色・罫の色を外し、`borderWidthPx = borderPx`、全辺 `paddingPx`)。タイトルは枠の内側の先頭行 (装飾なしのタイトルと同じ規則)。設定ダイアログはタイトル位置と文字の色・太さだけを出す。
-- **CSS**: `.box-frame--custom` (document-surface.css、編集と印刷で共通)。編集面は箱を丸ごと描いてページ境界で切り抜くので閉じた絵だけ、印刷は `print-box-fragment-first/middle/last` ごとに開いた辺を切り落とした絵 (`--custom-frame-image-open-*`) を使う。
+- **CSS**: `.box-frame--custom` (document-surface.css、編集と印刷で共通)。編集面も紙面も、箱を丸ごと描いてページ境界で切り抜くので、閉じた絵だけを使う (開いた辺を切り落とした絵 `--custom-frame-image-open-*` を使うのは問題の枠)。
 - **`/` コマンド**: 棚の枠が「自分の枠」として候補に出て、その枠の箱を挿せる (`createCustomFrameBoxBlock`。既定タイトルなし)。
 - **互換**: 自作の枠へ替えても元の `frame` の値は残す。自作の枠を知らない版では元の箱として描かれる。

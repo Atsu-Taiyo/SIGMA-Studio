@@ -449,103 +449,9 @@
   box-shadow: var(--sigma-doc-box-shadow, none);
 }
 
-.print-box-block.print-box-fragment {
-  margin-top: 0;
-  margin-bottom: 0;
-}
-
-/* A pixel-clipped slice of an over-tall block: the outer box has the slice height
-   (inline) and clips; the inner wrapper holds the full block, shifted up by a
-   negative margin (inline) to show the next vertical window of the content. */
-
-.print-block-slice {
-  position: relative;
-  display: flow-root;
-  box-sizing: border-box;
-  width: 100%;
-}
-
-.print-block-slice > .print-block-slice-inner > *,
-.print-block-slice > .print-block-slice-inner > .print-list > li:first-child > [data-sigma-doc-list-item-text] {
-  margin-top: 0;
-}
-
-.print-box-block.print-box-fragment-first,
-.print-box-block.print-box-fragment-middle {
-  /* eslint-disable-next-line design-system/spacing-token -- 切れた囲み枠の切れ目の余白を、要素ごとの教材の設定から max() で求める (教材の中身) */
-  padding-bottom: max(4px, calc(var(--sigma-doc-box-padding-bottom, 12px) * 0.35));
-  border-bottom-color: transparent;
-}
-
-.print-box-block.print-box-fragment-middle,
-.print-box-block.print-box-fragment-last {
-  /* eslint-disable-next-line design-system/spacing-token -- 切れた囲み枠の切れ目の余白を、要素ごとの教材の設定から max() で求める (教材の中身) */
-  padding-top: max(4px, calc(var(--sigma-doc-box-padding-top, 12px) * 0.35));
-  border-top-color: transparent;
-}
-
-.print-box-block.print-box-fragment:not(.print-box-fragment-single).box-frame--notebook-rules,
-.print-box-block.print-box-fragment:not(.print-box-fragment-single).box-frame--corner {
-  min-height: 0;
-}
-
-.print-box-block.print-box-fragment-first.box-frame--notebook-rules::after,
-.print-box-block.print-box-fragment-middle.box-frame--notebook-rules::after {
-  border-bottom-color: transparent;
-}
-
-.print-box-block.print-box-fragment-middle.box-frame--notebook-rules::after,
-.print-box-block.print-box-fragment-last.box-frame--notebook-rules::after {
-  border-top-color: transparent;
-}
-
-.print-box-block.print-box-fragment-first.box-frame--double-rule::after,
-.print-box-block.print-box-fragment-middle.box-frame--double-rule::after {
-  border-bottom-color: transparent;
-}
-
-.print-box-block.print-box-fragment-middle.box-frame--double-rule::after,
-.print-box-block.print-box-fragment-last.box-frame--double-rule::after {
-  border-top-color: transparent;
-}
-
-/*
- * Rounded boxes (shadebox / screenbox / ovalbox) keep only their outermost corners
- * rounded across a break — otherwise every fragment rounds all four corners and the
- * seam reads as separate rounded cards instead of one continuous box.
- */
-
-.print-box-block.print-box-fragment-first,
-.print-box-block.print-box-fragment-first.box-frame--double-rule::after {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.print-box-block.print-box-fragment-middle,
-.print-box-block.print-box-fragment-middle.box-frame--double-rule::after {
-  border-radius: 0;
-}
-
-.print-box-block.print-box-fragment-last,
-.print-box-block.print-box-fragment-last.box-frame--double-rule::after {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
-
-/*
- * A drop shadow on every fragment renders them as separate floating cards. Drop it
- * on split boxes so the continuation reads as a single box. (A box that fits on one
- * page — the "single" fragment role, or an unsplit box — keeps its shadow.)
- */
-
-.print-box-block.print-box-fragment:not(.print-box-fragment-single) {
-  box-shadow: none;
-}
-
 /*
  * 自作の枠の箱 (`frame.custom`)。問題の自作枠と同じ9分割で、値は `boxFrameStyleVars` が渡す (px)。
- * 余白は `--sigma-doc-box-padding-*` に入るので上の断片の規則が効く。編集面は箱を丸ごと描いて
- * 切り抜くので閉じた絵だけ、印刷は断片ごとに開いた辺を切り落とした絵 (`-open-*`) を使う。
+ * ページ・段をまたぐ箱は、どの面でも丸ごと描いて帯で切り抜くので、閉じた絵だけを使う。
  */
 .sigma-doc-box-block.box-frame--custom,
 .print-box-block.box-frame--custom {
@@ -569,22 +475,6 @@
     calc(var(--custom-frame-border) * var(--cf-bottom));
   background: transparent;
   box-shadow: none;
-}
-
-.print-box-block.box-frame--custom.print-box-fragment-first {
-  --cf-bottom: 0;
-  --cf-image: var(--custom-frame-image-open-bottom);
-}
-
-.print-box-block.box-frame--custom.print-box-fragment-middle {
-  --cf-top: 0;
-  --cf-bottom: 0;
-  --cf-image: var(--custom-frame-image-open-both);
-}
-
-.print-box-block.box-frame--custom.print-box-fragment-last {
-  --cf-top: 0;
-  --cf-image: var(--custom-frame-image-open-top);
 }
 
 .box-frame--left-bar {
@@ -1382,84 +1272,98 @@ u:has(.math-preview) * {
     sans-serif;
 }
 
+/* 本文の片 (`components/print/print-flow`) を置く層。片は、アプリと同じページ割りが返した位置に絶対配置で置く。 */
 .print-page-content-layer {
   position: absolute;
-  top: var(--print-margin-top);
-  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
-  bottom: var(--print-margin-bottom);
-  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
+  inset: 0;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  color: var(--text-primary);
-  font-size: var(--editor-font-size, var(--doc-font-size));
-  line-height: 1.78;
 }
 
-.print-page-columns {
-  display: grid;
-  grid-template-columns: repeat(var(--print-column-count, 1), var(--print-column-width));
-  column-gap: var(--print-column-gap, 0mm);
-  flex: 1;
-  min-height: 0;
-}
-
-.print-page-column {
-  min-width: 0;
-  min-height: 0;
-}
-
-/* 切るのは縦だけ。横は編集画面と同じくはみ出して見せる (Safari 15 までは横も切る)。 */
-.print-page-content-layer,
-.print-page-column,
-.print-block-slice {
-  overflow: hidden;
-  overflow: visible clip;
-}
-
-/* 長い数式は隣の段に重なるので、段の間の中ほどで切る (箱の右の影は残す)。最後の段は紙の端で切れる。 */
-.print-page-column:has(.inline-math-node):not(:last-child) {
-  clip-path: inset(-1px calc(var(--print-column-gap, 0mm) / -2) -1px -100vw);
-}
-
-/* 段に入りきらない語の折り返し。測る層と描く層で同じにする。 */
-.print-page-content-layer,
-.print-measure-layer {
-  overflow-wrap: anywhere;
-}
-
-/* ページと同じ幅の箱。中はページの本文の層と同じ位置で、段も同じ幅の式で組む。 */
+/* 見えない計測の層。中の `.print-flow` は、編集画面の `.page-flow` と同じ幅・余白の 1 本の流れ。 */
 .print-measure-layer {
   position: absolute;
   top: 0;
   left: -100000px;
-  width: var(--print-page-width);
   z-index: -1;
   visibility: hidden;
-  color: var(--text-primary);
   font-family:
     "Yu Gothic",
     "Hiragino Sans",
     "Meiryo",
     system-ui,
     sans-serif;
-  font-size: var(--editor-font-size, var(--doc-font-size));
-  line-height: 1.78;
   pointer-events: none;
 }
 
-.print-measure-content {
+.print-flow {
+  box-sizing: border-box;
+}
+
+.print-flow,
+.print-page-content-layer {
+  color: var(--text-primary);
+  font-size: var(--editor-font-size, var(--doc-font-size));
+  line-height: 1.78;
+}
+
+/* 本文の組版の土台。編集画面の `.text-flow-editor` と同じ値。箱の中の問題の枠は、どの面でも mm の値で描く
+   (最上位の問題の `--unit-frame-*` を継がせない)。 */
+.print-flow-body {
+  --unit-frame-border: initial;
+  --unit-frame-radius: initial;
+  --unit-frame-padding: initial;
+  --unit-frame-double-border: initial;
+  --unit-frame-double-padding: initial;
+  --unit-frame-bracket-padding: initial;
+  --unit-frame-bracket-arm: initial;
+  --unit-frame-bracket-weight: initial;
+  --unit-frame-bracket-guide: initial;
+  position: relative;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  /* ProseMirror の規則。空白を詰めたり合字にしたりすると、行の幅が編集画面・PDF と変わる。 */
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+}
+
+.print-flow-body .inline-math-node {
+  white-space: normal;
+}
+
+.print-flow-piece,
+.print-flow-decoration {
   position: absolute;
-  right: calc(var(--print-margin-right) + var(--print-content-side-inset, 1px));
-  left: calc(var(--print-margin-left) + var(--print-content-side-inset, 1px));
 }
 
-.print-measure-unit {
-  width: var(--print-column-width);
+.print-flow-decoration {
+  pointer-events: none;
 }
 
-.print-measure-unit.is-full-span {
-  width: 100%;
+/* 片は、ブロックの枠の外側の端から始まる。外の余白は置く位置に入っている。 */
+.print-flow-piece > .print-flow-body > *,
+.print-flow-piece > .print-flow-body > .print-list > li:first-child > [data-sigma-doc-list-item-text] {
+  margin-block: 0;
+}
+
+/* 分かれたブロックは、見せる帯の上下だけを切る。最初の帯の上は切らない (枠の上の縁より上に出る見出しの札)。 */
+.print-flow-piece.is-split {
+  clip-path: inset(var(--piece-clip-top, -100vh) -100vw 0 -100vw);
+}
+
+/* 長い数式は隣の段に重なるので、段の間の中ほどで切る (箱の右の影は残る)。最後の段は紙の端で切れる。 */
+.print-flow-piece.before-column:has(.inline-math-node) {
+  clip-path: inset(-100vh var(--piece-clip-right) -100vh -100vw);
+}
+
+.print-flow-piece.is-split.before-column:has(.inline-math-node) {
+  clip-path: inset(var(--piece-clip-top, -100vh) var(--piece-clip-right) 0 -100vw);
+}
+
+/* 分かれた箱は影を描かない。帯の上下で切れた影は、別々の箱に見える。 */
+.print-flow-piece.is-split > .print-flow-body > .print-box-block {
+  box-shadow: none;
 }
 
 .print-page-overlay-layer {
@@ -1672,19 +1576,9 @@ li[data-list-marker-typography]::marker {
   padding: 0;
 }
 
-.print-problem-area-fragment-middle,
-.print-problem-area-fragment-last {
-  margin-top: 0;
-}
-
 .print-problem-area[data-problem-area="prompt"],
 .print-problem-area[data-problem-area="hints"] {
   margin-bottom: var(--doc-problem-area-gap);
-}
-
-.print-problem-area.print-problem-area-fragment-first,
-.print-problem-area.print-problem-area-fragment-middle {
-  margin-bottom: 0;
 }
 
 .print-problem-area.print-problem-area-reservation-only {
@@ -1716,21 +1610,21 @@ li[data-list-marker-typography]::marker {
 .print-problem-area.with-frame {
   position: relative;
   box-sizing: border-box;
-  padding: var(--doc-problem-frame-padding);
-  border-right: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
-  border-left: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
+  padding: var(--unit-frame-padding, var(--doc-problem-frame-padding));
+  border-right: var(--problem-frame-border-width, var(--unit-frame-border, 0.3mm)) solid var(--doc-ink);
+  border-left: var(--problem-frame-border-width, var(--unit-frame-border, 0.3mm)) solid var(--doc-ink);
 }
 
 .print-problem-area.with-frame.first-frame-area {
-  border-top: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
-  border-top-left-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
-  border-top-right-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
+  border-top: var(--problem-frame-border-width, var(--unit-frame-border, 0.3mm)) solid var(--doc-ink);
+  border-top-left-radius: var(--problem-frame-border-radius, var(--unit-frame-radius, var(--doc-problem-frame-radius)));
+  border-top-right-radius: var(--problem-frame-border-radius, var(--unit-frame-radius, var(--doc-problem-frame-radius)));
 }
 
 .print-problem-area.with-frame.last-frame-area {
-  border-bottom: var(--problem-frame-border-width, 0.3mm) solid var(--doc-ink);
-  border-bottom-right-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
-  border-bottom-left-radius: var(--problem-frame-border-radius, var(--doc-problem-frame-radius));
+  border-bottom: var(--problem-frame-border-width, var(--unit-frame-border, 0.3mm)) solid var(--doc-ink);
+  border-bottom-right-radius: var(--problem-frame-border-radius, var(--unit-frame-radius, var(--doc-problem-frame-radius)));
+  border-bottom-left-radius: var(--problem-frame-border-radius, var(--unit-frame-radius, var(--doc-problem-frame-radius)));
 }
 
 .print-problem-area.with-frame:not(.first-frame-area) {
@@ -1738,20 +1632,20 @@ li[data-list-marker-typography]::marker {
 }
 
 .print-problem-area.with-frame.box-frame--double-rule {
-  padding: var(--doc-problem-frame-double-padding);
-  border-right-width: var(--problem-frame-border-width, 0.8mm);
+  padding: var(--unit-frame-double-padding, var(--doc-problem-frame-double-padding));
+  border-right-width: var(--problem-frame-border-width, var(--unit-frame-double-border, 0.8mm));
   border-right-style: double;
-  border-left-width: var(--problem-frame-border-width, 0.8mm);
+  border-left-width: var(--problem-frame-border-width, var(--unit-frame-double-border, 0.8mm));
   border-left-style: double;
 }
 
 .print-problem-area.with-frame.box-frame--double-rule.first-frame-area {
-  border-top-width: var(--problem-frame-border-width, 0.8mm);
+  border-top-width: var(--problem-frame-border-width, var(--unit-frame-double-border, 0.8mm));
   border-top-style: double;
 }
 
 .print-problem-area.with-frame.box-frame--double-rule.last-frame-area {
-  border-bottom-width: var(--problem-frame-border-width, 0.8mm);
+  border-bottom-width: var(--problem-frame-border-width, var(--unit-frame-double-border, 0.8mm));
   border-bottom-style: double;
 }
 
@@ -1759,10 +1653,10 @@ li[data-list-marker-typography]::marker {
 .print-problem-area.with-frame.problem-frame--bracket {
   background: transparent;
   --problem-bracket-color: var(--doc-ink);
-  --problem-bracket-arm: 5mm;
-  --problem-bracket-weight: 0.5mm;
-  padding: var(--doc-problem-frame-bracket-padding);
-  border-color: var(--doc-problem-frame-bracket-guide);
+  --problem-bracket-arm: var(--unit-frame-bracket-arm, 5mm);
+  --problem-bracket-weight: var(--unit-frame-bracket-weight, 0.5mm);
+  padding: var(--unit-frame-bracket-padding, var(--doc-problem-frame-bracket-padding));
+  border-color: var(--unit-frame-bracket-guide, var(--doc-problem-frame-bracket-guide));
 }
 
 .print-problem-area.with-frame.problem-frame--bracket:is(.first-frame-area, .last-frame-area) {
@@ -1772,8 +1666,8 @@ li[data-list-marker-typography]::marker {
 .print-problem-area.with-frame.problem-frame--bracket.first-frame-area::before,
 .print-problem-area.with-frame.problem-frame--bracket.last-frame-area::after {
   position: absolute;
-  right: -0.3mm;
-  left: -0.3mm;
+  right: calc(var(--unit-frame-border, 0.3mm) * -1);
+  left: calc(var(--unit-frame-border, 0.3mm) * -1);
   height: var(--problem-bracket-arm);
   pointer-events: none;
   content: "";
@@ -1786,12 +1680,12 @@ li[data-list-marker-typography]::marker {
 
 .print-problem-area.with-frame.problem-frame--bracket.first-frame-area::before {
   --v: top;
-  top: -0.3mm;
+  top: calc(var(--unit-frame-border, 0.3mm) * -1);
 }
 
 .print-problem-area.with-frame.problem-frame--bracket.last-frame-area::after {
   --v: bottom;
-  bottom: -0.3mm;
+  bottom: calc(var(--unit-frame-border, 0.3mm) * -1);
 }
 
 /*
@@ -1847,6 +1741,99 @@ li[data-list-marker-typography]::marker {
   --pf-image: var(--custom-frame-image-closed);
 }
 
+/*
+ * 紙面の最上位の問題と段組み。編集画面・PDF の `.problem-area-flow-unit` / `.layout-section-flow-unit`
+ * (graph-and-text-editing.css) と同じ箱にして、行の幅と位置を PDF にそろえる。値は px。流す形と箱の中の問題は、
+ * 上の `.print-problem-area` だけを使う。
+ */
+.print-flow-unit.print-flow-unit {
+  --unit-frame-border: 1px;
+  --unit-frame-radius: 2px;
+  --unit-frame-padding: 8px 10px;
+  --unit-frame-double-border: 3px;
+  --unit-frame-double-padding: 10px 12px;
+  --unit-frame-bracket-padding: 12px 16px;
+  --unit-frame-bracket-arm: 18px;
+  --unit-frame-bracket-weight: 2px;
+  --unit-frame-bracket-guide: color-mix(in srgb, var(--text-primary) 34%, transparent);
+  position: relative;
+  min-width: 0;
+  margin: 2px 0;
+}
+
+.print-flow-unit.with-frame {
+  margin: 0;
+}
+
+.print-flow-unit.with-frame.first-frame-area {
+  margin-top: 2px;
+}
+
+.print-flow-unit.with-frame.last-frame-area {
+  margin-bottom: 2px;
+}
+
+.print-flow-decoration.print-flow-unit {
+  position: absolute;
+}
+
+/* ページをまたぐ枠の元の箱。線は片 (`PrintFramePiece`) が描くので、番号の位置を決める余白だけを残す。 */
+.print-flow-unit.with-frame.frame-split {
+  border-color: transparent;
+}
+
+.print-flow-unit.with-frame.frame-split::before,
+.print-flow-unit.with-frame.frame-split::after {
+  opacity: 0;
+}
+
+/* 枠の中では、本文の入れ物が下にだけ残す余白を打ち消す。続きのある本文のつなぎ目には元々無い。 */
+.print-flow-unit.with-frame .text-flow-shell {
+  /* eslint-disable-next-line design-system/spacing-token -- 編集画面の本文の入れ物の余白を打ち消す (教材の紙面) */
+  margin-bottom: -6px;
+}
+
+.print-flow-unit[data-problem-padding="explicit"] .text-flow-shell {
+  /* eslint-disable-next-line design-system/spacing-token -- 編集画面の本文の入れ物の余白を打ち消す (教材の紙面) */
+  margin: -6px -12px;
+}
+
+.print-flow-unit[data-problem-padding="explicit"] .print-flow-body > :first-child {
+  margin-top: 0;
+}
+
+.print-flow-unit[data-problem-padding="explicit"] .print-flow-body > :last-child {
+  margin-bottom: 0;
+}
+
+.print-flow-unit-content {
+  position: relative;
+  min-width: 0;
+}
+
+.print-flow-unit-content.with-number {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--problem-number-gap, var(--doc-problem-number-gap));
+}
+
+.print-flow-unit-body,
+.print-flow-column {
+  min-width: 0;
+}
+
+.print-flow-columns {
+  position: relative;
+  display: grid;
+  align-items: start;
+  min-width: 0;
+}
+
+.print-flow-column {
+  align-self: stretch;
+}
+
 .print-problem-area-content {
   position: relative;
   z-index: 1;
@@ -1896,12 +1883,6 @@ li[data-list-marker-typography]::marker {
   padding-top: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * 2)));
   /* eslint-disable-next-line design-system/spacing-token -- 問題番号の文字の位置 (要素ごとの教材の設定) から余白を max() で求める (教材の中身) */
   padding-bottom: calc(max(0px, calc(var(--problem-number-text-offset-y, 0px) * -2)));
-}
-
-/* 続きの断片。番号は見せず、列の幅だけを残す。 */
-.print-problem-number.is-continued {
-  height: 0;
-  visibility: hidden;
 }
 
 .print-problem-area-body {
@@ -2233,7 +2214,7 @@ li[data-list-marker-typography]::marker {
   padding-bottom: 0;
 }
 
-[data-text-run-group] + [data-text-run-group] .text-flow-editor > :first-child {
+[data-text-run-group] + [data-text-run-group] :is(.text-flow-editor, .print-flow-body) > :first-child {
   margin-top: 0;
 }
 

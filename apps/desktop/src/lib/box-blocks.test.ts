@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   applyBoxFrameDrawing,
   BUILTIN_BOX_STYLES,
-  boxFrameChromeInsetPx,
   boxBlockSubtitleText,
   boxBlockTitleText,
   boxFrameHasSubtitle,
@@ -490,11 +489,5 @@ describe("custom box frame", () => {
     expect(box).toMatchObject({ id: "box_shelf", styleId: "custom", frame: { borderWidthPx: 1.4, custom: CUSTOM } });
     expect(box.title).toBeUndefined();
     expect(box.blocks).toHaveLength(1);
-  });
-
-  it("counts a custom frame's border in the layout estimates, but not a built-in box's thin rule", () => {
-    const custom = resolveBoxFrame(setBoxCustomFrame(createBoxBlock("fancybox"), CUSTOM));
-    expect(boxFrameChromeInsetPx(custom)).toEqual({ top: 30, right: 30, bottom: 30, left: 30 });
-    expect(boxFrameChromeInsetPx(resolveBoxFrame(createBoxBlock("fancybox")))).toEqual({ top: 12, right: 14, bottom: 12, left: 14 });
   });
 });
