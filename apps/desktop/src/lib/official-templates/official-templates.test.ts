@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { BoxBlockNode, ListNode, ProblemNode } from "@/features/document";
+import type { BoxBlockNode, LayoutSectionNode, ProblemNode } from "@/features/document";
 import { BUILTIN_BOX_STYLES } from "@/lib/box-blocks";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { ja } from "@/lib/i18n/dictionaries/ja";
@@ -108,19 +108,21 @@ describe("official templates", () => {
     expect(words).toBeLessThanOrEqual(80);
   });
 
-  it("keeps the choices of a grammar question inside its own item, with the wide gap after them", () => {
+  it("sets the choices of a grammar question in columns, close to their question and apart from the next one", () => {
     const grammar = templates.find(({ id }) => id.endsWith("english_grammar"))!.document.content;
     const part = listOfficialTemplateMaterials().find(({ name }) => name === "英文法 4択の問題")!;
     const inTemplate = grammar.find((block): block is ProblemNode => block.type === "problem")!;
     const inPart = parseMaterialContent(part.content)!.blocks[0] as ProblemNode;
-    for (const { prompt } of [inTemplate, inPart]) {
-      expect(prompt.map(({ type }) => type)).toEqual(["list"]);
-      const { items } = prompt[0] as ListNode;
-      expect(items).toHaveLength(3);
-      for (const item of items) {
-        expect(item.continuations).toHaveLength(1);
-        expect(JSON.stringify(item.continuations)).toMatch(/①.+②.+③.+④/u);
-        expect(item.spaceAfterPx).toBeGreaterThanOrEqual(16);
+    for (const { prompt, areaLayout } of [inTemplate, inPart]) {
+      expect(prompt.map(({ type }) => type)).toEqual(["list", "layoutSection", "list", "layoutSection", "list", "layoutSection"]);
+      // この間隔は段組みの手前にも入る。
+      expect(areaLayout?.prompt?.marginBottomPx).toBe(0);
+      for (const choices of prompt.filter((block): block is LayoutSectionNode => block.type === "layoutSection")) {
+        expect(choices.layout.columnCount).toBe(4);
+        expect(choices.children).toHaveLength(4);
+        expect(choices.children.every(({ spaceAfterPx }) => (spaceAfterPx ?? 0) >= 12)).toBe(true);
+        // 列の位置を空白の文字で作らない。
+        expect(JSON.stringify(choices.children)).not.toMatch(/\u3000| {2}/u);
       }
     }
   });
