@@ -13,7 +13,7 @@ declare const __SIGMA_CLI_PLAYWRIGHT_VERSION__: string | undefined;
  * The Playwright release whose browser build the CLI is tested with (the version in the lockfile).
  * Its installer is the official way to get Chromium for Testing's headless shell onto a VM.
  */
-export const PLAYWRIGHT_VERSION = typeof __SIGMA_CLI_PLAYWRIGHT_VERSION__ === "string" ? __SIGMA_CLI_PLAYWRIGHT_VERSION__ : "1.65.2";
+export const PLAYWRIGHT_VERSION = typeof __SIGMA_CLI_PLAYWRIGHT_VERSION__ === "string" ? __SIGMA_CLI_PLAYWRIGHT_VERSION__ : "1.66.0";
 export const CHROMIUM_INSTALL_COMMAND = `npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps --only-shell chromium`;
 export const CHROMIUM_INSTALL_SHELL_COMMAND = `npx -y playwright@${PLAYWRIGHT_VERSION} install --only-shell chromium`;
 export const CHROMIUM_INSTALL_DEPS_COMMAND = `npx -y playwright@${PLAYWRIGHT_VERSION} install-deps chromium`;
