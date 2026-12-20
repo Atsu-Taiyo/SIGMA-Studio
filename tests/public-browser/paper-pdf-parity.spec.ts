@@ -65,10 +65,10 @@ for (const [index, name] of SCENARIO_NAMES.entries()) {
   }
 }
 
-// 問題の書体を付けた教材は、ページをまたぐ続きの書体がずれやすいので CI でも 1 つ流す。
-const IN_CI = "a problem with its own font";
+// PDF の写し方だけで行がずれたことのある教材は、CI でも 1 つずつ流す。
+const IN_CI = ["a problem with its own font", "a list whose items mix text sizes"];
 for (const [name, blocks] of Object.entries(MATERIALS)) {
-  if (FULL || name === IN_CI) {
+  if (FULL || IN_CI.includes(name)) {
     for (const columnCount of FULL ? [1, 2] : [2]) {
       test(`the paper breaks pages like the exported PDF: ${name}, ${columnCount} column(s)`, async ({ page }) => {
         test.setTimeout(120_000);

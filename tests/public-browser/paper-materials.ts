@@ -86,6 +86,23 @@ export const MATERIALS: Record<string, Block[]> = {
       solution: [...solution, { type: "quote", id: "serif_quote", blocks: mixedLines("引用", 9) }],
     }),
   ],
+  // PDF は、そのページに出ない項目の中身を省いて写す。番号より小さい字が混ざる項目で、行の位置が変わらないことを見る。
+  "a list whose items mix text sizes": [
+    {
+      type: "list",
+      id: "sizes",
+      listType: "ordered",
+      items: Array.from({ length: 16 }, (_, index) => ({
+        type: "listItem",
+        id: `sizes_${index}`,
+        children: [
+          ...(index % 2 === 0 ? [{ type: "text", text: `見出し${index}`, fontSize: 18 }] : []),
+          { type: "text", text: `折り返すほど長い項目の文 ${index}`.repeat(4) },
+          { type: "text", text: "小さい注", fontSize: 8 },
+        ],
+      })),
+    } as Block,
+  ],
   "a box and a list in a section with columns": [
     section([
       [paragraph("left", "左の列"), box("box", "折り返す囲み枠の見出し", mixedLines("囲みの中", 5))],
