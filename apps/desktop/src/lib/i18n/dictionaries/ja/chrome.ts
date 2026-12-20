@@ -376,7 +376,7 @@ export const chrome = {
     sharedRenameFailed: "教材名の共有に失敗",
     sharedRenameRetry: "もう一度共有",
     sharedRenameFailedDetail: "「{{title}}」への変更が共有の一覧に届いていません。接続を確認して、もう一度お試しください。",
-    sharedRenameDenied: "権限がなく共有できません",
+    sharedRenameDenied: "共有の権限がありません",
     sharedRenameDeniedDetail: "この教材の名前を変える権限がないため、「{{title}}」への変更は共有の一覧に届いていません。",
   },
   tabs: {

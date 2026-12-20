@@ -148,9 +148,9 @@ test("the AI frame chat draws a box's frame, keeps going after the dialog is clo
 
     const notice = page.getByRole("dialog", { name: "枠を描き終えました" });
     await expect(notice).toBeVisible({ timeout: 15_000 });
-    await expect(notice).toContainText("この箱に使いますか？");
+    await expect(notice).toContainText("この囲み枠に使いますか？");
     await expect(box).not.toHaveClass(/box-frame--custom/);
-    await notice.getByRole("button", { name: "この箱に使う" }).click();
+    await notice.getByRole("button", { name: "この囲み枠に使う" }).click();
     await expect(notice).toBeHidden();
     await expect(box).toHaveClass(/box-frame--custom/);
     await expect.poll(async () => {

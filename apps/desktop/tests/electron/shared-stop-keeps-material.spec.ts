@@ -265,7 +265,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
       // Not allowed to rename the material, the retry sends nothing, and the window says so.
       changeNode(material.id, { capabilities: { ...capabilities, rename: false } });
       await renameFailure.getByRole("button", { name: "もう一度共有" }).click();
-      const denied = page.getByRole("status").filter({ hasText: "権限がなく共有できません" });
+      const denied = page.getByRole("status").filter({ hasText: "共有の権限がありません" });
       await expect(denied).toHaveAttribute("title", new RegExp(`「${name}」`));
       await expectReadable(denied);
       await page.screenshot({ path: testInfo.outputPath("00-rename-denied.png") });
