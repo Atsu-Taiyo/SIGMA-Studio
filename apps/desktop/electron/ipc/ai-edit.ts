@@ -74,7 +74,7 @@ function getRoomIdForProposalLifecycle(payload: unknown): string {
 
 function warnPdfRemovalFailed(error: unknown): void {
   // 残っても次の起動時に消える (main.ts の sweep)。
-  console.warn("会話に添付されたPDFを削除できませんでした。", error);
+  console.warn("[ai-edit] failed to remove the PDFs of a deleted chat", error);
 }
 
 /** 添付の PDF を変換している間に中断されたときの結果。AI にはまだ何も送っていない。 */

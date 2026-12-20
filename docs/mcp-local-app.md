@@ -346,7 +346,7 @@ SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごと
 | Claude | PDFそのもの (document content)。先に開けるかだけ確かめる | 付いている文書を読む |
 | Codex | 最初の4ページの文字 (プロンプト) と画像 (`localImage`) | `get_attached_media` |
 | SIGMA AI | 最初の4ページの文字と画像 (image content) | `get_attached_media` |
-| Antigravity | 最初の4ページの文字と、作業フォルダのページ画像への`@`参照 | `get_attached_media` |
+| Antigravity | 最初の4ページの文字と、作業フォルダのページ画像の場所（`@`参照だけでは画像が見えないので、`read_file`で開くよう伝える。agy で2026-12-20に確認） | `get_attached_media` |
 
 - 変換は`pdf-reader-process.ts`を別プロセスで動かします。1つのPDFにつき60秒で止め、落ちてもアプリは残ります。パスワード付き・壊れている・大きすぎる (90MB超)・時間切れは、AIへ送る前に直し方の分かる文で止めます。変換中はチャットの進行に出て、停止で取り消せます。
 - PDFは`data/ai-chat-attachments/<会話>/`に保存し、実行コンテキストのJSONには`filePath`と渡し方 (`pdf.delivery`) だけを書きます。大きなPDFのbase64を、メインプロセスが実行の間ずっと持たないためです。会話を消すと一緒に消え、もう無い会話の分は次の起動時に消えます。

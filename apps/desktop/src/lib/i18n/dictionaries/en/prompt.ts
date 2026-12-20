@@ -263,7 +263,7 @@ export const prompt = {
       attachmentReferences: "Supporting attachment references:",
       operationsBlocked: "Some operations were not permitted and were not carried out ({{p0}}).",
       antigravityAttachedImages: "This turn has image attachments. First call get_attached_media with runId “{{p0}}”, then read the returned image content. Do not rely on the @file references below alone.",
-      antigravityPdfPages: "Page images of the attached PDFs (in page order). If you cannot see them, fetch them with get_attached_media using runId “{{p0}}”, the attachmentId, and pageStart=1:",
+      antigravityPdfPages: "These files are the page images of the attached PDFs (in page order); they are what this request calls its attached page images. If you cannot already see their contents, open them all together with read_file before you start. If they cannot be opened, fetch them with get_attached_media using runId “{{p0}}”, the attachmentId, and pageStart=1:",
       preparing: "Preparing...",
       codexNotSignedIn: "You are not signed in to Codex Agent. Sign in from Settings.",
       receiving: "Receiving...",

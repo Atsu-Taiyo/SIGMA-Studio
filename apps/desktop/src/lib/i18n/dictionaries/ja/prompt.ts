@@ -289,7 +289,7 @@ export const prompt = {
       attachmentReferences: "補助用の添付ファイル参照:",
       operationsBlocked: "一部の操作が許可されず実行されませんでした ({{p0}}件)。",
       antigravityAttachedImages: "このturnには画像の添付があります。まず get_attached_media の runId に「{{p0}}」を渡し、返されたimage contentを読んでください。Antigravityでは下の @ファイル参照だけに依存しないでください。",
-      antigravityPdfPages: "添付PDFのページ画像です（ページ順）。見えないときは get_attached_media に runId「{{p0}}」・attachmentId・pageStart=1 を渡して取得してください:",
+      antigravityPdfPages: "添付PDFのページ画像のファイルです（ページ順）。依頼に付いた画像と書いたものは、これを指します。中身がまだ見えていなければ、作業の前に read_file でまとめて開いて見てください。開けないときは get_attached_media に runId「{{p0}}」・attachmentId・pageStart=1 を渡して取得してください:",
       preparing: "準備中...",
       codexNotSignedIn: "Codex Agentにログインしていません。設定からCodex Agentへログインしてください。",
       receiving: "受信中...",

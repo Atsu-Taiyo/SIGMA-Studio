@@ -466,7 +466,7 @@ void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "sigma");
 // もう無い会話に添付された PDF を消す。会話の一覧が読めないときは何も消さない。
 void localAiEditChatRoomStore.listRooms()
   .then((rooms) => aiEditPdfStore.sweep(rooms.map((room) => room.id)))
-  .catch((error) => console.warn("会話に添付されたPDFの掃除に失敗しました。", error));
+  .catch((error) => console.warn("[ai-edit] failed to sweep the PDFs of deleted chats", error));
 // 教材一覧のサムネイル画像は廃止した。以前の版が端末に残した画像を消す。
 void removeRetiredWorkspacePreviewCaches(USER_DATA_PATH);
 void localAiRenderBridgeStore.clear();
