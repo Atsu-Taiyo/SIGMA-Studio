@@ -202,3 +202,16 @@ test("a proposal card inside a problem continues in the problem's font", async (
   expect(drifts.filter((item) => item.drift > 0.5)).toEqual([]);
 });
 
+
+test("an item split with Enter keeps its continuation in line with the source", async ({ page }) => {
+  const list = listBlock("list", "ordered", 8, {}) as { items: { spaceAfterPx?: number }[] };
+  for (const item of list.items) item.spaceAfterPx = 4;
+  await openDoc(page, doc([list as unknown as SigmaBlock], 80, 1));
+  const first = page.locator('.page-flow [data-sigma-doc-id="list"] li > p').first();
+  await first.click({ position: { x: 80, y: 8 } });
+  await page.keyboard.press("Enter");
+  await expect(page.locator('.page-flow [data-sigma-doc-id="list"] > li')).toHaveCount(9);
+  await expect(page.locator('.editor-box-fragment-viewport [data-sigma-doc-id="list"] > li').first()).toBeAttached();
+  await expect.poll(async () => (await replicaLineDrift(page)).filter((item) => item.drift > 0.5)).toEqual([]);
+  expect((await replicaLineDrift(page)).length).toBeGreaterThan(0);
+});
