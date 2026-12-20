@@ -1,12 +1,20 @@
 "use client";
 
-import { Check, ChevronDown, type LucideIcon } from "lucide-react";
-import type { CSSProperties, RefObject } from "react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
+import type { RefObject } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
-import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import { useT } from "@/lib/i18n/react";
 import type { OverlayDash, OverlayTextSize } from "@/components/editor/overlay-canvas/types";
+
+/** 選んだ後に閉じるかは `onSelect` を渡した側が決める。`onToggle` は開閉を反転するだけなので、両方で閉じると開き直す。 */
+export function keepOpen(select: () => void): (event: Event) => void {
+  return (event) => {
+    event.preventDefault();
+    select();
+  };
+}
 
 export type OverlayLineDashOption<T extends string> = {
   value: T;
@@ -150,7 +158,6 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
   disabled = false,
   onToggle,
   onSelect,
-  popoverZIndex,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   options?: OverlayLineDashOption<T>[];
@@ -159,8 +166,6 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
   disabled?: boolean;
   onToggle: () => void;
   onSelect: (value: T) => void;
-  /** body へ portal されたときに手前へ出すための重なり順。既定はツールバー用。 */
-  popoverZIndex?: CSSProperties["zIndex"];
 }) {
   const t = useT("chrome");
   // 呼び出し側が選択肢を渡さないときは既定の3種。ラベルは chrome namespace から引くので、
@@ -188,34 +193,17 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
       >
         <LineDashButtonPreview options={resolvedOptions} value={currentValue} mixed={!currentValue} />
       </EditorToolbarMenuButton>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={onToggle}
-        className="shape-menu line-dash-menu"
-        role="menu"
-        ariaLabel={t("format.lineDash.label")}
-        zIndex={popoverZIndex}
-      >
-        {resolvedOptions.map((option) => {
-          const selected = currentValue === option.value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              role="menuitemradio"
-              aria-label={option.label}
-              aria-checked={selected}
-              className={selected ? "selected" : ""}
-              onClick={() => onSelect(option.value)}
-            >
-              <span className="line-dash-menu-check" aria-hidden="true">{selected ? <Check size={14} /> : null}</span>
-              <LineDashMenuPreview option={option} />
-              <span>{option.label}</span>
-            </button>
-          );
-        })}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={onToggle}>
+        <MenuContent aria-label={t("format.lineDash.label")}>
+          <MenuRadioGroup value={currentValue ?? ""}>
+            {resolvedOptions.map((option) => (
+              <MenuRadioItem key={option.value} value={option.value} aria-label={option.label} icon={<LineDashMenuPreview option={option} />} onSelect={keepOpen(() => onSelect(option.value))}>
+                {option.label}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -228,7 +216,6 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
   disabled = false,
   onToggle,
   onSelect,
-  popoverZIndex,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   options?: OverlayLineWidthOption<T>[];
@@ -237,8 +224,6 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
   disabled?: boolean;
   onToggle: () => void;
   onSelect: (value: T) => void;
-  /** body へ portal されたときに手前へ出すための重なり順。既定はツールバー用。 */
-  popoverZIndex?: CSSProperties["zIndex"];
 }) {
   const t = useT("chrome");
   const resolvedOptions = options ?? (OVERLAY_LINE_WIDTH_VALUES.map((option) => ({
@@ -267,34 +252,17 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
       >
         <LineWidthPreview size={previewValue} mixed={!currentValue} variant="button" options={options} />
       </EditorToolbarMenuButton>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={onToggle}
-        className="shape-menu line-width-menu"
-        role="menu"
-        ariaLabel={t("format.lineWidth.label")}
-        zIndex={popoverZIndex}
-      >
-        {resolvedOptions.map((option) => {
-          const selected = currentValue === option.value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              role="menuitemradio"
-              aria-label={option.label}
-              aria-checked={selected}
-              className={selected ? "selected" : ""}
-              onClick={() => onSelect(option.value)}
-            >
-              <span className="line-width-menu-check" aria-hidden="true">{selected ? <Check size={14} /> : null}</span>
-              <LineWidthPreview size={option.value} options={options} />
-              <span>{option.label}</span>
-            </button>
-          );
-        })}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={onToggle}>
+        <MenuContent aria-label={t("format.lineWidth.label")}>
+          <MenuRadioGroup value={currentValue ?? ""}>
+            {resolvedOptions.map((option) => (
+              <MenuRadioItem key={option.value} value={option.value} aria-label={option.label} icon={<LineWidthPreview size={option.value} options={options} />} onSelect={keepOpen(() => onSelect(option.value))}>
+                {option.label}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -345,29 +313,17 @@ export function OverlayTextAlignMenuButton<T extends string>({
         <ActiveIcon size={16} />
         <ChevronDown size={14} />
       </EditorToolbarMenuButton>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={onToggle}
-        className="shape-menu text-align-menu"
-        role="menu"
-        ariaLabel={tShape("textAlign.menuAria")}
-      >
-        {options.map(({ value, label, icon: Icon }) => (
-          <button
-            key={value}
-            type="button"
-            role="menuitemradio"
-            aria-checked={currentValue === value}
-            aria-label={label}
-            title={label}
-            className={currentValue === value ? "selected" : ""}
-            onClick={() => onSelect(value)}
-          >
-            <Icon size={18} />
-          </button>
-        ))}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={onToggle}>
+        <MenuContent aria-label={tShape("textAlign.menuAria")}>
+          <MenuRadioGroup value={currentValue ?? ""}>
+            {options.map(({ value, label, icon: Icon }) => (
+              <MenuRadioItem key={value} value={value} icon={<Icon size={16} />} onSelect={keepOpen(() => onSelect(value))}>
+                {label}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }

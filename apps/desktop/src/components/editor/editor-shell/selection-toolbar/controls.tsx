@@ -2,6 +2,7 @@
 
 import { useCallback, useState, type ReactNode, type RefObject } from "react";
 
+import { Menu, MenuContent } from "@/components/ui/Menu";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import {
   EditorToolbarColorButton,
@@ -162,8 +163,33 @@ export function ToolMenu({
   openId,
   onClose,
   buttonRef,
+  className,
+  ariaLabel,
+  children,
+}: {
+  id: string;
+  openId: string | null;
+  onClose: (id: string) => void;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  className?: string;
+  ariaLabel: string;
+  children: ReactNode;
+}) {
+  return (
+    <Menu open={openId === id} anchorRef={buttonRef} onOpenChange={() => onClose(id)}>
+      <MenuContent aria-label={ariaLabel} className={className} side="top">{children}</MenuContent>
+    </Menu>
+  );
+}
+
+/** 選択バーのボタンから開く、メニューではない面 (スライダー・検索欄・段のついた設定)。 */
+export function ToolPopover({
+  id,
+  openId,
+  onClose,
+  buttonRef,
   className = "shape-menu",
-  role = "menu",
+  role = "dialog",
   ariaLabel,
   children,
 }: {

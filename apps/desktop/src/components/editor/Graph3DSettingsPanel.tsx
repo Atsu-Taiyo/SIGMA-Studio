@@ -680,7 +680,6 @@ function LineStyleButtons({
           onLineStyleChange(value);
           setOpenMenu(null);
         }}
-        popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
       />
       <LineEndpointMenuButton
         endpoint="end"
@@ -692,7 +691,6 @@ function LineStyleButtons({
           onEndStyleChange(value);
           setOpenMenu(null);
         }}
-        popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
       />
     </Inline>
   );

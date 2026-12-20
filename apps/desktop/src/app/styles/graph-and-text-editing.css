@@ -86,19 +86,6 @@
   border-color: var(--border-strong);
 }
 
-.graph-fill-pattern-menu {
-  min-width: 150px;
-}
-
-.shape-menu.graph-fill-pattern-menu button {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-}
-
-.shape-menu.graph-fill-pattern-menu button.selected {
-  background: var(--surface-muted);
-}
-
 .graph-style-field {
   min-width: 0;
 }
@@ -338,14 +325,6 @@
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
-}
-
-.graph-mode-menu {
-  min-width: 178px;
-}
-
-.graph-mode-menu button {
-  justify-content: flex-start;
 }
 
 .graph-curve-header-actions .shape-menu-button.icon-only {

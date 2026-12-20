@@ -51,7 +51,7 @@ export function ColumnRuleControls({ value, onChange, columnCount, showPreview =
         <span className="field-label">{chrome("format.lineDash.label")}</span>
         <OverlayLineDashMenuButton buttonRef={styleRef} options={options} currentValue={rule.style}
           open={open === "style"} onToggle={() => setOpen(open === "style" ? null : "style")}
-          onSelect={style => change({ style })} popoverZIndex="var(--z-modal-nested)" />
+          onSelect={style => change({ style })} />
       </div>
       <div className="column-rule-field">
         <span className="field-label">{chrome("format.lineWidth.label")}</span>
@@ -59,8 +59,7 @@ export function ColumnRuleControls({ value, onChange, columnCount, showPreview =
           options={widths.map(item => ({ ...item, label: chrome(`format.lineWidth.${item.value}`) }))}
           currentValue={selectedWidth.value} open={open === "width"}
           onToggle={() => setOpen(open === "width" ? null : "width")}
-          onSelect={size => change({ widthPx: widths.find(item => item.value === size)!.strokeWidth })}
-          popoverZIndex="var(--z-modal-nested)" />
+          onSelect={size => change({ widthPx: widths.find(item => item.value === size)!.strokeWidth })} />
       </div>
       <div className="column-rule-field">
         <span className="field-label">{t("columnRule.color")}</span>

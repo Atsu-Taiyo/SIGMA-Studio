@@ -32,6 +32,7 @@ import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
 import { Checkbox } from "@/components/ui/Checkable";
 import { TextField } from "@/components/ui/TextField";
 import { Slider } from "@/components/ui/Slider";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import { Segmented } from "@/components/ui/Segmented";
 import { SwitchField } from "@/components/ui/settings";
 import { renderMathHtml } from "@/features/rendering/adapters";
@@ -991,7 +992,6 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
                     currentValue={value ?? DEFAULT_GRAPH_AXIS_END_STYLE}
                     open={openStyleMenu === menuKey}
                     disabled={!drawn}
-                    popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
                     onToggle={() => setOpenStyleMenu((current) => current === menuKey ? null : menuKey)}
                     onSelect={(endStyle) => {
                       updateSpec((current) => ({ ...current, axes: { ...current.axes, [field]: endStyle } }));
@@ -1159,7 +1159,6 @@ export function GraphCurveStyleControls({
             onPatch({ dash });
             onOpenStyleMenuChange(null);
           }}
-          popoverZIndex={popoverZIndex}
         />
       </span>
       <span className="graph-style-menu" data-testid={testIdPrefix ? `${testIdPrefix}-stroke-width-select` : undefined}>
@@ -1173,7 +1172,6 @@ export function GraphCurveStyleControls({
             onPatch({ strokeWidth: Number(value) });
             onOpenStyleMenuChange(null);
           }}
-          popoverZIndex={popoverZIndex}
         />
       </span>
     </>
@@ -1452,7 +1450,7 @@ function GraphCurveModeControl({
         type="button"
         className={`graph-mode-button ${open ? "active" : ""}`}
         aria-label={tShape("graph.curveModeCurrent", { mode: currentOption.label })}
-        aria-haspopup="dialog"
+        aria-haspopup="menu"
         aria-expanded={open}
         data-testid={dataTestId}
         onClick={() => onOpenStyleMenuChange(open ? null : menuKey)}
@@ -1460,29 +1458,17 @@ function GraphCurveModeControl({
         <MathPreview tex={graphCurveModeOptionTex(value)} className="graph-mode-preview" />
         <ChevronDown size={14} aria-hidden="true" />
       </button>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={() => onOpenStyleMenuChange(null)}
-        className="shape-menu graph-mode-menu"
-        ariaLabel={tShape("graph.curveModeAria")}
-        zIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
-      >
-        {GRAPH_CURVE_MODE_OPTIONS.map((option) => (
-          <button
-            type="button"
-            key={option.value}
-            className={option.value === value ? "active" : ""}
-            aria-label={option.label}
-            onClick={() => {
-              onChange(option.value);
-              onOpenStyleMenuChange(null);
-            }}
-          >
-            <MathPreview tex={graphCurveModeOptionTex(option.value)} className="graph-mode-preview" />
-          </button>
-        ))}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={() => onOpenStyleMenuChange(null)}>
+        <MenuContent aria-label={tShape("graph.curveModeAria")}>
+          <MenuRadioGroup value={value}>
+            {GRAPH_CURVE_MODE_OPTIONS.map((option) => (
+              <MenuRadioItem key={option.value} value={option.value} aria-label={option.label} onSelect={() => onChange(option.value)}>
+                <MathPreview tex={graphCurveModeOptionTex(option.value)} className="graph-mode-preview" />
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -1879,32 +1865,22 @@ function GraphFillPatternControl({
         <span>{currentLabel}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={() => onOpenStyleMenuChange(null)}
-        className="shape-menu graph-fill-pattern-menu"
-        role="menu"
-        ariaLabel={tShape("graphFill.menuAria")}
-        zIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
-      >
-        {GRAPH_FILL_PATTERN_OPTIONS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="menuitemradio"
-            aria-checked={option.value === value}
-            className={option.value === value ? "selected" : ""}
-            onClick={() => {
-              onChange(option.value);
-              onOpenStyleMenuChange(null);
-            }}
-          >
-            <span className="graph-fill-swatch" style={graphFillSwatchStyle(option.value, color)} aria-hidden="true" />
-            <span>{tShape(`graphFill.${option.value}` as never) as string}</span>
-          </button>
-        ))}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={() => onOpenStyleMenuChange(null)}>
+        <MenuContent aria-label={tShape("graphFill.menuAria")}>
+          <MenuRadioGroup value={value}>
+            {GRAPH_FILL_PATTERN_OPTIONS.map((option) => (
+              <MenuRadioItem
+                key={option.value}
+                value={option.value}
+                icon={<span className="graph-fill-swatch" style={graphFillSwatchStyle(option.value, color)} />}
+                onSelect={() => onChange(option.value)}
+              >
+                {tShape(`graphFill.${option.value}` as never) as string}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }

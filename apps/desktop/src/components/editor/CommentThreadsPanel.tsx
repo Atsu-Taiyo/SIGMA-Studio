@@ -6,6 +6,7 @@ import { Check, MessageSquarePlus, MoreHorizontal, Pencil, Reply, RotateCcw, Smi
 import { SearchField } from "@/components/ui/SearchField";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
 import { Segmented } from "@/components/ui/Segmented";
 
 import { CommentAuthorAvatar } from "@/components/editor/CommentAuthorAvatar";
@@ -410,6 +411,7 @@ export function CommentThreadsPanel({
                           }
                         }}
                         onEdit={startEditing}
+                        onMenuClose={() => setOpenMenuMessageKey(null)}
                         onMenuToggle={() => {
                           setReactionPickerTarget(null);
                           setOpenMenuMessageKey((current) => current === messageKey ? null : messageKey);
@@ -605,6 +607,7 @@ function CommentMessageToolbar({
   showMenu,
   onDelete,
   onEdit,
+  onMenuClose,
   onMenuToggle,
   onPickerToggle,
   onReactionSearchChange,
@@ -619,11 +622,13 @@ function CommentMessageToolbar({
   showMenu: boolean;
   onDelete: () => void;
   onEdit: () => void;
+  onMenuClose: () => void;
   onMenuToggle: () => void;
   onPickerToggle: () => void;
   onReactionSearchChange: (query: string) => void;
   onToggleReaction: (emoji: string) => void;
 }) {
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const t = useT("editor");
   return (
     <div
@@ -685,8 +690,10 @@ function CommentMessageToolbar({
       {showMenu && (
         <div className={`comment-thread-menu-root ${menuOpen ? "open" : ""}`}>
           <button
+            ref={menuButtonRef}
             type="button"
             className="comment-toolbar-icon-button comment-thread-menu-button"
+            aria-haspopup="menu"
             title={t("comment.menu")}
             aria-label={t("comment.menu")}
             aria-expanded={menuOpen}
@@ -704,18 +711,13 @@ function CommentMessageToolbar({
           >
             <MoreHorizontal size={16} />
           </button>
-          {menuOpen && (
-            <div className="comment-thread-menu" role="menu">
-              <button type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); onEdit(); }}>
-                <Pencil size={14} />
-                <span>{t("comment.edit")}</span>
-              </button>
-              <button type="button" role="menuitem" className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>
-                <Trash2 size={14} />
-                <span>{t("comment.delete")}</span>
-              </button>
-            </div>
-          )}
+          <Menu open={menuOpen} anchorRef={menuButtonRef} onOpenChange={onMenuClose}>
+            {/* 面は body に描かれるが、操作は React の親 (コメントのカード) へ伝わる。カードを選ぶ操作にしない。 */}
+            <MenuContent align="end" aria-label={t("comment.menu")} onClick={(event) => event.stopPropagation()}>
+              <MenuItem icon={<Pencil size={16} />} onSelect={onEdit}>{t("comment.edit")}</MenuItem>
+              <MenuItem danger icon={<Trash2 size={16} />} onSelect={onDelete}>{t("comment.delete")}</MenuItem>
+            </MenuContent>
+          </Menu>
         </div>
       )}
     </div>

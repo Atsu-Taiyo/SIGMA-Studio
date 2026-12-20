@@ -33,7 +33,8 @@ import { degradedWatcherMessage } from "@/components/editor/editor-shell/workspa
 import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overlay-canvas/shape-gallery";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
-import { Button, IconButton } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/Button";
+import { Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@/components/ui/Menu";
 import { TabCloseButton } from "@/components/ui/TabCloseButton";
 import { Beaker, FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
@@ -85,7 +86,7 @@ interface RibbonGroupDefinition {
 // Closed popovers return no DOM. Guard their JSX here as well so typing does
 // not build invisible font/shape catalogs on every document render.
 export function renderEditorChrome(chrome: EditorChromeValue) {
-  const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, exportJson, exportMenuOpen, fileMenuButtonRef, handleTitleUpdateAction, importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog, extensionMenu = [], extensionsMenuButtonRef, runExtensionItem, openPrintPreview, openTextImportDialog, openVersionHistory, openWorkspaceScreen, otherImportInputRef, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExportMenuOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateDocumentTitle, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
+  const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, exportJson, fileMenuButtonRef, handleTitleUpdateAction, importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog, extensionMenu = [], extensionsMenuButtonRef, runExtensionItem, openPrintPreview, openTextImportDialog, openVersionHistory, openWorkspaceScreen, otherImportInputRef, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateDocumentTitle, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
   const { commandTooltip, renderMenuShortcut } = chrome.commands;
   const { setMaterialLibraryOpen } = chrome.editing;
   const { ActiveTextAlignIcon, activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, handleLineHeightStepClick, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, startLineHeightStepping, stopLineHeightStepping, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
@@ -159,87 +160,44 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       <button ref={fileMenuButtonRef} type="button" className={`app-menu-button ${activeMenu === "file" ? "active" : ""}`} aria-haspopup="menu" aria-expanded={activeMenu === "file"} onClick={() => toggleMenu("file")}>
         {t("appMenu.file.label")}
       </button>
-      <ToolbarPopover
-        open={activeMenu === "file"}
-        anchorRef={fileMenuButtonRef}
-        onClose={() => {
-          setActiveMenu(null);
-          setExportMenuOpen(false);
-        }}
-        className="app-menu"
-        role="menu"
-        ariaLabel={t("appMenu.file.label")}
-        gap={3}
-      >
-        {(activeMenu === "file") && <>
-          <button type="button" role="menuitem" disabled={isEmbedded} onClick={duplicateActiveDocument}>
-            <Copy size={16} />
-            <span>{t("appMenu.file.duplicate")}</span>
-          </button>
-          <button type="button" role="menuitem" disabled={isEmbedded} onClick={() => void deleteActiveDocument()}>
-            <Trash2 size={16} />
-            <span>{t("appMenu.file.delete")}</span>
-          </button>
-          <button type="button" role="menuitem" onClick={openImportDialog}>
-            <FolderOpen size={16} />
-            <span>{t("appMenu.file.import")}</span>
-          </button>
-          {<button type="button" role="menuitem" onClick={openOtherImportDialog}>
-            <FolderOpen size={16} />
-            <span>{t("appMenu.file.importOther")}</span>
-          </button>}
-          <button type="button" role="menuitem" onClick={openTextImportDialog}>
-            <ClipboardPaste size={16} />
-            <span>{t("appMenu.file.importText")}</span>
-          </button>
-          <div
-            className={`app-menu-submenu ${exportMenuOpen ? "open" : ""}`}
-            role="none"
-            onMouseEnter={() => setExportMenuOpen(true)}
-            onMouseLeave={() => setExportMenuOpen(false)}
-            onFocus={() => setExportMenuOpen(true)}
-            onBlur={(event) => {
-              const nextFocus = event.relatedTarget as Node | null;
-              if (!nextFocus || !event.currentTarget.contains(nextFocus)) {
-                setExportMenuOpen(false);
-              }
-            }}
-          >
-            <button
-              type="button"
-              role="menuitem"
-              className="app-menu-submenu-trigger"
-              aria-haspopup="menu"
-              aria-expanded={exportMenuOpen}
-              onClick={() => setExportMenuOpen((current) => !current)}
-            >
-              <Download size={16} />
-              <span>{t("appMenu.file.export")}</span>
-              <ChevronRight size={14} aria-hidden="true" />
-            </button>
-            <div className="app-menu-submenu-panel" role="menu" aria-label={t("appMenu.file.export")}>
-              <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExportMenuOpen(false); void exportJson(); }}>
-                <Download size={16} />
-                <span>{t("appMenu.file.exportJson")}</span>
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExportMenuOpen(false); openPrintPreview(); }}>
-                <Download size={16} />
-                <span>{t("appMenu.file.exportPdf")}</span>
-              </button>
+      <Menu open={activeMenu === "file"} anchorRef={fileMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
+        <MenuContent aria-label={t("appMenu.file.label")} sideOffset={3}>
+          <MenuItem icon={<Copy size={16} />} disabled={isEmbedded} onSelect={duplicateActiveDocument}>
+            {t("appMenu.file.duplicate")}
+          </MenuItem>
+          <MenuItem danger icon={<Trash2 size={16} />} disabled={isEmbedded} onSelect={() => void deleteActiveDocument()}>
+            {t("appMenu.file.delete")}
+          </MenuItem>
+          <MenuItem icon={<FolderOpen size={16} />} onSelect={openImportDialog}>
+            {t("appMenu.file.import")}
+          </MenuItem>
+          <MenuItem icon={<FolderOpen size={16} />} onSelect={openOtherImportDialog}>
+            {t("appMenu.file.importOther")}
+          </MenuItem>
+          <MenuItem icon={<ClipboardPaste size={16} />} onSelect={openTextImportDialog}>
+            {t("appMenu.file.importText")}
+          </MenuItem>
+          <MenuSub>
+            <MenuSubTrigger icon={<Download size={16} />}>{t("appMenu.file.export")}</MenuSubTrigger>
+            <MenuSubContent aria-label={t("appMenu.file.export")}>
+              <MenuItem icon={<Download size={16} />} onSelect={() => void exportJson()}>
+                {t("appMenu.file.exportJson")}
+              </MenuItem>
+              <MenuItem icon={<Download size={16} />} onSelect={() => openPrintPreview()}>
+                {t("appMenu.file.exportPdf")}
+              </MenuItem>
               {isDesktopApp && !isEmbedded && (
-                <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExportMenuOpen(false); openPrintPreview("tex"); }}>
-                  <Download size={16} />
-                  <span>{t("appMenu.file.exportTex")}</span>
-                </button>
+                <MenuItem icon={<Download size={16} />} onSelect={() => openPrintPreview("tex")}>
+                  {t("appMenu.file.exportTex")}
+                </MenuItem>
               )}
-              <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExportMenuOpen(false); void copyDocumentText(); }}>
-                <ClipboardCopy size={16} />
-                <span>{t("appMenu.file.copyText")}</span>
-              </button>
-            </div>
-          </div>
-        </>}
-      </ToolbarPopover>
+              <MenuItem icon={<ClipboardCopy size={16} />} onSelect={() => void copyDocumentText()}>
+                {t("appMenu.file.copyText")}
+              </MenuItem>
+            </MenuSubContent>
+          </MenuSub>
+        </MenuContent>
+      </Menu>
     </div>
   );
 
@@ -248,69 +206,42 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       <button ref={insertMenuButtonRef} type="button" className={`app-menu-button ${activeMenu === "insert" ? "active" : ""}`} aria-haspopup="menu" aria-expanded={activeMenu === "insert"} onClick={() => toggleMenu("insert")}>
         {t("appMenu.insert.label")}
       </button>
-      <ToolbarPopover
-        open={activeMenu === "insert"}
-        anchorRef={insertMenuButtonRef}
-        onClose={() => setActiveMenu(null)}
-        className="app-menu"
-        role="menu"
-        ariaLabel={t("appMenu.insert.label")}
-        gap={3}
-      >
-        {(activeMenu === "insert") && <>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); addBlock("paragraph"); }}>
-            <FileText size={16} />
-            <span>{t("appMenu.insert.paragraph")}</span>
-            {renderMenuShortcut("insert.paragraph")}
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); addBlock("heading"); }}>
-            <ListPlus size={16} />
-            <span>{t("appMenu.insert.heading")}</span>
-            {renderMenuShortcut("insert.heading")}
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); addBlock("problem"); }}>
-            <FileQuestion size={16} />
-            <span>{t("appMenu.insert.problem")}</span>
-            {renderMenuShortcut("insert.problem")}
-          </button>
-          <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setActiveMenu(null); insertInlineMath("", getActiveTextTarget()); setStatusMessage(t("insert.math.added")); }}>
-            <Sigma size={16} />
-            <span>{t("appMenu.insert.math")}</span>
-            {renderMenuShortcut("insert.inlineMath")}
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); runOverlayCommand("graph"); }}>
-            <ChartSpline size={16} />
-            <span>{t("appMenu.insert.graph")}</span>
-            {renderMenuShortcut("overlay.graph")}
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); runOverlayCommand("graph3d"); }}>
-            <Cuboid size={16} />
-            <span>{t("appMenu.insert.graph3d")}</span>
-            {renderMenuShortcut("overlay.graph3d")}
-          </button>
-          <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
-            onClick={() => { setActiveMenu(null); chrome.editing.openMaterialSearch(t("insert.apparatus")); }}>
-            <Beaker size={16} />
-            <span>{t("insert.apparatus")}</span>
-          </Button>
+      <Menu open={activeMenu === "insert"} anchorRef={insertMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
+        <MenuContent aria-label={t("appMenu.insert.label")} sideOffset={3}>
+          <MenuItem icon={<FileText size={16} />} shortcut={renderMenuShortcut("insert.paragraph")} onSelect={() => addBlock("paragraph")}>
+            {t("appMenu.insert.paragraph")}
+          </MenuItem>
+          <MenuItem icon={<ListPlus size={16} />} shortcut={renderMenuShortcut("insert.heading")} onSelect={() => addBlock("heading")}>
+            {t("appMenu.insert.heading")}
+          </MenuItem>
+          <MenuItem icon={<FileQuestion size={16} />} shortcut={renderMenuShortcut("insert.problem")} onSelect={() => addBlock("problem")}>
+            {t("appMenu.insert.problem")}
+          </MenuItem>
+          <MenuItem icon={<Sigma size={16} />} shortcut={renderMenuShortcut("insert.inlineMath")} onSelect={() => { insertInlineMath("", getActiveTextTarget()); setStatusMessage(t("insert.math.added")); }}>
+            {t("appMenu.insert.math")}
+          </MenuItem>
+          <MenuItem icon={<ChartSpline size={16} />} shortcut={renderMenuShortcut("overlay.graph")} onSelect={() => runOverlayCommand("graph")}>
+            {t("appMenu.insert.graph")}
+          </MenuItem>
+          <MenuItem icon={<Cuboid size={16} />} shortcut={renderMenuShortcut("overlay.graph3d")} onSelect={() => runOverlayCommand("graph3d")}>
+            {t("appMenu.insert.graph3d")}
+          </MenuItem>
+          <MenuItem icon={<Beaker size={16} />} disabled={aiDocumentWriteInProgress} onSelect={() => chrome.editing.openMaterialSearch(t("insert.apparatus"))}>
+            {t("insert.apparatus")}
+          </MenuItem>
           {chrome.shared.openChemicalStructure && (
-            <Button role="menuitem" tone="ghost" disabled={aiDocumentWriteInProgress}
-              onClick={() => { setActiveMenu(null); chrome.shared.openChemicalStructure?.(); }}>
-              <FlaskConical size={16} />
-              <span>{t("insert.chemistry.label")}</span>
-            </Button>
+            <MenuItem icon={<FlaskConical size={16} />} disabled={aiDocumentWriteInProgress} onSelect={() => chrome.shared.openChemicalStructure?.()}>
+              {t("insert.chemistry.label")}
+            </MenuItem>
           )}
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); imageInputRef.current?.click(); }}>
-            <ImageIcon size={16} />
-            <span>{t("appMenu.insert.image")}</span>
-            {renderMenuShortcut("overlay.image")}
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setOverlayEditing(true); setLineToolMenuOpen(false); setShapeMenuOpen(true); }}>
-            <Shapes size={16} />
-            <span>{t("appMenu.insert.shape")}</span>
-          </button>
-        </>}
-      </ToolbarPopover>
+          <MenuItem icon={<ImageIcon size={16} />} shortcut={renderMenuShortcut("overlay.image")} onSelect={() => imageInputRef.current?.click()}>
+            {t("appMenu.insert.image")}
+          </MenuItem>
+          <MenuItem icon={<Shapes size={16} />} onSelect={() => { setOverlayEditing(true); setLineToolMenuOpen(false); setShapeMenuOpen(true); }}>
+            {t("appMenu.insert.shape")}
+          </MenuItem>
+        </MenuContent>
+      </Menu>
     </div>
   );
 
@@ -322,28 +253,18 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         <button ref={aiMenuButtonRef} type="button" className={`app-menu-button ${activeMenu === "ai" ? "active" : ""}`} aria-haspopup="menu" aria-expanded={activeMenu === "ai"} onClick={() => toggleMenu("ai")}>
           {t("appMenu.ai.label")}
         </button>
-        <ToolbarPopover
-          open={activeMenu === "ai"}
-          anchorRef={aiMenuButtonRef}
-          onClose={() => setActiveMenu(null)}
-          className="app-menu"
-          role="menu"
-          ariaLabel={t("appMenu.ai.label")}
-          gap={3}
-        >
-          {(activeMenu === "ai") && <>
-            <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); promoteAiToSidebar(); }}>
-              <Sparkles size={16} />
-              <span>{t("appMenu.ai.openChat")}</span>
-            </button>
+        <Menu open={activeMenu === "ai"} anchorRef={aiMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
+          <MenuContent aria-label={t("appMenu.ai.label")} sideOffset={3}>
+            <MenuItem icon={<Sparkles size={16} />} onSelect={() => promoteAiToSidebar()}>
+              {t("appMenu.ai.openChat")}
+            </MenuItem>
             {/* AIタスクの状態は常時表示のcanvas左上アイコン (AiTaskDock) に一本化した
                 ので、ここに専用の開閉メニュー項目は不要 (旧: 開閉トグル)。 */}
-            <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setAiSettingsOpen(true); }}>
-              <SlidersHorizontal size={16} />
-              <span>{t("appMenu.ai.settings")}</span>
-            </button>
-          </>}
-        </ToolbarPopover>
+            <MenuItem icon={<SlidersHorizontal size={16} />} onSelect={() => setAiSettingsOpen(true)}>
+              {t("appMenu.ai.settings")}
+            </MenuItem>
+          </MenuContent>
+        </Menu>
       </div>
     )
   );
@@ -359,91 +280,59 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       <button ref={settingsMenuButtonRef} type="button" className={`app-menu-button ${activeMenu === "settings" ? "active" : ""}`} aria-haspopup="menu" aria-expanded={activeMenu === "settings"} onClick={() => toggleMenu("settings")}>
         {t("appMenu.settings.label")}
       </button>
-      <ToolbarPopover
-        open={activeMenu === "settings"}
-        anchorRef={settingsMenuButtonRef}
-        onClose={() => setActiveMenu(null)}
-        className="app-menu"
-        role="menu"
-        ariaLabel={t("appMenu.settings.label")}
-        gap={3}
-      >
-        {(activeMenu === "settings") && <>
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={commentsPanelOpen}
-            onClick={() => {
-              setActiveMenu(null);
-              toggleCommentsPanel();
-            }}
-          >
-            {commentsPanelOpen ? <Check size={16} /> : <span aria-hidden="true" />}
-            <span>{t("appMenu.settings.comments")}</span>
-          </button>
+      <Menu open={activeMenu === "settings"} anchorRef={settingsMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
+        <MenuContent aria-label={t("appMenu.settings.label")} sideOffset={3}>
+          <MenuCheckboxItem icon={<MessageSquare size={16} />} checked={commentsPanelOpen} onCheckedChange={() => toggleCommentsPanel()}>
+            {t("appMenu.settings.comments")}
+          </MenuCheckboxItem>
           {problemDisplayAvailable && (
-            // 開閉はCSSの :hover / :focus-within だけ (状態を持たない)。チェックを付け外しても
-            // 親のメニューは閉じない: 「問題だけ」は2つ外すことなので、1回ごとに閉じると開き直しが2倍になる。
-            <div className="app-menu-submenu" role="none">
-              <button type="button" role="menuitem" className="app-menu-submenu-trigger" aria-haspopup="menu">
-                <Eye size={16} />
-                <span>{t("appMenu.settings.display")}</span>
-                <ChevronRight size={14} aria-hidden="true" />
-              </button>
-              <div className="app-menu-submenu-panel" role="menu" aria-label={t("appMenu.settings.display")}>
+            // チェックを付け外しても閉じない: 「問題だけ」は2つ外すことなので、1回ごとに閉じると開き直しが2倍になる。
+            <MenuSub>
+              <MenuSubTrigger icon={<Eye size={16} />}>{t("appMenu.settings.display")}</MenuSubTrigger>
+              <MenuSubContent aria-label={t("appMenu.settings.display")}>
                 {PROBLEM_DISPLAY_PARTS.map((part) => {
                   const checked = problemDisplay[part];
                   const onlyOneLeft = PROBLEM_DISPLAY_PARTS.filter((candidate) => problemDisplay[candidate]).length === 1;
                   return (
-                    <button
+                    <MenuCheckboxItem
                       key={part}
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={checked}
+                      checked={checked}
                       // 最後の1つを外すと紙面から問題が消えるので、押せない見た目にする。
                       disabled={checked && onlyOneLeft}
-                      onClick={() => toggleProblemDisplayPart(part)}
+                      onSelect={(event) => event.preventDefault()}
+                      onCheckedChange={() => toggleProblemDisplayPart(part)}
                     >
-                      {checked ? <Check size={16} /> : <span aria-hidden="true" />}
-                      <span>{part === "problem" ? t("appMenu.settings.displayProblem") : part === "solution" ? t("appMenu.settings.displaySolution") : t("appMenu.settings.displayHints")}</span>
-                    </button>
+                      {part === "problem" ? t("appMenu.settings.displayProblem") : part === "solution" ? t("appMenu.settings.displaySolution") : t("appMenu.settings.displayHints")}
+                    </MenuCheckboxItem>
                   );
                 })}
-              </div>
-            </div>
+              </MenuSubContent>
+            </MenuSub>
           )}
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); openCommandSettings(); }}>
-            <Keyboard size={16} />
-            <span>{t("appMenu.settings.shortcuts")}</span>
-            {renderMenuShortcut("settings.commands")}
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setTexCommandReferenceOpen(true); }}>
-            <SquareFunction size={16} />
-            <span>{t("appMenu.settings.texReference")}</span>
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setTexEnvironmentSettingsOpen(true); }}>
-            <Braces size={16} />
-            <span>{t("appMenu.settings.texEnvironment")}</span>
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setPageSettingsOpen(true); }}>
-            <FileCog size={16} />
-            <span>{t("appMenu.settings.pageSettings")}</span>
-            {renderMenuShortcut("settings.page")}
-          </button>
+          <MenuItem icon={<Keyboard size={16} />} shortcut={renderMenuShortcut("settings.commands")} onSelect={() => openCommandSettings()}>
+            {t("appMenu.settings.shortcuts")}
+          </MenuItem>
+          <MenuItem icon={<SquareFunction size={16} />} onSelect={() => setTexCommandReferenceOpen(true)}>
+            {t("appMenu.settings.texReference")}
+          </MenuItem>
+          <MenuItem icon={<Braces size={16} />} onSelect={() => setTexEnvironmentSettingsOpen(true)}>
+            {t("appMenu.settings.texEnvironment")}
+          </MenuItem>
+          <MenuItem icon={<FileCog size={16} />} shortcut={renderMenuShortcut("settings.page")} onSelect={() => setPageSettingsOpen(true)}>
+            {t("appMenu.settings.pageSettings")}
+          </MenuItem>
           {!isEmbedded && (
-            <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setDesktopSettingsOpen(true); }}>
-              <AppWindow size={16} />
-              <span>{t("appMenu.settings.appSettings")}</span>
-            </button>
+            <MenuItem icon={<AppWindow size={16} />} onSelect={() => setDesktopSettingsOpen(true)}>
+              {t("appMenu.settings.appSettings")}
+            </MenuItem>
           )}
           {!isEmbedded && isDesktopApp && (
-            <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExtensionsOpen(true); }}>
-              <Puzzle size={16} />
-              <span>{t("appMenu.settings.extensions")}</span>
-            </button>
+            <MenuItem icon={<Puzzle size={16} />} onSelect={() => setExtensionsOpen(true)}>
+              {t("appMenu.settings.extensions")}
+            </MenuItem>
           )}
-        </>}
-      </ToolbarPopover>
+        </MenuContent>
+      </Menu>
     </div>
   );
 
@@ -454,19 +343,23 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     closeBackstage();
     runExtensionItem?.(extensionId, itemId);
   };
-  const extensionMenuItems = extensionMenu.map((group) => (
+  const renderExtensionItems = (variant: "menu" | "backstage") => extensionMenu.map((group) => (
     <div className="extension-menu-group" role="group" aria-label={group.name} key={group.extensionId}>
       <div className="extension-menu-group-name">{group.name}</div>
       {group.sections.map((section, sectionIndex) => (
-        <div className="extension-menu-section" role="presentation" key={sectionIndex}>
+        <div role="presentation" key={sectionIndex}>
           {section.title && <div className="extension-menu-section-title">{section.title}</div>}
           {section.entries.map((entry, entryIndex) => {
             if (entry.type === "separator") return <div className="extension-menu-separator" role="separator" key={entryIndex} />;
             if (entry.type === "text") return <p className="extension-menu-text" key={entryIndex}>{entry.text}</p>;
             const Icon = entry.icon ? EXTENSION_ICON_COMPONENTS[entry.icon] : null;
-            return (
-              <button type="button" role="menuitem" className="extension-menu-button" title={entry.description} key={entry.id} onClick={() => pickExtensionItem(group.extensionId, entry.id)}>
-                {Icon ? <Icon size={16} aria-hidden="true" /> : <span aria-hidden="true" />}
+            return variant === "menu" ? (
+              <MenuItem key={entry.id} title={entry.description} icon={Icon ? <Icon size={16} /> : undefined} onSelect={() => pickExtensionItem(group.extensionId, entry.id)}>
+                {entry.label}
+              </MenuItem>
+            ) : (
+              <button type="button" className="ribbon-backstage-command" title={entry.description} key={entry.id} onClick={() => pickExtensionItem(group.extensionId, entry.id)}>
+                {Icon && <Icon size={18} aria-hidden="true" />}
                 <span>{entry.label}</span>
               </button>
             );
@@ -480,24 +373,15 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       <button ref={extensionsMenuButtonRef} type="button" className={`app-menu-button ${activeMenu === "extensions" ? "active" : ""}`} aria-haspopup="menu" aria-expanded={activeMenu === "extensions"} onClick={() => toggleMenu("extensions")}>
         {t("appMenu.extensions.label")}
       </button>
-      <ToolbarPopover
-        open={activeMenu === "extensions"}
-        anchorRef={extensionsMenuButtonRef}
-        onClose={() => setActiveMenu(null)}
-        className="app-menu extension-menu"
-        role="menu"
-        ariaLabel={t("appMenu.extensions.label")}
-        gap={3}
-      >
-        {(activeMenu === "extensions") && <>
-          {extensionMenuItems}
-          <div className="extension-menu-separator" role="separator" />
-          <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExtensionsOpen(true); }}>
-            <Puzzle size={16} />
-            <span>{t("appMenu.extensions.manage")}</span>
-          </button>
-        </>}
-      </ToolbarPopover>
+      <Menu open={activeMenu === "extensions"} anchorRef={extensionsMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
+        <MenuContent className="extension-menu" aria-label={t("appMenu.extensions.label")} sideOffset={3}>
+          {renderExtensionItems("menu")}
+          <MenuSeparator />
+          <MenuItem icon={<Puzzle size={16} />} onSelect={() => setExtensionsOpen(true)}>
+            {t("appMenu.extensions.manage")}
+          </MenuItem>
+        </MenuContent>
+      </Menu>
     </div>
   ) : null;
 
@@ -620,33 +504,38 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       : options.map((option) => {
         const name = option.sharedItems ? t("collaboration.sharedItems") : option.name;
         const label = t("tabs.newInWorkspace", { replace: { name } });
-        const content = (
-          <>
-            <Building2 size={variant === "menu" ? 16 : 18} aria-hidden="true" />
-            <span className="new-doc-menu-target-name">{label}</span>
-            <span className="new-doc-menu-target-meta" aria-hidden="true">
-              {option.cloud && <Share2 size={14} />}
-              {option.isDefault && <Check size={14} />}
-            </span>
-          </>
+        const meta = (option.cloud || option.isDefault) && (
+          <span className="new-doc-menu-target-meta" aria-hidden="true">
+            {option.cloud && <Share2 size={14} />}
+            {option.isDefault && <Check size={14} />}
+          </span>
         );
         const common = {
-          type: "button" as const,
           // 印 (✓) の意味はホバー・フォーカスで出す。Backstage のコマンドはほかと同じく名前も title に持つ。
           title: option.isDefault ? t("tabs.newTargetDefault") : variant === "backstage" ? label : undefined,
           "data-new-material-target": option.workspaceId,
           "data-default": option.isDefault ? "true" : undefined,
         };
         return variant === "menu"
-          ? <button key={option.workspaceId} {...common} role="menuitem" onClick={() => { setNewDocMenuOpen(false); void createDocumentTabInWorkspace(option.workspaceId); }}>{content}</button>
-          : <button key={option.workspaceId} {...common} className="ribbon-backstage-command new-doc-backstage-target" aria-label={label} onClick={() => runBackstageCommand(() => void createDocumentTabInWorkspace(option.workspaceId))}>{content}</button>;
+          ? (
+            <MenuItem key={option.workspaceId} {...common} icon={<Building2 size={16} />} shortcut={meta || undefined} onSelect={() => void createDocumentTabInWorkspace(option.workspaceId)}>
+              {label}
+            </MenuItem>
+          )
+          : <button key={option.workspaceId} type="button" {...common} className="ribbon-backstage-command new-doc-backstage-target" aria-label={label} onClick={() => runBackstageCommand(() => void createDocumentTabInWorkspace(option.workspaceId))}>
+              <Building2 size={18} aria-hidden="true" />
+              <span className="new-doc-menu-target-name">{label}</span>
+              {meta}
+            </button>;
       });
     return variant === "menu"
       ? (
         <>
-          <div className="new-doc-menu-separator" role="separator" />
-          <div className="new-doc-menu-group-label" aria-hidden="true">{groupLabel}</div>
-          <div className="new-doc-menu-targets" role="group" aria-label={groupLabel}>{rows}</div>
+          <MenuSeparator />
+          <MenuGroup aria-label={groupLabel}>
+            <MenuLabel aria-hidden="true">{groupLabel}</MenuLabel>
+            {rows}
+          </MenuGroup>
         </>
       )
       : (
@@ -703,42 +592,32 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           >
             <FilePlus size={14} />
           </button>
-          <ToolbarPopover
-            open={!isEmbedded && newDocMenuOpen}
-            anchorRef={newDocButtonRef}
-            onClose={() => setNewDocMenuOpen(false)}
-            align="right"
-            className="app-menu new-doc-menu"
-            role="menu"
-            ariaLabel={t("tabs.newDocument")}
-            gap={4}
-          >
-            {(!isEmbedded && newDocMenuOpen) && <>
-            <div
-              className="new-doc-menu-body"
+          <Menu open={!isEmbedded && newDocMenuOpen} anchorRef={newDocButtonRef} onOpenChange={() => setNewDocMenuOpen(false)}>
+            <MenuContent
+              align="end"
+              aria-label={t("tabs.newDocument")}
+              className="new-doc-menu"
+              sideOffset={4}
+              // マウスを重ねて開いただけでは、書いている本文の焦点を奪わない。↓ で開いたときは先頭の項目へ移る。
+              keepFocusOutsideAnchor
               onMouseEnter={openNewDocMenu}
               onMouseLeave={scheduleCloseNewDocMenu}
             >
-              <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); void createDocumentTab(); }}>
-                <FilePlus size={14} />
-                <span>{t("tabs.newBlank")}</span>
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); void createWhiteboardDocumentTab(); }}>
-                <Square size={14} />
-                <span>{t("tabs.newWhiteboard")}</span>
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); setTemplateGalleryMode("use"); }}>
-                <LayoutTemplate size={14} />
-                <span>{t("tabs.newFromTemplate")}</span>
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); setTemplateGalleryMode("insert"); }}>
-                <ClipboardPaste size={14} />
-                <span>{t("tabs.insertTemplate")}</span>
-              </button>
+              <MenuItem icon={<FilePlus size={16} />} onSelect={() => void createDocumentTab()}>
+                {t("tabs.newBlank")}
+              </MenuItem>
+              <MenuItem icon={<Square size={16} />} onSelect={() => void createWhiteboardDocumentTab()}>
+                {t("tabs.newWhiteboard")}
+              </MenuItem>
+              <MenuItem icon={<LayoutTemplate size={16} />} onSelect={() => setTemplateGalleryMode("use")}>
+                {t("tabs.newFromTemplate")}
+              </MenuItem>
+              <MenuItem icon={<ClipboardPaste size={16} />} onSelect={() => setTemplateGalleryMode("insert")}>
+                {t("tabs.insertTemplate")}
+              </MenuItem>
               {renderNewMaterialTargets("menu")}
-            </div>
-            </>}
-          </ToolbarPopover>
+            </MenuContent>
+          </Menu>
         </div>
 
       </div>
@@ -913,79 +792,32 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               <span className="toolbar-font-select-label">{blockStyleLabel}</span>
               <ChevronDown className="toolbar-font-select-caret" size={EDITOR_TOOLBAR_CARET_SIZE} aria-hidden="true" />
             </button>
-            <ToolbarPopover
-              open={blockStyleMenuVisible}
-              anchorRef={blockStyleButtonRef}
-              onClose={() => setBlockStyleMenuOpen(false)}
-              className="shape-menu font-family-menu"
-              role="menu"
-              ariaLabel={t("format.blockStyle.aria")}
-            >
-              {blockStyleMenuVisible && <>
-              <div className="font-family-menu-group" role="group" aria-label={t("format.blockStyle.groupText")}>
-              {BLOCK_STYLE_OPTIONS.map((value) => {
-                const optionLabel = t(`format.blockStyle.${value}`);
-                const checked = activeTextBlockStyle === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={checked}
-                    className={`block-style-option block-style-option-${value}${checked ? " active" : ""}`}
-                    title={optionLabel}
-                    disabled={!canUseTextBlockStyle}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      applyTextStyle(value);
-                      setBlockStyleMenuOpen(false);
-                    }}
-                  >
-                    <span className="font-family-menu-option-label">{optionLabel}</span>
-                    {checked ? (
-                      <Check size={14} className="font-family-menu-check" />
-                    ) : (
-                      <span className="font-family-menu-check" aria-hidden="true" />
-                    )}
-                  </button>
-                );
-              })}
-              </div>
-              <div className="font-family-menu-group" role="group" aria-label={t("format.blockStyle.groupBlock")}>
-              {BLOCK_STRUCTURE_OPTIONS.map((value) => {
-                const optionLabel = t(`format.blockStructure.${value}`);
-                // 箇条書き・番号付き・引用・コードはツールバーのボタンと同じトグル。選び直すと解除。
-                const checked = value === "bulletList" ? blockStyleState.listType === "bullet"
-                  : value === "orderedList" ? blockStyleState.listType === "ordered"
-                    : value === "quote" ? blockStyleState.inQuoteBlock
-                      : blockStyleState.inCodeBlock;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={checked}
-                    className={checked ? "active" : undefined}
-                    title={optionLabel}
-                    disabled={!canUseBlockStructure}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      applyBlockStructure(value);
-                      setBlockStyleMenuOpen(false);
-                    }}
-                  >
-                    <span className="font-family-menu-option-label">{optionLabel}</span>
-                    {checked ? (
-                      <Check size={14} className="font-family-menu-check" />
-                    ) : (
-                      <span className="font-family-menu-check" aria-hidden="true" />
-                    )}
-                  </button>
-                );
-              })}
-              </div>
-              </>}
-            </ToolbarPopover>
+            <Menu open={blockStyleMenuVisible} anchorRef={blockStyleButtonRef} onOpenChange={() => setBlockStyleMenuOpen(false)}>
+              <MenuContent aria-label={t("format.blockStyle.aria")}>
+                <MenuRadioGroup value={activeTextBlockStyle ?? ""} aria-label={t("format.blockStyle.groupText")}>
+                  {BLOCK_STYLE_OPTIONS.map((value) => (
+                    <MenuRadioItem key={value} value={value} className={`block-style-option-${value}`} disabled={!canUseTextBlockStyle} onSelect={() => applyTextStyle(value)}>
+                      {t(`format.blockStyle.${value}`)}
+                    </MenuRadioItem>
+                  ))}
+                </MenuRadioGroup>
+                <MenuSeparator />
+                <MenuGroup aria-label={t("format.blockStyle.groupBlock")}>
+                  {BLOCK_STRUCTURE_OPTIONS.map((value) => {
+                    // 箇条書き・番号付き・引用・コードはツールバーのボタンと同じトグル。選び直すと解除。
+                    const checked = value === "bulletList" ? blockStyleState.listType === "bullet"
+                      : value === "orderedList" ? blockStyleState.listType === "ordered"
+                        : value === "quote" ? blockStyleState.inQuoteBlock
+                          : blockStyleState.inCodeBlock;
+                    return (
+                      <MenuCheckboxItem key={value} checked={checked} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure(value)}>
+                        {t(`format.blockStructure.${value}`)}
+                      </MenuCheckboxItem>
+                    );
+                  })}
+                </MenuGroup>
+              </MenuContent>
+            </Menu>
           </div>
   );
 
@@ -1022,6 +854,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               <span className="toolbar-font-select-label">{activeFontFamilyLabel}</span>
               <ChevronDown className="toolbar-font-select-caret" size={EDITOR_TOOLBAR_CARET_SIZE} aria-hidden="true" />
             </button>
+            {/* eslint-disable-next-line design-system/use-menu -- 中に検索欄がある。共通の Menu は打った文字で項目へ焦点を移すので、検索欄に打てない */}
             <ToolbarPopover
               open={fontFamilyMenuOpen && canUseTextToolbar}
               anchorRef={fontFamilyButtonRef}
@@ -1507,10 +1340,10 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                     setLineHeightCustomOpen(false);
                   }}
                 >
-                  <span className="line-height-menu-check" aria-hidden="true">
-                    {lineHeight === value ? <Check size={16} /> : null}
-                  </span>
                   <span>{t("format.lineHeight.value", { value })}</span>
+                  <span className="line-height-menu-check" aria-hidden="true">
+                    {lineHeight === value ? <Check size={14} /> : null}
+                  </span>
                 </button>
               ))}
               <div className="line-height-menu-divider" aria-hidden="true" />
@@ -1627,35 +1460,17 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 <ActiveTextAlignIcon size={EDITOR_TOOLBAR_ICON_SIZE} />
                 <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
               </EditorToolbarMenuButton>
-              <ToolbarPopover
-                open={textAlignMenuOpen && canUseTextAlign}
-                anchorRef={textAlignButtonRef}
-                onClose={() => setTextAlignMenuOpen(false)}
-                className="shape-menu text-align-menu"
-                role="menu"
-                ariaLabel={t("format.align.label")}
-              >
-                {(textAlignMenuOpen && canUseTextAlign) && <>
-                {TEXT_ALIGN_OPTIONS.map(({ value, icon: Icon }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={selectedTextAlign === value}
-                    className={selectedTextAlign === value ? "selected" : ""}
-                    title={t(`format.align.${value}`)}
-                    aria-label={t(`format.align.${value}`)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      applyTextAlign(value);
-                      setTextAlignMenuOpen(false);
-                    }}
-                  >
-                    <Icon size={18} />
-                  </button>
-                ))}
-                </>}
-              </ToolbarPopover>
+              <Menu open={textAlignMenuOpen && canUseTextAlign} anchorRef={textAlignButtonRef} onOpenChange={() => setTextAlignMenuOpen(false)}>
+                <MenuContent aria-label={t("format.align.label")}>
+                  <MenuRadioGroup value={selectedTextAlign ?? ""}>
+                    {TEXT_ALIGN_OPTIONS.map(({ value, icon: Icon }) => (
+                      <MenuRadioItem key={value} value={value} icon={<Icon size={16} />} onSelect={() => applyTextAlign(value)}>
+                        {t(`format.align.${value}`)}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
+                </MenuContent>
+              </Menu>
             </div>
           </div>
   );
@@ -1701,39 +1516,22 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         <ListOrdered size={EDITOR_TOOLBAR_ICON_SIZE} />
         <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
       </EditorToolbarMenuButton>
-      <ToolbarPopover
-        open={orderedListMenuOpen && canUseBlockStructure}
-        anchorRef={orderedListMenuButtonRef}
-        onClose={() => setOrderedListMenuOpen(false)}
-        className="shape-menu ordered-list-menu"
-        role="menu"
-        ariaLabel={t("format.blockStructure.numberStyle")}
-      >
-        {(orderedListMenuOpen && canUseBlockStructure) && <>
-        {([
-          { value: "orderedList" as const, marker: "decimal" as const, label: "1. 2. 3." },
-          { value: "orderedListParen" as const, marker: "paren" as const, label: "(1) (2) (3)" },
-          { value: "orderedListParenAlpha" as const, marker: "parenLowerAlpha" as const, label: "(a) (b) (c)" },
-          { value: "orderedListParenRoman" as const, marker: "parenLowerRoman" as const, label: "(i) (ii) (iii)" },
-          { value: "orderedListCircled" as const, marker: "circled" as const, label: "① ② ③" },
-        ]).map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="menuitem"
-            className={orderedListActive && blockStyleState.orderedMarkerStyle === option.marker ? "active" : ""}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              setOrderedListMenuOpen(false);
-              applyBlockStructure(option.value);
-            }}
-          >
-            <ListOrdered size={16} />
-            <span>{option.label}</span>
-          </button>
-        ))}
-        </>}
-      </ToolbarPopover>
+      <Menu open={orderedListMenuOpen && canUseBlockStructure} anchorRef={orderedListMenuButtonRef} onOpenChange={() => setOrderedListMenuOpen(false)}>
+        <MenuContent aria-label={t("format.blockStructure.numberStyle")}>
+          {([
+            { value: "orderedList" as const, marker: "decimal" as const, label: "1. 2. 3." },
+            { value: "orderedListParen" as const, marker: "paren" as const, label: "(1) (2) (3)" },
+            { value: "orderedListParenAlpha" as const, marker: "parenLowerAlpha" as const, label: "(a) (b) (c)" },
+            { value: "orderedListParenRoman" as const, marker: "parenLowerRoman" as const, label: "(i) (ii) (iii)" },
+            { value: "orderedListCircled" as const, marker: "circled" as const, label: "① ② ③" },
+          ]).map((option) => (
+            // 選び直すと番号付きを外せるので、1つだけ選ぶラジオではなくチェックにする。
+            <MenuCheckboxItem key={option.value} checked={orderedListActive && blockStyleState.orderedMarkerStyle === option.marker} onSelect={() => applyBlockStructure(option.value)}>
+              {option.label}
+            </MenuCheckboxItem>
+          ))}
+        </MenuContent>
+      </Menu>
     </div>
   );
 
@@ -1758,84 +1556,22 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         <MoreHorizontal size={EDITOR_TOOLBAR_ICON_SIZE} />
         <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
       </EditorToolbarMenuButton>
-      <ToolbarPopover
-        open={moreBlocksMenuOpen && !bodyToolbarLockedByAi}
-        anchorRef={moreBlocksMenuButtonRef}
-        onClose={() => setMoreBlocksMenuOpen(false)}
-        className="shape-menu block-structure-menu"
-        role="menu"
-        ariaLabel={t("format.blockStructure.more")}
-      >
-        {(moreBlocksMenuOpen && !bodyToolbarLockedByAi) && <>
-        <button
-          type="button"
-          role="menuitem"
-          className={blockStyleState.inQuoteBlock ? "active" : ""}
-          disabled={!canUseBlockStructure}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            setMoreBlocksMenuOpen(false);
-            applyBlockStructure("quote");
-          }}
-        >
-          <Quote size={16} />
-          <span>
-            {blockStyleState.inQuoteBlock
-              ? t("format.blockStructure.removeQuote")
-              : t("format.blockStructure.quote")}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          className={blockStyleState.inCodeBlock ? "active" : ""}
-          disabled={!canUseBlockStructure}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            setMoreBlocksMenuOpen(false);
-            applyBlockStructure("code");
-          }}
-        >
-          <Code size={16} />
-          <span>
-            {blockStyleState.inCodeBlock
-              ? t("format.blockStructure.removeCode")
-              : t("format.blockStructure.code")}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          className={blockStyleState.onDivider ? "active" : ""}
-          disabled={!canUseBlockStructure}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            setMoreBlocksMenuOpen(false);
-            applyBlockStructure("divider");
-          }}
-        >
-          <SeparatorHorizontal size={16} />
-          <span>
-            {blockStyleState.onDivider
-              ? t("format.blockStructure.removeDivider")
-              : t("format.blockStructure.divider")}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          disabled={bodyToolbarLockedByAi}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            setMoreBlocksMenuOpen(false);
-            addBlock("boxBlock");
-          }}
-        >
-          <Square size={16} />
-          <span>{t("format.blockStructure.fancybox")}</span>
-        </button>
-        </>}
-      </ToolbarPopover>
+      <Menu open={moreBlocksMenuOpen && !bodyToolbarLockedByAi} anchorRef={moreBlocksMenuButtonRef} onOpenChange={() => setMoreBlocksMenuOpen(false)}>
+        <MenuContent aria-label={t("format.blockStructure.more")}>
+          <MenuItem icon={<Quote size={16} />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("quote")}>
+            {blockStyleState.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote")}
+          </MenuItem>
+          <MenuItem icon={<Code size={16} />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("code")}>
+            {blockStyleState.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code")}
+          </MenuItem>
+          <MenuItem icon={<SeparatorHorizontal size={16} />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("divider")}>
+            {blockStyleState.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider")}
+          </MenuItem>
+          <MenuItem icon={<Square size={16} />} disabled={bodyToolbarLockedByAi} onSelect={() => addBlock("boxBlock")}>
+            {t("format.blockStructure.fancybox")}
+          </MenuItem>
+        </MenuContent>
+      </Menu>
     </div>
   );
 
@@ -2014,51 +1750,42 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           <Shapes size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
           <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
         </EditorToolbarMenuButton>
-        <ToolbarPopover
-          open={shapeMenuOpen}
-          anchorRef={shapeMenuButtonRef}
-          onClose={() => setShapeMenuOpen(false)}
-          className="shape-menu shape-gallery"
-          role="menu"
-        >
-          {(shapeMenuOpen) && <>
-          {shapeGallerySections.map((section) => (
-            <div className="shape-gallery-section" key={section.id}>
-              <div className="shape-gallery-section-label">{section.label}</div>
-              <div className="shape-gallery-grid">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive =
-                    item.action === "command" &&
-                    activeOverlayTool.kind === "insert" &&
-                    activeOverlayTool.command === item.command;
-                  return (
-                    <button
-                      key={item.command ?? item.label}
-                      type="button"
-                      role="menuitem"
-                      title={item.label}
-                      aria-label={item.label}
-                      className={isActive ? "active" : ""}
-                      onClick={() => {
-                        if (item.action === "image") {
-                          setShapeMenuOpen(false);
-                          setLineToolMenuOpen(false);
-                          imageInputRef.current?.click();
-                          return;
-                        }
-                        runOverlayCommand(item.command!);
-                      }}
-                    >
-                      <Icon size={18} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          </>}
-        </ToolbarPopover>
+        <Menu open={shapeMenuOpen} anchorRef={shapeMenuButtonRef} onOpenChange={() => setShapeMenuOpen(false)}>
+          <MenuContent aria-label={t("insert.shape.label")} className="shape-gallery">
+            {shapeGallerySections.map((section) => (
+              <MenuGroup className="shape-gallery-section" key={section.id} aria-label={section.label}>
+                <MenuLabel aria-hidden="true">{section.label}</MenuLabel>
+                <div className="shape-gallery-grid" role="presentation">
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive =
+                      item.action === "command" &&
+                      activeOverlayTool.kind === "insert" &&
+                      activeOverlayTool.command === item.command;
+                    return (
+                      <MenuItem
+                        key={item.command ?? item.label}
+                        title={item.label}
+                        aria-label={item.label}
+                        data-current={isActive || undefined}
+                        onSelect={() => {
+                          if (item.action === "image") {
+                            setLineToolMenuOpen(false);
+                            imageInputRef.current?.click();
+                            return;
+                          }
+                          runOverlayCommand(item.command!);
+                        }}
+                      >
+                        <Icon size={18} aria-hidden="true" />
+                      </MenuItem>
+                    );
+                  })}
+                </div>
+              </MenuGroup>
+            ))}
+          </MenuContent>
+        </Menu>
       </div>
   );
 
@@ -2087,31 +1814,20 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           <ActiveLineToolIcon size={EDITOR_TOOLBAR_ICON_SIZE} />
           <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
         </EditorToolbarMenuButton>
-        <ToolbarPopover
-          open={lineToolMenuOpen}
-          anchorRef={lineToolMenuButtonRef}
-          onClose={() => setLineToolMenuOpen(false)}
-          className="shape-menu line-tool-menu"
-          role="menu"
-        >
-          {(lineToolMenuOpen) && <>
-          {lineToolItems.map(({ command, label, icon: Icon }) => {
-            const isActive = activeOverlayTool.kind === "insert" && activeOverlayTool.command === command;
-            return (
-              <button
+        <Menu open={lineToolMenuOpen} anchorRef={lineToolMenuButtonRef} onOpenChange={() => setLineToolMenuOpen(false)}>
+          <MenuContent aria-label={activeLineToolItem.label}>
+            {lineToolItems.map(({ command, label, icon: Icon }) => (
+              <MenuItem
                 key={command}
-                type="button"
-                role="menuitem"
-                className={isActive ? "active" : ""}
-                onClick={() => runOverlayCommand(command)}
+                icon={<Icon size={16} />}
+                data-current={(activeOverlayTool.kind === "insert" && activeOverlayTool.command === command) || undefined}
+                onSelect={() => runOverlayCommand(command)}
               >
-                <Icon size={16} />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-          </>}
-        </ToolbarPopover>
+                {label}
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
       </div>
   );
 
@@ -2849,9 +2565,9 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           </div>
         )}
         {backstage.section === "options" && !isEmbedded && isDesktopApp && extensionMenu.length > 0 && (
-          <div className="ribbon-backstage-group extension-menu extension-menu-backstage" role="menu" aria-label={t("appMenu.extensions.label")}>
+          <div className="ribbon-backstage-group" role="group" aria-label={t("appMenu.extensions.label")}>
             <h3 className="ribbon-backstage-group-label">{t("appMenu.extensions.label")}</h3>
-            {extensionMenuItems}
+            {renderExtensionItems("backstage")}
           </div>
         )}
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { act, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -79,5 +79,88 @@ describe("Menu", () => {
     } finally {
       window.removeEventListener("keydown", listen);
     }
+  });
+});
+
+describe("Menu opened from a button the caller owns (anchorRef)", () => {
+  let content: ComponentPropsWithoutRef<typeof MenuContent> = {};
+
+  function Harness() {
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <input aria-label="本文" />
+        <button ref={buttonRef} type="button" aria-expanded={open} onMouseEnter={() => setOpen(true)} onClick={() => setOpen(!open)}>書式</button>
+        <Menu open={open} anchorRef={buttonRef} onOpenChange={setOpen}>
+          <MenuContent aria-label="書式" {...content}>
+            <MenuItem onSelect={() => undefined}>太字</MenuItem>
+          </MenuContent>
+        </Menu>
+      </>
+    );
+  }
+
+  const field = () => container.querySelector("input")!;
+  const button = () => container.querySelector("button")!;
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="書式"]');
+  const item = () => menu()!.querySelector<HTMLElement>('[role="menuitem"]')!;
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+  beforeEach(() => {
+    content = {};
+    act(() => root.render(<Harness />));
+  });
+
+  it("takes the caller's name, moves focus in, and gives it back to where it was", async () => {
+    field().focus();
+    act(() => button().click());
+    expect(menu()!.hasAttribute("aria-labelledby")).toBe(false);
+    expect(menu()!.matches(NON_MODAL_KEYBOARD_SURFACE_SELECTOR)).toBe(true);
+    expect(menu()!.contains(document.activeElement)).toBe(true);
+    expect(button().hasAttribute("data-toolbar-popover-anchor-open")).toBe(true);
+
+    act(() => item().click());
+    await settle();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(button().hasAttribute("data-toolbar-popover-anchor-open")).toBe(false);
+  });
+
+  it("returns focus to the button when it was opened from the button", async () => {
+    button().focus();
+    act(() => button().click());
+    press(item(), "Escape");
+    await settle();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("closes instead of reopening when the button is pressed again", async () => {
+    act(() => button().click());
+    await settle();
+    act(() => {
+      button().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+      button().click();
+    });
+    await settle();
+    expect(menu()).toBeNull();
+  });
+
+  it("does not take focus from the text being written when it opens on hover", async () => {
+    content = { keepFocusOutsideAnchor: true } as typeof content;
+    act(() => root.render(<Harness />));
+    field().focus();
+    act(() => button().dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    expect(menu()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("moves focus into a hover menu when it is opened from the keyboard on the button", async () => {
+    content = { keepFocusOutsideAnchor: true } as typeof content;
+    act(() => root.render(<Harness />));
+    button().focus();
+    act(() => button().click());
+    expect(menu()!.contains(document.activeElement)).toBe(true);
   });
 });

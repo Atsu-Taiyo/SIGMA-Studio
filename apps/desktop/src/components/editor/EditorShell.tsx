@@ -1326,7 +1326,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [commentRailCompact, setCommentRailCompact] = useState(false);
   const materialMenuCloseRef = useRef<() => void>(() => {});
   const closeMaterialMenu = useCallback(() => materialMenuCloseRef.current(), []);
-  const { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, exportMenuOpen, setExportMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu } = useEditorChromeController({ contextualVisible: overlaySelection.selectedCount > 0, uiLayoutPreference, updateUiLayoutPreference, closeMaterialMenu, setSearchOpen });
+  const { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu } = useEditorChromeController({ contextualVisible: overlaySelection.selectedCount > 0, uiLayoutPreference, updateUiLayoutPreference, closeMaterialMenu, setSearchOpen });
   // 開いた描画の直後 (検索欄へ焦点を移すより前) に覚える。キーボードで開いたときはボタンが返り、数式には付かない。
   // 閉じたら、検索欄にいる間は確定を待っていた数式の入力欄へ知らせる (焦点が戻っていなければ確定する)。
   useLayoutEffect(() => {
@@ -3643,7 +3643,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
    */
   const closeTransientCommandSurfaces = useCallback(() => {
     setActiveMenu(null);
-    setExportMenuOpen(false);
     setShapeMenuOpen(false);
     setLineToolMenuOpen(false);
     setFontFamilyMenuOpen(false);
@@ -3653,7 +3652,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setTextAlignMenuOpen(false);
     setColorStylePanel(null);
     setLineEndpointMenu(null);
-  }, [setActiveMenu, setBlockStyleMenuOpen, setBoxedTextMenuOpen, setColorStylePanel, setExportMenuOpen, setFontFamilyMenuOpen, setLineEndpointMenu, setLineHeightMenuOpen, setLineToolMenuOpen, setShapeMenuOpen, setTextAlignMenuOpen]);
+  }, [setActiveMenu, setBlockStyleMenuOpen, setBoxedTextMenuOpen, setColorStylePanel, setFontFamilyMenuOpen, setLineEndpointMenu, setLineHeightMenuOpen, setLineToolMenuOpen, setShapeMenuOpen, setTextAlignMenuOpen]);
 
   /**
    * 「いま他の面が前に出ているか」。**キーボード経路とメニュー経路で同じ抑止を使う。**
@@ -5099,14 +5098,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState,
       closeDocumentTab, commentsPanelOpen, problemDisplay, problemDisplayAvailable, toggleProblemDisplayPart: toggleProblemDisplay, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes,
       deleteActiveDocument, documentMetadatas, documentTitle, duplicateActiveDocument, exportJson,
-      exportMenuOpen, fileMenuButtonRef, handleTitleUpdateAction,
+      fileMenuButtonRef, handleTitleUpdateAction,
       importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, extensionMenu, extensionsMenuButtonRef, runExtensionItem,
       newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace,
       openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog,
       openPrintPreview, openTextImportDialog, otherImportInputRef,
       openVersionHistory, openWorkspaceScreen, promoteAiToSidebar, reportIssue, requestOverlayImages,
       resolvedDocumentTitle, scheduleCloseNewDocMenu,
-      setAiSettingsOpen, setDesktopSettingsOpen: openDesktopSettingsFromChrome, setExtensionsOpen, setExportMenuOpen, setNewDocMenuOpen,
+      setAiSettingsOpen, setDesktopSettingsOpen: openDesktopSettingsFromChrome, setExtensionsOpen, setNewDocMenuOpen,
       setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode,
       setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused,
       settingsMenuButtonRef, showRichTitle,

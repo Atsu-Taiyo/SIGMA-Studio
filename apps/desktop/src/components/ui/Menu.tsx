@@ -2,10 +2,12 @@
 
 import { Check, ChevronRight } from "lucide-react";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
-import { createContext, useContext, useRef, useState } from "react";
-import type { ComponentPropsWithoutRef, RefObject } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import type { ComponentPropsWithoutRef, CSSProperties, ReactNode, RefObject } from "react";
+import { createPortal } from "react-dom";
 
 import styles from "./Menu.module.css";
+import { returnModalFocusTo } from "./Modal";
 import { POPOVER_LAYER_PROPS, stopEscapePropagation } from "./popover-layer";
 
 function join(...names: Array<string | false | null | undefined>): string {
@@ -19,6 +21,60 @@ const PortalHostContext = createContext<HTMLElement | null>(null);
 export const MenuPortalHostProvider = PortalHostContext.Provider;
 const TriggerRefContext = createContext<RefObject<HTMLButtonElement | null> | null>(null);
 
+/** `anchorRef` で開いたメニューの、開いたボタンと、開く前に焦点があった所。 */
+interface MenuAnchor {
+  anchorRef: RefObject<HTMLElement | null>;
+  returnFocusRef: RefObject<HTMLElement | null>;
+}
+const MenuAnchorContext = createContext<MenuAnchor | null>(null);
+
+/**
+ * 閉じたメニューの焦点の始末。焦点がメニューと一緒に消えていれば `target` へ戻す。項目の操作が焦点を別の所へ
+ * 移していれば動かさず、ダイアログを開いたときは、そのダイアログを閉じたら `target` へ戻るようにする。
+ */
+export function restoreFocusAfterMenu(content: HTMLElement | null, target: HTMLElement | null) {
+  if (!target?.isConnected) return;
+  const active = document.activeElement;
+  const focusLeftWithMenu = !active || active === document.body || Boolean(content?.contains(active));
+  if (focusLeftWithMenu) target.focus({ preventScroll: true });
+  else returnModalFocusTo(active, target);
+}
+
+function readAnchorStyle(anchor: HTMLElement | null): CSSProperties {
+  const rect = anchor?.getBoundingClientRect();
+  return { position: "fixed", left: rect?.left ?? 0, top: rect?.top ?? 0, width: rect?.width ?? 0, height: rect?.height ?? 0, pointerEvents: "none" };
+}
+
+/** 呼び出し側のボタンに重ねる見えない基準点。Radix はトリガーからしか面の位置を決められない。 */
+function AnchorOverlay({ anchorRef, returnFocusRef, host }: MenuAnchor & { host: HTMLElement | null }) {
+  const [style, setStyle] = useState<CSSProperties>(() => readAnchorStyle(null));
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const active = document.activeElement;
+    returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : anchor;
+    // ダイアログとグラフの設定は、この印のあるボタンの Esc と焦点をメニューに譲る (`ToolbarPopover` と同じ)。
+    anchor?.setAttribute("data-toolbar-popover-anchor-open", "");
+    const update = () => setStyle(readAnchorStyle(anchor));
+    update();
+    const observer = typeof ResizeObserver === "undefined" || !anchor ? null : new ResizeObserver(update);
+    if (anchor) observer?.observe(anchor);
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      anchor?.removeAttribute("data-toolbar-popover-anchor-open");
+      observer?.disconnect();
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [anchorRef, returnFocusRef]);
+  return createPortal(
+    <MenuPrimitive.Trigger asChild>
+      <span aria-hidden="true" data-menu-anchor="" style={style} />
+    </MenuPrimitive.Trigger>,
+    host ?? document.body,
+  );
+}
+
 /**
  * アプリ内のメニュー (`role="menu"`)。Radix DropdownMenu (shadcn/ui や Orca と同じ土台) に、
  * DESIGN.md の「Menus And Popovers」の見た目を足した薄い部品。
@@ -28,8 +84,57 @@ const TriggerRefContext = createContext<RefObject<HTMLButtonElement | null> | nu
  *
  * 既定は `modal={false}`。アプリのほかのメニュー (ToolbarPopover) と同じく、開いている間も画面の
  * ほかの部分は読み上げ・スクロールから外さず、外側を押すとメニューが閉じてその操作もそのまま効く。
+ *
+ * 開くボタンは `MenuTrigger` で包む。ツールバーのように、押したときの処理・補足の吹き出し・同時に開く
+ * 面の管理を呼び出し側が持つボタンは、包まずに `anchorRef` で渡して `open` と `onOpenChange` で開閉する。
+ * そのときは `aria-haspopup` と `aria-expanded` もボタン側が付ける。閉じた焦点は、開く前にあった所
+ * (本文を書いていたら本文、ボタンから開いたらボタン) へ戻る。
  */
-export function Menu({ children, onOpenChange, modal = false, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.Root>) {
+export function Menu({
+  children,
+  onOpenChange,
+  modal = false,
+  anchorRef,
+  ...props
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Root> & { anchorRef?: RefObject<HTMLElement | null> }) {
+  if (anchorRef) {
+    return (
+      <AnchoredMenu {...props} modal={modal} anchorRef={anchorRef} onOpenChange={onOpenChange}>
+        {children}
+      </AnchoredMenu>
+    );
+  }
+  return <TriggeredMenu {...props} modal={modal} onOpenChange={onOpenChange}>{children}</TriggeredMenu>;
+}
+
+function AnchoredMenu({
+  children,
+  open = false,
+  anchorRef,
+  ...props
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Root> & { anchorRef: RefObject<HTMLElement | null> }) {
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
+  // 置き場所は開くたびに決め直す。決まるまでは面を作らない (作ってから移すと、焦点が外れて閉じる)。
+  const [hostReady, setHostReady] = useState(false);
+  useLayoutEffect(() => {
+    setPortalHost(open ? anchorRef.current?.closest<HTMLElement>("[data-modal-backdrop]") ?? null : null);
+    setHostReady(open);
+  }, [open, anchorRef]);
+  if (!open || !hostReady) return null;
+  return (
+    <MenuAnchorContext.Provider value={{ anchorRef, returnFocusRef }}>
+      <PortalHostContext.Provider value={portalHost}>
+        <MenuPrimitive.Root {...props} open>
+          <AnchorOverlay anchorRef={anchorRef} returnFocusRef={returnFocusRef} host={portalHost} />
+          {children}
+        </MenuPrimitive.Root>
+      </PortalHostContext.Provider>
+    </MenuAnchorContext.Provider>
+  );
+}
+
+function TriggeredMenu({ children, onOpenChange, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.Root>) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   return (
@@ -37,7 +142,6 @@ export function Menu({ children, onOpenChange, modal = false, ...props }: Compon
       <PortalHostContext.Provider value={portalHost}>
         <MenuPrimitive.Root
           {...props}
-          modal={modal}
           onOpenChange={(open) => {
             if (open) setPortalHost(triggerRef.current?.closest<HTMLElement>("[data-modal-backdrop]") ?? null);
             onOpenChange?.(open);
@@ -59,19 +163,54 @@ export function MenuTrigger(props: ComponentPropsWithoutRef<typeof MenuPrimitive
   return <MenuPrimitive.Trigger {...props} ref={triggerRef} />;
 }
 
+/**
+ * 開いたときの焦点の移動を止める。Radix の `Menu` の面は `onOpenAutoFocus` を受け取るが、型には出していない
+ * (react-menu の MenuContentImplPrivateProps)。効いていることは `Menu.test.tsx` が見る。
+ */
+function keepFocusProps(anchored: MenuAnchor | null): object {
+  return {
+    onOpenAutoFocus: (event: Event) => {
+      if (!anchored?.anchorRef.current?.contains(document.activeElement)) event.preventDefault();
+    },
+  };
+}
+
 /** メニューの面。位置と画面端での反転・高さの上限は Radix (Floating UI) が決める。 */
 export function MenuContent({
   className,
   sideOffset = 6,
   collisionPadding = 8,
   onEscapeKeyDown,
+  onInteractOutside,
+  onCloseAutoFocus,
+  keepFocusOutsideAnchor = false,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.Content>) {
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Content> & {
+  /** 開いたとき、焦点が開くボタンに無ければ動かさない。マウスを重ねて開くメニュー (`anchorRef`) に使う。 */
+  keepFocusOutsideAnchor?: boolean;
+}) {
   const portalHost = useContext(PortalHostContext);
+  const anchored = useContext(MenuAnchorContext);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   return (
     <MenuPrimitive.Portal container={portalHost ?? undefined}>
       <MenuPrimitive.Content
+        // 見えない基準点は名前を持たないので、`anchorRef` で開いたメニューの名前は `aria-label` で付ける。
+        {...(anchored ? { align: "start", "aria-labelledby": undefined } as const : null)}
+        {...(keepFocusOutsideAnchor ? keepFocusProps(anchored) : null)}
         {...props}
+        ref={contentRef}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          // 開いたボタンを押し直したときは、ボタンの側が閉じる。ここでも閉じると、続くクリックで開き直す。
+          if (event.target instanceof Node && anchored?.anchorRef.current?.contains(event.target)) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          if (!anchored || event.defaultPrevented) return;
+          event.preventDefault();
+          restoreFocusAfterMenu(contentRef.current, anchored.returnFocusRef.current);
+        }}
         {...POPOVER_LAYER_PROPS}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
@@ -82,18 +221,49 @@ export function MenuContent({
   );
 }
 
-export function MenuItem({ className, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.Item>) {
-  return <MenuPrimitive.Item {...props} className={join(styles.item, className)} />;
+interface MenuItemFace {
+  /** 文言の前のアイコン (16px)。読み上げない。 */
+  icon?: ReactNode;
+  /** 末尾の、この操作のキーや印。読み上げない。 */
+  shortcut?: ReactNode;
+}
+
+function ItemFace({ icon, shortcut, children }: MenuItemFace & { children?: ReactNode }) {
+  if (!icon && !shortcut) return children;
+  return (
+    <>
+      {icon && <span className={styles.icon} aria-hidden="true">{icon}</span>}
+      <span className={styles.text}>{children}</span>
+      {typeof shortcut === "string" && shortcut !== "" && <kbd className={styles.shortcut} aria-hidden="true">{shortcut}</kbd>}
+      {typeof shortcut !== "string" && shortcut && <span className={styles.shortcut} aria-hidden="true">{shortcut}</span>}
+    </>
+  );
+}
+
+/** 項目。`danger` は削除などの取り消しにくい操作で、はじめから赤で示す。 */
+export function MenuItem({
+  icon,
+  shortcut,
+  danger = false,
+  className,
+  children,
+  ...props
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Item> & MenuItemFace & { danger?: boolean }) {
+  return (
+    <MenuPrimitive.Item {...props} className={join(styles.item, danger && styles.danger, className)}>
+      <ItemFace icon={icon} shortcut={shortcut}>{children}</ItemFace>
+    </MenuPrimitive.Item>
+  );
 }
 
 export const MenuGroup = MenuPrimitive.Group;
 export const MenuRadioGroup = MenuPrimitive.RadioGroup;
 
 /** 排他の選択肢 (`role="menuitemradio"`)。選択中は末尾にチェックを出す。 */
-export function MenuRadioItem({ className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.RadioItem>) {
+export function MenuRadioItem({ icon, className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.RadioItem> & Pick<MenuItemFace, "icon">) {
   return (
     <MenuPrimitive.RadioItem {...props} className={join(styles.item, className)}>
-      {children}
+      <ItemFace icon={icon}>{children}</ItemFace>
       <MenuPrimitive.ItemIndicator className={styles.indicator}>
         <Check size={14} aria-hidden="true" />
       </MenuPrimitive.ItemIndicator>
@@ -102,10 +272,10 @@ export function MenuRadioItem({ className, children, ...props }: ComponentPropsW
 }
 
 /** 切り替えの選択肢 (`role="menuitemcheckbox"`)。オンのときは末尾にチェックを出す。 */
-export function MenuCheckboxItem({ className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.CheckboxItem>) {
+export function MenuCheckboxItem({ icon, className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.CheckboxItem> & Pick<MenuItemFace, "icon">) {
   return (
     <MenuPrimitive.CheckboxItem {...props} className={join(styles.item, className)}>
-      {children}
+      <ItemFace icon={icon}>{children}</ItemFace>
       <MenuPrimitive.ItemIndicator className={styles.indicator}>
         <Check size={14} aria-hidden="true" />
       </MenuPrimitive.ItemIndicator>
@@ -124,10 +294,10 @@ export function MenuSeparator({ className, ...props }: ComponentPropsWithoutRef<
 export const MenuSub = MenuPrimitive.Sub;
 
 /** サブメニューを開く項目。→ キー・ホバー・クリックで開き、末尾に `ChevronRight` を出す。 */
-export function MenuSubTrigger({ className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.SubTrigger>) {
+export function MenuSubTrigger({ icon, className, children, ...props }: ComponentPropsWithoutRef<typeof MenuPrimitive.SubTrigger> & Pick<MenuItemFace, "icon">) {
   return (
     <MenuPrimitive.SubTrigger {...props} className={join(styles.item, styles.subTrigger, className)}>
-      {children}
+      <ItemFace icon={icon}>{children}</ItemFace>
       <ChevronRight className={styles.subChevron} size={14} aria-hidden="true" />
     </MenuPrimitive.SubTrigger>
   );

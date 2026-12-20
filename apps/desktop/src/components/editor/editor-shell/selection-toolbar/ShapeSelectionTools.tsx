@@ -32,7 +32,7 @@ import {
   ToolDivider,
   ToolIconButton,
   ToolLabelButton,
-  ToolMenu,
+  ToolPopover,
   TOOLBAR_ICON_SIZE,
   useToolbarMenus,
 } from "./controls";
@@ -364,7 +364,7 @@ export function ShapeSelectionTools({
           >
             <Droplets size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </EditorToolbarMenuButton>
-          <ToolMenu id="opacity" openId={openId} onClose={onClose} buttonRef={opacityRef} className="shape-menu selection-toolbar-opacity" role="dialog" ariaLabel={tShape("menu.opacity")}>
+          <ToolPopover id="opacity" openId={openId} onClose={onClose} buttonRef={opacityRef} className="shape-menu selection-toolbar-opacity" ariaLabel={tShape("menu.opacity")}>
             <label>
               <span>{tShape("menu.opacity")}</span>
               <Slider
@@ -377,7 +377,7 @@ export function ShapeSelectionTools({
               />
               <output>{opacity === null ? t("format.mixed") : `${Math.round(opacity * 100)}%`}</output>
             </label>
-          </ToolMenu>
+          </ToolPopover>
         </div>
       )}
 

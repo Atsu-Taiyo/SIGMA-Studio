@@ -1,10 +1,10 @@
 "use client";
 
 import { Shapes } from "lucide-react";
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
-import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel } from "@/components/ui/Menu";
 import { buildShapeTypeChangeSections } from "@/components/editor/overlay-canvas/shape-gallery";
 import { isShapeTypeChangeCommand, type ShapeTypeChangeCommand } from "@/components/editor/overlay-canvas/shape-type-change";
 import { useT } from "@/lib/i18n/react";
@@ -24,7 +24,6 @@ export function ShapeTypeMenuButton({
   placement,
   iconSize = 18,
   className,
-  popoverZIndex,
 }: {
   disabled?: boolean;
   open?: boolean;
@@ -33,7 +32,6 @@ export function ShapeTypeMenuButton({
   placement?: "bottom" | "top";
   iconSize?: number;
   className?: string;
-  popoverZIndex?: CSSProperties["zIndex"];
 }) {
   const t = useT("shape");
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -71,47 +69,29 @@ export function ShapeTypeMenuButton({
       >
         <Shapes size={iconSize} aria-hidden="true" />
       </EditorToolbarMenuButton>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={close}
-        className="shape-menu shape-gallery shape-type-menu"
-        role="menu"
-        ariaLabel={label}
-        placement={placement}
-        zIndex={popoverZIndex}
-      >
-        {open && buildShapeTypeChangeSections(t).map((section) => (
-          <div className="shape-gallery-section" key={section.id}>
-            <div className="shape-gallery-section-label">{section.label}</div>
-            <div className="shape-gallery-grid">
-              {section.items.map((item) => {
-                if (!item.command || !isShapeTypeChangeCommand(item.command)) {
-                  return null;
-                }
-                const command = item.command;
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={command}
-                    type="button"
-                    role="menuitem"
-                    title={item.label}
-                    aria-label={item.label}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      onSelect(command);
-                      close();
-                    }}
-                  >
-                    <Icon size={16} />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={close}>
+        <MenuContent aria-label={label} className="shape-gallery" side={placement}>
+          {buildShapeTypeChangeSections(t).map((section) => (
+            <MenuGroup className="shape-gallery-section" key={section.id} aria-label={section.label}>
+              <MenuLabel aria-hidden="true">{section.label}</MenuLabel>
+              <div className="shape-gallery-grid" role="presentation">
+                {section.items.map((item) => {
+                  if (!item.command || !isShapeTypeChangeCommand(item.command)) {
+                    return null;
+                  }
+                  const command = item.command;
+                  const Icon = item.icon;
+                  return (
+                    <MenuItem key={command} title={item.label} aria-label={item.label} onSelect={() => onSelect(command)}>
+                      <Icon size={16} aria-hidden="true" />
+                    </MenuItem>
+                  );
+                })}
+              </div>
+            </MenuGroup>
+          ))}
+        </MenuContent>
+      </Menu>
     </div>
   );
 }

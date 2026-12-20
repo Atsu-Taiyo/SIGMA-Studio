@@ -169,8 +169,3 @@
   font-size: 13px;
   line-height: 1.5;
 }
-
-.menuPlan {
-  padding-block: var(--space-sm);
-  border-block: 1px solid var(--border-subtle);
-}

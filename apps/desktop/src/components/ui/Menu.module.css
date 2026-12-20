@@ -42,7 +42,7 @@
   cursor: default;
 }
 
-/* 右クリックメニューの項目 (`ContextMenuItem`) のアイコン・文言・ショートカット。アイコンは文字と同じ色で、
+/* 項目のアイコン・文言・ショートカット。アイコンは文字と同じ色で、
    無効・削除の項目では一緒に色が変わる。 */
 :where(.icon) {
   display: inline-flex;
@@ -54,12 +54,23 @@
 }
 
 :where(.shortcut) {
+  display: inline-flex;
+  align-items: center;
   flex: 0 0 auto;
   margin-left: auto;
   padding-left: var(--space-md);
   color: var(--text-muted);
   font: inherit;
   font-size: 11px;
+}
+
+:where(.shortcut kbd) {
+  font: inherit;
+}
+
+/* いま使っている道具など、選んだ値ではないが今の1つを示す行。 */
+:where(.item[data-current]) {
+  background: var(--surface-muted);
 }
 
 /* 削除などの取り消しにくい操作。文字とアイコンを `danger`、ホバーとキーボードの現在位置を `danger-soft` にする。

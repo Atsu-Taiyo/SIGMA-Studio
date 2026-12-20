@@ -122,24 +122,20 @@
   line-height: 16px;
 }
 .accountMenu {
-  position: absolute;
-  z-index: var(--z-tooltip);
-  top: calc(100% + var(--space-sm));
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  min-width: 220px;
-  padding: var(--space-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  box-shadow: var(--shadow-floating);
-  color: var(--text);
+  width: min(260px, calc(100vw - 16px));
+}
+.accountSummary {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--text-secondary);
   font-size: 12px;
 }
-.accountMenu strong,
-.accountMenu span {
+.accountSummary p {
+  margin: 0;
+}
+.accountSummary strong,
+.accountSummary span {
   overflow-wrap: anywhere;
 }
 .accountNameRow {
@@ -148,6 +144,7 @@
   gap: var(--space-sm);
 }
 .accountNameRow strong {
+  color: var(--text-primary);
   min-width: 0;
 }
 .proBadge {
@@ -163,9 +160,6 @@
   font-weight: 650;
   line-height: 1.5;
   white-space: nowrap;
-}
-.accountMenu span {
-  color: var(--text-muted);
 }
 .loginButton {
   white-space: nowrap;

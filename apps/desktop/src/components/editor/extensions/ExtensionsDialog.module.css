@@ -70,14 +70,7 @@
 
 /* 3点メニュー。ToolbarPopover が画面固定で配置するので、見た目だけをここで持つ。 */
 .menu {
-  display: grid;
-  min-width: 200px;
-  max-width: 280px;
-  padding: var(--space-xs);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  box-shadow: var(--shadow-floating);
+  width: min(240px, calc(100vw - 16px));
 }
 
 .menuDetails {
@@ -102,40 +95,4 @@
 .menuDetailValue[data-mono="true"] {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-}
-
-.menuItem {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 34px;
-  padding: var(--space-none) var(--space-md);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.menuItem:hover,
-.menuItem:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.menuItem[data-tone="danger"] {
-  color: var(--danger);
-}
-
-.menuItem:disabled {
-  color: var(--text-muted);
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.menuItem:disabled:hover {
-  background: transparent;
 }

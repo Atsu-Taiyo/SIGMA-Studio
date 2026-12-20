@@ -153,10 +153,6 @@
   }
 }
 
-/* --- Menus and popovers --- */
-
-.app-menu,
-.app-menu-submenu-panel,
 .shape-menu,
 .inline-math-toolbar-popover,
 .color-popover,
@@ -181,11 +177,8 @@
   animation: ui-fade-in 180ms ease both;
 }
 
-/* --- Hover and state transitions for controls --- */
-
 .icon-button,
 .app-menu-button,
-.app-menu button,
 .workspace-open-button,
 .panel-icon-button,
 .outline-resize-handle,
@@ -576,19 +569,6 @@
 .selection-toolbar-size-menu {
   max-height: 280px;
   overflow-y: auto;
-}
-
-.selection-toolbar-icon-menu {
-  display: flex;
-  gap: 2px;
-}
-
-.selection-toolbar-icon-menu button {
-  display: inline-flex;
-  min-width: 30px;
-  height: 30px;
-  align-items: center;
-  justify-content: center;
 }
 
 .selection-toolbar-opacity label {
@@ -1090,48 +1070,6 @@
   outline: none;
 }
 
-.comment-thread-menu {
-  position: absolute;
-  top: 28px;
-  right: 0;
-  z-index: 8;
-  display: grid;
-  min-width: 112px;
-  gap: 2px;
-  padding: 5px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  box-shadow: var(--shadow-floating);
-}
-
-.comment-thread-menu button {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-tool-sm);
-  color: var(--text-primary);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 650;
-  text-align: left;
-  cursor: pointer;
-}
-
-.comment-thread-menu button:hover,
-.comment-thread-menu button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.comment-thread-menu button.danger {
-  color: var(--danger);
-}
-
 /* 本文を見ても分からない状態 (対象なし・解決済み) だけを、本文の位置に揃えて小さく出す。
    「ブロック」「図形」のような付け先の種別は、本文のハイライトで分かるので出さない。 */
 .comment-thread-status {
@@ -1289,11 +1227,6 @@
   opacity: 1;
   pointer-events: auto;
   transform: none;
-}
-
-.comment-message-hover-toolbar .comment-thread-menu {
-  top: 35px;
-  right: 0;
 }
 
 .comment-message.reply .comment-author-line {
@@ -1717,31 +1650,29 @@
 
 @media (prefers-reduced-motion: reduce) {
   .startup-splash,
-  .startup-splash-mark,
-  .startup-splash-logo-frame,
-  .startup-splash-logo,
-  .startup-splash-sweep,
-  .startup-splash-sweep img,
-  .app-menu,
-  .app-menu-submenu-panel,
-  .shape-menu,
-  .color-popover,
-  .find-widget,
-  .file-access-backdrop,
-  .desktop-settings-overlay,
-  .slash-command-popover,
-  .slash-command-preview,
-  .file-access-dialog,
-  .desktop-settings-modal,
-  .outline-resize-handle,
-  .ai-sidebar-panel,
-  .editor-canvas,
-  .workspace,
-  .text-flow-change-removing,
-  .text-flow-change-added,
-  .ai-apply-removing,
-  .ai-apply-added,
-  .ai-apply-added-shape {
+.startup-splash-mark,
+.startup-splash-logo-frame,
+.startup-splash-logo,
+.startup-splash-sweep,
+.startup-splash-sweep img,
+.shape-menu,
+.color-popover,
+.find-widget,
+.file-access-backdrop,
+.desktop-settings-overlay,
+.slash-command-popover,
+.slash-command-preview,
+.file-access-dialog,
+.desktop-settings-modal,
+.outline-resize-handle,
+.ai-sidebar-panel,
+.editor-canvas,
+.workspace,
+.text-flow-change-removing,
+.text-flow-change-added,
+.ai-apply-removing,
+.ai-apply-added,
+.ai-apply-added-shape {
     animation: none;
     transition: none;
   }

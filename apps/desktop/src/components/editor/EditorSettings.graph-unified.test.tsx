@@ -260,7 +260,7 @@ describe("unified 2D graph settings panel", () => {
     });
 
     await click(curveCard().querySelector('[data-testid="overlay-graph-mode-select"]'));
-    await click(document.querySelector('.graph-mode-menu button[aria-label="x=f(y)"]'));
+    await click(document.querySelector('[role="menuitemradio"][aria-label="x=f(y)"]'));
     const afterMode = lastSpec(graph);
     expect(afterMode.curves[0].mode).toBe("xOfY");
     // 種類を変えても、直前に変えた線種は落ちない。
