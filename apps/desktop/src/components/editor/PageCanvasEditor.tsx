@@ -229,6 +229,7 @@ import {
 } from "./page-canvas/problem-area-model";
 import { ProblemAreaFlowUnit,problemAreaLabel } from "./page-canvas/problem-area-view";
 import {
+  buildFragmentTypesetting,
   buildRenderUnits,
   getFlowLayoutStyle,
   getLayoutSectionColumnCount,
@@ -1066,6 +1067,7 @@ const {
     }
     return map;
   }, [units]);
+  const fragmentTypesetting = useMemo(() => buildFragmentTypesetting(units, inlineContentByTargetId), [inlineContentByTargetId, units]);
   const editorBoxBlockFragments = useMemo(() => {
     const fragments = Object.values(boxBlockFragmentLayouts).flat();
     if (!loadingBody) return fragments;
@@ -3726,6 +3728,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                       key={`${fragment.blockId}:${fragment.fragmentIndex}`}
                       item={extensionContent}
                       fragment={fragment}
+                      typesetting={fragmentTypesetting.get(fragment.blockId)}
                     />
                   );
                 }
@@ -3740,6 +3743,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     key={`${fragment.blockId}:${fragment.fragmentIndex}`}
                     block={block}
                     fragment={fragment}
+                    typesetting={fragmentTypesetting.get(fragment.blockId)}
                     historyRevision={historyRevision}
                     selectedId={selectedId}
                     onSelect={onSelect}
