@@ -340,7 +340,7 @@ describe("buildSelectiveRevertDocument", () => {
       currentDocument: afterNewer,
     })).toEqual({
       ok: false,
-      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません。",
+      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません",
     });
   });
 
@@ -364,7 +364,7 @@ describe("buildSelectiveRevertDocument", () => {
     const result = buildSelectiveRevertDocument({ revertDocument, batchDrafts, currentDocument });
     expect(result).toEqual({
       ok: false,
-      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません。",
+      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません",
     });
   });
 
@@ -405,7 +405,7 @@ describe("buildSelectiveRevertDocument", () => {
     const result = buildSelectiveRevertDocument({ revertDocument, batchDrafts, currentDocument });
     expect(result).toEqual({
       ok: false,
-      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません。",
+      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません",
     });
   });
 
@@ -428,7 +428,7 @@ describe("buildSelectiveRevertDocument", () => {
     const result = buildSelectiveRevertDocument({ revertDocument, batchDrafts, currentDocument });
     expect(result).toEqual({
       ok: false,
-      reason: "ページ設定など、選択的な取り消しに対応していない種類の変更を含む適用のため、この時点からは取り消せません。",
+      reason: "ページ設定など、選択的な取り消しに対応していない種類の変更を含む適用のため、この時点からは取り消せません",
     });
   });
 
@@ -452,7 +452,7 @@ describe("buildSelectiveRevertDocument", () => {
     const result = buildSelectiveRevertDocument({ revertDocument, batchDrafts, currentDocument });
     expect(result).toEqual({
       ok: false,
-      reason: "ページ設定など、選択的な取り消しに対応していない種類の変更を含む適用のため、この時点からは取り消せません。",
+      reason: "ページ設定など、選択的な取り消しに対応していない種類の変更を含む適用のため、この時点からは取り消せません",
     });
   });
 
@@ -477,7 +477,7 @@ describe("buildSelectiveRevertDocument", () => {
     const result = buildSelectiveRevertDocument({ revertDocument, batchDrafts, currentDocument });
     expect(result).toEqual({
       ok: false,
-      reason: "ブロックの移動やレイアウト変更を含む適用のため、この時点からは取り消せません。",
+      reason: "ブロックの移動やレイアウト変更を含む適用のため、この時点からは取り消せません",
     });
   });
 
@@ -500,7 +500,7 @@ describe("buildSelectiveRevertDocument", () => {
     const result = buildSelectiveRevertDocument({ revertDocument, batchDrafts, currentDocument });
     expect(result).toEqual({
       ok: false,
-      reason: "入れ子ブロックの削除を含む適用のため、この時点からは取り消せません。",
+      reason: "入れ子ブロックの削除を含む適用のため、この時点からは取り消せません",
     });
   });
 });

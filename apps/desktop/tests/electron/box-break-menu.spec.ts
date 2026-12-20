@@ -31,7 +31,7 @@ test("a box body cannot remove a preceding outside page break", async () => {
       content: [
         { type: "paragraph", id: "prelude", children: [{ type: "text", text: "前文" }] },
         { type: "paragraph", id: "outside_break", children: [{ type: "text", text: "改ページ付き段落" }], pagination: { break: true } },
-        createBoxBlock("fancybox", "箱", { id: "box", bodyId: "inside", bodyText: "箱の本文" }),
+        createBoxBlock("fancybox", "囲み枠", { id: "box", bodyId: "inside", bodyText: "箱の本文" }),
       ],
       outputProfiles: { student: {}, teacher: {}, answerBook: {} },
     };

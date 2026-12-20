@@ -218,21 +218,21 @@ test("opens public materials from links at startup, through open-url and a secon
     const localFile = path.join(root, "local.sigma");
     writeFileSync(localFile, material("ローカル", "LOCAL_FILE"));
     await openUrl(app, link(`https://${untrustedHost}/m/startup.sigma`));
-    await expectRefused(page, "この配り元の教材は、リンクからは開けません。", untrustedHost);
+    await expectRefused(page, "この配り元の教材は、リンクからは開けません", untrustedHost);
     await openUrl(app, link(`${servers.untrustedOrigin}/m/startup.sigma`));
-    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます。", untrustedHost);
+    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます", untrustedHost);
     await openUrl(app, link(pathToFileURL(localFile).href));
-    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます。", null);
+    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます", null);
     await openUrl(app, link(`${servers.origin}/m/away.sigma`));
-    await expectRefused(page, "教材の置き場所が、開けない場所へ移されていました。", host);
+    await expectRefused(page, "教材の置き場所が、開けない場所へ移されていました", host);
     await openUrl(app, link(`${servers.origin}/m/large.sigma`));
-    await expectRefused(page, "教材ファイルが大きすぎます（上限は16MB）。", host);
+    await expectRefused(page, "教材ファイルが大きすぎます（上限は16MB）", host);
     await openUrl(app, link(`${servers.origin}/m/broken.sigma`));
-    await expectRefused(page, "SIGMA Studio の教材ファイルとして読めませんでした。", host);
+    await expectRefused(page, "SIGMA Studio の教材ファイルとして読めませんでした", host);
     await openUrl(app, link(`${servers.origin}/m/missing.sigma`));
-    await expectRefused(page, "配り元に教材が見つかりませんでした。", host);
+    await expectRefused(page, "配り元に教材が見つかりませんでした", host);
     await openUrl(app, link(`${servers.origin}/m/notes.txt`));
-    await expectRefused(page, "リンクが教材ファイル（.sigma）を指していません。", host);
+    await expectRefused(page, "リンクが教材ファイル（.sigma）を指していません", host);
     // An open link without exactly one url is refused too, with no source to name.
     for (const malformed of [
       "sigma-studio://open",
@@ -240,7 +240,7 @@ test("opens public materials from links at startup, through open-url and a secon
       `${link(`${servers.origin}/m/startup.sigma`)}&url=${encodeURIComponent(`${servers.origin}/m/moved.sigma`)}`,
     ]) {
       await openUrl(app, malformed);
-      await expectRefused(page, "リンクの形が正しくありません。", null);
+      await expectRefused(page, "リンクの形が正しくありません", null);
     }
     expect(servers.untrustedRequests).toEqual([]);
     expect(servers.requests).not.toContain("/m/notes.txt");
@@ -284,7 +284,7 @@ test("does not trust a local test server unless the launch adds it", async () =>
     await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 60_000 });
     const before = await titles(page);
     await openUrl(app, link(`${servers.origin}/m/startup.sigma`));
-    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます。", new URL(servers.origin).host);
+    await expectRefused(page, "安全な接続（https）で配られている教材だけを開けます", new URL(servers.origin).host);
     expect(servers.requests).toEqual([]);
     expect(await titles(page)).toEqual(before);
   } finally {

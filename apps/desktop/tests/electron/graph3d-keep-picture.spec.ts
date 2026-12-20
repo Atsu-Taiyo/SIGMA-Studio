@@ -850,7 +850,7 @@ test("a right click that comes before its figure is selected opens a menu that s
     await selectFigure(page, "figure");
     await page.waitForTimeout(SETTLED_MS);
     expect(await page.evaluate(() => document.documentElement.dataset.selectedFirst)).toBe("false");
-    await expect(page.getByRole("menuitem", { name: "PDFを書き出し", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "PDFを書き出す", exact: true })).toBeVisible();
   } finally {
     await session.close();
   }

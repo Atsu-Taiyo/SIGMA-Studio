@@ -109,7 +109,7 @@ export const sharingScenes: Scenes = {
     await scrollToTop(page);
     await shareButton(page).click();
     const dialog = page.getByRole("dialog").filter({ hasText: "を共有" });
-    await expect(dialog.getByText("共有にはGoogleアカウントを使います。")).toBeVisible();
+    await expect(dialog.getByText("共有にはGoogleアカウントを使います")).toBeVisible();
     await session.shot("ed-share.jpg", { marks: [{ target: dialog, label: "Googleでログインする", side: "right" }] });
   },
 

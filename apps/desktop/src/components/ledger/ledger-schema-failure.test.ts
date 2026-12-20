@@ -37,11 +37,11 @@ describe("buildLedgerRepairPrompt", () => {
     // `forbiddenField` の枝とその `{{field}}` 補間を、プロンプト経路でも踏む。
     // fixture の reason を versionMismatch のままにしていると、フィールド違反なのに
     // 「バージョンが一致しません」と書かれたプロンプトを緑で通してしまう。
-    expect(prompt).toContain("廃止されたフィールド「kind」が残っています。");
+    expect(prompt).toContain("廃止されたフィールド「kind」が残っています");
     expect(prompt).toContain('"cloud"');
     expect(prompt).toContain("バックアップ");
     expect(prompt).toContain("quarantine");
-    expect(prompt).toContain("再読み込み");
+    expect(prompt).toContain("もう一度読み込む");
     expect(prompt).not.toContain("スキーマ側に定義を足して");
   });
 

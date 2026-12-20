@@ -324,7 +324,7 @@ export const ai = {
     placeholderFirst: "Instruct the AI, @ to reference, / for actions",
     searchDocsAndSkills: "Search documents and skills",
     searchContext: "Search the context",
-    searching: "Searching...",
+    searching: "Searching…",
     noCandidates: "No suggestions",
     documents: "Documents",
     skills: "Skills",

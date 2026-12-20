@@ -74,8 +74,8 @@ export const SHOTS: readonly ShotEntry[] = [
   ]),
   // ── 保存とファイルの受け渡し ──
   ...chapter("files", "files", [
-    ["ed-export-1.jpg", "ファイル → エクスポートのメニュー"],
-    ["ed-import-1.jpg", "ファイル → インポート"],
+    ["ed-export-1.jpg", "ファイル → 書き出すのメニュー"],
+    ["ed-import-1.jpg", "ファイル → 取り込む"],
     ["ed-import-2.jpg", "取り込んだ .sigma が新しい教材「二次関数の最大・最小-2」として開いた"],
     ["ws-import.jpg", "取り込んだ教材は「マイ教材」に入る"],
   ]),
@@ -159,8 +159,8 @@ export const SHOTS: readonly ShotEntry[] = [
   ]),
   ...chapter("problems", "boxes", [
     ["ed-box-1raw.jpg", "/titlebox と打つ"],
-    ["ed-box-menu.jpg", "box操作 → boxの設定"],
-    ["ed-box-settings.jpg", "ボックス設定"],
+    ["ed-box-menu.jpg", "囲み枠の操作 → 囲み枠の設定"],
+    ["ed-box-settings.jpg", "囲み枠の設定"],
     ["ed-addpara.jpg", "箱の下の「＋ ここに本文を追加」"],
   ]),
   // ── 紙面のレイアウト ──
@@ -277,7 +277,7 @@ export const SHOTS: readonly ShotEntry[] = [
   ]),
   // ── PDF・印刷・アプリ設定 ──
   ...chapter("pdf", "pdf", [
-    ["ed-pdf-1.jpg", "ファイル → エクスポート → PDFを書き出し"],
+    ["ed-pdf-1.jpg", "ファイル → 書き出す → PDFを書き出す"],
     ["ed-pdf-2.jpg", "PDFプレビュー"],
     ["ed-view-1.jpg", "設定 → 表示 → 解答のチェックを外す"],
     ["ed-view-2.jpg", "絞り込み中は上に札が出る。「すべて表示に戻す」で元通り"],

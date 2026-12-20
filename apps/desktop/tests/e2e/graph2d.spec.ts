@@ -869,10 +869,10 @@ test("inserts movable graph shapes, edits one, and prints them", async ({ page }
   await previewPage.locator(".overlay-shape-context-menu").getByRole("menuitem", { name: "表示領域をトリミング" }).click();
   await expect(previewPage.locator(".graph2d-container.cropping")).toHaveCount(1);
 
-  // PDFプレビューは ファイル → エクスポート → PDFを書き出し で開く。
+  // PDFプレビューは ファイル → 書き出す → PDFを書き出す で開く。
   await previewPage.getByRole("button", { name: "ファイル", exact: true }).click();
-  await previewPage.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await previewPage.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+  await previewPage.getByRole("menuitem", { name: "書き出す" }).hover();
+  await previewPage.getByRole("menuitem", { name: "PDFを書き出す" }).click();
   await expect(previewPage.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
   expect(await previewPage.evaluate(() => window.localStorage.getItem("sigma-studio:e2e-export-pdf-calls"))).toBeNull();
   await expect(previewPage.locator(".paged-surface-page .graph2d-svg")).toHaveCount(2);

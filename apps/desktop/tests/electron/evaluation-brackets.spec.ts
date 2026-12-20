@@ -75,8 +75,8 @@ test("commented evaluation formulas survive native save, restart, preview and PD
     expect(await savedTex()).toBe(COMMENTED_TEX);
 
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
     await expect(preview.locator('[data-id="commented_evaluation"] .katex').first()).toBeVisible();

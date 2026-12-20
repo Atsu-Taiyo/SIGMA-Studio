@@ -53,7 +53,7 @@ test("extensions dialog lists added fonts as a grid of samples and names, keeps 
     await expect(settings).toHaveCount(0);
 
     let dialog = await openExtensions(page);
-    await expect(dialog.getByText("追加済みフォントはありません。")).toBeVisible();
+    await expect(dialog.getByText("追加済みフォントはありません")).toBeVisible();
     await dialog.getByRole("button", { name: "フォントを追加" }).click();
     const tiles = dialog.locator("ul > li");
     await expect(tiles).toHaveCount(1);
@@ -88,14 +88,14 @@ test("extensions dialog lists added fonts as a grid of samples and names, keeps 
     await expect(dialog.locator("ul > li")).toHaveCount(1);
     await dialog.locator("ul > li").first().getByRole("button", { name: /のその他の操作$/ }).click();
     await page.getByRole("menuitem", { name: "削除" }).click();
-    await expect(dialog.getByText("追加済みフォントはありません。")).toBeVisible();
-    await expect(dialog.getByText("フォントを削除しました。")).toBeVisible();
+    await expect(dialog.getByText("追加済みフォントはありません")).toBeVisible();
+    await expect(dialog.getByText("フォントを削除しました")).toBeVisible();
     expect(readdirSync(path.join(profile, "data/fonts"))).toEqual([]);
 
     await page.reload();
     await page.waitForFunction(() => Boolean(window.desktopAPI?.fonts));
     dialog = await openExtensions(page);
-    await expect(dialog.getByText("追加済みフォントはありません。")).toBeVisible();
+    await expect(dialog.getByText("追加済みフォントはありません")).toBeVisible();
   } finally {
     await app?.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

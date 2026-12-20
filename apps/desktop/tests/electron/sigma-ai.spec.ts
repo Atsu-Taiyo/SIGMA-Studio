@@ -503,7 +503,7 @@ test("the built-in AI never overwrites a person's concurrent edit: edits made af
 // ローカル中継・dsh・MCP サーバー・設定ファイルは本物。
 //   (1) 権限「読み取りのみ」: 設定に保存され、AI が編集ツールを呼んでも MCP サーバーが断り、提案は作られない。
 //   (2) 応答の使用量がコンテキストの輪に出て、中継の利用枠が入力欄と AI設定に出る。
-//   (3) 利用枠を使い切ると、送る前に一行で分かり、送っても上限の文で止まる (再試行で粘らない)。
+//   (3) 利用枠を使い切ると、送る前に一行で分かり、送っても上限の文で止まる (何度も送り直さない)。
 test("the built-in AI shows context and allowance, obeys the read-only permission, and stops when the week's allowance is used up", async ({}, testInfo) => {
   test.setTimeout(300_000);
   const triangle = /```svg\r?\n([\s\S]*?)```/u.exec(readFileSync(SVG_SKILL, "utf8"))![1]!.trim();
@@ -596,7 +596,7 @@ test("the built-in AI shows context and allowance, obeys the read-only permissio
     const sigmaRow = settings.locator('.ai-usage-provider[data-provider="sigma"]');
     await expect(sigmaRow).toContainText("プラン: Pro");
     await expect(sigmaRow.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
-    await expect(settings.locator('.ai-usage-provider[data-provider="antigravity"]')).toContainText("このAIは利用枠を知らせません。");
+    await expect(settings.locator('.ai-usage-provider[data-provider="antigravity"]')).toContainText("このAIは利用枠を知らせません");
     await keep(testInfo, "usage-settings", await page.screenshot());
     // 同じ画面の「接続・動作」で権限を戻すと、入力欄のピルも同じ値になる。
     await settings.getByRole("button", { name: "接続・動作" }).click();
@@ -612,7 +612,7 @@ test("the built-in AI shows context and allowance, obeys the read-only permissio
     await usage.click();
     await expect(page.getByRole("dialog", { name: "使用状況" })).toContainText("上限に達しています");
     await page.keyboard.press("Escape");
-    await expect(sidebar.getByRole("status")).toContainText("SIGMA AI の利用枠を使い切りました。");
+    await expect(sidebar.getByRole("status")).toContainText("SIGMA AI の利用枠を使い切りました");
     await expect(usage).toHaveAccessibleName(/SIGMA AI: 上限に達しています$/u);
     const requestsBefore = gateway.requests.length;
     await composer.fill("続けて、段落を直して。");

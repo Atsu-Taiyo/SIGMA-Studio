@@ -131,7 +131,7 @@ export const workspaceScenes: Scenes = {
     const confirm = page.getByRole("dialog");
     await expect(confirm).toBeVisible();
     await session.shot("ws-delete-2.jpg", { marks: [{ target: confirm.getByRole("button", { name: /削除/ }).last(), label: "削除する", side: "bottom" }] });
-    await confirm.getByRole("button", { name: /^(キャンセル|取消)$/ }).click();
+    await confirm.getByRole("button", { name: /^キャンセル$/ }).click();
 
     await row(page, "数と式の計算").getByRole("cell").first().click();
     await page.keyboard.press("F2");
@@ -152,7 +152,7 @@ export const workspaceScenes: Scenes = {
     await expect(folderForm).toBeVisible();
     await page.mouse.move(800, 900);
     await session.shot("ws-foldermove.jpg", { marks: [{ target: folderForm, label: "名前と移動先", side: "bottom" }] });
-    await page.getByRole("button", { name: /^(キャンセル|取消)$/ }).click();
+    await page.getByRole("button", { name: /^キャンセル$/ }).click();
     await page.getByRole("navigation", { name: "現在の場所" }).getByText("マイ教材").click();
 
     await sidebar.getByRole("button", { name: "マイ教材 の操作" }).click();
@@ -195,9 +195,9 @@ export const workspaceScenes: Scenes = {
     const { page, app } = session;
     await seedLibrary(session);
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
     const exportMenu = page.getByRole("menu").last();
-    await expect(exportMenu.getByRole("menuitem", { name: "sigmaファイルをエクスポート" })).toBeVisible();
+    await expect(exportMenu.getByRole("menuitem", { name: "sigmaファイルを書き出す" })).toBeVisible();
     await session.shot("ed-export-1.jpg", { marks: [{ target: exportMenu, label: "書き出し方を選ぶ" }] });
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -209,7 +209,7 @@ export const workspaceScenes: Scenes = {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [filePath] })) as typeof dialog.showOpenDialog;
     }, sigmaFile);
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    const importItem = page.getByRole("menuitem", { name: "インポート（.sigma / TeX）" });
+    const importItem = page.getByRole("menuitem", { name: "取り込む（.sigma / TeX）" });
     await session.shot("ed-import-1.jpg", { marks: [{ target: importItem, label: ".sigma を取り込む" }] });
     await resetClock(session);
     await importItem.click();

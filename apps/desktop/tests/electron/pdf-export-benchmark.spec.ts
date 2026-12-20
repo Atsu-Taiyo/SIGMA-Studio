@@ -53,8 +53,8 @@ for (const count of pages) for (let run = 0; run < repeats; run++) test(`PDF ben
     await cdp.send("Profiler.start");
     const previewStart = performance.now();
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
     await page.waitForFunction(() => document.querySelector('.paged-surface[data-paged-surface-state="ready"]'), null, { timeout: 300_000 });
     await expect(page.locator(".paged-surface-page")).toHaveCount(count);
     // Ensure late decorating passes have stopped; exclude this probe delay from previewMs.

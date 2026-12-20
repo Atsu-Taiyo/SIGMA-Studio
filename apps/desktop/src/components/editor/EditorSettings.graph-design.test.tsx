@@ -92,11 +92,11 @@ describe("Graph settings design system", () => {
     // TeX 側の言い換えはまだ文章の書き換えのまま (WI-11 の担当)。ここで
     // 既存の振る舞いを落とさないよう張っておく。
     expect(formatTexIssueForClient(
-      "数式 math_1 に未許可のTeXコマンド \\foo があります。",
+      "数式 math_1 に未許可のTeXコマンド \\foo があります",
       createTranslator("ja", "shape"),
     )).toBe("「\\foo」は使えません。別のTeXコマンドを入力してください。");
     expect(formatTexIssueForClient(
-      "数式 math_1 にTeXエラー unexpected-token があります。",
+      "数式 math_1 にTeXエラー unexpected-token があります",
       createTranslator("ja", "shape"),
     )).toBe("数式を表示できません。TeXの書き方を確認してください。");
   });
@@ -121,7 +121,7 @@ describe("Graph settings design system", () => {
 
     // 相手が無い問題には余計な括弧を足さない。
     expect(formatGraphIssue({ code: "axisRange", nodeId: "graph_bad" }, ja, { withTarget: true }))
-      .toBe("軸の表示範囲は、最小値が最大値より小さくなるように入力してください。");
+      .toBe("軸の表示範囲は、最小値が最大値より小さくなるように入力してください");
   });
 
   it("uses shared hover actions for points, functions, and fills, with no hidden function details", () => {

@@ -65,10 +65,10 @@
 ### PDF に書き出す
 
 <p align="center">
-  <a href="https://sigma.chocoschools.com/docs/pdf/"><img src="docs/images/videos/pdf-export.gif" alt="「ファイル」→「エクスポート」→「PDFを書き出し」を選び、PDFプレビューで紙面を確かめる操作" width="900" /></a>
+  <a href="https://sigma.chocoschools.com/docs/pdf/"><img src="docs/images/videos/pdf-export.gif" alt="「ファイル」→「書き出す」→「PDFを書き出す」を選び、PDFプレビューで紙面を確かめる操作" width="900" /></a>
 </p>
 
-「ファイル」→「エクスポート」→「PDFを書き出し」で、印刷する紙面をプレビューで確かめてから保存します。→ [PDF・印刷・アプリ設定](https://sigma.chocoschools.com/docs/pdf/)
+「ファイル」→「書き出す」→「PDFを書き出す」で、印刷する紙面をプレビューで確かめてから保存します。→ [PDF・印刷・アプリ設定](https://sigma.chocoschools.com/docs/pdf/)
 
 ### 教材を共有して、招待リンクを作る
 
