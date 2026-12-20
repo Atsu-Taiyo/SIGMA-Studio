@@ -39,7 +39,7 @@ async function readPdf(file: string) {
   }
 }
 
-test("exports only the selected shapes as a PDF from the card and the context menu", async ({}, testInfo) => {
+test("exports only the selected shapes as a PDF from the card's 「…」 and the context menu", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const shapes: OverlayShape[] = [
     { id: "svg", type: "image", x: 120, y: 200, props: { assetId: "asset", w: 200, h: 100 } },
@@ -140,7 +140,11 @@ test("exports only the selected shapes as a PDF from the card and the context me
     const zoom = svgBox.width / 200;
     const origin = { x: svgBox.x, y: Math.min(svgBox.y, rectBox.y) };
     const onPaper = (box: typeof svgBox, dx: number, dy: number): [number, number] => [(box.x - origin.x) / zoom + dx, (box.y - origin.y) / zoom + dy];
-    const groupPdf = await exportTo("group.pdf", () => card.getByRole("button", { name: "PDFを書き出し", exact: true }).click());
+    const groupPdf = await exportTo("group.pdf", async () => {
+      // カードの「…」は、右クリックと同じ図形のメニューを開く。
+      await card.getByRole("button", { name: "その他", exact: true }).click();
+      await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+    });
     expect(groupPdf.pages).toBe(1);
     expect(groupPdf.text).toContain("図の説明");
     expect(groupPdf.text).not.toContain("本文は含めない");
