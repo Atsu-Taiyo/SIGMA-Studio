@@ -27,7 +27,8 @@ test.beforeEach(async () => {
   if (process.env.SIGMA_STUDIO_E2E_BASE_URL) env.SIGMA_STUDIO_DEV_SERVER_URL = process.env.SIGMA_STUDIO_E2E_BASE_URL;
   app = await electron.launch({ args: [root], cwd: root, env });
   page = await app.firstWindow();
-  await (await app.browserWindow(page)).evaluate((nativeWindow) => nativeWindow.setContentSize(1280, 860));
+  // macOS CI ではウィンドウが画面内に縮められるため、ドラッグの両端が入る表示領域を指定する。
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(page.locator(".workspace-tab-group")).toHaveCount(1);
 });
