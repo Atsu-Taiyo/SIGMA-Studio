@@ -241,3 +241,13 @@ it("refuses an iPhone HEIC photo with a clear message and still attaches the oth
   expect(pendingReaders).toHaveLength(1);
   expect(composer.composerError).toContain("photo.jpg.heif");
 });
+
+it("refuses an oversized PDF before reading it, and says what to do", async () => {
+  await act(async () => mount());
+  const huge = new File(["%PDF"], "教科書.pdf", { type: "application/pdf" });
+  Object.defineProperty(huge, "size", { value: 90 * 1024 * 1024 + 1 });
+  await act(async () => composer.view.handleAttachmentFiles([huge] as unknown as FileList));
+  expect(pendingReaders).toHaveLength(0);
+  expect(composer.composerError).toContain("教科書.pdf");
+  expect(composer.composerError).toContain("90MB");
+});

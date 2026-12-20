@@ -4,8 +4,6 @@ import { readStylesheet as readFileSync } from "../../tests/helpers/read-stylesh
 
 import type { CustomFrame, SigmaBlock } from "@/features/document";
 import  {
-  getPrintProblemFrameChromePaddingMm,
-  getPrintProblemFrameFragmentChromeHeightMm,
   getProblemCustomFrame,
   getProblemFrameChromePaddingPx,
   getProblemFrameStyleId,
@@ -17,18 +15,14 @@ import  {
 } from "./problem-frame";
 
 /**
- * `getProblemFrameChromePaddingPx` / `getPrintProblemFrameChromePaddingMm` hand-mirror the
- * `padding` the stylesheets give each frame variant, because a frame split by a manual break is
- * drawn without a content box of its own (editor: decorative overlay pieces; print: fragment
- * chrome reserved during pagination). Read the real CSS here so they cannot drift apart
- * silently. Note the editor declares px and print declares mm — they are NOT the same numbers.
- *
- * The editor frame lives in `globals.css`; the print frame is part of the document surface, so
- * it lives in the shared `document-surface.css` that the embedded viewer imports too.
+ * `getProblemFrameChromePaddingPx` hand-mirrors the `padding` the stylesheet gives each frame
+ * variant, because a frame split across pages is drawn as overlay pieces without a content box of
+ * their own. The paper surface (`.print-flow-unit`) repeats the same numbers to wrap its lines at
+ * the same width as the PDF. Read the real CSS here so none of them can drift apart silently.
  */
 const FRAME_STYLESHEETS = ["../app/globals.css", "../app/document-surface.css"] as const;
 
-function readFramePadding(selector: string, unit: "px" | "mm"): { x: number; y: number } {
+function readFramePadding(selector: string): { x: number; y: number } {
   const sources = FRAME_STYLESHEETS.map((relativePath) => ({
     relativePath,
     css: resolveDocumentSurfaceValues(readFileSync(new URL(relativePath, import.meta.url), "utf8")),
@@ -42,8 +36,8 @@ function readFramePadding(selector: string, unit: "px" | "mm"): { x: number; y: 
   const css = source!.css;
   const ruleStart = css.indexOf(`${selector} {`);
   const rule = css.slice(ruleStart, css.indexOf("}", ruleStart));
-  const padding = new RegExp(`\\n\\s*padding:\\s*([\\d.]+)${unit}\\s+([\\d.]+)${unit};`).exec(rule);
-  expect(padding, `"${selector}" declares no two-value ${unit} padding`).not.toBeNull();
+  const padding = new RegExp(`\\n\\s*padding:\\s*([\\d.]+)px\\s+([\\d.]+)px;`).exec(rule);
+  expect(padding, `"${selector}" declares no two-value px padding`).not.toBeNull();
 
   return { y: Number(padding![1]), x: Number(padding![2]) };
 }
@@ -60,40 +54,46 @@ function frameVariantSelector(baseSelector: string, styleId: string): string {
 }
 
 const EDITOR_FRAME_SELECTOR = ".problem-area-flow-unit.with-frame";
-const PRINT_FRAME_SELECTOR = ".print-problem-area.with-frame";
 
 describe("problem frame chrome padding", () => {
   it("matches the editor frame padding declared in globals.css for every selectable style", () => {
     for (const option of PROBLEM_FRAME_STYLE_OPTIONS) {
       const selector = frameVariantSelector(EDITOR_FRAME_SELECTOR, option.id);
       expect(getProblemFrameChromePaddingPx(option.id), selector)
-        .toEqual(readFramePadding(selector, "px"));
+        .toEqual(readFramePadding(selector));
     }
   });
 
-  it("matches the print frame padding declared in globals.css for every selectable style", () => {
-    for (const option of PROBLEM_FRAME_STYLE_OPTIONS) {
-      const selector = frameVariantSelector(PRINT_FRAME_SELECTOR, option.id);
-      expect(getPrintProblemFrameChromePaddingMm(option.id), selector)
-        .toEqual(readFramePadding(selector, "mm"));
-    }
+  it("gives the paper surface the same frame box as the editor, in px", () => {
+    const css = readFileSync(new URL("../app/document-surface.css", import.meta.url), "utf8");
+    const start = css.indexOf(".print-flow-unit.print-flow-unit {");
+    const values = Object.fromEntries(
+      [...css.slice(start, css.indexOf("}", start)).matchAll(/--unit-frame-([\w-]+): ([^;]+);/g)].map(([, name, value]) => [name, value]),
+    );
+    const editorPadding = (styleId: string) => {
+      const { x, y } = getProblemFrameChromePaddingPx(styleId);
+      return `${y}px ${x}px`;
+    };
+    expect(values).toMatchObject({
+      padding: editorPadding("fancybox"),
+      "double-padding": editorPadding("doublebox"),
+      "bracket-padding": editorPadding("cornerbox"),
+    });
+
+    const editorCss = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+    expect(editorCss).toContain(`border-right: var(--problem-frame-border-width, ${values.border}) solid`);
+    expect(editorCss).toContain(`border-top-left-radius: var(--problem-frame-border-radius, ${values.radius})`);
+    expect(editorCss).toContain(`border-right-width: var(--problem-frame-border-width, ${values["double-border"]})`);
+    expect(editorCss).toContain(`--problem-bracket-arm: ${values["bracket-arm"]};`);
+    expect(editorCss).toContain(`--problem-bracket-weight: ${values["bracket-weight"]};`);
+    expect(editorCss).toContain(`border-color: ${values["bracket-guide"]};`);
   });
 
   it("falls back to the default frame padding for an unknown style id", () => {
     expect(getProblemFrameChromePaddingPx("no-such-style"))
       .toEqual(getProblemFrameChromePaddingPx(undefined));
-    expect(getPrintProblemFrameChromePaddingMm("no-such-style"))
-      .toEqual(getPrintProblemFrameChromePaddingMm(undefined));
   });
 
-  it("reserves print chrome according to fragment role and frame border width", () => {
-    expect(getPrintProblemFrameFragmentChromeHeightMm("fancybox", "first")).toBeCloseTo(5.3);
-    expect(getPrintProblemFrameFragmentChromeHeightMm("fancybox", "middle")).toBeCloseTo(2.5);
-    expect(getPrintProblemFrameFragmentChromeHeightMm("fancybox", "last")).toBeCloseTo(2.8);
-    expect(getPrintProblemFrameFragmentChromeHeightMm("fancybox", "single")).toBeCloseTo(5.6);
-    expect(getPrintProblemFrameFragmentChromeHeightMm("doublebox", "single")).toBeCloseTo(7.6);
-    expect(getPrintProblemFrameFragmentChromeHeightMm("cornerbox", "single")).toBeCloseTo(7);
-  });
 });
 
 const CUSTOM: CustomFrame = {
@@ -135,12 +135,6 @@ describe("custom problem frame", () => {
 
   it("measures the chrome of a custom frame from its own border and padding", () => {
     expect(getProblemFrameChromePaddingPx("custom", CUSTOM)).toEqual({ x: 30, y: 30 });
-    const paddingMm = 12 * 25.4 / 96;
-    const borderMm = 18 * 25.4 / 96;
-    expect(getPrintProblemFrameChromePaddingMm("custom", CUSTOM).y).toBeCloseTo(paddingMm);
-    expect(getPrintProblemFrameFragmentChromeHeightMm("custom", "single", CUSTOM))
-      .toBeCloseTo(paddingMm * 2 + borderMm * 2);
-    expect(getPrintProblemFrameFragmentChromeHeightMm("custom", "middle", CUSTOM)).toBeCloseTo(paddingMm);
   });
 });
 

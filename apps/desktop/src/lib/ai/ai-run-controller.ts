@@ -374,7 +374,9 @@ export function summarizeAttachments(attachments: AiEditAttachment[]): DesktopAi
     width: attachment.width ?? null,
     height: attachment.height ?? null,
     fileSize: attachment.fileSize ?? null,
-    dataUrl: attachment.dataUrl,
+    // 会話に残すのは、画面で見せる画像だけ。PDF などの中身まで残すと、会話を保存するたびに
+    // 全部がメインプロセスを通り、rooms.json が膨らむ。
+    dataUrl: attachment.dataUrl.startsWith("data:image/") ? attachment.dataUrl : null,
     sourceReferenceKey: attachment.sourceReferenceKey ?? null,
     ...(attachment.annotations && attachment.annotations.length > 0
       ? { annotations: attachment.annotations }

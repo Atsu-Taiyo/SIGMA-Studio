@@ -193,6 +193,26 @@ describe("runClaudeEditForIpc", () => {
     expect(fake.lastImages()).toEqual([]);
   });
 
+  it("sends a prepared PDF as a document and does not ask Claude to fetch it again", async () => {
+    const fake = createFakeClaude();
+    const attachment = { mimeType: "application/pdf", dataUrl: "data:application/pdf;base64," };
+    await runClaudeEditForIpc({ locale: "ja",
+      claude: fake.client,
+      payload: {
+        instruction: "教材にして", fileId: "file_xyz", document: FAKE_DOCUMENT,
+        attachments: [
+          { ...attachment, id: "new", name: "new.pdf", filePath: "/data/new.pdf", pdf: { delivery: "document", pageCount: 5 } },
+          { ...attachment, id: "old", name: "old.pdf", filePath: "/data/old.pdf", pdf: { delivery: "conversation", pageCount: 3 } },
+        ],
+      },
+      onEvent: () => {},
+    });
+    expect(fake.lastTurnParams()?.documents).toEqual([{ title: "new.pdf", filePath: "/data/new.pdf" }]);
+    expect(fake.lastInstruction()).not.toContain("添付ファイルが");
+    expect(fake.lastInstruction()).toContain("「new.pdf」、全5ページは、この依頼に文書としてそのまま付いています");
+    expect(fake.lastInstruction()).toContain("この会話で前に渡した");
+  });
+
   it("forwards a per-run mcpConfig override through to the claude client's runTurn call", async () => {
     const fake = createFakeClaude();
     const perRunMcpConfig = {
@@ -280,7 +300,7 @@ describe("runClaudeEditForIpc", () => {
         fileId: "file_1",
         document: FAKE_DOCUMENT,
         attachments: [
-          { id: "pdf", name: "doc.pdf", mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,PDF" },
+          { id: "pdf", name: "doc.pdf", mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,", filePath: "/data/doc.pdf", pdf: { delivery: "document", pageCount: 1 } },
           ...Array.from({ length: 6 }, (_, i) => ({
             id: `img${i}`,
             name: `img${i}.png`,
@@ -296,7 +316,7 @@ describe("runClaudeEditForIpc", () => {
     expect(images).toHaveLength(4);
     expect(images.every((img) => img.mediaType === "image/png")).toBe(true);
     expect(images[0].dataBase64).toBe("IMG0");
-    expect(fake.lastTurnParams()?.documents).toEqual([{ title: "doc.pdf", dataBase64: "PDF" }]);
+    expect(fake.lastTurnParams()?.documents).toEqual([{ title: "doc.pdf", filePath: "/data/doc.pdf" }]);
   });
 
   it("returns status answer when no tool was used", async () => {

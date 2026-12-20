@@ -11,6 +11,7 @@
  */
 
 import { stripWrappingMarkdownCodeFence } from "@/features/rendering/core";
+import { FLOW_DX_ATTRIBUTE, FLOW_DY_ATTRIBUTE } from "@/components/editor/page-canvas/flow-probe";
 import { visibleBlockClientRect } from "@/components/editor/page-canvas/visible-block-rect";
 import { getEffectiveZoom } from "@/features/rendering/adapters";
 
@@ -525,6 +526,10 @@ export function hydratePagedCodeFragment(clonedCanvas: Element, pageIndex: numbe
     clone.classList.remove("text-flow-box-fragment-source");
     clone.style.removeProperty("--text-flow-box-fragment-visible-height");
     clone.style.removeProperty("--text-flow-box-fragment-hidden-bottom");
+    // 続きの位置は viewport と editor が決める。元のブロックに付いたページ割りのずらしが残ると、二重にずれて帯の外へ出る。
+    for (const property of ["position", "top", "left"]) clone.style.removeProperty(property);
+    clone.removeAttribute(FLOW_DX_ATTRIBUTE);
+    clone.removeAttribute(FLOW_DY_ATTRIBUTE);
     target.replaceChildren(clone);
   });
 }

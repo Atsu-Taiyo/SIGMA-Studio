@@ -91,6 +91,9 @@ export const ai = {
   },
   /** 実行の結果・失敗。turn に保存されるので、これも作った時点の言語で焼かれる。 */
   run: {
+    pdfReading: "PDF「{{name}}」を読み取っています…",
+    pdfReadPages: "PDF「{{name}}」の最初の{{pages}}ページを読み取りました（全{{count}}ページ）",
+    pdfReady: "PDF「{{name}}」を確かめました",
     refusedOperation: "{{operation}}は許可されていないため拒否しました",
     continuingAfterRefusal: "許可されていない操作を拒否したため作業を続行します ({{attempt}}/{{max}})",
     completed: "完了",
@@ -390,6 +393,8 @@ export const ai = {
     attachmentLimit: "ファイルは{{max}}件まで添付できます。",
     fileReadFailed: "ファイルを読み込めませんでした。",
     heicUnsupported: "「{{name}}」は HEIC 形式のため添付できません。JPEG か PNG に変換してから添付してください（iPhone では「設定」→「カメラ」→「フォーマット」→「互換性優先」で JPEG で撮れます）。",
+    pdfTooLarge: "「{{name}}」は大きすぎるため添付できません（PDFは{{max}}MBまで）。必要なページだけのPDFに分けるか、画質を下げてから添付してください。",
+    dropHint: "ここにドロップして添付",
     mentionLimit: "SigmaDoc参照は{{max}}件まで追加できます。",
     mentionLoadFailed: "メンションするSigmaDocを読み込めませんでした。",
     placeholder: "続けて指示、@で参照、/で操作",

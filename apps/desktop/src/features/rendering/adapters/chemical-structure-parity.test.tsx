@@ -160,3 +160,14 @@ it("reuses all 20 live and serialized drawings across text edits, invalidating o
     await act(async () => root.unmount());
   }
 });
+
+it.each(["wedge", "hashed", "bold"] as const)("exports the live %s geometry", style => {
+  const molecule = { ...spec, bonds: spec.bonds.map(b => ({ ...b, style })) };
+  const shape = { ...methanol, props: { ...methanol.props, spec: molecule } };
+  const editor = structure(renderToStaticMarkup(<OverlayShapeReadOnlyView assets={{}} shape={shape} />));
+  const svg = structure(exportOverlaySvg([shape], {})!);
+  expect(svg.outerHTML).toBe(editor.outerHTML);
+  if (style === "wedge") expect(svg.querySelector("polygon")).toBeTruthy();
+  if (style === "hashed") expect(svg.querySelectorAll("line").length).toBeGreaterThan(2);
+  if (style === "bold") expect(svg.querySelector('line[stroke-width="5"]')).toBeTruthy();
+});

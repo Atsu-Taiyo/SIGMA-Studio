@@ -6,6 +6,7 @@ import { createTranslator, DEFAULT_LOCALE, type AppLocale, type Translate } from
 import { prompt as jaPrompt } from "@/lib/i18n/dictionaries/ja/prompt";
 import type { AiResourceRunContext } from "../../../electron/ai-resource-store";
 import { ANTIGRAVITY_WORKSPACE_SERVER_NAME, SIGMA_DOC_MCP_SERVER_NAME } from "../../../electron/sigma-studio-mcp-launch";
+import type { AiEditPdfAttachmentInfo } from "./sigma-doc-agent-tools";
 import { formatAiImageAnnotationsForPrompt, type AiImageAnnotation } from "./ai-image-annotations";
 import type { AiSubagentPolicy } from "./subagent-settings";
 
@@ -312,10 +313,13 @@ export interface BuildMcpEditTurnPromptMentionedDocument {
 }
 
 export interface BuildMcpEditTurnPromptAttachment {
+  id?: string;
   name: string;
   mimeType?: string | null;
   /** 画像の中の場所を指したコメント。IPCの生の値でも受けられるよう、整形時に正規化する。 */
   annotations?: readonly AiImageAnnotation[] | null;
+  /** 添付PDFの渡し方 (electron/ai-edit-pdf-attachments.ts が送る直前に決める)。 */
+  pdf?: AiEditPdfAttachmentInfo;
 }
 
 export interface BuildMcpEditTurnPromptArgs {
@@ -326,6 +330,8 @@ export interface BuildMcpEditTurnPromptArgs {
   mentionedDocuments?: BuildMcpEditTurnPromptMentionedDocument[];
   /** App-chat files available from get_attached_media for this specific turn. */
   attachments?: BuildMcpEditTurnPromptAttachment[];
+  /** この会話に前に添付されたPDF。この依頼の添付ではないが、get_attached_media で読める。 */
+  conversationPdfs?: BuildMcpEditTurnPromptAttachment[];
   /**
    * Pre-formatted selection context (see formatAiEditReferencesForPrompt in
    * ai-edit-reference.ts): selected text / math tex / overlay shape selection
@@ -425,19 +431,75 @@ function formatMentionedDocumentsHint(
   return t("turn.mentionedDocuments", { replace: { count: mentionedDocuments.length, titles } });
 }
 
-function formatAttachmentsHint(
-  attachments: BuildMcpEditTurnPromptAttachment[] | undefined,
+/** 1ページの文字をプロンプトに載せる上限。超えた分はページ画像か道具で読む。 */
+const MAX_PDF_PAGE_TEXT_CHARS = 12_000;
+
+/**
+ * 添付PDFが、どこまでこの依頼に付いていて、続きをどう読むか。
+ *
+ * **渡し方ごとに1つだけ書く。** 付いているページまで「先に get_attached_media で読む」と伝えると、
+ * 同じページをもう一度取りに行く往復が増える (実測で1回約10秒)。
+ */
+function formatPdfHint(
+  pdf: BuildMcpEditTurnPromptAttachment,
+  firstImageNumber: number,
   t: PromptTranslate,
 ): string {
-  if (!attachments || attachments.length === 0) {
-    return "";
+  const info = pdf.pdf;
+  if (!info) return "";
+  const total = info.pageCount === null ? "" : t("turn.pdfPageTotal", { replace: { count: info.pageCount } });
+  const replace = { name: pdf.name, id: pdf.id ?? "", total };
+  if (info.delivery !== "pages") {
+    return t(`turn.pdf.${info.delivery}`, { replace });
   }
-  const names = attachments.map((attachment) => attachment.name).join(", ");
+  const pages = info.pages ?? [];
+  const last = pages.at(-1)?.pageNumber ?? 0;
+  const hasMore = info.pageCount !== null && last < info.pageCount;
   return [
-    t("turn.attachments", { replace: { count: attachments.length, names } }),
-    section(t, "imageSourceFidelity"),
-    formatAiImageAnnotationsForPrompt(attachments, t),
+    t("turn.pdf.pages", {
+      replace: { ...replace, last, from: firstImageNumber, to: firstImageNumber + pages.length - 1 },
+    }),
+    hasMore ? t("turn.pdfRemainingPages", { replace: { ...replace, next: last + 1 } }) : t("turn.pdfAllPages"),
+    ...pages.map((page) => {
+      const text = page.text.trim();
+      return [
+        t("turn.pdfPageText", { replace: { name: pdf.name, page: page.pageNumber } }),
+        text ? truncateForPrompt(text, MAX_PDF_PAGE_TEXT_CHARS) : t("turn.pdfPageWithoutText"),
+      ].join("\n");
+    }),
+    t("turn.pdfTextEnd", { replace: { name: pdf.name } }),
+  ].join("\n");
+}
+
+function formatAttachmentsHint(
+  attachments: BuildMcpEditTurnPromptAttachment[] | undefined,
+  conversationPdfs: BuildMcpEditTurnPromptAttachment[] | undefined,
+  t: PromptTranslate,
+): string {
+  const given = attachments ?? [];
+  const pdfs = given.filter((attachment) => attachment.pdf);
+  const others = given.filter((attachment) => !attachment.pdf);
+  // 依頼に付く画像の並びは、利用者の画像 → PDFのページ。各AIの送り方もこの順にそろえてある。
+  let nextImageNumber = others.filter((attachment) => isInlineImage(attachment.mimeType)).length + 1;
+  const pdfHints = pdfs.map((pdf) => {
+    const hint = formatPdfHint(pdf, nextImageNumber, t);
+    nextImageNumber += pdf.pdf?.pages?.length ?? 0;
+    return hint;
+  });
+  return [
+    others.length > 0
+      ? t("turn.attachments", { replace: { count: others.length, names: others.map((attachment) => attachment.name).join(", ") } })
+      : "",
+    ...pdfHints,
+    ...(conversationPdfs ?? []).map((pdf) => formatPdfHint(pdf, 0, t)),
+    given.length > 0 ? section(t, "imageSourceFidelity") : "",
+    formatAiImageAnnotationsForPrompt(given, t),
   ].filter((line) => line.length > 0).join("\n");
+}
+
+/** 依頼に画像として直接付く形式 (electron/ai-edit-image.ts の対応形式と同じ)。 */
+function isInlineImage(mimeType: string | null | undefined): boolean {
+  return /^image\/(?:png|jpeg|gif|webp)$/i.test(mimeType ?? "");
 }
 
 function turnPromptTailLines(
@@ -446,7 +508,7 @@ function turnPromptTailLines(
   t: PromptTranslate,
 ): string[] {
   return [
-    formatAttachmentsHint(args.attachments, t),
+    formatAttachmentsHint(args.attachments, args.conversationPdfs, t),
     formatMentionedDocumentsHint(args.mentionedDocuments, t),
     formatAiResourcePromptSection(args.aiResources, t),
     "",

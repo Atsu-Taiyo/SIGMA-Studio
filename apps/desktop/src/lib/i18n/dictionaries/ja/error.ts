@@ -152,6 +152,11 @@ export const error = {
     pdfAttachment: {
       invalidPageStart: "PDFのpageStartは1以上の整数で指定してください。",
       pageOutOfRange: "PDFは{{count}}ページです。pageStartを範囲内で指定してください。",
+      password: "「{{name}}」はパスワードで保護されているため、AIに渡せません。保護を外したPDFを添付し直してください。",
+      invalid: "「{{name}}」を開けませんでした。PDFが壊れているようです。もとのアプリで開けるか確かめ、PDFを書き出し直してから添付してください。",
+      tooLarge: "「{{name}}」は大きすぎるため、AIに渡せません（{{max}}MBまで）。必要なページだけのPDFに分けるか、画質を下げて添付し直してください。",
+      timeout: "「{{name}}」の読み取りが{{seconds}}秒たっても終わらないため、止めました。必要なページだけのPDFに分けるか、ページを画像にして添付してください。",
+      failed: "「{{name}}」を読み取る処理が途中で止まりました。もう一度送っても同じなら、必要なページだけのPDFに分けるか、ページを画像にして添付してください（{{detail}}）。",
     },
     updater: {
       downloadIncomplete: "更新のダウンロードが完了していません。",
@@ -461,7 +466,6 @@ export const error = {
       loginRequired: "Claude（Claude Code）にログインしていません。ターミナルで `claude` を起動してログインしてください。",
       exitedWithoutResult: "Claudeプロセスがresultイベントなしで終了しました。",
       writeFailedWithDetail: "Claudeへの書き込みに失敗しました: {{detail}}",
-      writeFailed: "Claudeへの書き込みに失敗しました。",
     },
     aiEdit: { cancelledByUser: "ユーザーの操作により中断しました。" },
   },

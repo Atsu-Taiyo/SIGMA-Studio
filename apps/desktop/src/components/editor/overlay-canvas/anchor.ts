@@ -675,29 +675,6 @@ export function measureElementLineBoxes(
   }));
 }
 
-/**
- * Convert glyph rectangles into safe visual-line boundaries. `Range#getClientRects`
- * reports ink/glyph boxes, not the CSS line box; clipping exactly at `top + height`
- * is therefore vulnerable to rounding and can expose half a glyph on the next page.
- * The whitespace midpoint before the following line is a stable cut position.
- */
-export function getMeasuredLineBreakOffsets(
-  lines: readonly Pick<MeasuredLine, "height" | "top">[],
-  referenceTop = 0,
-): number[] {
-  const ordered = [...lines]
-    .filter((line) => Number.isFinite(line.top) && Number.isFinite(line.height) && line.height > 0)
-    .sort((left, right) => left.top - right.top || left.height - right.height);
-  return ordered.map((line, index) => {
-    const bottom = line.top + line.height;
-    const nextTop = ordered[index + 1]?.top;
-    const boundary = nextTop !== undefined && nextTop > bottom
-      ? bottom + (nextTop - bottom) / 2
-      : bottom;
-    return boundary - referenceTop;
-  });
-}
-
 function getElementContentRects(element: Element, range?: Range): DOMRect[] {
   // Selecting a whole quote/list also returns the rectangles of its paragraph
   // containers. A paragraph spanning many lines then overlaps every glyph and

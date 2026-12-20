@@ -76,6 +76,9 @@ export const ai = {
     attachmentsOnly: "(attachments only)",
   },
   run: {
+    pdfReading: "Reading the PDF \"{{name}}\"…",
+    pdfReadPages: "Read the first {{pages}} page(s) of the PDF \"{{name}}\" ({{count}} in total)",
+    pdfReady: "Checked the PDF \"{{name}}\"",
     refusedOperation: "Refused {{operation}} because it is not permitted",
     continuingAfterRefusal: "Continuing after refusing an operation that is not permitted ({{attempt}}/{{max}})",
     completed: "Done",
@@ -339,6 +342,8 @@ export const ai = {
     attachmentLimit: "You can attach at most {{max}} files.",
     fileReadFailed: "Could not read the file.",
     heicUnsupported: "\"{{name}}\" is a HEIC image and cannot be attached. Convert it to JPEG or PNG first (on iPhone, Settings > Camera > Formats > Most Compatible takes JPEG photos).",
+    pdfTooLarge: "\"{{name}}\" is too large to attach (PDFs can be up to {{max}} MB). Split out only the pages you need, or reduce the image quality, and attach it again.",
+    dropHint: "Drop here to attach",
     mentionLimit: "You can add at most {{max}} SigmaDoc references.",
     mentionLoadFailed: "Could not load the SigmaDoc to mention.",
     placeholder: "Keep instructing, @ to reference, / for actions",
