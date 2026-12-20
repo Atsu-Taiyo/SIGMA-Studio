@@ -25,8 +25,6 @@ const TriggerRefContext = createContext<RefObject<HTMLButtonElement | null> | nu
 interface MenuAnchor {
   anchorRef: RefObject<HTMLElement | null>;
   returnFocusRef: RefObject<HTMLElement | null>;
-  /** 項目の処理のために焦点を先に戻している間。外側へ出た焦点で面を閉じない (閉じるのは項目の側)。 */
-  returningFocusRef: RefObject<boolean>;
 }
 const MenuAnchorContext = createContext<MenuAnchor | null>(null);
 
@@ -53,6 +51,15 @@ export function restoreFocusAfterMenu(content: HTMLElement | null, target: HTMLE
   else returnModalFocusTo(active, target);
 }
 
+// 項目の処理のために焦点を先に戻している間。外側へ出た焦点で面を閉じない (閉じるのは項目の側)。
+let returningFocus = false;
+
+function focusBeforeSelect(target: HTMLElement) {
+  returningFocus = true;
+  focusWithSelection(target);
+  returningFocus = false;
+}
+
 /**
  * 本文を書いている途中で開いたメニューは、項目の処理を呼ぶ前に焦点を本文へ戻す。書式などの命令は、焦点のある
  * 本文のカーソルに効く。焦点がメニューにあるまま呼ぶと、本文はカーソルを失ったとみなして段落全体を選ぶ。
@@ -61,12 +68,8 @@ function useSelectFromAnchor(onSelect: ((event: Event) => void) | undefined): (e
   const anchored = useContext(MenuAnchorContext);
   return (event) => {
     const target = anchored?.returnFocusRef.current;
-    const returned = Boolean(anchored && target?.isConnected && target.isContentEditable && document.activeElement !== target);
-    if (anchored && target && returned) {
-      anchored.returningFocusRef.current = true;
-      focusWithSelection(target);
-      anchored.returningFocusRef.current = false;
-    }
+    const returned = target?.isConnected && target.isContentEditable && document.activeElement !== target;
+    if (returned) focusBeforeSelect(target);
     onSelect?.(event);
     if (!returned || !event.defaultPrevented) return;
     // 閉じない項目 (チェックの切り替えなど) なら、続けて矢印キーで動けるように項目へ戻す。
@@ -83,7 +86,7 @@ function readAnchorStyle(anchor: HTMLElement | null): CSSProperties {
 }
 
 /** 呼び出し側のボタンに重ねる見えない基準点。Radix はトリガーからしか面の位置を決められない。 */
-function AnchorOverlay({ anchorRef, returnFocusRef, returnFocusToAnchor, host }: Omit<MenuAnchor, "returningFocusRef"> & { returnFocusToAnchor: boolean; host: HTMLElement | null }) {
+function AnchorOverlay({ anchorRef, returnFocusRef, returnFocusToAnchor, host }: MenuAnchor & { returnFocusToAnchor: boolean; host: HTMLElement | null }) {
   const [style, setStyle] = useState<CSSProperties>(() => readAnchorStyle(null));
   useLayoutEffect(() => {
     const anchor = anchorRef.current;
@@ -157,7 +160,6 @@ function AnchoredMenu({
   ...props
 }: ComponentPropsWithoutRef<typeof MenuPrimitive.Root> & { anchorRef: RefObject<HTMLElement | null>; returnFocusToAnchor: boolean }) {
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const returningFocusRef = useRef(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   // 置き場所は開くたびに決め直す。決まるまでは面を作らない (作ってから移すと、焦点が外れて閉じる)。
   const [hostReady, setHostReady] = useState(false);
@@ -167,7 +169,7 @@ function AnchoredMenu({
   }, [open, anchorRef]);
   if (!open || !hostReady) return null;
   return (
-    <MenuAnchorContext.Provider value={{ anchorRef, returnFocusRef, returningFocusRef }}>
+    <MenuAnchorContext.Provider value={{ anchorRef, returnFocusRef }}>
       <PortalHostContext.Provider value={portalHost}>
         <MenuPrimitive.Root {...props} open>
           <AnchorOverlay anchorRef={anchorRef} returnFocusRef={returnFocusRef} returnFocusToAnchor={returnFocusToAnchor} host={portalHost} />
@@ -207,16 +209,26 @@ export function MenuTrigger(props: ComponentPropsWithoutRef<typeof MenuPrimitive
   return <MenuPrimitive.Trigger {...props} ref={triggerRef} />;
 }
 
+// 直前の操作がキーか。`anchorRef` のメニューは開くときに初めて作られ、Radix は開いたキーを知らないので、ここで見る。
+let lastInputWasKey = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => { lastInputWasKey = true; }, true);
+  for (const type of ["pointerdown", "pointermove"]) window.addEventListener(type, () => { lastInputWasKey = false; }, true);
+}
+
 /**
- * 開いたときの焦点の移動を止める。Radix の `Menu` の面は `onOpenAutoFocus` を受け取るが、型には出していない
- * (react-menu の MenuContentImplPrivateProps)。効いていることは `Menu.test.tsx` が見る。
+ * `anchorRef` で開いたときの焦点。ボタンからキーで開いたら、`MenuTrigger` と同じく先頭の項目へ移す。
+ * `keepFocus` なら、焦点がボタンに無いとき動かさない。
  */
-function keepFocusProps(anchored: MenuAnchor | null): object {
-  return {
-    onOpenAutoFocus: (event: Event) => {
-      if (!anchored?.anchorRef.current?.contains(document.activeElement)) event.preventDefault();
-    },
-  };
+function focusOpenedMenu(event: Event, anchor: HTMLElement | null, content: HTMLElement | null, keepFocus: boolean) {
+  if (!anchor?.contains(document.activeElement)) {
+    if (keepFocus) event.preventDefault();
+    return;
+  }
+  const first = lastInputWasKey ? content?.querySelector<HTMLElement>('[role^="menuitem"]:not([data-disabled])') : null;
+  if (!first) return;
+  event.preventDefault();
+  first.focus({ preventScroll: true });
 }
 
 /** メニューの面。位置と画面端での反転・高さの上限は Radix (Floating UI) が決める。 */
@@ -236,16 +248,21 @@ export function MenuContent({
   const portalHost = useContext(PortalHostContext);
   const anchored = useContext(MenuAnchorContext);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  // Radix の `Menu` の面は `onOpenAutoFocus` を受け取るが、型には出していない (react-menu の
+  // MenuContentImplPrivateProps)。効いていることは `Menu.test.tsx` が見る。
+  const anchoredProps: object | null = anchored ? {
+    onOpenAutoFocus: (event: Event) => focusOpenedMenu(event, anchored.anchorRef.current, contentRef.current, keepFocusOutsideAnchor),
+  } : null;
   return (
     <MenuPrimitive.Portal container={portalHost ?? undefined}>
       <MenuPrimitive.Content
         // 見えない基準点は名前を持たないので、`anchorRef` で開いたメニューの名前は `aria-label` で付ける。
         {...(anchored ? { align: "start", "aria-labelledby": undefined } as const : null)}
-        {...(keepFocusOutsideAnchor ? keepFocusProps(anchored) : null)}
+        {...anchoredProps}
         {...props}
         ref={contentRef}
         onInteractOutside={(event) => {
-          if (anchored?.returningFocusRef.current) {
+          if (returningFocus) {
             event.preventDefault();
             return;
           }

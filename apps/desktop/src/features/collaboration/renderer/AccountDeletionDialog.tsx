@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -41,13 +41,16 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
   const [sharedAgreed, setSharedAgreed] = useState(false);
   const [subscriptionAgreed, setSubscriptionAgreed] = useState(false);
 
+  // 開いた側が描き直すたびに変わる関数なので、問い合わせのやり直しの理由にしない。
+  const onDeletedRef = useRef(onDeleted);
+  useEffect(() => { onDeletedRef.current = onDeleted; }, [onDeleted]);
   const request = useCallback(() => {
     void bridge.preview(actorId).then(result => {
       if (result.state === "ready") setPhase({ state: "ready", preview: result.preview });
-      else if (result.state === "deleted") void onDeleted();
+      else if (result.state === "deleted") void onDeletedRef.current();
       else setPhase({ state: "failed", failure: result });
     }).catch(() => setPhase({ state: "failed", failure: { state: "rejected", code: "UNKNOWN" } }));
-  }, [actorId, bridge, onDeleted]);
+  }, [actorId, bridge]);
   useEffect(request, [request]);
   const load = () => { setPhase({ state: "loading" }); request(); };
 

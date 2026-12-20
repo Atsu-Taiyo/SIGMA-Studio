@@ -163,6 +163,16 @@ describe("Menu opened from a button the caller owns (anchorRef)", () => {
     act(() => button().click());
     expect(menu()!.contains(document.activeElement)).toBe(true);
   });
+
+  it("starts on the first item when a key on the button opened it, and on the surface after a pointer", async () => {
+    button().focus();
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); button().click(); });
+    expect(document.activeElement).toBe(item());
+    press(item(), "Escape");
+    await settle();
+    act(() => { window.dispatchEvent(new PointerEvent("pointerdown")); button().click(); });
+    expect(document.activeElement).toBe(menu());
+  });
 });
 
 describe("restoreFocusAfterMenu", () => {
