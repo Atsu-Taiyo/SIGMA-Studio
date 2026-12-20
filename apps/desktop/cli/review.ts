@@ -28,10 +28,14 @@ export interface ReviewResult { sheet: string; pages: ReviewPage[]; marks: Revie
 const ROUND = /^round-([1-9]\d*)$/u;
 const MATERIAL = "material.json";
 
-export interface ReviewRound { round: number; directory: string; previous?: { round: number; document: SigmaDocument; revision: number } }
+export interface ReviewRound { round: number; directory: string; previous?: { round: number; document: SigmaDocument; revision: number; recreated?: boolean } }
 
-/** Each run of the same command is the next round, compared with the last one that finished. */
-export async function nextReviewRound(directory: string, docId: string): Promise<ReviewRound> {
+/**
+ * Each run of the same command is the next round, compared with the last one that finished. A script that
+ * makes the material afresh gives it new IDs: with the same title it is still the next round, and its pages
+ * are then paired by position.
+ */
+export async function nextReviewRound(directory: string, docId: string, title?: string): Promise<ReviewRound> {
   const root = path.resolve(directory);
   const entries = await readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
@@ -46,24 +50,27 @@ export async function nextReviewRound(directory: string, docId: string): Promise
     const raw = await readFile(path.join(root, `round-${number}`, MATERIAL), "utf8").catch(() => undefined);
     if (raw === undefined) continue;
     let saved: { revision: number; document: SigmaDocument };
+    let savedTitle: unknown;
     try {
-      const parsed = JSON.parse(raw) as { revision: number; document: unknown };
+      const parsed = JSON.parse(raw) as { revision: number; title?: unknown; document: unknown };
+      savedTitle = parsed.title;
       saved = { revision: Number(parsed.revision), document: parseSigmaDocument(parsed.document) };
     } catch {
       throw new AgentCliError("INVALID_INPUT", `前の回の教材を読めません: round-${number}/${MATERIAL}`, "新しいフォルダ名を --review に指定してください。");
     }
-    if (saved.document.docId !== docId) {
+    const recreated = saved.document.docId !== docId;
+    if (recreated && (title === undefined || savedTitle !== title)) {
       throw new AgentCliError("INVALID_INPUT", "--review のフォルダは別の教材のものです。", "教材ごとに別のフォルダを --review に指定してください。");
     }
-    return { round, directory: path.join(root, `round-${round}`), previous: { round: number, ...saved } };
+    return { round, directory: path.join(root, `round-${round}`), previous: { round: number, ...saved, ...(recreated ? { recreated } : {}) } };
   }
   return { round, directory: path.join(root, `round-${round}`) };
 }
 
 /** Written last, so a round that failed is never what the next one is compared with. */
-export async function saveReviewRound(round: ReviewRound, document: SigmaDocument, revision: number): Promise<void> {
+export async function saveReviewRound(round: ReviewRound, document: SigmaDocument, revision: number, title?: string): Promise<void> {
   await mkdir(round.directory, { recursive: true });
-  await writeFile(path.join(round.directory, MATERIAL), JSON.stringify({ revision, document }) + "\n", { flag: "wx", mode: 0o600 });
+  await writeFile(path.join(round.directory, MATERIAL), JSON.stringify({ revision, title, document }) + "\n", { flag: "wx", mode: 0o600 });
 }
 
 export function reviewBaseline(round: ReviewRound, revision: number): ComparisonBase | undefined {

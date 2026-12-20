@@ -157,7 +157,7 @@ node sigma.cjs local preview exercise.sigma --output-profile student --pdf exerc
 
 教材を組み終えたら、手元の `.sigma` にだけ `local typography` を明示して使えます。新規作成時の既定値やほかの教材は変わりません。書体の指定先は次のとおりです。
 
-新しく作る教材は `textbook` を使います。手引きの「よい紙面」の書体（本文・図・表が TeX の明朝、見出しと番号がゴシック）に加えて、大きさの指定がない文字と数式に、題 16pt・節の見出し 12pt・本文 10.5pt・ヘッダーとフッター 9pt を付けます。付けた数は `data.typography.sizedRuns` です。ほかの2つは書体だけを変えます。
+新しく作る教材は `textbook` を使います。手引きの「よい紙面」の書体（本文・図・表が TeX の明朝、見出しと番号がゴシック）に加えて、大きさの指定がない文字と数式に、題 16pt・節の見出し 12pt・本文と表 10.5pt・ヘッダーとフッター 9pt を付けます。付けた数は `data.typography.sizedRuns` です。ほかの2つは書体だけを変えます。
 
 | 役割 | 対象 | `juku-print` | `tex-print` |
 | --- | --- | --- | --- |
@@ -283,7 +283,7 @@ node sigma.cjs preview draft.json --review review
 
 `data.design` は紙面で数えた書体・大きさ・色・空きの種類、ページごとの囲みの数と下の空き（`emptyBottomPercent`）です。`notes` には手引きの「よい紙面」の目安を外れたものが `code`（`fonts`・`sizes`・`colors`・`boxes`・`nested-box`・`spacing`・`tight-formula`・`empty-page`・`orphan-heading`）と場所つきで入り、`previousNotes` は前の回の件数です。目安なので、指摘があっても終了コードは 0 です。図や文字が切れているときだけ 1 になります。
 
-途中で失敗した回は比較の相手にしません。別の教材のフォルダや、ほかのファイルがあるフォルダは断ります。2回目からは前の版も組み直すので、1回目よりおよそ2倍かかります。`--pdf`・`--png-dir`・`--compare-with`・`--compare-dir`・`--flow-width`・`--inspect` とは併用できません。
+途中で失敗した回は比較の相手にしません。同じ題名で作り直した教材は、ページの順で比べます。題名の違う教材のフォルダや、ほかのファイルがあるフォルダは断ります。2回目からは前の版も組み直すので、1回目よりおよそ2倍かかります。`--pdf`・`--png-dir`・`--compare-with`・`--compare-dir`・`--flow-width`・`--inspect` とは併用できません。
 
 ### 変更前と変更後の紙面を左右で比べる
 

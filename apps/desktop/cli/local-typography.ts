@@ -16,6 +16,8 @@ const presets = ["juku-print", "tex-print", "textbook"] as const;
  * headings, and the guide's sizes (pt) where the material names none. The other presets set faces only.
  */
 export const TEXTBOOK_SIZES = { body: 10.5, title: 16, heading: 12, running: 9 } as const;
+/** What `insert_table` stores for a table given no size. */
+const UNSET_TABLE_SIZE = 15;
 const options = z.object({
   roles: z.array(z.enum(roles)).nonempty().optional(),
   replace: z.enum(["keep", "bundled"]).default("keep"),
@@ -167,6 +169,12 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
       skippedShapes++;
     } else if (shape.type === "tableShape") {
       const table = shape.props.table;
+      const cellSize = table.defaultCellStyle.fontSize;
+      if (sized && config.roles.has("table") && (cellSize === undefined || cellSize === UNSET_TABLE_SIZE)) {
+        table.defaultCellStyle.fontSize = TEXTBOOK_SIZES.body;
+        sizedRuns++;
+        changedIds.add(shape.id);
+      }
       for (const cell of table.cells) {
         if (getTableCellFormulaSource(cell) !== null) {
           formulaCells++;

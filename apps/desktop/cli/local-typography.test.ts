@@ -90,6 +90,10 @@ it("sets a textbook page: TeX faces for text, figures and tables, and sizes only
       solution: [{ items: [{ children: [{ fontFamily: tex, fontSize: 10.5 }] }] }] },
   ]);
   expect(document.pageLayout!.footer).toMatchObject({ blocks: [{ children: [{ fontFamily: tex, fontSize: 9 }] }] });
+  const table = (doc: SigmaDocument) => doc.pageLayout!.overlay!.overlaySnapshot!.shapes.find((shape) => shape.type === "tableShape")!.props.table.defaultCellStyle;
+  expect(table(document).fontSize).toBe(10.5);
+  table(source).fontSize = 12;
+  expect(table(planTypography(source, "textbook").document).fontSize).toBe(12);
   expect(planTypography(document, "textbook")).toMatchObject({ document, typography: { sizedRuns: 0, changedIds: [] } });
 });
 

@@ -584,14 +584,14 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
     const pdfPath = verb === "pdf" ? detail : options.pdf;
     const pngDir = options["png-dir"];
     if (options.review !== undefined) {
-      const round = await nextReviewRound(options.review, info.docId);
+      const round = await nextReviewRound(options.review, info.docId, info.title);
       const start = performance.now();
       const { inspection, ...result } = await renderDocumentPreview({
         inspect: true, timings: true, locale: "ja", profile, load: async () => localMaterial(document),
         review: { directory: round.directory, baseline: reviewBaseline(round, info.revision) },
       });
       if (!inspection) throw new AgentCliError("PDF_LAYOUT_FAILED", "紙面を測定できませんでした。");
-      await saveReviewRound(round, document, info.revision);
+      await saveReviewRound(round, document, info.revision, info.title);
       const issues = previewClips(document, profile, inspection);
       const data = withLoss({ file: info, outputProfile: profile, round: round.round, ...(round.previous ? { previousRound: round.previous.round } : {}),
         ...result, elapsedMs: Math.round(performance.now() - start) });

@@ -13,19 +13,21 @@ afterEach(() => rm(directory, { recursive: true, force: true }));
 it("compares each round with the last one that finished", async () => {
   const root = path.join(directory, "review");
   const document = createBlankDocument("教材");
-  const first = await nextReviewRound(root, document.docId);
+  const first = await nextReviewRound(root, document.docId, "教材");
   expect(first).toEqual({ round: 1, directory: path.join(root, "round-1") });
   expect(reviewBaseline(first, 5)).toBeUndefined();
-  await saveReviewRound(first, document, 5);
+  await saveReviewRound(first, document, 5, "教材");
   expect((await stat(path.join(first.directory, "material.json"))).mode & 0o777).toBe(0o600);
   // A round that failed left images but no material.
   await mkdir(path.join(root, "round-2"));
-  const third = await nextReviewRound(root, document.docId);
+  const third = await nextReviewRound(root, document.docId, "教材");
   expect(third).toMatchObject({ round: 3, previous: { round: 1, revision: 5 } });
   expect(reviewBaseline(third, 9)).toMatchObject({ revision: 5, afterRevision: 9, document: { docId: document.docId } });
-  await expect(nextReviewRound(root, "another")).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  // A script that creates the file again each time keeps its title, not its ID.
+  expect(await nextReviewRound(root, "made again", "教材")).toMatchObject({ round: 3, previous: { round: 1, recreated: true } });
+  await expect(nextReviewRound(root, "another", "別の教材")).rejects.toMatchObject({ code: "INVALID_INPUT" });
   await writeFile(path.join(first.directory, "material.json"), "{");
-  await expect(nextReviewRound(root, document.docId)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  await expect(nextReviewRound(root, document.docId, "教材")).rejects.toMatchObject({ code: "INVALID_INPUT" });
 });
 
 it("does not mix its rounds into a folder holding something else", async () => {
