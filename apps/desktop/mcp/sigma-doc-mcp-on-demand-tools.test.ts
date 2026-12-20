@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { ToolListChangedNotificationSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sampleDocument } from "@/lib/sample-document";
@@ -106,6 +106,30 @@ describe("on-demand MCP tools", () => {
     expect(JSON.stringify(forBuiltInAi.structuredContent)).toContain(fileId);
     vi.stubEnv(SIGMA_STUDIO_MCP_ON_DEMAND_ENV, undefined);
     expect((await list()).isError).toBe(true);
+  });
+
+  it("announces again when the client has not listed the tools it asked for yet", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // 知らせを受けても一覧を取り直さないクライアント。
+      const client = new Client({ name: "on-demand-ignoring", version: "1" });
+      clients.push(client);
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await Promise.all([client.connect(clientTransport), createSigmaDocMcpServer().connect(serverTransport)]);
+      let announcements = 0;
+      client.setNotificationHandler(ToolListChangedNotificationSchema, () => { announcements += 1; });
+      const first = load(client, ["insert_graph3d"]);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await first).structuredContent).toMatchObject({ data: { warning: expect.any(String) } });
+      const again = load(client, ["insert_graph3d"]);
+      await vi.advanceTimersByTimeAsync(0);
+      await client.listTools();
+      expect((await again).structuredContent).toMatchObject({ data: { alreadyLoaded: ["insert_graph3d"] } });
+      expect((await again).structuredContent).not.toMatchObject({ data: { warning: expect.anything() } });
+      expect(announcements).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("starts with the tools the conversation loaded before, and ignores names it does not know", async () => {

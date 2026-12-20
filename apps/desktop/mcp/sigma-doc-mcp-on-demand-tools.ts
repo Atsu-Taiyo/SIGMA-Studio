@@ -88,6 +88,8 @@ export function createOnDemandTools(server: McpServer, config: OnDemandToolsConf
   // 読み込んだ順。公開する一覧の最後に足し、前の部分を変えない (上流の入力キャッシュがその手前まで効く)。
   const loadedOrder = expandOnDemandTools(config.preloaded);
   const relisted = new Set<() => void>();
+  // 最後に返した一覧に載っていた名前。サーバーで公開済みでも、クライアントが一覧を取り直していなければ呼び出せない。
+  let lastListed = new Set<string>();
 
   const setRequestHandler = server.server.setRequestHandler.bind(server.server) as (schema: unknown, handler: unknown) => void;
   server.server.setRequestHandler = ((schema: unknown, handler: (...args: unknown[]) => unknown) => {
@@ -96,6 +98,7 @@ export function createOnDemandTools(server: McpServer, config: OnDemandToolsConf
       const result = await handler(...args) as ListToolsResult;
       const rank = (name: string) => loadedOrder.indexOf(name);
       const tools = [...result.tools].sort((a, b) => rank(a.name) - rank(b.name));
+      lastListed = new Set(tools.map(tool => tool.name));
       for (const notify of [...relisted]) notify();
       return { ...result, tools };
     });
@@ -116,7 +119,8 @@ export function createOnDemandTools(server: McpServer, config: OnDemandToolsConf
         alreadyLoaded: available.filter(name => !fresh.includes(name)),
         unavailable: names.filter(name => !deferred.has(name)),
       };
-      if (fresh.length === 0) return { ...summary, listed: true };
+      // 求められた道具がすべて、クライアントの持つ最後の一覧にあるときだけ、知らせずに返す。
+      if (available.every(name => lastListed.has(name))) return { ...summary, listed: true };
       // まとめて公開してから 1 回だけ知らせる (enable() は 1 つごとに知らせ、そのたびに一覧が取り直される)。
       for (const name of fresh) {
         deferred.get(name)!.enabled = true;
