@@ -36,3 +36,10 @@ export function visibleFormulaText(element: Element): string {
   });
   return (copy.textContent ?? "").replace(/[\s\u200b]/g, "");
 }
+
+export const apparatusReactions = [
+  { tex: "\\ce{Cu^2+ + 2e- -> Cu}", text: "Cu2++2e−Cu" },
+  { tex: "\\ce{Zn -> Zn^2+ + 2e-}", text: "ZnZn2++2e−" },
+  { tex: "\\ce{H2SO4 (aq)}", text: "H2SO4(aq)" },
+  { tex: "\\ce{2H2 + O2 -> 2H2O}", text: "2H2+O22H2O" },
+];

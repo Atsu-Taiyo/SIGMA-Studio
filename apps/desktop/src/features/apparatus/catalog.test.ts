@@ -8,9 +8,9 @@ import { apparatusMaterials, findApparatus } from "./catalog";
 
 const materials = apparatusMaterials("ja");
 
-it("finds all 23 parts and five setups in both languages", () => {
-  expect(new Set(materials.map(m => m.id)).size).toBe(28);
-  expect(materials.filter(m => m.tags?.includes("ひな形"))).toHaveLength(5);
+it("finds all 30 parts, 14 setups and four particle diagrams in both languages", () => {
+  expect(new Set(materials.map(m => m.id)).size).toBe(48);
+  expect(materials.filter(m => m.tags?.includes("ひな形"))).toHaveLength(14);
   for (const item of apparatusMaterials("en")) {
     expect(findApparatus(item.name)?.id).toBe(item.id);
     expect(materialMatchesQuery(item, "Experiment apparatus")).toBe(true);
@@ -56,4 +56,12 @@ it("keeps both titration liquids, the clamp pads and the entire hierarchy throug
     shared.initialize(JSON.parse(JSON.stringify(saved)), { sharedDocumentId: "titration", epoch: 1 });
     expect(parseSigmaDocument(shared.project()).pageLayout?.overlay?.overlaySnapshot?.shapes).toEqual(shapes);
   } finally { shared.destroy(); }
+});
+
+it("resolves names before use cases and avoids ambiguous insertions", () => {
+  for (const item of materials) expect(findApparatus(item.name)?.id).toBe(item.id);
+  expect(findApparatus("分液漏斗")).toBe(findApparatus("separator"));
+  expect(findApparatus("加熱")).toBeUndefined();
+  expect(materialMatchesQuery(findApparatus("bcc")!, "粒子と結晶")).toBe(true);
+  expect(materialMatchesQuery(findApparatus("daniell")!, "電極反応")).toBe(true);
 });

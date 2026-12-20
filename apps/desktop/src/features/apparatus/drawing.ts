@@ -60,12 +60,18 @@ export class Drawing {
       props: { ...pen, geo: "ellipse", w: r * 2, h: r * 2, fill: "solid", fillColor, labelColor: pen.color } });
   }
 
-  label(cx: number, cy: number, text: string, size = 14) {
+  formula(cx: number, cy: number, source: string, size = 14) {
+    this.label(cx, cy, source, size, true);
+  }
+
+  label(cx: number, cy: number, text: string, size = 14, chemical = false) {
     const w = Math.max(12, text.length * size * .8 + 4);
     const base = this.at(cx - w / 2, cy - size / 2);
     this.shapes.push({ ...base, type: "text", props: {
       w, h: size, fontSize: pxToPt(size), textWrap: "none", size: "s", color: pen.color,
-      blocks: [{ id: base.id + "_label", type: "paragraph", align: "center", children: [{ type: "text", text }] }],
+      blocks: [{ id: base.id + "_label", type: "paragraph", align: "center", children: chemical
+        ? [{ type: "mathInline", id: base.id + "_math", display: "inline", tex: "\\ce{" + text + "}" }]
+        : [{ type: "text", text }] }],
     } });
   }
 
