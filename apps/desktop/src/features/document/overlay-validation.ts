@@ -62,6 +62,10 @@ export function isOverlayTextBlocks(value: unknown): value is OverlayTextBlock[]
   return Array.isArray(value) && value.every(isOverlayTextBlock);
 }
 
+function validRoughness(value: unknown) {
+  return value === undefined || value === 0 || value === 1 || value === 2;
+}
+
 export function isOverlayShape(value: unknown): value is OverlayShape {
   if (
     !isRecord(value) ||
@@ -119,6 +123,7 @@ export function isOverlayShape(value: unknown): value is OverlayShape {
         (value.props.apexX === undefined || isFiniteNumber(value.props.apexX)) &&
         (value.props.headLengthRatio === undefined || (isFiniteNumber(value.props.headLengthRatio) && value.props.headLengthRatio > 0 && value.props.headLengthRatio < 1)) &&
         (value.props.shaftRatio === undefined || (isFiniteNumber(value.props.shaftRatio) && value.props.shaftRatio > 0 && value.props.shaftRatio <= 1)) &&
+        (value.props.roundedDiamond === undefined || typeof value.props.roundedDiamond === "boolean") &&
         (value.props.radius === undefined || (isFiniteNumber(value.props.radius) && value.props.radius >= 0)) &&
         (value.props.fill === "none" || value.props.fill === "solid") &&
         typeof value.props.color === "string" &&
@@ -129,6 +134,7 @@ export function isOverlayShape(value: unknown): value is OverlayShape {
         (value.props.fillOpacity === undefined || (isFiniteNumber(value.props.fillOpacity) && value.props.fillOpacity >= 0 && value.props.fillOpacity <= 1)) &&
         typeof value.props.labelColor === "string" &&
         isOverlayDash(value.props.dash) &&
+        validRoughness(value.props.roughness) &&
         isOverlayDashPattern(value.props.dashPattern) &&
         isOverlayTextSize(value.props.size) &&
         (value.props.label === undefined || typeof value.props.label === "string");
@@ -165,6 +171,7 @@ export function isOverlayShape(value: unknown): value is OverlayShape {
         (value.props.strokeOpacity === undefined || (isFiniteNumber(value.props.strokeOpacity) && value.props.strokeOpacity >= 0 && value.props.strokeOpacity <= 1)) &&
         typeof value.props.labelColor === "string" &&
         isOverlayDash(value.props.dash) &&
+        validRoughness(value.props.roughness) &&
         isOverlayDashPattern(value.props.dashPattern) &&
         isOverlayTextSize(value.props.size) &&
         (value.props.label === undefined || typeof value.props.label === "string");
@@ -186,6 +193,7 @@ export function isOverlayShape(value: unknown): value is OverlayShape {
         (value.props.hitTestMode === undefined || value.props.hitTestMode === "stroke") &&
         (value.props.strokeOpacity === undefined || (isFiniteNumber(value.props.strokeOpacity) && value.props.strokeOpacity >= 0 && value.props.strokeOpacity <= 1)) &&
         isOverlayDash(value.props.dash) &&
+        validRoughness(value.props.roughness) &&
         isOverlayDashPattern(value.props.dashPattern) &&
         isOverlayTextSize(value.props.size) &&
         (value.props.labelColor === undefined || typeof value.props.labelColor === "string") &&

@@ -3882,6 +3882,11 @@ body:has(> .box-action-dialog) .selection-action-popover {
   container-type: inline-size;
 }
 
+/* Table placement listens immediately, before the next tool renders. */
+body:has(> [data-table-placement-feedback]) .whiteboard-style-card {
+  display: none;
+}
+
 .whiteboard-style-card {
   position: absolute;
   z-index: var(--z-page-floating);
@@ -4043,4 +4048,16 @@ body:has(> .box-action-dialog) .selection-action-popover {
   body:has(.whiteboard-style-card) .menubar-row .workspace-open-button > span {
     display: none;
   }
+}
+
+.overlay-menu-format .sketch-options {
+  width: 100%;
+}
+
+.sketch-options button {
+  gap: var(--space-xs);
+}
+
+body:has(.whiteboard-style-card[data-collapsed="false"]) .selection-action-popover--card:has(> .selection-toolbar-more-anchor) {
+  max-width: min(424px, calc(100vw - 24px));
 }

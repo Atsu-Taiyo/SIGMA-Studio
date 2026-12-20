@@ -1,5 +1,7 @@
 "use client";
 
+import { SketchControls } from "./SketchControls";
+
 import {
   ChartColumnBig,
   Crop,
@@ -253,6 +255,7 @@ export function ShapeSelectionTools({
         </>
       )}
 
+      {format?.includes("lineStyle") && <SketchControls shape={shape} disabled={!canEdit} />}
       {show("lineEndpoints") && (
         <>
           <LineEndpointMenuButton
