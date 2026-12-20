@@ -203,6 +203,8 @@ export function PrintPagePieces({ pieces, units, metrics, mathFractionSizing }: 
           style={{
             ...box,
             ...(piece.fragmentIndex > 0 ? { "--piece-clip-top": "0px" } : {}),
+            // 最後の帯は下を 1px 広げる。ちょうどで切ると、丸めの端数しだいで枠の下の線が細る。
+            ...(piece.split ? { "--piece-clip-bottom": piece.endsBlock ? "-1px" : "0px" } : {}),
             ...(piece.columnLimit === null ? {} : { "--piece-clip-right": `${piece.width - piece.columnLimit}px` }),
             // 編集画面・PDF と同じく、問題の書体は領域の本文だけに効く。問題の中の段組み (`problemLayoutSection`) には効かない。
             ...(unit.type === "problemArea" ? getProblemFontStyle(unit.problem.fontFamily) : {}),
