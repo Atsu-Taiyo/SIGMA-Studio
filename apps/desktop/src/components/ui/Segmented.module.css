@@ -36,7 +36,8 @@
 }
 
 .track[data-fill] > button {
-  flex: 1 1 0;
+  /* 言葉の長さに合わせて分ける。等分だと長い言葉だけが溝いっぱいに詰まる。 */
+  flex: 1 1 auto;
   padding: 0 var(--space-sm);
 }
 

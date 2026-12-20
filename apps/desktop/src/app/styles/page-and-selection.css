@@ -3922,7 +3922,14 @@ body:has(> [data-table-placement-feedback]) .whiteboard-style-card {
   border-radius: var(--radius-inner);
 }
 
-.whiteboard-options button svg {
+.whiteboard-segments {
+  flex: 1;
+  width: 100%;
+  color: var(--text-primary);
+}
+
+.whiteboard-options button svg,
+.whiteboard-segments button svg {
   min-width: 0;
   max-width: 100%;
 }

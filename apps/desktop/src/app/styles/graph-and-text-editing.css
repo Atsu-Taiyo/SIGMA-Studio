@@ -189,6 +189,11 @@
   cursor: text;
 }
 
+/* 焦点の枠と輪は外側の欄 (.math-expression-input) に1つだけ出す。 */
+.math-expression-input > :is(.math-expression-input-field, .math-expression-input-button):is(:focus, :focus-visible) {
+  outline: none;
+}
+
 .math-expression-input:hover:has(.math-expression-input-button:not(:disabled)) {
   background: var(--surface-soft);
 }

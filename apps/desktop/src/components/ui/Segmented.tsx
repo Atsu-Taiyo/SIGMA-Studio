@@ -3,7 +3,7 @@ import type { HTMLAttributes } from "react";
 import styles from "./Segmented.module.css";
 
 export interface SegmentedProps extends HTMLAttributes<HTMLDivElement> {
-  /** 選択肢を同じ幅にして、置いた場所の幅いっぱいに広げる。 */
+  /** 余りを選択肢に分けて、置いた場所の幅いっぱいに広げる。 */
   fill?: boolean;
 }
 
