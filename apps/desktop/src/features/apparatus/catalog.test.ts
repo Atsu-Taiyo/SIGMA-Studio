@@ -8,9 +8,9 @@ import { apparatusMaterials, findApparatus } from "./catalog";
 
 const materials = apparatusMaterials("ja");
 
-it("finds all 45 parts, 35 setups and twelve particle diagrams in both languages", () => {
-  expect(new Set(materials.map(m => m.id)).size).toBe(92);
-  expect(materials.filter(m => m.tags?.includes("ひな形"))).toHaveLength(35);
+it("finds all 45 parts, 39 setups and twelve particle diagrams in both languages", () => {
+  expect(new Set(materials.map(m => m.id)).size).toBe(96);
+  expect(materials.filter(m => m.tags?.includes("ひな形"))).toHaveLength(39);
   for (const item of apparatusMaterials("en")) {
     expect(findApparatus(item.name)?.id).toBe(item.id);
     expect(materialMatchesQuery(item, "Experiment apparatus")).toBe(true);
@@ -108,5 +108,23 @@ it.each(["states", "dialysis", "hcp"])("leaves space between particles in %s", n
       const [a, b] = edge.props.points;
       if (a.x === b.x) expect(Math.abs(atom.x - edge.x - a.x)).toBeGreaterThan(atom.r);
     }
+  }
+});
+
+it.each([
+  { query: "塩素の発生と精製", formulas: ["HCl", "MnO2", "H2O", "H2SO4", "Cl2", "NaOH (aq)"] },
+  { query: "元素分析", formulas: ["O2", "CuO", "CaCl2", "H2O", "CO2"] },
+  { query: "融解塩電解", formulas: ["C", "Fe", "Cl2", "Na", "NaCl (l)"] },
+])("keeps $query chemical labels editable as mhchem", ({ query, formulas }) => {
+  const { shapes } = findApparatus(query)!.content.overlaySnapshot;
+  for (const formula of formulas) {
+    expect(shapes).toContainEqual(expect.objectContaining({
+      type: "text",
+      props: expect.objectContaining({
+        blocks: [expect.objectContaining({
+          children: [expect.objectContaining({ type: "mathInline", tex: "\\ce{" + formula + "}" })],
+        })],
+      }),
+    }));
   }
 });

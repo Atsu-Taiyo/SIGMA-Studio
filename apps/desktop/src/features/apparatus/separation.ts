@@ -2,9 +2,7 @@ import { bowl } from "./glassware";
 import type { Drawing, Point } from "./drawing";
 
 export function funnel(d: Drawing, paper = false) {
-  // Angle the stem so only its longer tip touches the receiving beaker.
-  const offset = paper ? 9 : 0;
-  d.line([[0, 0], [43, 57], [43 - offset, 112], [49 - offset, 106], [49, 57], [92, 0]]);
+  d.line([[0, 0], [43, 57], [43, 112], [49, 106], [49, 57], [92, 0]]);
   d.line([[-2, 0], [94, 0]]);
   if (paper) {
     d.line([[10, 7], [46, 54], [82, 7], [10, 7]]);

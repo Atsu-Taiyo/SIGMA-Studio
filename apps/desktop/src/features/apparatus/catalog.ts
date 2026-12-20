@@ -30,7 +30,7 @@ export function apparatusMaterials(locale = getAppLocale()): readonly MaterialIt
     const name = label(id);
     const d = new Drawing(t("apparatus.liquid"));
     d.group(name, 0, 0, () => {
-      if (isSetup(id)) drawSetup(id, d, label);
+      if (isSetup(id)) drawSetup(id, d, label, key => t(`apparatusCaption.${key}`));
       else if (isParticle(id)) particles[id](d);
       else parts[id](d);
     });
