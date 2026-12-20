@@ -3102,14 +3102,18 @@ export class CollaborationSessions {
     return readAccountDeletionFetchResponse(response);
   };
   async previewAccountDeletion(): Promise<AccountDeletionPreviewResult> {
+    const checkAccount = this.accountCheck();
     const result = await previewAccountDeletion(this.accountTransport);
+    checkAccount();
     // Deleted already (e.g. from the CLI): this device keeps a sign-in that no longer works.
     if (result.state === "deleted") await this.signOut();
     return result;
   }
   /** Deletes the account and, once the server has, signs out and forgets the sign-in on this device. */
   async deleteAccount(consent: AccountDeletionConsent): Promise<AccountDeletionResult> {
+    const checkAccount = this.accountCheck();
     const result = await deleteAccount(this.accountTransport, consent);
+    checkAccount();
     if (result.state === "deleted") await this.signOut();
     return result;
   }
