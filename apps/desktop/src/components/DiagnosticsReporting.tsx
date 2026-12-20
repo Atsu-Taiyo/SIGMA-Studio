@@ -47,6 +47,8 @@ export function DiagnosticsReporting() {
       <ModalHeader title={t("diagnostics.noticeTitle")} onClose={acknowledge} />
       <ModalBody><Stack gap="lg">
         <p>{t("diagnostics.noticeBody")}</p>
+        <p>{t("diagnostics.noticeMemory")}</p>
+        <p>{t("diagnostics.noticeLaunch")}</p>
         <p>{t("diagnostics.noticeSettings")}</p>
         <Inline justify="end">
           <Button data-modal-initial-focus tone="primary" onClick={acknowledge}>{t("diagnostics.noticeOk")}</Button>
