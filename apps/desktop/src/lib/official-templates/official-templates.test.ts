@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { BoxBlockNode, ProblemNode } from "@/features/document";
+import type { BoxBlockNode, ListNode, ProblemNode } from "@/features/document";
 import { BUILTIN_BOX_STYLES } from "@/lib/box-blocks";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { ja } from "@/lib/i18n/dictionaries/ja";
@@ -106,6 +106,23 @@ describe("official templates", () => {
     const words = ESSAY_ANSWER.split(/\s+/u).length;
     expect(words).toBeGreaterThanOrEqual(60);
     expect(words).toBeLessThanOrEqual(80);
+  });
+
+  it("keeps the choices of a grammar question inside its own item, with the wide gap after them", () => {
+    const grammar = templates.find(({ id }) => id.endsWith("english_grammar"))!.document.content;
+    const part = listOfficialTemplateMaterials().find(({ name }) => name === "英文法 4択の問題")!;
+    const inTemplate = grammar.find((block): block is ProblemNode => block.type === "problem")!;
+    const inPart = parseMaterialContent(part.content)!.blocks[0] as ProblemNode;
+    for (const { prompt } of [inTemplate, inPart]) {
+      expect(prompt.map(({ type }) => type)).toEqual(["list"]);
+      const { items } = prompt[0] as ListNode;
+      expect(items).toHaveLength(3);
+      for (const item of items) {
+        expect(item.continuations).toHaveLength(1);
+        expect(JSON.stringify(item.continuations)).toMatch(/①.+②.+③.+④/u);
+        expect(item.spaceAfterPx).toBeGreaterThanOrEqual(16);
+      }
+    }
   });
 
   it("does not treat a user template as official", () => {

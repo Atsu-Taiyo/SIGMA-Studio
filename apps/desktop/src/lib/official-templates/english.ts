@@ -151,20 +151,22 @@ export function createEnglishGrammarTemplate(): OfficialTemplateBuild {
     ], { itemSpaceAfterPx: 8, spaceAfterPx: 16 }),
   ];
 
-  /** 4択。選択肢は 1 行に 4 つ並べ、番号はリストの丸数字を続ける。 */
-  const choices = (options: string[]) => b.columns(
-    options.map((option, index) => [b.list([[en(option)]], { markerStyle: "circled", start: index + 1 })]),
-    { gapMm: 2, spaceAfterPx: 8 },
-  );
+  /**
+   * 4択の 1 問。選択肢は問題文の続きの行に置く。段組みにすると上に余白が付き、次の問題文と同じくらい離れてしまう。
+   * 列は空白の数で揃えてある (全角と、その 1/4 幅の半角)。
+   */
+  const choiceItem = (sentence: string, options: string) => ({ text: [en(sentence)], body: [eng(options, 0)] });
   const numbered = (start: number, children: InlineNode[], spaceAfterPx = 0) => b.list([children], { markerStyle: "paren", start, spaceAfterPx });
   const gap = "(　　　　　)";
 
   const multipleChoice = question({
     lead: "空所に入る最も適切なものを，①〜④から1つずつ選べ。",
     prompt: [
-      numbered(1, [en(`If I ${gap} enough time, I would help you with your homework.`)]), choices(["have", "had", "have had", "will have"]),
-      numbered(2, [en(`If you ${gap} me about the meeting yesterday, I would have come.`)]), choices(["tell", "told", "had told", "would tell"]),
-      numbered(3, [en(`${gap} it not for your advice, I would not know what to do.`)]), choices(["Were", "Had", "Should", "Did"]),
+      b.list([
+        choiceItem(`If I ${gap} enough time, I would help you with your homework.`, "① have　　　　　　   ② had　　　　　　　  ③ have had　　　　　④ will have"),
+        choiceItem(`If you ${gap} me about the meeting yesterday, I would have come.`, "① tell　　　　　　　 ② told　　　　　　　  ③ had told　　　　　 ④ would tell"),
+        choiceItem(`${gap} it not for your advice, I would not know what to do.`, "① Were　　　　　　  ② Had　　　　　　　 ③ Should　　　　　   ④ Did"),
+      ], { markerStyle: "paren", itemSpaceAfterPx: 20 }),
     ],
     solution: [
       b.list([
