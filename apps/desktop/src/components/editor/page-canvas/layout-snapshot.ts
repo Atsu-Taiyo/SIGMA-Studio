@@ -126,9 +126,9 @@ function cutIntoBands(layouts: SplitBlockLayouts, sourceId: string, rect: Canvas
 /**
  * Where an element of the main flow is actually shown, one rectangle per band. Pass the main-flow
  * element, not a continuation's copy of it: the copy repeats the whole block under its own clip.
+ * `rect` narrows it to a part of the element, such as the caret's line.
  */
-export function shownClientRects(element: HTMLElement): DOMRect[] {
-  const rect = element.getBoundingClientRect();
+export function shownClientRects(element: HTMLElement, rect: DOMRect = element.getBoundingClientRect()): DOMRect[] {
   const source = element.closest<HTMLElement>("[data-box-fragment-source-id]");
   const canvas = source?.closest<HTMLElement>(".page-canvas");
   const snapshot = canvas && snapshots.get(canvas);

@@ -286,6 +286,24 @@ export function scrollCaretIntoView(
 }
 
 /**
+ * 本文の面の、切り取られて見えない行にあるキャレットを、その行が実際に見えている続きの紙面の位置で
+ * 可視域へ入れる。範囲選択はキャレットを見せている面へ移さない (起点が失われる) ので、これで追う。
+ */
+export function scrollShownCaretIntoView(view: EditorView): void {
+  const host = caretHostElement(view);
+  if (!host) {
+    return;
+  }
+  try {
+    const caret = view.coordsAtPos(view.state.selection.head);
+    const rect = new DOMRect(caret.left, caret.top, 0, caret.bottom - caret.top);
+    scrollRectIntoScroller(view.dom as HTMLElement, shownClientRects(host, rect)[0]);
+  } catch {
+    // 描き直しの途中で測れない位置。次の移動で追う。
+  }
+}
+
+/**
  * 矩形をスクローラーの可視域へ入れる。**断片の viewport は決してスクローラーにしない** —
  * `translateY` で上へ押し出された内容は `scrollTop` では戻せないため。
  */
