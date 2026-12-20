@@ -3,14 +3,14 @@ import { expect, test, type Page } from "@playwright/test";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import {
-  clearSelection, COLUMN_CASES, createColumnMaterial, createMixedMaterial, createSplitBoxMaterial, dragBetween,
-  expectSameInBothDirections, FOLLOW_UP_CASES, FOLLOW_UPS, MIXED_CASES, PAGE_CASES, pointOf, readBody, readSelection,
+  clearSelection, COLUMN_CASES, createColumnMaterial, createMarginMaterial, createMixedMaterial, createSplitBoxMaterial, dragBetween,
+  expectSameInBothDirections, findDirectionDifferences, FOLLOW_UP_CASES, FOLLOW_UPS, MIXED_CASES, PAGE_CASES, pointOf, readBody, readSelection,
   showBlock, SPLIT_BOX_CASES, waitForMaterial,
 } from "../helpers/selection-direction";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
-async function open(page: Page, document: SigmaDocument, lastBlockId: string): Promise<void> {
-  await page.setViewportSize({ width: 1400, height: 1400 });
+async function open(page: Page, document: SigmaDocument, lastBlockId: string, size = { width: 1400, height: 1400 }): Promise<void> {
+  await page.setViewportSize(size);
   await page.addInitScript(() => window.localStorage.clear());
   await installDesktopRuntimeMock(page, document);
   await page.goto("/");
@@ -107,4 +107,17 @@ test.describe("本文を選ぶ向きを変えても、選ばれる範囲と見�
     await page.keyboard.press("Shift+ArrowRight");
     expect((await readSelection(page)).text).toBe("落です。 + 問題文の");
   });
+
+  for (const columnCount of [1, 2]) {
+    for (const [kind, label] of [["box", "枠"], ["problem", "問題"], ["paragraph", "段落"]] as const) {
+      test(`余白・用紙の間・段の間・枠の空きの総当たり: ${columnCount}段で切れ目をまたぐ${label}`, async ({ page }) => {
+        test.setTimeout(420_000);
+        // macOS の CI の窓の大きさ。
+        await open(page, createMarginMaterial(kind, columnCount), "below_3", { width: 1024, height: 645 });
+        const { checked, differences } = await findDirectionDifferences(page);
+        expect(checked).toBeGreaterThan(80);
+        expect(differences).toEqual([]);
+      });
+    }
+  }
 });

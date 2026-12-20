@@ -11,6 +11,7 @@ import {
   subscribeCaretSurfaceUnregister,
   type CaretSurfaceHandle,
 } from "./caret-router";
+import { visibleBlockClientRect } from "../page-canvas/visible-block-rect";
 import { posAtClientPoint } from "./pos-at-client-point";
 import { retainedSelectionFingerprint } from "./retained-selection-fingerprint";
 
@@ -434,39 +435,12 @@ function handleAtPoint(
   return nearest?.handle ?? null;
 }
 
-export function visibleBoxRect(
-  handle: BoxFragmentSelectionHandle,
-  boxId: string,
-): { bottom: number; left: number; right: number; top: number } | null {
-  const viewport = handle.editor.view.dom.closest<HTMLElement>(
-    `.editor-box-fragment-viewport[data-box-source-id="${CSS.escape(boxId)}"]`,
-  );
-  if (viewport) {
-    return viewport.getBoundingClientRect();
-  }
-  const source = handle.editor.view.dom.querySelector<HTMLElement>(
-    `[data-box-fragment-source-id="${CSS.escape(boxId)}"]`,
-  );
-  if (!source) {
-    return null;
-  }
-  const rect = source.getBoundingClientRect();
-  const visibleHeight = Number.parseFloat(
-    getComputedStyle(source).getPropertyValue("--text-flow-box-fragment-visible-height"),
-  );
-  if (!Number.isFinite(visibleHeight)) {
-    return { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left };
-  }
-  // 可視高さはズーム前の canvas px、矩形は client px。実寸との比で倍率を取る
-  // (`clip-path` は `offsetHeight` を変えないので、比は純粋な表示倍率になる)。
-  const scale = source.offsetHeight > 0 ? rect.height / source.offsetHeight : 1;
-  const zoomScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-  return {
-    top: rect.top,
-    right: rect.right,
-    bottom: Math.min(rect.bottom, rect.top + Math.max(0, visibleHeight) * zoomScale),
-    left: rect.left,
-  };
+/** 枠の、この面に描かれている帯。位置は配置の結果から読む (隠れた行の配置は数えない)。 */
+export function visibleBoxRect(handle: BoxFragmentSelectionHandle, boxId: string): DOMRect | null {
+  const id = CSS.escape(boxId);
+  const element = handle.editor.view.dom.closest<HTMLElement>(`.editor-box-fragment-viewport[data-box-source-id="${id}"]`)
+    ?? handle.editor.view.dom.querySelector<HTMLElement>(`[data-box-fragment-source-id="${id}"]`);
+  return element && visibleBlockClientRect(element);
 }
 
 function positionAtPoint(handle: BoxFragmentSelectionHandle, x: number, y: number): number | null {
