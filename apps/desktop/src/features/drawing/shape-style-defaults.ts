@@ -27,6 +27,8 @@ export interface OverlayShapeStyleDefaults {
   color?: string;
   strokeOpacity?: number;
   dash?: OverlayDash;
+  roughness?: 0 | 1 | 2;
+  rounded?: boolean;
   size?: OverlayTextSize;
   arrowheadStart?: OverlayArrowhead;
   arrowheadEnd?: OverlayArrowhead;
@@ -45,6 +47,8 @@ const STYLE_AXES: readonly OverlayShapeStyleAxis[] = [
   "color",
   "strokeOpacity",
   "dash",
+  "roughness",
+  "rounded",
   "size",
   "arrowheadStart",
   "arrowheadEnd",
@@ -75,31 +79,31 @@ const CLOSED_AXES: readonly OverlayShapeStyleAxis[] = [...STROKE_AXES, "fill", "
  *   stroke colour would overwrite an author's per-series choice with the last line they drew.
  */
 const STYLE_AXES_BY_COMMAND: Record<OverlayInsertCommand, readonly OverlayShapeStyleAxis[]> = {
-  line: OPEN_AXES,
-  arrow: OPEN_AXES,
-  polyline: OPEN_AXES,
+  line: [...OPEN_AXES, "roughness"],
+  arrow: [...OPEN_AXES, "roughness"],
+  polyline: [...OPEN_AXES, "roughness"],
   curve: OPEN_AXES,
   freehand: OPEN_AXES,
   arc: OPEN_AXES,
   threePointArc: OPEN_AXES,
-  rectangle: CLOSED_AXES,
-  circle: CLOSED_AXES,
-  ellipse: CLOSED_AXES,
-  triangle: CLOSED_AXES,
-  diamond: CLOSED_AXES,
-  pentagon: CLOSED_AXES,
-  hexagon: CLOSED_AXES,
-  heptagon: CLOSED_AXES,
-  octagon: CLOSED_AXES,
-  nonagon: CLOSED_AXES,
-  decagon: CLOSED_AXES,
-  hendecagon: CLOSED_AXES,
-  dodecagon: CLOSED_AXES,
+  rectangle: [...CLOSED_AXES, "roughness", "rounded"],
+  circle: [...CLOSED_AXES, "roughness"],
+  ellipse: [...CLOSED_AXES, "roughness"],
+  triangle: [...CLOSED_AXES, "roughness"],
+  diamond: [...CLOSED_AXES, "roughness", "rounded"],
+  pentagon: [...CLOSED_AXES, "roughness"],
+  hexagon: [...CLOSED_AXES, "roughness"],
+  heptagon: [...CLOSED_AXES, "roughness"],
+  octagon: [...CLOSED_AXES, "roughness"],
+  nonagon: [...CLOSED_AXES, "roughness"],
+  decagon: [...CLOSED_AXES, "roughness"],
+  hendecagon: [...CLOSED_AXES, "roughness"],
+  dodecagon: [...CLOSED_AXES, "roughness"],
   // 立体 (角錐・角柱・球) も閉じた図形と同じ軸を持つ。線種は「見える辺」の線種になる。
   ...(Object.fromEntries(
     OVERLAY_SOLID_COMMANDS.map((command) => [command, CLOSED_AXES]),
   ) as Record<OverlaySolidCommand, readonly OverlayShapeStyleAxis[]>),
-  blockArrow: CLOSED_AXES,
+  blockArrow: [...CLOSED_AXES, "roughness"],
   sector: CLOSED_AXES,
   highlight: [],
   text: [],
@@ -169,6 +173,8 @@ export function normalizeStyleDefaults(value: unknown): OverlayShapeStyleDefault
   if (strokeOpacity !== undefined) {
     normalized.strokeOpacity = strokeOpacity;
   }
+  if (source.roughness === 1 || source.roughness === 2) normalized.roughness = source.roughness;
+  if (source.rounded === true) normalized.rounded = true;
   if (isDash(source.dash)) {
     normalized.dash = source.dash;
   }

@@ -139,6 +139,8 @@ export interface OverlaySelectionStylePatch {
   fillOpacity?: number;
   fill?: "none" | "solid";
   dash?: OverlayDash;
+  roughness?: 0 | 1 | 2;
+  rounded?: boolean;
   size?: OverlayTextSize;
   opacity?: number;
   arrowheadStart?: OverlayArrowhead;

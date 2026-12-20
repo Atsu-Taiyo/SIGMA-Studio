@@ -185,6 +185,9 @@ test("書式カードで直接設定し、重なる図を避けてもキャン�
   await expect(selected.getByRole("button", { name: "最前面へ" })).toBeEnabled();
   await expect(page.locator(".selection-action-popover").getByRole("button", { name: /線種|線幅|枠線|内部塗り/ })).toHaveCount(0);
   await expect.poll(() => rect.boundingBox()).toEqual(before);
+  await selected.getByRole("button", { name: "強め", exact: true }).click();
+  await selected.getByRole("button", { name: "丸い", exact: true }).click();
+  await expect(rect.locator(".overlay-vector-svg > path")).toHaveCount(1);
   const fill = selected.getByRole("slider", { name: "塗りの不透明度" });
   const slider = (await fill.boundingBox())!;
   await page.mouse.move(slider.x + slider.width - 6, slider.y + slider.height / 2);
@@ -196,6 +199,8 @@ test("書式カードで直接設定し、重なる図を避けてもキャン�
     if (opener === "more") await page.locator(".selection-action-popover").getByRole("button", { name: "その他" }).click();
     else await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2, { button: "right" });
     const menu = page.locator(".overlay-shape-context-menu");
+    await expect(menu.getByRole("button", { name: "強め", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(menu.getByRole("button", { name: "丸い", exact: true })).toHaveAttribute("aria-pressed", "true");
     for (const name of [/線種.*破線/, /線幅/, /枠線/, /内部塗り/]) await expect(menu.getByRole("button", { name })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();

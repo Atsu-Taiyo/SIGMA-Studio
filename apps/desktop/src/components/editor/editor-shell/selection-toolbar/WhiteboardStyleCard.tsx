@@ -19,12 +19,12 @@ import { getSharedOverlayLineDash, getSharedOverlayLineSize } from "../overlay-h
 import { LineEndpointPreview } from "../formatting-icons";
 import { readSharedOpacity, readSharedStrokeColor, readSharedStrokeOpacity, strokeColorPatch } from "./model";
 import { dispatchOverlayStylePreview, type OverlaySelectionStylePatch } from "../../page-overlay-types";
+import { SketchControls } from "./SketchControls";
 import { ShapeSelectionTools } from "./ShapeSelectionTools";
 
 // Resolve built-in styles with the insertion code. These samples never enter the document.
 function nextShapeBinding(shape: SelectionToolbarShapeBinding, tool: OverlayTool, defaults: ReturnType<typeof readRememberedShapeStyle>): SelectionToolbarShapeBinding {
-  const command = tool.kind === "insert" && ["line", "arrow", "polyline", "arc", "curve", "freehand"].includes(tool.command)
-    ? tool.command === "arrow" ? "arrow" : "line" : "rectangle";
+  const command = tool.kind === "insert" ? tool.command : "rectangle";
   const sample = buildInsertShape({ kind: "insert", command }, { x: 0, y: 0 }, { x: 80, y: 60 }, command,
     undefined, false, pickStyleDefaultsForInsert(command, defaults));
   const samples = sample ? [sample] : [];
@@ -195,6 +195,7 @@ export function WhiteboardStyleCard({ binding, tool, collapsed, toggle, zoom, pa
             ))}
           </Row>
         </>}
+        {format.includes("lineStyle") && <SketchControls shape={shape} disabled={disabled} />}
         {format.includes("lineEndpoints") && (["start", "end"] as const).map(endpoint => (
           <Row key={endpoint} label={chrome(`format.lineEndpoint.${endpoint}`)}>
             {(["none", "arrow", "triangle", "dot"] as const).map(value =>

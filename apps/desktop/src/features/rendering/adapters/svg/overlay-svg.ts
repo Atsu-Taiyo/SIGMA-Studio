@@ -1,3 +1,4 @@
+import { sketchLine, styledGeoPath } from "@/features/drawing/sketch-path";
 import {
   arrowheadMarkerId,
   arrowheadOrient,
@@ -296,6 +297,12 @@ function shapeToSvg(
       return withShapeOpacity(shape, withShapeRotation(shape, withShapeLabel(shape, svg)));
     }
 
+    const path = styledGeoPath(shape);
+    if (path) {
+      svg = `<path transform="translate(${shape.x} ${shape.y})" d="${path}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" ${SHARP_STROKE_ATTRS}${dash}${strokeOpacity}${fillOpacity} />`;
+      return withShapeOpacity(shape, withShapeRotation(shape, withShapeLabel(shape, svg)));
+    }
+
     if (shape.props.geo === "ellipse") {
       svg = `<ellipse cx="${shape.x + shape.props.w / 2}" cy="${shape.y + shape.props.h / 2}" rx="${shape.props.w / 2}" ry="${shape.props.h / 2}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" ${SHARP_STROKE_ATTRS}${dash}${strokeOpacity}${fillOpacity} />`;
       return withShapeOpacity(shape, withShapeRotation(shape, withShapeLabel(shape, svg)));
@@ -330,7 +337,11 @@ function shapeToSvg(
     const markerDefs = getArrowMarkerDefs(svgId, shape.props.color, shape.props.strokeOpacity, plan);
     const markerStart = markerAttr("marker-start", svgId, "start", plan.start.spec?.kind);
     const markerEnd = markerAttr("marker-end", svgId, "end", plan.end.spec?.kind);
-    svg = `<defs>${markerDefs}</defs><line x1="${drawnStart.x}" y1="${drawnStart.y}" x2="${drawnEnd.x}" y2="${drawnEnd.y}" stroke="${escapeAttr(shape.props.color)}" stroke-width="${overlayStrokeWidth(shape.props.size, shape.props.strokeScale)}" ${SHARP_STROKE_ATTRS}${dashAttr(shape.props.dash, shape.props.dashPattern)}${opacityAttr("stroke-opacity", shape.props.strokeOpacity)}${markerStart}${markerEnd} />`;
+    const bounds = getShapeBounds(shape);
+    const path = sketchLine(shape, [drawnStart, drawnEnd].map(p => ({ x: p.x - bounds.x, y: p.y - bounds.y })));
+    const tag = path ? `path d="${path}" transform="translate(${bounds.x} ${bounds.y})" fill="none"`
+      : `line x1="${drawnStart.x}" y1="${drawnStart.y}" x2="${drawnEnd.x}" y2="${drawnEnd.y}"`;
+    svg = `<defs>${markerDefs}</defs><${tag} stroke="${escapeAttr(shape.props.color)}" stroke-width="${overlayStrokeWidth(shape.props.size, shape.props.strokeScale)}" ${SHARP_STROKE_ATTRS}${dashAttr(shape.props.dash, shape.props.dashPattern)}${opacityAttr("stroke-opacity", shape.props.strokeOpacity)}${markerStart}${markerEnd} />`;
     return withShapeOpacity(shape, withShapeRotation(shape, withLineLabel(shape, svg)));
   }
 
@@ -353,7 +364,11 @@ function shapeToSvg(
       : "none";
     const fillOpacity = closed ? opacityAttr("fill-opacity", shape.props.fillOpacity) : "";
     const strokeAttrs = `fill="${fill}" stroke="${escapeAttr(shape.props.color)}" stroke-width="${overlayStrokeWidth(shape.props.size, shape.props.strokeScale)}" ${SHARP_STROKE_ATTRS}${dashAttr(shape.props.dash, shape.props.dashPattern)}${opacityAttr("stroke-opacity", shape.props.strokeOpacity)}${fillOpacity}${markerStart}${markerEnd}`;
-    svg = closed
+    const bounds = getShapeBounds(shape);
+    const path = shape.props.roughness && sketchLine(shape, (closed ? points : drawnPoints).map(p => ({ x: p.x - bounds.x, y: p.y - bounds.y })), closed);
+    svg = path
+      ? `<defs>${markerDefs}${fillPatternDefs}</defs><path transform="translate(${bounds.x} ${bounds.y})" d="${path}" ${strokeAttrs} />`
+      : closed
       ? `<defs>${markerDefs}${fillPatternDefs}</defs><polygon points="${getLinePolylinePoints(points)}" ${strokeAttrs} />`
       : kind === "polyline"
       ? `<defs>${markerDefs}${fillPatternDefs}</defs><polyline points="${getLinePolylinePoints(drawnPoints)}" ${strokeAttrs} />`

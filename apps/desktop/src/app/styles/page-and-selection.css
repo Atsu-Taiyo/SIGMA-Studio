@@ -4037,3 +4037,15 @@ body:has(> .box-action-dialog) .selection-action-popover {
     display: none;
   }
 }
+
+.overlay-menu-format .sketch-options {
+  width: 100%;
+}
+
+.sketch-options button {
+  gap: var(--space-xs);
+}
+
+body:has(.whiteboard-style-card[data-collapsed="false"]) .selection-action-popover--card:has(> .selection-toolbar-more-anchor) {
+  max-width: min(424px, calc(100vw - 24px));
+}
