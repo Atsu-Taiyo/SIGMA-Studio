@@ -88,5 +88,8 @@ export function styledGeoPath(shape: OverlayGeoShape) {
     const { apexX, headLengthRatio, shaftRatio, polygonSides } = shape.props;
     path = "M" + getGeoPolygonPoints(geo, w, h, apexX, headLengthRatio, shaftRatio, polygonSides) + " Z";
   }
-  return roughness ? outline(generator.path(path, opts), true, !path.includes("Q") && shape.props.dash === "solid") : path;
+  if (!roughness) return path;
+  // A rounded path is already back at its start: "Z" would add a zero-length edge, drawn as a hook at the seam.
+  const rounded = path.includes("Q");
+  return outline(generator.path(rounded ? path.replace(/ Z$/, "") : path, opts), true, !rounded && shape.props.dash === "solid");
 }

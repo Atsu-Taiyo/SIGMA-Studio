@@ -54,6 +54,16 @@ it("closes the light ellipse with matching tangent vectors", () => {
   }
 });
 
+it.each(["rectangle", "diamond"] as const)("draws a rounded %s with its four sides and four corners only", command => {
+  const shape = buildInsertShape({ kind: "insert", command }, { x: 0, y: 0 }, { x: 160, y: 80 }, "seam");
+  if (shape?.type !== "geo") throw Error();
+  for (const roughness of [1, 2] as const) {
+    const styled = applyStylePatchToShape(applyStylePatchToShape(shape, { rounded: true }), { roughness });
+    if (styled.type !== "geo") throw Error();
+    expect(styledGeoPath(styled)?.match(/C/g)).toHaveLength(8 * roughness);
+  }
+});
+
 // Captured by running the actual v0.2026.946 commands below, with only ids replaced.
 it("allows every recorded 946 shape through validation and reload", () => {
   for (const shape of legacyShapes) expect(isOverlayShape(shape)).toBe(true);
