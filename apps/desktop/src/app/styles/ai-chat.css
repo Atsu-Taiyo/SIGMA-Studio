@@ -1478,6 +1478,18 @@
   box-shadow: var(--shadow-focus-ring);
 }
 
+/* ファイルをAIの欄の上へドラッグしている間 (use-file-drop-target.ts)。 */
+.ai-chat-input-shell[data-drop-target] {
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+}
+
+.ai-chat-drop-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* ChatPromptField.tsx: メンション/添付/モデル選択なしの最小構成コンポーザー
    (AI設定ダイアログのスキル「AIに下書きさせる」用)。テキストエリアの下に
    送信/停止ボタンだけの行を出す、ai-run-card-composer-actions と同じ配置。 */

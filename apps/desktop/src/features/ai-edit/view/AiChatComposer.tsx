@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useFileDropTarget } from "./use-file-drop-target";
 import type { AiProvider } from "@/lib/ai/ai-providers";
 import { AiModelButtonLabel } from "@/components/editor/AiModelButtonLabel";
 import { AiModelMenuContents } from "@/components/editor/ai-model-menu-contents";
@@ -175,11 +176,15 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
     ? overlayComposerPreviews.find((item) => item.referenceKey === annotationTarget.referenceKey) ?? null
     : null;
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const fileDropActive = useFileDropTarget(rootRef, handleAttachmentFiles);
+
   // The composer (text field + chips + @/slash popovers + toolbar) is rendered
   // verbatim in both the docked sidebar and the inline editor so the input UI is
   // identical; only the wrapper layout differs via the --inline modifier.
   return (
     <div
+      ref={rootRef}
       className={`ai-chat-composer ${composerVariant === "inline" ? "ai-chat-composer--inline" : ""}`.trim()}
       aria-label={t("composer.instructionAria")}
     >
@@ -196,7 +201,9 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
       <div
         key={composerVariant === "inline" ? `inline-${inlineSessionId}` : "sidebar"}
         className="ai-chat-input-shell ai-chat-input-shell--enter"
+        data-drop-target={fileDropActive || undefined}
       >
+        {fileDropActive && <p className="ai-chat-drop-hint">{t("composer.dropHint")}</p>}
         {hasChipRow && (
           <div className="ai-chat-context-row">
             {pinnedReferences.map((pinnedReference) => {

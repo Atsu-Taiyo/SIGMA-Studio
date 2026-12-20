@@ -167,9 +167,15 @@ export interface CodexTurnImageInput {
   url: string;
 }
 
+/** app-server が自分で読む、このPCの画像ファイル。 */
+export interface CodexTurnLocalImageInput {
+  type: "localImage";
+  path: string;
+}
+
 export interface CodexRunTurnParams {
   threadId: string;
-  input: Array<CodexTurnInput | CodexTurnImageInput>;
+  input: Array<CodexTurnInput | CodexTurnImageInput | CodexTurnLocalImageInput>;
   model?: string | null;
   reasoningEffort?: string | null;
   /** Overrides {@link DEFAULT_CODEX_RUN_TURN_TIMEOUT_MS} for this turn only. */

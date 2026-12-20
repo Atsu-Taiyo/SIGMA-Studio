@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
+import type { Writable } from "node:stream";
 import {
   buildClaudeModelOptions,
   defaultClaudeModelCatalogDir,
@@ -116,7 +118,45 @@ export interface ClaudeImageInput {
 
 export interface ClaudePdfInput {
   title: string;
-  dataBase64: string;
+  /** PDF の場所。送るときに少しずつ base64 にして CLI へ流す。 */
+  filePath: string;
+}
+
+/** base64 の 3 バイト境界に合わせた、一度に読む量。 */
+const PDF_CHUNK_BYTES = 3 * 1024 * 1024;
+
+/**
+ * 1 行の JSON を stdin へ書く。PDF の目印の所だけ、ファイルを少しずつ base64 にして流す。
+ * 丸ごと文字列にすると、大きな PDF で同じ中身がメインプロセスに何度も載るため。
+ */
+async function writeUserMessage(stdin: Writable, message: string, documentFiles: ReadonlyMap<string, string>): Promise<void> {
+  const write = (text: string) => new Promise<void>((resolve, reject) => {
+    stdin.write(text, (error) => (error ? reject(error) : resolve()));
+  });
+  let rest = message;
+  for (const [placeholder, filePath] of documentFiles) {
+    const at = rest.indexOf(placeholder);
+    await write(rest.slice(0, at));
+    rest = rest.slice(at + placeholder.length);
+    const handle = await fs.open(filePath, "r");
+    try {
+      const buffer = Buffer.alloc(PDF_CHUNK_BYTES);
+      for (;;) {
+        // 途中の短い読み取りで base64 の境目がずれないよう、満ちるまで読む。
+        let length = 0;
+        while (length < buffer.length) {
+          const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+          if (bytesRead === 0) break;
+          length += bytesRead;
+        }
+        if (length > 0) await write(buffer.toString("base64", 0, length));
+        if (length < buffer.length) break;
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+  await write(`${rest}\n`);
 }
 
 export interface ClaudeRunTurnParams {
@@ -784,11 +824,15 @@ export class ClaudeStreamClient extends EventEmitter {
           source: { type: "base64", media_type: img.mediaType, data: img.dataBase64 },
         });
       }
+      const documentFiles = new Map<string, string>();
       for (const document of params.documents ?? []) {
+        // 中身は書き込むときに差し込む (writeUserMessage)。
+        const placeholder = `sigma-pdf-${randomUUID()}`;
+        documentFiles.set(placeholder, document.filePath);
         content.push({
           type: "document",
           title: document.title,
-          source: { type: "base64", media_type: "application/pdf", data: document.dataBase64 },
+          source: { type: "base64", media_type: "application/pdf", data: placeholder },
         });
       }
       const inputMessage = {
@@ -798,17 +842,15 @@ export class ClaudeStreamClient extends EventEmitter {
           content,
         },
       };
-      try {
-        proc.stdin.write(`${JSON.stringify(inputMessage)}\n`, (error) => {
-          if (error) {
-            finish(() => reject(new Error(te("electron.claudeClient.writeFailedWithDetail", { detail: error.message }))));
-          }
+      writeUserMessage(proc.stdin, JSON.stringify(inputMessage), documentFiles).catch((error: unknown) => {
+        finish(() => {
+          // PDF を読めずに途中で止まったときは、CLI が続きの入力を待ったまま残らないようにする。
+          releaseAfterResult();
+          reject(new Error(te("electron.claudeClient.writeFailedWithDetail", {
+            detail: error instanceof Error ? error.message : String(error),
+          })));
         });
-      } catch (error) {
-        finish(() =>
-          reject(error instanceof Error ? error : new Error(te("electron.claudeClient.writeFailed"))),
-        );
-      }
+      });
     });
   }
 

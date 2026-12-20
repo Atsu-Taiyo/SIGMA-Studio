@@ -2,14 +2,16 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { createCanvas } from "@napi-rs/canvas";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { createBlankDocument } from "@/lib/blank-document";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
 /**
- * AI のチャットに PDF を添付して Codex で送ったとき、送ってからターンが始まり、Codex が起動した
- * MCP サーバーが添付の PDF をページ画像にするまでを、本物の main・preload・MCP サーバーで通す。
+ * AI のチャットに PDF を添付して Codex で送ったとき、アプリが別プロセスで最初の 4 ページを文字と画像にして
+ * 依頼に付け、続きを Codex が起動した MCP サーバーから読めるまでを、本物の main・preload・子プロセス・
+ * MCP サーバーで通す。
  *
  * 偽の Codex (app-server) は、本物と同じく CODEX_HOME/config.toml の [mcp_servers] から MCP サーバーを
  * 起動し、get_attached_media を呼ぶ。Windows でこの操作の直後に窓ごと消えた報告 (0.2026.919) の再現用。
@@ -22,6 +24,23 @@ async function buildPdf(pageCount: number): Promise<string> {
     page.drawText(`Exercise ${index}: find x when x^2 - 5x + 6 = 0`, { x: 60, y: 760, size: 16, font });
     page.drawRectangle({ x: 60, y: 420, width: 300, height: 220, borderColor: rgb(0.1, 0.2, 0.6), borderWidth: 2 });
     page.drawCircle({ x: 210, y: 530, size: 80, borderColor: rgb(0.7, 0.1, 0.1), borderWidth: 2 });
+  }
+  return Buffer.from(await pdf.save()).toString("base64");
+}
+
+/** 文字の層が無い、画像だけのスキャン。 */
+async function buildScan(pageCount: number): Promise<string> {
+  const pdf = await PDFDocument.create();
+  for (let index = 1; index <= pageCount; index += 1) {
+    const canvas = createCanvas(1240, 1754);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#f4f1ea";
+    context.fillRect(0, 0, 1240, 1754);
+    context.fillStyle = "#222222";
+    context.font = "64px sans-serif";
+    context.fillText(`Scan ${index}`, 120, 180);
+    const image = await pdf.embedJpg(canvas.toBuffer("image/jpeg", 90));
+    pdf.addPage([595, 842]).drawImage(image, { x: 0, y: 0, width: 595, height: 842 });
   }
   return Buffer.from(await pdf.save()).toString("base64");
 }
@@ -58,7 +77,7 @@ function readMcpServer() {
   };
 }
 
-function callAttachedMedia(runId) {
+function callAttachedMedia(runId, attachmentId, pageStart) {
   return new Promise((resolve) => {
     const config = readMcpServer();
     const child = spawn(config.command, config.args, { env: { ...process.env, ...config.env }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -71,7 +90,7 @@ function callAttachedMedia(runId) {
       let message; try { message = JSON.parse(line); } catch { return; }
       if (message.id === 1) {
         write({ jsonrpc: '2.0', method: 'notifications/initialized' });
-        write({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_attached_media', arguments: { runId } } });
+        write({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_attached_media', arguments: { runId, attachmentId, pageStart } } });
       } else if (message.id === 2) {
         resolve({ result: message.result ?? null, error: message.error ?? null });
         child.kill();
@@ -96,8 +115,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     const prompt = m.params.input.map(item => item.text || '').join('\\n');
     // UI の言語でプロンプトが変わる (ja: runIdは「…」、en: Your runId is '…')。CI の Runner は英語。
     const runId = /runIdは「([^」]+)」/.exec(prompt)?.[1] ?? /runId is '([^']+)'/.exec(prompt)?.[1];
-    callAttachedMedia(runId).then(outcome => {
-      record({ runId, imageInputs: m.params.input.filter(item => item.type === 'image').length, outcome });
+    const attachmentId = /attachmentId[「 "]+([^」",]+)/.exec(prompt)?.[1];
+    const pageStart = Number(/pageStart=(\\d+)/.exec(prompt)?.[1] ?? 1);
+    const pages = m.params.input.filter(item => item.type === 'localImage')
+      .map(item => fs.readFileSync(item.path).subarray(0, 4).toString('hex'));
+    callAttachedMedia(runId, attachmentId, pageStart).then(outcome => {
+      record({ runId, threadId: m.params.threadId, prompt, pageStart, pages, outcome });
       send({ method: 'item/completed', params: { turnId: id, item: { type: 'agentMessage', text: 'Read the attachment.' } } });
       send({ method: 'turn/completed', params: { threadId: m.params.threadId, turn: { id, status: 'completed' } } });
     });
@@ -143,41 +166,83 @@ test("a 21-page PDF attached in the AI chat reaches Codex's MCP server without t
     expect(file).toBeDefined();
 
     const pdfBase64 = await buildPdf(21);
-    const result = await page.evaluate(async ({ fileId, pdf }) => {
+    const run = (instruction: string, options: { agentThreadId?: string; dataUrl?: string; name?: string; roomId?: string; stopWhileReading?: boolean } = {}) => page.evaluate(async ({ fileId, instruction, options }) => {
       const document = await window.desktopAPI!.storage.loadDocument(fileId);
-      return window.desktopAPI!.aiEdit.run({
+      const events: string[] = [];
+      let runId = "";
+      const result = await window.desktopAPI!.aiEdit.run({
         provider: "codex",
         fileId,
+        roomId: options.roomId ?? "room_pdf",
+        agentThreadId: options.agentThreadId,
         document,
-        instruction: "添付ファイルをよみとって",
-        attachments: [{
-          id: "media_pdf_1",
-          name: "練習問題1.pdf",
-          mimeType: "application/pdf",
-          dataUrl: `data:application/pdf;base64,${pdf}`,
-          fileSize: Math.floor(pdf.length * 0.75),
-        }],
-      }, () => {});
-    }, { fileId: file.fileId, pdf: pdfBase64 });
-    expect(result).toBeTruthy();
-
-    const turns = (await readFile(capture, "utf8")).trim().split("\n").map(line => JSON.parse(line) as {
-      imageInputs: number;
+        instruction,
+        attachments: options.dataUrl ? [{ id: "media_pdf_1", name: options.name ?? "練習問題1.pdf", mimeType: "application/pdf", dataUrl: options.dataUrl }] : [],
+      }, (event) => {
+        events.push((event as { message: string }).message);
+        // PDF を読み始めた知らせが届いたら、画面の停止ボタンと同じ口で止める。
+        if (options.stopWhileReading && events.length === 1) void window.desktopAPI!.aiEdit.cancel?.(runId);
+      }, (id) => { runId = id; }) as { status?: string; agentThreadId?: string };
+      return { status: result.status, agentThreadId: result.agentThreadId, events };
+    }, { fileId: file.fileId, instruction, options });
+    const dataUrl = `data:application/pdf;base64,${pdfBase64}`;
+    const turns = async () => (await readFile(capture, "utf8")).trim().split("\n").map(line => JSON.parse(line) as {
+      threadId: string;
+      prompt: string;
+      pageStart: number;
+      pages: string[];
       outcome: { result?: { content?: Array<{ type: string; text?: string }> }; exited?: boolean; stderr?: string };
     });
-    expect(turns).toHaveLength(1);
-    // PDF は Codex の画像入力にはしない (MCP サーバーが読む)。
-    expect(turns[0].imageInputs).toBe(0);
-    expect(turns[0].outcome.exited, turns[0].outcome.stderr).toBeFalsy();
-    const payloadText = turns[0].outcome.result?.content?.find(item => item.type === "text")?.text ?? "";
-    const payload = JSON.parse(payloadText) as { data?: { data?: { attachments?: Array<{ name: string; pdf?: { pageCount: number; pages: unknown[] }; error?: string }> } } };
+
+    const first = await run("添付ファイルをよみとって", { dataUrl });
+    expect(first.events.some((message) => message.includes("練習問題1.pdf"))).toBe(true);
+    const [turn] = await turns();
+    // 最初の 4 ページは、文字と PNG の画像で依頼に付いている。
+    expect(turn.pages).toEqual(Array(4).fill("89504e47"));
+    expect(turn.prompt).toContain("Exercise 1: find x");
+    expect(turn.prompt).toContain("Exercise 4: find x");
+    expect(turn.prompt).not.toContain("Exercise 5: find x");
+    expect(turn.pageStart).toBe(5);
+    // 続きは、プロンプトが伝えた attachmentId と pageStart で道具から読める。
+    expect(turn.outcome.exited, turn.outcome.stderr).toBeFalsy();
+    const payloadText = turn.outcome.result?.content?.find(item => item.type === "text")?.text ?? "";
+    const payload = JSON.parse(payloadText) as { data?: { data?: { attachments?: Array<{ name: string; pdf?: { pageCount: number; pages: Array<{ pageNumber: number }> }; error?: string }> } } };
     const attachment = payload.data?.data?.attachments?.[0];
     expect(attachment, payloadText.slice(0, 2000)).toBeDefined();
     if (!attachment) return;
     expect(attachment.error).toBeUndefined();
     expect(attachment.name).toBe("練習問題1.pdf");
     expect(attachment.pdf?.pageCount).toBe(21);
-    expect(attachment.pdf?.pages.length).toBeGreaterThan(0);
+    expect(attachment.pdf?.pages.map(item => item.pageNumber)).toEqual([5, 6, 7, 8]);
+
+    // 会話の続き: 同じ PDF をもう一度添付しても付け直さない。添付が無くても道具では読める。
+    await run("続き", { dataUrl, agentThreadId: first.agentThreadId });
+    await run("5ページ目は?", { agentThreadId: first.agentThreadId });
+    for (const followUp of (await turns()).slice(1)) {
+      expect(followUp.pages).toEqual([]);
+      expect(followUp.prompt).toContain("練習問題1.pdf");
+      expect(followUp.outcome.result?.content?.[0].text).toContain("Exercise 1: find x");
+    }
+
+    // 文字の取れないスキャンも、ページの画像が付き、文字が無いことを伝える。
+    const scanUrl = `data:application/pdf;base64,${await buildScan(6)}`;
+    await run("読んで", { dataUrl: scanUrl, name: "スキャン（手書き）.pdf", roomId: "room_scan" });
+    const scan = (await turns()).at(-1)!;
+    expect(scan.pages).toHaveLength(4);
+    expect(scan.prompt).toContain("スキャン（手書き）.pdf");
+    expect(scan.prompt).not.toContain("Scan 1");
+    expect(scan.pageStart).toBe(5);
+
+    // 読み取り中に止めると、AI には何も送らない。
+    const sent = (await turns()).length;
+    const stopped = await run("読んで", { dataUrl, roomId: "room_stopped", stopWhileReading: true });
+    expect(stopped.status).toBe("cancelled");
+    expect(await turns()).toHaveLength(sent);
+
+    // 壊れた PDF は、AI に送る前に理由を出す。
+    const before = (await turns()).length;
+    await expect(run("読んで", { dataUrl: `data:application/pdf;base64,${Buffer.from("not a pdf").toString("base64")}` })).rejects.toThrow("練習問題1.pdf");
+    expect(await turns()).toHaveLength(before);
 
     // 窓もアプリも残っている。
     expect(await page.evaluate(() => document.visibilityState.length > 0)).toBe(true);

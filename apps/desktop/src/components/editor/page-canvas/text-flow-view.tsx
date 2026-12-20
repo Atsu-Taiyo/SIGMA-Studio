@@ -46,6 +46,7 @@ import {
 } from "./flow-probe";
 import { getFlowExtensionNodeId,splitTextFlowBlocksByInlineContent } from "./inline-content-composition";
 import {
+  type FragmentTypesetting,
   pickFragmentCommentThreads,
   pickTextFlowBoxFragmentSourceLayouts,
   pickTextFlowColumnBlockLayouts,
@@ -498,9 +499,11 @@ function FlowExtensionNode({
 export function FlowExtensionFragmentPreview({
   item,
   fragment,
+  typesetting,
 }: {
   item: PageCanvasInlineContent;
   fragment: EditorBoxBlockFragmentLayout;
+  typesetting?: FragmentTypesetting;
 }) {
   return (
     <div
@@ -518,7 +521,7 @@ export function FlowExtensionFragmentPreview({
     >
       <div
         className="page-flow-extension-fragment-content"
-        style={{ position: "relative", top: `${-fragment.sourceOffsetY}px`, width: `${fragment.width}px` }}
+        style={{ ...typesetting?.style, position: "relative", top: `${-fragment.sourceOffsetY}px`, width: `${fragment.width}px` }}
       >
         <FlowExtensionReplicaContext.Provider value>
           {item.content}
@@ -535,6 +538,7 @@ export function EditorBoxBlockFragmentPreview({
   textRunOrder,
   block,
   fragment,
+  typesetting,
   historyRevision,
   selectedId,
   onSelect,
@@ -550,6 +554,8 @@ export function EditorBoxBlockFragmentPreview({
 }: {
   block: TextFlowBlock;
   fragment: EditorBoxBlockFragmentLayout;
+  /** 正本がユニットから受け取る、組版に効く条件。 */
+  typesetting: FragmentTypesetting | undefined;
   historyRevision: number;
   selectedId: string | null;
   onSelect: (blockId: string | null) => void;
@@ -615,6 +621,7 @@ export function EditorBoxBlockFragmentPreview({
   // 続きの帯は相対配置で上へずらして viewport で切る。transform にするとブラウザ自身の
   // キャレット追従がずらす前の位置を見て、打鍵のたびに紙面を跳ばす。
   const editorStyle = {
+    ...typesetting?.style,
     minHeight: `${fragment.totalHeight}px`,
     position: "relative",
     top: `${-fragment.sourceOffsetY}px`,
@@ -639,6 +646,7 @@ export function EditorBoxBlockFragmentPreview({
             : (
               <TextFlowEditor
                 blocks={[block]}
+                headingNumbers={typesetting?.headingNumbers}
                 selectedId={selectedId}
                 historyRevision={historyRevision}
                 showPlaceholder={false}

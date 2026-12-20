@@ -29,6 +29,8 @@ export interface ChemicalNode extends ChemicalPosition {
   label: string;
   /** Element centred on (x, y). Defaults to the first element, e.g. O in OH. */
   attachment?: "first" | "last";
+  /** Keep the spelling chosen in the context menu when the molecule moves. */
+  manualLabelOrder?: true;
   /** Signed ionic charge, e.g. 2 for 2+, -1 for −. Absent when neutral. */
   charge?: number;
   /** Dots on this node only. A shared pair is specified once, on one side of one atom. */
@@ -40,7 +42,9 @@ export interface ChemicalBond {
   from: string;
   to: string;
   order: 1 | 2 | 3;
-  /** For a ring, inset the second stroke on this side looking from 'from' to 'to'. Default is centred. */
+  /** Single bonds only. The narrow end of a wedge is at `from`. */
+  style?: "wedge" | "hashed" | "bold";
+  /** For a ring, inset the second stroke looking from `from` to `to`. */
   inset?: "left" | "right";
 }
 

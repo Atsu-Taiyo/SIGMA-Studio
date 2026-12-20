@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { SigmaDocument } from "@sigma-studio/viewer";
 import sampleDocument from "../../examples/editor-react19/src/sample-document.json";
+import { openExportPreview } from "./pdf-parity";
 import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
 
 /**
@@ -12,15 +13,10 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
  *
  * ページの下端をまたぐリストは、PDF と同じく行で分ける (1 段に収まるリストも次の段へ丸ごと送らない)。
  *
- * リストと関係のない紙面の違いが 2 つあり、ここでは比べない。
- * - 紙面の段は PDF より 2〜3px 広い (本文の箱を左右に引っ込める幅が違う。PDF は本文を余白から 2px、枠付きの問題は
- *   枠を余白の位置に置いて中を引っ込め、紙面はどちらも本文の層ごと 1px 引っ込める)。その差では 1 行の字数が
- *   変わらない余白と段の間隔にしてある。行頭の位置は、本文の段落からの字下げで比べる。
- * - ページの最後の行を、PDF は字が収まれば置き、紙面は行間まで収まれば置く。その差に入る行の無い下の余白にしてある。
+ * 紙面のほかの教材は `paper-pdf-parity.spec.ts` が 1 字ずつ比べる。ここは、流す形も同じ字下げになることを合わせて見る。
  */
 const MARGINS_MM = { top: 45, right: 20.5, bottom: 46.8, left: 20 };
 const COLUMN_GAP_MM = 10.5;
-const STORAGE_KEY = "sigma-sdk-answer-share-document-v2";
 /** どの字もちょうど 1em。かなと句読点は書体が詰めるので、端数が出ないように漢字だけにする。 */
 const LONG_TEXT = "字下幅違折返位置変長項目文比較用本文行末切替".repeat(5);
 
@@ -187,21 +183,6 @@ function pages(lines: Lines, ids: string[]) {
   return Object.fromEntries(ids.map((id) => [id, lines[id]?.map((line) => line.page)]));
 }
 
-/** 見本のエディタで教材を開き、書き出しプレビューのページが確定するまで待つ。 */
-async function openExportPreview(page: Page, material: SigmaDocument) {
-  await page.addInitScript(([key, value]) => {
-    if (location.hostname === "127.0.0.1") {
-      localStorage.setItem(key, value);
-    }
-  }, [STORAGE_KEY, JSON.stringify(material)] as const);
-  await page.goto("/#/editor/calculus-proof");
-  await expect(page.locator('[data-sigma-doc-id="body"]').first()).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
-  await expect(page.locator('.preview-drawer .paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
-}
-
 /** 行の読み取りが 2 回続けて同じになるまで待つ (書体の読み込みとページ割りの後)。 */
 async function readSettledLines(page: Page, pageSelector: string): Promise<Lines> {
   await page.evaluate(() => document.fonts.ready);
@@ -266,6 +247,10 @@ function readLines(page: Page, pageSelector: string): Promise<Lines> {
           ? Number.parseFloat(getComputedStyle(element).getPropertyValue("--text-flow-box-fragment-visible-height"))
           : Number.NaN;
         if (y > top + visibleHeight * scale) {
+          return false;
+        }
+        // ビューアの片は、見せる帯そのものが箱になっている。
+        if (element.matches(".print-flow-piece.is-split") && (y < top || y > bottom)) {
           return false;
         }
       }

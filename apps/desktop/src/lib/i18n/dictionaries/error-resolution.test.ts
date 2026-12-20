@@ -65,6 +65,9 @@ describe("error namespace resolution", () => {
           minimum: "0.135.0",
           reply: "INVALID_REQUEST",
           reason: "custom@content.#.children",
+          name: "exercise.pdf",
+          max: 90,
+          seconds: 60,
         } as never) as unknown as string;
         return !value || value === key || value.includes("{{");
       });

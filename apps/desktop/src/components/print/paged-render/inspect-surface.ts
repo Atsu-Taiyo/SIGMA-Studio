@@ -67,7 +67,7 @@ export function inspectSurface(surface: Element, reserved: string[], graphs: Sur
   const decorative = "[data-paged-flow-spacer],.page-flow-page-break-marker,.paged-surface-page-number,.page-column-guides,.page-column-rule-control,.print-box-corner,[aria-hidden='true']";
   const headings = "h1,h2,h3,h4,h5,h6,[role='heading'],.print-section";
   const media = "img,svg,canvas,video,math-field,.ML__latex,.katex,table";
-  const columnSelector = ".print-page-column,.print-layout-section-column,[data-layout-column-index],.page-column";
+  const columnSelector = ".print-layout-section-column,[data-layout-column-index],.page-column";
   const singleColumnSelector = ".print-box-body,.box-block-content";
   const overflowSelector = `${columnSelector},${singleColumnSelector},[data-flow-unit-id]`;
   type ContentItem = {

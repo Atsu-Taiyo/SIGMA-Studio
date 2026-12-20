@@ -100,7 +100,7 @@ AIの権限が「読み取りのみ」(`aiReadOnlyMode`) の間は、読み取�
 - `get_active_reference` - 同様にアプリ実行時、ユーザーが選択・参照中のコンテキストを `references` 配列(複数可、0件 = 参照指定なし)で返します。各要素は kind/targetId に加え、テキスト選択の抜粋やmathInlineのTeXなどの詳細を持ちます。「この式」「選択部分だけ」のような単一参照だけでなく、ワンドボタンでピン留めした複数の参照も同時に返ります。旧clientとの互換用に先頭要素を `reference` (0件ならnull)でも返します。アプリの実行コンテキストがない場合は空の結果を返します。
 - `get_insertion_candidates` - 同様にアプリ実行時、選択ブロック付近の挿入候補位置を返します。各候補には推定ページ矩形 `rect`(`pageIndex` / `left` / `top` / `width` / `height` / `estimated: true`)が付き、insert 系ツールの絶対 `x`/`y` の基準に使えます。アプリの実行コンテキストがない場合は空の結果を返します。
 - `get_neighbor_blocks` - 同様にアプリ実行時、選択ブロックの前後ブロックを返します。アプリの実行コンテキストがない場合は空の結果を返します。
-- `get_attached_media` - 同様にアプリ実行時、ユーザーが添付した任意形式のファイルを返します(最大4件)。各attachmentにはrun-scopedな絶対`filePath`が付きます。PNG/JPEG/GIF/WEBPはimage content、その他の形式は埋め込みresource contentとして実内容を返します(ChatGPTではinline image contentを省略するため、画像は`filePath`を`view_image`で開きます)。PDFはChatGPT/Antigravity向けにページ画像と抽出テキストへ変換し、`pdf.pageCount`、`pdf.pages[].pageNumber/text/previewFile`、`pdf.nextPageStart`を返します。1回最大4ページで、続きは同じ`runId`に`attachmentId`と`pageStart=nextPageStart`を指定します。ChatGPTは`previewFile`を`view_image`で開き、Antigravityはページ順のimage contentも読みます。ClaudeにはPDF原本をdocument contentで直接送信します。変換失敗はattachmentの`error`と`warnings`で通知します。図形参照から作ったpreviewには `sourceReferenceKey` が付き、`get_active_reference.references` の対応要素を特定できます。ユーザーが画像の中の場所にコメントした添付は `annotations` (番号順。`x`/`y` は点または範囲の左上、`width`/`height` は範囲のときだけ。いずれも画像に対する割合0〜1、`comment`) を持ち、画像そのものには同じ番号の青い印が描き込まれています。枠に空きがあれば、印のない元画像も名前の末尾に「（印なし）」を付けた別の添付として続きます。アプリの実行コンテキストがない場合は空の結果を返します。
+- `get_attached_media` - 同様にアプリ実行時、ユーザーが添付した任意形式のファイルを返します(最大4件)。各attachmentにはrun-scopedな絶対`filePath`が付きます。PNG/JPEG/GIF/WEBPはimage content、その他の形式は埋め込みresource contentとして実内容を返します(ChatGPTではinline image contentを省略するため、画像は`filePath`を`view_image`で開きます)。PDFは、どのAIにもページ画像と抽出テキストへ変換して返し(PDFそのものは返しません)、`pdf.pageCount`、`pdf.pages[].pageNumber/text/previewFile`、`pdf.nextPageStart`を付けます。1回最大4ページで、続きは同じ`runId`に`attachmentId`と`pageStart=nextPageStart`を指定します。ChatGPTは`previewFile`を`view_image`で開き、ほかはページ順のimage contentを読みます。PDFは先に依頼へ付けてあるので([添付PDFの渡し方](#添付pdfの渡し方))、`attachmentId`を省いた呼び出しではPDFのページを描き直さず、`note`で読み方だけを返します。変換失敗はattachmentの`error`と`warnings`で通知します。図形参照から作ったpreviewには `sourceReferenceKey` が付き、`get_active_reference.references` の対応要素を特定できます。ユーザーが画像の中の場所にコメントした添付は `annotations` (番号順。`x`/`y` は点または範囲の左上、`width`/`height` は範囲のときだけ。いずれも画像に対する割合0〜1、`comment`) を持ち、画像そのものには同じ番号の青い印が描き込まれています。枠に空きがあれば、印のない元画像も名前の末尾に「（印なし）」を付けた別の添付として続きます。アプリの実行コンテキストがない場合は空の結果を返します。
 - `get_mentioned_sigma_docs` - 同様にアプリ実行時、ユーザーが@メンションした他教材のSigmaDocを返します。アプリの実行コンテキストがない場合は空の結果を返します。
 
 以上6つのアプリ実行時コンテキストtoolに加えて、`read_local_document` / `get_document_outline` / `get_block` / `get_blocks` / `search_document` / `search_library` も任意の `runId` 引数を受け取ります(後者は参照元の自動記録に使われます — 「Agentic RAG」節参照)。これらのtoolは、任意の `runId` 引数を受け取ります。プロンプトはエージェントに自分のrunIdを伝え、毎回のtool呼び出しで渡すよう指示します。Codex (app-server) とAntigravityはMCPサーバーの起動設定(環境変数)を全runで共有するため、`runId` を渡すことで並行実行中の複数run分の実行コンテキストファイル(`<provider>-<runId>.run-context.json`)から自分のものを解決できます。省略した場合は、起動時にMCP設定へ焼き込まれた provider 単位の静的な実行コンテキストファイル(`<provider>.run-context.json`)にフォールバックします(単発実行や、runIdを渡し忘れた場合の互換用)。Claudeは1turnごとに `--mcp-config` を渡すため元々runId別ファイルですが、同じ命名規則で解決されるため `runId` を渡しても矛盾なく動作します。添付がある場合は `get_attached_media` に `runId` を渡してimage/resource contentを取得します。特にAntigravityの画像は `@` ファイル参照だけに依存しません。
@@ -336,6 +336,22 @@ SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごと
 - 表・グラフ・図形: `get_document_outline` の `overlayShapes` / `edit_text` の `patch`（text/callout内の書式）/ `update_table` / `update_graph` / `update_graph3d` / `update_shape` / `align_shapes` / `delete_shapes`
 
 書き込み後は `data.proposalCreated` だけで完了判定せず、`data.changeSummary` と `data.verification.validation` / `data.verification.preview` を確認します。`data.proposalCreated: true` は承認待ちであり、教材本体への反映済みを意味しません。
+
+## 添付PDFの渡し方
+
+送る直前に、メインプロセス (`electron/ai-edit-pdf-attachments.ts`) がPDFの渡し方を決めます。道具の往復を待たずに、AIが最初の応答から中身を読めるようにするためです。
+
+| AI | 依頼に付けるもの | 続き |
+| --- | --- | --- |
+| Claude | PDFそのもの (document content)。先に開けるかだけ確かめる | 付いている文書を読む |
+| Codex | 最初の4ページの文字 (プロンプト) と画像 (`localImage`) | `get_attached_media` |
+| SIGMA AI | 最初の4ページの文字と画像 (image content) | `get_attached_media` |
+| Antigravity | 最初の4ページの文字と、作業フォルダのページ画像の場所（`@`参照だけでは画像が見えないので、`read_file`で開くよう伝える。agy で2026-12-20に確認） | `get_attached_media` |
+
+- 変換は`pdf-reader-process.ts`を別プロセスで動かします。1つのPDFにつき60秒で止め、落ちてもアプリは残ります。パスワード付き・壊れている・大きすぎる (90MB超)・時間切れは、AIへ送る前に直し方の分かる文で止めます。変換中はチャットの進行に出て、停止で取り消せます。
+- PDFは`data/ai-chat-attachments/<会話>/`に保存し、実行コンテキストのJSONには`filePath`と渡し方 (`pdf.delivery`) だけを書きます。大きなPDFのbase64を、メインプロセスが実行の間ずっと持たないためです。会話を消すと一緒に消え、もう無い会話の分は次の起動時に消えます。
+- 会話の続きでは、同じ会話 (`agentThreadId`) に渡し済みのPDFを付け直しません (中身のsha256で見分けます)。前に添付したPDFは、続きの依頼でも`get_attached_media`で読めます。
+- どのページが付いていて、続きをどう読むかは、プロンプトの`turn.pdf` (`lib/ai/mcp-edit-prompt.ts`の`formatPdfHint`) だけが伝えます。
 
 ## Antigravity CLI の非対話実行
 

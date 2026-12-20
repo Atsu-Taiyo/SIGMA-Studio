@@ -1,7 +1,7 @@
 .body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 276px;
-  gap: var(--space-xl);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
 }
 
 .canvas {
@@ -50,6 +50,11 @@
   stroke-width: 2;
   stroke-linecap: round;
   fill: var(--background);
+}
+
+.section {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--space-sm);
 }
 
 .tools {
@@ -110,4 +115,17 @@
   .body {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.viewport {
+  height: clamp(235px, 40vh, 440px);
+  overflow: auto;
+}
+
+.canvas { touch-action: none; }
+circle.guide { cursor: pointer; }
+circle.guide:hover, circle.guide:focus-visible { fill: var(--primary-500); }
+
+.footerActions {
+  margin-inline-start: auto;
 }
