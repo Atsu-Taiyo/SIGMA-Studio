@@ -170,6 +170,7 @@ const CROSS_PAGE_LINES = [
 
 test("ページを跨ぐ箱を ↓ で通り抜け、端で迷子にならない", async ({ page }) => {
   await openCrossPageBox(page);
+  await slowDownPage(page);
 
   // ↓ 連打で前の本文からタイトル・箱の全段落 (ページ境界を跨いで複製へ) を通り、後の本文へ。
   await clickAtLineStart(page, "cross_before");
@@ -205,6 +206,23 @@ test("ページを跨ぐ箱を ↓ で通り抜け、端で迷子にならない
   await expectCaretAt(page, "cross_box_14");
   expect((await caretBlock(page)).inReplica).toBe(true);
 });
+
+/** 画面のプロセスだけを遅くする。Mac 全体の混み具合には左右されない。 */
+async function slowDownPage(page: Page): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  await client.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+}
+
+/** 押し続けたときのように、前の打鍵の結果を待たずに次を送る。 */
+async function holdKey(page: Page, key: string, presses: number): Promise<void> {
+  const sent: Promise<void>[] = [];
+  for (let index = 0; index < presses; index += 1) {
+    sent.push(page.keyboard.down(key));
+    await page.waitForTimeout(15);
+  }
+  await Promise.all(sent);
+  await page.keyboard.up(key);
+}
 
 /** カーソルのある行と、その行が実際に見えている面か。切れ目で隠れた写しに居ると `shown: false`。 */
 async function caretLine(page: Page): Promise<{ blockId: string | null; shown: boolean }> {
@@ -246,17 +264,43 @@ for (const [key, lines] of [
     test(`遅い画面で ${key} を ${presses} 回続けて押しても、押した数だけ進む`, async ({ page }) => {
       await openCrossPageBox(page);
       await clickAtLineStart(page, lines[0]!);
-      const client = await page.context().newCDPSession(page);
-      // 画面のプロセスだけを遅くする。Mac 全体の混み具合には左右されない。
-      await client.send("Emulation.setCPUThrottlingRate", { rate: 6 });
-      const sent: Promise<void>[] = [];
-      for (let index = 0; index < presses; index += 1) {
-        sent.push(page.keyboard.down(key));
-        await page.waitForTimeout(15);
-      }
-      await Promise.all(sent);
-      await page.keyboard.up(key);
+      await slowDownPage(page);
+      await holdKey(page, key, presses);
       await expect.poll(() => caretLine(page)).toEqual({ blockId: lines[presses], shown: true });
+    });
+  }
+}
+
+for (const [key, start] of [["ArrowDown", "cross_before"], ["ArrowUp", "cross_after"]] as const) {
+  for (const presses of [5, 11]) {
+    test(`遅い画面で Shift+${key} を ${presses} 回続けて押しても、1回ずつ押したときと同じ所まで選ぶ`, async ({ context }) => {
+      const select = async (held: boolean): Promise<string> => {
+        const page = await context.newPage();
+        await openCrossPageBox(page);
+        await clickAtLineStart(page, start);
+        if (held) await slowDownPage(page);
+        await page.keyboard.down("Shift");
+        if (held) {
+          await holdKey(page, key, presses);
+        } else {
+          for (let index = 0; index < presses; index += 1) {
+            await page.keyboard.press(key);
+            await page.waitForTimeout(100);
+          }
+        }
+        await page.keyboard.up("Shift");
+        await page.waitForTimeout(500);
+        const text = await page.evaluate(() => window.getSelection()?.toString() ?? "");
+        await page.close();
+        return text;
+      };
+      const expected = await select(false);
+      // 切れ目を越えても、選び始めた行から全部入っていること。
+      const lines = key === "ArrowDown" ? CROSS_PAGE_LINES : [...CROSS_PAGE_LINES].reverse();
+      const rows = lines.slice(0, presses + 1).filter((id) => /_\d+$/.test(id)).map((id) => `${id.split("_").at(-1)} 行目`);
+      // 上向きは最後の行の行頭まで (その行を含む)、下向きは最後の行の行頭まで (その行を含まない)。
+      for (const row of key === "ArrowDown" ? rows.slice(0, -1) : rows) expect(expected).toContain(`枠の中の本文 ${row}`);
+      expect(await select(true)).toBe(expected);
     });
   }
 }
