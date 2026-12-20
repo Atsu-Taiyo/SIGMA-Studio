@@ -646,6 +646,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - 右クリックのメニュー (`ContextMenu`) の項目がダイアログを開いたときは、ダイアログを閉じたらメニューを開く前の場所 (本文・一覧の行など) へ焦点を戻す
 - 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない。`layer="nested"` の面は、後から開いた `base` の面 (書き出しの完了など) より手前に残り、焦点と `Esc` を持ち続ける。`base` の面は、手前の面を閉じてから操作できる。同じ段の面どうしは DOM で後ろにある面が手前に描かれ、焦点と `Esc` もその面が持つ。body へ移したダイアログ (設定など) は、後からアプリの中に開いた面 (印刷プレビュー) より手前に残り、閉じると焦点はその面へ移る
 - `window.alert`・`window.confirm`・`window.prompt` と、メインプロセスの `dialog.showMessageBox`・`dialog.showErrorBox` は使わない。ESLint (`no-alert`、`no-restricted-properties`) で止めている。メインプロセス起点の確認や通知は `menu:action` などでレンダラーへ転送し、アプリ内のUIで表示する
+- 画面のプロセスが落ちた窓の案内も、アプリの画面 (`/recovery`) として同じ窓に出す。案内を描くプロセスも動かないときだけ、`electron/main.ts` の1か所で `dialog.showMessageBox` を使う
 - `data:text/html` を読み込む即席の `BrowserWindow` を、ダイアログ代わりに作らない
 
 ### Menus And Popovers
