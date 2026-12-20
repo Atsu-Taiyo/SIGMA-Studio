@@ -54,6 +54,10 @@ const AREAS = [
     "tpl-keypoint-examples": ["公式の紙面: 例題ページ 考え方と要点つき", "lib/official-templates"],
     "tpl-kyotsu-test": ["公式の紙面: 共通テスト型", "lib/official-templates"],
     "tpl-todai": ["公式の紙面: 東大型 問題冊子", "lib/official-templates"],
+    "tpl-kyodai": ["公式の紙面: 京大型 問題冊子", "lib/official-templates"],
+    "tpl-english-reading": ["公式の紙面: 英語長文 本文と設問", "lib/official-templates"],
+    "tpl-english-grammar": ["公式の紙面: 英文法 要点と演習", "lib/official-templates"],
+    "tpl-english-writing": ["公式の紙面: 英作文 課題と書く欄", "lib/official-templates"],
   }],
   ["起動とエラー", [], {
     "startup-splash": ["起動画面", "components/StartupSplash.tsx"],
