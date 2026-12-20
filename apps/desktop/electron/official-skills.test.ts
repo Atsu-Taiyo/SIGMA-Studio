@@ -233,7 +233,66 @@ describe("official skills", () => {
   });
 });
 
+/**
+ * 学習指導要領・解説・教科書の資料に使用例があるか、誤りとする根拠が見つからない語。直させない。
+ * 出典の表は公開スキルの references/term-sources.md (official-skills-upstream/README.md)。
+ */
+const CORRECT_TERMS = [
+  "多項式", "整式", "直交", "垂直", "一意", "線形", "写像", "剰余", "スカラー", "凸関数", "特性方程式", "正規化", "基底",
+  "熱力学第1法則", "熱力学第一法則", "運動量保存則", "エネルギー保存則", "はねかえり係数", "反発係数", "電界", "電場", "磁界", "磁場",
+];
+
+/** その行が「直す前」「使わない」として挙げている部分。矢印の左、点検の表の左の列、「…を使わない」など。 */
+function discouragedParts(line: string): string[] {
+  const row = /^\|([^|]*)\|[^|]*\|\s*$/.exec(line);
+  return [
+    ...(row ? [row[1]!] : []),
+    ...[...line.matchAll(/([^，、。：；（）()|\s→]+)\s*(?:→|⇒|->)/g)].map((match) => match[1]!),
+    ...[...line.matchAll(/([^，、。：；（）()|]+)(?:ではなく|でなく|(?:は|を|と)(?:使わない|使わず|書かない|書かず)|は(?:誤り|範囲外))/g)].map((match) => match[1]!),
+  ];
+}
+
+describe("terms in correct answers", () => {
+  const corrected = (text: string) => text.split("\n")
+    .flatMap((line) => discouragedParts(line).flatMap((part) => CORRECT_TERMS.filter((term) => part.includes(term))));
+
+  it("finds a rule that corrects one of them, however it is written", () => {
+    expect(corrected("- 用語：多項式→整式，直交→垂直，一意→ただ1つ。")).toEqual(["多項式", "直交", "一意"]);
+    expect(corrected("| 多項式 | 整式 |")).toEqual(["多項式"]);
+    expect(corrected("「多項式」ではなく「整式」と書く。")).toEqual(["多項式"]);
+    expect(corrected("「線形」は使わない。")).toEqual(["線形"]);
+    expect(corrected("微分・積分は多項式だけ（積の微分を使わない）。")).toEqual([]);
+  });
+
+  it("are not corrected by any official skill, the CLI guide or the AI prompts", async () => {
+    const files = [
+      ...OFFICIAL_SKILL_DEFINITIONS.map((definition) => path.join(SKILLS_ROOT, definition.bundledPath)),
+      path.join(__dirname, "../cli/skill/SKILL.md"),
+      path.join(__dirname, "../src/lib/i18n/dictionaries/ja/prompt.ts"),
+      path.join(__dirname, "../src/lib/i18n/dictionaries/ja/ai.ts"),
+    ];
+    for (const file of files) {
+      // 辞書の文字列の中の改行は `\n` と書かれている。
+      const text = (await fs.readFile(file, "utf8")).replaceAll("\\n", "\n");
+      expect(corrected(text), file).toEqual([]);
+    }
+  });
+});
+
 describe("sigma-hs-math-answers", () => {
+  it("keeps the scope of the current curriculum", async () => {
+    const raw = await readSkill("sigma-hs-math-answers/SKILL.md");
+    expect(raw).toContain("数学Ⅱの微分・積分は多項式だけ");
+    expect(raw).toContain("「多項式」と「整式」，「垂直」と「直交」のように教科書や解説の両方にある語は，どちらでもよい");
+    expect(raw).toContain("添削で誤りとしたり言い換えさせたりしない");
+    // 行列の積は数学Cにある。無いのは逆行列と固有値。
+    expect(raw).toContain("行列は数学C「数学的な表現の工夫」で，表として表し積を計算するところまで（逆行列・固有値は無い）");
+    expect(raw).toContain("- 逆行列・固有値，行列を問う問題でないときの行列の計算（");
+    expect(raw).toContain("点と平面の距離の公式は発展なので，使うなら導出を書く");
+    expect(raw).toContain("出題範囲が示されていれば，その範囲の道具を使ってよい");
+    expect(raw).not.toContain("減点されることはない");
+  });
+
   /** スキルの地の文の `$…$`（コードの中は除く）。モデルはこれをそのまま真似る。 */
   function proseMath(raw: string): string[] {
     const prose = raw.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");

@@ -246,3 +246,17 @@ describe("solutionEndMarker with anchored overlay tables", () => {
     expect(inspectConsistency(original, byBlock)).toEqual([]);
   });
 });
+
+describe("default terms", () => {
+  it("leaves the terms of a correct answer alone", () => {
+    const problem = makeProblem("problem_terms", [
+      "多項式（整式） P を x－1 で割った余りは，剰余の定理より P(1) である。",
+      "2つのベクトルは直交するから垂直で，実数の組は一意に定まる。",
+      "熱力学第1法則と運動量保存則より，はねかえり係数と電界が求まる。",
+      "線形計画法の考え方を使う。この写像は1対1である。",
+    ].map((text, index) => paragraph(`p_${index}`, text)));
+    const rules = consistencyRules.parse({ endMarker: { enabled: false } });
+
+    expect(inspectConsistency(makeDocument(problem), rules)).toEqual([]);
+  });
+});
