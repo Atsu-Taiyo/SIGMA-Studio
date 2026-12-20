@@ -23,14 +23,14 @@ export function createTodaiTemplate(): OfficialTemplateBuild {
   const problems = [
     problem("１", [
       body("　正の整数 $n$ に対し，"),
-      display("$\\displaystyle I_n=\\int_{0}^{1}x^ne^{-x}\\,dx$"),
+      display("$I_n=\\int_{0}^{1}x^ne^{-x}\\,dx$"),
       body("とおく。ただし，$e$ は自然対数の底とする。", 15),
       items([
         "$I_{n+1}$ を $I_n$ と $n$ を用いて表せ。",
         "次の不等式を示せ。",
       ]),
-      display("$\\displaystyle\\frac{1}{(n+1)e}<I_n<\\frac{1}{ne}$"),
-      items(["極限 $\\displaystyle\\lim_{n\\to\\infty}nI_n$ を求めよ。"], 3),
+      display("$\\frac{1}{(n+1)e}<I_n<\\frac{1}{ne}$"),
+      items(["極限 $\\lim_{n\\to\\infty}nI_n$ を求めよ。"], 3),
     ], false),
     problem("２", [
       body("　座標平面上の放物線 $C:y=x^2$ 上に，次の条件を満たす2点 $\\mathrm{P}$，$\\mathrm{Q}$ をとる。", 13),
@@ -47,7 +47,7 @@ export function createTodaiTemplate(): OfficialTemplateBuild {
       items([
         "$p_1$，$p_2$，$p_3$ を求めよ。",
         "$p_n$ を $n$ を用いて表せ。",
-        "$\\mathrm{P}$ が座標 $n$ の点と座標 $2n$ の点の少なくとも一方に止まる確率を $q_n$ とする。極限 $\\displaystyle\\lim_{n\\to\\infty}q_n$ を求めよ。",
+        "$\\mathrm{P}$ が座標 $n$ の点と座標 $2n$ の点の少なくとも一方に止まる確率を $q_n$ とする。極限 $\\lim_{n\\to\\infty}q_n$ を求めよ。",
       ]),
     ]),
     problem("４", [
