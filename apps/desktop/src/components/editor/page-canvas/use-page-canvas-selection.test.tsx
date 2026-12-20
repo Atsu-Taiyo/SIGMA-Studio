@@ -26,9 +26,10 @@ const canvas = document.createElement("div");
 canvas.getBoundingClientRect = () => new DOMRect(0, 0, 2000, 4000);
 const canvasRef: RefObject<HTMLDivElement | null> = { current: canvas };
 
-function Probe({ suppressed, status = null, selected = selection, math = null, layoutRevision = 1, selectionExtension = extension, comments = false, selectedId = null, overlayEditing = !math, blockHandleSelected, onCandidate, sigmaDocument = document_, zoom = 100, panX = 0, panY = 0 }: {
+function Probe({ isWhiteboard = true, suppressed, status = null, selected = selection, math = null, layoutRevision = 1, selectionExtension = extension, comments = false, selectedId = null, overlayEditing = !math, blockHandleSelected, onCandidate, sigmaDocument = document_, zoom = 100, panX = 0, panY = 0 }: {
   sigmaDocument?: typeof document_;
   suppressed: boolean;
+  isWhiteboard?: boolean;
   selectedId?: string | null;
   overlayEditing?: boolean;
   blockHandleSelected?: boolean;
@@ -54,7 +55,7 @@ function Probe({ suppressed, status = null, selected = selection, math = null, l
     overlayCommentAnchor: null,
     canvasRef,
     zoom,
-    isWhiteboard: true,
+    isWhiteboard,
     whiteboardPanX: panX,
     whiteboardPanY: panY,
     onCommentAnchorCandidateChange: onCandidate,
@@ -102,26 +103,31 @@ it("gives floating content the shape popover's area only while the popover is sh
 /** 図形のカードを置いたマウスの位置 (公開の型は left/top だけなので、中身を読む)。 */
 const pointerOf = () => (owner.selectionActionPopover?.position as { pointer?: { x: number; y: number } } | undefined)?.pointer;
 
-it("opens the shape card next to the pointer that selected it, and back above the shape for a keyboard selection", async () => {
+it.each([true, false])("anchors the shape menu to the bounds on whiteboards and to the pointer on paper (whiteboard=%s)", async (isWhiteboard) => {
   const target = document.createElement("div");
   canvas.append(target);
   document.body.append(canvas);
   try {
-    await render({ suppressed: false, selected: { ...selection, selectedShapeIds: [], selectedCount: 0, selectedShapes: [] } });
+    await render({ isWhiteboard, suppressed: false, selected: { ...selection, selectedShapeIds: [], selectedCount: 0, selectedShapes: [] } });
     // 図形を押して選ぶ (押した瞬間に選択が変わる)。
     await act(async () => {
       target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 330, clientY: 420 }));
     });
-    await render({ suppressed: false, selected: { ...selection, selectedShapeIds: ["shape-1", "pointer"] } });
-    expect(owner.selectionActionPopover?.position).toMatchObject({ pointer: { x: 330, y: 420 }, left: 342, top: 436 });
-    expect(owner.selectionControlsRect).toMatchObject({ x: 342, y: 436 });
+    await render({ isWhiteboard, suppressed: false, selected: { ...selection, selectedShapeIds: ["shape-1", "pointer"] } });
+    if (isWhiteboard) {
+      expect(pointerOf()).toBeUndefined();
+      expect(owner.selectionControlsRect).toMatchObject({ y: 320, h: 80 });
+    } else {
+      expect(owner.selectionActionPopover?.position).toMatchObject({ pointer: { x: 330, y: 420 }, left: 342, top: 436 });
+      expect(owner.selectionControlsRect).toMatchObject({ x: 342, y: 436 });
+    }
 
-    // 動かして離すと、カードは離した点へ移る。
+    // 用紙だけは、離した点へカードが移る。
     await act(async () => {
       target.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 500, clientY: 600 }));
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect(pointerOf()).toEqual({ x: 500, y: 600 });
+    expect(pointerOf()).toEqual(isWhiteboard ? undefined : { x: 500, y: 600 });
 
     // カードそのものを押しても、カードは動かない。
     const card = document.createElement("div");
@@ -133,12 +139,12 @@ it("opens the shape card next to the pointer that selected it, and back above th
       button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 900, clientY: 900 }));
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect(pointerOf()).toEqual({ x: 500, y: 600 });
+    expect(pointerOf()).toEqual(isWhiteboard ? undefined : { x: 500, y: 600 });
     card.remove();
 
     // マウスを使わずに (しばらく経ってから) 選択が変わったら、従来どおり図形の上に出す。
     await new Promise((resolve) => setTimeout(resolve, 600));
-    await render({ suppressed: false });
+    await render({ isWhiteboard, suppressed: false });
     expect(pointerOf()).toBeUndefined();
     expect(owner.selectionControlsRect).toMatchObject({ y: 400 - 80, h: 80 });
   } finally {
