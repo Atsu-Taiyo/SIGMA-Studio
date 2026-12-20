@@ -425,14 +425,14 @@ button.workspace-breadcrumb-item:focus-visible {
   white-space: nowrap;
 }
 
+/* 枠の無いボタンの内側の余白ぶん左へ出し、見出しの文字を下の列の左端にそろえる。 */
+.workspace-list-sort-button {
+  margin-inline-start: calc(-1 * var(--space-sm));
+}
+
 .workspace-list-sort-icon {
   flex: 0 0 auto;
-  box-sizing: content-box;
-  padding: var(--space-xs);
-  margin-right: calc(-1 * var(--space-xs));
-  border-radius: var(--radius-round);
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text-primary);
 }
 
 /* content-visibility / contain-intrinsic-size は <tr> に付けないこと。
