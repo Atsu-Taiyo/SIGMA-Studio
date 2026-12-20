@@ -3,7 +3,6 @@ import {
   resolveCustomFrameMetrics,
   type CustomFrame,
   type ProblemFrame,
-  type ProblemAreaLayout,
   type ProblemNode,
   type RichBlock,
   type SigmaBlock,
@@ -37,8 +36,6 @@ export const PROBLEM_FRAME_STYLE_OPTIONS = [
 export type BuiltInProblemFrameStyleId = (typeof PROBLEM_FRAME_STYLE_OPTIONS)[number]["id"];
 export type ProblemFrameStyleId = BuiltInProblemFrameStyleId | typeof CUSTOM_FRAME_STYLE_ID;
 export { CUSTOM_FRAME_STYLE_ID };
-export type ProblemFrameFragmentRole = "single" | "first" | "middle" | "last";
-
 const PROBLEM_FRAME_STYLE_ID_SET = new Set<string>(
   PROBLEM_FRAME_STYLE_OPTIONS.map((option) => option.id),
 );
@@ -76,8 +73,6 @@ export function problemFrameClassName(baseClass: string, styleId: string | undef
   ].filter(Boolean).join(" ");
 }
 
-const PX_TO_MM = 25.4 / 96;
-
 /**
  * A framed area normally gets its border/padding from CSS (`.with-frame` in
  * globals.css) laid out around the real content box. But when the area is split
@@ -105,62 +100,6 @@ export function getProblemFrameChromePaddingPx(
     return { x: 16, y: 12 };
   }
   return { x: 10, y: 8 };
-}
-
-/**
- * The print stylesheet declares its own frame padding in mm (`.print-problem-area.with-frame`
- * in globals.css) rather than reusing the editor's px values, so pagination cannot reuse
- * `getProblemFrameChromePaddingPx`. Print needs this to reserve a framed fragment's chrome
- * height before deciding whether the fragment fits the rest of a column — the same thing
- * `estimatePrintBoxFragmentChromeHeight` does for boxes. Values mirror that CSS; keep them
- * in sync if it changes.
- */
-export function getPrintProblemFrameChromePaddingMm(
-  styleId: string | undefined,
-  custom?: CustomFrame,
-): { x: number; y: number } {
-  if (styleId === CUSTOM_FRAME_STYLE_ID && custom) {
-    const padding = resolveCustomFrameMetrics(custom).paddingPx * PX_TO_MM;
-    return { x: padding, y: padding };
-  }
-  const normalizedStyleId = normalizeProblemFrameStyleId(styleId);
-  if (normalizedStyleId === "doublebox") {
-    return { x: 3.4, y: 3 };
-  }
-  if (normalizedStyleId === "cornerbox") {
-    return { x: 4.2, y: 3.2 };
-  }
-  return { x: 3, y: 2.5 };
-}
-
-/**
- * Returns only the vertical chrome that a print problem-area fragment actually
- * paints. Continuations have no top padding, while the first/last outer edges
- * also reserve their style-specific border width. These values mirror
- * document-surface.css and are kept separate from the editor's overlay-piece
- * geometry, whose padding contract is intentionally different.
- */
-export function getPrintProblemFrameFragmentChromeHeightMm(
-  styleId: string | undefined,
-  role: ProblemFrameFragmentRole,
-  custom?: CustomFrame,
-  layout?: ProblemAreaLayout,
-  frame?: ProblemFrame,
-): number {
-  const isCustom = styleId === CUSTOM_FRAME_STYLE_ID && custom !== undefined;
-  const paddingY = getPrintProblemFrameChromePaddingMm(styleId, custom).y;
-  const originalBorderWidth = isCustom
-    ? resolveCustomFrameMetrics(custom).borderPx * PX_TO_MM
-    : normalizeProblemFrameStyleId(styleId) === "doublebox"
-      ? 0.8
-      : 0.3;
-  const borderWidth = typeof frame?.borderWidthPx === "number" && Number.isFinite(frame.borderWidthPx) && frame.borderWidthPx >= 0 && frame.borderWidthPx <= 24
-    ? frame.borderWidthPx * PX_TO_MM : originalBorderWidth;
-  const hasTop = role === "single" || role === "first";
-  const hasBottom = role === "single" || role === "last";
-  const top = layout?.paddingPx?.top ?? paddingY / PX_TO_MM;
-  const bottom = layout?.paddingPx?.bottom ?? paddingY / PX_TO_MM;
-  return bottom * PX_TO_MM + (hasTop ? top * PX_TO_MM + borderWidth : 0) + (hasBottom ? borderWidth : 0);
 }
 
 export function setProblemFrameEnabled<T extends SigmaBlock | RichBlock>(block: T, enabled: boolean): T {

@@ -95,6 +95,19 @@ describe("LocalAiEditChatRoomStore", () => {
     });
   });
 
+  it("keeps only the name of a PDF, not its contents, including PDFs an older version stored", async () => {
+    const room = createRoom("room_pdf", "file_1", "thread_pdf");
+    const userTurn = room.turns[0];
+    if (userTurn?.role !== "user") throw new Error("user turn fixture is missing");
+    userTurn.attachments = [{
+      id: "pdf_1", name: "練習問題.pdf", mimeType: "application/pdf", width: null, height: null, fileSize: 4,
+      dataUrl: "data:application/pdf;base64,JVBERg==",
+    }];
+    await store.saveRoom(room);
+    const restored = (await store.listRooms("file_1"))[0]?.turns[0];
+    expect(restored).toMatchObject({ attachments: [{ id: "pdf_1", name: "練習問題.pdf", fileSize: 4, dataUrl: null }] });
+  });
+
   it("keeps image comments in the restored user turn and drops broken ones", async () => {
     const room = createRoom("room_notes", "file_1", "thread_notes");
     const userTurn = room.turns[0];

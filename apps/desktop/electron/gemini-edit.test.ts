@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -333,26 +333,28 @@ describe("runGeminiEditForIpc", () => {
     expect(fake.lastParams()?.instruction).toContain("参考教材A");
   });
 
-  it("makes the original PDF bytes available during the turn and removes the temporary copy afterward", async () => {
+  it("makes the prepared PDF pages available during the turn and removes the temporary copies afterward", async () => {
     const workspaceDir = makeWorkspaceDir();
-    const bytes = Buffer.from("%PDF-1.7\nattachment test");
+    const previewFile = path.join(makeWorkspaceDir(), "pdf-1-page-1.png");
+    writeFileSync(previewFile, "page image");
     const fake = createFakeGemini({ workspaceDir, onTurn: (params) => {
-      const reference = params.instruction.split("\n").find((line) => line.startsWith("@attachments/"));
-      expect(reference).toMatch(/\.pdf$/);
-      expect(readFileSync(path.join(workspaceDir, reference!.slice(1)))).toEqual(bytes);
-      expect(params.instruction).toContain("pdf.nextPageStart");
+      const references = params.instruction.split("\n").filter((line) => line.startsWith("@attachments/"));
+      expect(references).toHaveLength(1);
+      expect(readFileSync(path.join(workspaceDir, references[0].slice(1)), "utf8")).toBe("page image");
+      expect(params.instruction).toContain("1ページ目の本文");
+      expect(params.instruction).not.toContain("まず get_attached_media");
     } });
     await runGeminiEditForIpc({ locale: "ja", gemini: fake.client,
       payload: { fileId: "file_1", document: FAKE_DOCUMENT, attachments: [{
-        id: "pdf", name: "worksheet.pdf", mimeType: "application/pdf",
-        dataUrl: `data:application/pdf;base64,${bytes.toString("base64")}`,
+        id: "pdf", name: "worksheet.pdf", mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,", filePath: "/data/a.pdf",
+        pdf: { delivery: "pages", pageCount: 1, pages: [{ pageNumber: 1, text: "1ページ目の本文", previewFile }] },
       }] }, onEvent: () => {},
     });
     expect(fake.allParams()).toHaveLength(1);
     expect(readdirSync(path.join(workspaceDir, "attachments"))).toHaveLength(0);
   });
 
-  it("writes image attachments under workspaceDir/attachments/<runId> and appends @-lines, including PDFs and capping at four", async () => {
+  it("writes image attachments under workspaceDir/attachments/<runId> and appends @-lines, capping at four", async () => {
     const fake = createFakeGemini();
     const workspaceDir = fake.client.getWorkspaceDir();
 
@@ -363,7 +365,6 @@ describe("runGeminiEditForIpc", () => {
         fileId: "file_1",
         document: FAKE_DOCUMENT,
         attachments: [
-          { id: "pdf", name: "doc.pdf", mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,PDF" },
           ...Array.from({ length: 6 }, (_, i) => ({
             id: `img${i}`,
             name: `img${i}.png`,
@@ -379,7 +380,7 @@ describe("runGeminiEditForIpc", () => {
     expect(instruction).toContain("補助用の添付ファイル参照:");
     const atLines = instruction.split("\n").filter((line) => line.startsWith("@attachments/"));
     expect(atLines).toHaveLength(4);
-    expect(atLines[0]).toMatch(/^@attachments\/[^/]+\/pdf-0\.pdf$/);
+    expect(atLines[0]).toMatch(/^@attachments\/[^/]+\/img-0\.png$/);
     expect(atLines[1]).toMatch(/^@attachments\/[^/]+\/img-1\.png$/);
 
     const attachmentsRoot = path.join(workspaceDir, "attachments");

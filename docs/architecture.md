@@ -339,26 +339,32 @@ mathInline (インライン)
 
 用紙・余白・ページ番号・フォント・数式サイズ・図版サイズ・分割禁止といった紙面の制御は、印刷側ではなくページキャンバス（＝編集画面そのもの）が担います。
 
-手動の改ページ/改段(`pagination.break: true`)は、枠付き問題文や全幅エリアでは「分割禁止」より優先します。`boxBlock`・引用・問題エリア・1段組の`layoutSection`の中のブロックに付けた区切りも、その位置で入れ物を分割して次のページ (段組みのページでは次の段) へ続けます (TeXの`\newpage`と同じ)。例外は独立した複数段の`layoutSection`の中で、段の所属は`columnStartIds`が決めるので区切りを置けません (箱内の複数段の既存の区切りは改段として扱います)。長い箱のページ・外側段への分割は自動ページネーションも担当します。区切りを置ける場所・持ち上げ・隣接の判定は`features/text-editing/application/manual-break-rules.ts`が唯一の出典です。分割の適格判定はDOM非依存の`features/rendering/core`に置いた`isProblemAreaFlowEligible`が唯一の出典です。分割位置がページキャンバスとPDFで一致することは`tests/e2e/object-break-parity.spec.ts`で担保します。
+手動の改ページ/改段(`pagination.break: true`)は、枠付き問題文や全幅エリアでは「分割禁止」より優先します。`boxBlock`・引用・問題エリア・1段組の`layoutSection`の中のブロックに付けた区切りも、その位置で入れ物を分割して次のページ (段組みのページでは次の段) へ続けます (TeXの`\newpage`と同じ)。例外は独立した複数段の`layoutSection`の中で、段の所属は`columnStartIds`が決めるので区切りを置けません (箱内の複数段の既存の区切りは改段として扱います)。長い箱のページ・外側段への分割は自動ページネーションも担当します。区切りを置ける場所・持ち上げ・隣接の判定は`features/text-editing/application/manual-break-rules.ts`が唯一の出典です。どこで分けるかはDOM非依存の`features/rendering/core/pagination`が唯一の出典で、編集画面・PDF・公開ビューアの紙面が同じ計算を使います。分割位置がページキャンバスとPDFで一致することは`tests/e2e/object-break-parity.spec.ts`で担保します。
 
-`components/print/PrintPreview.tsx` の静的レンダラはPDFの経路から外れており、`packages/viewer`・テンプレートギャラリー (のサムネイル) の近似プレビュー専用です。ここに用紙出力を追加しないこと。
+`components/print/PrintPreview.tsx` の静的レンダラはPDFの経路から外れており、`packages/viewer`とエディタのページ一覧・テンプレートの見本が使います。ページ割りはPDFと同じ計算ですが、描くDOMは別です。ここに用紙出力を追加しないこと。
 
 ### 5. Read-only Viewer Shares The Static Renderer
 
-Web Viewerは編集DOMを流用せず、`PrintPreview.tsx`による近似プレビューと同じ静的描画を使います。本文、数式、header/footer、overlayの描画部品を共有しつつ、Tiptap、選択状態、編集イベントを公開bundleから外します。用紙窓の確定と正確なPDF出力は、前節の`PagedRenderSurface`とOutputSessionが担当します。
+Web Viewerは編集DOMを流用せず、`PrintPreview.tsx`のプレビューと同じ静的描画を使います。本文、数式、header/footer、overlayの描画部品を共有しつつ、Tiptap、選択状態、編集イベントを公開bundleから外します。用紙窓の確定と正確なPDF出力は、前節の`PagedRenderSurface`とOutputSessionが担当します。
 
 ```text
 SigmaDoc
   ├─ desktop editor → editable derived views → SigmaDoc patch
   ├─ paged preview  → PageCanvas → OutputSession → PDF
-  ├─ approximate preview → shared static renderer
+  ├─ page list / template preview → shared static renderer
   ├─ web viewer     → shared static renderer → read-only React DOM
   └─ flow HTML      → shared static renderer (no pages) → HTML string at build time
 ```
 
 Viewerはhostから渡されたSigmaDocを検証し、新しいdocumentオブジェクトを受け取るたびにページ組版をやり直します。Viewer自身はfetch、polling、storage、asset署名URLの解決を行いません。
 
-紙面 (`SigmaDocPrintSurface`) は、見えない測定用の層でブロックの高さを測ってページに分けてから、ページを描きます。`getBoundingClientRect`の高さはmarginを含まないので、余白も測ります (`PrintBlockSpacing`)。縦に積むものは、ブロックも枠の断片も段組の断片も、高さと外に残る余白を持つ1つの箱 (`PrintFlowBox`) で表します。箱を積む規則は`stackFlowBoxes`だけが持ち、箱の間にはCSSの相殺と同じく大きいほうの余白だけを入れます。段に入るかの判定も、置いた後の段の高さも、次に使える残りも、同じ箱から出します。場所ごとに余白を足し引きすると、分けた後に隣り合うものが変わったときに描画と食い違い、あふれた行がページの下で切れます。描画の側も箱の約束に合わせます。問題の枠の続きの断片は、枠の種類によらず上の内側の余白を持ちません (`PrintProblemArea`と`getPrintProblemFrameFragmentChromeHeightMm`)。本文が折り返す幅は、`createFixedColumnWidth`の式だけが決めます。測る層はページの本文の層と同じ箱で、中の単位も、ページのどの段も、本文の段組のどの段も、この式で組みます。長いブロックは測った行の切れ目で切って同じ中身をずらして描くので、描く幅が測った幅と1/64pxでも違うと、折り返しが変わって切れ目の前後の字が消えるか2度出ます。そのため紙面の段に`fr`は使いません (割り切れない端数をブラウザが一部の段だけに足すので、等分の段の幅がそろいません)。同じ理由で、番号の付いた問題の領域は、続きの断片も番号の列を空けたまま組みます。段に入りきらない語は、編集画面 (`.text-flow-editor`) と同じくどの部品でも途中で折り返し (`overflow-wrap: anywhere`)、この規則も測る層と描く層の両方に当てます。行を切るのは縦だけです (`overflow: visible clip`)。段が1字より狭いときは、段の数を変えずに1行に1字を置き、段からはみ出した分は編集画面 (`.page-flow`) と同じく横に見せます。ただし段に入らない数式は途中で折り返せず、隣の段の字に重なるので、数式のあるページの段は右端でも切ります (`clip-path`)。左は、箇条書きの番号が出るので切りません。`clip`は`hidden`と違って中のmarginを閉じ込めず、gridの項目の高さの下限も0にしないので、切る箱の`display: flow-root`と段の`min-height: 0`が要ります。見出しの札が枠の上の縁から出る囲み枠 (itembox) は、出た高さ (`overhangTop`) も測り、枠を切って描くときは札の上から見せます。段落に固定した図の位置は、ページ割りの計算からは出さず、描いたページの段落から読みます (編集画面と同じ`measureBlockTops`)。図は本文の配置に影響しないので、読んだ後にページ割りへは戻りません。
+紙面 (`SigmaDocPrintSurface`) のページ割りは、編集画面・PDFと同じ計算です。編集画面と同じユニット (`buildRenderUnits`) を見えない1本の流れ (`.print-flow`) に置き、同じ計測 (`probeFlow`) で読んで、`buildFlowModel` → `placeFlow` → `planFlowRender` に渡します (`components/print/print-flow/plan-print-pages.ts`)。どの行をどのページに置くかを、紙面の側では決めません。2つ目の計算を作らないことは`components/print/print-flow/architecture.test.ts`が見張ります。
+
+編集画面は1本の流れの中で要素をずらして描きますが、紙面はページごとに独立したDOMを持つので、答えを片 (`PrintPagePiece`) に写して絶対配置で置きます。ページをまたぐブロックは、どのページでも丸ごと描き、見える帯だけを`clip-path`で残します。またいだ問題の枠は`frame`の片が描き、切れ目の辺を開けます。描く幅が測った幅と1/64pxでも違うと折り返しが変わって切れ目の字が消えるか2度出るので、片の幅には測った値をそのまま使います。
+
+計測する流れの寸法は、編集画面と同じでなければなりません。最上位の問題の枠は、編集画面と同じpxの値を`.print-flow-unit`の`--unit-frame-*`で持ち (`lib/problem-frame.test.ts`が編集画面のCSSと照合します)、箱の中の問題と流す形はこれまでのmmのままです。本文は編集面と同じく`white-space: break-spaces`で折り返し、合字を使いません。段に入りきらない語は途中で折り返します (`overflow-wrap: anywhere`)。段に入らない数式は折り返せず隣の段に重なるので、段の間の中ほどで切ります。最後の段と全幅の片は切りません。段落に固定した図の位置は、描いたページの段落から読みます (`measureBlockTops`)。図は本文の配置に影響しないので、読んだ後にページ割りへは戻りません。書体が違って折り返しが変わっても、図は固定した段落と一緒に動きます。
+
+ビューアは書体を同梱しません。ページ割りの計算は同じでも、字の幅は使う書体で決まるので、PDFと同じ行で折り返すには、ホストがPDFと同じ書体を読み込んで`.print-a4-page`と`.print-measure-layer`の両方に指定する必要があります。`tests/public-browser/paper-pdf-parity.spec.ts`は書体をそろえ、見えている字を1つずつ、ページと位置 (1px以内) でアプリのPDFの紙面と比べます。段より長い数式で始まる段落だけは一致しません。編集画面は先頭にカーソル用の幅0の字を置くので、PDFでは数式の前に空の行が1つ入ります。
 
 紙面の図は、SVGのviewBoxをページの位置までずらして切り出すのではなく、図形のほうをページの左上が原点になるように動かします。WebKit (Safari) は`<foreignObject>`の中の層にviewBoxのずらしを当てず (理由は下の流す形の図と同じです)、2ページ目からの図がページの外に描かれて消えるためです。SVGの中のid (矢じりの`<marker>`・切り抜き・塗りの模様) は、`exportOverlaySvg`の`idPrefix`でviewerとページごとに分けます。viewerごとの接頭辞 (`useSurfaceId`) は、Reactの`useId`に乱数を足したものです。`useId`だけだと、Reactごと束ねたscriptを2つ読み込んだページや、別々にハイドレーションした根の間で同じ値になります。乱数はサーバーのHTMLとハイドレーションの最初の描画には入れず、その後に足すので、HTMLは食い違いません。`url(#…)`はホストのページで最初の同じidを指すので、分けないと、閉じた`<details>`に入れた流す形のHTMLのidを指してChromiumが矢じりを描かず、座標を持つ切り抜きは別のページの位置で切ります。紙面の図は`tests/public-browser/paper-figure-layout.spec.ts`が画面を撮って、どのページでも行が切れないことは`paper-pagination.spec.ts`が、idが重ならないことは`paper-surface-ids.spec.ts`が確かめます (流し方は下の流す形の図の検査と同じです)。
 

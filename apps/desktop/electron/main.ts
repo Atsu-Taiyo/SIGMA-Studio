@@ -12,6 +12,7 @@ import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { LocalAiEditChatRoomStore } from "./ai-edit-chat-room-store";
+import { AiEditPdfStore } from "./ai-edit-pdf-store";
 import { LocalAiEditRunContextStore, sweepOrphanPerRunContextFiles } from "./ai-edit-run-context";
 import { LocalAiEditRunLogStore } from "./ai-edit-run-log-store";
 import {
@@ -315,6 +316,7 @@ const localTemplateStore = new LocalTemplateStore(USER_DATA_PATH);
 const localMcpProposalStore = new LocalMcpEditProposalStore(USER_DATA_PATH);
 const localAiEditRunLogStore = new LocalAiEditRunLogStore(USER_DATA_PATH);
 const localAiEditChatRoomStore = new LocalAiEditChatRoomStore(USER_DATA_PATH);
+const aiEditPdfStore = new AiEditPdfStore(USER_DATA_PATH);
 const localAiResourceStore = new LocalAiResourceStore(USER_DATA_PATH);
 const SIGMA_STUDIO_DATA_PATH = localSigmaDocStore.getDataDir();
 const applicationFontStore = new ApplicationFontStore(path.join(SIGMA_STUDIO_DATA_PATH, "font-resources"));
@@ -461,6 +463,10 @@ void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "claude");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "chatgpt");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "antigravity");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "sigma");
+// もう無い会話に添付された PDF を消す。会話の一覧が読めないときは何も消さない。
+void localAiEditChatRoomStore.listRooms()
+  .then((rooms) => aiEditPdfStore.sweep(rooms.map((room) => room.id)))
+  .catch((error) => console.warn("[ai-edit] failed to sweep the PDFs of deleted chats", error));
 // 教材一覧のサムネイル画像は廃止した。以前の版が端末に残した画像を消す。
 void removeRetiredWorkspacePreviewCaches(USER_DATA_PATH);
 void localAiRenderBridgeStore.clear();
@@ -1784,6 +1790,7 @@ function registerIpc() {
     localAuthoringStyleStore,
     localAiEditRunLogStore,
     localAiEditChatRoomStore,
+    aiEditPdfStore,
     localMcpProposalStore,
     localChatgptRunContextStore,
     localGeminiRunContextStore,

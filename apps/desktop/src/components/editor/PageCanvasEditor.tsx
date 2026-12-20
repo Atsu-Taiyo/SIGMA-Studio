@@ -229,6 +229,7 @@ import {
 } from "./page-canvas/problem-area-model";
 import { ProblemAreaFlowUnit,problemAreaLabel } from "./page-canvas/problem-area-view";
 import {
+  buildFragmentTypesetting,
   buildRenderUnits,
   getFlowLayoutStyle,
   getLayoutSectionColumnCount,
@@ -1066,6 +1067,7 @@ const {
     }
     return map;
   }, [units]);
+  const fragmentTypesetting = useMemo(() => buildFragmentTypesetting(units, inlineContentByTargetId), [inlineContentByTargetId, units]);
   /** ブロック id -> 同じ編集面に並ぶブロック。続きの複製が、前後のブロックから続くコメントの範囲を読む。 */
   const unitBlocksByBlockId = useMemo(() => new Map(units.flatMap((unit) => (
     "blocks" in unit ? unit.blocks.map((block) => [block.id, unit.blocks as TextFlowBlock[]] as const) : []
@@ -3730,6 +3732,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                       key={`${fragment.blockId}:${fragment.fragmentIndex}`}
                       item={extensionContent}
                       fragment={fragment}
+                      typesetting={fragmentTypesetting.get(fragment.blockId)}
                     />
                   );
                 }
@@ -3744,6 +3747,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     key={`${fragment.blockId}:${fragment.fragmentIndex}`}
                     block={block}
                     fragment={fragment}
+                    typesetting={fragmentTypesetting.get(fragment.blockId)}
                     historyRevision={historyRevision}
                     selectedId={selectedId}
                     onSelect={onSelect}

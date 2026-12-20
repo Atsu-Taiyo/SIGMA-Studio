@@ -5,6 +5,7 @@ import { buildSelectedShapesAttachmentName } from "@/lib/ai/ai-edit-attachment-n
 import { prepareSvgForImage } from "@/lib/svg-embedded-styles";
 import { type AiEditOverlaySelectionContext } from "@/lib/ai/ai-edit-reference";
 import { buildShapesSvgPreview, type AiEditShapeOnlyPreview } from "@/lib/ai/ai-edit-shape-preview";
+import { MAX_AI_EDIT_PDF_BYTES } from "@/lib/ai/ai-edit-attachment-limits";
 import type { AiEditAttachment } from "@/lib/ai/sigma-doc-agent-tools";
 import type { AiImageAnnotation } from "@/lib/ai/ai-image-annotations";
 import { tAiNow } from "./ai-chat-translator";
@@ -226,6 +227,13 @@ export function splitHeicFiles<T extends Pick<File, "name" | "type">>(files: rea
     (isHeicFile(file) ? heic : accepted).push(file);
   }
   return { accepted, heic };
+}
+
+/** 添付できるファイルと、大きすぎて断る PDF に分ける。読み込む前に断り、画面もメインプロセスも重くしない。 */
+export function splitTooLargePdfFiles<T extends Pick<File, "name" | "type" | "size">>(files: readonly T[]): { accepted: T[]; tooLarge: T[] } {
+  const isTooLarge = (file: T) => file.size > MAX_AI_EDIT_PDF_BYTES
+    && (file.type === "application/pdf" || /\.pdf$/i.test(file.name));
+  return { accepted: files.filter((file) => !isTooLarge(file)), tooLarge: files.filter(isTooLarge) };
 }
 
 export function isImageFile(file: File): boolean {

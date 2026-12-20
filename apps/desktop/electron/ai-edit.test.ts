@@ -653,6 +653,34 @@ describe("runAiEditForIpc", () => {
     expect(capturedInput.filter((item) => item.type === "image")).toHaveLength(0);
   });
 
+  it("attaches the prepared PDF pages after the user's images and says where the rest is", async () => {
+    let turn: CodexRunTurnParams | undefined;
+    const codex = createFakeCodex({ turn: async (params) => { turn = params; return "読みました。"; } });
+    await runAiEditForIpc({ locale: "ja",
+      codex,
+      payload: {
+        instruction: "教材にして",
+        document: createDocument(),
+        fileId: "file_1",
+        model: "gpt-5.5-mini",
+        attachments: [{
+          id: "att_pdf", name: "練習.pdf", mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,", filePath: "/data/a.pdf",
+          pdf: { delivery: "pages", pageCount: 21, pages: [1, 2, 3, 4].map((pageNumber) => ({ pageNumber, text: `本文${pageNumber}`, previewFile: `/pages/${pageNumber}.png` })) },
+        }, { id: "photo", name: "photo.png", mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" }],
+      },
+      onEvent: () => undefined,
+    });
+    expect(turn?.input.slice(1)).toEqual([
+      { type: "image", url: "data:image/png;base64,AAAA" },
+      ...[1, 2, 3, 4].map((page) => ({ type: "localImage", path: `/pages/${page}.png` })),
+    ]);
+    expect(turn?.model).toBe("gpt-5.5");
+    const text = turn?.input[0] as { text: string };
+    expect(text.text).toContain("2〜5枚目");
+    expect(text.text).toContain("pageStart=5");
+    expect(text.text).toContain("本文4");
+  });
+
   it("resumes a thread, falls back to a fresh start on resume failure, and sends the shared invariant guidance as developerInstructions", async () => {
     const developerInstructionsSeen: Array<string | null | undefined> = [];
     const codex = createFakeCodex({

@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import { renderAttachedPdfPages, type AttachedPdfPages } from "../electron/ai-edit-pdf";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
@@ -123,13 +124,16 @@ async function runAttachedMediaTool(deps: AppContextToolDeps, context: AiEditRun
     contentType: "image" | "resource" | "pdf" | null;
     filePath: string | null;
     pdf?: AttachedPdfPages;
+    /** 道具で返さず、AIが既に持っている文書を読むべきもの。 */
+    note?: string;
     error?: string;
   }> = selectedAttachments.map((attachment) => {
+    const isPdf = isPdfAttachment(attachment);
     const attachedImage = parseAttachedImageDataUrl(attachment.dataUrl);
     const parsedImage = includeImageContent && extraContent.length < MAX_ATTACHED_FILE_CONTENT
       ? attachedImage
       : null;
-    const parsedFile = !attachedImage && extraContent.length < MAX_ATTACHED_FILE_CONTENT
+    const parsedFile = !attachedImage && !isPdf && extraContent.length < MAX_ATTACHED_FILE_CONTENT
       ? parseAttachedFileDataUrl(attachment.dataUrl)
       : null;
     let contentType: "image" | "resource" | null = null;
@@ -140,7 +144,7 @@ async function runAttachedMediaTool(deps: AppContextToolDeps, context: AiEditRun
         mimeType: parsedImage.mimeType,
       });
       contentType = "image";
-    } else if (parsedFile && !(parsedFile.mimeType === "application/pdf" && context.provider !== "claude")) {
+    } else if (parsedFile) {
       const uri = `attachment:///${encodeURIComponent(attachment.name || attachment.id)}?id=${encodeURIComponent(attachment.id)}`;
       extraContent.push({
         type: "resource",
@@ -187,6 +191,43 @@ async function runAttachedMediaTool(deps: AppContextToolDeps, context: AiEditRun
       continue;
     }
     try {
+      if (isPdfAttachment(attachment)) {
+        // PDFそのものはどのAIにも返さない。Claude Codeは受け取ったPDFを読めず (保存するだけ)、
+        // ほかのAIも画像と文字でしか読めない。依頼に文書として付いているものは、それを読ませる。
+        if (attachment.pdf?.delivery === "document" && args.pageStart === undefined) {
+          item.note = "このPDFは依頼に文書としてそのまま付いています。付いている文書を直接読んでください。";
+          continue;
+        }
+        // 渡し方はプロンプトが伝えてある。ほかの添付を取りに来ただけのときに、全PDFを描き直さない。
+        if (attachment.pdf && !args.attachmentId) {
+          item.note = "PDFのページは、attachmentIdとpageStartを指定して取得してください。";
+          continue;
+        }
+        item.filePath = attachment.filePath ?? null;
+        const bytes = attachment.filePath
+          ? await fs.readFile(attachment.filePath)
+          : decodeDataUrl(attachment.dataUrl)?.bytes;
+        if (!bytes) {
+          throw new Error("data URLをデコードできませんでした。");
+        }
+        item.pdf = await renderAttachedPdfPages(bytes, {
+          pageStart: typeof args.pageStart === "number" ? args.pageStart : 1,
+          writePage: (pageNumber, image) => writeRunContextPreviewFile(
+            runContextDirectory,
+            `${context.provider}-${context.runId}-attachments`,
+            `attachment-${sanitizeMcpFileComponent(attachment.id)}-page-${pageNumber}${image.extension}`,
+            image.bytes,
+          ),
+          onPageImage: includeImageContent ? (pageNumber, image) => {
+            extraContent.push({ type: "text", text: `${attachment.name} — page ${pageNumber}` });
+            extraContent.push({ type: "image", mimeType: image.mimeType, data: image.bytes.toString("base64") });
+          } : undefined,
+        });
+        item.contentIncluded = true;
+        item.contentType = "pdf";
+        item.imageContentIncluded = includeImageContent;
+        continue;
+      }
       const decoded = decodeDataUrl(attachment.dataUrl);
       if (!decoded) {
         throw new Error("data URLをデコードできませんでした。");
@@ -198,24 +239,6 @@ async function runAttachedMediaTool(deps: AppContextToolDeps, context: AiEditRun
         `attachment-${sanitizeMcpFileComponent(attachment.id)}${extension}`,
         decoded.bytes,
       );
-      if (decoded.mimeType === "application/pdf" && context.provider !== "claude") {
-        item.pdf = await renderAttachedPdfPages(decoded.bytes, {
-          pageStart: typeof args.pageStart === "number" ? args.pageStart : 1,
-          writePage: (pageNumber, png) => writeRunContextPreviewFile(
-            runContextDirectory,
-            `${context.provider}-${context.runId}-attachments`,
-            `attachment-${sanitizeMcpFileComponent(attachment.id)}-page-${pageNumber}.png`,
-            png,
-          ),
-          onPageImage: includeImageContent ? (pageNumber, png) => {
-            extraContent.push({ type: "text", text: `${attachment.name} — page ${pageNumber}` });
-            extraContent.push({ type: "image", mimeType: "image/png", data: png.toString("base64") });
-          } : undefined,
-        });
-        item.contentIncluded = true;
-        item.contentType = "pdf";
-        item.imageContentIncluded = includeImageContent;
-      }
     } catch (error) {
       item.error = error instanceof Error ? error.message : "不明なエラー";
       warnings.push(`添付「${attachment.name || attachment.id}」の読み取りに失敗しました: ${error instanceof Error ? error.message : "不明なエラー"}`);
@@ -225,9 +248,7 @@ async function runAttachedMediaTool(deps: AppContextToolDeps, context: AiEditRun
   return {
     payload: {
       ...basePayload(context, currentRevision),
-      message: context.provider === "claude"
-        ? "添付メディアを取得しました。画像はimage content、PDFはこのturnのdocument contentまたはresource contentを読んでください。"
-        : includeImageContent
+      message: includeImageContent
         ? "添付メディアを取得しました。PDFはpdf.pagesのテキストとページ順のimage contentを読んでください。pdf.nextPageStartがあれば、同じrunIdとattachmentId、pageStart=nextPageStartでget_attached_mediaを再度呼び、残りのページも確認してください。"
         : "添付メディアを取得しました。画像はfilePathをview_imageで開きます。PDFはpdf.pagesのtextを読み、各previewFileをview_imageで開いて図表やスキャンも確認してください。PDF原本のfilePathをview_imageに渡してはいけません。pdf.nextPageStartがあれば、同じrunIdとattachmentId、pageStart=nextPageStartでget_attached_mediaを再度呼んでください。",
       ...(warnings.length > 0 ? { warnings } : {}),
@@ -235,6 +256,11 @@ async function runAttachedMediaTool(deps: AppContextToolDeps, context: AiEditRun
     },
     extraContent,
   };
+}
+
+/** 中身を別ファイルに置いたPDFは、data URLの本文が空になっている。 */
+function isPdfAttachment(attachment: AiEditRunContext["attachments"][number]): boolean {
+  return Boolean(attachment.pdf) || /^data:application\/pdf[;,]/i.test(attachment.dataUrl);
 }
 
 function decodeDataUrl(dataUrl: string): { mimeType: string; bytes: Buffer } | null {
@@ -447,7 +473,7 @@ export const APP_CONTEXT_TOOL_TABLE: AppContextToolDefinition[] = [
   {
     name: "get_attached_media",
     title: "添付ファイルを取得(アプリ実行時)",
-    description: "ユーザーの添付ファイルメタデータ、run-scopedな絶対filePath、実内容を最大4件返します。PNG/JPEG/GIF/WEBPはimage content、その他の形式はresource contentです。PDFはpdf.pages(ページ番号・text・previewFile)とnextPageStartで最大4ページずつ返すことがあり、続きはattachmentIdとpageStart=nextPageStartで取得します。読み方は結果のmessageに従ってください。ユーザーが画像の中の場所にコメントした添付はannotations(番号順。x/yとwidth/heightは画像に対する割合0〜1)を持ち、画像には同じ番号の青い印が描き込まれています。添付があるturnでは編集前に呼び、ファイル名や@参照だけで内容を推測しません。fileIdは不要。runIdはプロンプトの値を渡します。",
+    description: "ユーザーの添付ファイルメタデータ、run-scopedな絶対filePath、実内容を最大4件返します。PNG/JPEG/GIF/WEBPはimage content、その他の形式はresource contentです。PDFはpdf.pages(ページ番号・text・previewFile)とページの画像を最大4ページずつ返し、続きはattachmentIdとpageStart=nextPageStartで取得します。依頼に既に付いているPDFのページは、ここで取り直さずそのまま読みます。読み方は結果のmessageに従ってください。ユーザーが画像の中の場所にコメントした添付はannotations(番号順。x/yとwidth/heightは画像に対する割合0〜1)を持ち、画像には同じ番号の青い印が描き込まれています。依頼に中身が付いていない添付があるturnでは編集前に呼び、ファイル名や@参照だけで内容を推測しません。fileIdは不要。runIdはプロンプトの値を渡します。",
     withTargetId: false,
     toolName: "get_attached_media",
   },
