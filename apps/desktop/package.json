@@ -45,7 +45,7 @@
     "fast-xml-parser": "^5.12.1",
     "fs-native-extensions": "1.6.0",
     "i18next": "^27.2.11",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "jszip": "^3.10.1",
     "katex": "^0.19.1",
     "lib0": "0.2.120",
