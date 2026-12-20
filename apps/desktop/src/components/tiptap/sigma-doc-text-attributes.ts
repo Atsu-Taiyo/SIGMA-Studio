@@ -5,6 +5,7 @@ import { normalizeTextAlign } from "@/features/text-editing";
 
 import {
   BLOCK_SPACE_AFTER_ATTRIBUTE,
+  createListItemSpaceAfterSyncPlugin,
   LIST_INDENT_ATTRIBUTE,
   LIST_ITEM_LEADING_SPACE_AFTER_ATTRIBUTE,
   LIST_ITEM_SPACE_AFTER_ATTRIBUTE,
@@ -13,6 +14,10 @@ import {
 
 export const SigmaDocTextAttrs = Extension.create({
   name: "sigmaDocTextAttrs",
+
+  addProseMirrorPlugins() {
+    return [createListItemSpaceAfterSyncPlugin()];
+  },
 
   addGlobalAttributes() {
     return [

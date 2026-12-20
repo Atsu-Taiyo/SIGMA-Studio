@@ -64,6 +64,7 @@ export interface SelectionToolbarTextBinding {
 }
 
 export interface SelectionToolbarShapeBinding {
+  whiteboardStylesVisible?: boolean;
   /** 図形を編集できる状況か (AI による編集ロック中は false)。 */
   enabled: boolean;
   selection: OverlaySelectionSummary;

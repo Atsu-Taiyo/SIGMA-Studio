@@ -210,6 +210,8 @@ export const editor = {
   },
   /** 文字や図形を選んだときに、選択の近くへ出る操作バー。書式そのものの文言は chrome / shape を引く。 */
   selectionToolbar: {
+    selectedShapes: "選択した図形", nextShape: "次の図形",
+    openStyle: "書式を開く", closeStyle: "書式を閉じる", stroke: "線の色", fill: "塗り", strokeAlpha: "線の不透明度", fillAlpha: "塗りの不透明度",
     more: "その他",
     crop: "トリミング",
     replaceImage: "差し替え",

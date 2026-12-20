@@ -1,13 +1,11 @@
 import type { Editor } from "@tiptap/core";
 
-import {
-  resolveRunEditorAtPoint,
-  type TextRunPointerHit,
-} from "@/components/editor/page-canvas/text-run-selection";
+import type { TextRunPointerHit } from "@/components/editor/page-canvas/text-run-selection";
+import { visibleBlockClientRect } from "@/components/editor/page-canvas/visible-block-rect";
 
-import { fragmentReplicaOwner, fragmentReplicasOf, visibleBoxRect } from "./box-fragment-selection";
+import { fragmentReplicasOf } from "./box-fragment-selection";
 import { getCaretSurface, type CaretSurfaceHandle } from "./caret-router";
-import { getEditorVisualRects } from "./editor-visual-rects";
+import { localColumnAtPoint, localColumnForCaret } from "./local-column-dom";
 import { posAtClientPoint } from "./pos-at-client-point";
 import type { TextRunEditorHandle } from "./text-run-span";
 
@@ -18,99 +16,166 @@ interface DrawnRect {
   left: number;
 }
 
-/** 画面に描かれているブロック 1 つ分。枠の続きは、写しの面に描かれている部分も数える。 */
+/** 画面に描かれているブロックの帯 1 つ。ページ・段をまたぐ枠は、帯ごとに分ける。 */
 interface DrawnBlock {
   handle: TextRunEditorHandle;
   /** 実際に描いている面。枠の続きなら複製、それ以外は本文の面。 */
   editor: Editor;
+  element: HTMLElement;
+  /** 見えている範囲。切り取られて隠れた行はここに入らない。 */
   rect: DrawnRect;
-  /** 切り抜かれて一部だけ見えている。見える部分の外の高さは、隠れた本文を指してしまう。 */
-  clipped: boolean;
+}
+
+/** 見えている行。文字の無い段落は、段落そのものを 1 行と数える。 */
+interface DrawnLine {
+  block: DrawnBlock;
+  /** 行のある段落の左右の端と、行の上下の端。 */
+  rect: DrawnRect;
 }
 
 export interface TextRunPointerTarget extends TextRunPointerHit {
   handle: TextRunEditorHandle;
   /** 実際に描いている面 (枠の続きなら複製)。 */
   editor: Editor;
-  rect: DrawnRect;
 }
 
 /**
  * 画面の点を本文の位置へ直す唯一の入口。押した所も動かした先も必ずここを通すので、同じ点は
  * どちらの端になっても同じ所を指す。
  *
- * 点が描かれた本文の外なら、いちばん近いブロックへ寄せる。
+ * 点が文字の上に無いとき (用紙の余白・ページや段の間・枠の空き) は、いちばん近い、見えている行の
+ * 同じ高さへ寄せる。切り取られた枠の下には隠れた行の配置が残っているので、要素の矩形やブラウザの
+ * 当たり判定ではなく、描かれている帯の中の行だけを候補にする。
  */
 export function textRunTargetAtPoint(
   runEditors: readonly TextRunEditorHandle[],
   x: number,
   y: number,
 ): TextRunPointerTarget | null {
-  const block = drawnBlockAtPoint(runEditors, x, y);
-  if (!block) return null;
-  const { rect } = block;
-  const localY = block.clipped ? Math.min(Math.max(y, rect.top + 1), rect.bottom - 1) : y;
-  const drawn = hitRangeAtPoint(block.editor, x, localY);
+  const line = nearestDrawnLine(runEditors, x, y);
+  if (!line) return null;
+  const { block, rect } = line;
+  const lineX = clampInside(x, rect.left, rect.right);
+  const lineY = clampInside(y, rect.top, rect.bottom);
+  // 行の左右から寄せた点が数式に重なっても、指したのは行の端。
+  const drawn = hitRangeAtPoint(block.editor, lineX, lineY, lineX === x);
   const hit = drawn && toOwnerRange(block, drawn);
-  return hit ? { unitId: block.handle.unitId, handle: block.handle, editor: block.editor, rect, ...hit } : null;
+  return hit ? { unitId: block.handle.unitId, handle: block.handle, editor: block.editor, ...hit } : null;
 }
 
-/** 押した面の中の点。複製の上なら本文の面の位置へ直す。 */
-export function textRunTargetInEditor(editor: Editor, x: number, y: number): TextRunPointerTarget | null {
-  const surface = getCaretSurface(editor);
-  const handle = surface?.textRun ?? (surface && fragmentReplicaOwner(surface)?.textRun);
-  if (!handle) return null;
-  const block = { handle, editor };
-  const drawn = hitRangeAtPoint(editor, x, y);
-  const hit = drawn && toOwnerRange(block, drawn);
-  return hit ? { unitId: handle.unitId, handle, editor, rect: editor.view.dom.getBoundingClientRect(), ...hit } : null;
+/**
+ * 文字の無い所の点を、見えている一番近い行に直す。先にブロック、次にその中の行を選ぶ。
+ *
+ * - ブロック: 点の真上か真下にあるブロック (同じ用紙の中) があれば、縦に一番近いもの。段組みの短い段の下の
+ *   空きは、隣の段ではなくその段の最後の行になる。無ければ (左右の余白・段の間) 一番近いもの。
+ * - 行: 同じ高さの行、無ければ縦に一番近い行。左右の余白は横の行、行や段落の間は上下の近い行になる。
+ */
+function nearestDrawnLine(runEditors: readonly TextRunEditorHandle[], x: number, y: number): DrawnLine | null {
+  const blocks = blocksInColumnAt(runEditors.flatMap(drawnBlocks), x, y);
+  const sheet = sheetAt(runEditors[0]?.editor.view.dom, y);
+  const above = blocks.filter(({ rect }) => (
+    x >= rect.left && x <= rect.right && (!sheet || (rect.bottom > sheet.top && rect.top < sheet.bottom))
+  ));
+  const block = above.length > 0
+    ? nearest(above, ({ rect }) => [verticalDistance(rect, y)])
+    : nearest(blocks, ({ rect }) => [distanceTo(rect, x, y)]);
+  return block ? nearest(drawnLines(block, x, y), ({ rect }) => [verticalDistance(rect, y), horizontalDistance(rect, x)]) : null;
 }
 
-/** 点が、描かれた本文の左右どちらの余白にあるか。本文の上下や本文の上なら null。 */
-export function textRunMarginSide(target: TextRunPointerTarget, x: number, y: number): "left" | "right" | null {
-  const { rect } = target;
-  if (y < rect.top || y > rect.bottom) return null;
-  return x < rect.left ? "left" : x > rect.right ? "right" : null;
+/** 点のある用紙。用紙の間なら null。 */
+function sheetAt(dom: Element | undefined, y: number): DOMRect | null {
+  const sheets = dom?.closest(".page-canvas")?.querySelectorAll(".a4-page-sheet") ?? [];
+  for (const sheet of sheets) {
+    const rect = sheet.getBoundingClientRect();
+    if (y >= rect.top && y <= rect.bottom) return rect;
+  }
+  return null;
 }
 
-function drawnBlockAtPoint(runEditors: readonly TextRunEditorHandle[], x: number, y: number): DrawnBlock | null {
-  const blocks = runEditors.flatMap(drawnBlocks);
-  const ownerDocument = runEditors[0]?.editor.view.dom.ownerDocument;
-  const hitDom = ownerDocument?.elementFromPoint?.(x, y)?.closest(".ProseMirror") ?? null;
-  const hitBlocks = hitDom ? blocks.filter((block) => block.editor.view.dom === hitDom) : [];
-  const candidates = hitBlocks.length > 0 ? hitBlocks : blocks;
-  const nearest = resolveRunEditorAtPoint(candidates.map(({ rect }, index) => ({ unitId: String(index), rect })), x, y);
-  return nearest === null ? null : candidates[Number(nearest)] ?? null;
+/** 比べる値 (前の値が同じときだけ次を見る) が一番小さいもの。 */
+function nearest<T>(items: readonly T[], score: (item: T) => number[]): T | null {
+  let best: T | null = null;
+  let bestScore: number[] = [];
+  for (const item of items) {
+    const current = score(item);
+    const index = current.findIndex((value, at) => value !== bestScore[at]);
+    if (best === null || (index >= 0 && current[index]! < bestScore[index]!)) {
+      best = item;
+      bestScore = current;
+    }
+  }
+  return best;
 }
 
 function drawnBlocks(handle: TextRunEditorHandle): DrawnBlock[] {
   const { editor } = handle;
   const surface = getCaretSurface(editor);
-  const replicas = surface ? fragmentReplicasOf(surface) : [];
-  if (!surface || replicas.length === 0) {
-    return getEditorVisualRects(editor.view).map((rect) => ({ handle, editor, rect, clipped: false }));
-  }
-  const blocks: DrawnBlock[] = [];
-  for (const child of Array.from(editor.view.dom.children)) {
-    const full = child.getBoundingClientRect();
-    if (full.width <= 0 || full.height <= 0) continue;
-    const boxId = child instanceof HTMLElement ? child.dataset.boxFragmentSourceId : undefined;
-    const visible = boxId ? visibleBoxRect(surface, boxId) : null;
-    blocks.push({ handle, editor, rect: visible ?? full, clipped: visible !== null });
-  }
-  for (const replica of replicas) {
-    const rect = visibleBoxRect(replica, replica.surface.blockId!);
-    if (rect && rect.right > rect.left && rect.bottom > rect.top) {
-      blocks.push({ handle, editor: replica.editor, rect, clipped: true });
-    }
+  const editors = [editor, ...(surface ? fragmentReplicasOf(surface) : []).map((replica) => replica.editor)];
+  return editors.flatMap((owner) => Array.from(owner.view.dom.children).flatMap((element) => {
+    if (!(element instanceof HTMLElement)) return [];
+    const rect = visibleBlockClientRect(element);
+    return rect ? [{ handle, editor: owner, element, rect }] : [];
+  }));
+}
+/** 段落・見出し・枠の題。行はこの中にだけある。 */
+const TEXT_BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, pre, [data-box-title-region='true']";
+/** 切れ目からはみ出した字の端。これだけしか見えていない段落は、次の帯に描かれている。 */
+const CUT_OVERHANG_PX = 4;
+
+/** 帯の中に見えている段落。文字を持たないブロック (別行立ての数式など) は、それ自体を 1 つと数える。 */
+function drawnLines(block: DrawnBlock, x: number, y: number): DrawnLine[] {
+  // 段組みの中では、短い段の下の空きもその段のもの。隣の段の行へは寄せない。
+  const column = localColumnForCaret(block.editor.view.dom, x, y);
+  const scope = column && block.element.contains(column) ? column : block.element;
+  const candidates = [scope, ...scope.querySelectorAll<HTMLElement>(`${TEXT_BLOCK_SELECTOR}, [data-sigma-doc-id]`)];
+  const lines = candidates.flatMap((element): DrawnLine[] => {
+    const isText = element.matches(TEXT_BLOCK_SELECTOR);
+    if (!isText && (element.querySelector(TEXT_BLOCK_SELECTOR) || element.parentElement?.closest(TEXT_BLOCK_SELECTOR))) return [];
+    const rect = element.getBoundingClientRect();
+    const top = Math.max(rect.top, block.rect.top);
+    const bottom = Math.min(rect.bottom, block.rect.bottom);
+    const cut = bottom - top < rect.height;
+    if (rect.width <= 0 || bottom - top <= (cut ? CUT_OVERHANG_PX : 0)) return [];
+    return [{ block, rect: { left: rect.left, right: rect.right, top, bottom } }];
+  });
+  return lines.length > 0 ? lines : [{ block, rect: block.rect }];
+}
+
+/** 段組みの中の点なら、その段のブロックだけ。段ごとに編集面が分かれていても、空きの持ち主は同じ決まりにする。 */
+function blocksInColumnAt(blocks: DrawnBlock[], x: number, y: number): DrawnBlock[] {
+  const grids = new Set(blocks.flatMap(({ editor }) => {
+    const grid = editor.view.dom.closest<HTMLElement>(".layout-section-independent-columns");
+    return grid ? [grid] : [];
+  }));
+  for (const grid of grids) {
+    if (distanceTo(grid.getBoundingClientRect(), x, y) > 0) continue;
+    const column = localColumnAtPoint(grid, x);
+    const owned = column ? blocks.filter(({ element }) => column.contains(element)) : [];
+    if (owned.length > 0) return owned;
   }
   return blocks;
 }
 
+function horizontalDistance(rect: DrawnRect, x: number): number {
+  return Math.max(rect.left - x, 0, x - rect.right);
+}
+
+function verticalDistance(rect: DrawnRect, y: number): number {
+  return Math.max(rect.top - y, 0, y - rect.bottom);
+}
+
+function distanceTo(rect: DrawnRect, x: number, y: number): number {
+  return Math.hypot(horizontalDistance(rect, x), verticalDistance(rect, y));
+}
+
+function clampInside(value: number, min: number, max: number): number {
+  return value >= min && value <= max ? value : Math.min(Math.max(value, min + 1), max - 1);
+}
+
 /** 数式の上なら数式を丸ごと、文字の上なら文字の間の 1 点。 */
-function hitRangeAtPoint(editor: Editor, x: number, y: number): { from: number; to: number } | null {
+function hitRangeAtPoint(editor: Editor, x: number, y: number, overText: boolean): { from: number; to: number } | null {
   const { view } = editor;
-  const formula = view.dom.ownerDocument.elementFromPoint?.(x, y)?.closest(".inline-math-node");
+  const formula = overText && view.dom.ownerDocument.elementFromPoint?.(x, y)?.closest(".inline-math-node");
   if (formula && view.dom.contains(formula)) {
     const from = view.posAtDOM(formula, 0, -1);
     const node = editor.state.doc.nodeAt(from);

@@ -335,6 +335,16 @@ describe("shared document CRDT", () => {
     expect(anchor.start).toEqual({ blockId: "p1", offset: 4 });
     expect(anchor.end).toEqual({ blockId: "p1", offset: 6 });
   });
+  it("converges on concurrent stroke choices and retains unrelated style changes", () => {
+    const [a, b] = replicas();
+    edit(a, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "red", dash: "dashed" }));
+    edit(b, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "blue", size: "l" }));
+    merge(a, b);
+    const props = shapes(a.project())[0].props as ObjectValue;
+    expect(props).toEqual(shapes(b.project())[0].props);
+    expect(props).toMatchObject({ dash: "dashed", size: "l" });
+    expect(["red", "blue"]).toContain(props.color);
+  });
   it("retains concurrent independent shape attributes and atomic position pairs", () => {
     const [a, b] = replicas();
     edit(a, (value) => {

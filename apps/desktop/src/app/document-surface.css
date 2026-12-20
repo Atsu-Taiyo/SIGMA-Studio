@@ -1910,6 +1910,11 @@ li[data-list-marker-typography]::marker {
   min-width: 0;
 }
 
+/* Same gap as the editor and the PDF. `:where` lets the first/last child rules of the box win. */
+:where(.print-box-body) > .print-layout-section {
+  margin: 2px 0;
+}
+
 .print-layout-section > * {
   break-inside: avoid;
 }

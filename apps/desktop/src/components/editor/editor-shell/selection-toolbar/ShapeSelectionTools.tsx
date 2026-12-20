@@ -139,7 +139,7 @@ export function ShapeSelectionTools({
   }
 
   const show = (id: FormatControl) =>
-    format ? format.includes(id) : plan.quick.has(id);
+    format ? format.includes(id) : plan.quick.has(id) && (id === "text" || !shape.whiteboardStylesVisible);
 
   return (
     <>

@@ -68,9 +68,7 @@ import {
 import { emptyTextFlowParagraph, sliceToTextFlowBlocks } from "./text-run-slice";
 import { textFlowBlockToTiptapNode } from "./tiptap-document-adapter";
 import {
-  textRunMarginSide,
   textRunTargetAtPoint,
-  textRunTargetInEditor,
   type TextRunPointerTarget,
 } from "./text-run-hit-test";
 import {
@@ -648,8 +646,7 @@ export function startTextRunPointerSelection(
   }
   // 編集面が一つでも、本文の左ドラッグは同じ追跡処理が担当する。
   const startPoint = { x: event.clientX, y: event.clientY };
-  const drawnAt = textRunTargetAtPoint(getTextRunEditors(groupId), startPoint.x, startPoint.y);
-  const start = textRunTargetInEditor(editor, startPoint.x, startPoint.y);
+  const start = textRunTargetAtPoint(getTextRunEditors(groupId), startPoint.x, startPoint.y);
   if (!start) {
     return startExpandedTextSelection(event, editor);
   }
@@ -660,24 +657,20 @@ export function startTextRunPointerSelection(
   // preventDefault でブラウザ既定のフォーカス移動を止めたので自前で当てる。Tiptap の
   // focus コマンドは実際の view.focus() を requestAnimationFrame へ遅延するため、クリック
   // 直後 (次フレーム前) のキー入力が body へ落ちる — 同期の view.focus() で当てる。
-  focusEditorViewNow(editor);
+  focusEditorViewNow(start.editor);
   if (!shiftAnchor) {
     clearTextRunSpan();
     placeStartRange(start, startRange);
   }
 
-  const gutterSide = !shiftAnchor && event.detail <= 1 && drawnAt
-    ? textRunMarginSide(drawnAt, startPoint.x, startPoint.y)
-    : null;
   trackTextRunPointerDrag({
     groupId,
-    editor,
+    editor: start.editor,
     startPoint,
     detail: shiftAnchor ? 1 : event.detail,
     anchor: shiftAnchor
       ? { unitId: shiftAnchor.unitId, from: shiftAnchor.pos, to: shiftAnchor.pos }
-      : gutterSide ? null : startRange,
-    marginSide: gutterSide,
+      : startRange,
     selectWithoutMoving: shiftAnchor !== null,
   });
   return true;
@@ -717,7 +710,6 @@ export function startTextRunAtomPointerSelection(
     startPoint: { x: event.clientX, y: event.clientY },
     detail: 1,
     anchor: { unitId: handle.unitId, from: atom.from, to: atom.to },
-    marginSide: null,
     onDragStart: () => {
       focusEditorViewNow(editor);
       clearTextRunSpan();
@@ -755,14 +747,12 @@ export function startTextRunMarginPointerSelection(
     return false;
   }
   event.preventDefault();
-  const marginSide = textRunMarginSide(start, startPoint.x, startPoint.y);
   trackTextRunPointerDrag({
     groupId: start.handle.groupId,
     editor: start.handle.editor,
     startPoint,
     detail: 1,
-    anchor: marginSide ? null : start,
-    marginSide,
+    anchor: start,
     onDragStart: () => {
       clearTextRunSpan();
       focusEditorViewNow(start.handle.editor);
@@ -783,9 +773,8 @@ interface TextRunPointerDrag {
   startPoint: { x: number; y: number };
   /** mousedown のクリック回数。2 以上は動かした先も単語・段落の単位で選ぶ。 */
   detail: number;
-  /** 押した所。余白から始めたときは、本文へ入った行の端が決まるまで null。 */
-  anchor: TextRunPointerHit | null;
-  marginSide: "left" | "right" | null;
+  /** 押した所。余白や枠の空きなら、いちばん近い行の端 (`textRunTargetAtPoint`)。 */
+  anchor: TextRunPointerHit;
   /** 動かさずに離しても範囲を作る (Shift+クリック)。 */
   selectWithoutMoving?: boolean;
   onDragStart?: () => void;
@@ -794,9 +783,8 @@ interface TextRunPointerDrag {
 
 /** 押した所から動かした先までを選ぶ追跡。文字・数式・余白のどこから始めても同じ処理を通る。 */
 function trackTextRunPointerDrag(drag: TextRunPointerDrag): void {
-  const { groupId, editor, startPoint, marginSide } = drag;
+  const { groupId, editor, startPoint, anchor } = drag;
   const ownerWindow = editor.view.dom.ownerDocument.defaultView ?? window;
-  let anchor = drag.anchor;
   let selectedEditor = editor;
 
   const updateSelection = (clientX: number, clientY: number) => {
@@ -804,15 +792,6 @@ function trackTextRunPointerDrag(drag: TextRunPointerDrag): void {
     const target = textRunTargetAtPoint(runEditors, clientX, clientY);
     if (!target) {
       return;
-    }
-    if (!anchor) {
-      // 余白からのドラッグは、本文へ入った行の端を起点にする。
-      const { rect } = target;
-      if (marginSide === "left" ? clientX < rect.left : clientX > rect.right) {
-        return;
-      }
-      anchor = textRunTargetAtPoint(runEditors, marginSide === "left" ? rect.left + 1 : rect.right - 1, clientY);
-      if (!anchor) return;
     }
     const head = anchor.from === anchor.to ? target : getClickHit(target, drag.detail);
     const deltaX = clientX - startPoint.x;

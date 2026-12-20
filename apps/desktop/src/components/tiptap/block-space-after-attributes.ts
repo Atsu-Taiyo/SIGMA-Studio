@@ -1,3 +1,5 @@
+import { Plugin } from "@tiptap/pm/state";
+
 import {
   BLOCK_SPACE_AFTER_CSS_VARIABLE,
   blockSpaceAfterFromStyleValue,
@@ -79,3 +81,26 @@ export const ORDERED_LIST_MARKER_STYLE_ATTRIBUTE = {
     return marker ? { "data-list-marker": marker } : {};
   },
 };
+
+/**
+ * `li` が描く下余白を、保存する値 (先頭段落の {@link LIST_ITEM_LEADING_SPACE_AFTER_ATTRIBUTE}) にそろえる。
+ *
+ * 項目の途中で割ると、`tr.split` は段落の属性を後半へ複製するが、`li` の属性は `keepOnSplit` に従って落ちる。
+ * そのままだと保存には余白があるのに画面には無く、ページをまたいだ続き (保存の形から描く) と行がずれて切れる。
+ */
+export function createListItemSpaceAfterSyncPlugin(): Plugin {
+  return new Plugin({
+    appendTransaction: (transactions, _oldState, newState) => {
+      if (!transactions.some((transaction) => transaction.docChanged)) return null;
+      const transaction = newState.tr;
+      newState.doc.descendants((node, pos) => {
+        if (node.type.name === "listItem") {
+          const saved = node.firstChild?.attrs.listItemSpaceAfterPx ?? null;
+          if ((node.attrs.spaceAfterPx ?? null) !== saved) transaction.setNodeAttribute(pos, "spaceAfterPx", saved);
+        }
+        return !node.isTextblock && !node.isLeaf;
+      });
+      return transaction.docChanged ? transaction.setStoredMarks(newState.storedMarks) : null;
+    },
+  });
+}

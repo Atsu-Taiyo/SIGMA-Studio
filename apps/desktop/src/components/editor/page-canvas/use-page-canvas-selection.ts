@@ -91,8 +91,9 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
 
   const overlaySelectionKey = JSON.stringify([overlaySelection.selectedShapeIds, overlaySelection.region]);
 
-  // 図形を選んだ (動かした) ときのマウスの位置。カードはこの点の近くに出す (`getOverlaySelectionActionPopoverPosition`)。
-  const [overlaySelectionPointer, setOverlaySelectionPointer] = useState<OverlaySelectionPointer | null>(null);
+  // 用紙はポインター付近、ホワイトボードの図形は寸法表示を避けて選択範囲の外に出す。
+  const [lastSelectionPointer, setOverlaySelectionPointer] = useState<OverlaySelectionPointer | null>(null);
+  const overlaySelectionPointer = isWhiteboard && overlaySelection.selectedCount ? null : lastSelectionPointer;
   const lastOverlayPointerAtRef = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
     if (!pageOverlayEditing) {

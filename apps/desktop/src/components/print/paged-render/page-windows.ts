@@ -153,6 +153,11 @@ interface FlowPrunePlan {
   units: FlowUnitPruneInfo[];
 }
 
+/** The paragraph whose first line carries the item's marker. */
+function listItemText(element: Element): Element | null {
+  return element.matches("li") ? element.firstElementChild : null;
+}
+
 function cloneVisiblePage(
   source: HTMLElement,
   pageIndex: number,
@@ -184,6 +189,13 @@ function cloneVisiblePage(
       // clipped ink is omitted; an empty text line avoids :empty CSS changing it.
       clone.appendChild(node.ownerDocument!.createTextNode("\u200b"));
       return clone;
+    }
+    const itemText = node instanceof Element ? listItemText(node) : null;
+    const itemRange = itemText ? textPages.get(itemText) : undefined;
+    if (itemRange && (pageIndex < itemRange[0] || pageIndex > itemRange[1])) {
+      // The marker hangs on the first line. A marker larger than the empty line left below would push the
+      // paragraph down, and every following item with it. Its ink is off this page together with the text.
+      (clone as HTMLElement).style.listStyleType = "none";
     }
     for (const child of Array.from(node.childNodes)) {
       const copied = cloneNode(child);
@@ -456,6 +468,9 @@ function measureTextPages(
       || element.querySelector("svg, img:not(.ProseMirror-separator:not([src]):not([srcset])), canvas, video, table, style, math-field")) return;
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    // A marker that already pushes its paragraph down cannot be dropped with the text: keep the item whole.
+    const item = element.parentElement;
+    if (item && listItemText(item) === element && Math.abs(rect.top - item.getBoundingClientRect().top) > 0.5) return;
     // Include descendant boxes (raised formula parts, decorations, transforms),
     // not just the paragraph border. Retain a conservative ink bleed as for shapes.
     let top = rect.top, bottom = rect.bottom;

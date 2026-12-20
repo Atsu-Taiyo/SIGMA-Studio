@@ -261,8 +261,9 @@ test("image edits made offline survive a restart, and images the server lacks ar
     await expect.poll(async () => imageNames(await localDocument(page, shared.fileId))).toEqual(["a.png", "b.png"]);
     const b = page.locator(`[data-overlay-shape-id="${await shapeIdNamed(page, shared.fileId, "b.png")}"]`);
     // Both inserted images start selected; replacing is offered for one image.
+    // Clear the selection on blank canvas, away from the floating style card on the left.
     const canvas = (await page.locator(".whiteboard-page-canvas").boundingBox())!;
-    await page.mouse.click(canvas.x + 120, canvas.y + 160);
+    await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 60);
     await expect(page.locator(".overlay-shape-image.selected")).toHaveCount(0);
     await b.click();
     await b.click({ button: "right" });
