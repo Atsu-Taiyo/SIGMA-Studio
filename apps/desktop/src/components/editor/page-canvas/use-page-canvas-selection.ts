@@ -16,7 +16,9 @@ import {
 } from "./comment-anchor-candidate";
 import { isCaretOnlyInBlock } from "./caret-only-selection";
 import { hasHeldCanvasTextSelection } from "./held-text-selection";
-import { findBlockElement,getMathTexFromRange } from "./comment-geometry";
+import { visibleBlockClientRect } from "./visible-block-rect";
+import { firstVisibleElement } from "./visible-block-pieces";
+import { findVisibleBlockElement,getMathTexFromRange } from "./comment-geometry";
 import { ExtensionActionPopoverState } from "./editor-contracts";
 import type { PageCanvasSelectionAction,PageCanvasSelectionExtension } from "./editor-extension";
 import { readCanvasPageArrangement } from "./page-arrangement-dom";
@@ -501,7 +503,8 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
 
       if (selectedInlineMath) {
         const canonicalTex = selectedInlineMath.getCanonicalTex?.() ?? selectedInlineMath.tex;
-        const mathElement = canvas.querySelector<HTMLElement>(
+        const mathElement = firstVisibleElement(
+          canvas,
           `.inline-math-node[data-id="${CSS.escape(selectedInlineMath.id)}"]`,
         );
         const targetId =
@@ -548,12 +551,12 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         return;
       }
 
-      const blockElement = selectedId ? findBlockElement(canvas, selectedId) : null;
+      const blockElement = selectedId ? findVisibleBlockElement(canvas, selectedId) : null;
       const extensionAction = selectionExtension?.createAction({
         kind: "block",
         targetId: selectedId,
       }) ?? null;
-      const rect = blockElement?.getBoundingClientRect();
+      const rect = blockElement ? visibleBlockClientRect(blockElement) ?? blockElement.getBoundingClientRect() : null;
       const position = rect ? withSelectionTrailingAnchor(getSelectionActionPopoverPosition(rect), [rect], canvas) : null;
       applySelectedTargetPopovers(
         extensionAction && position ? { action: extensionAction, position } : null,
