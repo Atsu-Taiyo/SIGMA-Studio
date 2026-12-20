@@ -6,9 +6,10 @@ import {
 } from "@/features/document";
 
 /**
- * 参考書・入試の紙面に合わせた組み込みの箱 (青・赤チャート型、Focus Gold 型、共通テスト型)。
- * 公式テンプレート (`lib/official-templates`) もこの枠で組むので、テンプレートの見出しと
- * `/` や箱の設定から挿した箱は同じ見た目になる。
+ * 例題の見出し・要点・解答群の紙面に合わせた組み込みの箱と、公式テンプレート (`lib/official-templates`) と共用の書体。
+ *
+ * `id` は保存済みの教材に入っているので変えない。画面・AI・CLI に出す名前は `commandName` と辞書の表示名だけにし、
+ * `id` をそのまま見せない。
  *
  * 書体は紙面に近いものを OS の書体から選び、無ければ同梱の書体へ落とす。Mac ではヒラギノ、
  * Windows では游書体、どちらにも無ければ Noto Serif JP / M PLUS 1p (同梱) で描く。
@@ -23,7 +24,7 @@ export const BOOK_GOTHIC_FONT_FAMILY =
 /** 例題番号の欧文数字 (太いグロテスク)。 */
 export const BOOK_NUMERAL_FONT_FAMILY =
   '"Helvetica Neue", Helvetica, Arial, "M PLUS 1p", sans-serif';
-/** CHART・Focus・Focus Gold の番号などの欧文セリフ。 */
+/** 番号などに使う欧文セリフ。 */
 export const BOOK_LATIN_SERIF_FONT_FAMILY =
   '"Times New Roman", Times, "STIX Two Math", "Noto Serif JP", serif';
 /** 参考書・共通テストの数式は Times 系のイタリック (東大型は TeX の既定のまま)。 */
@@ -74,18 +75,18 @@ export function difficultyMarks(
   ];
 }
 
-// ---------------------------------------------------------------- 赤チャート型
+// ---------------------------------------------------------------- 例題の見出し帯 (★の難易度)
 
-const CHART_RED_LEVELS = {
-  "chart-red-rei": { label: "#747cb4", band: "linear-gradient(90deg, #c4c8dc, #dcdcec)", frame: "#7c809c", shadow: "#c8cad8", star: "#4b5096", starOff: "#8e91b8", share: 0.075, level: 1 },
-  "chart-red-reidai": { label: "#d06858", band: "linear-gradient(90deg, #e8c0bc, #f0d8d4)", frame: "#9c8884", shadow: "#dcc6c2", star: "#c0504a", starOff: "#c98d86", share: 0.13, level: 3 },
-  "chart-red-juyo": { label: "#842c2c", band: "linear-gradient(90deg, #c8a8ac, #dccccc)", frame: "#988488", shadow: "#d2c2c4", star: "#842c2c", starOff: "#a98a8c", share: 0.2, level: 4 },
+const STAR_EXAMPLE_STYLES = {
+  "chart-red-rei": { commandName: "example-violet", label: "#747cb4", band: "linear-gradient(90deg, #c4c8dc, #dcdcec)", frame: "#7c809c", shadow: "#c8cad8", star: "#4b5096", starOff: "#8e91b8", share: 0.075, level: 1 },
+  "chart-red-reidai": { commandName: "example-red", label: "#d06858", band: "linear-gradient(90deg, #e8c0bc, #f0d8d4)", frame: "#9c8884", shadow: "#dcc6c2", star: "#c0504a", starOff: "#c98d86", share: 0.13, level: 3 },
+  "chart-red-juyo": { commandName: "example-maroon", label: "#842c2c", band: "linear-gradient(90deg, #c8a8ac, #dccccc)", frame: "#988488", shadow: "#d2c2c4", star: "#842c2c", starOff: "#a98a8c", share: 0.2, level: 4 },
 } as const;
 
-export type ChartRedLevel = keyof typeof CHART_RED_LEVELS;
+export type StarExampleStyleId = keyof typeof STAR_EXAMPLE_STYLES;
 
-export function chartRedExampleFrame(level: ChartRedLevel): BoxFrameSpec {
-  const spec = CHART_RED_LEVELS[level];
+export function starExampleFrame(level: StarExampleStyleId): BoxFrameSpec {
+  const spec = STAR_EXAMPLE_STYLES[level];
   return {
     borderWidthPx: 1,
     borderColor: spec.frame,
@@ -114,9 +115,9 @@ export function chartRedExampleFrame(level: ChartRedLevel): BoxFrameSpec {
   };
 }
 
-/** 赤チャート型の見出し: 太いグロテスクの番号 │ ゴシックの題 …… 右端に★。 */
-export function chartRedExampleTitle(level: ChartRedLevel, number: string, heading: string, stars: number): InlineNode[] {
-  const spec = CHART_RED_LEVELS[level];
+/** ★の見出し: 太いグロテスクの番号 │ ゴシックの題 …… 右端に★。 */
+export function starExampleTitle(level: StarExampleStyleId, number: string, heading: string, stars: number): InlineNode[] {
+  const spec = STAR_EXAMPLE_STYLES[level];
   return [
     run(number, { font: BOOK_NUMERAL_FONT_FAMILY, bold: true, size: 13 }),
     run(" │ ", { font: BOOK_GOTHIC_FONT_FAMILY, size: 9, color: "#7a7a7a" }),
@@ -125,13 +126,13 @@ export function chartRedExampleTitle(level: ChartRedLevel, number: string, headi
   ];
 }
 
-export function chartRedExampleLabel(label: string): InlineNode[] {
+export function starExampleLabel(label: string): InlineNode[] {
   return [run(label, { font: BOOK_GOTHIC_FONT_FAMILY, bold: true, size: 10, color: "#ffffff" })];
 }
 
-// ---------------------------------------------------------------- 青チャート型
+// ---------------------------------------------------------------- 基本例題の見出し帯 (丸の難易度)
 
-export const CHART_BLUE_COLORS = {
+export const BASIC_EXAMPLE_COLORS = {
   red: "#e62312",
   frame: "#ec6460",
   band: "#f9d2bb",
@@ -141,13 +142,13 @@ export const CHART_BLUE_COLORS = {
   markOff: "#bdb8b8",
 } as const;
 
-export function chartBlueExampleFrame(): BoxFrameSpec {
+export function basicExampleFrame(): BoxFrameSpec {
   return {
     borderWidthPx: 1.3,
-    borderColor: CHART_BLUE_COLORS.frame,
+    borderColor: BASIC_EXAMPLE_COLORS.frame,
     borderStyle: "solid",
     backgroundColor: "#ffffff",
-    titleBackgroundColor: CHART_BLUE_COLORS.band,
+    titleBackgroundColor: BASIC_EXAMPLE_COLORS.band,
     titleAlign: "justify",
     titleFontWeight: "bold",
     titleFontFamily: BOOK_GOTHIC_FONT_FAMILY,
@@ -155,13 +156,13 @@ export function chartBlueExampleFrame(): BoxFrameSpec {
     cornerStyle: "sharp",
     paddingPx: { top: 22, right: 10, bottom: 6, left: 10 },
     decorations: [
-      { type: "titleBand", heightPx: 22, backgroundColor: CHART_BLUE_COLORS.band, ruleWidthPx: 1.3, ruleColor: CHART_BLUE_COLORS.frame },
+      { type: "titleBand", heightPx: 22, backgroundColor: BASIC_EXAMPLE_COLORS.band, ruleWidthPx: 1.3, ruleColor: BASIC_EXAMPLE_COLORS.frame },
       {
         type: "titleSplit",
         subtitleShare: 0.2,
         gapPx: 0,
         order: "subtitleFirst",
-        subtitleBackgroundColor: CHART_BLUE_COLORS.red,
+        subtitleBackgroundColor: BASIC_EXAMPLE_COLORS.red,
         subtitleColor: "#ffffff",
         subtitleAlign: "c",
       },
@@ -169,18 +170,18 @@ export function chartBlueExampleFrame(): BoxFrameSpec {
   };
 }
 
-/** 青チャート型の見出し: 番号と題 …… 右端に難易度の丸 (点いた分が赤)。 */
-export function chartBlueExampleTitle(number: string, heading: string, level: number): InlineNode[] {
+/** 丸の見出し: 番号と題 …… 右端に難易度の丸 (点いた分が赤)。 */
+export function basicExampleTitle(number: string, heading: string, level: number): InlineNode[] {
   return [
     run(number, { font: BOOK_NUMERAL_FONT_FAMILY, bold: true, size: 13 }),
     run("　", { font: BOOK_GOTHIC_FONT_FAMILY, size: 9 }),
     run(heading, { font: BOOK_GOTHIC_FONT_FAMILY, bold: true, size: 9.5 }),
-    ...difficultyMarks(level, 5, { on: "ⓘ", color: CHART_BLUE_COLORS.markOn, offColor: CHART_BLUE_COLORS.markOff, size: 9 }),
+    ...difficultyMarks(level, 5, { on: "ⓘ", color: BASIC_EXAMPLE_COLORS.markOn, offColor: BASIC_EXAMPLE_COLORS.markOff, size: 9 }),
   ];
 }
 
 /** 「基本例題」は「基本」を大きく「例題」を小さく組む。 */
-export function chartBlueExampleLabel(label: string): InlineNode[] {
+export function basicExampleLabel(label: string): InlineNode[] {
   const head = label.slice(0, 2);
   const tail = label.slice(2);
   return [
@@ -189,9 +190,9 @@ export function chartBlueExampleLabel(label: string): InlineNode[] {
   ];
 }
 
-// ---------------------------------------------------------------- Focus Gold 型
+// ---------------------------------------------------------------- 黒い角丸の例題枠と要点枠
 
-export const FOCUS_GOLD_COLORS = {
+export const INK_EXAMPLE_COLORS = {
   ink: "#2c2828",
   cyan: "#00bcf0",
   pinkFill: "#fdf2f6",
@@ -200,10 +201,10 @@ export const FOCUS_GOLD_COLORS = {
   markOff: "#b9b6b8",
 } as const;
 
-export function focusGoldExampleFrame(): BoxFrameSpec {
+export function inkExampleFrame(): BoxFrameSpec {
   return {
     borderWidthPx: 1.6,
-    borderColor: FOCUS_GOLD_COLORS.ink,
+    borderColor: INK_EXAMPLE_COLORS.ink,
     borderStyle: "solid",
     backgroundColor: "#ffffff",
     titleBackgroundColor: "#ffffff",
@@ -215,13 +216,13 @@ export function focusGoldExampleFrame(): BoxFrameSpec {
     radiusPx: 6,
     paddingPx: { top: 22, right: 12, bottom: 8, left: 14 },
     decorations: [
-      { type: "titleBand", heightPx: 22, backgroundColor: "#ffffff", ruleWidthPx: 0.6, ruleColor: FOCUS_GOLD_COLORS.rule },
+      { type: "titleBand", heightPx: 22, backgroundColor: "#ffffff", ruleWidthPx: 0.6, ruleColor: INK_EXAMPLE_COLORS.rule },
       {
         type: "titleSplit",
         subtitleShare: 0.22,
         gapPx: 0,
         order: "subtitleFirst",
-        subtitleBackgroundColor: FOCUS_GOLD_COLORS.ink,
+        subtitleBackgroundColor: INK_EXAMPLE_COLORS.ink,
         subtitleColor: "#ffffff",
         subtitleAlign: "l",
       },
@@ -229,29 +230,29 @@ export function focusGoldExampleFrame(): BoxFrameSpec {
   };
 }
 
-/** Focus Gold 型の見出し: ゴシックの題 …… 右端に＊の難易度 (4段階)。 */
-export function focusGoldExampleTitle(heading: string, level: number): InlineNode[] {
+/** 黒い角丸の見出し: ゴシックの題 …… 右端に＊の難易度 (4段階)。 */
+export function inkExampleTitle(heading: string, level: number): InlineNode[] {
   return [
     run(heading, { font: BOOK_GOTHIC_FONT_FAMILY, bold: true, size: 10.5 }),
-    ...difficultyMarks(level, 4, { on: "＊", color: FOCUS_GOLD_COLORS.ink, offColor: FOCUS_GOLD_COLORS.markOff, size: 9 }),
+    ...difficultyMarks(level, 4, { on: "＊", color: INK_EXAMPLE_COLORS.ink, offColor: INK_EXAMPLE_COLORS.markOff, size: 9 }),
   ];
 }
 
 /** 黒い札: 「例 題」はゴシック、番号は欧文セリフで大きく。 */
-export function focusGoldExampleLabel(label: string, number: string): InlineNode[] {
+export function inkExampleLabel(label: string, number: string): InlineNode[] {
   return [
     run(label, { font: BOOK_GOTHIC_FONT_FAMILY, bold: true, size: 9, color: "#ffffff" }),
     run(`　${number}`, { font: BOOK_LATIN_SERIF_FONT_FAMILY, size: 15, color: "#ffffff" }),
   ];
 }
 
-export function focusGoldFocusFrame(): BoxFrameSpec {
+export function inkKeypointFrame(): BoxFrameSpec {
   return {
     borderWidthPx: 1,
-    borderColor: FOCUS_GOLD_COLORS.rule,
+    borderColor: INK_EXAMPLE_COLORS.rule,
     borderStyle: "solid",
     backgroundColor: "#ffffff",
-    titleBackgroundColor: FOCUS_GOLD_COLORS.ink,
+    titleBackgroundColor: INK_EXAMPLE_COLORS.ink,
     titleColor: "#ffffff",
     titleAlign: "left",
     titleFontWeight: "bold",
@@ -264,8 +265,8 @@ export function focusGoldFocusFrame(): BoxFrameSpec {
   };
 }
 
-export function focusGoldFocusTitle(label: string): InlineNode[] {
-  return [run(label, { font: BOOK_LATIN_SERIF_FONT_FAMILY, bold: true, size: 11.5, color: "#ffffff" })];
+export function inkKeypointTitle(label: string): InlineNode[] {
+  return [run(label, { font: BOOK_GOTHIC_FONT_FAMILY, bold: true, size: 10, color: "#ffffff" })];
 }
 
 // ---------------------------------------------------------------- 共通テスト型
@@ -285,36 +286,36 @@ export function kyotsuChoicesFrame(): BoxFrameSpec {
 
 /** 組み込みの箱として並べる順。`BUILTIN_BOX_STYLES` の末尾に足す。 */
 export const REFERENCE_BOOK_BOX_STYLES: readonly ReferenceBookBoxStyle[] = [
-  ...(Object.keys(CHART_RED_LEVELS) as ChartRedLevel[]).map((level): ReferenceBookBoxStyle => ({
+  ...(Object.keys(STAR_EXAMPLE_STYLES) as StarExampleStyleId[]).map((level): ReferenceBookBoxStyle => ({
     id: level,
-    commandName: level,
-    displayName: level,
-    frame: chartRedExampleFrame(level),
-    defaultTitle: (heading) => chartRedExampleTitle(level, "1", heading, CHART_RED_LEVELS[level].level),
-    defaultSubtitle: chartRedExampleLabel,
+    commandName: STAR_EXAMPLE_STYLES[level].commandName,
+    displayName: STAR_EXAMPLE_STYLES[level].commandName,
+    frame: starExampleFrame(level),
+    defaultTitle: (heading) => starExampleTitle(level, "1", heading, STAR_EXAMPLE_STYLES[level].level),
+    defaultSubtitle: starExampleLabel,
   })),
   {
     id: "chart-blue-kihon",
-    commandName: "chart-blue-kihon",
-    displayName: "chart-blue-kihon",
-    frame: chartBlueExampleFrame(),
-    defaultTitle: (heading) => chartBlueExampleTitle("1", heading, 2),
-    defaultSubtitle: chartBlueExampleLabel,
+    commandName: "example-pink",
+    displayName: "example-pink",
+    frame: basicExampleFrame(),
+    defaultTitle: (heading) => basicExampleTitle("1", heading, 2),
+    defaultSubtitle: basicExampleLabel,
   },
   {
     id: "focus-gold-reidai",
-    commandName: "focus-gold-reidai",
-    displayName: "focus-gold-reidai",
-    frame: focusGoldExampleFrame(),
-    defaultTitle: (heading) => focusGoldExampleTitle(heading, 1),
-    defaultSubtitle: (label) => focusGoldExampleLabel(label, "1"),
+    commandName: "example-black",
+    displayName: "example-black",
+    frame: inkExampleFrame(),
+    defaultTitle: (heading) => inkExampleTitle(heading, 1),
+    defaultSubtitle: (label) => inkExampleLabel(label, "1"),
   },
   {
     id: "focus-gold-focus",
-    commandName: "focus-gold-focus",
-    displayName: "focus-gold-focus",
-    frame: focusGoldFocusFrame(),
-    defaultTitle: focusGoldFocusTitle,
+    commandName: "keypoint-black",
+    displayName: "keypoint-black",
+    frame: inkKeypointFrame(),
+    defaultTitle: inkKeypointTitle,
   },
   {
     id: "kyotsu-choices",

@@ -1,4 +1,5 @@
 import { AUTHORING_STYLE_SECTIONS, type AuthoringStyleSection } from "@/lib/ai/authoring-style";
+import { getBoxStyleDefinition } from "@/lib/box-blocks";
 import { createTranslator, type AppLocale } from "@/lib/i18n";
 import { BOX_CATEGORIES, BOX_STYLE_IDS, LAYOUT_KINDS, MAX_SEQUENCE_KINDS, MAX_SEQUENCE_LEAD, PROBLEM_FRAME_IDS } from "./authoring-style-layout";
 import { summaryText } from "./authoring-style-summary";
@@ -63,6 +64,9 @@ function sequenceText(value: string, t: Loose): string | null {
   return t("authoringStyle.memo.layout.sequence", { value: order, interpolation: { escapeValue: false } });
 }
 
+/** A box is shown to people and to the AI by its command name; its stored id is never shown. */
+const boxCode = (id: string) => `\`${getBoxStyleDefinition(id)?.commandName ?? id}\``;
+
 /** A habit of layout: fixed sentences, and ids and kinds from fixed lists. */
 function layoutText(name: string, value: string, t: Loose): string | null {
   const plain = { interpolation: { escapeValue: false } };
@@ -71,13 +75,13 @@ function layoutText(name: string, value: string, t: Loose): string | null {
   if (name.startsWith("box.")) {
     const category = name.slice(4);
     return (BOX_CATEGORIES as readonly string[]).includes(category) && BOX_STYLE_IDS.includes(value)
-      ? t("authoringStyle.memo.layout.boxFor", { category: t(`authoringStyle.memo.layout.categories.${category}`), value: code, ...plain }) : null;
+      ? t("authoringStyle.memo.layout.boxFor", { category: t(`authoringStyle.memo.layout.categories.${category}`), value: boxCode(value), ...plain }) : null;
   }
   switch (name) {
     case "problemLabel": return PROBLEM_LABELS.includes(value) ? t("authoringStyle.memo.layout.problemLabel", { value: t(`authoringStyle.memo.layout.problemLabels.${value}`), ...plain }) : null;
     case "problemFrame": return PROBLEM_FRAME_IDS.includes(value) ? t("authoringStyle.memo.layout.problemFrame", { value: code, ...plain }) : null;
     case "subquestionList": return LIST_MARKERS.includes(value) ? t("authoringStyle.memo.layout.subquestionList", { value: t(`authoringStyle.memo.layout.markers.${value}`), ...plain }) : null;
-    case "boxStyle": return BOX_STYLE_IDS.includes(value) ? t("authoringStyle.memo.layout.boxStyle", { value: code, ...plain }) : null;
+    case "boxStyle": return BOX_STYLE_IDS.includes(value) ? t("authoringStyle.memo.layout.boxStyle", { value: boxCode(value), ...plain }) : null;
     case "headingDepth": return ["1", "2", "3"].includes(value) ? t("authoringStyle.memo.layout.headingDepth", { value }) : null;
     case "columns": return ["2", "3", "4"].includes(value) ? t("authoringStyle.memo.layout.columns", { value }) : null;
     case "pageSize": {

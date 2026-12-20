@@ -19,7 +19,7 @@ import {
 
 const fonts = [
   { id: "font_0123abcd", displayName: "しろくま明朝", cssFamily: "\"Sigma Custom Font font_0123abcd\"" },
-  { id: "plugin-9f8e7d", displayName: "数研ゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
+  { id: "plugin-9f8e7d", displayName: "みかんゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
 ];
 
 describe("added font commands", () => {
@@ -104,6 +104,6 @@ describe("added font commands", () => {
     expect(formatCustomCommandDescription(actions, t)).toBe(`フォントを ${fonts[1].cssFamily} に変更`);
     expect(formatCustomCommandDescription(actions, t, {
       fontLabel: (value) => (value === fonts[1].cssFamily ? fonts[1].displayName : undefined),
-    })).toBe("フォントを 数研ゴシック に変更");
+    })).toBe("フォントを みかんゴシック に変更");
   });
 });

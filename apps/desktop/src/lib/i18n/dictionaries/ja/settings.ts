@@ -408,7 +408,7 @@ export const settings = {
       softRound: "やさしい丸角",
       notched: "切り欠き角",
       scoopedDotted: "くり抜き角と点線",
-      cutCorner: "角を落とした赤罫（CHART）",
+      cutCorner: "右上の角を落とした赤罫",
       roundedInk: "黒の角丸太枠（例題）",
     },
     sourceAria: "枠の作り方",
