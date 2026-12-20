@@ -1,4 +1,3 @@
-import { sketchLine, styledGeoPath } from "@/features/drawing/sketch-path";
 import { memo, useCallback, useContext, useMemo, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -13,6 +12,9 @@ import {
   Graph2DPreview,
   OverlayChartStaticView,
   OverlayTableStaticView,
+  sketchArrowhead,
+  sketchLine,
+  styledGeoPath,
 } from "@/features/rendering/adapters/react";
 import {
   arrowheadOrient,
@@ -579,6 +581,7 @@ export function ShapeBody({
       >
         <defs>
           <ArrowMarkerDefs
+            sketchShape={sketch ? shape : undefined}
             shapeId={shape.id}
             color={shape.props.color}
             opacity={shape.props.strokeOpacity}
@@ -646,6 +649,7 @@ export function ShapeBody({
       >
         <defs>
           <ArrowMarkerDefs
+            sketchShape={sketch ? shape : undefined}
             shapeId={shape.id}
             color={shape.props.color}
             opacity={shape.props.strokeOpacity}
@@ -1047,11 +1051,13 @@ function SolidSvgBody({ shape, fill }: { shape: Extract<OverlayShape, { type: "g
  * gave up at this end, which is what puts the head's point on the stored endpoint.
  */
 export function ArrowMarkerDefs({
+  sketchShape,
   shapeId,
   color,
   opacity,
   plan,
 }: {
+  sketchShape?: Parameters<typeof sketchArrowhead>[0];
   shapeId: OverlayShapeId;
   color: string;
   opacity?: number;
@@ -1081,7 +1087,7 @@ export function ArrowMarkerDefs({
             />
           ) : (
             <path
-              d={arrowheadPathData(spec.geometry)}
+              d={(spec.kind === "arrow" ? sketchArrowhead(sketchShape, endpoint, spec.geometry.points) : undefined) ?? arrowheadPathData(spec.geometry)}
               fill={spec.geometry.filled ? color : "none"}
               opacity={opacity}
               stroke={spec.geometry.filled ? "none" : color}
