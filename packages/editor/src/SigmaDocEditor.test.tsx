@@ -126,7 +126,7 @@ describe("SigmaDocEditor", () => {
     expect(card().textContent).not.toContain("接続されていません");
 
     await clickButton(card().querySelector<HTMLButtonElement>(".comment-message.root .comment-thread-menu-button") ?? undefined);
-    await clickButton(findButton(card(), "編集"));
+    await clickMenuItem("編集");
     await setCommentText(card().querySelector(".comment-message-edit .ProseMirror"), "変更したコメント");
     await clickButton(findButton(card(), "保存"));
     expect(editorRef.current?.getDocument().comments?.[0].messages[0].body).toEqual([{ type: "text", text: "変更したコメント" }]);
@@ -134,7 +134,7 @@ describe("SigmaDocEditor", () => {
     await clickButton(findButton(card(), "解決"));
     expect(editorRef.current?.getDocument().comments?.[0].resolved).toBe(true);
     await clickButton(card().querySelector<HTMLButtonElement>(".comment-message.root .comment-thread-menu-button") ?? undefined);
-    await clickButton(findButton(card(), "削除"));
+    await clickMenuItem("削除");
     expect(editorRef.current?.getDocument().comments).toEqual([]);
     expect(card()).toBeNull();
     expect(changes).toHaveLength(4);
@@ -157,7 +157,8 @@ describe("SigmaDocEditor", () => {
     );
 
     await clickButton(findButton(container, "ファイル"));
-    await clickButton(findButton(document, "PDFを書き出す"));
+    await clickMenuItem("書き出す");
+    await clickMenuItem("PDFを書き出す");
 
     expect(document.querySelector("[role='dialog'][aria-label='PDFプレビュー']")).not.toBeNull();
     expect(findButton(document, "別画面")).toBeUndefined();
@@ -316,6 +317,20 @@ async function waitForButtonEnabled(root: ParentNode, label: string) {
     });
   }
   throw new Error(`enabled button not found: ${label}`);
+}
+
+/** メニューの項目 (`role="menuitem"`)。面は body に置かれるので document から探す。 */
+async function clickMenuItem(label: string) {
+  const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+    (element) => element.textContent?.trim() === label,
+  );
+  if (!item) {
+    throw new Error(`menu item not found: ${label}`);
+  }
+  await act(async () => {
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await Promise.resolve();
+  });
 }
 
 async function clickButton(button: HTMLButtonElement | undefined) {
