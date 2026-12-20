@@ -9,6 +9,7 @@ import {
 } from "@/components/print/paged-render/PagedRenderSurface";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { PrintPreviewToolbar } from "@/components/print/PrintPreviewToolbar";
+import { PrintThumbnailTask } from "@/components/print/thumbnail-task";
 import { FigureProblemsToast } from "@/components/print/FigureProblems";
 import { PdfExportSuccessDialog, type ExportedFile } from "@/components/print/PdfExportSuccessDialog";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -47,6 +48,7 @@ export default function PrintPage() {
   const [profile, setProfile] = useState<OutputProfileName>("teacher");
   const [measurementOnly, setMeasurementOnly] = useState(false);
   const [renderedForTool, setRenderedForTool] = useState(false);
+  const [thumbnailRenderId, setThumbnailRenderId] = useState<string | null>(null);
   const [renderState, setRenderState] = useState<PagedRenderStateSnapshot>({
     state: "pending",
     surfaceId: "",
@@ -81,6 +83,12 @@ export default function PrintPage() {
             const { runSvgConversionTask } = await import("@/components/print/svg-conversion-task");
             return runSvgConversionTask(renderDocument, shapeId);
           })();
+          return;
+        }
+
+        // The template gallery's thumbnails: this hidden page draws one picture after another for the main process.
+        if (renderId && params.get("task") === "thumbnail") {
+          setThumbnailRenderId(renderId);
           return;
         }
 
@@ -206,6 +214,10 @@ export default function PrintPage() {
       setIsExporting(false);
     }
   };
+
+  if (thumbnailRenderId) {
+    return <PrintThumbnailTask renderId={thumbnailRenderId} />;
+  }
 
   return (
     <MathEnvironmentProvider

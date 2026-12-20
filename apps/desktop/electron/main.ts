@@ -89,7 +89,7 @@ import { ApplicationFontStore } from "./application-font-store";
 import { extensionsBuildConfig } from "./plugins/config";
 import { PluginHost } from "./plugins/host";
 import { printPreviewReadyScript } from "./print-preview-ready";
-import { DOCUMENT_MEASUREMENT_TIMEOUT_MS, PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
+import { DOCUMENT_MEASUREMENT_TIMEOUT_MS, PRINT_PREPARATION_TIMEOUT_MS, PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import { documentMeasurementScript } from "./plugins/document-measurement";
 import { registerPluginIpc } from "./ipc/plugins";
 import { ExternalDocumentOpenQueue, forwardedLaunchRequests, launchRequestsFromArgv } from "./external-document-open";
@@ -116,6 +116,7 @@ import { createWindowCloseHandshake, type WindowCloseHandshake } from "./window-
 import {
   getPageMetrics,
   PAGE_GAP_PX,
+  type OutputProfileName,
   type SigmaDocument,
 } from "@/features/document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -718,6 +719,7 @@ function createWindow() {
     if (crashRecovery.isShowingNotice()) setImmediate(() => activeWindowCloseHandshake?.forceFinish());
   });
   win.on("closed", () => {
+    closeTemplateThumbnailPage();
     activeWindowCloseHandshake?.dispose();
     activeWindowCloseHandshake = null;
     if (mainWindow === win) {
@@ -1010,6 +1012,145 @@ async function convertAiSvgImage(request: ConvertSvgImageRequest): Promise<Conve
     }
     pendingRenderDocuments.delete(renderId);
   }
+}
+
+/** The page's own preparation deadline, plus drawing the picture. */
+const TEMPLATE_THUMBNAIL_TIMEOUT_MS = PRINT_PREPARATION_TIMEOUT_MS + 15_000;
+/** How long the hidden thumbnail page stays open after its last picture, for the next card. */
+const TEMPLATE_THUMBNAIL_IDLE_CLOSE_MS = 15_000;
+/** Pictures waiting for the hidden page. The gallery asks for one at a time; this only bounds a misbehaving caller. */
+const TEMPLATE_THUMBNAIL_MAX_QUEUED = 4;
+
+interface TemplateThumbnailPage {
+  window: BrowserWindow;
+  renderId: string;
+  ready: Promise<void>;
+  revoke: () => void;
+}
+let templateThumbnailPage: TemplateThumbnailPage | null = null;
+let templateThumbnailQueue: Promise<unknown> = Promise.resolve();
+let templateThumbnailsQueued = 0;
+let templateThumbnailIdleTimer: ReturnType<typeof setTimeout> | undefined;
+
+function closeTemplateThumbnailPage(): void {
+  if (templateThumbnailIdleTimer) clearTimeout(templateThumbnailIdleTimer);
+  templateThumbnailIdleTimer = undefined;
+  const page = templateThumbnailPage;
+  templateThumbnailPage = null;
+  if (!page) return;
+  page.revoke();
+  pendingRenderDocuments.delete(page.renderId);
+  if (!page.window.isDestroyed()) page.window.destroy();
+}
+
+/**
+ * One hidden window of the app's own print page (`task=thumbnail` in `src/app/print/page.tsx`), kept
+ * open while the gallery is drawing: loading the page costs more than drawing one picture on a slow
+ * computer. Its one `renderId` is the only document it can read; each picture replaces that document.
+ */
+function openTemplateThumbnailPage(): TemplateThumbnailPage {
+  const renderId = createRenderId();
+  const window = new BrowserWindow({
+    width: 1200,
+    height: 900,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preview-preload.cjs"),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+  const taskUrl = DEV_SERVER_URL ? new URL("/print", DEV_SERVER_URL) : pathToFileURL(path.join(DIST_RENDERER_DIR, "print.html"));
+  taskUrl.search = new URLSearchParams({ renderId, task: "thumbnail" }).toString();
+  const revoke = authorizePreviewSender(window.webContents, renderId, taskUrl.href);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.webContents.on("will-redirect", (event) => event.preventDefault());
+  const page: TemplateThumbnailPage = {
+    window,
+    renderId,
+    revoke,
+    ready: window.loadURL(taskUrl.href),
+  };
+  window.webContents.once("render-process-gone", () => {
+    if (templateThumbnailPage === page) closeTemplateThumbnailPage();
+  });
+  return page;
+}
+
+async function drawTemplateThumbnail(document: SigmaDocument, profile: OutputProfileName): Promise<string | null> {
+  if (templateThumbnailIdleTimer) clearTimeout(templateThumbnailIdleTimer);
+  templateThumbnailIdleTimer = undefined;
+  templateThumbnailPage ??= openTemplateThumbnailPage();
+  const page = templateThumbnailPage;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    pendingRenderDocuments.set(page.renderId, document);
+    const result = await Promise.race([
+      (async () => {
+        await page.ready;
+        // The page publishes `__sigmaDrawThumbnail` once it has started; it reads the document again on every call.
+        return await page.window.webContents.executeJavaScript(`
+          new Promise((resolve) => {
+            const tick = () => {
+              if (typeof window.__sigmaDrawThumbnail === "function") {
+                Promise.resolve(window.__sigmaDrawThumbnail(${JSON.stringify(profile)})).then(resolve, () => resolve(null));
+                return;
+              }
+              setTimeout(tick, 50);
+            };
+            tick();
+          })
+        `, true) as unknown;
+      })(),
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), TEMPLATE_THUMBNAIL_TIMEOUT_MS);
+      }),
+    ]);
+    // A page that did not answer may still be drawing; the next picture starts from a fresh one.
+    if (result === "timeout" && templateThumbnailPage === page) closeTemplateThumbnailPage();
+    return typeof result === "string" && result.startsWith("data:image/png;base64,") ? result : null;
+  } catch (error) {
+    console.warn("[template-thumbnail] Could not draw a template thumbnail.", error);
+    if (templateThumbnailPage === page) closeTemplateThumbnailPage();
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (templateThumbnailPage === page) {
+      pendingRenderDocuments.delete(page.renderId);
+      templateThumbnailIdleTimer = setTimeout(closeTemplateThumbnailPage, TEMPLATE_THUMBNAIL_IDLE_CLOSE_MS);
+    }
+  }
+}
+
+/**
+ * Draws a template gallery thumbnail in a hidden window, so the app's window stays responsive while it
+ * is drawn: mounting the page canvas and laying the page out froze the window for seconds on a slow
+ * computer. The hidden page draws it with the same component and surface as the print preview and the
+ * PDF. `null` when it could not be drawn: the card then shows its fallback.
+ */
+async function renderTemplateThumbnail(document: unknown, profile: unknown): Promise<string | null> {
+  if (templateThumbnailsQueued >= TEMPLATE_THUMBNAIL_MAX_QUEUED) return null;
+  let parsed: SigmaDocument;
+  try {
+    parsed = parseSigmaDocument(document);
+  } catch {
+    return null;
+  }
+  templateThumbnailsQueued += 1;
+  const drawn = templateThumbnailQueue.then(() => drawTemplateThumbnail(parsed, toOutputProfileName(profile)));
+  templateThumbnailQueue = drawn.catch(() => undefined);
+  try {
+    return await drawn;
+  } finally {
+    templateThumbnailsQueued -= 1;
+  }
+}
+
+function toOutputProfileName(value: unknown): OutputProfileName {
+  return value === "student" || value === "answerBook" ? value : "teacher";
 }
 
 async function renderAiPageContextPng(request: RenderPageContextRequest): Promise<RenderPageContextResult> {
@@ -1871,6 +2012,7 @@ function registerIpc() {
   registerMaterialsIpc({
     localMaterialStore,
     localTemplateStore,
+    renderTemplateThumbnail,
   });
 
   registerStorageIpc({
