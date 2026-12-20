@@ -6,6 +6,7 @@ import type { HTMLAttributes, MouseEvent, PointerEvent as ReactPointerEvent, Rea
 import { createPortal } from "react-dom";
 
 import { IconButton } from "./Button";
+import { wasLastInputKey } from "./last-input";
 import { useT } from "@/lib/i18n/react";
 
 import styles from "./Modal.module.css";
@@ -219,25 +220,28 @@ function syncModalIsolation(): void {
   observeIsolationScope(getIsolationScope(topModal.backdrop));
 }
 
-function focusElement(element: HTMLElement | null): boolean {
+function focusElement(element: HTMLElement | null, options?: FocusOptions): boolean {
   if (!element || !isAvailableFocusTarget(element)) {
     return false;
   }
-  element.focus({ preventScroll: true });
+  element.focus({ preventScroll: true, ...options });
   return document.activeElement === element;
+}
+
+/**
+ * 開いたときの焦点。本文を書いている途中にマウスで開くと、ブラウザはキーで動いた焦点とみなし、× などの
+ * ボタンに焦点の輪を出す。直前の操作がポインターなら、ボタンの輪は出さない。入力欄の枠は変えない。
+ */
+function focusOnOpen(element: HTMLElement | null): boolean {
+  const options: FocusOptions & { focusVisible?: boolean } | undefined = wasLastInputKey() || !element?.matches("button, a")
+    ? undefined
+    : { focusVisible: false };
+  return focusElement(element, options);
 }
 
 function focusModal(entry: OpenModalEntry): boolean {
   const preferred = entry.surface.querySelector<HTMLElement>("[data-modal-initial-focus]");
-  if (focusElement(preferred)) {
-    return true;
-  }
-  for (const element of getFocusableElements(entry.surface)) {
-    if (focusElement(element)) {
-      return true;
-    }
-  }
-  return focusElement(entry.surface);
+  return focusOnOpen(preferred) || getFocusableElements(entry.surface).some(focusOnOpen) || focusElement(entry.surface);
 }
 
 /**

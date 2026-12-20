@@ -7,6 +7,7 @@ import type { ComponentPropsWithoutRef, CSSProperties, ReactNode, RefObject } fr
 import { createPortal } from "react-dom";
 
 import styles from "./Menu.module.css";
+import { wasLastInputKey } from "./last-input";
 import { returnModalFocusTo } from "./Modal";
 import { POPOVER_LAYER_PROPS, stopEscapePropagation } from "./popover-layer";
 
@@ -209,11 +210,12 @@ export function MenuTrigger(props: ComponentPropsWithoutRef<typeof MenuPrimitive
   return <MenuPrimitive.Trigger {...props} ref={triggerRef} />;
 }
 
-// 直前の操作がキーか。`anchorRef` のメニューは開くときに初めて作られ、Radix は開いたキーを知らないので、ここで見る。
-let lastInputWasKey = false;
-if (typeof window !== "undefined") {
-  window.addEventListener("keydown", () => { lastInputWasKey = true; }, true);
-  for (const type of ["pointerdown", "pointermove"]) window.addEventListener(type, () => { lastInputWasKey = false; }, true);
+/**
+ * 焦点が外へ出て閉じるのは、キーで動いたときだけにする。教材を開いた直後などは、アプリが本文へ焦点を移す。
+ * それで閉じると、ちょうど押していた項目が何も起こさずに消える。外側を押したときは `onInteractOutside` が閉じる。
+ */
+export function keepOpenWhenAppMovesFocus(event: Event) {
+  if (!wasLastInputKey()) event.preventDefault();
 }
 
 function firstItem(content: HTMLElement | null): HTMLElement | null {
@@ -229,7 +231,8 @@ function focusOpenedMenu(event: Event, anchor: HTMLElement | null, content: HTML
     if (keepFocus) event.preventDefault();
     return;
   }
-  const first = lastInputWasKey ? firstItem(content) : null;
+  // `anchorRef` のメニューは開くときに初めて作られ、Radix は開いたキーを知らないので、ここで見る。
+  const first = wasLastInputKey() ? firstItem(content) : null;
   if (!first) return;
   event.preventDefault();
   first.focus({ preventScroll: true });
@@ -279,6 +282,7 @@ export function MenuContent({
         {...anchoredProps}
         {...props}
         ref={contentRef}
+        onFocusOutside={keepOpenWhenAppMovesFocus}
         onInteractOutside={(event) => {
           if (returningFocus) {
             event.preventDefault();
@@ -406,6 +410,7 @@ export function MenuSubContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={join("ui-menu", styles.content, className)}
+        onFocusOutside={keepOpenWhenAppMovesFocus}
         onEscapeKeyDown={stopEscapePropagation(onEscapeKeyDown)}
       />
     </MenuPrimitive.Portal>

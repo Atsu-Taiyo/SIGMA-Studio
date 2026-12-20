@@ -147,6 +147,19 @@ describe("Menu opened from a button the caller owns (anchorRef)", () => {
     expect(menu()).toBeNull();
   });
 
+  it("stays open when the app moves the focus by itself, and closes when a key moved it", async () => {
+    // Opening a material focuses the page a moment later. Closing then would swallow the click already on its way to an item.
+    act(() => { window.dispatchEvent(new PointerEvent("pointerdown")); button().click(); });
+    await settle();
+    act(() => field().focus());
+    await settle();
+    expect(menu()).not.toBeNull();
+    act(() => item().focus());
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" })); field().focus(); });
+    await settle();
+    expect(menu()).toBeNull();
+  });
+
   it("does not take focus from the text being written when it opens on hover", async () => {
     content = { keepFocusOutsideAnchor: true } as typeof content;
     act(() => root.render(<Harness />));

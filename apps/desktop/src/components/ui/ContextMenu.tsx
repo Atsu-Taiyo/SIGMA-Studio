@@ -14,7 +14,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { MenuPortalHostProvider, restoreFocusAfterMenu } from "./Menu";
+import { keepOpenWhenAppMovesFocus, MenuPortalHostProvider, restoreFocusAfterMenu } from "./Menu";
 import styles from "./Menu.module.css";
 import { POPOVER_LAYER_PROPS, stopEscapePropagation } from "./popover-layer";
 
@@ -244,6 +244,7 @@ export function ContextMenu({
               sideOffset={0}
               collisionPadding={collisionPadding}
               className={join("ui-menu", styles.content, className)}
+              onFocusOutside={keepOpenWhenAppMovesFocus}
               onEscapeKeyDown={stopEscapePropagation(onEscapeKeyDown)}
               onKeyDown={(event) => {
                 onKeyDown?.(event);
