@@ -644,7 +644,7 @@ export function AiRunCardComposer({
               </MenuTrigger>
               <MenuContent className="ai-chat-add-menu" side="top" align="start" sideOffset={8} aria-label={t("composer.addContext")}>
                 <MenuItem onSelect={() => fileInputRef.current?.click()}>
-                  <Paperclip size={15} aria-hidden="true" />
+                  <Paperclip size={14} aria-hidden="true" />
                   <span>{t("composer.addFile")}</span>
                 </MenuItem>
               </MenuContent>
@@ -682,7 +682,7 @@ export function AiRunCardComposer({
                     modelId={selectedModel} modelLabel={selectedModelLabel}
                     effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
                   />
-                  {!builtIn && <ChevronDown size={12} />}
+                  {!builtIn && <ChevronDown size={14} />}
                 </button>
               </MenuTrigger>
               <MenuContent
@@ -720,7 +720,7 @@ export function AiRunCardComposer({
             label={t("composer.send")}
             onClick={submit}
           >
-            <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+            <ArrowUp size={16} aria-hidden="true" />
           </IconButton>
         </div>
       </div>

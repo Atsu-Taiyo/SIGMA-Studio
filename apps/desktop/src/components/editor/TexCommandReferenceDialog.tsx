@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { MathPreview } from "@/features/rendering/adapters/react";
 import { IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { SearchField } from "@/components/ui/SearchField";
 import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
@@ -114,8 +115,8 @@ export function TexCommandReferenceDialog({ onClose }: TexCommandReferenceDialog
                         onClick={() => void copyCommand(reference)}
                       >
                         {copyState?.id === reference.id && copyState.result === "copied"
-                          ? <Check size={15} aria-hidden="true" />
-                          : <Copy size={15} aria-hidden="true" />}
+                          ? <Check size={14} aria-hidden="true" />
+                          : <Copy size={14} aria-hidden="true" />}
                       </IconButton>
                     </Inline>
                     {reference.aliases?.length ? (
@@ -126,11 +127,7 @@ export function TexCommandReferenceDialog({ onClose }: TexCommandReferenceDialog
               ))}
             </Grid>
           ) : (
-            <Stack className={styles.empty} gap="sm" align="center" justify="center" role="status">
-              <SearchX size={24} aria-hidden="true" />
-              <strong>{t("dialog.emptyTitle")}</strong>
-              <span>{t("dialog.emptyBody")}</span>
-            </Stack>
+            <EmptyState className={styles.empty} role="status" icon={SearchX} message={t("dialog.emptyTitle")} detail={t("dialog.emptyBody")} />
           )}
         </Inset>
       </ModalBody>

@@ -108,7 +108,7 @@
 .choiceCard:focus-visible {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .choiceThumbnailFrame {
@@ -117,7 +117,7 @@
   width: 96px;
   height: 58px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: var(--surface-muted);
 }
 
@@ -236,7 +236,7 @@
   height: 86px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   background: var(--surface-muted);
 }
 
@@ -350,7 +350,7 @@
 .expressionError {
   color: var(--danger);
   font-size: 10px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.4;
 }
 
@@ -399,6 +399,7 @@
   overflow: hidden;
   color: var(--text-secondary);
   font-family: "Times New Roman", "Noto Serif JP", serif;
+  /* eslint-disable-next-line design-system/font-weight-scale -- 縦に伸ばした括弧の線を細く見せる。文字ではなく記号 */
   font-weight: 300;
   line-height: 0.72;
   transform: scaleX(0.72);
@@ -523,7 +524,7 @@
 .colorButton[aria-expanded="true"] {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .colorSwatch {
@@ -531,7 +532,7 @@
   min-width: 22px;
   height: 16px;
   border: 1px solid rgb(0 0 0 / 18%);
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
 }
 
 /* 軸の色は3つ並ぶ。ラベル・見本・値を隙間なく寄せないと、幅を食うだけで読みにくい。 */
@@ -596,7 +597,7 @@
   margin: 0 auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  background: #ffffff;
+  background: var(--background);
 }
 
 .sectionSummary {

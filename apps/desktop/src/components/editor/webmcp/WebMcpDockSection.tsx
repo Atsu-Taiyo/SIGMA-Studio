@@ -38,11 +38,11 @@ export function WebMcpDockSection({ instructionScopeId, onDismissProposal }: { i
 
   const connectionStatus = (() => {
     switch (status.state) {
-      case "loading": return { icon: <LoaderCircle size={13} aria-hidden="true" />, text: t("webPlaceholder.loading") };
-      case "connected": return { icon: <CircleCheck size={13} aria-hidden="true" />, text: t("webPlaceholder.connected", { tools: status.registeredToolCount }) };
-      case "partial": return { icon: <CircleAlert size={13} aria-hidden="true" />, text: t("webPlaceholder.partial", { tools: status.registeredToolCount, failedTools: status.failedToolNames.join(", ") }) };
-      case "failed": return { icon: <CircleAlert size={13} aria-hidden="true" />, text: t("webPlaceholder.failed", { failedTools: status.failedToolNames.join(", ") }) };
-      case "unavailable": return { icon: <CircleHelp size={13} aria-hidden="true" />, text: t("webPlaceholder.unavailable") };
+      case "loading": return { icon: <LoaderCircle size={14} aria-hidden="true" />, text: t("webPlaceholder.loading") };
+      case "connected": return { icon: <CircleCheck size={14} aria-hidden="true" />, text: t("webPlaceholder.connected", { tools: status.registeredToolCount }) };
+      case "partial": return { icon: <CircleAlert size={14} aria-hidden="true" />, text: t("webPlaceholder.partial", { tools: status.registeredToolCount, failedTools: status.failedToolNames.join(", ") }) };
+      case "failed": return { icon: <CircleAlert size={14} aria-hidden="true" />, text: t("webPlaceholder.failed", { failedTools: status.failedToolNames.join(", ") }) };
+      case "unavailable": return { icon: <CircleHelp size={14} aria-hidden="true" />, text: t("webPlaceholder.unavailable") };
     }
   })();
 
@@ -54,7 +54,7 @@ export function WebMcpDockSection({ instructionScopeId, onDismissProposal }: { i
       </p>
       {status.conflictTargetIds.length > 0 && (
         <div className="ai-task-dock-webmcp-conflict" role="status">
-          <CircleAlert size={13} aria-hidden="true" />
+          <CircleAlert size={14} aria-hidden="true" />
           <span>{tEditor("webMcpProposal.previewConflict", { targets: status.conflictTargets })}</span>
           <button type="button" className="ai-task-dock-action" onClick={() => onDismissProposal()}>
             {tEditor("webMcpProposal.discardDraft")}

@@ -297,7 +297,7 @@ export function ColorPalette({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={openDialog}
               >
-                <Plus size={13} />
+                <Plus size={14} />
               </button>
             </div>
           </div>

@@ -3,7 +3,8 @@
 import { ArrowLeft, ArrowRight, Download, Globe, RotateCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import {
   DEFAULT_SEARCH_ENGINE_ID,
   SEARCH_ENGINES,
@@ -170,14 +171,14 @@ export function BrowserPanel({ active, tabId, bridge, state, loaded }: BrowserPa
       <div className={styles.toolbar}>
         <div className={styles.navigation}>
           <IconButton label={t("rightDock.browser.back")} tone="ghost" size="sm" disabled={!tab?.canGoBack} onClick={() => tab && void bridge.goBack(tab.id)}>
-            <ArrowLeft size={15} aria-hidden="true" />
+            <ArrowLeft size={14} aria-hidden="true" />
           </IconButton>
           <IconButton label={t("rightDock.browser.forward")} tone="ghost" size="sm" disabled={!tab?.canGoForward} onClick={() => tab && void bridge.goForward(tab.id)}>
-            <ArrowRight size={15} aria-hidden="true" />
+            <ArrowRight size={14} aria-hidden="true" />
           </IconButton>
           {tab?.loading ? (
             <IconButton label={t("rightDock.browser.stop")} tone="ghost" size="sm" onClick={() => void bridge.stop(tab.id)}>
-              <X size={15} aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </IconButton>
           ) : (
             <IconButton label={t("rightDock.browser.reload")} tone="ghost" size="sm" disabled={!tab?.url} onClick={() => tab && void bridge.reload(tab.id)}>
@@ -204,7 +205,7 @@ export function BrowserPanel({ active, tabId, bridge, state, loaded }: BrowserPa
             aria-pressed={downloadsOpen}
             onClick={() => setDownloadsOpen((open) => !open)}
           >
-            <Download size={15} aria-hidden="true" />
+            <Download size={14} aria-hidden="true" />
           </IconButton>
           {runningDownloads > 0 && <span className={styles.downloadBadge} aria-hidden="true">{runningDownloads}</span>}
         </span>
@@ -215,15 +216,19 @@ export function BrowserPanel({ active, tabId, bridge, state, loaded }: BrowserPa
       <div ref={viewportRef} className={styles.viewport} data-browser-viewport="">
         {tab && !tab.url && <BrowserStartPage engineId={engineId} onEngineChange={chooseEngine} onOpen={go} loadSiteIcon={loadSiteIcon} />}
         {tab?.error && (
-          <div className={styles.center} role="alert">
-            <Globe size={28} aria-hidden="true" color="var(--text-muted)" />
-            <h2 className={styles.errorTitle}>{t("rightDock.browser.errorTitle")}</h2>
-            <p className={styles.errorDetail}>{displayAddress(tab.url)}</p>
-            <p className={styles.errorDetail}>{t("rightDock.browser.errorDetail", { description: tab.error.description, code: tab.error.code })}</p>
-            <IconButton label={t("rightDock.browser.reload")} tone="secondary" onClick={() => void bridge.reload(tab.id)}>
-              <RotateCw size={15} aria-hidden="true" />
-            </IconButton>
-          </div>
+          <EmptyState
+            className={styles.center}
+            role="alert"
+            icon={Globe}
+            message={t("rightDock.browser.errorTitle")}
+            detail={<>{displayAddress(tab.url)}<br />{t("rightDock.browser.errorDetail", { description: tab.error.description, code: tab.error.code })}</>}
+            action={
+              <Button onClick={() => void bridge.reload(tab.id)}>
+                <RotateCw size={14} aria-hidden="true" />
+                {t("rightDock.browser.reload")}
+              </Button>
+            }
+          />
         )}
         {/* eslint-disable-next-line @next/next/no-img-element -- ネイティブビューの静止画 (data URL) */}
         {snapshot && (pageHidden || capture) && <img className={styles.snapshot} src={snapshot} alt="" aria-hidden="true" />}

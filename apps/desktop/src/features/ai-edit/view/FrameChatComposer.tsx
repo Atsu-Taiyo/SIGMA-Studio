@@ -101,7 +101,7 @@ export function FrameChatComposer({
               aria-label={t("frame.chat.reviseChipRemove")}
               onClick={onRemoveRevise}
             >
-              <X size={11} aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </button>
           </span>
         </div>
@@ -134,7 +134,7 @@ export function FrameChatComposer({
                   modelId={selection.model} modelLabel={modelLabel}
                   effortLabel={provider !== "sigma" && reasoningEffortSupported ? reasoningEffortLabel : null} t={tAi}
                 />
-                <ChevronDown size={12} />
+                <ChevronDown size={14} />
               </button>
             </MenuTrigger>
             <MenuContent
@@ -196,7 +196,7 @@ export function FrameChatComposer({
             label={tAi("composer.stop")}
             onClick={onStop}
           >
-            <Square size={13} fill="currentColor" aria-hidden="true" />
+            <Square size={14} fill="currentColor" aria-hidden="true" />
           </IconButton>
         ) : (
           <IconButton
@@ -207,7 +207,7 @@ export function FrameChatComposer({
             label={t("frame.chat.send")}
             onClick={onSubmit}
           >
-            <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+            <ArrowUp size={16} aria-hidden="true" />
           </IconButton>
         )}
       </div>

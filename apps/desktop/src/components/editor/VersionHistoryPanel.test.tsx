@@ -88,7 +88,7 @@ describe("VersionHistoryPanel", () => {
 
     const list = container.querySelector<HTMLElement>(".version-history-list");
     expect(list?.children[0]?.classList.contains("version-history-current-row")).toBe(true);
-    expect(list?.children[1]?.classList.contains("version-history-state")).toBe(true);
+    expect(list?.children[1]?.classList.contains("version-history-empty")).toBe(true);
   });
 
   it("discards an older load result after another version is selected", async () => {

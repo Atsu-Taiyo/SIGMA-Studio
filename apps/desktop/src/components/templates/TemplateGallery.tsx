@@ -9,10 +9,11 @@ import {
   Loader2,
   PenLine,
   Plus,
-  Search,
+  SearchX,
   Trash2,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 
@@ -333,7 +334,7 @@ export function TemplateGallery({
               disabled={busy || !selectedWorkspaceId}
               onClick={() => void saveCurrentAsTemplate()}
             >
-              {busy ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
+              {busy ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
               <span>{t("action.saveCurrentDocument")}</span>
             </Button>
           )}
@@ -352,11 +353,12 @@ export function TemplateGallery({
               ))}
             </div>
           ) : visibleTemplates.length === 0 ? (
-            <div className="template-gallery-empty">
-              <span className="template-gallery-empty-icon" aria-hidden="true">{searchActive ? <Search size={20} /> : <LayoutTemplate size={20} />}</span>
-              <strong>{searchActive ? t("template.noMatches") : t("template.emptyTitle")}</strong>
-              {!searchActive && <span>{mode === "insert" ? t("template.emptyInsert") : t("template.emptyCreate")}</span>}
-            </div>
+            <EmptyState
+              className="template-gallery-empty"
+              icon={searchActive ? SearchX : LayoutTemplate}
+              message={searchActive ? t("template.noMatches") : t("template.emptyTitle")}
+              detail={searchActive ? undefined : mode === "insert" ? t("template.emptyInsert") : t("template.emptyCreate")}
+            />
           ) : (
             <div className="template-gallery-grid">
               {visibleTemplates.map((template) => (
@@ -472,7 +474,7 @@ function TemplateThumbnail({ template }: { template: TemplateItem }) {
   return (
     <>
       {current.failed
-        ? <span className="template-gallery-card-fallback"><LayoutTemplate size={24} /></span>
+        ? <span className="template-gallery-card-fallback"><LayoutTemplate size={18} /></span>
         : <span className="template-gallery-card-shimmer ui-shimmer-surface" />}
       {!current.failed && (
         // 公式テンプレートは指針・解答まで含めた紙面が見本なので、それも見える版で描く。

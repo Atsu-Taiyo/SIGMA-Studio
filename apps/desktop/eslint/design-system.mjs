@@ -41,6 +41,12 @@ const DEFAULT_FONT_SIZE_SCALE = [10, 11, 12, 13, 14, 16, 18, 20, 22];
 /** 部品の中の重なり (兄弟どうしの前後) は直書きでよい。それより上の層は `--z-*` を使う。 */
 const DEFAULT_MAX_LOCAL_Z_INDEX = 10;
 
+/** DESIGN.md > Typography の太さ。教材名の 450 だけは、その場所に理由つきの例外で書く。 */
+const FONT_WEIGHT_SCALE = [400, 650];
+/** DESIGN.md > Icons の大きさ (小さい操作・ふつう・道具の行)。 */
+const ICON_SIZE_SCALE = [14, 16, 18];
+const ICON_STROKE_WIDTH = 2;
+
 const CSS_WIDE_KEYWORDS = new Set(["inherit", "initial", "unset", "revert", "revert-layer"]);
 const ANGLE_UNITS = new Set(["deg", "grad", "rad", "turn"]);
 
@@ -560,7 +566,7 @@ function cssPropertyName(key) {
 }
 
 /** 数値に単位を付けない style のプロパティ (React の unitless のうち、ここで見るもの)。 */
-const UNITLESS_INLINE_PROPERTIES = new Set(["z-index"]);
+const UNITLESS_INLINE_PROPERTIES = new Set(["z-index", "font-weight"]);
 
 /** style の値を CSS の値の文字列にする。数値には React と同じく px を付ける (0・カスタムプロパティ・単位の無いプロパティには付けない)。 */
 function inlineValueText(property, value) {
@@ -697,6 +703,10 @@ export const VALUE_FORMS = {
     { form: "1em", examples: ["font-size: 1em"], match: (node) => node?.type === "Dimension" && unitOf(node) === "em" && numberOf(node) === 1 },
     { form: "100%", examples: ["font-size: 100%"], match: (node) => node?.type === "Percentage" && numberOf(node) === 100 },
   ],
+  "font-weight-scale": [
+    { form: "var(--…)", examples: ["font-weight: var(--problem-number-font-weight)", "font-weight: var(--weight, 650)"], match: (node, { fallback }) => isTokenVar(node, fallback) },
+    { form: "400・650", examples: ["font-weight: 400", "font-weight: 650"], match: (node) => node?.type === "Number" && FONT_WEIGHT_SCALE.includes(numberOf(node)) },
+  ],
   "shadow-token": [
     { form: "none", examples: ["box-shadow: none"], match: (node) => isKeyword(node, "none") },
     {
@@ -752,6 +762,7 @@ function singleAllowed(rule) {
 }
 
 const fontSizeAllowed = singleAllowed("font-size-scale");
+const fontWeightAllowed = singleAllowed("font-weight-scale");
 const zIndexAllowed = singleAllowed("z-index-token");
 
 /** 影: カンマで並べた1つずつが許す形か。 */
@@ -814,6 +825,15 @@ function fontShorthandAllowed(value, options) {
   // 大きさの位置の var() は、代替値も一括指定の一部 ([前置き] 大きさ [/ 行の高さ] [書体名]) として読む。
   if (isVarFunction(size)) return isTokenVar(size, (fallback) => fontShorthandAllowed(fallback, options));
   return matchesForm("font-size-scale", size, options, fontSizeAllowed);
+}
+
+/** font の一括指定の前置きに書いた太さ (`font: 700 12px system-ui`)。数値の太さだけを見る。 */
+function fontShorthandWeightAllowed(value) {
+  const parts = partsOf(value);
+  const size = parts.indexOf(fontSizePosition(parts));
+  const prefix = size === -1 ? parts : parts.slice(0, size);
+  return prefix.every((part) => part.type !== "Number" || numberOf(part) === 0 || FONT_WEIGHT_SCALE.includes(numberOf(part)))
+    && !prefix.some((part) => isKeyword(part, "bold", "bolder", "lighter"));
 }
 
 // ---------------------------------------------------------------------------
@@ -922,6 +942,14 @@ const fontSizeScale = valueRule({
   allows: (property, value, options) => (property === "font" ? fontShorthandAllowed(value, options) : fontSizeAllowed(value, options)),
 });
 
+const fontWeightScale = valueRule({
+  description: "文字の太さは 400 と 650 から選ぶ",
+  message:
+    "文字の太さは 400 (本文) か 650 (見出し・ラベル・ボタン) にする。500・600・700 などの中間の値や bold は使わない (DESIGN.md > Typography、許す形は DESIGN.md > Checks)",
+  appliesTo: (property) => property === "font-weight" || property === "font",
+  allows: (property, value, options) => (property === "font" ? fontShorthandWeightAllowed(value) : fontWeightAllowed(value, options)),
+});
+
 const shadowToken = valueRule({
   description: "影は --shadow-* を使う",
   message:
@@ -945,6 +973,34 @@ const zIndexToken = valueRule({
   appliesTo: (property) => property === "z-index",
   allows: (property, value, options) => zIndexAllowed(value, options),
 });
+
+/** 浮いた面 (--shadow-floating を持つルール) の角丸は、メニューと道具が control、ダイアログが dialog、丸い印が round。 */
+const FLOATING_RADIUS = /^var\(--radius-(control|dialog|round)\)$/;
+
+const floatingRadius = {
+  meta: {
+    type: "problem",
+    languages: ["css/css"],
+    docs: { description: "浮いた面の角丸をそろえる", url: DESIGN_DOC },
+    schema: [],
+    messages: {
+      radius: "浮いた面 (--shadow-floating) の角丸は、メニュー・ポップオーバー・浮いた道具が var(--radius-control)、ダイアログが var(--radius-dialog)、丸い印が var(--radius-round) (DESIGN.md > Elevation & Depth)",
+    },
+  },
+  create(context) {
+    const { sourceCode } = context;
+    return {
+      Rule(node) {
+        const declarations = node.block.children.filter((child) => child.type === "Declaration");
+        const last = (name) => declarations.findLast((declaration) => normalizeProperty(declaration.property) === name);
+        const shadow = last("box-shadow");
+        const radius = last("border-radius");
+        if (!shadow || !radius || !rawText(sourceCode, shadow.value).includes("--shadow-floating")) return;
+        if (!FLOATING_RADIUS.test(rawText(sourceCode, radius.value).trim())) context.report({ node: radius, messageId: "radius" });
+      },
+    };
+  },
+};
 
 // 閉じられるタブ。CSS Modules の .tab は設定のタブにもあるので右サイドバーだけを見る。
 const TAB_CLASSES = new Set(["document-tab", "workspace-tab", "document-tab-main", "document-tab-title", "document-tab-close"]);
@@ -1231,6 +1287,41 @@ const useSearchField = componentRule({
   },
 });
 
+const iconScale = {
+  meta: {
+    type: "suggestion",
+    languages: ["js/js"],
+    docs: { description: "Lucide のアイコンは3段階の大きさと、線の太さ 2 で使う", url: DESIGN_DOC },
+    schema: [],
+    messages: {
+      size: "アイコンの大きさは 14 (小さい操作)・16 (ふつう・メニューの項目)・18 (道具の行) から選ぶ。空の画面の大きな印は @/components/ui/EmptyState が持つ (DESIGN.md > Shapes)",
+      stroke: "アイコンの線の太さは既定の 2 のままにし、strokeWidth を渡さない (DESIGN.md > Shapes)",
+    },
+  },
+  create(context) {
+    const iconNames = new Set();
+    /** size に入りうる数値。三項演算子は両方の枝を見る。変数は見ない。 */
+    const numbers = (current) => {
+      const node = unwrapExpression(current);
+      if (node?.type === "JSXExpressionContainer") return numbers(node.expression);
+      if (node?.type === "ConditionalExpression") return [...numbers(node.consequent), ...numbers(node.alternate)];
+      return node?.type === "Literal" && Number.isFinite(Number(node.value)) ? [Number(node.value)] : [];
+    };
+    return {
+      ImportDeclaration(node) {
+        if (typeof node.source.value !== "string" || !/^lucide-react(\/|$)/.test(node.source.value)) return;
+        for (const specifier of node.specifiers) iconNames.add(specifier.local.name);
+      },
+      JSXOpeningElement(node) {
+        const name = jsxName(node.name);
+        if (!name || !iconNames.has(name.split(".")[0])) return;
+        if (numbers(attribute(node, "size")?.value).some((size) => !ICON_SIZE_SCALE.includes(size))) context.report({ node, messageId: "size" });
+        if (numbers(attribute(node, "strokeWidth")?.value).some((width) => width !== ICON_STROKE_WIDTH)) context.report({ node, messageId: "stroke" });
+      },
+    };
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Document values
 // ---------------------------------------------------------------------------
@@ -1424,6 +1515,7 @@ export const valueRules = {
   "spacing-token": spacingToken,
   "radius-token": radiusToken,
   "font-size-scale": fontSizeScale,
+  "font-weight-scale": fontWeightScale,
   "shadow-token": shadowToken,
   "z-index-token": zIndexToken,
 };
@@ -1439,7 +1531,7 @@ export const componentRules = {
 
 const designSystem = {
   meta: { name: "design-system" },
-  rules: { ...valueRules, ...componentRules, "closable-tab": closableTab, "document-value": documentValue, "explained-exception": explainedException },
+  rules: { ...valueRules, ...componentRules, "closable-tab": closableTab, "floating-radius": floatingRadius, "icon-scale": iconScale, "document-value": documentValue, "explained-exception": explainedException },
 };
 
 /** 規則を全部 error にした設定値。`eslint.config.mjs` から使う。 */

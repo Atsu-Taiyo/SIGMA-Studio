@@ -87,7 +87,7 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
               {copied ? t("textTransfer.copied") : ""}
             </span>
             <Button tone="primary" onClick={() => void copy()}>
-              {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
               {t("textTransfer.copyButton")}
             </Button>
           </div>

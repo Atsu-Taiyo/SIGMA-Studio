@@ -22,7 +22,7 @@ export function ShapeTypeMenuButton({
   onToggle,
   onSelect,
   placement,
-  iconSize = 17,
+  iconSize = 18,
   className,
   popoverZIndex,
 }: {

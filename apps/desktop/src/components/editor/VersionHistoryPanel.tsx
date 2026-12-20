@@ -12,6 +12,7 @@ import {
 import { getAppRuntime } from "@/lib/runtime";
 import { getDocumentVersion, listDocumentVersions } from "@/lib/storage";
 import { useAppLocale, useT } from "@/lib/i18n/react";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 /** 共有サーバーが残す版は 10 分ごとに増える。開いている間はこの間隔で一覧を読み直す。 */
 const SHARED_VERSION_REFRESH_MS = 60_000;
@@ -226,11 +227,7 @@ export function VersionHistoryPanel({
             </div>
           )}
           {!loading && !error && versions.length === 0 && (
-            <div className="version-history-state version-history-empty">
-              <Clock3 size={18} aria-hidden="true" />
-              <strong>{t("versionHistory.emptyTitle")}</strong>
-              <span>{shared ? t("versionHistory.sharedEmptyBody") : t("versionHistory.emptyBody")}</span>
-            </div>
+            <EmptyState className="version-history-empty" icon={Clock3} message={t("versionHistory.emptyTitle")} detail={shared ? t("versionHistory.sharedEmptyBody") : t("versionHistory.emptyBody")} />
           )}
           {groups.map((group) => (
             <section key={group.key}>
@@ -248,7 +245,7 @@ export function VersionHistoryPanel({
                   <span className="version-history-marker" aria-hidden="true" />
                   <span className="version-history-time">{formatTime(version.capturedAt)}</span>
                   <span className="version-history-label">{version.label}</span>
-                  {pendingVersionId === version.versionId && <Loader2 className="save-state-spinner" size={13} aria-hidden="true" />}
+                  {pendingVersionId === version.versionId && <Loader2 className="save-state-spinner" size={14} aria-hidden="true" />}
                 </button>
               ))}
             </section>
@@ -258,7 +255,7 @@ export function VersionHistoryPanel({
       {/* 共有教材の版: 誰が見られて誰が戻せるか。一覧の邪魔をしないよう、下端に小さく置く。 */}
       {shared && (
         <p className="version-history-note">
-          <Users size={13} aria-hidden="true" />
+          <Users size={14} aria-hidden="true" />
           <span>{shared.canRestore() ? t("versionHistory.sharedNote") : t("versionHistory.sharedNoteReadOnly")}</span>
         </p>
       )}

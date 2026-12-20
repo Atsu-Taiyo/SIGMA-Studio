@@ -10,6 +10,7 @@ import { OverlayReferenceScopeContext } from "@/components/editor/page-canvas/ov
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { useT } from "@/lib/i18n/react";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import {
   buildPageWindows,
   readCanvasLayoutSignature,
@@ -354,15 +355,19 @@ export function PagedRenderSurface({
         />
       )}
       {displayState === "stalled" && (
-        <section className="paged-surface-stalled" role="alert">
-          <AlertTriangle size={24} aria-hidden="true" />
-          <h2>{t("pagination.stalledTitle")}</h2>
-          <p>{t("pagination.stalledBody")}</p>
-          <Button tone="secondary" onClick={retryPagination}>
-            <RotateCcw size={16} aria-hidden="true" />
-            {t("pagination.retry")}
-          </Button>
-        </section>
+        <EmptyState
+          className="paged-surface-stalled"
+          role="alert"
+          icon={AlertTriangle}
+          message={t("pagination.stalledTitle")}
+          detail={t("pagination.stalledBody")}
+          action={
+            <Button tone="secondary" onClick={retryPagination}>
+              <RotateCcw size={14} aria-hidden="true" />
+              {t("pagination.retry")}
+            </Button>
+          }
+        />
       )}
       <div className="paged-surface-pages" ref={pagesRef} />
       {/* Rendered last so that clones resolve their own `url(#…)` references

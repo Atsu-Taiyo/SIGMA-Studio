@@ -26,13 +26,13 @@ export function BoxActions({ boxId, handlers, surface, onClose }: {
     };
     const danger = id === "delete";
     if (surface === "page") {
-      return <ContextMenuItem key={id} icon={<Icon size={15} />} danger={danger} onSelect={run}>{label}</ContextMenuItem>;
+      return <ContextMenuItem key={id} icon={<Icon size={16} />} danger={danger} onSelect={run}>{label}</ContextMenuItem>;
     }
     const className = surface === "button" ? "box-action-dialog-item" : "text-format-context-action";
     return (
       <Button key={id} tone={danger ? "danger" : "ghost"} size="sm"
         className={danger ? className + " danger" : className} onClick={run}>
-        <Icon size={15} aria-hidden="true" />
+        <Icon size={14} aria-hidden="true" />
         <span>{label}</span>
       </Button>
     );

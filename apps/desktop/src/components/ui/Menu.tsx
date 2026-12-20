@@ -95,7 +95,7 @@ export function MenuRadioItem({ className, children, ...props }: ComponentPropsW
     <MenuPrimitive.RadioItem {...props} className={join(styles.item, className)}>
       {children}
       <MenuPrimitive.ItemIndicator className={styles.indicator}>
-        <Check size={13} aria-hidden="true" />
+        <Check size={14} aria-hidden="true" />
       </MenuPrimitive.ItemIndicator>
     </MenuPrimitive.RadioItem>
   );
@@ -107,7 +107,7 @@ export function MenuCheckboxItem({ className, children, ...props }: ComponentPro
     <MenuPrimitive.CheckboxItem {...props} className={join(styles.item, className)}>
       {children}
       <MenuPrimitive.ItemIndicator className={styles.indicator}>
-        <Check size={13} aria-hidden="true" />
+        <Check size={14} aria-hidden="true" />
       </MenuPrimitive.ItemIndicator>
     </MenuPrimitive.CheckboxItem>
   );
@@ -128,7 +128,7 @@ export function MenuSubTrigger({ className, children, ...props }: ComponentProps
   return (
     <MenuPrimitive.SubTrigger {...props} className={join(styles.item, styles.subTrigger, className)}>
       {children}
-      <ChevronRight className={styles.subChevron} size={13} aria-hidden="true" />
+      <ChevronRight className={styles.subChevron} size={14} aria-hidden="true" />
     </MenuPrimitive.SubTrigger>
   );
 }

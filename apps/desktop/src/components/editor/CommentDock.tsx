@@ -114,7 +114,7 @@ export function CommentDock({ document, open, panel, onOpenChange }: CommentDock
                 title={t("comment.close")}
                 onClick={() => onOpenChange(false)}
               >
-                <X size={15} />
+                <X size={14} />
               </button>
             </header>
             {!panel.candidateAnchor && !panel.pendingAnchor && (

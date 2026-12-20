@@ -189,7 +189,7 @@ export function TextFormatContextMenu({
       {state.hasSelection && (
         <>
           <label className="text-format-context-field">
-            <span><Type size={15} aria-hidden="true" />{t("textFormat.fontFamily")}</span>
+            <span><Type size={14} aria-hidden="true" />{t("textFormat.fontFamily")}</span>
             <Select
               aria-label={t("textFormat.fontFamily")}
               value={state.fontFamily}
@@ -209,7 +209,7 @@ export function TextFormatContextMenu({
             />
           </label>
           <div className="text-format-context-field">
-            <span><ListChevronsUpDown size={15} aria-hidden="true" />{t("textFormat.lineHeight")}</span>
+            <span><ListChevronsUpDown size={14} aria-hidden="true" />{t("textFormat.lineHeight")}</span>
             <Select
               aria-label={t("textFormat.lineHeight")}
               value={LINE_HEIGHT_OPTIONS.some((option) => option.value === state.lineHeight) ? state.lineHeight : "custom"}
@@ -236,7 +236,7 @@ export function TextFormatContextMenu({
                 disabled={state.lineHeight === String(MIN_LINE_HEIGHT)}
                 onClick={() => step("decrease")}
               >
-                <Minus size={15} />
+                <Minus size={14} />
               </button>
               <output aria-live="polite">{t("textFormat.lineHeightValue", { lines: state.lineHeight })}</output>
               <button
@@ -245,7 +245,7 @@ export function TextFormatContextMenu({
                 disabled={state.lineHeight === String(MAX_LINE_HEIGHT)}
                 onClick={() => step("increase")}
               >
-                <Plus size={15} />
+                <Plus size={14} />
               </button>
             </div>
           </div>
@@ -422,7 +422,7 @@ export function CodeBlockSettingsPopover({
             className={state.theme === "light" ? "selected" : ""}
             onClick={() => onThemeChange("light")}
           >
-            <Sun size={15} aria-hidden="true" />
+            <Sun size={14} aria-hidden="true" />
             <span>{t("codeBlock.light")}</span>
           </button>
           <button
@@ -432,7 +432,7 @@ export function CodeBlockSettingsPopover({
             className={state.theme === "dark" ? "selected" : ""}
             onClick={() => onThemeChange("dark")}
           >
-            <Moon size={15} aria-hidden="true" />
+            <Moon size={14} aria-hidden="true" />
             <span>{t("codeBlock.dark")}</span>
           </button>
         </div>

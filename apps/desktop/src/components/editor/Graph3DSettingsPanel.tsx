@@ -715,7 +715,7 @@ function AddObjectCard({ onAdd }: { onAdd: (choice: string) => void }) {
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
-        <Plus size={17} aria-hidden="true" />
+        <Plus size={16} aria-hidden="true" />
         <span>{tShape("graph3dUi.addObject")}</span>
       </button>
       <ToolbarPopover
@@ -1989,7 +1989,7 @@ function ColorField({
         onClick={() => setOpen((current) => !current)}
       >
         <span className={styles.colorSwatch} style={{ backgroundColor: safeValue }} aria-hidden="true" />
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       <ToolbarPopover
         open={open && !disabled}

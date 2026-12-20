@@ -4,13 +4,13 @@
   resize: vertical;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  background: var(--surface, #fafafa);
+  background: var(--surface);
   color: var(--text-primary);
   padding: var(--space-md);
   font: 13px/1.7 var(--font-mono, monospace);
   tab-size: 2;
 }
-.code:focus { outline: 2px solid var(--border-strong, #bdbdbd); outline-offset: 2px; }
+.code:focus { outline: 2px solid var(--border-strong); outline-offset: 2px; }
 .editor { padding: var(--space-lg); }
 .source { min-height: min(300px, 45vh); }
 .sourceLabel { display: block; padding-bottom: var(--space-sm); color: var(--text-secondary); font-size: 12px; }

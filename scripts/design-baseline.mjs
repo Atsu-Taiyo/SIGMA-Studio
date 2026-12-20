@@ -339,6 +339,7 @@ const VALUE_COLUMNS = [
   ["spacing-token", "余白"],
   ["radius-token", "角丸"],
   ["font-size-scale", "文字"],
+  ["font-weight-scale", "太さ"],
   ["shadow-token", "影"],
   ["z-index-token", "重なり"],
 ];

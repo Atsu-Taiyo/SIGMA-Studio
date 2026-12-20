@@ -594,7 +594,7 @@ export function ModalHeader({
           {actions}
           {!hideCloseButton ? (
             <IconButton label={t("actions.close")} tone="ghost" size="sm" onClick={onClose}>
-              <X size={17} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </IconButton>
           ) : null}
         </div>

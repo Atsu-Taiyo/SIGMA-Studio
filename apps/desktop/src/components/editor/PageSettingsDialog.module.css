@@ -89,7 +89,7 @@
   margin: 0;
   color: var(--text-primary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .hint {
@@ -146,7 +146,7 @@
   background: var(--background);
   box-shadow: 0 0 0 1px var(--border-subtle);
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .segment:focus-visible {
@@ -179,9 +179,9 @@
 
 .errors {
   padding: var(--space-sm) var(--space-md);
-  border: 1px solid #e9b8b8;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
   border-radius: var(--radius-control);
-  background: #fff7f7;
+  background: var(--danger-soft);
   color: var(--danger);
   font-size: 12px;
 }
@@ -259,7 +259,7 @@
 
 .previewBand text {
   fill: var(--accent);
-  font-weight: 700;
+  font-weight: 650;
 }
 
 @media (max-width: 720px) {

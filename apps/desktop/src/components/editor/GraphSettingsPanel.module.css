@@ -7,7 +7,7 @@
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
   color: var(--text-primary);
@@ -38,7 +38,7 @@
 .title {
   margin: 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .body {

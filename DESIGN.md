@@ -230,7 +230,7 @@ components:
   toast:
     backgroundColor: "{colors.text-primary}"
     textColor: "{colors.background}"
-    rounded: 12px
+    rounded: "{rounded.control}"
   toast-error:
     backgroundColor: "{colors.danger}"
     textColor: "{colors.background}"
@@ -338,13 +338,13 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 - 教材の中身。本文・図・枠の色はユーザーが決める
 - Tooltip (`tooltip-surface`、`#202020`) と教材一覧のトースト (`text-primary`) は、暗い面に白い文字で出す
 
-色はすべて `controls.css` と `palette.css` の `:root` にトークンとして置き、部品の CSS と `style={{…}}` では `var(--…)` で読む (`design-system/color-token`)。色を選ぶ面や教材の中身のように、上の例外にあたる1か所だけは、理由を添えて検査を止める ([Checks](#checks))。コメントまわりなどに slate 系や `#2563eb` の直値が残っているが、これは記録済みの違反で、触ったときにトークンへ寄せる。
+色はすべて `controls.css` と `palette.css` の `:root` にトークンとして置き、部品の CSS と `style={{…}}` では `var(--…)` で読む (`design-system/color-token`)。色を選ぶ面や教材の中身のように、上の例外にあたる1か所だけは、理由を添えて検査を止める ([Checks](#checks))。別の青 (`#2563eb` など) や青みのある灰色は使わない。数式パレットの見出しのような区切りは、色の帯ではなく `text-secondary` の小さな見出し (11px / 650) にする。
 
 ## Typography
 
 UIの文字は OS のシステムフォントで組む (`--app-ui-font-family`)。教材の本文は別で、`"M PLUS 1p"` を先頭にした `--editor-body-font-family` を既定にし、ユーザーが教材ごとに変えられる。
 
-UIの文字は小さく、12px と 11px と 13px でほとんどを占める。太さは、ボタン・ラベル・見出しの強調に 650、本文に 400 を使う。600 と 700 を使う箇所もある。見出しを太さだけで目立たせず、字間は標準のままにする。
+UIの文字は小さく、12px と 11px と 13px でほとんどを占める。太さは 400 と 650 の2つだけで、ボタン・ラベル・見出しの強調に 650、本文に 400 を使う (`design-system/font-weight-scale`)。例外は教材名の 450。見出しを太さだけで目立たせず、字間は標準のままにする。
 
 | トークン | サイズ / 太さ | 使いどころ |
 | --- | --- | --- |
@@ -454,17 +454,17 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 | --- | --- |
 | 地の面 | `background`。影も枠も付けない |
 | パネル、カード、表 | `surface` 系の面と `border-subtle` の1px |
-| メニュー、ポップオーバー、浮かぶカード | `--shadow-floating` と `border-subtle` の1px |
-| ダイアログ | `--shadow-floating`、背面は `rgb(17 17 17 / 32%)`。入れ子のダイアログの背面は20% |
+| メニュー、ポップオーバー、浮かぶカード、浮いた道具 | `--shadow-floating` と `border-subtle` の1px。角丸は `control` (10px) |
+| ダイアログ | `--shadow-floating`、角丸は `dialog` (20px)、背面は `rgb(17 17 17 / 32%)`。入れ子のダイアログの背面は20% |
 
 - `--shadow-floating` は `0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%)`。広く柔らかく、ほとんど意識されない強さにしてある
 - 入力欄のフォーカスで枠の外に足す薄い輪は `--shadow-focus-ring` (`0 0 0 2px`、`primary` を22%に薄めた色)。影ではないが `box-shadow` で描くのでここに置く
 - `box-shadow` は `none` と `--shadow-*` だけを使う (`design-system/shadow-token`)
-- カードやタイルに影や持ち上がりを付けない。カードの中にカードを入れない
+- 影は `--shadow-floating` の1種類だけ。その面の角丸は `control`・`dialog` か、丸い印の `round` にする (`design-system/floating-radius`)
+- カードやタイル、つまみ、押し込まれたボタンに影や持ち上がりを付けない。カードの中にカードを入れない
 - 編集結果をその場で見せるための面 (グラフの設定パネル、色のパレット) は、背面を暗くしない
 - 重なりの順は `--z-page-floating` (246)・`--z-modal` (5000)・`--z-modal-nested` (5100)・`--z-tooltip` (5200) で決め、画面ごとに `z-index` を上書きしない。`--z-page-floating` は紙面に残して浮かべるカード (AI の実行中カード、ヘッダー・フッターの設定カード) の段で、後から開いたダイアログを覆わないようにダイアログより下に置く。部品の中で兄弟どうしの前後を決める `-1`〜`10` だけは直書きでよい (`design-system/z-index-token`)
 - 教材一覧の「新規」ボタンだけは常に小さな影を持つ。画面でいちばん大事な操作を示すための例外
-- 画面ごとに書かれた影が残っているが、新しく書くときは `--shadow-floating` を使う
 
 ## Shapes
 
@@ -472,8 +472,8 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 
 | トークン | 値 | 使いどころ |
 | --- | ---: | --- |
-| `control` | `10px` | 文字を含むボタン、入力欄、選択カード |
-| `panel` | `16px` | カード、ポップオーバー、浮かぶパネル |
+| `control` | `10px` | 文字を含むボタン、入力欄、選択カード、メニュー、ポップオーバー、浮いた道具 |
+| `panel` | `16px` | 画面に置いたカード (浮かないもの) |
 | `dialog` | `20px` | ダイアログ |
 | `round` | `999px` | アイコンだけのボタン、検索欄、チップ、バッジ、状態の点、アバター |
 | `tool` | `7px` | ツールバーに並ぶツールボタン (34px)、Tooltip、メニューの項目 |
@@ -485,7 +485,12 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 - ツールバーの中に並ぶツールボタンは別で、34px 四方に `tool` の角丸を使う。小さいもの (28px) は `tool-sm`
 - 完全なピル形はチップ・バッジ・検索欄・短いステータスに限る
 - 境界線は1px。選択を枠の太さで示さない (太くすると要素が動く)
-- アイコンは [Lucide](https://lucide.dev/) の線画を使い、大きさは 14〜16px を基本に、小さな箇所で 12〜13px、大きな操作で 18px にする。ラベルの左に置くときは、文字と視覚的な中心を合わせる
+- アイコンは [Lucide](https://lucide.dev/) の線画を、3段階の大きさで使う (`design-system/icon-scale`)。線の太さは既定の 2 のままにし、`strokeWidth` を渡さない
+  - `14px`: 小さい操作。ボタンの文字の左、行の操作、閉じる ×、開閉の矢印、チップの中
+  - `16px`: ふつう。メニューの項目、文字を選んだときの道具
+  - `18px`: 道具の行。ツールバーとサイドバーの開閉
+  - 例外は空の画面の印 (24px) だけで、`EmptyState` が持つ
+- ラベルの左に置くアイコンは、文字と視覚的な中心を合わせる
 
 ## Motion & Micro-interaction
 
@@ -536,6 +541,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | 二値の設定、設定のタブ、設定の行 | `Switch`・`Tabs`・`SettingsSection`・`SettingsRow`・`SettingsField` | |
 | 補助設定の開閉 | `Disclosure` | |
 | 結果が曖昧なアイコン操作の説明 | `Tooltip` | |
+| 何も無いとき、読み込めなかったとき | `EmptyState` | |
 | 待ち時間 | `Shimmer`・`.shimmer-line`・`.shimmer-block` | |
 | 縦横の配置と余白 | `Stack`・`Inline`・`Inset`・`Center`・`Grid` | `spacing-token` |
 
@@ -699,7 +705,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - 削除や名前の変更などの項目ごとの操作も3点メニューへ収める。削除は文字付きの `danger` の項目にし、アイコンだけのゴミ箱を項目ごとに並べない
 - 3点ボタンは常に見える位置に置く
 - 名前は1行に保ち、はみ出すときは Overflow Fade で薄れさせる
-- 列は `Grid` で揃え、狭い幅では1列へ戻す。空のときは破線の枠に短い一文だけを出す
+- 列は `Grid` で揃え、狭い幅では1列へ戻す。空のときは `EmptyState` を出す
 
 素材ライブラリと公式プラグインは、この形になっていない。素材のタイルは説明とタグ (3つまで) を常に見せ、3点ボタンはホバーとフォーカスで出す。公式プラグインは設定の行で、説明とインストール済みのバージョンを常に見せる。
 
@@ -718,7 +724,8 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 空の状態とエラーの状態でも、説明を増やしすぎない。
 
-- 一覧やパネルの空状態は、アイコン、短い1行、必要なら補足の1文で組む。次に取る操作があるときだけ、ボタンを1つ置く (`WorkspaceEmptyState`)
+- 一覧・パネル・ダイアログの空状態は共通の `EmptyState` (`components/ui/EmptyState.tsx`) で組む。枠も面も付けず、24px のアイコン、1行の説明、次にすることのボタンを縦に並べる。1行では足りないときだけ補足を1文足す。ボタンは次に取る操作があるときに1つ置く
+- 読み込みに失敗したときも同じ形にし、`role="alert"` を付けて、もう一度読み込むボタンを置く
 - メニューや候補リストの空状態は、1行の文だけでよい
 - エラーは派手にせず、該当箇所の近くに出す。入力した値は消さない
 
@@ -754,7 +761,10 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `spacing-token` | `margin`・`padding`・`gap` で、下の「許す形」に無い値 (`3px` 以上や `em` の長さ、トークンを2倍・半分にする `calc()` など) | `var(--space-*)`、`Stack`・`Inline`・`Inset` |
 | `radius-token` | 角丸で、下の「許す形」に無い値 (`50%`・`999px`、トークンに掛けたり足したりする `calc()` など) | `var(--radius-*)` |
 | `font-size-scale` | 段階の外の文字の大きさと、`calc()`・`round()` などの関数。`font` の一括指定 (`font: 15px system-ui`) は仕様の並びで読み、大きさの位置を見る | 10・11・12・13・14px、見出しの 16・18・20・22px |
+| `font-weight-scale` | 400 と 650 以外の太さ (`bold` や `font` の一括指定の太さも)。紙面の CSS (`document-surface.css`) には掛けない | 400・650 |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
+| `floating-radius` | `--shadow-floating` を持つルールの、`control`・`dialog`・`round` 以外の角丸 | `var(--radius-control)`、ダイアログは `var(--radius-dialog)` |
+| `icon-scale` | Lucide のアイコンの 14・16・18 以外の `size` と、2 以外の `strokeWidth` | 14・16・18、空の画面は `EmptyState` |
 | `closable-tab` | 閉じられるタブや × の CSS に付けた背景・枠線・下線・影 | [Selection](#selection) の共通色と `TabCloseButton` |
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
 | `no-os-picker` | `<select>`、`<input type="color">`、日付・時刻の入力 | `Select`、`ColorPalette` |
@@ -785,6 +795,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `spacing-token` | 成分ごと (`padding: 0 var(--space-md)` は `0` と `var(--space-md)`) | `var(--…)`、`0`、`auto`、`normal`、`-2px〜2px` (境界線と光学補正)、`%・fr・vw・vh` などレイアウトに相対的な長さ、`calc(<項> + <項> - <項> …)` |
 | `radius-token` | 成分ごと (`/` で横と縦を分けてよい) | `var(--…)`、`0`、`calc(var(--…) - Npx)` (N は 0〜2)、`calc(var(--…) - var(--…))` (どちらも入れ子の角丸を外側に合わせる形) |
 | `font-size-scale` | 値まるごと。`font` の一括指定は大きさの位置だけ | `var(--…)`、`<段階>px` (10・11・12・13・14・16・18・20・22)、`1em`・`100%` (親と同じ) |
+| `font-weight-scale` | 値まるごと。`font` の一括指定は前置きの太さだけ | `var(--…)`、`400・650` |
 | `shadow-token` | カンマで区切った1つずつ | `none`、`var(--shadow-…)` |
 | `z-index-token` | 値まるごと | `auto`、`-1〜10` (部品の中の前後)、`var(--…)`、`calc(var(--…) ± n)` (層のすぐ上下。n は 0〜10) |
 | `color-token` | 値の中の色が来る位置ごと (css-tree の文法データで決める) | 色の位置には `var(--…)`・`transparent`・`currentColor`・`color-mix(in <色空間>, <色> <割合>, <色>)` (混ぜる色も同じ一覧で見る) だけを置く |

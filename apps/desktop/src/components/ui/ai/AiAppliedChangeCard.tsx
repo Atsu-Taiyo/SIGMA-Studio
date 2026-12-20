@@ -45,7 +45,7 @@ export function AiAppliedChangeCard({
     >
       <div className={styles.header}>
         <span className={styles.state}>
-          <Check size={13} strokeWidth={2.2} aria-hidden="true" />
+          <Check size={14} aria-hidden="true" />
           {t(autoApplied ? "applied.autoTitle" : "applied.title")}
         </span>
         {onRevert ? (

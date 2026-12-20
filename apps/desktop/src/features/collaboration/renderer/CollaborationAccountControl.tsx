@@ -112,7 +112,7 @@ export function CollaborationAccountControl({ info, refresh }: {
               .finally(() => setBusy(false));
           }}
         >
-          <LogIn size={15} aria-hidden="true" />
+          <LogIn size={14} aria-hidden="true" />
           {busy ? t("collaboration.waitingForGoogle") : t("collaboration.login")}
         </Button>
         {error && <span className={styles.authError} role="alert">{t("collaboration.error")}</span>}
@@ -177,7 +177,7 @@ export function CollaborationAccountControl({ info, refresh }: {
                 setProfileOpen(true);
               }}
             >
-              <UserPen size={15} aria-hidden="true" />
+              <UserPen size={14} aria-hidden="true" />
               {t("collaboration.editProfile")}
             </Button>
           )}
@@ -191,7 +191,7 @@ export function CollaborationAccountControl({ info, refresh }: {
                 setAgentTokenActor(actorId ?? null);
               }}
             >
-              <KeyRound size={15} aria-hidden="true" />
+              <KeyRound size={14} aria-hidden="true" />
               {t("collaboration.agentTokens.title")}
             </Button>
           )}
@@ -206,7 +206,7 @@ export function CollaborationAccountControl({ info, refresh }: {
                   setPlanOpen(true);
                 }}
               >
-                <Sparkles size={15} aria-hidden="true" />
+                <Sparkles size={14} aria-hidden="true" />
                 {t(plan === "free" ? "collaboration.plan.upgrade" : "collaboration.plan.viewPlan")}
               </Button>
             </Stack>
@@ -225,7 +225,7 @@ export function CollaborationAccountControl({ info, refresh }: {
                 .finally(() => setBusy(false));
             }}
           >
-            <LogOut size={15} aria-hidden="true" />
+            <LogOut size={14} aria-hidden="true" />
             {t("collaboration.signOut")}
           </Button>
           {bridge.accountDeletion && (
@@ -239,7 +239,7 @@ export function CollaborationAccountControl({ info, refresh }: {
                 setDeletionActor(actorId ?? null);
               }}
             >
-              <Trash2 size={15} aria-hidden="true" />
+              <Trash2 size={14} aria-hidden="true" />
               {t("collaboration.accountDeletion.menu")}
             </Button>
           )}

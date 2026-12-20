@@ -1170,6 +1170,7 @@ function AiRunAnchorWidget({
                   className={`ai-run-anchor-badge-status${isFailed ? " ai-run-anchor-badge-status--failed" : ""}`}
                   aria-hidden="true"
                 >
+                  {/* eslint-disable-next-line design-system/icon-scale -- 実行中の印の隅に重ねる 15px の丸の中。14px では丸からはみ出し、線も細くなって読めない */}
                   {isFailed ? <X size={9} strokeWidth={3} /> : <Check size={9} strokeWidth={3} />}
                 </span>
               )}
@@ -1342,7 +1343,7 @@ function CompactAssistantTurn({ turn, session, document }: { turn: AssistantTurn
           {events.map((event, index) => (
             <li key={`${event.timestamp}:${index}`} className="ai-run-anchor-card-item" data-kind={event.kind}>
               <span className="ai-run-anchor-card-item-icon">
-                {event.kind === "error" ? <X size={11} /> : <Shimmer variant="marker">…</Shimmer>}
+                {event.kind === "error" ? <X size={14} /> : <Shimmer variant="marker">…</Shimmer>}
               </span>
               <span className="ai-run-anchor-card-item-text">{formatAgentActivityLabel(event, t)}</span>
             </li>

@@ -47,13 +47,13 @@ export function AiConnectionGate({
           </span>
           <span className="ai-connection-hero-badge" data-state={kind}>
             {kind === "checking" ? (
-              <Loader2 size={13} className="ai-spin" />
+              <Loader2 size={14} className="ai-spin" />
             ) : kind === "unavailable" ? (
-              <AlertCircle size={13} />
+              <AlertCircle size={14} />
             ) : kind === "loggedIn" ? (
-              <Check size={13} />
+              <Check size={14} />
             ) : (
-              <LogIn size={13} />
+              <LogIn size={14} />
             )}
           </span>
         </span>
@@ -85,7 +85,7 @@ export function AiConnectionGate({
               ) : (
                 <>
                   <span className="ai-connection-login-logo" aria-hidden="true">
-                    <OpenAiMark size={15} />
+                    <OpenAiMark size={14} />
                   </span>
                   <span>{t("gate.codex.login")}</span>
                 </>
@@ -93,7 +93,7 @@ export function AiConnectionGate({
             </button>
             {pendingLogin ? (
               <p className="ai-connection-pending">
-                <Loader2 size={13} className="ai-spin" />
+                <Loader2 size={14} className="ai-spin" />
                 <span>{t("gate.codex.pendingLogin")}</span>
               </p>
             ) : (
@@ -107,7 +107,7 @@ export function AiConnectionGate({
             <h3 className="ai-connection-title">{t("gate.codex.outdatedTitle")}</h3>
             <div className="ai-connection-actions">
               <button type="button" className="ai-connection-login" onClick={refresh} disabled={busy}>
-                <RefreshCw size={15} className={busy ? "ai-spin" : undefined} />
+                <RefreshCw size={14} className={busy ? "ai-spin" : undefined} />
                 <span>{t("gate.recheck")}</span>
               </button>
               {onOpenSettings && (
@@ -137,7 +137,7 @@ export function AiConnectionGate({
                 <span>{tSettings("provider.installCodex")}</span>
               </button>
               <button type="button" className="ai-connection-login" onClick={refresh} disabled={busy}>
-                <RefreshCw size={15} className={busy ? "ai-spin" : undefined} />
+                <RefreshCw size={14} className={busy ? "ai-spin" : undefined} />
                 <span>{t("gate.recheck")}</span>
               </button>
               {onOpenSettings && (
@@ -217,13 +217,13 @@ function CliConnectionGate<TConnection extends {
           <span className="ai-connection-hero-logo">{config.hero}</span>
           <span className="ai-connection-hero-badge" data-state={kind}>
             {kind === "checking" ? (
-              <Loader2 size={13} className="ai-spin" />
+              <Loader2 size={14} className="ai-spin" />
             ) : kind === "unavailable" ? (
-              <AlertCircle size={13} />
+              <AlertCircle size={14} />
             ) : kind === "loggedIn" ? (
-              <Check size={13} />
+              <Check size={14} />
             ) : (
-              <LogIn size={13} />
+              <LogIn size={14} />
             )}
           </span>
         </span>
@@ -241,7 +241,7 @@ function CliConnectionGate<TConnection extends {
             <p className="ai-connection-text">{config.loggedOutIntro}</p>
             <ol className="ai-connection-steps">{config.loggedOutSteps}</ol>
             <button type="button" className="ai-connection-login" onClick={refresh}>
-              <RefreshCw size={15} />
+              <RefreshCw size={14} />
               <span>{t("gate.recheck")}</span>
             </button>
           </>
@@ -260,7 +260,7 @@ function CliConnectionGate<TConnection extends {
                 <span>{config.installLabel}</span>
               </button>
               <button type="button" className="ai-connection-login" onClick={refresh}>
-                <RefreshCw size={15} />
+                <RefreshCw size={14} />
                 <span>{t("gate.recheck")}</span>
               </button>
               {onOpenSettings && (
@@ -422,7 +422,7 @@ export function AiConnectionChip({
       aria-label={t("gate.chipAria", { replace: { label } })}
     >
       <span className="ai-connection-chip-logo" aria-hidden="true">
-        <OpenAiMark size={12} />
+        <OpenAiMark size={14} />
       </span>
       <span className="ai-connection-chip-dot" aria-hidden="true" />
       <span className="ai-connection-chip-label">{label}</span>
@@ -453,7 +453,7 @@ export function SigmaAiConnectionGate({
             <SigmaAiMark size={30} />
           </span>
           <span className="ai-connection-hero-badge" data-state={kind}>
-            {kind === "checking" ? <Loader2 size={13} className="ai-spin" /> : <AlertCircle size={13} />}
+            {kind === "checking" ? <Loader2 size={14} className="ai-spin" /> : <AlertCircle size={14} />}
           </span>
         </span>
         {kind === "checking" ? (
@@ -468,7 +468,7 @@ export function SigmaAiConnectionGate({
             {connection.status?.error && <p className="ai-connection-gate-error" role="alert">{connection.status.error}</p>}
             <div className="ai-connection-actions">
               <button type="button" className="ai-connection-login" onClick={connection.refresh}>
-                <RefreshCw size={15} />
+                <RefreshCw size={14} />
                 <span>{t("gate.sigma.retry")}</span>
               </button>
               {onUseOtherAi && (

@@ -156,7 +156,7 @@ export function BrowserOmnibox({ bridge, engineId, display, fullValue, faviconDa
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => submit(suggestion)}
               >
-                <Search size={13} className={styles.suggestionIcon} aria-hidden="true" />
+                <Search size={14} className={styles.suggestionIcon} aria-hidden="true" />
                 <span>{suggestion}</span>
               </button>
             </li>

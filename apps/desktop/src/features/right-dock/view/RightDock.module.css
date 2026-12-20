@@ -129,7 +129,7 @@
 
 .tabTitle {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -138,7 +138,7 @@
   width: 14px;
   height: 14px;
   flex: 0 0 auto;
-  border-radius: 3px;
+  border-radius: var(--radius-inner);
   object-fit: contain;
 }
 

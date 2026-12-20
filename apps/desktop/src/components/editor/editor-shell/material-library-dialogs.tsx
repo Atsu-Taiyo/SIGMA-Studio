@@ -1,8 +1,9 @@
 "use client";
 
 import { isApparatusMaterial } from "@/features/apparatus/catalog";
-import { Library, Loader2, MoreHorizontal, Plus, PlusCircle } from "lucide-react";
+import { Library, Loader2, MoreHorizontal, Plus, PlusCircle, SearchX } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 
@@ -88,7 +89,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
             />
             {/* 名前や使う場面は追加ダイアログでプレビューを見ながら決める。一覧の上に常設の入力欄は置かない。 */}
             <Button tone="secondary" disabled={materialsLoading} onClick={() => openMaterialAddDialog()}>
-              <Plus size={15} aria-hidden="true" />
+              <Plus size={14} aria-hidden="true" />
               {tE("material.saveSelection")}
             </Button>
           </div>
@@ -112,11 +113,12 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
                 </div>
               ))
             ) : visibleMaterials.length === 0 ? (
-              <div className="material-library-empty">
-                <span className="material-library-empty-icon" aria-hidden="true"><Library size={20} /></span>
-                <strong>{tE(searching ? "material.noMatches" : "material.empty")}</strong>
-                {!searching && <span>{tE("material.emptyHint")}</span>}
-              </div>
+              <EmptyState
+                className="material-library-empty"
+                icon={searching ? SearchX : Library}
+                message={tE(searching ? "material.noMatches" : "material.empty")}
+                detail={searching ? undefined : tE("material.emptyHint")}
+              />
             ) : (
               visibleMaterials.map((material) => {
                 const labels = [...(material.tags ?? []), ...(material.visualConcepts ?? [])].slice(0, 3);
@@ -157,7 +159,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
                         aria-expanded={materialActionMenu?.materialId === material.id}
                         onClick={(event) => openMaterialActionMenu(event, material)}
                       >
-                        <MoreHorizontal size={15} aria-hidden="true" />
+                        <MoreHorizontal size={14} aria-hidden="true" />
                       </IconButton>
                     </div>
                   </article>
@@ -248,7 +250,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
             {tE("common.cancel")}
           </Button>
           <Button tone="primary" disabled={materialsLoading} onClick={() => void confirmMaterialAddDialog()}>
-            {materialsLoading ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <PlusCircle size={15} aria-hidden="true" />}
+            {materialsLoading ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <PlusCircle size={14} aria-hidden="true" />}
             {tE("material.add")}
           </Button>
         </footer>

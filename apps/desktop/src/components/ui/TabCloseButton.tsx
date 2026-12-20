@@ -22,7 +22,7 @@ export function TabCloseButton({ className, label, title, onClose }: TabCloseBut
         onClose();
       }}
     >
-      <X size={14} strokeWidth={1.75} aria-hidden="true" />
+      <X size={14} aria-hidden="true" />
     </IconButton>
   );
 }

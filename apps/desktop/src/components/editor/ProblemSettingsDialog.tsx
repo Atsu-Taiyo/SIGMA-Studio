@@ -470,7 +470,7 @@ function ProblemTagsInput({
     >
       {problem.tags.map((tag, index) => (
         <span className="problem-tag-tip" key={`${tag}-${index}`}>
-          <Tag size={12} aria-hidden="true" />
+          <Tag size={14} aria-hidden="true" />
           <span className="problem-tag-tip-label">{tag}</span>
           <button
             type="button"
@@ -479,7 +479,7 @@ function ProblemTagsInput({
             aria-label={t("problem.tagDeleteNamed", { tag })}
             onClick={() => updateTags((tags) => tags.filter((_, tagIndex) => tagIndex !== index))}
           >
-            <X size={12} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </button>
         </span>
       ))}

@@ -160,8 +160,8 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
             </Button>}
             {preview && <Button tone="danger-solid" disabled={!ready || busy} onClick={remove}>
               {phase.state === "deleting"
-                ? <Loader2 className={styles.spin} size={15} aria-hidden="true" />
-                : <Trash2 size={15} aria-hidden="true" />}
+                ? <Loader2 className={styles.spin} size={14} aria-hidden="true" />
+                : <Trash2 size={14} aria-hidden="true" />}
               {t(phase.state === "deleting" ? "collaboration.accountDeletion.deleting" : "collaboration.accountDeletion.confirm")}
             </Button>}
           </Inline>

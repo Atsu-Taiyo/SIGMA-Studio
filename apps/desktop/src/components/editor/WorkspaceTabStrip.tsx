@@ -235,20 +235,20 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
           onClose={() => setContextMenu(null)}
         >
           <ContextMenuItem
-            icon={<Columns2 size={15} />}
+            icon={<Columns2 size={16} />}
             disabled={!splittable}
             onSelect={() => props.onSplitTab(contextMenu.tab.id, contextMenu.groupId, "right")}
           >
             {t("tabGroups.splitRight")}
           </ContextMenuItem>
           <ContextMenuItem
-            icon={<Rows2 size={15} />}
+            icon={<Rows2 size={16} />}
             disabled={!splittable}
             onSelect={() => props.onSplitTab(contextMenu.tab.id, contextMenu.groupId, "bottom")}
           >
             {t("tabGroups.splitDown")}
           </ContextMenuItem>
-          <ContextMenuItem icon={<X size={15} />} onSelect={() => props.onCloseTab(contextMenu.groupId, contextMenu.tab)}>
+          <ContextMenuItem icon={<X size={16} />} onSelect={() => props.onCloseTab(contextMenu.groupId, contextMenu.tab)}>
             {tChrome("tabs.close")}
           </ContextMenuItem>
         </ContextMenu>

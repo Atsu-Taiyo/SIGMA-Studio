@@ -29,7 +29,7 @@ export type WorkspaceNavContextMenuState = {
 };
 
 /** 教材一覧のメニューの項目のアイコンの大きさ (前と同じ)。 */
-const ICON_SIZE = 15;
+const ICON_SIZE = 16;
 
 interface WorkspaceCreateContextMenuProps {
   menu: WorkspaceContextMenuState;

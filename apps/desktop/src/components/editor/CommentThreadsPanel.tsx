@@ -4,6 +4,8 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Check, MessageSquarePlus, MoreHorizontal, Pencil, Reply, RotateCcw, Smile, Trash2 } from "lucide-react";
 import { SearchField } from "@/components/ui/SearchField";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 import { CommentAuthorAvatar } from "@/components/editor/CommentAuthorAvatar";
 import { CommentComposer } from "@/components/editor/CommentComposer";
@@ -271,14 +273,15 @@ export function CommentThreadsPanel({
         )}
 
         {threads.length === 0 && !pendingAnchor && (
-          <div className="comment-empty-state" data-comment-card-key="empty" style={positionedItems.emptyStyle}>
-            <MessageSquarePlus size={20} aria-hidden="true" />
-            <strong>{t("comment.none")}</strong>
-            <span>{t("comment.emptyHint")}</span>
-            <button type="button" onClick={() => onStartThread(candidateAnchor)}>
-              {t("comment.addComment")}
-            </button>
-          </div>
+          <EmptyState
+            className="comment-empty-state"
+            data-comment-card-key="empty"
+            style={positionedItems.emptyStyle}
+            icon={MessageSquarePlus}
+            message={t("comment.none")}
+            detail={t("comment.emptyHint")}
+            action={<Button onClick={() => onStartThread(candidateAnchor)}>{t("comment.addComment")}</Button>}
+          />
         )}
 
         {positionedItems.threads.map(({ style, thread }) => {
@@ -327,7 +330,7 @@ export function CommentThreadsPanel({
                     }
                   }}
                 >
-                  {thread.resolved ? <RotateCcw size={14} /> : <Check size={15} />}
+                  {thread.resolved ? <RotateCcw size={14} /> : <Check size={14} />}
                 </button>
               </div>
               <CommentThreadStatus anchor={thread.anchor} document={document} resolved={Boolean(thread.resolved)} />
@@ -461,7 +464,7 @@ export function CommentThreadsPanel({
                         ))}
                       </span>
                     )
-                    : <Reply size={13} />}
+                    : <Reply size={14} />}
                   <span>{replyCount > 0 ? t("comment.replyCount", { replies: replyCount }) : t("comment.reply")}</span>
                   {replyCount > 0 && <LatestReplyTime thread={thread} />}
                 </button>
@@ -502,7 +505,7 @@ export function CommentThreadsPanel({
                     setExpandedReplyThreadIds((current) => toggleSetValue(current, thread.id));
                   }}
                 >
-                  <Reply size={13} />
+                  <Reply size={14} />
                   <span>{t("comment.close")}</span>
                   {replyCount > 0 && <em>{t("comment.replyCount", { replies: replyCount })}</em>}
                 </button>
@@ -668,7 +671,7 @@ function CommentMessageToolbar({
             }
           }}
         >
-          <Smile size={15} />
+          <Smile size={14} />
         </button>
         {pickerOpen && (
           <CommentReactionPicker
@@ -705,11 +708,11 @@ function CommentMessageToolbar({
           {menuOpen && (
             <div className="comment-thread-menu" role="menu">
               <button type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); onEdit(); }}>
-                <Pencil size={13} />
+                <Pencil size={14} />
                 <span>{t("comment.edit")}</span>
               </button>
               <button type="button" role="menuitem" className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>
-                <Trash2 size={13} />
+                <Trash2 size={14} />
                 <span>{t("comment.delete")}</span>
               </button>
             </div>

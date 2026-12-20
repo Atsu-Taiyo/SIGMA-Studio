@@ -96,7 +96,7 @@ function ChangeRow({ kind, before, after, meta, actions, t }: {
       <div className={styles.rowMain}>
         <span className={styles.change}>
           {kind !== "add" && <span className={styles.itemText} data-struck={kind === "remove" || undefined} data-before={kind === "rewrite" || undefined}><InlineText text={before} /></span>}
-          {kind === "rewrite" && <ArrowRight size={13} className={styles.arrow} aria-hidden="true" />}
+          {kind === "rewrite" && <ArrowRight size={14} className={styles.arrow} aria-hidden="true" />}
           {kind !== "remove" && <span className={styles.itemText}><InlineText text={after} /></span>}
         </span>
         {meta && <span className={styles.meta}>{meta}</span>}

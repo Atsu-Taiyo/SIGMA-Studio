@@ -1220,7 +1220,7 @@ export function OverlayTableShapeEditor({
                       onChange(shape.id, insertTableColumn(table, index));
                     }}
                   >
-                    <Plus size={11} strokeWidth={2.4} />
+                    <Plus size={14} />
                   </button>
                 </div>
               );
@@ -1292,7 +1292,7 @@ export function OverlayTableShapeEditor({
                       onChange(shape.id, insertTableRow(table, index));
                     }}
                   >
-                    <Plus size={11} strokeWidth={2.4} />
+                    <Plus size={14} />
                   </button>
                 </div>
               );

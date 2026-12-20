@@ -155,7 +155,7 @@ export function WhiteboardStyleCard({ binding, tool, collapsed, toggle, zoom, pa
     return <Row label={t(fill ? "selectionToolbar.fill" : "selectionToolbar.stroke")}>
       <IconButton tone="ghost" size="xs" label={transparent} disabled={disabled}
         aria-pressed={fill ? selection.fill.kind === "none" : strokeAlpha === 0}
-        onClick={() => applyStyle(fill ? { fill: "none" } : { strokeOpacity: 0 })}><Ban size={17} /></IconButton>
+        onClick={() => applyStyle(fill ? { fill: "none" } : { strokeOpacity: 0 })}><Ban size={16} /></IconButton>
       {[fill ? white : black, gray, blue, green, orange].map(color =>
         <IconButton key={color} label={color} tone="ghost" size="xs" disabled={disabled}
           aria-pressed={current === color || (current === "black" && color === black)}

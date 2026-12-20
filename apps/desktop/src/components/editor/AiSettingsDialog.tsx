@@ -896,7 +896,7 @@ function SkillEditor({
     <Stack className="ai-settings-pane ai-settings-skill-editor" gap="lg">
       <Inline className="ai-settings-editor-title-row" gap="sm" align="center">
         <IconButton tone="ghost" size="sm" label={t("ai.backToSkills")} onClick={onBack}>
-          <ChevronLeft size={17} />
+          <ChevronLeft size={16} />
         </IconButton>
         <input
           className="ai-settings-title-input"

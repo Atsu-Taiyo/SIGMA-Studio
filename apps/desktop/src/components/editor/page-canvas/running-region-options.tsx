@@ -201,7 +201,7 @@ export function RunningRegionOptions({
           setOpen((current) => !current);
         }}
       >
-        <Icon size={15} aria-hidden="true" />
+        <Icon size={14} aria-hidden="true" />
       </button>
       {open && createPortal(
         <div

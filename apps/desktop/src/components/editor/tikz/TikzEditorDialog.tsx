@@ -91,7 +91,7 @@ export function TikzEditorDialog({ initial, initialImage, shapeId, autoInsert = 
     headerActions={<IconButton label={t("tikz.settingsTitle")} tone="ghost" size="sm"
       aria-expanded={environmentOpen} aria-controls={environmentId} aria-pressed={environmentOpen}
       onClick={() => setEnvironmentOpen((open) => !open)}>
-      <Settings2 size={15} aria-hidden="true" />
+      <Settings2 size={14} aria-hidden="true" />
     </IconButton>}>
     <Stack gap="md" className={styles.editor}>
       <div hidden={environmentOpen}>

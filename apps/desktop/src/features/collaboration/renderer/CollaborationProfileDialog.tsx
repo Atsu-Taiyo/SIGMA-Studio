@@ -158,7 +158,7 @@ export function CollaborationProfileDialog({ user, onClose, onSaved }: {
             </span>
             <Stack gap="xs">
               <Button size="sm" tone="secondary" disabled={busy || preparing} onClick={() => fileInput.current?.click()}>
-                <ImageUp size={15} aria-hidden="true" />
+                <ImageUp size={14} aria-hidden="true" />
                 {t("collaboration.profile.chooseImage")}
               </Button>
               {avatar.kind === "new" && (

@@ -64,7 +64,7 @@ export function MaterialEditDialog({
         onClose={onClose}
         actions={(
           <IconButton label={t("asset.aiInfo")} tone="ghost" size="sm" onClick={onOpenInfo}>
-            <HelpCircle size={17} aria-hidden="true" />
+            <HelpCircle size={16} aria-hidden="true" />
           </IconButton>
         )}
       />
@@ -243,15 +243,15 @@ export function MaterialActionMenu({ material, x, y, opener, onInsert, onRename,
       className="material-action-menu"
       aria-label={t("action.itemMenu", { replace: { name: material.name } })}
     >
-      <ContextMenuItem icon={<PlusCircle size={15} />} onSelect={() => onInsert(material)}>
+      <ContextMenuItem icon={<PlusCircle size={16} />} onSelect={() => onInsert(material)}>
         {t("action.insert")}
       </ContextMenuItem>
       {!readOnly && (
         <>
-          <ContextMenuItem icon={<PenLine size={15} />} onSelect={() => onRename(material)}>
+          <ContextMenuItem icon={<PenLine size={16} />} onSelect={() => onRename(material)}>
             {t("action.edit")}
           </ContextMenuItem>
-          <ContextMenuItem icon={<Trash2 size={15} />} danger onSelect={() => void onDelete(material)}>
+          <ContextMenuItem icon={<Trash2 size={16} />} danger onSelect={() => void onDelete(material)}>
             {t("action.deleteShort")}
           </ContextMenuItem>
         </>

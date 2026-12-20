@@ -163,7 +163,7 @@ export function CustomCommandComposer({
                 size="sm"
                 onClick={() => setSteps((current) => current.filter((item) => item.key !== step.key))}
               >
-                <X size={15} />
+                <X size={14} />
               </IconButton>
             ) : <span aria-hidden="true" />}
           </li>
@@ -174,11 +174,11 @@ export function CustomCommandComposer({
           tone="secondary"
           onClick={() => setSteps((current) => [...current, createStep("textFormat")])}
         >
-          <Plus size={15} />
+          <Plus size={14} />
           {t("commands.addStep")}
         </Button>
         <Button tone="primary" onClick={submit}>
-          <Plus size={15} />
+          <Plus size={14} />
           {t("commands.add")}
         </Button>
       </div>

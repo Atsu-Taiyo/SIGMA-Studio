@@ -3937,7 +3937,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                       }
                     }}
                   >
-                    <Plus size={12} aria-hidden="true" />
+                    <Plus size={14} aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -4069,7 +4069,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {!pageOverlayEditing && selectionMenuExtras}
           {contextMenuProblemNode && (
             <ContextMenuItem
-              icon={<Settings2 size={15} />}
+              icon={<Settings2 size={16} />}
               onSelect={() => {
                 setProblemSettingsId(contextMenuProblemNode.id);
                 setProblemContextMenu(null);
@@ -4079,7 +4079,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             </ContextMenuItem>
           )}
           <ContextMenuItem
-            icon={<Copy size={15} />}
+            icon={<Copy size={16} />}
             onSelect={() => {
               onCopyBlock(problemContextMenu.problemId);
               setProblemContextMenu(null);
@@ -4090,7 +4090,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {canPasteProblem && onPasteBlock && (
             <>
               <ContextMenuItem
-                icon={<ClipboardPaste size={15} />}
+                icon={<ClipboardPaste size={16} />}
                 onSelect={() => {
                   onPasteBlock(problemContextMenu.problemId, "before");
                   setProblemContextMenu(null);
@@ -4099,7 +4099,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 {tEditorText("pageMenu.problemPasteBefore")}
               </ContextMenuItem>
               <ContextMenuItem
-                icon={<ClipboardPaste size={15} />}
+                icon={<ClipboardPaste size={16} />}
                 onSelect={() => {
                   onPasteBlock(problemContextMenu.problemId, "after");
                   setProblemContextMenu(null);
@@ -4111,7 +4111,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           )}
           {onMaterialSaveRequest && (
             <ContextMenuItem
-              icon={<PackagePlus size={15} />}
+              icon={<PackagePlus size={16} />}
               onSelect={() => {
                 onMaterialSaveRequest(problemContextMenu.problemId);
                 setProblemContextMenu(null);
@@ -4152,7 +4152,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {contextMenuHiddenAreas.map((hiddenArea) => (
             <ContextMenuItem
               key={hiddenArea}
-              icon={<Plus size={15} />}
+              icon={<Plus size={16} />}
               onSelect={() => {
                 showProblemArea(problemContextMenu.problemId, hiddenArea);
                 setProblemContextMenu(null);
@@ -4164,7 +4164,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {OPTIONAL_PROBLEM_AREAS.includes(problemContextMenu.area) && (
             <ContextMenuItem
               danger
-              icon={<Trash2 size={15} />}
+              icon={<Trash2 size={16} />}
               onSelect={() => {
                 clearProblemArea(problemContextMenu.problemId, problemContextMenu.area);
                 setProblemContextMenu(null);
@@ -4175,7 +4175,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           )}
           <ContextMenuItem
             danger
-            icon={<Trash2 size={15} />}
+            icon={<Trash2 size={16} />}
             onSelect={() => {
               onDelete(problemContextMenu.problemId);
               setProblemContextMenu(null);
@@ -4251,7 +4251,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {onDeleteBlocks && (
             <ContextMenuItem
               danger
-              icon={<Trash2 size={15} />}
+              icon={<Trash2 size={16} />}
               onSelect={() => {
                 onDeleteBlocks(
                   activeBodyContextMenu.selectionBlockIds.length > 1

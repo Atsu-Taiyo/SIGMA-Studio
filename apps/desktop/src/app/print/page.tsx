@@ -12,6 +12,7 @@ import { PrintPreviewToolbar } from "@/components/print/PrintPreviewToolbar";
 import { FigureProblemsToast } from "@/components/print/FigureProblems";
 import { PdfExportSuccessDialog, type ExportedFile } from "@/components/print/PdfExportSuccessDialog";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { navigateToAppRoute } from "@/lib/app-navigation";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
@@ -229,15 +230,20 @@ export default function PrintPage() {
           measurementOnly={measurementOnly}
         />
       ) : loadState === "error" ? (
-        <section className="print-load-error" data-print-load-state="error" role="alert">
-          <AlertTriangle size={24} aria-hidden="true" />
-          <h2>{t("load.failedTitle")}</h2>
-          <p>{loadError ?? t("load.failed")}</p>
-          <button type="button" className="button secondary" onClick={() => navigateToAppRoute("/")}>
-            <ArrowLeft size={16} aria-hidden="true" />
-            {t("load.backToEditor")}
-          </button>
-        </section>
+        <EmptyState
+          className="print-load-error"
+          data-print-load-state="error"
+          role="alert"
+          icon={AlertTriangle}
+          message={t("load.failedTitle")}
+          detail={loadError ?? t("load.failed")}
+          action={
+            <Button onClick={() => navigateToAppRoute("/")}>
+              <ArrowLeft size={14} aria-hidden="true" />
+              {t("load.backToEditor")}
+            </Button>
+          }
+        />
       ) : (
         <section className="print-load-pending" role="status" aria-label={t("load.pending")} aria-busy="true">
           <PrintPaperShimmer widthMm={210} heightMm={297} />

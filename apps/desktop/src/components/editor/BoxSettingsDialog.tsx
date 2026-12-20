@@ -380,7 +380,7 @@ export function BoxSettingsDialog({
                       selected={!titleAtEnds && (resolvedFrame.titlePosition ?? "l") === value}
                       onClick={() => onFrameChange({ titlePosition: value })}
                     >
-                      <Icon size={15} aria-hidden="true" />
+                      <Icon size={14} aria-hidden="true" />
                       {label}
                     </SegmentedButton>
                   ))}
@@ -389,7 +389,7 @@ export function BoxSettingsDialog({
                     title={t("box.titleEndsHint")}
                     onClick={() => onFrameChange({ titlePosition: undefined, titleAlign: "justify" })}
                   >
-                    <AlignJustify size={15} aria-hidden="true" />
+                    <AlignJustify size={14} aria-hidden="true" />
                     {t("box.titleEnds")}
                   </SegmentedButton>
                 </ControlGroup>

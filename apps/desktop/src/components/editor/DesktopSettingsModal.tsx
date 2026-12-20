@@ -805,7 +805,7 @@ function DesktopSettingsBody({
           spellCheck={false}
         />
         <IconButton tone="secondary" label={t("provider.select", { label })} onClick={onSelect} disabled={busy}>
-          <FolderOpen size={15} />
+          <FolderOpen size={14} />
         </IconButton>
       </Inline>
       <Inline className="desktop-settings-button-row" gap="sm" justify="end">
@@ -1113,7 +1113,7 @@ function DesktopSettingsBody({
           <SettingsRow
             id="desktop-settings-data-dir"
             label={t("app.localData.path")}
-            icon={<FolderOpen size={13} aria-hidden="true" />}
+            icon={<FolderOpen size={14} aria-hidden="true" />}
             description={<span className="desktop-settings-path">{dataDir ?? t("app.localData.checking")}</span>}
           />
         </SettingsSection>
@@ -1290,7 +1290,7 @@ export function LanguageSettingButton({
     >
       <span className="language-setting-trigger-code" aria-hidden="true">{locale.toUpperCase()}</span>
       <span lang={locale}>{t(`language.options.${locale}`)}</span>
-      <ChevronRight className="language-setting-trigger-chevron icon-directional" size={15} strokeWidth={2} aria-hidden="true" />
+      <ChevronRight className="language-setting-trigger-chevron icon-directional" size={14} aria-hidden="true" />
     </Button>
   );
 }
@@ -1341,7 +1341,7 @@ export function LanguageChangeDialog({
             ))}
           </div>
           <Inline className="language-change-note" gap="md" align="start">
-            <Languages size={18} strokeWidth={1.5} aria-hidden="true" />
+            <Languages size={18} aria-hidden="true" />
             <p>{t("language.changeImpact")}</p>
           </Inline>
           <Inline className="language-change-actions" gap="sm" justify="end" wrap>
@@ -1349,7 +1349,7 @@ export function LanguageChangeDialog({
               {tCommon("actions.cancel")}
             </Button>
             <Button tone="primary" onClick={onConfirm} disabled={selectedLocale === currentLocale}>
-              <Check size={15} strokeWidth={2} aria-hidden="true" />
+              <Check size={14} aria-hidden="true" />
               {t("language.changeAction", { language: t(`language.options.${selectedLocale}`) })}
             </Button>
           </Inline>
@@ -1478,7 +1478,7 @@ function LanguageOptionCard({
     >
       <span className="language-option-card-header">
         {current ? <span className="language-option-card-current">{t("language.currentLabel")}</span> : <span />}
-        {selected ? <Check className="language-option-card-check" size={16} strokeWidth={2} aria-hidden="true" /> : null}
+        {selected ? <Check className="language-option-card-check" size={16} aria-hidden="true" /> : null}
       </span>
       <span className="language-option-card-language">
         <span className="language-option-card-code" aria-hidden="true">{locale.toUpperCase()}</span>

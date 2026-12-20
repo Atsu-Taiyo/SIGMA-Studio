@@ -179,7 +179,7 @@ export function GraphItemActionsMenu({
           }
         }}
       >
-        <MoreHorizontal size={15} aria-hidden="true" />
+        <MoreHorizontal size={14} aria-hidden="true" />
       </IconButton>
       <ToolbarPopover
         open={open}

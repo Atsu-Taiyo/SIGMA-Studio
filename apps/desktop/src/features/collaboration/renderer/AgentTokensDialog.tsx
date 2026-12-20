@@ -124,7 +124,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
           description={t("collaboration.agentTokens.description")}
           onClose={onClose}
           actions={<Button tone="primary" disabled={!tokens || "error" in tokens} onClick={() => setIssueOpen(true)}>
-            <Plus size={15} aria-hidden="true" />
+            <Plus size={14} aria-hidden="true" />
             {t("collaboration.agentTokens.newToken")}
           </Button>}
         />
@@ -276,7 +276,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
               <Button ref={copyButton} tone="primary" onClick={() => {
                 void navigator.clipboard.writeText(secret).then(() => setCopy("copied"), () => setCopy("error"));
               }}>
-                <Copy size={15} aria-hidden="true" />
+                <Copy size={14} aria-hidden="true" />
                 {t("collaboration.agentTokens.copy")}
               </Button>
             </Inline>

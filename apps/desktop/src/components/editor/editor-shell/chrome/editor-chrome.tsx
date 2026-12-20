@@ -146,7 +146,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           disabled={titleUpdateButtonDisabled}
           onClick={() => void handleTitleUpdateAction()}
         >
-          <Download size={13} />
+          <Download size={14} />
           <span>{getTitleUpdateButtonLabel(appUpdateState, t)}</span>
         </button>
       )}
@@ -214,7 +214,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             >
               <Download size={16} />
               <span>{t("appMenu.file.export")}</span>
-              <ChevronRight size={15} aria-hidden="true" />
+              <ChevronRight size={14} aria-hidden="true" />
             </button>
             <div className="app-menu-submenu-panel" role="menu" aria-label={t("appMenu.file.export")}>
               <button type="button" role="menuitem" onClick={() => { setActiveMenu(null); setExportMenuOpen(false); void exportJson(); }}>
@@ -387,7 +387,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               <button type="button" role="menuitem" className="app-menu-submenu-trigger" aria-haspopup="menu">
                 <Eye size={16} />
                 <span>{t("appMenu.settings.display")}</span>
-                <ChevronRight size={15} aria-hidden="true" />
+                <ChevronRight size={14} aria-hidden="true" />
               </button>
               <div className="app-menu-submenu-panel" role="menu" aria-label={t("appMenu.settings.display")}>
                 {PROBLEM_DISPLAY_PARTS.map((part) => {
@@ -576,7 +576,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       aria-label={t("actions.reportIssue")}
       onClick={reportIssue}
     >
-      <FileQuestion size={15} />
+      <FileQuestion size={14} />
       <span>{t("actions.reportIssue")}</span>
     </button>
   );
@@ -591,7 +591,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       aria-pressed={versionHistoryOpen}
       onClick={openVersionHistory}
     >
-      <Clock3 size={15} aria-hidden="true" />
+      <Clock3 size={14} aria-hidden="true" />
       <span>{t("versionHistory.title")}</span>
     </button>
   );
@@ -621,10 +621,10 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         const label = t("tabs.newInWorkspace", { replace: { name } });
         const content = (
           <>
-            <Building2 size={variant === "menu" ? 15 : 18} aria-hidden="true" />
+            <Building2 size={variant === "menu" ? 16 : 18} aria-hidden="true" />
             <span className="new-doc-menu-target-name">{label}</span>
             <span className="new-doc-menu-target-meta" aria-hidden="true">
-              {option.cloud && <Share2 size={13} />}
+              {option.cloud && <Share2 size={14} />}
               {option.isDefault && <Check size={14} />}
             </span>
           </>
@@ -667,7 +667,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             aria-label={t("actions.workspace")}
             onClick={() => void openWorkspaceScreen()}
           >
-            <Building2 size={15} />
+            <Building2 size={14} />
             <span>{t("actions.workspace")}</span>
           </button>
           <OrganizationMembershipBadge />
@@ -700,7 +700,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               openNewDocMenu();
             }}
           >
-            <FilePlus size={15} />
+            <FilePlus size={14} />
           </button>
           <ToolbarPopover
             open={!isEmbedded && newDocMenuOpen}
@@ -719,19 +719,19 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               onMouseLeave={scheduleCloseNewDocMenu}
             >
               <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); void createDocumentTab(); }}>
-                <FilePlus size={15} />
+                <FilePlus size={14} />
                 <span>{t("tabs.newBlank")}</span>
               </button>
               <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); void createWhiteboardDocumentTab(); }}>
-                <Square size={15} />
+                <Square size={14} />
                 <span>{t("tabs.newWhiteboard")}</span>
               </button>
               <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); setTemplateGalleryMode("use"); }}>
-                <LayoutTemplate size={15} />
+                <LayoutTemplate size={14} />
                 <span>{t("tabs.newFromTemplate")}</span>
               </button>
               <button type="button" role="menuitem" onClick={() => { setNewDocMenuOpen(false); setTemplateGalleryMode("insert"); }}>
-                <ClipboardPaste size={15} />
+                <ClipboardPaste size={14} />
                 <span>{t("tabs.insertTemplate")}</span>
               </button>
               {renderNewMaterialTargets("menu")}
@@ -828,7 +828,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             aria-label={t("actions.workspace")}
             onClick={() => void openWorkspaceScreen()}
           >
-            <Building2 size={15} />
+            <Building2 size={14} />
             <span>{t("actions.workspace")}</span>
           </button>
           <OrganizationMembershipBadge />
@@ -1101,7 +1101,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => adjustFontSize(-1)}
       >
-        <Minus size={12} aria-hidden="true" />
+        <Minus size={14} aria-hidden="true" />
       </button>
       <input
         title={textToolbarDisabledReason}
@@ -1160,7 +1160,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => adjustFontSize(1)}
       >
-        <Plus size={12} aria-hidden="true" />
+        <Plus size={14} aria-hidden="true" />
       </button>
     </div>
   );
@@ -1473,7 +1473,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 });
               }}
             >
-              <ListChevronsUpDown size={EDITOR_TOOLBAR_ICON_SIZE + 1} />
+              <ListChevronsUpDown size={EDITOR_TOOLBAR_ICON_SIZE} />
               <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
             </EditorToolbarMenuButton>
             <ToolbarPopover
@@ -1532,7 +1532,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               >
                 <span>{t("format.lineHeight.custom")}</span>
                 <span className="line-height-custom-toggle-value">{t("format.lineHeight.value", { value: lineHeight })}</span>
-                <ChevronDown size={12} aria-hidden="true" />
+                <ChevronDown size={14} aria-hidden="true" />
               </button>
               {lineHeightCustomOpen ? (
                 <div id="line-height-custom-panel" className="line-height-custom-form">
@@ -1547,7 +1547,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                       onPointerCancel={stopLineHeightStepping}
                       onClick={(event) => handleLineHeightStepClick(event, "decrease")}
                     >
-                      <Minus size={15} />
+                      <Minus size={14} />
                     </button>
                     <output aria-live="polite">{t("format.lineHeight.value", { value: lineHeight })}</output>
                     <button
@@ -1560,7 +1560,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                       onPointerCancel={stopLineHeightStepping}
                       onClick={(event) => handleLineHeightStepClick(event, "increase")}
                     >
-                      <Plus size={15} />
+                      <Plus size={14} />
                     </button>
                   </div>
                   <div className="line-height-custom-row">
@@ -1905,7 +1905,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                   size="sm"
                   onClick={() => setInlineMathMenuOpen(false)}
                 >
-                  <X size={15} aria-hidden="true" />
+                  <X size={14} aria-hidden="true" />
                 </IconButton>
               </Inline>
             </Inset>
@@ -2431,7 +2431,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 aria-expanded={replaceOpen}
                 onClick={() => setReplaceOpen((current) => !current)}
               >
-                {replaceOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                {replaceOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
               <div className="find-input-wrap">
                 <input
@@ -2459,7 +2459,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 ↓
               </button>
               <button type="button" className="find-icon-button" title={t("search.close")} aria-label={t("search.close")} onClick={() => setSearchOpen(false)}>
-                <X size={15} />
+                <X size={14} />
               </button>
             </div>
             {replaceOpen && (
@@ -3169,7 +3169,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 aria-label={group.launcher.label}
                 onClick={group.launcher.onClick}
               >
-                <ArrowDownRight size={12} aria-hidden="true" />
+                <ArrowDownRight size={14} aria-hidden="true" />
               </button>
             )}
           </div>

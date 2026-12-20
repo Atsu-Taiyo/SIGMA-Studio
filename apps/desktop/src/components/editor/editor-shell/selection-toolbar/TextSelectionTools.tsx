@@ -155,7 +155,7 @@ export function TextSelectionTools({
               menus.toggle("boxed");
             }}
           >
-            <ChevronDown size={13} />
+            <ChevronDown size={14} />
           </EditorToolbarMenuButton>
           <ToolMenu id="boxed" openId={openId} onClose={onClose} buttonRef={boxedRef} className="shape-menu boxed-text-menu" role="dialog" ariaLabel={t("format.boxedText.menu")}>
             <div className="boxed-text-style-options" role="group" aria-label={t("format.boxedText.styles")}>
@@ -304,7 +304,7 @@ export function TextSelectionTools({
             }}
           >
             <span className="selection-toolbar-font-label">{font.mixed ? "–" : font.label}</span>
-            <ChevronDown size={13} aria-hidden="true" />
+            <ChevronDown size={14} aria-hidden="true" />
           </button>
           <ToolMenu id="font" openId={openId} onClose={(id) => { onClose(id); font.setQuery(""); }} buttonRef={fontRef} className="shape-menu font-family-menu" ariaLabel={t("format.font.aria")}>
             <FontFamilyMenuContent font={font} onClose={() => menus.close("font")} />
@@ -323,7 +323,7 @@ export function TextSelectionTools({
               text.stepFontSize(-1);
             }}
           >
-            <Minus size={12} aria-hidden="true" />
+            <Minus size={14} aria-hidden="true" />
           </EditorToolbarIconButton>
           <button
             ref={sizeRef}
@@ -352,7 +352,7 @@ export function TextSelectionTools({
               text.stepFontSize(1);
             }}
           >
-            <Plus size={12} aria-hidden="true" />
+            <Plus size={14} aria-hidden="true" />
           </EditorToolbarIconButton>
           <ToolMenu id="size" openId={openId} onClose={onClose} buttonRef={sizeRef} className="shape-menu selection-toolbar-size-menu" ariaLabel={t("format.fontSize.aria")}>
             {FONT_SIZE_PRESETS.map((size) => {
@@ -396,7 +396,7 @@ export function TextSelectionTools({
             }}
           >
             <ActiveAlignIcon size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-            <ChevronDown size={13} aria-hidden="true" />
+            <ChevronDown size={14} aria-hidden="true" />
           </EditorToolbarMenuButton>
           <ToolMenu id="align" openId={openId} onClose={onClose} buttonRef={alignRef} className="shape-menu selection-toolbar-icon-menu" ariaLabel={t("format.align.label")}>
             {TEXT_ALIGN_OPTIONS.map((option) => {

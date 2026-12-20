@@ -26,5 +26,5 @@ export function WorkspaceBookmarkButton({ name, bookmarked, className, onToggle 
     onDoubleClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => event.stopPropagation()}
     onClick={(event) => { event.stopPropagation(); onToggle(event); }}
-  ><Bookmark size={15} fill={bookmarked ? "currentColor" : "none"} /></IconButton>;
+  ><Bookmark size={14} fill={bookmarked ? "currentColor" : "none"} /></IconButton>;
 }

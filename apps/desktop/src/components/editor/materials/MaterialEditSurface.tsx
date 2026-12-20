@@ -73,6 +73,7 @@ import type { OverlayPoint, OverlayShape, OverlayTool } from "@/components/edito
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
 import { applyRememberedBoxFrame } from "@/lib/remembered-box-style";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 const INSERT_INLINE_MATH_EVENT = "sigma-studio:insert-inline-math";
 const FORMAT_TEXT_EVENT = "sigma-studio:format-text";
@@ -378,10 +379,7 @@ export function MaterialEditSurface({
                     ))}
                   </div>
                 ) : (
-                  <div className="material-edit-empty">
-                    <Type size={18} />
-                    <span>{t("asset.noBodyBlocks")}</span>
-                  </div>
+                  <EmptyState className="material-edit-empty" icon={Type} message={t("asset.noBodyBlocks")} />
                 )}
               </div>
 

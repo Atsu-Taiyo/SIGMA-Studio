@@ -19,7 +19,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
@@ -32,7 +32,7 @@
 .kinds button[aria-checked="true"] {
   background: var(--surface-muted);
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .kinds button:focus-visible,

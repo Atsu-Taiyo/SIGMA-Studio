@@ -50,7 +50,7 @@ export function DocumentOpenFailurePanel({ failure, reloading = false, onReload 
       <div className={styles.card}>
         <header className={styles.header}>
           <span className={styles.headerIcon} aria-hidden="true">
-            <AlertTriangle size={20} />
+            <AlertTriangle size={18} />
           </span>
           <div className={styles.headerText}>
             <h2 className={styles.title}>{t("documentOpen.title")}</h2>
@@ -114,7 +114,7 @@ export function DocumentOpenFailurePanel({ failure, reloading = false, onReload 
                 void copyPrompt();
               }}
             >
-              {copyState === "copied" ? <Check size={15} /> : <ClipboardCopy size={15} />}
+              {copyState === "copied" ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copyState === "copied" ? t("documentOpen.copied") : t("documentOpen.copyPrompt")}
             </Button>
           </div>
@@ -133,7 +133,7 @@ export function DocumentOpenFailurePanel({ failure, reloading = false, onReload 
 
         <div className={styles.actions}>
           <Button onClick={onReload} disabled={reloading}>
-            <RotateCcw size={15} />
+            <RotateCcw size={14} />
             {reloading ? t("documentOpen.reloading") : t("documentOpen.reload")}
           </Button>
         </div>

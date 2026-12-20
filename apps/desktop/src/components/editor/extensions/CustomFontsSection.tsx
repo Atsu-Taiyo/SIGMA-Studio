@@ -1,9 +1,10 @@
 "use client";
 
-import { FolderOpen, Trash2 } from "lucide-react";
+import { FolderOpen, Trash2, Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Grid } from "@/components/ui/layout";
 import { SettingsSection, SettingsStatus } from "@/components/ui/settings";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -114,7 +115,7 @@ export function CustomFontsSection({ id, onFontsChanged }: { id?: string; onFont
       )}
     >
       {fonts.length === 0 ? (
-        <p className={styles.empty}>{t("extensions.font.empty")}</p>
+        <EmptyState icon={Type} message={t("extensions.font.empty")} />
       ) : (
         <Grid as="ul" className={styles.grid} columns={3} gap="md" aria-label={t("extensions.font.listAria")}>
           {fonts.map((font) => {

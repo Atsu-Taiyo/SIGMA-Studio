@@ -3,7 +3,7 @@
 .mcp-proposal-meta code {
   padding: 2px 5px;
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: var(--surface-soft);
   color: var(--text-secondary);
   font: inherit;
@@ -18,7 +18,7 @@
   grid-column: 1 / -1;
   padding: 7px 9px;
   border: 1px solid color-mix(in srgb, var(--danger) 24%, var(--border-subtle));
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: var(--danger-soft);
   font-size: 12px;
 }
@@ -103,7 +103,7 @@
   background: var(--background);
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
   /* eslint-disable-next-line design-system/shadow-token -- 教材一覧の「新規」ボタンだけが常に持つ小さな影 (DESIGN.md > Elevation & Depth の例外) */
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 8%, transparent), 0 1px 3px color-mix(in srgb, var(--text-primary) 6%, transparent);
   transition: background-color 140ms ease;
@@ -158,7 +158,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 650;
   text-align: left;
   transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
@@ -322,7 +322,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: 18px;
-  font-weight: 500;
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: background-color 120ms ease, color 120ms ease;
@@ -330,7 +330,7 @@
 
 .workspace-breadcrumb-item[data-current="true"] {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 button.workspace-breadcrumb-item:hover,
@@ -402,22 +402,6 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-nav-item.editing,
 .workspace-list-row.editing {
   cursor: default;
-}
-
-.workspace-empty-state {
-  display: grid;
-  place-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-3xl) var(--space-lg);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-panel);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.workspace-empty-state p {
-  margin: 0;
-  font-size: 13px;
 }
 
 .workspace-list {
@@ -505,7 +489,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-list-cell-name {
   max-width: 360px;
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .workspace-list-name-inner {
@@ -592,7 +576,7 @@ button.workspace-breadcrumb-item:focus-visible {
   background: var(--text-primary);
   color: var(--background);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 650;
   box-shadow: var(--shadow-floating);
   animation: workspace-toast-in 180ms ease both;
 }
@@ -632,18 +616,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-page-empty {
   display: grid;
   place-items: center;
-  align-content: center;
-  gap: var(--space-sm);
   min-height: 220px;
-  padding: var(--space-2xl) var(--space-lg);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.workspace-page-empty h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 16px;
 }
 
 /* 教材一覧の右クリックメニュー (面と項目は共通の ContextMenu)。行の「…」から開くとき、WorkspaceManager は
@@ -672,7 +645,7 @@ button.workspace-breadcrumb-item:focus-visible {
   min-width: 0;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--background);
   color: var(--text-primary);
   font-size: 14px;
@@ -681,7 +654,7 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .workspace-create-form input:focus {
   border-color: var(--text-primary);
-  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.07);
+  box-shadow: var(--shadow-focus-ring);
   outline: none;
 }
 
@@ -709,9 +682,9 @@ button.workspace-breadcrumb-item:focus-visible {
   max-height: min(720px, calc(100vh - 48px));
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-dialog);
   background: var(--background);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-floating);
 }
 
 .file-access-header,
@@ -737,7 +710,7 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .file-access-header h2 {
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .file-access-header p,
@@ -757,7 +730,7 @@ button.workspace-breadcrumb-item:focus-visible {
   margin: 12px 16px 0;
   padding: 9px 10px;
   border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border-subtle));
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: color-mix(in srgb, var(--danger) 6%, var(--background));
   color: var(--danger);
   font-size: 12px;
@@ -803,7 +776,7 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .file-access-avatar {
   display: block;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   object-fit: cover;
   background-size: cover;
   background-position: center;
@@ -822,7 +795,7 @@ button.workspace-breadcrumb-item:focus-visible {
   place-items: center;
   color: var(--text-secondary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .file-access-member-actions {
@@ -836,7 +809,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .file-access-footer select {
   height: 32px;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: var(--surface);
   color: var(--text-primary);
   font: inherit;
@@ -859,7 +832,7 @@ button.workspace-breadcrumb-item:focus-visible {
   height: 28px;
   padding: 0 9px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
@@ -868,27 +841,6 @@ button.workspace-breadcrumb-item:focus-visible {
 .print-load-error {
   width: min(560px, calc(100vw - var(--space-2xl)));
   margin: var(--space-3xl) auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-xl);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--background);
-  color: var(--text-secondary);
-  text-align: center;
-}
-
-.print-load-error h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 20px;
-}
-
-.print-load-error p {
-  margin: 0;
-  color: var(--text-secondary);
 }
 
 .print-load-pending {
@@ -919,11 +871,11 @@ button.workspace-breadcrumb-item:focus-visible {
   height: 28px;
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: color-mix(in srgb, var(--accent) 9%, var(--background));
   color: var(--text-primary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -955,7 +907,7 @@ button.workspace-breadcrumb-item:focus-visible {
   min-width: 0;
   color: var(--warning);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 /* 文言と再試行のボタンが切れない幅。 */
@@ -1010,11 +962,11 @@ button.workspace-breadcrumb-item:focus-visible {
   min-height: 24px;
   padding: 2px 8px;
   border: 1px solid currentColor;
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: color-mix(in srgb, currentColor 8%, var(--background));
   color: inherit;
   font: inherit;
-  font-weight: 700;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, transform 120ms ease;
@@ -1050,7 +1002,7 @@ button.workspace-breadcrumb-item:focus-visible {
   background: var(--surface);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1075,11 +1027,11 @@ button.workspace-breadcrumb-item:focus-visible {
   margin: 0;
   padding: 0 11px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1468,7 +1420,7 @@ nav.app-menu-list[inert] *,
   padding-left: 36px;
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .version-history-row {
@@ -1492,7 +1444,7 @@ nav.app-menu-list[inert] *,
 
 .version-history-current-row {
   grid-template-columns: 16px minmax(0, 1fr);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .version-history-row:hover:not(:disabled) {
@@ -1500,7 +1452,7 @@ nav.app-menu-list[inert] *,
 }
 
 .version-history-row:focus-visible {
-  outline: 2px solid var(--focus-ring-color, #2563eb);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -1530,7 +1482,7 @@ nav.app-menu-list[inert] *,
 }
 
 .version-history-row[aria-pressed="true"] .version-history-time {
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .version-history-time {
@@ -1552,20 +1504,6 @@ nav.app-menu-list[inert] *,
   justify-items: start;
   color: var(--text-secondary);
   font-size: 12px;
-}
-
-.version-history-empty {
-  justify-items: center;
-  margin-top: var(--space-lg);
-  padding: var(--space-md);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.version-history-empty strong {
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .version-history-skeleton {
@@ -1644,7 +1582,7 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1708,7 +1646,7 @@ nav.app-menu-list[inert] *,
   border: 1px solid var(--border);
   border-radius: var(--radius-round);
   background: var(--background);
-  box-shadow: 0 2px 8px rgb(17 17 17 / 10%);
+  box-shadow: var(--shadow-floating);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1;
@@ -1961,9 +1899,9 @@ nav.app-menu-list[inert] *,
   overflow: visible;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-control);
   background: var(--background);
-  box-shadow: 0 20px 48px -24px rgb(15 23 42 / 0.5);
+  box-shadow: var(--shadow-floating);
 }
 
 /* When the inline editor only shows the composer, drop the outer card chrome so
@@ -2088,9 +2026,9 @@ nav.app-menu-list[inert] *,
   justify-content: center;
   padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--background);
-  box-shadow: 0 8px 20px -14px rgb(15 23 42 / 0.45);
+  box-shadow: var(--shadow-floating);
   cursor: default;
   transform-origin: top left;
   transition: opacity 130ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -2110,11 +2048,10 @@ nav.app-menu-list[inert] *,
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow:
-    0 24px 60px -28px rgb(15 23 42 / 0.55),
-    0 2px 8px rgb(15 23 42 / 0.08);
+    var(--shadow-floating);
   /* Collapsed state: shrunk onto the icon and hidden. Hover morphs it open. */
   opacity: 0;
   transform: scale(0.55);
@@ -2244,10 +2181,10 @@ nav.app-menu-list[inert] *,
   height: 50px;
   padding: 0 12px;
   border-bottom: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--background);
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 650;
 }
 
 .ai-sidebar-panel .sidebar-panel-header {
@@ -2261,7 +2198,7 @@ nav.app-menu-list[inert] *,
 .ai-sidebar-panel .sidebar-close-button {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
 }
 
 .sidebar-panel-header > svg {
@@ -2301,7 +2238,7 @@ nav.app-menu-list[inert] *,
   margin-left: auto;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -2349,7 +2286,7 @@ nav.app-menu-list[inert] *,
   min-height: 34px;
   padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   background: transparent;
   text-align: left;
   color: var(--text-secondary);
@@ -2373,11 +2310,11 @@ nav.app-menu-list[inert] *,
   display: grid;
   grid-template-rows: 42px minmax(0, 1fr);
   overflow: hidden;
-  background: #f7f8fa;
+  background: var(--surface-soft);
 }
 
 .page-navigator-panel-header {
-  background: #ffffff;
+  background: var(--background);
 }
 
 .page-navigator-body {
@@ -2411,7 +2348,7 @@ nav.app-menu-list[inert] *,
   min-height: var(--page-nav-item-height, 374px);
   padding: 1px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -2425,12 +2362,12 @@ nav.app-menu-list[inert] *,
 
 .print-preview-page-nav-button:hover .print-preview-page-nav-paper-selection,
 .print-preview-page-nav-button:focus-visible .print-preview-page-nav-paper-selection {
-  border-color: rgba(148, 163, 184, 0.56);
+  border-color: var(--border-strong);
 }
 
 .print-preview-page-nav-item.selected .print-preview-page-nav-paper-selection {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(31, 94, 255, 0.18);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .print-preview-page-nav-label {
@@ -2444,11 +2381,11 @@ nav.app-menu-list[inert] *,
   min-height: 0;
   padding: 1px 5px;
   border: 0;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.84);
+  border-radius: var(--radius-inner);
+  background: var(--background);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 650;
   line-height: 1.2;
   box-shadow: none;
   transform: translateX(-50%);
@@ -2465,10 +2402,10 @@ nav.app-menu-list[inert] *,
   height: var(--page-nav-viewport-height, 366px);
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0)),
-    #eef1f5;
+    var(--surface-muted);
 }
 
 .print-preview-page-nav-paper-selection {
@@ -2479,7 +2416,7 @@ nav.app-menu-list[inert] *,
   width: var(--print-page-width, 210mm);
   height: var(--print-page-height, 297mm);
   border: 6px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   pointer-events: none;
 }
 
@@ -2494,8 +2431,8 @@ nav.app-menu-list[inert] *,
 }
 
 .print-preview-page-nav-scaler .print-a4-page {
-  border-color: #d8dde6;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18);
+  border-color: var(--border);
+  box-shadow: none;
 }
 
 .page-navigator-skeleton {
@@ -2516,13 +2453,13 @@ nav.app-menu-list[inert] *,
   z-index: 2;
   width: 32px;
   height: 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   transform: translateX(50%);
 }
 
 .page-navigator-skeleton-item .shimmer-block {
   height: var(--page-nav-viewport-height, 366px);
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
 }
 
 /* Menu controls are siblings of sidebar navigation buttons. */
@@ -2690,7 +2627,7 @@ nav.app-menu-list[inert] *,
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .workspace-segmented button[aria-pressed="true"] {
@@ -2719,11 +2656,6 @@ nav.app-menu-list[inert] *,
   margin: 0;
   color: var(--text-muted);
   font-size: 13px;
-}
-
-.workspace-empty-state small {
-  color: var(--text-muted);
-  font-size: 12px;
 }
 
 .workspace-comment-list,
@@ -2784,7 +2716,7 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2810,7 +2742,7 @@ nav.app-menu-list[inert] *,
   background: var(--surface-muted);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .workspace-comment-tag.is-mention {
@@ -2925,7 +2857,7 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2996,7 +2928,7 @@ nav.app-menu-list[inert] *,
 }
 
 .workspace-search-excerpt mark {
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   background: #fff1a8;
   box-shadow: 0 0 0 1px rgba(154, 103, 0, 0.15);
   color: var(--text-primary);

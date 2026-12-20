@@ -154,7 +154,7 @@ export function AnchorIndicators({
             >
               <span className="overlay-anchor-rule" aria-hidden="true" />
               <span className="overlay-anchor-grip" aria-hidden="true">
-                <GripHorizontal size={12} strokeWidth={2.4} />
+                <GripHorizontal size={14} />
               </span>
               <span id={tooltipId} className="overlay-anchor-tip" role="tooltip">
                 <span className="overlay-anchor-tip-title">{copy.title}</span>
@@ -294,7 +294,7 @@ export function SelectionBox({
             className="overlay-rotate-handle"
             onPointerDown={onRotatePointerDown}
           >
-            <RotateCw size={12} strokeWidth={2.2} />
+            <RotateCw size={14} />
           </div>
         )}
         {onlyShape && !cropShape && solidHoverEdge !== null && solidHoverEdge !== solidEdge && isSolidShape(onlyShape) && (

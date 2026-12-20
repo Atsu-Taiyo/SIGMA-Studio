@@ -197,7 +197,7 @@ function designSystemConfigs() {
       ignores: documentContentFiles,
       language: "css/css",
       plugins: { css, "design-system": designSystem },
-      rules: { ...errorRules(valueRules), "design-system/closable-tab": "error", "design-system/explained-exception": "error" },
+      rules: { ...errorRules(valueRules), "design-system/closable-tab": "error", "design-system/floating-radius": "error", "design-system/explained-exception": "error" },
     },
     {
       // 教材の紙面の値を定義するだけのファイル。値の規則のかわりに、:root の --doc-* の定義だけで、名前と値が記録にあるものだけかを見る。
@@ -211,6 +211,11 @@ function designSystemConfigs() {
       rules: { "design-system/document-value": ["error", { recorded: DOCUMENT_VALUES[file] ?? {} }] },
     })),
     {
+      // 教材の紙面の太さ (見出し・問題番号・囲み枠の題) は組版で決めた値で、画面の文字の2段階 (400・650) に寄せると紙面と PDF の見た目が変わる。
+      files: ["src/app/document-surface.css"],
+      rules: { "design-system/font-weight-scale": "off" },
+    },
+    {
       // トークンを定義する場所。:root のカスタムプロパティにだけ色の値を書いてよい。
       files: ["src/app/styles/controls.css", "src/app/palette.css"],
       rules: { "design-system/color-token": ["error", { allowRootTokens: true }] },
@@ -221,7 +226,7 @@ function designSystemConfigs() {
       files: uiSourceFiles,
       ignores: [...testFiles, ...documentContentFiles],
       plugins: { "design-system": designSystem },
-      rules: errorRules(valueRules),
+      rules: { ...errorRules(valueRules), "design-system/icon-scale": "error" },
     },
     {
       // 共通部品で組むUI。components/ui/ は共通部品そのものなので対象にしない。

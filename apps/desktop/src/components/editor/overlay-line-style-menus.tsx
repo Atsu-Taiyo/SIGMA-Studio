@@ -343,7 +343,7 @@ export function OverlayTextAlignMenuButton<T extends string>({
         onClick={onToggle}
       >
         <ActiveIcon size={16} />
-        <ChevronDown size={12} />
+        <ChevronDown size={14} />
       </EditorToolbarMenuButton>
       <ToolbarPopover
         open={open}

@@ -339,7 +339,7 @@ export function AiProposalActions({
             className="ai-inline-preview-reason-close"
             onClick={() => closeReasonPopover(true)}
           >
-            <X size={12} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </IconButton>
         </div>
         <textarea
@@ -395,7 +395,7 @@ export function AiProposalActions({
           disabled={applying}
           onClick={(event) => onOpenConversation(event.currentTarget)}
         >
-          <MessageSquarePlus size={16} strokeWidth={2.5} aria-hidden="true" />
+          <MessageSquarePlus size={16} aria-hidden="true" />
         </IconButton>
       )}
       {showApply && (

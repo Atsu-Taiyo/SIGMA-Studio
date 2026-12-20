@@ -405,6 +405,65 @@ describe("design-system/z-index-token", () => {
   });
 });
 
+describe("design-system/font-weight-scale", () => {
+  cssTester.run("css", rules["font-weight-scale"], {
+    valid: ["a { font-weight: 400; }", "a { font-weight: 650; }", "a { font-weight: inherit; }", "a { font-weight: var(--weight, 650); }", "a { font: 650 12px system-ui; }", "a { font: 0/0 a; }", "a { font: caption; }"],
+    invalid: [
+      { code: "a { font-weight: 600; }", errors: [value] },
+      { code: "a { font-weight: bold; }", errors: [value] },
+      { code: "a { font-weight: var(--weight, 700); }", errors: [value] },
+      { code: "a { font: 700 12px system-ui; }", errors: [value] },
+      { code: "a { font: italic bold 12px/1.4 system-ui; }", errors: [value] },
+    ],
+  });
+
+  jsxTester.run("inline style", rules["font-weight-scale"], {
+    valid: ["<div style={{ fontWeight: 650 }} />", "<div style={{ fontWeight: weight }} />"],
+    invalid: [{ code: "<div style={{ fontWeight: 700 }} />", errors: [value] }],
+  });
+});
+
+describe("design-system/floating-radius", () => {
+  const radius = { messageId: "radius" };
+  cssTester.run("css", rules["floating-radius"], {
+    valid: [
+      "a { border-radius: var(--radius-control); box-shadow: var(--shadow-floating); }",
+      "a { border-radius: var(--radius-dialog); box-shadow: var(--shadow-floating); }",
+      "a { border-radius: var(--radius-round); box-shadow: var(--shadow-floating); }",
+      "a { box-shadow: var(--shadow-floating); }",
+      // 影の無い面は見ない。
+      "a { border-radius: var(--radius-panel); }",
+      "a { border-radius: var(--radius-tool); box-shadow: none; }",
+    ],
+    invalid: [
+      { code: "a { border-radius: var(--radius-panel); box-shadow: var(--shadow-floating); }", errors: [radius] },
+      { code: "a { box-shadow: var(--shadow-floating); border-radius: var(--radius-tool); }", errors: [radius] },
+    ],
+  });
+});
+
+describe("design-system/icon-scale", () => {
+  const size = { messageId: "size" };
+  const stroke = { messageId: "stroke" };
+  const lucide = 'import { X } from "lucide-react";';
+  jsxTester.run("jsx", rules["icon-scale"], {
+    valid: [
+      `${lucide} <X size={14} />`,
+      `${lucide} <X size={16} strokeWidth={2} />`,
+      `${lucide} <X size="18" />`,
+      `${lucide} <X size={ICON_SIZE} />`,
+      // Lucide ではない部品の size は見ない。
+      "<Logo size={34} />",
+    ],
+    invalid: [
+      { code: `${lucide} <X size={15} />`, errors: [size] },
+      { code: `${lucide} <X size={24} />`, errors: [size] },
+      { code: `${lucide} <X size={menu ? 15 : 18} />`, errors: [size] },
+      { code: `${lucide} <X size={14} strokeWidth={2.4} />`, errors: [stroke] },
+    ],
+  });
+});
+
 // 値の規則の許す形は、検査 (VALUE_FORMS) と DESIGN.md > Checks > 許す形 とテストで同じ一覧を使う。
 describe("allowed value forms", () => {
   for (const [rule, forms] of Object.entries(VALUE_FORMS)) {

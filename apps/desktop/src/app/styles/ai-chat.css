@@ -10,7 +10,7 @@
   gap: var(--space-sm);
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .ai-chat-room-icon-button:disabled {
@@ -23,7 +23,7 @@
   overflow: hidden;
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 780;
+  font-weight: 650;
   line-height: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -97,7 +97,7 @@
 
 .ai-chat-room-dialog .ai-chat-room-dialog-head h2 {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .ai-chat-room-dialog .ai-chat-room-dialog-head p {
@@ -222,36 +222,6 @@
   width: 100%;
 }
 
-.ai-chat-empty-intro {
-  text-align: center;
-}
-
-/* 幅と高さが同じアイコンは真円にする (DESIGN.md > Shapes)。会話の入口を静かに示すだけの印。 */
-.ai-chat-empty-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin: 0 auto var(--space-xs);
-  border-radius: var(--radius-round);
-  background: var(--surface-muted);
-  color: var(--text-secondary);
-}
-
-.ai-chat-empty h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.ai-chat-empty p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
 /* よく使う依頼の入口。同じ形の小さな丸ボタンを折り返して並べる (見出しや枠は置かない)。 */
 .ai-chat-empty-presets {
   display: flex;
@@ -268,7 +238,7 @@
   border-radius: var(--radius-round);
   background: var(--background);
   color: var(--text-primary);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .ai-chat-empty-presets .ai-chat-empty-preset[data-preset]:hover:not(:disabled) {
@@ -384,7 +354,7 @@
   margin: 0;
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 750;
+  font-weight: 650;
   line-height: 1.4;
 }
 
@@ -409,7 +379,7 @@
   background: var(--text-primary);
   color: var(--background);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
   cursor: pointer;
   transition: filter 0.12s ease;
 }
@@ -668,7 +638,7 @@
   /* 吹き出しの surface-muted 上では text-muted が沈むので一段濃くする。 */
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .ai-chat-user-attachments {
@@ -697,7 +667,7 @@
   background: var(--background);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .ai-chat-queued-pill--failed {
@@ -713,7 +683,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 700;
+  font-weight: 650;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -804,7 +774,7 @@
   background: var(--accent);
   color: var(--background);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -1027,7 +997,7 @@
   background: transparent;
   color: var(--text-primary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
 }
 
@@ -1057,7 +1027,7 @@
 
 .ai-stale-proposal-row--conflict {
   color: var(--warning);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .ai-stale-proposal-row--conflict svg {
@@ -1066,7 +1036,7 @@
 
 .ai-stale-proposal-row--conflict .ai-stale-proposal-text {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .ai-stale-proposal-conflict-actions {
@@ -1077,7 +1047,7 @@
 }
 
 .ai-stale-proposal-discard--primary {
-  font-weight: 600;
+  font-weight: 650;
   color: var(--text-primary);
 }
 
@@ -1111,7 +1081,7 @@
   background: transparent;
   color: var(--accent);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
 }
 
@@ -1145,7 +1115,7 @@
   background: transparent;
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 650;
   text-align: left;
   cursor: pointer;
   transition: color 120ms ease;
@@ -1341,7 +1311,7 @@
 .ai-activity-stream h4,
 .ai-activity-stream h5 {
   margin: var(--space-xs) 0;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--text-primary);
 }
 
@@ -1532,7 +1502,7 @@
   background: var(--surface-soft);
   color: var(--accent);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .ai-chat-chip-label {
@@ -1629,7 +1599,7 @@
   color: var(--text-primary);
   box-shadow: var(--shadow-floating);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: pointer;
@@ -1722,7 +1692,7 @@
   overflow-y: auto;
   padding: var(--space-sm);
   border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
+  border-radius: var(--radius-control);
   background: var(--surface);
   box-shadow: var(--shadow-floating);
 }
@@ -1734,7 +1704,7 @@
   padding: var(--space-xs);
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 650;
 }
 
 .ai-chat-mention-option {
@@ -1776,7 +1746,7 @@
 .ai-chat-mention-name {
   color: var(--text-primary);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 650;
 }
 
 .ai-chat-mention-path,
@@ -1916,7 +1886,7 @@
 .ai-chat-model-button-effort {
   flex-shrink: 0;
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 /* モデル・AIの権限のメニュー。面・枠・影・位置は共通の `Menu` (components/ui/Menu) が持ち、
@@ -1984,7 +1954,7 @@
 .ai-chat-model-submenu-copy > small {
   color: var(--text-muted);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 /* サブメニューの位置 (横に出し、画面端では反対側へ) は Radix が決める。 */
@@ -2013,7 +1983,7 @@
   overflow-y: auto;
   padding: var(--space-sm);
   border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
+  border-radius: var(--radius-control);
   background: var(--surface);
   box-shadow: var(--shadow-floating);
 }
@@ -2034,7 +2004,7 @@
   padding: var(--space-xs) var(--space-sm) 0;
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .ai-chat-context-menu button.ai-chat-context-file-action {
@@ -2069,7 +2039,7 @@
   padding: var(--space-xs) var(--space-sm);
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 /* AIの権限のボタン。「＋」の隣に、枠なしのアイコンだけ (IconButton の ghost) で置く。 */
@@ -2111,7 +2081,7 @@
 .ai-chat-permission-item-copy > small {
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.4;
   white-space: normal;
 }
@@ -2228,7 +2198,7 @@
   justify-content: space-between;
   color: var(--text-primary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .ai-usage-window-value {
@@ -2342,7 +2312,7 @@
   background: transparent;
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
   transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
@@ -2463,7 +2433,7 @@
 .ai-edit-preview-title {
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 @keyframes aiTextShimmer {
@@ -2497,7 +2467,7 @@
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   background: var(--surface);
 }
 
@@ -2507,7 +2477,7 @@
   justify-content: center;
   min-height: 30px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: transparent;
   color: var(--text-secondary);
 }
@@ -2583,87 +2553,8 @@
   overflow: hidden;
   margin-top: 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #ffffff;
-}
-
-.inline-math-template-palette {
-  margin-top: 10px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: #ffffff;
-}
-
-.inline-math-template-group {
-  border-top: 1px solid var(--border-subtle);
-}
-
-.inline-math-template-group:first-child {
-  border-top: 0;
-}
-
-.inline-math-template-group h3 {
-  margin: 0;
-  padding: 4px 9px;
-  background: #dcebf3;
-  color: #102a55;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.inline-math-template-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 4px;
-  padding: 7px 6px 8px;
-  background: #fbfbfb;
-}
-
-.inline-math-template-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 30px;
-  min-height: 32px;
-  padding: 5px 6px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-primary);
-  cursor: pointer;
-  line-height: 1.1;
-}
-
-.inline-math-template-button .ML__mathlive {
-  font-size: 19px;
-  line-height: normal;
-}
-
-.inline-math-template-button .ML__placeholder,
-.inline-math-template-button .ML__prompt {
-  min-width: 0.72em;
-  min-height: 1em;
-  padding: 0 0.08em;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  opacity: 1;
-}
-
-.inline-math-template-button .ML__placeholder {
-  font-size: 0.72em;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.inline-math-template-button:hover,
-.inline-math-template-button:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  background: #eef7ff;
-  outline: none;
+  border-radius: var(--radius-tool-sm);
+  background: var(--background);
 }
 
 .print-preview-toolbar {
@@ -2741,11 +2632,11 @@
   gap: var(--space-sm);
   max-width: min(440px, calc(100vw - var(--space-2xl)));
   padding: var(--space-md) var(--space-lg);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--text-primary);
   color: var(--background);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 650;
   box-shadow: var(--shadow-floating);
 }
 
@@ -2794,9 +2685,9 @@
   min-height: 297mm;
   margin: 0 auto;
   padding: 18mm 17mm;
-  background: #ffffff;
+  background: var(--background);
   border: 1px solid var(--border);
-  color: #111111;
+  color: var(--text-primary);
   font-family:
     "Yu Gothic",
     "Hiragino Sans",
@@ -2834,7 +2725,7 @@
 
 .blank {
   display: inline-block;
-  border-bottom: 1px solid #111111;
+  border-bottom: 1px solid var(--text-primary);
   transform: translateY(-1px);
 }
 
@@ -3250,7 +3141,7 @@
 
 @media print {
   body {
-    background: #ffffff;
+    background: var(--background);
   }
 
   .editor-menubar,
@@ -3274,13 +3165,13 @@
     display: block;
     padding: 0;
     overflow: visible;
-    background: #ffffff;
+    background: var(--background);
   }
 
   .print-page > .paged-surface {
     padding: 0;
     overflow: visible;
-    background: #ffffff;
+    background: var(--background);
   }
 
   .print-sheet {
@@ -3316,8 +3207,8 @@
   margin-top: 10px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 7px;
-  background: #ffffff;
+  border-radius: var(--radius-tool);
+  background: var(--background);
 }
 
 .inline-math-template-group {
@@ -3330,11 +3221,11 @@
 
 .inline-math-template-group h3 {
   margin: 0;
-  padding: 4px 9px;
-  background: #dcebf3;
-  color: #102a55;
-  font-size: 12px;
-  font-weight: 700;
+  padding: var(--space-sm) var(--space-sm) 0;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
   line-height: 1.35;
 }
 
@@ -3344,7 +3235,7 @@
   align-items: stretch;
   gap: 4px;
   padding: 7px 6px 8px;
-  background: #fbfbfb;
+  background: var(--surface);
 }
 
 .inline-math-template-button {
@@ -3355,7 +3246,7 @@
   min-height: 32px;
   padding: 5px 6px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;

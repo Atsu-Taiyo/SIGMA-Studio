@@ -200,7 +200,7 @@ export function OverlayShapeContextMenu({
       return (
         <ContextMenuItem
           key={item.id}
-          icon={<Icon size={14} />}
+          icon={<Icon size={16} />}
           disabled={item.disabled}
           onSelect={(event) => {
             // 種類の一覧をこのメニューの中に開く。選んでも閉じない。
@@ -217,7 +217,7 @@ export function OverlayShapeContextMenu({
       <ContextMenuItem
         key={id}
         className={className}
-        icon={<Icon size={14} />}
+        icon={<Icon size={16} />}
         shortcut={shortcutFor(id)}
         disabled={item.disabled}
         danger={id === "delete"}
@@ -248,7 +248,7 @@ export function OverlayShapeContextMenu({
           case "submenu":
             return (
               <ContextMenuSub key={entry.id}>
-                <ContextMenuSubTrigger icon={entry.id === "order" ? <Layers size={14} /> : <RotateCw size={14} />}>
+                <ContextMenuSubTrigger icon={entry.id === "order" ? <Layers size={16} /> : <RotateCw size={16} />}>
                   {labels[entry.id]}
                 </ContextMenuSubTrigger>
                 <ContextMenuSubContent className="overlay-shape-context-submenu-panel">

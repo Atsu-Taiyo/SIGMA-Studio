@@ -39,7 +39,7 @@
   border-bottom: 1px solid var(--border-subtle);
   background: var(--background);
   color: var(--text-primary);
-  font-size: 30px;
+  font-size: 22px;
   line-height: 1;
   white-space: nowrap;
 }
@@ -68,15 +68,6 @@
   white-space: nowrap;
 }
 
-.empty {
-  margin: var(--space-none);
-  padding: var(--space-md);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-panel);
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 /* 3点メニュー。ToolbarPopover が画面固定で配置するので、見た目だけをここで持つ。 */
 .menu {
   display: grid;
@@ -84,7 +75,7 @@
   max-width: 280px;
   padding: var(--space-xs);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
 }
@@ -110,7 +101,7 @@
 
 .menuDetailValue[data-mono="true"] {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .menuItem {

@@ -288,7 +288,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       void run(() => bridge.flush(context.fileId, true))
                     }
                   >
-                    <RefreshCw size={15} />
+                    <RefreshCw size={14} />
                   </IconButton>
                 </Inline>
                 {status === "epoch-error" && (
@@ -445,7 +445,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            <X size={15} />
+                            <X size={14} />
                           </IconButton>
                         </Inline>
                       </>
@@ -470,7 +470,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                           disabled={busy || status !== "saved"}
                           onClick={() => void run(() => bridge.backup(context.fileId))}
                         >
-                          <History size={15} />
+                          <History size={14} />
                           {t("collaboration.backup")}
                         </Button>
                       </Inline>
@@ -555,7 +555,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   disabled={busy}
                   onClick={() => void run(() => bridge.signOut())}
                 >
-                  <LogOut size={15} />
+                  <LogOut size={14} />
                 </IconButton>
               </Inline>
             )}

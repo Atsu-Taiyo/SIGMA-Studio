@@ -63,7 +63,7 @@
   border-radius: var(--radius-round);
   background: var(--ai-image-annotation-color);
   color: var(--background);
-  font-weight: 700;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   transform: translate(-50%, -50%);
@@ -197,7 +197,7 @@
   gap: var(--space-sm);
   padding: var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
   line-height: normal;
@@ -215,7 +215,7 @@
   background: var(--ai-image-annotation-color);
   color: var(--background);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }

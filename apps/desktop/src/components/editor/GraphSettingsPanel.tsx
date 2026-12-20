@@ -405,7 +405,7 @@ export function GraphSettingsPanelFrame({
         <div className={styles.headerActions}>
           {headerActions}
           <IconButton label={resolvedCloseLabel} tone="ghost" size="sm" onClick={onClose}>
-            <X size={15} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </IconButton>
         </div>
       </header>

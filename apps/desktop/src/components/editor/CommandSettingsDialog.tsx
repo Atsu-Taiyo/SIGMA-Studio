@@ -274,7 +274,7 @@ export function CommandSettingsDialog({
             size="sm"
             onClick={() => resetShortcut(commandId)}
           >
-            <RotateCcw size={15} />
+            <RotateCcw size={14} />
           </IconButton>
           <IconButton
             label={t("commands.clearOne", { command: command.label })}
@@ -283,7 +283,7 @@ export function CommandSettingsDialog({
             disabled={activeBinding === null}
             onClick={() => clearShortcut(commandId)}
           >
-            <Trash2 size={15} />
+            <Trash2 size={14} />
           </IconButton>
           {custom ? (
             <IconButton
@@ -292,7 +292,7 @@ export function CommandSettingsDialog({
               size="sm"
               onClick={() => removeCustomCommand(commandId, command.label)}
             >
-              <X size={15} />
+              <X size={14} />
             </IconButton>
           ) : null}
         </div>
@@ -333,7 +333,7 @@ export function CommandSettingsDialog({
             aria-label={t("commands.search")}
           />
           <Button tone="secondary" className="command-settings-toolbar-action" onClick={resetAll}>
-            <RotateCcw size={15} />
+            <RotateCcw size={14} />
             {t("commands.resetAll")}
           </Button>
         </div>

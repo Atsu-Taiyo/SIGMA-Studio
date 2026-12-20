@@ -5315,7 +5315,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
               </button>
             </Tooltip>
             <button type="button" className="panel-icon-button outline-close-button" title={tE("common.close")} aria-label={tE("aria.closePagePreview")} onClick={() => setOutlineOpen(false)}>
-              <X size={15} />
+              <X size={14} />
             </button>
           </div>
           <div className="page-navigator-body">
@@ -5586,7 +5586,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             <div className="version-history-preview" data-version-history-preview="true">
               {/* 表示中の版の帯: 左にいつの何の版か、右に戻る操作。共有教材を戻す確かめは帯の下に1段足して聞く。 */}
               <div className="version-history-preview-banner" role="status" aria-label={t("versionHistory.viewingVersion", { date: versionHistoryPreviewDate })}>
-                <span className="version-history-preview-icon" aria-hidden="true"><History size={15} /></span>
+                <span className="version-history-preview-icon" aria-hidden="true"><History size={14} /></span>
                 <div className="version-history-preview-heading">
                   <strong>{versionHistoryPreviewDate}</strong>
                   <span className="version-history-preview-meta">
@@ -5636,7 +5636,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
               {versionHistoryConfirmingSharedRestore && (
                 <Inset className="version-history-preview-confirm" role="alert" space="sm">
                   <Inline className="version-history-preview-confirm-content" gap="sm">
-                  <TriangleAlert size={15} aria-hidden="true" />
+                  <TriangleAlert size={14} aria-hidden="true" />
                   <span>{t("versionHistory.sharedRestoreConfirm")}</span>
                   <div className="version-history-preview-actions">
                     <button

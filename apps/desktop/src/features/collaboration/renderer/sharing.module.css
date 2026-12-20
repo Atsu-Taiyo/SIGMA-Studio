@@ -60,7 +60,7 @@
   width: 260px;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface);
   box-shadow: var(--shadow-floating);
   color: var(--text);
@@ -99,7 +99,7 @@
   transform: translateX(-50%);
   padding: 0 5px;
   border: 1.5px solid var(--background);
-  font-size: 9px;
+  font-size: 10px;
   line-height: 12px;
   pointer-events: none;
 }
@@ -111,7 +111,7 @@
   border-radius: var(--radius-round);
   background: var(--pro-soft);
   color: var(--pro-ink);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
@@ -132,7 +132,7 @@
   min-width: 220px;
   padding: var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface);
   box-shadow: var(--shadow-floating);
   color: var(--text);
@@ -225,6 +225,7 @@
   color: #1f1f1f;
   border: 1px solid #747775;
   font-size: 14px;
+  /* eslint-disable-next-line design-system/font-weight-scale -- Google のログインボタンの決まり (Roboto Medium) に従う */
   font-weight: 500;
   min-height: 40px;
 }
@@ -257,7 +258,7 @@
   margin: 0;
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.5;
 }
 .section {
@@ -273,12 +274,12 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.4;
 }
 .count {
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .inviteRow {
@@ -364,7 +365,7 @@
   background: var(--surface-muted);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 .memberText {
   display: flex;
@@ -469,7 +470,7 @@
   color: var(--background);
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
@@ -577,8 +578,8 @@
   border-radius: var(--radius-round);
   background: var(--surface-muted);
   color: var(--text-muted);
-  font-size: 24px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 650;
 }
 .profileAvatarPreview img {
   width: 100%;

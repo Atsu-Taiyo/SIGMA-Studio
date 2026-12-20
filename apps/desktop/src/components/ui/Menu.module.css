@@ -27,7 +27,7 @@
   gap: var(--space-sm);
   min-height: 30px;
   padding: 4px var(--space-sm);
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   outline: none;
   cursor: pointer;
   user-select: none;

@@ -175,8 +175,8 @@ export function WorkspaceItemList({
                   <span>{t("label.name")}</span>
                   {sortKey === "name" && (
                     sortDirection === "asc"
-                      ? <ArrowUp className="workspace-list-sort-icon" size={15} aria-hidden="true" />
-                      : <ArrowDown className="workspace-list-sort-icon" size={15} aria-hidden="true" />
+                      ? <ArrowUp className="workspace-list-sort-icon" size={14} aria-hidden="true" />
+                      : <ArrowDown className="workspace-list-sort-icon" size={14} aria-hidden="true" />
                   )}
                 </button>
               </th>
@@ -185,8 +185,8 @@ export function WorkspaceItemList({
                   <span>{t("label.updatedAt")}</span>
                   {sortKey === "updatedAt" && (
                     sortDirection === "asc"
-                      ? <ArrowUp className="workspace-list-sort-icon" size={15} aria-hidden="true" />
-                      : <ArrowDown className="workspace-list-sort-icon" size={15} aria-hidden="true" />
+                      ? <ArrowUp className="workspace-list-sort-icon" size={14} aria-hidden="true" />
+                      : <ArrowDown className="workspace-list-sort-icon" size={14} aria-hidden="true" />
                   )}
                 </button>
               </th>

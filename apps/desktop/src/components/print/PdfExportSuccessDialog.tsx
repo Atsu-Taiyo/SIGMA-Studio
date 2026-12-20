@@ -27,7 +27,7 @@ export function PdfExportSuccessDialog({ format = "pdf", file: { filePath, probl
       <ModalHeader
         title={(
           <span className={styles.title}>
-            <CheckCircle2 className={styles.icon} size={20} aria-hidden="true" />
+            <CheckCircle2 className={styles.icon} size={18} aria-hidden="true" />
             {t(format === "tex" ? "export.texSavedTitle" : "export.savedTitle")}
           </span>
         )}

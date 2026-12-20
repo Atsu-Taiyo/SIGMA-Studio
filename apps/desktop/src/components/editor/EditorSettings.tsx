@@ -712,7 +712,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
             onClick={onStartOriginPick}
             data-testid="overlay-graph-origin-button"
           >
-            <Crosshair size={15} aria-hidden="true" />
+            <Crosshair size={14} aria-hidden="true" />
           </IconButton>
 
           <IconButton
@@ -728,7 +728,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
             onClick={onStartFillPick}
             data-testid="overlay-graph-fill-button"
           >
-            <PaintBucket size={15} aria-hidden="true" />
+            <PaintBucket size={14} aria-hidden="true" />
           </IconButton>
 
           <IconButton
@@ -739,7 +739,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
             onClick={onStartCrop}
             data-testid="overlay-graph-crop-button"
           >
-            <Crop size={15} aria-hidden="true" />
+            <Crop size={14} aria-hidden="true" />
           </IconButton>
         </Inline>
 
@@ -1470,7 +1470,7 @@ function GraphCurveModeControl({
         onClick={() => onOpenStyleMenuChange(open ? null : menuKey)}
       >
         <MathPreview tex={graphCurveModeOptionTex(value)} className="graph-mode-preview" />
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       <ToolbarPopover
         open={open}
@@ -1896,7 +1896,7 @@ function GraphFillPatternControl({
       >
         <span className="graph-fill-swatch" style={graphFillSwatchStyle(value, color)} aria-hidden="true" />
         <span>{currentLabel}</span>
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       <ToolbarPopover
         open={open}
@@ -1966,7 +1966,7 @@ function GraphColorControl({
         onClick={() => onOpenStyleMenuChange(open ? null : menuKey)}
       >
         <span className="graph-color-button-swatch" style={{ background: value }} aria-hidden="true" />
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       <ToolbarPopover
         open={open}

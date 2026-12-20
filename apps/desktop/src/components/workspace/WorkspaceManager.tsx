@@ -17,6 +17,7 @@ import type { FormEvent, MouseEvent as ReactMouseEvent } from "react";
 
 import { SigmaMark } from "@/components/branding/SigmaMark";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { useWorkspaceLibrary } from "./use-workspace-search";
 import { useWorkspaceBodySearch } from "./use-workspace-body-search";
 import { WorkspaceSearchMore } from "./WorkspaceSearchMore";
@@ -1386,7 +1387,7 @@ export function WorkspaceManager() {
           onBlur={() => setSearchFocused(false)}
         />
         <div className="workspace-page-actions">
-          {overview?.catalog && <Button size="sm" tone="ghost" onClick={() => setJoinOpen(true)}><UserRoundPlus size={15} />{tc("collaboration.join")}</Button>}
+          {overview?.catalog && <Button size="sm" tone="ghost" onClick={() => setJoinOpen(true)}><UserRoundPlus size={14} />{tc("collaboration.join")}</Button>}
           <button
             type="button"
             className="workspace-open-button"
@@ -1394,7 +1395,7 @@ export function WorkspaceManager() {
             aria-label={t("action.openTemplateGallery")}
             onClick={() => setTemplateGalleryOpen(true)}
           >
-            <LayoutTemplate size={15} />
+            <LayoutTemplate size={14} />
             <span>{t("action.templatesShort")}</span>
           </button>
           {editorOpenFileIds.size > 0 && (
@@ -1403,7 +1404,7 @@ export function WorkspaceManager() {
               className="workspace-open-button"
               onClick={() => navigateToAppRoute("/")}
             >
-              <PenLine size={15} />
+              <PenLine size={14} />
               <span>{t("action.backToEditor")}</span>
             </button>
           )}
@@ -1415,7 +1416,7 @@ export function WorkspaceManager() {
               disabled={retryingOverview}
               onClick={() => void retryOverview()}
             >
-              <RefreshCw size={15} className={retryingOverview ? "workspace-spin" : undefined} />
+              <RefreshCw size={14} className={retryingOverview ? "workspace-spin" : undefined} />
               <span>{t("action.retry")}</span>
             </button>
           )}
@@ -1451,8 +1452,7 @@ export function WorkspaceManager() {
           </main>
         ) : (
           <main className="workspace-page-empty" aria-live="polite">
-            <Building2 size={28} />
-            <h2>{message}</h2>
+            <EmptyState icon={Building2} message={message} />
           </main>
         )
       ) : (
@@ -1640,10 +1640,10 @@ export function WorkspaceManager() {
       {overview && status !== "idle" && (
         <div className={`workspace-status-toast ${status}`} role="status" aria-live="polite">
           {status === "loading" || status === "saving"
-            ? <Loader2 className="workspace-spin" size={15} />
+            ? <Loader2 className="workspace-spin" size={14} />
             : status === "error"
-              ? <AlertTriangle size={15} />
-              : <Check size={15} />}
+              ? <AlertTriangle size={14} />
+              : <Check size={14} />}
           <span>{message}</span>
         </div>
       )}

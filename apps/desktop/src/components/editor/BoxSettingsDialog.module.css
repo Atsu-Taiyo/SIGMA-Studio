@@ -43,7 +43,7 @@
   margin-top: var(--space-xs);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .styleGroupLabel::after {
@@ -104,6 +104,7 @@
   overflow: hidden;
   color: var(--sigma-doc-box-title-color, #111111);
   font-size: 16px;
+  /* eslint-disable-next-line design-system/font-weight-scale -- 囲み枠の題の見本。紙面 (document-surface.css) と同じ太さにそろえる */
   font-weight: var(--sigma-doc-box-title-weight, 700);
   line-height: 1;
   text-overflow: ellipsis;
@@ -133,7 +134,7 @@
 .styleLabel {
   overflow: hidden;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -156,7 +157,7 @@
   margin: 0;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.35;
 }
 
@@ -203,7 +204,7 @@
   width: 22px;
   height: 22px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
 }
 
 /* 色が付いていない (transparent) ことを、塗り潰さずに斜線で見せる。 */
@@ -265,7 +266,7 @@
 .segmentedButton[data-selected="true"] {
   background: var(--background);
   color: var(--text-primary);
-  box-shadow: 0 1px 2px rgb(17 17 17 / 10%);
+  box-shadow: none;
 }
 
 .modeSwitch .segmentedButton {
@@ -370,7 +371,7 @@
   overflow: auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  background: #ffffff;
+  background: var(--background);
   overscroll-behavior: contain;
 }
 
@@ -394,7 +395,7 @@
 .stylePicker strong {
   flex: 1;
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 .stylePicker svg {
   color: var(--text-muted);
@@ -507,7 +508,7 @@
 }
 .radiusSlider::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   background: linear-gradient(to right, var(--text-secondary) var(--slider-fill), var(--surface-strong) var(--slider-fill));
 }
 .radiusSlider::-webkit-slider-thumb {
@@ -515,14 +516,14 @@
   height: 14px;
   margin-top: -5px;
   border: 1px solid var(--border-strong);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--background);
-  box-shadow: 0 1px 3px #0002;
+  box-shadow: none;
   appearance: none;
 }
 .radiusSlider::-moz-range-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   background: var(--surface-strong);
 }
 .radiusSlider::-moz-range-progress {
@@ -533,7 +534,7 @@
   width: 12px;
   height: 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--background);
 }
 

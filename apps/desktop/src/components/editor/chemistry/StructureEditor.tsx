@@ -32,10 +32,10 @@ function ChargeControl({ label, value = 0, disabled, change }: {
       <span>{label}</span>
       <Inline gap="xs">
         <IconButton size="sm" label={t("chemistryEditor.decrease", { target: label })}
-          disabled={disabled || !Number.isSafeInteger(value - 1)} onClick={() => change(-1)}><Minus size={15} /></IconButton>
+          disabled={disabled || !Number.isSafeInteger(value - 1)} onClick={() => change(-1)}><Minus size={14} /></IconButton>
         <output className={styles.charge}>{value ? chargeText(value) : 0}</output>
         <IconButton size="sm" label={t("chemistryEditor.increase", { target: label })}
-          disabled={disabled || !Number.isSafeInteger(value + 1)} onClick={() => change(1)}><Plus size={15} /></IconButton>
+          disabled={disabled || !Number.isSafeInteger(value + 1)} onClick={() => change(1)}><Plus size={14} /></IconButton>
       </Inline>
     </Inline>
   );
@@ -210,18 +210,18 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
       <ModalHeader title={t("chemistryEditor.edit")} description={t("chemistryEditor.hint")} onClose={onClose}
         actions={<>
           <IconButton size="sm" tone="ghost" label={t("toolbar.undo")} disabled={!index}
-            onClick={() => travel(index - 1)}><Undo2 size={17} /></IconButton>
+            onClick={() => travel(index - 1)}><Undo2 size={16} /></IconButton>
           <IconButton size="sm" tone="ghost" label={t("toolbar.redo")} disabled={index === steps.length - 1}
-            onClick={() => travel(index + 1)}><Redo2 size={17} /></IconButton>
+            onClick={() => travel(index + 1)}><Redo2 size={16} /></IconButton>
         </>} />
       <ModalBody className={styles.body}>
         <Stack gap="xs" className={styles.tools}>
           <Inline gap="sm" wrap>
             <Inline gap="xs">
               <IconButton size="sm" label={t("chemistryEditor.move")} aria-pressed={moving && !multi}
-                onClick={() => { setMoving(true); setMulti(false); setExtra([]); if (atom) { setRename(true); setInput(atom.label); } }}><MousePointer2 size={17} /></IconButton>
+                onClick={() => { setMoving(true); setMulti(false); setExtra([]); if (atom) { setRename(true); setInput(atom.label); } }}><MousePointer2 size={16} /></IconButton>
               <IconButton size="sm" label={t("chemistryEditor.multi")} aria-pressed={multi}
-                onClick={() => { setMulti(true); setMoving(true); setExtra([]); }}><BoxSelect size={17} /></IconButton>
+                onClick={() => { setMulti(true); setMoving(true); setExtra([]); }}><BoxSelect size={16} /></IconButton>
             </Inline>
             <Inline gap="xs" className={styles.section}>
               <span className={styles.hint}>{t("chemistryEditor.cycle")}</span>
@@ -333,7 +333,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
       </ModalBody>
       <Inline className={styles.footer} justify="between">
         {canDelete && <Button tone="danger" onClick={remove}>
-          <Trash2 size={15} />{common("actions.delete")}
+          <Trash2 size={14} />{common("actions.delete")}
         </Button>}
         {stale && <span role="alert">{t("chemistryEditor.stale")}</span>}
         <Inline className={styles.footerActions}>

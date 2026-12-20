@@ -72,7 +72,7 @@ export const ChatPromptField = forwardRef<HTMLTextAreaElement, ChatPromptFieldPr
             label={t("composer.stop")}
             onClick={onCancel}
           >
-            <Square size={13} strokeWidth={2.5} aria-hidden="true" />
+            <Square size={14} aria-hidden="true" />
           </IconButton>
         ) : (
           <IconButton
@@ -82,7 +82,7 @@ export const ChatPromptField = forwardRef<HTMLTextAreaElement, ChatPromptFieldPr
             label={t("composer.send")}
             onClick={onSubmit}
           >
-            <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+            <ArrowUp size={16} aria-hidden="true" />
           </IconButton>
         )}
       </div>

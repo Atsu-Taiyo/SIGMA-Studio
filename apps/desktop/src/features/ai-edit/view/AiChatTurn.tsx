@@ -120,14 +120,14 @@ export function UserTurnView({
                 ? null
                 : (
                   <span key={attachment.id} className="ai-chat-user-ref">
-                    <FileIcon size={11} />
+                    <FileIcon size={14} />
                     {attachment.name}
                   </span>
                 )
             ))}
             {turn.mentionedDocuments.map((item) => (
               <span key={item.id} className="ai-chat-user-ref">
-                <FileText size={11} />
+                <FileText size={14} />
                 {item.title}
               </span>
             ))}
@@ -402,7 +402,7 @@ export function AssistantTurnView({
                   onClick={() => void runRestore()}
                   title={t("panel.restoreTooltip")}
                 >
-                  <RotateCcw size={12} />
+                  <RotateCcw size={14} />
                   {restoring ? <Shimmer>{t("panel.restoring")}</Shimmer> : t("panel.restore")}
                 </button>
               )}
@@ -438,7 +438,7 @@ function AiCopyTextButton({ text }: { text: string }) {
         void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined);
       }}
     >
-      {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
+      {copied ? <Check size={14} /> : <Copy size={14} />}
     </IconButton>
   );
 }

@@ -210,7 +210,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
               const pinnedKey = getAiEditReferenceKey(pinnedReference);
               return (
                 <span key={pinnedKey} className="ai-chat-chip" data-reference-kind={pinnedReference.kind}>
-                  <AtSign size={11} />
+                  <AtSign size={14} />
                   <span className="ai-chat-chip-label">{getReferenceDisplayLabel(pinnedReference, t, tEditor)}</span>
                   {onRemovePinnedReference && (
                     <ChipRemoveButton label={t("reference.clear")} onClick={() => onRemovePinnedReference(pinnedKey)} />
@@ -229,7 +229,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
             ))}
             {showReferenceChip && activeReference && (
               <span className="ai-chat-chip" data-reference-kind={activeReference.kind}>
-                <AtSign size={11} />
+                <AtSign size={14} />
                 <span className="ai-chat-chip-label">{getReferenceDisplayLabel(activeReference, t, tEditor)}</span>
                 {selectedOverlayImageCount > 0 && (
                   <span className="ai-chat-chip-meta">{t("reference.plusImages", { replace: { count: selectedOverlayImageCount } })}</span>
@@ -408,7 +408,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                     mediaInputRef.current?.click();
                   }}
                 >
-                  <Paperclip size={15} />
+                  <Paperclip size={14} />
                   <span>{t("composer.addFile")}</span>
                 </button>
                 <div className="ai-chat-menu-divider" />
@@ -474,7 +474,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                           onMouseEnter={() => setContextPickerActiveIndex(index)}
                           onClick={() => selectContextPickerItem({ kind: "doc", candidate })}
                         >
-                          <FileText size={15} />
+                          <FileText size={14} />
                           <span className="ai-chat-mention-main">
                             <span className="ai-chat-mention-name">{candidate.title}</span>
                           </span>
@@ -503,7 +503,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                           onMouseEnter={() => setContextPickerActiveIndex(flatIndex)}
                           onClick={() => selectContextPickerItem({ kind: "skill", candidate })}
                         >
-                          <Sparkles size={15} />
+                          <Sparkles size={14} />
                           <span className="ai-chat-mention-main">
                             <span className="ai-chat-mention-name">{display.title}</span>
                             <span className="ai-chat-mention-path">{display.description}</span>
@@ -567,7 +567,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                     modelId={selectedProviderModel} modelLabel={selectedModelLabel}
                     effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
                   />
-                  {!(builtIn && lockedProvider) && <ChevronDown size={12} />}
+                  {!(builtIn && lockedProvider) && <ChevronDown size={14} />}
                 </button>
               </MenuTrigger>
               <MenuContent
@@ -591,7 +591,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                         title={AI_PROVIDER_LABELS.sigma}
                         className="ai-chat-model-menu-item"
                       >
-                        <SigmaAiMark size={13} />
+                        <SigmaAiMark size={14} />
                         <span>{AI_PROVIDER_LABELS.sigma}</span>
                       </MenuRadioItem>
                       <MenuRadioItem
@@ -601,7 +601,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                         className="ai-chat-model-menu-item"
                         onSelect={(event) => event.preventDefault()}
                       >
-                        <OpenAiMark size={13} />
+                        <OpenAiMark size={14} />
                         <span>ChatGPT</span>
                       </MenuRadioItem>
                       <MenuRadioItem
@@ -611,7 +611,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                         className="ai-chat-model-menu-item"
                         onSelect={(event) => event.preventDefault()}
                       >
-                        <ClaudeMark size={13} />
+                        <ClaudeMark size={14} />
                         <span>Claude</span>
                       </MenuRadioItem>
                       <MenuRadioItem
@@ -621,7 +621,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                         className="ai-chat-model-menu-item"
                         onSelect={(event) => event.preventDefault()}
                       >
-                        <AntigravityMark size={13} />
+                        <AntigravityMark size={14} />
                         <span>Antigravity</span>
                       </MenuRadioItem>
                     </MenuRadioGroup>
@@ -678,7 +678,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
             label={historyLoading ? t("chat.historyLoading") : isRunning ? t("composer.sendQueued") : t("composer.send")}
             onClick={() => void runEdit()}
           >
-            <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+            <ArrowUp size={16} aria-hidden="true" />
           </IconButton>
         </div>
       </div>
