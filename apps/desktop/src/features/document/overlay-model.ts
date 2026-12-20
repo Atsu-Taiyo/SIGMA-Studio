@@ -184,7 +184,7 @@ export type OverlayGroupShape = OverlayBaseShape<"group", {
 }>;
 
 export type OverlayGeoShape = OverlayBaseShape<"geo", {
-  roughness?: 0 | 1 | 2;
+  roughness?: 0 | 1;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */
   strokeScale?: number;
   /** Rectangle only: select its outline so enclosed shapes remain clickable. */
@@ -262,7 +262,7 @@ export interface OverlayConnection {
 }
 
 export type OverlayArrowShape = OverlayBaseShape<"arrow", {
-  roughness?: 0 | 1 | 2;
+  roughness?: 0 | 1;
   startConnection?: OverlayConnection;
   endConnection?: OverlayConnection;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */
@@ -284,7 +284,7 @@ export type OverlayArrowShape = OverlayBaseShape<"arrow", {
 }>;
 
 export type OverlayLineShape = OverlayBaseShape<"line", {
-  roughness?: 0 | 1 | 2;
+  roughness?: 0 | 1;
   startConnection?: OverlayConnection;
   endConnection?: OverlayConnection;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */

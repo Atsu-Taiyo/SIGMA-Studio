@@ -158,17 +158,17 @@ describe("headless overlay SVG serializer", () => {
     );
   });
 
-  it.each([1, 2] as const)("sketches both arrow arms at level %i", roughness => {
+  it("sketches both arrow arms", () => {
     const arrow: OverlayShape = {
       id: "ink", type: "arrow", x: 0, y: 0,
       props: {
         start: { x: 0, y: 0 }, end: { x: 80, y: 30 }, arrowheadStart: "none", arrowheadEnd: "arrow",
-        fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m", roughness,
+        fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m", roughness: 1,
       },
     };
     const svg = serializeOverlaySvg([arrow], {}, { width: 120, height: 80 }, renderers);
     const tip = svg?.match(/<marker[^>]*><path d="([^"]+)"/)?.[1];
-    expect(tip?.match(/C/g)).toHaveLength(2 * roughness);
+    expect(tip?.match(/C/g)).toHaveLength(2);
   });
 
   it("separates the ids of the same shapes drawn twice on one page, definitions and references alike", () => {

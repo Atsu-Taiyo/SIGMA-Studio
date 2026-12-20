@@ -365,12 +365,12 @@ describe("shared document CRDT", () => {
   it("converges on concurrent stroke choices and retains unrelated style changes", () => {
     const [a, b] = replicas();
     edit(a, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "red", dash: "dashed", roughness: 1 }));
-    edit(b, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "blue", size: "l", roughness: 2, radius: 12 }));
+    edit(b, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "blue", size: "l", roughness: 0, radius: 12 }));
     merge(a, b);
     const props = shapes(a.project())[0].props as ObjectValue;
     expect(props).toEqual(shapes(b.project())[0].props);
     expect(props).toMatchObject({ dash: "dashed", size: "l", radius: 12 });
-    expect([1, 2]).toContain(props.roughness);
+    expect([0, 1]).toContain(props.roughness);
     expect(["red", "blue"]).toContain(props.color);
   });
   it("retains concurrent independent shape attributes and atomic position pairs", () => {

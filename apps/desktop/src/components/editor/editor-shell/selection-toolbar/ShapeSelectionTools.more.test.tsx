@@ -189,6 +189,9 @@ it.each(["pointer", "button"])("renders the shared format controls and full comm
   const menu = document.querySelector(".overlay-shape-context-menu")!;
   expect(menu.querySelector('[aria-label="枠線"]')).not.toBeNull();
   expect(menu.querySelector('[aria-label="内部塗りつぶし"]')).not.toBeNull();
+  const options = (name: string) => [...menu.querySelectorAll(`[role="group"][aria-label="${name}"] button`)].map(button => button.textContent);
+  expect(options("手描き風")).toEqual(["なし", "少し"]);
+  expect(options("角")).toEqual(["角ばる", "丸い"]);
   expect(menu.textContent).toContain("図形の種類を変更");
   expect(menu.textContent).toContain("PDFを書き出し");
   expect(menu.querySelector('[aria-label="その他"]')).toBeNull();

@@ -27,7 +27,7 @@ export interface OverlayShapeStyleDefaults {
   color?: string;
   strokeOpacity?: number;
   dash?: OverlayDash;
-  roughness?: 0 | 1 | 2;
+  roughness?: 0 | 1;
   rounded?: boolean;
   size?: OverlayTextSize;
   arrowheadStart?: OverlayArrowhead;
@@ -173,7 +173,7 @@ export function normalizeStyleDefaults(value: unknown): OverlayShapeStyleDefault
   if (strokeOpacity !== undefined) {
     normalized.strokeOpacity = strokeOpacity;
   }
-  if (source.roughness === 1 || source.roughness === 2) normalized.roughness = source.roughness;
+  if (source.roughness === 1) normalized.roughness = 1;
   if (source.rounded === true) normalized.rounded = true;
   if (isDash(source.dash)) {
     normalized.dash = source.dash;

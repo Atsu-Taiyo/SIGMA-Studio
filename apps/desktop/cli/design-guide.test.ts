@@ -50,3 +50,15 @@ it("states the numbers the review counts and the textbook preset sets", () => {
   const shape = (guide: string) => guide.split("\n").map(line => /^(#+|-)/u.exec(line)?.[0] ?? "");
   expect(shape(en)).toEqual(shape(ja));
 });
+
+it("collects answers for practice, and allows them below the question in material that explains", () => {
+  const section = (guide: string, heading: string) => guide.split(`### ${heading}\n`)[1].split("\n###")[0];
+  const answersJa = section(ja, "解答の場所"), answersEn = section(en, "Where answers go");
+  expect(answersJa).toContain("問題演習が中心の教材は、解答をすべての問題のあとにまとめる");
+  expect(answersJa).toMatch(/解説中心の教材.*solution に入れ、問題のすぐ下に置いてよい/u);
+  expect(answersEn).toContain("In material mainly for practice, collect the answers after the last problem");
+  expect(answersEn).toMatch(/mainly for reading and learning.*may go right below each question/u);
+  // An answer below its question still needs the frame that shows where the question ends.
+  expect(section(ja, "枠")).toContain('解答が問題の直後に来るときは、問題を problem の `frame:{"enabled":true}` で必ず囲み');
+  expect(section(en, "Boxes")).toContain("always frame the problem with its `frame:{\"enabled\":true}`");
+});
