@@ -139,7 +139,7 @@ export interface OverlaySelectionStylePatch {
   fillOpacity?: number;
   fill?: "none" | "solid";
   dash?: OverlayDash;
-  roughness?: 0 | 1 | 2;
+  roughness?: 0 | 1;
   rounded?: boolean;
   size?: OverlayTextSize;
   opacity?: number;

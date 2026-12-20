@@ -63,7 +63,7 @@ export function isOverlayTextBlocks(value: unknown): value is OverlayTextBlock[]
 }
 
 function validRoughness(value: unknown) {
-  return value === undefined || value === 0 || value === 1 || value === 2;
+  return value === undefined || value === 0 || value === 1;
 }
 
 export function isOverlayShape(value: unknown): value is OverlayShape {

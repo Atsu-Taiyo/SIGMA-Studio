@@ -12,14 +12,14 @@ export function SketchControls({ shape, disabled }: { shape: SelectionToolbarSha
     <div className="whiteboard-style-row sketch-options" role="group" aria-label={t("selectionToolbar.sketch")}>
       <span>{t("selectionToolbar.sketch")}</span>
       <div className="whiteboard-options">
-        {([0, 1, 2] as const).map(roughness => (
+        {([0, 1] as const).map(roughness => (
           <Button key={roughness} tone="ghost" size="sm" disabled={disabled}
             aria-pressed={shapes.every(s => "roughness" in s.props ? (s.props.roughness ?? 0) === roughness : !roughness)}
             onClick={() => shape.applyStyle({ roughness })}>
             <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">
-              <path d={["M1 7H17", "M1 7Q5 5 9 7T17 7", "M1 7Q5 1 9 7T17 7"][roughness]} fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <path d={["M1 7H17", "M1 7Q5 5 9 7T17 7"][roughness]} fill="none" stroke="currentColor" strokeWidth="1.5" />
             </svg>
-            {t(roughness === 0 ? "selectionToolbar.none" : roughness === 1 ? "selectionToolbar.light" : "selectionToolbar.strong")}
+            {t(roughness ? "selectionToolbar.light" : "selectionToolbar.none")}
           </Button>
         ))}
       </div>
