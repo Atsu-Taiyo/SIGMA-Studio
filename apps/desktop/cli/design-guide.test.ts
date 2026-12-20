@@ -45,7 +45,7 @@ it("states the numbers the review counts and the textbook preset sets", () => {
   expect(ja).toContain(`${DESIGN_LIMITS.colors}色まで`);
   expect(en).toContain("At most four sizes");
   expect(en).toContain(`At most ${DESIGN_LIMITS.boxesPerPage} per page`);
-  expect(en).toContain(`and only ${DESIGN_LIMITS.colors}.`);
+  expect(en).toContain(`up to ${DESIGN_LIMITS.colors} colors`);
   // The two languages list the same rules.
   const shape = (guide: string) => guide.split("\n").map(line => /^(#+|-)/u.exec(line)?.[0] ?? "");
   expect(shape(en)).toEqual(shape(ja));

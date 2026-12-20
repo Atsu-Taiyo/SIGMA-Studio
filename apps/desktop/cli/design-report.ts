@@ -10,7 +10,7 @@ import { walkDocumentBlocks } from "@/lib/document-tree";
 export const DESIGN_LIMITS = {
   families: 2,
   sizes: 4,
-  colors: 1,
+  colors: 2,
   boxesPerPage: 2,
   spacings: 3,
   /** Share of the text area left empty below the last line of a page that another page follows. */

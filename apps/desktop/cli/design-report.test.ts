@@ -27,7 +27,7 @@ it("names each thing past the guide's numbers, with its page and IDs", () => {
   const boxes = [box("b1", paragraph("in1")), box("b2", box("inner", paragraph("in2"))), box("b3", paragraph("in3"))];
   const spaced = [4, 8, 12, 30].map(space => paragraph(`s${space}`, { spaceAfterPx: space }));
   const result = report([...boxes, ...spaced, paragraph("fraction"), paragraph("next"), paragraph("last")], [
-    { runs: [run("A"), run("B", 12), run("C", 14, "rgb(200, 0, 0)"), run("C", 16, "rgb(0, 0, 200)"), run("C", 18)],
+    { runs: [run("A"), run("B", 12), run("C", 14, "rgb(200, 0, 0)"), run("C", 16, "rgb(0, 0, 200)"), run("C", 18, "rgb(0, 120, 0)")],
       lines: [line("in1", 80), line("fraction", 200, 44), line("next", 246)] },
     { runs: [], lines: [line("last", 80)] },
   ], { b1: [1], in1: [1], b2: [1], inner: [1], in2: [1], b3: [1, 2], in3: [2], fraction: [1], next: [1], last: [2] },

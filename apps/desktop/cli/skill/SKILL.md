@@ -11,7 +11,7 @@ description: sigma、シグマ、SIGMA Studio、教材について頼まれた�
 
 作る・見る・直すを、次の順に回す。手元の教材の例で、共有教材は「共有教材」の節。
 
-1. 紙面を先に決める。`local call a.sigma update_page_layout --input '{"expectedRevision":123,"marginsMm":{"top":22,"right":25,"bottom":22,"left":25},"footer":{"enabled":true,"text":"{page}","align":"center"}}'`。
+1. 紙面を先に決める。`local call a.sigma update_page_layout --input '{"expectedRevision":123,"marginsMm":{"top":20,"right":22,"bottom":20,"left":22},"footer":{"enabled":true,"text":"{page}","align":"center"}}'`。
 2. 内容を入れ終えたら `local typography a.sigma textbook --revision 123`。「よい紙面」の書体と大きさを、指定のない文字と数式・表・柱にまとめて付ける。だから fontFamily と fontSize は自分で付けない。文字を足したら、もう一度かける。
 3. `local fit` のあとに `local preview a.sigma --review review`。`data.review.sheet` の一覧1枚で余白と読み順を、`page-N.png` の原寸で文字・数式・図を見る。余白の赤い番号は `data.review.marks` のブロック ID なので、直す所をそのまま `blockId` に渡せる。
 4. `data.design.notes` は、書体・大きさ・色・枠の数、空きの種類、空きすぎたページ、孤立した見出しのうち、上の目安を外れたもの。数えただけなので、直すかは画像を見て決める。

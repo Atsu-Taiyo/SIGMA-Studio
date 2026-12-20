@@ -15,7 +15,7 @@ const presets = ["juku-print", "tex-print", "textbook"] as const;
  * `textbook` is the design guide's page (`i18n/dictionaries/ja/material-design.ts`): one text face everywhere but the
  * headings, and the guide's sizes (pt) where the material names none. The other presets set faces only.
  */
-export const TEXTBOOK_SIZES = { body: 10.5, title: 16, heading: 12, running: 9 } as const;
+export const TEXTBOOK_SIZES = { body: 10.5, title: 18, heading: 12, running: 9 } as const;
 /** What `insert_table` stores for a table given no size. */
 const UNSET_TABLE_SIZE = 15;
 const options = z.object({

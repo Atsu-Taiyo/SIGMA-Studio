@@ -157,7 +157,7 @@ node sigma.cjs local preview exercise.sigma --output-profile student --pdf exerc
 
 教材を組み終えたら、手元の `.sigma` にだけ `local typography` を明示して使えます。新規作成時の既定値やほかの教材は変わりません。書体の指定先は次のとおりです。
 
-新しく作る教材は `textbook` を使います。手引きの「よい紙面」の書体（本文・図・表が TeX の明朝、見出しと番号がゴシック）に加えて、大きさの指定がない文字と数式に、題 16pt・節の見出し 12pt・本文と表 10.5pt・ヘッダーとフッター 9pt を付けます。付けた数は `data.typography.sizedRuns` です。ほかの2つは書体だけを変えます。
+新しく作る教材は `textbook` を使います。手引きの「よい紙面」の書体（本文・図・表が TeX の明朝、見出しと番号がゴシック）に加えて、大きさの指定がない文字と数式に、題 18pt・節の見出し 12pt・本文と表 10.5pt・ヘッダーとフッター 9pt を付けます。付けた数は `data.typography.sizedRuns` です。ほかの2つは書体だけを変えます。
 
 | 役割 | 対象 | `juku-print` | `tex-print` |
 | --- | --- | --- | --- |
