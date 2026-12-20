@@ -33,6 +33,8 @@ export interface PrintBlockPiece extends PlacedRect {
   sourceOffsetY: number;
   /** 段・ページをまたいで分かれているか。分かれていなければ切らない。 */
   split: boolean;
+  /** ブロックの下端を含む帯か。続きが無いので、下の線が端数で細らないよう少し下まで見せてよい。 */
+  endsBlock: boolean;
   /** 次の段との間の中ほど (片の左端から)。段より長い数式をここで切る。最後の段と全幅の片には無い。 */
   columnLimit: number | null;
 }
@@ -62,6 +64,8 @@ export interface PrintColumnRulePiece extends PlacedRect {
 export type PrintPagePiece = PrintBlockPiece | PrintShellPiece | PrintFramePiece | PrintColumnRulePiece;
 
 const NO_DISPLACEMENT: FlowDisplacement = { dx: 0, dy: 0 };
+/** 帯とブロックの高さは別々に丸まる。編集画面・PDF の `endsBlock` (`text-flow-view.tsx`) と同じ幅で見分ける。 */
+const BLOCK_END_TOLERANCE_PX = 0.5;
 
 export function planPrintPages(
   tree: ProbeTree,
@@ -142,6 +146,9 @@ export function planPrintPages(
       const relative = plan.nodeDisplacements[node.id] ?? NO_DISPLACEMENT;
       const x = node.left + own.dx + relative.dx;
       const source = plan.fragmentSources[node.id];
+      const blockHeight = node.bottom - node.top;
+      const endsBlock = (offsetY: number, height: number) => offsetY + height >= blockHeight - BLOCK_END_TOLERANCE_PX;
+      const visibleHeight = source?.visibleHeight ?? blockHeight;
       put({
         kind: "block",
         unitId,
@@ -150,9 +157,10 @@ export function planPrintPages(
         x,
         y: node.top + own.dy + relative.dy,
         width: node.width,
-        height: source?.visibleHeight ?? node.bottom - node.top,
+        height: visibleHeight,
         sourceOffsetY: 0,
         split: source !== undefined,
+        endsBlock: endsBlock(0, visibleHeight),
         columnLimit: columnLimitAt(x, unit),
       });
       for (const replica of plan.fragmentReplicas[node.id] ?? []) {
@@ -167,6 +175,7 @@ export function planPrintPages(
           height: replica.height,
           sourceOffsetY: replica.sourceOffsetY,
           split: true,
+          endsBlock: endsBlock(replica.sourceOffsetY, replica.height),
           columnLimit: columnLimitAt(replica.x, unit),
         });
       }

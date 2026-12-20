@@ -20,6 +20,7 @@ description: "教材に表や増減表を挿入・更新するときに使う。
 - `cells` に二次元配列（行の配列の配列）で渡す。最大24行×12列。セルの中身は次のどれか。
   - 文字列・数値・null（空欄）
   - `{"text":"…","tex":"…","rowSpan":2,"colSpan":1,"style":{…}}`。数式のセルは `tex`（`$` を付けない）。結合は `rowSpan` / `colSpan`。
+  - 一部だけを太字や数式にするセルは `{"runs":["I know a boy ",{"type":"text","text":"whose","marks":["bold"]}," father is a chef."]}`。Markdown の `**` は文字のまま出る。`fontSize` の単位は pt。
 - 結合セルの中身を `cellPatches` で変えるときは、結合範囲の左上の `row` / `col` を指定する。結合に覆われた位置は更新できない。
 - 行ごとの高さや列幅を指定するなら `rows`（`height`、`cells`）と `columns`（`width`）。幅・高さは `auto` / `fixed` / `fr` のどれか。指定しなければ自動。
 - 手元の教材では `local fit` → `local check --paper` で検品する。結合や数式を含まない通常の表は、文字が切れるときに限り、外寸・固定寸法・上限を守れる範囲で列幅と行高の最小値を実測に合わせる。

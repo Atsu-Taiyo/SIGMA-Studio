@@ -17,6 +17,7 @@ import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import {
   recordCommentPositions,
   resolveCommentPositions,
+  type CommentPositions,
 } from "./comment-positions";
 
 const REF = "$sigma:ref";
@@ -82,7 +83,7 @@ export class SharedDocument {
   private readonly placements: Y.Map<Placement>;
   private readonly deleted: Y.Map<boolean>;
   private readonly header: Y.Map<Value>;
-  private readonly commentPositions: Y.Map<{ start: string; end: string }>;
+  private readonly commentPositions: Y.Map<CommentPositions>;
   /**
    * The Yjs clients of versions that repair lost entries, whose undo also takes out a repaired
    * entry (MISS.md R34). Only an entity whose item one of them wrote is listed again: an older

@@ -1352,9 +1352,9 @@ u:has(.math-preview) * {
   margin-block: 0;
 }
 
-/* 分かれたブロックは、見せる帯の上下だけを切る。最初の帯の上は切らない (枠の上の縁より上に出る見出しの札)。 */
+/* 分かれたブロックは、帯の上下だけを切る。最初の帯の上は切らない (枠の上に出る見出しの札)。 */
 .print-flow-piece.is-split {
-  clip-path: inset(var(--piece-clip-top, -100vh) -100vw 0 -100vw);
+  clip-path: inset(var(--piece-clip-top, -100vh) -100vw var(--piece-clip-bottom) -100vw);
 }
 
 /* 長い数式は隣の段に重なるので、段の間の中ほどで切る (箱の右の影は残る)。最後の段は紙の端で切れる。 */
@@ -1363,7 +1363,7 @@ u:has(.math-preview) * {
 }
 
 .print-flow-piece.is-split.before-column:has(.inline-math-node) {
-  clip-path: inset(var(--piece-clip-top, -100vh) var(--piece-clip-right) 0 -100vw);
+  clip-path: inset(var(--piece-clip-top, -100vh) var(--piece-clip-right) var(--piece-clip-bottom) -100vw);
 }
 
 /* 分かれた箱は影を描かない。帯の上下で切れた影は、別々の箱に見える。 */

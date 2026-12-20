@@ -147,7 +147,15 @@ test("ホワイトボードで拡大とパンの後もクリック位置に2行2
   await page.mouse.move(viewportBeforePan!.x + 480, viewportBeforePan!.y + 320);
   await page.mouse.wheel(-180, -120);
 
-  await page.getByRole("button", { name: "表", exact: true }).first().click();
+  // Placement feedback starts two frames before React switches tools. A fast
+  // pointer move in that interval must reach the canvas under the style card.
+  const cardIntercepts = await page.getByRole("button", { name: "表", exact: true }).first().evaluate(button => {
+    const card = document.querySelector(".whiteboard-style-card")!;
+    const { x, y } = card.getBoundingClientRect();
+    (button as HTMLElement).click();
+    return card.contains(document.elementFromPoint(x + 30, y + 30));
+  });
+  expect(cardIntercepts).toBe(false);
   await expect(page.getByRole("dialog", { name: "表を挿入" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "図形", exact: true }).click();
@@ -187,6 +195,9 @@ test("書式カードで直接設定し、重なる図を避けてもキャン�
   await expect(selected.getByRole("button", { name: "最前面へ" })).toBeEnabled();
   await expect(page.locator(".selection-action-popover").getByRole("button", { name: /線種|線幅|枠線|内部塗り/ })).toHaveCount(0);
   await expect.poll(() => rect.boundingBox()).toEqual(before);
+  await selected.getByRole("button", { name: "少し", exact: true }).click();
+  await selected.getByRole("button", { name: "丸い", exact: true }).click();
+  await expect(rect.locator(".overlay-vector-svg > path")).toHaveCount(1);
   const fill = selected.getByRole("slider", { name: "塗りの不透明度" });
   const slider = (await fill.boundingBox())!;
   await page.mouse.move(slider.x + slider.width - 6, slider.y + slider.height / 2);
@@ -198,6 +209,8 @@ test("書式カードで直接設定し、重なる図を避けてもキャン�
     if (opener === "more") await page.locator(".selection-action-popover").getByRole("button", { name: "その他" }).click();
     else await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2, { button: "right" });
     const menu = page.locator(".overlay-shape-context-menu");
+    await expect(menu.getByRole("button", { name: "少し", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(menu.getByRole("button", { name: "丸い", exact: true })).toHaveAttribute("aria-pressed", "true");
     for (const name of [/線種.*破線/, /線幅/, /枠線/, /内部塗り/]) await expect(menu.getByRole("button", { name })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
@@ -213,4 +226,23 @@ test("書式カードで直接設定し、重なる図を避けてもキャン�
     await expect(viewport).toBeVisible();
     if (width === 520) expect(await selected.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
   }
+});
+
+test("選択した図を右クリックでPNGに保存し、その他からSVGで保存できる", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "書式を閉じる" }).click();
+  const rect = page.locator('.overlay-canvas-editor [data-overlay-shape-id="whiteboard_rect"]');
+  await rect.click({ button: "right" });
+  const menu = page.locator(".overlay-shape-context-menu");
+  await menu.getByText("PNGで保存", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("sigma-studio:e2e-saved-download"))).toContain("SIGMA.png");
+  await page.locator(".selection-action-popover").getByRole("button", { name: "その他" }).click();
+  await expect(menu.getByText("画像としてコピー", { exact: true })).toBeAttached();
+  const download = page.waitForEvent("download");
+  await menu.getByText("SVGで保存", { exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("SIGMA.svg");
+  const svg = await (await import("node:fs/promises")).readFile(await file.path(), "utf8");
+  expect(svg).toContain('width="160" height="100"');
+  expect(svg).not.toContain("selection-action-popover");
 });

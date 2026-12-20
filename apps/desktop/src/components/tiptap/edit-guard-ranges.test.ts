@@ -40,6 +40,16 @@ describe("fragment edit guards", () => {
     editor.view.dispatch(editor.state.tr.insertText("変", 4, 5));
     expect(blocked).toHaveBeenCalledOnce();
   });
+  it("counts soft line breaks when only the highlight is scoped", () => {
+    const { editor, guard, guards } = setup("前\n対象後", 2, 4);
+    guards.set("p1", { ...guard, contentReservations: undefined });
+    editor.commands.setContent({ type: "doc", content: [{
+      type: "paragraph", attrs: { sigmaDocId: "p1" }, content: [
+        { type: "text", text: "前" }, { type: "hardBreak" }, { type: "text", text: "対象後" },
+      ],
+    }] }, { emitUpdate: false });
+    expect([...editor.view.dom.querySelectorAll(".char")].map((node) => node.textContent).join("")).toBe("対象");
+  });
   it("clips the animated-character overflow span to the protected fragment", () => {
     const { editor } = setup("x".repeat(700) + "対象" + "後", 700, 702);
     expect([...editor.view.dom.querySelectorAll(".char")].map((node) => node.textContent).join("")).toBe("対象");

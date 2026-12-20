@@ -43,6 +43,9 @@ export type ShapeMenuItemId =
   | "unlock"
   | "saveAsMaterial"
   | "exportPdf"
+  | "exportPng"
+  | "exportSvg"
+  | "copyImage"
   | "duplicate"
   | "delete";
 
@@ -164,6 +167,7 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
     // 素材への追加と PDF の書き出しは教材を書き換えないので、閲覧だけでも使える。
     ...(input.canSaveAsMaterial ? [item("saveAsMaterial", false)] : []),
     ...(input.canExportPdf ? [item("exportPdf", false)] : []),
+    item("exportPng", false), item("exportSvg", false), item("copyImage", false),
     item("duplicate", !canChange),
     item("delete"),
   ]);
@@ -178,6 +182,7 @@ export type ShapeMenuAction =
   | { type: "svgConvert" }
   | { type: "saveAsMaterial" }
   | { type: "exportPdf" }
+  | { type: "exportPng" | "exportSvg" | "copyImage" }
   | { type: "placement" };
 
 /** 項目の操作。図形の種類の変更 (`changeShapeType`) は、種類の一覧をメニューの中に開くので、ここには無い。 */
@@ -201,6 +206,9 @@ export function shapeMenuItemAction(id: Exclude<ShapeMenuItemId, "changeShapeTyp
     case "placement":
     case "saveAsMaterial":
     case "exportPdf":
+    case "exportPng":
+    case "exportSvg":
+    case "copyImage":
     case "duplicate":
     case "delete":
     case "group":

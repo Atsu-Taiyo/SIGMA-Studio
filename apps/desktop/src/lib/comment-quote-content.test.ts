@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { SigmaDocument } from "@/features/document";
+import { createBoxBlock } from "@/lib/box-blocks";
+import { isCommentAnchorOrphan } from "@/lib/comments";
 import { getCommentQuoteContent, sliceInlineNodes } from "@/lib/comment-quote-content";
 
 const document: SigmaDocument = {
@@ -62,6 +64,44 @@ describe("getCommentQuoteContent", () => {
     expect(getCommentQuoteContent(document, { type: "block", blockId: "missing", quote: "消えた段落" })).toBeNull();
     expect(getCommentQuoteContent(document, { type: "document" })).toBeNull();
     expect(getCommentQuoteContent(document, { type: "overlayShape", shapeIds: ["s1"] })).toBeNull();
+  });
+});
+
+describe("改行のある段落と、入れ物の中", () => {
+  const lines = Array.from({ length: 4 }, (_, index) => `b3 の ${index + 1} 行目`).join("\n");
+  const boxed: SigmaDocument = {
+    ...document,
+    content: [{
+      ...createBoxBlock("fancybox", "", { id: "box", bodyId: "unused" }),
+      blocks: [{ id: "b3", type: "paragraph", children: [{ type: "text", text: lines }] }],
+    }],
+  };
+  const quote = (from: number, to: number) => getCommentQuoteContent(boxed, {
+    type: "textRange", start: { blockId: "b3", offset: from }, end: { blockId: "b3", offset: to }, quote: "",
+  });
+
+  it("文字の範囲に改行を数えない。内側の改行は残し、端の改行は入れない", () => {
+    expect(quote(27, 36)).toEqual([{ type: "text", text: "b3 の 4 行目" }]);
+    expect(quote(9, 18)).toEqual([{ type: "text", text: "b3 の 2 行目" }]);
+    expect(quote(16, 20)).toEqual([{ type: "text", text: "行目\nb3" }]);
+  });
+
+  it("枠・リスト・引用の中の付け先も、あるものとして扱う", () => {
+    const math = { type: "mathInline" as const, id: "m9", tex: "x", display: "inline" as const };
+    const nested: SigmaDocument = {
+      ...document,
+      content: [
+        ...boxed.content,
+        { id: "quote", type: "quote", blocks: [{ id: "in_quote", type: "paragraph", children: [math] }] },
+        { id: "list", type: "list", listType: "bullet", items: [{ id: "item", type: "listItem", children: [{ type: "text", text: "項目" }, { ...math, id: "m10" }] }] },
+      ],
+    };
+    for (const blockId of ["box", "b3", "in_quote", "item"]) expect(isCommentAnchorOrphan(nested, { type: "block", blockId }), blockId).toBe(false);
+    for (const [blockId, mathInlineId] of [["in_quote", "m9"], ["item", "m10"], ["list", "m10"]]) {
+      expect(isCommentAnchorOrphan(nested, { type: "inlineMath", blockId, mathInlineId }), blockId).toBe(false);
+    }
+    expect(isCommentAnchorOrphan(nested, { type: "inlineMath", blockId: "item", mathInlineId: "m9" })).toBe(true);
+    expect(isCommentAnchorOrphan(nested, { type: "block", blockId: "gone" })).toBe(true);
   });
 });
 

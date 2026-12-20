@@ -26,6 +26,7 @@ export interface EditorCommandConfiguration {
 
 /** The host projects UI and extension policy into values; this adapter does not read feature stores. */
 export interface EditorCommandKeyboardState {
+  whiteboard?: boolean;
   isModalSurfaceOpen: boolean;
   uiLayoutMode: UiLayoutPreference["mode"];
   hasOverlaySelection: boolean;
@@ -50,11 +51,23 @@ function historyShortcutDirection(commandId: string): "undo" | "redo" | null {
   return commandId === "edit.redo" ? "redo" : null;
 }
 
+const digitTools = [
+  "overlay.select", "overlay.rectangle", "overlay.diamond", "overlay.circle", "overlay.arrow",
+  "overlay.line", "overlay.freehand", "overlay.text", "overlay.image",
+] as const;
+
+function whiteboardDigit(event: KeyboardEvent, overrides: EditorShortcutOverrides) {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return null;
+  const commandId = digitTools[Number(event.key) - 1];
+  // A custom assignment or explicit removal also disables the tool’s numeric alias.
+  return overrides[commandId] === undefined ? { commandId, binding: { key: event.key } } : null;
+}
+
 /** Publish this render's runner in a passive effect, then own the command keydown subscription. */
 export function useEditorCommandRouting({
   configuration: { customCommands, shortcutOverrides, commandSettingsLoaded, commandSettingsError },
   keyboard: {
-    isModalSurfaceOpen, uiLayoutMode, hasOverlaySelection, overlaySelectionLocked,
+    whiteboard, isModalSurfaceOpen, uiLayoutMode, hasOverlaySelection, overlaySelectionLocked,
     blockedOverlaySelection, overlayModeStatus,
   },
   actions,
@@ -103,7 +116,8 @@ export function useEditorCommandRouting({
         return;
       }
 
-      const match = findCommandByShortcut(event, shortcutOverrides, customCommands);
+      const match = findCommandByShortcut(event, shortcutOverrides, customCommands)
+        ?? (whiteboard ? whiteboardDigit(event, shortcutOverrides) : null);
       if (!match) {
         return;
       }
@@ -149,6 +163,7 @@ export function useEditorCommandRouting({
     window.addEventListener("keydown", handleCommandShortcut, true);
     return () => window.removeEventListener("keydown", handleCommandShortcut, true);
   }, [
+    whiteboard,
     isModalSurfaceOpen,
     commandSettingsError,
     commandSettingsLoaded,

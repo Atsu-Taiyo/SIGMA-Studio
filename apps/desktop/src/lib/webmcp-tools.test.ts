@@ -1368,6 +1368,17 @@ describe("Sigma WebMCP desktop-parity tools", () => {
     ]);
   });
 
+  it("counts the characters but not the line breaks before the commented phrase", async () => {
+    const document = baseDocument();
+    const block = document.content.find((candidate) => candidate.id === "p_existing") as { children: unknown };
+    block.children = [{ type: "text", text: "一行目\n二行目\n三行目" }];
+    const harness = createHarness(document, "public");
+    await harness.tool("add_comment").execute({
+      author: { name: "ChatGPT", vendor: "openai" }, target: { blockId: "p_existing", text: "三行目" }, text: "確認",
+    });
+    expect(harness.getDocument().comments?.[0]?.anchor).toMatchObject({ start: { offset: 6 }, end: { offset: 9 }, quote: "三行目" });
+  });
+
   it("normalizes a product name into the vendor whose logo is drawn", async () => {
     const harness = createHarness(baseDocument(), "public");
     await harness.tool("add_comment").execute({

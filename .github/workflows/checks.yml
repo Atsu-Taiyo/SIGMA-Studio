@@ -376,6 +376,7 @@ jobs:
           --output=test-results/additional-journeys
           tests/electron/box-design.spec.ts
           tests/electron/selection-direction.spec.ts
+          tests/electron/shape-selection-pdf.spec.ts
           tests/electron/chemical-insertion.spec.ts
           tests/electron/apparatus.spec.ts
           tests/electron/menu-roles.spec.ts
@@ -722,7 +723,8 @@ jobs:
   public-packages:
     name: Public package build and contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The browser suite runs twice (React 19 and 18), about 9 minutes each.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

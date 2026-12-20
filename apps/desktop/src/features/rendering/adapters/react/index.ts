@@ -1,5 +1,7 @@
 "use client";
 
+export { sketchArrowhead, sketchLine, styledGeoPath } from "../svg/sketch-path";
+
 export { EmbeddedDocumentFonts, type ApplicationFontResolver } from "./EmbeddedDocumentFonts";
 export { ChemicalStructureView } from "./ChemicalStructureView";
 

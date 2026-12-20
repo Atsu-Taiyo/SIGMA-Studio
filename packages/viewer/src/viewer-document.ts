@@ -3,6 +3,7 @@ import {
   recoverOverlaySnapshot,
 } from "@sigma-studio/viewer-internal/schema";
 
+import { dropUnknownBoxColors } from "./box-colors.js";
 import type { OverlayAsset, OverlayShape, OverlaySnapshot } from "./overlay-types.js";
 import type {
   AnswerDefinition,
@@ -72,7 +73,7 @@ export function parseSigmaDocument(input: unknown): SigmaDocument {
     // file-open path already does. Everything else in the document still
     // goes through the normal strict schema below.
     const recoveredInput = recoverOverlaySnapshotsBeforeParse(input);
-    const document = parseInternalSigmaDocument(recoveredInput) as unknown as SigmaDocument;
+    const document = dropUnknownBoxColors(parseInternalSigmaDocument(recoveredInput) as unknown as SigmaDocument);
     assertViewerSafeDocument(document);
     return document;
   } catch (cause) {

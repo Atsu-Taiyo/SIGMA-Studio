@@ -466,7 +466,8 @@ export function collectEditGuardHighlightSpans(
     if (node.isLeaf) {
       const isInlineMath = node.type.name === "mathInline";
       const tex = isInlineMath ? writeMathTextFormat(String(node.attrs.tex ?? ""), node.marks) : "";
-      const plainLength = isInlineMath ? (tex ? tex.length + 2 : 1) : 0;
+      // A line break is one `\n` of the plain text the scopes are measured in (`resolveEditGuardSpans`).
+      const plainLength = isInlineMath ? (tex ? tex.length + 2 : 1) : node.type.name === "hardBreak" ? 1 : 0;
       const mathInlineId = isInlineMath && typeof node.attrs.id === "string" ? node.attrs.id : null;
       if (wholeBlock || (isInlineMath && (
         overlapsTextScope(plainTextOffset, plainTextOffset + plainLength)

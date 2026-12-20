@@ -198,6 +198,10 @@ PNG、JPEG、WebPはbase64形式と実ファイル署名を検証します。SVG
 
 外部URL、`blob:`、`sigma-doc-storage://`、空のsource、存在しないassetは取得しません。同じ画像枠にplaceholderを表示し、`onError`へ`unsupported-asset`を通知します。
 
+## 枠の色
+
+アプリで選べる枠の色は、見出しの帯のグラデーションも含めてそのまま表示します。知らない形の色 (`var()`やほかのグラデーションなど) は、その色だけを外し、枠の既定の色で表示します。宣言を抜け出す文字列や`url()`を含む文書は、これまでどおり`invalid-document`として開きません。
+
 ## 互換性
 
 - React / React DOM: `>=18.2.0 <20`

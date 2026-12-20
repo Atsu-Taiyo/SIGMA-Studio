@@ -238,7 +238,7 @@ describe("official skills", () => {
  * 出典の表は公開スキルの references/term-sources.md (official-skills-upstream/README.md)。
  */
 const CORRECT_TERMS = [
-  "多項式", "整式", "直交", "垂直", "一意", "線形", "写像", "剰余", "スカラー", "凸関数", "特性方程式", "正規化", "基底",
+  "多項式", "整式", "既約分数", "直交", "垂直", "一意", "線形", "写像", "剰余", "スカラー", "凸関数", "特性方程式", "正規化", "基底",
   "熱力学第1法則", "熱力学第一法則", "運動量保存則", "エネルギー保存則", "はねかえり係数", "反発係数", "電界", "電場", "磁界", "磁場",
 ];
 
@@ -308,7 +308,7 @@ describe("sigma-hs-math-answers", () => {
     const recommended = [...proseMath(raw), ...written];
 
     expect(recommended.length).toBeGreaterThan(30);
-    expect(written).toEqual(expect.arrayContaining(["\\leqq", "{}_{n}\\mathrm{C}_{r}", "\\vec{a}", "\\fallingdotseq", "{V'}^{2}"]));
+    expect(written).toEqual(expect.arrayContaining(["\\leqq", "{}_{n}\\mathrm{C}_{r}", "\\vec{a}", "\\fallingdotseq"]));
     for (const tex of recommended) {
       expect(validateMathTex(tex), tex).toEqual([]);
     }

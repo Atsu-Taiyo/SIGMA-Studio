@@ -164,7 +164,7 @@ describe("the shape menu opened by right click and by the card's 「…」", () 
     expect(japanese).toEqual([
       "グループ化", "—", "順序", "回転", "—",
       "左", "中央", "右", "上", "中央", "下", "—",
-      "ロック", "素材に追加", "PDFを書き出し", "複製", "削除",
+      "ロック", "素材に追加", "PDFを書き出し", "PNGで保存", "SVGで保存", "画像としてコピー", "複製", "削除",
     ]);
 
     act(() => setAppLocale("en"));
@@ -173,7 +173,7 @@ describe("the shape menu opened by right click and by the card's 「…」", () 
     expect(byButton.items).toEqual([
       "Group", "—", "Order", "Rotate", "—",
       "Left", "Center", "Right", "Top", "Middle", "Bottom", "—",
-      "Lock", "Add to materials", "Export PDF", "Duplicate", "Delete",
+      "Lock", "Add to materials", "Export PDF", "Save as PNG", "Save as SVG", "Copy as image", "Duplicate", "Delete",
     ]);
   });
 
@@ -202,11 +202,11 @@ describe("the shape menu opened by right click and by the card's 「…」", () 
 
   it("greys out what a locked shape or a viewer cannot do, the same both ways", async () => {
     expect((await openBothWays([rect("a", 100, true)])).byButton.items).toEqual([
-      "図形の種類を変更 (灰)", "—", "順序", "回転", "—", "ロック解除", "素材に追加", "PDFを書き出し", "複製", "削除 (灰)",
+      "図形の種類を変更 (灰)", "—", "順序", "回転", "—", "ロック解除", "素材に追加", "PDFを書き出し", "PNGで保存", "SVGで保存", "画像としてコピー", "複製", "削除 (灰)",
     ]);
     expect((await openBothWays([image("a", 100)], { writable: false })).byButton.items).toEqual([
       "画像をトリミング (灰)", "画像を置き換え… (灰)", "トリミングをリセット (灰)", "元のサイズに戻す (灰)", "画像の透明度 (灰)", "—",
-      "順序", "回転", "—", "ロック (灰)", "素材に追加", "PDFを書き出し", "複製 (灰)", "削除 (灰)",
+      "順序", "回転", "—", "ロック (灰)", "素材に追加", "PDFを書き出し", "PNGで保存", "SVGで保存", "画像としてコピー", "複製 (灰)", "削除 (灰)",
     ]);
   });
 });

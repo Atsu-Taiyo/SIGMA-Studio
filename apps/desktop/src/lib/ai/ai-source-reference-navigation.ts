@@ -88,6 +88,7 @@ function findHighlightElement(highlightId: string, kind: SourceReferenceHighligh
 export function scheduleSourceReferenceHighlight(
   highlightId: string,
   kind: SourceReferenceHighlightKind,
+  scrollToElement: (element: HTMLElement) => void,
   attempt = 0,
 ): void {
   if (typeof window === "undefined") {
@@ -100,14 +101,14 @@ export function scheduleSourceReferenceHighlight(
       if (!element) {
         if (attempt < HIGHLIGHT_MAX_ATTEMPTS) {
           window.setTimeout(
-            () => scheduleSourceReferenceHighlight(highlightId, kind, attempt + 1),
+            () => scheduleSourceReferenceHighlight(highlightId, kind, scrollToElement, attempt + 1),
             HIGHLIGHT_RETRY_MS,
           );
         }
         return;
       }
 
-      element.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+      scrollToElement(element);
       element.classList.add(HIGHLIGHT_PULSE_CLASS);
       window.setTimeout(() => element.classList.remove(HIGHLIGHT_PULSE_CLASS), HIGHLIGHT_DURATION_MS);
     });
@@ -120,6 +121,8 @@ export function focusSourceReferenceInDocument(
   actions: {
     selectBlock: (blockId: string) => void;
     focusEditableBlock?: (blockId: string) => void;
+    /** 要素が見えている所へ紙面を送る。 */
+    scrollToElement: (element: HTMLElement) => void;
   },
 ): void {
   const target = resolveSourceReferenceNavigationTarget(document, blockId);
@@ -128,6 +131,6 @@ export function focusSourceReferenceInDocument(
     actions.focusEditableBlock?.(target.selectionId);
   }
   if (target.highlightId) {
-    scheduleSourceReferenceHighlight(target.highlightId, target.highlightKind);
+    scheduleSourceReferenceHighlight(target.highlightId, target.highlightKind, actions.scrollToElement);
   }
 }

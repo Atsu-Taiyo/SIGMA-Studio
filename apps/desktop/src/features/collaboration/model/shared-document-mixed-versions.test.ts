@@ -713,3 +713,42 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
     for (const server of servers) expect(shapeIds(server)).toEqual(["kept", "lost"]);
   }, 180_000);
 });
+
+describe("a range comment shared by an older and this version", () => {
+  const LINES = "一行目\n二行目\n三行目";
+  function open() {
+    const seed = new SharedDocument();
+    seed.initialize(initialDocument(), { sharedDocumentId: "shared-mixed", epoch: 1 });
+    edit(seed, (value) => setText(value, "p_old", LINES));
+    const state = seed.snapshot();
+    return { relay: new Relay(state), older: new SharedDocument0547(state) as Replica, newer: new SharedDocument(state) as Replica };
+  }
+  const addComment = (doc: Replica) => edit(doc, (value) => {
+    value.comments = [{
+      id: "comment", anchor: { type: "textRange", start: { blockId: "p_old", offset: 6 }, end: { blockId: "p_old", offset: 9 }, quote: "三行目" }, messages: [],
+    }];
+  });
+  const offsets = (doc: Replica) => {
+    const anchor = (doc.project().comments as ObjectValue[])[0].anchor as { start: { offset: number }; end: { offset: number } };
+    return [anchor.start.offset, anchor.end.offset];
+  };
+
+  it("is read where it was put by both, whichever wrote it", () => {
+    for (const writer of ["older", "newer"] as const) {
+      const devices = open();
+      addComment(devices[writer]);
+      devices.relay.sync(devices.older, devices.newer, devices.older);
+      expect(offsets(devices.older), writer).toEqual([6, 9]);
+      expect(offsets(devices.newer), writer).toEqual([6, 9]);
+    }
+  });
+
+  it("stays on its characters in this version when the older one adds a line before it", () => {
+    const { relay, older, newer } = open();
+    addComment(newer);
+    relay.sync(newer, older);
+    edit(older, (value) => setText(value, "p_old", `追加\n${LINES}`));
+    relay.sync(older, newer);
+    expect(offsets(newer)).toEqual([8, 11]);
+  });
+});

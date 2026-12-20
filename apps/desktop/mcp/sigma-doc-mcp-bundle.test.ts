@@ -263,6 +263,7 @@ describe("the bundled MCP server checks AI-written TeX like the screen draws it"
       })],
       ["edit_problem", "答えの式 (update answerTex)", (tex) => ({ edit: { action: "update", targetId: "problem_seed", answerTex: tex } })],
       ["insert_table", "表のセル", (tex) => ({ targetId: "p_target", kind: "plain", cells: [[{ tex }, "b"], ["1", "2"]] })],
+      ["insert_table", "表のセル (runs)", (tex) => ({ targetId: "p_target", kind: "plain", cells: [[{ runs: ["式 ", { type: "math", tex }] }, "b"], ["1", "2"]] })],
       ["update_table", "表のセル (cellPatches)", (tex) => ({ shapeId: "tbl_seed", cellPatches: [{ row: 1, col: 1, content: { tex } }] })],
       ["update_table", "表のセル (cells)", (tex) => ({ shapeId: "tbl_seed", kind: "plain", cells: [[{ tex }, "b"], ["1", "2"]] })],
       ["insert_shape", "文字の図形 (tex)", (tex) => ({ targetId: "p_target", kind: "text", tex, x: 100, y: 100 })],

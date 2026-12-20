@@ -1,6 +1,6 @@
 {
   "name": "@sigma-studio/desktop",
-  "version": "0.2026.975",
+  "version": "0.2026.977",
   "description": "数式と図形を扱う教材エディタ / A teaching-material editor for mathematics and diagrams",
   "private": true,
   "main": "dist-electron/main.cjs",
@@ -14,6 +14,7 @@
     "test:e2e:electron": "playwright test --config playwright.electron.config.ts",
     "test:e2e:cli": "playwright test --config playwright.cli.config.ts",
     "docs:shots": "playwright test --config playwright.docs-shots.config.ts",
+    "figma:record": "playwright test --config playwright.figma-capture.config.ts",
     "docs:videos": "playwright test --config playwright.docs-videos.config.ts",
     "docs:videos:encode": "node scripts/encode-docs-videos.mjs",
     "test:e2e:export": "node scripts/serve-static-export.mjs",
@@ -55,6 +56,7 @@
     "pdfjs-dist": "6.5.438",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "roughjs": "4.6.6",
     "tldts": "^7.6.6",
     "unused-filename": "^4.0.1",
     "ws": "8.23.1",

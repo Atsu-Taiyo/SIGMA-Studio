@@ -185,6 +185,7 @@ export const editor = {
     },
   },
   selectionToolbar: {
+    sketch: "Sketch", none: "None", light: "Light", corners: "Corners", sharp: "Sharp", rounded: "Rounded",
     selectedShapes: "Selected shapes", nextShape: "Next shape",
     openStyle: "Open style panel", closeStyle: "Close style panel", stroke: "Stroke", fill: "Fill", strokeAlpha: "Stroke opacity", fillAlpha: "Fill opacity",
     more: "More",

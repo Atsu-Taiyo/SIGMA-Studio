@@ -247,6 +247,33 @@ describe("shared document CRDT", () => {
       offset: 5,
     });
   });
+  it("keeps a range comment on its characters when lines are added before it and text just before it", () => {
+    const [a, b] = replicas();
+    const anchorOf = (doc: typeof a) => (doc.project().comments as ObjectValue[])[0].anchor as ObjectValue;
+    const marked = (doc: typeof a) => {
+      // An offset counts the characters, not the line breaks, as the editor's mark does.
+      const text = String(((paragraph(doc.project()).children as ObjectValue[])[0]).text).replaceAll("\n", "");
+      const { start, end } = anchorOf(doc) as { start: { offset: number }; end: { offset: number } };
+      return text.slice(start.offset, end.offset);
+    };
+    edit(a, (value) => setText(value, "一行目\n二行目\n三行目"));
+    edit(a, (value) => {
+      value.comments = [{
+        id: "comment1",
+        anchor: { type: "textRange", start: { blockId: "p1", offset: 6 }, end: { blockId: "p1", offset: 9 }, quote: "三行目" },
+        messages: [],
+      }];
+    });
+    merge(a, b);
+    expect(marked(b)).toBe("三行目");
+    edit(b, (value) => setText(value, "追加\n\n一行目\n二行目\n三行目"));
+    merge(a, b);
+    expect(marked(a)).toBe("三行目");
+    edit(b, (value) => setText(value, "追加\n\n一行目\n二行目です\n三行目"));
+    merge(a, b);
+    expect(marked(a)).toBe("三行目");
+    expect(new SharedDocument(a.snapshot()).project()).toEqual(a.project());
+  });
   it("has one initialized text fragment even when both users begin in an empty paragraph", () => {
     const a = new SharedDocument();
     const value = initial();
@@ -337,12 +364,13 @@ describe("shared document CRDT", () => {
   });
   it("converges on concurrent stroke choices and retains unrelated style changes", () => {
     const [a, b] = replicas();
-    edit(a, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "red", dash: "dashed" }));
-    edit(b, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "blue", size: "l" }));
+    edit(a, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "red", dash: "dashed", roughness: 1 }));
+    edit(b, value => Object.assign(shapes(value)[0].props as ObjectValue, { color: "blue", size: "l", roughness: 0, radius: 12 }));
     merge(a, b);
     const props = shapes(a.project())[0].props as ObjectValue;
     expect(props).toEqual(shapes(b.project())[0].props);
-    expect(props).toMatchObject({ dash: "dashed", size: "l" });
+    expect(props).toMatchObject({ dash: "dashed", size: "l", radius: 12 });
+    expect([0, 1]).toContain(props.roughness);
     expect(["red", "blue"]).toContain(props.color);
   });
   it("retains concurrent independent shape attributes and atomic position pairs", () => {

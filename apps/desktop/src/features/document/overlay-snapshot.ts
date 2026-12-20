@@ -28,10 +28,10 @@ const SHAPE_KEYS = [
 ] as const;
 const SHAPE_PROP_KEYS: Record<OverlayShape["type"], readonly string[]> = {
   group: ["w", "h", "name"],
-  geo: ["strokeScale", "hitTestMode", "w", "h", "geo", "polygonSides", "baseSides", "solidPoints", "solidEdgeDash", "solidEdgeSize", "apexX", "headLengthRatio", "shaftRatio", "radius", "fill", "color", "fillColor", "strokeOpacity", "fillOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  geo: ["roughness", "roundedDiamond", "strokeScale", "hitTestMode", "w", "h", "geo", "polygonSides", "baseSides", "solidPoints", "solidEdgeDash", "solidEdgeSize", "apexX", "headLengthRatio", "shaftRatio", "radius", "fill", "color", "fillColor", "strokeOpacity", "fillOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   arc: ["strokeScale", "kind", "r", "rx", "ry", "startAngle", "endAngle", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "dash", "dashPattern", "size"],
-  arrow: ["strokeScale", "start", "end", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
-  line: ["strokeScale", "hitTestMode", "kind", "points", "closed", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  arrow: ["roughness", "strokeScale", "start", "end", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  line: ["roughness", "strokeScale", "hitTestMode", "kind", "points", "closed", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   text: ["w", "h", "blocks", "color", "fontSize", "size", "textScaleX", "textWrap", "fill", "fillColor", "fillOpacity", "strokeColor", "strokeOpacity", "dash", "strokeWidth"],
   image: ["assetId", "w", "h", "crop", "tikz"],
   callout: ["w", "h", "radius", "tail", "blocks", "color", "fontSize", "size", "dash", "strokeWidth"],
