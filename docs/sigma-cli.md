@@ -4,7 +4,7 @@
 
 ## 配布版を導入・更新する
 
-CLI を**実行する環境**（Mac、Linux、エージェントの VM など）で、ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/) の手順に沿って `sigma.cjs` を新しい作業フォルダに取得し、SHA-256 を照合します。ガイドには最新版の URL と SHA-256 が載っています。別の版を使うときは、[公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases) の **Assets** にある `sigma.cjs` と、同じ Assets の SHA-256 を使います（「Source code」は CLI の配布ファイルではありません）。一致しないときは実行・上書きしません。
+CLI を**実行する環境**（Mac、Linux、エージェントの VM など）で、ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/) の手順に沿って `sigma.cjs` を取得し、指定された SHA-256 を照合します。ガイドには最新版の URL と SHA-256 が載っています。別の版を使うときは、[公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases) の **Assets** にある `sigma.cjs` と、同じ Assets の SHA-256 を使います（「Source code」は CLI の配布ファイルではありません）。`install-sigma.sh` はダウンロードした一時ファイルの SHA-256 が一致してから、既存の通常ファイル `sigma.cjs` を同じディレクトリ内で原子的に置き換えます。不一致や配置失敗なら旧版を残します。リンクやディレクトリは置き換えません。
 
 照合が済んだら、エージェントが使う前に次を確かめます。
 
