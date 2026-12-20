@@ -748,9 +748,11 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  width: 100%;
-  padding: 6px 14px;
+  width: calc(100% - 2 * var(--space-sm));
+  margin-inline: var(--space-sm);
+  padding: 6px var(--space-sm);
   border: 0;
+  border-radius: var(--radius-tool);
   background: transparent;
   text-align: left;
   cursor: pointer;

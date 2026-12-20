@@ -297,7 +297,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
             {swapContent && <ContextMenuItem aria-label={swapLabel} onSelect={swapOH}>{swapContent}</ContextMenuItem>}
             {actions.map(k => <ContextMenuItem key={k} onSelect={() => arrange(k)}>{t(`chemistryEditor.${k}`)}</ContextMenuItem>)}
             {rings.map(k => <ContextMenuItem key={k} onSelect={() => record(ringAt(spec, selected, k), null)}>{t(`chemistryEditor.${k}`)}</ContextMenuItem>)}
-            <ContextMenuItem disabled={!canDelete} onSelect={remove}>{common("actions.delete")}</ContextMenuItem>
+            <ContextMenuItem danger disabled={!canDelete} onSelect={remove}>{common("actions.delete")}</ContextMenuItem>
           </ContextMenu>}
         </Stack>
         {atom && !multi && <Stack gap="xs" className={styles.tools}>

@@ -495,39 +495,14 @@ button:disabled {
 }
 
 .title-update-button {
-  display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
   max-width: 136px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
-  border-radius: var(--radius-round);
-  background: color-mix(in srgb, var(--accent) 12%, var(--background));
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 .title-update-button span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.title-update-button:hover:not(:disabled),
-.title-update-button:focus-visible:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 64%, var(--border));
-  background: color-mix(in srgb, var(--accent) 18%, var(--background));
-  outline: none;
-}
-
-.title-update-button:disabled {
-  opacity: 0.62;
-  cursor: wait;
 }
 
 .document-title-input:hover,
@@ -968,13 +943,6 @@ button:disabled {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-}
-
-.command-settings-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
 }
 
 .command-settings-toolbar {
@@ -2731,71 +2699,6 @@ button:disabled {
   border-radius: var(--radius-inner);
   background: #fff1a8;
   box-shadow: 0 0 0 1px rgba(154, 103, 0, 0.15);
-}
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius-tool);
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.button:hover,
-.button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.button.primary {
-  border-color: var(--text-primary);
-  background: var(--text-primary);
-  color: var(--background);
-}
-
-.button.primary:hover {
-  background: color-mix(in srgb, var(--text-primary) 88%, var(--background));
-}
-
-.button.secondary {
-  background: var(--surface);
-}
-
-.button.subtle {
-  min-height: 28px;
-  padding: 0 9px;
-  color: var(--text-secondary);
-  background: var(--surface);
-}
-
-.button.subtle.danger {
-  color: var(--danger);
-}
-
-.button.subtle.danger:disabled {
-  color: var(--text-disabled);
-}
-
-.button.danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--background);
-}
-
-.button.danger:hover {
-  background: color-mix(in srgb, var(--danger) 82%, black);
-}
-
-.button.danger:disabled {
-  opacity: 0.6;
 }
 
 .document-library-item h3 {

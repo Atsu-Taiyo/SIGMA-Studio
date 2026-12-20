@@ -1805,7 +1805,7 @@ function InequalityRow({
         onChange={onChange}
       />
       {onDelete && (
-        <IconButton label={tShape("graph3dFormat.deleteNamed", { name: rowLabel })} size="sm" tone="ghost" onClick={onDelete}>
+        <IconButton label={tShape("graph3dFormat.deleteNamed", { name: rowLabel })} size="sm" tone="danger" onClick={onDelete}>
           <Trash2 size={14} />
         </IconButton>
       )}

@@ -5,12 +5,6 @@
   height: min(88vh, 760px);
 }
 
-.title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
 .body {
   display: flex;
   flex: 1 1 auto;

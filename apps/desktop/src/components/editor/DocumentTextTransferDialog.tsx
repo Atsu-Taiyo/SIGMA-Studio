@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ClipboardCopy, ClipboardPaste, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -63,12 +63,7 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
   return (
     <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("textTransfer.copyTitle")}>
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <ClipboardCopy size={18} aria-hidden="true" />
-            <span>{t("textTransfer.copyTitle")}</span>
-          </span>
-        )}
+        title={t("textTransfer.copyTitle")}
         description={t("textTransfer.copyDescription")}
         onClose={onClose}
       />
@@ -144,12 +139,7 @@ export function DocumentTextImportDialog({ onImport, onClose }: DocumentTextImpo
   return (
     <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("textTransfer.importTitle")}>
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <ClipboardPaste size={18} aria-hidden="true" />
-            <span>{t("textTransfer.importTitle")}</span>
-          </span>
-        )}
+        title={t("textTransfer.importTitle")}
         description={t("textTransfer.importDescription")}
         onClose={onClose}
       />

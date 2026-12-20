@@ -536,6 +536,62 @@ describe("design-system/use-button", () => {
   });
 });
 
+describe("design-system/use-toast", () => {
+  jsxTester.run("jsx", rules["use-toast"], {
+    valid: ["<Toast kind='error'>x</Toast>", "<div className='toaster-grid' />"],
+    invalid: [
+      { code: "<div className='toast' />", errors: [component] },
+      { code: "<div className={`workspace-status-toast ${status}`} />", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/plain-modal-title", () => {
+  const icons = "import { Keyboard } from 'lucide-react';";
+  jsxTester.run("jsx", rules["plain-modal-title"], {
+    valid: [
+      "<ModalHeader title={t('x')} />",
+      `${icons} <ModalHeader title={t('x')} actions={<Keyboard size={16} />} />`,
+      "<ModalHeader title={<MathText text={name} />} />",
+    ],
+    invalid: [
+      { code: `${icons} <ModalHeader title={<span><Keyboard size={18} />{t('x')}</span>} />`, errors: [component] },
+      { code: `${icons} <ModalHeader title={open ? <Keyboard /> : t('x')} />`, errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/cancel-tone", () => {
+  jsxTester.run("jsx", rules["cancel-tone"], {
+    valid: [
+      "<Button>{t('actions.cancel')}</Button>",
+      "<Button tone='secondary'>{t('actions.cancel')}</Button>",
+      "<Button tone='ghost'>{t('actions.details')}</Button>",
+    ],
+    invalid: [
+      { code: "<Button tone='ghost'>{t('collaboration.cancel')}</Button>", errors: [component] },
+      { code: "<Button tone='primary'>{t('versionHistory.cancelRestore')}</Button>", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/delete-tone", () => {
+  const icons = "import { Trash2, Trash2 as Bin, Copy } from 'lucide-react';";
+  jsxTester.run("jsx", rules["delete-tone"], {
+    valid: [
+      `${icons} <MenuItem danger icon={<Trash2 size={16} />}>x</MenuItem>`,
+      `${icons} <MenuItem icon={<Copy size={16} />}>x</MenuItem>`,
+      `${icons} <IconButton tone='danger' label='x'><Trash2 size={14} /></IconButton>`,
+      `${icons} <Button tone='danger-solid'><Trash2 size={14} />x</Button>`,
+    ],
+    invalid: [
+      { code: `${icons} <ContextMenuItem icon={<Trash2 size={16} />}>x</ContextMenuItem>`, errors: [component] },
+      { code: `${icons} <IconButton tone='ghost' label='x'><Bin size={14} /></IconButton>`, errors: [component] },
+      { code: `${icons} <Button>{busy ? <Trash2 size={14} /> : null}x</Button>`, errors: [component] },
+    ],
+  });
+});
+
 describe("design-system/use-icon-button", () => {
   jsxTester.run("jsx", rules["use-icon-button"], {
     valid: [

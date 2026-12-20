@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Inset } from "@/components/ui/layout";
 
@@ -5595,17 +5596,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                   </span>
                 </div>
                 <div className="version-history-preview-actions">
-                  <button
-                    type="button"
-                    className="button subtle"
+                  <Button
+                    tone="secondary"
+                    size="sm"
                     disabled={versionHistoryRestoring}
                     onClick={() => handleVersionHistoryPreviewChange(null)}
                   >
                     {t("versionHistory.returnToCurrent")}
-                  </button>
-                  {versionHistoryCanRestore && <button
-                    type="button"
-                    className="button primary"
+                  </Button>
+                  {versionHistoryCanRestore && <Button
+                    tone="primary"
+                    size="sm"
                     disabled={versionHistoryRestoring || versionHistoryConfirmingSharedRestore}
                     onClick={() => {
                       if (versionHistoryPreview.shared && !versionHistoryConfirmingSharedRestore) {
@@ -5629,7 +5630,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                   >
                     {versionHistoryRestoring && !versionHistoryConfirmingSharedRestore ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
                     {t("versionHistory.restore")}
-                  </button>}
+                  </Button>}
                 </div>
               </div>
               {versionHistoryConfirmingSharedRestore && (
@@ -5638,17 +5639,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                   <TriangleAlert size={14} aria-hidden="true" />
                   <span>{t("versionHistory.sharedRestoreConfirm")}</span>
                   <div className="version-history-preview-actions">
-                    <button
-                      type="button"
-                      className="button subtle"
+                    <Button
+                      tone="secondary"
+                      size="sm"
                       disabled={versionHistoryRestoring}
                       onClick={() => setVersionHistoryConfirmingSharedRestore(false)}
                     >
                       {t("versionHistory.cancelRestore")}
-                    </button>
-                    <button
-                      type="button"
-                      className="button primary"
+                    </Button>
+                    <Button
+                      tone="primary"
+                      size="sm"
                       disabled={versionHistoryRestoring}
                       onClick={() => {
                       if (versionHistoryPreview.shared && !versionHistoryConfirmingSharedRestore) {
@@ -5672,7 +5673,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                     >
                       {versionHistoryRestoring ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
                       {t("versionHistory.sharedRestoreConfirmAction")}
-                    </button>
+                    </Button>
                   </div>
                   </Inline>
                 </Inset>

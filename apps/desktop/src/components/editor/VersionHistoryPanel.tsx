@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/Button";
 import { Clock3, Loader2, Users, X } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -195,12 +196,12 @@ export function VersionHistoryPanel({
         {error && (
           <div className="version-history-error" role="alert">
             <span>{error}</span>
-            <button type="button" className="button subtle" disabled={loading || pendingVersionId !== null} onClick={() => {
+            <Button size="sm" disabled={loading || pendingVersionId !== null} onClick={() => {
               if (failedSelection) void selectVersion(failedSelection);
               else void refresh();
             }}>
               {t("versionHistory.retry")}
-            </button>
+            </Button>
           </div>
         )}
         {/* 版を縦の線でつないだ時系列。先頭は常に編集中の「現在の版」で、線の点が塗られている。 */}

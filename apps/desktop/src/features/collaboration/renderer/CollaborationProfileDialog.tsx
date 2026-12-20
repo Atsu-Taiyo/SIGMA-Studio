@@ -217,7 +217,7 @@ export function CollaborationProfileDialog({ user, onClose, onSaved }: {
           <p className={styles.profileHint}>{t("collaboration.profile.visibility")}</p>
           {errorMessage && <p role="alert" className={styles.error}>{errorMessage}</p>}
           <Inline gap="sm" justify="end">
-            <Button tone="ghost" disabled={busy} onClick={onClose}>{t("collaboration.profile.cancel")}</Button>
+            <Button tone="secondary" disabled={busy} onClick={onClose}>{t("collaboration.profile.cancel")}</Button>
             <Button tone="primary" disabled={busy || !changed} onClick={() => void save()}>
               {busy ? t("collaboration.profile.saving") : t("collaboration.profile.save")}
             </Button>

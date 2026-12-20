@@ -421,7 +421,7 @@ function RevokeAgentTokenDialog({ target, name, revoke, onClose }: {
           {error && <p className={sharingStyles.error} role="alert">{t(error)}</p>}
           <Inline gap="sm" justify="end">
             <Button onClick={close} disabled={busy} data-modal-initial-focus="">{common("actions.cancel")}</Button>
-            <Button tone="danger" disabled={busy} onClick={() => {
+            <Button tone="danger-solid" disabled={busy} onClick={() => {
               setBusy(true);
               setError(undefined);
               void revoke().catch(cause => setError(errorKey(cause, "revokeError"))).finally(() => setBusy(false));

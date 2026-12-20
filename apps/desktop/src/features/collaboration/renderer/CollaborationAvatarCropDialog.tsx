@@ -209,7 +209,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
               </span>
             </Inline>
             <Inline gap="sm" justify="end">
-              <Button tone="ghost" disabled={applying} onClick={onCancel}>{t("collaboration.profile.cancel")}</Button>
+              <Button tone="secondary" disabled={applying} onClick={onCancel}>{t("collaboration.profile.cancel")}</Button>
               <Button tone="primary" disabled={applying} onClick={() => void apply()}>{t("collaboration.profile.crop.apply")}</Button>
             </Inline>
           </Inline>

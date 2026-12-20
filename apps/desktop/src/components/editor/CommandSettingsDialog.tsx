@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Keyboard, RotateCcw, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, RotateCcw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -310,12 +310,7 @@ export function CommandSettingsDialog({
       surfaceClassName="command-settings-dialog"
     >
       <ModalHeader
-        title={(
-          <span className="command-settings-title">
-            <Keyboard size={18} aria-hidden="true" />
-            <span>{t("commands.title")}</span>
-          </span>
-        )}
+        title={t("commands.title")}
         description={<span role="status" aria-live="polite">{message ?? t("commands.message.idle")}</span>}
         onClose={onClose}
       />

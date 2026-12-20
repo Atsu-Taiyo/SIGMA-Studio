@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Check, Loader2, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -11,8 +11,9 @@ import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { PrintPreviewToolbar } from "@/components/print/PrintPreviewToolbar";
 import { FigureProblemsToast } from "@/components/print/FigureProblems";
 import { PdfExportSuccessDialog, type ExportedFile } from "@/components/print/PdfExportSuccessDialog";
-import { Button, IconButton } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Toast } from "@/components/ui/Toast";
 import { navigateToAppRoute } from "@/lib/app-navigation";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
@@ -249,44 +250,24 @@ export default function PrintPage() {
           <PrintPaperShimmer widthMm={210} heightMm={297} />
         </section>
       )}
-      <div
-        className={`print-status-toast${exportNotice ? ` is-${exportNotice.kind}` : " is-empty"}`}
-        role={exportNotice?.kind === "error" ? "alert" : "status"}
-      >
-        {exportNotice?.kind === "progress" && (
-          <Loader2 className="save-state-spinner" size={16} aria-hidden="true" />
-        )}
-        {exportNotice?.kind === "success" && <Check size={16} aria-hidden="true" />}
-        {exportNotice?.kind === "error" && <AlertTriangle size={16} aria-hidden="true" />}
-        <span className="print-status-toast-message">{exportNotice?.message}</span>
-        {shouldShowExportRetry(exportNotice) && (
+      <Toast
+        kind={exportNotice ? (exportNotice.kind === "cancelled" ? "info" : exportNotice.kind) : null}
+        closeLabel={t("export.closeError")}
+        onClose={exportNotice?.kind === "error" ? () => setExportNotice(null) : undefined}
+        action={shouldShowExportRetry(exportNotice) && (
           <Button
-            className="print-status-toast-retry"
             disabled={isExporting || renderState.state !== "ready"}
             size="sm"
             title={renderState.state !== "ready" ? t("export.retryAfterReady") : undefined}
-            tone="secondary"
             onClick={() => void exportPdf()}
           >
             <RotateCcw size={14} aria-hidden="true" />
             {t("export.retry")}
           </Button>
         )}
-        {exportNotice?.kind === "error" && (
-          <>
-            <IconButton
-              className="print-status-toast-close"
-              label={t("export.closeError")}
-              tooltip={{ label: t("export.closeError") }}
-              size="sm"
-              tone="ghost"
-              onClick={() => setExportNotice(null)}
-            >
-              <X size={14} aria-hidden="true" />
-            </IconButton>
-          </>
-        )}
-      </div>
+      >
+        {exportNotice?.message}
+      </Toast>
       {/* A hidden window (AI page images, the CLI) photographs these pages and reads the problems itself. */}
       {!exportNotice && !renderedForTool && <FigureProblemsToast problems={renderState.problems} />}
       {exportedFile && <PdfExportSuccessDialog file={exportedFile} onClose={() => setExportedFile(null)} />}

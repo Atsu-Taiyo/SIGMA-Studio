@@ -131,6 +131,8 @@ describe("ExtensionsDialog", () => {
     await act(async () => {
       document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });
+    // 焦点は、面が消えた次のタイマーで戻る (Radix の FocusScope)。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(menu()).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(button);

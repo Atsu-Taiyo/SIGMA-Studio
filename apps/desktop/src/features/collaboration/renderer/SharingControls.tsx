@@ -178,10 +178,10 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             </button>
           ) : indicator;
         })()}
-        <button type="button" className={styles.shareButton} onClick={() => catalog ? setCatalogOpen(true) : setOpen(true)}>
+        <Button tone="primary" size="sm" onClick={() => catalog ? setCatalogOpen(true) : setOpen(true)}>
           <Share2 size={14} aria-hidden="true" />
           {t("collaboration.share")}
-        </button>
+        </Button>
       </Inline>
       {catalogOpen && catalog && <WorkspaceSharingDialog target={target} name={context.document.metadata.title}
         onClose={() => setCatalogOpen(false)} onChanged={() => void refresh()}
@@ -270,7 +270,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   {signingIn ? t("collaboration.waitingForGoogle") : t("collaboration.signInWithGoogle")}
                 </Button>
                 {signingIn && (
-                  <Button tone="ghost" onClick={() => void bridge.cancelSignIn()}>
+                  <Button onClick={() => void bridge.cancelSignIn()}>
                     {t("collaboration.cancel")}
                   </Button>
                 )}
@@ -480,14 +480,14 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       {session.role === "owner" ? (
                         <>
                           <Button
-                            tone="ghost"
+                            tone="danger"
                             disabled={busy}
                             onClick={() => setEnding("stop")}
                           >
                             {t("collaboration.stop")}
                           </Button>
                           <Button
-                            tone="ghost"
+                            tone="danger"
                             disabled={busy}
                             onClick={() => setEnding("delete")}
                           >
@@ -496,7 +496,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                         </>
                       ) : (
                         <Button
-                          tone="ghost"
+                          tone="danger"
                           disabled={busy}
                           onClick={() => setEnding("leave")}
                         >

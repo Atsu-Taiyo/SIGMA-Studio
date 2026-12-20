@@ -147,7 +147,7 @@ describe("VersionHistoryPanel", () => {
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(onPreviewChange).not.toHaveBeenCalled();
     mocks.getDocumentVersion.mockResolvedValueOnce(version(saved, "saved"));
-    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] .button')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
     await flush();
     expect(onPreviewChange).toHaveBeenCalledWith(expect.objectContaining({ versionId: saved.versionId }));
   });

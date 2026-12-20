@@ -152,9 +152,9 @@ export const reviewScenes: Scenes = {
     await expect(body(page)).toBeVisible({ timeout: 60_000 });
     const account = page.getByRole("button", { name: /山田 太郎 のアカウント/ }).first();
     await account.click();
-    const menu = page.getByRole("dialog", { name: /山田 太郎 のアカウント/ });
+    const menu = page.getByRole("menu", { name: /山田 太郎 のアカウント/ });
     await expect(menu).toBeVisible();
-    const tokens = menu.getByRole("button", { name: /エージェント用トークン/ });
+    const tokens = menu.getByRole("menuitem", { name: /エージェント用トークン/ });
     await session.shot("mcp-token-menu.jpg", { marks: [{ target: tokens, label: "エージェント用トークン", side: "left" }] });
     await tokens.click();
     const dialog = page.getByRole("dialog").last();

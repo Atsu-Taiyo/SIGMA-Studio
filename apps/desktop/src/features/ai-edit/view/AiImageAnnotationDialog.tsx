@@ -379,7 +379,7 @@ export function AiImageAnnotationDialog({
                   {draft.id ? (
                     <IconButton
                       label={t("imageAnnotation.delete")}
-                      tone="ghost"
+                      tone="danger"
                       size="sm"
                       onClick={() => draft.id && removeAnnotation(draft.id)}
                     >
@@ -387,7 +387,7 @@ export function AiImageAnnotationDialog({
                     </IconButton>
                   ) : null}
                   <span className={styles.cardSpacer} />
-                  <Button tone="ghost" size="sm" onClick={() => setDraft(null)}>
+                  <Button tone="secondary" size="sm" onClick={() => setDraft(null)}>
                     {tCommon("actions.cancel")}
                   </Button>
                   <Button tone="primary" size="sm" disabled={draft.text.trim().length === 0} onClick={() => commitDraft()}>
@@ -425,7 +425,7 @@ export function AiImageAnnotationDialog({
                     </button>
                     <IconButton
                       label={t("imageAnnotation.delete")}
-                      tone="ghost"
+                      tone="danger"
                       size="sm"
                       onClick={() => removeAnnotation(annotation.id)}
                     >

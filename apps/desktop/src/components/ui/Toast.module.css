@@ -1,0 +1,90 @@
+/* 画面の左下に浮かべるお知らせ。種類で面の色は変えず、アイコンと言葉で見分ける。 */
+.toast {
+  position: fixed;
+  inset-inline-start: var(--space-lg);
+  bottom: var(--space-lg);
+  z-index: var(--z-page-floating);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: min(440px, calc(100vw - var(--space-2xl)));
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-control);
+  background: var(--text-primary);
+  color: var(--background);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+  box-shadow: var(--shadow-floating);
+  animation: toast-in 180ms ease both;
+}
+
+/* 読み上げの領域として残すが、出すものが無い間は見せない。 */
+.toast[data-toast="empty"] {
+  visibility: hidden;
+}
+
+/* 長い理由は折り返す。アイコンをつぶさない。 */
+.toast > svg {
+  flex: none;
+}
+
+.message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 進み具合と完了は1行で読ませる。失敗の理由は最後まで見せる。 */
+.toast:is([data-toast="progress"], [data-toast="success"], [data-toast="info"]) .message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 黒い面の上の×。共通のボタンの明るい面のままだと、白い×が見えなくなる。 */
+.toast .close[data-tone="ghost"] {
+  color: inherit;
+}
+
+.toast .close[data-tone="ghost"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--background) 16%, transparent);
+}
+
+.toast .close[data-tone="ghost"]:focus-visible {
+  outline-color: var(--background);
+}
+
+.spinner {
+  animation: toast-spin 0.8s linear infinite;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+@media print {
+  .toast {
+    display: none !important;
+  }
+}

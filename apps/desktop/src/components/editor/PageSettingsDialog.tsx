@@ -4,7 +4,6 @@ import {
   Columns2,
   Columns3,
   Columns4,
-  FileCog,
   FileMinus,
   FileText,
   Files,
@@ -190,12 +189,7 @@ export function PageSettingsDialog({
       ariaLabel={t("page.title")}
     >
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <FileCog size={18} aria-hidden="true" />
-            <span>{t("page.title")}</span>
-          </span>
-        )}
+        title={t("page.title")}
         onClose={onClose}
       />
 

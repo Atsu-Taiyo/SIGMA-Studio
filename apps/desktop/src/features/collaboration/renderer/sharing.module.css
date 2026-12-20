@@ -375,10 +375,6 @@
   padding-top: var(--space-md);
   border-top: 1px solid var(--border-subtle);
 }
-.dangerText:hover:not(:disabled),
-.dangerText:focus-visible {
-  color: var(--danger);
-}
 .startState {
   display: flex;
   flex-direction: column;
@@ -430,34 +426,6 @@
   width: 60%;
 }
 
-/* The share action is the one filled control in the header: it is what the
-   whole document is for once it is ready to hand to someone. */
-.shareButton {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 var(--space-md);
-  border: 1px solid var(--text-primary);
-  border-radius: var(--radius-round);
-  background: var(--text-primary);
-  color: var(--background);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.shareButton:hover {
-  border-color: color-mix(in srgb, var(--text-primary) 82%, var(--background));
-  background: color-mix(in srgb, var(--text-primary) 82%, var(--background));
-}
-.shareButton:focus-visible {
-  outline: var(--outline-focus);
-  outline-offset: 2px;
-}
 .syncRow {
   min-width: 0;
   color: var(--text-secondary);

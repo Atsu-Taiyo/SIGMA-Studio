@@ -74,6 +74,7 @@ import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
 import { applyRememberedBoxFrame } from "@/lib/remembered-box-style";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 
 const INSERT_INLINE_MATH_EVENT = "sigma-studio:insert-inline-math";
@@ -670,10 +671,10 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
           />
         </label>
       </div>
-      <button type="button" className="button danger subtle material-edit-delete-shape" disabled={saving} onClick={onDelete}>
+      <Button tone="danger" size="sm" className="material-edit-delete-shape" disabled={saving} onClick={onDelete}>
         <Trash2 size={14} />
         {t("asset.deleteShape")}
-      </button>
+      </Button>
     </div>
   );
 }

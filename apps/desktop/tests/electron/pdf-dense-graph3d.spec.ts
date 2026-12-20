@@ -14,7 +14,7 @@ import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const SHEET = '[role="dialog"] .paged-surface-page';
-const NOTICE = '[role="dialog"] .print-status-toast[role="alert"]';
+const NOTICE = '[role="dialog"] [data-toast][role="alert"]';
 
 test.use({ trace: "off", screenshot: "off" });
 test.beforeEach(() => {

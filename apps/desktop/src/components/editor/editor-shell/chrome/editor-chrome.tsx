@@ -33,7 +33,7 @@ import { degradedWatcherMessage } from "@/components/editor/editor-shell/workspa
 import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overlay-canvas/shape-gallery";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@/components/ui/Menu";
 import { TabCloseButton } from "@/components/ui/TabCloseButton";
 import { Beaker, FlaskConical } from "lucide-react";
@@ -140,8 +140,9 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         )}
       </div>
       {showTitleUpdateButton && (
-        <button
-          type="button"
+        <Button
+          tone="ghost"
+          size="sm"
           className="title-update-button"
           title={getTitleUpdateButtonTitle(appUpdateState, t)}
           aria-label={getTitleUpdateButtonTitle(appUpdateState, t)}
@@ -150,7 +151,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         >
           <Download size={14} />
           <span>{getTitleUpdateButtonLabel(appUpdateState, t)}</span>
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -454,8 +455,9 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   );
 
   const reportIssueButton = (
-    <button
-      type="button"
+    <Button
+      tone="ghost"
+      size="sm"
       className="report-issue-button"
       title={t("actions.reportIssueTooltip")}
       aria-label={t("actions.reportIssue")}
@@ -463,13 +465,14 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     >
       <FileQuestion size={14} />
       <span>{t("actions.reportIssue")}</span>
-    </button>
+    </Button>
   );
 
   // 共有教材でも出す。版は共有サーバーが残し、パネルはセッションの versionHistory から読む (#244)。
   const versionHistoryButton = isEmbedded ? null : (
-    <button
-      type="button"
+    <Button
+      tone="ghost"
+      size="sm"
       className="version-history-button"
       title={t("versionHistory.title")}
       aria-label={t("versionHistory.title")}
@@ -478,7 +481,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     >
       <Clock3 size={14} aria-hidden="true" />
       <span>{t("versionHistory.title")}</span>
-    </button>
+    </Button>
   );
 
   // 共有などの教材ごとの操作。docs ではタイトル行の「過去の版」の左に置く。
@@ -550,8 +553,9 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     <div className="menubar-right-actions">
       <div className="workspace-account-actions">
         {!isEmbedded && <>
-          <button
-            type="button"
+          <Button
+            tone="ghost"
+            size="sm"
             className="workspace-open-button"
             title={t("actions.workspace")}
             aria-label={t("actions.workspace")}
@@ -559,7 +563,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           >
             <Building2 size={14} />
             <span>{t("actions.workspace")}</span>
-          </button>
+          </Button>
           <OrganizationMembershipBadge />
           {chrome.shared.accountAction}
           {chrome.shared.rightDockToggle}
@@ -701,8 +705,9 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       {versionHistoryButton}
       {!isEmbedded && (
         <div className="workspace-account-actions">
-          <button
-            type="button"
+          <Button
+            tone="ghost"
+            size="sm"
             className="workspace-open-button"
             title={t("actions.workspace")}
             aria-label={t("actions.workspace")}
@@ -710,7 +715,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           >
             <Building2 size={14} />
             <span>{t("actions.workspace")}</span>
-          </button>
+          </Button>
           <OrganizationMembershipBadge />
           {chrome.shared.accountAction}
           {chrome.shared.rightDockToggle}

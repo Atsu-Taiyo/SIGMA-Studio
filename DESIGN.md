@@ -271,9 +271,6 @@ components:
     backgroundColor: "{colors.text-primary}"
     textColor: "{colors.background}"
     rounded: "{rounded.control}"
-  toast-error:
-    backgroundColor: "{colors.danger}"
-    textColor: "{colors.background}"
   account-ring-pro:
     backgroundColor: "{colors.pro}"
     rounded: "{rounded.round}"
@@ -363,7 +360,7 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 
 | トークン | 値 | 役割 |
 | --- | --- | --- |
-| `danger` / `danger-soft` | `#B42318` / `#FFF1F0` | エラー、削除。削除の操作はホバーしたときに赤くなる |
+| `danger` / `danger-soft` | `#B42318` / `#FFF1F0` | エラー、削除。メニューの中の削除ははじめから赤く、ボタンは触れたときに赤くなる |
 | `success` | `#247A3D` | 保存済み (文書タブの点)、成功 |
 | `warning` | `#9A6700` | 保存中 (文書タブの点)、警告 |
 
@@ -569,9 +566,9 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 
 | 作りたいもの | 使う部品 | 検査 |
 | --- | --- | --- |
-| 文字のボタン | `Button` (tone: `primary`・`secondary`・`ghost`・`danger`・`danger-solid`) | `use-button` (旧来の `.button` クラス) |
+| 文字のボタン | `Button` (tone: `primary`・`secondary`・`ghost`・`danger`・`danger-solid`) | `use-button` (旧来の `.button` クラス)、`cancel-tone`、`delete-tone` |
 | アイコンだけのボタン | `IconButton` (`label` 必須)。ツールバーのツールボタンは `.icon-button` クラス | `use-icon-button` |
-| 背面を隔離するダイアログ | `ModalFrame`・`ModalHeader`・`ModalBody` | `use-modal-frame` (`aria-modal`・`alertdialog`・`<dialog>`) |
+| 背面を隔離するダイアログ | `ModalFrame`・`ModalHeader`・`ModalBody` | `use-modal-frame` (`aria-modal`・`alertdialog`・`<dialog>`)、`plain-modal-title` |
 | 操作や排他の選択のメニュー | `Menu` (`MenuItem`・`MenuRadioGroup`・サブメニュー) | `use-menu` (`role="menu"`) |
 | 右クリックなどで座標に出すメニュー | `ContextMenu` (`ContextMenuItem`・`ContextMenuSub`・`ContextMenuRadioGroup`) | `use-menu` (`role="menu"`) |
 | 選択肢から値を選ぶ欄 | `Select` (設定フォームでは `variant="field"`) | `no-os-picker` (`<select>`) |
@@ -585,6 +582,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | 補助設定の開閉 | `Disclosure` | |
 | 結果が曖昧なアイコン操作の説明 | `Tooltip` | |
 | 何も無いとき、読み込めなかったとき | `EmptyState` | |
+| 画面の左下に浮かべるお知らせ | `Toast` (kind: `progress`・`success`・`info`・`warning`・`error`) | `use-toast` |
 | 待ち時間 | `Shimmer`・`.shimmer-line`・`.shimmer-block` | |
 | 縦横の配置と余白 | `Stack`・`Inline`・`Inset`・`Center`・`Grid` | `spacing-token` |
 
@@ -595,8 +593,8 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | tone | 見た目 | 使いどころ |
 | --- | --- | --- |
 | `primary` | `text-primary` の黒い面に白い文字 | その面の主要な操作。1つに絞る |
-| `secondary` (既定) | 白い面に `border` の枠 | 通常の操作 |
-| `ghost` | 面も枠もなく `text-secondary` の文字 | ツールバー、インスペクタ、ブロックの操作 |
+| `secondary` (既定) | 白い面に `border` の枠 | 通常の操作。「キャンセル」「取り消し」はいつもこれ |
+| `ghost` | 面も枠もなく `text-secondary` の文字 | 画面の上の行、ツールバー、インスペクタ、ブロックの操作 |
 | `tab-close` | 背景は常に透明。ホバーで × だけを濃くする | 閉じられるタブの `TabCloseButton` 専用 |
 | `danger` | 通常は secondary と同じ無彩色。ホバーで `danger-soft` の面と `danger` の文字 | 削除などの破壊的な操作 |
 | `danger-solid` | はじめから `danger` の赤い面に白い文字。ホバーで面が暗くなる | 削除などの破壊的な操作を確かめるダイアログの実行ボタンだけ |
@@ -607,12 +605,11 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - 通常のボタンのホバーは `surface-muted` の面、押し込んだ状態 (`aria-pressed`) は `surface-muted` の面と `border-strong` の枠、無効は不透明度 0.45
 - フォーカスは `--outline-focus` を2px離して出す ([Focus](#focus))
 - アイコンだけの操作は `IconButton` を使い、`label` を必ず渡す。形は真円で、画面ごとの CSS で角丸へ戻さない
-- 削除のボタン・アイコン・メニュー項目は、ホバーしたときに赤くする (`danger`)。削除など取り消せない操作を確かめるダイアログの実行ボタンだけは、はじめから赤い面にする (`danger-solid`)。確かめる前の、ダイアログを開くボタンは `danger` のままにする
+- 削除の赤は3段階。メニューの中の削除は、はじめから文字とアイコンを赤くする (`MenuItem` の `danger`)。画面に出ているボタンとアイコンは、触れたときに赤くする (`danger`)。最後に確かめるダイアログの実行ボタンは、赤い面にする (`danger-solid`)。確かめる前の、ダイアログを開くボタンは `danger` のままにする
+- 画面の上の行 (編集画面のタイトル行、教材一覧の見出しの行) では、主な1つ (編集画面は「共有」) だけを `primary` にし、ほかは全部 `ghost` にする。高さはどれも `sm` (30px)。狭いときはボタンをつぶさず、題を「…」で削る
 - ツールバーでは文字のボタンよりアイコンのボタンを優先し、文字を添えるのはユーザーが迷いやすい主要なコマンドに限る
 
 編集画面のツールバーに並ぶツールボタンは形が違い、34px 四方に `7px` の角丸を持つ (`.icon-button` クラス)。ホバーで `border` の枠と `surface-muted` の面が出て、トグルがONのときは `primary-100` の面になる。関連するボタンは `surface` の面と `border-subtle` の枠を持つグループ (`.toolbar-group`) にまとめ、グループの間は高さ 28px の1pxの線で区切る。
-
-旧来の `.button` クラス (角丸 `7px`、13px / 550) を使う画面も残っている。新しく書くときは `Button` を使う。
 
 閉じる操作は次のように置く。
 
@@ -703,6 +700,7 @@ OS の形のチェック・ラジオ・スライダーは使わず、黒でそ�
 - 面は `background` に `border-subtle` の枠、角丸は `dialog`、影は `--shadow-floating`。幅は `sm` 480px・`md` 640px (既定)・`lg` 840px・`xl` 1040px から選び、高さは `min(88vh, 820px)` まで
 - 画面全体を覆う面 (印刷プレビュー) は `size="fullscreen"` にする。背面の余白・枠・角丸・影を持たず、面の中で縦に並べる。重なりは他のダイアログと同じ `--z-modal` で、そこから開くダイアログ・メニュー・ツールチップは上に出る。開くときは縮めずに、面だけが下から 16px 上げて 200ms で現れる。背面はフェードさせない (紙面を組む面に縮小が掛かると、測った寸法が縮んで紙面と PDF の組版がずれる。透明な背面のフェードは面のフェードと掛け合わさり、現れ方が遅くなる)
 - 印刷 (`window.print()`) で紙面をアプリの位置に流す面 (埋め込みの印刷プレビュー) は `portal={false}` で、body へ移さず置いた場所に描く。body の末尾へ移すと、紙面がホストのページの要素 (アプリが占める高さを含む) の後ろに出て、先頭に白紙が入る。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする
+- 題 (`ModalHeader` の `title`) は文字だけにし、アイコンを付けない
 - 見出しは 18px / 650、説明は 12px の `text-muted`。ヘッダーの内側は `xl` (24px) で、下に `border-subtle` の線を引く
 - 閉じる操作は右上の `X`。`Esc` でも閉じ、閉じたら開いた元へ焦点を戻す。開いた元が先に閉じた面の中にあったときは、その面の戻り先をたどる (設定 → 表示言語 → 後ろに開いた印刷プレビューを全部閉じたら、開く前の本文へ戻る)。どこにも戻れないときは body に置き、文書で最初のボタンへは移さない (続けて押した `Space` が別の操作を実行するため)。開いている間は背面を `inert` で隔離し、フォーカスをダイアログの中で循環させる
 - 開いたときの焦点は `data-modal-initial-focus` の要素 (無ければ最初の操作)。入力のダイアログは入力欄、消す前の確かめは「取消」に置き、続けて押した `Enter` で消さない
@@ -717,10 +715,12 @@ OS の形のチェック・ラジオ・スライダーは使わず、黒でそ�
 詳細な選択肢は常時表示せず、メニュー、ポップオーバー、設定ダイアログに収める。
 
 - メニューはアプリ内のポップオーバー (`role="menu"`) で開き、`Esc` で閉じて開いた元へ焦点を戻す
-- 新しいメニューは共通の `Menu` (`components/ui/Menu.tsx`、Radix UI の DropdownMenu) で組む。矢印キー・文字での移動、サブメニュー (ホバーと `→` で開き `←` で戻る)、排他の選択 (`MenuRadioGroup`)、画面端での反転は `Menu` が持つ。既定は `modal={false}` で、外側を押すとメニューが閉じてその操作もそのまま効く。ダイアログの中で開いたメニューはそのダイアログの背面へ出し、最初の `Esc` ではメニューだけを閉じる (下にあるダイアログ・ポップオーバー・検索バーは閉じない)。メニューの中のキー操作は、選択中の図形や本文へ届かない
+- メニューはどれも共通の `Menu` (`components/ui/Menu.tsx`、Radix UI の DropdownMenu) で組む。開くボタンを別の部品が持つときは `anchorRef` でそのボタンを渡す。矢印キー・文字での移動、サブメニュー (ホバーと `→` で開き `←` で戻る)、排他の選択 (`MenuRadioGroup`)、画面端での反転は `Menu` が持つ。既定は `modal={false}` で、外側を押すとメニューが閉じてその操作もそのまま効く。ダイアログの中で開いたメニューはそのダイアログの背面へ出し、最初の `Esc` ではメニューだけを閉じる (下にあるダイアログ・ポップオーバー・検索バーは閉じない)。メニューの中のキー操作は、選択中の図形や本文へ届かない
 - 右クリックのメニューは共通の `ContextMenu` (`components/ui/ContextMenu.tsx`) で組む。開いた座標 (`point`) に出し、面・項目・サブメニュー・キー操作・ダイアログの中での置き場所は `Menu` と同じ。開くと焦点がメニューへ移り、`Esc` ではメニューだけを閉じて開く前に焦点のあった所 (本文・表のセルなど) へ戻す。紙面のブロックのつまみや「…」ボタン、外からの指示でも同じメニューを同じ座標に開くので、Radix の ContextMenu (右クリックした位置にしか出せない) ではなく、座標に置いた見えない基準点から DropdownMenu を開く。メニューの中の押下・キー・右クリックは紙面や図形へ届かない。項目にはアイコン (`icon`)、ショートカットの表記 (`shortcut`)、削除などの赤い項目 (`danger`) を付けられる
 - 選ぶと閉じるのが既定。AIの選択のように続けて下の項目を選ぶ項目は、`onSelect` で `preventDefault()` して開いたままにする
-- 面は `background` に `border-subtle` の枠と `--shadow-floating`。項目のホバーは `surface-muted` の面
+- 面は `background` に `border-subtle` の枠と `--shadow-floating`。項目は左寄せで、角丸は `tool` (7px)、ホバーは `surface-muted` の面。アイコンは左 (`icon`)、ショートカットは右 (`shortcut`)
+- 検索欄のある書体の一覧と、数値の欄のある行間だけは、入力欄がメニューの中に置けないのでポップオーバーで組む
+- 候補の一覧 (「/」「@」、コマンドパレット、書体) は、今の行を `surface-muted` の灰色の面で、すでに決まっている値を右のチェックで示す。今の行は1つだけにする (マウスを重ねた行が今の行になる)
 - 長い文字列はメニューの幅に収まるよう折り返し、項目が多いときは高さに上限を置いてメニューの中でスクロールさせる
 - 項目ごとの3点メニューのトリガーには、対象の名前を含むアクセシブルな名前を付ける (「Noto Sans JPのその他の操作」)
 - 編集結果をその場で確かめる設定パネルは、背面を暗くするモーダルにしない
@@ -800,7 +800,10 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 ### Status And Toasts
 
-- 教材一覧では、画面の左下にトーストを出す。`text-primary` の暗い面に白い文字で、成功は約 2.6 秒で消える。エラーは `danger` の面になり、次の操作まで残る
+- 画面の左下に浮かべるお知らせは、共通の `Toast` (`components/ui/Toast.tsx`) で出す。教材一覧・書き出し・印刷プレビューで同じ部品を使う
+- 面はいつも `text-primary` の黒に白い文字。失敗も赤い面にせず、三角のアイコンと「…できませんでした」の言葉で示す。成功はチェック、途中は回るアイコン
+- 途中と成功は1行で、成功は自分で消える (教材一覧は約 2.6 秒、書き出しは 4 秒)。失敗は理由を最後まで折り返して見せ、次の操作か × まで残す。もう一度できる失敗には「再試行」を付ける
+- 図を描く途中の操作の案内 (`.overlay-drawing-hint`) はお知らせではないので、画面の下の中央に出す
 - 編集画面では、右上の状態表示にエラーと警告だけを出す。保存中・保存済み・エラーは文書タブの点 (7px) の色で示す
 - 読み上げが鳴り続ける場所 (ステータスバーなど) は `role="status"` にしない
 
@@ -849,6 +852,10 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |
 | `use-form-control` | `<input>` の `checkbox`・`radio`・`range` | `Checkbox`・`Radio`・`Slider`・`SwitchField` |
+| `use-toast` | `toast` の付くクラスで自作したお知らせ | `Toast` |
+| `plain-modal-title` | `ModalHeader` の `title` に入れた Lucide のアイコン | 文字だけの `title` |
+| `cancel-tone` | `secondary` 以外の「キャンセル」の `Button` (文言の鍵の最後が `cancel…`) | `tone` を省くか `secondary` |
+| `delete-tone` | ごみ箱のアイコンを付けた、`danger` でない `MenuItem`・`Button`・`IconButton` | `danger`・`danger-solid` |
 | `explained-exception` | 理由のない例外、仮の言葉 (`TODO` など) だけの理由、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」。理由の中身は PR のレビューで見る |
 
 - 値の規則は CSS (`src/**/*.css`) と、`src` 以下の JS・TS のすべて (`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`) に掛かる。JS・TS では JSX の `style={{…}}` と `CSS.registerProperty` の初期値を見る
@@ -860,7 +867,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - 強制カラーモードの色の例外は、`@media` の条件を読み、どの場合も `forced-colors: active` を満たすときだけ。`forced-colors: none`、`not` で打ち消した条件、`or` や `,` で別の条件と並べたもの、条件の中のコメントは例外にならない
 - `style={{…}}` で見るのは、そこに直接書いた文字列と数値の値だけ (`as const` などの型の注釈は外して読む)。変数や関数で組み立てた値と、`style={styles}` のように外で作ったオブジェクトはまだ見ない ([#579](https://github.com/Atsu-Taiyo/SIGMA-Studio/issues/579))
 - トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ。教材の紙面の値 (`--doc-*`) は `document-surface-values.css` の `:root` に書く
-- 部品の規則 (`use-*`) も `src` 以下の JS・TS のすべてに掛け、共通部品そのもの (`components/ui/`) には掛けない
+- 部品の規則 (`use-*`・`plain-modal-title`・`cancel-tone`・`delete-tone`) も `src` 以下の JS・TS のすべてに掛け、共通部品そのもの (`components/ui/`) には掛けない
 
 ### 許す形
 

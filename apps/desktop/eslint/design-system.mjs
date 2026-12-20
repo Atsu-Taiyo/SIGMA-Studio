@@ -1312,6 +1312,115 @@ const useSearchField = componentRule({
   },
 });
 
+/** 式の中の JSX を、条件の枝や配列までたどって集める。 */
+function jsxElementsIn(root) {
+  const found = [];
+  const visit = (node) => {
+    if (!node || typeof node.type !== "string") return;
+    if (node.type === "JSXElement") found.push(node);
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "parent") continue;
+      if (Array.isArray(value)) value.forEach(visit);
+      else if (value && typeof value === "object") visit(value);
+    }
+  };
+  visit(root);
+  return found;
+}
+
+/** lucide-react から読み込んだ名前 → 元の名前。`ImportDeclaration` で埋める。 */
+function lucideImports() {
+  const names = new Map();
+  return {
+    names,
+    ImportDeclaration(node) {
+      if (typeof node.source.value !== "string" || !/^lucide-react(\/|$)/.test(node.source.value)) return;
+      for (const specifier of node.specifiers) names.set(specifier.local.name, specifier.imported?.name ?? specifier.local.name);
+    },
+  };
+}
+
+const plainModalTitle = componentRule({
+  description: "ダイアログの題にアイコンを付けない",
+  message: "ダイアログの題にアイコンを付けない。ModalHeader の title には文字だけを渡す (DESIGN.md > Dialogs)",
+  create(context) {
+    const lucide = lucideImports();
+    return {
+      ImportDeclaration: lucide.ImportDeclaration,
+      JSXOpeningElement(node) {
+        if (jsxName(node.name) !== "ModalHeader") return;
+        const title = attribute(node, "title")?.value;
+        for (const element of jsxElementsIn(title)) {
+          if (lucide.names.has(jsxName(element.openingElement.name))) context.report({ node: element, messageId: "component" });
+        }
+      },
+    };
+  },
+});
+
+const cancelTone = componentRule({
+  description: "キャンセルのボタンは枠のある secondary にする",
+  message: "キャンセルのボタンは tone=\"secondary\" (既定) にする。枠なしや黒い面にしない (DESIGN.md > Buttons)",
+  create(context) {
+    /** `t("….cancel")` のように、最後の語が cancel で始まる文言の鍵を描いているか。 */
+    const isCancelLabel = (child) => {
+      const call = child.type === "JSXExpressionContainer" ? unwrapExpression(child.expression) : undefined;
+      const key = call?.type === "CallExpression" ? call.arguments[0] : undefined;
+      return key?.type === "Literal" && typeof key.value === "string" && /(^|\.)cancel[^.]*$/i.test(key.value);
+    };
+    return {
+      JSXElement(node) {
+        if (jsxName(node.openingElement.name) !== "Button" || !node.children.some(isCancelLabel)) return;
+        const tone = attribute(node.openingElement, "tone");
+        if (tone && attributeString(tone) !== "secondary") context.report({ node: node.openingElement, messageId: "component" });
+      },
+    };
+  },
+});
+
+const DELETE_ICONS = new Set(["Trash", "Trash2"]);
+const MENU_ITEMS = new Set(["MenuItem", "ContextMenuItem"]);
+const DANGER_TONES = new Set(["danger", "danger-solid"]);
+
+const deleteTone = componentRule({
+  description: "削除の操作は danger にする",
+  message:
+    "ごみ箱のアイコンを付けた操作は赤で示す。メニューの項目には danger を、Button・IconButton には tone=\"danger\" (確かめるダイアログの実行ボタンは danger-solid) を渡す (DESIGN.md > Buttons)",
+  create(context) {
+    const lucide = lucideImports();
+    const hasDeleteIcon = (nodes) => nodes.flatMap(jsxElementsIn).some((element) => DELETE_ICONS.has(lucide.names.get(jsxName(element.openingElement.name))));
+    return {
+      ImportDeclaration: lucide.ImportDeclaration,
+      JSXElement(node) {
+        const { openingElement } = node;
+        const name = jsxName(openingElement.name);
+        if (MENU_ITEMS.has(name)) {
+          if (!attribute(openingElement, "danger") && hasDeleteIcon([attribute(openingElement, "icon"), ...node.children])) {
+            context.report({ node: openingElement, messageId: "component" });
+          }
+          return;
+        }
+        if (name !== "Button" && name !== "IconButton") return;
+        if (DANGER_TONES.has(attributeString(attribute(openingElement, "tone")))) return;
+        if (hasDeleteIcon(node.children)) context.report({ node: openingElement, messageId: "component" });
+      },
+    };
+  },
+});
+
+const useToast = componentRule({
+  description: "浮かべるお知らせは Toast を使う",
+  message: "お知らせを自前のクラスで組まない。@/components/ui/Toast に kind を渡して使う。失敗でも面は黒いまま (DESIGN.md > Status And Toasts)",
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        const classes = classNameFragments(attribute(node, "className")).flatMap((fragment) => fragment.split(/\s+/));
+        if (classes.some((name) => /(^|-)toast(-|$)/.test(name))) context.report({ node, messageId: "component" });
+      },
+    };
+  },
+});
+
 const FORM_CONTROLS = new Set(["checkbox", "radio", "range"]);
 
 const useFormControl = componentRule({
@@ -1570,6 +1679,10 @@ export const componentRules = {
   "use-icon-button": useIconButton,
   "use-search-field": useSearchField,
   "use-form-control": useFormControl,
+  "use-toast": useToast,
+  "plain-modal-title": plainModalTitle,
+  "cancel-tone": cancelTone,
+  "delete-tone": deleteTone,
 };
 
 const designSystem = {

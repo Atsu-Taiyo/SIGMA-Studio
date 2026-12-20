@@ -354,7 +354,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
           <div className={styles.editorFooter}>
             <p className={styles.hint}>{t("authoringStyle.learnedHint")}</p>
             <Inline gap="sm">
-              <Button tone="ghost" size="sm" disabled={busy} onClick={stopEditing}>{tCommon("actions.cancel")}</Button>
+              <Button tone="secondary" size="sm" disabled={busy} onClick={stopEditing}>{tCommon("actions.cancel")}</Button>
               <Button tone="primary" size="sm" disabled={busy || !learnedDirty} onClick={saveLearned}>{t("authoringStyle.saveLearned")}</Button>
             </Inline>
           </div>

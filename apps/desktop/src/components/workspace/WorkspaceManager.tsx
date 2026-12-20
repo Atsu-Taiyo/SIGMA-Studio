@@ -1,11 +1,8 @@
 "use client";
 
 import {
-  AlertTriangle,
   Building2,
-  Check,
   LayoutTemplate,
-  Loader2,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
@@ -40,6 +37,7 @@ import { useCollaborationProfile } from "@/features/collaboration/renderer/use-c
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { TextField } from "@/components/ui/TextField";
+import { Toast } from "@/components/ui/Toast";
 
 import {
   createDocumentInWorkspace,
@@ -1389,8 +1387,9 @@ export function WorkspaceManager() {
         />
         <div className="workspace-page-actions">
           {overview?.catalog && <Button size="sm" tone="ghost" onClick={() => setJoinOpen(true)}><UserRoundPlus size={14} />{tc("collaboration.join")}</Button>}
-          <button
-            type="button"
+          <Button
+            tone="ghost"
+            size="sm"
             className="workspace-open-button"
             title={t("action.openTemplateGallery")}
             aria-label={t("action.openTemplateGallery")}
@@ -1398,28 +1397,29 @@ export function WorkspaceManager() {
           >
             <LayoutTemplate size={14} />
             <span>{t("action.templatesShort")}</span>
-          </button>
+          </Button>
           {editorOpenFileIds.size > 0 && (
-            <button
-              type="button"
+            <Button
+              tone="ghost"
+              size="sm"
               className="workspace-open-button"
               onClick={() => navigateToAppRoute("/")}
             >
               <PenLine size={14} />
               <span>{t("action.backToEditor")}</span>
-            </button>
+            </Button>
           )}
           {(overviewLoadFailed || overview?.catalog?.state === "offline" || overview?.catalog?.state === "error") && (
-            <button
-              type="button"
-              className="workspace-reload-button"
+            <Button
+              tone="ghost"
+              size="sm"
               aria-label={t("action.retry")}
               disabled={retryingOverview}
               onClick={() => void retryOverview()}
             >
               <RefreshCw size={14} className={retryingOverview ? "workspace-spin" : undefined} />
               <span>{t("action.retry")}</span>
-            </button>
+            </Button>
           )}
           <WorkspaceCollaborationAccount />
         </div>
@@ -1639,14 +1639,13 @@ export function WorkspaceManager() {
         </main>
       )}
       {overview && status !== "idle" && (
-        <div className={`workspace-status-toast ${status}`} role="status" aria-live="polite">
-          {status === "loading" || status === "saving"
-            ? <Loader2 className="workspace-spin" size={14} />
-            : status === "error"
-              ? <AlertTriangle size={14} />
-              : <Check size={14} />}
-          <span>{message}</span>
-        </div>
+        <Toast
+          kind={status === "loading" || status === "saving" ? "progress" : status === "error" ? "error" : "success"}
+          aria-live={status === "error" ? undefined : "polite"}
+          onClose={status === "error" ? () => setStatus("idle") : undefined}
+        >
+          {message}
+        </Toast>
       )}
       {workspaceNavContextMenu && (() => {
         const workspace = visibleWorkspaces.find((candidate) => candidate.id === workspaceNavContextMenu.workspaceId);

@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, SquarePen, Tag, X } from "lucide-react";
+import { Plus, Tag, X } from "lucide-react";
 import { useId, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 
 import { Disclosure } from "@/components/ui/Disclosure";
@@ -78,12 +78,7 @@ export function ProblemSettingsDialog({ problem, onChange, onClose }: ProblemSet
       surfaceClassName={styles.dialog}
     >
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <SquarePen size={18} aria-hidden="true" />
-            <span>{t("problem.title")}</span>
-          </span>
-        )}
+        title={t("problem.title")}
         onClose={onClose}
       />
       <ModalBody padding="none" scroll="hidden" className={styles.body}>

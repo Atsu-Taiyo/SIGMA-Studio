@@ -549,10 +549,9 @@ export function PocketBar({ addShortcut }: { addShortcut?: string | null }) {
           )}
           {state.items.length > 1 && (
             <IconButton
-              tone="ghost"
+              tone="danger"
               size="sm"
               label={t("pocket.clear")}
-              className={styles.dangerOnHover}
               onClick={clearPocket}
             >
               <Trash2 size={14} />

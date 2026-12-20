@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, SearchX, SquareFunction } from "lucide-react";
+import { Check, Copy, SearchX } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { MathPreview } from "@/features/rendering/adapters/react";
@@ -62,12 +62,7 @@ export function TexCommandReferenceDialog({ onClose }: TexCommandReferenceDialog
       ariaLabel={t("dialog.title")}
     >
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <SquareFunction size={18} aria-hidden="true" />
-            <span>{t("dialog.title")}</span>
-          </span>
-        )}
+        title={t("dialog.title")}
         description={t("dialog.description")}
         onClose={onClose}
       />

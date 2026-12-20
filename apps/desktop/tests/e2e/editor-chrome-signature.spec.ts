@@ -103,9 +103,9 @@ const DOCS_MENUBAR_SIGNATURE: readonly string[] = [
   // の中に入る。囲みは 1 ペインのときも DOM に居るが、見た目は従来のタブ列のまま。
   "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|document-tab-main|複素数平面の正方形と積の範囲|||false|||",
   "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|Button-module__button document-tab-close|複素数平面の正方形と積の範囲 のタブを閉じる|||false|||",
-  "|BUTTON|version-history-button|過去の版|false||false|||",
-  "|BUTTON|report-issue-button|問題を報告|||false|||",
-  "menubar-right-actions>workspace-account-actions|BUTTON|workspace-open-button|ワークスペース|||false|||",
+  "|BUTTON|Button-module__button version-history-button|過去の版|false||false|||",
+  "|BUTTON|Button-module__button report-issue-button|問題を報告|||false|||",
+  "menubar-right-actions>workspace-account-actions|BUTTON|Button-module__button workspace-open-button|ワークスペース|||false|||",
   "menubar-right-actions>workspace-account-actions|BUTTON|Button-module__button|サイドバーを開く|||false|||",
   "menubar-right-actions>document-tab-actions>document-tab-action-hover|BUTTON|document-tab-action|新規教材|||false|||",
 ];
@@ -173,9 +173,6 @@ const DOCS_APP_MENU_ITEMS: Readonly<Record<string, readonly string[]>> = {
     "menuitem|PowerPointをインポート||false|true",
     "menuitem|テキストから読み込み||false|true",
     "menuitem|エクスポート||false|true",
-    "menuitem|sigmaファイルをエクスポート||false|false",
-    "menuitem|PDFを書き出し||false|false",
-    "menuitem|テキストでコピー||false|false",
   ],
   "挿入": [
     "menuitem|本文||false|true",
@@ -234,9 +231,9 @@ async function readSignature(page: Page, scope: string): Promise<string[]> {
         // fallback: this field pins the raw class attribute, trailing space and all.
         let className = (typeof element.className === "string" ? element.className : "")
           .replace(/-module__[^\s]*?__/g, "-module__");
-        // Static exports shorten the IconButton module prefix to a hash (e.g. b2aHHG_button).
+        // Static exports shorten the Button module prefix to a hash (e.g. b2aHHG_button).
         // Keep the local class and any caller classes, including document-tab-close.
-        if (element.matches('button[data-icon-only="true"]')) {
+        if (element.matches("button[data-icon-only]")) {
           className = className.replace(/^[\w-]{6}_button(?=\s|$)/, "Button-module__button");
         }
         const label = element.getAttribute("aria-label") ?? "";
@@ -275,9 +272,9 @@ async function readSignature(page: Page, scope: string): Promise<string[]> {
  * Roles matter as much as the labels: WI-1's ribbon toggle is a menuitemcheckbox and the
  * extraction must not quietly demote it to a plain menuitem. `menuitemradio` is enumerated too —
  * it already occurs elsewhere in this chrome, so an extraction that introduces one here would
- * otherwise vanish. Visibility is a captured field rather than a filter: the export submenu's
- * children are hidden by CSS (.app-menu-submenu-panel { display: none }) until hovered, and
- * pinning them AS hidden catches both a new item and an item that silently stops being hidden.
+ * otherwise vanish. Submenu items (エクスポート, 表示) only exist while their submenu is open, so they
+ * are not part of this list. Visibility is a captured field rather than a filter, so an item that
+ * is in the DOM but hidden shows up. Radix marks a disabled item with data-disabled.
  */
 async function readAppMenuItems(page: Page, menuName: string): Promise<string[]> {
   await page.locator(".app-menu-list").getByRole("button", { name: menuName, exact: true }).click();
@@ -291,7 +288,7 @@ async function readAppMenuItems(page: Page, menuName: string): Promise<string[]>
           element.getAttribute("role") ?? "",
           (element.textContent ?? "").trim(),
           element.getAttribute("aria-checked") ?? "",
-          String(element.matches(":disabled")),
+          String(element.matches(":disabled, [data-disabled]")),
           String(element.checkVisibility()),
         ].join("|"),
       ),

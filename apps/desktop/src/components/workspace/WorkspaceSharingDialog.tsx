@@ -198,7 +198,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         setSigningIn(true);
         void run(async () => { await auth.signInWithGoogle(); await catalog.refresh(); }).finally(() => { if (alive.current) setSigningIn(false); });
       }}><span className={styles.googleMark} aria-hidden="true" />{signingIn ? t("collaboration.waitingForGoogle") : t("collaboration.signInWithGoogle")}</Button>
-      {signingIn && <Button tone="ghost" onClick={() => void auth.cancelSignIn()}>{t("collaboration.cancel")}</Button>}
+      {signingIn && <Button onClick={() => void auth.cancelSignIn()}>{t("collaboration.cancel")}</Button>}
     </Stack>
     : !loaded ? <SharingSkeleton />
     : unavailable ? <p role="alert" className={styles.message}>{t("collaboration.unavailableTarget")}</p>
@@ -260,9 +260,9 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       {(onOpenDetails || canLeave || capabilities?.stopRootShare || capabilities?.deleteRootShare) && <div className={styles.footer}>
         {onOpenDetails ? <Button tone="ghost" size="sm" disabled={busy} onClick={onOpenDetails}>{t("collaboration.details")}</Button> : <span />}
         <Inline gap="xs">
-          {canLeave && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("leave")}>{t("collaboration.leave")}</Button>}
-          {capabilities?.stopRootShare && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("stop")}>{t("collaboration.stop")}</Button>}
-          {capabilities?.deleteRootShare && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("delete")}>{t("collaboration.delete")}</Button>}
+          {canLeave && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("leave")}>{t("collaboration.leave")}</Button>}
+          {capabilities?.stopRootShare && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("stop")}>{t("collaboration.stop")}</Button>}
+          {capabilities?.deleteRootShare && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("delete")}>{t("collaboration.delete")}</Button>}
         </Inline>
       </div>}
     </Stack>

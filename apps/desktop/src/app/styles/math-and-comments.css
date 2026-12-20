@@ -179,7 +179,6 @@
 
 .icon-button,
 .app-menu-button,
-.workspace-open-button,
 .panel-icon-button,
 .outline-resize-handle,
 .document-tab-action,
@@ -190,9 +189,6 @@
 .outline-list button,
 .print-preview-page-nav-button,
 .toolbar-icon-color,
-.mcp-proposal-button,
-.report-issue-button,
-.button,
 .workspace-nav-item {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }

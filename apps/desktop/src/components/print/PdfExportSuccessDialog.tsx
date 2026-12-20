@@ -1,6 +1,5 @@
 "use client";
 
-import { CheckCircle2 } from "lucide-react";
 
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Stack } from "@/components/ui/layout";
@@ -25,12 +24,7 @@ export function PdfExportSuccessDialog({ format = "pdf", file: { filePath, probl
   return (
     <ModalFrame open onDismiss={onClose} size="sm" surfaceClassName="pdf-export-success-dialog">
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <CheckCircle2 className={styles.icon} size={18} aria-hidden="true" />
-            {t(format === "tex" ? "export.texSavedTitle" : "export.savedTitle")}
-          </span>
-        )}
+        title={t(format === "tex" ? "export.texSavedTitle" : "export.savedTitle")}
         onClose={onClose}
       />
       <ModalBody>

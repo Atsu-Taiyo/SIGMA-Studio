@@ -386,12 +386,6 @@
   background: var(--surface-muted);
 }
 
-/* 「すべて外す」は破壊的なので、ホバーで赤くする (DESIGN.md > Components > Buttons)。元に戻せる。 */
-.dangerOnHover:hover:not(:disabled) {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .handle,
   .card,

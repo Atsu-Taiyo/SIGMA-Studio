@@ -1724,10 +1724,11 @@
   cursor: pointer;
 }
 
-.ai-chat-mention-option:hover,
+/* 今の行だけ灰色の面にする。重ねた行は JS が今の行にするので、hover では塗らない (2行が灰色になる)。 */
 .ai-chat-mention-option:focus-visible,
+.ai-chat-mention-option[data-active="true"],
 .ai-chat-mention-option[aria-selected="true"] {
-  background: var(--surface-soft);
+  background: var(--surface-muted);
   color: var(--text-primary);
   outline: none;
 }
@@ -2024,12 +2025,6 @@
   gap: 2px;
   overflow-y: auto;
   padding-right: 2px;
-}
-
-.ai-chat-mention-option[data-active="true"],
-.ai-chat-mention-option[aria-checked="true"] {
-  background: var(--surface-soft);
-  color: var(--text-primary);
 }
 
 .ai-chat-mention-option:disabled {
@@ -2534,64 +2529,6 @@
   background: var(--surface-muted);
 }
 
-.print-status-toast {
-  position: fixed;
-  inset-inline-start: var(--space-lg);
-  bottom: var(--space-lg);
-  z-index: 140;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  max-width: min(440px, calc(100vw - var(--space-2xl)));
-  padding: var(--space-md) var(--space-lg);
-  border-radius: var(--radius-control);
-  background: var(--text-primary);
-  color: var(--background);
-  font-size: 12px;
-  font-weight: 650;
-  box-shadow: var(--shadow-floating);
-}
-
-.print-status-toast.is-empty {
-  visibility: hidden;
-}
-
-.print-status-toast.is-error {
-  align-items: flex-start;
-  background: var(--text-primary);
-}
-
-/* A long reason wraps beside the icon; it must not squeeze the icon to a dot. */
-.print-status-toast > svg {
-  flex: none;
-}
-
-.print-status-toast-message {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.print-status-toast:not(.is-error) .print-status-toast-message {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.print-status-toast.is-error .print-status-toast-message {
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-  white-space: normal;
-}
-
-.print-status-toast .print-status-toast-retry {
-  align-self: center;
-}
-
-.print-status-toast .print-status-toast-close {
-  align-self: center;
-  color: inherit;
-}
-
 .print-sheet {
   width: 210mm;
   min-height: 297mm;
@@ -2782,14 +2719,6 @@
     white-space: nowrap;
   }
 
-  .menubar-right-actions,
-  .workspace-open-button,
-  .report-issue-button,
-  .version-history-button {
-    margin-top: 0;
-    margin-left: 0;
-  }
-
   .menubar-right-actions {
     display: grid;
     position: absolute;
@@ -2797,6 +2726,8 @@
     right: 12px;
     z-index: 75;
     height: 68px;
+    margin-top: 0;
+    margin-left: 0;
     padding-top: 0;
   }
 
@@ -2952,15 +2883,7 @@
     padding: 12px;
   }
 
-  .workspace-page-actions .button {
-    width: 100%;
-  }
-
-  .workspace-page-actions .button {
-    width: auto;
-  }
-
-  .brand {
+      .brand {
     grid-template-columns: 34px minmax(0, 1fr);
     grid-template-rows: 30px 28px 32px;
     flex-basis: 100%;
@@ -3038,10 +2961,7 @@
     flex-wrap: wrap;
   }
 
-  .mcp-proposal-button,
-  .save-state,
-  .workspace-open-button,
-  .report-issue-button {
+  .save-state {
     font-size: 11px;
   }
 
@@ -3065,8 +2985,7 @@
   .print-page-toolbar,
   .print-preview-toolbar,
   .print-paper-shimmer,
-  .paged-surface-page-number,
-  .print-status-toast {
+  .paged-surface-page-number {
     display: none !important;
   }
 

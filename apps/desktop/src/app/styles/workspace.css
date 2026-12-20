@@ -560,47 +560,6 @@ button.workspace-breadcrumb-item:focus-visible {
   padding: 0 var(--space-sm);
 }
 
-.workspace-status-toast {
-  position: fixed;
-  left: 20px;
-  bottom: 20px;
-  z-index: 140;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  max-width: min(440px, calc(100vw - 40px));
-  padding: var(--space-md) var(--space-lg);
-  border-radius: var(--radius-control);
-  background: var(--text-primary);
-  color: var(--background);
-  font-size: 12px;
-  font-weight: 650;
-  box-shadow: var(--shadow-floating);
-  animation: workspace-toast-in 180ms ease both;
-}
-
-.workspace-status-toast.error {
-  background: var(--danger);
-}
-
-.workspace-status-toast span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@keyframes workspace-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 .workspace-spin {
   animation: workspace-spin 0.8s linear infinite;
 }
@@ -843,29 +802,6 @@ button.workspace-breadcrumb-item:focus-visible {
   padding-top: 0;
 }
 
-.mcp-proposal-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
-  border-radius: var(--radius-round);
-  background: color-mix(in srgb, var(--accent) 9%, var(--background));
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.mcp-proposal-button:hover,
-.mcp-proposal-button:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
-  background: color-mix(in srgb, var(--accent) 15%, var(--background));
-  outline: none;
-}
-
 .save-state {
   display: inline-flex;
   flex: 1 1 110px;
@@ -969,50 +905,10 @@ button.workspace-breadcrumb-item:focus-visible {
   opacity: 0.55;
 }
 
-.workspace-open-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  height: 28px;
-  margin: 0;
-  padding: 0 var(--space-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.workspace-open-button:hover,
-.workspace-open-button:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  outline: none;
-}
-
 .report-issue-button,
 .version-history-button {
-  display: inline-flex;
   grid-row: 1;
   align-self: center;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  margin: 0;
-  padding: 0 11px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 /* 共有 (教材ごとの操作) は「過去の版」の左に置く。どちらも教材そのものに対する操作なので
@@ -1034,17 +930,6 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .report-issue-button {
   grid-column: 7;
-}
-
-.report-issue-button:hover,
-.report-issue-button:focus-visible,
-.version-history-button:hover,
-.version-history-button:focus-visible,
-.version-history-button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  outline: none;
 }
 
 .quick-toolbar-row[inert],
@@ -1587,17 +1472,6 @@ nav.app-menu-list[inert] *,
   flex: 0 0 auto;
   align-items: center;
   gap: var(--space-xs);
-}
-
-.version-history-preview-actions .button {
-  min-height: 30px;
-  font-size: 12px;
-}
-
-/* 確かめの段を出している間、帯の「この版に戻す」は薄くして、押す先が下の段だと分かるようにする。 */
-.version-history-preview-actions .button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 /* 「問題だけ」などの絞り込み中に出すチップ。ポケットの畳んだチップ (PocketBar.module.css の .handle) と

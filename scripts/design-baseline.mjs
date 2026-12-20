@@ -351,6 +351,10 @@ const COMPONENT_COLUMNS = [
   ["use-icon-button", "素のアイコンボタン → IconButton"],
   ["use-search-field", "素の検索欄 → SearchField"],
   ["use-form-control", "素のチェック・ラジオ・スライダー → Checkbox・Radio・Slider"],
+  ["use-toast", "自作のお知らせ → Toast"],
+  ["plain-modal-title", "題のアイコン"],
+  ["cancel-tone", "キャンセルの枠"],
+  ["delete-tone", "削除の赤"],
   ["no-os-picker", "OSの選択UI → Select など"],
 ];
 

@@ -5,7 +5,6 @@ import { Tabs } from "@/components/ui/settings";
 import { Inline, Stack } from "@/components/ui/layout";
 import { TikzEnvironmentFields } from "./tikz/TikzEnvironmentFields";
 import { useSettingsEntryFocus } from "./settings-entry-focus";
-import { Braces } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import {
@@ -73,12 +72,7 @@ export function TexEnvironmentSettingsDialog({ preamble, onChange, onClose, tikz
   return (
     <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("tex.title")}>
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <Braces size={18} aria-hidden="true" />
-            <span>{t("tex.title")}</span>
-          </span>
-        )}
+        title={t("tex.title")}
         description={tab === "tikz" ? t("tikz.settingsDescription") : t("tex.description")}
         onClose={onClose}
       />

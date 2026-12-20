@@ -121,7 +121,7 @@ export function WorkspaceJoinDialog({ onClose, onJoined, initialValue = "" }: {
       </Stack>
       {signingIn && <Inline gap="sm" justify="between">
         <span className={`${styles.message} ui-shimmer-text`}>{t("collaboration.waitingForGoogle")}</span>
-        <Button tone="ghost" size="sm" onClick={() => void desktop?.collaboration?.cancelSignIn()}>{t("collaboration.cancel")}</Button>
+        <Button size="sm" onClick={() => void desktop?.collaboration?.cancelSignIn()}>{t("collaboration.cancel")}</Button>
       </Inline>}
       {error && <p role="alert" className={styles.error}>{t(JOIN_ERROR_COPY[error])}</p>}
       <Inline justify="end" gap="sm">

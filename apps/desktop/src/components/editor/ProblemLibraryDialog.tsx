@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { BookOpen, CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, RotateCw, SearchX, Tag } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, RotateCw, SearchX, Tag } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
@@ -323,7 +323,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
   return (
     <>
     <ModalFrame open onDismiss={dismiss} size="xl" ariaLabel={t("problemLibrary.title")}>
-      <ModalHeader title={<span className={styles.title}><BookOpen size={18} aria-hidden="true" /><span>{t("problemLibrary.title")}</span></span>} onClose={dismiss} />
+      <ModalHeader title={t("problemLibrary.title")} onClose={dismiss} />
       <ModalBody className={styles.body} padding="none" scroll="hidden">
         <form className={styles.toolbar} role="search" onSubmit={event => {
           event.preventDefault();

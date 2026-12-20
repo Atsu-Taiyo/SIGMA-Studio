@@ -1,9 +1,3 @@
-.title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
 .body {
   display: flex;
   flex-direction: column;
