@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import JSZip from "jszip";
 import type { DesktopDiagnosticsState } from "@/lib/diagnostics/diagnostics-bridge";
 import { createReportScrubContext, type ReportScrubContext } from "@/lib/diagnostics/report-scrub";
 
+import { keepCrashDump, moveCrashDumps } from "./crash-dump-files";
 import {
   crashReportingTags,
   decideCrashReporting,
@@ -34,6 +36,10 @@ const BUILT_SENTRY_DSN = typeof __SIGMA_SENTRY_DSN__ === "string" ? __SIGMA_SENT
  */
 export const LOCAL_CRASH_DUMPS_DIR_NAME = "CrashpadLocal";
 
+/** Sentry が minidump を読むフォルダ (Electron の既定) と、終わらなかった起動の記録 (userData の下)。 */
+const SENTRY_CRASH_DUMPS_DIR_NAME = "Crashpad";
+const SENTRY_SESSION_FILE = path.join("sentry", "session.json");
+
 export type CrashReportingState = DesktopDiagnosticsState;
 
 let decision: CrashReportingDecision = { active: false, reason: "no-dsn" };
@@ -41,6 +47,9 @@ let enabled = true;
 let noticeShown = false;
 let handle: SentryHandle | null = null;
 let settingsDirectory = "";
+let userDataDirectory = "";
+/** この起動の途中で設定をオフにした時刻。 */
+let disabledAt = 0;
 let scrubContext: ReportScrubContext = { homeDirs: [], userNames: [] };
 let initDurationMs = 0;
 let sentryLoadMs = 0;
@@ -66,12 +75,14 @@ export function startCrashReporting(input: {
 }): void {
   const started = performance.now();
   settingsDirectory = input.settingsDir;
+  userDataDirectory = input.userDataPath;
   scrubContext = createReportScrubContext({ homeDir: os.homedir(), userName: osUserName() });
   startDiagnosticsLog({ directory: path.join(input.userDataPath, "logs"), scrubContext });
 
   const settings = readDesktopSettingsSync(input.settingsDir);
   enabled = isCrashReportingEnabled(settings);
   noticeShown = settings.crashReportsNoticeShown === true;
+  if (!enabled) withholdCrashesWhileDisabled();
   const dsn = resolveSentryDsn({ built: BUILT_SENTRY_DSN, isPackaged: input.app.isPackaged, env: process.env });
   decision = decideCrashReporting({ dsn, isPackaged: input.app.isPackaged, env: process.env, enabledSetting: enabled });
   const version = input.app.getVersion();
@@ -89,6 +100,7 @@ export function startCrashReporting(input: {
         tags: crashReportingTags({ version, platform: process.platform, arch: process.arch, channel: input.distribution }),
         scrubContext,
         isEnabled: () => enabled,
+        keepDump: (fileName, data) => keepCrashDump(path.join(input.userDataPath, LOCAL_CRASH_DUMPS_DIR_NAME), fileName, data),
       });
       setChildProcessExitSink((name, exit) => {
         handle?.captureMessage(`${name} exited unexpectedly`, "error", {
@@ -156,8 +168,26 @@ export function crashReportingState(): CrashReportingState {
   };
 }
 
+/**
+ * 設定がオフの間に落ちた記録を、後でオンに戻しても送らないようにする。前の起動が途中でオフになって落ちると、
+ * Sentry が読むフォルダに minidump が、sentry/ に終わらなかった起動の記録が残り、次に Sentry が始まるときに送られる。
+ * minidump は手元用のフォルダへ移し、起動の記録は消す。
+ */
+function withholdCrashesWhileDisabled(): void {
+  moveCrashDumps(path.join(userDataDirectory, SENTRY_CRASH_DUMPS_DIR_NAME), path.join(userDataDirectory, LOCAL_CRASH_DUMPS_DIR_NAME), disabledAt);
+  // Sentry が動いている起動では、この起動の記録に使っている。
+  if (handle) return;
+  try {
+    rmSync(path.join(userDataDirectory, SENTRY_SESSION_FILE), { force: true });
+  } catch (error) {
+    console.error("[desktop] the previous session record could not be removed", error);
+  }
+}
+
 /** 設定を切り替える。切ったらこの起動のうちから何も送らない。入れたときは、この起動で動いていなければ次の起動から送る。 */
 export async function setCrashReportingEnabled(next: boolean): Promise<CrashReportingState> {
+  if (enabled && !next) disabledAt = handle ? Date.now() : 0;
+  if (!enabled && next) withholdCrashesWhileDisabled();
   enabled = next;
   await writeDesktopSettings(settingsDirectory, { crashReportsEnabled: next });
   writeDiagnosticsLog("info", `[desktop] crash reporting setting: ${next ? "on" : "off"}`);
