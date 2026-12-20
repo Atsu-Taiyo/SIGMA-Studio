@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import childProcess, { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,7 @@ import test from "node:test";
 // Assembled at runtime so this file does not contain the dependency name the gate looks for.
 const DEPENDENCY = ["font", "kit"].join("");
 
-import { auditPublicBuildArtifacts, privateContentReason, privatePathReason } from "./audit-private-conversion.mjs";
+import { auditPushedRefs, auditPublicBuildArtifacts, privateContentReason, privatePathReason } from "./audit-private-conversion.mjs";
 
 const auditScript = fileURLToPath(new URL("./audit-private-conversion.mjs", import.meta.url));
 
@@ -174,4 +175,72 @@ test("name-specific rules come from a local rules file, never from this reposito
     else process.env.SIGMA_PRIVATE_AUDIT_RULES = previous;
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("a multi-ref push batches object reads and preserves findings across binary and large blobs", () => {
+  withTemporaryRepository(({ directory, environment }) => {
+    const git = (...args) => execFileSync("git", args, { cwd: directory, env: environment, encoding: "utf8" }).trim();
+    stage(directory, environment, "empty.ts", "");
+    stage(directory, environment, "binary.ts", Buffer.from([0, 10, 255, 0]));
+    stage(directory, environment, "tree.ts/a.txt", "tree");
+    stage(directory, environment, "日本語.js", DEPENDENCY);
+    stage(directory, environment, "private/改\n行.txt", "hidden");
+    commit(directory, environment, "first branch");
+    const first = git("rev-parse", "HEAD");
+    git("switch", "-qc", "second");
+    stage(directory, environment, "large.ts", Buffer.alloc(32 * 1024 * 1024 + 1));
+    stage(directory, environment, "secret.ts", Buffer.from(`\0\n${DEPENDENCY}\n`));
+    commit(directory, environment, "second branch");
+    const second = git("rev-parse", "HEAD");
+    const result = spawnSync(process.execPath, [auditScript, "--pushed"], {
+      cwd: directory, env: { ...environment, GIT_TRACE: "1" }, encoding: "utf8",
+      input: `first ${first} first 0\nsecond ${second} second 0\n`,
+    });
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.stderr.match(/Blocked: [^:]+: [^:]+: [^\n]+/g), [
+      "Blocked: first: private/改\n行.txt: private converter path",
+      "Blocked: first: 日本語.js: private converter import or dependency",
+      "Blocked: second: private/改\n行.txt: private converter path",
+      "Blocked: second: large.ts: source file exceeds audit limit",
+      "Blocked: second: secret.ts: private converter import or dependency",
+    ]);
+    const reads = result.stderr.match(/built-in: git cat-file /g) ?? [];
+    assert.ok(reads.length > 0 && reads.length <= 4, `cat-file calls: ${reads.length}`);
+  });
+});
+
+test("a failed or malformed Git batch blocks the push", (t) => {
+  withTemporaryRepository(({ directory, environment }) => {
+    stage(directory, environment, "safe.ts", "safe");
+    commit(directory, environment, "safe");
+    const original = execFileSync;
+    let target;
+    let corrupt;
+    const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
+      const output = original(command, args, options);
+      return (args[0] === target || args[1] === target) ? corrupt(output) : output;
+    });
+    syncBuiltinESMExports();
+    try {
+      for (target of ["log", "rev-list"]) {
+        corrupt = (data) => data.subarray(0, -1);
+        assert.throws(() => auditPushedRefs(directory, "main HEAD main 0"), /Truncated Git/);
+      }
+      for (target of ["--batch-check", "--batch"]) {
+        for (corrupt of [
+          () => { throw new Error("Git failed"); },
+          (data) => data.subarray(0, -1),
+          (data) => data.subarray(0, -3),
+          (data) => Buffer.concat([data, data]),
+          (data) => Buffer.concat([Buffer.from("x"), data.subarray(1)]),
+          () => Buffer.from("deadbeef missing\n"),
+        ]) {
+          assert.throws(() => auditPushedRefs(directory, "main HEAD main 0"), /Git/);
+        }
+      }
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
 });
