@@ -3202,11 +3202,18 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
         fileId,
         shapeId: "table_for_update",
         kind: "plain",
-        cells: [["更新", "後"], [3, 4]],
+        cells: [["更新", { runs: ["I am ", { type: "text", text: "who", marks: ["bold"] }, { type: "math", tex: "x" }] }], [3, 4]],
         expectedRevision: revision,
       },
     }));
     expect(table.ok).toBe(true);
+    // Only the named word is bold.
+    expect(JSON.stringify(table)).toContain(JSON.stringify({ type: "text", text: "who", marks: ["bold"] }));
+    const both = await client.callTool({
+      name: "update_table",
+      arguments: { fileId, shapeId: "table_for_update", cellPatches: [{ row: 0, col: 0, content: { text: "a", runs: ["b"] } }], expectedRevision: revision },
+    });
+    expect(both.isError).toBe(true);
     expect((table.verification as { validation: { ok: boolean } }).validation.ok).toBe(true);
 
     const graph = extractPayload(await client.callTool({

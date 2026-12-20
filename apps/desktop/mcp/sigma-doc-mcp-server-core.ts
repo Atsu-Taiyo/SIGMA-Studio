@@ -447,10 +447,12 @@ const TableCellContentInputSchema = z.union([
     id: z.string().optional(),
     text: z.string().optional(),
     tex: z.string().optional(),
+    runs: z.array(z.union([z.string(), JsonRecordSchema])).min(1).optional()
+      .describe('セルの一部だけを太字・数式にするとき。例: ["I know ",{"type":"text","text":"who","marks":["bold"]}," he is."]。text・texと同時に指定しない。'),
     rowSpan: z.number().int().positive().optional(),
     colSpan: z.number().int().positive().optional(),
     style: TableCellStyleSchema.optional(),
-  }).strict(),
+  }).strict().refine(cell => cell.runs === undefined || (cell.text === undefined && cell.tex === undefined), "runsはtext・texと同時に指定できません。"),
 ]).meta({ id: "TableCellContent" });
 const TableCellInputSchema = TableCellContentInputSchema.optional();
 // update_table専用。既存表の1セルだけをcontentで置き換える(列幅・行高さ・grid・defaultCellStyle・
@@ -460,7 +462,7 @@ const TableCellPatchInputSchema = z.object({
   row: z.number().int().min(0).describe("0始まりの行インデックス。"),
   col: z.number().int().min(0).describe("0始まりの列インデックス。"),
   // contentは必須。省略はセルの誤消去につながるため、空にする場合はnullまたは空文字を明示する。
-  content: TableCellContentInputSchema.describe("文字列・数値または{text,tex,style}。{style}だけなら本文を保ち、指定した書式の項目だけを変更します。空にする場合はnullまたは空文字を明示します。"),
+  content: TableCellContentInputSchema.describe("文字列・数値または{text,tex,runs,style}。{style}だけなら本文を保ち、指定した書式の項目だけを変更します。空にする場合はnullまたは空文字を明示します。"),
 }).strict();
 const TableCellPatchesInputSchema = z.array(TableCellPatchInputSchema).min(1).max(48)
   .describe("既存表の特定セルだけを書き換えます。列幅・行高さ・grid・defaultCellStyle・他のセルは変更しません。列幅・行高さや表の内容も指定した場合は、その更新後にcellPatchesを適用します。");
