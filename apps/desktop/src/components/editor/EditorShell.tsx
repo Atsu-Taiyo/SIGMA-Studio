@@ -4446,6 +4446,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   useEditorCommandRouting({
     configuration: { customCommands: runtimeCommands, shortcutOverrides, commandSettingsLoaded, commandSettingsError },
     keyboard: {
+      whiteboard: isWhiteboardDocument,
       isModalSurfaceOpen,
       uiLayoutMode: uiLayoutPreference.mode,
       hasOverlaySelection,
