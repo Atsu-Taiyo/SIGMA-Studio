@@ -542,7 +542,7 @@ type BoxDecorationSpec =
 
 - **絵が決めるもの**: 罫 (太さ = `borderPx`)・余白 (全辺 `paddingPx`)・角。`decorations`・地色・罫の色は使わず、中は透明です。タイトルは枠の内側の先頭行に入り、位置 (`titlePosition`)・文字色・太さ・フォントは箱の設定のままです。サブタイトル欄は持ちません。
 - **古い版との互換**: 自作の枠へ替えても、それまでの `frame` の値 (罫・装飾) は残して `custom` を足します。自作の枠を知らない版で開くと、その値で元の箱として描かれます。組み込みのスタイルへ戻しても `custom` は残り、戻したときに絵が消えません (問題の枠と同じ)。
-- **描画**: 編集面は箱を丸ごと描いてページ境界で切り抜くので、閉じた絵 (`--custom-frame-image-closed`) だけを `style` 属性に渡します (`boxFrameStyleAttribute`。`url(...)` は `isCustomFrameImageValue` の形だけを通す)。印刷は断片ごとに描くので、開いた辺を切り落とした絵も渡し、`print-box-fragment-*` で切り替えます。寸法は編集・印刷とも px です。
+- **描画**: 編集面も紙面も箱を丸ごと描いてページ境界で切り抜くので、閉じた絵 (`--custom-frame-image-closed`) を使います。編集面はこれだけを `style` 属性に渡します (`boxFrameStyleAttribute`。`url(...)` は `isCustomFrameImageValue` の形だけを通す)。寸法は編集・印刷とも px です。
 - **棚**: 問題と箱で1つです (`lib/frame-library.ts`)。棚の枠は `/` コマンドの候補にも出て、その枠の箱を直接挿せます。
 
 タイトルに地色を敷く装飾は2種類あります。`titleBand` は枠幅いっぱいの帯で、`ruleWidthPx` を持たせると帯と本文のあいだに罫を引きます。`titleSplit` は帯を2欄に割り、`boxBlock.subtitle` (2つ目のタイトル) を描きます。欄の幅の比 (`subtitleShare`)・隙間・左右の順を自由に変えられます。`titleTab` は枠の左上へ差し込む見出しタブで、**枠の内側**に収めます (上へはみ出させると、ブロックを絶対配置で積む印刷経路が出っ張りを勘定できず、前のブロックへ重なるため)。

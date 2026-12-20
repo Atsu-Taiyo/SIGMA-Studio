@@ -182,12 +182,12 @@ CLI の PDF の比較は、下の「パリティテスト」の `pdf-editor-pari
 
 ## PrintPreview の位置づけ
 
-`components/print/PrintPreview.tsx` の静的レンダラは、**PDFの経路から外れました**。残る用途は次の2つだけです (ワークスペースのカードサムネイルは、教材一覧をリスト表示だけにしたときに廃止しました)。
+`components/print/PrintPreview.tsx` の静的レンダラは、**PDFの経路から外れました**。残る用途は次のとおりです (ワークスペースのカードサムネイルは、教材一覧をリスト表示だけにしたときに廃止しました)。
 
 - `packages/viewer`（外部埋め込みビューア。Tiptapを公開バンドルに入れない制約があるため）
-- テンプレートギャラリー
+- エディタのページ一覧と、テンプレートの見本
 
-いずれも近似プレビューであり、**正確さが要求される出力ではありません**。ここに用紙出力を追加しないこと。静的レンダラとエディタの乖離はパリティテストで監視しますが、乖離してもPDFには影響しません。
+ページ割りは、PDFと同じ計測 (`probeFlow`) と計算 (`buildFlowModel` → `placeFlow` → `planFlowRender`) を使います (`components/print/print-flow/`)。別の計算をここに作らないこと。描くDOMは編集画面のものではないので、寸法のずれは `tests/public-browser/paper-pdf-parity.spec.ts` が、見えている字のページと位置をPDFの紙面と比べて見つけます。ここに用紙出力を追加しないこと。
 
 ## パリティテスト
 

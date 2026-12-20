@@ -4,7 +4,6 @@ import {
   type TextFlowBoxFragmentSourceLayout,
 } from "@/components/editor/TextFlowEditor";
 import {
-  isProblemAreaFlowEligible,
   type ProblemDisplayFilter,
   type TextFlowColumnBlockLayout,
 } from "@/features/rendering/core";
@@ -471,20 +470,6 @@ export function pickTextFlowBoxFragmentSourceLayouts(
 export function isFullSpanUnit(unit: RenderUnit): boolean {
   return (unit.type === "problemArea" || unit.type === "problemLayoutSection") &&
     getProblemAreaColumnSpan(unit.problem, unit.area) === "full";
-}
-
-export function isProblemAreaColumnBlockFlowEligible(
-  unit: Extract<RenderUnit, { type: "problemArea" }>,
-  gapFreeHeightPx: number,
-  segmentHeightPx: number,
-): boolean {
-  return isProblemAreaFlowEligible({
-    isFullSpan: isFullSpanUnit(unit),
-    isFramedArea: unit.problem.frame?.enabled === true && isProblemFrameArea(unit.area),
-    blocks: unit.blocks,
-    gapFreeHeightPx,
-    segmentHeightPx,
-  });
 }
 
 function getProblemAreaColumnSpan(problem: ProblemNode, area: ProblemAreaKind): ProblemAreaColumnSpan {

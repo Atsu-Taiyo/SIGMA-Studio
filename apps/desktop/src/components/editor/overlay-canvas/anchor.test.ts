@@ -5,7 +5,6 @@ import {
   ensureShapeAnchorDx,
   getAnchorBoundaryForAnchor,
   getBlockAnchorBoundaries,
-  getMeasuredLineBreakOffsets,
   getShapeAnchorBoundaryInBlock,
   pickAnchorBoundaryAtPoint,
   pickBlockAnchor,
@@ -22,16 +21,6 @@ import type { OverlayAnchor, OverlayShape } from "./types";
 type TestShape = { id: string; x?: number; y: number; anchor?: OverlayAnchor };
 
 const blockAnchor = (blockId: string, dy: number): OverlayAnchor => ({ type: "block", blockId, dy });
-
-describe("getMeasuredLineBreakOffsets", () => {
-  it("cuts in line leading instead of at a glyph edge", () => {
-    expect(getMeasuredLineBreakOffsets([
-      { top: 10, height: 17 },
-      { top: 32, height: 17 },
-      { top: 54, height: 17 },
-    ])).toEqual([29.5, 51.5, 71]);
-  });
-});
 
 // Pre-deletion geometry: heading h, paragraph a (figure's anchor), paragraph b.
 const pre = (): Map<string, BlockExtent> =>

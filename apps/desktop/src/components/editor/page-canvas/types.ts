@@ -85,8 +85,8 @@ export interface ProblemAreaColumnLayout {
 
 /**
  * A visual "piece" of a framed problem area's border, positioned relative to the
- * area's own render-unit origin. When a framed area is split by a manual break
- * (see isProblemAreaColumnBlockFlowEligible), its blocks are placed individually
+ * area's own render-unit origin. When a framed area is split across pages or
+ * columns (`planFlowRender`), its blocks are placed individually
  * and the border can no longer be a single CSS box around the whole unit — each
  * page/column segment the blocks land in gets its own fragment rect instead, so
  * the frame can be drawn as open-ended pieces across the break (first draws the

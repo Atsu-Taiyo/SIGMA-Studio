@@ -40,7 +40,14 @@ export const FLOW_MEASURE_REVISION_ATTRIBUTE = "data-flow-measure-revision";
  */
 export const FLOW_EXTENSION_REPLICA_ATTRIBUTE = "data-flow-extension-replica";
 
-const BODY_NODE_SELECTOR = `.ProseMirror > [data-sigma-doc-id], [${FLOW_EXTENSION_NODE_ATTRIBUTE}]`;
+/**
+ * 静的な紙面 (`components/print/print-flow`、公開ビューアとページ一覧) の本文の入れ物。編集面の `.ProseMirror` と
+ * 同じ役で、直下が最上位ブロックになる。紙面も同じ計測を通るように、ここのセレクタは両方の面の部品を並べる
+ * (計測を面ごとに作ると、ページ割りがずれていく)。
+ */
+export const FLOW_BODY_ATTRIBUTE = "data-flow-body";
+
+const BODY_NODE_SELECTOR = `.ProseMirror > [data-sigma-doc-id], [${FLOW_BODY_ATTRIBUTE}] > [data-sigma-doc-id], [${FLOW_EXTENSION_NODE_ATTRIBUTE}]`;
 const EXTENSION_NODE_SELECTOR = `[${FLOW_EXTENSION_NODE_ATTRIBUTE}]`;
 
 /** 紙面に出ない編集用の要素。行として数えない。 */
@@ -78,7 +85,16 @@ const INLINE_ATOM_SELECTOR = ".inline-math-node, .boxed-run-frame, .math-preview
 /** 分割できないブロック要素 (区切り線・画像など)。 */
 const OBJECT_TAGS = new Set(["HR", "IMG", "SVG", "CANVAS", "VIDEO", "IFRAME", "OBJECT", "EMBED"]);
 /** 上下に見える縁を持つ入れ物。 */
-const CHROME_SELECTOR = ".sigma-doc-box-block, pre";
+const CHROME_SELECTOR = ".sigma-doc-box-block, .print-box-block, pre";
+/** 独立段組のユニット自身の列。 */
+const UNIT_COLUMN_SELECTOR = [
+  ":scope > .layout-section-paper-body > .layout-section-independent-columns > .layout-section-independent-column[data-layout-column-index]",
+  ":scope > .print-flow-unit-content > .print-flow-columns > [data-layout-column-index]",
+].join(",");
+/** 問題番号。紙面の静的な番号は箱の中の問題も同じ部品で描くので、ユニット自身の番号だけを指す。 */
+const PROBLEM_NUMBER_SELECTOR = ".problem-number-marker, :scope > .print-flow-unit-content > .print-problem-number";
+/** 最小高さの予約を除いた、ユニットの中身。 */
+const UNIT_CONTENT_SELECTOR = ":scope > .problem-area-paper-content, :scope > .layout-section-paper-body, :scope > .print-flow-unit-content";
 /** 中に本文ブロックを持たない最上位ブロック。入れ子の手動改ページを探さない。 */
 const TEXT_LEAF_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "PRE", "HR"]);
 
@@ -264,9 +280,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
 
     // 独立段組のユニット自身の列だけ。箱の中の段組 (同じ class を使う) を拾うと、そのユニットの
     // 本文ブロックを丸ごと見失う。
-    const columnElements = Array.from(unitElement.querySelectorAll<HTMLElement>(
-      ":scope > .layout-section-paper-body > .layout-section-independent-columns > .layout-section-independent-column[data-layout-column-index]",
-    ));
+    const columnElements = Array.from(unitElement.querySelectorAll<HTMLElement>(UNIT_COLUMN_SELECTOR));
     let nodes: ProbeNode[] = [];
     let columns: ProbeColumn[] | undefined;
     if (columnElements.length > 0) {
@@ -280,7 +294,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     }
 
     const attachments: ProbeInk[] = [];
-    unitElement.querySelectorAll<HTMLElement>(".problem-number-marker").forEach((marker) => {
+    unitElement.querySelectorAll<HTMLElement>(PROBLEM_NUMBER_SELECTOR).forEach((marker) => {
       // 拡張ノードの中身は拡張ノードの行。ユニットの付属物にしない。
       if (marker.closest(EXTENSION_NODE_SELECTOR)) return;
       const markerRect = marker.getBoundingClientRect();
@@ -307,9 +321,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     let reservation: ProbeUnit["reservation"];
     const minHeight = Number.parseFloat(unitElement.style.minHeight || "0");
     if (minHeight > 0) {
-      const contentElement = unitElement.querySelector<HTMLElement>(
-        ":scope > .problem-area-paper-content, :scope > .layout-section-paper-body",
-      );
+      const contentElement = unitElement.querySelector<HTMLElement>(UNIT_CONTENT_SELECTOR);
       if (contentElement) {
         // 中身の下に置かれた拡張ノード (問題の後ろの差し込み) も中身。予約はその下から。
         const contentBottom = Math.max(
@@ -369,12 +381,18 @@ function measureInnerBreaks(
   element.querySelectorAll<HTMLElement>("[data-sigma-doc-id]").forEach((child) => {
     const id = child.getAttribute("data-sigma-doc-id");
     if (!id || !breakIds.has(id)) return;
-    const section = child.parentElement?.closest<HTMLElement>(".sigma-doc-layout-section-block");
-    if (section && element.contains(section) && Number(section.getAttribute("data-column-count") ?? 1) > 1) return;
+    const section = child.parentElement?.closest<HTMLElement>(".sigma-doc-layout-section-block, .print-layout-section");
+    if (section && element.contains(section) && countSectionColumns(section) > 1) return;
     const top = toY(child.getBoundingClientRect().top);
     breaks.push({ top, contentEnd: Math.min(top, markerTops.get(id) ?? top) });
   });
   return breaks.sort((a, b) => a.top - b.top);
+}
+
+/** 段組みの段の数。編集面は属性で、静的な紙面は段の要素の数で分かる。 */
+function countSectionColumns(section: HTMLElement): number {
+  return Number(section.getAttribute("data-column-count") ?? 0)
+    || section.querySelectorAll(":scope > .print-layout-section-column").length;
 }
 
 /**
@@ -429,7 +447,7 @@ function measureNodeContent(
         });
       }
     }
-    if (current.matches(".sigma-doc-box-title") && !(current.textContent ?? "").trim()) {
+    if (current.matches(".sigma-doc-box-title, .print-box-title") && !(current.textContent ?? "").trim()) {
       // 空のタイトル帯は箱の上縁の一部 (開き側の縁) として扱い、行にしない。
       return;
     }

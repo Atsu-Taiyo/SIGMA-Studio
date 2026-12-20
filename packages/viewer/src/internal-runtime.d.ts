@@ -9,6 +9,8 @@ declare module "@sigma-studio/viewer-internal/print-surface" {
     document: import("./types.js").SigmaDocument;
     /** Read only to resolve shape references (a chart's source table); nothing is drawn from it. */
     referenceDocument: import("./types.js").SigmaDocument;
+    /** Which parts of a problem to lay out; a hidden part leaves no blank line. Everything when omitted. */
+    problemDisplay?: Readonly<Record<"problem" | "solution" | "hints", boolean>>;
     displayMode?: "vertical" | "spread" | "grid";
     includePrintPageStyle?: boolean;
     stackClassName?: string;

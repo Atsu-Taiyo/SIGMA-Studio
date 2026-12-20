@@ -23,6 +23,7 @@ import {
  * WebKit と Firefox では、見本を作って (`pnpm run editor:example:build`) `pnpm run test:public-browser:engines`
  * で流す (CI は Chromium だけ)。
  */
+const MARGIN_MM = 20;
 const STORAGE_KEY = "sigma-sdk-answer-share-document-v2";
 
 for (const hostHasClosedFlow of [false, true]) {
@@ -32,12 +33,10 @@ for (const hostHasClosedFlow of [false, true]) {
     const pages = await readPages(page);
     expect(pages).toHaveLength(3);
 
-    // 段の中身は段の高さに収まり、どの行もページの下で切れない。
-    for (const [index, { columns, lastBlock, content }] of pages.entries()) {
-      for (const { contentHeight, height } of columns) {
-        expect(contentHeight, `page ${index + 1} content height`).toBeLessThanOrEqual(height);
-      }
-      expect(lastBlock.bottom, `page ${index + 1} last line`).toBeLessThanOrEqual(content.bottom + 0.5);
+    // どの行の字も、ページの本文の下の端までに収まる (はみ出してよいのは、行の箱の下半分の行間だけ)。
+    for (const [index, { box, scale, lastBlock }] of pages.entries()) {
+      const contentBottom = box.height - (MARGIN_MM * 96 / 25.4) * scale;
+      expect(lastBlock.bottom, `page ${index + 1} last line`).toBeLessThanOrEqual(contentBottom + 7 * scale);
     }
 
     const [, second, third] = pages;
@@ -112,9 +111,6 @@ async function readPages(page: Page) {
     return {
       box,
       scale: paperRect.width / paper.offsetWidth,
-      content: toBox(content),
-      columns: Array.from(content.querySelectorAll<HTMLElement>(".print-page-column"))
-        .map((column) => ({ contentHeight: column.scrollHeight, height: column.clientHeight })),
       lastBlock: toBox(blocks.at(-1)!),
       blocks: Object.fromEntries(blocks.map((block) => [block.dataset.sigmaDocId!, toBox(block)])),
     };
@@ -176,7 +172,7 @@ function createPaperDocument(): SigmaDocument {
       preset: "A4",
       orientation: "portrait",
       pageSize: { widthMm: 210, heightMm: 297 },
-      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      marginsMm: { top: MARGIN_MM, right: MARGIN_MM, bottom: MARGIN_MM, left: MARGIN_MM },
       flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
       overlay: {
         overlaySnapshot: {
