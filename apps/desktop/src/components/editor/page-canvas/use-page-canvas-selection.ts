@@ -242,7 +242,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         overlaySelection,
         zoom,
         isWhiteboard ? { x: whiteboardPanX, y: whiteboardPanY } : undefined,
-        overlaySelectionPointer,
+        isWhiteboard && overlaySelection.selectedCount ? null : overlaySelectionPointer,
       );
       setOverlaySelectionPopoverMeasurement((currentMeasurement) => (
         currentMeasurement?.key === overlaySelectionKey &&

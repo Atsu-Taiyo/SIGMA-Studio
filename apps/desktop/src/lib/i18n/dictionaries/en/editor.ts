@@ -186,6 +186,7 @@ export const editor = {
   },
   selectionToolbar: {
     selectedShapes: "Selected shapes", nextShape: "Next shape",
+    openStyle: "Open style panel", closeStyle: "Close style panel", stroke: "Stroke", fill: "Fill", strokeAlpha: "Stroke opacity", fillAlpha: "Fill opacity",
     more: "More",
     crop: "Crop",
     replaceImage: "Replace",

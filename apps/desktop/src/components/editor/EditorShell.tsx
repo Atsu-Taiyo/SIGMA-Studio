@@ -1155,6 +1155,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   /** 常に最新の選択。state 側はシェルの見た目に関わる差分でしか進まない。 */
   const overlaySelectionRef = useRef<OverlaySelectionSummary>(EMPTY_OVERLAY_SELECTION);
   const [activeOverlayTool, setActiveOverlayTool] = useState<OverlayTool>({ kind: "select" });
+  const [stylesCollapsed, setStylesCollapsed] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [documentInstanceRevision, setDocumentInstanceRevision] = useState(0);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -4929,6 +4930,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   // 選択の近くに出す操作バーへ渡す値。上部ツールバーと同じ状態・同じ操作の窓口で、
   // 別の書式実装は持たない (押せる/押せないの判定もツールバーと一致する)。
+  const showWhiteboardStyles = isWhiteboardDocument && !isEmbedded && !versionHistoryPreviewActive && !documentWriteBlocked;
   const selectionToolbarBinding: SelectionToolbarBinding = {
     text: {
       enabled: canUseTextToolbar,
@@ -4980,6 +4982,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     },
     shape: {
       enabled: !overlayToolbarLockedByAi,
+      whiteboardStylesVisible: showWhiteboardStyles && !stylesCollapsed,
       selection: overlaySelection,
       strokeColor,
       fillColor: selectionFillColor,
@@ -5493,8 +5496,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             fontSize={BASE_EDITOR_FONT_SIZE}
             zoom={zoom}
             pageArrangement={pageArrangementPreference}
-            whiteboardStyleCard={isWhiteboardDocument && !isEmbedded && !versionHistoryPreviewActive && !documentWriteBlocked ? (
-              <WhiteboardStyleCard binding={selectionToolbarBinding} tool={activeOverlayTool} />
+            whiteboardStyleCard={showWhiteboardStyles ? (
+              <WhiteboardStyleCard binding={selectionToolbarBinding} tool={activeOverlayTool}
+                collapsed={stylesCollapsed} toggle={() => setStylesCollapsed(value => !value)}
+                zoom={zoom} pan={whiteboardPan} />
             ) : undefined}
             whiteboardPanX={whiteboardPan.panX}
             whiteboardPanY={whiteboardPan.panY}

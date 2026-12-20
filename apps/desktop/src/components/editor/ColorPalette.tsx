@@ -43,7 +43,7 @@ type ColorPaletteProps = {
   className?: string;
 };
 
-const DEFAULT_SIMPLE_COLORS = [
+export const DEFAULT_SIMPLE_COLORS = [
   "#000000",
   "#ffffff",
   "#d0d0d0",

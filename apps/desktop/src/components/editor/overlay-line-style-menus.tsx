@@ -85,7 +85,7 @@ function LineDashButtonPreview<T extends string>({
   );
 }
 
-function LineDashMenuPreview({ option }: { option: OverlayLineDashOption<string> }) {
+export function LineDashMenuPreview({ option }: { option: OverlayLineDashOption<string> }) {
   return (
     <svg className="line-dash-preview" viewBox="0 0 38 18" aria-hidden="true">
       <DashSample option={option} y={9} selected={false} />

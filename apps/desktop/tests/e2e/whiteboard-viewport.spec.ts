@@ -62,7 +62,6 @@ interface ViewportGeometry {
   clientHeight: number;
   scrollWidth: number;
   clientWidth: number;
-  cardWidth: number;
   paddingLeft: string;
   paddingBottom: string;
 }
@@ -71,8 +70,6 @@ async function measureWhiteboardViewport(page: Page): Promise<ViewportGeometry> 
   return page.evaluate(() => {
     const canvas = window.document.querySelector(".editor-canvas") as HTMLElement;
     const viewport = window.document.querySelector(".whiteboard-page-canvas") as HTMLElement;
-    const card = window.document.querySelector(".whiteboard-style-card") as HTMLElement;
-    const cardStyle = getComputedStyle(card);
     const canvasRect = canvas.getBoundingClientRect();
     const viewportRect = viewport.getBoundingClientRect();
     const canvasStyle = window.getComputedStyle(canvas);
@@ -93,7 +90,6 @@ async function measureWhiteboardViewport(page: Page): Promise<ViewportGeometry> 
       clientHeight: canvas.clientHeight,
       scrollWidth: canvas.scrollWidth,
       clientWidth: canvas.clientWidth,
-      cardWidth: card.getBoundingClientRect().width + parseFloat(cardStyle.marginLeft) + parseFloat(cardStyle.marginRight),
       paddingLeft: canvasStyle.paddingLeft,
       paddingBottom: canvasStyle.paddingBottom,
     };
@@ -101,7 +97,7 @@ async function measureWhiteboardViewport(page: Page): Promise<ViewportGeometry> 
 }
 
 function expectViewportFillsCanvas(geometry: ViewportGeometry): void {
-  expect(Math.abs(geometry.viewport.left - geometry.canvas.left - geometry.cardWidth)).toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.viewport.left - geometry.canvas.left)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.viewport.right - geometry.canvas.right)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.viewport.top - geometry.canvas.top)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.viewport.bottom - geometry.canvas.bottom)).toBeLessThanOrEqual(1);
@@ -121,7 +117,7 @@ test.describe("Googleドキュメント風クローム", () => {
     await page.setViewportSize({ width: 1400, height: 900 });
   });
 
-  test("キャンバスが書式カード以外の表示領域いっぱいに広がり余白もスクロールバーも出ない", async ({ page }) => {
+  test("キャンバスが表示領域いっぱいに広がり余白もスクロールバーも出ない", async ({ page }) => {
     await openWhiteboard(page);
 
     const geometry = await measureWhiteboardViewport(page);
