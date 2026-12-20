@@ -31,6 +31,8 @@ export interface StartSentryInput {
   tags: Record<string, string>;
   scrubContext: ReportScrubContext;
   isEnabled: () => boolean;
+  /** 設定がオフの間に落ちた分の minidump を手元に残す。 */
+  keepDump: (fileName: string, data: string | Uint8Array) => void;
 }
 
 export interface SentryHandle {
@@ -53,10 +55,16 @@ export function startSentry(input: StartSentryInput): SentryHandle {
     maxBreadcrumbs: 50,
     integrations: defaults => selectMainIntegrations(defaults),
     initialScope: { tags: input.tags },
-    beforeSend: createBeforeSend(input.isEnabled, input.scrubContext),
+    beforeSend: createBeforeSend(input.isEnabled, input.scrubContext, input.keepDump),
     beforeBreadcrumb: createBeforeBreadcrumb(input.scrubContext),
     // 送れないとき (オフライン) は userData/sentry に残し、次に送れるとき (次の起動を含む) に送る。
-    transport: transportOptions => gateTransport(makeTransport(transportOptions), input.isEnabled),
+    // The SDK also sends queued envelopes from its retry timer. Check consent inside
+    // the offline transport as well as at the entry point for new envelopes.
+    transport: transportOptions => gateTransport(makeTransport({
+      ...transportOptions,
+      shouldSend: input.isEnabled,
+      shouldStore: input.isEnabled,
+    }), input.isEnabled),
   };
   init(options);
   return {

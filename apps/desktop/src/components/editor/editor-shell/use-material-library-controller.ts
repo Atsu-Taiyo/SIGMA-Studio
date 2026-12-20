@@ -80,7 +80,13 @@ export function useMaterialLibraryController({
     () => providedGetRepository ? providedGetRepository() : getAppRuntime().materials,
     [providedGetRepository],
   );
-  const [materialLibraryOpen, setMaterialLibraryOpen] = useState(false);
+  // Closing the library also ends the category scope of the apparatus picker.
+  const [libraryView, setLibraryView] = useState<boolean | string>(false);
+  const materialLibraryOpen = libraryView !== false;
+  const apparatusCategory = typeof libraryView === "string" ? libraryView : null;
+  const setMaterialLibraryOpen = useCallback((open: boolean | ((previous: boolean) => boolean)) => {
+    setLibraryView(previous => typeof open === "function" ? open(previous !== false) : open);
+  }, []);
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [materialsLoading, setMaterialsLoading] = useState(false);
   const [materialError, setMaterialError] = useState<string | null>(null);
@@ -358,7 +364,7 @@ export function useMaterialLibraryController({
     insertMaterialAt(material, null, { x: 24, y: 24 });
     setMaterialActionMenu(null);
     setMaterialLibraryOpen(false);
-  }, [insertMaterialAt]);
+  }, [insertMaterialAt, setMaterialLibraryOpen]);
 
   const openMaterialActionMenu = useCallback((event: MouseEvent<HTMLButtonElement>, material: MaterialItem) => {
     event.preventDefault();
@@ -435,7 +441,7 @@ export function useMaterialLibraryController({
   }, [getRepository, tEditor]);
 
   return {
-    materialLibraryOpen, setMaterialLibraryOpen,
+    materialLibraryOpen, setMaterialLibraryOpen, apparatusCategory, setApparatusCategory: setLibraryView,
     materialEditingPictureRequests,
     materials, materialsLoading, materialError,
     materialSearch, setMaterialSearch,

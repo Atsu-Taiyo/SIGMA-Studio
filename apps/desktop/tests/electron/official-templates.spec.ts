@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
-import type { BoxBlockNode, ProblemNode } from "@/types/sigma-doc";
+import type { ProblemNode } from "@/types/sigma-doc";
 import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
@@ -23,7 +23,7 @@ const listFiles = (page: Page) => page.evaluate(() => window.desktopAPI!.storage
 const loadDocument = (page: Page, fileId: string) => page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId);
 
 /**
- * 公式テンプレート: ギャラリーの「公式」タブに同梱の紙面 (参考書・入試・授業用) が並び、
+ * 公式テンプレート: ギャラリーの「公式」タブに同梱の紙面 (例題ページ・入試) が並び、
  * 名前の変更・削除はできない。選ぶと用紙 (A5 など) ごと新しい教材ができ、再起動後も同じ。
  * 部品は公式素材として `/` から挿せる。
  */
@@ -59,9 +59,8 @@ test("official templates create materials with their page setup, and their parts
     await gallery.getByRole("tab", { name: "公式" }).click();
     const cards = gallery.locator(".template-gallery-card");
     const names = [
-      "青チャート型 例題ページ", "赤チャート型 例題ページ", "Focus Gold型 例題ページ",
+      "例題ページ　指針と練習つき", "例題ページ　例から例題へ", "例題ページ　考え方と要点つき",
       "共通テスト型 数学Ⅰ，数学A", "東大型 数学 問題冊子",
-      "入試演習　整数の定石", "自習例題　誤答の点検", "発展演習　解法の比較",
     ];
     await expect(cards).toHaveCount(names.length);
     for (const name of names) {
@@ -75,18 +74,19 @@ test("official templates create materials with their page setup, and their parts
     await gallery.getByRole("tab", { name: "公式" }).click();
     // サムネイルが描き上がる (紙面の描画が失敗していない)。
     await expect(cards.first().locator("img.template-gallery-card-image")).toBeVisible({ timeout: 60_000 });
-    await cards.filter({ hasText: "赤チャート型 例題ページ" }).locator(".template-gallery-card-apply").click();
+    await cards.filter({ hasText: "例題ページ　例から例題へ" }).locator(".template-gallery-card-apply").click();
     await expect(gallery).toBeHidden();
     await expect.poll(async () => (await listFiles(page)).length).toBe(filesBefore.length + 1);
     const created = (await listFiles(page)).find((file) => !filesBefore.some((item) => item.fileId === file.fileId))!;
-    expect(created.title).toMatch(/^赤チャート型.例題ページ$/);
+    expect(created.title).toMatch(/^例題ページ.例から例題へ$/);
     await page.keyboard.press("Escape");
     await expect(page.getByText("条件つきの最大・最小").first()).toBeVisible();
     const createdDocument = await loadDocument(page, created.fileId);
     expect(createdDocument?.pageLayout).toMatchObject({ pageSize: { widthMm: 148, heightMm: 210 } });
     const firstProblem = createdDocument?.content[0] as ProblemNode;
     expect(firstProblem.type).toBe("problem");
-    expect((firstProblem.prompt[0] as BoxBlockNode).subtitle?.[0]).toMatchObject({ text: "例" });
+    expect(firstProblem.frame).toMatchObject({ enabled: true, styleId: "custom" });
+    expect(firstProblem.numbering).toMatchObject({ enabled: true });
 
     // 再起動しても同じ。
     await session.app.close();
@@ -109,12 +109,12 @@ test("official templates create materials with their page setup, and their parts
     await option.click();
     await expect.poll(async () => JSON.stringify(await loadDocument(page, fixture.fileId)), { timeout: 30_000 }).toContain("⓪");
 
-    // 参考書型の箱: `/` から「重要例題（赤チャート型）」を挿すと、★の難易度が見出し帯の右端に来て、そのまま保存される。
+    // 例題の見出しの箱: `/` から「重要例題（えんじの見出し帯）」を挿すと、★の難易度が見出し帯の右端に来て、そのまま保存される。
     await page.getByText("前の本文").first().click();
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
-    await page.keyboard.type("/重要例題（赤");
-    const boxOption = page.locator('.slash-command-option[data-command-kind="box"]', { hasText: "/chart-red-juyo" }).first();
+    await page.keyboard.type("/重要例題（えんじ");
+    const boxOption = page.locator('.slash-command-option[data-command-kind="box"]', { hasText: "/example-maroon" }).first();
 
     await expect(boxOption).toBeVisible();
     await boxOption.click();

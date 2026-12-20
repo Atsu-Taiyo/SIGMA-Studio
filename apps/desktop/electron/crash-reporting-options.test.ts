@@ -100,11 +100,15 @@ describe("beforeSend and the transport gate", () => {
 
   it("scrubs events and sends nothing once the setting is off", () => {
     let enabled = true;
-    const beforeSend = createBeforeSend(() => enabled, context);
+    const keepDump = vi.fn();
+    const beforeSend = createBeforeSend(() => enabled, context, keepDump);
     const event = beforeSend({ type: undefined, message: "open /Users/hanako/x failed", user: { ip_address: "{{auto}}" } });
     expect(event).toEqual({ type: undefined, message: "open /Users/~/x failed" });
     enabled = false;
-    expect(beforeSend({ type: undefined, message: "x" })).toBeNull();
+    const data = new Uint8Array([1]);
+    const hint = { attachments: [{ attachmentType: "event.minidump" as const, filename: "a.dmp", data }, { filename: "other.txt", data: "x" }] };
+    expect(beforeSend({ type: undefined, message: "x" }, hint)).toBeNull();
+    expect(keepDump.mock.calls).toEqual([["a.dmp", data]]);
   });
 
   it("drops console breadcrumbs", () => {

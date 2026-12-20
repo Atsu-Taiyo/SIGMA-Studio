@@ -3504,7 +3504,7 @@ function normalizeAiRichBlockInput(
     }
     const style = getBoxStyleDefinition(styleId);
     if (!style) {
-      const validIds = BUILTIN_BOX_STYLES.map(s => s.id).join(", ");
+      const validIds = BUILTIN_BOX_STYLES.map(s => s.commandName).join(", ");
       throw new Error(tv("tools.normalizeAiRichBlockInput2", { p0: styleId, p1: validIds }));
     }
     const blocksList = Array.isArray(source.blocks) ? source.blocks : [];
