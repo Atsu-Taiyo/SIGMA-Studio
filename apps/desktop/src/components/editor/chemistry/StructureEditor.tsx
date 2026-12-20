@@ -260,7 +260,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           </div>
           {over.length > 0 && <span role="status">{t("chemistryEditor.warning")} ({over.map(n => n.label || "C").join(", ")})</span>}
           <Inline gap="xs" wrap>
-            {bond?.style && bond.style !== "bold" && <Button size="sm" onClick={reverse}>{t("chemistryEditor.reverse")}</Button>}
+            {bond?.order === 1 && bond.style && bond.style !== "bold" && <Button size="sm" onClick={reverse}>{t("chemistryEditor.reverse")}</Button>}
             {swapContent && <Button size="sm" aria-label={swapLabel} onClick={swapOH}>{swapContent}</Button>}
             {keys.length > 0 && <>
               <IconButton size="sm" label={t("chemistryEditor.copy")} onClick={() => setClip(fragment)}><Copy size={16} /></IconButton>
@@ -283,7 +283,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           </Inline>
           {menu && <ContextMenu point={menu} onClose={() => setMenu(undefined)}>
             {bond && pens.map(p => <ContextMenuItem key={p} onSelect={() => applyPen(p)}>{t(`chemistryEditor.${p}`)}</ContextMenuItem>)}
-            {bond?.style && bond.style !== "bold" && <ContextMenuItem onSelect={reverse}>{t("chemistryEditor.reverse")}</ContextMenuItem>}
+            {bond?.order === 1 && bond.style && bond.style !== "bold" && <ContextMenuItem onSelect={reverse}>{t("chemistryEditor.reverse")}</ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => select(atom, true)}>{t("chemistryEditor.rename")}</ContextMenuItem>}
             {swapped && <ContextMenuItem onSelect={() => record(replaceAtom(spec, swapped))}>
               {t("chemistryEditor.swapGroupOrder")}

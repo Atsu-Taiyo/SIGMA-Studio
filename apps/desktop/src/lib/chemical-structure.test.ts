@@ -103,3 +103,24 @@ it.each([
   expect(isOverlayShape(bad)).toBe(false);
   expect(() => parseSigmaDocument(material([bad]))).toThrow();
 });
+
+it("syncs a 946 double bond retaining bold and the following edit", () => {
+  const shared = new SharedDocument();
+  const json = (value: unknown): ObjectValue => JSON.parse(JSON.stringify(value));
+  const diagram = (order: 1 | 2, x: number): OverlayChemicalStructureShape => ({
+    ...shape, x, props: { ...shape.props, spec: { ...spec, bonds: [{ ...spec.bonds[0], order, style: "bold" }] } },
+  });
+  try {
+    shared.initialize(json(parseSigmaDocument(material([diagram(1, 10)]))), { sharedDocumentId: "chem", epoch: 1 });
+    for (const x of [10, 30]) {
+      const before = shared.project();
+      const next = parseSigmaDocument(before);
+      const edited = diagram(2, x);
+      next.pageLayout!.overlay!.overlaySnapshot!.shapes = [edited];
+      shared.change(before, json(next));
+      expect(parseSigmaDocument(shared.project()).pageLayout?.overlay?.overlaySnapshot?.shapes).toEqual([edited]);
+    }
+  } finally {
+    shared.destroy();
+  }
+});

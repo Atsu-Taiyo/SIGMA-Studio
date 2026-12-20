@@ -121,7 +121,7 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
       if (span <= 0) continue;
       const x1 = x + dx * start, y1 = y + dy * start;
       const x2 = endX - dx * end, y2 = endY - dy * end;
-      if (!bond.style) {
+      if (bond.order !== 1 || !bond.style) {
         line(x1, y1, x2, y2);
         continue;
       }
