@@ -58,7 +58,7 @@ const COMMON_TAIL = [
   "order ▸ [arrange.front, arrange.forward, arrange.backward, arrange.back]",
   "rotate ▸ [transform.rotateClockwise, transform.rotateCounterclockwise, transform.horizontal, transform.vertical]",
   "—",
-  "lock", "saveAsMaterial", "exportPdf", "duplicate", "delete",
+  "lock", "saveAsMaterial", "exportPdf", "exportPng", "exportSvg", "copyImage", "duplicate", "delete",
 ];
 
 describe("buildShapeActionMenu: what each kind of selection offers", () => {
@@ -92,7 +92,7 @@ describe("buildShapeActionMenu: what each kind of selection offers", () => {
       "distribute.horizontal", "distribute.vertical", "—", ...COMMON_TAIL.slice(3),
     ]],
     ["a shape in a header or footer (no material or PDF there)", [rect], { canSaveAsMaterial: false, canExportPdf: false }, [
-      "changeShapeType", "—", ...COMMON_TAIL.slice(0, 4), "duplicate", "delete",
+      "changeShapeType", "—", ...COMMON_TAIL.slice(0, 4), "exportPng", "exportSvg", "copyImage", "duplicate", "delete",
     ]],
   ])("%s", (_, shapes, patch, expected) => {
     const entries = buildShapeActionMenu({ ...base, ...patch, shapes });
@@ -120,19 +120,19 @@ describe("buildShapeActionMenu: what is greyed out", () => {
 
   it("keeps a locked shape to unlocking, duplicating, saving as material and PDF", () => {
     const entries = buildShapeActionMenu({ ...base, shapes: [image], locked: true });
-    expect(enabled({ ...base, shapes: [image], locked: true })).toEqual(["unlock", "saveAsMaterial", "exportPdf", "duplicate"]);
+    expect(enabled({ ...base, shapes: [image], locked: true })).toEqual(["unlock", "saveAsMaterial", "exportPdf", "exportPng", "exportSvg", "copyImage", "duplicate"]);
     expect(entries).toContainEqual({ kind: "opacity", value: 0.4, disabled: true });
   });
 
-  it("lets a read-only viewer only save as material and export PDF", () => {
+  it("lets a read-only viewer save material and export PDF or images", () => {
     for (const shapes of [[rect], [image], [methanol], [graph("cartesian")], [rect, rect2, rect3]]) {
-      expect(enabled({ ...base, shapes, writable: false })).toEqual(["saveAsMaterial", "exportPdf"]);
+      expect(enabled({ ...base, shapes, writable: false })).toEqual(["saveAsMaterial", "exportPdf", "exportPng", "exportSvg", "copyImage"]);
     }
-    expect(enabled({ ...base, shapes: [rect], writable: false, locked: true })).toEqual(["saveAsMaterial", "exportPdf"]);
+    expect(enabled({ ...base, shapes: [rect], writable: false, locked: true })).toEqual(["saveAsMaterial", "exportPdf", "exportPng", "exportSvg", "copyImage"]);
   });
 
   it("greys out every change while another feature (an AI edit) holds the shape", () => {
-    expect(enabled({ ...base, shapes: [table], policyLocked: true })).toEqual(["saveAsMaterial", "exportPdf"]);
+    expect(enabled({ ...base, shapes: [table], policyLocked: true })).toEqual(["saveAsMaterial", "exportPdf", "exportPng", "exportSvg", "copyImage"]);
   });
 });
 
@@ -159,6 +159,9 @@ describe("shapeMenuItemAction", () => {
       ["duplicate", { type: "duplicate" }],
       ["svgConvert", { type: "svgConvert" }],
       ["exportPdf", { type: "exportPdf" }],
+      ["exportPng", { type: "exportPng" }],
+      ["exportSvg", { type: "exportSvg" }],
+      ["copyImage", { type: "copyImage" }],
       ["placement", { type: "placement" }],
       ["editChemistry", { type: "editChemistry" }],
     ];

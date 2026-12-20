@@ -217,3 +217,22 @@ test("書式カードで直接設定し、重なる図を避けてもキャン�
     if (width === 520) expect(await selected.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
   }
 });
+
+test("選択した図を右クリックでPNGに保存し、その他からSVGで保存できる", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "書式を閉じる" }).click();
+  const rect = page.locator('.overlay-canvas-editor [data-overlay-shape-id="whiteboard_rect"]');
+  await rect.click({ button: "right" });
+  const menu = page.locator(".overlay-shape-context-menu");
+  await menu.getByText("PNGで保存", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("sigma-studio:e2e-saved-download"))).toContain("SIGMA.png");
+  await page.locator(".selection-action-popover").getByRole("button", { name: "その他" }).click();
+  await expect(menu.getByText("画像としてコピー", { exact: true })).toBeAttached();
+  const download = page.waitForEvent("download");
+  await menu.getByText("SVGで保存", { exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("SIGMA.svg");
+  const svg = await (await import("node:fs/promises")).readFile(await file.path(), "utf8");
+  expect(svg).toContain('width="160" height="100"');
+  expect(svg).not.toContain("selection-action-popover");
+});
