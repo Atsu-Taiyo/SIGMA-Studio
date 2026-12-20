@@ -953,6 +953,13 @@ code {
   transform-origin: top left;
 }
 
+/* 問題の書体 (`getProblemFontStyle`)。続きは `.problem-area-paper-content` の外に描くので、同じ指定をここにも書く。
+   抜けると正本と行の高さが変わり、行の途中で切れる。 */
+.editor-box-fragment-editor,
+.page-flow-extension-fragment-content {
+  font-family: var(--problem-font-family, inherit);
+}
+
 .editor-box-fragment-editor > .text-flow-shell {
   margin: 0;
   padding: 0;

@@ -13,6 +13,7 @@ import {
   type TextFlowBlock,
 } from "@/features/text-editing";
 import {
+  getProblemFontStyle,
   mmToPx,
   type PageMetrics,
   type LayoutSectionNode,
@@ -40,6 +41,7 @@ import {
   problemAreaDraftKey,
   shouldShowProblemArea,
 } from "./block-ops";
+import { getFlowExtensionNodeId, splitTextFlowBlocksByInlineContent } from "./inline-content-composition";
 import type { FlowUnitLayout, RenderUnit } from "./types";
 
 export function buildProblemAreaOwnerByBlockId(
@@ -61,6 +63,41 @@ export function buildProblemAreaOwnerByBlockId(
     }
   }
   return owners;
+}
+
+/** 続きの複製が正本から引き継ぐ、組版に効く条件。 */
+export interface FragmentTypesetting {
+  /** 正本を囲む要素から継承する書体。 */
+  style?: CSSProperties;
+  headingNumbers?: Readonly<Record<string, string>>;
+}
+
+/**
+ * 最上位ブロックと、その後ろの差し込み (`getFlowExtensionNodeId`) の id → 続きの複製に渡す条件。
+ *
+ * 続きの複製は本文フローの外の層に描くので、正本がユニットから受け取るものは継承されない。行の切れ目は
+ * 正本で測るため、複製の組み方が違うと切れ目が行の途中に当たり、行が上下に分かれて描かれる。
+ * ユニットが本文の組版に効く条件を新しく渡すときは、ここにも足す。
+ */
+export function buildFragmentTypesetting(
+  units: readonly RenderUnit[],
+  inlineContentByTargetId: ReadonlyMap<string, readonly { key: string }[]>,
+): Map<string, FragmentTypesetting> {
+  const result = new Map<string, FragmentTypesetting>();
+  for (const unit of units) {
+    if (!("blocks" in unit)) continue;
+    // 問題の中の部分段組は、正本も問題の書体を受け取らない。複製も正本に合わせる。
+    const typesetting: FragmentTypesetting = {
+      style: unit.type === "problemArea" ? getProblemFontStyle(unit.problem.fontFamily) as CSSProperties : undefined,
+      headingNumbers: "headingNumbers" in unit ? unit.headingNumbers : undefined,
+    };
+    for (const block of unit.blocks) result.set(block.id, typesetting);
+    if (inlineContentByTargetId.size === 0) continue;
+    for (const part of splitTextFlowBlocksByInlineContent(unit.blocks, inlineContentByTargetId)) {
+      if (part.type === "content") for (const item of part.items) result.set(getFlowExtensionNodeId(item.key), typesetting);
+    }
+  }
+  return result;
 }
 
 /**
