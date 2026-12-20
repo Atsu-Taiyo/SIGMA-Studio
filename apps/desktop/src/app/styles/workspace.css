@@ -2403,9 +2403,7 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-tool-sm);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0)),
-    var(--surface-muted);
+  background: var(--surface-muted);
 }
 
 .print-preview-page-nav-paper-selection {

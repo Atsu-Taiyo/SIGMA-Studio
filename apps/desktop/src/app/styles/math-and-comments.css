@@ -770,6 +770,7 @@
 @keyframes source-reference-focus-pulse {
   0% {
     background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+    /* eslint-disable-next-line design-system/shadow-token -- 変わった所を一度だけ光らせて消える輪。焦点の輪や浮いた面の影ではない */
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent);
   }
 
@@ -785,6 +786,7 @@
 
 @keyframes source-reference-shape-pulse {
   0% {
+    /* eslint-disable-next-line design-system/shadow-token -- 変わった所を一度だけ光らせて消える輪。焦点の輪や浮いた面の影ではない */
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 38%, transparent);
   }
 

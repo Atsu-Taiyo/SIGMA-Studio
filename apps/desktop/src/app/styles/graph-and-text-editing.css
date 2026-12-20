@@ -2443,6 +2443,7 @@ button.ai-source-ref-chip--document:focus-visible {
 }
 
 @keyframes ai-apply-add-flash-shape {
+  /* eslint-disable-next-line design-system/shadow-token -- 変わった所を一度だけ光らせて消える輪。焦点の輪や浮いた面の影ではない */
   0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 45%, transparent); }
   100% { box-shadow: 0 0 0 3px transparent; }
 }
@@ -2787,7 +2788,7 @@ button.ai-source-ref-chip--document:focus-visible {
   border-color: var(--border-subtle);
   background:
     linear-gradient(135deg, transparent calc(50% - 0.5px), var(--border-strong) calc(50% - 0.5px), var(--border-strong) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
-    #ffffff;
+    var(--background);
 }
 
 .problem-frame-style-preview[data-problem-frame-style="doublebox"] {
