@@ -181,7 +181,7 @@ test("a 21-page PDF attached in the AI chat reaches Codex's MCP server without t
       }, (event) => {
         events.push((event as { message: string }).message);
         // PDF を読み始めた知らせが届いたら、画面の停止ボタンと同じ口で止める。
-        if (options.stopWhileReading && events.length === 1) void window.desktopAPI!.aiEdit.cancel(runId);
+        if (options.stopWhileReading && events.length === 1) void window.desktopAPI!.aiEdit.cancel?.(runId);
       }, (id) => { runId = id; }) as { status?: string; agentThreadId?: string };
       return { status: result.status, agentThreadId: result.agentThreadId, events };
     }, { fileId: file.fileId, instruction, options });
