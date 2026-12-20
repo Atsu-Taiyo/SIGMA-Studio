@@ -8,6 +8,7 @@ import {
   type TextMark,
 } from "@/features/document";
 import { normalizeCodeLanguage } from "@/features/rendering/adapters";
+import { splitDelimitedInlineMathText } from "@/features/rendering/core";
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createId } from "@/lib/id";
 
@@ -577,24 +578,28 @@ function isWordCharacter(character: string | undefined): boolean {
   return character !== undefined && /[\p{L}\p{N}]/u.test(character);
 }
 
+/**
+ * The text given here is text: what was a formula has become a `mathInline` already. But the layers that
+ * write an AI's blocks, the sharing server's among them, look for `$…$` inside each text node once more,
+ * so a pair they would find is parted: `\$5 と \$3` is the two nodes `$5 と ` and `$3`, which read as one text.
+ */
 function pushTextNode(nodes: InlineNode[], text: string, marks: readonly TextMark[]): void {
-  if (!text) {
-    return;
-  }
-
   const normalizedMarks = marks.length > 0 ? [...marks] : undefined;
-  const previous = nodes[nodes.length - 1];
-  if (
-    previous?.type === "text" &&
-    (previous.marks ?? []).join("|") === (normalizedMarks ?? []).join("|")
-  ) {
-    previous.text += text;
-    return;
-  }
+  for (const part of text ? text.split(/(?=\$)/) : []) {
+    const previous = nodes[nodes.length - 1];
+    if (
+      previous?.type === "text" &&
+      (previous.marks ?? []).join("|") === (normalizedMarks ?? []).join("|") &&
+      !(part.startsWith("$") && splitDelimitedInlineMathText(previous.text + part).some(({ type }) => type === "math"))
+    ) {
+      previous.text += part;
+      continue;
+    }
 
-  nodes.push({
-    type: "text",
-    text,
-    ...(normalizedMarks ? { marks: normalizedMarks } : {}),
-  });
+    nodes.push({
+      type: "text",
+      text: part,
+      ...(normalizedMarks ? { marks: normalizedMarks } : {}),
+    });
+  }
 }

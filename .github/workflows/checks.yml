@@ -514,7 +514,7 @@ jobs:
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
             pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/2 \
-              tests/electron/ai-svg-conversion.spec.ts \
+              tests/electron/ai-svg-conversion.spec.ts tests/electron/ai-move-anchored-shape.spec.ts \
               tests/electron/svg-to-sigma-double-arrows.spec.ts \
               tests/electron/svg-small-circles.spec.ts tests/electron/svg-to-sigma-crop-arrows.spec.ts \
               tests/electron/open-document.spec.ts tests/electron/material-link.spec.ts tests/electron/ipc-sender-security.spec.ts \
