@@ -70,6 +70,22 @@ export const MATERIALS: Record<string, Block[]> = {
       numbering: { enabled: true, value: 12, fontSize: 20 },
     }),
   ],
+  // 問題の書体は、見えない層で測るときも、またいだ片を描くときも同じに効かないと、行が途中で切れる。
+  // 問題の中の段組みには、編集画面・PDF と同じく効かない。
+  "a problem with its own font": [
+    problem({
+      fontFamily: '"Noto Serif JP", "Hiragino Mincho ProN", serif',
+      prompt: [
+        paragraph("serif", "書体を付けた問題の、ページをまたぐほど長い段落をここに書いておく".repeat(14)),
+        list("serif_list", Array.from({ length: 12 }, (_, index) => `書体を付けた項目 ${index} は折り返すほど長い文にしておく`.repeat(2))),
+        section([
+          [list("serif_left", shortItems(14))],
+          [paragraph("serif_right", "段組みの中の段落".repeat(16))],
+        ]),
+      ],
+      solution: [...solution, { type: "quote", id: "serif_quote", blocks: mixedLines("引用", 9) }],
+    }),
+  ],
   "a box and a list in a section with columns": [
     section([
       [paragraph("left", "左の列"), box("box", "折り返す囲み枠の見出し", mixedLines("囲みの中", 5))],

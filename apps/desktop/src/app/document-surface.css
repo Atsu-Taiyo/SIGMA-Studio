@@ -1341,6 +1341,11 @@ u:has(.math-preview) * {
   pointer-events: none;
 }
 
+/* 測る層の `.print-problem-area` と同じ書体で描く。違うと行の高さが変わり、切れ目の行が途中で切れる。 */
+.print-flow-piece {
+  font-family: var(--problem-font-family, inherit);
+}
+
 /* 片は、ブロックの枠の外側の端から始まる。外の余白は置く位置に入っている。 */
 .print-flow-piece > .print-flow-body > *,
 .print-flow-piece > .print-flow-body > .print-list > li:first-child > [data-sigma-doc-list-item-text] {

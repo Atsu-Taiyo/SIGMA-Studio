@@ -37,7 +37,7 @@ import { getCustomFrameStyle } from "@/lib/custom-frame";
 import { getProblemCustomFrame, getProblemFrameStyleId, problemFrameClassName } from "@/lib/problem-frame";
 import type { PrintPagePiece } from "./plan-print-pages";
 
-type ProblemUnit = Extract<RenderUnit, { type: "problemArea" | "problemLayoutSection" }>;
+type ProblemUnit = Extract<RenderUnit, { type: "problemArea" }>;
 type SectionUnit = Extract<RenderUnit, { type: "layoutSection" | "problemLayoutSection" }>;
 
 interface PrintFlowProps {
@@ -204,7 +204,8 @@ export function PrintPagePieces({ pieces, units, metrics, mathFractionSizing }: 
             ...box,
             ...(piece.fragmentIndex > 0 ? { "--piece-clip-top": "0px" } : {}),
             ...(piece.columnLimit === null ? {} : { "--piece-clip-right": `${piece.width - piece.columnLimit}px` }),
-            ...(isProblemUnit(unit) ? getProblemFontStyle(unit.problem.fontFamily) : {}),
+            // 編集画面・PDF と同じく、問題の書体は領域の本文だけに効く。問題の中の段組み (`problemLayoutSection`) には効かない。
+            ...(unit.type === "problemArea" ? getProblemFontStyle(unit.problem.fontFamily) : {}),
           } as CSSProperties}
         >
           <div className="print-flow-body" style={piece.sourceOffsetY ? { top: `${-piece.sourceOffsetY}px` } : undefined}>
@@ -270,7 +271,7 @@ function PrintProblemNumber({ unit }: { unit: ProblemUnit }) {
 }
 
 /** 問題の領域の箱。編集画面の `ProblemAreaFlowUnit` と同じ値を、同じ順に重ねる。 */
-function problemUnitPresentation(unit: Extract<RenderUnit, { type: "problemArea" }>) {
+function problemUnitPresentation(unit: ProblemUnit) {
   const { problem, area } = unit;
   const areaLayout = problem.areaLayout?.[area];
   const hasFrame = problem.frame?.enabled === true && area === "prompt";
@@ -304,10 +305,6 @@ function sectionPresentation(unit: SectionUnit, metrics: PageMetrics) {
     presentation: createIndependentColumnLayout(getLayoutSectionColumnWidths(section, columns.length), `${gapPx}px`),
     ruleStyle: createColumnRuleStyle(section.layout.columnRule) as CSSProperties,
   };
-}
-
-function isProblemUnit(unit: RenderUnit): unit is ProblemUnit {
-  return unit.type === "problemArea" || unit.type === "problemLayoutSection";
 }
 
 function findUnitBlock(unit: RenderUnit, blockId: string): SigmaBlock | undefined {
