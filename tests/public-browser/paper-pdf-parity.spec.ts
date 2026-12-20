@@ -66,12 +66,11 @@ for (const [index, name] of SCENARIO_NAMES.entries()) {
   }
 }
 
-// アプリの PDF は、問題の書体を付けたブロックの続きを教材の既定の書体で描くので、続きの字がずれる。アプリが直ったら、
-// ここから外して CI でも流す (ビューアの紙面は `paper-measured-style.spec.ts` と `paper-pagination.spec.ts` が見る)。
-const WAITING_FOR_PDF_FIX = ["a problem with its own font"];
+// 問題の書体を付けた教材は、ページをまたぐ続きの書体がずれやすいので CI でも 1 つ流す。
+const IN_CI = "a problem with its own font";
 for (const [name, blocks] of Object.entries(MATERIALS)) {
-  if (FULL && !WAITING_FOR_PDF_FIX.includes(name)) {
-    for (const columnCount of [1, 2]) {
+  if (FULL || name === IN_CI) {
+    for (const columnCount of FULL ? [1, 2] : [2]) {
       test(`the paper breaks pages like the exported PDF: ${name}, ${columnCount} column(s)`, async ({ page }) => {
         test.setTimeout(120_000);
         const content = [
