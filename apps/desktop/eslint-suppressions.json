@@ -34,7 +34,7 @@
   },
   "src/app/styles/graph-and-text-editing.css": {
     "design-system/color-token": {
-      "count": 11
+      "count": 10
     },
     "design-system/font-size-scale": {
       "count": 2
@@ -43,7 +43,7 @@
       "count": 7
     },
     "design-system/shadow-token": {
-      "count": 5
+      "count": 4
     },
     "design-system/spacing-token": {
       "count": 79
@@ -62,9 +62,6 @@
       "count": 6
     },
     "design-system/font-size-scale": {
-      "count": 2
-    },
-    "design-system/shadow-token": {
       "count": 2
     },
     "design-system/spacing-token": {
@@ -115,7 +112,7 @@
   },
   "src/app/styles/workspace.css": {
     "design-system/color-token": {
-      "count": 4
+      "count": 3
     },
     "design-system/shadow-token": {
       "count": 1
@@ -342,7 +339,7 @@
   },
   "src/components/editor/extensions/FolderImportDialog.module.css": {
     "design-system/spacing-token": {
-      "count": 6
+      "count": 4
     }
   },
   "src/components/editor/materials/MaterialEditSurface.tsx": {
