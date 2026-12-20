@@ -1,0 +1,75 @@
+import { BOOK_MATH_FONT_FAMILY } from "@/lib/reference-book-box-styles";
+
+import { GOTHIC, MINCHO, mathDigits, TemplateBuilder, type OfficialTemplateBuild, runningRegion, templateDocument } from "./build";
+
+/**
+ * 京大型 (理系の数学) の問題冊子。大学が公開している令和8年度の問題冊子 PDF から寸法を測った
+ * (https://www.kyoto-u.ac.jp/ja/admissions/undergrad/past-eq/r8-eq)。写したのは組み方だけで、問題は自作。
+ *
+ * 紙は B5 (182×257mm)。1ページに3問を続けて置く。番号は左の余白側に張り出した 7.5mm 角の枠、その行の
+ * 右端に配点。本文は明朝 10pt・行送り 7.05mm で番号の枠の右端 (左から 30.6mm) に揃え、句読点は「，．」。
+ */
+
+const LINE = "2";
+const NUMBER_BOX_PX = 28.4;
+
+export function createKyodaiTemplate(): OfficialTemplateBuild {
+  const b = new TemplateBuilder("tpl_kyodai", { font: MINCHO, size: 10 }, BOOK_MATH_FONT_FAMILY);
+  const body = (source: string, spaceAfterPx?: number) => b.p(mathDigits(source), { lineHeight: LINE, spaceAfterPx });
+  const display = (source: string) => b.p(`　　　　　${source}`, { lineHeight: LINE, spaceAfterPx: 14 });
+  const problem = (points: number, prompt: Parameters<typeof b.problem>[0]["prompt"], options: { breakBefore?: boolean; spaceAfterPx?: number } = {}) => b.problem({
+    breakBefore: options.breakBefore,
+    lead: [b.p(`($${points}$点)`, { align: "right" })],
+    prompt,
+    numbering: {
+      enabled: true, fontSize: 14, fontFamily: GOTHIC, fontWeight: 400,
+      widthPx: NUMBER_BOX_PX, heightPx: NUMBER_BOX_PX, borderWidthPx: 1.6, borderRadiusPx: 0, gapPx: 0,
+    },
+    layout: { lead: { marginBottomPx: 0 }, prompt: { marginTopPx: 0, marginBottomPx: options.spaceAfterPx ?? 56, paddingPx: { top: 0, right: 0, bottom: 0, left: NUMBER_BOX_PX } } },
+  });
+
+  const problems = [
+    problem(30, [
+      body("　$a$ は正の実数とする．$x>0$ において定義された関数を", 14),
+      display("$f(x)=\\dfrac{\\log x}{x^{a}}$"),
+      body("とおく．曲線 $y=f(x)$ の変曲点の $x$ 座標が $e^2$ であるとき，$a$ の値と $f(x)$ の最大値を求めよ．ただし，$\\log x$ は自然対数，$e$ は自然対数の底とする．"),
+    ]),
+    problem(30, [
+      body("　三角形 $\\mathrm{ABC}$ は $\\mathrm{AB}=4$，$\\mathrm{AC}=3$，$\\angle\\mathrm{BAC}=60^\\circ$ を満たすとし，その外心を $\\mathrm{O}$ とする．$\\overrightarrow{\\mathrm{AO}}\\;=\\;s\\,\\overrightarrow{\\mathrm{AB}}\\;+\\;t\\,\\overrightarrow{\\mathrm{AC}}$ を満たす実数 $s$，$t$ を求めよ．また，直線 $\\mathrm{AO}$ と辺 $\\mathrm{BC}$ の交点を $\\mathrm{D}$ とするとき，$\\mathrm{BD}:\\mathrm{DC}$ を求めよ．"),
+    ]),
+    problem(35, [
+      body("　$n$ は正の整数とする．整数", 10),
+      display("$N=n^4+324$"),
+      body("は素数でないことを示せ．また，$N$ が5の倍数でないのは，$n$ が5の倍数のときに限ることを示せ．"),
+    ]),
+    problem(35, [
+      body("　$n$ は2以上の整数とする．1個のさいころを $n$ 回投げるとき，出た目の積が4の倍数となる確率を $p_n$ とする．$p_n$ を求めよ．また，$1-p_n<\\dfrac{1}{100}$ を満たす最小の $n$ を求めよ．"),
+    ], { breakBefore: true }),
+    problem(35, [
+      body("　曲線 $y=\\dfrac{1}{1+x^2}$ と $x$ 軸，$y$ 軸および直線 $x=1$ で囲まれた部分を $D$ とする．$D$ を $x$ 軸のまわりに1回転してできる立体の体積を $V_1$，$D$ を $y$ 軸のまわりに1回転してできる立体の体積を $V_2$ とする．$V_1$ と $V_2$ を求め，その大小を比べよ．ただし，$\\pi<3.15$，$\\log 2>0.69$ であることを用いてよい．"),
+    ]),
+    problem(35, [
+      body("　複素数 $z$ が $|z|=1$ を満たしながら動くとき，$w=z+\\dfrac{1}{2z}$ とおく．複素数平面上で点 $w$ が描く図形を図示せよ．また，$|w-1|$ の最小値を求めよ．"),
+    ], { spaceAfterPx: 190 }),
+  ];
+
+  const closing = b.p([b.text("問題は以上である。", { font: GOTHIC, bold: true, size: 14 })], { align: "center" });
+
+  const tags = ["京大", "入試", "二次試験", "記述式"];
+  b.part("problem", { name: "京大型 大問", description: "左に張り出した四角い番号と，右端の配点", tags }, problems[1]!);
+
+  return {
+    parts: b.parts,
+    document: templateDocument({
+      docId: "official_template_kyodai",
+      title: "京大型 数学 問題冊子",
+      pageLayout: {
+        preset: "B5",
+        pageSize: { widthMm: 182, heightMm: 257 },
+        marginsMm: { top: 25.5, right: 24.5, bottom: 27, left: 22.9 },
+        footer: runningRegion([b.p([b.text("— {page} —", { size: 10 })], { align: "center" })], { heightMm: 8, offsetMm: 18 }),
+      },
+      content: [...problems, closing],
+    }),
+  };
+}

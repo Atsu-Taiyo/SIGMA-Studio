@@ -9,18 +9,23 @@ import { isOfficialMaterial } from "@/lib/official-materials";
 import { SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
 import { parseTemplateItem } from "@/lib/templates";
 
+import { ESSAY_ANSWER } from "./english";
 import { isOfficialTemplate, listOfficialTemplateMaterials, listOfficialTemplates, OFFICIAL_TEMPLATE_WORKSPACE_ID } from "./index";
 
 describe("official templates", () => {
   const templates = listOfficialTemplates();
 
-  it("ships the worked-example and entrance-exam layouts", () => {
+  it("ships the worked-example, entrance-exam and English layouts", () => {
     expect(templates.map((template) => template.name)).toEqual([
       "例題ページ　指針と練習つき",
       "例題ページ　例から例題へ",
       "例題ページ　考え方と要点つき",
       "共通テスト型 数学Ⅰ，数学A",
       "東大型 数学 問題冊子",
+      "京大型 数学 問題冊子",
+      "英語長文　本文と設問",
+      "英文法　要点と演習",
+      "英作文　課題と書く欄",
     ]);
     expect(templates.every((template) => template.workspaceId === OFFICIAL_TEMPLATE_WORKSPACE_ID && isOfficialTemplate(template))).toBe(true);
   });
@@ -50,18 +55,24 @@ describe("official templates", () => {
     ];
   };
 
-  it("frames a problem with the problem's own frame, and boxes only a key point or a set of choices", () => {
+  // 共通テスト型の会話文は、本物の冊子でも破線で囲まれている。
+  const isDialogue = (box: BoxBlockNode) => box.styleId === "fancybox" && box.frame?.borderStyle === "dashed";
+  const isExamBox = (box: BoxBlockNode) => box.styleId === "kyotsu-choices" || isDialogue(box);
+
+  it("frames a problem with the problem's own frame, and boxes only a key point, a set of choices or a dialogue", () => {
     for (const template of templates) {
       const boxes = collect(template.document.content);
       expect(boxes.filter(({ inBox }) => inBox), template.name).toEqual([]);
       for (const { box } of boxes) {
-        expect(["focus-gold-focus", "kyotsu-choices"], template.name).toContain(box.styleId);
+        expect(box.styleId === "focus-gold-focus" || isExamBox(box), template.name).toBe(true);
       }
       expect(collect(template.document.content.filter((block) => block.type !== "problem")), template.name).toEqual([]);
       for (const problem of template.document.content.filter((block): block is ProblemNode => block.type === "problem")) {
-        expect(collect(problem).length, template.name).toBeLessThanOrEqual(1);
+        if (!collect(problem).some(({ box }) => isExamBox(box))) {
+          expect(collect(problem).length, template.name).toBeLessThanOrEqual(1);
+        }
         expect(collect([problem.lead, problem.hints]), template.name).toEqual([]);
-        expect(collect(problem.prompt).every(({ box }) => box.styleId === "kyotsu-choices"), template.name).toBe(true);
+        expect(collect(problem.prompt).every(({ box }) => isExamBox(box)), template.name).toBe(true);
       }
     }
   });
@@ -72,6 +83,29 @@ describe("official templates", () => {
       expect(examples, template.name).toHaveLength(2);
       expect(examples.every((problem) => problem.frame?.enabled && problem.numbering?.enabled), template.name).toBe(true);
     }
+  });
+
+  it("keeps the variables of bold math italic: the bold command is outside the font command", () => {
+    const bold = templates.flatMap(({ document }) => JSON.stringify(document).match(/"tex":"(?:[^"\\]|\\.)*"/gu) ?? [])
+      .map((source) => (JSON.parse(`{${source}}`) as { tex: string }).tex)
+      .filter((tex) => /\\(?:boldsymbol|mathbf|bm|pmb)\b/u.test(tex));
+    expect(bold.length).toBeGreaterThan(0);
+    expect(bold.filter((tex) => !tex.startsWith("\\boldsymbol{"))).toEqual([]);
+  });
+
+  it("answers every numbered question of the English materials, and keeps the glossary in what students see", () => {
+    for (const template of templates.filter(({ id }) => id.includes("_english_"))) {
+      const questions = template.document.content.filter((block): block is ProblemNode => block.type === "problem" && block.numbering?.enabled === true);
+      expect(questions.length, template.name).toBeGreaterThanOrEqual(2);
+      expect(questions.every((question) => question.solution.length > 1), template.name).toBe(true);
+    }
+    const reading = templates.find(({ id }) => id.endsWith("english_reading"))!.document.content;
+    const passage = reading.find((block): block is ProblemNode => block.type === "problem")!;
+    expect(JSON.stringify(passage.prompt)).toContain("語注");
+    // 課題は 60〜80 語。
+    const words = ESSAY_ANSWER.split(/\s+/u).length;
+    expect(words).toBeGreaterThanOrEqual(60);
+    expect(words).toBeLessThanOrEqual(80);
   });
 
   it("does not treat a user template as official", () => {
@@ -92,6 +126,10 @@ describe("official template materials", () => {
       "要点　解答の後のまとめ",
       "共通テスト型 解答群",
       "東大型 大問",
+      "京大型 大問",
+      "英語長文 本文と語注",
+      "英文法 4択の問題",
+      "英作文 意見を書く課題",
       "中和滴定",
       "ビュレット",
     ]));
