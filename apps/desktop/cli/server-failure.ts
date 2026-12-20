@@ -249,6 +249,11 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
     retryable: true,
     nextAction: "教材を読み直し、ID が重ならないように編集を作り直してください。",
   },
+  UNDRAWABLE_FORMULA: {
+    message: "編集後の教材に、共有サーバーで描画できない数式があります。",
+    retryable: false,
+    nextAction: "数式をアプリで表示できる形に直してから、編集を作り直してください。",
+  },
   INVALID_DOCUMENT: unstorable("教材全体の形が崩れています"),
   INVALID_ENTITY_LIST: unstorable("ID を持つ要素の並びに、ID の無い要素が混じっています"),
   INVALID_FIELD: unstorable("使えない名前の項目があります"),
