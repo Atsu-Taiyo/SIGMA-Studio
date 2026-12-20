@@ -51,7 +51,8 @@ export function createKyodaiTemplate(): OfficialTemplateBuild {
       widthPx: NUMBER_BOX_PX, heightPx: NUMBER_BOX_PX, borderWidthPx: 1.4, borderRadiusPx: 0, gapPx: 0, offsetYPx: 7.7,
     },
     // 本文は配点の行のすぐ下から始まる。枠はその行より背が高いので、下へずらして本文の 1.3mm 上で終わらせる
-    // (配点は文字だけ下げてある。行の高さを 1 より詰めると、サムネイルを描く間に画面が止まる)。
+    // (配点は文字だけ下げてある)。行の高さを 1 より詰めた版でサムネイルを描く間に画面が止まったことがあるが、
+    // 行の高さが原因とは確認できなかった (0.8 と 1 で、ページ割りの計算回数にも、固まる長さにも差は見られなかった)。
     // 余白を書かないと上下に既定の 8px が入り、配点を下げた分だけ本文も下がる。
     layout: { lead: { marginTopPx: 0, marginBottomPx: 6, paddingPx: { top: 0, right: 0, bottom: 0, left: 0 } }, prompt: { marginTopPx: 0, marginBottomPx: options.spaceAfterPx ?? 46, paddingPx: { top: 0, right: 0, bottom: 0, left: NUMBER_BOX_PX } } },
   });
