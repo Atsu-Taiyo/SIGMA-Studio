@@ -12,7 +12,7 @@ describe("RendererCrashNotice", () => {
     const html = render(false, false);
     expect(html).toContain("保存済みの内容は残っています。");
     expect(html).toContain("保存されていないことがあります。");
-    expect(html).toContain("開き直す");
+    expect(html).toContain("もう一度開く");
     expect(html).not.toContain("教材一覧を開く");
   });
 

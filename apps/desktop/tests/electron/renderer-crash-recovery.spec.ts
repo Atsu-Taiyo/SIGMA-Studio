@@ -144,7 +144,7 @@ test("a crashed editor explains itself, reopens the saved material, and still re
       await page.screenshot({ path: testInfo.outputPath("notice.png") });
       await expect.poll(sink.crashes, { timeout: 60_000 }).toBe(1);
 
-      await notice.getByRole("button", { name: "開き直す" }).click();
+      await notice.getByRole("button", { name: "もう一度開く" }).click();
       await expect(body(page)).toContainText("kept after the crash", { timeout: 60_000 });
       // 開き直した画面で続きを書けて、保存もされる。
       await body(page).click();
@@ -160,11 +160,11 @@ test("a crashed editor explains itself, reopens the saved material, and still re
 test("with reporting off, a second crash right after reopening waits and offers the library instead", async ({}, testInfo) => {
   await withApp({ settings: { crashReportsEnabled: false } }, async (session) => {
     const first = await crashAndSeeNotice(session);
-    await first.notice.getByRole("button", { name: "開き直す" }).click();
+    await first.notice.getByRole("button", { name: "もう一度開く" }).click();
     await expect(body(first.page)).toBeVisible({ timeout: 60_000 });
 
     const second = await crashAndSeeNotice(session);
-    await expect(second.notice.getByRole("heading", { name: "開き直した後、また画面が止まりました" })).toBeVisible();
+    await expect(second.notice.getByRole("heading", { name: "もう一度開いた後、また画面が止まりました" })).toBeVisible();
     await second.page.screenshot({ path: testInfo.outputPath("repeated.png") });
     // 利用者が選ぶまで、自分では開き直さない。
     await second.page.waitForTimeout(3_000);

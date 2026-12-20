@@ -69,6 +69,7 @@ describe("文の終わりの「。」", () => {
     "editor.material.aiInfoContent",
     "editor.material.aiInfoExample",
     "editor.material.aiInfoRead",
+    "error.rendererCrash.repeatedInLibrary",
     "print.export.texSavedBody",
     "settings.authoringStyle.aiSummaryShort",
     "settings.authoringStyle.autoApplyShort",
