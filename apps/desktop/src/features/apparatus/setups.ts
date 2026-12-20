@@ -1,3 +1,4 @@
+import { processes, type Caption } from "./processes";
 import { additional } from "./additional";
 import { analysis } from "./analysis";
 import { electric } from "./electric";
@@ -55,6 +56,7 @@ export const setups = {
   ...experiments,
   ...analysis,
   ...additional,
+  ...processes,
   ...electric,
   ...organic,
   waterDisplacement(d: Drawing, place: Place) {
@@ -70,8 +72,8 @@ export const setups = {
   },
 };
 
-export function drawSetup(name: keyof typeof setups, drawing: Drawing, label: (id: PartName) => string) {
+export function drawSetup(name: keyof typeof setups, drawing: Drawing, label: (id: PartName) => string, caption: Caption) {
   setups[name](drawing, (kind, x, y, draw = parts[kind]) => {
     drawing.group(label(kind), x, y, () => draw(drawing));
-  });
+  }, caption);
 }

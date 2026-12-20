@@ -26,7 +26,11 @@ function air(d: Drawing, inverted: boolean) {
 
 export const experiments = {
   filtration(d: Drawing, place: Place) {
-    place("beaker", 91, 148, p => tank(p, 108, 100, .35, "diagonalHatch", true));
+    place("beaker", 100, 148, p => {
+      // The lip flares away from the straight stem down to its bevel.
+      p.liquid([[0,65],[0,99],[108,99],[108,65]]);
+      p.line([[-12,0],[-6,5],[0,32],[0,96],[4,100],[104,100],[108,96],[108,0]]);
+    });
     place("funnel", 57, 68, p => funnel(p, true));
     place("glassRod", 0, 0, p => p.tube([[18, 1], [83, 96]]));
     place("stand", 14, 36, p => {

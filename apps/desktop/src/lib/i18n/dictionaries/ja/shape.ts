@@ -6,7 +6,24 @@
  * 生キーが画面に出る (WI-4 で実測)。
  */
 export const shape = {
+  apparatusCaption: {
+    concentrated: "濃",
+    heat: "加熱",
+    collection: "下方置換",
+    dry: "乾燥",
+    sample: "試料",
+    lime: "ソーダ石灰",
+    absorb: "吸収",
+    open: "コック開",
+    closed: "コック閉",
+    screen: "隔膜",
+    hot: "高温槽",
+  },
   apparatusSearch: {
+    chlorine: "洗気|下方置換|塩素の捕集",
+    elemental: "有機化合物|燃焼分析|ソーダ石灰",
+    kipp: "気体発生器|キップ装置",
+    molten: "融解塩電解|ダウンズ法|ナトリウムの製造",
     series: "電気分解",
     fuel: "水素",
     sublimation: "昇華法",
@@ -101,6 +118,10 @@ export const shape = {
     reaction: "分子モデル|化学反応式|質量保存",
   },
   apparatus: {
+    chlorine: "塩素の発生と精製",
+    elemental: "元素分析",
+    kipp: "キップの装置",
+    molten: "溶融塩電解",
     series: "直列につないだ電解槽",
     fuel: "固体高分子形燃料電池",
     sublimation: "ヨウ素の昇華",

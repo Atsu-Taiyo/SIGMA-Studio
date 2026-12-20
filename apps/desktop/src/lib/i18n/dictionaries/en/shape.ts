@@ -3,7 +3,24 @@ import type { TranslationsOf } from "../types";
 
 /** 対応する日本語 namespace と同時に埋める。詳細は `../ja/shape.ts` を参照。 */
 export const shape = {
+  apparatusCaption: {
+    concentrated: "conc.",
+    heat: "Heat",
+    collection: "Air ↑",
+    dry: "Dry",
+    sample: "Sample",
+    lime: "Soda lime",
+    absorb: "trapped",
+    open: "Open",
+    closed: "Closed",
+    screen: "Mesh",
+    hot: "Hot cell",
+  },
   apparatusSearch: {
+    chlorine: "Gas washing|Chlorine collection",
+    elemental: "Combustion analysis|Soda lime",
+    kipp: "Kipp generator|Gas generator",
+    molten: "Downs cell|Molten sodium chloride",
     series: "Electrolytic cells in series",
     fuel: "PEM fuel cell",
     sublimation: "Iodine sublimation",
@@ -98,6 +115,10 @@ export const shape = {
     reaction: "molecular model|conservation of mass",
   },
   apparatus: {
+    chlorine: "Chlorine generation and purification",
+    elemental: "Elemental analysis",
+    kipp: "Kipp’s apparatus",
+    molten: "Molten salt electrolysis",
     series: "Electrolytic cells in series",
     fuel: "PEM fuel cell",
     sublimation: "Iodine sublimation",

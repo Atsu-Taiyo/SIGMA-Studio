@@ -44,14 +44,17 @@
 |[アンモニアの噴水](https://www.mext.go.jp/content/20210601-mext_tokubetu01-000015473_4.pdf#page=32)|水に溶けやすい気体と水をつなぐ導管。|
 |[気体発生・水上置換](https://www2.meio-u.ac.jp/ext-center/TTC/files/5-18%2Bs_doc.pdf#page=12)|過酸化水素と酸化マンガン(IV)による酸素の捕集。|
 
+## 気体・分析・電解の模式図
+
+- [塩素の精製と捕集](https://www.himeji-du.ac.jp/nyushi/fd_examination/exam/2011/recommend-C.pdf#page=28)と[米国化学安全委員会の吸収液の解説](https://www.csb.gov/assets/1/20/dpc2-_final.pdf#page=49)を参照。水で塩化水素を、濃硫酸で水分を除く。捕集びんの上部から余剰ガスを水酸化ナトリウム水溶液へ導く。吸収液の消耗で塩素が漏れ得るため、装置図は処理能力や安全を保証する実験手順として使わない。
+- [近畿大学の元素分析の解説](https://kindai.jp/assets/pdf/hisyojuku/2023/chemistry.pdf#page=13)に沿い、乾燥酸素、試料、酸化銅(II)、塩化カルシウム、ソーダ石灰の順に配置。水を先に吸収し、次の管で二酸化炭素を吸収する。
+- [キップの装置の原理](https://kotobank.jp/word/%E3%81%8D%E3%81%A4%E3%81%B7%E3%81%AE%E8%A3%85%E7%BD%AE-3148908)に合わせ、開放時は固体が液に浸り、閉止時は中球の気体に押されて液面が固体から離れ上球に液が戻る。
+- [ダウンズ槽の解説](https://intermediate.fccollege.edu.pk/wp-content/uploads/2016/01/Last-Moment-PreparationRevision-Part-II-2024.pdf#page=15)を参照。陽極の炭素と陰極の鉄を左右に展開し、塩素とナトリウムの回収部を分けた。融点を下げる添加物と実槽の同心円状の配置は省略した。
+
 ## 採用を保留した図
 
-- [塩素の発生と精製](https://www.try-it.jp/chapters-9578/sections-9579/lessons-9592/practice-3/)は洗浄・乾燥・捕集だけを並べると有毒な余剰ガスの処理が欠ける。処理系を含む図の検証が残る。
-- [キップの装置](https://apec.aichi-c.ed.jp/kyouka/rika/kagaku/2018/mijika/kipp/kipp.html)はコック開閉による液面移動と固液の接触を対にした図が必要で、今回は一状態の図を見送った。
-- [溶融塩電解](https://sis.kwansei.ac.jp/news/detail/317)は生成物の隔離と高温槽を備えた断面が必要。水溶液の電解槽を流用できない。
 - [水蒸気蒸留](https://www.rikanavi.com/product/31260385)は蒸気源、圧力逃がし、凝縮水処理まで含めた接続を未検証。
 - [蒸気圧測定](https://www.osaka-c.ed.jp/suita/kadai/3nen/34kagaku01.pdf#page=6)は圧力差の基準、真空部、液相が残る条件を比較する図を未検証。
-- [元素分析](https://www.toho-u.ac.jp/sci/biomol/glossary/chem/elemental_analysis.html)は吸収管の順序に加え、乾燥・精製部と吸収部の区別を保つ紙面配置を未検証。
 
 ## 器具と操作の追加資料
 
