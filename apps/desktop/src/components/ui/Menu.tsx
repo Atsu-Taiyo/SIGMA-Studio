@@ -2,7 +2,7 @@
 
 import { Check, ChevronRight } from "lucide-react";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
@@ -216,6 +216,10 @@ if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "pointermove"]) window.addEventListener(type, () => { lastInputWasKey = false; }, true);
 }
 
+function firstItem(content: HTMLElement | null): HTMLElement | null {
+  return content?.querySelector<HTMLElement>('[role^="menuitem"]:not([data-disabled])') ?? null;
+}
+
 /**
  * `anchorRef` で開いたときの焦点。ボタンからキーで開いたら、`MenuTrigger` と同じく先頭の項目へ移す。
  * `keepFocus` なら、焦点がボタンに無いとき動かさない。
@@ -225,7 +229,7 @@ function focusOpenedMenu(event: Event, anchor: HTMLElement | null, content: HTML
     if (keepFocus) event.preventDefault();
     return;
   }
-  const first = lastInputWasKey ? content?.querySelector<HTMLElement>('[role^="menuitem"]:not([data-disabled])') : null;
+  const first = lastInputWasKey ? firstItem(content) : null;
   if (!first) return;
   event.preventDefault();
   first.focus({ preventScroll: true });
@@ -248,6 +252,20 @@ export function MenuContent({
   const portalHost = useContext(PortalHostContext);
   const anchored = useContext(MenuAnchorContext);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  // マウスを重ねて開いたメニューは焦点がボタンに残る。そこで ↓ を押したら先頭の項目へ入る。
+  const anchorRef = anchored?.anchorRef;
+  useEffect(() => {
+    const anchor = anchorRef?.current;
+    if (!anchor) return;
+    const enter = (event: KeyboardEvent) => {
+      const first = event.key === "ArrowDown" ? firstItem(contentRef.current) : null;
+      if (!first) return;
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    };
+    anchor.addEventListener("keydown", enter);
+    return () => anchor.removeEventListener("keydown", enter);
+  }, [anchorRef]);
   // Radix の `Menu` の面は `onOpenAutoFocus` を受け取るが、型には出していない (react-menu の
   // MenuContentImplPrivateProps)。効いていることは `Menu.test.tsx` が見る。
   const anchoredProps: object | null = anchored ? {

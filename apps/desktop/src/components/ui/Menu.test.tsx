@@ -156,6 +156,15 @@ describe("Menu opened from a button the caller owns (anchorRef)", () => {
     expect(document.activeElement).toBe(field());
   });
 
+  it("goes to the first item when the arrow key is pressed on the button of a menu that hover already opened", () => {
+    content = { keepFocusOutsideAnchor: true } as typeof content;
+    act(() => root.render(<Harness />));
+    act(() => button().dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    button().focus();
+    press(button(), "ArrowDown");
+    expect(document.activeElement).toBe(item());
+  });
+
   it("moves focus into a hover menu when it is opened from the keyboard on the button", async () => {
     content = { keepFocusOutsideAnchor: true } as typeof content;
     act(() => root.render(<Harness />));
