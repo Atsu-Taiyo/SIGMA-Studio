@@ -43,6 +43,16 @@ const middleParagraph: HoveredTopLevelBlock = {
 };
 
 describe("resolveBlockAffordanceHover", () => {
+  it("offers nothing on a cut, where the block goes on in another page or column", () => {
+    const firstBand = { ...problem, hasVisibleStart: true, hasVisibleEnd: false };
+    expect(resolveBlockAffordanceHover(firstBand, { x: 200, y: 198 }).insertPoint).toBeNull();
+    expect(resolveBlockAffordanceHover(firstBand, { x: 200, y: 50 }).insertPoint).toMatchObject({ position: "before", top: 48 });
+    const lastBand = { ...problem, hasVisibleStart: false, hasVisibleEnd: true };
+    expect(resolveBlockAffordanceHover(lastBand, { x: 200, y: 50 }).insertPoint).toBeNull();
+    expect(resolveBlockAffordanceHover(lastBand, { x: 200, y: 198 }).insertPoint)
+      .toMatchObject({ anchorBlockId: "outro", position: "before", top: 200 });
+  });
+
   it("keeps an existing gutter affordance when it overlaps a column divider", () => {
     expect(resolveBlockAffordancePointerOwner({
       dragging: false,
