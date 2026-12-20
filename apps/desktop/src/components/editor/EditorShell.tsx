@@ -4931,7 +4931,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   // 選択の近くに出す操作バーへ渡す値。上部ツールバーと同じ状態・同じ操作の窓口で、
   // 別の書式実装は持たない (押せる/押せないの判定もツールバーと一致する)。
-  const showWhiteboardStyles = isWhiteboardDocument && !isEmbedded && !versionHistoryPreviewActive && !documentWriteBlocked;
+  const showWhiteboardStyles = isWhiteboardDocument && !isEmbedded && !versionHistoryPreviewActive && !documentWriteBlocked
+    && !(activeOverlayTool.kind === "insert" && activeOverlayTool.command === "table");
   const selectionToolbarBinding: SelectionToolbarBinding = {
     text: {
       enabled: canUseTextToolbar,
