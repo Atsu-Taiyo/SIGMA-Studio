@@ -4,19 +4,16 @@ import type { MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
 
 import { OFFICIAL_TEMPLATE_UPDATED_AT, type OfficialTemplateBuild } from "./build";
-import { createChartBlueTemplate } from "./chart-blue";
-import { createChartRedTemplate } from "./chart-red";
-import { createCorrectionTemplate } from "./correction";
-import { createFocusGoldTemplate } from "./focus-gold";
-import { createIntegerWorkshopTemplate } from "./integer-workshop";
+import { createGuidedExamplesTemplate } from "./guided-examples";
+import { createKeypointExamplesTemplate } from "./keypoint-examples";
 import { createKyotsuTestTemplate } from "./kyotsu-test";
-import { createProofComparisonTemplate } from "./proof-comparison";
+import { createSteppedExamplesTemplate } from "./stepped-examples";
 import { createTodaiTemplate } from "./todai";
 
 /**
  * アプリに同梱するテンプレート。利用者のテンプレートと同じ `TemplateItem` の形で返し、
  * ギャラリーの「公式」タブに並べる。保存先は持たないので、名前の変更・削除はできない。
- * テンプレートの中の部品 (例題の見出し枠・指針・解答群など) は公式素材としても返す。
+ * テンプレートの中の部品 (例題一式・要点・解答群など) は公式素材としても返す。
  */
 export const OFFICIAL_TEMPLATE_WORKSPACE_ID = "official";
 
@@ -31,14 +28,11 @@ interface OfficialTemplateDefinition {
 }
 
 const DEFINITIONS: readonly OfficialTemplateDefinition[] = [
-  { key: "chart_blue", name: "青チャート型 例題ページ", create: createChartBlueTemplate },
-  { key: "chart_red", name: "赤チャート型 例題ページ", create: createChartRedTemplate },
-  { key: "focus_gold", name: "Focus Gold型 例題ページ", create: createFocusGoldTemplate },
+  { key: "guided_examples", name: "例題ページ　指針と練習つき", create: createGuidedExamplesTemplate },
+  { key: "stepped_examples", name: "例題ページ　例から例題へ", create: createSteppedExamplesTemplate },
+  { key: "keypoint_examples", name: "例題ページ　考え方と要点つき", create: createKeypointExamplesTemplate },
   { key: "kyotsu_test", name: "共通テスト型 数学Ⅰ，数学A", create: createKyotsuTestTemplate },
   { key: "todai", name: "東大型 数学 問題冊子", create: createTodaiTemplate },
-  { key: "integer_workshop", name: "入試演習　整数の定石", create: createIntegerWorkshopTemplate },
-  { key: "correction", name: "自習例題　誤答の点検", create: createCorrectionTemplate },
-  { key: "proof_comparison", name: "発展演習　解法の比較", create: createProofComparisonTemplate },
 ];
 
 let cache: { templates: TemplateItem[]; materials: MaterialItem[] } | null = null;

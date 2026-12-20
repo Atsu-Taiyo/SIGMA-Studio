@@ -1,4 +1,4 @@
-import type { BoxBlockNode, InlineNode, SigmaBlock } from "@/features/document";
+import type { BoxBlockNode, InlineNode } from "@/features/document";
 import { BOOK_MATH_FONT_FAMILY, kyotsuChoicesFrame } from "@/lib/reference-book-box-styles";
 
 import { GOTHIC, LATIN_SERIF, MINCHO, TemplateBuilder, type OfficialTemplateBuild, runningRegion, templateDocument } from "./build";
@@ -21,17 +21,9 @@ export function createKyotsuTestTemplate(): OfficialTemplateBuild {
   const blank = (letters: string) => b.text(`　${letters}　`, { font: GOTHIC, bold: true, size: 10.5, boxed: "frame" });
   const choice = (letters: string) => b.text(`　${letters}　`, { font: GOTHIC, bold: true, size: 10.5, boxed: "double" });
   const line = (children: InlineNode[] | string, spaceAfterPx = 6) => b.p(children, { lineHeight: LINE, spaceAfterPx });
+  /** (1) (2) の設問。間に解答群の枠が入るので、1 問ずつのリストにして番号を続ける。 */
+  const item = (start: number, children: InlineNode[], spaceAfterPx: number) => b.list([children], { markerStyle: "paren", start, spaceAfterPx });
   const display = (source: string) => b.p(`　　　${source}`, { lineHeight: LINE, spaceAfterPx: 8 });
-  /** 〔１〕の下の本文。問題冊子と同じく〔１〕より2字下げ、折り返しもその位置で揃える。 */
-  const body = (blocks: SigmaBlock[]) => b.box({
-    titleVisible: false,
-    borderWidthPx: 0,
-    borderColor: "transparent",
-    borderStyle: "none",
-    backgroundColor: "#ffffff",
-    cornerStyle: "sharp",
-    paddingPx: { top: 0, right: 0, bottom: 0, left: 42 },
-  }, blocks, { styleId: "fancybox" });
   /** 科目名。問題冊子は「数学」をゴシック、ⅠとAを欧文の太いセリフで組む。 */
   const subjectName = (size: number) => [
     gothic("数学", { bold: true, size }),
@@ -57,18 +49,16 @@ export function createKyotsuTestTemplate(): OfficialTemplateBuild {
     lead: [b.p([gothic("第１問", { bold: true, size: 15 }), b.text("　（配点　30）", { size: 10 })], { spaceAfterPx: 14 })],
     prompt: [
       line("　〔１〕　全体集合 $U$ を $1$ 以上 $12$ 以下の自然数全体の集合とする。すなわち", 10),
-      body([
       display("$U=\\{1,\\ 2,\\ 3,\\ \\cdots,\\ 12\\}$"),
       line("である。"),
       line("　$U$ の部分集合 $A$，$B$ を"),
       display("$A=\\{k\\mid k\\in U,\\ k\\ \\text{は}\\ 3\\ \\text{の倍数}\\}$"),
       display("$B=\\{k\\mid k\\in U,\\ k\\ \\text{は}\\ 4\\ \\text{の倍数}\\}$"),
       line("とする。", 18),
-      line([b.text("(1)　"), ...b.rich("$A\\cap B=$ "), choice("ア"), b.text("，　"), ...b.rich("$A\\cup B$ の要素の個数は "), blank("イ"), b.text(" である。")], 14),
+      item(1, [...b.rich("$A\\cap B=$ "), choice("ア"), b.text("，　"), ...b.rich("$A\\cup B$ の要素の個数は "), blank("イ"), b.text(" である。")], 14),
       line([choice("ア"), b.text(" の解答群")], 4),
       answerGroupSample = answerGroup(["$\\{12\\}$", "$\\{3,\\ 12\\}$", "$\\{4,\\ 12\\}$", "$\\{3,\\ 4,\\ 12\\}$", "$\\{6,\\ 12\\}$", "$\\varnothing$"]),
-      line([b.text("(2)　"), ...b.rich("$\\overline{A}\\cap B$ の要素をすべて足すと "), blank("ウエ"), b.text(" である。")], 14),
-      ]),
+      item(2, [...b.rich("$\\overline{A}\\cap B$ の要素をすべて足すと "), blank("ウエ"), b.text(" である。")], 14),
       continued("第１問"),
     ],
   });
@@ -77,20 +67,18 @@ export function createKyotsuTestTemplate(): OfficialTemplateBuild {
     breakBefore: true,
     prompt: [
       line("　〔２〕　$a$ を定数とし，$x$ の2次関数", 10),
-      body([
-      display("$y=x^2-2ax+a^2+2a-3$　…… ①"),
+      display("$y=x^2-2ax+a^2+2a-6$　…… ①"),
       line("を考える。", 14),
-      line([b.text("(1)　2次関数 ① のグラフの頂点の座標は　("), b.math("a"), b.text("，"), blank("オ"), b.math("a-"), blank("カ"), b.text(")　である。")], 14),
-      line([b.text("(2)　"), ...b.rich("2次関数 ① のグラフが $x$ 軸と異なる2点で交わるのは，$a<$ "), blank("キ"), ...b.rich(" のときである。")], 14),
-      line([b.text("(3)　"), ...b.rich("$0\\leqq x\\leqq 2$ における ① の最小値が $1$ となるような $a$ の値は "), blank("ク"), b.text(" であり，そのときの最大値は "), blank("ケコ"), b.text(" である。")], 14),
-      line([b.text("(4)　"), ...b.rich("2次関数 ① のグラフについて述べた文として正しいものは "), choice("サ"), b.text(" である。")], 4),
-      line([choice("サ"), b.text(" の解答群")], 4),
+      item(1, [b.text("2次関数 ① のグラフの頂点の座標は　("), b.math("a"), b.text("，"), blank("オ"), b.math("a-"), blank("カ"), b.text(")　である。")], 14),
+      item(2, [...b.rich("2次関数 ① のグラフが $x$ 軸と異なる2点で交わるのは，$a<$ "), blank("キ"), ...b.rich(" のときである。")], 14),
+      item(3, [...b.rich("$a>0$ とする。$0\\leqq x\\leqq 2$ における ① の最小値が $1$ となるような $a$ の値は "), blank("ク"), b.text(" であり，そのときの最大値は "), blank("ケ"), b.text(" である。")], 14),
+      item(4, [...b.rich("2次関数 ① のグラフについて述べた文として正しいものは "), choice("コ"), b.text(" である。")], 4),
+      line([choice("コ"), b.text(" の解答群")], 4),
       answerGroup([
-        "$a$ の値によらず，頂点は直線 $y=2x-3$ 上にある。",
-        "$a$ の値によらず，頂点は直線 $y=-2x+3$ 上にある。",
+        "$a$ の値によらず，頂点は直線 $y=2x-6$ 上にある。",
+        "$a$ の値によらず，頂点は直線 $y=-2x+6$ 上にある。",
         "$a$ が増加すると，頂点の $y$ 座標は減少する。",
-        "$a$ の値によらず，グラフは点 $(0,\\,-3)$ を通る。",
-      ]),
+        "$a$ の値によらず，グラフは点 $(0,\\,-6)$ を通る。",
       ]),
     ],
   });

@@ -38,7 +38,7 @@ afterEach(async () => {
 
 const addedFontCommands = createAddedFontCommands([
   { id: "font_0123abcd", displayName: "しろくま明朝", cssFamily: "\"Sigma Custom Font font_0123abcd\"" },
-  { id: "plugin-9f8e7d", displayName: "数研ゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
+  { id: "plugin-9f8e7d", displayName: "みかんゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
 ]);
 
 async function render(overrides: EditorShortcutOverrides, onChange: (next: EditorShortcutOverrides) => void = () => {}) {
@@ -81,7 +81,7 @@ describe("CommandSettingsDialog added fonts", () => {
 
     await act(async () => toggle().click());
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(rowLabels()).toEqual(expect.arrayContaining(["フォント: しろくま明朝", "フォント: 数研ゴシック"]));
+    expect(rowLabels()).toEqual(expect.arrayContaining(["フォント: しろくま明朝", "フォント: みかんゴシック"]));
   });
 
   it("shows matching added fonts while searching even when folded", async () => {
@@ -89,18 +89,18 @@ describe("CommandSettingsDialog added fonts", () => {
     const search = document.querySelector<HTMLInputElement>(".command-settings-search input")!;
     await act(async () => {
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setValue.call(search, "数研");
+      setValue.call(search, "みかん");
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(rowLabels()).toEqual(["フォント: 数研ゴシック"]);
+    expect(rowLabels()).toEqual(["フォント: みかんゴシック"]);
   });
 
   it("records a key on an added font and counts assigned fonts on the folded header", async () => {
     const onChange = vi.fn();
     await render({}, onChange);
     await act(async () => toggle().click());
-    const capture = document.querySelector<HTMLButtonElement>('[aria-label="フォント: 数研ゴシック のキー割り当てを変更"]');
+    const capture = document.querySelector<HTMLButtonElement>('[aria-label="フォント: みかんゴシック のキー割り当てを変更"]');
     expect(capture).toBeTruthy();
     await act(async () => capture!.click());
     await act(async () => {

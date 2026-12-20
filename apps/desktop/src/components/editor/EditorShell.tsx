@@ -6,6 +6,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
 import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
+import { findCommentThreadElement, scrollToCommentMark } from "./page-canvas/comment-geometry";
 import type { PendingContentDeletion } from "./page-canvas/editor-contracts";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
@@ -1388,16 +1389,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
-        const escaped = CSS.escape(targetThreadId);
-        const element = window.document.querySelector<HTMLElement>(
-          `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`,
-        );
-        if (!element) {
+        const canvas = editorCanvasRef.current;
+        if (!canvas) {
           return;
         }
 
         const thread = documentRef.current.comments?.find((item) => item.id === targetThreadId);
-        const viewport = editorCanvasRef.current?.querySelector<HTMLElement>(".whiteboard-page-canvas");
+        const viewport = canvas.querySelector<HTMLElement>(".whiteboard-page-canvas");
+        let element: HTMLElement | null;
         if (viewport && thread?.anchor.type === "canvasRegion") {
           const { bounds } = thread.anchor;
           const store = editorStore.getState();
@@ -1406,11 +1405,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             panX: viewport.clientWidth / 2 - (bounds.x + bounds.w / 2) * scale,
             panY: viewport.clientHeight / 2 - (bounds.y + bounds.h / 2) * scale,
           });
+          element = findCommentThreadElement(canvas, targetThreadId);
         } else {
-          element.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+          element = scrollToCommentMark(canvas, targetThreadId);
         }
-        element.classList.add("comment-focus-pulse");
-        window.setTimeout(() => element.classList.remove("comment-focus-pulse"), 1000);
+        element?.classList.add("comment-focus-pulse");
+        window.setTimeout(() => element?.classList.remove("comment-focus-pulse"), 1000);
       });
     });
   }, [activeCommentThreadId, editorStore, visibleCommentThreadsForPanel]);
@@ -5026,7 +5026,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       versionHistoryPreviewActive,
     },
     editing: {
-      openMaterialSearch: openReferencedMaterial,
+      openMaterialSearch: name => {
+        materialLibrary.setApparatusCategory(name);
+        setMaterialSearch("");
+      },
       setMaterialLibraryOpen,
     },
     format: {

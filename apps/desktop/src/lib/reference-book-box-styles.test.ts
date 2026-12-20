@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { boxFrameClassName, boxFrameStyleAttribute, createBoxBlock, isBoxTitleAtEnds, patchBoxFrame, resolveBoxFrame } from "@/lib/box-blocks";
+import { boxFrameClassName, boxFrameStyleAttribute, createBoxBlock, getBoxStyleDefinition, isBoxTitleAtEnds, patchBoxFrame, resolveBoxFrame } from "@/lib/box-blocks";
 import { createTranslator } from "@/lib/i18n";
 import { SigmaBlockSchema } from "@/lib/sigma-doc-schema";
 
@@ -13,6 +13,18 @@ describe("reference-book box styles", () => {
     expect(box.styleId).toBe(styleId);
     // 箱の設定の検証 (cssText に書ける値か) を通る。グラデーションの帯も落ちない。
     expect(boxFrameStyleAttribute(resolveBoxFrame(box))).toContain("--sigma-doc-box-border-color");
+  });
+
+  it("still opens boxes saved under their original ids, which the command names only stand for", () => {
+    for (const [id, commandName] of [
+      ["chart-red-rei", "example-violet"], ["chart-red-reidai", "example-red"], ["chart-red-juyo", "example-maroon"],
+      ["chart-blue-kihon", "example-pink"], ["focus-gold-reidai", "example-black"], ["focus-gold-focus", "keypoint-black"],
+    ] as const) {
+      expect(getBoxStyleDefinition(id)?.commandName).toBe(commandName);
+      // コマンド名で作った箱も、保存するのは元の id。
+      expect(createBoxBlock(commandName).styleId).toBe(id);
+      expect(resolveBoxFrame({ styleId: id })).toEqual(getBoxStyleDefinition(commandName)?.frame);
+    }
   });
 
   it("puts the difficulty marks last, in the marks font, so the band pushes them to the right end", () => {

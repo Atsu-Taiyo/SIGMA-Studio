@@ -9,6 +9,7 @@ import {
   getRenderUnitManualBreakEdges,
   getSingleColumnProblemLayoutSectionMinHeightMm,
   pickUnitBreakGaps,
+  pickFragmentCommentThreads,
   pickUnitCommentThreads,
   reconcileRenderUnits,
 } from "./render-units";
@@ -433,5 +434,29 @@ describe("buildRenderUnits with the lead line turned off", () => {
     const units = problemAreas(buildRenderUnits([problemWith([], false)]));
 
     expect(units.map((unit) => unit.area)).toEqual(["lead", "prompt"]);
+  });
+});
+
+describe("pickFragmentCommentThreads", () => {
+  const blocks = [paragraph("p1"), paragraph("p2"), paragraph("p3")];
+  const range = (id: string, start: [string, number], end: [string, number]) => thread(id, {
+    type: "textRange",
+    start: { blockId: start[0], offset: start[1] },
+    end: { blockId: end[0], offset: end[1] },
+    quote: "本文",
+  });
+
+  it("fits a range that runs through the split block into the one block its continuation holds", () => {
+    const [through, backwards, own] = pickFragmentCommentThreads(blocks[1], blocks, [
+      range("t1", ["p1", 1], ["p3", 1]),
+      range("t2", ["p3", 1], ["p2", 1]),
+      range("t3", ["p2", 0], ["p2", 2]),
+      range("t4", ["p1", 0], ["p1", 2]),
+      thread("t5", { type: "block", blockId: "p3" }),
+    ]);
+    expect(through.anchor).toMatchObject({ start: { blockId: "p2", offset: 0 }, end: { blockId: "p2", offset: Number.MAX_SAFE_INTEGER } });
+    expect(backwards.anchor).toMatchObject({ start: { blockId: "p2", offset: 1 }, end: { blockId: "p2", offset: Number.MAX_SAFE_INTEGER } });
+    expect(own.anchor).toMatchObject({ start: { blockId: "p2", offset: 0 }, end: { blockId: "p2", offset: 2 } });
+    expect(pickFragmentCommentThreads(blocks[1], blocks, [range("t4", ["p1", 0], ["p1", 2])])).toEqual([]);
   });
 });
