@@ -758,12 +758,20 @@ export function getContextMenuPosition(clientX: number, clientY: number): { left
 }
 
 export function getRangeScreenRect(range: Range): DOMRect | null {
-  const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
-  if (rects.length === 0) {
-    const rect = range.getBoundingClientRect();
-    return rect.width > 0 || rect.height > 0 ? rect : null;
+  const union = unionScreenRect(Array.from(range.getClientRects()));
+  if (union) {
+    return union;
   }
+  const rect = range.getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0 ? rect : null;
+}
 
+/** 面積のある矩形をすべて含む矩形。1 つも無ければ null。 */
+export function unionScreenRect(candidates: readonly DOMRect[]): DOMRect | null {
+  const rects = candidates.filter((rect) => rect.width > 0 && rect.height > 0);
+  if (rects.length === 0) {
+    return null;
+  }
   const left = Math.min(...rects.map((rect) => rect.left));
   const top = Math.min(...rects.map((rect) => rect.top));
   const right = Math.max(...rects.map((rect) => rect.right));
