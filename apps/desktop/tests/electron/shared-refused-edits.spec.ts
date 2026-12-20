@@ -282,7 +282,7 @@ test("edits the server's rules refuse stop being resent, and can be kept as a co
     expect(await copies()).toHaveLength(1);
     await expect(refusal).toBeVisible();
     await keep.click();
-    await expect(sharing.locator("[data-kept-copy]")).toHaveText(`この端末の版を「${COPY_TITLE}」に残し、サーバーの版に戻しました。`, { timeout: 30_000 });
+    await expect(sharing.locator("[data-kept-copy]")).toHaveText(`この端末の版を「${COPY_TITLE}」に残し、サーバーの版に戻しました`, { timeout: 30_000 });
     await expect(sharing.locator("[data-sync-refusal]")).toHaveCount(0, { timeout: 30_000 });
     await page.waitForTimeout(500);
     await page.screenshot({ path: testInfo.outputPath("refused-edits-kept.png") });

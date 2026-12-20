@@ -16,7 +16,7 @@ it.each(["button", "page", "text"] as const)("uses the same box commands on %s",
     await act(async () => root.render(surface === "page"
       ? <ContextMenu point={{ x: 0, y: 0 }} onClose={vi.fn()}>{actions}</ContextMenu> : actions));
     const buttons = [...document.querySelectorAll<HTMLElement>(surface === "page" ? '[role="menuitem"]' : "button")];
-    expect(buttons.map(button => button.textContent)).toEqual(["タイトルを編集…", "boxの設定…", "boxをコピー", "枠だけ外す", "boxを削除"]);
+    expect(buttons.map(button => button.textContent)).toEqual(["タイトルを編集…", "囲み枠の設定…", "囲み枠をコピー", "枠だけ外す", "囲み枠を削除"]);
     for (const [index, id] of boxActions.entries()) {
       act(() => buttons[index].click());
       expect(handlers[id]).toHaveBeenCalledWith("target");

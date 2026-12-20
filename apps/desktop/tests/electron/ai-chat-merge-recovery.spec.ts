@@ -174,9 +174,9 @@ test("the same AI chat goes on after a failed approval, and a write merges the t
     await finishRun(1);
     await expect.poll(async () => (await pendingProposals()).map((proposal) => proposal.conflict ?? null)).toEqual([null]);
     const [revised] = await pendingProposals();
-    expect(revised!.warnings?.join("\n") ?? "").toContain("現在の編集内容に合わせて提案を調整しました。");
+    expect(revised!.warnings?.join("\n") ?? "").toContain("現在の編集内容に合わせて提案を調整しました");
     // The proposal says it was adjusted wherever it is listed (here, the sidebar chat).
-    await expect(sidebar.locator("[data-ai-proposal-merge-notice]").first()).toHaveText("現在の編集内容に合わせて提案を調整しました。");
+    await expect(sidebar.locator("[data-ai-proposal-merge-notice]").first()).toHaveText("現在の編集内容に合わせて提案を調整しました");
     await page.screenshot({ path: testInfo.outputPath("continued-chat.png") });
     expect(await page.evaluate((id) => window.desktopAPI!.storage.approveMcpEditProposal(id), revised!.proposalId)).toMatchObject({ ok: true });
     await expect.poll(() => disk().content.map((block) => paragraphText(disk(), block.id))).toEqual([
@@ -203,7 +203,7 @@ test("the same AI chat goes on after a failed approval, and a write merges the t
     expect(thirdWrite.data?.readStateMerge).toMatchObject({ mergedIds: ["p_human"] });
     await finishRun(2);
     const card = page.locator('.page-flow [data-flow-extension-node-id^="extension:ai-proposal:p_human:"] > [data-ai-proposal-card="page"]');
-    await expect(card.locator("[data-ai-proposal-bar-details] [data-ai-proposal-merge-notice]")).toHaveText("現在の編集内容に合わせて提案を調整しました。");
+    await expect(card.locator("[data-ai-proposal-bar-details] [data-ai-proposal-merge-notice]")).toHaveText("現在の編集内容に合わせて提案を調整しました");
     await card.screenshot({ path: testInfo.outputPath("adjusted-card.png") });
     // 承認バーは紙面の操作の層 (図形より上) に持ち上げてある。紙面のカードはこの 1 枚だけ。
     await page.locator(".page-controls-layer > .ai-proposal-card-head").getByRole("button", { name: "適用", exact: true }).click();

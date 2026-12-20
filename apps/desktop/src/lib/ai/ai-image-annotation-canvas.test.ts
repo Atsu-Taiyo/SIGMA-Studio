@@ -173,7 +173,7 @@ describe("runAiEditViaDesktopRuntime with image comments", () => {
     });
     stop.abort();
 
-    await expect(started).rejects.toThrow("送る画像の準備中に中断しました。");
+    await expect(started).rejects.toThrow("送る画像の準備中に中断しました");
     expect(run).not.toHaveBeenCalled();
     delete (window as unknown as { desktopAPI?: unknown }).desktopAPI;
   });

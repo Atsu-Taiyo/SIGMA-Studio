@@ -23,11 +23,11 @@ test("gives a box a title with math from the ⋯ menu, then hands the caret back
   await expect(box).toBeVisible();
 
   await box.hover();
-  await box.getByRole("button", { name: "box操作" }).click();
-  const actions = page.getByRole("dialog", { name: "box操作" });
+  await box.getByRole("button", { name: "囲み枠の操作" }).click();
+  const actions = page.getByRole("dialog", { name: "囲み枠の操作" });
   await actions.getByRole("button", { name: "タイトルを編集…" }).click();
 
-  const dialog = page.getByRole("dialog", { name: "ボックス設定" });
+  const dialog = page.getByRole("dialog", { name: "囲み枠の設定" });
   await expect(dialog).toBeVisible();
   // 開いた瞬間からタイトルへ打てる (ダイアログを開いてから入力欄を探させない)。
   await expect.poll(() => activeElementClassName(page)).toContain("ProseMirror-focused");
@@ -86,9 +86,9 @@ test("titles a box that is split across pages from a single dialog", async ({ pa
 
   // 設定を持てるのは元の面だけ。面の数だけ開くと、下の層が開いた時点の古いタイトルを
   // 抱えたまま残り、閉じたときに空欄のダイアログが顔を出す。
-  await expect(page.getByRole("dialog", { name: "ボックス設定" })).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "囲み枠の設定" })).toHaveCount(1);
   // 焦点は面 → 最初のボタン → タイトル欄の順に移る。タイトル欄に入る前に打つと、文字が失われる。
-  await expect(page.getByRole("dialog", { name: "ボックス設定" }).getByRole("textbox", { name: "タイトル" })).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "囲み枠の設定" }).getByRole("textbox", { name: "タイトル" })).toBeFocused();
   await page.keyboard.type("分割箱の題");
 
   await expect.poll(() => savedBoxTitle(page)).toEqual([{ type: "text", text: "分割箱の題" }]);
@@ -97,7 +97,7 @@ test("titles a box that is split across pages from a single dialog", async ({ pa
   expect(titles.slice(0, surfaces)).toEqual(Array.from({ length: surfaces }, () => "分割箱の題"));
 
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "ボックス設定" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "囲み枠の設定" })).toHaveCount(0);
 });
 
 function activeElementClassName(page: Page): Promise<string> {

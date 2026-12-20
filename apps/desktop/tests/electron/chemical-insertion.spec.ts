@@ -208,8 +208,8 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
     const file = info.outputPath("chemistry-edited.sigma");
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, file);
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "sigmaファイルをエクスポート", exact: true }).click();
+    await page.getByRole("menuitem", { name: "書き出す" }).hover();
+    await page.getByRole("menuitem", { name: "sigmaファイルを書き出す", exact: true }).click();
     await expect(page.getByText(/^保存しました: /)).toBeVisible();
     const saved = JSON.parse(readFileSync(file, "utf8")) as SigmaDocument;
     expect(isValidOverlaySnapshot(saved.pageLayout?.overlay?.overlaySnapshot)).toBe(true);

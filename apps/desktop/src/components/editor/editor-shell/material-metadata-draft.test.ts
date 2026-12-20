@@ -45,7 +45,7 @@ describe("material metadata drafts", () => {
         assets: {},
       },
     };
-    expect(suggestVisualConceptsForMaterialContent(original)).toEqual(["箱", "box", "image", "画像"]);
+    expect(suggestVisualConceptsForMaterialContent(original)).toEqual(["囲み枠", "箱", "box", "image", "画像"]);
     const copy = cloneMaterialContentForEditing(original);
     expect(copy).toEqual(original);
     copy.blocks[0].id = "edited";

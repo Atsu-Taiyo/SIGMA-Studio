@@ -13,13 +13,13 @@ test("box actions omit the header and dismiss outside or with Escape", async ({ 
   ]));
   await page.goto("/");
   const box = page.locator('.sigma-doc-box-block[data-sigma-doc-id="box_menu_target"]').first();
-  const trigger = box.getByRole("button", { name: "box操作" });
-  const dialog = page.getByRole("dialog", { name: "box操作" });
+  const trigger = box.getByRole("button", { name: "囲み枠の操作" });
+  const dialog = page.getByRole("dialog", { name: "囲み枠の操作" });
   await box.hover();
   await trigger.click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(0);
-  await expect(dialog.getByText("box操作", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("囲み枠の操作", { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("button")).toHaveCount(5);
   await dialog.screenshot({ path: testInfo.outputPath("box-actions.png") });
   await page.mouse.click(10, 10);
@@ -30,7 +30,7 @@ test("box actions omit the header and dismiss outside or with Escape", async ({ 
   await expect(dialog).toHaveCount(0);
   await box.hover();
   await trigger.click();
-  await dialog.getByRole("button", { name: "boxを削除" }).click();
+  await dialog.getByRole("button", { name: "囲み枠を削除" }).click();
   await expect(box).toHaveCount(0);
   await expect.poll(() => topLevelBoxCount(page)).toBe(0);
 });
@@ -47,9 +47,9 @@ test("the box three-dot action keeps its title, contents and ids; a single Undo 
   await page.goto("/");
   const frame = page.locator('.sigma-doc-box-block[data-sigma-doc-id="unwrap"]').first();
   await frame.hover();
-  await frame.getByRole("button", { name: "box操作", exact: true }).click();
-  const actions = page.getByRole("dialog", { name: "box操作", exact: true });
-  await expect(actions.getByRole("button", { name: "boxを削除", exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: "囲み枠の操作", exact: true }).click();
+  const actions = page.getByRole("dialog", { name: "囲み枠の操作", exact: true });
+  await expect(actions.getByRole("button", { name: "囲み枠を削除", exact: true })).toBeVisible();
   await actions.getByRole("button", { name: "枠だけ外す", exact: true }).click();
   await expect(frame).toHaveCount(0);
   await expect(page.locator('.ProseMirror [data-sigma-doc-id="kept"]')).toHaveText("Keep this");
@@ -132,11 +132,11 @@ test("keeps focus inside a box block while typing and supports formatting and de
   await expect.poll(() => topLevelBoxFirstTextStyle(page)).toMatchObject({ fontFamily: MINCHO_FONT_VALUE });
 
   await box.hover();
-  await box.getByRole("button", { name: "box操作" }).click();
-  const dialog = page.getByRole("dialog", { name: "box操作" });
+  await box.getByRole("button", { name: "囲み枠の操作" }).click();
+  const dialog = page.getByRole("dialog", { name: "囲み枠の操作" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "boxの設定…" })).toBeVisible();
-  await dialog.getByRole("button", { name: "boxを削除" }).click();
+  await expect(dialog.getByRole("button", { name: "囲み枠の設定…" })).toBeVisible();
+  await dialog.getByRole("button", { name: "囲み枠を削除" }).click();
   await expect(box).toBeHidden();
   await expect.poll(() => topLevelBoxCount(page)).toBe(0);
 });
@@ -161,11 +161,11 @@ test("copies a box block from the box action menu and pastes it at the caret", a
   await page.keyboard.type("COPY_BOX_BODY");
 
   await box.hover();
-  await box.getByRole("button", { name: "box操作" }).click();
-  const dialog = page.getByRole("dialog", { name: "box操作" });
+  await box.getByRole("button", { name: "囲み枠の操作" }).click();
+  const dialog = page.getByRole("dialog", { name: "囲み枠の操作" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "boxの設定…" })).toBeVisible();
-  await dialog.getByRole("button", { name: "boxをコピー" }).click();
+  await expect(dialog.getByRole("button", { name: "囲み枠の設定…" })).toBeVisible();
+  await dialog.getByRole("button", { name: "囲み枠をコピー" }).click();
 
   const pasteTarget = page.locator('[data-sigma-doc-id="box_paste_target"]').first();
   await pasteTarget.click();
@@ -197,11 +197,11 @@ test("shows copy and delete actions for a box from the text context menu", async
 
   await bodyParagraph.dispatchEvent("contextmenu", { clientX: rect.x + 24, clientY: rect.y + 10 });
   const contextMenu = page.getByRole("menu", { name: "本文操作" });
-  await expect(contextMenu.getByRole("menuitem", { name: "boxの設定…" })).toBeVisible();
-  await expect(contextMenu.getByRole("menuitem", { name: "boxをコピー" })).toBeVisible();
-  await expect(contextMenu.getByRole("menuitem", { name: "boxを削除" })).toBeVisible();
+  await expect(contextMenu.getByRole("menuitem", { name: "囲み枠の設定…" })).toBeVisible();
+  await expect(contextMenu.getByRole("menuitem", { name: "囲み枠をコピー" })).toBeVisible();
+  await expect(contextMenu.getByRole("menuitem", { name: "囲み枠を削除" })).toBeVisible();
 
-  await contextMenu.getByRole("menuitem", { name: "boxを削除" }).click();
+  await contextMenu.getByRole("menuitem", { name: "囲み枠を削除" }).click();
   await expect(box).toHaveCount(0);
 });
 
@@ -237,11 +237,11 @@ test("keeps box actions in the body menu for selected text inside a box", async 
 
   await bodyParagraph.dispatchEvent("contextmenu", { clientX: rect.x + 24, clientY: rect.y + 10 });
   const contextMenu = page.getByRole("menu", { name: "本文操作" });
-  await expect(contextMenu.getByRole("menuitem", { name: "boxの設定…" })).toBeVisible();
-  await expect(contextMenu.getByRole("menuitem", { name: "boxをコピー" })).toBeVisible();
-  await expect(contextMenu.getByRole("menuitem", { name: "boxを削除" })).toBeVisible();
+  await expect(contextMenu.getByRole("menuitem", { name: "囲み枠の設定…" })).toBeVisible();
+  await expect(contextMenu.getByRole("menuitem", { name: "囲み枠をコピー" })).toBeVisible();
+  await expect(contextMenu.getByRole("menuitem", { name: "囲み枠を削除" })).toBeVisible();
 
-  await contextMenu.getByRole("menuitem", { name: "boxを削除" }).click();
+  await contextMenu.getByRole("menuitem", { name: "囲み枠を削除" }).click();
   await expect(box).toHaveCount(0);
 });
 
@@ -262,11 +262,11 @@ test("changes a box border width from the settings dialog", async ({ page }) => 
   ))).toBe("1.4px");
 
   await box.hover();
-  await box.getByRole("button", { name: "box操作" }).click();
-  const actionDialog = page.getByRole("dialog", { name: "box操作" });
-  await actionDialog.getByRole("button", { name: "boxの設定…" }).click();
+  await box.getByRole("button", { name: "囲み枠の操作" }).click();
+  const actionDialog = page.getByRole("dialog", { name: "囲み枠の操作" });
+  await actionDialog.getByRole("button", { name: "囲み枠の設定…" }).click();
 
-  const settingsDialog = page.getByRole("dialog", { name: "ボックス設定" });
+  const settingsDialog = page.getByRole("dialog", { name: "囲み枠の設定" });
   await expect(settingsDialog).toBeVisible();
   await settingsDialog.getByLabel("枠線幅（px）").fill("3");
 

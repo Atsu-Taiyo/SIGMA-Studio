@@ -105,9 +105,9 @@ test("exports only the selected shapes as a PDF from the card's 「…」 and th
 
     const svgCenter = await center("svg");
     await page.mouse.click(svgCenter.x, svgCenter.y, { button: "right" });
-    await expect(page.getByRole("menuitem", { name: "PDFを書き出し", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "PDFを書き出す", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("context-menu.png") });
-    const svgPdf = await exportTo("svg.pdf", () => page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click());
+    const svgPdf = await exportTo("svg.pdf", () => page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click());
     expect(svgPdf.pages).toBe(1);
     expect(svgPdf.raster).toBe(false);
     expect(svgPdf.widthPx).toBeCloseTo(220, 0);
@@ -118,7 +118,7 @@ test("exports only the selected shapes as a PDF from the card's 「…」 and th
 
     const tinyCenter = await center("tiny");
     await page.mouse.click(tinyCenter.x, tinyCenter.y, { button: "right" });
-    const tinyPdf = await exportTo("tiny.pdf", () => page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click());
+    const tinyPdf = await exportTo("tiny.pdf", () => page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click());
     expect(tinyPdf.pages).toBe(1);
     expect(tinyPdf.heightPx).toBeLessThan(50);
     expect(tinyPdf.pixel(8, 8)).toEqual([255, 0, 255]);
@@ -143,7 +143,7 @@ test("exports only the selected shapes as a PDF from the card's 「…」 and th
     const groupPdf = await exportTo("group.pdf", async () => {
       // カードの「…」は、右クリックと同じ図形のメニューを開く。
       await card.getByRole("button", { name: "その他", exact: true }).click();
-      await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+      await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
     });
     expect(groupPdf.pages).toBe(1);
     expect(groupPdf.text).toContain("図の説明");

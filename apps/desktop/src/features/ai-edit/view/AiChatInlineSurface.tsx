@@ -164,7 +164,7 @@ export function AiChatInlineSurface({surface,conversation,proposals,composer,com
               <span className="ai-inline-logo" aria-hidden="true">{renderProviderMark(inlineProvider, { size: 15 })}</span>
               <span className="ai-chat-error">{turn.error}</span>
               <Button onClick={() => retryTurn(turn.id)}>
-                <span>{tCommon("actions.retry")}</span>
+                <span>{tCommon("actions.rerun")}</span>
               </Button>
             </div>
           </div>
@@ -235,7 +235,7 @@ export function AiChatInlineSurface({surface,conversation,proposals,composer,com
               <span className="ai-inline-logo" aria-hidden="true">{renderProviderMark(inlineProvider, { size: 15 })}</span>
               <span className="ai-chat-error">{inlineResultTurn.error}</span>
               <Button onClick={() => retryTurn(inlineResultTurn.id)}>
-                <span>{tCommon("actions.retry")}</span>
+                <span>{tCommon("actions.rerun")}</span>
               </Button>
             </div>
           ) : (

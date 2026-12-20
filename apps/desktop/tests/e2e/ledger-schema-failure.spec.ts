@@ -38,7 +38,7 @@ test("Editor起動時に台帳エラーを表示し、修復後は再読み込�
   await expect(panel).toBeVisible();
   await expect(page.locator(".ProseMirror")).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "教材ライブラリの索引を読み込めませんでした" })).toBeVisible();
-  await expect(panel).toContainText("ファイルは変更していません。");
+  await expect(panel).toContainText("ファイルは変更していません");
 
   const prompt = panel.getByLabel("教材ライブラリの索引を直すためのプロンプト");
   const promptText = await prompt.inputValue();
@@ -53,7 +53,7 @@ test("Editor起動時に台帳エラーを表示し、修復後は再読み込�
   await page.evaluate(() => {
     (window as unknown as { __sigmaRepairLedger: () => void }).__sigmaRepairLedger();
   });
-  await panel.getByRole("button", { name: "再読み込み" }).click();
+  await panel.getByRole("button", { name: "もう一度読み込む" }).click();
 
   await expect(page.getByTestId("ledger-schema-failure")).toHaveCount(0);
   await expect(page.locator(".ProseMirror").first()).toBeVisible();
@@ -74,7 +74,7 @@ test("workspace画面でも台帳エラーを表示し、修復後は一覧へ�
   await page.evaluate(() => {
     (window as unknown as { __sigmaRepairLedger: () => void }).__sigmaRepairLedger();
   });
-  await panel.getByRole("button", { name: "再読み込み" }).click();
+  await panel.getByRole("button", { name: "もう一度読み込む" }).click();
 
   await expect(page.getByTestId("ledger-schema-failure")).toHaveCount(0);
   await expect(page.locator(".workspace-sidebar")).toBeVisible();

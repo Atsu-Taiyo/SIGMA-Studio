@@ -99,7 +99,7 @@ describe("LocalMaterialStore", () => {
   it("returns an error result when deleting a missing material", async () => {
     await expect(store.deleteMaterial("missing")).resolves.toEqual({
       ok: false,
-      error: "素材が見つかりません。",
+      error: "素材が見つかりません",
     });
   });
 

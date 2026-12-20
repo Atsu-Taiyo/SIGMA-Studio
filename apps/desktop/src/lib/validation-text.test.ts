@@ -10,7 +10,7 @@ import { formatSigmaValidationCode, formatValidationError } from "./validation-t
 
 describe("validation code formatting", () => {
   it("turns a code into a sentence, in the requested language", () => {
-    expect(formatSigmaValidationCode("pageMarginTooWide")).toBe("左右の余白が用紙幅以上になっています。");
+    expect(formatSigmaValidationCode("pageMarginTooWide")).toBe("左右の余白が用紙幅以上になっています");
     expect(formatSigmaValidationCode("pageMarginTooWide", {}, createTranslator("en", "shape")))
       .toBe("The left and right margins leave no room for the body.");
   });
@@ -30,7 +30,7 @@ describe("validation code formatting", () => {
     }
     expect(thrown).toBeInstanceOf(SigmaValidationError);
     expect((thrown as Error).message).toMatch(/^[\x20-\x7e]+$/u);
-    expect(formatValidationError(thrown)).toBe("このフォント指定は使用できません。");
+    expect(formatValidationError(thrown)).toBe("このフォント指定は使用できません");
   });
 
   it("passes a non-validation error through untouched", () => {

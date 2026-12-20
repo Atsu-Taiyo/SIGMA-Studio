@@ -646,7 +646,9 @@ function SyncDetailSection({ detail, busy, onReplace, onFollowServer }: {
           <p className={styles.recoveryText}>{t("collaboration.sync.refusedDescription")}</p>
           <span className={`${styles.caption} ${styles.refusalReply}`}>
             {t("collaboration.sync.refusedReply", {
-              reply: refusal.reason ? t("collaboration.sync.replyWithReason", { code: refusal.code, reason: refusal.reason }) : refusal.code,
+              reply: refusal.reason === "UNDRAWABLE_FORMULA"
+                ? t("collaboration.sync.undrawableFormula")
+                : refusal.reason ? t("collaboration.sync.replyWithReason", { code: refusal.code, reason: refusal.reason }) : refusal.code,
             })}
           </span>
           {refusal.position !== undefined && (

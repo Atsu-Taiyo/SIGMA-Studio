@@ -68,7 +68,7 @@ test.beforeEach(async ({ page }) => {
       if (!document || revision === undefined) {
         return {
           ok: false as const,
-          error: "教材を読み込めませんでした。",
+          error: "教材を読み込めませんでした",
           failureKind: "missing" as const,
         };
       }
@@ -86,7 +86,7 @@ test.beforeEach(async ({ page }) => {
     ) => {
       const currentRevision = revisions.get(fileId);
       if (currentRevision === undefined) {
-        return { ok: false, error: "教材が見つかりません。" };
+        return { ok: false, error: "教材が見つかりません" };
       }
       if (options.expectedRevision !== currentRevision) {
         return {

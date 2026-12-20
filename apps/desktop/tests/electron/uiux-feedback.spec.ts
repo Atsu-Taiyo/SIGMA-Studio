@@ -111,8 +111,8 @@ test("workspace and editor feedback flows persist through the real desktop bridg
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await active.evaluate(el => { el.setAttribute("data-new", "true"); return getComputedStyle(el).animationName; })).toBe("none");
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-    await expect(page.getByRole("menuitem", { name: "sigmaファイルをエクスポート", exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+    await expect(page.getByRole("menuitem", { name: "sigmaファイルを書き出す", exact: true })).toBeVisible();
     await screenshot(page, "after-export-wording");
     await page.keyboard.press("Escape");
     // Verify both saved workspace-created documents survive reload through storage.
