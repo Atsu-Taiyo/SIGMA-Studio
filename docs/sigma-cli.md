@@ -157,6 +157,8 @@ node sigma.cjs local preview exercise.sigma --output-profile student --pdf exerc
 
 教材を組み終えたら、手元の `.sigma` にだけ `local typography` を明示して使えます。新規作成時の既定値やほかの教材は変わりません。書体の指定先は次のとおりです。
 
+新しく作る教材は `textbook` を使います。手引きの「よい紙面」の書体（本文・図・表が TeX の明朝、見出しと番号がゴシック）に加えて、大きさの指定がない文字と数式に、題 16pt・節の見出し 12pt・本文 10.5pt・ヘッダーとフッター 9pt を付けます。付けた数は `data.typography.sizedRuns` です。ほかの2つは書体だけを変えます。
+
 | 役割 | 対象 | `juku-print` | `tex-print` |
 | --- | --- | --- | --- |
 | `body` | 問題・解答を含む段落、リストの本文 | Noto Serif JP | 欧文・数字は KaTeX_Main、和文は Noto Serif JP |
@@ -165,7 +167,7 @@ node sigma.cjs local preview exercise.sigma --output-profile student --pdf exerc
 | `figure` | 図の文字・吹き出し（グラフに付く編集可能なテキストも含む） | M PLUS 1p | 同左 |
 | `table` | 表のセルの文字・増減の矢印につく文字 | M PLUS 1p | 同左 |
 
-すべて同梱の書体です。数式の TeX と書式、表の計算式、コード、セクションの帯、ヘッダー・フッター、画像・立体の中の文字は変えません。非表示またはロックされた図形とその配下も対象外です。文字の大きさ、太さ、色、参照はそのままです。講師用と生徒用は同じ原本から出すため、書体の変更は解答・ヒントにも及びます。
+すべて同梱の書体です。数式の TeX と書式、表の計算式、コード、セクションの帯、画像・立体の中の文字は変えません。ヘッダー・フッターは `textbook` だけが変えます。非表示またはロックされた図形とその配下も対象外です。指定済みの文字の大きさ、太さ、色、参照はそのままです。講師用と生徒用は同じ原本から出すため、書体の変更は解答・ヒントにも及びます。
 
 ```sh
 node sigma.cjs local typography lesson.sigma juku-print --dry-run --paper
@@ -258,6 +260,30 @@ node sigma.cjs local lint lessons --recursive --input-file rules.json
 `--compare-dir` は同じ出力条件で撮った全ページのフォルダを指定します。全ページを描画して PNG の内容を照合し、変わったページだけ元の番号で保存します。`data.elapsedMs` に処理時間が入ります。`--flow-width` は viewer の流し表示を 240〜4096 px 幅で撮ります。紙面と同じく教材の出力設定（既定は teacher、指定は student / teacher / answerBook）で、対象の本文とその段落に固定した図を絞り込んでから撮ります。生徒用で解答を出さないときは、教材の student 設定も確認してください。結果の `data.flowWidth`、`data.outputProfile`、`data.file.revision` で同じ版の画像かを照合できます。流し表示は PNG のみで、紙面用の `--pdf` や `--compare-dir` とは別に実行します。サイトのヘッダーや独自の CSS は含みません。出力先には空か新しいフォルダを指定します。
 
 紙面の `local preview` と `local pdf` は `data.timingsMs` に準備（setup）、Chromium 起動と初期設定（launch）、最初の表示部品の読み込み（load）、紙面の確定（layout）、PDF と画像の出力（output）の時間を返します。Chromium の起動と各表示画面の読み込み期限はそれぞれ既定で 180 秒です。低速な環境では `SIGMA_PDF_LOAD_TIMEOUT_MS` に 60000〜900000 の整数をミリ秒で設定できます。全処理の合計時間や、組版が確定しない場合の期限は別です。
+
+### 見ながら直す（`--review`）
+
+```sh
+node sigma.cjs local preview lesson.sigma --review review   # 1回目: 全ページ
+# 教材を直す
+node sigma.cjs local preview lesson.sigma --review review   # 2回目: 前の回から変わった所だけ
+# 共有教材。今の版なら fileId、反映前の下書きならそのファイル。共有教材は変えません。
+node sigma.cjs preview <fileId> --review review
+node sigma.cjs preview draft.json --review review
+```
+
+同じコマンドを繰り返すと、`review/round-1`・`round-2` … に次を保存します。
+
+| ファイル | 中身 |
+| --- | --- |
+| `sheet.png` | 全ページの縮小を1枚に並べた一覧（毎回） |
+| `page-N.png` | 原寸のページ。余白の赤い番号は `data.review.marks` の `mark` で、`id` がブロックか図の ID。2回目からは変わったページだけ |
+| `diff-N.png` | 前の回（左）と今（右）。変わった所を囲む |
+| `material.json` | その回の教材。次の回の比較に使う。教材の内容なので、フォルダごと共有先に置かない |
+
+`data.design` は紙面で数えた書体・大きさ・色・空きの種類、ページごとの囲みの数と下の空き（`emptyBottomPercent`）です。`notes` には手引きの「よい紙面」の目安を外れたものが `code`（`fonts`・`sizes`・`colors`・`boxes`・`nested-box`・`spacing`・`tight-formula`・`empty-page`・`orphan-heading`）と場所つきで入り、`previousNotes` は前の回の件数です。目安なので、指摘があっても終了コードは 0 です。図や文字が切れているときだけ 1 になります。
+
+途中で失敗した回は比較の相手にしません。別の教材のフォルダや、ほかのファイルがあるフォルダは断ります。2回目からは前の版も組み直すので、1回目よりおよそ2倍かかります。`--pdf`・`--png-dir`・`--compare-with`・`--compare-dir`・`--flow-width`・`--inspect` とは併用できません。
 
 ### 変更前と変更後の紙面を左右で比べる
 
@@ -578,7 +604,7 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `call <tool> [--input <json> \| --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]` | 公開ツールを呼ぶ。`--dry-run --draft-out <file>` で適用前プレビュー用の下書き JSON を保存する。`--inspect` は `get_document_outline` / `get_edit_context` だけで使え、共有教材の現在版を実測する（`--dry-run`・`--draft-out` とは併用不可）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する |
 | `operations [id]` | 保存された編集操作の状態と再開手順を一覧、または操作IDで表示する（リクエスト本文は含まない） |
 | `resume <id> --yes` | 未反映と確定した操作を、書き込み権限・元の教材の範囲・同じ epoch と revision のときだけ明示的に再開する。反映有無が不明・競合の操作は再送しない |
-| `preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
+| `preview <draft.json\|fileId> [--review <dir>] [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--review` は共有教材の fileId も受け取り、回ごとに前との違いを出す（[見ながら直す](#見ながら直す--review)）。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
 | `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook] [--confirm-revision <confirmation>]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出し」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 

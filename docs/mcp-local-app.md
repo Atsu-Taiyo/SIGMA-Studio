@@ -214,7 +214,7 @@ AIごとに、設定を強制できる範囲が違います (`AI_SUBAGENT_ENFORC
 | 置き場所 | 書くもの | 3つのホストへの届き方 |
 |---|---|---|
 | 毎ターンの厳守事項 (`prompt.ts` の `editTurnHardRules` と `officialSkillGuide`、本文ツールの案内 `bodyToolGuide`) | 再開turnでも外せない短い規則: expectedRevisionと競合の扱い、writeMode、`data.changeSummary` / `data.verification.validation` の確認、図はSVGが既定、選択ブロックは編集境界ではない、本文の4ツールと `edit:{action}` | Claude・Codex・Antigravity とも毎ターンのプロンプト |
-| MCP編集方針 (`buildMcpEditInvariantGuidanceSection`) | ツールをまたぐ方針: 読み取りの順、編集の経路、表・グラフ・図形はoverlayで作り直さず部分更新、insert系の `targetId` (`END_OF_DOCUMENT` / ホワイトボードは `CANVAS`)、図・イラストの使い分け (`svgImageGuidance`)、visual edit session、素材、画像からの再構成、ライブラリ参照、AI設定の変更 | Claude と Antigravity は会話の最初のプロンプト、Codex はスレッド開始時の developerInstructions |
+| MCP編集方針 (`buildMcpEditInvariantGuidanceSection`) | ツールをまたぐ方針: 教材のデザインの指針「よい紙面」(`dictionaries/{ja,en}/material-design.ts`。CLI の手引き `cli/skill/SKILL.md` も同じ本文を読み込むので、写しを作らない。公式スキルは節の名前で指す)、読み取りの順、編集の経路、表・グラフ・図形はoverlayで作り直さず部分更新、insert系の `targetId` (`END_OF_DOCUMENT` / ホワイトボードは `CANVAS`)、図・イラストの使い分け (`svgImageGuidance`)、visual edit session、素材、画像からの再構成、ライブラリ参照、AI設定の変更 | Claude と Antigravity は会話の最初のプロンプト、Codex はスレッド開始時の developerInstructions |
 | 各ツールの description と inputSchema | そのツールだけの使い方: SVGの制約・描き方・確認 (`insert_svg_image`)、`kind:"text"` の寸法や標準kind (`insert_shape`)、`cellPatches` (`update_table`)、部分更新とpreviewでの確認 (`update_page_layout`) など | 3ホストとも、モデルがそのツールを調べたときだけ (最初のプロンプトにはツール名の一覧だけが載る) |
 | server instructions (`SIGMA_DOC_MCP_SERVER_INSTRUCTIONS`) | サーバーの素性だけ (SigmaDoc JSONが正本、書き込みは承認待ちの提案)。作業方針は書かない | 下のとおりホストごとに違う |
 | 権限「読み取りのみ」の一文 (`prompt.ts` の `readOnlyMode`) | AIの権限が「読み取りのみ」の実行にだけ、利用者の指示の直前へ付ける: 編集ツールは断られるので呼ばず、読み取りツールで確かめて返答で答える。断るのは MCP サーバーで、この一文は試行を省くためのもの | 4つのAIとも、その権限の間の毎ターン |

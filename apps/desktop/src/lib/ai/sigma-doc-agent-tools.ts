@@ -1946,9 +1946,10 @@ export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableC
       throw new Error(tv("tools.applyAiTableCellPatches3", { p0: patch.row, p1: patch.col }));
     }
     const cell = cells[cellIndex]!;
+    const content = hasContent ? writeInPlaceOf(cell.content, createTableCellContentFromAiInput(input, table.kind), discardFormatting) : cell.content;
     const updated = {
       ...cell,
-      ...(hasContent ? { content: writeInPlaceOf(cell.content, createTableCellContentFromAiInput(input, table.kind), discardFormatting) } : {}),
+      content: style?.align ? content.map((item) => item.type === "paragraph" ? { ...item, align: style.align } : item) : content,
       ...(hasStyle ? { style: { ...cell.style, ...style } } : {}),
     };
     cells = cells.map((other, index) => index === cellIndex ? updated : other);
@@ -4317,6 +4318,8 @@ function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSc
   const rows = Array.from({ length: rowCount }, (_, index) =>
     normalizeTableRow(rowInputs[index], index, kind, baseTable?.rows[index])
   );
+  const defaultCellStyle = normalizeTableCellStyle(args.defaultCellStyle, false, baseTable?.defaultCellStyle);
+  const defaultAlign = defaultCellStyle.align === "center" ? undefined : defaultCellStyle.align;
 
   return {
     version: 1,
@@ -4326,11 +4329,11 @@ function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSc
     cells: rows.flatMap((row, rowIndex) =>
       columns.map((column, columnIndex) => {
         const cellInput = matrix[rowIndex]?.[columnIndex] ?? getRowLabelCellInput(rowInputs[rowIndex], columnIndex);
-        return createTableCell(row.id, column.id, cellInput, kind, rowIndex, columnIndex);
+        return createTableCell(row.id, column.id, cellInput, kind, rowIndex, columnIndex, defaultAlign);
       }),
     ),
     grid: normalizeTableGridStyle(args.grid, baseTable?.grid),
-    defaultCellStyle: normalizeTableCellStyle(args.defaultCellStyle, false, baseTable?.defaultCellStyle),
+    defaultCellStyle,
   };
 }
 
@@ -4735,17 +4738,24 @@ function createTableCell(
   kind: SigmaTableKind,
   rowIndex: number,
   columnIndex: number,
+  defaultAlign: SigmaTableCellStyle["align"],
 ): SigmaTableCell {
   const source = isRecord(input) ? input : {};
+  const style = isRecord(source.style) ? normalizeTableCellStyle(source.style, true) : undefined;
   return {
     id: nonEmptyStringOr(source.id, `ai_table_cell_${rowIndex + 1}_${columnIndex + 1}`),
     rowId,
     columnId,
     ...(positiveIntegerOrUndefined(source.rowSpan) ? { rowSpan: positiveIntegerOrUndefined(source.rowSpan) } : {}),
     ...(positiveIntegerOrUndefined(source.colSpan) ? { colSpan: positiveIntegerOrUndefined(source.colSpan) } : {}),
-    content: normalizeTableCellContent(input, kind),
-    ...(isRecord(source.style) ? { style: normalizeTableCellStyle(source.style, true) } : {}),
+    content: alignTableCellContent(normalizeTableCellContent(input, kind), style?.align ?? defaultAlign),
+    ...(style ? { style } : {}),
   };
+}
+
+/** A paragraph's own alignment wins over the cell's, and saving gives every paragraph one: write the cell's there. */
+function alignTableCellContent(content: SigmaTableCellContent[], align: SigmaTableCellStyle["align"]): SigmaTableCellContent[] {
+  return align ? content.map((item) => item.type === "paragraph" && !item.align ? { ...item, align } : item) : content;
 }
 
 function normalizeTableCellContent(

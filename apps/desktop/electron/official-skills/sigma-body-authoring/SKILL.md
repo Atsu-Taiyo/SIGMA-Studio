@@ -33,12 +33,12 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
   - 囲み枠 `{"type":"boxBlock","styleId":"itembox","title":"ポイント","blocks":[…]}`
   - コード `{"type":"codeBlock","language":"python","text":"…"}`
   - 改ページ `pagination:{"break":true}`（文書全体の段組みでは改段。独立した複数段の layoutSection は sigma-page-layout を参照）
-- 囲み枠の `styleId`: `fancybox` `itembox` `tcolorbox` `tcolorbox-note` `doublebox` `shadebox` `leftbar` `dashedbox` `ruledbox` `screenbox` `ovalbox` `cornerbox`。定義・公式・注意には `itembox` か `tcolorbox-note`、強調の帯には `leftbar` などが素直。単純な枠付き本文を図形で作らない。
+- 囲み枠の `styleId`: `fancybox` `itembox` `tcolorbox` `tcolorbox-note` `doublebox` `shadebox` `leftbar` `dashedbox` `ruledbox` `screenbox` `ovalbox` `cornerbox`。新しい教材で使う種類と数は「よい紙面」の「枠」に従い、ほかの種類は指定されたときか、その教材がもう使っているときだけ選ぶ。単純な枠付き本文を図形で作らない。
 
 ## 数式
 
 - 本文中の数式は必ず math（`mathInline`）。TeXに `$` `\(` を付けない（Markdownの `$...$` は変換の区切りであってTeXの一部ではない）。
-- 別行立ての式は、`align:"center"` の段落に math を1つだけ入れる。複数行の式は `aligned` `cases` などのTeX環境。
+- 複数行の式は `aligned` `cases` などのTeX環境。文中に置くか別行にするかは「よい紙面」の「数式」に従う。
 - 式の途中の説明文を `\text{}` や `aligned` の1行に押し込まない。「よって、両辺を k 倍すると」のような文は左揃えの段落に分け、前後の式を別段落の math にする。
 - 数式は保存前に検証される。未対応のコマンドや括弧の不一致は返値の `verification.validation` に出るので直す。
 

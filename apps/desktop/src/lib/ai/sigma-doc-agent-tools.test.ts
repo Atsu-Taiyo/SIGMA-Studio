@@ -2593,6 +2593,19 @@ describe("createTableSpecFromAiToolArgs: baseTable inheritance (update_table con
   });
 });
 
+describe("table cell alignment", () => {
+  const align = (table: SigmaTableSpec) => table.cells.map((cell) => cell.content[0]?.type === "paragraph" ? cell.content[0].align : null);
+
+  it("writes the cell's alignment on the paragraph, which is what the page is drawn with", () => {
+    const table = createTableSpecFromAiToolArgs({ cells: [[{ text: "語", style: { align: "left" } }, "意味"], ["a", "b"]] });
+    expect(align(table)).toEqual(["left", undefined, undefined, undefined]);
+    expect(align(createTableSpecFromAiToolArgs({ defaultCellStyle: { align: "left" }, cells: [["a", { text: "1", style: { align: "right" } }]] })))
+      .toEqual(["left", "right"]);
+    expect(align(applyAiTableCellPatches(table, [{ row: 1, col: 1, content: { style: { align: "right" } } }])))
+      .toEqual(["left", undefined, undefined, "right"]);
+  });
+});
+
 describe("applyAiTableCellPatches", () => {
   it("replaces exactly the targeted cell's content and leaves everything else identical", () => {
     const baseTable: SigmaTableSpec = tableShape("base").props.table;

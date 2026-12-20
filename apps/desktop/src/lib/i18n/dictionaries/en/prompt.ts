@@ -1,5 +1,6 @@
 import type { prompt as ja } from "../ja/prompt";
 import type { TranslationsOf } from "../types";
+import { materialDesign } from "./material-design";
 
 /** 対応する日本語 namespace と同時に埋める。詳細は `../ja/prompt.ts` を参照。 */
 export const prompt = {
@@ -645,6 +646,7 @@ export const prompt = {
     },
   },
   mcp: {
+    materialDesign,
     bodyToolGuide: "This app exposes four body-editing tools: insert_content for new body content, edit_text for existing text, edit_problem for teaching problems, and organize_blocks for moving/deleting blocks. Keep fileId/runId/expectedRevision/writeMode/sourceReferences at the root; put action-specific arguments in edit:{action,...} (insert_content uses content:{format,...}). If earlier turns or skills mention older tool names or argument examples, follow the currently exposed inputSchema instead.",
     markdownBoundary: "The following MathLive guidance applies to structured blocks/runs and mathInline.tex. insert_content with content.format:'markdown' is a separate parsing boundary that explicitly accepts $...$ and $$...$$. Distinguish Markdown delimiters from the rule that mathInline.tex contains no delimiters.",
     imageSourceFidelity: "Reproducing an image or document, transcribing it, or recreating its layout is a transcription and structuring task, not a task of solving problems. Unless the user explicitly says \"solve it\", \"write the answers\", \"add explanations\", or the like, do not infer or generate answers, explanations, intermediate steps, hints, supplements, or labels that do not exist in the source material. When only the problem statement is shown, leave the problem's answer / solution / hints empty or unspecified.",

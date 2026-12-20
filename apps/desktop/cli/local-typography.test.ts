@@ -79,6 +79,20 @@ it("changes only text families and number typography, preserving formulas, refer
   expect(switched.typography.changedIds).toEqual(["p", "step", "more"]);
 });
 
+it("sets a textbook page: TeX faces for text, figures and tables, and sizes only where none is given", () => {
+  const source = material();
+  source.pageLayout!.footer = { enabled: true, heightMm: 8, offsetMm: 5, showOnFirstPage: true, blocks: [paragraph("page", "{page}")] };
+  const { document, typography } = planTypography(source, "textbook");
+  expect(typography).toMatchObject({ targets: { body: { fontFamily: tex }, heading: { fontFamily: gothic }, figure: { fontFamily: tex }, table: { fontFamily: tex } } });
+  expect(document.content).toMatchObject([
+    { children: [{ fontFamily: gothic, fontSize: 12 }] },
+    { prompt: [{ children: [{ fontFamily: tex, fontSize: 12 }, { tex: "a_n=n^2", fontSize: 10.5 }, { fontFamily: "monospace", fontSize: 10.5 }] }],
+      solution: [{ items: [{ children: [{ fontFamily: tex, fontSize: 10.5 }] }] }] },
+  ]);
+  expect(document.pageLayout!.footer).toMatchObject({ blocks: [{ children: [{ fontFamily: tex, fontSize: 9 }] }] });
+  expect(planTypography(document, "textbook")).toMatchObject({ document, typography: { sizedRuns: 0, changedIds: [] } });
+});
+
 it("honors role boundaries, inherited fonts, special marker faces, code and protected shapes", () => {
   const source = material();
   source.content = [

@@ -53,7 +53,7 @@ SVGは本文と独立した画像レイヤーで、本文は回り込まない�
 - 以下の背景・配色・線幅・文字サイズは新規作図と手書きの清書での既定。忠実再現では参照図を優先する。
 - 背景は透明のままにする。白い全面の `rect` は置かない。
 - 配色は白黒基調。線は `#111111`、補助線は `#6b7280` か破線（`stroke-dasharray`）、面は `#f1f1f1`〜`#d1d5db`。色は、ユーザーが求めたとき、または区別に必要なときだけ最小限に使う。
-- 文字は本文に近い大きさにする（`font-size` 13〜15）。日本語のために `font-family="'Hiragino Sans','Yu Gothic',Meiryo,sans-serif"` を付ける。中央合わせは `text-anchor="middle"`。
+- 文字は本文に近い大きさにする（`font-size` 13〜15）。本文の明朝とそろえて `font-family="'Times New Roman','Noto Serif JP','Hiragino Mincho ProN','Yu Mincho',serif"` を付ける。中央合わせは `text-anchor="middle"`。
 - **TeXは解釈されない。** 図中の記号は Unicode（x y θ π √ ² ∠ ° △ ∥ ⊥ など）で書く。分数・積分・添字の多い式は SVG に入れず、図の上に `insert_shape`（kind は text、tex に式）で重ねる。
 - 図の大きさの目安: 1段組の本文幅は約660px、2段組の1段は約320px。viewBox の幅を表示したい幅（240〜480）にして、`w` は省略するか同じ値にする。SVGの1単位が紙面の1pxになり、線の太さと文字の大きさがそのまま紙面の値になる。
 - ルートに `aria-label` で図の内容を短く書く。
@@ -91,7 +91,7 @@ SVGは本文と独立した画像レイヤーで、本文は回り込まない�
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" aria-label="直角三角形ABC">
   <polygon points="40,180 280,180 40,40" fill="none" stroke="#111111" stroke-width="2" stroke-linejoin="round"/>
   <polyline points="40,160 60,160 60,180" fill="none" stroke="#111111" stroke-width="1.25"/>
-  <g font-family="'Hiragino Sans','Yu Gothic',Meiryo,sans-serif" font-size="15" fill="#111111" text-anchor="middle">
+  <g font-family="'Times New Roman','Noto Serif JP','Hiragino Mincho ProN','Yu Mincho',serif" font-size="15" fill="#111111" text-anchor="middle">
     <text x="26" y="196">A</text>
     <text x="294" y="196">B</text>
     <text x="26" y="36">C</text>
@@ -116,7 +116,7 @@ SVGは本文と独立した画像レイヤーで、本文は回り込まない�
     <line x1="100" y1="60" x2="133" y2="60" marker-end="url(#arrow)"/>
     <line x1="225" y1="60" x2="258" y2="60" marker-end="url(#arrow)"/>
   </g>
-  <g font-family="'Hiragino Sans','Yu Gothic',Meiryo,sans-serif" font-size="14" fill="#111111" text-anchor="middle">
+  <g font-family="'Times New Roman','Noto Serif JP','Hiragino Mincho ProN','Yu Mincho',serif" font-size="14" fill="#111111" text-anchor="middle">
     <text x="55" y="65">加熱する</text>
     <text x="180" y="65">冷やす</text>
     <text x="305" y="65">質量を測る</text>
@@ -140,7 +140,7 @@ SVGは本文と独立した画像レイヤーで、本文は回り込まない�
     <line x1="183" y1="165" x2="183" y2="200" stroke="#6b7280" stroke-width="1.25" stroke-dasharray="4 3"/>
     <path d="M70,200 Q70,189.3 64.6,180" stroke-width="1.25"/>
   </g>
-  <g font-family="'Hiragino Sans','Yu Gothic',Meiryo,sans-serif" font-size="15" fill="#111111">
+  <g font-family="'Times New Roman','Noto Serif JP','Hiragino Mincho ProN','Yu Mincho',serif" font-size="15" fill="#111111">
     <text x="80" y="195">θ</text>
     <text x="192" y="160">重力</text>
   </g>

@@ -1,3 +1,5 @@
+import { materialDesign } from "./material-design";
+
 /**
  * AI へ渡るプロンプト (WI-8)。
  *
@@ -671,6 +673,7 @@ export const prompt = {
     },
   },
   mcp: {
+    materialDesign,
     bodyToolGuide: "このアプリの本文編集は4ツールです。新規本文はinsert_content、既存テキストはedit_text、問題はedit_problem、移動・削除はorganize_blocks。fileId/runId/expectedRevision/writeMode/sourceReferencesは最上位へ、操作別引数はedit:{action,...}へ入れます（insert_contentだけcontent:{format,...}）。過去の会話やスキルに古いツール名・引数例がある場合も、現在公開されているツールのinputSchemaを優先してください。",
     markdownBoundary: "以下のMathLive指針は構造化blocks/runsとmathInline.texへの入力に適用します。insert_contentのcontent.format:\"markdown\"は別の変換入口で、$...$と$$...$$を明示的に受け付けます。Markdown本文の数式区切りと、mathInline.texに区切りを入れない規則を区別してください。",
     imageSourceFidelity: "画像や文書の再現・文字起こし・レイアウト再現は転記・構造化タスクであり、問題を解くタスクではありません。ユーザーが「解いて」「解答を作って」「解説を追加して」などと明示しない限り、元資料に存在しない解答、解説、途中式、ヒント、補足、ラベルを推測・生成してはいけません。問題文しか写っていない場合は、problemのanswer / solution / hintsを空または未指定にしてください。",
