@@ -1140,13 +1140,13 @@ code {
 /* Completion / failure badge tucked into the icon's corner. */
 .ai-run-anchor-badge-status {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
+  right: -7px;
+  bottom: -7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   border-radius: var(--radius-round);
   border: 1.5px solid var(--background);
   background: var(--success);
