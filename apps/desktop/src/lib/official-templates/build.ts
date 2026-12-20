@@ -419,7 +419,7 @@ export function templateDocument(input: TemplateDocumentInput): SigmaDocument {
 }
 
 /** 公式テンプレートの版。中身を変えたら進める (サムネイルのキャッシュのキーになる)。 */
-export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-12-20T12:00:00.000Z";
+export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-12-20T18:00:00.000Z";
 
 export function runningRegion(blocks: RichBlock[], options: { heightMm?: number; offsetMm?: number; showOnFirstPage?: boolean } = {}) {
   return {
