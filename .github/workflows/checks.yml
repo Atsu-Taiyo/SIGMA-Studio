@@ -377,6 +377,7 @@ jobs:
           --output=test-results/additional-journeys
           tests/electron/box-design.spec.ts
           tests/electron/selection-direction.spec.ts
+          tests/electron/split-box-arrow-keys.spec.ts
           tests/electron/shape-selection-pdf.spec.ts
           tests/electron/chemical-insertion.spec.ts
           tests/electron/apparatus.spec.ts
