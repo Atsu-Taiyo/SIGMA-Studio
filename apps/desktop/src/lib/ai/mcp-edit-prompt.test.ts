@@ -504,6 +504,43 @@ describe("attachment hint", () => {
     }
   });
 
+  it("says exactly which PDF pages are included, how their images are numbered and how to read the rest", () => {
+    const page = (pageNumber: number, text: string) => ({ pageNumber, text, previewFile: `/p/${pageNumber}.png` });
+    const build = (locale: "ja" | "en") => buildMcpEditTurnPrompt("codex", {
+      instruction: "教材にして",
+      fileId: "file_1",
+      runId: "run_pdf",
+      attachments: [
+        { id: "a", name: "a.pdf", mimeType: "application/pdf", pdf: { delivery: "pages", pageCount: 21, pages: [page(1, "一枚目"), page(2, "  "), page(3, "x"), page(4, "y".repeat(20_000))] } },
+        { id: "photo", name: "photo.png", mimeType: "image/png" },
+        { id: "b", name: "b.pdf", mimeType: "application/pdf", pdf: { delivery: "pages", pageCount: 1, pages: [page(1, "短い")] } },
+      ],
+      conversationPdfs: [
+        { id: "c", name: "c.pdf", mimeType: "application/pdf", pdf: { delivery: "conversation", pageCount: 9 } },
+        { id: "d", name: "d.pdf", mimeType: "application/pdf", pdf: { delivery: "available", pageCount: null } },
+      ],
+    }, locale);
+    const ja = build("ja");
+    // 道具で読むのは画像だけ。PDF は付いている分をそのまま読む。
+    expect(ja).toContain("添付ファイルが1件あります（photo.png）");
+    expect(ja).toContain("「a.pdf」（attachmentId「a」、全21ページ）は、1〜4ページ目");
+    expect(ja).toContain("2〜5枚目");
+    expect(ja).toContain("attachmentId「a」・pageStart=5");
+    expect(ja).toContain("6〜6枚目");
+    expect(ja).toContain("これで全ページです");
+    expect(ja).toContain("文字を取り出せないページです");
+    expect(ja).not.toContain("y".repeat(12_001));
+    expect(ja).toContain("PDF「c.pdf」（attachmentId「c」、全9ページ）は、この会話で前に渡した");
+    expect(ja).toContain("PDF「d.pdf」（attachmentId「d」）は、この会話に前に添付された");
+    // 資料の文字は、利用者の指示より前に置く。
+    expect(ja.indexOf("一枚目")).toBeLessThan(ja.indexOf("ユーザーの指示:"));
+    const en = build("en");
+    expect(en).toContain('Pages 1–4 of the attached PDF "a.pdf"');
+    expect(en).toContain("pageStart=5");
+    expect(en).not.toMatch(/\{\{|turn\.pdf/);
+    expect(ja).not.toMatch(/\{\{|turn\.pdf/);
+  });
+
   it("tells every provider which place each numbered image comment points at", () => {
     for (const provider of ["claude", "codex", "antigravity"] as const) {
       const prompt = buildMcpEditTurnPrompt(provider, {

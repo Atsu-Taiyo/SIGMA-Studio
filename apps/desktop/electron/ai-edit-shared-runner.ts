@@ -66,6 +66,8 @@ export interface McpEditIncomingPayload {
   selectedId?: string | null;
   references?: AiEditReference[];
   attachments?: AiEditAttachment[];
+  /** この会話に前に添付された PDF (ai-edit-pdf-attachments.ts が付ける)。 */
+  conversationPdfs?: AiEditAttachment[];
   mentionedDocuments?: AiEditMentionedDocumentContext[];
   agentThreadId?: string;
   // 提案の帰属 (electron/local-sigma-doc-proposal-store.ts の LocalMcpEditProposalAttribution)。
@@ -180,6 +182,7 @@ export function buildMcpEditPromptForProvider(
     aiResources?: AiResourceRunContext;
     mentionedDocuments?: AiEditMentionedDocumentContext[];
     attachments?: AiEditAttachment[];
+    conversationPdfs?: AiEditAttachment[];
     runId?: string;
     /** aiWebSearchEnabled設定の現在値。true のときだけ Web検索ポリシー (MCP_WEB_SEARCH_PROMPT) を含める。 */
     webSearchEnabled?: boolean;
@@ -283,6 +286,7 @@ export async function runMcpEditForIpc<TClient>(
     aiResources: args.aiResources,
     mentionedDocuments: payload.mentionedDocuments,
     attachments,
+    conversationPdfs: payload.conversationPdfs,
     runId: args.runId,
     webSearchEnabled: args.webSearchEnabled,
     subagents: args.subagents,

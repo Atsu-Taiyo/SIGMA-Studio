@@ -30,39 +30,47 @@ const MIME_TO_EXTENSION: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/gif": "gif",
   "image/webp": "webp",
-  "application/pdf": "pdf",
 };
 
-interface WrittenAttachment {
-  relativePath: string;
+interface WrittenAttachments {
+  images: string[];
+  /** 添付 PDF のページ画像。 */
+  pdfPages: string[];
 }
 
 async function writeAttachments(
   workspaceDir: string,
   runId: string,
   attachments: AiEditAttachment[] | undefined,
-): Promise<WrittenAttachment[]> {
+): Promise<WrittenAttachments> {
   if (!Array.isArray(attachments)) {
-    return [];
+    return { images: [], pdfPages: [] };
   }
   const images = attachments
     .map((attachment) => parseAttachedFileDataUrl(attachment.dataUrl ?? ""))
     .filter((image): image is ParsedAttachedFile => image !== null && image.mimeType in MIME_TO_EXTENSION)
     .slice(0, MAX_GEMINI_FILE_ATTACHMENTS);
-  if (images.length === 0) {
-    return [];
+  const pages = attachments.flatMap((attachment) => attachment.pdf?.pages ?? []);
+  if (images.length === 0 && pages.length === 0) {
+    return { images: [], pdfPages: [] };
   }
 
   const runDirRelative = path.join("attachments", runId);
   const runDirAbsolute = path.join(workspaceDir, runDirRelative);
   await fs.mkdir(runDirAbsolute, { recursive: true });
 
-  const written: WrittenAttachment[] = [];
+  const written: WrittenAttachments = { images: [], pdfPages: [] };
   for (const [index, image] of images.entries()) {
     const extension = MIME_TO_EXTENSION[image.mimeType] ?? "bin";
-    const fileName = `${image.mimeType === "application/pdf" ? "pdf" : "img"}-${index}.${extension}`;
+    const fileName = `img-${index}.${extension}`;
     await fs.writeFile(path.join(runDirAbsolute, fileName), Buffer.from(image.base64, "base64"));
-    written.push({ relativePath: path.join(runDirRelative, fileName) });
+    written.images.push(path.join(runDirRelative, fileName));
+  }
+  // agy が @ で読めるのは作業フォルダの中のファイルだけなので、変換済みのページ画像を写す。
+  for (const page of pages) {
+    const fileName = path.basename(page.previewFile);
+    await fs.copyFile(page.previewFile, path.join(runDirAbsolute, fileName));
+    written.pdfPages.push(path.join(runDirRelative, fileName));
   }
   return written;
 }
@@ -75,14 +83,15 @@ function toPosixPath(value: string): string {
   return value.split(path.sep).join("/");
 }
 
-function formatAttachmentInstruction(writtenAttachments: WrittenAttachment[], runId: string): string[] {
-  if (writtenAttachments.length === 0) {
-    return [];
-  }
+function formatAttachmentInstruction({ images, pdfPages }: WrittenAttachments, runId: string): string[] {
+  const reference = (relativePath: string) => `@${toPosixPath(relativePath)}`;
   return [
-    tv("run.antigravityAttachedImages", { p0: runId }),
-    tv("run.attachmentReferences"),
-    ...writtenAttachments.map((image) => `@${toPosixPath(image.relativePath)}`),
+    ...(images.length > 0
+      ? [tv("run.antigravityAttachedImages", { p0: runId }), tv("run.attachmentReferences"), ...images.map(reference)]
+      : []),
+    ...(pdfPages.length > 0
+      ? [tv("run.antigravityPdfPages", { p0: runId }), ...pdfPages.map(reference)]
+      : []),
   ];
 }
 
@@ -124,9 +133,7 @@ function buildGeminiDescriptor(
     async prepareInstruction({ client, prompt, attachments, cwd }) {
       const workspaceDir = cwd ?? client.getWorkspaceDir();
       const writtenAttachments = await writeAttachments(workspaceDir, runId, attachments);
-      const instruction = writtenAttachments.length > 0
-        ? [prompt, ...formatAttachmentInstruction(writtenAttachments, runId)].join("\n")
-        : prompt;
+      const instruction = [prompt, ...formatAttachmentInstruction(writtenAttachments, runId)].join("\n");
       return {
         instruction,
         cleanup: () => cleanupAttachmentDir(workspaceDir, runId),
