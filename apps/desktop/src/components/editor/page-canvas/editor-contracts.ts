@@ -92,6 +92,7 @@ export interface PageCanvasEditorProps {
   pageExtension?: PageCanvasEditorExtension;
   fontSize: number;
   zoom: number;
+  whiteboardStyleCard?: React.ReactNode;
   whiteboardPanX?: number;
   whiteboardPanY?: number;
   /** 錨の基準になる `.whiteboard-page-canvas` を EditorShell へ渡す。 */

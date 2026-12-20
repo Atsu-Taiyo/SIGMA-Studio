@@ -210,6 +210,7 @@ export const editor = {
   },
   /** 文字や図形を選んだときに、選択の近くへ出る操作バー。書式そのものの文言は chrome / shape を引く。 */
   selectionToolbar: {
+    selectedShapes: "選択した図形", nextShape: "次の図形",
     more: "その他",
     crop: "トリミング",
     replaceImage: "差し替え",

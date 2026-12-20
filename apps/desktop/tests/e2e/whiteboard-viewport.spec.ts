@@ -62,6 +62,7 @@ interface ViewportGeometry {
   clientHeight: number;
   scrollWidth: number;
   clientWidth: number;
+  cardWidth: number;
   paddingLeft: string;
   paddingBottom: string;
 }
@@ -70,6 +71,8 @@ async function measureWhiteboardViewport(page: Page): Promise<ViewportGeometry> 
   return page.evaluate(() => {
     const canvas = window.document.querySelector(".editor-canvas") as HTMLElement;
     const viewport = window.document.querySelector(".whiteboard-page-canvas") as HTMLElement;
+    const card = window.document.querySelector(".whiteboard-style-card") as HTMLElement;
+    const cardStyle = getComputedStyle(card);
     const canvasRect = canvas.getBoundingClientRect();
     const viewportRect = viewport.getBoundingClientRect();
     const canvasStyle = window.getComputedStyle(canvas);
@@ -90,6 +93,7 @@ async function measureWhiteboardViewport(page: Page): Promise<ViewportGeometry> 
       clientHeight: canvas.clientHeight,
       scrollWidth: canvas.scrollWidth,
       clientWidth: canvas.clientWidth,
+      cardWidth: card.getBoundingClientRect().width + parseFloat(cardStyle.marginLeft) + parseFloat(cardStyle.marginRight),
       paddingLeft: canvasStyle.paddingLeft,
       paddingBottom: canvasStyle.paddingBottom,
     };
@@ -97,7 +101,7 @@ async function measureWhiteboardViewport(page: Page): Promise<ViewportGeometry> 
 }
 
 function expectViewportFillsCanvas(geometry: ViewportGeometry): void {
-  expect(Math.abs(geometry.viewport.left - geometry.canvas.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.viewport.left - geometry.canvas.left - geometry.cardWidth)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.viewport.right - geometry.canvas.right)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.viewport.top - geometry.canvas.top)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.viewport.bottom - geometry.canvas.bottom)).toBeLessThanOrEqual(1);
@@ -117,7 +121,7 @@ test.describe("Googleドキュメント風クローム", () => {
     await page.setViewportSize({ width: 1400, height: 900 });
   });
 
-  test("キャンバスが表示領域いっぱいに広がり余白もスクロールバーも出ない", async ({ page }) => {
+  test("キャンバスが書式カード以外の表示領域いっぱいに広がり余白もスクロールバーも出ない", async ({ page }) => {
     await openWhiteboard(page);
 
     const geometry = await measureWhiteboardViewport(page);
@@ -154,16 +158,16 @@ test.describe("Googleドキュメント風クローム", () => {
     expect(controls!.y + controls!.height).toBeLessThanOrEqual(geometry.canvas.bottom);
   });
 
-  test("余白が消えてもAIタスクDockとコメントDockは端に貼り付かない", async ({ page }) => {
+  test("AIタスクと書式カードが重ならず、デスクトップのコメントはレールを使う", async ({ page }) => {
     await openWhiteboard(page);
 
     const geometry = await measureWhiteboardViewport(page);
     const aiDock = await page.locator(".ai-task-dock-toggle").boundingBox();
-    const commentDock = await page.locator(".comment-dock-toggle").boundingBox();
+    const card = (await page.locator(".whiteboard-style-card").boundingBox())!;
     expect(aiDock).not.toBeNull();
-    expect(commentDock).not.toBeNull();
+    await expect(page.locator("[data-comment-rail][data-whiteboard=true]")).toBeAttached();
     expect(aiDock!.x - geometry.canvas.left).toBeGreaterThanOrEqual(8);
-    expect(geometry.canvas.right - (commentDock!.x + commentDock!.width)).toBeGreaterThanOrEqual(8);
+    expect(aiDock!.y + aiDock!.height).toBeLessThanOrEqual(card.y);
   });
 
   test("狭い画面でもメディアクエリの12pxパディングに負けない", async ({ page }) => {
@@ -229,9 +233,9 @@ test.describe("紙モードの退行防止", () => {
     await expect(page.locator(".page-canvas")).toBeVisible();
 
     const canvas = page.locator(".editor-canvas");
-    await expect(canvas).toHaveCSS("padding-left", "38px");
-    await expect(canvas).toHaveCSS("padding-right", "38px");
-    await expect(canvas).toHaveCSS("padding-bottom", "36px");
+    await expect(canvas).toHaveCSS("padding-left", "32px");
+    await expect(canvas).toHaveCSS("padding-right", "32px");
+    await expect(canvas).toHaveCSS("padding-bottom", "32px");
     await expect(canvas).toHaveCSS("overflow-y", "auto");
     await expect(canvas).not.toHaveAttribute("data-whiteboard", "true");
   });

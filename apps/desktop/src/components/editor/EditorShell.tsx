@@ -167,6 +167,7 @@ ZOOM_PRESETS
 } from "@/components/editor/editor-shell/constants";
 import { type DocumentOpenFailure } from "@/components/editor/editor-shell/document-open-failure";
 import { formatDocumentRecoveryStatus } from "@/components/editor/editor-shell/recovery-status";
+import { WhiteboardStyleCard } from "./editor-shell/selection-toolbar/WhiteboardStyleCard";
 import { SelectionToolbarProvider,type SelectionToolbarBinding } from "@/components/editor/editor-shell/selection-toolbar/binding";
 import { fontFamilyFormatValue, type FontFamilyMenuModel } from "@/components/editor/editor-shell/FontFamilyMenuContent";
 import { createSelectionToolbarExtension } from "@/components/editor/editor-shell/selection-toolbar/extension";
@@ -5489,6 +5490,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             fontSize={BASE_EDITOR_FONT_SIZE}
             zoom={zoom}
             pageArrangement={pageArrangementPreference}
+            whiteboardStyleCard={isWhiteboardDocument && !isEmbedded && !versionHistoryPreviewActive && !documentWriteBlocked ? (
+              <WhiteboardStyleCard binding={selectionToolbarBinding} tool={activeOverlayTool} />
+            ) : undefined}
             whiteboardPanX={whiteboardPan.panX}
             whiteboardPanY={whiteboardPan.panY}
             onWhiteboardViewportChange={handleWhiteboardViewportChange}

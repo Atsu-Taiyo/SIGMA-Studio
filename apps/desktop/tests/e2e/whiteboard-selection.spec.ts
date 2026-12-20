@@ -165,3 +165,31 @@ test("ホワイトボードで拡大とパンの後もクリック位置に2行2
   expect(tableBox!.x).toBeCloseTo(placement.x, 0);
   expect(tableBox!.y).toBeCloseTo(placement.y, 0);
 });
+
+test("ホワイトボードの書式カードは次の図形と選択中の図形を区別し、狭い面でも描画領域に重ならない", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const viewport = page.locator(".whiteboard-page-canvas");
+  const defaults = page.getByRole("region", { name: "次の図形" });
+  const selected = page.getByRole("region", { name: "選択した図形" });
+  await expect(defaults).toBeVisible();
+  await defaults.getByRole("button", { name: /線種/ }).click();
+  await page.getByRole("menuitemradio", { name: "点線" }).click();
+  await expect(defaults.getByRole("button", { name: /線種.*点線/ })).toBeVisible();
+
+  const rect = page.locator('.overlay-canvas-editor [data-overlay-shape-id="whiteboard_rect"]');
+  const box = (await rect.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await selected.getByRole("button", { name: /線種.*実線/ }).click();
+  await page.getByRole("menuitemradio", { name: "破線" }).click();
+  await expect(selected.getByRole("button", { name: /線種.*破線/ })).toBeVisible();
+  await expect(selected.getByRole("button", { name: "最前面へ" })).toBeEnabled();
+
+  for (const width of [1280, 520]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(async () => {
+      const card = (await selected.boundingBox())!;
+      const canvas = (await viewport.boundingBox())!;
+      return width === 520 ? card.y + card.height <= canvas.y : card.x + card.width <= canvas.x;
+    }).toBe(true);
+  }
+});

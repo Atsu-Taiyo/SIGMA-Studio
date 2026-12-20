@@ -355,6 +355,7 @@ function PageCanvasEditorImpl({
   pageExtension,
   fontSize,
   zoom,
+  whiteboardStyleCard,
   whiteboardPanX = 0,
   whiteboardPanY = 0,
   onWhiteboardViewportChange,
@@ -3142,6 +3143,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       {graph3DPictureFinisher}
       <section className="page-mode whiteboard-mode" style={pageStyle}>
         <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
+        {whiteboardStyleCard}
         <div className="page-stack whiteboard-page-stack">
           <div
             tabIndex={0}

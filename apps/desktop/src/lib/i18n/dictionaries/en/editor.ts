@@ -185,6 +185,7 @@ export const editor = {
     },
   },
   selectionToolbar: {
+    selectedShapes: "Selected shapes", nextShape: "Next shape",
     more: "More",
     crop: "Crop",
     replaceImage: "Replace",

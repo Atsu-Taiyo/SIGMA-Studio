@@ -3870,3 +3870,106 @@ body:has(> .box-action-dialog) .selection-action-popover {
   block-size: 0;
   overflow: hidden;
 }
+
+/* Reserve space outside the camera so even shapes at the origin remain reachable. */
+.whiteboard-mode:has(> .whiteboard-style-card) {
+  display: flex;
+  container-type: inline-size;
+}
+
+.whiteboard-style-card + .whiteboard-page-stack {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.whiteboard-style-card {
+  align-self: flex-start;
+  flex: none;
+  display: grid;
+  width: 196px;
+  max-height: calc(100% - var(--space-4xl));
+  overflow: auto;
+  margin: var(--space-3xl) var(--space-sm) var(--space-sm);
+  padding: var(--space-sm);
+  gap: var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.whiteboard-style-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.whiteboard-style-row > span {
+  width: 100%;
+  color: var(--text-secondary);
+}
+
+@container (max-width: 850px) {
+  .whiteboard-style-card {
+    position: absolute;
+    inset: 0 0 auto;
+    margin: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-4xl);
+    width: auto;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .whiteboard-style-row {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  .whiteboard-style-row > span {
+    width: auto;
+  }
+
+  .whiteboard-style-card + .whiteboard-page-stack {
+    margin-top: var(--space-4xl);
+    height: calc(100% - var(--space-4xl));
+  }
+}
+
+/* The active pane and its menu live in separate shells. Give tabs their own row. */
+@media (max-width: 820px) {
+  body:has(.whiteboard-style-card) .menubar-row .brand {
+    grid-template-columns: 42px minmax(0, 1fr);
+    grid-template-rows: 32px 30px 32px;
+    padding-right: 0;
+  }
+
+  body:has(.whiteboard-style-card) .menubar-row .document-title-row {
+    grid-column: 2;
+    padding-right: var(--space-4xl);
+  }
+
+  body:has(.whiteboard-style-card) .menubar-row .document-tabs-row {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-right: 0;
+  }
+
+  body:has(.whiteboard-style-card) .menubar-row .menubar-right-actions {
+    right: var(--space-md);
+    grid-template-columns: max-content;
+  }
+
+  body:has(.whiteboard-style-card) .menubar-right-actions .workspace-account-actions {
+    grid-column: 1;
+  }
+
+  body:has(.whiteboard-style-card) .menubar-row .workspace-open-button > span {
+    display: none;
+  }
+}
