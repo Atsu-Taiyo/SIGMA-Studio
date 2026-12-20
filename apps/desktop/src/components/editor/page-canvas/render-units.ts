@@ -658,3 +658,37 @@ export function pickUnitCommentThreads(
 
   return picked.length > 0 ? picked : EMPTY_UNIT_COMMENT_THREADS;
 }
+
+/**
+ * 続きの複製が描くコメント。複製は分かれたブロック 1 つだけを持つので、前後のブロックへ伸びる範囲は
+ * そのブロックの中に収めて渡す (装飾は両端が自分の中にある範囲しか描けない)。
+ */
+export function pickFragmentCommentThreads(
+  block: TextFlowBlock,
+  unitBlocks: TextFlowBlock[],
+  threads: readonly SigmaCommentThread[],
+): SigmaCommentThread[] {
+  const unitThreads = pickUnitCommentThreads(unitBlocks, threads);
+  if (unitThreads.length === 0) return unitThreads;
+  const order = new Map(getTextFlowBlockIds(unitBlocks).map((id, index) => [id, index]));
+  const ids = getTextFlowBlockIds([block]);
+  const first = order.get(ids[0]) ?? 0;
+  const last = order.get(ids[ids.length - 1]) ?? first;
+  return unitThreads.flatMap((thread): SigmaCommentThread[] => {
+    const { anchor } = thread;
+    if (anchor.type !== "textRange") {
+      return pickUnitCommentThreads([block], [thread]);
+    }
+    const points = [anchor.start, anchor.end].map((point) => ({ point, index: order.get(point.blockId)! }));
+    const [start, end] = points[0].index <= points[1].index ? points : [points[1], points[0]];
+    if (end.index < first || start.index > last) return [];
+    return [{
+      ...thread,
+      anchor: {
+        ...anchor,
+        start: start.index < first ? { blockId: ids[0], offset: 0 } : start.point,
+        end: end.index > last ? { blockId: ids[ids.length - 1], offset: Number.MAX_SAFE_INTEGER } : end.point,
+      },
+    }];
+  });
+}
