@@ -2034,8 +2034,9 @@ export interface AiShapeGeometryPatch {
 // resolveAiOverlayPlacement (lib/ai/ai-overlay-placement.ts), which is likewise clamp-free, so the
 // insert and update paths share one coordinate contract — a clamp would itself shift the shape.
 // dx is optional on a block anchor; when absent, resolveX falls back to shape.x, so we leave it
-// absent (setting it would reintroduce the blockLeft offset). Only block anchors carry an origin
-// offset; page/shape anchors (and non-block) are left untouched.
+// absent (setting it would reintroduce the blockLeft offset). An anchor the editor wrote names the
+// line the shape hangs from, and is drawn from `line.dy` instead of `dy`: both move. Only block
+// anchors carry an origin offset; page/shape anchors (and non-block) are left untouched.
 export function recomputeBlockAnchorForMovedOrigin(
   shape: Pick<OverlayShape, "x" | "y" | "anchor">,
   newOrigin: OverlayPoint,
@@ -2044,10 +2045,12 @@ export function recomputeBlockAnchorForMovedOrigin(
   if (anchor?.type !== "block") {
     return undefined;
   }
+  const movedY = newOrigin.y - shape.y;
   return {
     ...anchor,
-    dy: anchor.dy + (newOrigin.y - shape.y),
+    dy: anchor.dy + movedY,
     ...(anchor.dx === undefined ? {} : { dx: anchor.dx + (newOrigin.x - shape.x) }),
+    ...(anchor.line === undefined ? {} : { line: { ...anchor.line, dy: anchor.line.dy + movedY } }),
   };
 }
 
