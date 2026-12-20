@@ -132,8 +132,9 @@ describe("dsh composition", () => {
   it("gives the agent the material MCP server and skills, and removes shell and file tools", () => {
     expect(row("mcp-sigma-studio").config).toMatchObject({
       serverName: "sigma-studio-local", transport: "stdio", command: "/app/electron", args: ["/app/mcp.cjs"], failOnStartupError: true,
-      env: { ELECTRON_RUN_AS_NODE: "1", SIGMA_STUDIO_MCP_PROVIDER: "sigma", SIGMA_STUDIO_USER_DATA_DIR: "/data" },
+      env: { ELECTRON_RUN_AS_NODE: "1", SIGMA_STUDIO_MCP_PROVIDER: "sigma", SIGMA_STUDIO_USER_DATA_DIR: "/data", SIGMA_STUDIO_MCP_TOOLS_ON_DEMAND: "1" },
     });
+    expect((row("mcp-sigma-studio").config as { env: object }).env).not.toHaveProperty("SIGMA_STUDIO_MCP_PRELOADED_TOOLS");
     for (const id of ["persistent-bash", "persistent-pwsh", "tool-working-directory", "tool-fs"]) expect(row(id).disabled).toBe(true);
     expect(row("skill-filesystem").config).toEqual({ includeDefaultRoots: false, watch: false, customSkillDirs: ["/ws/.agents/skills"] });
     expect(row("system-prompt").config).toMatchObject({ personaPrefix: "persona", includeHarnessIdentity: false });
@@ -219,6 +220,38 @@ describe("a turn", () => {
     const provider = ((capture.patch as Array<{ insert: Array<{ config: { providers: Record<string, { baseURL: string }> } }> }>)[0]!.insert[0]!.config.providers)["sigma-gateway"]!;
     expect(provider.baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/u);
     expect(readdirSync(path.join(root, "patches"))).toEqual([]);
+  });
+
+  it("starts the next turn of the same conversation with the tools it loaded, and no other conversation", async () => {
+    const noop = { onText: () => {}, onReasoning: () => {}, onToolUse: () => {}, onToolResult: () => {} };
+    const capture: Parameters<typeof fakeBridge>[1] = {};
+    const { client: harness, root } = client([
+      { type: "session", sessionId: "session-1" },
+      { type: "tool-call", id: "c1", name: "mcp__sigma-studio-local__load_tools", arguments: "{\"tools\":[\"insert_graph\"]}" },
+      { type: "tool-call", id: "c2", name: "mcp__sigma-studio-local__load_tools", arguments: "{\"tools\":[\"insert_table\",\"insert_graph\"]}" },
+      { type: "tool-call", id: "c3", name: "mcp__sigma-studio-local__load_tools", arguments: "not json" },
+      { type: "result", sessionId: "session-1", finalResponse: "done", endReason: { kind: "completed" } },
+    ], capture);
+    const preloaded = async (resumeSessionId: string | null) => {
+      capture.request = undefined;
+      await harness.runTurn({ ...params("run-1", path.join(root, "ws")), ...noop, resumeSessionId });
+      const entries = (capture.patch as Array<{ insert: Array<{ id: string; config?: { env?: Record<string, string> } }> }>)[0]!.insert;
+      return entries.find((entry) => entry.id === "mcp-sigma-studio")!.config!.env!.SIGMA_STUDIO_MCP_PRELOADED_TOOLS;
+    };
+    expect(await preloaded(null)).toBeUndefined();
+    expect(await preloaded("session-1")).toBe("insert_graph,insert_table");
+    expect(await preloaded("session-2")).toBeUndefined();
+    // アプリを起動し直しても (新しいクライアント)、同じ会話なら覚えている。
+    const restarted = new DshHarnessClient({
+      dshHome: path.join(root, "home"), patchDir: path.join(root, "patches"), runtimeDirCandidates: () => ["/runtime"],
+      env: { PATH: "/usr/bin", SIGMA_AI_GATEWAY_URL: "https://gateway.example.test", SIGMA_AI_GATEWAY_TOKEN: TOKEN, SIGMA_STUDIO_NODE_BIN: "/opt/node" },
+      pathExists: async () => true, probeNodeVersion: async () => "24.22.1",
+      spawnBridge: fakeBridge([{ type: "result", sessionId: "session-1", finalResponse: "", endReason: { kind: "completed" } }], capture),
+    });
+    capture.request = undefined;
+    await restarted.runTurn({ ...params("run-2", path.join(root, "ws")), ...noop, resumeSessionId: "session-1" });
+    const entries = (capture.patch as Array<{ insert: Array<{ id: string; config?: { env?: Record<string, string> } }> }>)[0]!.insert;
+    expect(entries.find((entry) => entry.id === "mcp-sigma-studio")!.config!.env!.SIGMA_STUDIO_MCP_PRELOADED_TOOLS).toBe("insert_graph,insert_table");
   });
 
   it("tells the bridge the subagent tool's name and composes the subagent parts only when subagents are enabled", async () => {
