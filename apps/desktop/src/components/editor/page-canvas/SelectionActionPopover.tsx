@@ -218,9 +218,13 @@ function SelectionActionBand({
     const place = () => {
       const viewport = root.closest<HTMLElement>(".editor-canvas");
       const viewportRect = viewport?.getBoundingClientRect();
-      const minTop = viewportRect ? Math.max(SELECTION_ACTION_POPOVER_MARGIN, viewportRect.top + SELECTION_ACTION_POPOVER_MARGIN) : SELECTION_ACTION_POPOVER_MARGIN;
+      const panel = viewport?.querySelector<HTMLElement>(".whiteboard-style-card");
+      const panelRect = panel?.getBoundingClientRect();
+      const horizontalPanel = panelRect && viewportRect && panelRect.width > viewportRect.width / 2;
+      const panelBottom = horizontalPanel && panel?.dataset.side !== "bottom" ? panelRect.bottom : 0;
+      const minTop = viewportRect ? Math.max(panelBottom, viewportRect.top) + SELECTION_ACTION_POPOVER_MARGIN : SELECTION_ACTION_POPOVER_MARGIN;
       const viewportBottom = Math.min(window.innerHeight, viewportRect?.bottom ?? window.innerHeight);
-      const maxBottom = viewportBottom - SELECTION_ACTION_POPOVER_MARGIN;
+      const maxBottom = (horizontalPanel && panel?.dataset.side === "bottom" ? panelRect.top : viewportBottom) - SELECTION_ACTION_POPOVER_MARGIN;
       const anchor = position.anchor;
       const pointer = position.pointer;
       const width = root.offsetWidth;
@@ -267,7 +271,7 @@ function SelectionActionBand({
       let avoidThrough: number | undefined;
       if (anchor) {
         const above = anchor.top - anchor.clearance - height;
-        const below = anchor.bottom + SELECTION_ACTION_CARD_GAP;
+        const below = anchor.bottom + (viewport?.dataset.whiteboard === "true" ? 36 : SELECTION_ACTION_CARD_GAP);
         if (preferBelow) {
           top = below + height <= maxBottom || above < minTop ? below : above;
         } else {
@@ -278,7 +282,11 @@ function SelectionActionBand({
       }
       const center = position.centerX ?? position.left + width / 2;
       const maxLeft = Math.max(SELECTION_ACTION_POPOVER_MARGIN, window.innerWidth - width - SELECTION_ACTION_POPOVER_MARGIN);
-      const next = Math.min(maxLeft, Math.max(SELECTION_ACTION_POPOVER_MARGIN, center - width / 2));
+      let next = Math.min(maxLeft, Math.max(SELECTION_ACTION_POPOVER_MARGIN, center - width / 2));
+      if (panelRect && !horizontalPanel && top < panelRect.bottom && top + height > panelRect.top) {
+        if (panel?.dataset.side === "right") next = Math.max(SELECTION_ACTION_POPOVER_MARGIN, Math.min(next, panelRect.left - width - SELECTION_ACTION_CARD_GAP));
+        else next = Math.min(maxLeft, Math.max(next, panelRect.right + SELECTION_ACTION_CARD_GAP));
+      }
       placeCard(next, top, avoidThrough);
     };
     place();
@@ -290,6 +298,8 @@ function SelectionActionBand({
     observer.observe(root);
     const viewport = root.closest<HTMLElement>(".editor-canvas");
     if (viewport) observer.observe(viewport);
+    const panel = viewport?.querySelector(".whiteboard-style-card");
+    if (panel) observer.observe(panel);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", place);

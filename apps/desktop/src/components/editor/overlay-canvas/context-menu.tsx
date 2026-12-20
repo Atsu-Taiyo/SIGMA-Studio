@@ -56,7 +56,7 @@ import {
 } from "./shape-type-change";
 
 /** 項目ごとのアイコン。id が増えたら、ここと文言 (`useShapeMenuLabels`) に足さないと型で止まる。 */
-const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
+export const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
   chartFromTable: ChartColumnBig,
   chartSettings: Settings2,
   editChemistry: Settings2,
