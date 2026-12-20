@@ -78,7 +78,7 @@ test("updates the Claude Code CLI from the AI settings screen", async ({}, testI
 
     await versionRow.getByRole("button", { name: "最新にする" }).click();
 
-    await expect(settings.getByText("Claude Codeを 2.1.336 から 2.1.337 に更新しました。")).toBeVisible();
+    await expect(settings.getByText("Claude Codeを 2.1.336 から 2.1.337 に更新しました")).toBeVisible();
     await expect(versionRow).toContainText("2.1.337");
     await keep(testInfo, "cli-version-after", await settings.screenshot());
 

@@ -69,13 +69,13 @@ export const problemScenes: Scenes = {
     await scrollToTop(page);
     const box = page.locator('[data-sigma-doc-type="boxBlock"], .box-block, [class*="box-block-"]').first();
     await hoverSlowly(page, box);
-    const operations = page.getByRole("button", { name: /box操作/ }).first();
+    const operations = page.getByRole("button", { name: /囲み枠の操作/ }).first();
     await expect(operations).toBeVisible();
     await operations.click();
-    const menu = page.getByRole("dialog", { name: "box操作" });
+    const menu = page.getByRole("dialog", { name: "囲み枠の操作" });
     await expect(menu).toBeVisible();
-    await session.shot("ed-box-menu.jpg", { marks: [{ target: operations, label: "① box操作", side: "left" }, { target: menu.getByRole("button", { name: /boxの設定/ }), label: "② boxの設定", side: "right" }] });
-    await menu.getByRole("button", { name: /boxの設定/ }).click();
+    await session.shot("ed-box-menu.jpg", { marks: [{ target: operations, label: "① 囲み枠の操作", side: "left" }, { target: menu.getByRole("button", { name: /囲み枠の設定/ }), label: "② 囲み枠の設定", side: "right" }] });
+    await menu.getByRole("button", { name: /囲み枠の設定/ }).click();
     const settings = page.getByRole("dialog").last();
     await expect(settings).toBeVisible();
     await session.shot("ed-box-settings.jpg");

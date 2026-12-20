@@ -66,16 +66,16 @@ describe("ProviderCliUpdate", () => {
 
     expect(claude.updateCli).toHaveBeenCalledOnce();
     expect(row?.textContent).toContain("2.1.337");
-    expect(container.textContent).toContain("Claude Codeを 2.1.336 から 2.1.337 に更新しました。");
+    expect(container.textContent).toContain("Claude Codeを 2.1.336 から 2.1.337 に更新しました");
   });
 
   it("shows the reason and the CLI output when the update fails", async () => {
-    installClaude({ ok: false, previousVersion: "2.1.336", currentVersion: "2.1.336", updated: false, output: "npm ERR! EACCES", error: "CLIの更新に失敗しました（終了コード 1）。" });
+    installClaude({ ok: false, previousVersion: "2.1.336", currentVersion: "2.1.336", updated: false, output: "npm ERR! EACCES", error: "CLIの更新に失敗しました（終了コード 1）" });
     await render();
 
     await act(async () => updateButton().click());
 
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("CLIの更新に失敗しました（終了コード 1）。");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("CLIの更新に失敗しました（終了コード 1）");
     const outputToggle = container.querySelector<HTMLButtonElement>('button[aria-label="CLIの出力"]');
     expect(outputToggle?.textContent).toContain("CLIの出力");
     await act(async () => outputToggle?.click());

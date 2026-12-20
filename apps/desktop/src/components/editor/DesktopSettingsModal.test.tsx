@@ -154,7 +154,7 @@ describe("DesktopSettingsModal updates", () => {
     });
 
     const section = document.getElementById("desktop-settings-app-update");
-    expect(section?.textContent).toContain("更新は Microsoft Store から自動的にインストールされます。");
+    expect(section?.textContent).toContain("更新は Microsoft Store から自動的にインストールされます");
     const buttons = [...section!.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map(button => button.textContent)).toEqual(["手動で開く"]);
     expect(updater.checkForUpdates).not.toHaveBeenCalled();
@@ -171,7 +171,7 @@ describe("DesktopSettingsModal updates", () => {
 
     expect(updater.checkForUpdates).toHaveBeenCalledOnce();
     const section = document.getElementById("desktop-settings-app-update");
-    expect(section?.textContent).toContain("現在のバージョンは最新版です。");
+    expect(section?.textContent).toContain("現在のバージョンは最新版です");
     expect(section?.textContent).toContain("最新版を確認");
   });
 });

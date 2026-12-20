@@ -228,7 +228,7 @@ test("a figure with a part that cannot be computed is reported by a shapes-only 
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, testInfo.outputPath("shape.pdf"));
     await page.mouse.click(centre.x, centre.y, { button: "right" });
-    await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+    await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toContainText("立体2", { timeout: 60_000 });
   } finally {
     await session.close();

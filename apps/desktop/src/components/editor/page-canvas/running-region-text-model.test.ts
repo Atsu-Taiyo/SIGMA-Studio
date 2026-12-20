@@ -134,7 +134,7 @@ describe("running region text model", () => {
     }, {
       type: "paragraph",
       id: "running_box",
-      children: [{ type: "text", text: "箱" }],
+      children: [{ type: "text", text: "囲み枠" }],
       pagination: { break: true },
     }]);
   });

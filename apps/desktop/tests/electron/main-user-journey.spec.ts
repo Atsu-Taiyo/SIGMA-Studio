@@ -64,7 +64,7 @@ async function lastProposedName(app: ElectronApplication): Promise<string> {
 
 async function openExportMenu(page: Page, item: string): Promise<void> {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
+  await page.getByRole("menuitem", { name: "書き出す" }).hover();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
@@ -132,7 +132,7 @@ test("a new material is written, survives a restart, is found again, and leaves 
     // 5. Hand it on as a .sigma file. The app proposes the material's name.
     const sigmaFile = path.join(output, "書き出した教材.sigma");
     await answerSaveDialog(app, sigmaFile);
-    await openExportMenu(page, "sigmaファイルをエクスポート");
+    await openExportMenu(page, "sigmaファイルを書き出す");
     await expect(page.getByText(/^保存しました: /)).toBeVisible({ timeout: 30_000 });
     expect(await lastProposedName(app)).toBe(`${TITLE}.sigma`);
     const exported = JSON.parse(readFileSync(sigmaFile, "utf8")) as SavedDocument;
@@ -140,7 +140,7 @@ test("a new material is written, survives a restart, is found again, and leaves 
     expect(textOf(exported.content)).toBe(BODY);
 
     // 6. Hand it on as a PDF: one page of the material's paper, saved where the user chose.
-    await openExportMenu(page, "PDFを書き出し");
+    await openExportMenu(page, "PDFを書き出す");
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await expect(preview).toContainText(BODY);

@@ -296,8 +296,8 @@ test("問題だけで開いた PDF プレビューと保存先の各ページは
 
     const openPreview = async () => {
       await page.getByRole("button", { name: "ファイル", exact: true }).click();
-      await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-      await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+      await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+      await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
       const preview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
       await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
       return preview;
@@ -412,8 +412,8 @@ function texExportDocument(): SigmaDocument {
 /** プレビューを開いて ZIP に保存し、中身を読む。`files` はすべてのファイルの文字で、PDF は見える文字と、見えない所 (題や説明など) の文字。 */
 async function exportTex(app: ElectronApplication, page: Page, testInfo: TestInfo, fileName: string) {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "TeXを書き出し", exact: true }).click();
+  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "TeXを書き出す", exact: true }).click();
   const preview = page.getByRole("dialog", { name: "TeXプレビュー", exact: true });
   await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
   await waitForPagedSurfaceSettled(page);
@@ -886,8 +886,8 @@ test("解答を隠している間に問題文が伸びたら、解答を戻し�
     // PDF プレビューでも、解答の図は解答の横に付いたまま。
     // (箱の中の問題に錨を下ろした図は、PDF では絞り込みと関係なく描かれない既存の制約があるので外す。)
     await page.locator(".editor-menubar").getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+    await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
     const pdfFigures = FOLLOWING_FIGURES.filter(([figureId]) => figureId !== "fig_boxed_solution");
     const pdfOffsetsBefore = Object.fromEntries(pdfFigures.map(([figureId]) => [figureId, offsetsBefore[figureId]]));
     await expect.poll(async () => figureOffsets(page, ".preview-drawer .paged-surface-pages", pdfFigures), { timeout: 30_000 })

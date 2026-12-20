@@ -82,7 +82,7 @@ sv fill --role textbox --name 教材タイトル --value "検証 二次関数の
 sv click --selector ".page-flow .ProseMirror" --nth 0
 sv type --text "放物線 y=x^2 の頂点を求めよ。"      # 本物のキー入力
 sv press --key ControlOrMeta+c                      # macOS では ⌘、それ以外では Ctrl
-sv hover --role menuitem --name エクスポート
+sv hover --role menuitem --name 書き出す
 sv drag --selector ".overlay-canvas-editor.inserting" --from 200,300 --to 360,400
 sv wait --role dialog --name PDFを保存しました --timeout 60000
 sv assert --role tab --name "検証 二次関数の演習" --visible

@@ -69,13 +69,13 @@ describe("problem library dialog", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("取り込みが完了しませんでした");
     expect(button("取り込む").disabled).toBe(false);
     // The list is still there, so an import failure offers no list reload.
-    expect(Array.from(document.querySelectorAll("button")).some(item => item.textContent === "再読み込み")).toBe(false);
+    expect(Array.from(document.querySelectorAll("button")).some(item => item.textContent === "もう一度読み込む")).toBe(false);
   });
   it("shows login/network errors and retries the same request", async () => {
     const search = vi.fn<(query: unknown) => Promise<ProblemLibrarySearchResult>>().mockResolvedValueOnce({ ok: false, error: "ログインしてください" }).mockResolvedValue(response());
     setup(search); await settle();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("ログインしてください");
-    await act(async () => button("再読み込み").click());
+    await act(async () => button("もう一度読み込む").click());
     expect(search).toHaveBeenCalledTimes(2);
     expect(document.body.textContent).toContain("確認用の問題");
   });
@@ -311,9 +311,9 @@ describe("members-only library", () => {
     const library = libraryBridge({ search: vi.fn().mockResolvedValueOnce({ ok: false, error: "問題ライブラリに接続できませんでした。" })
       .mockResolvedValue({ ok: true, search: { total: 1, results: [summary("lib_a")], facetCounts: {} } }) });
     const f = setupMember(library); await flush();
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(`${LABEL}の問題を取得できませんでした。`);
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(`${LABEL}の問題を取得できませんでした`);
     expect(Array.from(document.querySelectorAll("article")).map(card => card.dataset.source)).toEqual(["jukenmath"]);
-    await act(async () => button("再読み込み").click());
+    await act(async () => button("もう一度読み込む").click());
     await flush();
     expect(f.search).toHaveBeenCalledOnce();
     expect(library.search).toHaveBeenCalledTimes(2);
@@ -473,7 +473,7 @@ describe("progressive library search", () => {
     expect(document.querySelector("article")?.textContent).toContain("lib_a");
     expect(document.body.textContent).toContain("件数を取得できませんでした");
     expect(document.body.textContent).not.toContain("件数を集計中");
-    await act(async () => button("再読み込み").click()); await flush();
+    await act(async () => button("もう一度読み込む").click()); await flush();
     expect(bridge.searchPage).toHaveBeenCalledTimes(3);
     await act(async () => document.querySelector<HTMLButtonElement>("article button")!.click());
     expect(f.onImport).toHaveBeenCalledOnce();

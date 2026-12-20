@@ -299,7 +299,7 @@ export const editor = {
     deleteParagraph: "Delete this paragraph",
     deleteHeading: "Delete this heading",
     deleteList: "Delete this list",
-    deleteBox: "Delete this frame",
+    deleteBox: "Delete this box",
     deleteColumns: "Delete these columns",
     deleteBlock: "Delete this block",
   },

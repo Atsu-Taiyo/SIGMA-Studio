@@ -67,10 +67,10 @@ export const reviewScenes: Scenes = {
     await openDocument(session, finishedSample());
     await scrollToTop(page);
     const file = await openMenu(page, "ファイル");
-    await hoverSlowly(page, file.getByRole("menuitem", { name: "エクスポート", exact: true }).first());
-    const pdfItem = page.getByRole("menuitem", { name: "PDFを書き出し", exact: true });
+    await hoverSlowly(page, file.getByRole("menuitem", { name: "書き出す", exact: true }).first());
+    const pdfItem = page.getByRole("menuitem", { name: "PDFを書き出す", exact: true });
     await expect(pdfItem).toBeVisible();
-    await session.shot("ed-pdf-1.jpg", { marks: [{ target: file.getByRole("menuitem", { name: "エクスポート", exact: true }).first(), label: "① エクスポート", side: "left" }, { target: pdfItem, label: "② PDFを書き出し", side: "right" }] });
+    await session.shot("ed-pdf-1.jpg", { marks: [{ target: file.getByRole("menuitem", { name: "書き出す", exact: true }).first(), label: "① 書き出す", side: "left" }, { target: pdfItem, label: "② PDFを書き出す", side: "right" }] });
     await pdfItem.click();
     const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });

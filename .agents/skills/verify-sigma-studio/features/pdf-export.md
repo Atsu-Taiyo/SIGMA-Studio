@@ -1,6 +1,6 @@
 # PDF 出力
 
-利用者は「ファイル」→「エクスポート」→「PDFを書き出し」でプレビューを開き、「PDF保存」で保存先を選んで PDF を作る。追加したフォントを使う教材も、この PC に無いフォントを使う教材 (別の PC で作られた教材や、拡張機能のフォントを使う共同編集者の教材) も、保存ダイアログを閉じたあとにウィンドウへフォーカスが戻る場合 (Windows) も、PDF ができて「PDFを保存しました」と出る。失敗したときは、理由と「再試行」がプレビューの上に出る。
+利用者は「ファイル」→「書き出す」→「PDFを書き出す」でプレビューを開き、「PDF保存」で保存先を選んで PDF を作る。追加したフォントを使う教材も、この PC に無いフォントを使う教材 (別の PC で作られた教材や、拡張機能のフォントを使う共同編集者の教材) も、保存ダイアログを閉じたあとにウィンドウへフォーカスが戻る場合 (Windows) も、PDF ができて「PDFを保存しました」と出る。失敗したときは、理由と「もう一度書き出す」がプレビューの上に出る。
 
 ## Sub-features
 
@@ -10,13 +10,13 @@
 - `missing-font` この PC に無いアプリ内フォントを使う教材でも、代わりの書体で PDF ができる (#528)。
 - `focus-return` 保存ダイアログを閉じたときにウィンドウへフォーカスが戻っても、保存が止まらない (#549, #550)。
 - `no-guides` 「タイトルを入力」などの入力の案内と「…」ボタンは、プレビューにも PDF にも出ない。
-- `failure-notice` 保存できなかったときは、プレビューの上に理由と「再試行」が出る。
+- `failure-notice` 保存できなかったときは、プレビューの上に理由と「もう一度書き出す」が出る。
 
 ## How to get to it (user POV)
 
-- メニュー「ファイル」→「エクスポート」→「PDFを書き出し」で「PDFプレビュー」を開き、「PDF保存」を押す。
+- メニュー「ファイル」→「書き出す」→「PDFを書き出す」で「PDFプレビュー」を開き、「PDF保存」を押す。
 - 追加フォント: メニュー「設定」→「拡張機能」→「フォントを追加」で ttf / otf / woff / woff2 / ttc を選ぶ。そのあとツールバーのフォントのメニューで選ぶ。
-- 別の PC で作られた教材: `.sigma` を開く (Finder、または「ファイル」→「インポート（.sigma / TeX）」)。
+- 別の PC で作られた教材: `.sigma` を開く (Finder、または「ファイル」→「取り込む（.sigma / TeX）」)。
 
 ## Driving it with sigma-verify
 
@@ -25,7 +25,7 @@ Preconditions:
 - `sv launch --run pdf --fresh` のあと `sv doctor --run pdf` が `HEALTHY`。`export SIGMA_VERIFY_RUN=pdf`。
 - 本文に文字のある教材が開いている ([教材を作って保存し、開き直す](./create-save-reopen.md) の「作る」「題名を付ける」「本文を書く」まで)。
 
-- **プレビュー (`preview`)。** `sv click --role button --name ファイル --exact`、`sv hover --role menuitem --name エクスポート`、`sv click --role menuitem --name PDFを書き出し`。`sv wait --selector '.paged-surface[data-paged-surface-state="ready"]' --timeout 60000`。`sv snapshot --within 'role=dialog[name="PDFプレビュー"]' --out pdf/01-preview.aria.yml` に「全1ページ」と本文が出る。`sv screenshot --out pdf/01-preview.png`。
+- **プレビュー (`preview`)。** `sv click --role button --name ファイル --exact`、`sv hover --role menuitem --name 書き出す`、`sv click --role menuitem --name PDFを書き出す`。`sv wait --selector '.paged-surface[data-paged-surface-state="ready"]' --timeout 60000`。`sv snapshot --within 'role=dialog[name="PDFプレビュー"]' --out pdf/01-preview.aria.yml` に「全1ページ」と本文が出る。`sv screenshot --out pdf/01-preview.png`。
 - **保存 (`save`)。** 保存先を決める: `sv dialog --save evidence:pdf/export.pdf`。`sv click --role button --name PDF保存 --exact --within 'role=dialog[name="PDFプレビュー"]'`、`sv wait --role dialog --name PDFを保存しました --timeout 60000`。ダイアログに保存先のパスが出る。`sv dialog --calls` で、アプリが保存ダイアログに渡した既定の名前が「<教材名>.pdf」、拡張子が pdf。
 - **PDF を読む。** `sv pdf --file pdf/export.pdf --render pdf/export`。`pageCount` がプレビューのページ数と同じ、`pages[].widthMm/heightMm` が教材の用紙 (A4 なら 210×297)、`pages[].text` に本文、`fonts` の全件が `embedded: true`。`pdf/export-p1.png` をプレビューのスクリーンショットと見比べる。
 - **フォーカスが戻る保存 (`focus-return`)。** 追加フォントがある状態で (次の項目)、`sv dialog --save evidence:pdf/focus.pdf --focus-return` にしてから「PDF保存」。「PDFを保存しました」が出て、プレビューの上に `role=alert` が出ない (`sv assert --selector 'role=dialog[name="PDFプレビュー"] >> role=alert' --count 0`)。

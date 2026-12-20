@@ -96,8 +96,8 @@ async function openEditor(page: Page, material: SigmaDocument) {
 /** 書き出しプレビュー (PDF と同じ紙面エンジンが描く、確定したページ) を開く。 */
 async function openExportPreview(page: Page) {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click();
+  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
   await expect(page.locator('.preview-drawer .paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
 }
 

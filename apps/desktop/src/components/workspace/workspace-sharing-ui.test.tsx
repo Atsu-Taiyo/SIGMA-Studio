@@ -377,7 +377,7 @@ describe("Pro paywall entry", () => {
     act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local: { kind: "workspace", workspaceId: "w" } }} name="授業" onClose={vi.fn()} onChanged={vi.fn()} />));
     await settle();
     expect(button("共有を開始").disabled).toBe(true);
-    expect(document.body.textContent).toContain("この項目の共有を開始できません。");
+    expect(document.body.textContent).toContain("この項目の共有を開始できません");
     expect(dialogs()).toHaveLength(1);
   });
 });

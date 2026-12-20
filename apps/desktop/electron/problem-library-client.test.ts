@@ -42,7 +42,7 @@ describe("decoded library response credentials", () => {
     JSON.stringify(body).replaceAll(TOKEN, Array.from(TOKEN, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).join("")),
     { headers: { "content-type": "application/json" } },
   );
-  const unsafe = { ok: false, error: "問題ライブラリの応答を安全に処理できませんでした。" };
+  const unsafe = { ok: false, error: "問題ライブラリの応答を安全に処理できませんでした" };
 
   it("keeps an encoded credential out of the access label", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(encoded({ available: true, label: TOKEN }));
@@ -120,12 +120,12 @@ describe("library search", () => {
   ])("rejects %j before the network", async (input) => {
     const fetcher = vi.fn<typeof fetch>();
     const result = await fetchLibrarySearch(input, connection, fetcher);
-    expect(result).toEqual({ ok: false, error: "検索条件が不正です。" });
+    expect(result).toEqual({ ok: false, error: "検索条件が不正です" });
     expect(fetcher).not.toHaveBeenCalled();
   });
   it.each([
-    [400, "検索条件が不正です。"], [401, "問題ライブラリを使うにはSigma Studioにログインしてください。"], [403, "この問題ライブラリを利用する権限がありません。"],
-    [404, "問題が見つかりません。"], [429, "利用が集中しています。時間を置いて再試行してください。"], [500, "問題ライブラリでエラーが発生しました。時間を置いて再試行してください。"],
+    [400, "検索条件が不正です"], [401, "問題ライブラリを使うにはSigma Studioにログインしてください"], [403, "この問題ライブラリを利用する権限がありません"],
+    [404, "問題が見つかりません"], [429, "利用が集中しています。時間を置いて、もう一度お試しください。"], [500, "問題ライブラリでエラーが発生しました。時間を置いて、もう一度お試しください。"],
   ])("turns status %s into a fixed message without the body", async (status, message) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(`private detail ${TOKEN}`, { status }));
     const result = await fetchLibrarySearch({}, connection, fetcher);
@@ -134,10 +134,10 @@ describe("library search", () => {
   });
   it("refuses a response that echoes the token, malformed rows, and network errors", async () => {
     const echo = vi.fn<typeof fetch>().mockResolvedValue(json({ ...searchBody, results: [{ ...problem(), title: TOKEN }] }));
-    expect(await fetchLibrarySearch({}, connection, echo)).toEqual({ ok: false, error: "問題ライブラリの応答を安全に処理できませんでした。" });
+    expect(await fetchLibrarySearch({}, connection, echo)).toEqual({ ok: false, error: "問題ライブラリの応答を安全に処理できませんでした" });
     for (const body of [{ total: 1 }, { ...searchBody, results: [{ ...problem("../../x") }] }, { ...searchBody, results: [{ ...problem(), preview: [{ type: "script" }] }] }, { ...searchBody, total: -1 }]) {
       const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json(body));
-      expect(await fetchLibrarySearch({}, connection, fetcher)).toEqual({ ok: false, error: "問題ライブラリの応答を読み取れませんでした。" });
+      expect(await fetchLibrarySearch({}, connection, fetcher)).toEqual({ ok: false, error: "問題ライブラリの応答を読み取れませんでした" });
     }
     const offline = vi.fn<typeof fetch>().mockRejectedValue(new Error(`socket closed ${TOKEN}`));
     const result = await fetchLibrarySearch({}, connection, offline);
@@ -214,7 +214,7 @@ describe("library problem", () => {
   it("rejects documents that are not SigmaDoc or that hide font references the reader would drop", async () => {
     for (const body of [{ content: "nope" }, documentWithFonts([{ family: "x", resourceId: "../font" }])]) {
       const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json(body));
-      expect(await fetchLibraryProblem({ id: ID }, connection, memoryFontStore().store, fetcher)).toEqual({ ok: false, error: "問題ライブラリの応答を読み取れませんでした。" });
+      expect(await fetchLibraryProblem({ id: ID }, connection, memoryFontStore().store, fetcher)).toEqual({ ok: false, error: "問題ライブラリの応答を読み取れませんでした" });
     }
   });
   it("rejects ids that could leave the fixed route before the network", async () => {

@@ -18,7 +18,7 @@ describe("persistence error i18n", () => {
 
     setAppLocale("ja");
     await expect(store.createMaterial({ name: "invalid", content: null } as never))
-      .rejects.toThrow("素材の内容が正しくありません。");
+      .rejects.toThrow("素材の内容が正しくありません");
   });
 
   it("resolves ledger errors when they are constructed", () => {

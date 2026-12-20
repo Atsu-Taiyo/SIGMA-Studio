@@ -53,8 +53,8 @@ test("copies the material to the clipboard as text", async ({ page }) => {
 
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
   const fileMenu = page.getByRole("menu", { name: "ファイル" });
-  await fileMenu.getByRole("menuitem", { name: "エクスポート", exact: true }).hover();
-  await page.getByRole("menu", { name: "エクスポート" })
+  await fileMenu.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+  await page.getByRole("menu", { name: "書き出す" })
     .getByRole("menuitem", { name: "テキストでコピー", exact: true })
     .click();
 
@@ -70,9 +70,9 @@ test("opens a material pasted as text", async ({ page }) => {
   await openEditor(page);
 
   await openTextImportDialog(page);
-  const dialog = page.getByRole("dialog", { name: "テキストから読み込み" });
-  await dialog.getByLabel("読み込むテキスト").fill(JSON.stringify(PASTED_DOCUMENT));
-  await dialog.getByRole("button", { name: "読み込む", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "テキストから取り込む" });
+  await dialog.getByLabel("取り込むテキスト").fill(JSON.stringify(PASTED_DOCUMENT));
+  await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
 
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel("教材タイトル")).toHaveValue("貼り付けた三角比");
@@ -83,14 +83,14 @@ test("keeps the pasted text in place and explains broken JSON", async ({ page })
   await openEditor(page);
 
   await openTextImportDialog(page);
-  const dialog = page.getByRole("dialog", { name: "テキストから読み込み" });
-  await dialog.getByLabel("読み込むテキスト").fill('{"docId": "doc_broken"');
-  await dialog.getByRole("button", { name: "読み込む", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "テキストから取り込む" });
+  await dialog.getByLabel("取り込むテキスト").fill('{"docId": "doc_broken"');
+  await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
 
   await expect(dialog.getByRole("alert")).toContainText("JSONの構文が壊れています");
   // 貼り直せるよう面は開いたままで、本文もそのまま残る。
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel("読み込むテキスト")).toHaveValue('{"docId": "doc_broken"');
+  await expect(dialog.getByLabel("取り込むテキスト")).toHaveValue('{"docId": "doc_broken"');
   await expect(page.getByLabel("教材タイトル")).toHaveValue("テキスト受け渡しの種");
 });
 
@@ -102,7 +102,7 @@ async function openEditor(page: Page): Promise<void> {
 async function openTextImportDialog(page: Page): Promise<void> {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
   await page.getByRole("menu", { name: "ファイル" })
-    .getByRole("menuitem", { name: "テキストから読み込み", exact: true })
+    .getByRole("menuitem", { name: "テキストから取り込む", exact: true })
     .click();
 }
 

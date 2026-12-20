@@ -59,7 +59,7 @@ describe("PdfExportSuccessDialog", () => {
     expect(surface.getAttribute("aria-modal")).toBe("true");
     expect(surface.querySelector("h2")?.textContent).toBe("PDFを保存しました");
     expect(document.getElementById(surface.getAttribute("aria-labelledby")!)?.textContent).toBe("PDFを保存しました");
-    expect(surface.textContent).toContain("PDFをこのPCに保存しました。");
+    expect(surface.textContent).toContain("PDFをこのPCに保存しました");
     expect(surface.querySelector("code")?.getAttribute("title")).toBe("/Users/test/Downloads/教材.pdf");
     expect(surface.querySelectorAll('[aria-label="閉じる"]')).toHaveLength(1);
     expect(surface.querySelector("footer")).toBeNull();
