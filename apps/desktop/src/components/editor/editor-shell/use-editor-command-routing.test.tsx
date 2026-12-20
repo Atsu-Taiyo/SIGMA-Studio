@@ -444,3 +444,22 @@ describe("mounted command routing", () => {
     expect(f.calls).toEqual([]);
   });
 });
+
+it("routes pen and diamond shortcuts and reserves digit aliases for the whiteboard", () => {
+  const f = fixture();
+  render(f.options);
+  const key = (key: string) => press({ key, ctrlKey: false }).defaultPrevented;
+  expect(key("7")).toBe(false);
+  expect(key("d")).toBe(true);
+  expect(key("p")).toBe(true);
+  const keyboard = { ...f.options.keyboard, whiteboard: true };
+  render({ ...f.options, keyboard });
+  for (const digit of "12345678") expect(key(digit)).toBe(true);
+  expect(press({ key: "7", ctrlKey: false, isComposing: true }).defaultPrevented).toBe(false);
+  const input = document.createElement("input");
+  container.append(input);
+  expect(press({ key: "3", ctrlKey: false }, input).defaultPrevented).toBe(false);
+  render({ ...f.options, keyboard, configuration: { ...f.options.configuration, shortcutOverrides: { "overlay.freehand": null } } });
+  expect(key("7")).toBe(false);
+  expect(key("p")).toBe(false);
+});
