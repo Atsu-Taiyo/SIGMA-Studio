@@ -254,6 +254,7 @@ describe("default terms", () => {
       "2つのベクトルは直交するから垂直で，実数の組は一意に定まる。",
       "熱力学第1法則と運動量保存則より，はねかえり係数と電界が求まる。",
       "線形計画法の考え方を使う。この写像は1対1である。",
+      "循環小数を既約分数で表すと，分母と分子は互いに素である。",
     ].map((text, index) => paragraph(`p_${index}`, text)));
     const rules = consistencyRules.parse({ endMarker: { enabled: false } });
 
