@@ -23,6 +23,9 @@ export interface DragBox {
 export interface DragHitAncestor {
   id: string;
   box: DragBox;
+  /** `box` の上端・下端が切れ目 (ページ・段をまたぐ続き) なら false。そこは落とし先の端にならない。 */
+  hasVisibleStart?: boolean;
+  hasVisibleEnd?: boolean;
 }
 
 export type DragHit =
@@ -34,6 +37,9 @@ export type DragHit =
       box: DragBox;
       /** その単位自身の行 (リスト項目なら 1 行目の段落)。前後の判定はこちらで行う。 */
       ownBox: DragBox;
+      /** `box` の端が切れ目なら false (`DragHitAncestor` と同じ)。 */
+      hasVisibleStart?: boolean;
+      hasVisibleEnd?: boolean;
       containerKind: DragContainerKind;
       isFirstInContainer: boolean;
       isLastInContainer: boolean;
@@ -102,13 +108,17 @@ export function resolveDropFromHit(
     return column;
   }
 
+  // 帯の途中では、その帯に見えている本当の端の側へ寄せる。切れ目に線を引くと、線の位置と
+  // 違うページへ入る。
   const position: "before" | "after" = hit.gapEdge
     ? (hit.gapEdge === "bottom" ? "after" : "before")
-    : (point.y < (hit.ownBox.top + hit.ownBox.bottom) / 2 ? "before" : "after");
+    : hit.hasVisibleEnd === false
+      ? "before"
+      : hit.hasVisibleStart === false || point.y >= (hit.ownBox.top + hit.ownBox.bottom) / 2 ? "after" : "before";
 
   // 入れ物の端に寄っていれば、内側の子ではなく入れ物そのものの前後 (箱の外へ出す道)。
   const nearest = hit.ancestors[0];
-  if (nearest) {
+  if (nearest && showsEdge(nearest, position)) {
     const nearContainerEdge = position === "before"
       ? hit.isFirstInContainer && point.y - nearest.box.top <= CONTAINER_EDGE_ESCALATE_PX
       : hit.isLastInContainer && nearest.box.bottom - point.y <= CONTAINER_EDGE_ESCALATE_PX;
@@ -120,7 +130,11 @@ export function resolveDropFromHit(
     }
   }
 
-  return tryAnchors([{ id: hit.id, box: hit.box }, ...hit.ancestors], position, options);
+  return tryAnchors([hit, ...hit.ancestors], position, options);
+}
+
+function showsEdge(anchor: DragHitAncestor, position: "before" | "after"): boolean {
+  return (position === "before" ? anchor.hasVisibleStart : anchor.hasVisibleEnd) !== false;
 }
 
 function tryAnchors(
@@ -129,6 +143,7 @@ function tryAnchors(
   options: ResolveDropOptions,
 ): DropResolution | null {
   for (const anchor of anchors) {
+    if (!showsEdge(anchor, position)) continue;
     const target: BlockDropTarget = { kind: "sibling", anchorId: anchor.id, position };
     if (options.canDrop(target)) {
       return { target, indicator: horizontalLine(anchor.box, position) };

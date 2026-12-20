@@ -1,5 +1,5 @@
 import { type PageMetrics } from "@/features/document";
-import { type FlowColumnRulePiece,type FlowDisplacement } from "@/features/rendering/core";
+import { type FlowColumnRulePiece,type FlowDisplacement,type FlowUnitPiece } from "@/features/rendering/core";
 import { type TextFlowBlock } from "@/features/text-editing";
 import type { CSSProperties } from "react";
 import { FLOW_DX_ATTRIBUTE,FLOW_DY_ATTRIBUTE } from "./flow-probe";
@@ -48,6 +48,24 @@ export function pickUnitNodeDisplacements(
 export function getNodeDisplacementsKey(displacements: Readonly<Record<string, FlowDisplacement>> | undefined): string {
   if (!displacements) return "";
   return Object.entries(displacements).map(([id, value]) => `${id}:${value.dx}:${value.dy}`).join("|");
+}
+
+export function sameUnitPieces(
+  current: Record<string, FlowUnitPiece[]>,
+  next: Record<string, FlowUnitPiece[]>,
+): boolean {
+  const keys = Object.keys(next);
+  return keys.length === Object.keys(current).length && keys.every((key) => {
+    const a = current[key];
+    const b = next[key];
+    return a?.length === b.length && b.every((piece, index) => (
+      a[index].region === piece.region
+      && Math.abs(a[index].x - piece.x) <= 0.5
+      && Math.abs(a[index].y - piece.y) <= 0.5
+      && Math.abs(a[index].width - piece.width) <= 0.5
+      && Math.abs(a[index].height - piece.height) <= 0.5
+    ));
+  });
 }
 
 export function sameColumnRulePieces(
@@ -165,6 +183,7 @@ export function createInitialPageLayoutSnapshot(pageHeightPx: number): PageLayou
     boxBlockFragmentLayouts: {},
     boxFragmentSourceLayouts: {},
     frameFragmentLayouts: {},
+    unitPieces: {},
     gaps: {},
     paginationMarkerLayouts: {},
     pageCount: 1,
