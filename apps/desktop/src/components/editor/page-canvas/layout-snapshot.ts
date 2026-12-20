@@ -1,7 +1,7 @@
 import type { BlockExtent, MeasuredBlock } from "../overlay-canvas/anchor";
 import type { TextFlowBoxFragmentSourceLayout, TextFlowColumnBlockLayout } from "../text-flow/types";
 import type { SigmaDocument } from "@/features/document";
-import type { FlowDisplacement, FlowColumnRulePiece } from "@/features/rendering/core";
+import type { FlowDisplacement, FlowColumnRulePiece, FlowUnitPiece } from "@/features/rendering/core";
 import type { EditorBoxBlockFragmentLayout, FlowUnitLayout, ProblemAreaColumnLayout, ProblemAreaFrameFragmentLayout } from "./types";
 
 /** Identity of the committed layout inputs; never persisted in SigmaDoc. */
@@ -25,6 +25,8 @@ export interface PageLayoutSnapshot {
   boxBlockFragmentLayouts: Record<string, EditorBoxBlockFragmentLayout[]>;
   boxFragmentSourceLayouts: Record<string, TextFlowBoxFragmentSourceLayout>;
   frameFragmentLayouts: Record<string, ProblemAreaFrameFragmentLayout[]>;
+  /** フロー直下のユニットが見えている領域ごとの矩形 (紙面座標、読む順)。 */
+  unitPieces: Record<string, FlowUnitPiece[]>;
   gaps: Record<string, number>;
   paginationMarkerLayouts: Record<string, FlowUnitLayout>;
   pageCount: number;
@@ -51,7 +53,7 @@ export interface PageLayoutSnapshot {
 }
 
 export type FragmentGeometrySnapshot = Pick<PageLayoutSnapshot,
-  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts">;
+  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts" | "unitPieces">;
 
 const snapshots = new WeakMap<HTMLElement, FragmentGeometrySnapshot>();
 
@@ -71,12 +73,46 @@ export function readFragmentClientRect(element: HTMLElement, blockId: string, fr
   const fragment = fragmentIndex === 0
     ? source?.origin && { ...source.origin, height: source.visibleHeight }
     : snapshot.boxBlockFragmentLayouts[blockId]?.find((item) => item.fragmentIndex === fragmentIndex);
-  if (!fragment) return null;
-  const bounds = canvas.getBoundingClientRect();
+  return fragment ? toClientRect(canvas, fragment) : null;
+}
+
+/**
+ * The regions a flow unit is drawn in, in reading order. The unit's own element is never clipped:
+ * once split, its rectangle also covers the space its moved lines would have taken.
+ */
+export function readFlowUnitPieces(element: HTMLElement): Array<{ region: number; rect: DOMRect }> | null {
+  const canvas = element.closest<HTMLElement>(".page-canvas");
+  const pieces = canvas && snapshots.get(canvas)?.unitPieces[element.dataset.flowUnitId ?? ""];
+  if (!canvas || !pieces?.length) return null;
+  return pieces.map((piece) => ({ region: piece.region, rect: toClientRect(canvas, piece) }));
+}
+
+/**
+ * Where a point of a split block's source is actually shown. The source keeps its natural layout
+ * under the clip, so anything past the first band is read from the band that displays it.
+ */
+export function shownClientTop(element: HTMLElement, clientTop: number): number {
+  const source = element.closest<HTMLElement>("[data-box-fragment-source-id]");
+  const canvas = source?.closest<HTMLElement>(".page-canvas");
+  const snapshot = canvas && snapshots.get(canvas);
+  const id = source?.dataset.boxFragmentSourceId ?? "";
+  const first = snapshot?.boxFragmentSourceLayouts[id];
+  if (!source || !canvas || !snapshot || !first) return clientTop;
+  const offset = (clientTop - source.getBoundingClientRect().top) / clientScale(canvas);
+  if (offset < first.visibleHeight) return clientTop;
+  const band = snapshot.boxBlockFragmentLayouts[id]?.findLast((item) => item.sourceOffsetY <= offset + 0.5);
+  return band ? toClientRect(canvas, { ...band, y: band.y + offset - band.sourceOffsetY }).top : clientTop;
+}
+
+function clientScale(canvas: HTMLElement): number {
   // offsetWidth is integer-rounded. Its ratio drifts by pixels on later pages.
   const zoom = Number.parseFloat(getComputedStyle(canvas).getPropertyValue("--editor-zoom"));
-  const scale = Number.isFinite(zoom) && zoom > 0 ? zoom
-    : canvas.offsetWidth > 0 ? bounds.width / canvas.offsetWidth : 1;
-  return new DOMRect(bounds.left + fragment.x * scale, bounds.top + fragment.y * scale,
-    fragment.width * scale, fragment.height * scale);
+  return Number.isFinite(zoom) && zoom > 0 ? zoom
+    : canvas.offsetWidth > 0 ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1;
+}
+
+function toClientRect(canvas: HTMLElement, rect: { x: number; y: number; width: number; height: number }): DOMRect {
+  const bounds = canvas.getBoundingClientRect();
+  const scale = clientScale(canvas);
+  return new DOMRect(bounds.left + rect.x * scale, bounds.top + rect.y * scale, rect.width * scale, rect.height * scale);
 }

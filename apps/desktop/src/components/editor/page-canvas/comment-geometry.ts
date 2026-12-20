@@ -1,6 +1,8 @@
 import { type SigmaCommentAnchor,type SigmaCommentThread } from "@/features/document";
 
+import { shownClientTop } from "./layout-snapshot";
 import { isUndrawnElement } from "./undrawn-blocks";
+import { firstVisibleElement } from "./visible-block-pieces";
 
 export function getMathTexFromRange(range: Range): string[] {
   const fragment = range.cloneContents();
@@ -10,10 +12,18 @@ export function getMathTexFromRange(range: Range): string[] {
   return Array.from(new Set(values));
 }
 
+function blockSelector(blockId: string): string {
+  return `#${CSS.escape(blockId)}, [data-sigma-doc-id="${CSS.escape(blockId)}"]`;
+}
+
+/** The block in the main flow; a split block's continuation shares its id but comes later. */
 export function findBlockElement(root: HTMLElement, blockId: string): HTMLElement | null {
-  return root.querySelector<HTMLElement>(
-    `#${CSS.escape(blockId)}, [data-sigma-doc-id="${CSS.escape(blockId)}"]`,
-  );
+  return root.querySelector<HTMLElement>(blockSelector(blockId));
+}
+
+/** The copy the reader sees: the source, or the continuation once the source is clipped past it. */
+export function findVisibleBlockElement(root: HTMLElement, blockId: string): HTMLElement | null {
+  return firstVisibleElement(root, blockSelector(blockId));
 }
 
 export function measureCommentThreadTop(canvas: HTMLElement, thread: SigmaCommentThread, zoom: number): number | null {
@@ -84,7 +94,7 @@ const isUndrawn = (element: Element) => isUndrawnElement(element, element.getBou
  */
 function drawnTopOf(element: HTMLElement): number | null {
   if (!isUndrawn(element)) {
-    return element.getBoundingClientRect().top;
+    return shownClientTop(element, element.getBoundingClientRect().top);
   }
   let folded: Element = element;
   while (folded.parentElement && isUndrawn(folded.parentElement)) {
