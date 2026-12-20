@@ -1,5 +1,5 @@
 import { bowl } from "./glassware";
-import type { Drawing } from "./drawing";
+import type { Drawing, Point } from "./drawing";
 
 export function funnel(d: Drawing, paper = false) {
   // Angle the stem so only its longer tip touches the receiving beaker.
