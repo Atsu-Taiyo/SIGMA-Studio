@@ -6,7 +6,7 @@ import { GOTHIC, MINCHO, mathDigits, TemplateBuilder, type OfficialTemplateBuild
  * 京大型 (理系の数学) の問題冊子。大学が公開している令和8年度の問題冊子 PDF から寸法を測った
  * (https://www.kyoto-u.ac.jp/ja/admissions/undergrad/past-eq/r8-eq)。写したのは組み方だけで、問題は自作。
  *
- * 紙は B5 (182×257mm)。1ページに3問を続けて置く。番号は左の余白側に張り出した 7.5mm 角の細い枠に細い欧文数字、
+ * 紙は B5 (182×257mm)。1ページに3問を続けて置く。番号は左の余白側に張り出した 7.5mm 角の細い枠に縦長のゴシックの数字、
  * 配点はその行の右端。本文は明朝 10pt・行送り 7.05mm で、枠の下 1.3mm から番号の枠の右端 (左から 30.6mm) に
  * 揃えて始める。句読点は「，．」、和文と欧文・数式の間は四分アキ。最後のページの下の方に、ゴシックで
  * 「問題は，このページで終わりである。」、ページ番号は「—　1　—」。
@@ -30,8 +30,12 @@ function withQuarterSpaces(source: string): string {
   }).join("");
 }
 const NUMBER_BOX_PX = 28.4;
-/** 番号の数字。冊子は細いグロテスク (Helvetica 系) で、枠の高さの半分ほど。 */
-const NUMBER_FONT = `"Helvetica Neue", Helvetica, Arial, ${GOTHIC}`;
+/**
+ * 番号の数字。冊子は和文ゴシックの半角数字のような、縦に長くて丸い形 (高さ 3.56mm、幅 2.0〜2.2mm)。
+ * 同梱の書体のうち、幅・太さ・高さがいちばん近いのが KaTeX のサンセリフ。数式のために常に読み込んでいるので、
+ * OS の書体と違い、アプリ・PDF・公開ページのどれでも同じ形になる。
+ */
+const NUMBER_FONT = `KaTeX_SansSerif, ${GOTHIC}`;
 
 export function createKyodaiTemplate(): OfficialTemplateBuild {
   const b = new TemplateBuilder("tpl_kyodai", { font: MINCHO, size: 10 }, BOOK_MATH_FONT_FAMILY);
@@ -40,15 +44,16 @@ export function createKyodaiTemplate(): OfficialTemplateBuild {
   const problem = (points: number, prompt: Parameters<typeof b.problem>[0]["prompt"], options: { breakBefore?: boolean; spaceAfterPx?: number } = {}) => b.problem({
     breakBefore: options.breakBefore,
     // 配点は番号の枠の中ほどの高さ。冊子は数字が本文より少し大きい (括弧と「点」は本文と同じ)。
-    lead: [b.p([b.text("("), b.text(`${points}`, { size: 10.5 }), b.text(" 点)")].map((run) => ({ ...run, baselineShiftPx: -9 })), { align: "right", lineHeight: "1" })],
+    lead: [b.p([b.text("("), b.text(`${points}`, { size: 10.5 }), b.text(" 点)")].map((run) => ({ ...run, baselineShiftPx: -13 })), { align: "right", lineHeight: "1" })],
     prompt,
     numbering: {
-      enabled: true, fontSize: 14, fontFamily: NUMBER_FONT, fontWeight: 300,
-      widthPx: NUMBER_BOX_PX, heightPx: NUMBER_BOX_PX, borderWidthPx: 1.4, borderRadiusPx: 0, gapPx: 0, offsetYPx: 8.7,
+      enabled: true, fontSize: 15, fontFamily: NUMBER_FONT, fontWeight: 400, textOffsetYPx: 2,
+      widthPx: NUMBER_BOX_PX, heightPx: NUMBER_BOX_PX, borderWidthPx: 1.4, borderRadiusPx: 0, gapPx: 0, offsetYPx: 7.7,
     },
     // 本文は配点の行のすぐ下から始まる。枠はその行より背が高いので、下へずらして本文の 1.3mm 上で終わらせる
     // (配点は文字だけ下げてある。行の高さを 1 より詰めると、サムネイルを描く間に画面が止まる)。
-    layout: { lead: { marginTopPx: 0, marginBottomPx: 0 }, prompt: { marginTopPx: 0, marginBottomPx: options.spaceAfterPx ?? 52, paddingPx: { top: 0, right: 0, bottom: 0, left: NUMBER_BOX_PX } } },
+    // 余白を書かないと上下に既定の 8px が入り、配点を下げた分だけ本文も下がる。
+    layout: { lead: { marginTopPx: 0, marginBottomPx: 6, paddingPx: { top: 0, right: 0, bottom: 0, left: 0 } }, prompt: { marginTopPx: 0, marginBottomPx: options.spaceAfterPx ?? 46, paddingPx: { top: 0, right: 0, bottom: 0, left: NUMBER_BOX_PX } } },
   });
 
   const problems = [
@@ -73,7 +78,7 @@ export function createKyodaiTemplate(): OfficialTemplateBuild {
     ]),
     problem(35, [
       body("　複素数$z$が$|z|=1$を満たしながら動くとき，$w=z+\\dfrac{1}{2z}$とおく．複素数平面上で点$w$が描く図形を図示せよ．また，$|w-1|$の最小値を求めよ．"),
-    ], { spaceAfterPx: 266 }),
+    ], { spaceAfterPx: 282 }),
   ];
 
   const closing = b.p([b.text("問題は，このページで終わりである。", { font: GOTHIC, size: 14 })], { align: "center" });

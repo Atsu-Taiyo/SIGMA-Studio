@@ -189,12 +189,12 @@ export class TemplateBuilder {
 
   list(
     items: Array<InlineNode[] | string | TemplateListItem>,
-    options: { markerStyle?: OrderedListMarkerStyle; start?: number; indentEm?: number; spaceAfterPx?: number; itemSpaceAfterPx?: number } = {},
+    options: { listType?: ListNode["listType"]; markerStyle?: OrderedListMarkerStyle; start?: number; indentEm?: number; spaceAfterPx?: number; itemSpaceAfterPx?: number } = {},
   ): ListNode {
     return {
       type: "list",
       id: this.id("list"),
-      listType: "ordered",
+      listType: options.listType ?? "ordered",
       ...(options.markerStyle ? { markerStyle: options.markerStyle } : {}),
       ...(options.start ? { start: options.start } : {}),
       ...(options.indentEm !== undefined ? { indentEm: options.indentEm } : {}),
@@ -206,7 +206,8 @@ export class TemplateBuilder {
           id: this.id("li"),
           children: this.withMarkerFont(typeof text === "string" ? this.rich(text) : text),
           ...(body ? listItemBodyFields(body) : {}),
-          ...(options.itemSpaceAfterPx ? { spaceAfterPx: options.itemSpaceAfterPx } : {}),
+          // 項目の間隔は、項目の文と入れ子のリストの間に付く。文のすぐ後が入れ子なら付けない。
+          ...(options.itemSpaceAfterPx && body?.[0]?.type !== "list" ? { spaceAfterPx: options.itemSpaceAfterPx } : {}),
         };
       }),
     };
@@ -419,7 +420,7 @@ export function templateDocument(input: TemplateDocumentInput): SigmaDocument {
 }
 
 /** 公式テンプレートの版。中身を変えたら進める (サムネイルのキャッシュのキーになる)。 */
-export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-12-20T18:00:00.000Z";
+export const OFFICIAL_TEMPLATE_UPDATED_AT = "2026-12-20T21:00:00.000Z";
 
 export function runningRegion(blocks: RichBlock[], options: { heightMm?: number; offsetMm?: number; showOnFirstPage?: boolean } = {}) {
   return {
