@@ -387,3 +387,107 @@ async function composeJapanese(page: Page): Promise<string> {
   await session.detach();
   return readBody(page);
 }
+
+/** 総当たりに使う、ページの切れ目をまたぐもの。 */
+export type SplitKind = "box" | "problem" | "paragraph";
+
+/**
+ * 低い用紙の教材。1024×645 の窓でも、ページの切れ目の上下 (2段なら両方の段) が1画面に入る。
+ * `at` はブロックごとに変わる文字にして、選ばれた文字から端の行が分かるようにする。
+ */
+export function createMarginMaterial(kind: SplitKind, columnCount: number): SigmaDocument {
+  const rows = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => line(`${prefix}_${index}`));
+  const split: Content = kind === "box"
+    ? [{ ...createBoxBlock("fancybox", "題", { id: "split" }), blocks: rows("in", 6) }]
+    : kind === "problem"
+      ? [{ type: "problem", id: "split", tags: [], lead: [], hints: [], prompt: rows("in", 4), solution: rows("sol", 3) }]
+      : [paragraph("in_0", text(Array.from({ length: 7 }, (_, index) => `in_0の${index}行目です。`).join("\n")))];
+  const document = material(`selection_margins_${kind}_${columnCount}`, [
+    ...rows("above", columnCount === 1 ? 2 : 7), ...split, ...rows("below", 4),
+  ], columnCount);
+  Object.assign(document.pageLayout!, {
+    preset: "custom", orientation: "portrait",
+    pageSize: { widthMm: 180, heightMm: 62 }, marginsMm: { top: 10, right: 14, bottom: 10, left: 14 },
+  });
+  return document;
+}
+
+interface NamedPoint { name: string; x: number; y: number }
+
+/** 1枚目と2枚目の用紙の境目を画面の中央に置き、その周りの余白・間・枠の空きと、文字の上の点を集める。 */
+async function marginPoints(page: Page): Promise<{ margins: NamedPoint[]; texts: NamedPoint[] }> {
+  await page.evaluate(() => {
+    const canvas = document.querySelector(".editor-canvas")!;
+    const view = canvas.getBoundingClientRect();
+    const [first, second] = Array.from(document.querySelectorAll(".a4-page-sheet"), (sheet) => sheet.getBoundingClientRect());
+    canvas.scrollTop += (first!.bottom + second!.top) / 2 - (view.top + view.height / 2);
+  });
+  await page.waitForTimeout(600);
+  return page.evaluate(() => {
+    const view = document.querySelector(".editor-canvas")!.getBoundingClientRect();
+    const [first, second] = Array.from(document.querySelectorAll(".a4-page-sheet"), (sheet) => sheet.getBoundingClientRect());
+    const columns = Array.from(new Map(Array.from(document.querySelectorAll(".page-flow p[data-sigma-doc-id]"), (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.left / 40), rect] as const;
+    })).values()).filter((rect) => rect.width > 100).sort((a, b) => a.left - b.left);
+    const left = columns[0]!.left;
+    const lastLeft = columns.at(-1)!.left;
+    const right = columns.at(-1)!.right;
+    const xs: Array<[string, number]> = [
+      ["左の外", left - 32], ["文字の列", left + 60], ["行の右の空き", Math.min(columns[0]!.right, right) - 30], ["右の外", right + 32],
+      ...(lastLeft - left > 100 ? [["段の間", lastLeft - 18], ["右の段の文字の列", lastLeft + 60]] as Array<[string, number]> : []),
+    ];
+    const ys: Array<[string, number]> = [
+      ["1枚目の行", first!.bottom - 75], ["1枚目の行の間", first!.bottom - 60], ["1枚目の下の余白", first!.bottom - 12],
+      ["用紙の間", (first!.bottom + second!.top) / 2],
+      ["2枚目の上の余白", second!.top + 12], ["2枚目の行", second!.top + 62], ["2枚目の行の間", second!.top + 77],
+      ["2枚目の下の余白", second!.bottom - 12],
+    ];
+    const inView = (y: number) => y > view.top + 36 && y < view.bottom - 36;
+    const margins = ys.filter(([, y]) => inView(y)).flatMap(([row, y]) => xs.map(([column, x]) => ({ name: `${row}・${column}`, x, y })));
+    const texts = Array.from(document.querySelectorAll<HTMLElement>(".page-flow p[data-sigma-doc-id]")).flatMap((element) => {
+      const rect = element.getBoundingClientRect();
+      const point = { x: rect.left + 40, y: rect.top + 14 };
+      const hit = document.elementFromPoint(point.x, point.y);
+      return inView(point.y) && hit && element.contains(hit) ? [{ name: `${element.dataset.sigmaDocId}の文字`, ...point }] : [];
+    });
+    return { margins, texts };
+  });
+}
+
+/**
+ * 余白の点と文字の点、余白どうしの組を両方の向きで選び、違った組を返す。
+ * 余白どうしは全部だと多すぎるので、どの点も何度か端になるように間隔をあけて選ぶ。
+ */
+export async function findDirectionDifferences(page: Page): Promise<{ checked: number; differences: string[] }> {
+  const { margins, texts } = await marginPoints(page);
+  // 余白に重なる操作部品 (前の選択のカード、つまみ、問題のボタンと見出し、用紙の上の余白の定規) は、押すとその操作になる。
+  // 選ぶ向きを比べたいのは下の余白なので、どれも素通りさせる。
+  await page.addStyleTag({ content: [
+    ".selection-action-popover, [class*='page-block-'], .page-flow button, .problem-area-side-note > span, .page-margin-ruler",
+    "{ visibility: hidden !important; pointer-events: none !important; }",
+  ].join(" ") });
+  const anchors = [texts[0], texts[Math.floor(texts.length / 2)], texts.at(-1)].filter((point) => point !== undefined);
+  const pairs = [
+    ...margins.flatMap((margin) => anchors.map((anchor) => [margin, anchor] as const)),
+    ...margins.flatMap((margin, index) => [7, 16].flatMap((step) => margins[index + step] ? [[margin, margins[index + step]!] as const] : [])),
+  ];
+  // 余白を素早く2度押すと、余白の幅を変える操作 (ダブルタップ) になる。近い所を続けて押すときは間をあける。
+  let lastPress = { x: Number.NaN, y: Number.NaN };
+  const select = async (from: NamedPoint, to: NamedPoint) => {
+    if (Math.hypot(from.x - lastPress.x, from.y - lastPress.y) < 40) await page.waitForTimeout(500);
+    lastPress = from;
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    return (await readSelection(page)).text;
+  };
+  const differences: string[] = [];
+  for (const [first, second] of pairs) {
+    const forward = await select(first, second);
+    const backward = await select(second, first);
+    if (forward !== backward) differences.push(`${first.name} → ${second.name}: 「${forward}」 / 逆向き 「${backward}」`);
+  }
+  return { checked: pairs.length, differences };
+}

@@ -6,7 +6,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import {
-  createMixedMaterial, createSplitBoxMaterial, dragBetween, expectSameInBothDirections, MIXED_CASES,
+  createMarginMaterial, createMixedMaterial, createSplitBoxMaterial, dragBetween, expectSameInBothDirections, findDirectionDifferences, MIXED_CASES,
   readBody, showBlock, showPoints, SPLIT_BOX_CASES, waitForMaterial,
 } from "../helpers/selection-direction";
 import { openMaterial } from "./open-material";
@@ -83,3 +83,15 @@ test("右の余白から上へ選んで消すと、その範囲だけが消え�
   await waitForMaterial(page, "tail_29");
   expect(await readBody(page)).not.toContain("問題文の一行目。");
 });
+
+for (const [kind, columnCount, label] of [["box", 1, "1段の枠"], ["problem", 2, "2段の問題"]] as const) {
+  test(`余白・用紙の間・段の間・枠の空きのどこから選んでも、逆向きと同じ範囲になる (${label})`, async () => {
+    test.setTimeout(420_000);
+    // macOS の CI の窓の大きさ。
+    await (await app.browserWindow(page)).evaluate((nativeWindow) => nativeWindow.setContentSize(1024, 645));
+    await open(createMarginMaterial(kind, columnCount), "below_3");
+    const { checked, differences } = await findDirectionDifferences(page);
+    expect(checked).toBeGreaterThan(80);
+    expect(differences).toEqual([]);
+  });
+}
