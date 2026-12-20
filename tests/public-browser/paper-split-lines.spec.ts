@@ -17,7 +17,7 @@ const LINE_COUNT = 20;
 /** Firefox が 1 枚に撮れる高さ (32767 画素) に収める。 */
 const BLOCKS_PER_SHOT = 8;
 
-interface BoxStyle { id: string; frame: unknown }
+interface BoxStyle { id: string }
 interface BoxBlocks { BUILTIN_BOX_STYLES: readonly BoxStyle[]; createBoxBlock: (styleId: string, title: string) => Block }
 
 let script = "";
@@ -27,8 +27,7 @@ test.beforeAll(async () => {
   const [bundle, boxes] = await Promise.all([bundleViewer(), loadAppModule<BoxBlocks>("src/lib/box-blocks.ts")]);
   script = bundle;
   content = [
-    // 見出しがグラデーションの枠は、ビューアがまだ受け付けない。
-    ...boxes.BUILTIN_BOX_STYLES.filter(({ frame }) => !JSON.stringify(frame).includes("gradient(")).map(({ id }) => ({
+    ...boxes.BUILTIN_BOX_STYLES.map(({ id }) => ({
       ...boxes.createBoxBlock(id, "見出し"),
       id,
       blocks: Array.from({ length: LINE_COUNT }, (_, index) => paragraph(`${id}_${index}`, `行 ${index}`)),

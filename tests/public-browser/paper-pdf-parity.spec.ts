@@ -125,6 +125,33 @@ test("figures stay on their paragraphs like in the exported PDF", async ({ page 
 });
 
 /**
+ * 手描き風の線は、PDF (編集画面の部品) とビューア (SVG の文字列) で別に描く。揺れ方は図形の ID から決まるので、
+ * 同じ形になるはず。矢じりと、今までどおりの図形も並べる。
+ */
+test("hand-drawn figures have the same shape and place as in the exported PDF", async ({ page }) => {
+  test.setTimeout(120_000);
+  const material = createSketchDocument();
+  await openExportPreview(page, material);
+  const { fontFamily } = await readSettledGlyphs(page, PDF_PAGE_SELECTOR);
+  const pdf = await readStrokes(page, PDF_PAGE_SELECTOR);
+  // ページの 2 枚目にも図がある。手描きの線は 1 本ずつ形が違う。
+  expect(new Set(pdf.map(({ page: paper }) => paper))).toEqual(new Set([1, 2]));
+  const sketched = pdf.filter(({ d }) => d.includes("C"));
+  expect(sketched).toHaveLength(SKETCHES.length);
+  expect(new Set(sketched.map(({ d }) => d)).size).toBe(SKETCHES.length);
+
+  await openViewerHostWithPdfFont(page, '<div id="paper" style="width: 1400px"></div>', fontFamily);
+  await page.addScriptTag({ content: viewerScript });
+  await mountViewer(page, "paper", material);
+  await readSettledGlyphs(page, PAPER_PAGE_SELECTOR);
+  const paper = await readStrokes(page, PAPER_PAGE_SELECTOR);
+  expect(paper.map(({ page: at, d, dash, tip }) => ({ page: at, d, dash, tip }))).toEqual(pdf.map(({ page: at, d, dash, tip }) => ({ page: at, d, dash, tip })));
+  for (const [index, { box }] of paper.entries()) {
+    for (const [side, value] of box.entries()) expect(Math.abs(value - pdf[index]!.box[side]!), `${index} 本目の ${["左", "上", "幅", "高さ"][side]} (PDF ${pdf[index]!.box.join(", ")} / ビューア ${box.join(", ")})`).toBeLessThanOrEqual(1);
+  }
+});
+
+/**
  * 教材の書体が無いと、字の幅が変わって折り返しが増える。図は固定した段落と一緒に動き、ページをまたいでも、空けておいた
  * 場所に収まる (元の位置に残ると、下がってきた本文に重なる)。
  */
@@ -237,4 +264,72 @@ function readFigures(page: Page) {
         };
       });
   }), PAPER_PAGE_SELECTOR);
+}
+
+const geo = (kind: string, props: Block = {}): Block => ({ type: "geo", props: { geo: kind, w: 120, h: 60, fill: "none", labelColor: "#111111", ...props } });
+const straight = (type: "arrow" | "line", props: Block): Block => ({ type, props: { fill: "none", labelColor: "#111111", arrowheadStart: "none", arrowheadEnd: "none", ...props } });
+const triangle = [{ x: 0, y: 60 }, { x: 60, y: 0 }, { x: 120, y: 60 }];
+/** 手描き風が付く図形。強さ 2 つ・破線・塗り・角丸を、種類に割り振る。 */
+const SKETCHES: Block[] = [
+  geo("rectangle", { roughness: 1 }),
+  geo("rectangle", { roughness: 2, radius: 12, fill: "solid", fillColor: "#fde68a" }),
+  geo("ellipse", { roughness: 2, dash: "dashed" }),
+  geo("diamond", { roughness: 1, roundedDiamond: true }),
+  geo("triangle", { roughness: 2 }),
+  geo("blockArrow", { roughness: 1 }),
+  straight("arrow", { roughness: 2, start: { x: 0, y: 0 }, end: { x: 120, y: 40 }, arrowheadEnd: "arrow" }),
+  straight("line", { roughness: 1, kind: "polyline", points: triangle, closed: false }),
+  straight("line", { roughness: 2, kind: "polyline", points: triangle, closed: true, dash: "dashed" }),
+];
+
+function createSketchDocument(): SigmaDocument {
+  // 手描きでない矢印と角丸の菱形も並べ、手描きの側だけが変わることを見る。
+  const figures = [...SKETCHES, straight("arrow", { start: { x: 0, y: 0 }, end: { x: 120, y: 40 }, arrowheadEnd: "arrow" }), geo("diamond", { roundedDiamond: true })];
+  const content = figures.flatMap((_, index) => [
+    paragraph(`host_${index}`, `図 ${index} を固定した段落。`),
+    ...Array.from({ length: 3 }, (_unused, line) => paragraph(`space_${index}_${line}`, "")),
+  ]);
+  const material = createDocument(content, { heightMm: 200, columnCount: 1 });
+  return {
+    ...material,
+    pageLayout: {
+      ...material.pageLayout,
+      overlay: {
+        overlaySnapshot: {
+          version: 1,
+          assets: {},
+          shapes: figures.map(({ type, props }, index) => ({
+            id: `figure_${index}`, type, x: 0, y: 0, rotation: index === 2 ? 15 : 0,
+            anchor: { type: "block", blockId: `host_${index}`, dx: 200, dy: 10 },
+            props: { color: "#1d4ed8", dash: "solid", size: "m", ...(props as Block) },
+          })),
+        },
+      },
+    },
+  } as unknown as SigmaDocument;
+}
+
+interface Stroke { page: number; d: string; dash: string; tip: string; box: number[] }
+
+/** 見えている図形の線を、ページごとに上から読む。線の形・破線・矢じりの形と、ページの左上からの紙面の px。 */
+function readStrokes(page: Page, pageSelector: string): Promise<Stroke[]> {
+  return page.evaluate((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)).flatMap((paper, index) => {
+    const origin = paper.getBoundingClientRect();
+    const scale = origin.width / Number.parseFloat(getComputedStyle(paper).width);
+    return Array.from(paper.querySelectorAll<SVGGeometryElement>(":is(.overlay-shape, .print-page-overlay-layer) :is(path, line, polyline, polygon)"))
+      .filter((element) => !element.closest("defs, marker") && element.getAttribute("stroke") !== "transparent")
+      .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.bottom > origin.top && rect.top < origin.bottom && rect.width > 0)
+      .map(({ element, rect }) => {
+        const tipId = /url\("?#(.+?)"?\)/u.exec(getComputedStyle(element).markerEnd)?.[1];
+        return {
+          page: index + 1,
+          d: element.getAttribute("d") ?? element.tagName,
+          dash: getComputedStyle(element).strokeDasharray,
+          tip: tipId ? document.getElementById(tipId)?.querySelector("path")?.getAttribute("d") ?? "" : "",
+          box: [rect.left - origin.left, rect.top - origin.top, rect.width, rect.height].map((value) => value / scale),
+        };
+      })
+      .sort((a, b) => a.box[1]! - b.box[1]!);
+  }), pageSelector);
 }
