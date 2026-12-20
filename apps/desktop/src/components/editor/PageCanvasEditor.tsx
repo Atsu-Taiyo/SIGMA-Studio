@@ -30,6 +30,7 @@ import {
   getFocusedTextRunLeadingBlockIds,
   getFocusedTextRunUnitIds,
   isMultiEditorTextRunSpan,
+  startTextRunMarginPointerSelection,
 } from "@/components/editor/text-flow/text-run-span";
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
@@ -315,6 +316,9 @@ const BLOCK_SELECTION_KEY_IGNORE_SELECTOR = "input, textarea, select, math-field
 
 /** Pressing the handle or its menu is part of the selection, not a click away from it. */
 const BLOCK_SELECTION_KEEP_SELECTOR = ".page-block-handle, .page-block-space-handle, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel";
+
+/** 何も置かれていない用紙。ここから始めたドラッグは本文の選択になる。 */
+const BLANK_PAPER_SELECTOR = ".page-canvas, .page-flow, .page-backdrop, .a4-page-sheet";
 
 /** Overlay targets which manipulate an existing shape selection in overlay mode. */
 const OVERLAY_SELECTION_KEEP_SELECTOR = "[data-overlay-shape-id], .overlay-selection-box";
@@ -3349,6 +3353,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               setBodyContextMenu(null);
               setBlockSelection(EMPTY_BLOCK_SELECTION);
               onSelect(null);
+              if (event.target instanceof Element && event.target.matches(BLANK_PAPER_SELECTOR)) {
+                startTextRunMarginPointerSelection(event, event.currentTarget);
+              }
             }
           }}
         >
