@@ -78,6 +78,32 @@ describe("buildPageWindows", () => {
     expect(stageRoot.outerHTML).toBe(original);
   });
 
+  it("drops the marker with an off-page item's text so it cannot push the frozen paragraph down", () => {
+    const stageRoot = document.createElement("div");
+    stageRoot.innerHTML = `<div class="page-canvas"><div class="text-flow-editor"><ol>
+      <li><p>first</p><ol><li><p>nested</p></li></ol></li><li><p>pushed by its marker</p></li><li><p>last</p></li>
+    </ol></div></div>`;
+    const canvas = stageRoot.querySelector<HTMLElement>(".page-canvas")!;
+    stageRoot.getBoundingClientRect = canvas.getBoundingClientRect = () => domRect(0, 0, 200, 420);
+    const tops = [20, 50, 90, 300];
+    stageRoot.querySelectorAll("li").forEach((item, index) => {
+      item.getBoundingClientRect = () => domRect(0, tops[index], 180, 30);
+      item.querySelector("p")!.getBoundingClientRect = () => domRect(0, tops[index] + (index === 2 ? 4 : 0), 180, 20);
+    });
+    const container = document.createElement("div");
+    buildPageWindows({ stageRoot, canvas, container, metrics: {
+      pageCount: 2, pageHeightPx: 200, pageStridePx: 220, pageWidthPx: 200,
+    } });
+    const pages = Array.from(container.querySelectorAll(".paged-surface-page"), (page) => Array.from(page.querySelectorAll("li"), (item) => (
+      [item.firstElementChild!.textContent, item.style.listStyleType]
+    )));
+    const empty = ["\u200b", "none"];
+    expect(pages).toEqual([
+      [["first", ""], ["nested", ""], ["pushed by its marker", ""], empty],
+      [empty, empty, ["pushed by its marker", ""], ["last", ""]],
+    ]);
+  });
+
   it("keeps a continued paragraph's identity on the page showing its visible lines", () => {
     const canvas = document.createElement("div");
     canvas.className = "page-canvas";
