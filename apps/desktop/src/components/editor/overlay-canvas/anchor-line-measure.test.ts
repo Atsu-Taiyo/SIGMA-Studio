@@ -38,7 +38,7 @@ describe("container line measurement", () => {
 
   it("does not read a floating editor control at the start of a block as a line", () => {
     const paragraph = document.createElement("p");
-    paragraph.innerHTML = '<button class="ProseMirror-widget">AIを停止して編集</button>first<br>second';
+    paragraph.innerHTML = '<span class="ProseMirror-widget editor-control-anchor" contenteditable="false"><button>AIを停止して編集</button></span>first<br>second';
     const glyphs = [rect(20, 16), rect(44, 16)];
     vi.spyOn(document, "createRange").mockImplementation(() => {
       let skipsControl = false;

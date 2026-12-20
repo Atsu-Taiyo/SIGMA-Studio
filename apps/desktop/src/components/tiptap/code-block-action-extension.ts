@@ -4,6 +4,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import { CODE_BLOCK_NODE_NAME } from "@/components/tiptap/body-block-extensions";
+import { createEditorControlAnchor } from "@/components/tiptap/editor-control-anchor";
 
 interface CodeBlockActionOptions {
   onOpen: (codeBlockId: string, button: HTMLButtonElement) => void;
@@ -55,7 +56,7 @@ export function createCodeBlockActionDecorations(
         event.stopPropagation();
         onOpen(codeBlockId, button);
       });
-      return button;
+      return createEditorControlAnchor(button);
     }, {
       key: `code-block-action:${codeBlockId}`,
       side: -1,
