@@ -1281,7 +1281,12 @@ function AiRunAnchorCard({
           size="xs"
           className="ai-activity-popover-sidebar-button"
           label={t("run.openInSideChat")}
-          onClick={() => onFocusSession(roomId)}
+          // The conversation moves to the side chat, as from the ⌘K field: a card left pinned here
+          // would keep a second composer for the room and cover the marks of the runs below it.
+          onClick={() => {
+            onFocusSession(roomId);
+            onClose();
+          }}
         >
           <PanelRight size={14} />
         </IconButton>
