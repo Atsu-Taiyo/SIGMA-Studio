@@ -1,4 +1,5 @@
 "use client";
+import { useSelectionImageExport } from "./overlay-canvas/use-selection-image-export";
 import { GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/settings";
@@ -1676,6 +1677,7 @@ export default function OverlayCanvasEditorClient({
     explicitlySavedShapeStatesRef, flushOverlayChange, commitOverlayChangeNow,
   });
   const contextMenuSelectionCount = contextMenu ? selectedShapes.length : 0;
+  const { exportSelectionImage, imageMessage } = useSelectionImageExport(tShape);
   const { convertSvg, svgConversionMessage } = useSvgConversion({
     documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef, explicitlySavedShapeStatesRef,
     notifyEditPolicyBlocked, setShapes, setAssets, setSelectedShapeIds, commitOverlayChangeNow,
@@ -1769,6 +1771,12 @@ export default function OverlayCanvasEditorClient({
         break;
       case "saveAsMaterial":
         onMaterialSaveRequest?.();
+        break;
+      case "exportPng":
+      case "exportSvg":
+      case "copyImage":
+        void exportSelectionImage(action.type, selectedShapes, shapes, assets,
+          async source => await documentSession?.readAssetSource?.(source) ?? documentSession?.resolveAssetSource?.(source) ?? source);
         break;
       case "exportPdf":
         onSelectionPdfExport?.();
@@ -2054,9 +2062,9 @@ export default function OverlayCanvasEditorClient({
           </div>
         ), document.body)}
 
-        {svgConversionMessage && typeof document !== "undefined" && createPortal((
+        {(imageMessage || svgConversionMessage) && typeof document !== "undefined" && createPortal((
           <div className="overlay-drawing-hint" role="status" aria-live="polite" data-testid="svg-conversion-message">
-            {svgConversionMessage}
+            {imageMessage || svgConversionMessage}
           </div>
         ), document.body)}
 
