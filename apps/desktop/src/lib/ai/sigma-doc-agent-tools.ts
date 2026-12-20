@@ -189,6 +189,23 @@ import { ProblemLayoutPatchSchema, patchProblemLayout } from "@/lib/ai/problem-l
 import { normalizeProblemFrameInput } from "@/lib/problem-frame";
 import type { MaterialItem } from "@/types/material";
 
+/**
+ * 添付した PDF を AI へどう渡したか (メインプロセスが送る直前に決める)。
+ * - `document`: PDF そのものをこの依頼に付けた (Claude)。
+ * - `pages`: 最初のページを文字と画像にして、この依頼に付けた。
+ * - `conversation`: 同じ会話で前に渡したので、付け直していない。
+ * - `available`: この依頼には付けていない。AI が道具で読める。
+ */
+export type AiEditPdfDelivery = "document" | "pages" | "conversation" | "available";
+
+export interface AiEditPdfAttachmentInfo {
+  delivery: AiEditPdfDelivery;
+  /** 数えられなかったときは null。 */
+  pageCount: number | null;
+  /** `delivery` が `pages` のときだけ。依頼に付けるページで、文字はプロンプト、画像は AI ごとの入力に載る。 */
+  pages?: Array<{ pageNumber: number; text: string; previewFile: string }>;
+}
+
 export interface AiEditAttachment {
   id: string;
   name: string;
@@ -201,6 +218,13 @@ export interface AiEditAttachment {
   sourceReferenceKey?: string;
   /** 画像の中の場所を指したコメント。送信直前に印を描き込んだ画像へ差し替え、文章でも渡す。 */
   annotations?: AiImageAnnotation[];
+  /**
+   * メインプロセスが PDF を保存した場所。あるとき `dataUrl` の中身は空 (大きな文字列を持ち回らない)。
+   * renderer からは受け取らない (electron/ai-edit-pdf-attachments.ts が消してから付ける)。
+   */
+  filePath?: string;
+  /** PDF の渡し方。`filePath` と同じくメインプロセスだけが付ける。 */
+  pdf?: AiEditPdfAttachmentInfo;
 }
 
 export interface AiEditMentionedDocumentContext {

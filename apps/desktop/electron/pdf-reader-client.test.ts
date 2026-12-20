@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createTranslator } from "@/lib/i18n";
 import type { PdfImportResult } from "@/lib/pdf-import/types";
 
-import { extractPdfInChildProcess, type PdfReaderChild } from "./pdf-reader-client";
+import { extractPdfInChildProcess, renderPdfAttachmentInChildProcess, type PdfReaderChild } from "./pdf-reader-client";
 
 const te = createTranslator("ja", "error");
 
@@ -83,5 +83,43 @@ describe("extractPdfInChildProcess", () => {
     await expect(pending).rejects.toThrow(te("electron.pdfImport.cancelled"));
     expect(reader.kill).toHaveBeenCalled();
     reader.emit("message", { type: "result", result: RESULT });
+  });
+});
+
+describe("renderPdfAttachmentInChildProcess", () => {
+  const request = { filePath: "/data/a.pdf", outputDir: "/pages", filePrefix: "pdf-1", pageStart: 1, pageLimit: 4 };
+
+  it("hands over only the path and returns the pages", async () => {
+    const reader = new FakeReader();
+    const result = { pageCount: 1, pages: [], nextPageStart: null };
+    const pending = renderPdfAttachmentInChildProcess(request, {}, () => reader);
+    expect(reader.sent).toEqual([{ type: "attachment-pages", ...request }]);
+    reader.emit("message", { type: "attachment-pages-result", result });
+    await expect(pending).resolves.toEqual(result);
+    expect(reader.kill).toHaveBeenCalled();
+  });
+
+  it("tells apart a reported reason, a crash, a hang and a cancellation, and always stops the reader", async () => {
+    const start = (options: Parameters<typeof renderPdfAttachmentInChildProcess>[1] = {}) => {
+      const reader = new FakeReader();
+      return { reader, pending: renderPdfAttachmentInChildProcess(request, options, () => reader) };
+    };
+    const reported = start();
+    reported.reader.emit("message", { type: "error", message: "No password given", code: "password" });
+    await expect(reported.pending).rejects.toMatchObject({ reason: "reported", code: "password" });
+
+    const crashed = start();
+    crashed.reader.emit("exit", 3221225477, null);
+    await expect(crashed.pending).rejects.toMatchObject({ reason: "stopped", detail: "exit 3221225477" });
+
+    const hung = start({ timeoutMs: 5 });
+    await expect(hung.pending).rejects.toMatchObject({ reason: "timeout" });
+    expect(hung.reader.kill).toHaveBeenCalled();
+
+    const controller = new AbortController();
+    const cancelled = start({ signal: controller.signal });
+    controller.abort();
+    await expect(cancelled.pending).rejects.toMatchObject({ reason: "cancelled" });
+    expect(cancelled.reader.kill).toHaveBeenCalled();
   });
 });

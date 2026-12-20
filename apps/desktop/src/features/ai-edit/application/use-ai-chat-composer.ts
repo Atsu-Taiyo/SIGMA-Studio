@@ -60,7 +60,9 @@ import {
   getClipboardImageFiles,
   createAiEditAttachmentFromFile,
   splitHeicFiles,
+  splitTooLargePdfFiles,
 } from "@/features/ai-edit/application/ai-chat-attachments";
+import { MAX_AI_EDIT_PDF_BYTES } from "@/lib/ai/ai-edit-attachment-limits";
 import type { AiEditPanelProps } from "@/features/ai-edit/application/ai-chat-panel-contracts";
 import { withAttachmentAnnotations } from "@/features/ai-edit/application/use-ai-pending-attachments";
 export type AiChatComposerOptions = Pick<AiEditPanelProps, "document" | "documentIdentityKey" | "documentWorkspaceId" | "selectedId" | "reference" | "pinnedReferences" | "pinnedReferencePreviews" | "pendingAttachments" | "onRemovePendingAttachment" | "onSetPendingAttachmentAnnotations" | "onPendingAttachmentsSent" | "overlaySelection"> & { provider: AiProvider; refreshRuntimeModels: ReturnType<typeof useAiChatModelController>["refreshRuntimeModels"] };
@@ -450,10 +452,15 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
     requestedFiles: File[],
     options: { source: "file" | "paste"; fillDefaultInstruction: boolean },
   ) => {
-    const { accepted: files, heic } = splitHeicFiles(requestedFiles);
-    const heicError = heic.length > 0 ? t("composer.heicUnsupported", { replace: { name: heic[0].name } }) : null;
+    const { accepted, heic } = splitHeicFiles(requestedFiles);
+    const { accepted: files, tooLarge } = splitTooLargePdfFiles(accepted);
+    const refusedError = heic.length > 0
+      ? t("composer.heicUnsupported", { replace: { name: heic[0].name } })
+      : tooLarge.length > 0
+        ? t("composer.pdfTooLarge", { replace: { name: tooLarge[0].name, max: Math.round(MAX_AI_EDIT_PDF_BYTES / 1024 / 1024) } })
+        : null;
     if (files.length === 0) {
-      if (heicError) setComposerError(heicError);
+      if (refusedError) setComposerError(refusedError);
       return;
     }
 
@@ -476,7 +483,7 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
           ? current
           : getAttachmentDefaultInstruction([...attachments, ...nextAttachments]));
       }
-      setComposerError(heicError ?? (files.length > remainingSlots ? t("composer.attachmentLimit", { replace: { max: MAX_AI_EDIT_ATTACHMENTS } }) : null));
+      setComposerError(refusedError ?? (files.length > remainingSlots ? t("composer.attachmentLimit", { replace: { max: MAX_AI_EDIT_ATTACHMENTS } }) : null));
       composerRef.current?.focus();
     } catch {
       if (request.isCurrent()) setComposerError(t("composer.fileReadFailed"));

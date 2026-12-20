@@ -2,15 +2,17 @@ import { ipcMain, registerPreviewDocumentIpc } from "../trusted-ipc";
 import { CodexGeneratedImageStore } from "../codex-generated-images";
 import { app } from "electron";
 
-import type { AiEditRunEvent } from "@/lib/ai/ai-edit-runtime";
+import type { AiEditRunEvent, AiEditRunResult } from "@/lib/ai/ai-edit-runtime";
 import { toAiResourceProvider } from "@/lib/ai/ai-providers";
 import type { SigmaDocument } from "@/features/document";
 
-import { setValidationLocale } from "@/lib/ai/validation-locale";
+import { setValidationLocale, tv } from "@/lib/ai/validation-locale";
 import { createTranslator } from "@/lib/i18n";
 import { resolveDesktopPromptLocale } from "../desktop-settings";
 import { runAiEditForIpc } from "../ai-edit";
-import { withFigureReadOnlyWarning } from "../ai-edit-shared";
+import { AiEditPdfPreparationCancelledError, prepareAiEditPdfAttachments, type PreparedAiEditPdfs } from "../ai-edit-pdf-attachments";
+import type { AiEditPdfStore } from "../ai-edit-pdf-store";
+import { buildCancelledMcpEditRunResult, withFigureReadOnlyWarning } from "../ai-edit-shared";
 import { LocalAiEditChatRoomStore } from "../ai-edit-chat-room-store";
 import { resolveAiEditProvider, type AiEditProvider } from "../ai-edit-provider";
 import { clearVisualSessionStateFiles, LocalAiEditRunContextStore, prepareAiEditRunContext } from "../ai-edit-run-context";
@@ -70,6 +72,26 @@ function getRoomIdForProposalLifecycle(payload: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function warnPdfRemovalFailed(error: unknown): void {
+  // 残っても次の起動時に消える (main.ts の sweep)。
+  console.warn("会話に添付されたPDFを削除できませんでした。", error);
+}
+
+/** 添付の PDF を変換している間に中断されたときの結果。AI にはまだ何も送っていない。 */
+function cancelledBeforeSending(
+  provider: AiEditProvider,
+  payload: unknown,
+  onEvent: (event: AiEditRunEvent) => void,
+): AiEditRunResult {
+  const { document, agentThreadId } = (payload ?? {}) as { document: SigmaDocument; agentThreadId?: string | null };
+  onEvent({ kind: "phase", phase: "complete", message: tv("run.interruptedByUser"), timestamp: Date.now() });
+  return buildCancelledMcpEditRunResult({
+    nextDocument: document,
+    agentThreadId: agentThreadId ?? undefined,
+    runtime: provider === "chatgpt" ? "codex-mcp" : `${provider}-mcp`,
+  });
+}
+
 export interface RegisterAiEditIpcDeps {
   /** 実行が終わった AI の利用枠を読み直す (待たない)。 */
   refreshAiUsage?: (provider: AiEditProvider) => void;
@@ -80,6 +102,7 @@ export interface RegisterAiEditIpcDeps {
   localAuthoringStyleStore?: LocalAuthoringStyleStore;
   localAiEditRunLogStore: LocalAiEditRunLogStore;
   localAiEditChatRoomStore: LocalAiEditChatRoomStore;
+  aiEditPdfStore: AiEditPdfStore;
   localMcpProposalStore: LocalMcpEditProposalStore;
   localChatgptRunContextStore: LocalAiEditRunContextStore;
   localGeminiRunContextStore: LocalAiEditRunContextStore;
@@ -102,6 +125,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
     localAuthoringStyleStore,
     localAiEditRunLogStore,
     localAiEditChatRoomStore,
+    aiEditPdfStore,
     localMcpProposalStore,
     localChatgptRunContextStore,
     localGeminiRunContextStore,
@@ -202,9 +226,16 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
         console.warn("AI提案runの開始状態を保存できませんでした。", error);
       }
     }
+    // 添付の PDF を変換している間だけある。この間の中断は変換を止め、AI には何も送らない。
+    let pdfPreparation: AbortController | null = null;
+    let preparedPdfs: PreparedAiEditPdfs | null = null;
     activeAiEditRuns.set(runId, {
       provider,
       cancel: () => {
+        if (pdfPreparation) {
+          pdfPreparation.abort();
+          return true;
+        }
         if (provider === "claude") {
           return claudeStreamClient.cancelRun(runId);
         }
@@ -264,6 +295,22 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
         providers: [aiResourceProvider],
         workspaceIds: [workspaceIdForAiResources],
       });
+      pdfPreparation = new AbortController();
+      if (cancelRequestedAiEditRuns.has(runId)) pdfPreparation.abort();
+      preparedPdfs = await prepareAiEditPdfAttachments({
+        payload,
+        provider,
+        runId,
+        userDataPath,
+        locale,
+        store: aiEditPdfStore,
+        signal: pdfPreparation.signal,
+        onEvent: emitAiEditEvent,
+      }).catch((error: unknown) => {
+        if (error instanceof AiEditPdfPreparationCancelledError) return null;
+        throw error;
+      });
+      pdfPreparation = null;
       const agentWorkspaceDir = localAiResourceStore.getAgentWorkspaceDir(aiResourceProvider, workspaceIdForAiResources);
       const baseResources = await localAiResourceStore.buildRunContext(aiResourceProvider, getExplicitAiResourceIds(payload), workspaceIdForAiResources);
       const aiResources = localAuthoringStyleStore ? await localAuthoringStyleStore.augmentRunContext(baseResources, {
@@ -272,7 +319,9 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
         locale,
         visibleFileIds: new Set((await localSigmaDocStore.listFiles()).filter(file => file.workspaceId === workspaceIdForAiResources && !file.sharing && !file.sharingPending).map(file => file.fileId)),
       }) : baseResources;
-      const runResult = provider === "claude"
+      const runResult: AiEditRunResult = !preparedPdfs
+        ? cancelledBeforeSending(provider, payload, emitAiEditEvent)
+        : provider === "claude"
         ? await (async () => {
             // Claude is 1-turn-per-spawn and takes its MCP config as a
             // `--mcp-config` CLI arg per turn (not a shared static file), so
@@ -404,6 +453,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
             },
             runAiEditForIpc,
           );
+      if (runResult.status !== "cancelled") await preparedPdfs?.recordDelivered(runResult.agentThreadId);
       const result = figureWarning ? withFigureReadOnlyWarning(runResult, figureWarning) : runResult;
       if (proposalSnapshotId) {
         if (result.status === "cancelled") {
@@ -449,6 +499,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
       });
       throw error;
     } finally {
+      await preparedPdfs?.cleanup();
       activeAiEditRuns.delete(runId);
       cancelRequestedAiEditRuns.delete(runId);
       refreshAiUsage?.(provider);
@@ -482,7 +533,10 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
   });
 
   ipcMain.handle("ai-edit:delete-chat-room", async (_event, roomId: unknown) => {
-    return localAiEditChatRoomStore.deleteRoom(typeof roomId === "string" ? roomId : "");
+    const id = typeof roomId === "string" ? roomId.trim() : "";
+    const result = await localAiEditChatRoomStore.deleteRoom(id);
+    if (result.ok) await aiEditPdfStore.deleteRoom(id).catch(warnPdfRemovalFailed);
+    return result;
   });
 
   ipcMain.handle("ai-edit:delete-chat-rooms-for-document", async (_event, documentIdentityKey: unknown) => {
@@ -490,6 +544,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
     try {
       const deletedProposalIds = await localMcpProposalStore.deleteProposalsForFile(fileId);
       const roomResult = await localAiEditChatRoomStore.deleteRoomsForDocument(fileId);
+      for (const id of roomResult.deletedRoomIds) await aiEditPdfStore.deleteRoom(id).catch(warnPdfRemovalFailed);
       return { ...roomResult, deletedProposalIds };
     } catch (error) {
       return { ok: false, deletedRoomIds: [], error: error instanceof Error ? error.message : String(error) };
