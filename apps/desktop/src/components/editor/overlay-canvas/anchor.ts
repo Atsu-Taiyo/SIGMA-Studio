@@ -38,6 +38,7 @@ const LINE_GROUP_TOLERANCE_PX = 2;
 const COLUMN_PROBE_TOLERANCE_PX = 0.5;
 /** Every element that carries block geometry a figure can be anchored to. */
 const MEASURABLE_BLOCK_SELECTOR = "[data-sigma-doc-id], [data-page-block]";
+const EDITOR_CONTROL_SELECTOR = "button.ProseMirror-widget";
 const ANCHOR_RULE_MIN_WIDTH_PX = 48;
 const ANCHOR_RULE_FALLBACK_LEFT_PX = 24;
 const ANCHOR_RULE_FALLBACK_WIDTH_PX = 120;
@@ -693,8 +694,13 @@ function getNodeContentRects(node: Node, sharedRange?: Range): DOMRect[] {
   const document = node.ownerDocument;
   if (!document) return [];
   const range = sharedRange ?? document.createRange();
+  // 編集の操作ボタン (AI の停止・コードのメニュー) は、ブロックの先頭に差し込まれて行の外に浮く。行として数えない。
+  const control = node.firstChild?.nodeType === 1 && (node.firstChild as Element).matches(EDITOR_CONTROL_SELECTOR)
+    ? node.firstChild
+    : null;
   try {
     range.selectNodeContents(node);
+    if (control) range.setStartAfter(control);
     return Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
   } finally {
     if (!sharedRange) range.detach();

@@ -64,6 +64,7 @@ import { getGraphPlotBox } from "@/lib/graph2d";
 import { parseInlineMarkdown, parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import {
   DEFAULT_COMMENT_COLOR,
+  commentOffsetAt,
   getCommentAnchorLabel,
   getCommentAnchorQuote,
   inlineNodesToCommentText,
@@ -958,7 +959,7 @@ function commentBody(value: unknown, field: string): InlineNode[] {
 
 /**
  * ツール入力の対象指定を、アプリのコメントアンカーへ変換する。オフセットは
- * `$tex$` を含む平文の文字数 (エディタ側の外部ハイライトと同じ座標系)。
+ * `$tex$` を含む平文の文字数で、改行は数えない (エディタ側の外部ハイライトと同じ座標系)。
  */
 function resolveCommentAnchorInput(document: SigmaDocument, value: unknown): SigmaCommentAnchor {
   const target = objectInput(value);
@@ -987,10 +988,11 @@ function resolveCommentAnchorInput(document: SigmaDocument, value: unknown): Sig
     const resolved = resolveTextTarget(document, { type: "text", blockId, text: target.text, occurrence: target.occurrence });
     const children = "children" in block && Array.isArray(block.children) ? block.children as InlineNode[] : [];
     const math = collectInlineMathInRange(children, resolved.from, resolved.to);
+    const text = blockToReferenceText(block);
     return {
       type: "textRange",
-      start: { blockId, offset: resolved.from },
-      end: { blockId, offset: resolved.to },
+      start: { blockId, offset: commentOffsetAt(text, resolved.from) },
+      end: { blockId, offset: commentOffsetAt(text, resolved.to) },
       quote: resolved.quote,
       ...(math.ids.length > 0 ? { mathInlineIds: math.ids, mathTex: math.tex } : {}),
     };

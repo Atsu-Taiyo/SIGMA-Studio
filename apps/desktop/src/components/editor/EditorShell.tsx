@@ -437,6 +437,7 @@ uniqueStringIds,
 type DegradedWatcherScope
 } from "@/components/editor/editor-shell/workspace-request";
 import { createBlockCommentAnchor } from "@/components/editor/page-canvas/popover-anchors";
+import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import type {
 TextFlowBodyBlockCommandRequest,
 TextFlowHeadingCommandRequest,
@@ -1973,6 +1974,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           setSelectedId(selectionId);
         },
         focusEditableBlock: scheduleEditorBlockFocus,
+        scrollToElement: scrollToShownElement,
       });
     };
 
@@ -2893,10 +2895,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = blockId;
     materialBlockSelectionRef.current = blockId;
     setSelectedId(blockId);
-    window.document.getElementById(blockId)?.scrollIntoView({
-      block: "center",
-      behavior: "smooth",
-    });
+    const element = window.document.getElementById(blockId);
+    if (element) scrollToShownElement(element);
   }, [setSelectedId, setSelectedInlineMath]);
   const openOutlineDock = useCallback(() => {
     if (outlineItems.length === 0) {

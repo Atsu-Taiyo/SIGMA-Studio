@@ -1,4 +1,5 @@
 import { readFlowUnitPieces, shownClientRects } from "./layout-snapshot";
+import { isUndrawnElement } from "./undrawn-blocks";
 import { visibleBlockClientRect } from "./visible-block-rect";
 
 /**
@@ -79,6 +80,24 @@ export function blockPieceRects(root: ParentNode, blockId: string): DOMRect[] {
   return element.hasAttribute("data-flow-unit-id")
     ? flowUnitPieces([element]).map(({ rect }) => rect)
     : shownClientRects(element);
+}
+
+/**
+ * 要素が見えている所を、本文の窓の中ほどへ送る。窓より高ければ上端に揃える。`scrollIntoView` は、
+ * 分かれたブロックの隠れた自然配置の位置へ送ってしまう。
+ */
+export function scrollToShownElement(element: HTMLElement, behavior: ScrollBehavior = "smooth"): void {
+  if (isUndrawnElement(element, element.getBoundingClientRect())) return;
+  const scroller = element.closest<HTMLElement>(".editor-canvas");
+  if (!scroller) {
+    element.scrollIntoView({ block: "center", inline: "nearest", behavior });
+    return;
+  }
+  const shown = element.hasAttribute("data-flow-unit-id") ? flowUnitPieces([element])[0].rect : shownClientRects(element)[0];
+  const view = scroller.getBoundingClientRect();
+  const left = shown.left < view.left ? shown.left - view.left : Math.max(0, Math.min(shown.right - view.right, shown.left - view.left));
+  const top = shown.height > view.height ? shown.top - view.top : (shown.top + shown.bottom - view.top - view.bottom) / 2;
+  scroller.scrollBy({ top, left, behavior });
 }
 
 /**

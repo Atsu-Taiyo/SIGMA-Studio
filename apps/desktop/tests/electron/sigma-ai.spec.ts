@@ -165,6 +165,109 @@ test("the built-in AI edits through DeepSeek Harness: reads the material, propos
   }
 });
 
+// 改行のある段落の一部を選んで頼む。選択の位置は改行を数えず、教材の本文は数えるので、行の数だけ前を
+// 書きかえることがあった。選ぶ・頼む・置換・承認・保存までを実アプリで通す。
+test("the built-in AI edits through a selection after line breaks: exactly the selected words are held and replaced", async ({}, testInfo) => {
+  test.setTimeout(300_000);
+  let lockSeen!: () => void;
+  const lockChecked = new Promise<void>((resolve) => { lockSeen = resolve; });
+  const gateway = await startGatewayFixture(async (request, index) => {
+    const { fileId, runId } = identifiers(request);
+    if (index === 0) return { tool: TOOL("get_edit_context"), arguments: { fileId, runId } };
+    if (index === 1) {
+      await lockChecked;
+      const revision = Number(/"(?:revision|fileRevision)"\s*:\s*(\d+)/u.exec(toolResults(request)[0] ?? "")?.[1] ?? "0");
+      return {
+        tool: TOOL("edit_text"),
+        arguments: {
+          fileId, runId, expectedRevision: revision,
+          edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "activeSelection" }, replacement: "用語" }] },
+        },
+      };
+    }
+    return { text: "選んだ所を直しました。" };
+  });
+  const profile = mkdtempSync(path.join(os.tmpdir(), "sigma-ai-breaks-"));
+  const env = launchEnv(profile, gateway);
+  const source = ensurePageLayout({
+    ...sampleDocument,
+    docId: "sigma_ai_breaks",
+    metadata: { title: "改行のある段落" },
+    content: [{ type: "paragraph", id: "lines", children: [{ type: "text", text: "一行目です\n二行目です\n三行目の語句です\n四行目です" }] }],
+  });
+  const sourceFile = path.join(profile, "改行のある段落.sigma");
+  writeFileSync(sourceFile, JSON.stringify(source));
+
+  const app = await electron.launch({ args: [APP_ROOT, sourceFile], cwd: APP_ROOT, env });
+  try {
+    const page = await app.firstWindow();
+    await page.waitForURL(/^(https?|file):/u, { timeout: 120_000 });
+    await page.waitForFunction(() => Boolean(window.desktopAPI));
+    await page.evaluate(() => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
+      localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
+      localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
+    });
+    await page.reload();
+    const paragraph = page.locator('.text-flow-editor [data-sigma-doc-id="lines"]').first();
+    await expect(paragraph).toContainText("三行目の語句です", { timeout: 180_000 });
+    await expect(page.locator(".startup-splash")).toBeHidden();
+
+    // 「語句」を、マウスでなぞって選ぶ。
+    const words = await paragraph.evaluate((element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const at = (walker.currentNode as Text).data.indexOf("語句");
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(walker.currentNode, at);
+        range.setEnd(walker.currentNode, at + 2);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        return { left, right, y: (top + bottom) / 2 };
+      }
+      throw new Error("語句 not found");
+    });
+    await page.mouse.move(words.left + 1, words.y);
+    await page.mouse.down();
+    await page.mouse.move(words.right - 1, words.y, { steps: 5 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("語句");
+    await page.locator('.selection-action-popover button[aria-label="AIに追加"][data-reference-kind="textSelection"]').click();
+    const composer = page.locator(".ai-chat-composer--inline");
+    await composer.locator("textarea").fill("別の言い方に直して。");
+    await composer.locator(".ai-chat-send-button").click();
+
+    // 実行中に手を入れられなくなるのは、選んだ文字だけ。光るのも同じ文字。
+    const held = page.locator('[data-sigma-doc-id="lines"] [data-edit-guard-range="true"]');
+    await expect(held.first()).toBeVisible({ timeout: 120_000 });
+    expect.soft((await held.allTextContents()).join("")).toBe("語句");
+    expect.soft((await page.locator('[data-sigma-doc-id="lines"] .ai-edit-lock-char').allTextContents()).join("")).toBe("語句");
+    const running = await page.screenshot();
+    await keep(testInfo, "selection-after-breaks-running", running);
+    lockSeen();
+
+    const fileId = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.title === "改行のある段落")!.fileId;
+    const pending = async () => (await page.evaluate(() => window.desktopAPI!.storage.listMcpEditProposals({ status: "pending" })))
+      .filter((proposal) => proposal.fileId === fileId);
+    await expect.poll(async () => (await pending()).length, { timeout: 180_000 }).toBe(1);
+    // 送った入力欄は、外を 1 回押すと閉じる。
+    await page.locator(".ai-inline-catcher").click({ position: { x: 4, y: 450 } });
+    await expect(page.locator(".ai-inline-catcher")).toHaveCount(0);
+    await page.getByRole("button", { name: "適用", exact: true }).first().click();
+    await expect.poll(async () => (await pending()).length, { timeout: 60_000 }).toBe(0);
+    await keep(testInfo, "selection-after-breaks-applied", await page.screenshot());
+    const saved = await page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId);
+    const block = saved!.content.find((item) => item.id === "lines") as { children: Array<{ text?: string }> };
+    expect(block.children.map((node) => node.text ?? "").join("")).toBe("一行目です\n二行目です\n三行目の用語です\n四行目です");
+    expect(gateway.rejected).toBe(0);
+  } finally {
+    lockSeen();
+    await app.close().catch(() => undefined);
+    await gateway.close();
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
 // サブエージェント (AI設定で内蔵AIのスイッチをオンにしたとき)。本物の dsh がサブエージェントを動かし、
 // 子が教材の MCP ツールで提案を作り、親が完了の知らせを受けて仕上げるまでを通す。
 //   - 子は親と同じ道具 (教材ツール・skill) を持つ

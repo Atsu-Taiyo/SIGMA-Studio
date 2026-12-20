@@ -1,3 +1,4 @@
+import { shownClientRects } from "@/components/editor/page-canvas/layout-snapshot";
 import type { EditorView } from "@tiptap/pm/view";
 
 /** キャレットを可視域へ入れるときに空ける余白 (client px)。 */
@@ -374,6 +375,5 @@ function findClippedSource(viewDom: HTMLElement, blockId: string): HTMLElement |
  * スクロール可能な箱 (断片の viewport) まで動かしてしまうため。
  */
 export function scrollElementIntoCanvasView(element: HTMLElement): void {
-  const rect = element.getBoundingClientRect();
-  scrollRectIntoScroller(element, { bottom: rect.bottom, top: rect.top });
+  scrollRectIntoScroller(element, shownClientRects(element)[0]);
 }

@@ -889,6 +889,16 @@ code {
 }
 
 /*
+ * 最後の帯は、ブロックの下端より少し下まで見せる。帯とブロックの高さは別々に丸まるので、ちょうどで切ると
+ * 下の線が画面では消え、PDF では髪の毛ほどになる。下にはこのブロックの続きが無いので、ほかの物は見えない。
+ * `overflow` は余白の外側で切るので、帯の位置と高さ (`top`・`height`) は変えない。
+ */
+:is(.editor-box-fragment-viewport, .page-flow-extension-fragment)[data-fragment-end] {
+  box-sizing: content-box;
+  padding-bottom: 1px;
+}
+
+/*
  * リストのある続きの帯も、左を切らない (理由は上の `--fragment-clip-left`)。上下は帯が切り、横は中身の箱が
  * 切る。中身の箱は左へだけ用紙の幅ぶん広げるので、文字の位置と右の切れ目は変わらない。`clip-path` で
  * 右を切ると、段より長い数式の幅が横スクロールに残る。広げた所は隣の段に重なるので、クリックを受けない

@@ -510,6 +510,7 @@ export function FlowExtensionFragmentPreview({
       className="page-flow-extension-fragment"
       {...{ [FLOW_EXTENSION_REPLICA_ATTRIBUTE]: fragment.blockId }}
       data-flow-extension-fragment-index={fragment.fragmentIndex}
+      data-fragment-end={endsBlock(fragment) ? "" : undefined}
       inert
       aria-hidden="true"
       style={{
@@ -529,6 +530,14 @@ export function FlowExtensionFragmentPreview({
       </div>
     </div>
   );
+}
+
+/**
+ * ブロックの終わりまで見せる最後の帯か。この帯の下は切らない (`page-and-selection.css`)。帯の高さとブロックの高さは
+ * 別々に 1/64px へ丸まるので、ちょうどで切ると枠の下の線が 1 本まるごと消えることがある。
+ */
+function endsBlock(fragment: EditorBoxBlockFragmentLayout): boolean {
+  return fragment.sourceOffsetY + fragment.height >= fragment.totalHeight - 0.5;
 }
 
 /** Replica projections have no SigmaDoc write capability. */
@@ -634,6 +643,7 @@ export function EditorBoxBlockFragmentPreview({
       className={`editor-box-fragment-viewport ${selected ? "selected" : ""}`}
       data-box-source-id={fragment.blockId}
       data-box-fragment-index={fragment.fragmentIndex}
+      data-fragment-end={endsBlock(fragment) ? "" : undefined}
       data-paged-code-fragment={pagedRender && block.type === "codeBlock" ? "" : undefined}
       data-fragment-page-index={pagedRender && block.type === "codeBlock" ? fragmentPageIndex : undefined}
       style={viewportStyle}

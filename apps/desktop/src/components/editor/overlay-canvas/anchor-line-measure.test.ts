@@ -35,4 +35,22 @@ describe("container line measurement", () => {
       ]);
     });
   }
+
+  it("does not read a floating editor control at the start of a block as a line", () => {
+    const paragraph = document.createElement("p");
+    paragraph.innerHTML = '<button class="ProseMirror-widget">AIを停止して編集</button>first<br>second';
+    const glyphs = [rect(20, 16), rect(44, 16)];
+    vi.spyOn(document, "createRange").mockImplementation(() => {
+      let skipsControl = false;
+      return {
+        selectNodeContents: () => {},
+        setStartAfter: (node: Node) => { skipsControl = node === paragraph.firstChild; },
+        getClientRects: () => skipsControl ? glyphs : [new DOMRect(400, 0, 120, 14), ...glyphs],
+        detach: () => {},
+      } as unknown as Range;
+    });
+    expect(measureElementLineBoxes(paragraph, { top: 0, left: 0 }, 1, 1).map(({ top, left }) => ({ top, left }))).toEqual([
+      { top: 20, left: 10 }, { top: 44, left: 10 },
+    ]);
+  });
 });

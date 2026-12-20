@@ -2,7 +2,7 @@ import { type SigmaCommentAnchor,type SigmaCommentThread } from "@/features/docu
 
 import { shownClientRects } from "./layout-snapshot";
 import { isUndrawnElement } from "./undrawn-blocks";
-import { firstVisibleElement, sourceElements } from "./visible-block-pieces";
+import { firstVisibleElement, scrollToShownElement, sourceElements } from "./visible-block-pieces";
 
 export function getMathTexFromRange(range: Range): string[] {
   const fragment = range.cloneContents();
@@ -77,12 +77,7 @@ export function commentMarkRects(canvas: HTMLElement, threadId: string): DOMRect
 export function scrollToCommentMark(scroller: HTMLElement, threadId: string): HTMLElement | null {
   const source = findCommentThreadElement(scroller, threadId);
   if (!source) return null;
-  if (!isUndrawn(source)) {
-    const mark = shownClientRects(source)[0];
-    const view = scroller.getBoundingClientRect();
-    const left = mark.left < view.left ? mark.left - view.left : Math.max(0, Math.min(mark.right - view.right, mark.left - view.left));
-    scroller.scrollBy({ top: (mark.top + mark.bottom - view.top - view.bottom) / 2, left, behavior: "smooth" });
-  }
+  scrollToShownElement(source);
   return firstVisibleElement(scroller, commentThreadSelector(threadId));
 }
 

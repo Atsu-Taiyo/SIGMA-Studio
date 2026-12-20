@@ -2830,6 +2830,41 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     });
   });
 
+  it("apply_edits changes exactly the selected words in a paragraph with line breaks", async () => {
+    const fileId = await getFileId();
+    const documentStore = new LocalSigmaDocStore(userDataDir);
+    const document = (await documentStore.loadDocument(fileId))!;
+    await saveAtCurrentRevision(documentStore, fileId, {
+      ...document,
+      content: [{ type: "paragraph", id: "lines", children: [{ type: "text", text: "一行目です\n二行目です\n三行目の語句です" }] }],
+    });
+    const revision = (await documentStore.listFiles()).find((file) => file.fileId === fileId)!.revision;
+    const runId = "run_selection_after_breaks";
+    process.env.SIGMA_STUDIO_MCP_PROVIDER = "chatgpt";
+    process.env.SIGMA_STUDIO_RUN_CONTEXT_FILE = new LocalAiEditRunContextStore(userDataDir, "chatgpt").getRunContextFilePath();
+    await new LocalAiEditRunContextStore(userDataDir, "chatgpt", { runId }).write({
+      version: 1, runId, createdAt: "2026-12-20T00:00:00.000Z", provider: "chatgpt", fileId, fileRevision: revision, selectedId: "lines",
+      references: [{
+        kind: "textSelection", targetId: "lines", targetType: "paragraph", excerpt: "語句", selectedText: "語句", mathTex: [],
+        // 画面の選択は改行を数えない。
+        textRange: { type: "textRange", start: { blockId: "lines", offset: 14 }, end: { blockId: "lines", offset: 16 }, quote: "語句" },
+      }],
+      attachments: [], mentionedDocuments: [],
+    });
+    const apply = async (operation: Record<string, unknown>) => {
+      const result = extractPayload(await client.callTool(bodyToolCall("apply_edits", {
+        fileId, runId, operations: [{ ...operation, target: { type: "activeSelection" } }], expectedRevision: revision,
+      })));
+      expect(result, JSON.stringify(result)).toMatchObject({ ok: true, proposalCreated: true });
+      const detail = extractPayload(await client.callTool({ name: "get_edit_proposal", arguments: { fileId, runId, detail: "full" } }));
+      const operations = (detail.proposal as { draft: { operations: Array<Record<string, unknown>> } }).draft.operations;
+      return (operations.at(-1)!.replacementBlock as Extract<SigmaBlock, { type: "paragraph" }>).children;
+    };
+    const formatted = await apply({ op: "format_inline", style: { fontSizePt: 18 } });
+    expect(formatted.filter((node) => node.fontSize === 18).map((node) => (node.type === "text" ? node.text : ""))).toEqual(["語句"]);
+    expect(inlineNodesToPlainText(await apply({ op: "replace_text", replacement: "用語" }))).toBe("一行目です\n二行目です\n三行目の用語です");
+  });
+
   it("apply_edits formats every selected overlay text shape while preserving its content", async () => {
     const fileId = await getFileId();
     const documentStore = new LocalSigmaDocStore(userDataDir);
