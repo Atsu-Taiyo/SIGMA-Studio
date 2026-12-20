@@ -10,6 +10,7 @@ import {
   type Rect,
 } from "./anchor-placement";
 import { shouldCompactCommentRail } from "./rail-fit";
+import { shownClientTop } from "../page-canvas/layout-snapshot";
 
 /** イベントで拾えない配置換え (フォントの読み込み・画像の読み込みなど) を拾う保険。 */
 const POLL_MS = 400;
@@ -29,6 +30,13 @@ const INITIAL: CommentRailLayout = { compact: false, placements: {}, documentOrd
 
 function readRect(rect: DOMRect): Rect {
   return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+}
+
+/** ページ・段をまたぐブロックの中の印は、隠れた正本の位置ではなく、見えている帯の位置で読む。 */
+function readAnchorRect(element: HTMLElement): Rect {
+  const rect = element.getBoundingClientRect();
+  const top = shownClientTop(element, rect.top);
+  return { left: rect.left, top, right: rect.right, bottom: top + rect.height };
 }
 
 function findAnchorElements(canvas: HTMLElement, threadId: string): HTMLElement[] {
@@ -80,7 +88,7 @@ export function useCommentRailLayout({ threadIds, canvasRef, listRef, whiteboard
       const placements: Record<string, CommentAnchorPlacement> = {};
       const ordered: Array<{ id: string; top: number }> = [];
       for (const threadId of idsKey ? idsKey.split("\n") : []) {
-        const anchorRect = unionRect(findAnchorElements(canvas, threadId).map((element) => readRect(element.getBoundingClientRect())));
+        const anchorRect = unionRect(findAnchorElements(canvas, threadId).map(readAnchorRect));
         placements[threadId] = classifyAnchorPlacement(anchorRect, canvasRect);
         if (anchorRect) ordered.push({ id: threadId, top: anchorRect.top - canvasRect.top + canvas.scrollTop });
       }
