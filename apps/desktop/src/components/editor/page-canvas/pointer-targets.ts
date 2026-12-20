@@ -21,6 +21,7 @@ import  {
   type TopLevelBlockBox,
 } from "./block-affordances";
 import { resolveHoverDragUnitAt, resolveInnerAffordanceProbe, measureDragUnit, type DragIndex } from "./block-drag-dom";
+import { hitsUnpaintedUnitSpace } from "./visible-block-pieces";
 import { visibleBlockClientRect } from "./visible-block-rect";
 import { pickContiguousSelectedSiblingIds } from "./block-ops";
 import { pageShiftAtCanvasPoint, readCanvasPageArrangement } from "./page-arrangement-dom";
@@ -194,19 +195,20 @@ export function hitTestTopLevelBlock(
     return null;
   }
 
-  // A problem spans several area elements, so it has to be re-collected; a body block is
-  // exactly the element already under the pointer.
-  const box = owner.isProblem && !owner.element.matches(".editor-box-fragment-viewport")
-    ? measureTopLevelBlockBoxes(canvas, [content[index]])[0]
-    : toCanvasBox(owner.id, [owner.element], canvas);
-  if (!box) {
+  // The band of this block beside the pointer. Its edges are the block's own only when
+  // `boxEdges` says so; otherwise they are where the page or column cut it.
+  const unitY = gapAbove ? clientY - gapProbePx : gapBelow ? clientY + gapProbePx : clientY;
+  const probe = { x: columnProbeX, y: unitY };
+  const geometry = measureDragUnit(canvas, owner.id, content[index].type, probe);
+  if (!geometry) {
     return null;
   }
+  const box: TopLevelBlockBox = { id: owner.id, ...geometry.box };
+  const { hasVisibleStart, hasVisibleEnd } = geometry.boxEdges;
 
   // グリップは **掴む単位** (箱の中の段落・リストの項目) に出す。左ガターや段間では、
   // 全ブロックを測らず、現在の段の本文内へ 1 点だけプローブして同じ高さの行を拾う。
   // 入れ物の上端帯ではプローブも入れ物自身へ当たるため、そこだけ殻を掴める。
-  const unitY = gapAbove ? clientY - gapProbePx : gapBelow ? clientY + gapProbePx : clientY;
   const directUnit = direct
     ? resolveHoverDragUnitAt(canvas, document, dragIndex, clientX, unitY)
     : null;
@@ -225,7 +227,7 @@ export function hitTestTopLevelBlock(
     || content[index].type === "problem"
     || content[index].type === "layoutSection";
   const unitCanvasY = (unitY - canvasRect.top) / scale;
-  const ownerOwnsTopBand = ownerCanOwnTopBand && !owner.element.matches(".editor-box-fragment-viewport") && isContainerTopBand(
+  const ownerOwnsTopBand = ownerCanOwnTopBand && hasVisibleStart && isContainerTopBand(
     box.top,
     unitCanvasY,
     resolvedUnit?.id !== content[index].id ? resolvedUnit?.ownBox.top : undefined,
@@ -271,13 +273,18 @@ export function hitTestTopLevelBlock(
     return box && canvas.contains(box) && id ? [id] : [];
   });
   const pointerCanvasY = (clientY - canvasRect.top) / scale;
+  // The gap probe only says that *something* of the owner is near. Between two areas of one
+  // problem that is an inner edge, so the block's own edge must be within the probe's reach too.
+  const gapEdge = gapAbove && Math.abs(pointerCanvasY - box.bottom) <= BLOCK_HIT_GAP_PROBE_PX
+    ? "bottom"
+    : gapBelow && Math.abs(pointerCanvasY - box.top) <= BLOCK_HIT_GAP_PROBE_PX ? "top" : null;
   for (const id of new Set([...hitBoxIds, ...(ancestry ? [ancestry.id, ...[...ancestry.ancestors].reverse()] : [])])) {
     const info = dragIndex.units.get(id);
     if (!info || info.type !== "boxBlock" || id === content[index].id) continue;
-    const geometry = measureDragUnit(canvas, id, info.type, clientY);
+    const geometry = measureDragUnit(canvas, id, info.type, { x: columnProbeX, y: clientY });
     if (!geometry) continue;
     const bounds = geometry.ownBox;
-    if (Math.abs(pointerCanvasY - bounds.bottom) <= 7 && geometry.hasVisibleEnd !== false) {
+    if (Math.abs(pointerCanvasY - bounds.bottom) <= 7 && geometry.hasVisibleEnd) {
       nestedInsertPoint = { anchorBlockId: id, position: "after", container: { kind: "blockSibling" }, top: bounds.bottom, left: bounds.left, width: bounds.right - bounds.left };
       break;
     }
@@ -286,13 +293,14 @@ export function hitTestTopLevelBlock(
 
   return {
     box,
+    hasVisibleStart,
+    hasVisibleEnd,
     nextBlockId: content[index + 1]?.id ?? null,
     nestedInsertPoint,
-    // A continuation boundary is not a document insertion boundary.
-    isAtomic: !owner.element.matches(".editor-box-fragment-viewport") && isAtomicTopLevelBlock(content[index]),
-    aboveKind: owner.element.matches(".editor-box-fragment-viewport") ? "body" : neighborKind(index > 0 ? content[index - 1] : null),
-    belowKind: owner.element.matches(".editor-box-fragment-viewport") ? "body" : neighborKind(content[index + 1] ?? null),
-    gapEdge: gapAbove ? "bottom" : gapBelow ? "top" : null,
+    isAtomic: isAtomicTopLevelBlock(content[index]),
+    aboveKind: neighborKind(index > 0 ? content[index - 1] : null),
+    belowKind: neighborKind(content[index + 1] ?? null),
+    gapEdge,
     ...(areaEnds.length > 0 ? { areaEnds } : {}),
     spaceAfterTarget,
     useOwnerAffordance: ownerOwnsTopBand || hoveredUnit?.id === content[index].id,
@@ -424,7 +432,7 @@ export function resolveTopLevelBlockAtPoint(
       }
       return null;
     }
-    const owner = resolveBlockOwnerOf(canvas, target);
+    const owner = hitsUnpaintedUnitSpace(target, clientX, clientY) ? null : resolveBlockOwnerOf(canvas, target);
     if (owner) {
       return owner;
     }
@@ -468,35 +476,6 @@ export function resolveBlockOwnerOf(
 
 
 /**
- * Vertical extent of the given top-level blocks, in canvas pixels. A problem has no element
- * of its own — its areas carry `data-problem-id`, so its box is the union of those. Blocks
- * scrolled out of the virtualized window are simply absent.
- */
-export function measureTopLevelBlockBoxes(
-  canvas: HTMLElement,
-  content: readonly SigmaBlock[],
-): TopLevelBlockBox[] {
-  const boxes: TopLevelBlockBox[] = [];
-
-  for (const block of content) {
-    const selector = block.type === "problem"
-      ? `[data-problem-id="${CSS.escape(block.id)}"]`
-      : `[data-sigma-doc-id="${CSS.escape(block.id)}"]`;
-    const box = toCanvasBox(
-      block.id,
-      Array.from(canvas.querySelectorAll<HTMLElement>(selector)),
-      canvas,
-    );
-    if (box) {
-      boxes.push(box);
-    }
-  }
-
-  return boxes;
-}
-
-
-/**
  * 画面 px → アフォーダンス層の座標 (= 紙面のレイアウト px) の換算率。
  *
  * `.page-block-affordance-layer` は紙面の中にあるので、`top`/`left` に渡すのは
@@ -508,45 +487,6 @@ export function measureTopLevelBlockBoxes(
 export function canvasLayoutScale(canvas: HTMLElement): number {
   const width = canvas.getBoundingClientRect().width;
   return canvas.offsetWidth > 0 && width > 0 ? width / canvas.offsetWidth : 1;
-}
-
-
-/** Union of the given elements' rects, expressed in canvas pixels. */
-export function toCanvasBox(
-  id: string,
-  elements: readonly HTMLElement[],
-  canvas: HTMLElement,
-): TopLevelBlockBox | null {
-  const canvasRect = canvas.getBoundingClientRect();
-  const zoomScale = canvasLayoutScale(canvas);
-
-  let top = Number.POSITIVE_INFINITY;
-  let bottom = Number.NEGATIVE_INFINITY;
-  let left = Number.POSITIVE_INFINITY;
-  let right = Number.NEGATIVE_INFINITY;
-
-  for (const element of elements) {
-    const rect = visibleBlockClientRect(element);
-    if (!rect) {
-      continue;
-    }
-    top = Math.min(top, rect.top);
-    bottom = Math.max(bottom, rect.bottom);
-    left = Math.min(left, rect.left);
-    right = Math.max(right, rect.right);
-  }
-
-  if (top === Number.POSITIVE_INFINITY) {
-    return null;
-  }
-
-  return {
-    id,
-    top: (top - canvasRect.top) / zoomScale,
-    bottom: (bottom - canvasRect.top) / zoomScale,
-    left: (left - canvasRect.left) / zoomScale,
-    right: (right - canvasRect.left) / zoomScale,
-  };
 }
 
 

@@ -1,4 +1,4 @@
-import type { Breadcrumb, ElectronMainOptions, ErrorEvent } from "@sentry/electron/main";
+import type { Breadcrumb, ElectronMainOptions, ErrorEvent, EventHint } from "@sentry/electron/main";
 
 import { scrubReportBreadcrumb, scrubReportEvent, type ReportScrubContext } from "@/lib/diagnostics/report-scrub";
 
@@ -108,9 +108,19 @@ export function crashReportingTags(input: CrashReportingTagsInput): Record<strin
   };
 }
 
-export function createBeforeSend(isEnabled: () => boolean, context: ReportScrubContext) {
-  return (event: ErrorEvent): ErrorEvent | null => {
-    if (!isEnabled()) return null;
+/** 送らないときは、Sentry がこの後に消す minidump を `keepDump` で手元に残す。 */
+export function createBeforeSend(
+  isEnabled: () => boolean,
+  context: ReportScrubContext,
+  keepDump?: (fileName: string, data: string | Uint8Array) => void,
+) {
+  return (event: ErrorEvent, hint?: EventHint): ErrorEvent | null => {
+    if (!isEnabled()) {
+      for (const attachment of hint?.attachments ?? []) {
+        if (attachment.attachmentType === "event.minidump") keepDump?.(attachment.filename, attachment.data);
+      }
+      return null;
+    }
     return scrubReportEvent(event, context);
   };
 }

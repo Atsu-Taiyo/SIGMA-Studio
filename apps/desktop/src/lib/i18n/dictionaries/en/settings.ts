@@ -785,7 +785,7 @@ export const settings = {
     diagnostics: {
       section: "Error reports",
       sendLabel: "Send error reports",
-      sendDescription: "When the app crashes or an error occurs, a report is sent to the developer (Sentry, United States) to find the cause. Your material text, AI conversations, user name and email address are not sent.",
+      sendDescription: "When the app crashes or an error occurs, Sigma Studio sends a report to Sentry, a service in the United States, to find the cause. Material text, AI conversations and personal information are removed automatically from error messages and locations, but some may remain. If the app or one of its windows crashes, part of its memory at that moment is also sent. Nothing can be removed from this record, so it may contain fragments of the material you had open, text you were typing, or AI conversations. Even when there is no error, each launch sends when the app was started, how long it ran, whether it closed normally, the number of errors and the app version. Nothing is sent when this is off.",
       enabledNextLaunch: "Reports will be sent from the next launch.",
       saveFailed: "The setting could not be saved.",
       exportLabel: "Logs",

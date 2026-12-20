@@ -203,10 +203,14 @@ export function useBlockDrag(options: UseBlockDragOptions) {
     if (unitIds.length === 0) {
       return;
     }
+    const pressPoint = {
+      x: optionsRef.current.getColumnProbeClientX(press.startClientX, press.startClientY),
+      y: press.startClientY,
+    };
     const geometries = unitIds
       .map((id) => {
         const info = index.units.get(id);
-        return info ? measureDragUnit(canvas, id, info.type, press.startClientY) : null;
+        return info ? measureDragUnit(canvas, id, info.type, pressPoint) : null;
       })
       .filter((geometry): geometry is DragUnitGeometry => geometry !== null);
     if (geometries.length === 0) {

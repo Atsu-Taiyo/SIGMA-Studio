@@ -195,6 +195,7 @@ import { SELECT_BODY_WITH_SHAPES_EVENT, collectSelectedBlockIds, requestBodySele
 import  {
   clearBoxFragmentSelection,
   getBoxFragmentSelectionRanges,
+  SELECTION_MIRROR_META,
   validateBoxFragmentSelectionTransaction,
   refreshBoxFragmentSelectionSurfaces,
   clearBoxFragmentSelectionOnOutsideFocus,
@@ -269,6 +270,7 @@ import  {
   handleTextRunSpanTextInput,
   isMultiEditorTextRunSpan,
   selectEntireTextRun,
+  getFragmentTextRunGroupId,
   startTextRunAtomPointerSelection,
   startTextRunPointerSelection,
   subscribeTextRunSpan,
@@ -1668,7 +1670,8 @@ function TextFlowEditorImpl({
         dispatchDocumentTextFormatState(activeEditor);
       }
     },
-    onSelectionUpdate: ({ editor: activeEditor }) => {
+    onSelectionUpdate: ({ editor: activeEditor, transaction }) => {
+      if (transaction.getMeta(SELECTION_MIRROR_META)) return;
       refreshInlineQueries(activeEditor);
       const selectedBlockId = getSelectedTextBlockId(activeEditor);
       const selectionBookmark = getTextFlowSelectionBookmark(activeEditor, verticalNavigationXRef.current);
@@ -3265,8 +3268,10 @@ function TextFlowEditorImpl({
           event.stopPropagation();
           return;
         }
+        // 枠の続きの複製も、本文の連なりの一部として同じ追跡に渡す。
+        const runGroupId = textRunGroupId ?? (editor ? getFragmentTextRunGroupId(editor) : null);
         if (
-          !editor || !textRunGroupId || event.button !== 0 || event.defaultPrevented
+          !editor || !runGroupId || event.button !== 0 || event.defaultPrevented
           || event.metaKey || event.ctrlKey || event.altKey
           || isDirectControlTarget(event.target)
           || (event.target instanceof Element && event.target.closest("[contenteditable='false']"))
@@ -3277,9 +3282,7 @@ function TextFlowEditorImpl({
         // 連続クリックの preventDefault によって追跡が始まらず、押したままでも範囲が伸びない。
         verticalNavigationXRef.current = null;
         clearBoxFragmentSelection();
-        if (!startBoxFragmentPointerSelection(event, editor)) {
-          startTextRunPointerSelection(event, editor, textRunGroupId);
-        }
+        startTextRunPointerSelection(event, editor, runGroupId);
       }}
       onKeyDownCapture={(event) => {
         const button = getClosestBoxActionButton(event.target);

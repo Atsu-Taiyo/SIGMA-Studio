@@ -15,6 +15,14 @@ import { findBlock } from "@/lib/document-tree";
 import type { DragContainerKind, DragUnitInfo } from "@/lib/block-drag-move";
 
 import { type DragBox, type DragHit, type DragHitAncestor } from "./block-drag-target";
+import {
+  flowUnitPieces,
+  hitsUnpaintedUnitSpace,
+  nearestPiece,
+  visibleEdgesOf,
+  type VisibleEdges,
+  type VisiblePiece,
+} from "./visible-block-pieces";
 import { visibleBlockClientRect } from "./visible-block-rect";
 import { resolveInnerLaneIndex, resolveInnerLaneProbe } from "./block-affordances";
 
@@ -38,7 +46,16 @@ export interface DragUnitGeometry {
   elements: HTMLElement[];
   box: DragBox;
   ownBox: DragBox;
-  hasVisibleEnd?: boolean;
+  /** `ownBox` の下端がその単位の行の本当の下端か (次のページ・段へ続く切れ目ではないか)。 */
+  hasVisibleEnd: boolean;
+  /** `box` の上下の端が本当の端か。 */
+  boxEdges: VisibleEdges;
+}
+
+/** 画面 px の点。同じ id の帯が複数あるとき、どの帯の話かを決める。 */
+export interface ClientPoint {
+  x: number;
+  y: number;
 }
 
 export interface DragIndex {
@@ -123,8 +140,6 @@ export function toCanvasPoint(canvas: HTMLElement, clientX: number, clientY: num
 }
 
 function unionBox(canvas: HTMLElement, elements: readonly HTMLElement[]): DragBox | null {
-  const canvasRect = canvas.getBoundingClientRect();
-  const scale = canvasLayoutScale(canvas);
   let top = Number.POSITIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;
   let left = Number.POSITIVE_INFINITY;
@@ -142,11 +157,17 @@ function unionBox(canvas: HTMLElement, elements: readonly HTMLElement[]): DragBo
   if (top === Number.POSITIVE_INFINITY) {
     return null;
   }
+  return toCanvasRect(canvas, { top, bottom, left, right });
+}
+
+function toCanvasRect(canvas: HTMLElement, rect: DragBox): DragBox {
+  const canvasRect = canvas.getBoundingClientRect();
+  const scale = canvasLayoutScale(canvas);
   return {
-    top: (top - canvasRect.top) / scale,
-    bottom: (bottom - canvasRect.top) / scale,
-    left: (left - canvasRect.left) / scale,
-    right: (right - canvasRect.left) / scale,
+    top: (rect.top - canvasRect.top) / scale,
+    bottom: (rect.bottom - canvasRect.top) / scale,
+    left: (rect.left - canvasRect.left) / scale,
+    right: (rect.right - canvasRect.left) / scale,
   };
 }
 
@@ -182,22 +203,15 @@ function blockElements(canvas: HTMLElement, id: string): HTMLElement[] {
  * 単位の要素と箱。リスト項目は `data-sigma-doc-id` を持つ段落の親 `li` (入れ子ごと) が見た目の箱、
  * 段落自身が自分の行。問題はエリア要素の合併。
  */
-export function measureDragUnit(canvas: HTMLElement, id: string, type: string, clientY?: number): DragUnitGeometry | null {
-  if (type === "problem") {
-    const elements = liveElements(canvas, `[data-problem-id="${CSS.escape(id)}"]`);
-    const box = unionBox(canvas, elements);
-    return box ? { elements, box, ownBox: box } : null;
+export function measureDragUnit(canvas: HTMLElement, id: string, type: string, point?: ClientPoint): DragUnitGeometry | null {
+  const units = flowUnitElements(canvas, id, type);
+  if (units.length > 0) {
+    const piece = nearestPiece(flowUnitPieces(units), point, ({ rect }) => rect);
+    return piece ? unitPieceGeometry(canvas, units, piece) : null;
   }
   // Each copy is a separate visible region. Never union the hidden source with a continuation.
   const candidates = blockElements(canvas, id).filter((element) => visibleBlockClientRect(element));
-  candidates.sort((a, b) => {
-    const distance = (element: HTMLElement) => {
-      const rect = visibleBlockClientRect(element)!;
-      return clientY === undefined ? 0 : Math.max(rect.top - clientY, clientY - rect.bottom, 0);
-    };
-    return distance(a) - distance(b);
-  });
-  const chosen = candidates[0];
+  const chosen = nearestPiece(candidates, point, (element) => visibleBlockClientRect(element)!);
   const viewport = chosen?.closest(".editor-box-fragment-viewport") ?? null;
   const own = candidates.filter((element) => (element.closest(".editor-box-fragment-viewport") ?? null) === viewport);
   if (own.length === 0) {
@@ -222,28 +236,46 @@ export function measureDragUnit(canvas: HTMLElement, id: string, type: string, c
     // list's own left (the marker box), not the paragraph's — the paragraph starts after the
     // marker, so anchoring there draws the grip on top of the bullet.
     const listLeft = listAffordanceLeft(canvas, item);
-    return { elements: [item], box, hasVisibleEnd: visibleEnd(canvas, ownElements.length > 0 ? ownElements : own, ownBox), ownBox: listLeft === null ? ownBox : { ...ownBox, left: Math.min(ownBox.left, listLeft) } };
+    return { elements: [item], box, boxEdges: visibleEdges(canvas, [item], box), hasVisibleEnd: visibleEdges(canvas, ownElements.length > 0 ? ownElements : own, ownBox).hasVisibleEnd, ownBox: listLeft === null ? ownBox : { ...ownBox, left: Math.min(ownBox.left, listLeft) } };
   }
   const box = unionBox(canvas, own);
-  return box ? { elements: own, box, ownBox: box, hasVisibleEnd: visibleEnd(canvas, own, box) } : null;
+  if (!box) return null;
+  const boxEdges = visibleEdges(canvas, own, box);
+  return { elements: own, box, ownBox: box, boxEdges, hasVisibleEnd: boxEdges.hasVisibleEnd };
 }
 
-function visibleEnd(canvas: HTMLElement, elements: readonly HTMLElement[], box: DragBox): boolean {
-  const bottom = Math.max(...elements.map((element) => element.getBoundingClientRect().bottom));
-  return bottom <= canvas.getBoundingClientRect().top + box.bottom * canvasLayoutScale(canvas) + 0.5;
+/**
+ * 問題の各領域と本文直下の段組み。フローのユニットそのものなので、分かれても要素は切り取られず、
+ * 見えている帯は配置の結果からしか分からない。
+ */
+function flowUnitElements(canvas: HTMLElement, id: string, type: string): HTMLElement[] {
+  if (type === "problem") return liveElements(canvas, `[data-problem-id="${CSS.escape(id)}"]`);
+  return type === "layoutSection" ? blockElements(canvas, id).filter((element) => element.hasAttribute("data-flow-unit-id")) : [];
+}
+
+function unitPieceGeometry(canvas: HTMLElement, elements: HTMLElement[], piece: VisiblePiece): DragUnitGeometry {
+  const { hasVisibleStart, hasVisibleEnd } = piece;
+  const box = toCanvasRect(canvas, piece.rect);
+  return { elements, box, ownBox: box, boxEdges: { hasVisibleStart, hasVisibleEnd }, hasVisibleEnd };
+}
+
+function visibleEdges(canvas: HTMLElement, elements: readonly HTMLElement[], box: DragBox): VisibleEdges {
+  const top = canvas.getBoundingClientRect().top;
+  const scale = canvasLayoutScale(canvas);
+  return visibleEdgesOf(elements, { top: top + box.top * scale, bottom: top + box.bottom * scale });
 }
 
 /** Selection follows every visible piece, without outlining the empty inter-page gap. */
 export function measureDragUnitPieces(canvas: HTMLElement, id: string, type: string): DragUnitGeometry[] {
-  if (type === "problem") {
-    const geometry = measureDragUnit(canvas, id, type);
-    return geometry ? [geometry] : [];
+  const units = flowUnitElements(canvas, id, type);
+  if (units.length > 0) {
+    return flowUnitPieces(units).map((piece) => unitPieceGeometry(canvas, units, piece));
   }
   const seen = new Set<string>();
   return blockElements(canvas, id).flatMap((element) => {
     const rect = visibleBlockClientRect(element);
     if (!rect) return [];
-    const geometry = measureDragUnit(canvas, id, type, (rect.top + rect.bottom) / 2);
+    const geometry = measureDragUnit(canvas, id, type, { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 });
     if (!geometry) return [];
     const key = JSON.stringify(geometry.box);
     if (seen.has(key)) return [];
@@ -349,7 +381,8 @@ function areaBlockIdNearY(area: HTMLElement, clientY: number, index: DragIndex):
     if (!id || !index.units.has(id)) {
       continue;
     }
-    const rect = element.getBoundingClientRect();
+    const rect = visibleBlockClientRect(element);
+    if (!rect) continue;
     const distance = clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
     if (!best || distance < best.distance) {
       best = { id, distance };
@@ -388,7 +421,7 @@ function rawHitAt(
       }
       return null;
     }
-    if (target.closest(DRAG_CHROME_SELECTOR)) {
+    if (target.closest(DRAG_CHROME_SELECTOR) || hitsUnpaintedUnitSpace(target, clientX, clientY)) {
       continue;
     }
     const element = target.closest<HTMLElement>("[data-sigma-doc-id]");
@@ -475,16 +508,16 @@ function columnBoxOf(children: readonly { id: string; box: DragBox }[], childId:
   }), { ...anchor.box });
 }
 
-function buildAncestors(canvas: HTMLElement, index: DragIndex, info: DragUnitInfo, clientY: number): DragHitAncestor[] {
+function buildAncestors(canvas: HTMLElement, index: DragIndex, info: DragUnitInfo, point: ClientPoint): DragHitAncestor[] {
   const ancestors: DragHitAncestor[] = [];
   for (const id of [...info.ancestors].reverse()) {
     const ancestor = index.anchors.get(id);
     if (!ancestor) {
       continue;
     }
-    const geometry = measureDragUnit(canvas, id, ancestor.type, clientY);
+    const geometry = measureDragUnit(canvas, id, ancestor.type, point);
     if (geometry) {
-      ancestors.push({ id, box: geometry.box });
+      ancestors.push({ id, box: geometry.box, ...geometry.boxEdges });
     }
   }
   return ancestors;
@@ -496,7 +529,7 @@ function toDragHit(
   index: DragIndex,
   raw: RawHit,
   gapEdge: "top" | "bottom" | null,
-  clientY: number,
+  point: ClientPoint,
 ): DragHit | null {
   if (raw.kind === "area") {
     const host = liveElements(canvas, `[data-problem-id="${CSS.escape(raw.problemId)}"][data-problem-area="${raw.area}"]`);
@@ -507,7 +540,7 @@ function toDragHit(
   if (!info) {
     return null;
   }
-  const geometry = measureDragUnit(canvas, raw.id, info.type, clientY);
+  const geometry = measureDragUnit(canvas, raw.id, info.type, point);
   if (!geometry) {
     return null;
   }
@@ -522,10 +555,11 @@ function toDragHit(
     type: info.type,
     box: geometry.box,
     ownBox: geometry.ownBox,
+    ...geometry.boxEdges,
     containerKind: info.container.kind,
     isFirstInContainer: info.index === 0,
     isLastInContainer: info.index === info.siblingCount - 1,
-    ancestors: buildAncestors(canvas, index, info, clientY),
+    ancestors: buildAncestors(canvas, index, info, point),
     section: section && columnBox ? { ...section, columnBox } : null,
     listContainerKind,
     gapEdge,
@@ -560,7 +594,7 @@ export function resolveHoverDragUnitAt(
     return null;
   }
   const info = index.units.get(raw.id);
-  const geometry = info ? measureDragUnit(canvas, raw.id, info.type, clientY) : null;
+  const geometry = info ? measureDragUnit(canvas, raw.id, info.type, { x: clientX, y: clientY }) : null;
   if (!info || !geometry) {
     return null;
   }
@@ -611,7 +645,7 @@ function resolveDescendantHoverUnitAt(
     .find((column) => column !== null) ?? null;
   const measured = Array.from(index.units.values()).flatMap((candidate) => {
     if (!candidate.ancestors.includes(ownerId)) return [];
-    const geometry = measureDragUnit(canvas, candidate.id, candidate.type, clientY);
+    const geometry = measureDragUnit(canvas, candidate.id, candidate.type, { x: clientX, y: clientY });
     if (!geometry) return [];
     const inLane = !lane || geometry.elements.some((element) => lane.contains(element));
     // 段の外の枝 (兄弟の段) は候補から外す。段を包む祖先 (段組・箱) は枝の上なので残す。
@@ -828,23 +862,24 @@ export function resolveDragHitAt(
   columnProbeClientX: number,
 ): DragHit | null {
   const pointed = rawHitAt(canvas, document, index, clientX, clientY);
+  const probeX = pointed ? clientX : columnProbeClientX;
   const direct = pointed ?? rawHitAt(canvas, document, index, columnProbeClientX, clientY);
   if (direct) {
     const lane = direct.kind === "unit"
-      ? resolveLaneDropRow(canvas, document, index, direct.id, pointed ? clientX : columnProbeClientX, clientY)
+      ? resolveLaneDropRow(canvas, document, index, direct.id, probeX, clientY)
       : null;
     if (lane) {
-      return toDragHit(canvas, document, index, { kind: "unit", id: lane.id }, lane.gapEdge, lane.clientY);
+      return toDragHit(canvas, document, index, { kind: "unit", id: lane.id }, lane.gapEdge, { x: probeX, y: lane.clientY });
     }
-    return toDragHit(canvas, document, index, direct, null, clientY);
+    return toDragHit(canvas, document, index, direct, null, { x: probeX, y: clientY });
   }
   const gap = GAP_PROBE_PX * canvasLayoutScale(canvas);
   const above = rawHitAt(canvas, document, index, columnProbeClientX, clientY - gap);
   if (above) {
-    return toDragHit(canvas, document, index, above, "bottom", clientY - gap);
+    return toDragHit(canvas, document, index, above, "bottom", { x: columnProbeClientX, y: clientY - gap });
   }
   const below = rawHitAt(canvas, document, index, columnProbeClientX, clientY + gap);
-  return below ? toDragHit(canvas, document, index, below, "top", clientY + gap) : null;
+  return below ? toDragHit(canvas, document, index, below, "top", { x: columnProbeClientX, y: clientY + gap }) : null;
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { BlockExtent, MeasuredBlock } from "../overlay-canvas/anchor";
 import type { TextFlowBoxFragmentSourceLayout, TextFlowColumnBlockLayout } from "../text-flow/types";
 import type { SigmaDocument } from "@/features/document";
-import type { FlowDisplacement, FlowColumnRulePiece } from "@/features/rendering/core";
+import { pageIndexForModelY, pageShift, type FlowDisplacement, type FlowColumnRulePiece, type FlowUnitPiece, type PageArrangement } from "@/features/rendering/core";
 import type { EditorBoxBlockFragmentLayout, FlowUnitLayout, ProblemAreaColumnLayout, ProblemAreaFrameFragmentLayout } from "./types";
 
 /** Identity of the committed layout inputs; never persisted in SigmaDoc. */
@@ -25,6 +25,8 @@ export interface PageLayoutSnapshot {
   boxBlockFragmentLayouts: Record<string, EditorBoxBlockFragmentLayout[]>;
   boxFragmentSourceLayouts: Record<string, TextFlowBoxFragmentSourceLayout>;
   frameFragmentLayouts: Record<string, ProblemAreaFrameFragmentLayout[]>;
+  /** フロー直下のユニットが見えている領域ごとの矩形 (紙面座標、読む順)。 */
+  unitPieces: Record<string, FlowUnitPiece[]>;
   gaps: Record<string, number>;
   paginationMarkerLayouts: Record<string, FlowUnitLayout>;
   pageCount: number;
@@ -51,7 +53,7 @@ export interface PageLayoutSnapshot {
 }
 
 export type FragmentGeometrySnapshot = Pick<PageLayoutSnapshot,
-  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts">;
+  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts" | "unitPieces">;
 
 const snapshots = new WeakMap<HTMLElement, FragmentGeometrySnapshot>();
 
@@ -71,12 +73,138 @@ export function readFragmentClientRect(element: HTMLElement, blockId: string, fr
   const fragment = fragmentIndex === 0
     ? source?.origin && { ...source.origin, height: source.visibleHeight }
     : snapshot.boxBlockFragmentLayouts[blockId]?.find((item) => item.fragmentIndex === fragmentIndex);
-  if (!fragment) return null;
-  const bounds = canvas.getBoundingClientRect();
+  return fragment ? toClientRect(canvas, fragment) : null;
+}
+
+/**
+ * The regions a flow unit is drawn in, in reading order. The unit's own element is never clipped:
+ * once split, its rectangle also covers the space its moved lines would have taken.
+ */
+export function readFlowUnitPieces(element: HTMLElement): Array<{ region: number; rect: DOMRect }> | null {
+  const canvas = element.closest<HTMLElement>(".page-canvas");
+  const pieces = canvas && snapshots.get(canvas)?.unitPieces[element.dataset.flowUnitId ?? ""];
+  if (!canvas || !pieces?.length) return null;
+  return pieces.map((piece) => ({ region: piece.region, rect: toClientRect(canvas, piece) }));
+}
+
+export type SplitBlockLayouts = Pick<PageLayoutSnapshot, "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts">;
+
+interface CanvasRect { x: number; y: number; width: number; height: number }
+
+/** Glyphs may overhang a cut by a few px; that does not put their line in the neighbouring band. */
+const LINE_OVERHANG_PX = 4;
+
+/**
+ * Cuts a rectangle of a split block's natural layout into the bands that display it, in reading
+ * order. `rect` is relative to the source's top-left corner; the result is in canvas coordinates.
+ * The source keeps its natural layout under the clip, so nothing past the first band may be placed
+ * by the source's own position. Null when the block is not split.
+ */
+function cutIntoBands(layouts: SplitBlockLayouts, sourceId: string, rect: CanvasRect): CanvasRect[] | null {
+  const source = layouts.boxFragmentSourceLayouts[sourceId];
+  const continuations = layouts.boxBlockFragmentLayouts[sourceId];
+  if (!source?.origin || !continuations?.length) return null;
+  const bands = [
+    { x: source.origin.x, y: source.origin.y, sourceOffsetY: 0, height: source.visibleHeight },
+    ...continuations,
+  ];
+  const place = (band: typeof bands[number], top: number, height: number): CanvasRect => ({
+    x: band.x + rect.x, y: band.y + top - band.sourceOffsetY, width: rect.width, height,
+  });
+  const cuts = bands.flatMap((band) => {
+    const top = Math.max(rect.y, band.sourceOffsetY);
+    const height = Math.min(rect.y + rect.height, band.sourceOffsetY + band.height) - top;
+    return height > 0 ? [{ band, top, height }] : [];
+  });
+  const shown = cuts.filter((cut) => cut.height > LINE_OVERHANG_PX);
+  if (shown.length > 0) return shown.map((cut) => place(cut.band, cut.top, cut.height));
+  const owner = cuts.toSorted((a, b) => b.height - a.height)[0]?.band
+    ?? bands.findLast((band) => band.sourceOffsetY <= rect.y + 0.5) ?? bands[0];
+  return [place(owner, rect.y, rect.height)];
+}
+
+/**
+ * Where an element of the main flow is actually shown, one rectangle per band. Pass the main-flow
+ * element, not a continuation's copy of it: the copy repeats the whole block under its own clip.
+ */
+export function shownClientRects(element: HTMLElement): DOMRect[] {
+  const rect = element.getBoundingClientRect();
+  const source = element.closest<HTMLElement>("[data-box-fragment-source-id]");
+  const canvas = source?.closest<HTMLElement>(".page-canvas");
+  const snapshot = canvas && snapshots.get(canvas);
+  if (!source || !canvas || !snapshot) return [rect];
+  const origin = source.getBoundingClientRect();
+  const scale = clientScale(canvas);
+  return cutIntoBands(snapshot, source.dataset.boxFragmentSourceId ?? "", {
+    x: (rect.left - origin.left) / scale,
+    y: (rect.top - origin.top) / scale,
+    width: rect.width / scale,
+    height: rect.height / scale,
+  })?.map((band) => toClientRect(canvas, band)) ?? [rect];
+}
+
+/**
+ * The measured blocks at the place they are drawn: lines of a split block in the bands that display
+ * them, everything else on its page of the arrangement. `blockRects` itself stays in model
+ * coordinates because pagination and shape anchors read the natural layout.
+ */
+export function shownBlockRects(
+  blockRects: ReadonlyMap<string, MeasuredBlock>,
+  layouts: SplitBlockLayouts,
+  arrangement: PageArrangement | null,
+): ReadonlyMap<string, MeasuredBlock> {
+  const shown = new Map<string, MeasuredBlock>();
+  for (const [id, block] of blockRects) {
+    const source = splitOwner(blockRects, layouts, block);
+    const cut = (rect: { left?: number; top: number; width?: number; height?: number }) => source && cutIntoBands(layouts, source.id, {
+      x: (rect.left ?? block.left ?? 0) - (source.left ?? 0),
+      y: rect.top - source.top,
+      width: rect.width ?? block.width ?? 0,
+      height: rect.height ?? block.height ?? 0,
+    });
+    const bands = cut(block);
+    if (bands) {
+      const lines = (block.lines?.length ? block.lines : [{ ...block, index: 0 }]).flatMap((line) => cut(line) ?? []);
+      shown.set(id, {
+        ...block,
+        left: bands[0].x, top: bands[0].y, width: bands[0].width, height: bands[0].height,
+        lines: lines.map((line, index) => ({ index, left: line.x, top: line.y, width: line.width, height: line.height })),
+      });
+      continue;
+    }
+    const shift = arrangement ? pageShift(arrangement, pageIndexForModelY(arrangement, block.top)) : null;
+    shown.set(id, !shift || (shift.x === 0 && shift.y === 0) ? block : {
+      ...block,
+      left: (block.left ?? 0) + shift.x,
+      top: block.top + shift.y,
+      lines: block.lines?.map((line) => ({ ...line, left: (line.left ?? 0) + shift.x, top: line.top + shift.y })),
+    });
+  }
+  return shown;
+}
+
+/** The block that was split: itself, or the container it sits in. */
+function splitOwner(
+  blockRects: ReadonlyMap<string, MeasuredBlock>,
+  layouts: SplitBlockLayouts,
+  block: MeasuredBlock,
+): MeasuredBlock | undefined {
+  let owner: MeasuredBlock | undefined = block;
+  while (owner && !layouts.boxBlockFragmentLayouts[owner.id]?.length) {
+    owner = owner.containerId ? blockRects.get(owner.containerId) : undefined;
+  }
+  return owner;
+}
+
+function clientScale(canvas: HTMLElement): number {
   // offsetWidth is integer-rounded. Its ratio drifts by pixels on later pages.
   const zoom = Number.parseFloat(getComputedStyle(canvas).getPropertyValue("--editor-zoom"));
-  const scale = Number.isFinite(zoom) && zoom > 0 ? zoom
-    : canvas.offsetWidth > 0 ? bounds.width / canvas.offsetWidth : 1;
-  return new DOMRect(bounds.left + fragment.x * scale, bounds.top + fragment.y * scale,
-    fragment.width * scale, fragment.height * scale);
+  return Number.isFinite(zoom) && zoom > 0 ? zoom
+    : canvas.offsetWidth > 0 ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1;
+}
+
+function toClientRect(canvas: HTMLElement, rect: CanvasRect): DOMRect {
+  const bounds = canvas.getBoundingClientRect();
+  const scale = clientScale(canvas);
+  return new DOMRect(bounds.left + rect.x * scale, bounds.top + rect.y * scale, rect.width * scale, rect.height * scale);
 }

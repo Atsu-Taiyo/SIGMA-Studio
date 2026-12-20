@@ -10,6 +10,7 @@ import {
   type Rect,
 } from "./anchor-placement";
 import { shouldCompactCommentRail } from "./rail-fit";
+import { commentMarkRects } from "../page-canvas/comment-geometry";
 
 /** イベントで拾えない配置換え (フォントの読み込み・画像の読み込みなど) を拾う保険。 */
 const POLL_MS = 400;
@@ -29,13 +30,6 @@ const INITIAL: CommentRailLayout = { compact: false, placements: {}, documentOrd
 
 function readRect(rect: DOMRect): Rect {
   return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
-}
-
-function findAnchorElements(canvas: HTMLElement, threadId: string): HTMLElement[] {
-  const escaped = CSS.escape(threadId);
-  return Array.from(canvas.querySelectorAll<HTMLElement>(
-    `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`,
-  ));
 }
 
 interface Inputs {
@@ -80,7 +74,7 @@ export function useCommentRailLayout({ threadIds, canvasRef, listRef, whiteboard
       const placements: Record<string, CommentAnchorPlacement> = {};
       const ordered: Array<{ id: string; top: number }> = [];
       for (const threadId of idsKey ? idsKey.split("\n") : []) {
-        const anchorRect = unionRect(findAnchorElements(canvas, threadId).map((element) => readRect(element.getBoundingClientRect())));
+        const anchorRect = unionRect(commentMarkRects(canvas, threadId));
         placements[threadId] = classifyAnchorPlacement(anchorRect, canvasRect);
         if (anchorRect) ordered.push({ id: threadId, top: anchorRect.top - canvasRect.top + canvas.scrollTop });
       }

@@ -7,6 +7,7 @@ import type { OverlaySelectionSummary } from "@/components/editor/page-overlay-t
 import type { OverlayPoint, SigmaCommentAnchor, SigmaDocument } from "@/features/document";
 import type { PageArrangement } from "@/features/rendering/core";
 
+import type { SplitBlockLayouts } from "./layout-snapshot";
 import type { SelectionActionPopoverPosition } from "./popover-anchors";
 
 /**
@@ -141,6 +142,8 @@ export interface PageCanvasLayerContext {
   canvasElement: HTMLElement | null;
   /** ページの並び (2 ページ並びのときだけ)。`blockRects` はモデル座標なので、描く位置へはずらしを足す。 */
   pageArrangement: PageArrangement | null;
+  /** ページ・段に分かれたブロックの帯 (`shownBlockRects` に渡す)。 */
+  splitLayouts: SplitBlockLayouts;
 }
 
 export interface PageCanvasEditorExtension {

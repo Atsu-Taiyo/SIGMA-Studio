@@ -15,8 +15,12 @@ import {
   type CommentAnchorCandidateGate,
 } from "./comment-anchor-candidate";
 import { isCaretOnlyInBlock } from "./caret-only-selection";
+import { readBodySelectionGeometry } from "../text-flow/body-selection-geometry";
+import { subscribeBoxFragmentSelection } from "../text-flow/box-fragment-selection";
+import { subscribeTextRunSpan } from "../text-flow/text-run-span";
 import { hasHeldCanvasTextSelection } from "./held-text-selection";
-import { findBlockElement,getMathTexFromRange } from "./comment-geometry";
+import { blockPieceRects,firstVisibleElement } from "./visible-block-pieces";
+import { getMathTexFromRange } from "./comment-geometry";
 import { ExtensionActionPopoverState } from "./editor-contracts";
 import type { PageCanvasSelectionAction,PageCanvasSelectionExtension } from "./editor-extension";
 import { readCanvasPageArrangement } from "./page-arrangement-dom";
@@ -31,10 +35,12 @@ import {
   getOverlaySelectionPointer,
   getOverlaySelectionTargetBlockId,
   getRangeScreenRect,
+  unionScreenRect,
   getRangeTargetBlockId,
   getSelectionActionPopoverPosition,
   getSelectionTrailingAnchor,
   isRangeInsideElement,
+  selectionEndPiece,
   sameSelectionActionPopoverPosition,
   type CommentAnchorPopoverState,
   type OverlaySelectionPointer,
@@ -365,20 +371,25 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       // Inputs and popovers temporarily replace Chromium's DOM selection. Keep the
       // existing actions while their body range is still held by ProseMirror.
       if (hasHeldCanvasTextSelection(canvas, window.document.activeElement, false)) return;
-      if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !canvas) {
+      if (!selection || selection.rangeCount === 0 || !canvas) {
         clearTextSelectionActions();
         return;
       }
 
-      const range = selection.getRangeAt(0);
-      if (!isRangeInsideElement(range, canvas)) {
+      const nativeRange = selection.getRangeAt(0);
+      const geometry = readBodySelectionGeometry(
+        canvas,
+        !selection.isCollapsed && isRangeInsideElement(nativeRange, canvas) ? nativeRange : null,
+      );
+      if (!geometry) {
         clearTextSelectionActions();
         return;
       }
+      const { range } = geometry;
 
       const selectedText = getCommentOffsetText(range).trim();
       const targetId = getRangeTargetBlockId(range, canvas);
-      const selectionRect = getRangeScreenRect(range);
+      const selectionRect = unionScreenRect(geometry.rects) ?? getRangeScreenRect(range);
       if (!selectedText || !targetId || !selectionRect) {
         clearTextSelectionActions();
         return;
@@ -404,9 +415,9 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       emitCommentAnchorCandidate(commentAnchor);
       const position = withSelectionTrailingAnchor(
         getSelectionActionPopoverPosition(selectionRect),
-        Array.from(range.getClientRects()),
+        geometry.rects,
         canvas,
-        getRangeEndRect(range),
+        geometry.end,
       );
       const nextExtensionPopover = extensionAction ? { action: extensionAction, position } : null;
       const nextCommentPopover = commentAnchor ? { anchor: commentAnchor, position } : null;
@@ -434,6 +445,9 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     // 公開する。`isOverlayEditing` を deps に戻すとリスナ登録ごと毎回作り直しになる。
     scheduleTextSelectionUpdateRef.current = scheduleUpdate;
     window.document.addEventListener("selectionchange", scheduleUpdate);
+    // 面をまたぐ選択は、ブラウザの選択が動かないまま伸び縮みすることがある。
+    const unsubscribeSpan = subscribeTextRunSpan(scheduleUpdate);
+    const unsubscribeFragments = subscribeBoxFragmentSelection(scheduleUpdate);
     window.document.addEventListener("focusin", scheduleUpdate);
     window.addEventListener("resize", scheduleUpdate);
     window.addEventListener("scroll", scheduleUpdate, true);
@@ -446,6 +460,8 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         window.cancelAnimationFrame(frame);
       }
       window.document.removeEventListener("selectionchange", scheduleUpdate);
+      unsubscribeSpan();
+      unsubscribeFragments();
       window.document.removeEventListener("focusin", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
       window.removeEventListener("scroll", scheduleUpdate, true);
@@ -501,7 +517,8 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
 
       if (selectedInlineMath) {
         const canonicalTex = selectedInlineMath.getCanonicalTex?.() ?? selectedInlineMath.tex;
-        const mathElement = canvas.querySelector<HTMLElement>(
+        const mathElement = firstVisibleElement(
+          canvas,
           `.inline-math-node[data-id="${CSS.escape(selectedInlineMath.id)}"]`,
         );
         const targetId =
@@ -548,12 +565,11 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         return;
       }
 
-      const blockElement = selectedId ? findBlockElement(canvas, selectedId) : null;
       const extensionAction = selectionExtension?.createAction({
         kind: "block",
         targetId: selectedId,
       }) ?? null;
-      const rect = blockElement?.getBoundingClientRect();
+      const rect = selectedId ? selectionEndPiece(blockPieceRects(canvas, selectedId), canvas) : null;
       const position = rect ? withSelectionTrailingAnchor(getSelectionActionPopoverPosition(rect), [rect], canvas) : null;
       applySelectedTargetPopovers(
         extensionAction && position ? { action: extensionAction, position } : null,
@@ -603,12 +619,4 @@ function withSelectionTrailingAnchor(
 ): SelectionActionPopoverPosition {
   const trailing = getSelectionTrailingAnchor(lines, canvas, end);
   return trailing ? { ...position, trailing } : position;
-}
-
-/** 範囲の終わりに置いたカーソルの矩形。要素の境目で終わる範囲などで測れなければ null。 */
-function getRangeEndRect(range: Range): DOMRect | null {
-  const end = range.cloneRange();
-  end.collapse(false);
-  const rects = Array.from(end.getClientRects()).filter((rect) => rect.height > 0);
-  return rects.at(-1) ?? null;
 }
