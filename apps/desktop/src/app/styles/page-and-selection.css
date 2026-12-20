@@ -3957,10 +3957,11 @@ body:has(> .box-action-dialog) .selection-action-popover {
   body:has(.whiteboard-style-card) .menubar-row .document-tabs-row {
     grid-column: 1 / -1;
     grid-row: 3;
-    margin-right: 0;
+    margin-right: var(--space-3xl);
   }
 
   body:has(.whiteboard-style-card) .menubar-row .menubar-right-actions {
+    top: calc(var(--space-2xl) + var(--space-sm));
     right: var(--space-md);
     grid-template-columns: max-content;
   }
