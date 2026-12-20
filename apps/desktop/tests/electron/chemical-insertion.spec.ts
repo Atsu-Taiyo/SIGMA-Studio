@@ -374,7 +374,7 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
       .toBe(await svg.locator("text").first().evaluate(el => getComputedStyle(el).fontFamily));
     await editor.screenshot({ path: info.outputPath("chemistry-drawing.png") });
     await click("右から時計回りに0°へ追加");
-    await expect(svg).toHaveText("H3CCH2OH");
+    await expect(svg).toHaveText("CH3CH2OH");
     await capture("ethanol");
     await add("CH3", 180);
     await click("原子 1 C");
@@ -423,6 +423,11 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
     await add("CH3", 0);
     await expect(svg.locator("line")).toHaveCount(10);
     await capture("toluene");
+    await rename("CH3");
+    await editor.getByRole("button", { name: "原子 1 CH3", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "表記の左右を入れ替える" }).click();
+    await expect(svg).toHaveText("H3C");
+    await click("新しく描く");
     await click("いす形");
     await click("原子 7 OH");
     await click("OHを上下に反転");

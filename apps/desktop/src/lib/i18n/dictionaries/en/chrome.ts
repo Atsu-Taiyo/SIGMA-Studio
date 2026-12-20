@@ -649,6 +649,7 @@ export const chrome = {
     zoomOut: "Zoom out",
     zoomIn: "Zoom in",
     arrange: "Arrange",
+    swapGroupOrder: "Reverse group spelling",
     swapOH: "Flip OH",
     haworth: "Haworth",
     chair: "Chair",

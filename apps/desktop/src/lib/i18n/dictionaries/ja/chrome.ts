@@ -659,6 +659,7 @@ export const chrome = {
     zoomOut: "縮小",
     zoomIn: "拡大",
     arrange: "整える",
+    swapGroupOrder: "表記の左右を入れ替える",
     swapOH: "OHを上下に反転",
     haworth: "ハース式",
     chair: "いす形",

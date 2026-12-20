@@ -154,7 +154,10 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group
       })}
       {atom && extending && !moving && !drag && Array.from({ length: 12 }, (_, i) => {
         const angle = i * Math.PI / 6;
-        const p = { x: atom.x + Math.round(66 * Math.cos(angle)), y: atom.y + Math.round(66 * Math.sin(angle)) };
+        const p = {
+          x: atom.x + (i % 6 === 3 ? 0 : 66 * Math.cos(angle)),
+          y: atom.y + (i % 6 === 0 ? 0 : 66 * Math.sin(angle)),
+        };
         if (spec.nodes.some(n => {
           const { box } = atomLabel(n);
           return (p.x > box.left - 13 && p.x < box.right + 13 && p.y > box.top - 13 && p.y < box.bottom + 13)

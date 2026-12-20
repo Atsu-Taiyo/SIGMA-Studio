@@ -29,6 +29,8 @@ export interface ChemicalNode extends ChemicalPosition {
   label: string;
   /** Element centred on (x, y). Defaults to the first element, e.g. O in OH. */
   attachment?: "first" | "last";
+  /** Keep the spelling chosen in the context menu when the molecule moves. */
+  manualLabelOrder?: true;
   /** Signed ionic charge, e.g. 2 for 2+, -1 for −. Absent when neutral. */
   charge?: number;
   /** Dots on this node only. A shared pair is specified once, on one side of one atom. */

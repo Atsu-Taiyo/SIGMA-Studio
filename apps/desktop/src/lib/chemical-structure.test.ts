@@ -66,6 +66,17 @@ it("copies the graph with its own keys and keeps both diagrams through a shared 
   }
 });
 
+it("preserves manual group order and legacy labels through a document round trip", () => {
+  const nodes = spec.nodes.map(node => {
+    if (node.key === "a") return { ...node, label: "H3C", attachment: "last" };
+    if (node.key === "b") return { ...node, label: "HO", attachment: "last", manualLabelOrder: true };
+    return node;
+  });
+  const diagram = { ...shape, props: { ...shape.props, spec: { ...spec, nodes } } };
+  const saved = parseSigmaDocument(JSON.parse(JSON.stringify(material([diagram]))));
+  expect(saved.pageLayout?.overlay?.overlaySnapshot?.shapes).toEqual([diagram]);
+});
+
 it.each([1, 2, 3])("accepts bond order %i", order => {
   const bond = { ...spec.bonds[0], order, ...(order === 2 ? { inset: "left" } : {}) };
   expect(isOverlayShape({ ...shape, props: { ...shape.props, spec: { ...spec, bonds: [bond] } } })).toBe(true);
@@ -75,6 +86,7 @@ it.each([
   { version: 2 }, { width: 0 }, { height: Infinity }, { nodes: [] },
   { nodes: [{ ...spec.nodes[0], x: NaN }, spec.nodes[1]] },
   { nodes: [...spec.nodes, spec.nodes[0]] },
+  { nodes: [{ ...spec.nodes[0], manualLabelOrder: "left" }, spec.nodes[1]] },
   { nodes: [spec.nodes[0], { ...spec.nodes[1], charge: 0.5 }] },
   { nodes: [spec.nodes[0], { ...spec.nodes[1], electrons: { left: 3 } }] },
   { bonds: [{ ...spec.bonds[0], to: "missing" }] },

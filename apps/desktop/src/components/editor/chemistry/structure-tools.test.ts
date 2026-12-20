@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { orientedGroup, orientGroups, swapGroupOrder } from "@/features/chemistry/group-orientation";
 import { checkMolecule } from "@/features/chemistry/check-molecule";
 import { chemicalStructureLayout } from "@/features/rendering/adapters";
 import { endpoint, extend, paint, paste, ringAt, seed, transform } from "./structure-tools";
@@ -43,9 +44,9 @@ it("fuses at a shared edge and remaps copied endpoints", () => {
   expect(reflected.bonds[6].inset).toBe("left");
 });
 
-it("leaves the same amount of bond visible on either side of the central carbon", () => {
+it("preserves the old H3C spelling when a diagram is edited", () => {
   const center = seed.nodes[0];
-  const left = extend(seed, center, { x: center.x - 66, y: center.y }, "CH3", "single");
+  const left = extend(seed, center, { x: center.x - 66, y: center.y }, "H3C", "single");
   expect(left.nodes[1]).toMatchObject({ label: "H3C", attachment: "last" });
   const a = left.nodes[0];
   const spec = extend(left, a, { x: a.x + 66, y: a.y }, "COOH", "single");
@@ -54,7 +55,7 @@ it("leaves the same amount of bond visible on either side of the central carbon"
 });
 
 it.each([
-  ["OH", "HO"], ["NH2", "H2N"], ["COOH", "HOOC"], ["CH2OH", "HOCH2"], ["CH3", "H3C"],
+  ["OH", "HO"], ["NH2", "H2N"], ["COOH", "HOOC"], ["CH2OH", "HOCH2"], ["CHO", "OHC"],
 ])("orients %s at both ends and after rotation without reversing the wedge", (normal, left) => {
   const spec = extend(seed, seed.nodes[0], { x: -50, y: 40 }, normal, "wedge");
   const keys = spec.nodes.map(n => n.key);
@@ -77,4 +78,29 @@ it.each([
     const { labels: [element] } = chemicalStructureLayout({ ...vertical, nodes: [{ ...end, label: normal[0] }], bonds: [] });
     expect(first.x).toBeCloseTo(element.x);
   }
+});
+
+it.each(["CH3", "CH2", "CH"])("keeps %s in textbook order at the left end", label => {
+  const spec = extend(seed, seed.nodes[0], { x: -26, y: 40 }, label, "single");
+  expect(spec.nodes[1].label).toBe(label);
+  expect(transform(spec, spec.nodes.map(n => n.key), "leftRight").nodes[1].label).toBe(label);
+});
+
+it.each([59, 60, 61, 90, -59, -60, -61, -90])("uses the 60° cutoff at %i°", degrees => {
+  const angle = degrees * Math.PI / 180;
+  const p = { x: -66 * Math.cos(angle), y: 66 * Math.sin(angle) };
+  expect(orientedGroup("CH2OH", { x: 0, y: 0 }, p).label).toBe(Math.abs(degrees) < 60 ? "HOCH2" : "CH2OH");
+});
+
+it.each([["CH3", "H3C"], ["OH", "HO"]])("persists both manual spellings of %s across reload and transforms", (normal, reverse) => {
+  const graph = extend(seed, seed.nodes[0], { x: 110, y: 40 }, normal, "hashed");
+  const keys = graph.nodes.map(n => n.key);
+  graph.nodes[1] = swapGroupOrder(graph.nodes[1])!;
+  expect(graph.nodes[1]).toMatchObject({ label: reverse, attachment: "last", manualLabelOrder: true });
+  const loaded = orientGroups(JSON.parse(JSON.stringify(graph)));
+  expect(transform(loaded, keys, "rotate").nodes[1]).toEqual(expect.objectContaining({ label: reverse }));
+  loaded.nodes[1] = swapGroupOrder(loaded.nodes[1])!;
+  const flipped = transform(loaded, keys, "leftRight");
+  expect(flipped.nodes[1]).toMatchObject({ label: normal, attachment: "first", manualLabelOrder: true });
+  expect(flipped.bonds).toEqual(graph.bonds);
 });

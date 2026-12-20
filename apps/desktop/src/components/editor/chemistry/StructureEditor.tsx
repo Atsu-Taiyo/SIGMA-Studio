@@ -4,7 +4,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Inline, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import type { ChemicalNode, ChemicalStructureSpec } from "@/features/document";
-import { orientGroups } from "@/features/chemistry/group-orientation";
+import { orientGroups, swapGroupOrder } from "@/features/chemistry/group-orientation";
 import { MathPreview } from "@/features/rendering/adapters/react";
 import { chargeText } from "@/features/rendering/adapters";
 import { useT } from "@/lib/i18n/react";
@@ -65,6 +65,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   const fieldId = useId();
   const [field, setField] = useState<HTMLInputElement | null>(null);
   const atom = spec.nodes.find(n => n.key === selected);
+  const swapped = atom && swapGroupOrder(atom);
   const ion = atom && enclosingIon(spec, atom);
   const keys = spec.nodes.filter(n => extra.includes(n.key) || n.key === selected).map(n => n.key);
   const bond = spec.bonds.find(b => b.key === selected);
@@ -167,7 +168,11 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
     if (!atom) return;
     if (rename) {
       const next = { ...atom, label: value };
-      if (value !== atom.label) delete next.attachment;
+      if (value !== atom.label) {
+        delete next.attachment;
+        delete next.manualLabelOrder;
+        if (value === "H3C") next.attachment = "last";
+      }
       record(replaceAtom(spec, next));
     } else if (value) {
       const next = addAtom(spec, atom, value);
@@ -280,6 +285,9 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
             {bond && pens.map(p => <ContextMenuItem key={p} onSelect={() => applyPen(p)}>{t(`chemistryEditor.${p}`)}</ContextMenuItem>)}
             {bond?.style && bond.style !== "bold" && <ContextMenuItem onSelect={reverse}>{t("chemistryEditor.reverse")}</ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => select(atom, true)}>{t("chemistryEditor.rename")}</ContextMenuItem>}
+            {swapped && <ContextMenuItem onSelect={() => record(replaceAtom(spec, swapped))}>
+              {t("chemistryEditor.swapGroupOrder")}
+            </ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => duplicate()}>{t("chemistryEditor.duplicate")}</ContextMenuItem>}
             {atom && <ContextMenuItem onSelect={() => setClip(fragment)}>{t("chemistryEditor.copy")}</ContextMenuItem>}
             {clip && <ContextMenuItem onSelect={() => duplicate(clip)}>{t("chemistryEditor.paste")}</ContextMenuItem>}

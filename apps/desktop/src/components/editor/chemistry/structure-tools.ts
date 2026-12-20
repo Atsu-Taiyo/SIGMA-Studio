@@ -23,7 +23,11 @@ export function endpoint(a: Point, p: Point, free: boolean) {
   const step = Math.PI / 12;
   const angle = Math.round(Math.atan2(p.y - a.y, p.x - a.x) / step) * step;
   const length = Math.max(54, Math.hypot(p.x - a.x, p.y - a.y));
-  return { x: a.x + Math.round(length * Math.cos(angle)), y: a.y + Math.round(length * Math.sin(angle)) };
+  const dx = length * Math.cos(angle), dy = length * Math.sin(angle);
+  // Preserve the 60° cutoff while keeping horizontal and vertical bonds exact.
+  return Math.abs(dx) < 1e-6 || Math.abs(dy) < 1e-6
+    ? { x: a.x + Math.round(dx), y: a.y + Math.round(dy) }
+    : { x: a.x + dx, y: a.y + dy };
 }
 
 export function extend(spec: Spec, a: ChemicalNode, point: Point, label: string, pen: Pen, target?: string) {

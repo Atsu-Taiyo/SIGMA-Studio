@@ -10,7 +10,7 @@
 |---|---:|---:|---|
 |[エタノール](chemistry-drawing.png)|6|6|選んだ向きにOHを薄く表示。候補の丸がOを隠さないようにした。|
 |[酢酸](chemistry-progress-acetic-acid.png)|9|9|二重結合を絵で選び、上のOへ伸ばした。|
-|[L-アラニン](chemistry-progress-alanine-L.png)|14|13|左のメチル基をH₃Cにし、左右の線の長さをそろえた。|
+|[L-アラニン](chemistry-progress-alanine-L.png)|14|13|メチル基は左端でもCH₃のままにした。|
 |[D-アラニン](chemistry-progress-alanine-D.png)|14|13|NH₂を奥、Hを手前にした。描き直すと単結合に戻る。|
 |[β-グルコース](chemistry-progress-beta-glucose.png)|39|36|6員環から手で描いた。ハース式のボタンを使うと[1手](chemistry-beta-glucose-1.png)。|
 |[トルエン](chemistry-progress-toluene.png)|7|6|ベンゼン環の右端のCHをCに替え、右にCH₃を付けた。|
@@ -36,3 +36,9 @@ Electronで適用・保存した構造式を比較用に2列に配置し、再�
 |![編集画面](mirror-editor.png)|![PDF](mirror-pdf.png)|![公開ビューア](mirror-viewer.png)|
 
 下段の左は [L体を左右反転した図](mirror-from-L.png)、右は [D体を左右反転した図](mirror-from-D.png) です。結合の始点と終点、くさびの手前と奥を保って座標を左右反転するため、反転後はそれぞれ元の構造の鏡像になります。原子団の表記だけをそろえる処理では、座標も結合も変えません。
+
+## 原子団の表記を選ぶ
+
+炭素に水素だけが付いた CH₃、CH₂、CH は左端でも自動で並べ替えません。エタノールなら CH₃—CH₂—OH です。OH、NH₂、COOH、CH₂OH、CHO は、親の原子が右側にあり、結合の傾きが水平から60°未満のときに HO、H₂N、HOOC、HOCH₂、OHC と表示します。60°以上なら通常の順を保ちます。
+
+[右クリックの「表記の左右を入れ替える」](manual-menu.png) で、CH₃をH₃Cにするなど、手動で選べます。その指定は回転、反転、保存、再読み込みの後も残ります。以前の教材に保存したH₃Cもそのまま表示します。

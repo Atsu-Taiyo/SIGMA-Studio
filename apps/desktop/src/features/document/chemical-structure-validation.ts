@@ -11,6 +11,7 @@ const sides = ["top", "right", "bottom", "left"];
 
 function validNode(node: Fields): boolean {
   if (!point(node) || typeof node.label !== "string" ||
+      (node.manualLabelOrder !== undefined && node.manualLabelOrder !== true) ||
       (node.attachment !== undefined && node.attachment !== "first" && node.attachment !== "last") ||
       (node.charge !== undefined && !charge(node.charge))) return false;
   const dots = node.electrons;
