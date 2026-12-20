@@ -22,8 +22,9 @@ overrides:
   # same exports. 8.x is ESM-only; their require() loads it through require(esm) (Electron 45 = Node 24).
   # Lift this pin when svgo and css-select themselves accept css-what >= 8.1.0.
   css-what: 8.1.0
-  # Miniflare pins an older ws; keep its local WebSocket runtime on the fixed release.
-  'miniflare>ws@8.21.0': 8.23.1
+  # Keep direct and transitive ws 8 on the patched release for GHSA-25qv-j4h4-x525 and GHSA-8862-65x6-997w.
+  # Miniflare still pins ws 8.21.0. Remove this override once every consumer resolves a fixed version.
+  'ws@^8': 8.23.4
   # PDF.js and the desktop canvas must share the same native Path2D class.
   'pdfjs-dist>@napi-rs/canvas': 1.2.1
   # Keep the build-only tar migration scoped to its two consumers.
