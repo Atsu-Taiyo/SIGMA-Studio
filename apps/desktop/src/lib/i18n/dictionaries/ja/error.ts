@@ -47,6 +47,17 @@ export const error = {
     templatesUnavailable: "テンプレートを利用できません",
     materialsUnavailable: "素材を利用できません",
   },
+  rendererCrash: {
+    title: "画面が止まりました",
+    repeatedTitle: "開き直した後、また画面が止まりました",
+    kept: "保存済みの内容は残っています。開き直すと、そこから続けられます。",
+    lost: "止まる直前の編集は、保存されていないことがあります。送っていないコメントとAIへの依頼、元に戻すための履歴は残りません。",
+    repeatedInMaterial: "開いている教材が原因かもしれません。教材一覧から、ほかの教材を開けるか確かめてください。",
+    repeatedInLibrary: "アプリを終了して、もう一度起動してください。",
+    reopen: "開き直す",
+    openLibrary: "教材一覧を開く",
+    close: "閉じる",
+  },
   crash: {
     unknownError: "原因不明のエラーが発生しました",
     title: "画面を表示できませんでした",

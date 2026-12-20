@@ -366,6 +366,7 @@ jobs:
           tests/electron/ai-pdf-attachment.spec.ts
           tests/electron/pdf-import.spec.ts
           tests/electron/local-crash-records.spec.ts
+          tests/electron/renderer-crash-recovery.spec.ts
           tests/electron/crash-reporting.spec.ts
           tests/electron/crash-reporting-opt-out.spec.ts
       # Playwright clears its output directory on each run. Keep the first suite's failure traces.
