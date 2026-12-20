@@ -50,6 +50,8 @@ import {
   isSafeCssScalar,
 } from "@sigma-studio/viewer-internal/css-safety";
 
+import { BOX_DECORATION_COLOR_KEYS, BOX_FRAME_COLOR_KEYS, isSafeTitleGround } from "./box-colors.js";
+
 const MAX_SAFETY_ISSUES = 100;
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const XML_UNSAFE_CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
@@ -387,7 +389,8 @@ function validateTextAlign(value: unknown, path: string, report: SafetyReporter)
 
 function validateBoxFrame(frame: BoxFrameSpec | undefined, path: string, report: SafetyReporter) {
   if (!frame) return;
-  for (const key of ["borderColor", "backgroundColor", "titleBackgroundColor", "titleColor", "bodyColor"] as const) {
+  for (const key of BOX_FRAME_COLOR_KEYS) {
+    if (key === "titleBackgroundColor" && isSafeTitleGround(frame[key])) continue;
     validateColor(frame[key], `${path}.${key}`, report);
   }
   validateFontFamily(frame.titleFontFamily, `${path}.titleFontFamily`, report);
@@ -401,16 +404,11 @@ function validateBoxFrame(frame: BoxFrameSpec | undefined, path: string, report:
 }
 
 function validateBoxDecoration(decoration: BoxDecorationSpec, path: string, report: SafetyReporter) {
-  if ("color" in decoration) validateColor(decoration.color, `${path}.color`, report);
-  if ("borderColor" in decoration) validateColor(decoration.borderColor, `${path}.borderColor`, report);
-  if ("backgroundColor" in decoration) validateColor(decoration.backgroundColor, `${path}.backgroundColor`, report);
-  if ("subtitleBackgroundColor" in decoration) validateColor(decoration.subtitleBackgroundColor, `${path}.subtitleBackgroundColor`, report);
-  if ("subtitleColor" in decoration) validateColor(decoration.subtitleColor, `${path}.subtitleColor`, report);
-  if ("ruleColor" in decoration) validateColor(decoration.ruleColor, `${path}.ruleColor`, report);
-  if ("guideColor" in decoration) validateColor(decoration.guideColor, `${path}.guideColor`, report);
-  if ("lineColor" in decoration) validateColor(decoration.lineColor, `${path}.lineColor`, report);
-  if ("bindingColor" in decoration) validateColor(decoration.bindingColor, `${path}.bindingColor`, report);
-  if ("ringColor" in decoration) validateColor(decoration.ringColor, `${path}.ringColor`, report);
+  const colors = decoration as Partial<Record<(typeof BOX_DECORATION_COLOR_KEYS)[number], string>>;
+  for (const key of BOX_DECORATION_COLOR_KEYS) {
+    if (decoration.type === "titleBand" && key === "backgroundColor" && isSafeTitleGround(colors[key])) continue;
+    validateColor(colors[key], `${path}.${key}`, report);
+  }
 }
 
 function visitPageOverlay(overlay: PageOverlay | undefined, path: string, report: SafetyReporter) {
