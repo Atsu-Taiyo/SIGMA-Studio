@@ -13,6 +13,7 @@ import {
   placeFlow,
   planArrangedFlowRender,
   type FlowColumnRulePiece,
+  type FlowUnitPiece,
   type FlowDisplacement,
   type PageArrangement,
   type TextFlowColumnBlockLayout,
@@ -39,6 +40,7 @@ import {
   readFlowDisplacementSignature,
   sameColumnRulePieces,
   sameDisplacementMap,
+  sameUnitPieces,
 } from "./flow-presentation";
 import { createFlowProbeCache,FLOW_EXTENSION_NODE_ATTRIBUTE,probeFlow } from "./flow-probe";
 import {
@@ -543,6 +545,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     let nextFrameFragmentLayouts: Record<string, ProblemAreaFrameFragmentLayout[]> = {};
     const nextMarkerLayouts: Record<string, FlowUnitLayout> = {};
     const nextAreaLayouts: Record<string, ProblemAreaColumnLayout> = {};
+    let nextUnitPieces: Record<string, FlowUnitPiece[]> = {};
     let nextColumnRulePieces: Record<string, FlowColumnRulePiece[]> = {};
     let nextUnitDisplacements: Record<string, FlowDisplacement> = {};
     let nextModelUnitDisplacements: Record<string, FlowDisplacement> = {};
@@ -598,6 +601,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       nextBoxBlockFragmentLayouts = flowPlan.fragmentReplicas;
       nextBoxFragmentSourceLayouts = flowPlan.fragmentSources;
       nextFrameFragmentLayouts = flowPlan.framePieces;
+      nextUnitPieces = flowPlan.unitPieces;
       nextColumnRulePieces = flowPlan.columnRulePieces;
       nextUnitDisplacements = flowPlan.unitDisplacements;
       nextModelUnitDisplacements = modelPlan.unitDisplacements;
@@ -678,6 +682,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         sameEditorBoxBlockFragmentLayouts(current.boxBlockFragmentLayouts, nextBoxBlockFragmentLayouts) &&
         sameTextFlowBoxFragmentSourceLayouts(current.boxFragmentSourceLayouts, nextBoxFragmentSourceLayouts) &&
         sameProblemAreaFrameFragmentLayouts(current.frameFragmentLayouts, nextFrameFragmentLayouts) &&
+        sameUnitPieces(current.unitPieces, nextUnitPieces) &&
         sameGapMap(current.gaps, nextGaps) &&
         sameUnitLayouts(current.unitLayouts, nextLayouts) &&
         sameTextFlowBlockLayouts(current.textFlowBlockLayouts, nextBlockLayouts) &&
@@ -706,6 +711,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         boxBlockFragmentLayouts: nextBoxBlockFragmentLayouts,
         boxFragmentSourceLayouts: nextBoxFragmentSourceLayouts,
         frameFragmentLayouts: nextFrameFragmentLayouts,
+        unitPieces: nextUnitPieces,
         gaps: nextGaps,
         paginationMarkerLayouts: nextMarkerLayouts,
         pageCount: nextPageCount,
