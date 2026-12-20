@@ -67,7 +67,7 @@ SigmaDoc のブロックはページ境界で分割して保存しない。ペ�
 - ブロックが見えている帯 (選択の浮かぶ操作・AI のカード): `visible-block-pieces.ts` の `blockPieceRects`。
 - 要素が見える所へ紙面を送る (検索・目次・AI の参照元・リンク・コメントへの移動): `visible-block-pieces.ts` の `scrollToShownElement`。`scrollIntoView` は正本の隠れた位置へ送るので使わない。
 
-コメントの位置 (文字の数え方) は改行を数えない。編集面の改行は文字を持たないので、引用 (`comment-quote-content.ts`)・WebMCP の `add_comment`・共有教材の相対位置 (`comment-positions.ts`) も同じ数え方にそろえる。共有教材には古い版向けに改行を数えた位置も並べて書く。
+コメントの位置 (文字の数え方) は改行を数えない。編集面の改行は文字を持たないので、引用 (`comment-quote-content.ts`)・WebMCP の `add_comment`・共有教材の相対位置 (`comment-positions.ts`) も同じ数え方にそろえる。共有教材には古い版向けに改行を数えた位置も並べて書く。AI に渡す選択範囲も同じ数え方で、`resolveAiEditTextRangeBlockSpans` が改行を数える本文の位置へ直してから、AI の編集中に押さえる範囲と書きかえる範囲に使う。
 
 続きの複製は、正本と同じコメントの印を描く。複製が持つのは分かれたブロック 1 つだけなので、ほかのブロックから伸びてくる範囲は `pickFragmentCommentThreads` でその中に収める。
 

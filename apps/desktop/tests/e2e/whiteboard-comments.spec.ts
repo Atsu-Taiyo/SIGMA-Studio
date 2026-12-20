@@ -70,21 +70,11 @@ test("ホワイトボードの図形コメントを保存し、Undo/Redoと新�
 
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(page.locator(".whiteboard-page-canvas")).toBeVisible();
-  const commentToggle = page.locator(".comment-dock-toggle");
-  await expect(commentToggle).toBeVisible();
-  await expect(commentToggle).toHaveAttribute("aria-expanded", "false");
-  await expect(page.locator(".comment-dock")).toBeHidden();
-
-  await commentToggle.click();
-  const dock = page.locator(".comment-dock");
-  await expect(dock).toBeVisible();
-  await expect(dock.locator(".comment-dock-header").getByRole("button", { name: "コメントを追加" })).toBeVisible();
-  await expect(dock).toContainText("コメントする図形やテキストを選択してください。");
-  await expect(dock).toContainText("図形やテキストを選んでから「コメントを追加」を押します。");
-  await dock.locator(".comment-dock-header").getByRole("button", { name: "コメントを追加" }).click();
-  await expect(dock).toBeVisible();
-  await expect(dock.locator(".comment-compose-card.pending")).toHaveCount(0);
-  await dock.getByRole("button", { name: "コメントを閉じる" }).click();
+  // デスクトップ版のコメントは、右の欄 (CommentRail) のカードに出る。コメントが無い間は何も出さない。
+  const rail = page.locator("[data-comment-rail]");
+  const cards = rail.locator(".comment-thread-card");
+  await expect(rail).toHaveAttribute("data-whiteboard", "true");
+  await expect(page.getByRole("region", { name: "コメントのカード" })).toHaveCount(0);
 
   const editorShape = page.locator('.overlay-canvas-editor [data-overlay-shape-id="comment_target_shape"]');
   await editorShape.click();
@@ -92,16 +82,14 @@ test("ホワイトボードの図形コメントを保存し、Undo/Redoと新�
   await expect(page.locator(".selection-action-popover")).not.toContainText("コメント");
   await page.getByRole("button", { name: "コメントを追加" }).click();
 
-  await expect(commentToggle).toHaveAttribute("aria-expanded", "true");
-  await expect(dock).toBeVisible();
-  await expect(dock.locator(".comment-compose-card.pending")).toBeVisible();
-  await dock.locator(".comment-rich-text-editor").fill("この図形を確認してください");
-  await dock.getByRole("button", { name: "追加", exact: true }).click();
+  await expect(rail.locator(".comment-compose-card.pending")).toBeVisible();
+  await rail.locator(".comment-rich-text-editor").fill("この図形を確認してください");
+  await rail.getByRole("button", { name: "追加", exact: true }).click();
 
-  await expect(dock.locator(".comment-thread-card")).toContainText("この図形を確認してください");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("この図形を確認してください");
   // 付け先の種別 (図形) は、図を見れば分かるのでカードに出さない。
-  await expect(dock.locator(".comment-thread-card")).not.toContainText("選択した図形");
-  await expect(page.locator(".comment-dock-badge")).toHaveText("1");
+  await expect(cards).not.toContainText("選択した図形");
 
   await expect.poll(async () => (await savedDocument(page))?.comments?.length).toBe(1);
   const created = (await savedDocument(page))!;
@@ -116,23 +104,15 @@ test("ホワイトボードの図形コメントを保存し、Undo/Redoと新�
   // Return focus to the document before using its toolbar history commands.
   await editorShape.click();
   await page.getByRole("button", { name: "元に戻す", exact: true }).first().click();
-  // Toolbar clicks close this popover; inspect the reopened panel after history changes.
-  await expect(commentToggle).toHaveAttribute("aria-expanded", "false");
-  await commentToggle.click();
-  await expect(dock).toBeVisible();
-  await expect(dock.locator(".comment-thread-card")).toHaveCount(0);
-  await expect(page.locator(".comment-dock-badge")).toHaveCount(0);
+  await expect(cards).toHaveCount(0);
   await expect.poll(async () => (await savedDocument(page))?.comments ?? []).toEqual([]);
   const undone = await readbackDocument(page);
   expect(undone?.comments ?? []).toEqual([]);
   expect(undone?.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === "comment_target_shape")).toEqual(targetShape);
 
   await page.getByRole("button", { name: "やり直す", exact: true }).first().click();
-  await expect(commentToggle).toHaveAttribute("aria-expanded", "false");
-  await commentToggle.click();
-  await expect(dock).toBeVisible();
-  await expect(dock.locator(`.comment-thread-card[data-comment-card-key="${thread.id}"]`)).toContainText("この図形を確認してください");
-  await expect(page.locator(".comment-dock-badge")).toHaveText("1");
+  await expect(cards).toHaveCount(1);
+  await expect(rail.locator(`.comment-thread-card[data-comment-card-key="${thread.id}"]`)).toContainText("この図形を確認してください");
   await expect.poll(async () => (await savedDocument(page))?.comments).toEqual([thread]);
   const saved = (await savedDocument(page))!;
   expect(await readbackDocument(page)).toEqual(saved);
@@ -146,8 +126,7 @@ test("ホワイトボードの図形コメントを保存し、Undo/Redoと新�
     await restoredPage.goto("/");
     await expect(restoredPage.locator(".startup-splash")).toBeHidden();
     await expect(restoredPage.locator('.overlay-canvas-editor [data-overlay-shape-id="comment_target_shape"]')).toBeVisible();
-    await restoredPage.locator(".comment-dock-toggle").click();
-    const restoredCard = restoredPage.locator(`.comment-thread-card[data-comment-card-key="${thread.id}"]`);
+    const restoredCard = restoredPage.locator(`[data-comment-rail] .comment-thread-card[data-comment-card-key="${thread.id}"]`);
     await expect(restoredCard).toContainText("この図形を確認してください");
     await restoredCard.locator(".comment-message.root > p").click();
     await expect(restoredPage.locator(`.overlay-comment-marker[data-comment-thread-id="${thread.id}"]`)).toBeVisible();

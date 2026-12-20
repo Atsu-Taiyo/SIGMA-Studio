@@ -12,6 +12,7 @@ import {
   getReferenceDisplayLabel,
   isImplicitAiEditReferenceSuppressed,
   MAX_AI_EDIT_REFERENCES,
+  blockToReferenceText,
   resolveAiEditTextRangeBlockIds,
   resolveAiEditTextRangeBlockSpans,
   type AiEditBlockReference,
@@ -241,6 +242,42 @@ describe("resolveAiEditTextRangeBlockIds", () => {
       { blockId: "p_1", from: 1, to: 3 },
       { blockId: "p_2", from: 0, to: 2 },
     ]);
+  });
+
+  // 選択の位置は改行を数えない (編集面では `<br>`)。返す位置は、改行を数える本文の文字列の中の位置。
+  it.each([
+    ["三行目の途中", 8, 10, "語句"],
+    ["改行の次の文字から", 6, 8, "三の"],
+    ["行末まで", 3, 6, "二行目"],
+    ["改行をまたぐ", 2, 4, "目\n二"],
+    ["数式 (TeX の中の改行は数える)", 12, 18, "$a\n+b$"],
+    ["数式の後ろの行", 18, 20, "終り"],
+  ])("maps a selection in a paragraph with line breaks to its own text: %s", (_, from, to, selected) => {
+    const document = {
+      ...multiBlockDocument,
+      content: [{ id: "p_1", type: "paragraph", children: [
+        { type: "text", text: "一行目\n二行目\n三の語句です" },
+        { type: "mathInline", id: "m", tex: "a\n+b" },
+        { type: "text", text: "\n終り" },
+      ] }],
+    } as SigmaDocument;
+    const [span] = resolveAiEditTextRangeBlockSpans(document, {
+      type: "textRange", start: { blockId: "p_1", offset: from }, end: { blockId: "p_1", offset: to }, quote: "",
+    });
+    expect(blockToReferenceText(document.content[0] as never).slice(span.from, span.to)).toBe(selected);
+  });
+
+  it("leaves out a first block whose text ends before the selection starts, line breaks or not", () => {
+    const document = {
+      ...multiBlockDocument,
+      content: [
+        { id: "p_1", type: "paragraph", children: [{ type: "text", text: "ab\ncd" }] },
+        { id: "p_2", type: "paragraph", children: [{ type: "text", text: "ef" }] },
+      ],
+    } as SigmaDocument;
+    const range = { type: "textRange" as const, start: { blockId: "p_1", offset: 4 }, end: { blockId: "p_2", offset: 1 }, quote: "e" };
+    expect(resolveAiEditTextRangeBlockIds(document, range)).toEqual(["p_2"]);
+    expect(resolveAiEditTextRangeBlockSpans(document, range)).toEqual([{ blockId: "p_2", from: 0, to: 1 }]);
   });
 });
 

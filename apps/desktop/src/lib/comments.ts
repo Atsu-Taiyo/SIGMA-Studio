@@ -142,6 +142,21 @@ export function commentOffsetAt(text: string, index: number): number {
   return text.slice(0, index).replaceAll("\n", "").length;
 }
 
+/**
+ * `commentOffsetAt` の逆。`offset` が指す `text` の中の位置を返す。改行の前と後ろは同じ `offset` なので、
+ * 範囲の始まりは改行の後ろ、終わりは改行の前に取る (選んだ文字だけを囲む)。
+ */
+export function commentTextIndexAt(text: string, offset: number, side: "start" | "end"): number {
+  let index = 0;
+  for (let seen = 0; index < text.length && seen < offset; index += 1) {
+    if (text[index] !== "\n") seen += 1;
+  }
+  if (side === "start") {
+    while (text[index] === "\n") index += 1;
+  }
+  return index;
+}
+
 export function createTextCommentAnchor(input: {
   endBlockId: string;
   endOffset: number;
