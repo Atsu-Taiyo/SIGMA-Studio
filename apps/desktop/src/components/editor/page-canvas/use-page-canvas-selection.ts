@@ -16,9 +16,8 @@ import {
 } from "./comment-anchor-candidate";
 import { isCaretOnlyInBlock } from "./caret-only-selection";
 import { hasHeldCanvasTextSelection } from "./held-text-selection";
-import { visibleBlockClientRect } from "./visible-block-rect";
-import { firstVisibleElement } from "./visible-block-pieces";
-import { findVisibleBlockElement,getMathTexFromRange } from "./comment-geometry";
+import { blockPieceRects,firstVisibleElement } from "./visible-block-pieces";
+import { getMathTexFromRange } from "./comment-geometry";
 import { ExtensionActionPopoverState } from "./editor-contracts";
 import type { PageCanvasSelectionAction,PageCanvasSelectionExtension } from "./editor-extension";
 import { readCanvasPageArrangement } from "./page-arrangement-dom";
@@ -37,6 +36,7 @@ import {
   getSelectionActionPopoverPosition,
   getSelectionTrailingAnchor,
   isRangeInsideElement,
+  selectionEndPiece,
   sameSelectionActionPopoverPosition,
   type CommentAnchorPopoverState,
   type OverlaySelectionPointer,
@@ -551,12 +551,11 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         return;
       }
 
-      const blockElement = selectedId ? findVisibleBlockElement(canvas, selectedId) : null;
       const extensionAction = selectionExtension?.createAction({
         kind: "block",
         targetId: selectedId,
       }) ?? null;
-      const rect = blockElement ? visibleBlockClientRect(blockElement) ?? blockElement.getBoundingClientRect() : null;
+      const rect = selectedId ? selectionEndPiece(blockPieceRects(canvas, selectedId), canvas) : null;
       const position = rect ? withSelectionTrailingAnchor(getSelectionActionPopoverPosition(rect), [rect], canvas) : null;
       applySelectedTargetPopovers(
         extensionAction && position ? { action: extensionAction, position } : null,

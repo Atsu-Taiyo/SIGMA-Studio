@@ -306,9 +306,7 @@ export function getSelectionTrailingAnchor(
   const bottom = Math.max(...lastLine.map((rect) => rect.bottom));
   const lineTop = Math.min(...lastLine.map((rect) => rect.top));
   const top = Math.min(...rects.map((rect) => rect.top));
-  const scrollerRect = canvas?.closest<HTMLElement>(".editor-canvas")?.getBoundingClientRect() ?? null;
-  const viewportRight = Math.min(window.innerWidth, scrollerRect?.right ?? Number.POSITIVE_INFINITY);
-  const viewportBottom = Math.min(window.innerHeight, scrollerRect?.bottom ?? Number.POSITIVE_INFINITY);
+  const { right: viewportRight, bottom: viewportBottom } = canvasViewport(canvas);
   const page = findPageSheetRect(canvas, (lineTop + bottom) / 2, right);
   return {
     right,
@@ -317,6 +315,28 @@ export function getSelectionTrailingAnchor(
     limitRight: Math.min(viewportRight - SELECTION_ACTION_POPOVER_MARGIN, page ? page.right - TRAILING_PAGE_EDGE_INSET : Number.POSITIVE_INFINITY),
     limitBottom: Math.min(viewportBottom - SELECTION_ACTION_POPOVER_MARGIN, page ? page.bottom : Number.POSITIVE_INFINITY),
   };
+}
+
+/** 本文が見えている窓 (画面座標)。 */
+function canvasViewport(canvas: HTMLElement | null): { top: number; right: number; bottom: number } {
+  const scroller = canvas?.closest<HTMLElement>(".editor-canvas")?.getBoundingClientRect() ?? null;
+  return {
+    top: scroller?.top ?? 0,
+    right: Math.min(window.innerWidth, scroller?.right ?? Number.POSITIVE_INFINITY),
+    bottom: Math.min(window.innerHeight, scroller?.bottom ?? Number.POSITIVE_INFINITY),
+  };
+}
+
+/**
+ * ページ・段に分かれたブロックを丸ごと選んだとき、浮かぶ操作を添える帯。選択の終わりは最後の帯だが、
+ * 画面の外にあることが多いので、下端が画面に見えている最後の帯を使う。
+ */
+export function selectionEndPiece(pieces: readonly DOMRect[], canvas: HTMLElement | null): DOMRect | null {
+  const view = canvasViewport(canvas);
+  return pieces.findLast((piece) => piece.bottom > view.top && piece.bottom <= view.bottom)
+    ?? pieces.findLast((piece) => piece.bottom > view.top && piece.top < view.bottom)
+    ?? pieces.at(-1)
+    ?? null;
 }
 
 /** いちばん下の矩形と同じ高さに載っている矩形 (背の高い数式も同じ行に数える)。 */
