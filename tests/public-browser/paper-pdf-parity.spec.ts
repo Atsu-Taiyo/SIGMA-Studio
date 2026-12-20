@@ -272,14 +272,14 @@ const triangle = [{ x: 0, y: 60 }, { x: 60, y: 0 }, { x: 120, y: 60 }];
 /** 手描き風が付く図形。強さ 2 つ・破線・塗り・角丸を、種類に割り振る。 */
 const SKETCHES: Block[] = [
   geo("rectangle", { roughness: 1 }),
-  geo("rectangle", { roughness: 2, radius: 12, fill: "solid", fillColor: "#fde68a" }),
-  geo("ellipse", { roughness: 2, dash: "dashed" }),
+  geo("rectangle", { roughness: 1, radius: 12, fill: "solid", fillColor: "#fde68a" }),
+  geo("ellipse", { roughness: 1, dash: "dashed" }),
   geo("diamond", { roughness: 1, roundedDiamond: true }),
-  geo("triangle", { roughness: 2 }),
+  geo("triangle", { roughness: 1 }),
   geo("blockArrow", { roughness: 1 }),
-  straight("arrow", { roughness: 2, start: { x: 0, y: 0 }, end: { x: 120, y: 40 }, arrowheadEnd: "arrow" }),
+  straight("arrow", { roughness: 1, start: { x: 0, y: 0 }, end: { x: 120, y: 40 }, arrowheadEnd: "arrow" }),
   straight("line", { roughness: 1, kind: "polyline", points: triangle, closed: false }),
-  straight("line", { roughness: 2, kind: "polyline", points: triangle, closed: true, dash: "dashed" }),
+  straight("line", { roughness: 1, kind: "polyline", points: triangle, closed: true, dash: "dashed" }),
 ];
 
 function createSketchDocument(): SigmaDocument {

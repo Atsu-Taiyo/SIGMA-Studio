@@ -1,7 +1,7 @@
 [
-  {"id":"legacy0","type":"geo","x":780,"y":80,"rotation":0,"props":{"w":160,"h":100,"geo":"diamond","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"solid","size":"m","roughness":2,"roundedDiamond":true}},
-  {"id":"legacy1","type":"geo","x":800,"y":100,"rotation":0,"props":{"w":160,"h":100,"geo":"diamond","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"solid","size":"m","roughness":2,"roundedDiamond":true}},
-  {"id":"legacy2","type":"geo","x":780,"y":80,"rotation":0,"props":{"w":160,"h":100,"geo":"diamond","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"dashed","size":"m","roughness":2,"roundedDiamond":true}},
+  {"id":"legacy0","type":"geo","x":780,"y":80,"rotation":0,"props":{"w":160,"h":100,"geo":"diamond","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"solid","size":"m","roughness":1,"roundedDiamond":true}},
+  {"id":"legacy1","type":"geo","x":800,"y":100,"rotation":0,"props":{"w":160,"h":100,"geo":"diamond","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"solid","size":"m","roughness":1,"roundedDiamond":true}},
+  {"id":"legacy2","type":"geo","x":780,"y":80,"rotation":0,"props":{"w":160,"h":100,"geo":"diamond","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"dashed","size":"m","roughness":1,"roundedDiamond":true}},
   {"id":"legacy3","type":"geo","x":780,"y":80,"rotation":0,"props":{"w":160,"h":100,"geo":"rectangle","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"solid","size":"m"}},
   {"id":"legacy4","type":"geo","x":780,"y":80,"rotation":0,"props":{"w":160,"h":100,"geo":"ellipse","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"solid","size":"m"}},
   {"id":"legacy5","type":"geo","x":780,"y":80,"rotation":0,"props":{"w":160,"h":100,"geo":"sphere","fill":"solid","color":"#111111","fillColor":"#ffffff","labelColor":"#111111","dash":"solid","size":"m","solidEdgeDash":["solid","solid","dashed"]}},

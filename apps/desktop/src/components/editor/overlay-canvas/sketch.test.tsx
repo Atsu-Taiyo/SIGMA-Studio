@@ -8,13 +8,14 @@ import { expect, it } from "vitest";
 import { GeoSvgBody } from "./shape-renderer";
 import { buildInsertShape } from "./shapes/create-shape";
 import { applyStylePatchToShape } from "./style-patch";
+import { normalizeStyleDefaults } from "@/features/drawing/shape-style-defaults";
 import { normalizeOverlaySnapshot } from "@/features/document/overlay-snapshot";
 
 it.each(["rectangle", "ellipse", "diamond", "triangle"] as const)("keeps %s strokes stable across reload and preserves old geometry", command => {
   const shape = buildInsertShape({ kind: "insert", command }, { x: 0, y: 0 }, { x: 120, y: 70 }, "example");
   if (shape?.type !== "geo") throw Error();
   const svg = (item: typeof shape) => renderToStaticMarkup(<GeoSvgBody shape={item} />);
-  const styled = applyStylePatchToShape(shape, { roughness: 2 });
+  const styled = applyStylePatchToShape(shape, { roughness: 1 });
   if (styled.type !== "geo") throw Error();
   expect(svg(styled)).toContain("<path");
   const [copy] = normalizeOverlaySnapshot(JSON.parse(JSON.stringify({ version: 1, assets: {}, shapes: [styled] }))).shapes;
@@ -35,11 +36,11 @@ it.each(["rectangle", "diamond"] as const)("rounds and restores %s corners indep
   expect(svg(sharp)).toBe(svg(shape));
 });
 
-it("paints both passes of a strong outline together, even for a translucent dashed stroke", () => {
-  const shape = buildInsertShape({ kind: "insert", command: "rectangle" }, { x: 0, y: 0 }, { x: 160, y: 80 }, "double");
+it("paints the outline once, even for a translucent dashed stroke", () => {
+  const shape = buildInsertShape({ kind: "insert", command: "rectangle" }, { x: 0, y: 0 }, { x: 160, y: 80 }, "once");
   if (shape?.type !== "geo") throw Error();
-  const styled = { ...shape, props: { ...shape.props, roughness: 2 as const, strokeOpacity: 0.4, dash: "dashed" as const } };
-  expect(styledGeoPath(styled)?.match(/C/g)).toHaveLength(8);
+  const styled = { ...shape, props: { ...shape.props, roughness: 1 as const, strokeOpacity: 0.4, dash: "dashed" as const } };
+  expect(styledGeoPath(styled)?.match(/C/g)).toHaveLength(4);
   expect(renderToStaticMarkup(<GeoSvgBody shape={styled} />).match(/stroke-opacity="0.4"/g)).toHaveLength(1);
 });
 
@@ -57,11 +58,21 @@ it("closes the light ellipse with matching tangent vectors", () => {
 it.each(["rectangle", "diamond"] as const)("draws a rounded %s with its four sides and four corners only", command => {
   const shape = buildInsertShape({ kind: "insert", command }, { x: 0, y: 0 }, { x: 160, y: 80 }, "seam");
   if (shape?.type !== "geo") throw Error();
-  for (const roughness of [1, 2] as const) {
-    const styled = applyStylePatchToShape(applyStylePatchToShape(shape, { rounded: true }), { roughness });
-    if (styled.type !== "geo") throw Error();
-    expect(styledGeoPath(styled)?.match(/C/g)).toHaveLength(8 * roughness);
+  const styled = applyStylePatchToShape(applyStylePatchToShape(shape, { rounded: true }), { roughness: 1 });
+  if (styled.type !== "geo") throw Error();
+  expect(styledGeoPath(styled)?.match(/C/g)).toHaveLength(8);
+});
+
+it("knows only plain and sketched lines: any other level is refused and never becomes a default", () => {
+  for (const command of ["rectangle", "line", "arrow"] as const) {
+    const shape = buildInsertShape({ kind: "insert", command }, { x: 0, y: 0 }, { x: 100, y: 60 }, "levels");
+    if (!shape) throw Error();
+    const at = (roughness: unknown) => isOverlayShape({ ...shape, props: { ...shape.props, roughness } });
+    expect([undefined, 0, 1].map(at)).toEqual([true, true, true]);
+    expect([2, 3, 0.5, "1", null].map(at)).toEqual([false, false, false, false, false]);
   }
+  expect(normalizeStyleDefaults({ roughness: 1 }).roughness).toBe(1);
+  expect(normalizeStyleDefaults({ roughness: 2 }).roughness).toBeUndefined();
 });
 
 // Captured by running the actual v0.2026.946 commands below, with only ids replaced.
@@ -76,15 +87,15 @@ it("allows every recorded 946 shape through validation and reload", () => {
 it("accepts old-client copies, restyles and type changes, including concurrent stale props", () => {
   const diamond = buildInsertShape({ kind: "insert", command: "diamond" }, { x: 0, y: 0 }, { x: 160, y: 100 }, "old");
   if (diamond?.type !== "geo") throw Error();
-  Object.assign(diamond.props, { roughness: 2, roundedDiamond: true });
+  Object.assign(diamond.props, { roughness: 1, roundedDiamond: true });
   const [copy] = cloneOverlayShapesForPaste(createOverlayClipboardPayload([diamond], {})).shapes;
   const edited = applyStylePatchToShape(copy, { dash: "dashed" });
-  expect(edited.props).toMatchObject({ roughness: 2, roundedDiamond: true });
+  expect(edited.props).toMatchObject({ roughness: 1, roundedDiamond: true });
   const changes = (["rectangle", "ellipse", "sphere", "arrow", "freehand", "curve", "arc", "sector", "callout"] as const)
     .map(command => changeOverlayShapeType(edited, command)!);
   for (const item of [copy, edited, ...changes]) expect(isOverlayShape(item)).toBe(true);
   for (const item of changes) {
-    const stale = { ...item, props: { ...item.props, roughness: 2, roundedDiamond: true } };
+    const stale = { ...item, props: { ...item.props, roughness: 1, roundedDiamond: true } };
     expect(isOverlayShape(stale)).toBe(true);
     if (item.type === "geo" && item.props.geo === "sphere") {
       Object.assign(item.props, stale.props);
