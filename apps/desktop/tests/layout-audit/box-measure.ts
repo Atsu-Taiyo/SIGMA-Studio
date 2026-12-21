@@ -1,0 +1,211 @@
+/**
+ * Reads the laid-out material from the editor DOM, in page-local CSS px at 100% zoom: every visible
+ * piece of every frame (box, framed problem area) per page, every line of text, formula and picture
+ * in the body, and every figure. Runs inside the page (`page.evaluate(measureBoxes, input)`), so it
+ * uses nothing from outside its body. The checks on these numbers are in `box-checks.ts`.
+ */
+export interface Side { width: number; style: string; color: string }
+export interface FramePiece {
+  key: string;
+  label: string;
+  page: number;
+  /** Visible band of the frame on this page. */
+  visTop: number;
+  visBottom: number;
+  /** The whole frame as laid out (it can reach past the band when it is cut). */
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  sides: { top: Side; right: Side; bottom: Side; left: Side };
+  radius: number;
+}
+export interface ContentItem {
+  kind: "text" | "math" | "picture";
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Frames (by key) that hold this item, innermost last. */
+  frames: string[];
+  blockId: string;
+  text: string;
+}
+export interface FigureBox { id: string; page: number; x: number; y: number; width: number; height: number }
+export interface PageGeometry { width: number; height: number; content: { left: number; right: number; top: number; bottom: number }; columns: { left: number; right: number }[] }
+export interface BoxMeasurement { pageCount: number; zoom: number; page: PageGeometry; frames: FramePiece[]; items: ContentItem[]; figures: FigureBox[] }
+
+export interface BoxMeasureInput {
+  excluded: string;
+  fragmentRoots: string;
+  marginsMm: { top: number; right: number; bottom: number; left: number };
+  columns: number;
+  columnGapMm: number;
+}
+
+export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, columnGapMm }: BoxMeasureInput): BoxMeasurement {
+  const mm = 96 / 25.4;
+  const canvas = document.querySelector<HTMLElement>(".editor-canvas .page-canvas");
+  if (!canvas) throw new Error("page canvas missing");
+  const zoom = Number(getComputedStyle(canvas).getPropertyValue("--editor-zoom")) || 1;
+  const pageCount = Number(canvas.dataset.pageCount);
+  const pageHeight = Number(canvas.dataset.pageHeight);
+  const stride = Number(canvas.dataset.pageStride);
+  const canvasRect = canvas.getBoundingClientRect();
+  const pageWidth = canvasRect.width / zoom;
+  const toX = (clientX: number) => (clientX - canvasRect.left) / zoom;
+  const toY = (clientY: number) => (clientY - canvasRect.top) / zoom;
+  const pageOf = (y: number) => Math.max(0, Math.min(pageCount - 1, Math.floor(y / stride)));
+  const contentWidth = pageWidth - (marginsMm.left + marginsMm.right) * mm;
+  const columnWidth = (contentWidth - (columns - 1) * columnGapMm * mm) / columns;
+  const geometry: PageGeometry = {
+    width: pageWidth,
+    height: pageHeight,
+    content: { left: marginsMm.left * mm, right: pageWidth - marginsMm.right * mm, top: marginsMm.top * mm, bottom: pageHeight - marginsMm.bottom * mm },
+    columns: Array.from({ length: columns }, (_, index) => ({ left: marginsMm.left * mm + index * (columnWidth + columnGapMm * mm), right: marginsMm.left * mm + index * (columnWidth + columnGapMm * mm) + columnWidth })),
+  };
+
+  // The visible vertical band of an element in client px: its ancestors' clipping, a cut piece's
+  // clip-path inset, and the visible height a split block's source keeps in a CSS variable.
+  const clipCache = new Map<Element, { top: number; bottom: number }>();
+  const clipOf = (element: Element | null): { top: number; bottom: number } => {
+    if (!element || element === document.body) return { top: -Infinity, bottom: Infinity };
+    const cached = clipCache.get(element);
+    if (cached) return cached;
+    const parent = clipOf(element.parentElement);
+    let { top, bottom } = parent;
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (/(hidden|clip|scroll|auto)/.test(`${style.overflowY} ${style.overflow}`) && element !== document.documentElement) {
+      top = Math.max(top, rect.top);
+      bottom = Math.min(bottom, rect.bottom);
+    }
+    const band = element instanceof HTMLElement
+      ? element.classList.contains("text-flow-box-fragment-source") ? "--text-flow-box-fragment-visible-height" : element.hasAttribute("data-flow-extension-fragment-source") ? "--flow-extension-visible-height" : null
+      : null;
+    const visible = band ? Number.parseFloat((element as HTMLElement).style.getPropertyValue(band)) : Number.NaN;
+    if (Number.isFinite(visible)) {
+      bottom = Math.min(bottom, rect.top + visible * zoom);
+    } else if (style.clipPath.startsWith("inset(")) {
+      const values = style.clipPath.slice(6, -1).split(/\s+/).map((value) => Number.parseFloat(value));
+      if (values.every(Number.isFinite)) {
+        const [insetTop, , insetBottom = insetTop] = values as [number, number?, number?];
+        top = Math.max(top, rect.top + insetTop * zoom);
+        bottom = Math.min(bottom, rect.bottom - insetBottom * zoom);
+      }
+    }
+    if (style.display === "none" || style.visibility === "hidden") {
+      top = Infinity;
+      bottom = -Infinity;
+    }
+    const clip = { top, bottom };
+    clipCache.set(element, clip);
+    return clip;
+  };
+
+  const roots = Array.from(canvas.querySelectorAll<HTMLElement>(`.page-flow, ${fragmentRoots}`));
+  const frameSelector = "section.sigma-doc-box-block, [data-problem-area]";
+  const keyOf = (frame: HTMLElement) => frame.matches("[data-problem-area]")
+    ? `${frame.closest<HTMLElement>("[data-problem-id]")?.dataset.problemId ?? frame.dataset.problemId ?? "?"}:${frame.dataset.problemArea}`
+    : frame.dataset.sigmaDocId ?? "?";
+  const side = (style: CSSStyleDeclaration, name: string): Side => ({
+    width: Number.parseFloat(style.getPropertyValue(`border-${name}-width`)) || 0,
+    style: style.getPropertyValue(`border-${name}-style`),
+    color: style.getPropertyValue(`border-${name}-color`),
+  });
+
+  const frames: FramePiece[] = [];
+  const items: ContentItem[] = [];
+  for (const root of roots) {
+    for (const frame of Array.from(root.querySelectorAll<HTMLElement>(frameSelector))) {
+      if (frame.closest(excluded)) continue;
+      const nearestRoot = frame.closest(`.page-flow, ${fragmentRoots}`);
+      if (nearestRoot !== root) continue;
+      const style = getComputedStyle(frame);
+      const sides = { top: side(style, "top"), right: side(style, "right"), bottom: side(style, "bottom"), left: side(style, "left") };
+      const drawn = Object.values(sides).filter((value) => value.width > 0 && value.style !== "none" && value.style !== "hidden").length;
+      if (drawn === 0) continue;
+      const rect = frame.getBoundingClientRect();
+      const clip = clipOf(frame);
+      const visTop = Math.max(rect.top, clip.top);
+      const visBottom = Math.min(rect.bottom, clip.bottom);
+      if (visBottom - visTop < 1) continue;
+      const top = toY(rect.top);
+      const page = pageOf(toY(visTop) + 0.5);
+      const offset = page * stride;
+      // A piece is only what is on its page.
+      const pieceTop = Math.max(toY(visTop) - offset, 0);
+      const pieceBottom = Math.min(toY(visBottom) - offset, pageHeight);
+      if (pieceBottom - pieceTop < 1) continue;
+      frames.push({
+        key: keyOf(frame),
+        label: (frame.querySelector(".sigma-doc-box-title")?.textContent ?? frame.dataset.problemArea ?? "").trim().slice(0, 20),
+        page,
+        visTop: pieceTop,
+        visBottom: pieceBottom,
+        top: top - offset,
+        bottom: toY(rect.bottom) - offset,
+        left: toX(rect.left),
+        right: toX(rect.right),
+        sides,
+        radius: Number.parseFloat(style.borderTopLeftRadius) || 0,
+      });
+    }
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const element = node instanceof Element ? node : node.parentElement;
+      if (!element || element.closest(excluded) || element.closest(".katex-mathml")) continue;
+      if (element.closest(`.page-flow, ${fragmentRoots}`) !== root) continue;
+      let kind: ContentItem["kind"] | null = null;
+      let rects: DOMRect[] = [];
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!node.textContent?.trim() || element.closest(".katex")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects = Array.from(range.getClientRects());
+        kind = "text";
+      } else if (element.matches(".katex-html")) {
+        rects = [element.getBoundingClientRect()];
+        kind = "math";
+      } else if (element.matches("img, svg") && !element.closest("svg svg, .katex, button")) {
+        rects = [element.getBoundingClientRect()];
+        kind = "picture";
+      }
+      if (!kind) continue;
+      const clip = clipOf(element);
+      const frameKeys: string[] = [];
+      for (let current = element.closest<HTMLElement>(frameSelector); current; current = current.parentElement?.closest<HTMLElement>(frameSelector) ?? null) {
+        if (!root.contains(current)) break;
+        frameKeys.unshift(keyOf(current));
+      }
+      const block = element.closest<HTMLElement>("[data-sigma-doc-id]");
+      for (const rect of rects) {
+        if (rect.width < 0.5 || rect.height < 0.5) continue;
+        const top = Math.max(rect.top, clip.top);
+        const bottom = Math.min(rect.bottom, clip.bottom);
+        // Only what is drawn: a cut piece's hidden part is not on the page.
+        if (bottom - top < 1) continue;
+        const y = toY(top);
+        const page = pageOf(y + 0.5);
+        items.push({
+          kind, page, x: toX(rect.left), y: y - page * stride, width: rect.width / zoom, height: (bottom - top) / zoom,
+          frames: frameKeys, blockId: block?.dataset.sigmaDocId ?? "", text: kind === "text" ? (node.textContent ?? "").trim().slice(0, 24) : kind,
+        });
+      }
+    }
+  }
+
+  const figures: FigureBox[] = [];
+  for (const shape of Array.from(canvas.querySelectorAll<HTMLElement>("[data-overlay-shape-id]"))) {
+    if (shape.parentElement?.closest("[data-overlay-shape-id]")) continue;
+    const rect = shape.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) continue;
+    const y = toY(rect.top);
+    const page = pageOf(y + 0.5);
+    figures.push({ id: shape.dataset.overlayShapeId ?? "", page, x: toX(rect.left), y: y - page * stride, width: rect.width / zoom, height: rect.height / zoom });
+  }
+
+  return { pageCount, zoom, page: geometry, frames, items, figures };
+}

@@ -60,7 +60,7 @@ export interface PaginationAuditOptions {
 }
 
 /** 紙面に出ない編集用の飾り。行として数えない。 */
-const EXCLUDED_SELECTOR = [
+export const EXCLUDED_SELECTOR = [
   ".katex-mathml",
   ".page-backdrop",
   ".page-layout-controls",
@@ -84,7 +84,7 @@ const EXCLUDED_SELECTOR = [
  * 続き (2 ページ目以降の帯) を描く複製の根。同じ中身をもう一度描くので、正本と同じキーで数える。
  * 箱・段落などのブロックの続きと、フロー内の拡張ノード (AI の提案など) の続き。
  */
-const FRAGMENT_ROOT_SELECTOR = ".editor-box-fragment-viewport, [data-flow-extension-replica]";
+export const FRAGMENT_ROOT_SELECTOR = ".editor-box-fragment-viewport, [data-flow-extension-replica]";
 
 export async function auditPagination(page: Page, options: PaginationAuditOptions): Promise<PaginationAuditResult> {
   return page.evaluate(({ options, excluded, fragmentRoots }) => {
