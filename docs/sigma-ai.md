@@ -23,7 +23,7 @@ Electron main のローカル中継 (`electron/dsh-gateway-session.ts`) がサ�
 
 - **エージェント**: [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) を公式の TypeScript SDK (`@deepseek-ai/dsh-sdk-client`) から動かします。版は `0.2.1-rc.5` に固定しています。dsh はまだ開発者プレビューで正式版が無く、0.2.1 系の最後の RC を選びました (0.2.2 系は RC を出し続けている途中)。版を上げるときは `apps/desktop/dsh-runtime/package.json` と `SIGMA_AI_DSH_VERSION` を一緒に変え、`tests/electron/sigma-ai.spec.ts` を通します。
 - **モデル**: `deepseek/deepseek-v4.1-flash-1017` (OpenRouter の ID)。アプリ側 (`SIGMA_AI_MODEL`) と中継の許可リスト (`ALLOWED_MODELS`) を揃えます。
-- **道具**: dsh 既定のシェル・ファイル・作業ディレクトリのツールは構成で外し、教材の MCP ツール (`mcp__sigma-studio-local__*`) と `skill` ツール (公式スキル・利用者のスキルを読む) だけを持たせます。編集は他のプロバイダと同じく承認待ちの提案になります。
+- **道具**: dsh 既定のシェル・ファイル・作業ディレクトリのツールは構成で外し、教材の MCP ツール (`mcp__sigma-studio-local__*`) と `skill` ツール (公式スキル・利用者のスキルを読む) だけを持たせます。編集は他のプロバイダと同じく承認待ちの提案になります。使う機会の少ないツールは、求められてから公開します (下の「ツールの定義を必要なときだけ送る」)。
 - **会話の継続**: dsh のセッション ID を会話に持たせ、続きの依頼で履歴を引き継ぎます。履歴は userData の `data/sigma-ai/dsh-home` にあります。
 - **サブエージェント**: AI設定でオンにしたときだけ、dsh のサブエージェントの部品を構成に足します。子は裏で動くので、橋渡しは親だけでなく子孫のセッションまで見届けてから実行を終えます ([サブエージェント](mcp-local-app.md#サブエージェント))。
 - **中断**: dsh に turn 単位の中断は無いので、橋渡しプロセスごと終了させます。準備中 (子プロセスを起こす前) に届いた中断も覚えておき、モデルへ送る前に止めます。橋渡しが dsh を畳み終えるまで 15 秒待ってから強制終了し、アプリの終了時もそれを待ちます。
@@ -99,7 +99,7 @@ pnpm exec wrangler deploy --config ai-gateway/wrangler.jsonc
 
 ### 応答の速さ (上流の事業者を固定する)
 
-内蔵AIは 1 ステップごとに、教材ツール 67 個の定義 (約 19 万字) を含む約 7.8 万トークンを送ります。OpenRouter は何も指定しないと要求ごとに別の事業者へ振るので、入力のキャッシュが効かず、最初の応答までが 1 秒から 9 秒までばらつき、料金も 1 ステップあたり 25 倍の差が出ます。1 つの依頼は 3〜6 ステップなので、これが待ち時間の大半でした。
+内蔵AIは 1 ステップごとに、公開中の教材ツールの定義を含む入力を全部送ります。この節の測定をした 2026-11-21 は、67 個の定義 (約 19 万字) を含む約 7.8 万トークンでした (いまは次の節のとおり、その半分ほどです)。OpenRouter は何も指定しないと要求ごとに別の事業者へ振るので、入力のキャッシュが効かず、最初の応答までが 1 秒から 9 秒までばらつき、料金も 1 ステップあたり 25 倍の差が出ます。1 つの依頼は 3〜6 ステップなので、これが待ち時間の大半でした。
 
 中継の `PROVIDER_ROUTING` (Supabase では `SIGMA_AI_PROVIDER_ROUTING`) に、速くてキャッシュの効く事業者を先頭に並べます。利用者の要求からは受け取りません。
 
@@ -118,10 +118,26 @@ pnpm exec wrangler deploy --config ai-gateway/wrangler.jsonc
 
 この設定で、「直角三角形の図を入れて」という依頼は、チャットから送って実行が終わるまで 27〜35 秒になりました (5 回。設定前は同じ依頼で 30 秒〜4 分)。内訳は、起動 4〜5 秒、教材とスキルの読み取り 2〜3 秒、図を書く 15〜18 秒、報告 5〜6 秒です。思考の量を減らす指定 (`reasoning.effort`) はこのモデルでは効きませんでした。
 
+### ツールの定義を必要なときだけ送る
+
+Claude Code・Codex・Antigravity は、多い MCP ツールを自分で後から読みます。dsh にはその仕組みが無く、MCP サーバーが公開した定義を 1 ステップごとに全部送ります (0.2.1-rc.5 と 0.3.0-rc.4 の `dsh-mcp-client` で確認)。そこで内蔵AIの MCP サーバーだけ、よく使うツールと `load_tools` を最初に公開し、残りはモデルが名前で求めたときに公開します (`mcp/sigma-doc-mcp-on-demand-tools.ts`)。
+
+- **合図**: `DshHarnessClient` が MCP サーバーの環境に `SIGMA_STUDIO_MCP_TOOLS_ON_DEMAND=1` を渡したときだけ働きます。外部の MCP クライアント・CLI・ほかの AI には、これまでどおり全部のツールを公開し、`load_tools` は出しません。
+- **読み込み**: `load_tools({ tools: ["insert_graph"] })` で、同じ行のツール (`ON_DEMAND_TOOL_ROWS`。挿入と更新など、一緒に使うもの) をまとめて公開し、MCP の標準の知らせ `notifications/tools/list_changed` を送ります。dsh が一覧を取り直すのを待ってから結果を返すので、次のステップで呼び出せます。ツールの名前・引数・動きは変わりません。
+- **入力のキャッシュ**: 読み込んだツールは一覧の最後に足します。読み込んだ直後の 1 ステップだけ、最初から公開しているツールより後ろの入力を読み直し、その後はまたキャッシュが効きます。
+- **続きの依頼**: MCP サーバーはターンごとに起動し直すので、会話ごとに読み込んだツールを会話の履歴と同じ場所 (`dsh-home/sigma-loaded-tools.json`、新しい 200 会話ぶん) に記録し、`SIGMA_STUDIO_MCP_PRELOADED_TOOLS` で渡します。アプリを再起動して続きを頼んでも、前に使ったツールがそのまま使えます (記録しなかった頃は、モデルが前に使ったツールを見つけられず別のツールで遠回りしました)。
+- **ツールを足すとき**: 何もしなければ最初から公開されます。使う機会が少ないか、定義が大きいツールは `ON_DEMAND_TOOL_ROWS` に足します。最初に公開する量は `mcp/sigma-doc-mcp-on-demand-tools.test.ts` が上限を見張ります。
+
+上流の仕組みを使わない理由 (2026-12-21 に各社の資料で確認): DeepSeek の遅延読み込みは Anthropic 形式と Responses 形式だけで、内蔵AIが使う Chat Completions 形式には[ありません](https://api-docs.deepseek.com/guides/tool_calls)。OpenRouter の [`deferred_tools`](https://openrouter.ai/docs/guides/features/server-tools/tool-search) は Chat Completions でも使えますが、ベータで、会話の要約 (dsh が長い会話で行う) や過去の会話の続きと両立しません。dsh 用の公開プラグイン `dsh-tool-search` は、使っている版では素のツールの一覧を絞れず、検索に別のモデルの契約を前提にしています。
+
+2026-12-21 に `sigma-ai-tools.live.test.ts` で前後を比べた値です (DeepSeek V4.1 Flash、事業者は中継と同じ指定で、すべて InferenceNet でした。各操作 2〜4 回、承認して保存した教材で成否を判定)。最初のステップで送るツールの定義は 73 個・約 19.6 万字から 35 個・約 7.1 万字に、最初のステップの入力は約 8.7 万トークンから約 3.8 万トークンになりました。主な 10 操作 (前 38 回・後 34 回) はすべて成功し、1 回の依頼で送る入力は平均 62 万トークンから 29 万トークン、料金は 6.2 から 4.6 ミリドル (−25%)、時間は平均 25 秒から 20 秒、最初の応答までは中央値 1.2 秒から 0.7 秒です。入力のキャッシュは前後とも効いていて (読み直さずに済んだ割合 97% → 91%)、読み込んだ直後のステップの読み直しで、キャッシュ外の入力はかえって増えます (1.9 万 → 2.7 万トークン)。料金が下がったのはキャッシュの効いた入力も料金がかかり、その量が半分になったためです。
+
 ## 確認
 
 - `apps/desktop/electron/dsh-harness-client.test.ts` — 構成の中身、状態の判定、橋渡しとのやり取り。
 - `apps/desktop/tests/electron/sigma-ai.spec.ts` — 実アプリで、依頼 → dsh → MCP で教材を読む → SVG 図の提案 → 承認 → 保存。モデルの応答だけを偽の中継の台本で決め、dsh・MCP・提案の記録は本物を使います。
+- 同じファイルの「a tool it loads on demand」— 求めたツールだけが次のステップから公開され、続きの依頼でも残ること。
+- `apps/desktop/electron/sigma-ai-tools.live.test.ts` — 本物のモデルで、主な操作 (本文・数式・図・図形・グラフ・表・問題・検索・続きの依頼) が承認・保存まで通るかと、トークン・料金・時間を測ります。料金がかかるので、`SIGMA_AI_TOOLS_LIVE_KEY_FILE` (OpenRouter の鍵のファイル) を渡したときだけ動きます。ツールの出し分けを変えたら、前後の MCP サーバーを `SIGMA_AI_TOOLS_LIVE_DIST` で切り替えて比べます。
 - `apps/web/ai-gateway/gateway.test.mjs` — 中継の認証・許可リスト・転送と、利用枠 (週の枠の計算・料金の記録・使い切った後の 402・7 日後のリセット・途中で切れた応答の料金・同時送信・運用の経路)。
 - `apps/desktop/electron/dsh-gateway-session.test.ts` — ローカル中継が、断られた理由と応答の使用量を main に伝えること (本文は変えない)。
 - `tests/electron/sigma-ai.spec.ts` の「shows context and allowance」— 実アプリで、権限「読み取りのみ」が編集を止めること、コンテキストと利用枠が入力欄と AI設定に出ること、利用枠を使い切ると上限の文で止まること。

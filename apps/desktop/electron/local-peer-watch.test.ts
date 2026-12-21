@@ -35,7 +35,7 @@ describe("one revision per distinct local save with active filesystem observers"
     stops.push(store.watch(event => {
       if (event.type === "document" && event.change === "changed") seen.push(event.fileId);
     }));
-    return (fileId: string) => vi.waitFor(() => expect(seen).toContain(fileId), { timeout: 5000 });
+    return (fileId: string, timeout = 5000) => vi.waitFor(() => expect(seen).toContain(fileId), { timeout });
   }
 
   async function seed() {
@@ -113,6 +113,37 @@ describe("one revision per distinct local save with active filesystem observers"
     expect(current.revision).toBe(file.revision + 1);
     const next = await peer.saveDocument(file.fileId, edit(current.document, "BC"), { expectedRevision: current.revision });
     expect(next).toMatchObject({ ok: true, revision: file.revision + 2 });
+  });
+
+  it("keeps one revision when the watcher notices a replacement only after a stale save was refused (#856)", { timeout: 20_000 }, async () => {
+    const { file, document } = await seed();
+    const probe = await writer.createFileFromDocument({ document: edit(createBlankDocument("監視の確認"), "P") });
+    const observed = observe(writer);
+    // macOS starts delivering fs.watch events shortly after watch() returns.
+    // Wait for a real notification about another material before racing it.
+    const probeBody = writer.documentBodyPath(probe.file);
+    await vi.waitFor(async () => {
+      await fs.writeFile(probeBody + ".other", JSON.stringify(edit(probe.document, `P${Date.now()}`)));
+      await fs.rename(probeBody + ".other", probeBody);
+      await observed(probe.file.fileId, 500);
+    }, { timeout: 10_000, interval: 0 });
+    const body = writer.documentBodyPath(file);
+    const replaced = JSON.stringify(edit(document, "B"));
+    // Completed rename replacement, then a save from the old body inside the watcher's wait.
+    await fs.writeFile(body + ".other", replaced);
+    await fs.rename(body + ".other", body);
+    await expect(writer.saveDocument(file.fileId, edit(document, "AC"), { expectedRevision: file.revision }))
+      .resolves.toMatchObject({ ok: false, code: "revision-mismatch", currentRevision: file.revision + 1 });
+    expect(await fs.readFile(body, "utf8")).toBe(replaced);
+    // The late notification must not publish the same body again.
+    await observed(file.fileId);
+    const fresh = new LocalSigmaDocStore(profile);
+    for (const store of [writer, fresh]) {
+      await expect(store.loadDocumentWithRecovery(file.fileId)).resolves
+        .toMatchObject({ ok: true, revision: file.revision + 1, document: { content: edit(document, "B").content } });
+    }
+    await expect(writer.saveDocument(file.fileId, edit(document, "BC"), { expectedRevision: file.revision + 1 }))
+      .resolves.toMatchObject({ ok: true, revision: file.revision + 2 });
   });
 
   it("returns the external revision on open even before the watcher runs", async () => {

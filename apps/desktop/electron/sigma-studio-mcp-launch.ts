@@ -17,6 +17,13 @@ export type SigmaStudioMcpProvider = McpEditProposalProvider;
 export const SIGMA_STUDIO_MCP_PROVIDER_ENV = "SIGMA_STUDIO_MCP_PROVIDER";
 export const SIGMA_STUDIO_EXTERNAL_AGENT_ENV = "SIGMA_STUDIO_EXTERNAL_AGENT";
 
+/** "1" のとき、後から読むツールを最初の tools/list から外す (mcp/sigma-doc-mcp-on-demand-tools.ts)。SIGMA AI だけが渡す。 */
+export const SIGMA_STUDIO_MCP_ON_DEMAND_ENV = "SIGMA_STUDIO_MCP_TOOLS_ON_DEMAND";
+/** 最初から読み込んでおくツール (カンマ区切り)。続きの会話で、前に読み込んだツールを引き継ぐ。 */
+export const SIGMA_STUDIO_MCP_PRELOADED_TOOLS_ENV = "SIGMA_STUDIO_MCP_PRELOADED_TOOLS";
+/** まだ公開していないツールを、モデルが名前で求めるためのツール。 */
+export const LOAD_TOOLS_NAME = "load_tools";
+
 export interface SigmaStudioMcpLaunchSpec {
   /**
    * 検証フィードバックを組む言語。**必須** — optional にすると 4 つの呼び出し元のうち

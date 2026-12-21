@@ -45,6 +45,12 @@ describe("CodeBlockActionExtension", () => {
 
     expect(button?.getAttribute("aria-label")).toBe("コードブロックの設定");
     expect(button?.getAttribute("aria-haspopup")).toBe("dialog");
+    // The button floats out of the line; the widget itself stays in it, so ← at the start of the
+    // document still has a caret position in front of it (`editor-control-anchor.ts`).
+    const anchor = button?.parentElement;
+    expect(anchor?.classList.contains("editor-control-anchor")).toBe(true);
+    expect(anchor?.contentEditable).toBe("false");
+    expect(anchor?.parentElement?.classList.contains("print-code")).toBe(true);
     button?.click();
     expect(onOpen).toHaveBeenCalledWith("code_settings", button);
     expect(editor.getJSON()).toEqual(documentBeforeClick);
