@@ -726,8 +726,8 @@
 
 .sigma-doc-box-block:hover > .sigma-doc-box-action-button,
 .sigma-doc-box-block:focus-within > .sigma-doc-box-action-button,
-.print-code:hover > .sigma-doc-code-action-button,
-.print-code:focus-within > .sigma-doc-code-action-button,
+.print-code:hover .sigma-doc-code-action-button,
+.print-code:focus-within .sigma-doc-code-action-button,
 .sigma-doc-block-action-button:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -744,15 +744,15 @@
   outline-offset: 2px;
 }
 
-.print-code[data-code-theme="dark"] > .sigma-doc-code-action-button {
+.print-code[data-code-theme="dark"] .sigma-doc-code-action-button {
   border-color: rgba(255, 255, 255, 0.18);
   background: rgba(23, 23, 23, 0.88);
   color: #e5e5e5;
   box-shadow: none;
 }
 
-.print-code[data-code-theme="dark"] > .sigma-doc-code-action-button:hover,
-.print-code[data-code-theme="dark"] > .sigma-doc-code-action-button:focus-visible {
+.print-code[data-code-theme="dark"] .sigma-doc-code-action-button:hover,
+.print-code[data-code-theme="dark"] .sigma-doc-code-action-button:focus-visible {
   background: #262626;
   color: #ffffff;
 }

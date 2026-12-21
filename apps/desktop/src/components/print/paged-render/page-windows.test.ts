@@ -205,7 +205,7 @@ describe("buildPageWindows", () => {
     canvas.className = "page-canvas";
     canvas.innerHTML = `
       <pre class="print-code text-flow-box-fragment-source" data-sigma-doc-id="large_code"
-        data-flow-dx="0" data-flow-dy="267" style="position:relative;top:267px;left:0px;--text-flow-box-fragment-visible-height:100px;--text-flow-box-fragment-hidden-bottom:100px"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
+        data-flow-dx="0" data-flow-dy="267" style="position:relative;top:267px;left:0px;--text-flow-box-fragment-visible-height:100px;--text-flow-box-fragment-hidden-bottom:100px"><span class="editor-control-anchor" contenteditable="false" data-editor-only="true"><button data-code-block-action-button="true">⋯</button></span><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
       <div class="editor-box-fragment-viewport" data-paged-code-fragment
         data-fragment-page-index="1" data-box-source-id="large_code">
         <div class="editor-box-fragment-editor"></div>
@@ -230,7 +230,7 @@ describe("buildPageWindows", () => {
     expect(continuation?.querySelector("br")).not.toBeNull();
     expect(continuation?.querySelector(".hljs-keyword")?.textContent).toBe("line 1");
     expect(continuation?.querySelector<HTMLElement>("span[style]")?.style.color).toBe("red");
-    expect(continuation?.querySelector("[data-code-block-action-button]")).toBeNull();
+    expect(continuation?.querySelector("[data-code-block-action-button], .editor-control-anchor")).toBeNull();
     expect(continuation?.classList.contains("text-flow-box-fragment-source")).toBe(false);
     expect(continuation?.style.getPropertyValue("--text-flow-box-fragment-visible-height")).toBe("");
     expect(continuation?.hasAttribute("data-sigma-doc-id")).toBe(false);
@@ -321,19 +321,19 @@ describe("buildPageWindows", () => {
 describe("compactPagedCodeBlocks", () => {
   it("removes the editing action without adding its label to compacted plain code", () => {
     const root = document.createElement("div");
-    root.innerHTML = '<pre class="print-code"><button data-code-block-action-button="true">⋯</button>one<br>two</pre>';
+    root.innerHTML = '<pre class="print-code"><span class="editor-control-anchor" contenteditable="false" data-editor-only="true"><button data-code-block-action-button="true">⋯</button></span>one<br>two</pre>';
 
     compactPagedCodeBlocks(root);
 
     const code = root.querySelector(".print-code")!;
     expect(code.textContent).toBe("one\ntwo");
     expect(code.childNodes).toHaveLength(1);
-    expect(code.querySelector("button")).toBeNull();
+    expect(code.querySelector("button, .editor-control-anchor")).toBeNull();
   });
 
   it("keeps syntax highlighting and inline styles in the cloned code", () => {
     const root = document.createElement("div");
-    root.innerHTML = '<pre class="print-code"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">const</span> <span style="font-size: 18pt; color: red">answer</span><br><strong>42</strong></pre>';
+    root.innerHTML = '<pre class="print-code"><span class="editor-control-anchor" contenteditable="false" data-editor-only="true"><button data-code-block-action-button="true">⋯</button></span><span class="hljs-keyword">const</span> <span style="font-size: 18pt; color: red">answer</span><br><strong>42</strong></pre>';
 
     compactPagedCodeBlocks(root);
 

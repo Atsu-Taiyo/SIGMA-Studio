@@ -705,13 +705,15 @@ jobs:
             pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/tex-export.spec.ts --grep LuaLaTeX
           '
       # Not about TeX. This job is the shortest one that already has the static build and Chromium, so the
-      # browser spec adds its own 3-4 minutes here and no build, and the whole run does not end later.
+      # browser specs add their own 3-4 minutes here and no build, and the whole run does not end later.
       - name: Ask the AI for several edits at once in the browser, with a stand-in AI (ran nowhere and fell behind the app)
         if: ${{ !cancelled() }}
         run: >-
           pnpm --filter @sigma-studio/desktop run test:e2e:export
           --output=test-results/ai-parallel-run
           tests/e2e/ai-parallel-run.spec.ts
+          tests/e2e/ai-run-card-side-chat.spec.ts
+          tests/e2e/caret-before-block-controls.spec.ts
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

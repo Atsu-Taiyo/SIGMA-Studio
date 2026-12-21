@@ -33,12 +33,13 @@ import { countPerformanceEvent } from "@/lib/performance";
 
 import { createBodyLayerRectReader } from "../page-canvas/page-arrangement-dom";
 import { isPickableAnchorBlock, isUndrawnElement, keepUndrawnBlock } from "../page-canvas/undrawn-blocks";
+import { EDITOR_CONTROL_ANCHOR_CLASS } from "@/components/tiptap/editor-control-anchor";
 
 const LINE_GROUP_TOLERANCE_PX = 2;
 const COLUMN_PROBE_TOLERANCE_PX = 0.5;
 /** Every element that carries block geometry a figure can be anchored to. */
 const MEASURABLE_BLOCK_SELECTOR = "[data-sigma-doc-id], [data-page-block]";
-const EDITOR_CONTROL_SELECTOR = "button.ProseMirror-widget";
+const EDITOR_CONTROL_SELECTOR = `.ProseMirror-widget.${EDITOR_CONTROL_ANCHOR_CLASS}`;
 const ANCHOR_RULE_MIN_WIDTH_PX = 48;
 const ANCHOR_RULE_FALLBACK_LEFT_PX = 24;
 const ANCHOR_RULE_FALLBACK_WIDTH_PX = 120;
