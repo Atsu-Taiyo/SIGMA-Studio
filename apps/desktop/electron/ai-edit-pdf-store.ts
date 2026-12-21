@@ -31,43 +31,66 @@ const BASE64_CHUNK_CHARS = 4 * 1024 * 1024;
 export class AiEditPdfStore {
   private readonly rootDir: string;
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly pendingCleanup = new Map<string, Set<string>>();
 
   constructor(userDataPath: string) {
     this.rootDir = path.join(userDataPath, "data", "ai-chat-attachments");
   }
 
-  /** base64 の PDF を保存する。渡した文字列はここでは保持しない。 */
-  async save(roomId: string, attachment: { id: string; name: string }, base64: string): Promise<StoredAiEditPdf> {
+  /** PDF は一時ファイルで確認し、準備に成功したものだけを会話に登録する。 */
+  async save<T extends { pageCount: number | null }>(
+    roomId: string,
+    attachment: { id: string; name: string },
+    base64: string,
+    prepare: (pdf: StoredAiEditPdf) => Promise<T>,
+  ): Promise<{ pdf: StoredAiEditPdf; prepared: T }> {
     const dir = this.roomDir(roomId);
     await fs.mkdir(dir, { recursive: true });
     const temporary = path.join(dir, `${randomUUID()}.tmp`);
-    let written: { sha256: string; fileSize: number };
     try {
-      written = await writeBase64File(temporary, base64);
-      const target = path.join(dir, `${written.sha256}.pdf`);
-      // 同じ中身が既にあればそのまま使う (Windows では、読まれている最中のファイルを置き換えられない)。
-      if (!(await fs.stat(target).catch(() => null))) await fs.rename(temporary, target);
-    } finally {
-      await fs.rm(temporary, { force: true });
-    }
-    return this.enqueue(async () => {
-      const entries = await this.readIndex(dir);
-      const previous = entries.find((entry) => entry.sha256 === written.sha256);
-      const entry: IndexEntry = {
+      const written = await writeBase64File(temporary, base64);
+      base64 = "";
+      const makeEntry = (previous: IndexEntry | undefined): IndexEntry => ({
         pageCount: null,
         deliveredThreadIds: [],
         ...previous,
         ...written,
         attachmentId: attachment.id,
         name: attachment.name,
-      };
-      const next = [...entries.filter((item) => item !== previous), entry];
-      for (const dropped of next.splice(0, Math.max(0, next.length - MAX_STORED_PDFS_PER_ROOM))) {
-        await fs.rm(path.join(dir, `${dropped.sha256}.pdf`), { force: true });
-      }
-      await this.writeIndex(dir, next);
-      return this.toStored(dir, entry);
-    });
+      });
+      const previous = await this.enqueue(async () =>
+        (await this.readIndex(dir)).find(entry => entry.sha256 === written.sha256));
+      // 読み取り中は別の会話の保存を止めない。一時ファイルは古いPDFの削除にも影響されない。
+      const prepared = await prepare({ ...makeEntry(previous), filePath: temporary });
+      return await this.enqueue(async () => {
+        const entries = await this.readIndex(dir);
+        const latest = entries.find(entry => entry.sha256 === written.sha256);
+        const entry = makeEntry(latest);
+        if (prepared.pageCount !== null) entry.pageCount = prepared.pageCount;
+        const target = path.join(dir, `${written.sha256}.pdf`);
+        // 同じ中身が既にあればそのまま使う (Windows では、読まれている最中のファイルを置き換えられない)。
+        const created = !(await fs.stat(target).catch(() => null));
+        if (created) await fs.rename(temporary, target);
+        const next = [...entries.filter(item => item !== latest), entry];
+        const dropped = next.splice(0, Math.max(0, next.length - MAX_STORED_PDFS_PER_ROOM));
+        try {
+          await this.writeIndex(dir, next);
+        } catch (error) {
+          if (created && !latest) await this.removeCachedFile(dir, target);
+          throw error;
+        }
+        // 台帳の更新後に古いPDFを消す。Windowsなどで削除できなければ次の保存で再試行する。
+        const referenced = new Set(next.map(item => path.join(dir, `${item.sha256}.pdf`)));
+        const cleanup = new Set([...this.pendingCleanup.get(dir) ?? [], ...dropped.map(item => path.join(dir, `${item.sha256}.pdf`))]);
+        this.pendingCleanup.delete(dir);
+        for (const file of cleanup) {
+          if (!referenced.has(file)) await this.removeCachedFile(dir, file);
+        }
+        return { pdf: this.toStored(dir, entry), prepared };
+      });
+    } finally {
+      await this.enqueue(() => this.removeCachedFile(dir, temporary));
+    }
   }
 
   /** この会話に残っている PDF (新しい順)。 */
@@ -98,7 +121,11 @@ export class AiEditPdfStore {
 
   async deleteRoom(roomId: string): Promise<void> {
     if (!roomId) return;
-    await this.enqueue(() => fs.rm(this.roomDir(roomId), { recursive: true, force: true }));
+    const dir = this.roomDir(roomId);
+    await this.enqueue(async () => {
+      await fs.rm(dir, { recursive: true, force: true });
+      this.pendingCleanup.delete(dir);
+    });
   }
 
   /** 起動時だけ呼ぶ。もう無い会話の PDF を消す。 */
@@ -121,6 +148,16 @@ export class AiEditPdfStore {
     const result = this.queue.then(operation, operation);
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  private async removeCachedFile(dir: string, file: string): Promise<void> {
+    try {
+      await fs.rm(file, { force: true });
+    } catch {
+      const pending = this.pendingCleanup.get(dir) ?? new Set<string>();
+      pending.add(file);
+      this.pendingCleanup.set(dir, pending);
+    }
   }
 
   private async readIndex(dir: string): Promise<IndexEntry[]> {

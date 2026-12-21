@@ -140,25 +140,25 @@ export async function prepareAiEditPdfAttachments(args: {
     });
     progress("started", ta("run.pdfReading", { replace: { name } }));
 
-    const pdf = await args.store.save(roomId, attachment, attachment.dataUrl.slice(bodyStart));
-    attachment.dataUrl = EMPTY_PDF_DATA_URL;
-    attachment.filePath = pdf.filePath;
-
-    const info = await deliver(pdf, index).catch((error: unknown) => {
-      if (args.signal.aborted) throw new AiEditPdfPreparationCancelledError();
-      if (!(error instanceof PdfReaderError)) throw error;
-      throw new Error(error.code === "password"
-        ? te("electron.pdfAttachment.password", { name })
-        : error.code === "invalid"
-          ? te("electron.pdfAttachment.invalid", { name })
-          : error.reason === "timeout"
-            ? te("electron.pdfAttachment.timeout", { name, seconds: RENDER_TIMEOUT_MS / 1000 })
-            : te("electron.pdfAttachment.failed", { name, detail: error.detail }));
+    const { pdf, prepared: info } = await args.store.save(roomId, attachment, attachment.dataUrl.slice(bodyStart), async (staged) => {
+      attachment.dataUrl = EMPTY_PDF_DATA_URL;
+      throwIfCancelled(args.signal);
+      const result = await deliver(staged, index).catch((error: unknown) => {
+        if (args.signal.aborted) throw new AiEditPdfPreparationCancelledError();
+        if (!(error instanceof PdfReaderError)) throw error;
+        throw new Error(error.code === "password"
+          ? te("electron.pdfAttachment.password", { name })
+          : error.code === "invalid"
+            ? te("electron.pdfAttachment.invalid", { name })
+            : error.reason === "timeout"
+              ? te("electron.pdfAttachment.timeout", { name, seconds: RENDER_TIMEOUT_MS / 1000 })
+              : te("electron.pdfAttachment.failed", { name, detail: error.detail }));
+      });
+      throwIfCancelled(args.signal);
+      return result;
     });
+    attachment.filePath = pdf.filePath;
     attachment.pdf = info;
-    if (info.pageCount !== null && info.pageCount !== pdf.pageCount) {
-      await args.store.update(roomId, pdf.sha256, { pageCount: info.pageCount });
-    }
     if (info.delivery !== "conversation") given.push(pdf);
     progress("completed", info.delivery === "pages"
       ? ta("run.pdfReadPages", { replace: { name, pages: info.pages?.length ?? 0, count: info.pageCount ?? 0 } })

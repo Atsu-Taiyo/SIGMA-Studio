@@ -148,6 +148,24 @@ describe("prepareAiEditPdfAttachments", () => {
     expect(await storedPdfs()).toEqual([]);
   });
 
+  it("does not remember rejected PDFs or evict earlier attachments from a full conversation", async () => {
+    const roomId = "room_full";
+    for (let index = 0; index < MAX_STORED_PDFS_PER_ROOM; index += 1) {
+      await store.save(roomId, { id: `valid_${index}`, name: `valid_${index}.pdf` }, Buffer.from(`valid ${index}`).toString("base64"), async () => ({ pageCount: 1 }));
+    }
+    const before = await store.list(roomId);
+
+    await expect(prepare({ roomId, attachments: [pdf("rejected.pdf")] }, {
+      render: async () => { throw new PdfReaderError("reported", "invalid", "invalid"); },
+    })).rejects.toThrow("rejected.pdf");
+
+    expect(await store.list(roomId)).toEqual(before);
+    expect(await storedPdfs()).toHaveLength(MAX_STORED_PDFS_PER_ROOM);
+    const followUp: Payload = { roomId, attachments: [] };
+    await prepare(followUp);
+    expect(followUp.conversationPdfs?.map(item => item.name)).not.toContain("rejected.pdf");
+  });
+
   it("refuses a PDF over the size limit without writing it", async () => {
     const huge = { ...pdf("huge.pdf"), dataUrl: `data:application/pdf;base64,${"A".repeat(Math.ceil((MAX_AI_EDIT_PDF_BYTES + 4) / 3) * 4)}` };
     await expect(prepare({ attachments: [huge] })).rejects.toThrow("90MB");
@@ -156,7 +174,7 @@ describe("prepareAiEditPdfAttachments", () => {
 
   it("stops when the user cancels while a PDF is being converted", async () => {
     const controller = new AbortController();
-    const pending = prepare({ attachments: [pdf("a.pdf")] }, {
+    const pending = prepare({ roomId: "room_cancelled", attachments: [pdf("a.pdf")] }, {
       signal: controller.signal,
       render: (_request, options) => new Promise((_resolve, reject) => {
         options?.signal?.addEventListener("abort", () => reject(new PdfReaderError("cancelled", "cancelled")));
@@ -164,6 +182,8 @@ describe("prepareAiEditPdfAttachments", () => {
       }),
     });
     await expect(pending).rejects.toBeInstanceOf(AiEditPdfPreparationCancelledError);
+    expect(await store.list("room_cancelled")).toEqual([]);
+    expect(await storedPdfs()).toEqual([]);
   });
 
   it("ignores a file path or delivery sent by the renderer", async () => {
@@ -185,15 +205,60 @@ describe("prepareAiEditPdfAttachments", () => {
 });
 
 describe("AiEditPdfStore", () => {
-  const save = (room: string, body: string) => store.save(room, { id: body, name: `${body}.pdf` }, Buffer.from(body).toString("base64"));
+  const save = (room: string, body: string) => store.save(room, { id: body, name: `${body}.pdf` }, Buffer.from(body).toString("base64"), async () => ({ pageCount: 1 }));
 
   it("stores identical bytes once, also across decode chunks", async () => {
     const bytes = Buffer.alloc(7 * 1024 * 1024 + 1, 3);
-    const first = await store.save("room", { id: "1", name: "a.pdf" }, bytes.toString("base64"));
-    const second = await store.save("room", { id: "2", name: "b.pdf" }, bytes.toString("base64"));
+    const { pdf: first } = await store.save("room", { id: "1", name: "a.pdf" }, bytes.toString("base64"), async () => ({ pageCount: 1 }));
+    const { pdf: second } = await store.save("room", { id: "2", name: "b.pdf" }, bytes.toString("base64"), async () => ({ pageCount: 1 }));
     expect(second.filePath).toBe(first.filePath);
     expect((await fs.readFile(first.filePath)).equals(bytes)).toBe(true);
     expect(await store.list("room")).toMatchObject([{ attachmentId: "2", name: "b.pdf", fileSize: bytes.length }]);
+  });
+
+  it("keeps an attachment private to its preparation until it is ready, without blocking other saves", async () => {
+    let finishPreparation!: () => void;
+    let notifyStarted!: () => void;
+    const started = new Promise<void>(resolve => { notifyStarted = resolve; });
+    const gate = new Promise<void>(resolve => { finishPreparation = resolve; });
+    const pending = store.save("waiting", { id: "pending", name: "pending.pdf" }, "QQ==", async staged => {
+      expect(await fs.readFile(staged.filePath, "utf8")).toBe("A");
+      notifyStarted();
+      await gate;
+      return { pageCount: 2 };
+    });
+    try {
+      await started;
+      expect(await store.list("waiting")).toEqual([]);
+      await save("other", "other");
+      expect(await store.list("other")).toHaveLength(1);
+    } finally {
+      finishPreparation();
+      await pending;
+    }
+    expect(await store.list("waiting")).toMatchObject([{ attachmentId: "pending", pageCount: 2 }]);
+  });
+
+  it("still returns a committed attachment when eviction cleanup fails and retries safely", async () => {
+    const room = "room_cleanup";
+    for (let index = 0; index < MAX_STORED_PDFS_PER_ROOM; index += 1) await save(room, `pdf${index}`);
+    const oldest = (await store.list(room)).at(-1)!;
+    const rm = fs.rm.bind(fs);
+    const remove = vi.spyOn(fs, "rm").mockImplementation(async (file, options) => {
+      if (file === oldest.filePath) throw new Error("file is locked");
+      await rm(file, options);
+    });
+    try {
+      await expect(save(room, "new")).resolves.toMatchObject({ pdf: { name: "new.pdf" } });
+    } finally {
+      remove.mockRestore();
+    }
+    expect((await store.list(room)).map(item => item.name)).not.toContain(oldest.name);
+    expect(await fs.readFile(oldest.filePath, "utf8")).toBe("pdf0");
+
+    await save(room, "another");
+    await expect(fs.access(oldest.filePath)).rejects.toThrow();
+    expect(await storedPdfs()).toHaveLength(MAX_STORED_PDFS_PER_ROOM);
   });
 
   it("keeps a bounded number per conversation and drops conversations that no longer exist", async () => {
