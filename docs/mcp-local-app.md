@@ -229,7 +229,7 @@ server instructions の届き方は、2026-10-13 に固有の合言葉を入れ�
 
 このため、3つのホストに確実に届くのはアプリのプロンプトだけです。ツールをまたぐ方針はプロンプトに、ツール固有の使い方はツールの説明に置き、server instructions は最小限にします。Codex のプロンプトには SigmaDoc の文脈節 (`buildSigmaDocContextPrompt`) が入らないので、正本の一文だけは server instructions に残しています。`src/lib/ai/mcp-edit-prompt.test.ts` は各規則が初回のプロンプトに1回だけ出ることを、`mcp/sigma-doc-mcp-guidance-placement.test.ts` は server instructions の短さとツール説明への移動を確かめます。
 
-内蔵AI (SIGMA AI) は事情が違い、dsh がすべてのツールの定義を毎ステップ送ります ([sigma-ai.md](sigma-ai.md) の「応答の速さ」)。プロンプトとツールの説明に同じ規則を書くと、内蔵AIは毎ステップ両方を読むので、規則は上の置き場所の1か所だけに書きます。ChatGPT だけに要る案内 (previewFile を view_image で開くなど) はツールの説明に書かず、Codex の毎ターンのプロンプト (`chatgptVisualPreview`) か、ツール結果の message に置きます。`mcp/sigma-doc-mcp-guidance-placement.test.ts` がこれを確かめます。
+内蔵AI (SIGMA AI) は事情が違い、dsh が公開中のツールの定義を毎ステップ全部送ります。そのため内蔵AIにだけ、使う機会の少ないツールを `load_tools` で求められてから公開します ([sigma-ai.md](sigma-ai.md) の「ツールの定義を必要なときだけ送る」)。プロンプトとツールの説明に同じ規則を書くと、内蔵AIは毎ステップ両方を読むので、規則は上の置き場所の1か所だけに書きます。ChatGPT だけに要る案内 (previewFile を view_image で開くなど) はツールの説明に書かず、Codex の毎ターンのプロンプト (`chatgptVisualPreview`) か、ツール結果の message に置きます。`mcp/sigma-doc-mcp-guidance-placement.test.ts` がこれを確かめます。
 
 1か所にまとめるときも、次の3つは削りません。同じテストが確かめます。
 

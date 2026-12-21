@@ -14,7 +14,10 @@ import { convertSvgImageViaAppBridge, type SvgConversionSource } from "./sigma-d
 import fs from "node:fs";
 import path from "node:path";
 import { resolveSigmaStudioUserDataPath } from "../electron/sigma-studio-user-data";
-import { SIGMA_STUDIO_EXTERNAL_AGENT_ENV, SIGMA_STUDIO_MCP_PROVIDER_ENV } from "../electron/sigma-studio-mcp-launch";
+import {
+  createOnDemandTools, LOAD_TOOLS_DESCRIPTION, ON_DEMAND_TOOL_NAMES, readOnDemandToolsConfig,
+} from "./sigma-doc-mcp-on-demand-tools";
+import { LOAD_TOOLS_NAME, SIGMA_STUDIO_EXTERNAL_AGENT_ENV, SIGMA_STUDIO_MCP_PROVIDER_ENV } from "../electron/sigma-studio-mcp-launch";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -3373,8 +3376,11 @@ const server = new McpServer(
   },
 );
 
+const onDemandConfig = readOnDemandToolsConfig(process.env);
+const onDemandTools = onDemandConfig ? createOnDemandTools(server, onDemandConfig) : null;
 const { registerTool, registerBodyImplementation, bodyImplementations } = createMcpToolRegistrar(server, {
   ...options.tools,
+  onDemandTools,
   activityLogger: createToolActivityLogger(process.env),
   activeRunId: resolveActiveRunId,
   confirmDestructiveTools: options.confirmDestructiveTools,
@@ -3383,6 +3389,31 @@ const { registerTool, registerBodyImplementation, bodyImplementations } = create
   // (ファイルが変わっていなければ読み直さない)。
   readOnlyMode: () => readAiReadOnlyModeSync(storeContext.dataDir),
 });
+
+if (onDemandTools) {
+  registerTool(
+    LOAD_TOOLS_NAME,
+    {
+      title: "ツールを読み込む",
+      description: LOAD_TOOLS_DESCRIPTION,
+      inputSchema: {
+        tools: z.array(z.enum(ON_DEMAND_TOOL_NAMES as [string, ...string[]])).min(1).describe("読み込むツールの名前。説明の一覧から選びます。"),
+      },
+    },
+    async ({ tools }) => withToolErrorHandling(async () => {
+      const { loaded, alreadyLoaded, unavailable, listed } = await onDemandTools.load(tools);
+      const ready = [...loaded, ...alreadyLoaded];
+      return {
+        ok: true,
+        message: ready.length > 0 ? `次のツールを呼び出せます: ${ready.join(", ")}` : "読み込めるツールはありませんでした。",
+        loaded,
+        alreadyLoaded,
+        ...(unavailable.length > 0 ? { unavailable } : {}),
+        ...(listed ? {} : { warning: "ツール一覧の更新を確かめられませんでした。呼び出せないときは、もう一度 load_tools を呼んでください。" }),
+      };
+    }),
+  );
+}
 
 registerTool(
   "search_problems",
@@ -3579,6 +3610,20 @@ registerTool(
   async ({ workspaceId }) => withToolErrorHandling(async () => {
     const { store, userDataPath, dataDir } = storeContext;
     const overview = await store.getWorkspaceOverview(workspaceId ?? null);
+    // SIGMA AI のモデルは、省略できる引数しか無いツールを引数なしで呼べず、"none" や "x" のような値を入れることがある。
+    // 断っても同じ呼び出しを繰り返すだけなので、省略と同じ一覧を、そう書き添えて返す。
+    if (onDemandTools && workspaceId && overview.state !== "ready") {
+      const current = await store.getWorkspaceOverview(null);
+      if (current.state === "ready") {
+        return {
+          ok: true,
+          message: "指定されたworkspaceIdのワークスペースは無いため、いまのワークスペースの教材を返します。別のワークスペースは、この結果にあるidで指定します。",
+          userDataPath,
+          dataDir,
+          overview: current,
+        };
+      }
+    }
     return {
       ok: overview.state === "ready",
       userDataPath,
