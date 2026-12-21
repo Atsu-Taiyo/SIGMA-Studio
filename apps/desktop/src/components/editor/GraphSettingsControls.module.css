@@ -285,7 +285,9 @@
   overscroll-behavior: contain;
 }
 
+/* 見出しの名前。行内のままでは overflow が効かず、長い名前が「…」にならずに枠の外へ出る。 */
 .card strong {
+  display: block;
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);

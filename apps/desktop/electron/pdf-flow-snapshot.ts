@@ -7,6 +7,18 @@
 export const SNAPSHOT_PDF_FLOW_SOURCE = `((doc) => {
   const view = doc.defaultView;
   if (!view) return;
+  // The first box in flow inside a child (a list's first item and its paragraph). Its top margin
+  // collapses through the child in the editor, but an absolutely positioned child is a new block
+  // formatting context and keeps that margin inside, pushing the content down (2px for a list).
+  const firstInFlowDescendant = (element) => {
+    let lead = null;
+    for (let child = element.firstElementChild; child; child = child.firstElementChild) {
+      const s = view.getComputedStyle(child);
+      if (!["block", "list-item"].includes(s.display) || s.position === "absolute" || s.position === "fixed") break;
+      lead = child;
+    }
+    return lead;
+  };
   const entries = Array.from(doc.querySelectorAll(".page-flow .ProseMirror")).filter((root) => {
     const box = root.getBoundingClientRect();
     return box.width > 0 && box.height > 0;
@@ -58,7 +70,11 @@ export const SNAPSHOT_PDF_FLOW_SOURCE = `((doc) => {
       marginBottom: parseFloat(style.marginBottom) || 0,
       borderLeft: parseFloat(style.borderLeftWidth) || 0,
       borderTop: parseFloat(style.borderTopWidth) || 0,
-      children: Array.from(root.children).map((element) => ({ element, rect: element.getBoundingClientRect() })),
+      children: Array.from(root.children).map((element) => {
+        const rect = element.getBoundingClientRect();
+        const lead = firstInFlowDescendant(element);
+        return { element, rect, lead, leadOffset: lead ? lead.getBoundingClientRect().top - rect.top : 0 };
+      }),
     };
   });
 
@@ -89,6 +105,12 @@ export const SNAPSHOT_PDF_FLOW_SOURCE = `((doc) => {
       element.style.top = (child.top - rect.top - borderTop) + "px";
       element.style.width = child.width + "px";
       element.style.height = child.height + "px";
+    }
+    // Put each child's content back where it was: move the child up by the margin it now keeps inside.
+    for (const { element, rect: child, lead, leadOffset } of children) {
+      if (!lead) continue;
+      const kept = lead.getBoundingClientRect().top - element.getBoundingClientRect().top - leadOffset;
+      if (Math.abs(kept) > 0.001) element.style.top = (child.top - rect.top - borderTop - kept) + "px";
     }
   }
   // Removing in-flow children changes how margins collapse through each editor

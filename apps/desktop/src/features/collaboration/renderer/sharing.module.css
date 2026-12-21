@@ -207,7 +207,11 @@
   font-size: 14px;
   /* eslint-disable-next-line design-system/font-weight-scale -- Google のログインボタンの決まり (Roboto Medium) に従う */
   font-weight: 500;
-  min-height: 40px;
+}
+/* 高さは lg の 40px (Google のボタンの高さ)。20px の G の印が lg の上下の余白で背を伸ばさないよう、
+   上下の余白は md と同じにする (共通の `.button[data-size="lg"]` より詳細度を上げる)。 */
+button.googleButton[data-size="lg"] {
+  padding-block: var(--space-sm);
 }
 .googleMark {
   width: 20px;
