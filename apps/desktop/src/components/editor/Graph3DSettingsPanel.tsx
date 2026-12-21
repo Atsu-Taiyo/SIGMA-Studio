@@ -16,6 +16,9 @@ import { MathExpressionInput } from "@/components/math/MathExpressionInput";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Inline, Inset, Stack } from "@/components/ui/layout";
 import { Select } from "@/components/ui/Select";
+import { TextArea, TextField } from "@/components/ui/TextField";
+import { Checkbox } from "@/components/ui/Checkable";
+import { SwitchField } from "@/components/ui/settings";
 import { getGraph3DAxisColors, resolveGraph3DDimensionEndStyle } from "@/features/document";
 import type {
   Graph3DAnnotation,
@@ -677,7 +680,6 @@ function LineStyleButtons({
           onLineStyleChange(value);
           setOpenMenu(null);
         }}
-        popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
       />
       <LineEndpointMenuButton
         endpoint="end"
@@ -689,7 +691,6 @@ function LineStyleButtons({
           onEndStyleChange(value);
           setOpenMenu(null);
         }}
-        popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
       />
     </Inline>
   );
@@ -715,7 +716,7 @@ function AddObjectCard({ onAdd }: { onAdd: (choice: string) => void }) {
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
-        <Plus size={17} aria-hidden="true" />
+        <Plus size={16} aria-hidden="true" />
         <span>{tShape("graph3dUi.addObject")}</span>
       </button>
       <ToolbarPopover
@@ -862,7 +863,7 @@ const ObjectEditor = memo(function ObjectEditor({
         onChange: (visible) => update((current) => ({ ...current, visible })),
       }}
       title={(
-        <input
+        <TextField size="sm"
           className={styles.titleInput}
           aria-label={tShape("graph3dUi.objectName")}
           value={object.name ?? objectKindLabel(object.kind)}
@@ -898,7 +899,7 @@ const ObjectEditor = memo(function ObjectEditor({
       )}
       {object.kind === "parametricCurve" && (
         <>
-          <label className={styles.field}><span>{tShape("graph3dUi.parameterLabel")}</span><input value={object.parameter} onChange={(event) => patch("parametricCurve", (current) => ({ ...current, parameter: event.target.value }))} /></label>
+          <label className={styles.field}><span>{tShape("graph3dUi.parameterLabel")}</span><TextField size="sm" value={object.parameter} onChange={(event) => patch("parametricCurve", (current) => ({ ...current, parameter: event.target.value }))} /></label>
           <RangeFields label={tShape("graph3dFormat.range", { name: object.parameter })} variableTex={object.parameter} range={object.range} onChange={(range) => patch("parametricCurve", (current) => ({ ...current, range }))} />
           <NumberField label={tShape("graph3dUi.plotCount")} value={object.range.samples ?? 36} min={2} max={256} step={1} onChange={(samples) => patch("parametricCurve", (current) => ({ ...current, range: { ...current.range, samples: Math.round(samples) } }))} />
         </>
@@ -937,7 +938,7 @@ const ObjectEditor = memo(function ObjectEditor({
             <>
               <ExpressionField mode="equation" label={tShape("graph3dUi.axisFirstPlane")} value={object.axis.equations[0]} onChange={(expression) => patch("solidOfRevolution", (current) => typeof current.axis === "string" ? current : ({ ...current, axis: { ...current.axis, equations: [expression, current.axis.equations[1]] } }))} />
               <ExpressionField mode="equation" label={tShape("graph3dUi.axisSecondPlane")} value={object.axis.equations[1]} onChange={(expression) => patch("solidOfRevolution", (current) => typeof current.axis === "string" ? current : ({ ...current, axis: { ...current.axis, equations: [current.axis.equations[0], expression] } }))} />
-              <label className={styles.field}><span>{tShape("graph3dUi.axisParameter")}</span><input value={object.axis.parameter ?? "t"} onChange={(event) => patch("solidOfRevolution", (current) => {
+              <label className={styles.field}><span>{tShape("graph3dUi.axisParameter")}</span><TextField size="sm" value={object.axis.parameter ?? "t"} onChange={(event) => patch("solidOfRevolution", (current) => {
                 if (typeof current.axis === "string") return current;
                 const parameter = event.target.value.trim() || "t";
                 return {
@@ -1052,7 +1053,7 @@ const ObjectEditor = memo(function ObjectEditor({
           />
           <label className={styles.field}>
             <span>{tShape("graph3dUi.facesInput")}</span>
-            <textarea
+            <TextArea
               rows={4}
               value={object.faces.map((face) => face.join(",")).join("\n")}
               onChange={(event) => patch("polyhedron", (current) => ({
@@ -1363,7 +1364,7 @@ const IntersectionEditor = memo(function IntersectionEditor({
         onChange: (visible) => update((current) => ({ ...current, visible })),
       }}
       title={(
-        <input
+        <TextField size="sm"
           className={styles.titleInput}
           aria-label={tShape("graph3dUi.intersectionName")}
           value={label}
@@ -1384,10 +1385,10 @@ const IntersectionEditor = memo(function IntersectionEditor({
             step={0.05}
             onChange={(opacity) => patchFill({ opacity })}
           />
-          <CheckboxField
+          <SwitchField
             label={tShape("graph3dUi.outline")}
             checked={region.showEdges !== false}
-            onChange={(showEdges) => update((current) => ({ ...current, showEdges }))}
+            onCheckedChange={(showEdges) => update((current) => ({ ...current, showEdges }))}
           />
           <ColorField
             label={tShape("graph3dUi.outlineColor")}
@@ -1804,7 +1805,7 @@ function InequalityRow({
         onChange={onChange}
       />
       {onDelete && (
-        <IconButton label={tShape("graph3dFormat.deleteNamed", { name: rowLabel })} size="sm" tone="ghost" onClick={onDelete}>
+        <IconButton label={tShape("graph3dFormat.deleteNamed", { name: rowLabel })} size="sm" tone="danger" onClick={onDelete}>
           <Trash2 size={14} />
         </IconButton>
       )}
@@ -1884,10 +1885,10 @@ function ObjectStyleRow({
           step={0.05}
           onChange={(opacity) => onChange((current) => ({ ...current, style: { ...current.style, opacity } }))}
         />
-        <CheckboxField
+        <SwitchField
           label={tShape("graph3dUi.wireframe")}
           checked={wireframe}
-          onChange={(next) => onChange((current) => ({ ...current, style: { ...current.style, wireframe: next } }))}
+          onCheckedChange={(next) => onChange((current) => ({ ...current, style: { ...current.style, wireframe: next } }))}
         />
         <ColorField
           label={tShape("graph3dUi.wireframeColor")}
@@ -1945,7 +1946,7 @@ function NumberField({
   return (
     <label className={styles.field}>
       <span>{label}</span>
-      <input
+      <TextField size="sm"
         type="number"
         value={value}
         min={min}
@@ -1989,7 +1990,7 @@ function ColorField({
         onClick={() => setOpen((current) => !current)}
       >
         <span className={styles.colorSwatch} style={{ backgroundColor: safeValue }} aria-hidden="true" />
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       <ToolbarPopover
         open={open && !disabled}
@@ -2086,7 +2087,7 @@ function CheckboxField({
 }) {
   return (
     <label className={styles.checkbox}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <Checkbox checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span>{label}</span>
     </label>
   );

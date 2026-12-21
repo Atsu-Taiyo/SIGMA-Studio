@@ -228,7 +228,7 @@ export const InlineMathTexEditor = forwardRef<HTMLTextAreaElement, InlineMathTex
                   setCommandReferenceOpen(true);
                 }}
               >
-                <MoreHorizontal size={17} aria-hidden="true" />
+                <MoreHorizontal size={16} aria-hidden="true" />
               </IconButton>
               <AiProposalDecisionButton
                 decision="apply"

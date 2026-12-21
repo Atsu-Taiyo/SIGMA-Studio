@@ -297,7 +297,7 @@ export function ColorPalette({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={openDialog}
               >
-                <Plus size={13} />
+                <Plus size={14} />
               </button>
             </div>
           </div>
@@ -349,6 +349,7 @@ export function ColorPalette({
               </span>
             </div>
             {hasOpacitySlider && (
+              // eslint-disable-next-line design-system/use-form-control -- OS の形ではなく、編集する色そのものを帯に敷いた色選びのスライダー (DESIGN.md > Color)
               <input
                 ref={opacitySliderRef}
                 type="range"

@@ -44,7 +44,7 @@ export function Disclosure({
       data-open={open}
     >
       <Collapsible.Trigger type="button" className={styles.toggle} aria-label={label}>
-        {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+        {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
         <span>{resolvedSummary}</span>
       </Collapsible.Trigger>
       <Collapsible.Content className={[styles.content, contentClassName].filter(Boolean).join(" ")}>

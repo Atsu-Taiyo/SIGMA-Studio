@@ -560,7 +560,7 @@ export function AiTaskDockOtherDocumentRow({
             label={t("dock.stop")}
             onClick={() => row.runId && cancelRun(row.runId)}
           >
-            <Square size={8} fill="currentColor" aria-hidden="true" />
+            <Square size={14} fill="currentColor" aria-hidden="true" />
           </IconButton>
         </div>
       )}
@@ -906,7 +906,7 @@ export function AiTaskDockRow({
             label={t("dock.stop")}
             onClick={() => row.runId && cancelRun(row.runId)}
           >
-            <Square size={8} fill="currentColor" aria-hidden="true" />
+            <Square size={14} fill="currentColor" aria-hidden="true" />
           </IconButton>
         )}
         {row.status === "proposal" && !isStale && (

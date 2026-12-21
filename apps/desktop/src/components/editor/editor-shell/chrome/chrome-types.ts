@@ -321,7 +321,6 @@ export interface EditorChromeAppMenu {
   documentTitle: ResolvedDocumentTitle;
   duplicateActiveDocument: () => Promise<void>;
   exportJson: () => Promise<void>;
-  exportMenuOpen: boolean;
   fileMenuButtonRef: RefObject<HTMLButtonElement | null>;
   handleTitleUpdateAction: () => Promise<void>;
   importDocumentFile: (file: File) => Promise<void>;
@@ -357,7 +356,6 @@ export interface EditorChromeAppMenu {
   setAiSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setDesktopSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setExtensionsOpen: Dispatch<SetStateAction<boolean>>;
-  setExportMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNewDocMenuOpen: Dispatch<SetStateAction<boolean>>;
   setOverlayEditing: Dispatch<SetStateAction<boolean>>;
   setPageSettingsOpen: Dispatch<SetStateAction<boolean>>;

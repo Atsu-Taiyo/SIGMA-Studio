@@ -6,6 +6,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { Inline, Stack } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
@@ -197,7 +198,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         setSigningIn(true);
         void run(async () => { await auth.signInWithGoogle(); await catalog.refresh(); }).finally(() => { if (alive.current) setSigningIn(false); });
       }}><span className={styles.googleMark} aria-hidden="true" />{signingIn ? t("collaboration.waitingForGoogle") : t("collaboration.signInWithGoogle")}</Button>
-      {signingIn && <Button tone="ghost" onClick={() => void auth.cancelSignIn()}>{t("collaboration.cancel")}</Button>}
+      {signingIn && <Button onClick={() => void auth.cancelSignIn()}>{t("collaboration.cancel")}</Button>}
     </Stack>
     : !loaded ? <SharingSkeleton />
     : unavailable ? <p role="alert" className={styles.message}>{t("collaboration.unavailableTarget")}</p>
@@ -220,8 +221,8 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       <section className={styles.section} aria-label={t("collaboration.itemLink")}>
         <h3 className={styles.sectionTitle}>{t("collaboration.itemLink")}</h3>
         <div className={styles.codeRow}>
-          <a className={styles.code} href={createShareLink(details.target)}>{details.name}</a>
-          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Check size={15} /> : <Copy size={15} />}</IconButton>
+          <a className={styles.itemLink} href={createShareLink(details.target)}>{details.name}</a>
+          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
         </div>
         <span className={styles.caption}>{t("collaboration.itemLinkDescription")}</span>
       </section>
@@ -235,9 +236,9 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         </div>
         {invite && <Stack gap="xs">
           <div className={styles.codeRow}>
-            <input className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} readOnly value={createShareLink(details.target, invite.token)} onFocus={(event) => event.currentTarget.select()} />
-            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Check size={15} /> : <Copy size={15} />}</IconButton>
-            <IconButton size="sm" tone="ghost" label={t("collaboration.revokeInvitation")} disabled={busy || !online} onClick={() => void run(async () => { await catalog.revokeInvitation(details.target, invite.tokenHash); setInvite(null); })}><X size={15} /></IconButton>
+            <TextField className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} readOnly value={createShareLink(details.target, invite.token)} onFocus={(event) => event.currentTarget.select()} />
+            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
+            <IconButton size="sm" tone="ghost" label={t("collaboration.revokeInvitation")} disabled={busy || !online} onClick={() => void run(async () => { await catalog.revokeInvitation(details.target, invite.tokenHash); setInvite(null); })}><X size={14} /></IconButton>
           </div>
           <span className={styles.caption}>{t("collaboration.expires")}</span>
         </Stack>}
@@ -259,15 +260,15 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       {(onOpenDetails || canLeave || capabilities?.stopRootShare || capabilities?.deleteRootShare) && <div className={styles.footer}>
         {onOpenDetails ? <Button tone="ghost" size="sm" disabled={busy} onClick={onOpenDetails}>{t("collaboration.details")}</Button> : <span />}
         <Inline gap="xs">
-          {canLeave && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("leave")}>{t("collaboration.leave")}</Button>}
-          {capabilities?.stopRootShare && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("stop")}>{t("collaboration.stop")}</Button>}
-          {capabilities?.deleteRootShare && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("delete")}>{t("collaboration.delete")}</Button>}
+          {canLeave && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("leave")}>{t("collaboration.leave")}</Button>}
+          {capabilities?.stopRootShare && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("stop")}>{t("collaboration.stop")}</Button>}
+          {capabilities?.deleteRootShare && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("delete")}>{t("collaboration.delete")}</Button>}
         </Inline>
       </div>}
     </Stack>
     : <Stack gap="lg">
       <div className={styles.startState}>
-        <span className={styles.startIcon} aria-hidden="true"><Share2 size={20} /></span>
+        <span className={styles.startIcon} aria-hidden="true"><Share2 size={18} /></span>
         <strong>{t("collaboration.localTarget")}</strong>
         {target.source === "local" && target.local.kind !== "document" && <span className={styles.caption}>{t("collaboration.confirmStartDescription")}</span>}
       </div>

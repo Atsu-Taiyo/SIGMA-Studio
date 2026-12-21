@@ -16,7 +16,7 @@
 }
 
 .button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -45,16 +45,17 @@
   background: var(--surface-muted);
 }
 
-.button[aria-pressed="true"] {
-  border-color: var(--border-strong);
-  background: var(--surface-muted);
-  color: var(--text-primary);
-}
-
 .button[data-tone="ghost"] {
   border-color: transparent;
   background: transparent;
   color: var(--text-secondary);
+}
+
+/* 枠なしのボタンの色より後に置く。前に置くと、選んでいる印が枠なしの透明な面に消される。 */
+.button[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-primary);
 }
 
 .button[data-tone="tab-close"] {

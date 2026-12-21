@@ -65,7 +65,7 @@ export function AiUsagePane({ id }: { id: string }) {
           return (
             <section key={provider} className="ai-usage-provider" aria-label={AI_PROVIDER_LABELS[provider]} data-provider={provider}>
               <header className="ai-usage-provider-head">
-                <Mark size={15} />
+                <Mark size={14} />
                 <h3 className="ai-usage-provider-name">{AI_PROVIDER_LABELS[provider]}</h3>
                 {plan && <span className="ai-usage-provider-plan">{tAi("usage.plan", { replace: { plan } })}</span>}
               </header>

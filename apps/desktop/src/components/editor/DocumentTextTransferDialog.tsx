@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, ClipboardCopy, ClipboardPaste, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextArea } from "@/components/ui/TextField";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
 import {
   classifyPastedDocumentText,
@@ -62,18 +63,13 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
   return (
     <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("textTransfer.copyTitle")}>
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <ClipboardCopy size={18} aria-hidden="true" />
-            <span>{t("textTransfer.copyTitle")}</span>
-          </span>
-        )}
+        title={t("textTransfer.copyTitle")}
         description={t("textTransfer.copyDescription")}
         onClose={onClose}
       />
       <ModalBody padding="xl">
         <Stack gap="md">
-          <textarea
+          <TextArea
             ref={textAreaRef}
             className={styles.textArea}
             data-modal-initial-focus
@@ -87,7 +83,7 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
               {copied ? t("textTransfer.copied") : ""}
             </span>
             <Button tone="primary" onClick={() => void copy()}>
-              {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
               {t("textTransfer.copyButton")}
             </Button>
           </div>
@@ -143,18 +139,13 @@ export function DocumentTextImportDialog({ onImport, onClose }: DocumentTextImpo
   return (
     <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("textTransfer.importTitle")}>
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <ClipboardPaste size={18} aria-hidden="true" />
-            <span>{t("textTransfer.importTitle")}</span>
-          </span>
-        )}
+        title={t("textTransfer.importTitle")}
         description={t("textTransfer.importDescription")}
         onClose={onClose}
       />
       <ModalBody padding="xl">
         <Stack gap="md">
-          <textarea
+          <TextArea
             className={styles.textArea}
             data-modal-initial-focus
             spellCheck={false}

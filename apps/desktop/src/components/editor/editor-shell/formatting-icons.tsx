@@ -1,9 +1,9 @@
-import { Check } from "lucide-react";
-import { Fragment, useRef, type CSSProperties } from "react";
+import { Fragment, useRef } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
+import { keepOpen } from "@/components/editor/overlay-line-style-menus";
 import { useT } from "@/lib/i18n/react";
-import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
+import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import type { OverlayArrowhead } from "@/components/editor/overlay-canvas/types";
 import type { BoxedVariant } from "@/features/document";
 import {
@@ -26,7 +26,6 @@ export function LineEndpointMenuButton({
   currentValue,
   open,
   disabled = false,
-  popoverZIndex,
   onToggle,
   onSelect,
 }: {
@@ -36,7 +35,6 @@ export function LineEndpointMenuButton({
   currentValue: OverlayArrowhead | null;
   open: boolean;
   disabled?: boolean;
-  popoverZIndex?: CSSProperties["zIndex"];
   onToggle: () => void;
   onSelect: (value: OverlayArrowhead) => void;
 }) {
@@ -67,20 +65,13 @@ export function LineEndpointMenuButton({
       >
         <LineEndpointPreview start={previewStart} end={previewEnd} focus={endpoint} />
       </EditorToolbarMenuButton>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={onToggle}
-        className="shape-menu endpoint-menu"
-        role="menu"
-        ariaLabel={endpointLabel}
-        zIndex={popoverZIndex}
-      >
-        <div className="endpoint-menu-header" aria-hidden="true">{endpointLabel}</div>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={onToggle}>
+        <MenuContent aria-label={endpointLabel}>
+        <MenuRadioGroup value={currentValue ?? ""}>
+        <MenuLabel aria-hidden="true">{endpointLabel}</MenuLabel>
         <EndpointOptionButton
           option={{ ...LINE_ENDPOINT_NONE, label: t("format.lineEndpoint.none") }}
           endpoint={endpoint}
-          selected={currentValue === LINE_ENDPOINT_NONE.value}
           withLabel
           onSelect={onSelect}
         />
@@ -111,7 +102,6 @@ export function LineEndpointMenuButton({
                       label: t(`format.lineEndpoint.${value}`),
                     }}
                     endpoint={endpoint}
-                    selected={currentValue === value}
                     onSelect={onSelect}
                   />
                 );
@@ -119,7 +109,9 @@ export function LineEndpointMenuButton({
             </Fragment>
           ))}
         </div>
-      </ToolbarPopover>
+        </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -133,36 +125,31 @@ export function LineEndpointMenuButton({
 function EndpointOptionButton({
   option,
   endpoint,
-  selected,
   withLabel = false,
   onSelect,
 }: {
   option: { value: OverlayArrowhead; label: string };
   endpoint: "start" | "end";
-  selected: boolean;
   withLabel?: boolean;
   onSelect: (value: OverlayArrowhead) => void;
 }) {
   return (
-    <button
-      type="button"
-      role="menuitemradio"
+    <MenuRadioItem
+      value={option.value}
       aria-label={option.label}
-      aria-checked={selected}
-      className={`${withLabel ? "endpoint-menu-row" : "endpoint-menu-cell"}${selected ? " selected" : ""}`}
-      onClick={() => onSelect(option.value)}
-    >
-      {withLabel && (
-        <span className="endpoint-menu-check" aria-hidden="true">{selected ? <Check size={14} /> : null}</span>
+      className={withLabel ? undefined : "endpoint-menu-cell"}
+      icon={(
+        <LineEndpointPreview
+          start={endpoint === "start" ? option.value : "none"}
+          end={endpoint === "end" ? option.value : "none"}
+          focus={endpoint}
+          size="menu"
+        />
       )}
-      <LineEndpointPreview
-        start={endpoint === "start" ? option.value : "none"}
-        end={endpoint === "end" ? option.value : "none"}
-        focus={endpoint}
-        size="menu"
-      />
-      {withLabel && <span>{option.label}</span>}
-    </button>
+      onSelect={keepOpen(() => onSelect(option.value))}
+    >
+      {withLabel && option.label}
+    </MenuRadioItem>
   );
 }
 

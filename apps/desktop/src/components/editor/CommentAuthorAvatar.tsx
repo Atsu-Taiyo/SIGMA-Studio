@@ -121,7 +121,7 @@ function renderAgentMark(agent: SigmaCommentAgent) {
         </svg>
       );
     default:
-      return <SparkleGlyph size={15} />;
+      return <SparkleGlyph size={14} />;
   }
 }
 

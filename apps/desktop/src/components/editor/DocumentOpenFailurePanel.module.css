@@ -15,7 +15,7 @@
   width: min(var(--content-width-lg), 100%);
   padding: var(--space-xl);
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
 }
@@ -47,7 +47,7 @@
 
 .title {
   margin: 0;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 650;
   color: var(--text-primary);
 }
@@ -59,7 +59,7 @@
 }
 
 .documentName {
-  font-weight: 600;
+  font-weight: 650;
   color: var(--text-primary);
 }
 

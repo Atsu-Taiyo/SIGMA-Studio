@@ -1,10 +1,3 @@
-.title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
 /* 検索バーは固定し、結果の領域だけがスクロールする。 */
 .body {
   display: flex;
@@ -52,7 +45,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .tagFilter .tagTrigger:hover:not(:disabled),
@@ -66,7 +59,7 @@
   border-color: var(--border);
   background: var(--surface-muted);
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .tagFilter[data-active] .tagIcon {
@@ -74,7 +67,7 @@
 }
 
 .tagFilter .tagTrigger:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -125,58 +118,11 @@
 
 /* 取得元の切り替え。選択中は濃い枠ではなく薄いグレーの面で示す (タブと同じ扱い)。 */
 .sourceSwitch {
-  display: inline-flex;
   flex: 0 1 auto;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-  max-width: 100%;
-  /* 2px は外枠と選択面の間の光学補正。 */
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-}
-
-.sourceSwitch button {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
 }
 
 .sourceSwitch button span {
   max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sourceSwitch button:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-
-.sourceSwitch button[aria-checked="true"] {
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.sourceSwitch button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  outline-offset: 2px;
-}
-
-.sourceSwitch button:disabled {
-  color: var(--text-disabled);
-  cursor: default;
 }
 
 /* 「解答を含める」。スイッチと短いラベルを道具列の右端へ置く。 */
@@ -289,7 +235,7 @@
 .facetOption[aria-pressed="true"] {
   background: var(--surface-strong);
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .facetOption[data-empty] {
@@ -305,8 +251,8 @@
 .facetOption:focus-visible,
 .facetSectionToggle:focus-visible,
 .chipRemove:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .facetLabel {
@@ -397,7 +343,7 @@
   border-radius: var(--radius-round);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -457,21 +403,6 @@
 
 .state {
   min-height: 240px;
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.state strong {
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.stateMessage {
-  max-width: var(--content-width-sm);
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.6;
 }
 
 /* 行を揃えず、各列でカードを上から詰める。Grid の共通 gap トークンを列間にも使う。 */
@@ -648,7 +579,7 @@
 
 .sourceLink:focus-visible {
   border-radius: var(--radius-control);
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 

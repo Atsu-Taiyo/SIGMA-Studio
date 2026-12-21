@@ -31,7 +31,7 @@ export function RendererCrashNoticeView({ repeated, fromWorkspace }: { repeated:
       <div className={styles.card}>
         <header className={styles.header}>
           <span className={styles.headerIcon} aria-hidden="true">
-            <AlertTriangle size={20} />
+            <AlertTriangle size={18} />
           </span>
           <div className={styles.headerText}>
             <h2 className={styles.title}>{t(repeated ? "rendererCrash.repeatedTitle" : "rendererCrash.title")}</h2>

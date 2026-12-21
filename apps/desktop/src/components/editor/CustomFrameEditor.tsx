@@ -1,10 +1,12 @@
 "use client";
 
 import { Copy, FileUp, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Tabs } from "@/components/ui/settings";
+import { TextArea, TextField } from "@/components/ui/TextField";
+import { Slider } from "@/components/ui/Slider";
 import {
   useEditorExtensions,
   type FrameDrawingExtension,
@@ -216,7 +218,7 @@ export function CustomFrameEditor({
           <>
             <label className={styles.nameField}>
               <span>{t("frame.nameLabel")}</span>
-              <input
+              <TextField
                 type="text"
                 maxLength={40}
                 data-testid="custom-frame-name"
@@ -305,7 +307,7 @@ export function CustomFrameEditor({
       >
         {tab === "svg" && (
           <div className={styles.panel}>
-            <textarea
+            <TextArea
               className={styles.code}
               data-testid="custom-frame-svg"
               spellCheck={false}
@@ -428,19 +430,15 @@ function RangeField({
   value: number;
   onChange: (value: number) => void;
 }) {
-  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <label className={styles.rangeField}>
       <span>{label}</span>
-      <input
-        className={styles.slider}
-        type="range"
+      <Slider
         min={min}
         max={max}
         step={step}
         value={value}
         data-testid={testId}
-        style={{ "--slider-fill": `${fill}%` } as CSSProperties}
         onChange={(event) => onChange(Number(event.target.value))}
       />
       <output className={styles.rangeValue}>{value}</output>
@@ -529,7 +527,7 @@ function TikzPanel({
 
   return (
     <div className={styles.panel}>
-      <textarea
+      <TextArea
         className={styles.code}
         data-testid="custom-frame-tikz"
         spellCheck={false}

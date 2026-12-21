@@ -42,7 +42,7 @@ pnpm run layout:audit -- --run <名前> --only boxes --cases 10 --shrink-ms 6000
 | `text-clipped` / `text-spill` / `outside-window` / `overlap` | Overflow (薄れ・省略記号なしで切れない、面からはみ出さない)、面は画面に収める、同じ層で重ならない | high |
 | `button-height` / `search-field-height` / `dialog-width` | 共通部品の `data-size` ごとの高さ・幅 | medium |
 | `row-align` / `row-size-mismatch` | flex の行で中心・上端・下端が光学補正 2px を超えてずれない、同じ種類の操作は同じ高さ | medium |
-| `font-size-scale` / `spacing-scale` / `radius-scale` / `icon-size` / `control-height` | 文字の段階、`--space-*`・`--radius-*` (`:root` の実値)、アイコン 12〜16px・18px、DESIGN.md の高さ | low |
+| `font-size-scale` / `spacing-scale` / `radius-scale` / `icon-size` / `control-height` | 文字の段階、`--space-*`・`--radius-*` (`:root` の実値)、アイコン 14・16・18px (`icon-scale`)、DESIGN.md の高さ | low |
 
 余白と角丸は計算後の値しか見えないので、lint が許す `calc(<トークン> ± 2px)` の範囲は通す (`6px`・`10px` の記録済みの違反はここでは見えず、lint と `eslint-suppressions.json` が受け持つ)。
 

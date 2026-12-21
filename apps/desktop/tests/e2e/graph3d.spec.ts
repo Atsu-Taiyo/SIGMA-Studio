@@ -647,7 +647,7 @@ test("keeps a material moving on the page once its parameter is set to play ther
   const parameterDetails = await openGraph3DItemDetails(page, panel, "断面の高さ の詳細設定");
   // 詳細ダイアログはホバーで開いた直後に位置を決め直す。その最中のクリックは届いても
   // 状態が変わらないことがあるので、チェックが入るまで押し直す。
-  const playOnPage = parameterDetails.getByRole("checkbox", { name: "ページ上でも動かす" });
+  const playOnPage = parameterDetails.getByRole("switch", { name: "ページ上でも動かす" });
   await expect(async () => {
     if (!(await playOnPage.isChecked())) await playOnPage.click();
     await expect(playOnPage).toBeChecked();

@@ -47,7 +47,7 @@ export function BrowserDownloads({ bridge, downloads, onClose }: BrowserDownload
         <span>{t("rightDock.browser.downloads")}</span>
         <IconButton
           label={t("rightDock.browser.downloadClear")}
-          tone="ghost"
+          tone="danger"
           size="sm"
           disabled={!finished}
           onClick={() => void bridge.clearDownloads()}

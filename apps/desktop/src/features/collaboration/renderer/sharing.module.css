@@ -60,7 +60,7 @@
   width: 260px;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--surface);
   box-shadow: var(--shadow-floating);
   color: var(--text);
@@ -78,7 +78,7 @@
   cursor: pointer;
 }
 .accountButton:focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 /* The ring is the button's own padding, pulled back by the same margin so a Pro
@@ -99,7 +99,7 @@
   transform: translateX(-50%);
   padding: 0 5px;
   border: 1.5px solid var(--background);
-  font-size: 9px;
+  font-size: 10px;
   line-height: 12px;
   pointer-events: none;
 }
@@ -111,7 +111,7 @@
   border-radius: var(--radius-round);
   background: var(--pro-soft);
   color: var(--pro-ink);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
@@ -122,24 +122,20 @@
   line-height: 16px;
 }
 .accountMenu {
-  position: absolute;
-  z-index: var(--z-tooltip);
-  top: calc(100% + var(--space-sm));
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  min-width: 220px;
-  padding: var(--space-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  box-shadow: var(--shadow-floating);
-  color: var(--text);
+  width: min(260px, calc(100vw - 16px));
+}
+.accountSummary {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--text-secondary);
   font-size: 12px;
 }
-.accountMenu strong,
-.accountMenu span {
+.accountSummary p {
+  margin: 0;
+}
+.accountSummary strong,
+.accountSummary span {
   overflow-wrap: anywhere;
 }
 .accountNameRow {
@@ -148,6 +144,7 @@
   gap: var(--space-sm);
 }
 .accountNameRow strong {
+  color: var(--text-primary);
   min-width: 0;
 }
 .proBadge {
@@ -164,9 +161,6 @@
   line-height: 1.5;
   white-space: nowrap;
 }
-.accountMenu span {
-  color: var(--text-muted);
-}
 .loginButton {
   white-space: nowrap;
 }
@@ -175,16 +169,6 @@
   flex-direction: column;
   gap: var(--space-sm);
   font-size: 13px;
-}
-.field input,
-.code {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  padding: var(--space-sm) var(--space-md);
 }
 .caption {
   margin: 0;
@@ -197,10 +181,6 @@
   min-width: 0;
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-.code {
-  font-family: monospace;
-  font-size: 11px;
 }
 .error {
   margin: 0;
@@ -225,6 +205,7 @@
   color: #1f1f1f;
   border: 1px solid #747775;
   font-size: 14px;
+  /* eslint-disable-next-line design-system/font-weight-scale -- Google のログインボタンの決まり (Roboto Medium) に従う */
   font-weight: 500;
   min-height: 40px;
 }
@@ -257,7 +238,7 @@
   margin: 0;
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.5;
 }
 .section {
@@ -273,12 +254,12 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.4;
 }
 .count {
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .inviteRow {
@@ -289,7 +270,7 @@
 }
 /* The invite role reads as a form field next to its action button. */
 .roleField {
-  height: 36px;
+  height: 34px;
   padding: 0 var(--space-sm) 0 var(--space-md);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -302,8 +283,8 @@
 }
 .roleField:focus-visible,
 .roleSelect:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 /* A member's role is quiet text until hovered: the menu is there when needed. */
 .roleSelect {
@@ -334,11 +315,6 @@
   gap: var(--space-xs);
   align-items: center;
 }
-.code {
-  height: 36px;
-  font-size: 12px;
-  letter-spacing: 0.02em;
-}
 .memberList {
   display: flex;
   flex-direction: column;
@@ -364,7 +340,7 @@
   background: var(--surface-muted);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 .memberText {
   display: flex;
@@ -398,10 +374,6 @@
   gap: var(--space-sm);
   padding-top: var(--space-md);
   border-top: 1px solid var(--border-subtle);
-}
-.dangerText:hover:not(:disabled),
-.dangerText:focus-visible {
-  color: var(--danger);
 }
 .startState {
   display: flex;
@@ -454,34 +426,6 @@
   width: 60%;
 }
 
-/* The share action is the one filled control in the header: it is what the
-   whole document is for once it is ready to hand to someone. */
-.shareButton {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 var(--space-md);
-  border: 1px solid var(--text-primary);
-  border-radius: var(--radius-round);
-  background: var(--text-primary);
-  color: var(--background);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.shareButton:hover {
-  border-color: color-mix(in srgb, var(--text-primary) 82%, var(--background));
-  background: color-mix(in srgb, var(--text-primary) 82%, var(--background));
-}
-.shareButton:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text-primary) 32%, transparent);
-  outline-offset: 2px;
-}
 .syncRow {
   min-width: 0;
   color: var(--text-secondary);
@@ -496,7 +440,7 @@
   cursor: pointer;
 }
 .statusButton:focus-visible {
-  outline: 2px solid var(--text);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 /* Someone else restored the material and editing stopped: the status says so in words (a warning, like
@@ -532,7 +476,7 @@
   background: var(--surface-muted);
 }
 .statusAlert:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 .syncDetail {
@@ -577,8 +521,8 @@
   border-radius: var(--radius-round);
   background: var(--surface-muted);
   color: var(--text-muted);
-  font-size: 24px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 650;
 }
 .profileAvatarPreview img {
   width: 100%;
@@ -590,4 +534,33 @@
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* 招待リンクとコード。1文字ずつ見比べる値なので等幅にする。 */
+.code {
+  font-family: monospace;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+/* 共有した教材への直リンク。隣のコピーのボタンと1行に並べ、長い名前は「…」で切る。 */
+.itemLink {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 同意のチェック。文が折り返しても、四角は1行目の横に置く。 */
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.consent input {
+  margin-top: 2px;
 }

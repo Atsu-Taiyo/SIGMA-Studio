@@ -5,8 +5,8 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
 
-import { ToolbarPopover } from "../ToolbarPopover";
 import styles from "./ExtensionsDialog.module.css";
 
 export interface ExtensionItemDetail {
@@ -55,46 +55,27 @@ export function ExtensionItemMenu({ label, details = [], actions, disabled = fal
         disabled={disabled}
         onClick={() => setOpen(!open)}
       >
-        <MoreHorizontal size={15} aria-hidden="true" />
+        <MoreHorizontal size={14} aria-hidden="true" />
       </IconButton>
-      <ToolbarPopover
-        open={open}
-        anchorRef={triggerRef}
-        onClose={() => setOpen(false)}
-        align="right"
-        gap={4}
-        className={styles.menu}
-        role="menu"
-        ariaLabel={label}
-      >
-        {details.length > 0 && (
-          <div className={styles.menuDetails} role="presentation">
-            {details.map((detail) => (
-              <div key={detail.label} role="presentation">
-                <div className={styles.menuDetailLabel}>{detail.label}</div>
-                <div className={styles.menuDetailValue} data-mono={detail.mono ? "true" : undefined}>{detail.value}</div>
-              </div>
-            ))}
-          </div>
-        )}
-        {actions.map((action) => (
-          <button
-            key={action.key}
-            type="button"
-            role="menuitem"
-            className={styles.menuItem}
-            data-tone={action.tone}
-            disabled={action.disabled}
-            onClick={() => {
-              setOpen(false);
-              action.onSelect();
-            }}
-          >
-            <span aria-hidden="true">{action.icon}</span>
-            <span>{action.label}</span>
-          </button>
-        ))}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={triggerRef} onOpenChange={setOpen}>
+        <MenuContent align="end" aria-label={label} className={styles.menu} sideOffset={4}>
+          {details.length > 0 && (
+            <div className={styles.menuDetails} role="presentation">
+              {details.map((detail) => (
+                <div key={detail.label} role="presentation">
+                  <div className={styles.menuDetailLabel}>{detail.label}</div>
+                  <div className={styles.menuDetailValue} data-mono={detail.mono ? "true" : undefined}>{detail.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {actions.map((action) => (
+            <MenuItem key={action.key} icon={action.icon} danger={action.tone === "danger"} disabled={action.disabled} onSelect={action.onSelect}>
+              {action.label}
+            </MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
     </>
   );
 }

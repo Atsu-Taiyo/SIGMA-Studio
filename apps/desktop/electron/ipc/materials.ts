@@ -6,10 +6,12 @@ import { LocalTemplateStore } from "../local-template-store";
 export interface RegisterMaterialsIpcDeps {
   localMaterialStore: LocalMaterialStore;
   localTemplateStore: LocalTemplateStore;
+  /** Draws a template's thumbnail in a hidden window (`renderTemplateThumbnail` in main). */
+  renderTemplateThumbnail: (document: unknown, profile: unknown) => Promise<string | null>;
 }
 
 export function registerMaterialsIpc(deps: RegisterMaterialsIpcDeps): void {
-  const { localMaterialStore, localTemplateStore } = deps;
+  const { localMaterialStore, localTemplateStore, renderTemplateThumbnail } = deps;
 
   ipcMain.handle("materials:list", async () => {
     return localMaterialStore.listMaterials();
@@ -45,5 +47,9 @@ export function registerMaterialsIpc(deps: RegisterMaterialsIpcDeps): void {
 
   ipcMain.handle("templates:delete", async (_event, id: string) => {
     return localTemplateStore.deleteTemplate(id);
+  });
+
+  ipcMain.handle("templates:render-thumbnail", async (_event, document: unknown, profile: unknown) => {
+    return renderTemplateThumbnail(document, profile);
   });
 }

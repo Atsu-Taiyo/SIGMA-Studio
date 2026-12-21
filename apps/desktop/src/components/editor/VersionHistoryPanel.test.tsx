@@ -88,7 +88,7 @@ describe("VersionHistoryPanel", () => {
 
     const list = container.querySelector<HTMLElement>(".version-history-list");
     expect(list?.children[0]?.classList.contains("version-history-current-row")).toBe(true);
-    expect(list?.children[1]?.classList.contains("version-history-state")).toBe(true);
+    expect(list?.children[1]?.classList.contains("version-history-empty")).toBe(true);
   });
 
   it("discards an older load result after another version is selected", async () => {
@@ -147,7 +147,7 @@ describe("VersionHistoryPanel", () => {
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(onPreviewChange).not.toHaveBeenCalled();
     mocks.getDocumentVersion.mockResolvedValueOnce(version(saved, "saved"));
-    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] .button')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
     await flush();
     expect(onPreviewChange).toHaveBeenCalledWith(expect.objectContaining({ versionId: saved.versionId }));
   });

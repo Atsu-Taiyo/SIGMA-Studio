@@ -341,7 +341,7 @@ function CommentActions({
     <>
       {renderSelectionActions?.(anchor)}
       {onCommentAnchorRequest && (menu ? (
-        <ContextMenuItem icon={<MessageSquarePlus size={14} />} onSelect={() => onCommentAnchorRequest(anchor, placement)}>
+        <ContextMenuItem icon={<MessageSquarePlus size={16} />} onSelect={() => onCommentAnchorRequest(anchor, placement)}>
           {commentLabel}
         </ContextMenuItem>
       ) : (

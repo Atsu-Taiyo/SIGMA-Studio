@@ -60,7 +60,7 @@ function summaryOf(rule: string, property: string): string {
     case "font-size-scale": return "文字の大きさが段階 (10・11・12・13・14・16・18・20・22px) から外れている";
     case "spacing-scale": return `${property} が余白の段階 (--space-*) から外れている`;
     case "radius-scale": return "角丸が --radius-* から外れている";
-    case "icon-size": return "アイコンの大きさが 12〜16px・18px から外れている";
+    case "icon-size": return "アイコンの大きさが 14・16・18px から外れている";
     case "button-height": return "共通 Button の高さが data-size の高さと違う";
     case "search-field-height": return "共通 SearchField の高さが data-size の高さと違う";
     case "dialog-width": return "ダイアログの幅が content-width-* と違う";

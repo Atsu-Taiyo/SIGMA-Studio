@@ -7,6 +7,7 @@ import type { FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/TextField";
 import type { WorkspaceFolderSummary } from "@/lib/workspace-repository";
 import { useT } from "@/lib/i18n/react";
 
@@ -73,7 +74,7 @@ export function WorkspaceCreateDialog({
         <form className="workspace-create-form" onSubmit={(event) => onSubmit(event, true)}>
           <label>
             <span>{nameLabel}</span>
-            <input
+            <TextField
               ref={nameInputRef}
               data-modal-initial-focus
               aria-label={nameLabel}
@@ -92,12 +93,12 @@ export function WorkspaceCreateDialog({
             )}
             <Button type="submit" tone="primary" disabled={saving}>
               {saving
-                ? <Loader2 className="workspace-spin" size={15} aria-hidden="true" />
+                ? <Loader2 className="workspace-spin" size={14} aria-hidden="true" />
                 : dialog.kind === "folder"
-                  ? <FolderPlus size={15} aria-hidden="true" />
+                  ? <FolderPlus size={14} aria-hidden="true" />
                   : dialog.kind === "workspace"
-                    ? <Building2 size={15} aria-hidden="true" />
-                    : <FilePlus size={15} aria-hidden="true" />}
+                    ? <Building2 size={14} aria-hidden="true" />
+                    : <FilePlus size={14} aria-hidden="true" />}
               {t(dialog.kind === "document" ? "action.createAndOpen" : "action.create")}
             </Button>
           </Inline>

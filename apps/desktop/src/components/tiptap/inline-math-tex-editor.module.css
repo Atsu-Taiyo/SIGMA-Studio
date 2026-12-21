@@ -9,7 +9,7 @@
   width: min(440px, calc(100vw - (var(--space-sm) * 2)));
   padding: var(--space-none);
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
 }
@@ -104,5 +104,5 @@
   width: 30px;
   min-width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
 }

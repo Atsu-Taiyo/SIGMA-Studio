@@ -24,14 +24,16 @@
 .styleButton:focus-visible {
   border-color: var(--border-strong);
   background: var(--surface-soft);
-  outline: 2px solid color-mix(in srgb, var(--accent) 16%, transparent);
-  outline-offset: 1px;
+}
+
+.styleButton:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .styleButton[data-selected="true"] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 70%, var(--background));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 
 /* 棚 (自作の枠) の見出し。組み込みの一覧の後ろで行を改めて並べる。 */
@@ -43,7 +45,7 @@
   margin-top: var(--space-xs);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .styleGroupLabel::after {
@@ -104,6 +106,7 @@
   overflow: hidden;
   color: var(--sigma-doc-box-title-color, #111111);
   font-size: 16px;
+  /* eslint-disable-next-line design-system/font-weight-scale -- 囲み枠の題の見本。紙面 (document-surface.css) と同じ太さにそろえる */
   font-weight: var(--sigma-doc-box-title-weight, 700);
   line-height: 1;
   text-overflow: ellipsis;
@@ -133,7 +136,7 @@
 .styleLabel {
   overflow: hidden;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -156,7 +159,7 @@
   margin: 0;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.35;
 }
 
@@ -183,7 +186,7 @@
 
 .colorField {
   display: grid;
-  min-height: 38px;
+  min-height: 34px;
   grid-template-columns: 24px minmax(0, 1fr) 14px;
   align-items: center;
   gap: var(--space-sm);
@@ -203,7 +206,7 @@
   width: 22px;
   height: 22px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
 }
 
 /* 色が付いていない (transparent) ことを、塗り潰さずに斜線で見せる。 */
@@ -226,50 +229,6 @@
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.segmentedControl,
-.modeSwitch {
-  display: inline-flex;
-  min-width: 0;
-  padding: var(--space-xs);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-muted);
-}
-
-.segmentedControl {
-  width: 100%;
-}
-
-.segmentedButton {
-  min-height: 30px;
-  flex: 1 1 0;
-  padding: var(--space-xs) var(--space-sm);
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.segmentedButton:hover,
-.segmentedButton:focus-visible {
-  color: var(--text-primary);
-  outline: none;
-}
-
-.segmentedButton[data-selected="true"] {
-  background: var(--background);
-  color: var(--text-primary);
-  box-shadow: 0 1px 2px rgb(17 17 17 / 10%);
-}
-
-.modeSwitch .segmentedButton {
-  flex: 0 0 auto;
 }
 
 /* 記憶の説明と「既定に戻す」。設定の下に 1 行だけ置く。 */
@@ -370,7 +329,7 @@
   overflow: auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  background: #ffffff;
+  background: var(--background);
   overscroll-behavior: contain;
 }
 
@@ -394,7 +353,7 @@
 .stylePicker strong {
   flex: 1;
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 .stylePicker svg {
   color: var(--text-muted);
@@ -415,7 +374,7 @@
 
 .selectField {
   width: 100%;
-  min-height: 38px;
+  min-height: 34px;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -439,8 +398,8 @@
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) 30px;
   align-items: center;
-  min-height: 38px;
-  padding: 3px;
+  min-height: 34px;
+  padding: 2px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--background);
@@ -467,12 +426,9 @@
   appearance: none;
   margin: 0;
 }
-.numberControl input:focus-visible {
-  outline: none;
-}
 .numberControl:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: 0 0 0 2px var(--surface-strong);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .stepButton {
@@ -496,53 +452,6 @@
   cursor: default;
 }
 
-.radiusSlider {
-  width: 100%;
-  height: 20px;
-  margin: 2px 0 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  appearance: none;
-}
-.radiusSlider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--text-secondary) var(--slider-fill), var(--surface-strong) var(--slider-fill));
-}
-.radiusSlider::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  background: var(--background);
-  box-shadow: 0 1px 3px #0002;
-  appearance: none;
-}
-.radiusSlider::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--surface-strong);
-}
-.radiusSlider::-moz-range-progress {
-  height: 4px;
-  background: var(--text-secondary);
-}
-.radiusSlider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  background: var(--background);
-}
-
-.segmentedButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
 .cornerIcon {
   display: inline-block;
   width: 14px;
@@ -574,10 +483,8 @@
 .selectField:focus-visible,
 .colorField:focus-visible,
 .stepButton:focus-visible,
-.segmentedButton:focus-visible,
-.resetButton:focus-visible,
-.radiusSlider:focus-visible {
-  outline: 2px solid var(--border-strong);
+.resetButton:focus-visible {
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 

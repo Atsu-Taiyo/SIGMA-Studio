@@ -30,8 +30,10 @@ export interface ScreenRules {
   dialogWidths: Record<string, number>;
   /** Every control height DESIGN.md names (buttons, tool buttons, search fields, rows, tabs). */
   controlHeights: number[];
-  /** Lucide icon sizes (DESIGN.md > Shapes: 14〜16px, 12〜13px in small places, 18px for large actions). */
+  /** Lucide icon sizes (DESIGN.md > Checks: `icon-scale`). */
   iconSizes: number[];
+  /** The one exception: the mark of an empty screen (`EmptyState`). */
+  emptyStateIconPx: number;
   /** Optical correction DESIGN.md allows when aligning (2px). */
   opticalPx: number;
 }
@@ -67,7 +69,8 @@ export function readScreenRules(design = readFileSync(DESIGN_FILE, "utf8")): Scr
   const buttons = match(body, /高さは `sm` (\d+)px・`md` (\d+)px・`lg` (\d+)px/, "the Button heights");
   const xs = match(body, /アイコンだけのボタンには `xs` \((\d+)px\)/, "the xs icon button");
   const search = match(body, /`lg` \((\d+)px\)、ダイアログの道具列は `md` \((\d+)px、既定\)、メニュー・ポップオーバー・サイドバーは `sm` \((\d+)px\)/, "the SearchField heights");
-  const icons = match(body, /大きさは 14〜16px を基本に、小さな箇所で (\d+)〜(\d+)px、大きな操作で (\d+)px/, "the icon sizes");
+  const icons = match(body, /`icon-scale` \| Lucide のアイコンの ([\d・]+) 以外の `size`/, "the icon sizes");
+  const emptyIcon = match(body, /例外は空の画面の印 \((\d+)px\)/, "the empty-state icon");
   const optical = match(body, /`(\d+)px` はアイコンや文字の光学補正に使う/, "the optical correction");
 
   const componentRadii = Object.values(front.components).map((component) => px(component.rounded)).filter((value): value is number => value !== undefined);
@@ -77,10 +80,7 @@ export function readScreenRules(design = readFileSync(DESIGN_FILE, "utf8")): Scr
   const named = Object.values(front.components).flatMap((component) => [px(component.height), px(component.size)]).filter((value): value is number => value !== undefined && value >= 20);
   const toolSmall = match(body, /小さいもの \((\d+)px\) は `tool-sm`/, "the small tool button");
   const controlHeights = [...new Set([...named, ...Object.values(buttonHeights), ...Object.values(searchFieldHeights), Number(toolSmall[1])])].sort((a, b) => a - b);
-  const iconSizes = [...new Set([
-    ...Array.from({ length: 16 - Number(icons[1]) + 1 }, (_, index) => Number(icons[1]) + index),
-    Number(icons[3]),
-  ])].sort((a, b) => a - b);
+  const iconSizes = icons[1]!.split("・").map(Number);
 
   return {
     fontSizes,
@@ -94,6 +94,7 @@ export function readScreenRules(design = readFileSync(DESIGN_FILE, "utf8")): Scr
     dialogWidths,
     controlHeights,
     iconSizes,
+    emptyStateIconPx: Number(emptyIcon[1]),
     opticalPx: Number(optical[1]),
   };
 }
@@ -103,7 +104,7 @@ export const RULE_SOURCES: Record<string, string> = {
   "font-size-scale": "DESIGN.md > Typography (lint: design-system/font-size-scale)",
   "spacing-scale": "DESIGN.md > Layout > Spacing Scale (lint: design-system/spacing-token)",
   "radius-scale": "DESIGN.md > Shapes (lint: design-system/radius-token)",
-  "icon-size": "DESIGN.md > Shapes (Lucide 14〜16px, 12〜13px, 18px)",
+  "icon-size": "DESIGN.md > Shapes / Checks (lint: design-system/icon-scale, 14・16・18px)",
   "button-height": "DESIGN.md > Components > Buttons (sm 30 / md 34 / lg 40, xs 24)",
   "search-field-height": "DESIGN.md > Components > Search Fields (sm 34 / md 36 / lg 42)",
   "dialog-width": "DESIGN.md > Components > Dialogs (content-width-sm/md/lg/xl)",

@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Inline, Stack } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
+import { TextArea } from "@/components/ui/TextField";
 import { MAX_TIKZ_SOURCE_LENGTH, type TikzImageSource } from "@/features/document";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
@@ -91,12 +92,12 @@ export function TikzEditorDialog({ initial, initialImage, shapeId, autoInsert = 
     headerActions={<IconButton label={t("tikz.settingsTitle")} tone="ghost" size="sm"
       aria-expanded={environmentOpen} aria-controls={environmentId} aria-pressed={environmentOpen}
       onClick={() => setEnvironmentOpen((open) => !open)}>
-      <Settings2 size={15} aria-hidden="true" />
+      <Settings2 size={14} aria-hidden="true" />
     </IconButton>}>
     <Stack gap="md" className={styles.editor}>
       <div hidden={environmentOpen}>
         <label htmlFor={sourceId} className={styles.sourceLabel}>{t("tikz.source")}</label>
-        <textarea id={sourceId} className={`${styles.code} ${styles.source}`} spellCheck={false}
+        <TextArea id={sourceId} className={`${styles.code} ${styles.source}`} spellCheck={false}
           maxLength={MAX_TIKZ_SOURCE_LENGTH} value={draft.source}
           onChange={(event) => setDraft({ ...draft, source: event.target.value })} />
       </div>

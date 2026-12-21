@@ -63,14 +63,13 @@
 
 .fieldset label {
   display: inline-flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: var(--space-xs);
   overflow-wrap: anywhere;
 }
 
 .fieldset label input {
-  margin: var(--space-xs);
-  accent-color: var(--accent);
+  margin: 2px var(--space-xs) 0;
 }
 
 .days {

@@ -45,7 +45,7 @@ export function BrowserStartPage({ engineId, onEngineChange, onOpen, loadSiteIco
   return (
     <SiteIconsProvider value={icons}>
       <div className={styles.center}>
-        <Globe size={28} aria-hidden="true" color="var(--text-muted)" />
+        <Globe size={18} aria-hidden="true" color="var(--text-muted)" />
         <h2 className={styles.startHeading}>{t("rightDock.browser.startHeading")}</h2>
         <QuickLinkTiles onOpen={onOpen} />
         {/* ドロップダウンにせず、選択肢をすべてアイコンで見せる。選ぶと次の検索から使われる。 */}

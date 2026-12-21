@@ -16,7 +16,8 @@ describe("the rules the screen detector reads", () => {
     expect(rules.buttonHeights).toEqual({ xs: 24, sm: 30, md: 34, lg: 40 });
     expect(rules.searchFieldHeights).toEqual({ sm: 34, md: 36, lg: 42 });
     expect(rules.dialogWidths).toEqual({ sm: 480, md: 640, lg: 840, xl: 1040 });
-    expect(rules.iconSizes).toEqual([12, 13, 14, 15, 16, 18]);
+    expect(rules.iconSizes).toEqual([14, 16, 18]);
+    expect(rules.emptyStateIconPx).toBe(24);
     expect(rules.spacingHairlinePx).toBe(2);
     expect(rules.opticalPx).toBe(2);
   });

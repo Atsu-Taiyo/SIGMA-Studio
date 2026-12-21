@@ -835,7 +835,7 @@ function createSelectionAction({
       };
       if (surface === "menu") {
         return (
-          <ContextMenuItem icon={<WandSparkles size={14} />} data-reference-kind={referenceKind} onSelect={request}>
+          <ContextMenuItem icon={<WandSparkles size={16} />} data-reference-kind={referenceKind} onSelect={request}>
             {t("reference.addToAiShort")}
           </ContextMenuItem>
         );

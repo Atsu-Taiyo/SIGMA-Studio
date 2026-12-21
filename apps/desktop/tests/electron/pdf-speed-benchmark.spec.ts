@@ -200,7 +200,7 @@ for (const caseKey of CASES) {
         await page.locator('.print-preview-toolbar button:text-is("PDF保存")').first().click();
         const exportOutcome = await page.waitForFunction(() => {
           if (document.querySelector(".pdf-export-success-dialog")) return { ok: true };
-          const err = document.querySelector(".print-status-toast.is-error .print-status-toast-message");
+          const err = document.querySelector('[data-toast="error"] [data-toast-message]');
           if (err && err.textContent?.trim()) return { ok: false, error: err.textContent.trim() };
           return null;
         }, null, { timeout: 900_000 });

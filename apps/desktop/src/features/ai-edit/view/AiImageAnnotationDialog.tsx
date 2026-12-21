@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextArea } from "@/components/ui/TextField";
 import {
   createAiImageAnnotationId,
   createAiImageAnnotationShape,
@@ -361,9 +362,8 @@ export function AiImageAnnotationDialog({
                 aria-label={t("imageAnnotation.mark", { replace: { index: draftIndex + 1 } })}
               >
                 <span className={styles.cardBadge} aria-hidden="true">{draftIndex + 1}</span>
-                <textarea
+                <TextArea
                   ref={textareaRef}
-                  className={styles.cardInput}
                   rows={3}
                   value={draft.text}
                   maxLength={MAX_AI_IMAGE_ANNOTATION_COMMENT_LENGTH}
@@ -379,7 +379,7 @@ export function AiImageAnnotationDialog({
                   {draft.id ? (
                     <IconButton
                       label={t("imageAnnotation.delete")}
-                      tone="ghost"
+                      tone="danger"
                       size="sm"
                       onClick={() => draft.id && removeAnnotation(draft.id)}
                     >
@@ -387,7 +387,7 @@ export function AiImageAnnotationDialog({
                     </IconButton>
                   ) : null}
                   <span className={styles.cardSpacer} />
-                  <Button tone="ghost" size="sm" onClick={() => setDraft(null)}>
+                  <Button tone="secondary" size="sm" onClick={() => setDraft(null)}>
                     {tCommon("actions.cancel")}
                   </Button>
                   <Button tone="primary" size="sm" disabled={draft.text.trim().length === 0} onClick={() => commitDraft()}>
@@ -425,7 +425,7 @@ export function AiImageAnnotationDialog({
                     </button>
                     <IconButton
                       label={t("imageAnnotation.delete")}
-                      tone="ghost"
+                      tone="danger"
                       size="sm"
                       onClick={() => removeAnnotation(annotation.id)}
                     >

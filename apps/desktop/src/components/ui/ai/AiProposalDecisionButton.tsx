@@ -34,9 +34,9 @@ export const AiProposalDecisionButton = forwardRef<
       className={classes}
     >
       {decision === "dismiss" ? (
-        <X size={16} strokeWidth={2.6} aria-hidden="true" />
+        <X size={16} aria-hidden="true" />
       ) : (
-        <Check size={16} strokeWidth={2.6} aria-hidden="true" />
+        <Check size={16} aria-hidden="true" />
       )}
     </IconButton>
   );

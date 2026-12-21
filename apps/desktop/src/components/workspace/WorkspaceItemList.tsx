@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/Button";
 import { ArrowDown, ArrowUp, Folder, FileText } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 
@@ -171,24 +172,24 @@ export function WorkspaceItemList({
           <thead className="workspace-list-head">
             <tr>
               <th scope="col" aria-sort={ariaSortFor("name", sortKey, sortDirection)}>
-                <button type="button" className="workspace-open-button workspace-list-sort-button" title={sortTitle("name")} onClick={() => handleSortClick("name")}>
+                <Button tone="ghost" size="sm" className="workspace-list-sort-button" title={sortTitle("name")} onClick={() => handleSortClick("name")}>
                   <span>{t("label.name")}</span>
                   {sortKey === "name" && (
                     sortDirection === "asc"
-                      ? <ArrowUp className="workspace-list-sort-icon" size={15} aria-hidden="true" />
-                      : <ArrowDown className="workspace-list-sort-icon" size={15} aria-hidden="true" />
+                      ? <ArrowUp className="workspace-list-sort-icon" size={14} aria-hidden="true" />
+                      : <ArrowDown className="workspace-list-sort-icon" size={14} aria-hidden="true" />
                   )}
-                </button>
+                </Button>
               </th>
               <th scope="col" aria-sort={ariaSortFor("updatedAt", sortKey, sortDirection)}>
-                <button type="button" className="workspace-open-button workspace-list-sort-button" title={sortTitle("updatedAt")} onClick={() => handleSortClick("updatedAt")}>
+                <Button tone="ghost" size="sm" className="workspace-list-sort-button" title={sortTitle("updatedAt")} onClick={() => handleSortClick("updatedAt")}>
                   <span>{t("label.updatedAt")}</span>
                   {sortKey === "updatedAt" && (
                     sortDirection === "asc"
-                      ? <ArrowUp className="workspace-list-sort-icon" size={15} aria-hidden="true" />
-                      : <ArrowDown className="workspace-list-sort-icon" size={15} aria-hidden="true" />
+                      ? <ArrowUp className="workspace-list-sort-icon" size={14} aria-hidden="true" />
+                      : <ArrowDown className="workspace-list-sort-icon" size={14} aria-hidden="true" />
                   )}
-                </button>
+                </Button>
               </th>
               <th scope="col" className="workspace-list-cell-location">{t("label.location")}</th>
               <th scope="col"><span className="visually-hidden">{t("label.operations")}</span></th>

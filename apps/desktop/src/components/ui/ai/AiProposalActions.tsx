@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline } from "@/components/ui/layout";
+import { TextArea } from "../TextField";
 import { useT } from "@/lib/i18n/react";
 
 import { AiProposalDecisionButton } from "./AiProposalDecisionButton";
@@ -339,10 +340,10 @@ export function AiProposalActions({
             className="ai-inline-preview-reason-close"
             onClick={() => closeReasonPopover(true)}
           >
-            <X size={12} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </IconButton>
         </div>
-        <textarea
+        <TextArea
           className="ai-inline-preview-reason-textarea"
           value={draft}
           maxLength={200}
@@ -395,7 +396,7 @@ export function AiProposalActions({
           disabled={applying}
           onClick={(event) => onOpenConversation(event.currentTarget)}
         >
-          <MessageSquarePlus size={16} strokeWidth={2.5} aria-hidden="true" />
+          <MessageSquarePlus size={16} aria-hidden="true" />
         </IconButton>
       )}
       {showApply && (

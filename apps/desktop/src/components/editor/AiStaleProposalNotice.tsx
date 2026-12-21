@@ -132,7 +132,7 @@ export function AiStaleProposalNotice({ groups, onDiscard, onRebase, onForceAppl
         return (
           <div className="ai-stale-proposal-group ai-stale-proposal-group--conflict" key={key}>
             <div className="ai-stale-proposal-row ai-stale-proposal-row--conflict">
-              <AlertTriangle size={12} />
+              <AlertTriangle size={14} />
               <span className="ai-stale-proposal-text">{message}</span>
               <span className="ai-stale-proposal-meta">{t("stale.conflictMeta", { replace: { blocks: blockCount, proposals: group.proposalIds.length } })}</span>
             </div>
@@ -180,7 +180,7 @@ export function AiStaleProposalNotice({ groups, onDiscard, onRebase, onForceAppl
         return (
           <div className="ai-stale-proposal-group" key={key}>
             <div className="ai-stale-proposal-row">
-              <History size={12} />
+              <History size={14} />
               <span className="ai-stale-proposal-text">{t("stale.revisionChanged")}</span>
               <span className="ai-stale-proposal-meta">{t("stale.revisionMeta", { replace: { proposals: group.proposalIds.length, from: group.baseRevision, to: group.currentRevision } })}</span>
               {onRebase && group.kind === "manual-rebase" && (

@@ -9,6 +9,9 @@ import { MathPreview } from "@/features/rendering/adapters/react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Inline } from "@/components/ui/layout";
 import { Select } from "@/components/ui/Select";
+import { Slider } from "@/components/ui/Slider";
+import { TextField } from "@/components/ui/TextField";
+import { SwitchField } from "@/components/ui/settings";
 import { graphExpressionToTex, texToGraphExpressionWithError } from "@/lib/graph-tex";
 import { createId } from "@/lib/id";
 import { useT } from "@/lib/i18n/react";
@@ -129,25 +132,25 @@ function ParameterCard({ parameter, playing, onPlayingChange, onChange, onPrevie
       {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
     </IconButton>}
     summary={<Inline gap="sm">
-      <input className={styles.slider} type="range" aria-label={parameter.label || parameter.name}
+      <Slider aria-label={parameter.label || parameter.name}
         min={parameter.min} max={parameter.max} step={playing ? "any" : Math.max(0.001, Math.abs(parameter.max - parameter.min) / 200)}
         value={displayValue} onChange={(event) => patch({ value: Number(event.target.value) })} />
       <output className={styles.parameterValue}>{displayValue.toFixed(2)}</output>
     </Inline>}>
     <label className={styles.field}><span>{t("graph3dUi.parameterName")}</span>
-      <input className={styles.parameterName} value={parameter.name} onChange={(event) => patch({ name: event.target.value })} />
+      <TextField size="sm" className={styles.parameterName} value={parameter.name} onChange={(event) => patch({ name: event.target.value })} />
     </label>
     <div className={styles.relationRow}>{rangeInput("min")}<MathPreview tex={`\\leqq ${graphExpressionToTex(parameter.name || "s")} \\leqq`} />{rangeInput("max")}</div>
     <div className={styles.compactGrid}>
-      <label className={styles.field}><span>{t("graph3dUi.seconds")}</span><input type="number" min={0.1} step={0.1}
+      <label className={styles.field}><span>{t("graph3dUi.seconds")}</span><TextField size="sm" type="number" min={0.1} step={0.1}
         value={(parameter.animation?.durationMs ?? DEFAULT_DURATION_MS) / 1000}
         onChange={(event) => { const seconds = Number(event.target.value); if (Number.isFinite(seconds)) patch({ animation: { ...(parameter.animation ?? defaultAnimation()), durationMs: Math.max(100, seconds * 1000) } }); }} /></label>
       <div className={styles.field}><span>{t("graph3dUi.loop")}</span><Select value={parameter.animation?.loop ?? "pingPong"}
         options={[{ value: "pingPong", label: t("graph3dUi.loopPingPong") }, { value: "repeat", label: t("graph3dUi.loopRepeat") }, { value: "once", label: t("graph3dUi.loopOnce") }]}
         onChange={(loop) => patch({ animation: { ...(parameter.animation ?? defaultAnimation()), loop: loop as "once" | "repeat" | "pingPong" } })} /></div>
     </div>
-    <label className={styles.checkbox}><input type="checkbox" checked={parameter.animation?.playOnPage === true}
-      onChange={(event) => patch({ animation: { ...(parameter.animation ?? defaultAnimation()), playOnPage: event.target.checked } })} /><span>{t("graph3dUi.animateOnPage")}</span></label>
+    <SwitchField label={t("graph3dUi.animateOnPage")} checked={parameter.animation?.playOnPage === true}
+      onCheckedChange={(playOnPage) => patch({ animation: { ...(parameter.animation ?? defaultAnimation()), playOnPage } })} />
     <Button tone="danger" size="sm" onClick={() => {
       document.querySelector<HTMLElement>("[data-graph-settings-panel]")?.focus({ preventScroll: true });
       stopRef.current?.(false);

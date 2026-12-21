@@ -45,7 +45,7 @@ function ShapesPreview({ shapes, assets }: { shapes: OverlayShape[]; assets: Rec
     // eslint-disable-next-line @next/next/no-img-element -- 切り抜いた図形の data URL で、最適化の対象ではない
     <img className={styles.shapes} src={source} alt="" draggable={false} />
   ) : (
-    <Shapes className={styles.fallbackIcon} size={20} aria-hidden="true" />
+    <Shapes className={styles.fallbackIcon} size={18} aria-hidden="true" />
   );
 }
 

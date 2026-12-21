@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { AntigravityMark, ClaudeMark, OpenAiMark, SigmaAiMark } from "@/components/branding/provider-logos";
 import { type AiProvider } from "@/lib/ai/ai-providers";
 import { useT } from "@/lib/i18n/react";
+import { Segmented } from "@/components/ui/Segmented";
 
 const PROVIDERS: ReadonlyArray<{ provider: AiProvider; name: string; mark: ReactNode }> = [
   { provider: "sigma", name: "SIGMA AI", mark: <SigmaAiMark size={14} /> },
@@ -27,7 +28,7 @@ export function ProviderSwitch({
 }) {
   const t = useT("ai");
   return (
-    <div className="ai-provider-switch" role="radiogroup" aria-label={t("composer.providerSwitchAria")}>
+    <Segmented fill className="ai-provider-switch" role="radiogroup" aria-label={t("composer.providerSwitchAria")}>
       {PROVIDERS.map((item) => {
         const active = provider === item.provider;
         return (
@@ -38,8 +39,6 @@ export function ProviderSwitch({
             aria-checked={active}
             aria-label={item.name}
             title={item.name}
-            className="ai-provider-switch-item"
-            data-active={active}
             onClick={() => onChange(item.provider)}
             disabled={disabled}
           >
@@ -47,6 +46,6 @@ export function ProviderSwitch({
           </button>
         );
       })}
-    </div>
+    </Segmented>
   );
 }

@@ -162,8 +162,9 @@ export function measureScreen({ rules, exclude }: MeasureInput): { issues: RawIs
     // 4. Lucide icons come in the sizes DESIGN.md names.
     if (element.matches("svg.lucide")) {
       for (const [property, value] of [["icon-width", rect.width], ["icon-height", rect.height]] as const) {
-        const deviation = nearest(value, rules.iconSizes);
-        if (deviation > 0.5) add(element, { rule: "icon-size", severity: "low", property, value, expected: rules.iconSizes, deviation });
+        const allowed = element.closest('[class*="empty" i]') ? [...rules.iconSizes, rules.emptyStateIconPx] : rules.iconSizes;
+        const deviation = nearest(value, allowed);
+        if (deviation > 0.5) add(element, { rule: "icon-size", severity: "low", property, value, expected: allowed, deviation });
       }
     }
 

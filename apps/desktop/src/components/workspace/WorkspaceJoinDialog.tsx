@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/TextField";
+import { Checkbox } from "@/components/ui/Checkable";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
 import type { CatalogSharingDetails, SharedCatalogBridge } from "@/lib/runtime/shared-catalog";
@@ -103,7 +105,7 @@ export function WorkspaceJoinDialog({ onClose, onJoined, initialValue = "" }: {
   return <ModalFrame open onDismiss={close} size="sm">
     <ModalHeader title={t(openingItem ? "collaboration.openSharedItem" : "collaboration.join")} description={t("collaboration.joinDescription")} onClose={close} />
     <ModalBody><Stack gap="lg">
-      <input className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} placeholder={t("collaboration.invitationLinkOrCode")}
+      <TextField className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} placeholder={t("collaboration.invitationLinkOrCode")}
         value={token} disabled={busy} spellCheck={false} autoComplete="off"
         onChange={(event) => { setToken(event.target.value); setReviewedToken(null); }} />
       <Stack gap="sm">
@@ -112,14 +114,14 @@ export function WorkspaceJoinDialog({ onClose, onJoined, initialValue = "" }: {
         {details && <p className={styles.message}>{t("collaboration.sharedName", { name: details.name })}</p>}
         <p className={styles.message}>{owner ? t("collaboration.sharedOwner", { owner: owner.email }) : t("collaboration.sharedOwnerUnknown")}</p>
         <p className={styles.message}>{t("collaboration.sharedSourceWarning")}</p>
-        <label className={styles.message}>
-          <input type="checkbox" checked={reviewed} disabled={busy} onChange={event => setReviewedToken(event.target.checked ? token.trim() : null)} />
+        <label className={styles.consent}>
+          <Checkbox checked={reviewed} disabled={busy} onChange={event => setReviewedToken(event.target.checked ? token.trim() : null)} />
           {t("collaboration.sharedSourceReviewed")}
         </label>
       </Stack>
       {signingIn && <Inline gap="sm" justify="between">
         <span className={`${styles.message} ui-shimmer-text`}>{t("collaboration.waitingForGoogle")}</span>
-        <Button tone="ghost" size="sm" onClick={() => void desktop?.collaboration?.cancelSignIn()}>{t("collaboration.cancel")}</Button>
+        <Button size="sm" onClick={() => void desktop?.collaboration?.cancelSignIn()}>{t("collaboration.cancel")}</Button>
       </Inline>}
       {error && <p role="alert" className={styles.error}>{t(JOIN_ERROR_COPY[error])}</p>}
       <Inline justify="end" gap="sm">

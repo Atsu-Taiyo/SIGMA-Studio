@@ -32,7 +32,7 @@ export function WorkspaceSearchMore({ remaining, onShowMore }: { remaining: numb
   return (
     <div className="workspace-search-more">
       <Button ref={buttonRef} tone="secondary" onClick={onShowMore}>
-        <ChevronDown size={15} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
         {t("search.showMore", { count: remaining })}
       </Button>
     </div>
