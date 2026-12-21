@@ -155,7 +155,7 @@
 .moreButton {
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 /* 広げたカードをたたむボタン。一覧の右上に置き、カードの上に被せない。 */

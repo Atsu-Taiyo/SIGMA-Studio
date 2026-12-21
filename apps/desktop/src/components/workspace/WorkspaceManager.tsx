@@ -1,11 +1,8 @@
 "use client";
 
 import {
-  AlertTriangle,
   Building2,
-  Check,
   LayoutTemplate,
-  Loader2,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
@@ -17,6 +14,7 @@ import type { FormEvent, MouseEvent as ReactMouseEvent } from "react";
 
 import { SigmaMark } from "@/components/branding/SigmaMark";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { useWorkspaceLibrary } from "./use-workspace-search";
 import { useWorkspaceBodySearch } from "./use-workspace-body-search";
 import { WorkspaceSearchMore } from "./WorkspaceSearchMore";
@@ -38,6 +36,8 @@ import type { CommentUserIdentity } from "@/features/document";
 import { useCollaborationProfile } from "@/features/collaboration/renderer/use-collaboration-profile";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
+import { TextField } from "@/components/ui/TextField";
+import { Toast } from "@/components/ui/Toast";
 
 import {
   createDocumentInWorkspace,
@@ -1386,38 +1386,40 @@ export function WorkspaceManager() {
           onBlur={() => setSearchFocused(false)}
         />
         <div className="workspace-page-actions">
-          {overview?.catalog && <Button size="sm" tone="ghost" onClick={() => setJoinOpen(true)}><UserRoundPlus size={15} />{tc("collaboration.join")}</Button>}
-          <button
-            type="button"
+          {overview?.catalog && <Button size="sm" tone="ghost" onClick={() => setJoinOpen(true)}><UserRoundPlus size={14} />{tc("collaboration.join")}</Button>}
+          <Button
+            tone="ghost"
+            size="sm"
             className="workspace-open-button"
             title={t("action.openTemplateGallery")}
             aria-label={t("action.openTemplateGallery")}
             onClick={() => setTemplateGalleryOpen(true)}
           >
-            <LayoutTemplate size={15} />
+            <LayoutTemplate size={14} />
             <span>{t("action.templatesShort")}</span>
-          </button>
+          </Button>
           {editorOpenFileIds.size > 0 && (
-            <button
-              type="button"
+            <Button
+              tone="ghost"
+              size="sm"
               className="workspace-open-button"
               onClick={() => navigateToAppRoute("/")}
             >
-              <PenLine size={15} />
+              <PenLine size={14} />
               <span>{t("action.backToEditor")}</span>
-            </button>
+            </Button>
           )}
           {(overviewLoadFailed || overview?.catalog?.state === "offline" || overview?.catalog?.state === "error") && (
-            <button
-              type="button"
-              className="workspace-reload-button"
+            <Button
+              tone="ghost"
+              size="sm"
               aria-label={t("action.retry")}
               disabled={retryingOverview}
               onClick={() => void retryOverview()}
             >
-              <RefreshCw size={15} className={retryingOverview ? "workspace-spin" : undefined} />
+              <RefreshCw size={14} className={retryingOverview ? "workspace-spin" : undefined} />
               <span>{t("action.retry")}</span>
-            </button>
+            </Button>
           )}
           <WorkspaceCollaborationAccount />
         </div>
@@ -1451,8 +1453,7 @@ export function WorkspaceManager() {
           </main>
         ) : (
           <main className="workspace-page-empty" aria-live="polite">
-            <Building2 size={28} />
-            <h2>{message}</h2>
+            <EmptyState icon={Building2} message={message} />
           </main>
         )
       ) : (
@@ -1562,7 +1563,7 @@ export function WorkspaceManager() {
 
             {selectedFolder && editingFolderId === selectedFolder.id && (
               <div className="folder-edit-row">
-                <input
+                <TextField
                   aria-label={t("label.folderName")}
                   value={folderNameDraft}
                   onChange={(event) => setFolderNameDraft(event.target.value)}
@@ -1638,14 +1639,13 @@ export function WorkspaceManager() {
         </main>
       )}
       {overview && status !== "idle" && (
-        <div className={`workspace-status-toast ${status}`} role="status" aria-live="polite">
-          {status === "loading" || status === "saving"
-            ? <Loader2 className="workspace-spin" size={15} />
-            : status === "error"
-              ? <AlertTriangle size={15} />
-              : <Check size={15} />}
-          <span>{message}</span>
-        </div>
+        <Toast
+          kind={status === "loading" || status === "saving" ? "progress" : status === "error" ? "error" : "success"}
+          aria-live={status === "error" ? undefined : "polite"}
+          onClose={status === "error" ? () => setStatus("idle") : undefined}
+        >
+          {message}
+        </Toast>
       )}
       {workspaceNavContextMenu && (() => {
         const workspace = visibleWorkspaces.find((candidate) => candidate.id === workspaceNavContextMenu.workspaceId);

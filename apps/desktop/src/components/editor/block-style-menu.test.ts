@@ -10,10 +10,10 @@ const chromeSource = readFileSync(
   "utf8",
 );
 
-function popoverSource(ariaKey: string): string {
-  const start = chromeSource.indexOf(`ariaLabel={t("${ariaKey}")}`);
+function menuSource(ariaKey: string): string {
+  const start = chromeSource.indexOf(`<MenuContent aria-label={t("${ariaKey}")}`);
   expect(start).toBeGreaterThan(-1);
-  const end = chromeSource.indexOf("</ToolbarPopover>", start);
+  const end = chromeSource.indexOf("</MenuContent>", start);
   expect(end).toBeGreaterThan(start);
   return chromeSource.slice(start, end);
 }
@@ -21,8 +21,8 @@ function popoverSource(ariaKey: string): string {
 describe("block style and font size toolbar controls", () => {
   it("picks heading styles from an in-app menu, not a native select", () => {
     expect(chromeSource).not.toMatch(/aria-label=\{t\("format\.blockStyle\.aria"\)\}[\s\S]{0,200}<option value="h1"/);
-    const source = popoverSource("format.blockStyle.aria");
-    expect(source).toContain('role="menuitemradio"');
+    const source = menuSource("format.blockStyle.aria");
+    expect(source).toContain("<MenuRadioItem");
     expect(source).toContain("BLOCK_STYLE_OPTIONS");
     expect(source).not.toContain("<option");
   });

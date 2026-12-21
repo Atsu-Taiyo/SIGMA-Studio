@@ -27,7 +27,7 @@ export function AssistantPlanChecklist({
           >
             <span className="ai-activity-plan-icon">
               {step.status === "completed" ? (
-                <Check size={12} />
+                <Check size={14} />
               ) : step.status === "inProgress" ? (
                 <Shimmer variant="marker" className="ai-activity-plan-icon-shimmer">…</Shimmer>
               ) : (

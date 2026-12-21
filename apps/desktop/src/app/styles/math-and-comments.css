@@ -18,6 +18,7 @@
 
 .inline-math-template-button .ML__placeholder {
   font-size: 0.72em;
+  /* eslint-disable-next-line design-system/font-weight-scale -- 数式の書体 (KaTeX) の空欄の印。画面の文字ではなく数式の字形 */
   font-weight: 700;
   line-height: 1;
 }
@@ -25,7 +26,7 @@
 .inline-math-template-button:hover,
 .inline-math-template-button:focus-visible {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  background: #eef7ff;
+  background: var(--surface-muted);
   outline: none;
 }
 
@@ -35,7 +36,7 @@
   max-height: min(680px, calc(100vh - var(--space-4xl) - var(--space-4xl)));
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
 }
@@ -51,16 +52,12 @@
 .inline-math-toolbar-popover-title {
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 650;
 }
 
 .inline-math-toolbar-popover .editor-settings-section {
   padding: var(--space-md);
   border-bottom: 0;
-}
-
-.inline-math-toolbar-popover .inline-math-input-mode-row {
-  margin-top: 0;
 }
 
 /* ============================================================
@@ -156,10 +153,6 @@
   }
 }
 
-/* --- Menus and popovers --- */
-
-.app-menu,
-.app-menu-submenu-panel,
 .shape-menu,
 .inline-math-toolbar-popover,
 .color-popover,
@@ -184,12 +177,8 @@
   animation: ui-fade-in 180ms ease both;
 }
 
-/* --- Hover and state transitions for controls --- */
-
 .icon-button,
 .app-menu-button,
-.app-menu button,
-.workspace-open-button,
 .panel-icon-button,
 .outline-resize-handle,
 .document-tab-action,
@@ -200,9 +189,6 @@
 .outline-list button,
 .print-preview-page-nav-button,
 .toolbar-icon-color,
-.mcp-proposal-button,
-.report-issue-button,
-.button,
 .workspace-nav-item {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -240,7 +226,7 @@
 }
 
 .ui-shimmer-marker {
-  font-weight: 850;
+  font-weight: 650;
 }
 
 .ui-shimmer-surface {
@@ -269,7 +255,7 @@
   position: relative;
   display: block;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: var(--surface-muted);
 }
 
@@ -325,9 +311,9 @@
   min-height: min(900px, calc(100vh - 240px));
   padding: 64px 56px;
   border: 1px solid var(--border-subtle);
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   background: var(--background);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  box-shadow: none;
 }
 
 /* --- Workspace page loading skeleton --- */
@@ -354,10 +340,10 @@
   align-items: center;
   gap: 2px;
   padding: 4px 5px;
-  border: 1px solid rgba(203, 213, 225, 0.95);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
 }
 
 .selection-action-popover button {
@@ -369,15 +355,15 @@
   gap: 5px;
   padding: 0 9px;
   border: 0;
-  border-radius: 999px;
-  color: #1f2937;
+  border-radius: var(--radius-round);
+  color: var(--text-primary);
   background: transparent;
   cursor: pointer;
 }
 
 .selection-action-popover button:hover,
 .selection-action-popover button:focus-visible {
-  background: #f1f5f9;
+  background: var(--surface-muted);
   outline: none;
 }
 
@@ -386,7 +372,7 @@
 .selection-action-popover .selection-action-labeled {
   padding: 0 11px 0 9px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -394,7 +380,7 @@
   width: 1px;
   height: 18px;
   margin: 0 3px;
-  background: rgba(148, 163, 184, 0.55);
+  background: var(--border-strong);
 }
 
 /* 帯の末尾の区切りは書式と AI・コメントの間に入るもので、AI・コメントを出せないときは要らない。
@@ -411,7 +397,7 @@
   max-width: calc(100vw - 24px);
   flex-wrap: wrap;
   row-gap: 2px;
-  border-radius: 20px;
+  border-radius: var(--radius-dialog);
 }
 
 .selection-action-popover .shape-menu-anchor {
@@ -430,21 +416,21 @@
   min-width: 30px;
   height: 30px;
   padding: 0 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
 }
 
 .selection-action-popover .selection-toolbar-button.active,
 .selection-action-popover .selection-toolbar-button[aria-pressed="true"],
 .selection-action-popover .shape-menu-button.active {
-  color: #1d4ed8;
-  background: #e0e7ff;
+  color: var(--text-primary);
+  background: var(--primary-100);
 }
 
 .selection-action-popover .selection-toolbar-labeled {
   gap: 5px;
   padding: 0 9px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -458,15 +444,15 @@
   min-width: 22px;
   height: 26px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
 }
 
 .selection-action-popover .selection-toolbar-size-value {
   min-width: 34px;
   height: 26px;
   padding: 0 4px;
-  border: 1px solid rgba(203, 213, 225, 0.95);
-  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-tool-sm);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
@@ -478,7 +464,7 @@
   padding: 6px;
   gap: 2px;
   row-gap: 2px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
 }
 
 /* ドロップ先の本文を選択メニューが覆わないよう、ポケットのドラッグ中だけ隠す。 */
@@ -557,7 +543,7 @@
   min-width: 0;
   gap: 2px;
   padding: 0 4px 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   font-size: 13px;
 }
 
@@ -581,19 +567,6 @@
   overflow-y: auto;
 }
 
-.selection-toolbar-icon-menu {
-  display: flex;
-  gap: 2px;
-}
-
-.selection-toolbar-icon-menu button {
-  display: inline-flex;
-  min-width: 30px;
-  height: 30px;
-  align-items: center;
-  justify-content: center;
-}
-
 .selection-toolbar-opacity label {
   display: flex;
   align-items: center;
@@ -608,9 +581,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-
 .comment-text-highlight {
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   background: transparent;
 }
 
@@ -652,7 +624,7 @@
 
 /* チャンクを跨ぐ選択と、図形操作中に保持した本文選択は CSS Custom Highlight で描く
    (TextRunSelectionOverlay / HeldBodySelectionOverlay が DOM Range を登録する)。
-   `::highlight(...)` の色は custom-highlight.ts が <style> として注入する。Next.js 16 の
+   `::highlight(...)` の色は custom-highlight.ts が \3c style> として注入する。Next.js 16 の
    Turbopack / LightningCSS はこの擬似要素を未対応で、ここに書くとパース失敗で規則が落ちる
    (vercel/next.js#85398)。ブラウザがネイティブ ::selection と同じ層 (グリフの背後) に描く
    ため、fixed レイヤー + multiply の帯にあった構造的限界 — 有彩色文字の暗転・隣接行の帯の
@@ -700,13 +672,13 @@
 }
 
 .comment-inline-math-highlight {
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: transparent;
 }
 
 .text-flow-commented-line {
   position: relative;
-  border-radius: 3px;
+  border-radius: var(--radius-inner);
   background: transparent;
 }
 
@@ -719,7 +691,7 @@
   position: absolute;
   inset: -3px -4px;
   z-index: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   pointer-events: none;
   background: transparent;
 }
@@ -737,7 +709,7 @@
 .overlay-comment-marker {
   position: absolute;
   z-index: 12;
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   pointer-events: none;
   background: transparent;
 }
@@ -768,8 +740,9 @@
 
 @keyframes source-reference-focus-pulse {
   0% {
-    background-color: color-mix(in srgb, #3b82f6 24%, transparent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, #3b82f6 32%, transparent);
+    background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+    /* eslint-disable-next-line design-system/shadow-token -- 変わった所を一度だけ光らせて消える輪。焦点の輪や浮いた面の影ではない */
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent);
   }
 
   100% {
@@ -784,7 +757,8 @@
 
 @keyframes source-reference-shape-pulse {
   0% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, #3b82f6 38%, transparent);
+    /* eslint-disable-next-line design-system/shadow-token -- 変わった所を一度だけ光らせて消える輪。焦点の輪や浮いた面の影ではない */
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 38%, transparent);
   }
 
   100% {
@@ -820,46 +794,13 @@
 /* 未解決 / すべて の切り替え。チェックボックスより現在の絞り込みが読み取りやすく、
    件数もその場に出せる (Figma のコメントサイドバーと同じ形)。 */
 .comment-filter-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 16px rgba(15, 23, 42, 0.07);
-}
-
-.comment-filter-switch button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 11px;
-  border: 0;
-  border-radius: 999px;
-  color: #64748b;
-  background: transparent;
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.comment-filter-switch button:hover,
-.comment-filter-switch button:focus-visible {
-  color: #1f2937;
-  background: #f1f5f9;
-  outline: none;
-}
-
-.comment-filter-switch button.is-active {
-  color: #ffffff;
-  background: #1f2937;
+  box-shadow: var(--shadow-floating);
 }
 
 .comment-filter-switch button em {
   color: inherit;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 650;
   opacity: 0.65;
 }
 
@@ -882,25 +823,25 @@
   gap: 9px;
   width: 100%;
   padding: 12px 13px;
-  border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 13px;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.09);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   overflow: visible;
   animation: comment-card-enter 180ms ease-out;
   transition: box-shadow 140ms ease, border-color 140ms ease;
 }
 
 .comment-compose-card.pending {
-  border-color: rgba(37, 99, 235, 0.28);
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), 0 10px 28px rgba(15, 23, 42, 0.14);
+  border-color: var(--border-strong);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
 }
 
 .comment-thread-card.active {
   z-index: 3;
-  border-color: rgba(37, 99, 235, 0.34);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), 0 10px 28px rgba(15, 23, 42, 0.14);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-floating);
 }
 
 .comment-thread-card:hover,
@@ -909,11 +850,11 @@
 }
 
 .comment-thread-card:not(.active) {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.07);
+  box-shadow: var(--shadow-floating);
 }
 
 .comment-thread-card:not(.active):hover {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 22px rgba(15, 23, 42, 0.11);
+  box-shadow: var(--shadow-floating);
 }
 
 .comment-thread-card.resolved {
@@ -939,10 +880,10 @@
   height: 26px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  border-radius: 999px;
-  color: #475569;
-  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-round);
+  color: var(--text-secondary);
+  background: var(--background);
   cursor: pointer;
   opacity: 0.5;
   transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
@@ -957,16 +898,16 @@
 
 .comment-thread-resolve-button:hover,
 .comment-thread-resolve-button:focus-visible {
-  color: #047857;
-  border-color: rgba(4, 120, 87, 0.35);
-  background: #ecfdf5;
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
   outline: none;
 }
 
 .comment-thread-resolve-button.is-resolved {
-  color: #047857;
-  border-color: rgba(4, 120, 87, 0.35);
-  background: #ecfdf5;
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
 }
 
 .comment-author-line {
@@ -984,16 +925,16 @@
   height: 28px;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 999px;
-  color: #ffffff;
-  background: #78909c;
+  border-radius: var(--radius-round);
+  color: var(--background);
+  background: var(--text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 650;
 }
 
 .comment-author-avatar.image {
   overflow: hidden;
-  background: #e5e7eb;
+  background: var(--surface-strong);
 }
 
 .comment-author-avatar.image img {
@@ -1005,14 +946,14 @@
 
 /* 姓名の頭文字 2 つ (AK) は、1 文字と同じ丸に収まるよう少し小さく詰める。 */
 .comment-author-avatar[data-initials="2"] {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: -0.02em;
 }
 
 /* AI が書いたコメントのアバター。地色は提供元の色 (インラインstyle) で、
    Microsoft のように白地のロゴもあるので薄い輪郭を必ず引く。 */
 .comment-author-avatar.agent {
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  border: 1px solid var(--border-subtle);
 }
 
 .comment-author-avatar.agent svg {
@@ -1042,10 +983,10 @@
   width: 13px;
   height: 13px;
   place-items: center;
-  border: 1.5px solid #ffffff;
-  border-radius: 999px;
-  color: #ffffff;
-  background: #7c3aed;
+  border: 1.5px solid var(--background);
+  border-radius: var(--radius-round);
+  color: var(--background);
+  background: var(--text-primary);
 }
 
 .comment-author-meta {
@@ -1059,9 +1000,9 @@
 .comment-author-meta strong {
   min-width: 0;
   overflow: hidden;
-  color: #111827;
-  font-size: 12.5px;
-  font-weight: 760;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
   letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1072,99 +1013,27 @@
   overflow: hidden;
   max-width: 96px;
   padding: 1px 6px;
-  border-radius: 999px;
-  color: #4c1d95;
-  background: rgba(124, 58, 237, 0.1);
+  border-radius: var(--radius-round);
+  color: var(--text-secondary);
+  background: var(--surface-muted);
   font-size: 10px;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /* 時刻は名前のすぐ右 (Figma・Claude と同じ)。解決ボタンは見出しの右端に別に置く。 */
 .comment-time {
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
 }
 
 .comment-thread-menu-root {
   position: relative;
   flex: 0 0 auto;
-}
-
-.comment-thread-menu-button {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 1px solid rgba(203, 213, 225, 0.85);
-  border-radius: 6px;
-  background: #ffffff;
-  color: #475569;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(2px);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-
-.comment-thread-card:hover .comment-thread-menu-button,
-.comment-thread-card:focus-within .comment-thread-menu-button,
-.comment-thread-menu-root.open .comment-thread-menu-button {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-.comment-thread-menu-button:hover,
-.comment-thread-menu-button:focus-visible {
-  background: #f8fafc;
-  outline: none;
-}
-
-.comment-thread-menu {
-  position: absolute;
-  top: 28px;
-  right: 0;
-  z-index: 8;
-  display: grid;
-  min-width: 112px;
-  gap: 2px;
-  padding: 5px;
-  border: 1px solid rgba(203, 213, 225, 0.9);
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
-}
-
-.comment-thread-menu button {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  color: #334155;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 650;
-  text-align: left;
-  cursor: pointer;
-}
-
-.comment-thread-menu button:hover,
-.comment-thread-menu button:focus-visible {
-  background: #f1f5f9;
-  outline: none;
-}
-
-.comment-thread-menu button.danger {
-  color: #b91c1c;
 }
 
 /* 本文を見ても分からない状態 (対象なし・解決済み) だけを、本文の位置に揃えて小さく出す。
@@ -1178,19 +1047,19 @@
 }
 
 .comment-thread-status > span {
-  color: #94a3b8;
-  font-size: 10.5px;
-  font-weight: 700;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
 }
 
 .comment-thread-status em {
   padding: 2px 8px;
-  border-radius: 999px;
-  color: #047857;
-  background: #ecfdf5;
-  font-size: 10.5px;
+  border-radius: var(--radius-round);
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
+  font-size: 11px;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .comment-thread-card > .comment-anchor-quote {
@@ -1202,10 +1071,10 @@
   overflow: hidden;
   margin: 0;
   padding: 0 0 0 8px;
-  border-left: 2px solid rgba(148, 163, 184, 0.55);
-  color: #64748b;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-secondary);
   background: transparent;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1238,7 +1107,7 @@
 .comment-message p {
   margin: 0;
   overflow-wrap: anywhere;
-  color: #111827;
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 1.55;
   /* AI が書いたコメントは複数行で届く。改行をそのまま見せないと箇条書きが1行に潰れる。 */
@@ -1267,12 +1136,12 @@
   display: inline-flex;
   align-items: center;
   gap: 1px;
-  padding: 4px;
-  border: 1px solid rgba(203, 213, 225, 0.92);
-  border-radius: 9px;
-  color: #334155;
-  background: #ffffff;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+  padding: var(--space-xs);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   opacity: 0;
   pointer-events: none;
   transform: translateY(5px) scale(0.98);
@@ -1283,52 +1152,37 @@
 .comment-thread-card:hover .comment-message.root .comment-message-hover-toolbar,
 .comment-message:focus-within .comment-message-hover-toolbar,
 .comment-message-hover-toolbar:focus-within,
-.comment-thread-menu-root.open .comment-message-hover-toolbar {
+.comment-message-hover-toolbar:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(1);
 }
 
-.comment-toolbar-emoji-button,
-.comment-toolbar-icon-button {
+.comment-toolbar-emoji-button {
   display: inline-grid;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   border: 0;
-  border-radius: 7px;
-  color: #475569;
+  border-radius: var(--radius-tool);
+  color: var(--text-secondary);
   background: transparent;
   cursor: pointer;
 }
 
 .comment-toolbar-emoji-button {
-  font-size: 15px;
+  font-size: 14px;
 }
 
-.comment-toolbar-icon-button:hover,
-.comment-toolbar-icon-button:focus-visible,
 .comment-toolbar-emoji-button:hover,
 .comment-toolbar-emoji-button:focus-visible {
-  color: #111827;
-  background: #f1f5f9;
+  color: var(--text-primary);
+  background: var(--surface-muted);
   outline: none;
 }
 
 .comment-message-hover-toolbar .comment-thread-menu-root {
   display: inline-flex;
-}
-
-.comment-message-hover-toolbar .comment-thread-menu-button {
-  border: 0;
-  opacity: 1;
-  pointer-events: auto;
-  transform: none;
-}
-
-.comment-message-hover-toolbar .comment-thread-menu {
-  top: 35px;
-  right: 0;
 }
 
 .comment-message.reply .comment-author-line {
@@ -1363,11 +1217,11 @@
   margin-left: calc(var(--comment-body-indent) - var(--space-xs));
   padding: var(--space-xs);
   border: 0;
-  border-radius: 8px;
-  color: #555555;
+  border-radius: var(--radius-tool);
+  color: var(--text-secondary);
   background: transparent;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   text-align: left;
   cursor: pointer;
 }
@@ -1382,7 +1236,7 @@
 .comment-reply-avatars .comment-author-avatar {
   width: 20px;
   height: 20px;
-  border: 1.5px solid #ffffff;
+  border: 1.5px solid var(--background);
   font-size: 10px;
 }
 
@@ -1402,24 +1256,23 @@
 .comment-reply-summary em {
   min-width: 0;
   overflow: hidden;
-  color: #64748b;
+  color: var(--text-secondary);
   font-style: normal;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .comment-reply-summary.open {
-  color: #475569;
+  color: var(--text-secondary);
 }
 
 .comment-reply-summary:hover,
 .comment-reply-summary:focus-visible {
-  color: #111111;
-  background: #f1f1f1;
+  color: var(--text-primary);
+  background: var(--surface-muted);
   outline: none;
 }
-
 
 .comment-reaction-bar {
   position: relative;
@@ -1445,10 +1298,10 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 1px solid rgba(203, 213, 225, 0.85);
-  border-radius: 999px;
-  color: #334155;
-  background: rgba(226, 232, 240, 0.82);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-round);
+  color: var(--text-primary);
+  background: var(--surface-muted);
   cursor: pointer;
 }
 
@@ -1459,13 +1312,13 @@
 
 .comment-reaction-chip strong {
   font-size: 11px;
-  font-weight: 760;
+  font-weight: 650;
 }
 
 .comment-reaction-chip.active {
-  border-color: rgba(37, 99, 235, 0.38);
-  color: #1d4ed8;
-  background: #eff6ff;
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  background: var(--surface-muted);
 }
 
 .comment-reaction-chip.just-added {
@@ -1474,8 +1327,8 @@
 
 .comment-reaction-chip:hover,
 .comment-reaction-chip:focus-visible {
-  border-color: rgba(37, 99, 235, 0.34);
-  background: #ffffff;
+  border-color: var(--border-strong);
+  background: var(--background);
   outline: none;
 }
 
@@ -1495,10 +1348,10 @@
   gap: 9px;
   overflow-y: auto;
   padding: 8px;
-  border: 1px solid rgba(203, 213, 225, 0.9);
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
 }
 
 .comment-message-hover-toolbar .comment-reaction-picker {
@@ -1525,15 +1378,15 @@
   justify-content: space-between;
   gap: 8px;
   padding: 0 2px;
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 760;
+  font-weight: 650;
 }
 
 .comment-reaction-picker-heading small {
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .comment-reaction-picker-grid {
@@ -1552,22 +1405,22 @@
   height: 28px;
   place-items: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: transparent;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
 }
 
 .comment-reaction-picker-grid button:hover,
 .comment-reaction-picker-grid button:focus-visible {
-  background: #f1f5f9;
+  background: var(--surface-muted);
   outline: none;
 }
 
 .comment-reaction-picker-empty {
   margin: 0;
   padding: 8px 2px 2px;
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 12px;
 }
 
@@ -1612,15 +1465,15 @@
 /* コメントの入力欄 (新しいコメント・返信・編集で共通)。Figma・Claude のコメントと同じく、枠の中に
    本文を書き、下の段の右端の丸いボタンで送る。 */
 .comment-composer {
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 12px;
-  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .comment-composer:focus-within {
-  border-color: rgba(37, 99, 235, 0.55);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .comment-rich-text-shell {
@@ -1635,7 +1488,7 @@
   overflow-y: auto;
   padding: var(--space-sm) var(--space-md) var(--space-xs);
   outline: none;
-  color: #111827;
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -1649,7 +1502,7 @@
   content: attr(data-placeholder);
   float: left;
   height: 0;
-  color: #94a3b8;
+  color: var(--text-muted);
   pointer-events: none;
 }
 
@@ -1677,22 +1530,22 @@
   padding: 0;
   place-items: center;
   border: 0;
-  border-radius: var(--radius-round, 999px);
-  color: #ffffff;
-  background: #111111;
+  border-radius: var(--radius-round);
+  color: var(--background);
+  background: var(--text-primary);
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
 
 .comment-composer-send:hover:not(:disabled),
 .comment-composer-send:focus-visible {
-  background: #333333;
+  background: color-mix(in srgb, var(--text-primary) 88%, var(--background));
   outline: none;
 }
 
 .comment-composer-send:disabled {
-  color: #b0b0b0;
-  background: #ededed;
+  color: var(--text-disabled);
+  background: var(--surface-muted);
   cursor: default;
 }
 
@@ -1700,8 +1553,8 @@
   min-height: 28px;
   padding: 0 var(--space-sm);
   border: 0;
-  border-radius: 8px;
-  color: #555555;
+  border-radius: var(--radius-tool);
+  color: var(--text-secondary);
   background: transparent;
   font: inherit;
   font-size: 12px;
@@ -1711,35 +1564,20 @@
 
 .comment-composer-cancel:hover,
 .comment-composer-cancel:focus-visible {
-  color: #111111;
-  background: #f1f1f1;
+  color: var(--text-primary);
+  background: var(--surface-muted);
   outline: none;
 }
 
 .comment-empty-state {
   position: absolute;
   left: 0;
-  display: flex;
-  min-height: 150px;
   width: 100%;
-  align-items: center;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  padding: 18px 14px;
-  border: 1px dashed rgba(15, 23, 42, 0.12);
-  border-radius: 13px;
-  background: #ffffff;
-  color: #64748b;
-  font-size: 12.5px;
-  text-align: center;
+  min-height: 150px;
+  border-radius: var(--radius-control);
+  background: var(--background);
 }
 
-.comment-empty-state strong {
-  color: var(--text-primary);
-}
-
-.comment-empty-state button,
 .comment-dock-add {
   display: inline-flex;
   min-height: 28px;
@@ -1749,20 +1587,18 @@
   margin-top: 4px;
   padding: 0 12px;
   border: 0;
-  border-radius: 999px;
-  background: #2563eb;
-  color: #ffffff;
+  border-radius: var(--radius-round);
+  background: var(--text-primary);
+  color: var(--background);
   font: inherit;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   cursor: pointer;
 }
 
-.comment-empty-state button:hover,
-.comment-empty-state button:focus-visible,
 .comment-dock-add:hover,
 .comment-dock-add:focus-visible {
-  background: #1d4ed8;
+  background: color-mix(in srgb, var(--text-primary) 88%, var(--background));
   outline: none;
 }
 
@@ -1770,31 +1606,29 @@
 
 @media (prefers-reduced-motion: reduce) {
   .startup-splash,
-  .startup-splash-mark,
-  .startup-splash-logo-frame,
-  .startup-splash-logo,
-  .startup-splash-sweep,
-  .startup-splash-sweep img,
-  .app-menu,
-  .app-menu-submenu-panel,
-  .shape-menu,
-  .color-popover,
-  .find-widget,
-  .file-access-backdrop,
-  .desktop-settings-overlay,
-  .slash-command-popover,
-  .slash-command-preview,
-  .file-access-dialog,
-  .desktop-settings-modal,
-  .outline-resize-handle,
-  .ai-sidebar-panel,
-  .editor-canvas,
-  .workspace,
-  .text-flow-change-removing,
-  .text-flow-change-added,
-  .ai-apply-removing,
-  .ai-apply-added,
-  .ai-apply-added-shape {
+.startup-splash-mark,
+.startup-splash-logo-frame,
+.startup-splash-logo,
+.startup-splash-sweep,
+.startup-splash-sweep img,
+.shape-menu,
+.color-popover,
+.find-widget,
+.file-access-backdrop,
+.desktop-settings-overlay,
+.slash-command-popover,
+.slash-command-preview,
+.file-access-dialog,
+.desktop-settings-modal,
+.outline-resize-handle,
+.ai-sidebar-panel,
+.editor-canvas,
+.workspace,
+.text-flow-change-removing,
+.text-flow-change-added,
+.ai-apply-removing,
+.ai-apply-added,
+.ai-apply-added-shape {
     animation: none;
     transition: none;
   }
@@ -1823,16 +1657,16 @@
 }
 
 .webmcp-edit-target {
-  border-radius: 4px;
-  outline: 2px solid color-mix(in srgb, var(--accent, #2563eb) 62%, transparent);
+  border-radius: var(--radius-inner);
+  outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent);
   outline-offset: 2px;
-  background: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   cursor: not-allowed;
 }
 
 .overlay-shape.webmcp-edit-target-shape {
   cursor: not-allowed;
-  filter: drop-shadow(0 0 0.5px var(--accent, #2563eb)) drop-shadow(0 0 4px color-mix(in srgb, var(--accent, #2563eb) 42%, transparent));
+  filter: drop-shadow(0 0 0.5px var(--accent)) drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 42%, transparent));
 }
 
 .webmcp-edit-lock-notice {
@@ -1842,10 +1676,10 @@
   z-index: 12;
   max-width: min(420px, calc(100% - 32px));
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--text-primary);
   color: var(--background);
-  box-shadow: 0 8px 24px rgb(15 23 42 / 0.18);
+  box-shadow: var(--shadow-floating);
   font-size: 12px;
   transform: translateX(-50%);
   pointer-events: none;
@@ -1881,10 +1715,10 @@
   height: 32px;
   padding: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--background);
   color: var(--text-secondary);
-  box-shadow: 0 8px 20px -12px rgb(15 23 42 / 0.35);
+  box-shadow: var(--shadow-floating);
   cursor: pointer;
   transition:
     opacity 100ms ease,
@@ -1935,7 +1769,7 @@
   border-radius: var(--radius-round);
   background: var(--background);
   color: var(--text-secondary);
-  box-shadow: 0 8px 20px -12px rgb(15 23 42 / 0.35);
+  box-shadow: var(--shadow-floating);
   cursor: pointer;
   pointer-events: auto;
   transition:
@@ -1969,7 +1803,7 @@
   background: var(--text-primary);
   color: var(--background);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1;
 }
 
@@ -1992,10 +1826,10 @@
   max-height: min(70vh, 600px);
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 16px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 20px 48px rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
 }
 
 .comment-dock-header {
@@ -2003,7 +1837,7 @@
   align-items: center;
   gap: var(--space-sm);
   padding: 10px 10px 10px var(--space-lg);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .comment-dock-heading {
@@ -2016,8 +1850,8 @@
 
 .comment-dock-title {
   color: var(--text-primary);
-  font-size: 13.5px;
-  font-weight: 760;
+  font-size: 14px;
+  font-weight: 650;
 }
 
 .comment-dock-count {
@@ -2026,11 +1860,11 @@
   height: 18px;
   place-items: center;
   padding: 0 6px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 10.5px;
-  font-weight: 700;
+  border-radius: var(--radius-round);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
 }
 
 .comment-dock-add {
@@ -2040,10 +1874,10 @@
 .comment-dock-target-hint {
   margin: 0;
   padding: 8px var(--space-lg);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
-  background: #fffbeb;
-  color: #92400e;
-  font-size: 11.5px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -2083,7 +1917,7 @@
   gap: 10px;
   overflow-y: auto;
   padding: 12px;
-  background: #f8fafc;
+  background: var(--surface);
 }
 
 /* Keep the first card's hover controls inside the scrollport, below the target hint. */
@@ -2107,19 +1941,14 @@
   margin: 0;
   padding: 8px 12px;
   border: 0;
-  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  border-top: 1px solid var(--border-subtle);
   border-radius: 0;
-  background: #ffffff;
+  background: var(--background);
 }
 
 .comment-dock .comment-filter-switch {
   width: 100%;
   box-shadow: none;
-}
-
-.comment-dock .comment-filter-switch button {
-  flex: 1 1 0;
-  justify-content: center;
 }
 
 @keyframes comment-dock-expand {
@@ -2143,26 +1972,26 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 999px;
-  background: #111111;
-  color: #ffffff;
+  border-radius: var(--radius-round);
+  background: var(--text-primary);
+  color: var(--background);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1;
 }
 
 /* 宛先 (人・AI)。入力中も投稿後も、本文の中の薄い灰色のチップ。自分宛だけは青みで目立たせる。 */
 .comment-mention {
-  border-radius: 999px;
-  background: #f1f1f1;
-  color: #111111;
+  border-radius: var(--radius-round);
+  background: var(--surface-muted);
+  color: var(--text-primary);
   padding: 0 6px;
   font-weight: 650;
   overflow-wrap: anywhere;
 }
 .comment-mention.is-self {
-  background: #e8f0fe;
-  color: #1d4ed8;
+  background: var(--primary-50);
+  color: var(--accent);
 }
 /* 投稿済みの宛先 (人・AI) はアイコン + 名前のチップ。詳細は title のツールチップに出す。 */
 .comment-mention.is-chip {
@@ -2177,7 +2006,7 @@
 .comment-mention.is-chip .comment-author-avatar {
   width: 16px;
   height: 16px;
-  font-size: 8px;
+  font-size: 10px;
 }
 .comment-mention.is-chip .comment-author-avatar-badge { display: none; }
 .comment-mention.is-chip .comment-author-avatar-logo { width: 11px; height: 11px; }
@@ -2190,28 +2019,28 @@
   max-height: min(320px, calc(100vh - 16px));
   overflow-y: auto;
   padding: var(--space-xs);
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 16px 36px rgba(15, 23, 42, 0.16);
-  color: #111111;
-  font-size: 12.5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
+  color: var(--text-primary);
+  font-size: 12px;
   animation: comment-mention-menu-enter 120ms ease-out;
 }
 .comment-mention-menu [role="group"] + [role="group"] {
   margin-top: var(--space-xs);
   padding-top: var(--space-xs);
-  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  border-top: 1px solid var(--border-subtle);
 }
 .comment-mention-menu-label {
   padding: var(--space-xs) var(--space-sm);
-  color: #8a8a8a;
+  color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
 }
 .comment-mention-menu-status {
   padding: var(--space-xs) var(--space-sm) var(--space-sm);
-  color: #8a8a8a;
+  color: var(--text-muted);
   font-size: 12px;
 }
 .comment-mention-option {
@@ -2222,7 +2051,7 @@
   gap: var(--space-sm);
   padding: var(--space-xs) var(--space-sm);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-tool);
   color: inherit;
   background: transparent;
   font: inherit;
@@ -2230,7 +2059,7 @@
   cursor: pointer;
 }
 .comment-mention-option[aria-selected="true"] {
-  background: #f1f1f1;
+  background: var(--surface-muted);
 }
 .comment-mention-option .comment-author-avatar {
   width: 26px;
@@ -2252,7 +2081,7 @@
 }
 .comment-mention-option-sub {
   overflow: hidden;
-  color: #8a8a8a;
+  color: var(--text-muted);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2280,9 +2109,9 @@
   position: absolute;
   right: 36px;
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: var(--text-primary);
   color: var(--background);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
 }

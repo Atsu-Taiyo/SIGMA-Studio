@@ -9,6 +9,9 @@ import { useAppLocale, useT } from "@/lib/i18n/react";
 import { formatDateTime } from "./workspace-format";
 import { filterCommentEntries, type WorkspaceCommentEntry, type WorkspaceCommentFilter } from "./workspace-panels-model";
 import { WorkspaceSharedBadge } from "./WorkspaceSharedBadge";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Segmented } from "@/components/ui/Segmented";
+import { SwitchField } from "@/components/ui/settings";
 
 const FILTERS: readonly { value: WorkspaceCommentFilter; label: "comments.filterAll" | "comments.filterMentioned" | "comments.filterAuthored" }[] = [
   { value: "all", label: "comments.filterAll" },
@@ -39,7 +42,7 @@ export function WorkspaceCommentsPanel({ entries, signedIn, scanning, onOpen }: 
         <h2><MessageSquare size={18} aria-hidden="true" />{t("comments.title")}</h2>
         {signedIn && (
           <div className="workspace-panel-tools">
-            <div className="workspace-segmented" role="group" aria-label={t("comments.filterLabel")}>
+            <Segmented role="group" aria-label={t("comments.filterLabel")}>
               {FILTERS.map((filter) => (
                 <button
                   key={filter.value}
@@ -48,30 +51,25 @@ export function WorkspaceCommentsPanel({ entries, signedIn, scanning, onOpen }: 
                   onClick={() => setRelation(filter.value)}
                 >{t(filter.label)}</button>
               ))}
-            </div>
-            <label className="workspace-panel-toggle">
-              <input type="checkbox" checked={includeResolved} onChange={(event) => setIncludeResolved(event.target.checked)} />
-              <span>{t("comments.showResolved")}</span>
-            </label>
+            </Segmented>
+            <SwitchField label={t("comments.showResolved")} checked={includeResolved} onCheckedChange={setIncludeResolved} />
           </div>
         )}
       </header>
 
       {!signedIn ? (
-        <div className="workspace-empty-state" data-empty-variant="comments-signed-out">
-          <MessageSquare size={26} aria-hidden="true" />
-          <p>{t("comments.signedOutTitle")}</p>
-          <small>{t("comments.signedOutHint")}</small>
-        </div>
+        <EmptyState className="workspace-empty-state" data-empty-variant="comments-signed-out" icon={MessageSquare} message={t("comments.signedOutTitle")} detail={t("comments.signedOutHint")} />
       ) : visible.length === 0 ? (
         scanning && entries.length === 0 ? (
-          <p className="workspace-panel-status" role="status"><Loader2 className="workspace-spin" size={15} aria-hidden="true" />{t("comments.loading")}</p>
+          <p className="workspace-panel-status" role="status"><Loader2 className="workspace-spin" size={14} aria-hidden="true" />{t("comments.loading")}</p>
         ) : (
-          <div className="workspace-empty-state" data-empty-variant="comments">
-            <MessageSquare size={26} aria-hidden="true" />
-            <p>{entries.length === 0 ? t("comments.emptyTitle") : t("comments.emptyFilteredTitle")}</p>
-            {entries.length === 0 && <small>{t("comments.emptyHint")}</small>}
-          </div>
+          <EmptyState
+            className="workspace-empty-state"
+            data-empty-variant="comments"
+            icon={MessageSquare}
+            message={entries.length === 0 ? t("comments.emptyTitle") : t("comments.emptyFilteredTitle")}
+            detail={entries.length === 0 ? t("comments.emptyHint") : undefined}
+          />
         )
       ) : (
         <ul className="workspace-comment-list">
@@ -88,9 +86,9 @@ export function WorkspaceCommentsPanel({ entries, signedIn, scanning, onOpen }: 
                   <span className="workspace-comment-item-head">
                     <strong className="workspace-comment-item-title"><DocumentTitleText title={entry.title} /></strong>
                     {entry.shared && <WorkspaceSharedBadge />}
-                    {entry.mentioned && <span className="workspace-comment-tag is-mention"><AtSign size={11} aria-hidden="true" />{t("comments.tagMentioned")}</span>}
+                    {entry.mentioned && <span className="workspace-comment-tag is-mention"><AtSign size={14} aria-hidden="true" />{t("comments.tagMentioned")}</span>}
                     {entry.authored && <span className="workspace-comment-tag">{t("comments.tagAuthored")}</span>}
-                    {entry.resolved && <span className="workspace-comment-tag"><Check size={11} aria-hidden="true" />{t("comments.resolved")}</span>}
+                    {entry.resolved && <span className="workspace-comment-tag"><Check size={14} aria-hidden="true" />{t("comments.resolved")}</span>}
                     <time className="workspace-comment-item-time" dateTime={entry.activityAt}>{formatDateTime(entry.activityAt, locale)}</time>
                   </span>
                   {entry.location && <span className="workspace-comment-item-location">{entry.location}</span>}

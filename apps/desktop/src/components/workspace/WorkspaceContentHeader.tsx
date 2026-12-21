@@ -69,7 +69,7 @@ export function WorkspaceContentHeader({
         )}
         {searchActive ? (
           <Fragment>
-            <ChevronRight size={15} aria-hidden="true" />
+            <ChevronRight size={14} aria-hidden="true" />
             <span className="workspace-breadcrumb-item" data-current="true">{t("search.results")}</span>
           </Fragment>
         ) : (
@@ -78,7 +78,7 @@ export function WorkspaceContentHeader({
             const target = `folder:${folder.id}` as const;
             return (
               <Fragment key={folder.id}>
-                <ChevronRight size={15} aria-hidden="true" />
+                <ChevronRight size={14} aria-hidden="true" />
                 {isLast ? (
                   <span className="workspace-breadcrumb-item" data-current="true">
                     {resolveFolderDisplayName(folder)}
@@ -114,7 +114,7 @@ export function WorkspaceContentHeader({
             disabled={!canEditFolder}
             onClick={onEditFolder}
           >
-            <Pencil size={15} />
+            <Pencil size={14} />
           </button>
           <button
             type="button"
@@ -124,7 +124,7 @@ export function WorkspaceContentHeader({
             disabled={!canDeleteFolder}
             onClick={onDeleteFolder}
           >
-            <Trash2 size={15} />
+            <Trash2 size={14} />
           </button>
         </div>
       )}

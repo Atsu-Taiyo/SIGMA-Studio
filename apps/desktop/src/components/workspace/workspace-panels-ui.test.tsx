@@ -71,7 +71,7 @@ describe("WorkspaceCommentsPanel", () => {
     expect(threadIds()).toEqual(["mention"]);
     await click(buttonWithText("自分が投稿"));
     expect(threadIds()).toEqual(["mine"]);
-    await click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+    await click(container.querySelector<HTMLElement>('[role="switch"]')!);
     expect(threadIds()).toEqual(["mine", "done"]);
     expect(container.querySelector('[data-comment-thread-id="done"]')!.textContent).toContain("解決済み");
     expect(container.querySelector('[data-comment-thread-id="done"]')!.className).toContain("is-resolved");

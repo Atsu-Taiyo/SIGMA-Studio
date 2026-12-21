@@ -32,7 +32,7 @@ import {
   ToolDivider,
   ToolIconButton,
   ToolLabelButton,
-  ToolMenu,
+  ToolPopover,
   TOOLBAR_ICON_SIZE,
   useToolbarMenus,
 } from "./controls";
@@ -46,6 +46,7 @@ import {
   strokePreviewPatch,
 } from "./model";
 import { TextSelectionTools } from "./TextSelectionTools";
+import { Slider } from "@/components/ui/Slider";
 
 type ShapeMenuId =
   | "stroke"
@@ -363,21 +364,20 @@ export function ShapeSelectionTools({
           >
             <Droplets size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </EditorToolbarMenuButton>
-          <ToolMenu id="opacity" openId={openId} onClose={onClose} buttonRef={opacityRef} className="shape-menu selection-toolbar-opacity" role="dialog" ariaLabel={tShape("menu.opacity")}>
+          <ToolPopover id="opacity" openId={openId} onClose={onClose} buttonRef={opacityRef} className="shape-menu selection-toolbar-opacity" ariaLabel={tShape("menu.opacity")}>
             <label>
               <span>{tShape("menu.opacity")}</span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
+              <Slider
+                min={0}
+                max={1}
+                step={0.01}
                 value={opacity ?? 1}
                 aria-label={tShape("menu.opacity")}
                 onChange={(event) => shape.applyStyle({ opacity: Number(event.target.value) })}
               />
               <output>{opacity === null ? t("format.mixed") : `${Math.round(opacity * 100)}%`}</output>
             </label>
-          </ToolMenu>
+          </ToolPopover>
         </div>
       )}
 

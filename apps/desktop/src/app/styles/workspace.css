@@ -3,7 +3,7 @@
 .mcp-proposal-meta code {
   padding: 2px 5px;
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: var(--surface-soft);
   color: var(--text-secondary);
   font: inherit;
@@ -18,7 +18,7 @@
   grid-column: 1 / -1;
   padding: 7px 9px;
   border: 1px solid color-mix(in srgb, var(--danger) 24%, var(--border-subtle));
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: var(--danger-soft);
   font-size: 12px;
 }
@@ -103,7 +103,7 @@
   background: var(--background);
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
   /* eslint-disable-next-line design-system/shadow-token -- 教材一覧の「新規」ボタンだけが常に持つ小さな影 (DESIGN.md > Elevation & Depth の例外) */
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 8%, transparent), 0 1px 3px color-mix(in srgb, var(--text-primary) 6%, transparent);
   transition: background-color 140ms ease;
@@ -115,7 +115,7 @@
 }
 
 .workspace-new-button:focus-visible:not(:disabled) {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -158,7 +158,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 650;
   text-align: left;
   transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
@@ -181,8 +181,8 @@
 }
 
 .workspace-nav-item.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--surface-muted);
+  color: var(--text-primary);
   font-weight: 650;
 }
 
@@ -322,7 +322,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: 18px;
-  font-weight: 500;
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: background-color 120ms ease, color 120ms ease;
@@ -330,7 +330,7 @@
 
 .workspace-breadcrumb-item[data-current="true"] {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 button.workspace-breadcrumb-item:hover,
@@ -404,22 +404,6 @@ button.workspace-breadcrumb-item:focus-visible {
   cursor: default;
 }
 
-.workspace-empty-state {
-  display: grid;
-  place-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-3xl) var(--space-lg);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-panel);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.workspace-empty-state p {
-  margin: 0;
-  font-size: 13px;
-}
-
 .workspace-list {
   overflow-x: auto;
 }
@@ -441,14 +425,14 @@ button.workspace-breadcrumb-item:focus-visible {
   white-space: nowrap;
 }
 
+/* 枠の無いボタンの内側の余白ぶん左へ出し、見出しの文字を下の列の左端にそろえる。 */
+.workspace-list-sort-button {
+  margin-inline-start: calc(-1 * var(--space-sm));
+}
+
 .workspace-list-sort-icon {
   flex: 0 0 auto;
-  box-sizing: content-box;
-  padding: var(--space-xs);
-  margin-right: calc(-1 * var(--space-xs));
-  border-radius: var(--radius-round);
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text-primary);
 }
 
 /* content-visibility / contain-intrinsic-size は <tr> に付けないこと。
@@ -481,16 +465,16 @@ button.workspace-breadcrumb-item:focus-visible {
    so it still wins the background when a row happens to be both selected
    and a valid drop target mid multi-selection drag. */
 .workspace-list-row[aria-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 8%, var(--background));
+  background: var(--surface-muted);
 }
 
 /* 左端の線は、先頭のセルの左端に 2px の帯を描く (行の面の色は透ける)。 */
 .workspace-list-row[aria-selected="true"] > td:first-child {
-  background-image: linear-gradient(to right, var(--accent) 2px, transparent 2px);
+  background-image: linear-gradient(to right, var(--text-primary) 2px, transparent 2px);
 }
 
 .workspace-list-row[aria-selected="true"]:hover {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-muted));
+  background: var(--surface-strong);
 }
 
 /* 高さを固定しないと、操作ボタンを持つ教材行だけがフォルダ行より高くなる
@@ -505,7 +489,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-list-cell-name {
   max-width: 360px;
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .workspace-list-name-inner {
@@ -558,65 +542,22 @@ button.workspace-breadcrumb-item:focus-visible {
   min-width: 0;
 }
 
-.folder-edit-row input,
 .folder-edit-row .ui-select {
   min-width: 0;
-  height: 36px;
+  height: 34px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
+  border-radius: var(--radius-control);
   background: var(--background);
   color: var(--text-primary);
 }
 
 .folder-edit-row input {
   flex: 1 1 auto;
-  padding: 0 var(--space-sm);
 }
 
 .folder-edit-row .ui-select {
   flex: 0 0 auto;
   padding: 0 var(--space-sm);
-}
-
-.workspace-status-toast {
-  position: fixed;
-  left: 20px;
-  bottom: 20px;
-  z-index: 140;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  max-width: min(440px, calc(100vw - 40px));
-  padding: var(--space-md) var(--space-lg);
-  border-radius: var(--radius-control);
-  background: var(--text-primary);
-  color: var(--background);
-  font-size: 12px;
-  font-weight: 550;
-  box-shadow: var(--shadow-floating);
-  animation: workspace-toast-in 180ms ease both;
-}
-
-.workspace-status-toast.error {
-  background: var(--danger);
-}
-
-.workspace-status-toast span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@keyframes workspace-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 .workspace-spin {
@@ -632,18 +573,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .workspace-page-empty {
   display: grid;
   place-items: center;
-  align-content: center;
-  gap: var(--space-sm);
   min-height: 220px;
-  padding: var(--space-2xl) var(--space-lg);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.workspace-page-empty h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 16px;
 }
 
 /* 教材一覧の右クリックメニュー (面と項目は共通の ContextMenu)。行の「…」から開くとき、WorkspaceManager は
@@ -664,25 +594,6 @@ button.workspace-breadcrumb-item:focus-visible {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.workspace-create-form input {
-  width: 100%;
-  height: 40px;
-  min-width: 0;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 14px;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.workspace-create-form input:focus {
-  border-color: var(--text-primary);
-  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.07);
-  outline: none;
 }
 
 .workspace-delete-warning {
@@ -709,9 +620,9 @@ button.workspace-breadcrumb-item:focus-visible {
   max-height: min(720px, calc(100vh - 48px));
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-dialog);
   background: var(--background);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-floating);
 }
 
 .file-access-header,
@@ -737,7 +648,7 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .file-access-header h2 {
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .file-access-header p,
@@ -757,7 +668,7 @@ button.workspace-breadcrumb-item:focus-visible {
   margin: 12px 16px 0;
   padding: 9px 10px;
   border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border-subtle));
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: color-mix(in srgb, var(--danger) 6%, var(--background));
   color: var(--danger);
   font-size: 12px;
@@ -803,7 +714,7 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .file-access-avatar {
   display: block;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   object-fit: cover;
   background-size: cover;
   background-position: center;
@@ -822,7 +733,7 @@ button.workspace-breadcrumb-item:focus-visible {
   place-items: center;
   color: var(--text-secondary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .file-access-member-actions {
@@ -836,7 +747,7 @@ button.workspace-breadcrumb-item:focus-visible {
 .file-access-footer select {
   height: 32px;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
   background: var(--surface);
   color: var(--text-primary);
   font: inherit;
@@ -859,7 +770,7 @@ button.workspace-breadcrumb-item:focus-visible {
   height: 28px;
   padding: 0 9px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
@@ -868,27 +779,6 @@ button.workspace-breadcrumb-item:focus-visible {
 .print-load-error {
   width: min(560px, calc(100vw - var(--space-2xl)));
   margin: var(--space-3xl) auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-xl);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--background);
-  color: var(--text-secondary);
-  text-align: center;
-}
-
-.print-load-error h2 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 20px;
-}
-
-.print-load-error p {
-  margin: 0;
-  color: var(--text-secondary);
 }
 
 .print-load-pending {
@@ -912,29 +802,6 @@ button.workspace-breadcrumb-item:focus-visible {
   padding-top: 0;
 }
 
-.mcp-proposal-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 9%, var(--background));
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.mcp-proposal-button:hover,
-.mcp-proposal-button:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
-  background: color-mix(in srgb, var(--accent) 15%, var(--background));
-  outline: none;
-}
-
 .save-state {
   display: inline-flex;
   flex: 1 1 110px;
@@ -955,7 +822,7 @@ button.workspace-breadcrumb-item:focus-visible {
   min-width: 0;
   color: var(--warning);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 /* 文言と再試行のボタンが切れない幅。 */
@@ -1010,11 +877,11 @@ button.workspace-breadcrumb-item:focus-visible {
   min-height: 24px;
   padding: 2px 8px;
   border: 1px solid currentColor;
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: color-mix(in srgb, currentColor 8%, var(--background));
   color: inherit;
   font: inherit;
-  font-weight: 700;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, transform 120ms ease;
@@ -1029,7 +896,7 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .save-state-retry:focus-visible {
-  outline: 2px solid currentColor;
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -1038,50 +905,10 @@ button.workspace-breadcrumb-item:focus-visible {
   opacity: 0.55;
 }
 
-.workspace-open-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  height: 28px;
-  margin: 0;
-  padding: 0 var(--space-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.workspace-open-button:hover,
-.workspace-open-button:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  outline: none;
-}
-
 .report-issue-button,
 .version-history-button {
-  display: inline-flex;
   grid-row: 1;
   align-self: center;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  margin: 0;
-  padding: 0 11px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 /* 共有 (教材ごとの操作) は「過去の版」の左に置く。どちらも教材そのものに対する操作なので
@@ -1103,17 +930,6 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .report-issue-button {
   grid-column: 7;
-}
-
-.report-issue-button:hover,
-.report-issue-button:focus-visible,
-.version-history-button:hover,
-.version-history-button:focus-visible,
-.version-history-button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
-  background: var(--surface-muted);
-  color: var(--text-primary);
-  outline: none;
 }
 
 .quick-toolbar-row[inert],
@@ -1468,7 +1284,7 @@ nav.app-menu-list[inert] *,
   padding-left: 36px;
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .version-history-row {
@@ -1492,7 +1308,7 @@ nav.app-menu-list[inert] *,
 
 .version-history-current-row {
   grid-template-columns: 16px minmax(0, 1fr);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .version-history-row:hover:not(:disabled) {
@@ -1500,7 +1316,7 @@ nav.app-menu-list[inert] *,
 }
 
 .version-history-row:focus-visible {
-  outline: 2px solid var(--focus-ring-color, #2563eb);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -1530,7 +1346,7 @@ nav.app-menu-list[inert] *,
 }
 
 .version-history-row[aria-pressed="true"] .version-history-time {
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .version-history-time {
@@ -1552,20 +1368,6 @@ nav.app-menu-list[inert] *,
   justify-items: start;
   color: var(--text-secondary);
   font-size: 12px;
-}
-
-.version-history-empty {
-  justify-items: center;
-  margin-top: var(--space-lg);
-  padding: var(--space-md);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.version-history-empty strong {
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .version-history-skeleton {
@@ -1644,7 +1446,7 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1672,17 +1474,6 @@ nav.app-menu-list[inert] *,
   gap: var(--space-xs);
 }
 
-.version-history-preview-actions .button {
-  min-height: 30px;
-  font-size: 12px;
-}
-
-/* 確かめの段を出している間、帯の「この版に戻す」は薄くして、押す先が下の段だと分かるようにする。 */
-.version-history-preview-actions .button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 /* 「問題だけ」などの絞り込み中に出すチップ。ポケットの畳んだチップ (PocketBar.module.css の .handle) と
    同じ丸い小さな見た目で、紙面の上部中央に重ねる。台は高さ 0 の sticky (AIタスクDockの台と同じ作り) なので
    紙面を押し下げず、スクロールしても見えている範囲の上端に残る。 */
@@ -1708,7 +1499,7 @@ nav.app-menu-list[inert] *,
   border: 1px solid var(--border);
   border-radius: var(--radius-round);
   background: var(--background);
-  box-shadow: 0 2px 8px rgb(17 17 17 / 10%);
+  box-shadow: var(--shadow-floating);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1;
@@ -1743,7 +1534,7 @@ nav.app-menu-list[inert] *,
 }
 
 .problem-display-chip-action:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -1961,9 +1752,9 @@ nav.app-menu-list[inert] *,
   overflow: visible;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-control);
   background: var(--background);
-  box-shadow: 0 20px 48px -24px rgb(15 23 42 / 0.5);
+  box-shadow: var(--shadow-floating);
 }
 
 /* When the inline editor only shows the composer, drop the outer card chrome so
@@ -2088,9 +1879,9 @@ nav.app-menu-list[inert] *,
   justify-content: center;
   padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--background);
-  box-shadow: 0 8px 20px -14px rgb(15 23 42 / 0.45);
+  box-shadow: var(--shadow-floating);
   cursor: default;
   transform-origin: top left;
   transition: opacity 130ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -2110,11 +1901,10 @@ nav.app-menu-list[inert] *,
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow:
-    0 24px 60px -28px rgb(15 23 42 / 0.55),
-    0 2px 8px rgb(15 23 42 / 0.08);
+    var(--shadow-floating);
   /* Collapsed state: shrunk onto the icon and hidden. Hover morphs it open. */
   opacity: 0;
   transform: scale(0.55);
@@ -2244,10 +2034,10 @@ nav.app-menu-list[inert] *,
   height: 50px;
   padding: 0 12px;
   border-bottom: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--background);
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 650;
 }
 
 .ai-sidebar-panel .sidebar-panel-header {
@@ -2261,7 +2051,7 @@ nav.app-menu-list[inert] *,
 .ai-sidebar-panel .sidebar-close-button {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
 }
 
 .sidebar-panel-header > svg {
@@ -2301,7 +2091,7 @@ nav.app-menu-list[inert] *,
   margin-left: auto;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -2349,7 +2139,7 @@ nav.app-menu-list[inert] *,
   min-height: 34px;
   padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   background: transparent;
   text-align: left;
   color: var(--text-secondary);
@@ -2373,11 +2163,11 @@ nav.app-menu-list[inert] *,
   display: grid;
   grid-template-rows: 42px minmax(0, 1fr);
   overflow: hidden;
-  background: #f7f8fa;
+  background: var(--surface-soft);
 }
 
 .page-navigator-panel-header {
-  background: #ffffff;
+  background: var(--background);
 }
 
 .page-navigator-body {
@@ -2411,7 +2201,7 @@ nav.app-menu-list[inert] *,
   min-height: var(--page-nav-item-height, 374px);
   padding: 1px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -2425,12 +2215,11 @@ nav.app-menu-list[inert] *,
 
 .print-preview-page-nav-button:hover .print-preview-page-nav-paper-selection,
 .print-preview-page-nav-button:focus-visible .print-preview-page-nav-paper-selection {
-  border-color: rgba(148, 163, 184, 0.56);
+  border-color: var(--border-strong);
 }
 
 .print-preview-page-nav-item.selected .print-preview-page-nav-paper-selection {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(31, 94, 255, 0.18);
+  border-color: var(--text-primary);
 }
 
 .print-preview-page-nav-label {
@@ -2444,11 +2233,11 @@ nav.app-menu-list[inert] *,
   min-height: 0;
   padding: 1px 5px;
   border: 0;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.84);
+  border-radius: var(--radius-inner);
+  background: var(--background);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 650;
   line-height: 1.2;
   box-shadow: none;
   transform: translateX(-50%);
@@ -2456,7 +2245,8 @@ nav.app-menu-list[inert] *,
 }
 
 .print-preview-page-nav-item.selected .print-preview-page-nav-label {
-  color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 650;
 }
 
 .print-preview-page-nav-viewport {
@@ -2465,10 +2255,8 @@ nav.app-menu-list[inert] *,
   height: var(--page-nav-viewport-height, 366px);
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0)),
-    #eef1f5;
+  border-radius: var(--radius-tool-sm);
+  background: var(--surface-muted);
 }
 
 .print-preview-page-nav-paper-selection {
@@ -2479,7 +2267,7 @@ nav.app-menu-list[inert] *,
   width: var(--print-page-width, 210mm);
   height: var(--print-page-height, 297mm);
   border: 6px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   pointer-events: none;
 }
 
@@ -2494,8 +2282,8 @@ nav.app-menu-list[inert] *,
 }
 
 .print-preview-page-nav-scaler .print-a4-page {
-  border-color: #d8dde6;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18);
+  border-color: var(--border);
+  box-shadow: none;
 }
 
 .page-navigator-skeleton {
@@ -2516,13 +2304,13 @@ nav.app-menu-list[inert] *,
   z-index: 2;
   width: 32px;
   height: 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   transform: translateX(50%);
 }
 
 .page-navigator-skeleton-item .shimmer-block {
   height: var(--page-nav-viewport-height, 366px);
-  border-radius: 6px;
+  border-radius: var(--radius-tool-sm);
 }
 
 /* Menu controls are siblings of sidebar navigation buttons. */
@@ -2675,43 +2463,6 @@ nav.app-menu-list[inert] *,
   gap: var(--space-md);
 }
 
-.workspace-segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: var(--radius-round);
-  background: var(--surface-muted);
-}
-
-.workspace-segmented button {
-  height: 28px;
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.workspace-segmented button[aria-pressed="true"] {
-  background: var(--background);
-  color: var(--text-primary);
-}
-
-.workspace-segmented button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  outline-offset: 1px;
-}
-
-.workspace-panel-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-
 .workspace-panel-status {
   display: flex;
   align-items: center;
@@ -2719,11 +2470,6 @@ nav.app-menu-list[inert] *,
   margin: 0;
   color: var(--text-muted);
   font-size: 13px;
-}
-
-.workspace-empty-state small {
-  color: var(--text-muted);
-  font-size: 12px;
 }
 
 .workspace-comment-list,
@@ -2757,7 +2503,7 @@ nav.app-menu-list[inert] *,
 }
 
 .workspace-comment-item:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2784,7 +2530,7 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2810,7 +2556,7 @@ nav.app-menu-list[inert] *,
   background: var(--surface-muted);
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .workspace-comment-tag.is-mention {
@@ -2902,7 +2648,7 @@ nav.app-menu-list[inert] *,
 }
 
 .workspace-bookmark-open:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -2925,7 +2671,7 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2996,7 +2742,7 @@ nav.app-menu-list[inert] *,
 }
 
 .workspace-search-excerpt mark {
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   background: #fff1a8;
   box-shadow: 0 0 0 1px rgba(154, 103, 0, 0.15);
   color: var(--text-primary);

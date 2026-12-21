@@ -12,9 +12,9 @@ import type { SelectProps } from "@/components/ui/Select";
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { TooltipContent } from "@/components/ui/Tooltip";
 
-export const EDITOR_TOOLBAR_ICON_SIZE = 17;
+export const EDITOR_TOOLBAR_ICON_SIZE = 18;
 export const EDITOR_TOOLBAR_TEXT_ICON_SIZE = 16;
-export const EDITOR_TOOLBAR_CARET_SIZE = 13;
+export const EDITOR_TOOLBAR_CARET_SIZE = 14;
 
 type ToolbarButtonType = NonNullable<ButtonHTMLAttributes<HTMLButtonElement>["type"]>;
 

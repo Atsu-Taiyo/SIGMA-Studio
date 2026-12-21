@@ -29,6 +29,12 @@ import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { MathExpressionInput } from "@/components/math/MathExpressionInput";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
+import { Checkbox } from "@/components/ui/Checkable";
+import { TextField } from "@/components/ui/TextField";
+import { Slider } from "@/components/ui/Slider";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
+import { Segmented } from "@/components/ui/Segmented";
+import { SwitchField } from "@/components/ui/settings";
 import { renderMathHtml } from "@/features/rendering/adapters";
 import { MathPreview, useMathEnvironment } from "@/features/rendering/adapters/react";
 import type { MathRenderEnvironment } from "@/lib/math-environment";
@@ -196,10 +202,9 @@ function MathInputModeControl() {
   const [inputMode, setInputMode] = useInlineMathInputMode();
 
   return (
-    <div className="inline-math-input-mode-row" role="group" aria-label={tShape("math.inputMode")}>
+    <Segmented className="inline-math-input-mode-row" role="group" aria-label={tShape("math.inputMode")}>
       <button
         type="button"
-        className={inputMode === "tex" ? "selected" : ""}
         aria-pressed={inputMode === "tex"}
         onClick={() => setInputMode("tex")}
       >
@@ -207,13 +212,12 @@ function MathInputModeControl() {
       </button>
       <button
         type="button"
-        className={inputMode === "mathlive" ? "selected" : ""}
         aria-pressed={inputMode === "mathlive"}
         onClick={() => setInputMode("mathlive")}
       >
         {tShape("math.realtimeInput")}
       </button>
-    </div>
+    </Segmented>
   );
 }
 
@@ -712,7 +716,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
             onClick={onStartOriginPick}
             data-testid="overlay-graph-origin-button"
           >
-            <Crosshair size={15} aria-hidden="true" />
+            <Crosshair size={14} aria-hidden="true" />
           </IconButton>
 
           <IconButton
@@ -728,7 +732,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
             onClick={onStartFillPick}
             data-testid="overlay-graph-fill-button"
           >
-            <PaintBucket size={15} aria-hidden="true" />
+            <PaintBucket size={14} aria-hidden="true" />
           </IconButton>
 
           <IconButton
@@ -739,7 +743,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
             onClick={onStartCrop}
             data-testid="overlay-graph-crop-button"
           >
-            <Crop size={15} aria-hidden="true" />
+            <Crop size={14} aria-hidden="true" />
           </IconButton>
         </Inline>
 
@@ -821,14 +825,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
             </GraphFieldRow>
           )}
           <GraphFieldRow label={tShape("graph.drawRange")} groupLabel={tShape("graph.graphRangeLabel")}>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={!spec.graphViewBox}
-                onChange={(event) => setGraphViewBoxSameAsAxis(event.target.checked)}
-              />
-              <span>{tShape("graph.sameAsAxisRange")}</span>
-            </label>
+            <SwitchField label={tShape("graph.sameAsAxisRange")} checked={!spec.graphViewBox} onCheckedChange={setGraphViewBoxSameAsAxis} />
             {spec.graphViewBox && (
               <Stack className="graph-range-input-grid" gap="sm">
                 <GraphRangeInput
@@ -918,8 +915,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
         <GraphFieldGroup title={tShape("graph.axesGroup")} testId="overlay-graph-axes-group">
           <GraphFieldRow label={tShape("graph.axisVisibility")}>
             <label className="checkbox-field">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={spec.axes.showX !== false}
                 onChange={(event) => {
                   const showX = event.target.checked;
@@ -933,8 +929,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
               <span>{tShape("graph.xAxis")}</span>
             </label>
             <label className="checkbox-field">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={spec.axes.showY !== false && spec.kind === "cartesian"}
                 disabled={spec.kind !== "cartesian"}
                 onChange={(event) => {
@@ -948,8 +943,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
               <span>{tShape("graph.yAxis")}</span>
             </label>
             <label className="checkbox-field">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={spec.axes.showTicks !== false}
                 onChange={(event) => {
                   const showTicks = event.target.checked;
@@ -959,8 +953,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
               <span>{tShape("graph.ticks")}</span>
             </label>
             <label className="checkbox-field">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={spec.axes.grid}
                 onChange={(event) => {
                   const grid = event.target.checked;
@@ -999,7 +992,6 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
                     currentValue={value ?? DEFAULT_GRAPH_AXIS_END_STYLE}
                     open={openStyleMenu === menuKey}
                     disabled={!drawn}
-                    popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
                     onToggle={() => setOpenStyleMenu((current) => current === menuKey ? null : menuKey)}
                     onSelect={(endStyle) => {
                       updateSpec((current) => ({ ...current, axes: { ...current.axes, [field]: endStyle } }));
@@ -1018,8 +1010,7 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
                 return (
                   <Inline className="graph-axis-label-row" key={key} gap="sm" align="center">
                     <label className="checkbox-field graph-axis-label-toggle">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={visible}
                         disabled={disabled}
                         data-testid={`overlay-graph-axis-label-${key}`}
@@ -1168,7 +1159,6 @@ export function GraphCurveStyleControls({
             onPatch({ dash });
             onOpenStyleMenuChange(null);
           }}
-          popoverZIndex={popoverZIndex}
         />
       </span>
       <span className="graph-style-menu" data-testid={testIdPrefix ? `${testIdPrefix}-stroke-width-select` : undefined}>
@@ -1182,7 +1172,6 @@ export function GraphCurveStyleControls({
             onPatch({ strokeWidth: Number(value) });
             onOpenStyleMenuChange(null);
           }}
-          popoverZIndex={popoverZIndex}
         />
       </span>
     </>
@@ -1420,15 +1409,12 @@ function GraphCurveCard({
           />
         </GraphFieldRow>
         <GraphFieldRow label={tShape("graph.fieldLabel")}>
-          <label className="checkbox-field">
-            <input
-              type="checkbox"
-              checked={formulaLabelVisible}
-              data-testid={index === 0 ? "overlay-graph-formula-label" : undefined}
-              onChange={(event) => onFormulaLabelToggle(event.target.checked)}
-            />
-            <span>{tShape("graph.showFormulaOnGraph")}</span>
-          </label>
+          <SwitchField
+            label={tShape("graph.showFormulaOnGraph")}
+            checked={formulaLabelVisible}
+            data-testid={index === 0 ? "overlay-graph-formula-label" : undefined}
+            onCheckedChange={onFormulaLabelToggle}
+          />
         </GraphFieldRow>
       </div>
       </Stack>
@@ -1464,37 +1450,25 @@ function GraphCurveModeControl({
         type="button"
         className={`graph-mode-button ${open ? "active" : ""}`}
         aria-label={tShape("graph.curveModeCurrent", { mode: currentOption.label })}
-        aria-haspopup="dialog"
+        aria-haspopup="menu"
         aria-expanded={open}
         data-testid={dataTestId}
         onClick={() => onOpenStyleMenuChange(open ? null : menuKey)}
       >
         <MathPreview tex={graphCurveModeOptionTex(value)} className="graph-mode-preview" />
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={() => onOpenStyleMenuChange(null)}
-        className="shape-menu graph-mode-menu"
-        ariaLabel={tShape("graph.curveModeAria")}
-        zIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
-      >
-        {GRAPH_CURVE_MODE_OPTIONS.map((option) => (
-          <button
-            type="button"
-            key={option.value}
-            className={option.value === value ? "active" : ""}
-            aria-label={option.label}
-            onClick={() => {
-              onChange(option.value);
-              onOpenStyleMenuChange(null);
-            }}
-          >
-            <MathPreview tex={graphCurveModeOptionTex(option.value)} className="graph-mode-preview" />
-          </button>
-        ))}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={() => onOpenStyleMenuChange(null)}>
+        <MenuContent aria-label={tShape("graph.curveModeAria")}>
+          <MenuRadioGroup value={value}>
+            {GRAPH_CURVE_MODE_OPTIONS.map((option) => (
+              <MenuRadioItem key={option.value} value={option.value} aria-label={option.label} onSelect={() => onChange(option.value)}>
+                <MathPreview tex={graphCurveModeOptionTex(option.value)} className="graph-mode-preview" />
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -1550,9 +1524,7 @@ export function GraphPointActionsMenuContent({
         </div>
         <div className="graph-item-action-field">
           <span>{tShape("graph.pointShapeLabel")}</span>
-          <Inline
-            className="graph-segmented"
-            gap="xs"
+          <Segmented
             role="group"
             aria-label={tShape("graph.pointShape", { index: index + 1 })}
             data-testid={index === 0 ? "overlay-graph-point-fill" : undefined}
@@ -1561,7 +1533,6 @@ export function GraphPointActionsMenuContent({
               type="button"
               aria-label={tShape("graph.pointFilled")}
               aria-pressed={pointFill === "solid"}
-              className={pointFill === "solid" ? "selected" : ""}
               onClick={() => onPatch({ fill: "solid" })}
             >
               <span className="graph-point-fill-swatch solid" aria-hidden="true" />
@@ -1570,17 +1541,16 @@ export function GraphPointActionsMenuContent({
               type="button"
               aria-label={tShape("graph.pointHollow")}
               aria-pressed={pointFill === "none"}
-              className={pointFill === "none" ? "selected" : ""}
               onClick={() => onPatch({ fill: "none" })}
             >
               <span className="graph-point-fill-swatch open" aria-hidden="true" />
             </button>
-          </Inline>
+          </Segmented>
         </div>
       </div>
       <label className="graph-item-number-field">
         <span>{tShape("graph.radius")}</span>
-        <input
+        <TextField size="sm"
           className="mono-input"
           type="number"
           min="1.5"
@@ -1596,8 +1566,7 @@ export function GraphPointActionsMenuContent({
       </label>
       <div className="graph-item-checkboxes">
         <label className="checkbox-field">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={point.showXProjection === true}
             data-testid={index === 0 ? "overlay-graph-point-x-projection" : undefined}
             onChange={(event) => onPatch({ showXProjection: event.target.checked })}
@@ -1605,8 +1574,7 @@ export function GraphPointActionsMenuContent({
           <span>{tShape("graph.dropToX")}</span>
         </label>
         <label className="checkbox-field">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={point.showYProjection === true}
             data-testid={index === 0 ? "overlay-graph-point-y-projection" : undefined}
             disabled={!cartesian}
@@ -1775,11 +1743,10 @@ export function GraphFillActionsMenuContent({
       </div>
       <label className="graph-item-opacity-field">
         <span>{tShape("graph.opacity")}</span>
-        <input
-          type="range"
-          min="0"
-          max="1"
-          step="0.01"
+        <Slider
+          min={0}
+          max={1}
+          step={0.01}
           value={normalizeGraphFillOpacity(fill.opacity)}
           aria-label={tShape("graph.fillOpacity", { index: index + 1 })}
           onChange={(event) => onPatch({ opacity: Number(event.target.value) })}
@@ -1896,34 +1863,24 @@ function GraphFillPatternControl({
       >
         <span className="graph-fill-swatch" style={graphFillSwatchStyle(value, color)} aria-hidden="true" />
         <span>{currentLabel}</span>
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
-      <ToolbarPopover
-        open={open}
-        anchorRef={buttonRef}
-        onClose={() => onOpenStyleMenuChange(null)}
-        className="shape-menu graph-fill-pattern-menu"
-        role="menu"
-        ariaLabel={tShape("graphFill.menuAria")}
-        zIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
-      >
-        {GRAPH_FILL_PATTERN_OPTIONS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="menuitemradio"
-            aria-checked={option.value === value}
-            className={option.value === value ? "selected" : ""}
-            onClick={() => {
-              onChange(option.value);
-              onOpenStyleMenuChange(null);
-            }}
-          >
-            <span className="graph-fill-swatch" style={graphFillSwatchStyle(option.value, color)} aria-hidden="true" />
-            <span>{tShape(`graphFill.${option.value}` as never) as string}</span>
-          </button>
-        ))}
-      </ToolbarPopover>
+      <Menu open={open} anchorRef={buttonRef} onOpenChange={() => onOpenStyleMenuChange(null)}>
+        <MenuContent aria-label={tShape("graphFill.menuAria")}>
+          <MenuRadioGroup value={value}>
+            {GRAPH_FILL_PATTERN_OPTIONS.map((option) => (
+              <MenuRadioItem
+                key={option.value}
+                value={option.value}
+                icon={<span className="graph-fill-swatch" style={graphFillSwatchStyle(option.value, color)} />}
+                onSelect={() => onChange(option.value)}
+              >
+                {tShape(`graphFill.${option.value}` as never) as string}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -1966,7 +1923,7 @@ function GraphColorControl({
         onClick={() => onOpenStyleMenuChange(open ? null : menuKey)}
       >
         <span className="graph-color-button-swatch" style={{ background: value }} aria-hidden="true" />
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       <ToolbarPopover
         open={open}

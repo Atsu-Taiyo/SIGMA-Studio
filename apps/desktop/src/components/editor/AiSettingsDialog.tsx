@@ -12,6 +12,7 @@ import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Stack } from "@/components/ui/layout";
 import { SettingsField, SettingsSection, SettingsStatus, Switch } from "@/components/ui/settings";
+import { TextArea, TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useAiConnection, useClaudeConnection, useGeminiConnection, useSigmaAiConnection } from "@/lib/ai/ai-connection";
 import { getAiModelPreferences } from "@/lib/ai/ai-model-preferences";
@@ -443,7 +444,7 @@ function InstructionPane({
       ) : (
         <>
           <div className="ai-settings-textarea-wrap">
-            <textarea
+            <TextArea
               className="ai-settings-textarea"
               value={content}
               disabled={loading}
@@ -896,9 +897,9 @@ function SkillEditor({
     <Stack className="ai-settings-pane ai-settings-skill-editor" gap="lg">
       <Inline className="ai-settings-editor-title-row" gap="sm" align="center">
         <IconButton tone="ghost" size="sm" label={t("ai.backToSkills")} onClick={onBack}>
-          <ChevronLeft size={17} />
+          <ChevronLeft size={16} />
         </IconButton>
-        <input
+        <TextField
           className="ai-settings-title-input"
           value={title}
           disabled={loading}
@@ -915,7 +916,7 @@ function SkillEditor({
         htmlFor="ai-settings-skill-description"
         meta={`${description.length}/${DESCRIPTION_MAX_LENGTH}`}
       >
-        <input
+        <TextField
           id="ai-settings-skill-description"
           className="ai-settings-description-input"
           value={description}
@@ -950,7 +951,7 @@ function SkillEditor({
         htmlFor="ai-settings-skill-content"
         meta={`${content.length}/${CONTENT_MAX_LENGTH}`}
       >
-        <textarea
+        <TextArea
           id="ai-settings-skill-content"
           ref={contentTextareaRef}
           className="ai-settings-textarea"

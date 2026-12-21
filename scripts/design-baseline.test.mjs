@@ -197,7 +197,8 @@ test("the design rules reach every JS and TS file under src the same way", async
   }
   // 共有の文書面の CSS (印刷・PDF・ビューア・編集画面) は検査する。外すのは値の定義のファイルだけ。
   const surface = await enabled("src/app/document-surface.css");
-  assert.ok(values.every((id) => surface.has(id)), "src/app/document-surface.css");
+  // 太さだけは掛けない。紙面の見出しや問題番号の太さは組版で決めた値で、画面の2段階 (400・650) に寄せると PDF が変わる。
+  assert.deepEqual(values.filter((id) => !surface.has(id)), ["design-system/font-weight-scale"], "src/app/document-surface.css");
   // 外すのは、教材の中身だけを描くと確かめて一覧に書いたファイルの値の規則だけ。部品の規則はそのまま掛かる。
   for (const { file } of await documentContentFiles()) {
     const rules = await enabled(file);
@@ -496,7 +497,7 @@ test("raw colors and spacing added to operation UI in rendering files fail throu
   const injected = ' style={{ color: "#e11d48", background: "#fff1f2", padding: "13px" }}';
   const cases = [
     { file: "src/features/rendering/adapters/react/Graph2DPreview.tsx", anchor: '<div className="graph2d-crop-hint" role="note"' },
-    { file: "src/components/print/paged-render/PagedRenderSurface.tsx", anchor: '<section className="paged-surface-stalled" role="alert"' },
+    { file: "src/components/print/paged-render/PagedRenderSurface.tsx", anchor: 'className="paged-surface-stalled"' },
   ];
   const byPlace = (a, b) => a.line - b.line || a.rule.localeCompare(b.rule);
   for (const { file, anchor } of cases) {

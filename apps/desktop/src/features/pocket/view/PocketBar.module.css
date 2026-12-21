@@ -66,7 +66,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-round);
   background: var(--background);
-  box-shadow: 0 2px 8px rgb(17 17 17 / 10%);
+  box-shadow: var(--shadow-floating);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1;
@@ -101,7 +101,7 @@
 .addCard:focus-visible,
 .remove:focus-visible,
 .undo:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -184,7 +184,7 @@
 /* 入れた直後だけ、枠を濃くして新しいカードを見つけやすくする。 */
 .card[data-just-added="true"] {
   border-color: var(--border-strong);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .cardPreview {
@@ -384,12 +384,6 @@
 
 .undo:hover {
   background: var(--surface-muted);
-}
-
-/* 「すべて外す」は破壊的なので、ホバーで赤くする (DESIGN.md > Components > Buttons)。元に戻せる。 */
-.dangerOnHover:hover:not(:disabled) {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 @media (prefers-reduced-motion: reduce) {

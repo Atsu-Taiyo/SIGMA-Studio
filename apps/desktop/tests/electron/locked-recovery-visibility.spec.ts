@@ -28,7 +28,7 @@ test("account recovery action appears only for existing locked documents", async
     url.pathname = process.env.SIGMA_STUDIO_DEV_SERVER_URL ? "/workspace" : url.pathname.replace(/index\.html$/, "workspace.html");
     await page.goto(url.href);
     const account = page.getByRole("button", { name: "Owner のアカウント", exact: true });
-    const recovery = page.getByRole("button", { name: "ロックされた教材を端末に移動（オンラインから削除）", exact: true });
+    const recovery = page.getByRole("menuitem", { name: "ロックされた教材を端末に移動（オンラインから削除）", exact: true });
     await account.click(); await expect(recovery).toHaveCount(0); await account.click();
     await app.evaluate(() => { (globalThis as typeof globalThis & { lockedCount: number }).lockedCount = 1; });
     await account.click(); await expect(recovery).toBeVisible();

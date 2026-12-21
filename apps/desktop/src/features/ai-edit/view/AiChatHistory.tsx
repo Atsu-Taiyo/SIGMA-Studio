@@ -260,7 +260,7 @@ export function ChatHistoryRoomItem({
   const rowProvider = session?.provider ?? room.provider ?? null;
   const providerMark = rowProvider
     ? renderProviderMark(rowProvider, { size: 15 })
-    : <Sparkles size={15} aria-hidden="true" />;
+    : <Sparkles size={14} aria-hidden="true" />;
 
   return (
     <button

@@ -138,8 +138,8 @@
   border-radius: var(--radius-round);
   background: var(--text-primary);
   color: var(--background);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 10px;
+  font-weight: 650;
   line-height: 1;
 }
 
@@ -207,7 +207,7 @@
 .startHeading {
   margin: 0;
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
 }
 
@@ -241,8 +241,8 @@
 }
 
 .quickLink:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .quickLinkMark {
@@ -262,7 +262,7 @@
 /* サイト本物のロゴ。ファビコンは正方形で角が立っているので、わずかに丸めて周囲の面に馴染ませる。 */
 .siteIcon {
   flex: 0 0 auto;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   object-fit: contain;
 }
 
@@ -286,20 +286,6 @@
   font-size: 11px;
 }
 
-.errorTitle {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.errorDetail {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-
 /* ダウンロード一覧: ページ面に重なるので、開いている間はページ面を隠して静止画を出す。 */
 .downloads {
   position: absolute;
@@ -311,7 +297,7 @@
   max-height: 320px;
   flex-direction: column;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
 }
@@ -357,7 +343,7 @@
 .downloadName {
   overflow: hidden;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

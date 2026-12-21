@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Inline, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { Segmented } from "@/components/ui/Segmented";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { useT } from "@/lib/i18n/react";
 import { problemInsertPositionKey, type ProblemInsertPosition, type ProblemInsertRow } from "@/lib/problem-library-insert";
@@ -95,13 +96,13 @@ export function ProblemImportTargetDialog({ problemTitle, destination, onConfirm
       <ModalHeader title={t("problemLibrary.target.title")} description={problemTitle} onClose={onCancel} />
       <ModalBody padding="xl">
         <Stack gap="lg">
-          <div className={styles.kinds} role="radiogroup" aria-label={t("problemLibrary.target.destination")}>
+          <Segmented fill role="radiogroup" aria-label={t("problemLibrary.target.destination")}>
             {kinds.map((option, index) => <button key={option.value} ref={element => { kindRefs.current[index] = element; }} type="button" role="radio"
               aria-checked={kind === option.value} tabIndex={kind === option.value ? 0 : -1}
               onClick={() => setKind(option.value)} onKeyDown={event => moveKind(event, index)}>
               {option.label}
             </button>)}
-          </div>
+          </Segmented>
           {kind === "current" && <Stack gap="sm">
             <p className={styles.material} title={destination.title}>{destination.title}</p>
             <div className={styles.outline} role="radiogroup" aria-label={t("problemLibrary.target.position")}>

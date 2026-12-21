@@ -39,7 +39,7 @@ export function AppCrashScreen({ report, onReload }: AppCrashScreenProps) {
       <div className={styles.card}>
         <header className={styles.header}>
           <span className={styles.headerIcon} aria-hidden="true">
-            <AlertTriangle size={20} />
+            <AlertTriangle size={18} />
           </span>
           <div className={styles.headerText}>
             <h2 className={styles.title}>{t("crash.title")}</h2>
@@ -79,7 +79,7 @@ export function AppCrashScreen({ report, onReload }: AppCrashScreenProps) {
                 });
               }}
             >
-              {copyState === "copied" ? <Check size={15} /> : <ClipboardCopy size={15} />}
+              {copyState === "copied" ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copyState === "copied" ? t("crash.copied") : t("crash.copyPrompt")}
             </Button>
           </div>
@@ -98,7 +98,7 @@ export function AppCrashScreen({ report, onReload }: AppCrashScreenProps) {
 
         <div className={styles.actions}>
           <Button onClick={onReload}>
-            <RotateCcw size={15} />
+            <RotateCcw size={14} />
             {t("crash.reload")}
           </Button>
         </div>

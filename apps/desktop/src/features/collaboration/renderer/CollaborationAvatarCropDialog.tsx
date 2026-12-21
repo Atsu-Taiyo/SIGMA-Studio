@@ -6,6 +6,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent a
 import { Button, IconButton } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
+import { Slider } from "@/components/ui/Slider";
 import { useT } from "@/lib/i18n/react";
 import {
   avatarCropPlacement,
@@ -171,9 +172,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
             >
               <ZoomOut size={16} aria-hidden="true" />
             </IconButton>
-            <input
-              className={styles.slider}
-              type="range"
+            <Slider
               min={0}
               max={1}
               // 矢印キーで 1 目盛り (約 1.02 倍)、PageUp/PageDown で 10 目盛り動く。
@@ -182,7 +181,6 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
               disabled={applying || range.max <= range.min}
               aria-label={t("collaboration.profile.crop.zoom")}
               aria-valuetext={zoomLabel}
-              style={{ "--slider-fill": `${slider * 100}%` } as CSSProperties}
               onChange={(event) => {
                 const next = avatarZoomFromSlider(image, Number(event.currentTarget.value));
                 setCrop((current) => zoomAvatarCrop(image, current, next));
@@ -211,7 +209,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
               </span>
             </Inline>
             <Inline gap="sm" justify="end">
-              <Button tone="ghost" disabled={applying} onClick={onCancel}>{t("collaboration.profile.cancel")}</Button>
+              <Button tone="secondary" disabled={applying} onClick={onCancel}>{t("collaboration.profile.cancel")}</Button>
               <Button tone="primary" disabled={applying} onClick={() => void apply()}>{t("collaboration.profile.crop.apply")}</Button>
             </Inline>
           </Inline>

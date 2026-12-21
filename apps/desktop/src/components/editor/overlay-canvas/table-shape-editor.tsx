@@ -22,6 +22,7 @@ import  {
   useState,
 } from "react";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { TextField } from "@/components/ui/TextField";
 import { FloatingEditorToolbar } from "./floating-editor-toolbar";
 
 import type { TextAlign } from "@/features/document";
@@ -1049,6 +1050,7 @@ export function OverlayTableShapeEditor({
                 <>
                   <OverlayLineDashMenuButton
                     buttonRef={lineStyleButtonRef}
+                    returnFocusToButton
                     options={buildTableLineStyleOptions(tChrome)}
                     currentValue={sharedLineStyle}
                     open={lineStyleMenuOpen}
@@ -1073,6 +1075,7 @@ export function OverlayTableShapeEditor({
                   />
                   <OverlayLineWidthMenuButton
                     buttonRef={lineWidthButtonRef}
+                    returnFocusToButton
                     currentValue={sharedLineSize}
                     open={lineWidthMenuOpen}
                     onToggle={() => {
@@ -1089,7 +1092,7 @@ export function OverlayTableShapeEditor({
                 <>
                   <label className="overlay-table-toolbar-number">
                     <MoveHorizontal size={14} aria-label={tShape("table.columnWidth")} />
-                    <input
+                    <TextField size="sm"
                       type="number"
                       min="0"
                       step="1"
@@ -1106,7 +1109,7 @@ export function OverlayTableShapeEditor({
                   </label>
                   <label className="overlay-table-toolbar-number">
                     <MoveVertical size={14} aria-label={tShape("table.rowHeight")} />
-                    <input
+                    <TextField size="sm"
                       type="number"
                       min="0"
                       step="1"
@@ -1123,7 +1126,7 @@ export function OverlayTableShapeEditor({
                   </label>
                   <label className="overlay-table-toolbar-number">
                     <Type size={14} aria-label={tShape("table.fontSize")} />
-                    <input
+                    <TextField size="sm"
                       type="number"
                       min="1"
                       step="0.5"
@@ -1220,7 +1223,7 @@ export function OverlayTableShapeEditor({
                       onChange(shape.id, insertTableColumn(table, index));
                     }}
                   >
-                    <Plus size={11} strokeWidth={2.4} />
+                    <Plus size={14} />
                   </button>
                 </div>
               );
@@ -1292,7 +1295,7 @@ export function OverlayTableShapeEditor({
                       onChange(shape.id, insertTableRow(table, index));
                     }}
                   >
-                    <Plus size={11} strokeWidth={2.4} />
+                    <Plus size={14} />
                   </button>
                 </div>
               );

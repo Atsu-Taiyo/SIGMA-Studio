@@ -83,7 +83,7 @@ function OpenDocumentLibraryDialog({
           onClose={closeDialog}
           actions={(
             <Button tone="primary" size="sm" onClick={() => void onCreate()}>
-              <FilePlus size={15} aria-hidden="true" />
+              <FilePlus size={14} aria-hidden="true" />
               {t("action.newMaterial")}
             </Button>
           )}
@@ -108,7 +108,7 @@ function OpenDocumentLibraryDialog({
                     onClick={() => void onOpen(metadata.fileId)}
                   >
                     <span className="document-library-item-icon" aria-hidden="true">
-                      <FileText size={17} />
+                      <FileText size={16} />
                     </span>
                     <Stack className="document-library-item-copy" gap="xs">
                       <Inline gap="sm" align="center">
@@ -129,7 +129,7 @@ function OpenDocumentLibraryDialog({
                       size="sm"
                       onClick={() => void onDuplicate(metadata.fileId)}
                     >
-                      <Copy size={15} aria-hidden="true" />
+                      <Copy size={14} aria-hidden="true" />
                     </IconButton>
                     <IconButton
                       label={t("action.deleteShort")}
@@ -137,7 +137,7 @@ function OpenDocumentLibraryDialog({
                       size="sm"
                       onClick={() => setDeleteTargetId(metadata.fileId)}
                     >
-                      <Trash2 size={15} aria-hidden="true" />
+                      <Trash2 size={14} aria-hidden="true" />
                     </IconButton>
                   </Inline>
                 </article>

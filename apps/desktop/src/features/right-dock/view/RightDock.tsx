@@ -180,11 +180,11 @@ export function RightDock({
             })}
           </div>
           <IconButton label={t("rightDock.newTab")} tone="ghost" size="sm" onClick={onNewTab}>
-            <Plus size={15} aria-hidden="true" />
+            <Plus size={14} aria-hidden="true" />
           </IconButton>
         </div>
         <IconButton label={t("rightDock.close")} tone="ghost" size="sm" onClick={onCollapse}>
-          <X size={15} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </IconButton>
       </header>
       <div className={styles.body}>

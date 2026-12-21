@@ -13,6 +13,8 @@ import type { SelectionToolbarBinding, SelectionToolbarShapeBinding } from "./bi
 import { ToolIconButton } from "./controls";
 import { Ban, ChevronLeft, SlidersHorizontal } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Segmented } from "@/components/ui/Segmented";
+import { Slider } from "@/components/ui/Slider";
 import { DEFAULT_SIMPLE_COLORS } from "../../ColorPalette";
 import { LineDashMenuPreview, LineWidthPreview, OVERLAY_LINE_DASH_VALUES, OVERLAY_LINE_WIDTH_VALUES } from "../../overlay-line-style-menus";
 import { getSharedOverlayLineDash, getSharedOverlayLineSize } from "../overlay-helpers";
@@ -43,9 +45,12 @@ function nextShapeBinding(shape: SelectionToolbarShapeBinding, tool: OverlayTool
   };
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Row({ label, segmented = false, children }: { label: string; segmented?: boolean; children: ReactNode }) {
   return <div className="whiteboard-style-row" role="group" aria-label={label}>
-    <span>{label}</span><div className="whiteboard-options">{children}</div>
+    <span>{label}</span>
+    {segmented
+      ? <Segmented fill className="whiteboard-segments">{children}</Segmented>
+      : <div className="whiteboard-options">{children}</div>}
   </div>;
 }
 
@@ -74,7 +79,7 @@ function Opacity({ label, opacity, disabled, apply, axis, selected }: {
     setDraft(null);
   };
   return <Row label={label}>
-    <input type="range" aria-label={label} min={0} max={100} value={percent} disabled={disabled}
+    <Slider aria-label={label} min={0} max={100} value={percent} disabled={disabled}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragging.current = true;
@@ -155,7 +160,7 @@ export function WhiteboardStyleCard({ binding, tool, collapsed, toggle, zoom, pa
     return <Row label={t(fill ? "selectionToolbar.fill" : "selectionToolbar.stroke")}>
       <IconButton tone="ghost" size="xs" label={transparent} disabled={disabled}
         aria-pressed={fill ? selection.fill.kind === "none" : strokeAlpha === 0}
-        onClick={() => applyStyle(fill ? { fill: "none" } : { strokeOpacity: 0 })}><Ban size={17} /></IconButton>
+        onClick={() => applyStyle(fill ? { fill: "none" } : { strokeOpacity: 0 })}><Ban size={16} /></IconButton>
       {[fill ? white : black, gray, blue, green, orange].map(color =>
         <IconButton key={color} label={color} tone="ghost" size="xs" disabled={disabled}
           aria-pressed={current === color || (current === "black" && color === black)}
@@ -186,24 +191,24 @@ export function WhiteboardStyleCard({ binding, tool, collapsed, toggle, zoom, pa
               </Button>
             ))}
           </Row>
-          <Row label={chrome("format.lineDash.label")}>
+          <Row segmented label={chrome("format.lineDash.label")}>
             {OVERLAY_LINE_DASH_VALUES.map(option => (
-              <Button key={option.value} tone="ghost" size="sm" disabled={disabled} aria-pressed={dash === option.value}
+              <button key={option.value} type="button" disabled={disabled} aria-pressed={dash === option.value}
                 title={chrome(`format.lineDash.${option.value}`)} onClick={() => applyStyle({ dash: option.value })}>
                 <LineDashMenuPreview option={{ ...option, label: chrome(`format.lineDash.${option.value}`) }} />
-              </Button>
+              </button>
             ))}
           </Row>
         </>}
         {format.includes("lineStyle") && <SketchControls shape={shape} disabled={disabled} />}
         {format.includes("lineEndpoints") && (["start", "end"] as const).map(endpoint => (
-          <Row key={endpoint} label={chrome(`format.lineEndpoint.${endpoint}`)}>
+          <Row key={endpoint} segmented label={chrome(`format.lineEndpoint.${endpoint}`)}>
             {(["none", "arrow", "triangle", "dot"] as const).map(value =>
-              <Button key={value} tone="ghost" size="sm" title={chrome(`format.lineEndpoint.${value}`)} disabled={disabled}
+              <button key={value} type="button" title={chrome(`format.lineEndpoint.${value}`)} disabled={disabled}
                 aria-pressed={(endpoint === "start" ? selection.arrowheadStart : selection.arrowheadEnd) === value}
                 onClick={() => applyStyle(endpoint === "start" ? { arrowheadStart: value } : { arrowheadEnd: value })}>
                 <LineEndpointPreview start={endpoint === "start" ? value : "none"} end={endpoint === "end" ? value : "none"} />
-              </Button>)}
+              </button>)}
           </Row>
         ))}
         {format.includes("stroke") && <Opacity label={t("selectionToolbar.strokeAlpha")} opacity={strokeAlpha}

@@ -19,6 +19,7 @@ import { ModalFrame, ModalHeader, ModalBody } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { Stack, Inline } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
+import { TextField } from "@/components/ui/TextField";
 import { useT } from "@/lib/i18n/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -177,10 +178,10 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             </button>
           ) : indicator;
         })()}
-        <button type="button" className={styles.shareButton} onClick={() => catalog ? setCatalogOpen(true) : setOpen(true)}>
+        <Button tone="primary" size="sm" onClick={() => catalog ? setCatalogOpen(true) : setOpen(true)}>
           <Share2 size={14} aria-hidden="true" />
           {t("collaboration.share")}
-        </button>
+        </Button>
       </Inline>
       {catalogOpen && catalog && <WorkspaceSharingDialog target={target} name={context.document.metadata.title}
         onClose={() => setCatalogOpen(false)} onChanged={() => void refresh()}
@@ -269,7 +270,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   {signingIn ? t("collaboration.waitingForGoogle") : t("collaboration.signInWithGoogle")}
                 </Button>
                 {signingIn && (
-                  <Button tone="ghost" onClick={() => void bridge.cancelSignIn()}>
+                  <Button onClick={() => void bridge.cancelSignIn()}>
                     {t("collaboration.cancel")}
                   </Button>
                 )}
@@ -288,7 +289,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       void run(() => bridge.flush(context.fileId, true))
                     }
                   >
-                    <RefreshCw size={15} />
+                    <RefreshCw size={14} />
                   </IconButton>
                 </Inline>
                 {status === "epoch-error" && (
@@ -405,7 +406,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     {invite && (
                       <>
                         <Inline gap="sm">
-                          <input
+                          <TextField
                             className={styles.code}
                             aria-label={t("collaboration.invitation")}
                             readOnly
@@ -445,7 +446,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            <X size={15} />
+                            <X size={14} />
                           </IconButton>
                         </Inline>
                       </>
@@ -470,7 +471,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                           disabled={busy || status !== "saved"}
                           onClick={() => void run(() => bridge.backup(context.fileId))}
                         >
-                          <History size={15} />
+                          <History size={14} />
                           {t("collaboration.backup")}
                         </Button>
                       </Inline>
@@ -479,14 +480,14 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       {session.role === "owner" ? (
                         <>
                           <Button
-                            tone="ghost"
+                            tone="danger"
                             disabled={busy}
                             onClick={() => setEnding("stop")}
                           >
                             {t("collaboration.stop")}
                           </Button>
                           <Button
-                            tone="ghost"
+                            tone="danger"
                             disabled={busy}
                             onClick={() => setEnding("delete")}
                           >
@@ -495,7 +496,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                         </>
                       ) : (
                         <Button
-                          tone="ghost"
+                          tone="danger"
                           disabled={busy}
                           onClick={() => setEnding("leave")}
                         >
@@ -525,7 +526,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                 </Button>
                 <label className={styles.field}>
                   {t("collaboration.invitation")}
-                  <input
+                  <TextField
                     value={joinCode}
                     onChange={(event) => setJoinCode(event.target.value.trim())}
                   />
@@ -555,7 +556,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   disabled={busy}
                   onClick={() => void run(() => bridge.signOut())}
                 >
-                  <LogOut size={15} />
+                  <LogOut size={14} />
                 </IconButton>
               </Inline>
             )}

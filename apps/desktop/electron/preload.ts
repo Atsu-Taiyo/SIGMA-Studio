@@ -603,6 +603,9 @@ const desktopAPI = {
     deleteTemplate(id: string): Promise<unknown> {
       return ipcRenderer.invoke("templates:delete", id);
     },
+    renderThumbnail(document: unknown, profile: unknown): Promise<unknown> {
+      return ipcRenderer.invoke("templates:render-thumbnail", document, profile);
+    },
   },
 
   storage: {

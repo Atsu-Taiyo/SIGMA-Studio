@@ -192,7 +192,7 @@ export const editorScenes: Scenes = {
     await toolbarButton(page, "番号付きリスト").click();
     const shapes = page.getByRole("menu").or(page.getByRole("dialog")).first();
     await expect(shapes).toBeVisible();
-    const paren = shapes.getByRole("menuitem", { name: /\(1\)/ }).or(shapes.getByRole("menuitemradio", { name: /\(1\)/ })).or(shapes.getByRole("button", { name: /\(1\)/ })).first();
+    const paren = shapes.getByRole("menuitem", { name: /\(1\)/ }).or(shapes.getByRole("menuitemcheckbox", { name: /\(1\)/ })).or(shapes.getByRole("button", { name: /\(1\)/ })).first();
     await session.shot("ed-list-1.jpg", { marks: [{ target: toolbarButton(page, "番号付きリスト"), label: "① 番号付きリスト", side: "bottom" }, { target: paren, label: "② (1) (2) (3)", side: "right" }] });
     await paren.click();
     await page.mouse.click(1400, 800);

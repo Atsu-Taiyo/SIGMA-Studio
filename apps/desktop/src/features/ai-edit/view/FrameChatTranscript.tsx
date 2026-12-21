@@ -161,7 +161,7 @@ function AssistantTurn({
           />
           {applied ? (
             <span className={styles.inUse} data-testid="custom-frame-ai-in-use">
-              <Check size={13} aria-hidden="true" />
+              <Check size={14} aria-hidden="true" />
               {t("frame.chat.inUse")}
             </span>
           ) : (
@@ -234,7 +234,7 @@ function Thinking({ turn, now }: { turn: FrameChatAssistantTurn; now: number }) 
           aria-label={t(open ? "frame.chat.hideReasoning" : "frame.chat.showReasoning")}
           onClick={() => setOpen((current) => !current)}
         >
-          <ChevronRight size={13} aria-hidden="true" className={styles.chevron} data-open={open} />
+          <ChevronRight size={14} aria-hidden="true" className={styles.chevron} data-open={open} />
           <span role={running ? "status" : undefined}>{label}</span>
         </button>
       ) : (

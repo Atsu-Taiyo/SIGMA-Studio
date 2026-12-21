@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
 import type { CollaborationProfile, CollaborationProfileRecord } from "../model/bridge";
@@ -158,7 +159,7 @@ export function CollaborationProfileDialog({ user, onClose, onSaved }: {
             </span>
             <Stack gap="xs">
               <Button size="sm" tone="secondary" disabled={busy || preparing} onClick={() => fileInput.current?.click()}>
-                <ImageUp size={15} aria-hidden="true" />
+                <ImageUp size={14} aria-hidden="true" />
                 {t("collaboration.profile.chooseImage")}
               </Button>
               {avatar.kind === "new" && (
@@ -200,7 +201,7 @@ export function CollaborationProfileDialog({ user, onClose, onSaved }: {
           </Inline>
           <label className={styles.field} htmlFor={nameId}>
             <span>{t("collaboration.profile.name")}</span>
-            <input
+            <TextField
               id={nameId}
               value={name ?? ""}
               maxLength={MAX_DISPLAY_NAME_LENGTH}
@@ -216,7 +217,7 @@ export function CollaborationProfileDialog({ user, onClose, onSaved }: {
           <p className={styles.profileHint}>{t("collaboration.profile.visibility")}</p>
           {errorMessage && <p role="alert" className={styles.error}>{errorMessage}</p>}
           <Inline gap="sm" justify="end">
-            <Button tone="ghost" disabled={busy} onClick={onClose}>{t("collaboration.profile.cancel")}</Button>
+            <Button tone="secondary" disabled={busy} onClick={onClose}>{t("collaboration.profile.cancel")}</Button>
             <Button tone="primary" disabled={busy || !changed} onClick={() => void save()}>
               {busy ? t("collaboration.profile.saving") : t("collaboration.profile.save")}
             </Button>

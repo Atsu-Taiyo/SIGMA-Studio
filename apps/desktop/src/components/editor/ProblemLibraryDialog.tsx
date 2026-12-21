@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { BookOpen, CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, RotateCw, SearchX, Tag } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, RotateCw, SearchX, Tag } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Switch } from "@/components/ui/settings";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { Segmented } from "@/components/ui/Segmented";
 import { MathEnvironmentProvider } from "@/features/rendering/adapters/react";
 import type { SigmaDocument } from "@/features/document";
 import { PrintBlock } from "@/components/print/print-static-blocks";
@@ -321,7 +323,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
   return (
     <>
     <ModalFrame open onDismiss={dismiss} size="xl" ariaLabel={t("problemLibrary.title")}>
-      <ModalHeader title={<span className={styles.title}><BookOpen size={18} aria-hidden="true" /><span>{t("problemLibrary.title")}</span></span>} onClose={dismiss} />
+      <ModalHeader title={t("problemLibrary.title")} onClose={dismiss} />
       <ModalBody className={styles.body} padding="none" scroll="hidden">
         <form className={styles.toolbar} role="search" onSubmit={event => {
           event.preventDefault();
@@ -341,7 +343,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                     { value: "", label: t("problemLibrary.all"), content: <span className={styles.tagOptionAll}>{t("problemLibrary.all")}</span> },
                     ...PROBLEM_LIBRARY_CATEGORIES.map(({ value, key }) => {
                       const label = t(`problemLibrary.categories.${key}`);
-                      return { value, label, content: <span className={styles.tagOption}><Tag size={12} aria-hidden="true" />{label}</span> };
+                      return { value, label, content: <span className={styles.tagOption}><Tag size={14} aria-hidden="true" />{label}</span> };
                     }),
                   ]} />
               </div>
@@ -387,19 +389,21 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                   {Array.from({ length: RECOMMENDED_LIMIT }, (_, index) => <ProblemCardSkeleton key={index} />)}
                 </Grid>
               ) : !pending && allFailed ? (
-                <Stack className={styles.state} gap="md" align="center" justify="center">
-                  <CircleAlert size={24} aria-hidden="true" />
-                  <span className={styles.stateMessage} role="alert">{failures.map(failure => failure.message).filter((message, index, list) => list.indexOf(message) === index).join(" ")}</span>
-                  <Button size="sm" onClick={() => failures.forEach(failure => failure.retry())}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>
-                </Stack>
+                <EmptyState
+                  className={styles.state}
+                  icon={CircleAlert}
+                  message={<span role="alert">{failures.map(failure => failure.message).filter((message, index, list) => list.indexOf(message) === index).join(" ")}</span>}
+                  action={<Button onClick={() => failures.forEach(failure => failure.retry())}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>}
+                />
               ) : items.length === 0 && !pending ? (
-                <Stack className={styles.state} gap="md" align="center" justify="center">
-                  <SearchX size={24} aria-hidden="true" />
-                  <strong role="status">{t("problemLibrary.empty")}</strong>
-                  {active === "library"
-                    ? facets.length > 0 && <Button size="sm" disabled={busy} onClick={clearFacets}>{t("problemLibrary.clearFilters")}</Button>
-                    : <Button size="sm" disabled={busy} onClick={showRecommended}>{t("problemLibrary.recommend")}</Button>}
-                </Stack>
+                <EmptyState
+                  className={styles.state}
+                  icon={SearchX}
+                  message={<span role="status">{t("problemLibrary.empty")}</span>}
+                  action={active === "library"
+                    ? facets.length > 0 && <Button disabled={busy} onClick={clearFacets}>{t("problemLibrary.clearFilters")}</Button>
+                    : <Button disabled={busy} onClick={showRecommended}>{t("problemLibrary.recommend")}</Button>}
+                />
               ) : (
                 <MathEnvironmentProvider>
                   <Grid className={styles.grid} columns={columns} gap="md" responsive={false}>
@@ -466,13 +470,13 @@ function SourceSwitch({ value, libraryLabel, disabled, onChange }: { value: Sour
     onChange(options[next].value);
     refs.current[next]?.focus();
   };
-  return <div className={styles.sourceSwitch} role="radiogroup" aria-label={t("problemLibrary.source")}>
+  return <Segmented className={styles.sourceSwitch} role="radiogroup" aria-label={t("problemLibrary.source")}>
     {options.map((option, index) => <button key={option.value} ref={element => { refs.current[index] = element; }} type="button" role="radio"
       aria-checked={value === option.value} tabIndex={value === option.value ? 0 : -1} disabled={disabled}
       title={option.label} onClick={() => onChange(option.value)} onKeyDown={event => move(event, index)}>
       <span>{option.label}</span>
     </button>)}
-  </div>;
+  </Segmented>;
 }
 
 function SourceBadge({ name, kind }: { name: string; kind: "jukenmath" | "library" }) {
@@ -522,7 +526,7 @@ function ProblemCard({ problem, badge, includeSolution, choosesTarget, busy, imp
             event.preventDefault();
             void getDesktopBridge()?.shell.openExternal(originalUrl);
           }} title={t("problemLibrary.openOriginal")} aria-label={`${sourceName}：${t("problemLibrary.openOriginal")}（${problem.title}）`}>
-            <span>{sourceName}</span><ExternalLink size={13} aria-hidden="true" />
+            <span>{sourceName}</span><ExternalLink size={14} aria-hidden="true" />
           </a>
           <Button size="sm" disabled={busy || !preview} onClick={onImport} aria-label={`${importLabel}：${problem.title}`}
             title={t(importTitle(problem.has_solution, includeSolution, choosesTarget))}>
@@ -579,7 +583,7 @@ function SolutionStatus({ hasSolution }: { hasSolution: boolean | null | undefin
   const state = hasSolution === true ? "available" : hasSolution === false ? "none" : "unknown";
   const Icon = state === "available" ? CircleCheck : state === "none" ? Minus : CircleHelp;
   return <span className={styles.solution} data-solution={state}>
-    <Icon size={12} aria-hidden="true" />{t(`problemLibrary.solutionState.${state}`)}
+    <Icon size={14} aria-hidden="true" />{t(`problemLibrary.solutionState.${state}`)}
   </span>;
 }
 

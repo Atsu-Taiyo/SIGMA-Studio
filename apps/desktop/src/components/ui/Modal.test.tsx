@@ -53,6 +53,19 @@ describe("ModalFrame", () => {
     expect(surface.getAttribute("aria-label")).toBe("PDFプレビュー");
   });
 
+  it("asks for no focus ring on the first button when a pointer opened it, and keeps the ring for a key", async () => {
+    const focus = vi.spyOn(HTMLButtonElement.prototype, "focus");
+    for (const [input, ring] of [[new PointerEvent("pointerdown"), false], [new KeyboardEvent("keydown", { key: "Enter" }), undefined]] as const) {
+      window.dispatchEvent(input);
+      focus.mockClear();
+      await act(async () => root.render(<ModalFrame open onDismiss={() => {}} size="sm" ariaLabel="確認"><button type="button">閉じる</button></ModalFrame>));
+      await nextFrame();
+      expect((focus.mock.calls[0]?.[0] as { focusVisible?: boolean }).focusVisible).toBe(ring);
+      await act(async () => root.render(null));
+    }
+    focus.mockRestore();
+  });
+
   it("describes the surface with the given element and keeps the header title as its name", async () => {
     await act(async () => {
       root.render(

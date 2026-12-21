@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Inset } from "@/components/ui/layout";
 
@@ -1326,7 +1327,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [commentRailCompact, setCommentRailCompact] = useState(false);
   const materialMenuCloseRef = useRef<() => void>(() => {});
   const closeMaterialMenu = useCallback(() => materialMenuCloseRef.current(), []);
-  const { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, exportMenuOpen, setExportMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu } = useEditorChromeController({ contextualVisible: overlaySelection.selectedCount > 0, uiLayoutPreference, updateUiLayoutPreference, closeMaterialMenu, setSearchOpen });
+  const { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu } = useEditorChromeController({ contextualVisible: overlaySelection.selectedCount > 0, uiLayoutPreference, updateUiLayoutPreference, closeMaterialMenu, setSearchOpen });
   // 開いた描画の直後 (検索欄へ焦点を移すより前) に覚える。キーボードで開いたときはボタンが返り、数式には付かない。
   // 閉じたら、検索欄にいる間は確定を待っていた数式の入力欄へ知らせる (焦点が戻っていなければ確定する)。
   useLayoutEffect(() => {
@@ -3643,7 +3644,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
    */
   const closeTransientCommandSurfaces = useCallback(() => {
     setActiveMenu(null);
-    setExportMenuOpen(false);
     setShapeMenuOpen(false);
     setLineToolMenuOpen(false);
     setFontFamilyMenuOpen(false);
@@ -3653,7 +3653,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setTextAlignMenuOpen(false);
     setColorStylePanel(null);
     setLineEndpointMenu(null);
-  }, [setActiveMenu, setBlockStyleMenuOpen, setBoxedTextMenuOpen, setColorStylePanel, setExportMenuOpen, setFontFamilyMenuOpen, setLineEndpointMenu, setLineHeightMenuOpen, setLineToolMenuOpen, setShapeMenuOpen, setTextAlignMenuOpen]);
+  }, [setActiveMenu, setBlockStyleMenuOpen, setBoxedTextMenuOpen, setColorStylePanel, setFontFamilyMenuOpen, setLineEndpointMenu, setLineHeightMenuOpen, setLineToolMenuOpen, setShapeMenuOpen, setTextAlignMenuOpen]);
 
   /**
    * 「いま他の面が前に出ているか」。**キーボード経路とメニュー経路で同じ抑止を使う。**
@@ -5099,14 +5099,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState,
       closeDocumentTab, commentsPanelOpen, problemDisplay, problemDisplayAvailable, toggleProblemDisplayPart: toggleProblemDisplay, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes,
       deleteActiveDocument, documentMetadatas, documentTitle, duplicateActiveDocument, exportJson,
-      exportMenuOpen, fileMenuButtonRef, handleTitleUpdateAction,
+      fileMenuButtonRef, handleTitleUpdateAction,
       importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, extensionMenu, extensionsMenuButtonRef, runExtensionItem,
       newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace,
       openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog,
       openPrintPreview, openTextImportDialog, otherImportInputRef,
       openVersionHistory, openWorkspaceScreen, promoteAiToSidebar, reportIssue, requestOverlayImages,
       resolvedDocumentTitle, scheduleCloseNewDocMenu,
-      setAiSettingsOpen, setDesktopSettingsOpen: openDesktopSettingsFromChrome, setExtensionsOpen, setExportMenuOpen, setNewDocMenuOpen,
+      setAiSettingsOpen, setDesktopSettingsOpen: openDesktopSettingsFromChrome, setExtensionsOpen, setNewDocMenuOpen,
       setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode,
       setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused,
       settingsMenuButtonRef, showRichTitle,
@@ -5315,7 +5315,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
               </button>
             </Tooltip>
             <button type="button" className="panel-icon-button outline-close-button" title={tE("common.close")} aria-label={tE("aria.closePagePreview")} onClick={() => setOutlineOpen(false)}>
-              <X size={15} />
+              <X size={14} />
             </button>
           </div>
           <div className="page-navigator-body">
@@ -5586,7 +5586,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             <div className="version-history-preview" data-version-history-preview="true">
               {/* 表示中の版の帯: 左にいつの何の版か、右に戻る操作。共有教材を戻す確かめは帯の下に1段足して聞く。 */}
               <div className="version-history-preview-banner" role="status" aria-label={t("versionHistory.viewingVersion", { date: versionHistoryPreviewDate })}>
-                <span className="version-history-preview-icon" aria-hidden="true"><History size={15} /></span>
+                <span className="version-history-preview-icon" aria-hidden="true"><History size={14} /></span>
                 <div className="version-history-preview-heading">
                   <strong>{versionHistoryPreviewDate}</strong>
                   <span className="version-history-preview-meta">
@@ -5596,17 +5596,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                   </span>
                 </div>
                 <div className="version-history-preview-actions">
-                  <button
-                    type="button"
-                    className="button subtle"
+                  <Button
+                    tone="secondary"
+                    size="sm"
                     disabled={versionHistoryRestoring}
                     onClick={() => handleVersionHistoryPreviewChange(null)}
                   >
                     {t("versionHistory.returnToCurrent")}
-                  </button>
-                  {versionHistoryCanRestore && <button
-                    type="button"
-                    className="button primary"
+                  </Button>
+                  {versionHistoryCanRestore && <Button
+                    tone="primary"
+                    size="sm"
                     disabled={versionHistoryRestoring || versionHistoryConfirmingSharedRestore}
                     onClick={() => {
                       if (versionHistoryPreview.shared && !versionHistoryConfirmingSharedRestore) {
@@ -5630,26 +5630,26 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                   >
                     {versionHistoryRestoring && !versionHistoryConfirmingSharedRestore ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
                     {t("versionHistory.restore")}
-                  </button>}
+                  </Button>}
                 </div>
               </div>
               {versionHistoryConfirmingSharedRestore && (
                 <Inset className="version-history-preview-confirm" role="alert" space="sm">
                   <Inline className="version-history-preview-confirm-content" gap="sm">
-                  <TriangleAlert size={15} aria-hidden="true" />
+                  <TriangleAlert size={14} aria-hidden="true" />
                   <span>{t("versionHistory.sharedRestoreConfirm")}</span>
                   <div className="version-history-preview-actions">
-                    <button
-                      type="button"
-                      className="button subtle"
+                    <Button
+                      tone="secondary"
+                      size="sm"
                       disabled={versionHistoryRestoring}
                       onClick={() => setVersionHistoryConfirmingSharedRestore(false)}
                     >
                       {t("versionHistory.cancelRestore")}
-                    </button>
-                    <button
-                      type="button"
-                      className="button primary"
+                    </Button>
+                    <Button
+                      tone="primary"
+                      size="sm"
                       disabled={versionHistoryRestoring}
                       onClick={() => {
                       if (versionHistoryPreview.shared && !versionHistoryConfirmingSharedRestore) {
@@ -5673,7 +5673,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                     >
                       {versionHistoryRestoring ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
                       {t("versionHistory.sharedRestoreConfirmAction")}
-                    </button>
+                    </Button>
                   </div>
                   </Inline>
                 </Inset>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { TextField } from "@/components/ui/TextField";
 import { useT } from "@/lib/i18n/react";
 import {
   type ColorChannel,
@@ -227,6 +228,7 @@ export function ColorPickerDialog({
           style={{ ["--fill-chip-color" as string]: swatchColor }}
         />
         <div className="color-picker-sliders">
+          {/* eslint-disable-next-line design-system/use-form-control -- OS の形ではなく、編集する色そのものを帯に敷いた色選びのスライダー (DESIGN.md > Color) */}
           <input
             type="range"
             className="color-picker-hue-slider"
@@ -238,6 +240,7 @@ export function ColorPickerDialog({
             onChange={(event) => applyDraft((current) => setDraftHue(current, Number(event.target.value)))}
           />
           {draft.alphaEnabled && (
+            // eslint-disable-next-line design-system/use-form-control -- OS の形ではなく、編集する色そのものを帯に敷いた色選びのスライダー (DESIGN.md > Color)
             <input
               type="range"
               className="color-picker-alpha-slider"
@@ -256,7 +259,7 @@ export function ColorPickerDialog({
       <div className="color-picker-fields">
         <label className="color-picker-field color-picker-field-hex">
           <span>HEX</span>
-          <input
+          <TextField size="sm"
             type="text"
             className="color-picker-field-input"
             aria-label={t("color.hex")}
@@ -269,7 +272,7 @@ export function ColorPickerDialog({
         {CHANNEL_LABELS.map(({ channel, short }) => (
           <label key={channel} className="color-picker-field">
             <span>{short}</span>
-            <input
+            <TextField size="sm"
               type="number"
               className="color-picker-field-input"
               aria-label={t(`color.${CHANNEL_KEYS[channel]}`)}
@@ -291,7 +294,7 @@ export function ColorPickerDialog({
         {draft.alphaEnabled && (
           <label className="color-picker-field">
             <span>A</span>
-            <input
+            <TextField size="sm"
               type="number"
               className="color-picker-field-input"
               aria-label={t("color.opacityInput")}

@@ -11,8 +11,8 @@ import styles from "./SearchField.module.css";
 /** `lg` はページ上部とパレット、`md` はダイアログの道具列、`sm` はメニュー・ポップオーバー・サイドバー。 */
 export type SearchFieldSize = "lg" | "md" | "sm";
 
-const ICON_SIZE: Record<SearchFieldSize, number> = { lg: 16, md: 15, sm: 14 };
-const CLEAR_ICON_SIZE: Record<SearchFieldSize, number> = { lg: 14, md: 13, sm: 12 };
+const ICON_SIZE: Record<SearchFieldSize, number> = { lg: 16, md: 16, sm: 14 };
+const CLEAR_ICON_SIZE: Record<SearchFieldSize, number> = { lg: 14, md: 14, sm: 14 };
 
 export interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "defaultValue" | "onChange" | "type" | "size" | "className"> {
   value: string;

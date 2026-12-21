@@ -405,6 +405,65 @@ describe("design-system/z-index-token", () => {
   });
 });
 
+describe("design-system/font-weight-scale", () => {
+  cssTester.run("css", rules["font-weight-scale"], {
+    valid: ["a { font-weight: 400; }", "a { font-weight: 650; }", "a { font-weight: inherit; }", "a { font-weight: var(--weight, 650); }", "a { font: 650 12px system-ui; }", "a { font: 0/0 a; }", "a { font: caption; }"],
+    invalid: [
+      { code: "a { font-weight: 600; }", errors: [value] },
+      { code: "a { font-weight: bold; }", errors: [value] },
+      { code: "a { font-weight: var(--weight, 700); }", errors: [value] },
+      { code: "a { font: 700 12px system-ui; }", errors: [value] },
+      { code: "a { font: italic bold 12px/1.4 system-ui; }", errors: [value] },
+    ],
+  });
+
+  jsxTester.run("inline style", rules["font-weight-scale"], {
+    valid: ["<div style={{ fontWeight: 650 }} />", "<div style={{ fontWeight: weight }} />"],
+    invalid: [{ code: "<div style={{ fontWeight: 700 }} />", errors: [value] }],
+  });
+});
+
+describe("design-system/floating-radius", () => {
+  const radius = { messageId: "radius" };
+  cssTester.run("css", rules["floating-radius"], {
+    valid: [
+      "a { border-radius: var(--radius-control); box-shadow: var(--shadow-floating); }",
+      "a { border-radius: var(--radius-dialog); box-shadow: var(--shadow-floating); }",
+      "a { border-radius: var(--radius-round); box-shadow: var(--shadow-floating); }",
+      "a { box-shadow: var(--shadow-floating); }",
+      // 影の無い面は見ない。
+      "a { border-radius: var(--radius-panel); }",
+      "a { border-radius: var(--radius-tool); box-shadow: none; }",
+    ],
+    invalid: [
+      { code: "a { border-radius: var(--radius-panel); box-shadow: var(--shadow-floating); }", errors: [radius] },
+      { code: "a { box-shadow: var(--shadow-floating); border-radius: var(--radius-tool); }", errors: [radius] },
+    ],
+  });
+});
+
+describe("design-system/icon-scale", () => {
+  const size = { messageId: "size" };
+  const stroke = { messageId: "stroke" };
+  const lucide = 'import { X } from "lucide-react";';
+  jsxTester.run("jsx", rules["icon-scale"], {
+    valid: [
+      `${lucide} <X size={14} />`,
+      `${lucide} <X size={16} strokeWidth={2} />`,
+      `${lucide} <X size="18" />`,
+      `${lucide} <X size={ICON_SIZE} />`,
+      // Lucide ではない部品の size は見ない。
+      "<Logo size={34} />",
+    ],
+    invalid: [
+      { code: `${lucide} <X size={15} />`, errors: [size] },
+      { code: `${lucide} <X size={24} />`, errors: [size] },
+      { code: `${lucide} <X size={menu ? 15 : 18} />`, errors: [size] },
+      { code: `${lucide} <X size={14} strokeWidth={2.4} />`, errors: [stroke] },
+    ],
+  });
+});
+
 // 値の規則の許す形は、検査 (VALUE_FORMS) と DESIGN.md > Checks > 許す形 とテストで同じ一覧を使う。
 describe("allowed value forms", () => {
   for (const [rule, forms] of Object.entries(VALUE_FORMS)) {
@@ -477,6 +536,62 @@ describe("design-system/use-button", () => {
   });
 });
 
+describe("design-system/use-toast", () => {
+  jsxTester.run("jsx", rules["use-toast"], {
+    valid: ["<Toast kind='error'>x</Toast>", "<div className='toaster-grid' />"],
+    invalid: [
+      { code: "<div className='toast' />", errors: [component] },
+      { code: "<div className={`workspace-status-toast ${status}`} />", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/plain-modal-title", () => {
+  const icons = "import { Keyboard } from 'lucide-react';";
+  jsxTester.run("jsx", rules["plain-modal-title"], {
+    valid: [
+      "<ModalHeader title={t('x')} />",
+      `${icons} <ModalHeader title={t('x')} actions={<Keyboard size={16} />} />`,
+      "<ModalHeader title={<MathText text={name} />} />",
+    ],
+    invalid: [
+      { code: `${icons} <ModalHeader title={<span><Keyboard size={18} />{t('x')}</span>} />`, errors: [component] },
+      { code: `${icons} <ModalHeader title={open ? <Keyboard /> : t('x')} />`, errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/cancel-tone", () => {
+  jsxTester.run("jsx", rules["cancel-tone"], {
+    valid: [
+      "<Button>{t('actions.cancel')}</Button>",
+      "<Button tone='secondary'>{t('actions.cancel')}</Button>",
+      "<Button tone='ghost'>{t('actions.details')}</Button>",
+    ],
+    invalid: [
+      { code: "<Button tone='ghost'>{t('collaboration.cancel')}</Button>", errors: [component] },
+      { code: "<Button tone='primary'>{t('versionHistory.cancelRestore')}</Button>", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/delete-tone", () => {
+  const icons = "import { Trash2, Trash2 as Bin, Copy } from 'lucide-react';";
+  jsxTester.run("jsx", rules["delete-tone"], {
+    valid: [
+      `${icons} <MenuItem danger icon={<Trash2 size={16} />}>x</MenuItem>`,
+      `${icons} <MenuItem icon={<Copy size={16} />}>x</MenuItem>`,
+      `${icons} <IconButton tone='danger' label='x'><Trash2 size={14} /></IconButton>`,
+      `${icons} <Button tone='danger-solid'><Trash2 size={14} />x</Button>`,
+    ],
+    invalid: [
+      { code: `${icons} <ContextMenuItem icon={<Trash2 size={16} />}>x</ContextMenuItem>`, errors: [component] },
+      { code: `${icons} <IconButton tone='ghost' label='x'><Bin size={14} /></IconButton>`, errors: [component] },
+      { code: `${icons} <Button>{busy ? <Trash2 size={14} /> : null}x</Button>`, errors: [component] },
+    ],
+  });
+});
+
 describe("design-system/use-icon-button", () => {
   jsxTester.run("jsx", rules["use-icon-button"], {
     valid: [
@@ -505,6 +620,30 @@ describe("design-system/use-search-field", () => {
     invalid: [
       { code: "<input type='search' />", errors: [component] },
       { code: "<input type='Search' />", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/use-form-control", () => {
+  jsxTester.run("jsx", rules["use-form-control"], {
+    valid: ["<Checkbox checked={on} />", "<Slider min={0} max={1} value={v} />", "<input type='text' />", "<input type={kind} />"],
+    invalid: ["checkbox", "radio", "range"].map((type) => ({ code: `<input type="${type}" />`, errors: [component] })),
+  });
+});
+
+describe("design-system/focus-ring", () => {
+  cssTester.run("css", rules["focus-ring"], {
+    valid: [
+      ".a:focus-visible { outline: var(--outline-focus); outline-offset: 2px; }",
+      ".a:focus { outline: none; box-shadow: var(--shadow-focus-ring); }",
+      ".a:focus-within { outline: 0; }",
+      // 焦点の印でない outline (紙面の選択枠など) は見ない。
+      ".a.selected { outline: 1px solid var(--accent); }",
+    ],
+    invalid: [
+      { code: ".a:focus-visible { outline: 2px solid var(--accent); }", errors: [{ messageId: "outline" }] },
+      { code: ".a:hover, .b:focus { outline: 1px solid var(--border-strong); }", errors: [{ messageId: "outline" }] },
+      { code: ".a:focus-visible { outline: auto; }", errors: [{ messageId: "outline" }] },
     ],
   });
 });

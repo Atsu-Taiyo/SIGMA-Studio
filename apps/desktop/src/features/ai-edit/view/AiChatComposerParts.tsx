@@ -38,7 +38,7 @@ export function AttachmentAnnotateButton({
       aria-label={label}
       onClick={onClick}
     >
-      {count > 0 ? <MessageSquareText size={12} aria-hidden="true" /> : <MessageSquarePlus size={13} aria-hidden="true" />}
+      {count > 0 ? <MessageSquareText size={14} aria-hidden="true" /> : <MessageSquarePlus size={14} aria-hidden="true" />}
       {count > 0 ? <span>{count}</span> : null}
     </button>
   );
@@ -51,7 +51,7 @@ export function ChipRemoveButton({ label, onClick }: { label: string; onClick: (
   return (
     // eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る16pxの×。WCAG 2.5.8 の inline の例外で、IconButton の最小 (24px) ではチップの高さが変わる
     <button type="button" className="ai-chat-chip-remove" title={label} aria-label={label} onClick={onClick}>
-      <X size={12} />
+      <X size={14} />
     </button>
   );
 }
@@ -66,7 +66,7 @@ export function MentionedDocumentChip({
   const t = useT("ai");
   return (
     <span className="ai-chat-chip" data-reference-kind="sigma-doc" title={item.documentPath || item.title}>
-      <FileText size={12} />
+      <FileText size={14} />
       <span className="ai-chat-chip-label">{item.title}</span>
       <ChipRemoveButton label={t("composer.removeMention")} onClick={onRemove} />
     </span>
@@ -78,7 +78,7 @@ export function AiResourceChip({ item, onRemove }: { item: DesktopAiResourceMani
   const display = resolveAiResourceDisplayMetadata(item, t);
   return (
     <span className="ai-chat-chip" data-reference-kind="ai-resource" title={display.description || display.title}>
-      <Sparkles size={12} />
+      <Sparkles size={14} />
       <span className="ai-chat-chip-label">{display.title}</span>
       <span className="ai-chat-chip-meta">{t("composer.skills")}</span>
       <ChipRemoveButton label={t("composer.removeResource")} onClick={onRemove} />
@@ -103,7 +103,7 @@ export function SigmaDocMentionPopover({
   return (
     <div className="ai-chat-mention-popover" role="listbox" aria-label={t("composer.mentionCandidates")}>
       <div className="ai-chat-mention-title">
-        <AtSign size={12} />
+        <AtSign size={14} />
         <span>SigmaDoc</span>
       </div>
       {loading && candidates.length === 0 ? (
@@ -126,7 +126,7 @@ export function SigmaDocMentionPopover({
               onSelect(candidate);
             }}
           >
-            <FileText size={15} />
+            <FileText size={14} />
             <span className="ai-chat-mention-main">
               <span className="ai-chat-mention-name">{candidate.title}</span>
               <span className="ai-chat-mention-path">{candidate.documentPath}</span>
@@ -154,7 +154,7 @@ export function AiResourceSlashPopover({
   return (
     <div className="ai-chat-mention-popover" role="listbox" aria-label={t("composer.resourceCandidates")}>
       <div className="ai-chat-mention-title">
-        <Sparkles size={12} />
+        <Sparkles size={14} />
         <span>{t("composer.resources")}</span>
       </div>
       {candidates.map((candidate, index) => (
@@ -170,7 +170,7 @@ export function AiResourceSlashPopover({
             onSelect(candidate);
           }}
         >
-          <Sparkles size={15} />
+          <Sparkles size={14} />
           <span className="ai-chat-mention-main">
             <span className="ai-chat-mention-name">{resolveAiResourceDisplayMetadata(candidate, t).title}</span>
             <span className="ai-chat-mention-path">{resolveAiResourceDisplayMetadata(candidate, t).description}</span>
@@ -202,7 +202,7 @@ export function AttachmentPreview({
   if (!imageAttachment) {
     return (
       <span className="ai-chat-chip ai-chat-file-chip" data-reference-kind="attachment" title={attachment.name}>
-        <FileIcon size={12} />
+        <FileIcon size={14} />
         <span className="ai-chat-chip-label">{attachment.name}</span>
         <ChipRemoveButton label={t("attachment.remove")} onClick={onRemove} />
       </span>
@@ -240,7 +240,7 @@ export function AttachmentPreview({
         />
       ) : null}
       <IconButton tone="secondary" size="xs" className="ai-chat-attachment-remove" label={t("attachment.remove")} onClick={onRemove}>
-        <X size={13} />
+        <X size={14} />
       </IconButton>
     </div>
   );

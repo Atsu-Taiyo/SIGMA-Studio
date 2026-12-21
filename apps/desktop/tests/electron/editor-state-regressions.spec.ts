@@ -361,7 +361,7 @@ test("a newly inserted box focuses its title and can hide it without losing text
   const box = title.locator('xpath=ancestor::section[@data-sigma-doc-type="boxBlock"]');
   await box.getByRole("button", { name: "囲み枠の操作", exact: true }).click();
   await page.getByRole("button", { name: "囲み枠の設定…", exact: true }).click();
-  const show = page.getByRole("checkbox", { name: "タイトルを表示" });
+  const show = page.getByRole("switch", { name: "タイトルを表示" });
   await show.uncheck();
   await page.getByRole("button", { name: "閉じる", exact: true }).last().click();
   await expect(title).toBeHidden();

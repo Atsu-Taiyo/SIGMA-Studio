@@ -140,7 +140,7 @@ export async function openPreviewAndExportTwice(
     await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
     const outcome = await page.waitForFunction(() => {
       if (document.querySelector(".pdf-export-success-dialog")) return { ok: true };
-      const err = document.querySelector(".print-status-toast.is-error .print-status-toast-message");
+      const err = document.querySelector('[data-toast="error"] [data-toast-message]');
       if (err && err.textContent?.trim()) return { ok: false, error: err.textContent.trim() };
       return null;
     }, null, { timeout: 120_000 });

@@ -240,8 +240,8 @@ describe("Graph settings design system", () => {
     // 露出しない。
     expect(curveHtml).not.toContain('role="menuitem');
     expect(fillHtml).not.toContain('role="menuitem');
-    // グラフ上の式の表示はカードの「ラベル」の行のチェックボックスになった。
-    expect(html).toMatch(/<input type="checkbox"[^>]*data-testid="overlay-graph-formula-label"/);
+    // グラフ上の式の表示はカードの「ラベル」の行のスイッチになった。
+    expect(html).toMatch(/<button(?=[^>]*role="switch")[^>]*data-testid="overlay-graph-formula-label"/);
   });
 
   it("renders graph ranges with double less-than-or-equal signs", () => {

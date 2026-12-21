@@ -65,6 +65,9 @@
   --shadow-floating: 0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%);
   /* 入力欄など、枠を primary にした要素へ足す薄いフォーカスの輪 (DESIGN.md > Inputs)。 */
   --shadow-focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  /* ボタンや行など、入力欄のほかの焦点の輪。枠の色が変わらない部品では輪だけが手がかりなので、
+     灰色の選択中の面の上でも見えるよう薄めない。 */
+  --outline-focus: 2px solid var(--accent);
   /* 紙面に残って浮かぶカード (AI の実行中カード、ヘッダー・フッターの設定カード)。紙面の操作や
      ツールバーより上、画像の拡大表示 (4000)・ダイアログ (--z-modal) より下。後から開いた用紙設定などを覆わない。 */
   --z-page-floating: 246;
@@ -124,11 +127,14 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-button,
-input,
-textarea,
-select {
+:where(button, input, textarea, select) {
   font: inherit;
+}
+
+/* 画面の CSS が焦点の見た目を書いていない所も、ブラウザ任せの枠 (OS の強調色) にしない。 */
+:where(a, button, input, textarea, summary, [role="button"], [role="tab"], [role="option"]):where(:focus-visible) {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 button {
@@ -145,7 +151,7 @@ button:disabled {
   z-index: 10000;
   display: grid;
   place-items: center;
-  background: #ffffff;
+  background: var(--background);
   opacity: 1;
   /* 区間の長さは StartupSplash.tsx が `--splash-*` で渡す。 */
   transition: opacity var(--splash-fade-out, 260ms) ease;
@@ -175,7 +181,7 @@ button:disabled {
   display: block;
   height: clamp(72px, 16vmin, 120px);
   width: auto;
-  color: #000000;
+  color: var(--text-primary);
   opacity: 0;
   user-select: none;
   animation:
@@ -388,7 +394,7 @@ button:disabled {
   min-width: 0;
   border-bottom: 1px solid var(--border);
   background: var(--background);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.02);
+  box-shadow: none;
 }
 
 .brand {
@@ -412,10 +418,11 @@ button:disabled {
   overflow: hidden;
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--text-primary);
   font-size: 20px;
+  /* eslint-disable-next-line design-system/font-weight-scale -- 教材名だけは 450 (DESIGN.md > Typography の document-title) */
   font-weight: 450;
   text-overflow: ellipsis;
 }
@@ -461,6 +468,7 @@ button:disabled {
   padding: 0 6px;
   color: var(--text-primary);
   font-size: 20px;
+  /* eslint-disable-next-line design-system/font-weight-scale -- 教材名だけは 450。入力欄の文字と重ねて表示する */
   font-weight: 450;
   white-space: nowrap;
   pointer-events: none;
@@ -487,39 +495,14 @@ button:disabled {
 }
 
 .title-update-button {
-  display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
   max-width: 136px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 12%, var(--background));
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 .title-update-button span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.title-update-button:hover:not(:disabled),
-.title-update-button:focus-visible:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 64%, var(--border));
-  background: color-mix(in srgb, var(--accent) 18%, var(--background));
-  outline: none;
-}
-
-.title-update-button:disabled {
-  opacity: 0.62;
-  cursor: wait;
 }
 
 .document-title-input:hover,
@@ -697,7 +680,7 @@ button:disabled {
 }
 
 [data-closable-tab] > [role="tab"]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -721,7 +704,7 @@ button:disabled {
   overflow: hidden;
   padding: 0 8px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   text-align: left;
   cursor: pointer;
 }
@@ -755,7 +738,7 @@ button:disabled {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--text-muted);
 }
 
@@ -777,7 +760,7 @@ button:disabled {
   width: 28px;
   height: 26px;
   border: 1px solid var(--border-subtle);
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: var(--surface);
   color: var(--text-secondary);
   cursor: pointer;
@@ -895,11 +878,11 @@ button:disabled {
   height: 30px;
   padding: 0 2px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .app-menu-button:hover,
@@ -910,61 +893,8 @@ button:disabled {
   outline: none;
 }
 
-.app-menu {
-  position: absolute;
-  top: calc(100% + 3px);
-  left: 0;
-  z-index: 100;
-  display: grid;
-  width: min(260px, calc(100vw - 16px));
-  min-width: min(220px, calc(100vw - 16px));
-  max-width: calc(100vw - 16px);
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--background);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.16);
-}
-
-.app-menu button {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 13px;
-  text-align: left;
-}
-
-.app-menu button:hover,
-.app-menu button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.app-menu kbd {
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 12px;
-}
-
-/* 拡張機能が足したメニュー。見出し・ボタン・説明文・区切り線だけを、アプリの部品で描く。 */
-.app-menu.extension-menu {
+.extension-menu {
   width: min(300px, calc(100vw - 16px));
-  max-height: min(70vh, 520px);
-  overflow-y: auto;
-}
-
-.extension-menu-backstage {
-  display: grid;
-  gap: 2px;
-  max-width: 360px;
 }
 
 .extension-menu-group + .extension-menu-group {
@@ -1000,67 +930,8 @@ button:disabled {
   background: var(--border-subtle);
 }
 
-.extension-menu .extension-menu-button {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  min-height: 32px;
-  padding: 0 var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.extension-menu .extension-menu-button:hover,
-.extension-menu .extension-menu-button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.app-menu-submenu {
-  position: relative;
-}
-
-.app-menu .app-menu-submenu-trigger svg:last-child {
-  justify-self: end;
-  color: var(--text-muted);
-}
-
-.app-menu-submenu-panel {
-  position: absolute;
-  top: -6px;
-  left: calc(100% - 1px);
-  z-index: 1;
-  display: none;
-  width: min(240px, calc(100vw - 16px));
-  min-width: min(188px, calc(100vw - 16px));
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--background);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.16);
-}
-
-.app-menu-submenu.open .app-menu-submenu-panel,
-.app-menu-submenu:hover .app-menu-submenu-panel,
-.app-menu-submenu:focus-within .app-menu-submenu-panel {
-  display: grid;
-}
-
 @media (max-width: 640px) {
-  .app-menu-submenu-panel {
-    top: calc(100% + 4px);
-    left: 0;
-    width: 100%;
-    min-width: 0;
   }
-}
 
 .command-settings-dialog {
   max-height: min(780px, calc(100vh - 48px));
@@ -1072,13 +943,6 @@ button:disabled {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-}
-
-.command-settings-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
 }
 
 .command-settings-toolbar {
@@ -1119,7 +983,7 @@ button:disabled {
 
 .custom-command-heading span {
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .custom-command-steps {
@@ -1157,19 +1021,18 @@ button:disabled {
   gap: var(--space-sm);
 }
 
-.custom-command-panel input,
 .custom-command-panel .ui-select,
 .custom-command-color-button {
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: 34px;
   padding: 0 var(--space-sm);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--background);
   color: var(--text-primary);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .custom-command-color-button {
@@ -1188,7 +1051,7 @@ button:disabled {
   width: 16px;
   height: 16px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
 }
 
 .command-shortcuts-table {
@@ -1212,7 +1075,7 @@ button:disabled {
   background: var(--surface-soft);
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   text-transform: uppercase;
 }
 
@@ -1230,7 +1093,7 @@ button:disabled {
   background: var(--surface);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 /* 「フォント」の中の、追加フォントの書体コマンドのまとまり。書体の数だけ並ぶので既定で閉じておく。 */
@@ -1266,7 +1129,7 @@ button:disabled {
 .command-shortcuts-subgroup-count {
   min-width: 20px;
   padding: 0 var(--space-xs);
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface-strong);
   color: var(--text-secondary);
   font-size: 11px;
@@ -1276,7 +1139,7 @@ button:disabled {
 .command-shortcuts-subgroup-meta {
   margin-left: auto;
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .command-shortcuts-command {
@@ -1296,7 +1159,7 @@ button:disabled {
 .command-shortcuts-command > span {
   overflow: hidden;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1371,7 +1234,7 @@ button:disabled {
 .shortcut-keycaps.muted kbd {
   background: var(--surface);
   color: var(--text-muted);
-  font-weight: 550;
+  font-weight: 650;
 }
 
 .shortcut-empty,
@@ -1542,7 +1405,7 @@ button:disabled {
   border: 1.6px solid currentColor;
   border-radius: 0;
   font-size: 10px;
-  font-weight: 760;
+  font-weight: 650;
   line-height: 1;
 }
 
@@ -1553,12 +1416,11 @@ button:disabled {
 }
 
 .shape-menu {
-  /* Positioning is owned by ToolbarPopover (portaled, position: fixed). */
   display: grid;
-  min-width: 146px;
+  min-width: 180px;
   padding: var(--space-xs);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
 }
@@ -1568,10 +1430,10 @@ button:disabled {
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 var(--space-sm);
   border: 0;
-  border-radius: var(--radius-tool-sm);
+  border-radius: var(--radius-tool);
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
@@ -1580,64 +1442,30 @@ button:disabled {
 }
 
 .shape-menu button:hover {
-  background: var(--surface-soft);
+  background: var(--surface-muted);
 }
 
 .shape-menu button.active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
-/* 図形挿入パレット: Google Slides風のカテゴリ別アイコングリッド。 */
-.shape-menu.shape-gallery {
-  width: 240px;
-  gap: 2px;
-}
-
 .shape-gallery-section {
-  margin-top: var(--space-xs);
-  padding-top: var(--space-xs);
-  border-top: 1px solid var(--border-subtle);
-}
-
-.shape-gallery-section-label {
-  padding: 0 var(--space-sm) var(--space-xs);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 650;
+  padding-bottom: var(--space-xs);
 }
 
 .shape-gallery-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(6, 32px);
   gap: 2px;
-  padding: 0 var(--space-xs) var(--space-xs);
 }
 
-.shape-gallery-grid button {
-  display: inline-flex;
-  align-items: center;
+.shape-gallery-grid > [role="menuitem"] {
   justify-content: center;
   width: 32px;
-  height: 32px;
+  min-height: 32px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-tool-sm);
-  background: transparent;
   color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.shape-gallery-grid button:hover {
-  border-color: var(--border);
-  background: var(--surface-soft);
-  color: var(--text-primary);
-}
-
-.shape-gallery-grid button.active {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text-primary);
 }
 
 .boxed-text-menu {
@@ -1666,14 +1494,14 @@ button:disabled {
 }
 
 .shape-menu button.boxed-text-style-option.selected {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
 .shape-menu button.boxed-text-style-option.applied {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--text-primary);
+  background: var(--surface-muted);
   color: var(--text-primary);
 }
 
@@ -1687,7 +1515,7 @@ button:disabled {
   border-radius: 0;
   color: var(--text-primary);
   font-size: 11px;
-  font-weight: 720;
+  font-weight: 650;
 }
 
 .boxed-text-style-preview-thick {
@@ -1741,34 +1569,7 @@ button:disabled {
   background: var(--background);
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 720;
-}
-
-.line-dash-menu {
-  min-width: 132px;
-  gap: 1px;
-  padding: var(--space-xs);
-}
-
-.shape-menu.line-dash-menu button {
-  display: grid;
-  grid-template-columns: 18px 40px minmax(0, 1fr);
-  gap: var(--space-sm);
-  min-height: 32px;
-  padding: 0 var(--space-sm);
-}
-
-.shape-menu.line-dash-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text-primary);
-}
-
-.line-dash-menu-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  color: var(--text-primary);
+  font-weight: 650;
 }
 
 .line-dash-preview {
@@ -1809,33 +1610,6 @@ button:disabled {
   stroke-linecap: butt;
 }
 
-.line-width-menu {
-  min-width: 132px;
-  gap: 1px;
-  padding: var(--space-xs);
-}
-
-.shape-menu.line-width-menu button {
-  display: grid;
-  grid-template-columns: 18px 38px minmax(0, 1fr);
-  gap: var(--space-sm);
-  min-height: 32px;
-  padding: 0 var(--space-sm);
-}
-
-.shape-menu.line-width-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text-primary);
-}
-
-.line-width-menu-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  color: var(--text-primary);
-}
-
 .line-width-preview {
   width: 36px;
   height: 18px;
@@ -1869,29 +1643,21 @@ button:disabled {
   opacity: 0.68;
 }
 
-.endpoint-menu {
-  min-width: 196px;
-  padding: var(--space-xs);
-  gap: 1px;
-}
-
-.endpoint-menu-header {
-  padding: var(--space-xs) var(--space-sm) 2px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.endpoint-menu button.endpoint-menu-row {
-  display: grid;
-  grid-template-columns: 18px 64px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 36px;
-  padding: 0 var(--space-sm);
-}
-
 /* 行がかたち、列が大きさ。見出しぶんの1列を左に空けて名前を置く。 */
+.endpoint-menu-cell {
+  justify-content: center;
+  padding: 0 var(--space-xs);
+}
+
+/* 形と大きさの表では、印を並べる幅がない。選んでいる1つは面で示す。 */
+.endpoint-menu-cell[aria-checked="true"] {
+  background: var(--surface-muted);
+}
+
+.endpoint-menu-cell [data-state="checked"] {
+  display: none;
+}
+
 .endpoint-size-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(2, auto);
@@ -1914,41 +1680,6 @@ button:disabled {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.endpoint-menu button.endpoint-menu-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  padding: 0 var(--space-xs);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-}
-
-.endpoint-menu button.endpoint-menu-cell.selected {
-  border-color: var(--accent);
-}
-
-.endpoint-menu button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.endpoint-menu button.selected {
-  background: var(--surface-soft);
-}
-
-.endpoint-menu button.selected .endpoint-menu-check {
-  color: var(--accent);
-}
-
-.endpoint-menu-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  color: var(--text-primary);
 }
 
 .line-endpoint-preview {
@@ -1978,13 +1709,6 @@ button:disabled {
 .line-endpoint-preview .endpoint-side-cue {
   fill: currentColor;
   opacity: 0.45;
-}
-
-.menu-divider {
-  width: 1px;
-  height: 36px;
-  margin: 0 8px;
-  background: var(--border);
 }
 
 .toolbar-splitter {
@@ -2076,28 +1800,18 @@ button:disabled {
 .line-height-menu {
   min-width: 186px;
   gap: 1px;
-  padding: var(--space-xs);
 }
 
 .shape-menu.line-height-menu > button {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 14px;
   gap: var(--space-sm);
-  min-height: 36px;
-  padding: 0 var(--space-sm);
-  font-size: 14px;
-}
-
-.shape-menu.line-height-menu > button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text-primary);
 }
 
 .line-height-menu-check {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
   color: var(--text-primary);
 }
 
@@ -2108,14 +1822,11 @@ button:disabled {
 }
 
 .shape-menu.line-height-menu > button.line-height-custom-toggle {
-  display: grid;
   grid-template-columns: minmax(0, 1fr) auto 14px;
   gap: var(--space-xs);
-  min-height: 30px;
-  padding: 0 var(--space-sm);
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 650;
 }
 
 .shape-menu.line-height-menu > button.line-height-custom-toggle:hover,
@@ -2127,7 +1838,7 @@ button:disabled {
   color: var(--text-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  font-weight: 560;
+  font-weight: 650;
 }
 
 .line-height-custom-toggle svg {
@@ -2190,21 +1901,7 @@ button:disabled {
 }
 
 .line-height-custom-row input {
-  width: 100%;
-  min-height: 30px;
-  padding: 0 var(--space-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tool-sm);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-
-.line-height-custom-row input:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
-  outline: 2px solid color-mix(in srgb, var(--accent) 18%, transparent);
-  outline-offset: 1px;
 }
 
 .line-height-custom-help {
@@ -2217,25 +1914,6 @@ button:disabled {
 
 .line-height-custom-help.error {
   color: var(--danger);
-}
-
-.text-align-menu {
-  grid-template-columns: repeat(4, 36px);
-  min-width: 0;
-  width: max-content;
-  gap: var(--space-xs);
-}
-
-.shape-menu.text-align-menu button {
-  justify-content: center;
-  width: 36px;
-  min-height: 34px;
-  padding: 0;
-}
-
-.shape-menu.text-align-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
 }
 
 .toolbar-select {
@@ -2360,7 +2038,6 @@ button:disabled {
 .font-family-menu-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
 }
 
 .font-family-local-access {
@@ -2397,7 +2074,7 @@ button:disabled {
 
 .font-family-menu-check {
   flex: 0 0 14px;
-  color: var(--accent);
+  color: var(--text-primary);
 }
 
 /* 書体コマンドに割り当てたキー。行の右寄せ (チェックの手前) に、メニューのキー表示と同じ控えめさで出す。 */
@@ -2409,20 +2086,19 @@ button:disabled {
   font: 12px var(--app-ui-font-family);
 }
 
-/* 見出しは、選ぶ前に大きさの違いが分かるよう、それぞれの重みで並べる。 */
-.block-style-option-h1 .font-family-menu-option-label {
+.block-style-option-h1 {
   font-size: 16px;
-  font-weight: 760;
+  font-weight: 650;
 }
 
-.block-style-option-h2 .font-family-menu-option-label {
+.block-style-option-h2 {
   font-size: 14px;
-  font-weight: 720;
+  font-weight: 650;
 }
 
-.block-style-option-h3 .font-family-menu-option-label {
+.block-style-option-h3 {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .font-family-menu-empty {
@@ -2457,7 +2133,7 @@ button:disabled {
 }
 
 .toolbar-font-size-step:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -2481,7 +2157,7 @@ button:disabled {
 }
 
 .toolbar-font-size-input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: -2px;
 }
 
@@ -2523,7 +2199,7 @@ button:disabled {
   padding-bottom: var(--space-xs);
   color: var(--text-primary);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1;
 }
 
@@ -2548,11 +2224,6 @@ button:disabled {
 .toolbar-icon-color.disabled {
   color: var(--text-disabled);
   cursor: default;
-}
-
-.toolbar-range {
-  width: 76px;
-  accent-color: var(--accent);
 }
 
 .color-palette {
@@ -2653,7 +2324,7 @@ button:disabled {
 }
 
 .color-palette-swatch.selected {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text-primary);
   outline-offset: 1px;
 }
 
@@ -2679,8 +2350,9 @@ button:disabled {
 }
 
 .color-palette-transparent.active {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-primary);
 }
 
 /* Fill opacity: the summary row, and the dialog that creates a colour and its opacity together. */
@@ -2794,7 +2466,7 @@ button:disabled {
 }
 
 .color-picker-area:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2849,7 +2521,7 @@ button:disabled {
 
 .color-picker-sliders input[type="range"]:focus-visible,
 .color-palette-opacity-slider:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--outline-focus);
   outline-offset: 2px;
 }
 
@@ -2918,20 +2590,7 @@ button:disabled {
 }
 
 .color-picker-field-input {
-  width: 100%;
-  min-width: 0;
-  height: 26px;
   padding: 0 var(--space-xs);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 12px;
-}
-
-.color-picker-field-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
 }
 
 .color-picker-actions {
@@ -2952,10 +2611,10 @@ button:disabled {
   width: min(410px, calc(100vw - 24px));
   padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #ffffff;
+  border-radius: var(--radius-control);
+  background: var(--background);
   color: var(--text-primary);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-floating);
 }
 
 .find-row {
@@ -2978,7 +2637,7 @@ button:disabled {
   justify-content: center;
   height: 26px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--text-secondary);
 }
@@ -2993,7 +2652,7 @@ button:disabled {
 
 .find-icon-button {
   width: 28px;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .find-action-button {
@@ -3007,7 +2666,7 @@ button:disabled {
 .find-icon-button:focus-visible,
 .find-action-button:hover,
 .find-action-button:focus-visible {
-  border-color: #555555;
+  border-color: var(--text-secondary);
   background: var(--surface-muted);
   color: var(--text-primary);
   outline: none;
@@ -3019,27 +2678,11 @@ button:disabled {
 }
 
 .find-input {
-  width: 100%;
-  height: 27px;
-  padding: 4px 54px 4px 7px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: #ffffff;
-  color: var(--text-primary);
-  font-size: 13px;
+  padding-right: var(--space-4xl);
 }
 
 .replace-row .find-input {
-  padding-right: 7px;
-}
-
-.find-input::placeholder {
-  color: var(--text-muted);
-}
-
-.find-input:focus-visible {
-  border-color: #6aa6ff;
-  outline: none;
+  padding-right: var(--space-sm);
 }
 
 .find-count {
@@ -3053,74 +2696,9 @@ button:disabled {
 }
 
 .search-match-highlight {
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   background: #fff1a8;
   box-shadow: 0 0 0 1px rgba(154, 103, 0, 0.15);
-}
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 550;
-  text-decoration: none;
-}
-
-.button:hover,
-.button:focus-visible {
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.button.primary {
-  border-color: #111111;
-  background: #111111;
-  color: #ffffff;
-}
-
-.button.primary:hover {
-  background: #303030;
-}
-
-.button.secondary {
-  background: var(--surface);
-}
-
-.button.subtle {
-  min-height: 28px;
-  padding: 0 9px;
-  color: var(--text-secondary);
-  background: var(--surface);
-}
-
-.button.subtle.danger {
-  color: var(--danger);
-}
-
-.button.subtle.danger:disabled {
-  color: var(--text-disabled);
-}
-
-.button.danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: #ffffff;
-}
-
-.button.danger:hover {
-  background: color-mix(in srgb, var(--danger) 82%, black);
-}
-
-.button.danger:disabled {
-  opacity: 0.6;
 }
 
 .document-library-item h3 {
@@ -3244,7 +2822,6 @@ button:disabled {
   line-height: 1.65;
 }
 
-
 .column-rule-fields { display: flex; align-items: end; gap: var(--space-lg); flex-wrap: wrap; }
 .column-rule-field { display: grid; gap: var(--space-xs); }
 .column-rule-color { display: inline-flex; align-items: center; gap: var(--space-sm); font-variant-numeric: tabular-nums; }
@@ -3289,7 +2866,7 @@ button:disabled {
      列のスクロールで受ける。--cluster-tabs は WorkspaceTabStrip が囲みのタブ数を渡す。
      2px は末尾のドロップ位置の印 (.workspace-tab-drop-marker) の幅。 */
   min-width: calc(var(--cluster-tabs, 1) * (var(--document-tab-min-width) + var(--space-xs)) + 2px + var(--cluster-extra));
-  border-radius: 10px 10px 0 0;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
 }
 
 .workspace-tabs-row[data-grouped="true"] .document-tabs-scroll {
@@ -3317,7 +2894,7 @@ button:disabled {
   margin-bottom: 5px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--surface-strong);
   color: var(--text-muted);
   font-size: 10px;
@@ -3328,7 +2905,7 @@ button:disabled {
 
 .workspace-tab-cluster[data-focused="true"] .workspace-tab-cluster-handle {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--background);
 }
 
 .workspace-tab {
@@ -3346,7 +2923,7 @@ button:disabled {
   bottom: 0;
   left: -5px;
   width: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-inner);
   background: var(--text-primary);
   content: "";
 }
@@ -3356,7 +2933,7 @@ button:disabled {
   align-self: end;
   width: 2px;
   height: 22px;
-  border-radius: 1px;
+  border-radius: var(--radius-inner);
   background: transparent;
 }
 
@@ -3374,7 +2951,7 @@ button:disabled {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface);
-  box-shadow: 0 8px 24px #00000012;
+  box-shadow: var(--shadow-floating);
 }
 .document-reference-suggestions button {
   display: flex;

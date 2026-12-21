@@ -131,7 +131,7 @@ export function Select({
     >
       <span className={styles.check} aria-hidden="true">
         <SelectPrimitive.ItemIndicator>
-          <Check size={13} />
+          <Check size={14} />
         </SelectPrimitive.ItemIndicator>
       </span>
       {/* Radix ignores `className` on ItemText (its text is also mirrored into the trigger), so the
@@ -172,7 +172,7 @@ export function Select({
           <SelectPrimitive.Value placeholder={placeholder}>{selected?.label}</SelectPrimitive.Value>
         </span>
         <SelectPrimitive.Icon className={styles.chevron}>
-          <ChevronDown size={13} aria-hidden="true" />
+          <ChevronDown size={14} aria-hidden="true" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={portalHost ?? undefined}>
@@ -188,7 +188,7 @@ export function Select({
           data-menu-width={menuWidth}
         >
           <SelectPrimitive.ScrollUpButton className={styles.scrollButton}>
-            <ChevronUp size={13} aria-hidden="true" />
+            <ChevronUp size={14} aria-hidden="true" />
           </SelectPrimitive.ScrollUpButton>
           <SelectPrimitive.Viewport className={styles.viewport}>
             {withStartIndexes(options).map(({ item, startIndex }) => (isGroup(item) ? (
@@ -199,7 +199,7 @@ export function Select({
             ) : renderOption(item, startIndex)))}
           </SelectPrimitive.Viewport>
           <SelectPrimitive.ScrollDownButton className={styles.scrollButton}>
-            <ChevronDown size={13} aria-hidden="true" />
+            <ChevronDown size={14} aria-hidden="true" />
           </SelectPrimitive.ScrollDownButton>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>

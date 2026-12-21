@@ -86,7 +86,7 @@ function FacetSection({ type, facets, groups, ...rest }: { type: string; facets:
   const [open, setOpen] = useState(true);
   return <section className={styles.facetSection}>
     <button type="button" className={styles.facetSectionToggle} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+      {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
       <span>{type}</span>
     </button>
     {open && <ul className={styles.facetList} role="list">
@@ -115,7 +115,7 @@ function FacetNode({ facet, parent, depth, showGroup, tree, selected, counts, di
       {facet.hasChildren ? (
         <button type="button" className={styles.facetExpand} aria-expanded={expanded}
           aria-label={t(expanded ? "problemLibrary.collapseFacet" : "problemLibrary.expandFacet", { label: facet.label })} onClick={toggleExpanded}>
-          {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+          {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
         </button>
       ) : <span className={styles.facetExpandSpacer} aria-hidden="true" />}
       <button type="button" className={styles.facetOption} aria-pressed={isSelected} disabled={disabled || atLimit}
@@ -148,7 +148,7 @@ export function FacetChips({ selected, disabled, onRemove, onClear }: { selected
       return <span key={key} className={styles.chip} title={label}>
         <span className={styles.chipLabel}>{label}</span>
         <button type="button" className={styles.chipRemove} disabled={disabled} aria-label={t("problemLibrary.removeFilter", { label })} onClick={() => onRemove(key)}>
-          <X size={12} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </button>
       </span>;
     })}

@@ -211,9 +211,9 @@ export const EXTRA_SCENES: Record<string, ExtraScene> = {
     await expect(body(page)).toBeVisible({ timeout: 60_000 });
     const open = async (item: RegExp) => {
       await page.getByRole("button", { name: /山田 太郎 のアカウント/ }).first().click();
-      const menu = page.getByRole("dialog", { name: /山田 太郎 のアカウント/ });
+      const menu = page.getByRole("menu", { name: /山田 太郎 のアカウント/ });
       await expect(menu).toBeVisible();
-      await menu.getByRole("button", { name: item }).first().click();
+      await menu.getByRole("menuitem", { name: item }).first().click();
     };
     await open(/名前とアイコンを変更/);
     await takeDialog(page, take, "acct-profile", "名前とアイコンを変更");
