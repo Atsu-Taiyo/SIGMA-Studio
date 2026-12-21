@@ -194,7 +194,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
     : configured === null ? <SharingSkeleton />
     : status?.state === "signed-out" ? <Stack gap="md">
       <p className={styles.message}>{t("collaboration.signInRequired")}</p>
-      <Button className={styles.googleButton} disabled={busy} onClick={() => {
+      <Button size="lg" className={styles.googleButton} disabled={busy} onClick={() => {
         setSigningIn(true);
         void run(async () => { await auth.signInWithGoogle(); await catalog.refresh(); }).finally(() => { if (alive.current) setSigningIn(false); });
       }}><span className={styles.googleMark} aria-hidden="true" />{signingIn ? t("collaboration.waitingForGoogle") : t("collaboration.signInWithGoogle")}</Button>

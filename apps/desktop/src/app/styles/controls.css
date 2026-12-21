@@ -2001,7 +2001,8 @@ button:disabled {
   overflow: hidden;
   color: currentColor;
   font-size: 13px;
-  line-height: 1;
+  /* 1 では行の箱が字面より低く、overflow: hidden が p・g・y の下を切る。 */
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

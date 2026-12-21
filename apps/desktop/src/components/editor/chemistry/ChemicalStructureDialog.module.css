@@ -1,6 +1,8 @@
 .search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  /* 検索欄 (md 36px) に伸ばさず、ボタンは md の 34px のまま並べる。 */
+  align-items: center;
   gap: var(--space-md);
 }
 
