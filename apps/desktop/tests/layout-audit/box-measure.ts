@@ -1,7 +1,7 @@
 /**
  * Reads the laid-out material from the editor DOM, in page-local CSS px at 100% zoom: every visible
  * piece of every frame (box, framed problem area) per page, every line of text, formula and picture
- * in the body, and every figure. Runs inside the page (`page.evaluate(measureBoxes, input)`), so it
+ * in the body. Runs inside the page (`page.evaluate(measureBoxes, input)`), so it
  * uses nothing from outside its body. The checks on these numbers are in `box-checks.ts`.
  */
 export interface Side { width: number; style: string; color: string }
@@ -31,10 +31,11 @@ export interface ContentItem {
   frames: string[];
   blockId: string;
   text: string;
+  /** For a formula: the width of the line it sits on (its paragraph's content box). */
+  room?: number;
 }
-export interface FigureBox { id: string; page: number; x: number; y: number; width: number; height: number }
 export interface PageGeometry { width: number; height: number; content: { left: number; right: number; top: number; bottom: number }; columns: { left: number; right: number }[] }
-export interface BoxMeasurement { pageCount: number; zoom: number; page: PageGeometry; frames: FramePiece[]; items: ContentItem[]; figures: FigureBox[] }
+export interface BoxMeasurement { pageCount: number; zoom: number; page: PageGeometry; frames: FramePiece[]; items: ContentItem[] }
 
 export interface BoxMeasureInput {
   excluded: string;
@@ -66,18 +67,57 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
     columns: Array.from({ length: columns }, (_, index) => ({ left: marginsMm.left * mm + index * (columnWidth + columnGapMm * mm), right: marginsMm.left * mm + index * (columnWidth + columnGapMm * mm) + columnWidth })),
   };
 
-  // The visible vertical band of an element in client px: its ancestors' clipping, a cut piece's
-  // clip-path inset, and the visible height a split block's source keeps in a CSS variable.
+  // The top and bottom of a `clip-path: inset(...)` in CSS px. The values can hold calc()/max() with %,
+  // which only the browser resolves: each one goes into `top` of a probe inside a box as tall as the
+  // element (`top` takes the containing block's height for %, and negative values).
+  const insetOf = (clipPath: string, heightPx: number): { top: number; bottom: number } | null => {
+    const body = clipPath.slice(clipPath.indexOf("(") + 1, clipPath.lastIndexOf(")"));
+    const values: string[] = [];
+    let depth = 0;
+    let current = "";
+    for (const char of body) {
+      depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+      if (depth === 0 && /\s/.test(char)) {
+        if (current) values.push(current);
+        current = "";
+      } else current += char;
+    }
+    if (current) values.push(current);
+    const round = values.indexOf("round");
+    const edges = round >= 0 ? values.slice(0, round) : values;
+    if (!edges.length) return null;
+    const box = document.createElement("div");
+    box.style.cssText = `position:absolute;left:0;top:0;width:0;height:${heightPx}px;visibility:hidden;pointer-events:none`;
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;left:0;width:0;height:0";
+    box.append(probe);
+    document.body.append(box);
+    const resolve = (value: string) => {
+      probe.style.top = "";
+      probe.style.top = value;
+      return probe.style.top ? probe.getBoundingClientRect().top - box.getBoundingClientRect().top : Number.NaN;
+    };
+    const inset = { top: resolve(edges[0]!), bottom: resolve(edges[2] ?? edges[0]!) };
+    box.remove();
+    return Number.isFinite(inset.top) && Number.isFinite(inset.bottom) ? inset : null;
+  };
+
+  // The visible vertical band of an element in client px, on the paper: ancestors that cut their
+  // content (overflow hidden/clip), a cut piece's clip-path inset, and the visible height a split
+  // block's source keeps in a CSS variable. The editor's scroll area (overflow auto/scroll) and the
+  // window's panes around it only decide what is on screen, not what is on the page, so the chain
+  // stops there: lines scrolled out of view still count.
   const clipCache = new Map<Element, { top: number; bottom: number }>();
   const clipOf = (element: Element | null): { top: number; bottom: number } => {
     if (!element || element === document.body) return { top: -Infinity, bottom: Infinity };
     const cached = clipCache.get(element);
     if (cached) return cached;
+    const style = getComputedStyle(element);
+    if (/(auto|scroll)/.test(`${style.overflowY} ${style.overflow}`)) return { top: -Infinity, bottom: Infinity };
     const parent = clipOf(element.parentElement);
     let { top, bottom } = parent;
-    const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
-    if (/(hidden|clip|scroll|auto)/.test(`${style.overflowY} ${style.overflow}`) && element !== document.documentElement) {
+    if (/(hidden|clip)/.test(`${style.overflowY} ${style.overflow}`) && element !== document.documentElement) {
       top = Math.max(top, rect.top);
       bottom = Math.min(bottom, rect.bottom);
     }
@@ -88,11 +128,10 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
     if (Number.isFinite(visible)) {
       bottom = Math.min(bottom, rect.top + visible * zoom);
     } else if (style.clipPath.startsWith("inset(")) {
-      const values = style.clipPath.slice(6, -1).split(/\s+/).map((value) => Number.parseFloat(value));
-      if (values.every(Number.isFinite)) {
-        const [insetTop, , insetBottom = insetTop] = values as [number, number?, number?];
-        top = Math.max(top, rect.top + insetTop * zoom);
-        bottom = Math.min(bottom, rect.bottom - insetBottom * zoom);
+      const inset = insetOf(style.clipPath, rect.height / zoom);
+      if (inset) {
+        top = Math.max(top, rect.top + inset.top * zoom);
+        bottom = Math.min(bottom, rect.bottom - inset.bottom * zoom);
       }
     }
     if (style.display === "none" || style.visibility === "hidden") {
@@ -104,6 +143,7 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
     return clip;
   };
 
+  const MATH_SELECTOR = ".inline-math-node, .ML__latex, .katex-html";
   const roots = Array.from(canvas.querySelectorAll<HTMLElement>(`.page-flow, ${fragmentRoots}`));
   const frameSelector = "section.sigma-doc-box-block, [data-problem-area]";
   const keyOf = (frame: HTMLElement) => frame.matches("[data-problem-area]")
@@ -134,9 +174,9 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
       const top = toY(rect.top);
       const page = pageOf(toY(visTop) + 0.5);
       const offset = page * stride;
-      // A piece is only what is on its page.
-      const pieceTop = Math.max(toY(visTop) - offset, 0);
-      const pieceBottom = Math.min(toY(visBottom) - offset, pageHeight);
+      // A piece is only what is in its page's text area (a cut piece ends at the body's edge, not the paper's).
+      const pieceTop = Math.max(toY(visTop) - offset, geometry.content.top);
+      const pieceBottom = Math.min(toY(visBottom) - offset, geometry.content.bottom);
       if (pieceBottom - pieceTop < 1) continue;
       frames.push({
         key: keyOf(frame),
@@ -161,15 +201,16 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
       let kind: ContentItem["kind"] | null = null;
       let rects: DOMRect[] = [];
       if (node.nodeType === Node.TEXT_NODE) {
-        if (!node.textContent?.trim() || element.closest(".katex")) continue;
+        if (!node.textContent?.trim() || element.closest(`.katex, ${MATH_SELECTOR}`)) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         rects = Array.from(range.getClientRects());
         kind = "text";
-      } else if (element.matches(".katex-html")) {
+      } else if (element.matches(MATH_SELECTOR) && !element.parentElement?.closest(MATH_SELECTOR)) {
+        // A formula is one item (its outermost box): its own glyphs are not lines of text.
         rects = [element.getBoundingClientRect()];
         kind = "math";
-      } else if (element.matches("img, svg") && !element.closest("svg svg, .katex, button")) {
+      } else if (element.matches("img, svg") && !element.closest(`svg svg, .katex, button, ${MATH_SELECTOR}`)) {
         rects = [element.getBoundingClientRect()];
         kind = "picture";
       }
@@ -181,6 +222,9 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
         frameKeys.unshift(keyOf(current));
       }
       const block = element.closest<HTMLElement>("[data-sigma-doc-id]");
+      const line = kind === "math" ? element.closest<HTMLElement>("p, [data-sigma-doc-id]") : null;
+      const lineStyle = line ? getComputedStyle(line) : null;
+      const room = line && lineStyle ? (line.getBoundingClientRect().width / zoom) - (Number.parseFloat(lineStyle.paddingLeft) || 0) - (Number.parseFloat(lineStyle.paddingRight) || 0) - (Number.parseFloat(lineStyle.borderLeftWidth) || 0) - (Number.parseFloat(lineStyle.borderRightWidth) || 0) : undefined;
       for (const rect of rects) {
         if (rect.width < 0.5 || rect.height < 0.5) continue;
         const top = Math.max(rect.top, clip.top);
@@ -192,20 +236,11 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
         items.push({
           kind, page, x: toX(rect.left), y: y - page * stride, width: rect.width / zoom, height: (bottom - top) / zoom,
           frames: frameKeys, blockId: block?.dataset.sigmaDocId ?? "", text: kind === "text" ? (node.textContent ?? "").trim().slice(0, 24) : kind,
+          ...(room !== undefined ? { room } : {}),
         });
       }
     }
   }
 
-  const figures: FigureBox[] = [];
-  for (const shape of Array.from(canvas.querySelectorAll<HTMLElement>("[data-overlay-shape-id]"))) {
-    if (shape.parentElement?.closest("[data-overlay-shape-id]")) continue;
-    const rect = shape.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) continue;
-    const y = toY(rect.top);
-    const page = pageOf(y + 0.5);
-    figures.push({ id: shape.dataset.overlayShapeId ?? "", page, x: toX(rect.left), y: y - page * stride, width: rect.width / zoom, height: rect.height / zoom });
-  }
-
-  return { pageCount, zoom, page: geometry, frames, items, figures };
+  return { pageCount, zoom, page: geometry, frames, items };
 }

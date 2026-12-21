@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { auditPagination, EXCLUDED_SELECTOR, FRAGMENT_ROOT_SELECTOR } from "../e2e/pagination-audit";
+import { measureBoxes } from "./box-measure";
 import { readScreenRules } from "./design-rules";
 import { MATERIAL_SELECTOR } from "./material";
 import { measureScreen } from "./screen-measure";
@@ -57,4 +59,37 @@ test("the screen detector names each seeded break with how far it is off", async
   expect(found("outside-window")[0]).toMatchObject({ value: 60 });
   // Each finding carries a signature without positions, so the same rule on the same CSS keeps its id.
   for (const issue of issues) expect(issue.signature).not.toMatch(/\d+px|\d+,\d+/);
+});
+
+/**
+ * A page as the editor lays it out, cut down: a scroll area shorter than the page (as on screen), and a
+ * box whose piece is cut with the same kind of `clip-path` the app writes (`max()` with `%`).
+ */
+const PAPER = `
+  <style>body { margin: 0; font: 16px/20px sans-serif; } .shell { height: 300px; overflow: hidden; }
+    .editor-canvas { height: 300px; overflow: auto; } .page-canvas { position: relative; width: 400px; height: 1000px; }
+    .page-flow { position: absolute; inset: 0; overflow-y: clip; }
+    .sigma-doc-box-block { margin: 40px 20px 0; border: 2px solid #111; clip-path: inset(-10px 0px max(0px, 100% - 150px) -20px); }
+    p { margin: 0; }
+  </style>
+  <div class="shell"><section class="editor-canvas"><div class="page-canvas" data-page-count="1" data-page-height="1000" data-page-stride="1000"><div class="page-flow">
+    <section class="sigma-doc-box-block" data-sigma-doc-id="box">${Array.from({ length: 10 }, (_, index) => `<p data-sigma-doc-id="p${index}">行${index}</p>`).join("")}</section>
+    <p data-sigma-doc-id="after" style="margin-top: 500px">画面の外の行</p>
+  </div></div></section></div>`;
+
+test("pieces are cut where clip-path's max() and % put the cut, and the scroll area does not cut the page", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 300 });
+  await page.setContent(PAPER);
+  const measured = await page.evaluate(measureBoxes, { excluded: EXCLUDED_SELECTOR, fragmentRoots: FRAGMENT_ROOT_SELECTOR, marginsMm: { top: 0, right: 0, bottom: 0, left: 0 }, columns: 1, columnGapMm: 0 });
+  // The box starts at 40px and its piece shows its top 150px: lines past 190px are hidden.
+  expect(measured.frames).toHaveLength(1);
+  expect(measured.frames[0]!.visBottom).toBeCloseTo(190, 0);
+  const texts = measured.items.map((item) => item.text);
+  expect(texts).toContain("行6");
+  expect(texts).not.toContain("行8");
+  // Below the 300px scroll area, still on the page.
+  expect(texts).toContain("画面の外の行");
+  const audit = await auditPagination(page, { marginTopMm: 0, marginBottomMm: 0, pageHeightMm: 1000 * 25.4 / 96 });
+  expect(audit.lines.map((line) => line.text)).toContain("画面の外の行");
+  expect(audit.lines.map((line) => line.text)).not.toContain("行8");
 });

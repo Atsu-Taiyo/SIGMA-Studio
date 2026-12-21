@@ -3,6 +3,8 @@ import path from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { checkOverflow, coverage, EDGE_COVERAGE, type Picture } from "./layout-audit/box-checks";
+import type { BoxMeasurement } from "./layout-audit/box-measure";
 import { boxCaseArbitrary, manualBreakIds, shapeOf, toMaterial, type BoxCase } from "./layout-audit/box-case";
 import { readScreenRules, REPO_ROOT } from "./layout-audit/design-rules";
 import { findingId, mergeFindings, type Finding } from "./layout-audit/findings";
@@ -71,5 +73,40 @@ describe("generated box materials", () => {
     fc.assert(fc.property(boxCaseArbitrary, (model) => {
       expect(JSON.stringify(toMaterial(model))).toBe(JSON.stringify(toMaterial(structuredClone(model))));
     }), { numRuns: 50, seed: 11 });
+  });
+});
+
+describe("the box detector's checks", () => {
+  const paper = (width: number, height: number): Picture => ({ width, height, rgba: new Uint8ClampedArray(width * height * 4).fill(255) });
+  const paint = (picture: Picture, x: number, y: number, value: number) => {
+    const offset = (y * picture.width + x) * 4;
+    picture.rgba.set([value, value, value, 255], offset);
+  };
+
+  it("sees the PDF's thin grey dashes as a drawn line, and blank paper as none", () => {
+    const picture = paper(100, 20);
+    for (let x = 0; x < 100; x += 1) if (x % 6 < 3) paint(picture, x, 10, 168);
+    expect(coverage(picture, { axis: "y", at: 10, from: 0, to: 100 })).toBeGreaterThanOrEqual(EDGE_COVERAGE.dashed);
+    expect(coverage(paper(100, 20), { axis: "y", at: 10, from: 0, to: 100 })).toBe(0);
+    // A pale frame (#e6e6e6 on white) is only 25 darker than the paper; anti-aliasing leaves 231.
+    const pale = paper(100, 20);
+    for (let x = 0; x < 100; x += 1) paint(pale, x, 10, 231);
+    expect(coverage(pale, { axis: "y", at: 10, from: 0, to: 100 }, [230, 230, 230])).toBeGreaterThan(EDGE_COVERAGE.solid);
+  });
+
+  it("keeps one formula wider than its column apart from overflow, as a low known limit", () => {
+    const measurement: BoxMeasurement = {
+      pageCount: 1, zoom: 1, frames: [],
+      page: { width: 600, height: 800, content: { left: 50, right: 550, top: 50, bottom: 750 }, columns: [{ left: 50, right: 550 }] },
+      items: [
+        { kind: "math", page: 0, x: 60, y: 100, width: 700, height: 20, frames: [], blockId: "p", text: "math" },
+        { kind: "text", page: 0, x: 60, y: 130, width: 520, height: 20, frames: [], blockId: "p", text: "文" },
+        // Narrower than the column, wider than its indented line.
+        { kind: "math", page: 0, x: 100, y: 160, width: 460, height: 20, frames: [], blockId: "li", text: "math", room: 440 },
+      ],
+    };
+    const issues = checkOverflow(measurement);
+    expect(issues.map((issue) => [issue.kind, issue.severity])).toEqual([["formula-wider-than-column:math", "low"], ["past-page-right:text", "high"], ["formula-wider-than-column:math", "low"]]);
+    expect(issues[0]!.deviation).toBe(200);
   });
 });

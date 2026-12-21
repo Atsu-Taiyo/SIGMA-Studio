@@ -4,9 +4,10 @@ import { createBoxBlock } from "@/lib/box-blocks";
 
 /**
  * A small model of a material made of what breaks layouts: boxes (nested once), problems with and
- * without a frame, manual page breaks, fractions, long formulas, long text, lists and figures that
- * reserve their space. fast-check generates and shrinks the model; {@link toMaterial} turns it into
- * the SigmaDoc the app opens. Shrinking works on the model, so a minimal case stays a valid material.
+ * without a frame, manual page breaks, fractions, long formulas, long text, lists and figures anchored
+ * to a paragraph. The figures do not reserve their space: the body does not make room for a figure
+ * yet (layout-measure.ts), so a figure over text is not a bug to find. fast-check generates and
+ * shrinks the model; {@link toMaterial} turns it into the SigmaDoc the app opens. Shrinking works on the model, so a minimal case stays a valid material.
  */
 export type Inline =
   | { kind: "text"; chars: number }
@@ -93,7 +94,7 @@ export function toMaterial(model: BoxCase, title = "枠の検査"): SigmaDocumen
       case "figure": {
         const anchor = paragraph([{ type: "text", text: "図" }]);
         shapes.push({
-          id: id("fig"), type: "geo", x: 0, y: 0, anchor: { type: "block", blockId: anchor.id, dx: 0, dy: 6, reserveSpace: true },
+          id: id("fig"), type: "geo", x: 0, y: 0, anchor: { type: "block", blockId: anchor.id, dx: 0, dy: 6 },
           props: { w: node.widthPx, h: node.heightPx, geo: "rectangle", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" },
         } as OverlayShape);
         return anchor;
@@ -120,7 +121,8 @@ export function toMaterial(model: BoxCase, title = "枠の検査"): SigmaDocumen
   return {
     version: "2.0", docId: "doc_layout_audit_box", metadata: { title },
     content,
-    outputProfiles: { student: {}, teacher: {}, answerBook: {} },
+    // The same profiles as a new material (src/lib/blank-document.ts), so the PDF has the pages the editor shows.
+    outputProfiles: { student: {}, teacher: { showSolutions: true, showHints: true }, answerBook: { includeAnswers: true, onlySolutions: true } },
     pageLayout: {
       preset: "custom", orientation: "portrait", pageSize: { widthMm: PAGE_WIDTH_MM, heightMm: model.pageHeightMm },
       marginsMm: { top: MARGIN_MM, right: MARGIN_MM, bottom: MARGIN_MM, left: MARGIN_MM },

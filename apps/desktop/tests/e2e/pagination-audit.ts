@@ -75,6 +75,8 @@ export const EXCLUDED_SELECTOR = [
   ".manual-break-marker",
   ".page-block-handle",
   ".page-block-space-handle",
+  // 箱・コードの「⋯」(操作のボタン)。編集画面だけのもので紙面には出ない。
+  ".sigma-doc-block-action-button",
   // 拡張ノードの続き (複製) は支援技術から隠すが、紙面には描かれる中身なので数える。
   "[aria-hidden='true']:not([data-flow-extension-replica])",
   "[data-editor-only]",
@@ -105,18 +107,55 @@ export async function auditPagination(page: Page, options: PaginationAuditOption
     }
     void pageHeight;
 
-    // 祖先のクリップ (overflow / clip-path inset / 断片の可視高) を client 座標の縦範囲で返す。
+    // clip-path: inset(...) の上と下 (CSS px)。値は % を含む calc()/max() のことがあり、解けるのはブラウザだけなので、
+    // 要素と同じ高さの箱に置いた見えない子の top に入れて測る (top は % を親の高さで解き、負の値も取る)。
+    const insetOf = (clipPath: string, heightPx: number): { top: number; bottom: number } | null => {
+      const body = clipPath.slice(clipPath.indexOf("(") + 1, clipPath.lastIndexOf(")"));
+      const values: string[] = [];
+      let depth = 0;
+      let current = "";
+      for (const char of body) {
+        depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+        if (depth === 0 && /\s/.test(char)) {
+          if (current) values.push(current);
+          current = "";
+        } else current += char;
+      }
+      if (current) values.push(current);
+      const round = values.indexOf("round");
+      const edges = round >= 0 ? values.slice(0, round) : values;
+      if (!edges.length) return null;
+      const box = document.createElement("div");
+      box.style.cssText = `position:absolute;left:0;top:0;width:0;height:${heightPx}px;visibility:hidden;pointer-events:none`;
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:absolute;left:0;width:0;height:0";
+      box.append(probe);
+      document.body.append(box);
+      const resolve = (value: string) => {
+        probe.style.top = "";
+        probe.style.top = value;
+        return probe.style.top ? probe.getBoundingClientRect().top - box.getBoundingClientRect().top : Number.NaN;
+      };
+      const inset = { top: resolve(edges[0]!), bottom: resolve(edges[2] ?? edges[0]!) };
+      box.remove();
+      return Number.isFinite(inset.top) && Number.isFinite(inset.bottom) ? inset : null;
+    };
+
+    // 祖先のクリップ (overflow / clip-path inset / 断片の可視高) を client 座標の縦範囲で返す。紙面の上で切るものだけを見る:
+    // 中身を切るのは overflow の hidden / clip。編集画面のスクロールの枠 (auto / scroll) とその外の窓の枠は
+    // 画面に見える範囲を決めるだけなので、そこで遡るのをやめる (スクロールで画面の外にある行も数える)。
     const clipCache = new Map<Element, { top: number; bottom: number }>();
     const clipOf = (element: Element | null): { top: number; bottom: number } => {
       if (!element || element === document.body) return { top: -Infinity, bottom: Infinity };
       const cached = clipCache.get(element);
       if (cached) return cached;
+      const style = getComputedStyle(element);
+      if (/(auto|scroll)/.test(style.overflowY) || /(auto|scroll)/.test(style.overflow)) return { top: -Infinity, bottom: Infinity };
       const parent = clipOf(element.parentElement);
       let top = parent.top;
       let bottom = parent.bottom;
-      const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
-      const clipsY = /(hidden|clip|scroll|auto)/.test(style.overflowY) || /(hidden|clip|scroll|auto)/.test(style.overflow);
+      const clipsY = /(hidden|clip)/.test(style.overflowY) || /(hidden|clip)/.test(style.overflow);
       if (clipsY && element !== document.documentElement) {
         top = Math.max(top, rect.top);
         bottom = Math.min(bottom, rect.bottom);
@@ -133,11 +172,10 @@ export async function auditPagination(page: Page, options: PaginationAuditOption
           bottom = Math.min(bottom, rect.top + visible * scale);
         }
       } else if (style.clipPath && style.clipPath.startsWith("inset(")) {
-        const values = style.clipPath.slice(6, -1).split(/\s+/).map((value) => Number.parseFloat(value));
-        if (values.every((value) => Number.isFinite(value))) {
-          const [insetTop, , insetBottom = insetTop] = values;
-          top = Math.max(top, rect.top + insetTop * scale);
-          bottom = Math.min(bottom, rect.bottom - insetBottom * scale);
+        const inset = insetOf(style.clipPath, rect.height / scale);
+        if (inset) {
+          top = Math.max(top, rect.top + inset.top * scale);
+          bottom = Math.min(bottom, rect.bottom - inset.bottom * scale);
         }
       }
       if (style.display === "none" || style.visibility === "hidden") {
@@ -166,6 +204,7 @@ export async function auditPagination(page: Page, options: PaginationAuditOption
       return false;
     };
 
+    const MATH_SELECTOR = ".inline-math-node, .ML__latex";
     const roots = Array.from(canvas.querySelectorAll<HTMLElement>(`.page-flow, ${fragmentRoots}`));
     const lines: AuditLine[] = [];
     // 文書順と区間の種類は本文フローの DOM から決める (断片の複製はキーで引き継ぐ)。
@@ -237,9 +276,17 @@ export async function auditPagination(page: Page, options: PaginationAuditOption
         const block = blockOf(node);
         const area = block ? null : element.closest<HTMLElement>("[data-problem-id]");
         const blockId = block ? blockIdOf(block) : (area ? `${area.dataset.problemId}:${area.dataset.problemArea ?? ""}` : "(none)");
+        // 数式は 1 つで 1 行 (外側の箱)。中の字の text node は行として数えない。
+        if (node instanceof HTMLElement && node.matches(MATH_SELECTOR) && !node.parentElement?.closest(MATH_SELECTOR)) {
+          const localIndex = perRootCounters.get(blockId) ?? 0;
+          perRootCounters.set(blockId, localIndex + 1);
+          if (!viewport) noteOrder(`${blockId}:m${localIndex}`, node);
+          pushLine(`${blockId}:m${localIndex}`, block, node.textContent ?? "", node.getBoundingClientRect(), clipOf(node));
+          continue;
+        }
         if (node.nodeType === Node.TEXT_NODE) {
           const text = node.textContent ?? "";
-          if (!text.trim()) continue;
+          if (!text.trim() || element.closest(MATH_SELECTOR)) continue;
           const localIndex = perRootCounters.get(blockId) ?? 0;
           perRootCounters.set(blockId, localIndex + 1);
           const range = document.createRange();
