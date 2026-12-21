@@ -20,9 +20,10 @@ export type Session = { app: ElectronApplication; page: Page; profile: string; s
 /**
  * Starts the prepared static build (the same as the released app) with a throwaway profile, in
  * Japanese. The window is sized so a screenshot at CSS scale is exactly the guide's picture size.
- * `bypassCSP` lets `tests/figma-capture/` read the window's pictures from a script.
+ * `bypassCSP` lets `tests/figma-capture/` read the window's pictures from a script; `args` go to Electron
+ * (the layout audit passes the PDF parity flags, 96 DPI and sRGB).
  */
-export async function launch(onShot: (file: string) => void, options: { bypassCSP?: boolean } = {}): Promise<Session> {
+export async function launch(onShot: (file: string) => void, options: { bypassCSP?: boolean; args?: string[] } = {}): Promise<Session> {
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-docs-shots-"));
   mkdirSync(path.join(profile, "data"), { recursive: true });
   // The AI CLIs point at a file that is not there, so this PC's own CLIs and accounts never show.
@@ -35,7 +36,7 @@ export async function launch(onShot: (file: string) => void, options: { bypassCS
   delete env.SIGMA_STUDIO_DEV_SERVER_URL;
   // No sharing service: nothing leaves this PC. The account is stubbed below instead.
   Object.assign(env, { SIGMA_STUDIO_USER_DATA_DIR: profile, SIGMA_COLLABORATION_URL: "", SIGMA_SUPABASE_URL: "", SIGMA_SUPABASE_ANON_KEY: "" });
-  const app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env, bypassCSP: options.bypassCSP });
+  const app = await electron.launch({ args: [APP_ROOT, ...(options.args ?? [])], cwd: APP_ROOT, env, bypassCSP: options.bypassCSP });
   const page = await app.firstWindow({ timeout: 60_000 });
   await handleSessionPrompts(page);
   await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
