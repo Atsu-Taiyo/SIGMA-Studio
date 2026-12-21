@@ -9,6 +9,7 @@ import { scrollToTop } from "../docs-shots/harness";
 import { shortDocument } from "../docs-shots/library";
 import { clipping } from "./control-fit-measure";
 import { openForParity } from "./pdf-parity-session";
+import { handleSessionPrompts } from "./session-prompts";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -45,6 +46,7 @@ test("a 3D parameter's long name ends in an ellipsis inside its card", async () 
   const session = await openForParity(material, "p_body");
   close = session.close;
   const { page } = session;
+  await handleSessionPrompts(page);
   await scrollToTop(page);
   const figure = page.locator(".overlay-shape-graph3dShape").first();
   await expect(figure).toBeVisible();
@@ -58,4 +60,14 @@ test("a 3D parameter's long name ends in an ellipsis inside its card", async () 
   expect(measured.clientHeight).toBeGreaterThan(0);
   expect(measured.cut).toBeLessThanOrEqual(0.5);
   expect(measured.right).toBeLessThanOrEqual(measured.parentRight + 0.5);
+
+  // Back to the text before closing, as the other 3D specs do: the live 3D view kept the app from closing on
+  // the Linux and Windows CI runners.
+  const liveView = page.locator(".editor-canvas canvas.graph3d-preview-canvas");
+  await expect(liveView).not.toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "3D教材の設定" })).toHaveCount(0);
+  const title = (await page.locator('.page-flow [data-sigma-doc-id="h_title"]').first().boundingBox())!;
+  await page.mouse.click(title.x + 20, title.y + title.height / 2);
+  await expect(liveView).toHaveCount(0);
 });
