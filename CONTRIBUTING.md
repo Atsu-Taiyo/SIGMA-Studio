@@ -183,8 +183,8 @@ macOSのB4 three-column PDF、SIGMA AI packaged runtime、User journeysは、mai
 配布に使うElectronでもネイティブ依存を読み込みます。手元では
 `pnpm --filter @sigma-studio/desktop run test file-lock`で対象テストを実行できます。
 ブラウザの確認範囲と結果はPRに記載してください。
-`tests/e2e` のうちCIで動くのは `ai-parallel-run.spec.ts` だけです (「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
-手元で同じ条件にするには、`electron:prepare` の後に `pnpm --filter @sigma-studio/desktop run test:e2e:export tests/e2e/ai-parallel-run.spec.ts` を実行します。
+`tests/e2e` のうちCIで動くのは `ai-parallel-run.spec.ts`・`ai-run-card-side-chat.spec.ts`・`caret-before-block-controls.spec.ts` だけです (「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
+手元で同じ条件にするには、`electron:prepare` の後に `pnpm --filter @sigma-studio/desktop run test:e2e:export` へこれらのファイルを渡して実行します。
 CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機能確認、公開版・インストール済みアプリの確認は
 それぞれ分けて報告します。保存ロックを変更した場合の配布物検査と対応OSの確認も下記の配布手順に従います。
 リリース手順は [配布手順](docs/distribution.md) にあります。

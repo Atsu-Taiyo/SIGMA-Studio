@@ -679,9 +679,7 @@ test("a one-character AI reference lets the rest of its paragraph edit and persi
   await expect(targetBlock.locator(".ai-edit-lock-char")).toHaveText("一");
   await expect(targetBlock).not.toContainText("誤った置換");
   // The reserved character is still selected after the refused replacement: ← moves the caret in front of it.
-  // Do not also place the caret there from script first. When the editor takes that caret, ← at the very start
-  // of the paragraph makes ProseMirror park the DOM selection beside the stop button for 50ms, and Chromium
-  // drops text inserted in between.
+  // ← from a caret already at the paragraph start is covered by caret-before-block-controls.spec.ts.
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("一");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.insertText("先頭への追記");
@@ -1102,9 +1100,8 @@ test("parallel inline runs create separate rooms with simultaneous widgets, and 
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(".ai-chat-turn.user")).toContainText("一次関数");
 
-  // The pinned card stays on the page after its room opens in the sidebar, and it
-  // covers run B's widget two lines below. Close it, as a user has to.
-  await cardA.getByRole("button", { name: "閉じる", exact: true }).click();
+  // Opening the room in the sidebar closes the pinned card, so it no longer covers run B's
+  // widget two lines below (ai-run-card-side-chat.spec.ts).
   await expect(cardA).toHaveCount(0);
 
   // Opening run B's widget card in the sidebar switches the already-open

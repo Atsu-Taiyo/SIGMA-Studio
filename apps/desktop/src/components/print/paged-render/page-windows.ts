@@ -557,7 +557,9 @@ export function hydratePagedCodeFragment(clonedCanvas: Element, pageIndex: numbe
  */
 export function compactPagedCodeBlocks(root: Element): void {
   root.querySelectorAll<HTMLElement>(".print-code").forEach((code) => {
-    code.querySelectorAll("[data-code-block-action-button='true']").forEach((button) => button.remove());
+    code.querySelectorAll("[data-code-block-action-button='true']").forEach((button) => {
+      (button.closest(".editor-control-anchor") ?? button).remove();
+    });
     const original = readCodeDomText(code);
     const text = stripWrappingMarkdownCodeFence(original);
     if (hasStyledCodeContent(code)) {

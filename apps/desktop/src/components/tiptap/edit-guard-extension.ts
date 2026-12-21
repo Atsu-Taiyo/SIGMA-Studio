@@ -4,6 +4,7 @@ import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { countDecorationBlockWalk } from "./decoration-walk-metrics";
+import { createEditorControlAnchor } from "./editor-control-anchor";
 import type { TextContentReservation } from "@/features/text-editing";
 import { writeMathTextFormat } from "@/lib/math-text-format";
 import { resolveEditGuardSpans, transactionTouchesEditGuardSpans } from "./edit-guard-ranges";
@@ -322,14 +323,14 @@ export function createEditGuardDecorations(
       decorations.push(
         Decoration.widget(
           contentFrom,
-          (view, getPos) => createEditGuardActionButton(guard, {
+          (view, getPos) => createEditorControlAnchor(createEditGuardActionButton(guard, {
             onAccepted: () => {
               const pos = getPos();
               if (typeof pos === "number") {
                 focusTextFlowPositionAfterGuardAction(view, pos);
               }
             },
-          }),
+          })),
           { side: -1, ignoreSelection: true, key: `edit-guard-action-${id}-${guard.guardId}` },
         ),
       );

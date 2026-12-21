@@ -268,6 +268,80 @@ test("the built-in AI edits through a selection after line breaks: exactly the s
   }
 });
 
+// dsh は公開されたツールの定義を 1 ステップごとに全部送る。使う機会の少ないツールは load_tools で求めたときだけ
+// 公開する。本物の dsh が知らせを受けて一覧を取り直し、求めた次のステップで呼び出せることを確かめる。
+// 続きの依頼では MCP サーバーが起動し直すので、前に読み込んだツールが最初から使えることも見る。
+test("the built-in AI edits through a tool it loads on demand, and the next request in the chat keeps that tool", async ({}, testInfo) => {
+  test.setTimeout(300_000);
+  const revisionOf = (result: string | undefined) => Number(/"(?:revision|fileRevision)"\s*:\s*(\d+)/u.exec(result ?? "")?.[1] ?? "0");
+  const gateway = await startGatewayFixture((request, index) => {
+    const { fileId, runId } = identifiers(request);
+    if (index === 0) return { tool: TOOL("get_edit_context"), arguments: { fileId, runId } };
+    if (index === 1) return { tool: TOOL("load_tools"), arguments: { tools: ["insert_table"] } };
+    if (index === 2) {
+      return {
+        tool: TOOL("insert_table"),
+        arguments: { fileId, runId, expectedRevision: revisionOf(toolResults(request)[1]), targetId: "before_table", cells: [["x", "y"], ["1", "2"]] },
+      };
+    }
+    return { text: index === 3 ? "表を入れました。" : "続きの依頼を受けました。" };
+  });
+  const profile = mkdtempSync(path.join(os.tmpdir(), "sigma-ai-on-demand-"));
+  const env = launchEnv(profile, gateway);
+  const source = ensurePageLayout({
+    ...sampleDocument,
+    docId: "sigma_ai_on_demand",
+    metadata: { title: "内蔵AIの道具の読み込み" },
+    content: [{ type: "paragraph", id: "before_table", children: [{ type: "text", text: "次の表を見て答えなさい。" }] }],
+  });
+  const sourceFile = path.join(profile, "内蔵AIの道具の読み込み.sigma");
+  writeFileSync(sourceFile, JSON.stringify(source));
+  const toolsOf = (request: GatewayRequest | undefined) => (request?.tools ?? []).map((tool) => tool.function.name);
+
+  const app = await electron.launch({ args: [APP_ROOT, sourceFile], cwd: APP_ROOT, env });
+  try {
+    const page = await app.firstWindow();
+    await page.waitForURL(/^(https?|file):/u, { timeout: 120_000 });
+    await page.waitForFunction(() => Boolean(window.desktopAPI));
+    await page.evaluate(() => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
+      localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
+      localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
+    });
+    await page.reload();
+    await expect(page.getByText("次の表を見て答えなさい。").first()).toBeVisible({ timeout: 180_000 });
+    await expect(page.locator(".startup-splash")).toBeHidden();
+    const sidebar = await openSideChat(page);
+    const composer = sidebar.locator(".ai-chat-composer textarea");
+    await composer.fill("x と y の表を入れて。");
+    await sidebar.locator(".ai-chat-send-button").click();
+
+    const pending = () => page.evaluate(() => window.desktopAPI!.storage.listMcpEditProposals({ status: "pending" }));
+    await expect.poll(async () => (await pending()).length, { timeout: 180_000 }).toBe(1);
+    await expect.poll(() => gateway.requests.length, { timeout: 60_000 }).toBe(4);
+    const [first, , afterLoad] = gateway.requests;
+    expect(toolsOf(first)).toEqual(expect.arrayContaining([TOOL("load_tools"), TOOL("edit_text"), TOOL("insert_svg_image")]));
+    expect(toolsOf(first)).not.toContain(TOOL("insert_table"));
+    expect(toolsOf(afterLoad)).toEqual(expect.arrayContaining([TOOL("insert_table"), TOOL("update_table")]));
+    expect(toolsOf(afterLoad)).not.toContain(TOOL("insert_graph"));
+    // 求めた表のツールが、提案として残る (ツールの失敗ではない)。
+    expect(toolResults(gateway.requests[3]!)[0]).toContain("\"ok\":true");
+    await keep(testInfo, "on-demand-table-proposal", await page.screenshot());
+    await page.getByRole("button", { name: "適用", exact: true }).first().click();
+    await expect.poll(async () => (await pending()).length, { timeout: 60_000 }).toBe(0);
+
+    await composer.fill("ありがとう。");
+    await sidebar.locator(".ai-chat-send-button").click();
+    await expect.poll(() => gateway.requests.length, { timeout: 120_000 }).toBe(5);
+    expect(toolsOf(gateway.requests[4])).toEqual(toolsOf(afterLoad));
+    expect(gateway.rejected).toBe(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    await gateway.close();
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
 // サブエージェント (AI設定で内蔵AIのスイッチをオンにしたとき)。本物の dsh がサブエージェントを動かし、
 // 子が教材の MCP ツールで提案を作り、親が完了の知らせを受けて仕上げるまでを通す。
 //   - 子は親と同じ道具 (教材ツール・skill) を持つ
