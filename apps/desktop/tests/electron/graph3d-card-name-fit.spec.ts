@@ -5,9 +5,12 @@ import type { OverlayShape } from "@/features/document";
 import { createGraph3DSpecPreset } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
-import { APP_ROOT, close, launch, openDocument, scrollToTop, type Session } from "../docs-shots/harness";
+import { scrollToTop } from "../docs-shots/harness";
 import { shortDocument } from "../docs-shots/library";
 import { clipping } from "./control-fit-measure";
+import { openForParity } from "./pdf-parity-session";
+
+const APP_ROOT = path.resolve(__dirname, "../..");
 
 /**
  * The name on a 3D figure's parameter card is one line that ends in "…" (DESIGN.md > Typography >
@@ -17,18 +20,18 @@ import { clipping } from "./control-fit-measure";
 test.use({ trace: "off", screenshot: "off" });
 
 const PREPARED = existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")) && existsSync(path.join(APP_ROOT, "out/index.html"));
-let session: Session | undefined;
+// Opened like the other 3D and PDF specs: closing waits at most 15s, then the app is stopped.
+let close: (() => Promise<void>) | undefined;
 
 test.afterEach(async () => {
-  await close(session);
-  session = undefined;
+  await close?.();
+  close = undefined;
 });
 
 test("a 3D parameter's long name ends in an ellipsis inside its card", async () => {
   test.skip(!PREPARED, "Build Electron and the static renderer first (pnpm run electron:prepare).");
   test.setTimeout(180_000);
-  session = await launch(() => undefined);
-  const { page } = session;
+
   const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createTranslator("ja", "shape")));
   const longName = "回転体を切る平面の高さを動かしたときの断面の面積の変化を調べるための値";
   spec.parameters = spec.parameters.map((parameter) => ({ ...parameter, label: longName }));
@@ -39,7 +42,9 @@ test("a 3D parameter's long name ends in an ellipsis inside its card", async () 
     props: { w: 260, h: 200, spec },
   } as OverlayShape;
   material.pageLayout = { ...material.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [shape] } } };
-  await openDocument(session, material);
+  const session = await openForParity(material, "p_body");
+  close = session.close;
+  const { page } = session;
   await scrollToTop(page);
   const figure = page.locator(".overlay-shape-graph3dShape").first();
   await expect(figure).toBeVisible();
