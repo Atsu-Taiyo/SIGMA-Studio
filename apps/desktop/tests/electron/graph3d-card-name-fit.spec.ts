@@ -61,13 +61,20 @@ test("a 3D parameter's long name ends in an ellipsis inside its card", async () 
   expect(measured.cut).toBeLessThanOrEqual(0.5);
   expect(measured.right).toBeLessThanOrEqual(measured.parentRight + 0.5);
 
-  // Back to the text before closing, as the other 3D specs do: the live 3D view kept the app from closing on
-  // the Linux and Windows CI runners.
-  const liveView = page.locator(".editor-canvas canvas.graph3d-preview-canvas");
-  await expect(liveView).not.toHaveCount(0);
+  // Opening the figure takes its picture. Quitting while that is still going kept the app from closing on
+  // the Linux and Windows CI runners (it closed when the test had waited 15s), so the settings are closed and
+  // the picture is waited for in the saved material, as the other 3D specs do, before the app is closed.
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "3D教材の設定" })).toHaveCount(0);
   const title = (await page.locator('.page-flow [data-sigma-doc-id="h_title"]').first().boundingBox())!;
   await page.mouse.click(title.x + 20, title.y + title.height / 2);
-  await expect(liveView).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async (docTitle) => {
+    const { storage } = window.desktopAPI!;
+    const file = (await storage.listFiles()).find((candidate) => candidate.title === docTitle)!;
+    const { shapes, assets } = (await storage.loadDocument(file.fileId))!.pageLayout!.overlay!.overlaySnapshot!;
+    const figure = shapes.find((candidate) => candidate.id === "fit_graph3d");
+    if (figure?.type !== "graph3dShape") return false;
+    const src = (assets[figure.props.previewAssetId ?? ""]?.props as { src?: string } | undefined)?.src;
+    return Boolean(src?.startsWith("data:image/") && figure.props.previewSourceHash?.startsWith("v2:"));
+  }, material.metadata.title), { timeout: 120_000 }).toBe(true);
 });
