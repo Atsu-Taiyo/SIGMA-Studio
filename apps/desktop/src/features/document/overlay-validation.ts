@@ -74,7 +74,7 @@ function validInkPin(value: unknown): boolean {
   const index = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
   switch (value.type) {
     case "sheet": return delta && named(value.sectionId) && index(value.leaf);
-    case "text": return delta && named(value.blockId) && index(value.offset);
+    case "text": return delta && named(value.blockId) && index(value.offset) && (value.edge === undefined || value.edge === true);
     case "formula": return relative && named(value.blockId) && named(value.mathInlineId);
     case "figure": return relative && named(value.shapeId);
     default: return false;

@@ -240,6 +240,7 @@ mergeOverlaySnapshot,
 normalizeOverlaySnapshot,
 normalizePageLayout,
 PAGE_GAP_PX,
+type OverlaySnapshot,
 repairDuplicateTopLevelIds,
 type BoxedVariant,
 type CommentMutationPorts,
@@ -335,6 +336,7 @@ import { createId } from "@/lib/id";
 import { forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
 import { settleNotebookEdit } from "@/lib/notebook";
+import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { NotebookTools } from "./notebook/NotebookTools";
 import { Button as NotebookButton } from "@/components/ui/Button";
 import { PenLine as NotebookPen } from "lucide-react";
@@ -2390,6 +2392,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       untouchedNewDocumentsRef.current.delete(activeFileIdRef.current);
     }
     documentRef.current = next;
+    noteLocalEdit(next.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
     // A list, box or problem can survive the deletion of the actual figure
@@ -2640,6 +2643,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
 
     documentRef.current = entry.document;
+    noteRestoredBody(entry.document.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
     selectedIdRef.current = entry.selection.selectedId;
@@ -3256,7 +3260,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return commitDocumentChange({ ...next, updatedAt: new Date().toISOString() }, { coalesce: true });
   }, [commitDocumentChange, documentReplacementGate]);
   // Automatic re-anchor after a deletion: coalesce into the deletion's undo entry.
-  const reanchorOverlay = (overlay: PageOverlay) => writeOverlay(overlay, { history: "coalesce" });
+  const reanchorOverlay = (overlay: PageOverlay, base: OverlaySnapshot) => writeOverlay(overlay, { history: "coalesce", base });
 
   const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
     figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,

@@ -18,7 +18,7 @@ import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import type { InkStyle, OverlayShape, SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
-import { hitsInk, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
+import { hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
 import { createInkStroke, eraseInk, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { WhiteboardBackgroundControl } from "../page-canvas/WhiteboardBackgroundControl";
@@ -205,9 +205,9 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
     return result;
   });
 
-  function pinAt(p: InkPoint) { return canvas ? anchorInk(canvas,p,sections,paperOnly) : undefined; }
+  function pinAt(points: readonly InkPoint[]) { return canvas ? anchorInk(canvas,points,sections,paperOnly) : undefined; }
   function reposition(s:InkStroke,fixed=paperOnly):InkStroke {
-    const pin=canvas ? anchorInk(canvas,s,sections,fixed) : undefined;
+    const pin=canvas ? anchorInk(canvas,s.props.points.map(p=>inkPoint(s,p)),sections,fixed) : undefined;
     return {...s,anchor:undefined,props:{...s.props,ink:{...s.props.ink,pin}}};
   }
   function resize(factor:number) {
@@ -277,7 +277,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
       const covered = tap && shapes.findLast(s => isInk(s) && isTape(s) && hitsInk(s,start));
       if (covered) { flip(covered.id); return; }
       const coords = tap ? [start,{...start,x:start.x+.2}] : straight ? [start,end] : points;
-      const shape = createInkStroke(coords, tool, color, width, pinAt(start));
+      const shape = createInkStroke(coords, tool, color, width, pinAt(coords));
       update(all => [...all,shape]);
     }
   }

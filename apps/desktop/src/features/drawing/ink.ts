@@ -102,7 +102,7 @@ export function resolveInk(shape: InkStroke, geometry: InkGeometry): InkStroke {
   if (pin.type === "text" || pin.type === "sheet") {
     const origin = pin.type === "text" ? geometry.text(pin.blockId, pin.offset) : geometry.sheet(pin.sectionId, pin.leaf);
     if (!origin) return shape;
-    x = origin.x + pin.dx;
+    x = pin.type === "text" && pin.edge ? pin.dx : origin.x + pin.dx;
     y = origin.y + pin.dy;
   } else {
     const box = pin.type === "formula" ? geometry.formula(pin.mathInlineId) : geometry.figure(pin.shapeId);

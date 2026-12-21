@@ -1,6 +1,8 @@
 import type { InkPin, OverlayPoint, OverlayShape, PageSection } from "@/features/document";
-import { isInk, resolveInk, type InkGeometry } from "@/features/drawing";
+import { isInk, resolveInk, type InkGeometry, type InkStroke } from "@/features/drawing";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
+import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
+import { shownClientRects } from "../page-canvas/layout-snapshot";
 
 export type CanvasSpace = ReturnType<typeof canvasSpace>;
 export function canvasSpace(canvas: HTMLElement) {
@@ -13,25 +15,6 @@ export function canvasSpace(canvas: HTMLElement) {
   return { rect, point, screen, box, scale, stride };
 }
 
-function textRuns(block: Element) {
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      return node.parentElement?.closest(".inline-math-node,[data-sigma-doc-math-inline],[contenteditable=false]") ?
-        NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
-    },
-  });
-  const result: Text[] = [];
-  while (walker.nextNode()) result.push(walker.currentNode as Text);
-  return result;
-}
-
-function glyph(text: Text, index: number) {
-  const range = document.createRange();
-  range.setStart(text, index);
-  range.setEnd(text, index + 1);
-  return range.getBoundingClientRect();
-}
-
 export function locateSheets(canvas: HTMLElement, sections: PageSection[], space = canvasSpace(canvas)) {
   return sections.map((section, index) => {
     const head = findBlockElement(canvas, section.startBlockId);
@@ -40,11 +23,118 @@ export function locateSheets(canvas: HTMLElement, sections: PageSection[], space
   });
 }
 
-export function anchorInk(canvas: HTMLElement, p: OverlayPoint, sections: PageSection[], fixed = false): InkPin | undefined {
+/** Where a glyph is drawn, also when its paragraph continues on the next page (`shownClientRects`). */
+function drawn(block: Element, rect: DOMRect) {
+  return block instanceof HTMLElement && block.closest("[data-box-fragment-source-id]")
+    ? shownClientRects(block, rect)[0] : rect;
+}
+
+/** The glyph at an offset, or the end of the text for the position after the last one. */
+function textRect(block: Element, runs: Text[], offset: number) {
+  let last: Text | undefined;
+  for (const text of runs) {
+    if (offset < text.length) {
+      const rect = glyphRect(text, offset);
+      return rect.height ? drawn(block, rect) : undefined;
+    }
+    offset -= text.length;
+    if (text.length) last = text;
+  }
+  if (!last) {
+    const rect = block.getBoundingClientRect();
+    return rect.width ? drawn(block, rect) : undefined;
+  }
+  const rect = glyphRect(last, last.length-1);
+  return rect.height ? drawn(block, new DOMRect(rect.right, rect.top, 0, rect.height)) : undefined;
+}
+
+function touchedText(block: HTMLElement, blockId: string, client: OverlayPoint) {
+  const { x, y } = client;
+  let start = 0, nearest = 14;
+  let hit: { blockId: string; offset: number; rect: DOMRect } | undefined;
+  for (const text of textRuns(block)) {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const inLine = Array.from(range.getClientRects(), r => drawn(block, r))
+      .some(r => r.top-10 <= y && y <= r.bottom+10 && r.left-14 <= x && x <= r.right+14);
+    if (inLine) for (let i=0; i<text.length; i++) {
+      const rect = drawn(block, glyphRect(text, i));
+      const distance = Math.hypot(Math.max(0, rect.left-x, x-rect.right), Math.max(0, rect.top-y, y-rect.bottom));
+      if (distance >= nearest) continue;
+      nearest = distance;
+      hit = { blockId, offset: start+i, rect };
+      if (distance === 0) return hit;
+    }
+    start += text.length;
+  }
+  return hit;
+}
+
+/** Marks written this close above, below or beside a line belong to it and move up and down with it. */
+const LINE_REACH_PX = 60;
+
+function nearestLine(canvas: HTMLElement, p: OverlayPoint, space: CanvasSpace) {
+  let best = LINE_REACH_PX;
+  let hit: { blockId: string; offset: number; y: number } | undefined;
+  const page = Math.floor(p.y/space.stride);
+  for (const block of canvas.querySelectorAll<HTMLElement>(".page-flow [data-sigma-doc-id]")) {
+    const bounds = space.box(block.getBoundingClientRect());
+    // A paragraph continued on the next page is drawn below its own rectangle.
+    const split = block.closest("[data-box-fragment-source-id]");
+    if (!split && (bounds.y > p.y+best || bounds.y+bounds.h < p.y-best)) continue;
+    let start = 0, top = -Infinity;
+    for (const text of textRuns(block)) {
+      if (text.parentElement?.closest("[data-sigma-doc-id]") === block) for (let i=0; i<text.length; i++) {
+        const natural = glyphRect(text, i);
+        if (!natural.height || natural.top < top + natural.height*.6) continue;
+        top = natural.top;
+        const line = space.box(drawn(block, natural));
+        if (Math.floor(line.y/space.stride) !== page) continue;
+        const aside = Math.max(0, bounds.x-p.x, p.x-bounds.x-bounds.w);
+        const distance = Math.max(0, line.y-p.y, p.y-line.y-line.h) + Math.min(24, aside/8);
+        if (distance >= best) continue;
+        best = distance;
+        hit = { blockId: block.dataset.sigmaDocId!, offset: start+i, y: line.y };
+      }
+      start += text.length;
+    }
+  }
+  return hit;
+}
+
+/** `points` are the stroke in canvas coordinates. Its first point is the origin which the pin places. */
+export function anchorInk(
+  canvas: HTMLElement, points: readonly OverlayPoint[], sections: PageSection[], fixed = false, beside?: InkStroke,
+): InkPin | undefined {
   const space = canvasSpace(canvas);
-  const { x, y } = space.screen(p);
-  const hits = fixed ? [] : document.elementsFromPoint(x,y).filter(el => canvas.contains(el));
-  for (const el of hits) {
+  const p = points[0];
+  if (!fixed) {
+    // The parts of one handwritten letter stay together, whatever text each of them touches.
+    const shared = beside && sharePin(beside, p);
+    if (shared) return shared;
+    const step = Math.max(1, Math.ceil(points.length/8));
+    for (let i=0; i<points.length; i+=step) {
+      const pin = touched(canvas, space, points[i], p);
+      if (pin) return pin;
+    }
+    const line = nearestLine(canvas, p, space);
+    if (line) return { type: "text", blockId: line.blockId, offset: line.offset, dx: p.x, dy: p.y-line.y, edge: true };
+  }
+  const page = Math.max(0, Math.floor(p.y/space.stride));
+  const section = locateSheets(canvas, sections, space).reverse().find(s => s.page !== undefined && s.page <= page);
+  if (section?.page === undefined) return;
+  return { type: "sheet", sectionId: section.id, leaf: page-section.page, dx: p.x, dy: p.y-page*space.stride };
+}
+
+function sharePin(stroke: InkStroke, p: OverlayPoint): InkPin | undefined {
+  const pin = stroke.props.ink.pin;
+  return pin?.type === "text" || pin?.type === "sheet"
+    ? { ...pin, dx: pin.dx+p.x-stroke.x, dy: pin.dy+p.y-stroke.y } : undefined;
+}
+
+function touched(canvas: HTMLElement, space: CanvasSpace, at: OverlayPoint, p: OverlayPoint): InkPin | undefined {
+  const client = space.screen(at);
+  for (const el of document.elementsFromPoint(client.x, client.y).filter(el => canvas.contains(el))) {
     const shape = el.closest<HTMLElement>("[data-overlay-shape-id]");
     if (shape && !shape.dataset.inkBrush && shape.dataset.overlayShapeId) {
       const b = space.box(shape.getBoundingClientRect());
@@ -58,34 +148,12 @@ export function anchorInk(canvas: HTMLElement, p: OverlayPoint, sections: PageSe
       const b = space.box(formula.getBoundingClientRect());
       if (b.w && b.h) return { type: "formula", mathInlineId: formula.dataset.id, blockId, rx: (p.x-b.x)/b.w, ry: (p.y-b.y)/b.h };
     }
-    let offset = 0;
-    let nearest = 14;
-    let pin: InkPin | undefined;
-    for (const text of textRuns(block)) {
-      const range = document.createRange();
-      range.selectNodeContents(text);
-      const inLine = Array.from(range.getClientRects()).some(r => r.top-10 <= y && y <= r.bottom+10 && r.left-14 <= x && x <= r.right+14);
-      if (inLine) {
-        for (let i=0; i<text.length; i++) {
-          const b = glyph(text, i);
-          const distance = Math.hypot(Math.max(0, b.left-x, x-b.right), Math.max(0, b.top-y, y-b.bottom));
-          if (distance >= nearest) continue;
-          nearest = distance;
-          const origin = space.point(b.left,b.top);
-          pin = { type: "text", blockId, offset: offset+i, dx: p.x-origin.x, dy: p.y-origin.y };
-          if (distance === 0) break;
-        }
-      }
-      offset += text.length;
-      if (nearest === 0) break;
-    }
-    if (pin) return pin;
-    break;
+    // The rest of a split paragraph is a copy. Offsets and lines are those of the original.
+    const hit = touchedText(findBlockElement(canvas, blockId) ?? block, blockId, client);
+    if (!hit) return;
+    const origin = space.point(hit.rect.left, hit.rect.top);
+    return { type: "text", blockId, offset: hit.offset, dx: p.x-origin.x, dy: p.y-origin.y };
   }
-  const page = Math.max(0, Math.floor(p.y/space.stride));
-  const section = locateSheets(canvas, sections, space).reverse().find(s => s.page !== undefined && s.page <= page);
-  if (section?.page === undefined) return;
-  return { type: "sheet", sectionId: section.id, leaf: page-section.page, dx: p.x, dy: p.y-page*space.stride };
 }
 
 export function resolveCanvasInk(canvas: HTMLElement, shapes: OverlayShape[], sections: PageSection[]): OverlayShape[] {
@@ -100,23 +168,15 @@ export function resolveCanvasInk(canvas: HTMLElement, shapes: OverlayShape[], se
       return page === undefined ? undefined : { x: 0, y: (page+leaf)*space.stride };
     },
     text(id, offset) {
-      if (!texts.has(id)) {
-        const block = findBlockElement(canvas, id);
-        if (!block) return;
-        texts.set(id, textRuns(block));
-      }
-      for (const text of texts.get(id)!) {
-        if (offset < text.length) {
-          const r = glyph(text, offset);
-          if (r.height) return space.box(r);
-          return;
-        }
-        offset -= text.length;
-      }
+      const block = findBlockElement(canvas, id);
+      if (!block) return;
+      if (!texts.has(id)) texts.set(id, textRuns(block));
+      const rect = textRect(block, texts.get(id)!, offset);
+      return rect && space.box(rect);
     },
     formula(id) {
       const el = canvas.querySelector<HTMLElement>('.inline-math-node[data-id="'+CSS.escape(id)+'"],[data-sigma-doc-math-inline][data-id="'+CSS.escape(id)+'"]');
-      if (el?.getBoundingClientRect().width) return space.box(el.getBoundingClientRect());
+      if (el?.getBoundingClientRect().width) return space.box(drawn(el, el.getBoundingClientRect()));
     },
     figure(id) {
       const el = findOverlayShapeElement(canvas,id);

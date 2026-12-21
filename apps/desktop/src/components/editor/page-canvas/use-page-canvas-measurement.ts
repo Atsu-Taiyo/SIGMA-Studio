@@ -4,7 +4,7 @@ import { atPaperScale, captureTextMeasurements, type TextMeasurements } from "./
 import { useMathRenderEnvironment } from "@/features/rendering/adapters/react";
 import { type TextFlowBoxFragmentSourceLayout } from "@/components/editor/TextFlowEditor";
 import type { PageMetrics,SigmaDocument } from "@/features/document";
-import { normalizeOverlaySnapshot,PAGE_GAP_PX,type PageOverlay } from "@/features/document";
+import { normalizeOverlaySnapshot,PAGE_GAP_PX,type OverlaySnapshot,type PageOverlay } from "@/features/document";
 import { getRotatedShapeVisualBounds } from "@/features/drawing";
 import { EDITOR_ZOOM_CHANGE_EVENT } from "@/features/rendering/adapters/editor-zoom-event";
 import {
@@ -71,7 +71,8 @@ import {
 import { type PageLayoutSnapshot } from "./layout-snapshot";
 import { useConnectUnanchoredOnOpen } from "./use-connect-unanchored-on-open";
 import { resolveOverlayBleed } from "./overlay-bleed";
-import { placeBlockAnchors } from "./placed-anchors";
+import { placeBlockAnchors, placeSplitLines } from "./placed-anchors";
+import { useFiguresFollowText } from "./use-figures-follow-text";
 import { waitForSpaceAfterCommitPaint } from "./space-after-commit-paint";
 import { SpaceAfterDragSession } from "./space-after-drag-session";
 import type {
@@ -92,7 +93,7 @@ interface MeasurementDocument {
   overlay: PageOverlay;
   overlaySource: PageOverlay | undefined;
   pendingDeletion: PendingContentDeletion | null;
-  onReanchorOverlay: (overlay: PageOverlay) => void;
+  onReanchorOverlay: (overlay: PageOverlay, base: OverlaySnapshot) => void;
   /** 固定の補修が書き換えない図形 (`OverlayEditPolicy.preservedShapeIds`)。 */
   preservedShapeIds?: ReadonlySet<string>;
   /**
@@ -387,8 +388,16 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       updatedAt: new Date().toISOString(),
     };
     overlayRef.current = nextOverlay;
-    onReanchorOverlayRef.current(nextOverlay);
+    onReanchorOverlayRef.current(nextOverlay, normalized);
   }, [isOpenPassPending, isWhiteboard, layoutViewState.blockRects, overlay.overlaySnapshot, pageHeightPx]);
+
+  // Before the repair for deleted blocks: joining two paragraphs removes one, but its words live on.
+  useFiguresFollowText({
+    enabled: !isWhiteboard && !isPagedRender && !layoutFiltered,
+    docId: pageDocument.docId, content: pageDocument.content, zoomFactor: zoom / 100,
+    fontRevision: layoutViewState.fontRevision, blockRects: layoutViewState.blockRects,
+    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef,
+  });
 
   // When a content block is deleted, re-anchor figures glued to it and move them
   // UP by the deleted content's height (mirror of how a newline pushes them
@@ -440,7 +449,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     onReanchorOverlayRef.current({
       overlaySnapshot: { ...normalized, shapes: nextShapes },
       updatedAt: new Date().toISOString(),
-    });
+    }, normalized);
     // Fire only on a new deletion; zoom/margin are read from the current closure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageWidthPx, pendingDeletion]);
@@ -594,6 +603,10 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       );
       if (!isPagedRender && !isWhiteboard && normalizedOverlaySnapshot) {
         placedMeasurement = placeBlockAnchors(measurement, built, modelPlan, normalizedOverlaySnapshot.shapes);
+      }
+      // Only from 2.1: figures in older materials were placed by the natural lines, and would jump.
+      if (!isWhiteboard && normalizedOverlaySnapshot && pageDocument.version === "2.1") {
+        placedMeasurement = placeSplitLines(placedMeasurement, modelPlan);
       }
       if (placement.diagnostics.tallLines.length > 0) {
         countPerformanceEvent("PageCanvasEditor.tallLineOverflow");

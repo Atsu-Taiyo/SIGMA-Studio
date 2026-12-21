@@ -5,7 +5,7 @@ import {
   type MeasuredBlock,
   type MeasuredLine,
 } from "./anchor";
-import { isInk } from "@/features/drawing";
+import { isInk, lineTop } from "@/features/drawing";
 import { isPickableAnchorBlock } from "../page-canvas/undrawn-blocks";
 import { isShapeEditPolicyLockedInTree } from "./grouping";
 import {
@@ -190,8 +190,8 @@ function buildBlockAnchor(shape: OverlayShape, target: BlockTarget): OverlayAnch
     type: "block",
     blockId: block.id,
     dy: shape.y - block.top,
-    ...(block.left === undefined ? {} : { dx: shape.x - block.left }),
-    ...(line === undefined ? {} : { line: { index: line.index, dy: shape.y - line.top } }),
+    ...(block.left === undefined ? {} : { dx: shape.x - block.left - (line?.drawn?.dx ?? 0) }),
+    ...(line === undefined ? {} : { line: { index: line.index, dy: shape.y - lineTop(line) } }),
   };
 }
 
@@ -331,10 +331,10 @@ function restrictBlocksToProbeLane(
 
 /** `probe` の高さにある行 (それより上なら最初の行)。紙面で図形を本文へ繋ぐとき (`pickBlockAnchor`) と同じ規則。 */
 function getLineAt(block: MeasuredBlock, probe: number): MeasuredLine | undefined {
-  const lines = [...(block.lines ?? [])].sort((a, b) => a.top - b.top);
+  const lines = [...(block.lines ?? [])].sort((a, b) => lineTop(a) - lineTop(b));
   let chosen = lines[0];
   for (const line of lines) {
-    if (line.top <= probe + EDGE_EPSILON_PX) {
+    if (lineTop(line) <= probe + EDGE_EPSILON_PX) {
       chosen = line;
     } else {
       break;
@@ -346,7 +346,7 @@ function getLineAt(block: MeasuredBlock, probe: number): MeasuredLine | undefine
 /** `probe` の高さにある行 (行が無ければブロック) の下端。 */
 function getSlotBottomAt(block: MeasuredBlock, probe: number): number {
   const line = getLineAt(block, probe);
-  return line ? line.top + line.height : block.top + (block.height ?? 0);
+  return line ? lineTop(line) + line.height : block.top + (block.height ?? 0);
 }
 
 /**

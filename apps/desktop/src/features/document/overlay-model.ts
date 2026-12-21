@@ -286,7 +286,8 @@ export type OverlayArrowShape = OverlayBaseShape<"arrow", {
 /** Coordinates are independent of the text. Pins only translate the finished path. */
 export type InkPin =
   | { type: "sheet"; sectionId: string; leaf: number; dx: number; dy: number }
-  | { type: "text"; blockId: string; offset: number; dx: number; dy: number }
+  /** With `edge`, `dx` is the place across the paper: a note beside a line only moves up and down with it. */
+  | { type: "text"; blockId: string; offset: number; dx: number; dy: number; edge?: true }
   | { type: "formula"; blockId: string; mathInlineId: string; rx: number; ry: number }
   | { type: "figure"; shapeId: string; rx: number; ry: number };
 

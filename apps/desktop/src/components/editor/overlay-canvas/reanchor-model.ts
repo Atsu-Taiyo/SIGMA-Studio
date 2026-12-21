@@ -13,6 +13,7 @@ import {
   getRotatedShapeVisualBounds,
   getShapeVisualBounds,
   getShapesVisualBounds,
+  lineTop,
 } from "@/features/drawing";
 import { isPickableAnchorBlock } from "../page-canvas/undrawn-blocks";
 import { isShapeEditPolicyLockedInTree } from "./grouping";
@@ -151,17 +152,15 @@ function getInheritedMemberAnchor(
     ? Math.max(0, Number.isFinite(reserveSpaceGaps[groupAnchor.blockId]) ? reserveSpaceGaps[groupAnchor.blockId] : 0)
     : 0;
   const lineIndex = groupAnchor.line?.index;
-  const lineTop = lineIndex === undefined
-    ? undefined
-    : block.lines?.find((line) => line.index === lineIndex)?.top;
+  const line = lineIndex === undefined ? undefined : block.lines?.find((item) => item.index === lineIndex);
 
   return {
     type: "block",
     blockId: groupAnchor.blockId,
     dy: member.y - (block.top - gap),
-    ...(groupAnchor.dx !== undefined && block.left !== undefined ? { dx: member.x - block.left } : {}),
-    ...(lineIndex !== undefined && lineTop !== undefined
-      ? { line: { index: lineIndex, dy: member.y - (lineTop - gap) } }
+    ...(groupAnchor.dx !== undefined && block.left !== undefined ? { dx: member.x - block.left - (line?.drawn?.dx ?? 0) } : {}),
+    ...(line !== undefined
+      ? { line: { index: line.index, dy: member.y - (lineTop(line) - gap) } }
       : {}),
     ...(groupAnchor.reserveSpace !== undefined ? { reserveSpace: groupAnchor.reserveSpace } : {}),
   };

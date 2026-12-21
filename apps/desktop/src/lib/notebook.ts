@@ -4,6 +4,7 @@ import { getDefaultPageLayout } from "@/features/document/application/page-layou
 import { followIdReferences, settleAnchorHolders } from "@/features/document/model/id-references";
 import { inkShapes, isInk, scaleInk, strokeBounds } from "@/features/drawing";
 import { withInkShapes } from "@/lib/notebook-ink";
+import { followText } from "@/lib/text-positions";
 
 export function notebookSections(doc: SigmaDocument): PageSection[] {
   if (doc.pageLayout?.sections?.length) return doc.pageLayout.sections;
@@ -193,42 +194,24 @@ export function insertInk(doc: SigmaDocument, ids: Set<string>, after: string, w
   return withInkShapes({...doc,content},next);
 }
 
-function inlineText(block: SigmaBlock | undefined) {
-  if (!block || !(block.type==="paragraph" || block.type==="heading")) return;
-  return block.children.map(n=>n.type==="text" ? n.text : "").join("");
-}
-
-/** Offsets count the same UTF-16 text units as DOM ranges, excluding math node views. */
+/** Keep the marks on their characters while the body around them is edited, split or joined (`followText`). */
 export function moveTextPins(next: SigmaDocument, before: SigmaDocument) {
   const shapes=inkShapes(next);
   if (before.content===next.content || !shapes.some(s=>isInk(s) && s.props.ink.pin?.type==="text")) return next;
-  const previous = new Map(before.content.map(b=>[b.id,b]));
-  const existing = new Map(inkShapes(before).filter(isInk).map(s=>[s.id,s.props.ink.pin]));
-  const current = new Map(next.content.map(b=>[b.id,b]));
-  const edits=new Map<string,{start:number;oldEnd:number;delta:number}|null>();
+  const existing=new Map(inkShapes(before).filter(isInk).map(s=>[s.id,s.props.ink.pin]));
+  let follow: ReturnType<typeof followText> | undefined;
   let changed=false;
   const result=shapes.map(s=>{
     if (!isInk(s)) return s;
-    const pin=s.props.ink.pin;
-    const original=existing.get(s.id);
+    const pin=s.props.ink.pin, original=existing.get(s.id);
+    // A pin the change itself wrote (undo, a mark moved by hand) already names the new text.
     if (pin?.type!=="text" || original?.type!=="text" || original.offset!==pin.offset || original.blockId!==pin.blockId) return s;
-    const key=pin.blockId;
-    if (!edits.has(key)) {
-      const a=inlineText(previous.get(key)),b=inlineText(current.get(key)) ?? "";
-      if (a===undefined || a===b) edits.set(key,null);
-      else {
-        let start=0,tail=0;
-        const length=Math.min(a.length,b.length);
-        while(start<length && a[start]===b[start]) start++;
-        while(tail<length-start && a[a.length-tail-1]===b[b.length-tail-1]) tail++;
-        edits.set(key,{start,oldEnd:a.length-tail,delta:b.length-a.length});
-      }
-    }
-    const edit=edits.get(key);
-    if (!edit || pin.offset<edit.start) return s;
-    const moved=pin.offset<edit.oldEnd ? undefined : {...pin,offset:pin.offset+edit.delta};
-    if (moved?.offset===pin.offset) return s;
+    const place=(follow ??= followText(before.content,next.content))(pin);
+    if (place && place.offset===pin.offset && place.blockId===pin.blockId) return s;
     changed=true;
+    // Without its character a mark keeps its place across the paper, and goes up and down with the text around it.
+    const moved=place && {...pin,blockId:place.blockId,offset:place.offset,
+      ...(place.removed && !pin.edge ? {edge:true as const,dx:s.x} : {})};
     return {...s,props:{...s.props,ink:{...s.props.ink,pin:moved}}};
   });
   return changed ? withInkShapes(next,result) : next;

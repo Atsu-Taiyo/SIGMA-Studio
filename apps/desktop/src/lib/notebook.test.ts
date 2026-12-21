@@ -97,7 +97,7 @@ describe("ink as independent figures",()=>{
     const merged=reopen(mergeSheet(withInkShapes(doc,[pen]),b.id,1));
     expect(inkShapes(merged)[0]).toMatchObject({props:{ink:{pin:{sectionId:a.id,leaf:0}}}});
   });
-  it("moves a single unmodified stroke with its leading glyph and detaches it if that glyph is removed",()=>{
+  it("moves a single unmodified stroke with its leading glyph and leaves it on the line if that glyph is removed",()=>{
     const highlighter=createInkStroke(path,"highlighter","#ffce33",21,{type:"text",blockId:"a",offset:1,dx:0,dy:4});
     const before=withInkShapes(note(),[highlighter]);
     const edited=structuredClone(before);
@@ -110,7 +110,23 @@ describe("ink as independent figures",()=>{
     after.content.shift();
     const [preserved]=inkShapes(settleNotebookEdit(after,updated));
     expect(preserved.id).toBe(highlighter.id);
-    expect(isInk(preserved) && preserved.props.ink.pin).toBeUndefined();
+    expect(isInk(preserved) && preserved.props.ink.pin).toEqual({type:"text",blockId:"b",offset:0,dx:19,dy:4,edge:true});
+  });
+  it("follows the text into the new paragraph, back again, and through saving",()=>{
+    const mark=(offset:number)=>createInkStroke(path,"highlighter","#ffce33",21,{type:"text",blockId:"a",offset,dx:3,dy:4});
+    const [first,second]=[mark(1),mark(4)];
+    const before=withInkShapes(note(),[first,second]);
+    const split=structuredClone(before);
+    const a=split.content[0];
+    if (a.type!=="paragraph") throw Error();
+    const tail={type:"paragraph" as const,id:"new",children:[{type:"text" as const,text:"考える"},a.children[1]]};
+    a.children=[{type:"text",text:"微分を"}];
+    split.content.splice(1,0,tail);
+    const pins=(doc:unknown)=>inkShapes(reopen(doc)).map(s=>isInk(s) ? s.props.ink.pin : undefined);
+    const settled=settleNotebookEdit(split,before);
+    expect(pins(settled)).toMatchObject([{blockId:"a",offset:1,dx:3},{blockId:"new",offset:1,dx:3}]);
+    const joined=settleNotebookEdit({...settled,content:before.content},settled);
+    expect(pins(joined)).toMatchObject([{blockId:"a",offset:1},{blockId:"a",offset:4}]);
   });
   it("allocates space only for an explicit insert",()=>{
     const shape=tape(),d=withInkShapes(note(),[shape]);

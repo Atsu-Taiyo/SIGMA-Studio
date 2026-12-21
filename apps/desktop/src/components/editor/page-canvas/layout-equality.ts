@@ -297,7 +297,9 @@ function sameMeasuredLines(a: MeasuredBlock["lines"], b: MeasuredBlock["lines"])
       Math.abs(l.top - r.top) > 0.5 ||
       Math.abs(l.height - r.height) > 0.5 ||
       Math.abs((l.left ?? 0) - (r.left ?? 0)) > 0.5 ||
-      Math.abs((l.width ?? 0) - (r.width ?? 0)) > 0.5
+      Math.abs((l.width ?? 0) - (r.width ?? 0)) > 0.5 ||
+      Math.abs((l.drawn?.dy ?? 0) - (r.drawn?.dy ?? 0)) > 0.5 ||
+      Math.abs((l.drawn?.dx ?? 0) - (r.drawn?.dx ?? 0)) > 0.5
     ) {
       return false;
     }

@@ -69,6 +69,16 @@ export interface MeasuredLine {
   height: number;
   left?: number;
   width?: number;
+  /**
+   * From the natural place of the line to where it is drawn, for a line of a split block on a later page or
+   * in a later column. `top` stays natural because pagination and `shownBlockRects` read it.
+   */
+  drawn?: { dx: number; dy: number };
+}
+
+/** Where the line is drawn. Figures hang from here. */
+export function lineTop(line: MeasuredLine): number {
+  return line.top + (line.drawn?.dy ?? 0);
 }
 
 export type OverlayBlockGapMap = Readonly<Record<string, number>>;
@@ -254,11 +264,11 @@ function resolveShapePositionWithOrder<T extends Pick<OverlayShape, "x" | "y" | 
   const anchorBlock = target?.block ?? rect;
   const reserveGap = getAnchorReserveGap(shape.anchor, blockGaps);
   const x = typeof shape.anchor.dx === "number" && typeof anchorBlock.left === "number"
-    ? anchorBlock.left + shape.anchor.dx
+    ? anchorBlock.left + shape.anchor.dx + (shape.anchor.line ? target?.line.drawn?.dx ?? 0 : 0)
     : shape.x;
   const y = target === undefined || !shape.anchor.line
     ? rect.top - reserveGap + shape.anchor.dy
-    : target.line.top - reserveGap + shape.anchor.line.dy;
+    : lineTop(target.line) - reserveGap + shape.anchor.line.dy;
 
   return x === shape.x && y === shape.y ? shape : { ...shape, x, y };
 }

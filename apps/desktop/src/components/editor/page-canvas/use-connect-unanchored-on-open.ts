@@ -1,5 +1,5 @@
 "use client";
-import { normalizeOverlaySnapshot, type OverlayShape, type PageOverlay } from "@/features/document";
+import { normalizeOverlaySnapshot, type OverlayShape, type OverlaySnapshot, type PageOverlay } from "@/features/document";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { MeasuredBlock } from "../overlay-canvas/anchor";
 import { connectUnanchoredShapesToBody, type BodyPageBand } from "../overlay-canvas/connect-unanchored-shapes";
@@ -28,7 +28,7 @@ interface ConnectUnanchoredOnOpenInputs {
   blocks: MeasuredBlock[];
   band: BodyPageBand;
   overlayRef: RefObject<PageOverlay>;
-  onReanchorOverlayRef: RefObject<(overlay: PageOverlay) => void>;
+  onReanchorOverlayRef: RefObject<(overlay: PageOverlay, base: OverlaySnapshot) => void>;
   /** 書き換えない図形 (機能が守る `preservedShapeIds` と AI が編集中の `lockedShapeIds`)。 */
   untouchableShapeIdsRef: RefObject<ReadonlySet<string>>;
 }
@@ -142,7 +142,7 @@ export function useConnectUnanchoredOnOpen({
       };
       overlayRef.current = nextOverlay;
       // 本文の変更ではない派生の書き換えなので、undo の段を増やさない (削除後の付け替えと同じ口)。
-      onReanchorOverlayRef.current?.(nextOverlay);
+      onReanchorOverlayRef.current?.(nextOverlay, normalized);
     };
     timer = window.setTimeout(attempt, OPEN_SETTLE_MS);
     return () => {

@@ -1384,7 +1384,9 @@ function TextFlowEditorImpl({
       handleKeyDown: (view, event) => {
         // 押し続けると、前の打鍵で動いたカーソルを ProseMirror が知る (`selectionchange`) より先に次の打鍵が来る。
         // 古い位置から行き先を決めると、ページを跨ぐ枠の切れ目や端で止まる。
-        readBrowserSelection(view);
+        // WebKit (iPad) の Enter は、ブラウザが先に DOM を割り、ProseMirror がその変化を読む途中で素の Event を渡してくる。
+        // そこで読み直すと割れた後の DOM の位置を拾い、カーソルが段落の先頭へ飛んでから割れる。
+        if (event instanceof KeyboardEvent) readBrowserSelection(view);
         if (handleTextRunSpanKeyDown(event, view.dom)) {
           return true;
         }
