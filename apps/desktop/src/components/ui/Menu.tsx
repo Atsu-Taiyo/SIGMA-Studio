@@ -213,10 +213,19 @@ export function MenuTrigger(props: ComponentPropsWithoutRef<typeof MenuPrimitive
 /**
  * 焦点が外へ出て閉じるのは、キーで動いたときだけにする。教材を開いた直後などは、アプリが本文へ焦点を移す。
  * それで閉じると、ちょうど押していた項目が何も起こさずに消える。外側を押したときは `onInteractOutside` が閉じる。
- * サブメニューには付けない。サブメニューは、マウスがほかの項目へ移って焦点が動いたときに閉じる。
  */
 export function keepOpenWhenAppMovesFocus(event: Event) {
   if (!wasLastInputKey()) event.preventDefault();
+}
+
+/**
+ * サブメニューも、アプリが本文へ焦点を移しただけでは閉じない (起動直後に「書き出す」の中の項目が空振りする)。
+ * マウスが親のメニューのほかの項目へ移ると、焦点はメニューの中で動く。そのときは今までどおり閉じる。
+ */
+function keepSubmenuOpenWhenAppMovesFocus(event: Event) {
+  const target = event.target;
+  const movedWithinMenus = target instanceof Element && Boolean(target.closest('[role="menu"]'));
+  if (!movedWithinMenus) keepOpenWhenAppMovesFocus(event);
 }
 
 function firstItem(content: HTMLElement | null): HTMLElement | null {
@@ -411,6 +420,7 @@ export function MenuSubContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={join("ui-menu", styles.content, className)}
+        onFocusOutside={keepSubmenuOpenWhenAppMovesFocus}
         onEscapeKeyDown={stopEscapePropagation(onEscapeKeyDown)}
       />
     </MenuPrimitive.Portal>

@@ -66,6 +66,29 @@ describe("Menu", () => {
     expect(submenu!.matches(NON_MODAL_KEYBOARD_SURFACE_SELECTOR)).toBe(true);
   });
 
+  it("keeps an open submenu when the app moves the focus by itself, and closes it when the pointer moves to another item", async () => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    press(trigger(), "Enter");
+    const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="操作"]')!;
+    const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const subTrigger = items.find((item) => item.textContent?.includes("移動"))!;
+    press(subTrigger, "ArrowRight");
+    const submenu = () => document.querySelector('[role="menu"][aria-label="移動先"]');
+    expect(submenu()).not.toBeNull();
+
+    // Opening a material focuses the page a moment later; the item the user is about to click must stay.
+    act(() => { window.dispatchEvent(new PointerEvent("pointermove")); outside.focus(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(submenu()).not.toBeNull();
+
+    // Moving the pointer onto another item of the parent focuses it, and the submenu goes away as before.
+    act(() => { window.dispatchEvent(new PointerEvent("pointermove")); items.find((item) => item.textContent === "複製")!.focus(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(submenu()).toBeNull();
+    outside.remove();
+  });
+
   it("closes on Escape without letting window listeners close what lies underneath", () => {
     const windowKeys: string[] = [];
     const listen = (event: KeyboardEvent) => windowKeys.push(event.key);
