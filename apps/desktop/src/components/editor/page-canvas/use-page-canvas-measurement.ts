@@ -572,7 +572,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
           setSaved({ key: measurementKey, values });
         }
       }
-      const built = buildFlowModel(tree, { breakTarget: isColumnPage ? "column" : "page" });
+      const built = buildFlowModel(tree, { sectionStarts: metrics.sectionStarts, breakTarget: isColumnPage ? "column" : "page" });
       const placement = placeFlow(built.model, {
         pageHeight: pageHeightPx,
         pageGap: PAGE_GAP_PX,
@@ -642,7 +642,10 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         // Page count follows painted ink, including rotation and stroke.
         // Hit-target padding must not create an extra blank page.
         const bounds = getRotatedShapeVisualBounds(shape);
-        maxShapeBottom = Math.max(maxShapeBottom, bounds.y + bounds.h);
+        // Pen marks can touch a paper edge. Page creation belongs to the text flow and explicit sections.
+        if (shape.type !== "line" || !shape.props.ink) {
+          maxShapeBottom = Math.max(maxShapeBottom, bounds.y + bounds.h);
+        }
         if (bounds.x < 0) {
           minShapeLeft = Math.min(minShapeLeft, bounds.x);
         }
@@ -732,7 +735,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       return next;
     });
     return "measured";
-  }, [math, windowed, measurementKey, textMeasurements, flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
+  }, [math, windowed, measurementKey, textMeasurements, flowRef, zoom, metrics.sectionStarts, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
 
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。

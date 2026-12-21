@@ -5,6 +5,7 @@ import {
   type MeasuredBlock,
   type MeasuredLine,
 } from "./anchor";
+import { isInk } from "@/features/drawing";
 import { isPickableAnchorBlock } from "../page-canvas/undrawn-blocks";
 import { isShapeEditPolicyLockedInTree } from "./grouping";
 import {
@@ -73,7 +74,7 @@ export function connectUnanchoredShapesToBody(
   }
   const groupById = new Map(shapes.filter((shape) => shape.type === "group").map((shape) => [shape.id, shape]));
   const isTopLevel = (shape: OverlayShape) => !shape.parentId || !groupById.has(shape.parentId);
-  const isUnconnected = (shape: OverlayShape) => shape.anchor === undefined || shape.anchor.type === "page";
+  const isUnconnected = (shape: OverlayShape) => !isInk(shape) && (shape.anchor === undefined || shape.anchor.type === "page");
   // 繋ぐ候補が無い (ほとんどの教材) ならここで降りる。グループのメンバーは、本文へ繋がったグループの中で
   // 繋がっていないものだけが候補 (グループの繋ぎ先を継ぐ)。
   const hasUnconnectedShape = shapes.some((shape) => isUnconnected(shape) && (

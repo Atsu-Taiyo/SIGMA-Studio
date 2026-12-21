@@ -31,7 +31,7 @@ const SHAPE_PROP_KEYS: Record<OverlayShape["type"], readonly string[]> = {
   geo: ["roughness", "roundedDiamond", "strokeScale", "hitTestMode", "w", "h", "geo", "polygonSides", "baseSides", "solidPoints", "solidEdgeDash", "solidEdgeSize", "apexX", "headLengthRatio", "shaftRatio", "radius", "fill", "color", "fillColor", "strokeOpacity", "fillOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   arc: ["strokeScale", "kind", "r", "rx", "ry", "startAngle", "endAngle", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "dash", "dashPattern", "size"],
   arrow: ["roughness", "strokeScale", "start", "end", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
-  line: ["roughness", "strokeScale", "hitTestMode", "kind", "points", "closed", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  line: ["ink", "roughness", "strokeScale", "hitTestMode", "kind", "points", "closed", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   text: ["w", "h", "blocks", "color", "fontSize", "size", "textScaleX", "textWrap", "fill", "fillColor", "fillOpacity", "strokeColor", "strokeOpacity", "dash", "strokeWidth"],
   image: ["assetId", "w", "h", "crop", "tikz"],
   callout: ["w", "h", "radius", "tail", "blocks", "color", "fontSize", "size", "dash", "strokeWidth"],
@@ -531,6 +531,7 @@ function canonicalizeOverlayShape(shape: OverlayShape): OverlayShape {
     props.end = canonicalizePoint(shape.props.end);
   } else if (shape.type === "line") {
     props.points = shape.props.points.map(canonicalizePoint);
+    if (shape.props.ink) props.ink = structuredClone(shape.props.ink);
   } else if (shape.type === "image" && shape.props.crop) {
     props.crop = {
       topLeft: canonicalizePoint(shape.props.crop.topLeft),

@@ -356,7 +356,8 @@ it("knows every field of the schema, so that none is abolished or rewritten unno
     document.comments.messages: id authorId authorName agent body reactions createdAt updatedAt
     document.comments.messages.agent: vendor model
     document.comments.messages.reactions: id emoji authorId authorName createdAt
-    document.pageLayout: preset orientation pageSize marginsMm flow header footer overlay background pageNumberStart*
+    document.pageLayout: sections preset orientation pageSize marginsMm flow header footer overlay background pageNumberStart*
+    document.pageLayout.sections: id startBlockId background
     document.pageLayout.pageSize: widthMm heightMm
     document.pageLayout.marginsMm: top right bottom left
     document.pageLayout.flow: type columnCount columnGapMm columnRule pageColumnRules

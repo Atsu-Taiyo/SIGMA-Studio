@@ -19,6 +19,25 @@ Chromium の起動確認で止まったときは[環境の準備](#環境の準�
 
 共有教材を使う場合は、まずトークン不要の `node sigma.cjs check-server` で接続先との互換を確認し、次に安全にトークンを設定して `node sigma.cjs status` でそのトークンの範囲を確認してください。互換と編集権限は別です。手元の `.sigma` だけならこの2コマンドとトークンは不要です。
 
+## iPad のノートを選んで共有し、変更を比較する
+
+iCloud Drive の `.sigma` はそのまま `local` コマンドで扱えます。手書きのある SigmaDoc 2.1 には、この変更を含むアプリと CLI を使います。dots に渡す場合だけ、共有する時点の控えを別名で保管し、その控えから共有教材を作ります。`create` は本文、画像、手書き、テープの下の内容を含む文書全体を送ります。
+
+```sh
+node sigma.cjs local check current.sigma
+cp -n current.sigma base.sigma
+node sigma.cjs create "積分のノート" --from base.sigma
+```
+
+控えは毎回新しい名前を使い、既にある場合はそこで止めます。編集後は共有先の fileId を使って次のように取り込みます。ローカルに返却ファイルがある場合は fileId の代わりに `returned.sigma` を渡せます。
+
+```sh
+node sigma.cjs notebook-review base.sigma current.sigma "$FILE_ID" review.sigma
+node sigma.cjs local check review.sigma
+```
+
+`notebook-review` は共有時点の控え、今のノート、返却版を比較して別ファイルに書き出します。原本と共有先は変更しません。同じ文書 ID のファイルだけを対象にし、既存の出力ファイルは上書きしません。`reviewRequired` が真の場合は `report` にある競合箇所を確認します。詳しくは [iPad 版](../apps/ipad/README.md) を参照してください。
+
 ## 手元の .sigma を作る
 
 `local` は指定したファイルやディレクトリだけを扱います。ログイン、トークン、接続先の設定、アプリの起動は不要です。紙面を出すときは表示部品を同梱した CLI とインストール済みの Chromium を使います。

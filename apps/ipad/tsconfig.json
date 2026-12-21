@@ -1,0 +1,5 @@
+{
+  "extends": "../desktop/tsconfig.json",
+  "compilerOptions": { "incremental": false },
+  "include": ["*.ts", "*.tsx", "../desktop/next-env.d.ts", "../desktop/src/**/*.d.ts"]
+}

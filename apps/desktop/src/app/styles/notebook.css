@@ -1,0 +1,191 @@
+.app-shell[data-notebook] {
+  --editor-chrome-height: 108px;
+  --editor-statusbar-height: 0px;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell[data-notebook] .editor-canvas {
+  background: color-mix(in srgb, var(--primary-50) 20%, var(--surface-muted));
+  overscroll-behavior: contain;
+}
+.app-shell .notebook-activate {
+  position: absolute;
+  z-index: 50;
+  top: calc(var(--editor-chrome-height) + var(--space-lg));
+  right: var(--space-xl);
+  background: var(--background);
+  color: var(--accent);
+  box-shadow: var(--shadow-floating);
+}
+.notebook-tools {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  grid-template-rows: 50px 58px;
+  min-width: 0;
+  color: var(--text-primary);
+  background: var(--background);
+  z-index: 73;
+  user-select: none;
+}
+.notebook-file, .notebook-pens, .notebook-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 var(--space-md);
+}
+.notebook-file {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.notebook-spacer { flex: 1; }
+.notebook-file span[role=status] { color: var(--text-secondary); font-size: 12px; }
+.notebook-file .notebook-title { font-size: 16px; font-weight: 600; min-width: 0; max-width: 40vw; white-space: nowrap; overflow: hidden; }
+.notebook-count { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.notebook-pens {
+  justify-content: safe center;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.notebook-pens > i { flex: 0 0 1px; height: 22px; background: var(--border); margin: 0 var(--space-xs); }
+.notebook-tools button, .notebook-pop button, .notebook-actions button {
+  touch-action: manipulation;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.notebook-tools button[data-icon-only=true], .notebook-pop button[data-icon-only=true] { width: 40px; height: 40px; }
+.notebook-tools button[aria-pressed=true], .notebook-pop button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--primary-surface-selected);
+}
+.notebook-tools button.notebook-color, .notebook-tools button.notebook-size { width: 32px; }
+.notebook-tools button.notebook-color[aria-pressed=true] { background: transparent; }
+.notebook-color > span, .notebook-size > span {
+  pointer-events: none;
+  background: currentColor;
+  display: block;
+  border-radius: var(--radius-round);
+  flex: none;
+}
+.notebook-color > span { width: 19px; height: 19px; }
+.notebook-color[aria-pressed=true] > span { outline: 2px solid var(--ink-color); outline-offset: 3px; }
+.notebook-pop, .notebook-actions {
+  position: absolute;
+  background: var(--background);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-floating);
+  z-index: 250;
+  padding: var(--space-sm);
+}
+.notebook-pop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  position: relative;
+  width: min(280px, calc(100vw - 16px));
+  max-height: calc(100dvh - 150px);
+  overflow-y: auto;
+}
+.notebook-pop[data-menu=search] { gap:var(--space-sm); padding:var(--space-md); }
+.notebook-pop[data-menu=search] .notebook-file:last-child { border:0; }
+.notebook-pop > button { min-height:40px; }
+.notebook-pop .notebook-file strong { font-size:15px; }
+.notebook-pop > button { justify-content: flex-start; }
+.notebook-pop > .notebook-file { padding: 0 var(--space-sm); }
+.notebook-preview {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  overflow: visible;
+  z-index: 200;
+}
+.page-canvas:has(> .notebook-touch) { touch-action: none; }
+[data-ink-brush=highlighter] { mix-blend-mode: multiply; }
+[data-ink-brush=tape] { z-index: 10; }
+.app-shell[data-notebook] .editor-canvas [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
+.app-shell[data-notebook] .editor-canvas [data-ink-brush] { pointer-events: none; }
+@media (max-width: 900px) {
+  .notebook-pens { gap: 0; padding: 0 var(--space-xs); }
+  .notebook-pens button[data-icon-only=true] { width: 36px; }
+}
+.app-shell[data-notebook] .text-formatting-mark { display: none; }
+
+.app-shell[data-notebook] .page-break-marker, .app-shell[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
+.app-shell[data-notebook] .editor-canvas .is-editor-empty::before { display: none; }
+.notebook-actions button[data-icon-only=true] { min-width: 36px; height: 36px; }
+.notebook-actions { max-width: calc(100vw - 80px); overflow-x: auto; white-space: nowrap; }
+.notebook-file span[role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notebook-file .notebook-title { flex-shrink: 1; }
+
+/* The tablet keeps document commands fixed and exposes only the current tool's options below. */
+.notebook-tools[data-tablet] {
+  --notebook-bar:color-mix(in srgb,var(--text-primary) 84%,var(--background));
+  position:relative;
+  background:color-mix(in srgb,var(--primary-50) 20%,var(--surface-muted));
+}
+.notebook-tools[data-tablet] > .notebook-file {
+  background:var(--notebook-bar);
+  color:var(--background);
+  border:0;
+  gap:0;
+  padding:0 var(--space-sm);
+}
+.notebook-tools[data-tablet] .notebook-file :is(button,.notebook-count,[role=status]) { color:inherit; }
+.notebook-tools[data-tablet] .notebook-file button:not(:disabled):is(:hover,:focus-visible) {
+  background:color-mix(in srgb,currentColor 14%,transparent);
+}
+.notebook-tools[data-tablet] .notebook-file button[aria-pressed=true] {
+  background:var(--background); color:var(--notebook-bar);
+}
+.notebook-tools[data-tablet] .notebook-title { font-size:14px; padding:0 var(--space-xs); gap:0; max-width:calc(50vw - 284px); }
+@media (max-width:950px) {
+  .notebook-tools[data-tablet] .notebook-title svg { display:none; }
+  .notebook-tools[data-tablet] .notebook-title { font-size:13px; }
+}
+.notebook-title span { overflow:hidden; text-overflow:ellipsis; }
+.notebook-title svg { flex:none; }
+.notebook-tools[data-tablet] .notebook-file input {
+  max-width:calc(50vw - 286px); border-radius:var(--radius-control); padding:var(--space-sm);
+  font-size:16px; color:var(--text-primary); background:var(--background);
+}
+.notebook-tools[data-tablet] .notebook-saved { display:flex; padding-right:var(--space-sm); opacity:.9; }
+.notebook-primary-tools { position:absolute; left:50%; transform:translateX(-50%); display:flex; gap:var(--space-xs); }
+.notebook-count { min-width:38px; text-align:center; }
+.notebook-islands { display:flex; justify-content:space-between; align-items:center; padding:0 var(--space-md); }
+.notebook-island, .notebook-palette {
+  display:flex;
+  align-items:center;
+  background:var(--background);
+  border-radius:var(--radius-panel);
+  border:1px solid var(--border-subtle);
+  padding:2px;
+  box-shadow:var(--shadow-floating);
+}
+.notebook-island { box-shadow:0 1px 3px color-mix(in srgb,var(--text-primary) 9%,transparent); }
+.notebook-palette {
+  max-width:calc(100vw - 212px);
+  position:absolute; left:0; right:0; margin-inline:auto; width:max-content; top:56px; gap:0; padding:2px var(--space-sm) 2px 0;
+}
+.notebook-palette[data-moved] { margin:0; right:auto; }
+.notebook-palette button.notebook-grip {
+  width:34px; cursor:grab; touch-action:none; color:var(--text-muted);
+}
+.notebook-palette button.notebook-grip:active { cursor:grabbing; }
+.notebook-tools[data-tablet] .notebook-palette button:not(.notebook-grip)[data-icon-only=true] { width:39px; }
+.notebook-tools[data-tablet] .notebook-palette button:not([aria-pressed=true]):not(.notebook-grip) { color:var(--text-primary); }
+.notebook-palette .notebook-size[aria-pressed=true] { color:var(--text-primary); background:var(--surface-muted); }
+.notebook-palette .notebook-color > span { width:21px; height:21px; }
+.notebook-palette .notebook-color[aria-pressed=true] > span { outline-offset:2px; }
+@media (max-width: 800px) {
+  .notebook-primary-tools { gap:0; }
+  .notebook-tools[data-tablet] button[data-icon-only=true]:not(.notebook-grip) { width:37px; }
+  .notebook-tools[data-tablet] .notebook-saved { display:none; }
+}
+@media (max-width: 724px) {
+  .notebook-tools[data-tablet] .notebook-title, .notebook-tools[data-tablet] .notebook-count { display:none; }
+  .notebook-tools[data-tablet] .notebook-primary-tools { position:static; transform:none; margin-right:auto; }
+  .notebook-tools[data-tablet] > .notebook-file { overflow:auto; scrollbar-width:none; }
+  .notebook-palette { max-width:calc(100vw - 190px); }
+}

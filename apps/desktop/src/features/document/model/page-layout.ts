@@ -24,7 +24,15 @@ export type PageBackground = "grid" | "dots" | "none";
  */
 export const WHITEBOARD_BASE_CELL_PX = 24;
 
+/** An explicit sheet starts a new flow. Subsequent automatic leaves share its identity. */
+export interface PageSection {
+  id: string;
+  startBlockId: string;
+  background?: PageBackground;
+}
+
 export interface PageLayout {
+  sections?: PageSection[];
   preset: PageSizePreset;
   orientation: PageOrientation;
   pageSize: {

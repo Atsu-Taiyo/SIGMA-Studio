@@ -661,6 +661,11 @@ const PageRunningRegionSchema = z.object({
 
 const PageLayoutSchema = z
   .object({
+    sections: z.array(z.object({
+      id: z.string().min(1),
+      startBlockId: z.string().min(1),
+      background: z.enum(["grid", "dots", "none"]).optional(),
+    })).optional(),
     preset: z.enum(["A4", "A3", "B5", "B4", "custom", "whiteboard"]).optional(),
     orientation: z.enum(["portrait", "landscape"]).optional(),
     pageSize: z
@@ -697,7 +702,7 @@ const PageLayoutSchema = z
   });
 
 const SigmaDocumentInputSchema = z.object({
-  version: z.literal("2.0"),
+  version: z.enum(["2.0", "2.1"]),
   docId: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -782,7 +787,9 @@ const SigmaDocumentInputSchema = z.object({
 
 export const SigmaDocumentSchema: z.ZodType<SigmaDocument> = SigmaDocumentInputSchema.transform((document) => ({
   ...document,
-  version: "2.0",
+  version: document.pageLayout?.sections?.length || document.pageLayout?.overlay?.overlaySnapshot?.shapes.some(
+    (shape) => shape.type === "line" && shape.props.ink,
+  ) ? "2.1" : document.version,
   metadata: {
     ...document.metadata,
     styleUnits: {
@@ -1288,7 +1295,7 @@ function createRecoveryIssue(
 }
 
 function normalizeFontSizeUnits(input: unknown): unknown {
-  if (!isRecord(input) || input.version !== "2.0") {
+  if (!isRecord(input) || (input.version !== "2.0" && input.version !== "2.1")) {
     return input;
   }
   const metadata = isRecord(input.metadata) ? input.metadata : {};

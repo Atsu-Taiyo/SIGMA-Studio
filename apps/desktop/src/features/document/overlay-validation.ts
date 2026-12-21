@@ -66,6 +66,31 @@ function validRoughness(value: unknown) {
   return value === undefined || value === 0 || value === 1;
 }
 
+function validInkPin(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const named = (id: unknown) => typeof id === "string" && id.length > 0;
+  const relative = isFiniteNumber(value.rx) && isFiniteNumber(value.ry);
+  const delta = isFiniteNumber(value.dx) && isFiniteNumber(value.dy);
+  const index = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  switch (value.type) {
+    case "sheet": return delta && named(value.sectionId) && index(value.leaf);
+    case "text": return delta && named(value.blockId) && index(value.offset);
+    case "formula": return relative && named(value.blockId) && named(value.mathInlineId);
+    case "figure": return relative && named(value.shapeId);
+    default: return false;
+  }
+}
+
+function validInk(value: unknown, count: number): boolean {
+  return isRecord(value)
+    && typeof value.brush === "string"
+    && ["pen", "pencil", "fountain", "highlighter", "tape"].includes(value.brush)
+    && isFiniteNumber(value.width) && value.width > 0 && value.width <= 256
+    && (value.pin === undefined || validInkPin(value.pin))
+    && (value.samples === undefined || (Array.isArray(value.samples)
+      && value.samples.length === 4 * count && value.samples.every(isFiniteNumber)));
+}
+
 export function isOverlayShape(value: unknown): value is OverlayShape {
   if (
     !isRecord(value) ||
@@ -179,6 +204,7 @@ export function isOverlayShape(value: unknown): value is OverlayShape {
       return Array.isArray(value.props.points) &&
         value.props.points.length > 0 &&
         value.props.points.every(isOverlayPoint) &&
+        (value.props.ink === undefined || (value.props.kind === "freehand" && validInk(value.props.ink, value.props.points.length))) &&
         (value.props.kind === undefined || isOverlayLineKind(value.props.kind)) &&
         typeof value.props.closed === "boolean" &&
         (value.props.arrowheadScale === undefined || (isFiniteNumber(value.props.arrowheadScale) && value.props.arrowheadScale > 0 && value.props.arrowheadScale <= 100)) &&

@@ -283,7 +283,23 @@ export type OverlayArrowShape = OverlayBaseShape<"arrow", {
   label?: string;
 }>;
 
+/** Coordinates are independent of the text. Pins only translate the finished path. */
+export type InkPin =
+  | { type: "sheet"; sectionId: string; leaf: number; dx: number; dy: number }
+  | { type: "text"; blockId: string; offset: number; dx: number; dy: number }
+  | { type: "formula"; blockId: string; mathInlineId: string; rx: number; ry: number }
+  | { type: "figure"; shapeId: string; rx: number; ry: number };
+
+export interface InkStyle {
+  brush: "pen" | "pencil" | "fountain" | "highlighter" | "tape";
+  width: number;
+  /** Compact per-point tuples of pressure, altitude, azimuth and elapsed milliseconds. */
+  samples?: number[];
+  pin?: InkPin;
+}
+
 export type OverlayLineShape = OverlayBaseShape<"line", {
+  ink?: InkStyle;
   roughness?: 0 | 1;
   startConnection?: OverlayConnection;
   endConnection?: OverlayConnection;

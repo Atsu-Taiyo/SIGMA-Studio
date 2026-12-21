@@ -1,3 +1,4 @@
+import { nibOutline } from "@/features/drawing";
 import { memo, useCallback, useContext, useMemo, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -341,6 +342,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   return (
     <div
       data-overlay-shape-id={shape.id}
+      data-ink-brush={shape.type === "line" ? shape.props.ink?.brush : undefined}
       className={className}
       style={{
         left: bounds.x,
@@ -472,6 +474,7 @@ export const OverlayShapeHitTarget = memo(function OverlayShapeHitTarget({
   return (
     <div
       data-overlay-shape-id={shape.id}
+      data-ink-brush={shape.type === "line" ? shape.props.ink?.brush : undefined}
       className={`overlay-shape overlay-shape-hit-target ${selected ? "selected" : ""}`}
       style={{
         left: bounds.x,
@@ -628,6 +631,7 @@ export function ShapeBody({
     const plan = getShapeArrowheadPlan(shape);
     const drawnPoints = trimPolylinePoints(points, plan.start.trimPx, plan.end.trimPx);
     const sketch = sketchLine(shape, closed ? points : drawnPoints, closed);
+    const nib = shape.props.ink && nibOutline(shape.props.ink,points);
     const markerStart = markerUrl(shape.id, "start", plan.start.spec?.kind);
     const markerEnd = markerUrl(shape.id, "end", plan.end.spec?.kind);
     const patternId = `fill-${shape.id}`;
@@ -668,7 +672,8 @@ export function ShapeBody({
             </pattern>
           )}
         </defs>
-        {sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
+        {nib ? <path d={nib} fill={shape.props.color} fillOpacity={shape.props.strokeOpacity} stroke="none" /> :
+        sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
           markerStart={markerStart} markerEnd={markerEnd} /> : closed ? (
           <polygon
             points={getLinePolylinePoints(points)}
@@ -686,6 +691,7 @@ export function ShapeBody({
         ) : (
           <path
             d={getLineSvgPath(points, kind, getArrowheadPathTrim(plan))}
+            strokeLinecap={shape.props.ink && !["highlighter","tape"].includes(shape.props.ink.brush) ? "round" : "butt"}
             strokeOpacity={shape.props.strokeOpacity}
             markerStart={markerStart}
             markerEnd={markerEnd}

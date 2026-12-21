@@ -332,6 +332,12 @@ getAppLocale
 } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
+import { forTapeExport } from "@/lib/notebook-ink";
+import { notebookHost, sendToTablet } from "./notebook/host";
+import { settleNotebookEdit } from "@/lib/notebook";
+import { NotebookTools } from "./notebook/NotebookTools";
+import { Button as NotebookButton } from "@/components/ui/Button";
+import { PenLine as NotebookPen } from "lucide-react";
 import { availableDocumentTitle } from "@/lib/library-ledger";
 import type { LedgerSchemaFailure } from "@/lib/library-schema";
 import { buildOutlineNavigation } from "@/lib/outline-navigation";
@@ -866,6 +872,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 「アウトラインを表示」コマンドが OutlineDock を開く合図。増えるたびに開く。
   const [outlineDockRequest, setOutlineDockRequest] = useState(0);
   const [activePageNumber, setActivePageNumber] = useState(1);
+  const [writing, setWriting] = useState(!!embeddedHost?.notebook);
+  const [tapeExport,setTapeExport]=useState<"cover"|"omit">("cover");
+  const printDocument=useMemo(()=>forTapeExport(document,tapeExport),[document,tapeExport]);
+
   // 描画されたページ総数。真値は PageCanvasEditor の layoutViewState.pageCount だけなので
   // prop で上げてもらう（DOM の data-page-count から読み戻すのは派生の逆流）。
   const [editorPageCount, setEditorPageCount] = useState(1);
@@ -2320,6 +2330,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       DOCUMENT_BLOCK_OPERATION_PORTS,
     )).document;
 
+    next = settleNotebookEdit(next, current);
     if (next === current) {
       // The reducer took nothing from the surface (its target is gone, or nothing changed).
       documentWriteReport.markUnsettled();
@@ -3251,7 +3262,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
     isDesktopApp,
     isEmbedded,
-    getDocument: getCurrentSessionDocument,
+    getDocument: () => forTapeExport(getCurrentSessionDocument(),tapeExport),
     getActiveFileId: getActiveWorkspaceFileId,
     hasDocumentOpenFailed: () => documentOpenFailureRef.current?.fileId === activeFileIdRef.current,
     flushOverlayChanges,
@@ -4560,6 +4571,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // ページ編集面が実際に描かれる条件。ステータスバーのページ数もこれを見る
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
+  const notebookActive = writing && !isWhiteboardDocument && !documentWriteBlocked && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,
@@ -5199,6 +5211,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       ref={appShellRef}
       className="app-shell"
       hidden={!paneFocused}
+      data-notebook={notebookActive || undefined}
       data-workspace-editor-file={activeFileId}
       data-ui-layout={uiLayoutPreference.mode}
       data-backstage-open={ribbonBackstageOpen ? "true" : undefined}
@@ -5284,7 +5297,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       )}
       {/* ヘッダーはリボン UI (`editor-shell/chrome`) が描く。保存状態のバッジとタブの点は
           リボンの中で葉が購読するので、ここで saveState を読む必要はない。 */}
-      {paneFocused && <EditorChromeSlot chrome={chrome} />}
+      {paneFocused && (notebookActive ?
+        <NotebookTools root={appShellRef} doc={document} commit={commitDocumentChange}
+          discussion={commentPanelProps}
+          search={{query:searchQuery, change:setSearchQuery, next:findNext, previous:findPrevious, matches:searchMatchCount}}
+          tablet={!!embeddedHost?.notebook} undo={undoDocumentChange} redo={redoDocumentChange}
+          currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
+          go={scrollToPage} zoom={zoom} magnify={applyZoom}
+          print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
+          close={() => setWriting(false)} />
+        : <EditorChromeSlot chrome={chrome} />)}
+      {paneFocused && pageEditorMounted && !notebookActive && !isWhiteboardDocument && !documentWriteBlocked
+        && (!isEmbedded || embeddedHost?.notebook) &&
+        <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}
+          onClick={() => setWriting(true)}><NotebookPen size={18}/></NotebookButton>}
 
       {paneFocused && pocketVisible && <PocketBar addShortcut={commandTooltip("", "edit.pocketAdd").shortcut} />}
 
@@ -5484,7 +5510,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             activeCommentThreadId={activeCommentThreadId}
             highlightedCommentThreadId={highlightedCommentThreadId}
             showComments={commentsPanelOpen}
-            commentPanel={isWhiteboardDocument || commentsInRail ? undefined : commentPanelProps}
+            commentPanel={isWhiteboardDocument || commentsInRail || (embeddedHost?.notebook && notebookActive) ? undefined : commentPanelProps}
             overlaySelection={overlaySelection}
             overlayCommentAnchor={currentOverlayCommentAnchor}
             aiDocumentWriteInProgress={documentReplacementLock === "aiEdit"}
@@ -5853,7 +5879,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         />
       )}
 
-      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={document} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => setPreviewOpen(false)} tE={tE} />
+      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={printDocument} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => notebookHost() ? sendToTablet({action:"pdf"}) : void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => { setPreviewOpen(false);setTapeExport("cover"); }} tE={tE} />
 
       {selectionPdfExport}
       {exportedFile && <PdfExportSuccessDialog format={printFormat} file={exportedFile} onClose={() => setExportedFile(null)} />}

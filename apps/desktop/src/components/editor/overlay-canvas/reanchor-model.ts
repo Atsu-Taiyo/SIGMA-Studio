@@ -9,6 +9,7 @@ import {
   type OverlayBlockGapMap,
 } from "./anchor";
 import {
+  isInk,
   getRotatedShapeVisualBounds,
   getShapeVisualBounds,
   getShapesVisualBounds,
@@ -285,7 +286,7 @@ export function reanchorShapesAgainstMeasuredBlocks(
   const groupIds = getGroupIds(shapes);
   let changed = false;
   const blockAnchored = shapes.map((shape) => {
-    if (shape.anchor?.type === "page" || shape.anchor?.type === "shape") {
+    if (isInk(shape) || shape.anchor?.type === "page" || shape.anchor?.type === "shape") {
       return shape;
     }
 
@@ -354,7 +355,7 @@ export function attachUnanchoredShapesToMeasuredBlocks(
   preservedShapeIds?: ReadonlySet<OverlayShapeId>,
 ): OverlayShape[] {
   const unanchoredShapeCount = shapes.reduce(
-    (count, shape) => count + (shape.anchor === undefined ? 1 : 0),
+    (count, shape) => count + (!isInk(shape) && shape.anchor === undefined ? 1 : 0),
     0,
   );
   if (
@@ -372,7 +373,7 @@ export function attachUnanchoredShapesToMeasuredBlocks(
   const groupIds = getGroupIds(shapes);
   let changed = false;
   const next = shapes.map((shape) => {
-    if (shape.anchor !== undefined || isGroupMember(shape, groupIds)) {
+    if (isInk(shape) || shape.anchor !== undefined || isGroupMember(shape, groupIds)) {
       return shape;
     }
 
@@ -420,7 +421,7 @@ export function reanchorShapesByPosition(
   const targetIds = withAncestorGroupIds(shapes, shapeIds);
   let changed = false;
   const next = shapes.map((shape) => {
-    if (!targetIds.has(shape.id) || shape.anchor?.type === "page") {
+    if (isInk(shape) || !targetIds.has(shape.id) || shape.anchor?.type === "page") {
       return shape;
     }
 

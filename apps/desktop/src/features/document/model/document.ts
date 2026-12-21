@@ -3,7 +3,7 @@ import type { SigmaCommentThread } from "./comments";
 import type { SigmaMetadata } from "./metadata";
 import type { PageLayout } from "./page-layout";
 
-export type SigmaDocVersion = "2.0";
+export type SigmaDocVersion = "2.0" | "2.1";
 export type OutputProfileName = "student" | "teacher" | "answerBook";
 
 export interface SigmaDocument {

@@ -2,7 +2,7 @@
 
 ## Current Version
 
-現在の保存形式は `SigmaDoc` version `2.0` です。
+通常の教材には SigmaDoc 2.0 を使い、手書きまたは独立したページ区間を追加した文書は 2.1 で保存します。2.1 に対応していない版では開けません。
 
 `SigmaDoc` は教材データの正本です。Tiptap JSON、HTML、TeX全文、SVG、PDF、編集UIの一時状態は正本にしません。通常の検証と保存は `src/lib/sigma-doc-schema.ts` の `parseSigmaDocument` を使い、ファイル読み込みだけは `recoverSigmaDocument` で局所的に壊れた要素を除外した後、最後に同じ厳格schemaを通します。編集・保存前には `src/lib/page-layout.ts` の `ensurePageLayout` で `pageLayout` を正規化します。
 
@@ -12,12 +12,27 @@
 
 読み込みルールは次の扱いです。
 
-- `version: "2.0"` だけを受け付けます。
+- `version` は `"2.0"` と `"2.1"` を受け付けます。
 - `1.x` は受け付けません。読み込み時の移行処理は持ちません。
 - 本文ブロック、文中要素、コメント、overlay shape/assetは個別検証し、読めない1件だけを除外して残りを開きます。
 - `version`、`docId`、`metadata`、`content`配列、`outputProfiles` などの必須構造が壊れている場合は復旧せず、文書全体の読み込みを中止します。
 - 局所復旧が発生したローカル教材は、自動保存前に原文JSONを `data/recovery/` へ保護します。
 - 未定義フィールドは、正規データとして保持しません。
+
+## ノートと教材を同じ文書で扱う
+
+`pageLayout.sections` は手動で作った区間の配列です。各要素は `id`、先頭の本文ブロックを指す `startBlockId`、任意の用紙模様 `background` を持ちます。先頭以外は改ページから始まり、各区間の中では既存の自動改ページが働きます。一時的なページ番号を ID にしません。複製時は本文・式・図形と区間の ID を新しくし、複製内の参照を張り直します。画像の asset は共有します。
+
+筆跡は既存の `pageLayout.overlay.overlaySnapshot.shapes` に `line` の `freehand` として保存します。`props.points` は始点からの差、`props.ink` は筆種、線幅、任意の筆圧・傾き・方位・時刻のサンプルと位置参照を持ちます。`pin` は次のいずれかです。
+
+- `text` はブロック ID、テキスト中の UTF-16 オフセット、字形からの差で始点を決めます。
+- `formula` はブロック ID と数式 ID、数式の表示領域内の相対位置を使います。
+- `figure` は図形 ID と相対位置を使います。
+- `sheet` は区間 ID、区間内の自動改ページ数、紙面上の座標を使います。
+
+蛍光線とテープも独立した図形です。再配置時は始点に合わせて線全体を平行移動します。改行に合わせて線を分割したり、本文にマークを挿入したりはしません。参照を解決できないときは保存座標で描きます。「本文に挿入」を明示したときだけ、通常のブロックアンカーと余白を使い、後続の本文を送ります。テープの一時的な開閉は保存しません。
+
+新しい文中数式の ID は `createId("m_inline")` で発行します。既存の ID はそのまま保持し、接頭辞から数式を判定しません。取り込み元と変換警告は `overlaySnapshot.extensions["sigma.import"]` で参照できます。詳しくは [iPad 版の手順](../apps/ipad/README.md) を参照してください。
 
 ## Source Files
 
@@ -35,7 +50,7 @@ schema確認時は次の実装を正とします。
 
 ```ts
 interface SigmaDocument {
-  version: "2.0";
+  version: "2.0" | "2.1";
   docId: string;
   metadata: SigmaMetadata;
   content: SigmaBlock[];
@@ -50,7 +65,7 @@ interface SigmaDocument {
 
 | field | required | role |
 | --- | --- | --- |
-| `version` | yes | 保存形式。読み込み後は常に `"2.0"` |
+| `version` | yes | 保存形式。通常は `"2.0"`、ノート拡張を使うと `"2.1"` |
 | `docId` | yes | 文書ID。空文字不可 |
 | `metadata` | yes | 文書メタデータ。現行では `title` のみ |
 | `content` | yes | 本文ブロックの論理順 |
@@ -1515,10 +1530,10 @@ interface SigmaTableCellStyle {
 
 `parseSigmaDocument(input)` は次を行います。
 
-- `version` が `"2.0"` であることを確認する
+- `version` が `"2.0"` または `"2.1"` であることを確認する
 - `docId`、`metadata`、`content`、`outputProfiles` を検証する
 - `pageLayout` を `PageLayoutSchema` で検証し、`normalizePageLayout` と `expandMarginsForRunningRegions` を通す
-- 返却時に `version` を `"2.0"` にする
+- 独立したページ区間または手書きを含めば `version` を `"2.1"` に上げ、それ以外は入力の版を維持する
 - `pageLayout` が欠けている場合も既定値で補完する
 - 問題の `lead` が欠けている場合は空配列に補完し、schema外の `kind` / `difficulty` / `points` は保持しない
 - `boxBlock.blocks` は1件以上必要で、箱内の `layoutSection` や入れ子 `boxBlock` も本文ID検査の対象になる
@@ -1588,7 +1603,7 @@ SigmaDocを手で書く、AIで生成する、外部形式から変換すると�
 
 新しいSigmaDoc JSONを保存またはimportする前に確認すること。
 
-1. `version` は `"2.0"` か。
+1. `version` は `"2.0"` または `"2.1"` か。
 2. `docId` は空でないか。
 3. `outputProfiles` に `student`、`teacher`、`answerBook` があるか。
 4. 本文は `content`、図形類は `pageLayout.overlay` に分かれているか。
