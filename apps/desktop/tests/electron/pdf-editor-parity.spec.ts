@@ -5,7 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { titrationShapes } from "../helpers/apparatus";
-import { chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
+import { bulletMathParityMaterial, chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
   chemistryComparison,
@@ -94,6 +94,13 @@ const PARITY_CASES: ParityCase[] = [
     material: () => mathHeavyParityMaterial(8),
     readyBlockId: "mh_lead_0",
     expectedFonts: [/^MPLUS1p-Regular$/, /^MPLUS1p-Bold$/, /^NotoSerifJP/, /^KaTeX_Main-Regular$/, /^KaTeX_Math-Italic$/],
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
+    // Bullet items that hold formulas (the layout audit's minimal cases).
+    name: "bullet-math",
+    material: bulletMathParityMaterial,
+    readyBlockId: "bm_lead",
     ...PAGE_PARITY_THRESHOLDS,
   },
 ];

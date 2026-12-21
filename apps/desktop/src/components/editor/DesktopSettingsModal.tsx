@@ -159,6 +159,7 @@ function WebSettingsBody({
         .web-settings-modal .language-setting-trigger {
           min-width: 152px;
           justify-content: flex-start;
+          padding-block: var(--space-xs);
           padding-inline: var(--space-sm);
           box-shadow:
             0 0 0 1px color-mix(in srgb, var(--text-primary) 4%, transparent),
@@ -166,8 +167,8 @@ function WebSettingsBody({
         }
         .web-settings-modal .language-setting-trigger-code {
           display: grid;
-          width: 26px;
-          height: 26px;
+          width: 24px;
+          height: 24px;
           flex: 0 0 auto;
           place-items: center;
           border-radius: calc(var(--radius-control) - var(--space-xs));
@@ -1136,6 +1137,7 @@ function DesktopSettingsBody({
         .language-setting-trigger {
           min-width: 152px;
           justify-content: flex-start;
+          padding-block: var(--space-xs);
           padding-inline: var(--space-sm);
           box-shadow:
             0 0 0 1px color-mix(in srgb, var(--text-primary) 4%, transparent),
@@ -1143,8 +1145,8 @@ function DesktopSettingsBody({
         }
         .language-setting-trigger-code {
           display: grid;
-          width: 26px;
-          height: 26px;
+          width: 24px;
+          height: 24px;
           flex: 0 0 auto;
           place-items: center;
           border-radius: calc(var(--radius-control) - var(--space-xs));

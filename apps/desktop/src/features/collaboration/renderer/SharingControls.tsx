@@ -259,6 +259,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             ) : !info.user ? (
               <>
                 <Button
+                  size="lg"
                   className={styles.googleButton}
                   disabled={busy}
                   onClick={() => {
