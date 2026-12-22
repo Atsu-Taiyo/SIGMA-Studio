@@ -19,13 +19,13 @@ import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
-import { getShapeBounds, hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
-import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
+import { hitsInk, inkPoint, isInk, isTape, scaleInk, type InkPoint, type InkLine } from "@/features/drawing";
+import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, removeSheet, splitSheet } from "@/lib/notebook";
+import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, removeSheet, setSheetBackground, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
-import { anchorInk, canvasSpace, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
+import { anchorInk, canvasSpace, pinFrames, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { useInkPreferences, type DrawingTool, type NotebookTool } from "./ink-preferences";
 import { clipSelection, lassoHits } from "./lasso";
 import { NextSheet } from "./NextSheet";
@@ -123,7 +123,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   const { colors, color: colorAt, widths, width: widthAt } = preferences[drawing ?? "pen"];
   const color = colors[colorAt], width = widths[widthAt];
   const selectionSet = useMemo(()=>new Set(selection),[selection]);
-  const selected = useMemo(()=>selection.length ? inkShapes(doc).filter((s): s is InkStroke => isInk(s) && selectionSet.has(s.id)) : [],[doc,selectionSet,selection]);
+  const selected = useMemo(()=>selection.length ? inkShapes(doc).filter((s): s is InkLine => isInk(s) && selectionSet.has(s.id)) : [],[doc,selectionSet,selection]);
   const area = region ?? (selected.length ? strokeBounds(selected) : undefined);
   const tapes = useMemo(()=>inkShapes(doc).filter(isTape),[doc]);
   const toggle = (name: Menu) => setMenu(menu === name ? null : name);
@@ -145,10 +145,10 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
 
   /** The strokes at the place where the editor draws them now. */
   const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(doc),sections) : inkShapes(doc);
-  const chosen = () => resolved().filter((s): s is InkStroke => isInk(s) && selectionSet.has(s.id));
+  const chosen = () => resolved().filter((s): s is InkLine => isInk(s) && selectionSet.has(s.id));
   const update = (change: (all: OverlayShape[]) => OverlayShape[], { place = false } = {}) => {
     const shapes = place ? resolved() : undefined;
-    return commit(d => withInkShapes(d, change(shapes && d === doc ? shapes : inkShapes(d))));
+    return commit(d => withInkShapes(d, change(shapes && d === doc ? shapes : inkShapes(d)), canvas ? pinFrames(canvas) : undefined));
   };
 
   useEffect(() => {
@@ -190,9 +190,9 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   const tapeAt = (p: InkPoint) => tapes.length ? resolved().findLast(s => isInk(s) && isTape(s) && hitsInk(s,p)) : undefined;
 
   /** Give strokes the owner of the place where they are now. The parts of one drawing get the same one. */
-  function reposition(strokes:readonly InkStroke[],fixed=paperOnly):InkStroke[] {
+  function reposition(strokes:readonly InkLine[],fixed=paperOnly):InkLine[] {
     const others = inkShapes(doc).filter(s=>!selectionSet.has(s.id));
-    const placed:InkStroke[] = [];
+    const placed:InkLine[] = [];
     for (const s of strokes) {
       const points = s.props.points.map(p=>inkPoint(s,p));
       const pin = canvas ? anchorInk(canvas,points,sections,{ fixed, marker:isMarker(s.props.ink.brush),
@@ -202,9 +202,9 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
     return placed;
   }
   /** Change the selected strokes together and give them the owner of their new place. */
-  function changeSelected(change:(s:InkStroke)=>InkStroke,fixed?:boolean) {
+  function changeSelected(change:(s:InkLine)=>InkLine,fixed?:boolean) {
     update(all=>{
-      const changed = new Map(reposition(all.filter((s): s is InkStroke => isInk(s) && selectionSet.has(s.id)).map(change),fixed).map(s=>[s.id,s]));
+      const changed = new Map(reposition(all.filter((s): s is InkLine => isInk(s) && selectionSet.has(s.id)).map(change),fixed).map(s=>[s.id,s]));
       return all.map(s=>changed.get(s.id) ?? s);
     }, { place: true });
   }
@@ -263,13 +263,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
         if (previous === undefined) return;
         commit(d=>mergeSheet(d,section.id,section.page!-previous));
       } else {
-        const { stride } = canvasSpace(canvas);
-        const top = section.page*stride, bottom = (sheets[at+1]?.page ?? pageCount)*stride;
-        const there = new Set(resolved().filter(s=>{
-          const y = getShapeBounds(s).y;
-          return !s.anchor && !(isInk(s) && s.props.ink.pin) && y >= top && y < bottom;
-        }).map(s=>s.id));
-        commit(d=>removeSheet(d,section.id,there));
+        commit(d=>removeSheet(d,section.id));
         clear();
         setStatus(t("notebook.pageRemoved"));
       }
@@ -279,8 +273,8 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   function setPaper(background: PageBackground) {
     const section=activeSection()?.id ?? sections[0]?.id;
     prefer({ paper: background });
-    commit(d=>({...d,version:"2.1",pageLayout:{...(d.pageLayout ?? getDefaultPageLayout()),
-      sections:notebookSections(d).map(s=>s.id===section ? {...s,background} : s)}}));
+    commit(d=>section ? setSheetBackground(d,section,background)
+      : {...d,pageLayout:{...(d.pageLayout ?? getDefaultPageLayout()),background}});
   }
 
   const last = useRef<WrittenStroke>(undefined);
@@ -295,7 +289,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
     const beyond = tablet && page >= (Number(canvas.dataset.pageCount) || pageCount);
     if (beyond && tap) { addPage(true); return; }
     const coords = tap ? [start,{...start,x:start.x+.2}] : straight ? straightLine(points) : points;
-    const shape = createInkStroke(coords, brush, color, width,
+    const shape = createInkLine(coords, brush, color, width,
       beyond ? undefined : anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker:isMarker(brush), beside:brush && !isMarker(brush) ? sameLetter(last.current,coords) : undefined,
         around:paperOnly ? [] : strokesAround(canvas,coords,inkShapes(doc),sections) }));
     // A marker lies under the letters. Only over a picture or a filled box it has to stay on top to be seen.
@@ -324,7 +318,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
       const polygon = preferences.rectangle ? [start,{x:end.x,y:start.y},end,{x:start.x,y:end.y}] : points;
       if (points.length < 3) { clear(); return; }
       select(resolved().filter(s => isInk(s) && lassoHits(polygon,s)).map(s => s.id));
-      setRegion({...strokeBounds([createInkStroke(polygon,"pen",color,1)]),polygon:preferences.rectangle ? undefined : polygon});
+      setRegion({...strokeBounds([createInkLine(polygon,"pen",color,1)]),polygon:preferences.rectangle ? undefined : polygon});
     },
     moveSelection: (dx, dy) => {
       setRegion(undefined);

@@ -1,4 +1,4 @@
-import { createInkStroke } from "@/lib/notebook-ink";
+import { createInkLine } from "@/lib/notebook-ink";
 import { attachUnanchoredShapesToMeasuredBlocks, reanchorShapesAgainstMeasuredBlocks } from "./reanchor-model";
 import { describe, expect, it } from "vitest";
 import { resolveShapesPosition, type MeasuredBlock } from "./anchor";
@@ -52,7 +52,7 @@ function positionsOf(shapes: OverlayShape[], measured: readonly MeasuredBlock[] 
 describe("connectUnanchoredShapesToBody", () => {
   it("keeps ink pins independent of inferred line anchors during opening, measurement and save", () => {
     const pin = { type: "text" as const, blockId: "p1", offset: 2, dx: 0, dy: 0 };
-    const ink = createInkStroke([{ x: 200, y: 108 }, { x: 350, y: 108 }], "highlighter", "#ffcc11", 18, pin);
+    const ink = createInkLine([{ x: 200, y: 108 }, { x: 350, y: 108 }], "highlighter", "#ffcc11", 18, pin);
     const shapes = [ink, rect("ordinary", 300, 130, 32, 22)];
     for (const resolved of [
       connectUnanchoredShapesToBody(shapes, blocks, band),

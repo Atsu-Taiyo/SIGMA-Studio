@@ -57,8 +57,6 @@ export interface BuiltFlowModel {
 }
 
 export interface BuildFlowModelOptions {
-  /** An explicit sheet always starts on fresh paper, including multi-column pages. */
-  sectionStarts?: readonly string[];
   /** 段組のページでは手動改ページは改段になる。 */
   breakTarget: "page" | "column";
 }
@@ -110,7 +108,6 @@ export function groupInkIntoBands(ink: readonly Pick<ProbeInk, "top" | "bottom">
 }
 
 export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions): BuiltFlowModel {
-  const sheetStarts = options.sectionStarts && new Set(options.sectionStarts);
   const lines = new Map<string, FlowLine>();
   const blanks = new Map<string, FlowBlank>();
   const manualBreakContentEnds = new Map<string, number>();
@@ -193,8 +190,19 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
     };
     units.push(built);
     const unitItems: FlowItem[] = [];
+    if (unit.sectionStart) {
+      // A section always starts on fresh paper, also on a page with columns and after an empty section.
+      const blank: FlowBlank = {
+        kind: "blank", key: `${unit.id}#section`, ownerId: unit.id, top: unit.rect.top, height: 0, virtual: false, sectionStart: true,
+      };
+      blanks.set(blank.key, blank);
+      built.placeholderKey = blank.key;
+      built.itemKeys.push(blank.key);
+      section.items.push({ kind: "break", key: `${unit.id}#break`, ownerId: unit.id, target: "page", sectionStart: true }, blank);
+      continue;
+    }
     if (unit.breakBefore) {
-      unitItems.push({ kind: "break", key: `${unit.id}#break`, ownerId: unit.id, target: sheetStarts?.has(unit.id) ? "page" : options.breakTarget });
+      unitItems.push({ kind: "break", key: `${unit.id}#break`, ownerId: unit.id, target: options.breakTarget });
     }
 
     if (unit.placeholder) {
@@ -302,7 +310,7 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
         const breaksAtUnitStart = index === 0 && unit.breakBefore;
         let brokeBeforeNode = node.breakBefore;
         if (node.breakBefore && !breaksAtUnitStart) {
-          unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: sheetStarts?.has(node.id) ? "page" : options.breakTarget });
+          unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: options.breakTarget });
         }
         const innerBreaks = [...(node.innerBreaks ?? [])];
         nodeLines.forEach((line, lineIndex) => {
@@ -313,7 +321,7 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
             if (lineIndex === 0) {
               // 最初の行より前 = 入れ物の先頭の子の区切りは、入れ物の前の区切りと同じ。
               if (!brokeBeforeNode && !breaksAtUnitStart) {
-                unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: sheetStarts?.has(node.id) ? "page" : options.breakTarget });
+                unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: options.breakTarget });
               }
               brokeBeforeNode = true;
               continue;

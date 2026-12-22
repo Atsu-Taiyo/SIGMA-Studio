@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
 import { BUILTIN_BOX_STYLES } from "@/lib/box-blocks";
 import { PROBLEM_FRAME_STYLE_OPTIONS } from "@/lib/problem-frame";
-import type { SigmaBlock, SigmaDocument } from "@/features/document";
+import type { SigmaBodyBlock, SigmaBlock, SigmaDocument } from "@/features/document";
 import { documentEvidence, observeWriting, projectDocument } from "./authoring-style-features";
 import { itemText, sectionOf } from "./authoring-style-items";
 import { BOX_STYLE_IDS, MAX_OUTLINE_LENGTH, PROBLEM_FRAME_IDS, projectLayout, sequenceOf } from "./authoring-style-layout";
@@ -11,7 +11,7 @@ import { BOX_STYLE_IDS, MAX_OUTLINE_LENGTH, PROBLEM_FRAME_IDS, projectLayout, se
 const text = (value: string) => [{ type: "text" as const, text: value }];
 const p = (id: string, value: string): Extract<SigmaBlock, { type: "paragraph" }> => ({ id, type: "paragraph", children: text(value) });
 const h = (id: string, level: 1 | 2 | 3, value: string, align?: "center"): SigmaBlock => ({ id, type: "heading", level, children: text(value), ...(align ? { align } : {}) });
-const box = (id: string, styleId: string, title: string, body: SigmaBlock[]): SigmaBlock => ({ id, type: "boxBlock", styleId, ...(title ? { title: text(title) } : {}), blocks: body });
+const box = (id: string, styleId: string, title: string, body: SigmaBlock[]): SigmaBlock => ({ id, type: "boxBlock", styleId, ...(title ? { title: text(title) } : {}), blocks: body as SigmaBodyBlock[] });
 type Problem = Extract<SigmaBlock, { type: "problem" }>;
 const problem = (id: string, parts: Partial<Problem>): SigmaBlock => ({ id, type: "problem", tags: [], lead: [], prompt: [], solution: [], hints: [], ...parts });
 const list = (id: string, markerStyle: "paren" | "parenLowerAlpha", items: string[]): Extract<SigmaBlock, { type: "list" }> =>

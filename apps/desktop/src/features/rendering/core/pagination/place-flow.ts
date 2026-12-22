@@ -291,13 +291,13 @@ function fillFlow(
       if (!advance(false)) return false;
       y = cursor.region.top;
     }
-    if (rest > FLOW_EPS || closing > 0) {
+    if (rest > FLOW_EPS || closing > 0 || blank.sectionStart) {
       sink.blanks.push({ key: blank.key, ownerId: blank.ownerId, regionIndex: cursor.region.index, y, height: rest });
     }
     noteBottom(cursor.region, y + rest + closing);
     cursor.y = y + rest + closing;
     cursor.prevBottom = blank.top + (blank.virtual ? 0 : blank.height) + closing;
-    cursor.placedInRegion = true;
+    if (!blank.sectionStart) cursor.placedInRegion = true;
     cursor.forced = false;
     cursor.documentStart = false;
     return true;
@@ -351,6 +351,12 @@ function fillFlow(
   };
 
   for (const item of items) {
+    if (item.kind === "break" && item.sectionStart) {
+      if (cursor.documentStart) continue;
+      if (!advance(true)) return null;
+      cursor.forced = true;
+      continue;
+    }
     if (item.kind === "break") {
       const hasContent = cursor.placedInRegion
         || !regionAtPageTop(cursor.region)

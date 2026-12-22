@@ -1,32 +1,55 @@
+import type { SigmaBlock } from "./blocks";
 import type { SigmaDocVersion, SigmaDocument } from "./document";
 import type { PageOverlay } from "./page-layout";
 
 /** The newest SigmaDoc version this app reads. A later one needs a newer app. */
 export const NEWEST_SIGMA_DOC_VERSION: SigmaDocVersion = "2.1";
 
-function hasInk(overlay: PageOverlay | undefined): boolean {
-  return overlay?.overlaySnapshot?.shapes.some((shape) => shape.type === "line" && shape.props.ink !== undefined) ?? false;
+const KNOWN_VERSIONS: readonly string[] = ["2.0", "2.1"];
+
+/** `2.2` のように、この版の後に出た版。壊れた教材ではなく、新しい版の Sigma Studio が要る。 */
+export function isNewerSigmaDocVersion(version: unknown): boolean {
+  if (typeof version !== "string" || KNOWN_VERSIONS.includes(version)) return false;
+  const match = /^(\d+)\.(\d+)$/.exec(version);
+  if (!match) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major > 2 || (major === 2 && minor > 1);
+}
+
+function followsText(overlay: PageOverlay | undefined): boolean {
+  return overlay?.overlaySnapshot?.shapes.some((shape) => shape.anchor?.type === "block" && shape.anchor.follow === "text") ?? false;
+}
+
+function hasInkLayer(overlay: PageOverlay | undefined): boolean {
+  return overlay?.overlaySnapshot?.shapes.some((shape) => shape.type === "inkLayer") ?? false;
+}
+
+function usesSections(content: readonly SigmaBlock[] | undefined): { sections: boolean; lines: boolean } {
+  let sections = false, lines = false;
+  for (const block of content ?? []) {
+    if (block.type !== "pageSection") continue;
+    sections = true;
+    if (block.background === "lines") lines = true;
+  }
+  return { sections, lines };
 }
 
 /**
- * The version a document is saved as. A document stays 2.0 until it uses something only 2.1 has
- * (independent page sections, ink, ruled paper: a 2.0 reader refuses each of them), and is never lowered
- * again, so a shared document's version only moves forward.
+ * 保存する版 (docs/sigma-doc-schema.md「版の決め方」)。2.0 しか読めない版が開くと、拒否するか黙って意味を落とす
+ * 内容があるときだけ 2.1。表に無い教材は入力の版を保ち、2.1 から 2.0 へは自動で戻さない。
+ * 新しい内容を足すときは、ここに 1 行足す。すべての保存の入口がこの関数を通る。
  */
-export function requiredSigmaDocVersion(document: Pick<SigmaDocument, "version" | "pageLayout">): SigmaDocVersion {
+export function requiredSigmaDocVersion(
+  document: Pick<SigmaDocument, "version" | "pageLayout"> & Partial<Pick<SigmaDocument, "content" | "ink">>,
+): SigmaDocVersion {
   if (document.version === "2.1") return "2.1";
   const layout = document.pageLayout;
-  const usesNewerFeatures = Boolean(layout?.sections?.length)
+  const { sections, lines } = usesSections(document.content);
+  const usesNewerFeatures = sections
+    || lines
+    || document.ink !== undefined
+    || hasInkLayer(layout?.overlay)
     || layout?.background === "lines"
-    || hasInk(layout?.overlay) || hasInk(layout?.header?.overlay) || hasInk(layout?.footer?.overlay);
+    || followsText(layout?.overlay) || followsText(layout?.header?.overlay) || followsText(layout?.footer?.overlay);
   return usesNewerFeatures ? "2.1" : "2.0";
-}
-
-/** A version written by a later app ("2.2", "3.0"), which this app must not try to read or rewrite. */
-export function isNewerSigmaDocVersion(value: unknown): value is string {
-  const match = typeof value === "string" ? /^(\d{1,4})\.(\d{1,4})$/u.exec(value) : null;
-  if (!match) return false;
-  const [newestMajor, newestMinor] = NEWEST_SIGMA_DOC_VERSION.split(".").map(Number);
-  const major = Number(match[1]), minor = Number(match[2]);
-  return major > newestMajor || (major === newestMajor && minor > newestMinor);
 }

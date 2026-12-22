@@ -36,9 +36,11 @@ it("edits an iPad note through the MCP tools and keeps its sections and ink", as
   const after = await readJson(file);
   expect(JSON.stringify(after.content)).toContain("PC から追記");
   expect(after.version).toBe("2.1");
-  expect(after.pageLayout.sections).toEqual(before.pageLayout.sections);
+  const starts = (doc: { content: { type: string }[] }) => doc.content.filter((block) => block.type === "pageSection");
+  expect(starts(after)).toEqual(starts(before));
   expect(after.pageLayout.background).toBe("lines");
   expect(after.pageLayout.overlay.overlaySnapshot.shapes).toEqual(before.pageLayout.overlay.overlaySnapshot.shapes);
+  expect(after.ink).toEqual(before.ink);
 });
 
 it("keeps a material it creates and edits at 2.0", async () => {

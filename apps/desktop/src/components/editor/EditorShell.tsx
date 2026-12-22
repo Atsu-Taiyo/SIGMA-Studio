@@ -333,7 +333,7 @@ getAppLocale
 } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
-import { forTapeExport } from "@/lib/notebook-ink";
+import { expandInkOverlay, foldInkOverlay, forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
@@ -3238,18 +3238,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       const layout = withLayout.pageLayout!;
       // Only what the figure layer changed reaches the document: shapes others added or moved while
       // it held an older copy stay (MISS.md R33).
+      // The figure layer edits handwriting as lines. Compare with the same view and fold back (lib/notebook-ink.ts).
+      const held = expandInkOverlay(layout.overlay ?? {}, withLayout.ink).overlaySnapshot;
       const written = overlay.overlaySnapshot && options?.base
-        ? mergeOverlaySnapshot(options.base, overlay.overlaySnapshot, layout.overlay?.overlaySnapshot && normalizeOverlaySnapshot(layout.overlay.overlaySnapshot))
+        ? mergeOverlaySnapshot(options.base, overlay.overlaySnapshot, held && normalizeOverlaySnapshot(held))
         : overlay.overlaySnapshot;
 
-      return {
+      return foldInkOverlay({
         ...withLayout,
         pageLayout: {
           ...layout,
           overlay: written === overlay.overlaySnapshot ? overlay : { ...overlay, overlaySnapshot: written },
         },
         updatedAt: new Date().toISOString(),
-      };
+      });
     }, resolveOverlayCommitOptions(options));
   };
 

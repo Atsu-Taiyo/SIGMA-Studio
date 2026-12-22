@@ -263,12 +263,14 @@ function resolveShapePositionWithOrder<T extends Pick<OverlayShape, "x" | "y" | 
   const target = resolveAnchorLineTarget(shape.anchor, rect, orderedBlocks);
   const anchorBlock = target?.block ?? rect;
   const reserveGap = getAnchorReserveGap(shape.anchor, blockGaps);
+  // 描いた行に付いていくのは、そう指定した図形だけ (版では変えない。docs/sigma-doc-schema.md「版の決め方」)。
+  const follows = shape.anchor.follow === "text";
   const x = typeof shape.anchor.dx === "number" && typeof anchorBlock.left === "number"
-    ? anchorBlock.left + shape.anchor.dx + (shape.anchor.line ? target?.line.drawn?.dx ?? 0 : 0)
+    ? anchorBlock.left + shape.anchor.dx + (follows && shape.anchor.line ? target?.line.drawn?.dx ?? 0 : 0)
     : shape.x;
   const y = target === undefined || !shape.anchor.line
     ? rect.top - reserveGap + shape.anchor.dy
-    : lineTop(target.line) - reserveGap + shape.anchor.line.dy;
+    : (follows ? lineTop(target.line) : target.line.top) - reserveGap + shape.anchor.line.dy;
 
   return x === shape.x && y === shape.y ? shape : { ...shape, x, y };
 }
@@ -402,6 +404,9 @@ function getShapeAnchorReferenceBounds(shape: OverlayShape): OverlayBounds {
   if (shape.type === "arrow") {
     return getPointBounds(shape.x, shape.y, [shape.props.start, shape.props.end], 10);
   }
+
+  // 手書きの層は図形としての大きさを持たない (線の位置は置き場所が決める)。
+  if (shape.type === "inkLayer") return { x: shape.x, y: shape.y, w: 0, h: 0 };
 
   return getPointBounds(shape.x, shape.y, shape.props.points, 10);
 }

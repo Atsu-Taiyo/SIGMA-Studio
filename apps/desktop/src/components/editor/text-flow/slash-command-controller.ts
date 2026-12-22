@@ -282,7 +282,7 @@ function insertProblemCommandFromQuery(
     });
     const style = getPreviousProblemStyleRef.current?.(query.blockId) ?? previous;
     if (problem.type === "problem" && style) problem = inheritProblemStyle(problem, style);
-    const node = state.schema.nodeFromJSON(textFlowBlockToTiptapNode(problem));
+    const node = state.schema.nodeFromJSON(textFlowBlockToTiptapNode(problem as ProblemNode));
     const paragraph = state.schema.nodes.paragraph.create();
     const transaction = state.tr.replaceWith(from, $from.after($from.depth), [node, paragraph]);
     transaction.setSelection(TextSelection.create(transaction.doc, from + node.nodeSize + 1));

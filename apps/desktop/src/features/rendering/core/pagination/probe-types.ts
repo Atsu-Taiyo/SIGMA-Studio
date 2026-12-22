@@ -108,6 +108,8 @@ export interface ProbeUnit {
   reservation?: { top: number; bottom: number };
   /** 未展開の大量貼り付けなど、中身を持たない概算の空白ユニット。 */
   placeholder?: boolean;
+  /** 区間の開始 (SigmaDoc 2.1 `pageSection`)。高さ 0 で、必ず新しい紙から始める。 */
+  sectionStart?: boolean;
 }
 
 export interface ProbeTree {

@@ -12,7 +12,21 @@ export type SigmaBlock =
   | DividerNode
   | ProblemNode
   | LayoutSectionNode
-  | BoxBlockNode;
+  | BoxBlockNode
+  | PageSectionBlock;
+
+/**
+ * 区間の開始 (SigmaDoc 2.1、docs/sigma-doc-schema.md「区間」)。紙を必ず改める境目に ID と用紙を与える。
+ * 置けるのは `content` の最上位だけで、中身を持たない。所属は本文の並び (この開始から次の開始の直前まで) だけで決まる。
+ */
+export interface PageSectionBlock extends BaseNode {
+  type: "pageSection";
+  /** この区間の紙の模様。無ければ pageLayout.background。 */
+  background?: "none" | "lines" | "grid" | "dots";
+}
+
+/** 区間の開始を除いた本文ブロック。入れ物の子はこれだけ。 */
+export type SigmaBodyBlock = Exclude<SigmaBlock, PageSectionBlock>;
 
 /**
  * 文章を持つブロック。`divider` は意図的に入れていない — ヘッダー/フッター (`PageRunningRegion`)
@@ -36,8 +50,8 @@ export type LayoutSectionChildBlock =
   | CodeBlockNode
   | DividerNode
   | BoxBlockNode;
-/** 枠は任意の文書ブロックを包める。改ページも子の pagination で表す。 */
-export type BoxBlockChildBlock = SigmaBlock;
+/** 枠は任意の文書ブロック (区間の開始を除く) を包める。改ページも子の pagination で表す。 */
+export type BoxBlockChildBlock = SigmaBodyBlock;
 
 /**
  * 引用の中に置けるもの。入れ子の引用と段組・囲み枠は入れていない — 引用は「本文を一段

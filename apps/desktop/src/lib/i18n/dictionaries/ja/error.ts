@@ -10,6 +10,7 @@ export const schemaRecovery = {
     requiredStructure: "SigmaDocの必須構造を読み込めませんでした{{location}}: {{detail}}",
     invalidFormat: "形式が正しくありません",
     newerVersion: "この教材は新しい版の Sigma Studio で保存されています (SigmaDoc {{version}})。開くには Sigma Studio を最新の版に更新してください。教材は変更していません。",
+    trialFormat: "この教材は Sigma Studio の試験版の形式 (SigmaDoc 2.1 の試作) で保存されているため開けません。教材は変更していません。",
     dropped: {
       commentList: "コメント一覧の形式が異なるため除外しました",
       block: "本文要素の形式が異なるため除外しました",
@@ -21,6 +22,14 @@ export const schemaRecovery = {
       overlayShape: "図形の形式が異なるため除外しました",
       overlayAsset: "図形素材の形式が異なるため除外しました",
       overlayLayer: "図形レイヤーの形式が異なるため空の状態で読み込みました",
+      inkStroke: "筆跡のデータが欠けているため、線を除外しました",
+      inkLayer: "手書きの層に対応するまとまりが無いため、層を除外しました",
+      pageSection: "ホワイトボードには区間を置けないため、区間の開始を除外しました",
+    },
+    repaired: {
+      inkLayer: "手書きのまとまりに層が無かったため、一番上に層を足しました",
+      sectionLead: "区間の開始が先頭に無かったため、先頭に区間を足しました",
+      sectionEmpty: "本文が空だったため、空の紙を 1 枚足しました",
     },
     validation: {
       emptyCommentReply: "コメント {{threadId}} の返信 {{messageId}} に本文がありません",

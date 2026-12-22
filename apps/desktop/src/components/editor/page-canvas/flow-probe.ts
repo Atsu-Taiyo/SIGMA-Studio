@@ -26,6 +26,8 @@ import { isUndrawnElement } from "./undrawn-blocks";
 export const FLOW_DX_ATTRIBUTE = "data-flow-dx";
 export const FLOW_DY_ATTRIBUTE = "data-flow-dy";
 export const FLOW_BREAK_BEFORE_ATTRIBUTE = "data-flow-break-before";
+/** 区間の開始 (SigmaDoc 2.1 `pageSection`) の印。値は区間の ID。高さ 0 で、必ず新しい紙から始める。 */
+export const FLOW_SECTION_START_ATTRIBUTE = "data-page-section-id";
 export const FLOW_SPAN_ATTRIBUTE = "data-flow-span";
 /**
  * 本文ブロックの後ろに機能が差し込む要素 (フロー内の拡張ノード)。値はページ全体で一意な id。
@@ -260,6 +262,10 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     const rect = toRect(unitElement.getBoundingClientRect(), acc);
     const span = unitElement.getAttribute(FLOW_SPAN_ATTRIBUTE) === "full" ? "full" : "column";
     const breakBefore = unitElement.getAttribute(FLOW_BREAK_BEFORE_ATTRIBUTE) === "true";
+    if (unitElement.hasAttribute(FLOW_SECTION_START_ATTRIBUTE)) {
+      units.push({ id, rect, span: "full", breakBefore: false, nodes: [], attachments: [], sectionStart: true });
+      return;
+    }
 
     const segment = segments.get(id);
     const saved = segment && cache?.units.get(segment);

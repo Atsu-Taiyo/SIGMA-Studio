@@ -403,6 +403,12 @@ export function primarySigmaDocMutationOpTargetId(op: SigmaDocMutationOp | Recor
  */
 export function applySigmaDocMutationOp(document: SigmaDocument, input: unknown): SigmaDocMutationResult {
   const op = parseSigmaDocMutationOp(input);
+  // 区間の開始は本文要素ではない (docs/sigma-doc-schema.md「区間の操作」)。ID を指定して消す・動かすことはできない。
+  if (op.operation === "deleteBlocks" || op.operation === "moveBlocks") {
+    const starts = new Set(document.content.flatMap((block) => (block.type === "pageSection" ? [block.id] : [])));
+    const targets = [...op.blockIds, ...(op.operation === "moveBlocks" ? [op.targetId] : [])];
+    if (targets.some((id) => starts.has(id))) throw new Error(tv("schema.pageSectionNotEditable"));
+  }
 
   if (op.operation === "unwrapBoxBlock") {
     const result = unwrapBoxBlock(document, op.boxId);

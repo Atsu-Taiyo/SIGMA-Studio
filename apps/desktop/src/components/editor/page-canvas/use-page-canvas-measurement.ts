@@ -71,7 +71,7 @@ import {
 import { type PageLayoutSnapshot } from "./layout-snapshot";
 import { useConnectUnanchoredOnOpen } from "./use-connect-unanchored-on-open";
 import { resolveOverlayBleed } from "./overlay-bleed";
-import { placeBlockAnchors, placeSplitLines } from "./placed-anchors";
+import { drawnLineTargets, placeBlockAnchors, placeSplitLines } from "./placed-anchors";
 import { useFiguresFollowText } from "./use-figures-follow-text";
 import { waitForSpaceAfterCommitPaint } from "./space-after-commit-paint";
 import { SpaceAfterDragSession } from "./space-after-drag-session";
@@ -581,7 +581,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
           setSaved({ key: measurementKey, values });
         }
       }
-      const built = buildFlowModel(tree, { sectionStarts: metrics.sectionStarts, breakTarget: isColumnPage ? "column" : "page" });
+      const built = buildFlowModel(tree, { breakTarget: isColumnPage ? "column" : "page" });
       const placement = placeFlow(built.model, {
         pageHeight: pageHeightPx,
         pageGap: PAGE_GAP_PX,
@@ -604,8 +604,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       if (!isPagedRender && !isWhiteboard && normalizedOverlaySnapshot) {
         placedMeasurement = placeBlockAnchors(measurement, built, modelPlan, normalizedOverlaySnapshot.shapes);
       }
-      // Only from 2.1: figures in older materials were placed by the natural lines, and would jump.
-      if (!isWhiteboard && normalizedOverlaySnapshot && pageDocument.version === "2.1") {
+      // 描いた行の位置を測っておく。付いていくのは anchor.follow を持つ図形だけ (drawnLineTargets)。
+      if (!isWhiteboard && normalizedOverlaySnapshot && drawnLineTargets(normalizedOverlaySnapshot.shapes).size > 0) {
         placedMeasurement = placeSplitLines(placedMeasurement, modelPlan);
       }
       if (placement.diagnostics.tallLines.length > 0) {
@@ -748,7 +748,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       return next;
     });
     return "measured";
-  }, [math, windowed, measurementKey, textMeasurements, flowRef, zoom, metrics.sectionStarts, pageHeightPx, units, pageDocument.docId, pageDocument.version, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
+  }, [math, windowed, measurementKey, textMeasurements, flowRef, zoom, pageHeightPx, units, pageDocument.docId, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
 
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。

@@ -55,7 +55,11 @@ export interface FlowBlank {
    */
   closingChrome?: number;
   /** Container ids whose closing chrome is glued to the end of this blank. */
-  closes?: readonly string[];
+  closes?: readonly string[];  /**
+   * The start of a section (SigmaDoc 2.1 `pageSection`). Zero height, placed at the top of its page so
+   * that the start has a place, but it is not content: a manual break right after it adds no page.
+   */
+  sectionStart?: true;
 }
 
 /** Manual break. It is a no-op when nothing is placed yet in the current page (or column). */
@@ -64,6 +68,11 @@ export interface FlowBreak {
   key: string;
   ownerId: string;
   target: BreakKind;
+  /**
+   * The start of a section: always turns to a new page, also when the page so far is empty (an empty
+   * section is a blank paper). Only at the start of the document it is a no-op.
+   */
+  sectionStart?: true;
 }
 
 /** One independent column of a band. Its items form their own flow keyed by `key`. */

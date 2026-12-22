@@ -9,6 +9,7 @@ export const schemaRecovery = {
     requiredStructure: "Could not read the required SigmaDoc structure{{location}}: {{detail}}",
     invalidFormat: "The format is invalid",
     newerVersion: "This material was saved by a newer version of Sigma Studio (SigmaDoc {{version}}). Update Sigma Studio to open it. The material has not been changed.",
+    trialFormat: "This material was saved in a trial format of Sigma Studio (a SigmaDoc 2.1 prototype) and cannot be opened. The material has not been changed.",
     dropped: {
       commentList: "Dropped the comment list because its format is invalid.",
       block: "Dropped a body element because its format is invalid.",
@@ -20,6 +21,14 @@ export const schemaRecovery = {
       overlayShape: "Dropped a shape because its format is invalid.",
       overlayAsset: "Dropped a shape asset because its format is invalid.",
       overlayLayer: "Loaded an empty shape layer because its format is invalid.",
+      inkStroke: "Dropped a stroke because its ink data is incomplete.",
+      inkLayer: "Dropped an ink layer because it has no ink.",
+      pageSection: "Dropped a page section because a whiteboard has none.",
+    },
+    repaired: {
+      inkLayer: "Added a layer on top for ink that had none.",
+      sectionLead: "Added a page section at the start because the body did not start with one.",
+      sectionEmpty: "Added one blank page because the body was empty.",
     },
     validation: {
       emptyCommentReply: "Reply {{messageId}} in comment {{threadId}} has no body.",

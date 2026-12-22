@@ -1,4 +1,4 @@
-import {
+import { type SigmaBodyBlock,
   PROBLEM_AREA_ORDER,
   type BoxBlockNode,
   type InlineNode,
@@ -86,7 +86,7 @@ export function unwrapBoxBlock(document: SigmaDocument, boxId: string): BoxUnwra
   const any = (block: SigmaBlock): block is SigmaBlock => Boolean(block);
   function visitContainer(block: SigmaBlock): SigmaBlock {
     if (block.type === "boxBlock") {
-      const blocks = visit(block.blocks, any);
+      const blocks = visit(block.blocks as SigmaBlock[], any) as SigmaBodyBlock[];
       return blocks === block.blocks ? block : { ...block, blocks };
     }
     if (block.type === "layoutSection") {

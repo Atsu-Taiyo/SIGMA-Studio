@@ -151,6 +151,8 @@ function blockToPreviewText(block: EditableBlock): string {
     return inlineNodesToPreviewText(block.children);
   }
 
+  if (block.type === "pageSection") return "";
+
   const answer = block.answer
     ? tAiNow("panel.answerLine", { replace: { answer: block.answer.expected } })
     : "";

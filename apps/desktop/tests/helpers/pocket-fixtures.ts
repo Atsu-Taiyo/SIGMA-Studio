@@ -34,6 +34,7 @@ export function pocketShapeFixtures(): { shapes: Record<OverlayShape["type"], Ov
       graph3dShape: insert("graph3d"),
       chemicalStructureShape: structuredClone(methanol),
       tableShape: insert("table"),
+      inkLayer: { id: "source_ink_layer", type: "inkLayer", x: 0, y: 0, props: { chunkId: "source_chunk" } },
       chartShape: { id: "source_chart", type: "chartShape", x: 20, y: 30, props: createChartShapeProps(createPlainTableSpec(), "source_table", 200, 120) },
     },
     assets: { [asset.id]: asset },

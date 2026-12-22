@@ -1,6 +1,4 @@
-import type {
-  InkStyle, OverlayLineShape, OverlayPoint, OverlayShape, SigmaDocument,
-} from "@/features/document";
+import type { InkStyle, OverlayLineShape, OverlayPoint, OverlayShape } from "@/features/document";
 
 export interface InkPoint extends OverlayPoint {
   pressure?: number;
@@ -8,15 +6,16 @@ export interface InkPoint extends OverlayPoint {
   azimuth?: number;
   time?: number;
 }
-export type InkStroke = OverlayLineShape & { props: { ink: InkStyle } };
-export function isInk(shape: OverlayShape): shape is InkStroke {
+/**
+ * 編集面で描く手書きの線 (保存しない)。保存される線 (`InkLine`、model/ink.ts) を lib/notebook-ink.ts が
+ * 広げたもの。`x`,`y` が最初の点、`points` はそこからの差。`props.ink.pin` が無ければ文書の座標のまま (`free`)。
+ */
+export type InkLine = OverlayLineShape & { props: { ink: InkStyle } };
+export function isInk(shape: OverlayShape): shape is InkLine {
   return shape.type === "line" && shape.props.kind === "freehand" && !!shape.props.ink;
 }
 export function isTape(shape: OverlayShape): boolean {
   return isInk(shape) && shape.props.ink.brush === "tape";
-}
-export function inkShapes(doc: SigmaDocument): OverlayShape[] {
-  return doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
 }
 
 export function containsPoint(polygon: OverlayPoint[], point: OverlayPoint): boolean {
@@ -29,7 +28,7 @@ export function containsPoint(polygon: OverlayPoint[], point: OverlayPoint): boo
   return inside;
 }
 
-export function inkPoint(shape: InkStroke, p: OverlayPoint): OverlayPoint {
+export function inkPoint(shape: InkLine, p: OverlayPoint): OverlayPoint {
   return { x: shape.x + p.x, y: shape.y + p.y };
 }
 
@@ -40,7 +39,7 @@ export function distanceToSegment(p: OverlayPoint, a: OverlayPoint, b: OverlayPo
 }
 
 /** How far a point is from the edge of a stroke. On the stroke it is zero. */
-export function distanceToInk(shape: InkStroke, point: OverlayPoint): number {
+export function distanceToInk(shape: InkLine, point: OverlayPoint): number {
   const local = { x: point.x - shape.x, y: point.y - shape.y };
   let nearest = Infinity;
   for (let i = 0; i < shape.props.points.length; i++) {
@@ -50,17 +49,17 @@ export function distanceToInk(shape: InkStroke, point: OverlayPoint): number {
   return Math.max(0, nearest - shape.props.ink.width / 2);
 }
 
-export function hitsInk(shape: InkStroke, point: OverlayPoint, radius = 0): boolean {
+export function hitsInk(shape: InkLine, point: OverlayPoint, radius = 0): boolean {
   return distanceToInk(shape, point) <= radius;
 }
 
 /** Clip each segment against an eraser disk, including sparse two-point lines. */
-export function clipInk(shape: InkStroke, point: OverlayPoint, radius: number, whole: boolean, newId: () => string): InkStroke[] {
+export function clipInk(shape: InkLine, point: OverlayPoint, radius: number, whole: boolean, newId: () => string): InkLine[] {
   if (!hitsInk(shape, point, radius)) return [shape];
   if (whole || shape.props.points.length === 1) return [];
   const { points, ink } = shape.props;
   const cx = point.x - shape.x, cy = point.y - shape.y, r = radius + ink.width / 2;
-  const pieces: InkStroke[] = [];
+  const pieces: InkLine[] = [];
   let run: OverlayPoint[] = [], samples: number[] = [];
   function end() {
     if (run.length > 1) {
@@ -104,9 +103,9 @@ export interface InkGeometry {
 }
 
 /** Layout owns the geometry. Lost targets keep the concrete fallback and never jump to another copy. */
-export function resolveInk(shape: InkStroke, geometry: InkGeometry): InkStroke {
+export function resolveInk(shape: InkLine, geometry: InkGeometry): InkLine {
   const pin = shape.props.ink.pin;
-  if (!pin) return shape;
+  if (!pin || pin.type === "free") return shape;
   let x: number, y: number;
   if (pin.type === "text" || pin.type === "sheet") {
     const origin = pin.type === "text" ? geometry.text(pin.blockId, pin.offset) : geometry.sheet(pin.sectionId, pin.leaf);
@@ -122,7 +121,7 @@ export function resolveInk(shape: InkStroke, geometry: InkGeometry): InkStroke {
   return Math.abs(x - shape.x) < 0.01 && Math.abs(y - shape.y) < 0.01 ? shape : { ...shape, x, y };
 }
 
-export function strokeBounds(strokes: InkStroke[]) {
+export function strokeBounds(strokes: InkLine[]) {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const s of strokes) for (const p of s.props.points) {
     const r = s.props.ink.width / 2;
@@ -134,7 +133,7 @@ export function strokeBounds(strokes: InkStroke[]) {
   return { left, top, width: right-left, height: bottom-top };
 }
 
-export function scaleInk(shape:InkStroke, factor:number, origin:OverlayPoint):InkStroke {
+export function scaleInk(shape:InkLine, factor:number, origin:OverlayPoint):InkLine {
   const width=Math.min(256,shape.props.ink.width*factor);
   return {...shape,x:origin.x+(shape.x-origin.x)*factor,y:origin.y+(shape.y-origin.y)*factor,
     props:{...shape.props,strokeScale:width/5,ink:{...shape.props.ink,width},

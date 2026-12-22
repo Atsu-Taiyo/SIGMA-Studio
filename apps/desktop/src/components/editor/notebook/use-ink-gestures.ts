@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { hitsInk, inkPoint, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
+import { hitsInk, inkPoint, strokeBounds, type InkPoint, type InkLine } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
-import { eraseInk } from "@/lib/notebook-ink";
+import { eraseInkLine } from "@/lib/notebook-ink";
 import { canvasSpace } from "./ink-geometry";
 import type { EraserMode, NotebookTool } from "./ink-preferences";
 import { canStraighten, HOLD_MOVE_PX, HOLD_MS, straightLine } from "./straight-stroke";
@@ -12,7 +12,7 @@ const ERASER_RADIUS = 8;
 
 export type StrokeRequest = { points: InkPoint[]; straight: boolean };
 interface Gesture { id: number; type: string; mode: "move" | "draw"; points: InkPoint[]; straight: boolean; timer: number; erased?: Erased }
-interface Erased { all: { stroke: InkStroke; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkStroke[]> }
+interface Erased { all: { stroke: InkLine; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkLine[]> }
 
 const path = (points: readonly { x: number; y: number }[]) => "M" + points.map(p => p.x + "," + p.y).join(" L");
 const shapeElement = (canvas: HTMLElement, id: string) =>
@@ -29,10 +29,10 @@ export function useInkGestures(options: {
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
   selection: readonly string[];
   /** Current strokes at the place where they are drawn. */
-  strokes(): InkStroke[];
+  strokes(): InkLine[];
   begin(): void;
   write(request: StrokeRequest): void;
-  erase(rest: ReadonlyMap<string, InkStroke[]>): void;
+  erase(rest: ReadonlyMap<string, InkLine[]>): void;
   lasso(points: InkPoint[]): void;
   moveSelection(dx: number, dy: number): void;
   tap(point: InkPoint, element: Element): void;
@@ -76,7 +76,7 @@ export function useInkGestures(options: {
           || p.y < box.top - ERASER_RADIUS || p.y > box.top + box.height + ERASER_RADIUS) continue;
         const before = rest.get(stroke.id) ?? [stroke];
         if (!before.some(s => hitsInk(s, p, ERASER_RADIUS))) continue;
-        rest.set(stroke.id, before.flatMap(s => eraseInk(s, p, ERASER_RADIUS, eraser !== "partial")));
+        rest.set(stroke.id, before.flatMap(s => eraseInkLine(s, p, ERASER_RADIUS, eraser !== "partial")));
         const element = shapeElement(canvas, stroke.id);
         if (element) element.style.visibility = "hidden";
         changed = true;

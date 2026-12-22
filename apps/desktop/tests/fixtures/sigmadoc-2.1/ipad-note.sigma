@@ -9,6 +9,10 @@
   },
   "content": [
     {
+      "type": "pageSection",
+      "id": "page_section_doc_sample_calculus"
+    },
+    {
       "id": "p_1",
       "spaceAfterPx": 10,
       "type": "paragraph",
@@ -66,6 +70,10 @@
           "fontSize": 20
         }
       ]
+    },
+    {
+      "type": "pageSection",
+      "id": "page_section_eda50879-720d-4ddb-9338-988af575c7e7"
     },
     {
       "id": "p_5",
@@ -270,6 +278,15 @@
       ]
     },
     {
+      "type": "pageSection",
+      "id": "page_section_95acd0d0-63f5-4d26-8f1c-45e8758bd6c2"
+    },
+    {
+      "type": "pageSection",
+      "id": "page_section_2885613e-bf58-4808-879b-f922ed6773d5",
+      "background": "grid"
+    },
+    {
       "id": "p_02af73aa-a246-43f1-a2d4-33066b5a08ca",
       "pagination": {
         "break": true
@@ -372,401 +389,119 @@
             }
           },
           {
-            "id": "stroke_470ae96b-6b94-435e-a5f1-9f4635f9ea6e",
-            "type": "line",
-            "x": 120,
-            "y": 340,
+            "id": "ink_layer_ink_chunk_06a5158a-0795-46e3-8300-d430fd026975",
+            "type": "inkLayer",
+            "x": 0,
+            "y": 0,
             "stackLayer": "foreground",
             "props": {
-              "ink": {
-                "brush": "pen",
-                "width": 2.4,
-                "pin": {
-                  "type": "text",
-                  "blockId": "p_6",
-                  "offset": 4,
-                  "dx": 3,
-                  "dy": -18
-                },
-                "samples": [
-                  0.3,
-                  1.5707963267948966,
-                  0,
-                  0,
-                  0.6,
-                  1.5707963267948966,
-                  0,
-                  16,
-                  0.5,
-                  1.5707963267948966,
-                  0,
-                  33
-                ]
-              },
-              "strokeScale": 0.48,
-              "kind": "freehand",
-              "points": [
-                {
-                  "x": 0,
-                  "y": 0
-                },
-                {
-                  "x": 60,
-                  "y": 12
-                },
-                {
-                  "x": 140,
-                  "y": 9
-                }
-              ],
-              "closed": false,
-              "color": "#222c40",
-              "strokeOpacity": 1,
-              "dash": "solid",
-              "size": "xl"
-            }
-          },
-          {
-            "id": "highlight_21b09156-a8fb-4a15-a478-3ea9a5b9bb14",
-            "type": "line",
-            "x": 120,
-            "y": 340,
-            "stackLayer": "foreground",
-            "props": {
-              "ink": {
-                "brush": "highlighter",
-                "width": 12,
-                "pin": {
-                  "type": "formula",
-                  "blockId": "p_6",
-                  "mathInlineId": "m_inline_2",
-                  "rx": 0.1,
-                  "ry": 0.5
-                },
-                "samples": [
-                  0.3,
-                  1.5707963267948966,
-                  0,
-                  0,
-                  0.6,
-                  1.5707963267948966,
-                  0,
-                  16,
-                  0.5,
-                  1.5707963267948966,
-                  0,
-                  33
-                ]
-              },
-              "strokeScale": 2.4,
-              "kind": "freehand",
-              "points": [
-                {
-                  "x": 0,
-                  "y": 0
-                },
-                {
-                  "x": 60,
-                  "y": 12
-                },
-                {
-                  "x": 140,
-                  "y": 9
-                }
-              ],
-              "closed": false,
-              "color": "#ffdd00",
-              "strokeOpacity": 0.37,
-              "dash": "solid",
-              "size": "xl"
-            }
-          },
-          {
-            "id": "tape_eac155a4-a51f-434a-8942-124821ccbf23",
-            "type": "line",
-            "x": 120,
-            "y": 340,
-            "stackLayer": "foreground",
-            "props": {
-              "ink": {
-                "brush": "tape",
-                "width": 16,
-                "pin": {
-                  "type": "formula",
-                  "blockId": "p_7",
-                  "mathInlineId": "m_inline_4",
-                  "rx": 0,
-                  "ry": 0.5
-                },
-                "samples": [
-                  0.3,
-                  1.5707963267948966,
-                  0,
-                  0,
-                  0.6,
-                  1.5707963267948966,
-                  0,
-                  16,
-                  0.5,
-                  1.5707963267948966,
-                  0,
-                  33
-                ]
-              },
-              "strokeScale": 3.2,
-              "kind": "freehand",
-              "points": [
-                {
-                  "x": 0,
-                  "y": 0
-                },
-                {
-                  "x": 60,
-                  "y": 12
-                },
-                {
-                  "x": 140,
-                  "y": 9
-                }
-              ],
-              "closed": false,
-              "color": "#47a098",
-              "strokeOpacity": 1,
-              "dash": "solid",
-              "size": "xl"
-            }
-          },
-          {
-            "id": "stroke_1ca44937-a672-418c-aa60-2815b8f1d430",
-            "type": "line",
-            "x": 120,
-            "y": 340,
-            "stackLayer": "foreground",
-            "props": {
-              "ink": {
-                "brush": "pencil",
-                "width": 1.6,
-                "pin": {
-                  "type": "figure",
-                  "shapeId": "shape_graph_frame",
-                  "rx": 0.25,
-                  "ry": 0.4
-                },
-                "samples": [
-                  0.3,
-                  1.5707963267948966,
-                  0,
-                  0,
-                  0.6,
-                  1.5707963267948966,
-                  0,
-                  16,
-                  0.5,
-                  1.5707963267948966,
-                  0,
-                  33
-                ]
-              },
-              "strokeScale": 0.32,
-              "kind": "freehand",
-              "points": [
-                {
-                  "x": 0,
-                  "y": 0
-                },
-                {
-                  "x": 60,
-                  "y": 12
-                },
-                {
-                  "x": 140,
-                  "y": 9
-                }
-              ],
-              "closed": false,
-              "color": "#444444",
-              "strokeOpacity": 0.76,
-              "dash": "solid",
-              "size": "xl"
-            }
-          },
-          {
-            "id": "stroke_3e6bb298-3c15-4f81-8fd2-93c69c37397e",
-            "type": "line",
-            "x": 120,
-            "y": 340,
-            "stackLayer": "foreground",
-            "props": {
-              "ink": {
-                "brush": "fountain",
-                "width": 3,
-                "pin": {
-                  "type": "sheet",
-                  "sectionId": "page_section_2885613e-bf58-4808-879b-f922ed6773d5",
-                  "leaf": 0,
-                  "dx": 60,
-                  "dy": 90
-                },
-                "samples": [
-                  0.3,
-                  1.5707963267948966,
-                  0,
-                  0,
-                  0.6,
-                  1.5707963267948966,
-                  0,
-                  16,
-                  0.5,
-                  1.5707963267948966,
-                  0,
-                  33
-                ]
-              },
-              "strokeScale": 0.6,
-              "kind": "freehand",
-              "points": [
-                {
-                  "x": 0,
-                  "y": 0
-                },
-                {
-                  "x": 60,
-                  "y": 12
-                },
-                {
-                  "x": 140,
-                  "y": 9
-                }
-              ],
-              "closed": false,
-              "color": "#18293e",
-              "strokeOpacity": 1,
-              "dash": "solid",
-              "size": "xl"
-            }
-          },
-          {
-            "id": "stroke_0729f371-94cb-4ab4-938d-016ebce3110f",
-            "type": "line",
-            "x": 120,
-            "y": 340,
-            "stackLayer": "foreground",
-            "props": {
-              "ink": {
-                "brush": "pen",
-                "width": 2,
-                "pin": {
-                  "type": "text",
-                  "blockId": "p_8",
-                  "offset": 2,
-                  "dx": 400,
-                  "dy": 0,
-                  "edge": true
-                },
-                "samples": [
-                  0.3,
-                  1.5707963267948966,
-                  0,
-                  0,
-                  0.6,
-                  1.5707963267948966,
-                  0,
-                  16,
-                  0.5,
-                  1.5707963267948966,
-                  0,
-                  33
-                ]
-              },
-              "strokeScale": 0.4,
-              "kind": "freehand",
-              "points": [
-                {
-                  "x": 0,
-                  "y": 0
-                },
-                {
-                  "x": 60,
-                  "y": 12
-                },
-                {
-                  "x": 140,
-                  "y": 9
-                }
-              ],
-              "closed": false,
-              "color": "#c03030",
-              "strokeOpacity": 1,
-              "dash": "solid",
-              "size": "xl"
-            }
-          },
-          {
-            "id": "stroke_74bfdfe3-5d81-42e2-9f6f-fa5926963af1",
-            "type": "line",
-            "x": 120,
-            "y": 340,
-            "stackLayer": "foreground",
-            "props": {
-              "ink": {
-                "brush": "pen",
-                "width": 2,
-                "samples": [
-                  0.3,
-                  1.5707963267948966,
-                  0,
-                  0,
-                  0.6,
-                  1.5707963267948966,
-                  0,
-                  16,
-                  0.5,
-                  1.5707963267948966,
-                  0,
-                  33
-                ]
-              },
-              "strokeScale": 0.4,
-              "kind": "freehand",
-              "points": [
-                {
-                  "x": 0,
-                  "y": 0
-                },
-                {
-                  "x": 60,
-                  "y": 12
-                },
-                {
-                  "x": 140,
-                  "y": 9
-                }
-              ],
-              "closed": false,
-              "color": "#222c40",
-              "strokeOpacity": 1,
-              "dash": "solid",
-              "size": "xl"
+              "chunkId": "ink_chunk_06a5158a-0795-46e3-8300-d430fd026975"
             }
           }
         ],
         "assets": {}
       }
     },
-    "background": "lines",
-    "sections": [
+    "background": "lines"
+  },
+  "ink": {
+    "chunks": [
       {
-        "id": "page_section_doc_sample_calculus",
-        "startBlockId": "p_1"
-      },
-      {
-        "id": "page_section_eda50879-720d-4ddb-9338-988af575c7e7",
-        "startBlockId": "p_5"
-      },
-      {
-        "id": "page_section_2885613e-bf58-4808-879b-f922ed6773d5",
-        "startBlockId": "p_02af73aa-a246-43f1-a2d4-33066b5a08ca",
-        "background": "grid"
+        "id": "ink_chunk_06a5158a-0795-46e3-8300-d430fd026975",
+        "strokes": [
+          {
+            "id": "stroke_470ae96b-6b94-435e-a5f1-9f4635f9ea6e",
+            "brush": "pen",
+            "color": "#222c40",
+            "width": 2.4,
+            "pin": {
+              "type": "text",
+              "blockId": "p_6",
+              "offset": 4,
+              "dx": 3,
+              "dy": -18
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "highlight_21b09156-a8fb-4a15-a478-3ea9a5b9bb14",
+            "brush": "highlighter",
+            "color": "#ffdd00",
+            "width": 12,
+            "pin": {
+              "type": "formula",
+              "mathInlineId": "m_inline_2",
+              "rx": 0.1,
+              "ry": 0.5
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "tape_eac155a4-a51f-434a-8942-124821ccbf23",
+            "brush": "tape",
+            "color": "#47a098",
+            "width": 16,
+            "pin": {
+              "type": "formula",
+              "mathInlineId": "m_inline_4",
+              "rx": 0,
+              "ry": 0.5
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_1ca44937-a672-418c-aa60-2815b8f1d430",
+            "brush": "pencil",
+            "color": "#444444",
+            "width": 1.6,
+            "pin": {
+              "type": "figure",
+              "shapeId": "shape_graph_frame",
+              "rx": 0.25,
+              "ry": 0.4
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_3e6bb298-3c15-4f81-8fd2-93c69c37397e",
+            "brush": "fountain",
+            "color": "#18293e",
+            "width": 3,
+            "pin": {
+              "type": "sheet",
+              "sectionId": "page_section_2885613e-bf58-4808-879b-f922ed6773d5",
+              "leaf": 0,
+              "dx": 60,
+              "dy": 90
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_0729f371-94cb-4ab4-938d-016ebce3110f",
+            "brush": "pen",
+            "color": "#c03030",
+            "width": 2,
+            "pin": {
+              "type": "text",
+              "blockId": "p_8",
+              "offset": 2,
+              "dx": 400,
+              "dy": 0,
+              "edge": true
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_74bfdfe3-5d81-42e2-9f6f-fa5926963af1",
+            "brush": "pen",
+            "color": "#222c40",
+            "width": 2,
+            "pin": {
+              "type": "free"
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          }
+        ]
       }
     ]
   }

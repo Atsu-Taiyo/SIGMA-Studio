@@ -3,7 +3,7 @@ import { createId } from "@/lib/id";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 import { createBoxBlock } from "@/lib/box-blocks";
 import { inlineNodesToPlainText, overlayTextBlocksToInlineNodes } from "@/lib/tiptap-adapter";
-import {
+import { type SigmaBodyBlock,
   getTableCellDisplayNodes,
   listItemBodyBlocks,
   listItemContinuationInlineNodes,
@@ -119,6 +119,8 @@ export function createBlock(
       return createBoxBlock("fancybox", "", {}, t);
     case "divider":
       return { type: "divider", id: createId("divider") };
+    case "pageSection":
+      return { type: "pageSection", id: createId("page_section") };
     case "quote":
       return { type: "quote", id: createId("quote"), blocks: [createParagraph(t("newBlock.quote"))] };
     case "codeBlock":
@@ -511,7 +513,7 @@ export function insertBlockAtSelection(
   const selected = box.blocks[index];
   const replace = options.replaceEmpty && selected.id === selectedId && isEmptyTopLevelTextFlowBlock(selected);
   const blocks = [...box.blocks];
-  blocks.splice(replace ? index : index + 1, replace ? 1 : 0, block);
+  blocks.splice(replace ? index : index + 1, replace ? 1 : 0, block as SigmaBodyBlock);
   return inheritStyle(updateBlockInDocument(document, box.id, current => current.type === "boxBlock" ? { ...current, blocks } : current));
 }
 
@@ -776,7 +778,7 @@ function problemColumnRange(blocks: readonly SigmaBlock[], firstId: string, last
 // without flattening its areas or teaching older readers a new child type.
 function problemColumn(blocks: SigmaBlock[], id = createId("problem_column")): BoxBlockNode {
   return {
-    type: "boxBlock", id, styleId: "fancybox", blocks,
+    type: "boxBlock", id, styleId: "fancybox", blocks: blocks as SigmaBodyBlock[],
     frame: { titleVisible: false, borderStyle: "none", borderWidthPx: 0, paddingPx: { top: 0, right: 0, bottom: 0, left: 0 } },
   };
 }
@@ -1945,6 +1947,8 @@ function describeOverlayShape(shape: OverlayShape, t: Translate<"shape">): strin
       const text = inlineNodesToPlainText(overlayTextBlocksToInlineNodes(shape.props.blocks));
       return truncateOutlineExcerpt(text) || t("shapeKind.emptyText");
     }
+    case "inkLayer":
+      return t("shapeKind.inkLayer");
     case "group":
       return shape.props.name?.trim() || t("shapeKind.group");
     case "geo":
@@ -2410,7 +2414,7 @@ function removeFromBoxBlockChildren(
   blockId: string,
   transferBreak: boolean,
 ): BoxBlockChildBlock[] {
-  return removeFromBlocks(blocks, blockId, transferBreak);
+  return removeFromBlocks(blocks, blockId, transferBreak) as BoxBlockChildBlock[];
 }
 
 /** ブロックそのものを消す操作では、break-before を同じ入れ物の直後の兄弟へ渡す。 */
