@@ -2,7 +2,7 @@
 
 import { useT } from "@/lib/i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   ArrowDownToLine, ChevronLeft, ChevronRight, Copy, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Move, PenLine, Pin, Plus, Redo2, Save, ScanLine, Search, Share,
@@ -397,14 +397,20 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   // The pencil on the glass holds the strokes back. When the tools go away, what was written is taken in.
   useEffect(() => {
     const writing = (e: Event) => pending().writing((e as CustomEvent<boolean>).detail);
-    // The app is going away: what was written goes into the material and out to the file now.
-    const leave = () => pending().flush();
-    const hidden = () => { if (document.visibilityState === "hidden") pending().flush(); };
+    // The app is going away: what was written goes into the material and out to the file before this returns.
+    const leave = () => { if (pending().size) flushSync(() => pending().flush()); };
+    const hidden = () => { if (document.visibilityState === "hidden") leave(); };
+    // A button acts on the note and on the page as they are drawn. By the time it is pressed they have every stroke.
+    const press = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest(".editor-canvas") || e.target.closest("[data-notebook-control]")) leave();
+    };
+    window.addEventListener("pointerdown", press, true);
     window.addEventListener("sigma-writing", writing);
     window.addEventListener("sigma-flush", leave);
     window.addEventListener("pagehide", leave);
     document.addEventListener("visibilitychange", hidden);
     return () => {
+      window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("sigma-writing", writing);
       window.removeEventListener("sigma-flush", leave);
       window.removeEventListener("pagehide", leave);
