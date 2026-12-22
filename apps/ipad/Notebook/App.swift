@@ -134,6 +134,13 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     }
     func status(_ message: String) { dispatch("sigma-status", message) }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        #if DEBUG && targetEnvironment(simulator)
+        let began = CACurrentMediaTime()
+        defer {
+            let took = CACurrentMediaTime() - began
+            if (message.body as? [String:Any])?["action"] as? String == "ink" { SimulatorStylus.shared.inkTime(took) }
+        }
+        #endif
         guard message.frameInfo.isMainFrame, launch.isEntry(message.frameInfo.request.url),
               let body = message.body as? [String:Any], let action = body["action"] as? String else { return }
         let rect = (body["rect"] as? [String:CGFloat]).map {
@@ -160,6 +167,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "pick": pick(pdf: body["room"] as? String ?? "none")
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
+        case "ink": ink(body)
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
         case "pdf": Task { await savePDF() }

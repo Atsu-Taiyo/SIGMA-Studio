@@ -5,13 +5,15 @@ import WebKit
 /// Real pencil touches in the simulator, which has no pencil of its own. They reach the page the way those of an
 /// Apple Pencil do, with pressure, tilt and direction. A test names a file on the Mac; each new content is played once.
 /// {"id":1,"steps":[{"phase":"down","x":200,"y":300,"pressure":0.5,"altitude":1,"azimuth":0.6,"wait":16}, …]}
+/// With "stop": n and "kill": "web" or "app", the pencil leaves the glass after the n-th stroke, and a moment later the
+/// process of the page or the whole app ends without a chance to save, as in a crash. "before" is run on the page first.
 @MainActor final class SimulatorStylus {
     struct Step: Decodable {
         var phase: String
         var x, y: Double
         var pressure, altitude, azimuth, wait: Double?
     }
-    struct Script: Decodable { var id: Int; var steps: [Step] }
+    struct Script: Decodable { var id: Int; var steps: [Step]; var stop: Int?; var kill: String?; var before: String?; var pause: Int? }
 
     private typealias Event = Unmanaged<CFTypeRef>
     private typealias Digitizer = @convention(c) (CFAllocator?, UInt64, UInt32, UInt32, UInt32, UInt32, UInt32,
@@ -36,6 +38,9 @@ import WebKit
     /// handled and the frame which showed it, and the time each step was sent from here (both in ms since 1970).
     private weak var web: WKWebView?
     private var sent: [Double] = []
+    /// How long the app took for each stroke from the page, in ms.
+    private var inkTimes: [Double] = []
+    func inkTime(_ seconds: Double) { inkTimes.append(seconds * 1000) }
     private static let recorder = """
     (() => {
       const trace = window.sigmaTrace = { events: [], frames: [] };
@@ -49,6 +54,23 @@ import WebKit
         trace.events.push(entry); waiting.push(entry);
       }, true);
       window.addEventListener("sigma-writing", e => trace.events.push({ type: e.detail ? "writing" : "lifted", at: now() }), true);
+      // How long the page works on a lift, and what sending a stroke to the app costs of it.
+      trace.lifts = []; trace.sends = [];
+      // The page stops the lift from going further, so it is timed up to the next task.
+      const after = new MessageChannel();
+      let lifting = 0;
+      after.port1.onmessage = () => trace.lifts.push(performance.now() - lifting);
+      window.addEventListener("pointerup", e => { if (e.pointerType === "pen") { lifting = performance.now(); after.port2.postMessage(0); } }, true);
+      const handler = window.webkit?.messageHandlers?.notebook, proto = handler && Object.getPrototypeOf(handler);
+      if (proto?.postMessage) {
+        const post = proto.postMessage;
+        proto.postMessage = function (message) {
+          if (message?.action !== "ink" || message.operation !== "add") return post.call(this, message);
+          const t = performance.now(); post.call(this, message); const posted = performance.now() - t;
+          const s = performance.now(); JSON.stringify(JSON.parse(message.json)); const parsed = performance.now() - s;
+          trace.sends.push({ posted, stringify: parsed / 2, bytes: message.json.length });
+        };
+      }
     })();
     """
 
@@ -67,20 +89,34 @@ import WebKit
     }
     private func play(_ script: Script) async {
         sent = []
-        _ = try? await web?.evaluateJavaScript("window.sigmaTrace && (sigmaTrace.events = [], true)")
+        inkTimes = []
+        _ = try? await web?.evaluateJavaScript("window.sigmaTrace && (sigmaTrace.events = [], sigmaTrace.lifts = [], sigmaTrace.sends = [], true)")
         // Each step is due at its own time from the start, however late the one before was sent.
         let start = ContinuousClock.now
-        var due = Duration.zero
+        var due = Duration.zero, lifted = 0
         for step in script.steps {
             try? await Task.sleep(until: start + due, clock: .continuous)
             send(step)
             sent.append(Date().timeIntervalSince1970 * 1000)
             due += .microseconds(Int((step.wait ?? 8) * 1000))
+            if step.phase == "up" { lifted += 1 }
+            if let stop = script.stop, lifted == stop, let kill = script.kill {
+                try? await Task.sleep(for: .milliseconds(250))
+                // Something the user does in between, such as renaming the note.
+                if let before = script.before {
+                    _ = try? await web?.evaluateJavaScript(before)
+                    try? await Task.sleep(for: .milliseconds(script.pause ?? 1500))
+                }
+                try? Data("\(script.id) \(lifted)".utf8).write(to: URL(filePath: file! + ".done"))
+                if kill == "app" { Darwin.kill(getpid(), SIGKILL) }
+                web?.perform(NSSelectorFromString("_killWebContentProcess"))
+                return
+            }
         }
         try? await Task.sleep(for: .milliseconds(300))
         if let trace = try? await web?.evaluateJavaScript("JSON.stringify(window.sigmaTrace ?? null)") as? String,
-           let sentJSON = try? JSONSerialization.data(withJSONObject: sent) {
-            try? Data(("{\"sent\":" + String(decoding: sentJSON, as: UTF8.self) + ",\"page\":" + trace + "}").utf8)
+           let sentJSON = try? JSONSerialization.data(withJSONObject: sent), let inkJSON = try? JSONSerialization.data(withJSONObject: inkTimes) {
+            try? Data(("{\"sent\":" + String(decoding: sentJSON, as: UTF8.self) + ",\"app\":" + String(decoding: inkJSON, as: UTF8.self) + ",\"page\":" + trace + "}").utf8)
                 .write(to: URL(filePath: file! + ".trace"))
         }
         try? Data("\(script.id)".utf8).write(to: URL(filePath: file! + ".done"))

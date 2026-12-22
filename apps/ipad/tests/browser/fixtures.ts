@@ -32,21 +32,23 @@ export function filledNote(pages: number, perPage: number) {
   } };
 }
 
-declare global { interface Window { tablet: { saved?: string; saves: number; sent: Record<string, unknown>[] } } }
+export type InkMessage = { operation: "add" | "taken" | "drop"; id?: string; json?: string; ids?: string[] };
+declare global { interface Window { tablet: { saved?: string; saves: number; sent: Record<string, unknown>[]; ink: InkMessage[] } } }
 /**
  * Opens the note the way the app does: through the message handler of WKWebView, which takes the saves.
  * A large note does not fit into the storage of a browser.
  */
-export async function openInApp(page: Page, doc: object) {
-  await page.addInitScript((json) => {
-    window.tablet = { saves: 0, sent: [] };
+export async function openInApp(page: Page, doc: object, ink: string[] = []) {
+  await page.addInitScript(([json, ink]) => {
+    window.tablet = { saves: 0, sent: [], ink: [] };
     const notebook = { postMessage(message: { action: string; json?: string }) {
       if (message.action === "save") { window.tablet.saved = message.json; window.tablet.saves++; }
+      else if (message.action === "ink") window.tablet.ink.push(message as unknown as InkMessage);
       else window.tablet.sent.push({ ...message, json: undefined });
-      if (message.action === "ready") setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "app", name: "速さ" } })));
+      if (message.action === "ready") setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "app", name: "速さ", ink } })));
     } };
     Object.defineProperty(window, "webkit", { value: { messageHandlers: { notebook } } });
-  }, JSON.stringify(doc));
+  }, [JSON.stringify(doc), ink] as const);
   await page.goto("/");
   await ready(page);
 }

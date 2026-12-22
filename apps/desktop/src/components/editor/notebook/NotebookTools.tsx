@@ -28,6 +28,7 @@ import { insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, m
 import { createId } from "@/lib/id";
 import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { PendingInk, type PendingStroke } from "./pending-ink";
+import { journalDropped, journalStroke, journalTaken, keptStrokes } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
 import { useInkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { inputMode, isDrawingTool, NOTEBOOK_TOOLS, toolStore, type NotebookTool, type ToolEvent } from "./tool-state";
@@ -191,9 +192,17 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     commit(d => withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d))));
   /** Strokes taken in a moment ago, which the page does not draw yet. */
   const fresh = useRef<InkStroke[]>([]);
+  /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
+  const taken = useRef(new Set<string>());
   useLayoutEffect(() => {
+    // The material changes at once, so this render has every stroke taken in before it. One which is not in it was
+    // undone or erased already, even in the same moment as it was taken in.
+    fresh.current = [];
     const known = new Set(inkShapes(doc).map(s => s.id));
-    fresh.current = fresh.current.filter(s => !known.has(s.id));
+    // Gone before the file had them: they must not come back after a crash.
+    const gone = [...taken.current].filter(id => !known.has(id));
+    for (const id of gone) taken.current.delete(id);
+    journalDropped(gone);
   }, [doc]);
   /** All the ink there is, the strokes just written included, where it is drawn now. */
   const allInk = (): InkStroke[] => {
@@ -355,18 +364,24 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     // A marker which has not gone anywhere leaves nothing behind.
     if (!inkParts(drawn.props.ink, drawn.props.points).length) return;
     pending().add(drawn, live);
+    journalStroke(drawn);
     return drawn.id;
   }
   /** Strokes written one after another become part of the material together: one step of undo each, in order. */
   function takeIn(written: PendingStroke[]) {
     const drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
+    // A stroke kept by the app may be in the file already, when the app ended between saving and letting it go.
+    const known = new Set(inkShapes(doc).map(s => s.id));
     const placed: InkStroke[] = [];
     for (const { stroke, at, live } of written) {
+      if (known.has(stroke.id)) { live?.remove(); continue; }
       const shape = place(stroke, at, drawnInk, placed);
       placed.push(shape);
       fresh.current.push(shape);
+      taken.current.add(shape.id);
       live?.handOver(shape.id);
     }
+    journalTaken(placed.map(s => s.id));
   }
   function place(drawn: InkStroke, at: number, drawnInk: ReturnType<typeof inkOnScreen>, placed: InkStroke[]): InkStroke {
     if (board || !canvas) {
@@ -400,18 +415,33 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     // The app is going away: what was written goes into the material and out to the file now.
     const leave = () => pending().flush();
     const hidden = () => { if (document.visibilityState === "hidden") pending().flush(); };
+    // A saved file has these: the app has let them go.
+    const kept = (e: Event) => { for (const id of (e as CustomEvent<string[]>).detail ?? []) taken.current.delete(id); };
     window.addEventListener("sigma-writing", writing);
+    window.addEventListener("sigma-ink-kept", kept);
     window.addEventListener("sigma-flush", leave);
     window.addEventListener("pagehide", leave);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("sigma-writing", writing);
+      window.removeEventListener("sigma-ink-kept", kept);
       window.removeEventListener("sigma-flush", leave);
       window.removeEventListener("pagehide", leave);
       document.removeEventListener("visibilitychange", hidden);
       pending().flush();
     };
   }, []);
+
+  // Strokes the app kept through a crash go back where they were written, in order, once the pages are laid out.
+  useEffect(() => {
+    if (!canvas) return;
+    const strokes = keptStrokes();
+    if (!strokes.length) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      for (const stroke of strokes) pending().add(stroke);
+      pending().flush();
+    }));
+  }, [canvas]);
 
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,

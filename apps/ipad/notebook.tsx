@@ -15,6 +15,7 @@ import { setAppLocale } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
 import { peopleInNotebook } from "@/components/editor/notebook/comments";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
+import { openJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 
 // Loading the library does not need the editor or the Goodnotes converter.
@@ -48,7 +49,7 @@ function App() {
       setLibrary(undefined);
       setStatus("");
       try {
-        const {json, session, name} = (event as CustomEvent<{json:string;session:string;name?:string}>).detail;
+        const {json, session, name, ink} = (event as CustomEvent<{json:string;session:string;name?:string;ink?:string[]}>).detail;
         const file = json ? JSON.parse(json) : undefined;
         const read = file ? opened(parseSigmaDocument(file)) : newDocument(NEW_NOTE);
         shared.current = file?.version === "2.0";
@@ -58,6 +59,8 @@ function App() {
         const next = name && name !== read.metadata.title && !printsTitle(read) ? {...read,metadata:{...read.metadata,title:name}} : read;
         setName(name || undefined);
         setSession(session);
+        // Strokes written before a crash, which the file does not have yet, go back in when the note is on the screen.
+        openJournal(session, ink);
         setDoc(next);
         setError("");
       } catch {

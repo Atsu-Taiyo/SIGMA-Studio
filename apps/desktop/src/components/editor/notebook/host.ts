@@ -1,6 +1,6 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace";
-  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink";
+  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop";
   id?: string;
   /** The folder a note moves to. */
   to?: string;
@@ -10,6 +10,8 @@ export type NotebookMessage = {
   name?: string;
   folder?: boolean;
   json?: string;
+  /** Strokes, by their ids. */
+  ids?: string[];
   report?: string;
   session?: string;
   /** The original file cannot hold this. It stays as it is, and the note goes on in a file of its own. */

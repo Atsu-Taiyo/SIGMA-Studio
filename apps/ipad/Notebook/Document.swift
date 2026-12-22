@@ -9,7 +9,14 @@ final class NotebookDocument: UIDocument {
     var separated = false
     /// Written while the file was being moved or read by someone else. It goes in when that is over.
     var waiting: Data?
-    override func contents(forType typeName: String) throws -> Any { bytes }
+    /// Strokes the page has taken into the note, which `InkJournal` keeps until a saved file has them.
+    var taken = Set<String>()
+    /// What the last save wrote.
+    private(set) var written = Data()
+    override func contents(forType typeName: String) throws -> Any {
+        written = bytes
+        return bytes
+    }
     override func load(fromContents contents: Any, ofType typeName: String?) throws {
         guard let data = contents as? Data, !data.isEmpty, String(data: data, encoding: .utf8) != nil else {
             throw CocoaError(.fileReadCorruptFile)
@@ -100,7 +107,8 @@ extension NotebookController: UIDocumentPickerDelegate {
         session = UUID().uuidString
         // The file and the note have one name. A file from elsewhere keeps the title it came with.
         let name = library.key(doc.fileURL, in: self) == nil ? "" : doc.fileURL.shownName
-        dispatch("sigma-open", ["session":session, "json":String(data: doc.bytes, encoding: .utf8) ?? "", "name":name])
+        dispatch("sigma-open", ["session":session, "json":String(data: doc.bytes, encoding: .utf8) ?? "", "name":name,
+                                "ink":InkJournal.strokes(for: inkKey(doc.fileURL))])
     }
 
     /// After a move the note is remembered at its new place.
@@ -224,6 +232,9 @@ extension NotebookController: UIDocumentPickerDelegate {
             return
         }
         self.document = next
+        // What was written before the note had a file of its own belongs to it now.
+        next.taken = original.taken
+        InkJournal.move(inkKey(original.fileURL), to: inkKey(next.fileURL))
         let scope = self.scoped
         self.scoped = nil
         // Text edited before the first stroke still belongs to the material.
@@ -234,6 +245,30 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.remember(next.fileURL)
         self.dispatch("sigma-separated", ["from": original.fileURL.shownName, "to": next.fileURL.shownName])
         flush()
+    }
+
+    /// The key under which `InkJournal` keeps the strokes of a note. A note from outside the library has its path.
+    func inkKey(_ url: URL) -> String { library.key(url, in: self) ?? "file:" + url.standardizedFileURL.path }
+    /// A stroke from the page: written, taken into the note, or gone again before a file had it.
+    func ink(_ body: [String:Any]) {
+        guard body["session"] as? String == session, let document else { return }
+        let key = inkKey(document.fileURL), ids = Set(body["ids"] as? [String] ?? [])
+        switch body["operation"] as? String {
+        case "add":
+            if let id = body["id"] as? String, let json = body["json"] as? String { InkJournal.add(id, json: json, for: key) }
+        case "taken": document.taken.formUnion(ids)
+        case "drop":
+            document.taken.subtract(ids)
+            InkJournal.remove(ids, for: key)
+        default: break
+        }
+    }
+    /// The saved file has some of the strokes taken in. Those are let go; the others wait for the next save.
+    private func settleInk(_ document: NotebookDocument) {
+        InkJournal.settle(document.taken, written: document.written, for: inkKey(document.fileURL)) { [weak self] found in
+            document.taken.subtract(found)
+            if self?.document === document { self?.dispatch("sigma-ink-kept", Array(found)) }
+        }
     }
 
     func save(_ json: String, separate: Bool = false) {
@@ -268,7 +303,7 @@ extension NotebookController: UIDocumentPickerDelegate {
               !document.documentState.contains(.inConflict) else { return }
         document.autosave { success in
             guard self.document === document else { return }
-            if success { self.didSave(document) }
+            if success { self.didSave(document); self.settleInk(document) }
             else { self.status("保存に失敗しました") }
         }
     }
