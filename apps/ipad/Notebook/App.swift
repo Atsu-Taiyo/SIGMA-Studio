@@ -31,13 +31,13 @@ struct NotebookView: UIViewControllerRepresentable {
 // Only bundled resources are reachable. Imported files are data, never navigations.
 final class NotebookAssets: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url, let asset = WebResources.bundled.file(for: url)
+        guard let url = task.request.url, let asset = Covers.file(at: url) ?? WebResources.bundled.file(for: url)
         else { task.didFailWithError(URLError(.badURL)); return }
         guard let data = try? Data(contentsOf: asset, options: .mappedIfSafe)
         else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
         let mime = ["html":"text/html", "js":"text/javascript", "css":"text/css", "woff":"font/woff",
                     "woff2":"font/woff2", "ttf":"font/ttf", "wasm":"application/wasm", "svg":"image/svg+xml",
-                    "png":"image/png", "json":"application/json"][asset.pathExtension] ?? "application/octet-stream"
+                    "png":"image/png", "jpg":"image/jpeg", "json":"application/json"][asset.pathExtension] ?? "application/octet-stream"
         task.didReceive(URLResponse(url: url, mimeType: mime, expectedContentLength: data.count,
                                     textEncodingName: mime.hasPrefix("text") ? "utf-8" : nil))
         task.didReceive(data)
@@ -73,6 +73,10 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var switching = false
     var scoped: URL?
     var session = UUID().uuidString
+    /// Where the chosen PDF leaves room to write.
+    var room: String?
+    /// The note as it was when its picture for the library was taken.
+    var covered: Data?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -145,13 +149,15 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             else if let document { display(document) }
             else { resume() }
         case "imported":
-            importer.finish(body["report"] as? String ?? "")
+            importer.finish(body["report"] as? String ?? "", cancelled: body["operation"] as? String == "close")
         case "save":
             if body["session"] as? String == session, let json = body["json"] as? String { save(json) }
-        case "workspace": library.handle(body, in:self)
+        case "workspace":
+            if body["operation"] == nil { Task { await takeCover(); library.handle(body, in:self) } }
+            else { library.handle(body, in:self) }
         case "folder": chooseDirectory()
         case "open": pick()
-        case "new": startNew()
+        case "pick": pick(pdf: body["room"] as? String ?? "none")
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "tool":

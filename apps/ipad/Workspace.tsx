@@ -1,22 +1,25 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowDown, ArrowUp, Bookmark, ChevronRight, Cloud, CloudDownload, FileText,
-  AtSign, MessageSquare, Folder, FolderOpen, FolderPlus, FolderSync, PanelLeft, PenLine, Plus, RefreshCw, Tablet, X,
+  ArrowDownWideNarrow, AtSign, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Cloud, CloudDownload, Copy, FileDown, FileText, Folder,
+  FolderInput, FolderPlus, FolderSync, MessageSquare, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Tablet, Trash2, X,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { SearchField } from "@/components/ui/SearchField";
+import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextField } from "@/components/ui/TextField";
+import { Inline, Stack } from "@/components/ui/layout";
 import { SigmaMark } from "@/components/branding/SigmaMark";
-import { WorkspaceBookmarkButton } from "@/components/workspace/WorkspaceBookmarkButton";
-import { WorkspaceOpenInEditorBadge } from "@/components/workspace/WorkspaceOpenInEditorBadge";
-import { WorkspaceCreateDialog, type WorkspaceCreateDialogState } from "@/components/workspace/WorkspaceCreateDialog";
+import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmDialog";
 import { useWorkspaceViewPreference, type WorkspaceSortKey } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
-import { NEW_NOTE, newNote } from "./new-note";
 import type { SigmaDocument } from "@/features/document";
 import { discussionCounts, type NotebookDiscussion } from "@/components/editor/notebook/comments";
 import { sendToTablet } from "@/components/editor/notebook/host";
+import { KINDS } from "./CreateDialog";
+import type { NewKind } from "./new-note";
 
-interface Entry { id:string; name:string; folder:boolean; modified:number; active:boolean; starred:boolean; cloudOnly:boolean }
+interface Entry { id:string; name:string; folder:boolean; modified:number; active:boolean; starred:boolean; cloudOnly:boolean; cover?:string }
 export interface Listing {
   local:boolean;
   chosen:string;
@@ -25,8 +28,28 @@ export interface Listing {
   path: { id:string; name:string }[];
   items: Entry[];
 }
+type Asked = { kind:"folder" } | { kind:"rename" | "remove"; item:Entry };
+const send = (operation:"enter"|"default"|"local"|"bookmark"|"duplicate"|"remove"|"move"|"rename", more:{id?:string; to?:string; name?:string} = {}) =>
+  sendToTablet({action:"workspace",operation,...more});
+const lower = (value:string)=>value.normalize("NFKC").toLocaleLowerCase("ja");
 
-export function Workspace({ data, back, note }: {data:Listing; back?:()=>void; note?:SigmaDocument}) {
+function NameDialog({title,name:initial,confirm,submit,close}:{title:string;name:string;confirm:string;submit(name:string):void;close():void}) {
+  const [name,setName] = useState(initial);
+  return <ModalFrame open size="sm" onDismiss={close}>
+    <ModalHeader title={title} onClose={close}/>
+    <ModalBody><form onSubmit={event=>{ event.preventDefault(); if (name.trim()) { submit(name.trim()); close(); } }}>
+      <Stack gap="lg">
+        <TextField data-modal-initial-focus aria-label="名前" enterKeyHint="done" value={name} onFocus={event=>event.target.select()} onChange={event=>setName(event.target.value)}/>
+        <Inline justify="end" gap="sm">
+          <Button tone="secondary" onClick={close}>キャンセル</Button>
+          <Button type="submit" tone="primary" disabled={!name.trim()}>{confirm}</Button>
+        </Inline>
+      </Stack>
+    </form></ModalBody>
+  </ModalFrame>;
+}
+
+export function Workspace({ data, back, note, create }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void}) {
   const counts = discussionCounts(note?.comments);
   function openDiscussion(filter: NotebookDiscussion) {
     if (!back) return;
@@ -36,139 +59,125 @@ export function Workspace({ data, back, note }: {data:Listing; back?:()=>void; n
   const [query, search] = useState("");
   const [bookmarks, setBookmarks] = useState(false);
   const [view, setView] = useWorkspaceViewPreference();
-  const [dialog, setDialog] = useState<WorkspaceCreateDialogState>();
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    const reset = () => setSaving(false);
-    const complete = () => { setSaving(false); setDialog(undefined); };
-    window.addEventListener("sigma-status",reset);
-    window.addEventListener("sigma-workspace",complete);
-    return () => {
-      window.removeEventListener("sigma-status",reset);
-      window.removeEventListener("sigma-workspace",complete);
-    };
-  },[]);
+  const [asked, ask] = useState<Asked>();
   const localName = "このiPad内";
-  const location = data.local ? localName : data.cloud ? "iCloud Drive" : data.chosen;
-  const rootName = data.local ? location : data.chosen;
+  const rootName = data.local ? localName : data.cloud ? "iCloud Drive" : data.chosen;
   const path = [{id:data.root,name:rootName},...data.path];
-  const current = path[path.length-1];
-  const lower = (value:string)=>value.normalize("NFKC").toLocaleLowerCase("ja");
+  const place = path[path.length-1];
   const needle = lower(query.trim());
-  const rows = data.items.filter(row=>(!bookmarks || row.starred) && lower(row.name).includes(needle));
-  rows.sort((a,b)=>{
-    if (a.folder!==b.folder) return a.folder ? -1 : 1;
-    const compare = view.sortKey==="name" ? a.name.localeCompare(b.name,"ja",{numeric:true}) : a.modified-b.modified;
-    return (view.sortDirection==="asc" ? compare : -compare) || a.name.localeCompare(b.name,"ja");
+  const shown = data.items.filter(item=>(!bookmarks || item.starred) && lower(item.name).includes(needle)).sort((a,b)=>{
+    const byName = a.name.localeCompare(b.name,"ja",{numeric:true});
+    return view.sortKey==="name" ? byName : b.modified-a.modified || byName;
   });
-  const sort = (key:WorkspaceSortKey,label:string)=>{
-    const active = view.sortKey===key;
-    const Arrow = view.sortDirection==="asc" ? ArrowUp : ArrowDown;
-    return <Button tone="ghost" onClick={()=>setView({sortKey:key, sortDirection:active
-      ? view.sortDirection==="asc" ? "desc" : "asc" : key==="name" ? "asc" : "desc"})}>
-      {label}{active && <Arrow size={16}/>}
-    </Button>;
-  };
-  const navigate = (operation:"enter"|"default"|"local",id?:string) => {
-    setBookmarks(false);
-    search("");
-    sendToTablet({action:"workspace",operation,...(id && {id})});
-  };
-  const unused = (base:string) => {
-    let name=base, n=2;
-    while(data.items.some(i=>i.name===name)) name=base+" "+n++;
-    return name;
-  };
-  /** One tap to a blank page. The name can wait until there is something to name. */
-  const write = () => {
-    const name = unused(NEW_NOTE);
-    search("");
-    setBookmarks(false);
-    sendToTablet({action:"workspace",operation:"create",folder:false,name,open:true,json:JSON.stringify(newNote(name))});
-  };
-  const createFolder = () => setDialog({kind:"folder",name:unused("新しいフォルダ"),folderId:null});
-  const collapsed = view.sidebarCollapsed;
-  const place = (name:string, Icon:typeof Folder, onClick:()=>void, active=false) =>
-    <Button tone="ghost" aria-label={name} title={name} aria-pressed={active} onClick={onClick}>
-      <Icon size={19}/><span>{name}</span>
-    </Button>;
+  const folders = shown.filter(item=>item.folder), notes = shown.filter(item=>!item.folder);
+  // A folder which was opened starts with everything in it.
+  useEffect(()=>{ search(""); setBookmarks(false); },[place.name,data.local]);
 
-  return <div className="tablet-library" data-collapsed={collapsed} data-notebook-control="">
-    <header>
-      <div className="tablet-brand"><SigmaMark size={32}/><strong>sigma note</strong></div>
-      <SearchField size="lg" aria-label="ノートを検索" placeholder="このフォルダを検索" value={query} onChange={value=>{ search(value); setBookmarks(false); }}/>
-      <div className="tablet-head-actions">
-        <IconButton tone="ghost" label="ファイルを開く" onClick={()=>sendToTablet({action:"open"})}><FolderOpen size={21}/></IconButton>
-        {back && <Button tone="secondary" aria-label="編集画面に戻る" onClick={back}><PenLine size={17}/><span>編集に戻る</span></Button>}
-      </div>
-    </header>
-    <aside aria-label="ワークスペース">
-      <div className="tablet-new">
-        <IconButton label={collapsed ? "サイドバーを開く" : "サイドバーを閉じる"} tone="ghost"
-          onClick={()=>setView({sidebarCollapsed:!collapsed})}><PanelLeft size={20}/></IconButton>
-        <Button tone="primary" aria-label="新しいノート" onClick={write}><Plus size={18}/><span>新しいノート</span></Button>
-      </div>
-      {place("ブックマーク",Bookmark,()=>{search("");setBookmarks(!bookmarks);},bookmarks)}
+  const source = (name:string, Icon:typeof Folder, onClick:()=>void, active=false) =>
+    <Button tone="ghost" aria-pressed={active} onClick={onClick}><Icon size={19}/><span>{name}</span></Button>;
+  const open = (item:Entry) => item.active && back ? back() : send("enter",{id:item.id});
+  const targets = [
+    ...path.slice(0,-1).reverse().map(folder=>({id:folder.id,name:folder.name})),
+    ...data.items.filter(item=>item.folder).sort((a,b)=>a.name.localeCompare(b.name,"ja",{numeric:true})),
+  ];
+  const actions = (item:Entry) => {
+    const others = targets.filter(target=>target.id!==item.id);
+    return <Menu>
+      <MenuTrigger asChild><IconButton className="tablet-item-more" tone="ghost" label={item.name+"の操作"}><MoreHorizontal size={18}/></IconButton></MenuTrigger>
+      <MenuContent align="end" className="tablet-menu">
+        <MenuItem icon={<Pencil size={16}/>} onSelect={()=>ask({kind:"rename",item})}>名前を変える</MenuItem>
+        {!item.folder && <MenuItem icon={<Copy size={16}/>} onSelect={()=>send("duplicate",{id:item.id})}>複製</MenuItem>}
+        {others.length>0 && <MenuSub>
+          <MenuSubTrigger icon={<FolderInput size={16}/>}>移動</MenuSubTrigger>
+          <MenuSubContent className="tablet-menu">
+            {others.map(target=><MenuItem key={target.id} icon={<Folder size={16}/>} onSelect={()=>send("move",{id:item.id,to:target.id})}>{target.name}</MenuItem>)}
+          </MenuSubContent>
+        </MenuSub>}
+        <MenuItem icon={item.starred ? <BookmarkMinus size={16}/> : <BookmarkPlus size={16}/>} onSelect={()=>send("bookmark",{id:item.id})}>
+          {item.starred ? "ブックマークを外す" : "ブックマークに追加"}</MenuItem>
+        <MenuSeparator/>
+        <MenuItem danger icon={<Trash2 size={16}/>} onSelect={()=>ask({kind:"remove",item})}>削除</MenuItem>
+      </MenuContent>
+    </Menu>;
+  };
+
+  return <div className="tablet-library" data-collapsed={view.sidebarCollapsed} data-notebook-control="">
+    <aside aria-label="保存場所" inert={view.sidebarCollapsed}>
+      <div className="tablet-brand"><SigmaMark size={28}/><strong>sigma note</strong></div>
+      {source(localName,Tablet,()=>send("local"),data.local && !bookmarks)}
+      {data.chosen && source(data.cloud ? "iCloud Drive" : data.chosen,data.cloud ? Cloud : Folder,()=>send("default"),!data.local && !bookmarks)}
+      {source("保存先を選ぶ",FolderSync,()=>sendToTablet({action:"folder"}))}
       <hr/>
-      {note && back && <>
-        <h2 className="tablet-current-note">編集中のノート</h2>
-        {place("コメント　"+counts.all,MessageSquare,()=>openDiscussion("all"))}
-        {place("メンション　"+counts.mentions,AtSign,()=>openDiscussion("mentions"))}
+      {source("ブックマーク",Bookmark,()=>{ search(""); setBookmarks(!bookmarks); },bookmarks)}
+      {back && counts.all>0 && <>
         <hr/>
+        <h2>編集中のノート</h2>
+        {source("コメント "+counts.all,MessageSquare,()=>openDiscussion("all"))}
+        {counts.mentions>0 && source("メンション "+counts.mentions,AtSign,()=>openDiscussion("mentions"))}
       </>}
-      <h2>ワークスペース</h2>
-      {place(localName,Tablet,()=>navigate("local"),data.local && !bookmarks)}
-      {data.chosen && place(data.cloud ? "iCloud Drive" : data.chosen,data.cloud ? Cloud : Folder,()=>navigate("default"),!data.local && !bookmarks)}
-      {place("保存先を選択",FolderSync,()=>sendToTablet({action:"folder"}))}
-      <hr/>
-      <h2>フォルダ</h2>
-      <div className="tablet-tree">
-        {data.items.filter(i=>i.folder).sort((a,b)=>a.name.localeCompare(b.name,"ja")).map(dir=>
-          <div key={dir.id}>{place(dir.name,Folder,()=>navigate("enter",dir.id))}</div>)}
-      </div>
-      {place("新しいフォルダ",FolderPlus,createFolder)}
     </aside>
     <main>
-      <nav aria-label="現在のフォルダ">
-        {path.map((item,i)=><div key={item.id}>
-          {!!i && <ChevronRight size={16}/>}
-          <Button tone="ghost" onClick={()=>navigate("enter",item.id)}>{item.name}</Button>
-        </div>)}
-        {(bookmarks || needle) && <div><ChevronRight size={16}/><strong>{needle ? "検索結果" : "ブックマーク"}</strong></div>}
-        <IconButton label="再読み込み" tone="ghost" onClick={()=>sendToTablet({action:"workspace"})}><RefreshCw size={17}/></IconButton>
-      </nav>
-      <div className="tablet-table">
-        <div className="tablet-row tablet-heading">{sort("name","名前")}{sort("updatedAt","更新日時")}<span>場所</span></div>
-        {rows.map(row=><div key={row.id} className="tablet-row" data-active={row.active}>
-          <Button aria-label={row.name} className="tablet-row-open" tone="ghost" onClick={()=>row.active && back ? back() : navigate("enter",row.id)}>
-            <span>{row.folder ? <Folder size={22} fill="currentColor"/> : <FileText size={21}/>}
-              <span>{row.name}</span>{row.active && <WorkspaceOpenInEditorBadge/>}{row.cloudOnly && <CloudDownload size={17}/>}</span>
-            <time>{formatDateTime(new Date(row.modified).toISOString(),"ja")}</time>
-            <span>{location}</span>
-          </Button>
-          <WorkspaceBookmarkButton name={row.name} bookmarked={row.starred}
-            onToggle={()=>sendToTablet({action:"workspace",operation:"bookmark",id:row.id})}/>
-        </div>)}
-        {!rows.length && <div className="tablet-empty">
-          <FolderOpen size={34}/>
-          <strong>{needle ? "一致する項目はありません" : bookmarks ? "このフォルダにブックマークはありません" : "まだノートがありません"}</strong>
-          {needle || bookmarks
-            ? <Button tone="secondary" onClick={()=>{search("");setBookmarks(false);}}><X size={16}/>一覧に戻る</Button>
-            : <Button tone="primary" onClick={write}><Plus size={16}/>書き始める</Button>}
+      <header>
+        <IconButton label={view.sidebarCollapsed ? "サイドバーを開く" : "サイドバーを閉じる"} tone="ghost"
+          onClick={()=>setView({sidebarCollapsed:!view.sidebarCollapsed})}><PanelLeft size={20}/></IconButton>
+        <nav aria-label="現在のフォルダ">
+          {path.slice(0,-1).map(folder=><div key={folder.id}>
+            <Button tone="ghost" onClick={()=>send("enter",{id:folder.id})}>{folder.name}</Button><ChevronRight size={16} aria-hidden="true"/>
+          </div>)}
+          <h1>{bookmarks ? "ブックマーク" : place.name}</h1>
+        </nav>
+        {back && <Button tone="ghost" className="tablet-back" onClick={back}><PenLine size={17}/>編集に戻る</Button>}
+        <Button tone="secondary" onClick={()=>sendToTablet({action:"open"})}><FileDown size={17}/>読み込む</Button>
+        <Button tone="primary" onClick={()=>create()}><Plus size={18}/>新しく作る</Button>
+      </header>
+      {data.items.length>0 && <div className="tablet-find">
+        <SearchField size="lg" aria-label="ノートを検索" placeholder="このフォルダを検索" value={query} onChange={value=>{ search(value); setBookmarks(false); }}/>
+        <Menu>
+          <MenuTrigger asChild><Button tone="ghost"><ArrowDownWideNarrow size={17}/>{view.sortKey==="name" ? "名前順" : "新しい順"}</Button></MenuTrigger>
+          <MenuContent align="end" className="tablet-menu">
+            <MenuRadioGroup value={view.sortKey} onValueChange={key=>setView({sortKey:key as WorkspaceSortKey})}>
+              <MenuRadioItem value="updatedAt">新しい順</MenuRadioItem>
+              <MenuRadioItem value="name">名前順</MenuRadioItem>
+            </MenuRadioGroup>
+          </MenuContent>
+        </Menu>
+        <IconButton label="新しいフォルダ" tone="ghost" onClick={()=>ask({kind:"folder"})}><FolderPlus size={19}/></IconButton>
+      </div>}
+      <div className="tablet-items">
+        {folders.length>0 && <div className="tablet-folders">
+          {folders.map(item=><div key={item.id} className="tablet-folder">
+            <Button tone="ghost" aria-label={item.name} onClick={()=>open(item)}><Folder size={20} fill="currentColor"/><span>{item.name}</span></Button>
+            {actions(item)}
+          </div>)}
         </div>}
+        {notes.length>0 && <div className="tablet-notes">
+          {notes.map(item=><article key={item.id} data-active={item.active}>
+            <Button tone="ghost" aria-label={item.name} onClick={()=>open(item)}>
+              <span className="tablet-cover">{item.cover ? <img key={item.cover} src={item.cover} alt="" draggable={false}/> : <i className="notebook-paper"><FileText size={30} strokeWidth={1.3}/></i>}</span>
+              <span className="tablet-note-name">{item.starred && <Bookmark size={14} fill="currentColor"/>}{item.name}{item.cloudOnly && <CloudDownload size={15}/>}</span>
+              <time>{item.active ? "編集中" : formatDateTime(new Date(item.modified).toISOString(),"ja")}</time>
+            </Button>
+            {actions(item)}
+          </article>)}
+        </div>}
+        {!shown.length && (needle || bookmarks
+          ? <div className="tablet-empty">
+              <strong>{needle ? "「"+query.trim()+"」は見つかりません" : "このフォルダにブックマークはありません"}</strong>
+              <Button tone="secondary" onClick={()=>{search("");setBookmarks(false);}}><X size={16}/>すべて表示</Button>
+            </div>
+          : <div className="tablet-empty tablet-start">
+              <strong>最初のノートを作りましょう</strong>
+              <div>{KINDS.map(({value,label,hint,icon:Icon})=><Button key={value} tone="secondary" aria-label={label} onClick={()=>create(value)}>
+                <Icon size={30} aria-hidden/><b>{label}</b><small>{hint}</small></Button>)}</div>
+            </div>)}
       </div>
-      <footer>{rows.length} 項目</footer>
     </main>
-    {dialog && <WorkspaceCreateDialog dialog={dialog} targetLabel={current.name} documentTitle={NEW_NOTE} folders={[]} saving={saving}
-      onClose={()=>setDialog(undefined)} onNameChange={name=>setDialog({...dialog,name})}
-      onSubmit={(event,open)=>{
-        event.preventDefault();
-        const name=dialog.name.trim();
-        if (!name || saving) return;
-        setSaving(true);
-        search("");
-        setBookmarks(false);
-        sendToTablet({action:"workspace",operation:"create",folder:true,name,open});
-      }}/>}
+    {asked?.kind==="folder" && <NameDialog title="新しいフォルダ" name="新しいフォルダ" confirm="作成" close={()=>ask(undefined)}
+      submit={name=>sendToTablet({action:"workspace",operation:"create",folder:true,name})}/>}
+    {asked?.kind==="rename" && <NameDialog title="名前を変える" name={asked.item.name} confirm="変更" close={()=>ask(undefined)}
+      submit={name=>send("rename",{id:asked.item.id,name})}/>}
+    {asked?.kind==="remove" && <WorkspaceConfirmDialog title={asked.item.folder ? "フォルダを削除" : "ノートを削除"} itemLabel={asked.item.name} saving={false}
+      warning={(asked.item.folder ? "中のノートもまとめて削除します。" : "")+"「ファイル」アプリの「最近削除した項目」から元に戻せます。"}
+      onClose={()=>ask(undefined)} onConfirm={()=>{ send("remove",{id:asked.item.id}); ask(undefined); }}/>}
   </div>;
 }

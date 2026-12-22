@@ -1,19 +1,33 @@
 import { PDFArray,PDFDocument,PDFName } from "pdf-lib";
-import { importNotebooks, type PdfPage } from "@/lib/goodnotes";
+import { importNotebooks, type ImportOptions, type PdfPage } from "@/lib/goodnotes";
 import { bytesToBase64 } from "@/lib/powerpoint-import/xml-source";
 import { sendToTablet } from "@/components/editor/notebook/host";
 
+/** What the progress shows. Without a name it is over. */
+export interface ImportProgress {name:string; done?:number; total?:number}
+const show=(detail:ImportProgress)=>window.dispatchEvent(new CustomEvent("sigma-import-progress",{detail}));
+
 export async function openArchive(event:Event) {
-  const {base64,name} = (event as CustomEvent<{base64:string;name:string}>).detail;
+  const {base64,name,room} = (event as CustomEvent<{base64:string;name:string;room:ImportOptions["room"]}>).detail;
   const bridge=(window as Window & {webkit?:{messageHandlers:{convert:{postMessage(data:object):Promise<unknown>}}}}).webkit?.messageHandlers.convert;
   if (!bridge) return;
-  let last:Uint8Array|undefined, pdf=0;
+  const title=name.replace(/\.[^.]+$/,""), single=!/\.zip$/i.test(name);
+  let last:Uint8Array|undefined, pdf=0, cancelled=false;
+  const cancel=()=>{ cancelled=true; };
+  window.addEventListener("sigma-import-cancel",cancel);
+  show({name:title,done:0});
   const draw=async(data:Uint8Array,page:number)=>{
     const bytes = last===data ? undefined : bytesToBase64(data);
     if (last!==data) { last=data;pdf++; }
     return await bridge.postMessage({pdf:String(pdf),page,...(bytes?{bytes}:{})}) as PdfPage;
   };
   const render=async(data:Uint8Array,page:number)=>{
+    if (cancelled) throw new Error("cancelled");
+    const picture=await repaired(data,page);
+    if (single) show({name:title,done:page,total:picture.count});
+    return picture;
+  };
+  const repaired=async(data:Uint8Array,page:number)=>{
     try { return await draw(data,page); }
     catch (error) {
       // Some Quartz files declare [0 0 0 0] on a page with a valid parent box.
@@ -35,15 +49,19 @@ export async function openArchive(event:Event) {
   let n=0;
   try {
     const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
-    for await (const item of importNotebooks(name,bytes,render,rtf)) {
+    for await (const item of importNotebooks(name,bytes,render,rtf,{room})) {
+      if (cancelled) break;
       const path=item.path.join("/");
-      window.dispatchEvent(new CustomEvent("sigma-status",{detail:"読み込み中  "+(++n)}));
-      if ("error" in item) { issues.push(path+"　"+item.error); continue; }
+      if (!single) show({name:item.path.at(-1)!,done:++n});
+      const problem=(text:string)=>issues.push(single ? text : path+"　"+text);
+      if ("error" in item) { problem(item.error); continue; }
       try {
         await bridge.postMessage({path:item.path,json:JSON.stringify(item.document)});
-        if (item.warnings.length) issues.push(path+"　"+item.warnings.join("、"));
-      } catch { issues.push(path+"　保存できませんでした"); }
+        if (item.warnings.length) problem(item.warnings.join("、"));
+      } catch { problem("保存できませんでした"); }
     }
   } catch (error) { issues.push(error instanceof Error ? error.message : "ファイルを開けませんでした"); }
-  sendToTablet({action:"imported",report:["設定した保存先から開けます。元のファイルはそのままです。",...issues].join("\n")});
+  window.removeEventListener("sigma-import-cancel",cancel);
+  show({name:""});
+  sendToTablet({action:"imported",operation:cancelled ? "close" : undefined,report:issues.join("\n")});
 }

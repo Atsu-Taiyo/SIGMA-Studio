@@ -1,0 +1,158 @@
+import { expect, test, type Page } from "@playwright/test";
+import { button, sample, text } from "./notebook";
+
+/** The app side of the bridge: it records what the page asks for, and answers with a listing. */
+async function library(page: Page, items: object[] = [], more: object = {}) {
+  await page.addInitScript(() => {
+    const sent: object[] = [];
+    Object.assign(window, { sent, webkit: { messageHandlers: { notebook: { postMessage: (message: object) => sent.push(message) },
+      convert: { postMessage: async (message: object) => { sent.push(message); return (window as unknown as { convert(message: object): unknown }).convert(message); } } } } });
+  });
+  await page.goto("/");
+  await page.waitForFunction(() => (window as unknown as { sent: { action: string }[] }).sent.some(m => m.action === "ready"));
+  await list(page, items, more);
+}
+const list = (page: Page, items: object[], more: object = {}) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-workspace", { detail })),
+  { local: true, chosen: "", cloud: false, root: "root", path: [], items, ...more });
+const sent = (page: Page, action: string) => page.evaluate(name => (window as unknown as { sent: { action: string }[] }).sent.filter(m => m.action === name), action) as Promise<Record<string, unknown>[]>;
+const note = (name: string, more: object = {}) => ({ id: name, name, folder: false, modified: Date.UTC(2026, 11, 20, 3), active: false, starred: false, cloudOnly: false, ...more });
+const made = async (page: Page) => {
+  const { name, json } = (await sent(page, "workspace")).findLast(m => m.operation === "create")!;
+  return { name, doc: JSON.parse(json as string) };
+};
+
+test("a new note starts on the chosen paper, and the choice is kept", async ({ page }) => {
+  await library(page);
+  await button(page, "ノート").click();
+  await page.getByRole("radio", { name: "コーネル" }).click();
+  await page.getByRole("button", { name: "B5" }).click();
+  await page.getByRole("button", { name: "横", exact: true }).click();
+  await page.getByRole("textbox", { name: "名前" }).fill("英語");
+  await button(page, "作成").click();
+  const first = await made(page);
+  expect(first.name).toBe("英語");
+  expect(first.doc).toMatchObject({ metadata: { title: "英語" }, pageLayout: { preset: "B5", orientation: "landscape", background: "cornell" } });
+  expect(first.doc.pageLayout.pageSize.widthMm).toBeGreaterThan(first.doc.pageLayout.pageSize.heightMm);
+  expect(first.doc.content).toHaveLength(1);
+  // The next one is two taps: open the dialog, make it.
+  await button(page, "新しく作る").click();
+  await button(page, "作成").click();
+  const second = await made(page);
+  expect(second.name).toBe("無題のノート");
+  expect(second.doc.pageLayout).toMatchObject({ preset: "B5", background: "cornell" });
+  expect(second.doc.docId).not.toBe(first.doc.docId);
+});
+
+test("a whiteboard is made with its background, and opens with the pens", async ({ page }) => {
+  await library(page);
+  await button(page, "ホワイトボード").click();
+  await expect(page.getByRole("radio", { name: "コーネル" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "方眼" }).click();
+  await button(page, "作成").click();
+  const { name, doc } = await made(page);
+  expect(name).toBe("無題のボード");
+  expect(doc).toMatchObject({ content: [], pageLayout: { preset: "whiteboard", background: "grid" } });
+  await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "板書" } })), JSON.stringify(doc));
+  await expect(page.locator(".editor-canvas .whiteboard-canvas")).toBeVisible();
+  await expect(button(page, "ペン")).toBeVisible();
+  await expect(page.locator(".notebook-title")).toHaveText("板書");
+});
+
+test("a PDF is chosen with room to write", async ({ page }) => {
+  await library(page);
+  await button(page, "PDFに書き込む").click();
+  await page.getByRole("radio", { name: "右に余白を足す" }).click();
+  await button(page, "PDFを選ぶ").click();
+  expect(await sent(page, "pick")).toEqual([{ action: "pick", room: "beside" }]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+/** Two pages, each a picture. The app draws them; here a small picture stands in. */
+async function pdf(page: Page, room: string, detail: object = {}) {
+  await page.evaluate(() => { (window as unknown as { convert: unknown }).convert = (message: { pdf?: string }) =>
+    message.pdf ? { src: "data:image/png;base64,iVBORw0KGgo=", width: 595, height: 842, count: 2 } : true; });
+  await page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-import", { detail })), { name: "第3章.pdf", base64: Buffer.from("%PDF-1.4").toString("base64"), room, ...detail });
+  await expect.poll(async () => (await sent(page, "imported")).length).toBe(1);
+  return page.evaluate(() => JSON.parse((window as unknown as { sent: { json?: string }[] }).sent.find(m => m.json)!.json!));
+}
+for (const [room, width, height] of [["none", 210, 297.2], ["below", 210, 445.8], ["beside", 336, 297.2]] as const) {
+  test(`a PDF becomes pages to write on (${room})`, async ({ page }) => {
+    await library(page);
+    const doc = await pdf(page, room);
+    expect(doc.pageLayout.pageSize.widthMm).toBeCloseTo(width, 0);
+    expect(doc.pageLayout.pageSize.heightMm).toBeCloseTo(height, 0);
+    expect(doc.pageLayout.sections).toHaveLength(2);
+    expect(doc.pageLayout.background).toBe(room === "none" ? undefined : "lines");
+    const { shapes } = doc.pageLayout.overlay.overlaySnapshot;
+    expect(shapes).toHaveLength(2);
+    for (const picture of shapes) expect(picture).toMatchObject({ type: "image", locked: true, stackLayer: "background", x: 0 });
+    // The page of the PDF keeps its shape, whatever room there is.
+    expect(shapes[0].props.w / shapes[0].props.h).toBeCloseTo(595 / 842, 1);
+    expect(await sent(page, "imported")).toEqual([{ action: "imported", report: "" }]);
+    await expect(page.getByText("読み込んでいます")).toHaveCount(0);
+  });
+}
+
+test("a long import shows how far it is and can be stopped", async ({ page }) => {
+  await library(page);
+  await page.evaluate(() => { (window as unknown as { convert: unknown }).convert = async (message: { page: number }) => {
+    if (message.page > 2) await new Promise(done => setTimeout(done, 400));
+    return { src: "data:image/png;base64,iVBORw0KGgo=", width: 595, height: 842, count: 40 };
+  }; });
+  await page.evaluate(base64 => window.dispatchEvent(new CustomEvent("sigma-import", { detail: { name: "教科書.pdf", base64, room: "none" } })), Buffer.from("%PDF-1.4").toString("base64"));
+  await expect(page.getByText(/^\d+ \/ 40 ページ$/)).toBeVisible();
+  await button(page, "キャンセル").click();
+  await expect.poll(() => sent(page, "imported")).toMatchObject([{ operation: "close" }]);
+  await expect(page.getByText("読み込んでいます")).toHaveCount(0);
+  expect((await page.evaluate(() => (window as unknown as { sent: { json?: string }[] }).sent.filter(m => m.json))).length).toBe(0);
+});
+
+test("notes are found, sorted, renamed, copied, moved and deleted", async ({ page }) => {
+  await library(page, [note("数学", { folder: true }), note("力学", { modified: 3 }), note("英語", { modified: 9 }), note("数列", { modified: 5, starred: true })]);
+  const names = () => page.locator(".tablet-notes article > button:first-child").evaluateAll(all => all.map(el => el.getAttribute("aria-label")));
+  expect(await names()).toEqual(["英語", "数列", "力学"]);
+  await button(page, "新しい順").click();
+  await page.getByRole("menuitemradio", { name: "名前順" }).click();
+  expect(await names()).toEqual([...["英語", "数列", "力学"]].sort((a, b) => a.localeCompare(b, "ja")));
+  await page.getByRole("searchbox", { name: "ノートを検索" }).fill("数");
+  expect(await names()).toEqual(["数列"]);
+  await page.getByRole("searchbox", { name: "ノートを検索" }).fill("");
+  const pick = async (item: string) => { await button(page, "力学の操作").click(); await page.getByRole("menuitem", { name: item }).click(); };
+  await pick("名前を変える");
+  await page.getByRole("textbox", { name: "名前" }).fill("運動量");
+  await button(page, "変更").click();
+  await pick("複製");
+  await button(page, "力学の操作").click();
+  await page.getByRole("menuitem", { name: "移動" }).click();
+  await page.getByRole("menuitem", { name: "数学" }).click();
+  await pick("削除");
+  await expect(page.getByText("「ファイル」アプリの「最近削除した項目」から元に戻せます。")).toBeVisible();
+  await button(page, "削除する").click();
+  expect((await sent(page, "workspace")).filter(m => m.id === "力学").map(({ operation, name, to }) => ({ operation, name, to })))
+    .toEqual([{ operation: "rename", name: "運動量" }, { operation: "duplicate" }, { operation: "move", to: "数学" }, { operation: "remove" }]);
+});
+
+test("the note and its file have one name, and it hands over a picture of its first page", async ({ page }) => {
+  await library(page);
+  await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "数列 2" } })), JSON.stringify(sample([text("p_1", "本文の一行目")])));
+  await expect(page.locator(".editor-canvas .notebook-preview")).toBeAttached();
+  await expect(page.locator(".notebook-title")).toHaveText("数列 2");
+  await page.waitForTimeout(700);
+  const size = await page.evaluate(async () => {
+    const detail: { done?: Promise<object> } = {};
+    window.dispatchEvent(new CustomEvent("sigma-cover", { detail }));
+    return detail.done;
+  });
+  expect(size).toMatchObject({ width: 280 });
+  await expect(page.locator(".notebook-cover")).toContainText("本文の一行目");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-cover-done")));
+  await expect(page.locator(".notebook-cover")).toHaveCount(0);
+  await page.locator(".notebook-title").click();
+  await page.getByRole("textbox", { name: "ノート名" }).fill("極限");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace", operation: "rename", name: "極限" });
+  // A new note can be started from here as well.
+  await button(page, "その他").click();
+  await button(page, "新しく作る").click();
+  await expect(page.getByRole("radio", { name: "ホワイトボード" })).toBeVisible();
+});

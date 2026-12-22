@@ -14,6 +14,45 @@ final class NotebookLibrary {
         set { UserDefaults.standard.set(Array(newValue), forKey: "notebook-bookmarks") }
     }
 
+    /// Where a new or imported note goes: the folder which is open in the library, or the one of the open note.
+    func destination(in owner: NotebookController) -> URL { current ?? base(owner) }
+    private func base(_ owner: NotebookController) -> URL { (localOnly ? owner.local : owner.notesFolder).standardizedFileURL }
+
+    /// The library opens where the note is.
+    func follow(_ url: URL, in owner: NotebookController) {
+        let parent = url.deletingLastPathComponent().standardizedFileURL
+        for (folder, isLocal) in [(owner.notesFolder.standardizedFileURL, owner.notebookDirectory == nil), (owner.local.standardizedFileURL, true)]
+        where contains(parent, in: folder) {
+            localOnly = isLocal
+            root = folder
+            current = parent.path == folder.path ? nil : parent
+            return
+        }
+    }
+    /// A stable name for a file of the library. Nothing is kept about files from elsewhere.
+    func key(_ url: URL, in owner: NotebookController) -> String? {
+        let url = url.standardizedFileURL
+        guard contains(url, in: owner.local) || contains(url, in: owner.notesFolder) else { return nil }
+        return bookmarkKey(url, local: owner.local)
+    }
+
+    static func clean(_ name: String) -> String {
+        let parts = name.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters).union(.newlines))
+        let line = parts.joined(separator: "-").trimmingCharacters(in: .whitespaces)
+        return String(line.drop { $0 == "." }.prefix(60)).trimmingCharacters(in: .whitespaces)
+    }
+    /// The first name which is still free, so that nothing is ever written over.
+    func free(_ name: String, folder: Bool, in directory: URL, besides own: URL? = nil) -> URL {
+        let clean = Self.clean(name), base = clean.isEmpty ? "無題のノート" : clean
+        func url(_ name: String) -> URL { directory.appendingPathComponent(folder ? name : name + ".sigma", isDirectory: folder) }
+        var next = url(base), number = 1
+        while FileManager.default.fileExists(atPath: next.path), next.standardizedFileURL.path != own?.standardizedFileURL.path {
+            number += 1
+            next = url("\(base) \(number)")
+        }
+        return next
+    }
+
     func handle(_ message: [String:Any], in owner: NotebookController) {
         let operation = message["operation"] as? String ?? "show"
         let target = handles[message["id"] as? String ?? ""]
@@ -21,7 +60,7 @@ final class NotebookLibrary {
             localOnly = operation == "local"
             current = nil
         }
-        let base = (localOnly ? owner.local : owner.notesFolder).standardizedFileURL
+        let base = base(owner)
         if base != root { current = nil; root = base }
         let directory = current ?? base
         switch operation {
@@ -44,30 +83,60 @@ final class NotebookLibrary {
                 return
             }
         case "create":
-            guard let name = (message["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
-                  name.rangeOfCharacter(from:.controlCharacters) == nil, name.utf8.count <= 220,
-                  contains(directory, in:base) else {
-                owner.status("名前を変更してもう一度お試しください")
-                return
-            }
+            guard let name = message["name"] as? String, contains(directory, in:base) else { return }
             let folder = message["folder"] as? Bool == true
-            let url = directory.appendingPathComponent(folder ? name : name + ".sigma", isDirectory: folder)
+            let url = free(name, folder: folder, in: directory)
             do {
                 if folder {
                     try FileManager.default.createDirectory(at:url,withIntermediateDirectories:false)
                 } else {
                     guard let json = message["json"] as? String else { return }
                     try Data(json.utf8).write(to:url, options:.withoutOverwriting)
-                    if message["open"] as? Bool == true {
-                        owner.requestOpen(url)
-                        return
-                    }
+                    owner.requestOpen(url)
+                    return
                 }
             } catch {
-                owner.status(FileManager.default.fileExists(atPath:url.path) ? "同じ名前の項目があります" : "この場所には作成できませんでした")
+                owner.status("この場所には作成できませんでした")
                 return
             }
+        case "rename", "duplicate", "remove", "move":
+            // The name of the open note is changed from its own page, without a listing.
+            let here = message["id"] == nil && operation == "rename"
+            guard let item = here ? owner.document?.fileURL.standardizedFileURL : target, here ? key(item, in: owner) != nil : contains(item, in: base) else {
+                if !here { owner.status("見つかりません。もう一度読み込んでください") }
+                return
+            }
+            let place = handles[message["to"] as? String ?? ""]
+            Task { [weak self, weak owner] in
+                guard let self, let owner else { return }
+                do {
+                    let name = message["name"] as? String ?? ""
+                    switch operation {
+                    case "rename":
+                        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                        guard !Self.clean(name).isEmpty else { return }
+                        let next = free(name, folder: isFolder, in: item.deletingLastPathComponent(), besides: item)
+                        if next.standardizedFileURL.path != item.path { try await move(item, to: next, in: owner) }
+                    case "duplicate":
+                        let next = free(item.deletingPathExtension().lastPathComponent + " のコピー", folder: false, in: item.deletingLastPathComponent())
+                        // What was written last may not be in the file yet.
+                        let written = item == owner.document?.fileURL.standardizedFileURL ? owner.document?.bytes : nil
+                        try await Task.detached { try Self.copy(written ?? Data(contentsOf: item)).write(to: next, options: .withoutOverwriting) }.value
+                        if let old = key(item, in: owner), let new = key(next, in: owner) { Covers.move(old, to: new, copy: true) }
+                    case "move":
+                        guard let place, contains(place, in: base), !contains(place, in: item) else { return }
+                        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                        let name = isFolder ? item.lastPathComponent : item.deletingPathExtension().lastPathComponent
+                        try await move(item, to: free(name, folder: isFolder, in: place), in: owner)
+                    default: try await remove(item, in: owner)
+                    }
+                } catch {
+                    owner.status(operation == "remove" ? "削除できませんでした" : "変更できませんでした")
+                    return
+                }
+                if !here { handle([:], in: owner) }
+            }
+            return
         default: break
         }
         owner.flush()
@@ -99,8 +168,10 @@ final class NotebookLibrary {
             let stars = bookmarks
             let items: [[String:Any]] = rows.map { entry in
                 let opened = entry.url.path == owner.document?.fileURL.standardizedFileURL.path
+                let key = bookmarkKey(entry.url,local:owner.local)
                 return ["id":token(entry.url), "name":entry.name, "folder":entry.folder, "modified":entry.modified,
-                        "starred":stars.contains(bookmarkKey(entry.url,local:owner.local)), "active":opened, "cloudOnly":entry.cloudOnly]
+                        "cover":entry.folder ? "" : Covers.address(for: key) ?? "",
+                        "starred":stars.contains(key), "active":opened, "cloudOnly":entry.cloudOnly]
             }
             let chosen = owner.notebookDirectory
             let isCloud = chosen.map { FileManager.default.isUbiquitousItem(at:$0) } ?? false
@@ -110,6 +181,46 @@ final class NotebookLibrary {
                 "path":path, "items":items,
             ] as [String:Any])
         }
+    }
+
+    /// A copy is a note of its own, with its own place and its own identifier.
+    private nonisolated static func copy(_ note: Data) throws -> Data {
+        guard var json = String(data: note, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+        if let id = json.range(of: "\"docId\"\\s*:\\s*\"[^\"]*\"", options: .regularExpression) {
+            json.replaceSubrange(id, with: "\"docId\":\"doc_\(UUID().uuidString.lowercased())\"")
+        }
+        return Data(json.utf8)
+    }
+    /// The open note follows its file by itself, because the move is announced to it.
+    private func move(_ item: URL, to next: URL, in owner: NotebookController) async throws {
+        try await Task.detached {
+            let coordinator = NSFileCoordinator()
+            var refused: NSError?, failed: Error?
+            coordinator.coordinate(writingItemAt: item, options: .forMoving, writingItemAt: next, options: [], error: &refused) { from, to in
+                do {
+                    try FileManager.default.moveItem(at: from, to: to)
+                    coordinator.item(at: from, didMoveTo: to)
+                } catch { failed = error }
+            }
+            if let error = refused ?? failed { throw error }
+        }.value
+        let old = bookmarkKey(item, local: owner.local), new = bookmarkKey(next.standardizedFileURL, local: owner.local)
+        Covers.move(old, to: new)
+        bookmarks = Set(bookmarks.map { $0 == old ? new : $0.hasPrefix(old+"/") ? new+$0.dropFirst(old.count) : $0 })
+        owner.moved(from: item, to: next)
+    }
+    private func remove(_ item: URL, in owner: NotebookController) async throws {
+        await owner.closeDocument(under: item)
+        try await Task.detached {
+            var refused: NSError?, failed: Error?
+            NSFileCoordinator().coordinate(writingItemAt: item, options: .forDeleting, error: &refused) { url in
+                do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch { failed = error }
+            }
+            if let error = refused ?? failed { throw error }
+        }.value
+        let key = bookmarkKey(item, local: owner.local)
+        Covers.remove(key)
+        bookmarks = bookmarks.filter { $0 != key && !$0.hasPrefix(key+"/") }
     }
 
     // The sandbox container's UUID can change after an application update.

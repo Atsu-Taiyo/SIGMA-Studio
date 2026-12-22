@@ -7,8 +7,7 @@ final class WritingTests: UXMeasure {
     func newNote(pencil: Bool) {
         if pencil { app.launchEnvironment["SIGMA_UI_FINGER_PENCIL"] = "yes" }
         start()
-        if !control("新しいノート").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
-        XCTAssertTrue(tap("新しいノート", timeout: 20))
+        makeNote()
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
     }

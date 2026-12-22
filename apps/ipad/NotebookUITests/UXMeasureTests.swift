@@ -69,6 +69,12 @@ class UXMeasure: XCTestCase {
         taps = 0
     }
     func begin() { taps = 0 }
+    /// From wherever the app has opened: the library, the empty library or a note.
+    func makeNote() {
+        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
+        XCTAssertTrue(tap("新しく作る", timeout: 20))
+        XCTAssertTrue(tap("作成", timeout: 10))
+    }
 }
 
 /// The everyday tasks, counted in taps. Uninstall the app first: the first launch is one of them.
@@ -77,10 +83,10 @@ final class UXTaskTests: UXMeasure {
 
     func testEverydayTasks() {
         start()
-        XCTAssertTrue(control("書き始める").waitForExistence(timeout: 30))
+        XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         shot("t-01-first-launch")
         begin()
-        tap("書き始める")
+        tap("新しく作る"); sleep(1); shot("t-01-create"); tap("作成")
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
         record("起動して書き始める（初回）", taps)
@@ -143,7 +149,7 @@ final class UXTaskTests: UXMeasure {
         tap("ペン")
 
         begin()
-        tap("ワークスペース"); tap("新しいノート", timeout: 10)
+        tap("その他"); tap("新しく作る", timeout: 10); tap("作成", timeout: 10)
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         record("新しいノートを作る（編集中）", taps)
         sleep(2)
@@ -155,7 +161,7 @@ final class UXTaskTests: UXMeasure {
     /// The paper after the last page, reached with one finger, in both orientations.
     func testPaperAfterTheLastPage() {
         start()
-        if !control("ペン").waitForExistence(timeout: 15), !tap("書き始める") { tap("新しいノート") }
+        if !control("ペン").waitForExistence(timeout: 15), control("新しく作る").exists { makeNote() }
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
         drag(420, 1000, 420, 200); drag(420, 1000, 420, 200)

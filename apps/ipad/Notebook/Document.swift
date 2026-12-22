@@ -51,15 +51,13 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
         if ProcessInfo.processInfo.environment["SIGMA_UI_BATCH"] == "yes" {
             let url=local.appendingPathComponent("QA Import.zip")
-            startNew()
-            DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.requestOpen(url) }
+            requestOpen(url)
             return
         }
         if let sample = ProcessInfo.processInfo.environment["SIGMA_UI_IMPORT"], let data = Data(base64Encoded:sample) {
             let url=local.appendingPathComponent("UI "+String(UUID().uuidString.prefix(8))+".goodnotes")
             try? data.write(to:url,options:.withoutOverwriting)
-            startNew()
-            DispatchQueue.main.asyncAfter(deadline: .now()+1) { self.requestOpen(url) }
+            requestOpen(url)
             return
         }
         if let fixture = ProcessInfo.processInfo.environment["SIGMA_UI_FIXTURE"] {
@@ -82,26 +80,33 @@ extension NotebookController: UIDocumentPickerDelegate {
         library.handle([:],in:self)
     }
 
-    private func unique(_ title: String) -> URL {
-        let clean = title.components(separatedBy: CharacterSet(charactersIn: "/:\\\n")).joined(separator: "-")
-        let name = String(clean.prefix(60))
-        var candidate = notesFolder.appendingPathComponent(name + ".sigma")
-        var i = 1
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            i += 1
-            candidate = notesFolder.appendingPathComponent("\(name) \(i).sigma")
-        }
-        return candidate
-    }
-
-    func startNew() {
-        replace(with: NotebookDocument(fileURL: unique("無題のノート")), scope: nil, creating: true)
-    }
+    private func unique(_ title: String) -> URL { library.free(title, folder: false, in: notesFolder) }
 
     func display(_ doc: NotebookDocument) {
         clearQuestion()
         session = UUID().uuidString
-        dispatch("sigma-open", ["session":session,"json":String(data: doc.bytes, encoding: .utf8) ?? ""])
+        // The file and the note have one name. A file from elsewhere keeps the title it came with.
+        let name = library.key(doc.fileURL, in: self) == nil ? "" : doc.fileURL.deletingPathExtension().lastPathComponent
+        dispatch("sigma-open", ["session":session, "json":String(data: doc.bytes, encoding: .utf8) ?? "", "name":name])
+    }
+
+    /// After a move the note is remembered at its new place.
+    func moved(from old: URL, to new: URL) {
+        guard let document else { return }
+        let path = document.fileURL.standardizedFileURL.path, place = new.standardizedFileURL.path
+        if path == old.path { remember(new) }
+        else if path.hasPrefix(old.path+"/") { remember(new.appendingPathComponent(String(path.dropFirst(old.path.count+1)))) }
+        else if path == place || path.hasPrefix(place+"/") { remember(document.fileURL) }
+    }
+    /// Its file is about to go away.
+    func closeDocument(under item: URL) async {
+        guard let document, let path = Optional(document.fileURL.standardizedFileURL.path), path == item.path || path.hasPrefix(item.path+"/") else { return }
+        if !document.documentState.contains(.closed) { _ = await document.close() }
+        self.document = nil
+        scoped?.stopAccessingSecurityScopedResource()
+        scoped = nil
+        UserDefaults.standard.removeObject(forKey: last)
+        dispatch("sigma-closed", true)
     }
 
     func requestOpen(_ url: URL) {
@@ -130,11 +135,11 @@ extension NotebookController: UIDocumentPickerDelegate {
                 self.status("開けませんでした。ファイルを選び直してください")
                 return
             }
-            self.replace(with: doc, scope: scope, creating: false)
+            self.replace(with: doc, scope: scope)
         }
     }
 
-    private func replace(with doc: NotebookDocument, scope: URL?, creating: Bool) {
+    private func replace(with doc: NotebookDocument, scope: URL?) {
         guard !switching else { return }
         switching = true
         web.isUserInteractionEnabled = false
@@ -143,18 +148,20 @@ extension NotebookController: UIDocumentPickerDelegate {
             self.switching = false
             self.web.isUserInteractionEnabled = true
             guard success else {
-                if !creating { doc.close { _ in scope?.stopAccessingSecurityScopedResource() } }
+                doc.close { _ in scope?.stopAccessingSecurityScopedResource() }
                 self.status("編集中のノートを保存できません。別名で保存してください")
                 return
             }
             self.scoped?.stopAccessingSecurityScopedResource()
             self.scoped = scope
             self.document = doc
+            self.covered = nil
+            self.library.follow(doc.fileURL, in: self)
             doc.externalChange = { [weak self, weak doc] in
                 guard let self, let doc, self.document === doc, !doc.documentState.contains(.inConflict) else { return }
                 self.display(doc)
             }
-            if !creating { self.remember(doc) }
+            self.remember(doc.fileURL)
             self.display(doc)
         }
         if let document, !document.documentState.contains(.closed) {
@@ -162,8 +169,8 @@ extension NotebookController: UIDocumentPickerDelegate {
         } else { activate(true) }
     }
 
-    private func remember(_ doc: NotebookDocument) {
-        if let bookmark = try? doc.fileURL.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+    private func remember(_ url: URL) {
+        if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(bookmark, forKey: last)
         }
     }
@@ -177,22 +184,12 @@ extension NotebookController: UIDocumentPickerDelegate {
         let data = Data(json.utf8)
         guard document.bytes != data else { return }
         dispatch("sigma-saved","")
-        let first = document.bytes.isEmpty
         document.bytes = data
-        if first {
-            document.save(to: document.fileURL, for: .forCreating) { ok in
-                if ok { self.remember(document) }
-                guard self.document === document else { return }
-                if ok { self.didSave(document) }
-                else { self.status("保存できません。別名で保存してください") }
-            }
-        } else {
-            document.updateChangeCount(.done)
-            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(flush), object: nil)
-            // The last stroke can arrive when the app is already on its way out.
-            if UIApplication.shared.applicationState == .active { perform(#selector(flush), with: nil, afterDelay: 0.3) }
-            else { flush() }
-        }
+        document.updateChangeCount(.done)
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(flush), object: nil)
+        // The last stroke can arrive when the app is already on its way out.
+        if UIApplication.shared.applicationState == .active { perform(#selector(flush), with: nil, afterDelay: 0.3) }
+        else { flush() }
     }
 
     private func didSave(_ document: NotebookDocument) {
@@ -235,9 +232,11 @@ extension NotebookController: UIDocumentPickerDelegate {
         picker.delegate=self
         present(picker, animated:true)
     }
-    func pick() {
+    /// A PDF from the dialog for a new note, or any file the app can read.
+    func pick(pdf room: String? = nil) {
         choosingDirectory=false
-        let types: [UTType] = [.json,.zip,.pdf] + ["sigma","goodnotes"].compactMap { UTType(filenameExtension: $0) }
+        self.room = room
+        let types: [UTType] = room != nil ? [.pdf] : [.json,.zip,.pdf] + ["sigma","goodnotes"].compactMap { UTType(filenameExtension: $0) }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         picker.delegate = self
         present(picker, animated: true)
@@ -265,7 +264,7 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url=urls.first else { return }
-        if !choosingDirectory { requestOpen(url); return }
+        if !choosingDirectory { requestOpen(url); room = nil; return }
         choosingDirectory=false
         let opened=url.startAccessingSecurityScopedResource()
         do {
@@ -280,17 +279,34 @@ extension NotebookController: UIDocumentPickerDelegate {
             status("保存先を設定できませんでした")
         }
     }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { room = nil }
+
     func importNotebook(_ url: URL, scope: URL?) {
-        defer { scope?.stopAccessingSecurityScopedResource() }
-        do {
-            let attributes = try url.resourceValues(forKeys:[.fileSizeKey])
-            guard let size = attributes.fileSize, size<=256*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            try importer.begin(url.lastPathComponent)
-            web.isUserInteractionEnabled = false
-            pencil.isHidden = true
-            status("読み込み中…")
-            dispatch("sigma-import", ["name":url.lastPathComponent,"base64":data.base64EncodedString()])
-        } catch { status("読み込めませんでした") }
+        guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); return }
+        let layout = room ?? "none"
+        dispatch("sigma-import-progress", ["name":url.deletingPathExtension().lastPathComponent, "done":0, "total":0] as [String:Any])
+        Task {
+            defer { scope?.stopAccessingSecurityScopedResource() }
+            do {
+                // A file which is still in the cloud arrives first.
+                let data = try await Task.detached { () -> Data in
+                    var refused: NSError?, result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+                    NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &refused) { url in
+                        result = Result {
+                            guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size<=256*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
+                            return try Data(contentsOf: url, options: .mappedIfSafe)
+                        }
+                    }
+                    if let refused { throw refused }
+                    return try result.get()
+                }.value
+                let name = NotebookLibrary.clean(url.deletingPathExtension().lastPathComponent)
+                try importer.begin(url.lastPathComponent)
+                dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+url.pathExtension, "base64":data.base64EncodedString(), "room":layout])
+            } catch {
+                dispatch("sigma-import-progress", ["name":""])
+                notice("読み込めませんでした", (error as? CocoaError)?.code == .fileReadTooLarge ? "256MBまでのファイルを読み込めます。" : "ファイルを確かめて、もう一度お試しください。")
+            }
+        }
     }
 }

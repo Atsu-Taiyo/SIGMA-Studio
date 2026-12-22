@@ -5,9 +5,25 @@ import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
 import { sendToTablet } from "@/components/editor/notebook/host";
+import type { ImportProgress } from "./import";
 
 interface Selection {id:string; image:string; available:boolean}
 type Notice = {title:string; message:string};
+
+function Importing({name,done=0,total}:ImportProgress) {
+  const [stopping,stop] = useState(false);
+  const cancel = ()=>{ stop(true); window.dispatchEvent(new Event("sigma-import-cancel")); };
+  return <ModalFrame open size="sm" onDismiss={()=>{}}>
+    <ModalHeader title="読み込んでいます" description={name} onClose={cancel}/>
+    <ModalBody><Stack gap="lg">
+      <progress className="tablet-progress" aria-label="読み込み" {...(total && {value:done,max:total})}/>
+      <Inline justify="between">
+        <span role="status">{stopping ? "やめています…" : total ? `${done} / ${total} ページ` : done ? `${done}冊目` : "準備しています…"}</span>
+        <Button tone="secondary" disabled={stopping} onClick={cancel}>キャンセル</Button>
+      </Inline>
+    </Stack></ModalBody>
+  </ModalFrame>;
+}
 
 function Question({selection,close}:{selection:Selection;close:()=>void}) {
   const [text, setText] = useState("");
@@ -69,7 +85,10 @@ function Question({selection,close}:{selection:Selection;close:()=>void}) {
 export function NotebookDialogs() {
   const [notice, setNotice] = useState<Notice>();
   const [selection, setSelection] = useState<Selection>();
+  const [importing, setImporting] = useState<ImportProgress>();
   useEffect(()=>{
+    const progress = (e:Event)=>{ const next=(e as CustomEvent<ImportProgress>).detail; setImporting(next.name ? next : undefined); };
+    window.addEventListener("sigma-import-progress",progress);
     const notify = (e:Event)=>setNotice((e as CustomEvent<Notice>).detail);
     const ask = (e:Event)=>setSelection((e as CustomEvent<Selection>).detail);
     const reset = ()=>setSelection(undefined);
@@ -77,6 +96,7 @@ export function NotebookDialogs() {
     window.addEventListener("sigma-question",ask);
     window.addEventListener("sigma-open",reset);
     return ()=>{
+      window.removeEventListener("sigma-import-progress",progress);
       window.removeEventListener("sigma-notice",notify);
       window.removeEventListener("sigma-question",ask);
       window.removeEventListener("sigma-open",reset);
@@ -87,6 +107,7 @@ export function NotebookDialogs() {
       sendToTablet({action:"questionAction",operation:"close",id:selection.id});
       setSelection(undefined);
     }}/>}
+    {importing && <Importing {...importing}/>}
     {notice && <ModalFrame open size="sm" onDismiss={()=>setNotice(undefined)}>
       <ModalHeader title={notice.title} onClose={()=>setNotice(undefined)}/>
       <ModalBody><Stack gap="lg"><div className="tablet-report">{notice.message}</div>

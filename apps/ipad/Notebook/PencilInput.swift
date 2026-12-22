@@ -266,26 +266,30 @@ final class PencilInput: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDele
         }
     }
 
+    /// Two fingers hold two places of the page. When one leaves and comes back, the page is taken anew from there.
     @objc private func zoom(_ recognizer: UIPinchGestureRecognizer) {
         guard let owner else { return }
-        let point = recognizer.location(in: owner.stage)
-        let detail: [String:Any] = ["scale":recognizer.scale, "x":point.x, "y":point.y]
-        func phase(_ name: String) -> [String:Any] { detail.merging(["phase":name]) { $1 } }
+        let point = recognizer.location(in: owner.stage), held = recognizer.numberOfTouches > 1
+        func detail(_ phase: String) -> [String:Any] { ["phase":phase, "scale":recognizer.scale, "x":point.x, "y":point.y] }
         switch recognizer.state {
         case .began:
             pageScroller()?.panGestureRecognizer.isEnabled = false
-            owner.dispatch("sigma-pinch", phase("began"))
+            holds = held
+            if held { owner.dispatch("sigma-pinch", detail("began")) }
         case .changed:
-            // With one finger left the center jumps to it.
-            if recognizer.numberOfTouches > 1 { center = point; send("sigma-pinch", phase("changed")) }
+            // With one finger left the middle would jump to it.
+            if held && holds { send("sigma-pinch", detail("changed")) }
+            else if held { waiting = nil; owner.dispatch("sigma-pinch", detail("began")) }
+            holds = held
         case .ended, .cancelled, .failed:
-            waiting = nil
-            owner.dispatch("sigma-pinch", ["phase":"ended", "scale":recognizer.scale, "x":center.x, "y":center.y])
+            if let last = waiting { waiting = nil; owner.dispatch(last.0, last.1) }
+            owner.dispatch("sigma-pinch", ["phase":"ended"])
+            holds = false
             pageScroller()?.panGestureRecognizer.isEnabled = true
         default: break
         }
     }
-    private var center = CGPoint.zero
+    private var holds = false
     @objc private func stepBack() { owner?.dispatch("sigma-undo", true) }
     @objc private func stepForward() { owner?.dispatch("sigma-redo", true) }
 

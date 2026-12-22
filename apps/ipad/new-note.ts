@@ -1,12 +1,47 @@
 import { createBlankDocument } from "@/lib/blank-document";
-import { storedInkPreferences } from "@/components/editor/notebook/ink-preferences";
-import type { SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, normalizePageLayout, PAGE_BACKGROUNDS, type PageBackground, type PageOrientation, type PageSizePreset, type SigmaDocument } from "@/features/document";
+import { isPageTemplate } from "@/components/editor/page-canvas/paper-templates";
 
 export const NEW_NOTE = "無題のノート";
+export const NEW_BOARD = "無題のボード";
 
-/** A new note starts on the paper chosen last. */
-export function newNote(name = NEW_NOTE): SigmaDocument {
+export type NewKind = "note" | "board" | "pdf";
+/** Where a PDF leaves room to write: on the page itself, below it, or beside it. */
+export type PdfRoom = "none" | "below" | "beside";
+export const NOTE_SIZES = ["A4", "B5", "A3", "B4"] as const satisfies readonly PageSizePreset[];
+
+export interface NewChoices {
+  kind: NewKind;
+  paper: PageBackground;
+  size: typeof NOTE_SIZES[number];
+  orientation: PageOrientation;
+  board: PageBackground;
+  room: PdfRoom;
+}
+const DEFAULTS: NewChoices = { kind: "note", paper: "lines", size: "A4", orientation: "portrait", board: "dots", room: "none" };
+const STORAGE_KEY = "sigma-notebook-new";
+
+/** What was chosen last is chosen again, so the usual note takes one more tap and no thought. */
+export function storedChoices(): NewChoices {
+  let stored: Partial<Record<keyof NewChoices, unknown>> = {};
+  try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") ?? {}; } catch { /* Use the defaults. */ }
+  const one = <K extends keyof NewChoices>(key: K, allowed: readonly NewChoices[K][]) =>
+    allowed.includes(stored[key] as NewChoices[K]) ? stored[key] as NewChoices[K] : DEFAULTS[key];
+  return {
+    kind: one("kind", ["note", "board", "pdf"]),
+    paper: one("paper", PAGE_BACKGROUNDS),
+    size: one("size", NOTE_SIZES),
+    orientation: one("orientation", ["portrait", "landscape"]),
+    board: one("board", PAGE_BACKGROUNDS.filter(paper => !isPageTemplate(paper))),
+    room: one("room", ["none", "below", "beside"]),
+  };
+}
+export function storeChoices(choices: NewChoices) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(choices)); } catch { /* The next dialog starts from the defaults. */ }
+}
+
+export function newDocument(name: string, { kind, paper, size, orientation, board }: NewChoices = storedChoices()): SigmaDocument {
   const doc = createBlankDocument(name);
-  const { paper } = storedInkPreferences();
-  return paper === "none" ? doc : { ...doc, pageLayout: { ...doc.pageLayout!, background: paper } };
+  if (kind === "board") return { ...doc, version: "2.1", content: [], pageLayout: { ...getDefaultPageLayout("whiteboard"), background: board } };
+  return { ...doc, version: "2.1", pageLayout: normalizePageLayout({ ...getDefaultPageLayout(size), orientation, background: paper }) };
 }

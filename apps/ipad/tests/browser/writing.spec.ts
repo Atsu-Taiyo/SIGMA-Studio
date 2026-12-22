@@ -27,7 +27,7 @@ const emit = (page: Page, name: string, detail: unknown) =>
 test("最後の紙の下にそのまま書くと、次のページになって残る", async ({ page }) => {
   await open(page, note());
   await button(page, "その他").click();
-  await button(page, "横罫").click();
+  await page.getByRole("radio", { name: "横罫" }).click();
   await button(page, "その他").click();
   await end(page);
   await page.waitForTimeout(200);

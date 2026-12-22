@@ -1,39 +1,116 @@
-import WebKit
+import ImageIO
 import PDFKit
+import UniformTypeIdentifiers
+import WebKit
 
-// A single conversion runs at a time. Only a selected file can start a batch.
+/// One page of a PDF as a picture. Most pages are black on white: sixteen greys keep the letters smooth
+/// at the resolution of the screen, and take no more room than a small color picture did.
+enum PDFPicture {
+    struct Source: @unchecked Sendable { let page: PDFPage }
+
+    static func size(_ page: PDFPage) -> CGSize? {
+        let box = page.bounds(for: .cropBox).size
+        guard box.width > 0, box.height > 0, box.width.isFinite, box.height.isFinite else { return nil }
+        return page.rotation % 180 == 0 ? box : CGSize(width: box.height, height: box.width)
+    }
+
+    static func draw(_ source: Source, longSide: CGFloat) -> (data: Data, type: String)? {
+        guard let size = size(source.page) else { return nil }
+        let scale = longSide/max(size.width, size.height)
+        let width = max(1, Int(size.width*scale)), height = max(1, Int(size.height*scale))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width*4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.setFillColor(UIColor.white.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        context.interpolationQuality = .high
+        source.page.draw(with: .cropBox, to: context)
+        guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let row = (width+1)/2
+        var grey = Data(count: row*height)
+        let plain = grey.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) -> Bool in
+            let out = out.bindMemory(to: UInt8.self)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let i = (y*width+x)*4
+                    let r = Int(pixels[i]), g = Int(pixels[i+1]), b = Int(pixels[i+2])
+                    if max(r, g, b)-min(r, g, b) > 24 { return false }
+                    let value = UInt8((g*15+127)/255)
+                    out[y*row+x/2] |= x % 2 == 0 ? value << 4 : value
+                }
+            }
+            return true
+        }
+        if plain, let provider = CGDataProvider(data: grey as CFData),
+           let image = CGImage(width: width, height: height, bitsPerComponent: 4, bitsPerPixel: 4, bytesPerRow: row, space: CGColorSpaceCreateDeviceGray(),
+                               bitmapInfo: [], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+           let data = encode(image, .png) { return (data, "image/png") }
+        // Figures in a few flat colors stay sharp as PNG. Photographs are smaller as JPEG.
+        guard let image = context.makeImage(), let jpeg = encode(image, .jpeg) else { return nil }
+        for i in 0..<width*height*4 where i % 4 != 3 { pixels[i] = pixels[i] & 0xF8 | pixels[i] >> 5 }
+        if let flat = context.makeImage(), let png = encode(flat, .png), png.count < jpeg.count { return (png, "image/png") }
+        return (jpeg, "image/jpeg")
+    }
+    private static func encode(_ image: CGImage, _ type: UTType) -> Data? {
+        let data = NSMutableData()
+        guard let target = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(target, image, type == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary : nil)
+        return CGImageDestinationFinalize(target) ? data as Data : nil
+    }
+}
+
+/// A single conversion runs at a time. Only a selected file can start one.
 final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var owner: NotebookController?
     private var folder: URL?
+    private var batch = false
     private var first: URL?
-    private var renderedPdf: PDFDocument?
-    private var renderedKey: String?
+    private var pdf: PDFDocument?
+    private var pdfKey: String?
+    private var cover: UIImage?
+    private var drawn = 0
     private var saved = 0
+    var isRunning: Bool { folder != nil }
 
+    /// A PDF or a notebook becomes one note in the open folder. An archive brings its own folders.
     func begin(_ name: String) throws {
-        guard let local = owner?.notesFolder else { throw CocoaError(.fileWriteUnknown) }
-        let batch = local.appendingPathComponent("読み込み " + String(UUID().uuidString.prefix(8)), isDirectory: true)
-        try FileManager.default.createDirectory(at: batch, withIntermediateDirectories: false)
-        folder = batch
+        guard let owner else { throw CocoaError(.fileWriteUnknown) }
+        let place = owner.library.destination(in: owner)
+        batch = name.lowercased().hasSuffix(".zip")
+        folder = place
+        if batch {
+            let own = owner.library.free((name as NSString).deletingPathExtension, folder: true, in: place)
+            try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false)
+            folder = own
+        }
         first = nil
+        cover = nil
+        drawn = 0
         saved = 0
     }
 
-    func finish(_ report: String) {
-        let url = first
-        let complete = saved
-        folder = nil
-        first = nil
-        renderedPdf = nil
-        renderedKey = nil
-        owner?.web.isUserInteractionEnabled = true
-        if let url { owner?.requestOpen(url) }
-        owner?.notice("ノートを\(complete)件保存しました",String(report.prefix(4000)))
+    func finish(_ report: String, cancelled: Bool) {
+        guard let owner, let folder else { return }
+        let opens = cancelled && batch ? nil : first
+        // Nothing came out of the archive, so its folder is still empty.
+        if batch, saved == 0 { try? FileManager.default.removeItem(at: folder) }
+        self.folder = nil
+        pdf = nil
+        pdfKey = nil
+        cover = nil
+        if let opens { owner.requestOpen(opens) }
+        else if owner.document == nil || saved > 0 { owner.library.handle([:], in: owner) }
+        if cancelled { return }
+        if saved == 0 { owner.notice("読み込めませんでした", report.isEmpty ? "ファイルを確かめて、もう一度お試しください。" : String(report.prefix(4000))) }
+        else if batch || !report.isEmpty {
+            owner.notice(batch ? "ノートを\(saved)件読み込みました" : "読み込みました",
+                         ([batch ? "「\(folder.lastPathComponent)」フォルダに保存しました。" : ""]+[String(report.prefix(4000))]).filter { !$0.isEmpty }.joined(separator: "\n"))
+        }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
-        guard let folder, message.frameInfo.isMainFrame, owner?.launch.isEntry(message.frameInfo.request.url) == true,
+        guard let folder, let owner, message.frameInfo.isMainFrame, owner.launch.isEntry(message.frameInfo.request.url),
               let body = message.body as? [String:Any] else { replyHandler(nil,"読み込み中のファイルがありません"); return }
         do {
             if let data = body["rtf"] as? String, let raw = Data(base64Encoded: data) {
@@ -42,23 +119,26 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
                 return
             }
             if let key = body["pdf"] as? String, let index = body["page"] as? Int {
-                if renderedKey != key, let bytes = body["bytes"] as? String, let raw = Data(base64Encoded: bytes) {
-                    renderedPdf = PDFDocument(data: raw)
-                    renderedKey = key
+                if pdfKey != key, let bytes = body["bytes"] as? String, let raw = Data(base64Encoded: bytes) {
+                    pdf = PDFDocument(data: raw)
+                    pdfKey = key
                 }
-                guard let pdf = renderedPdf, key == renderedKey, index>0,
-                      index<=pdf.pageCount, let page = pdf.page(at:index-1) else { throw CocoaError(.fileReadCorruptFile) }
-                let bounds = page.bounds(for: .cropBox)
-                var size = bounds.size
-                if page.rotation % 180 != 0 { size = CGSize(width: size.height, height: size.width) }
-                guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else {
-                    throw CocoaError(.fileReadCorruptFile)
+                guard let pdf, key == pdfKey, index>0, index<=pdf.pageCount, let page = pdf.page(at:index-1),
+                      let size = PDFPicture.size(page) else { throw CocoaError(.fileReadCorruptFile) }
+                let count = pdf.pageCount
+                // The note is written as a whole, so a thick book gets smaller pictures.
+                let side: CGFloat = drawn > 40_000_000 || count > 250 ? 1300 : drawn > 20_000_000 || count > 90 ? 1800 : 2400
+                let source = PDFPicture.Source(page: page)
+                Task {
+                    let picture = await Task.detached(priority: .userInitiated) { PDFPicture.draw(source, longSide: side) }.value
+                    guard let picture else { replyHandler(nil, CocoaError(.fileReadCorruptFile).localizedDescription); return }
+                    self.drawn += picture.data.count
+                    if self.cover == nil, !self.batch, let image = UIImage(data: picture.data) {
+                        self.cover = await image.byPreparingThumbnail(ofSize: CGSize(width: 560, height: 560*size.height/size.width))
+                    }
+                    replyHandler(["src":"data:\(picture.type);base64,"+picture.data.base64EncodedString(),
+                                  "width":size.width,"height":size.height,"count":count],nil)
                 }
-                let scale = 1100/max(size.width,size.height)
-                let image = page.thumbnail(of: CGSize(width:size.width*scale,height:size.height*scale),for:.cropBox)
-                guard let data = image.pngData() else { throw CocoaError(.fileReadCorruptFile) }
-                replyHandler(["src":"data:image/png;base64,"+data.base64EncodedString(),
-                              "width":size.width,"height":size.height,"count":pdf.pageCount],nil)
                 return
             }
             guard let path = body["path"] as? [String], !path.isEmpty, path.count <= 48,
@@ -66,15 +146,12 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
                   let json = body["json"] as? String, let file = path.last else { throw CocoaError(.fileWriteInvalidFileName) }
             let directory = path.dropLast().reduce(folder) { $0.appendingPathComponent($1,isDirectory:true) }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let base = (file as NSString).deletingPathExtension
-            var url = directory.appendingPathComponent(base+".sigma")
-            var suffix = 1
-            while FileManager.default.fileExists(atPath: url.path) {
-                suffix += 1
-                url = directory.appendingPathComponent("\(base) \(suffix).sigma")
-            }
+            let url = owner.library.free((file as NSString).deletingPathExtension, folder: false, in: directory)
             try Data(json.utf8).write(to:url,options:.withoutOverwriting)
-            if first == nil { first = url }
+            if first == nil {
+                first = url
+                if let cover, let key = owner.library.key(url, in: owner) { Covers.store(cover, for: key) }
+            }
             saved += 1
             replyHandler(true,nil)
         } catch { replyHandler(nil,error.localizedDescription) }
