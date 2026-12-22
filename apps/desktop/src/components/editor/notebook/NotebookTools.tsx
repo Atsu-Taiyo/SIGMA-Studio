@@ -9,6 +9,8 @@ import {
   Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
+import { INSERT_ITEMS, type InsertContext } from "./insert-items";
+import { NotebookGraphSettings } from "./NotebookGraphSettings";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
 import { discussionCounts, hasMention, type NotebookDiscussion } from "./comments";
@@ -60,7 +62,7 @@ import { captureRegionImage, waitForNextPaint } from "../region-capture/region-c
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
-type Menu = "options" | "pages" | "more" | "search" | "comments";
+type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => boolean;
 
 interface Props {
@@ -125,6 +127,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const optionsAnchor = useRef<HTMLButtonElement>(null);
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
+  const insertAnchor = useRef<HTMLButtonElement>(null);
+  /** The graph whose settings are open. */
+  const [editing, setEditing] = useState<string>();
+  /** What was just put on the paper, to be chosen once it is in the note. */
+  const placed = useRef<string>(undefined);
   const looks: Record<NotebookTool, [string, LucideIcon]> = {
     pen: [t("notebook.pen"), PenLine], highlighter: [t("notebook.highlighter"), Highlighter], tape: [t("notebook.tape"), ScanLine],
     shape: [t("notebook.shape"), Shapes], eraser: [t("notebook.eraser"), Eraser], lasso: [t("notebook.lasso"), Lasso], text: [t("notebook.text"), Type],
@@ -162,7 +169,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = () => { selection.clear(); setPasteAt(undefined); };
+  const clear = () => { selection.clear(); setPasteAt(undefined); setEditing(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
   const prefer = (next: Partial<InkPreferences>) => { if (next.shape) figure.finish(); setPreferences(next); };
   /** Every change of the tool goes through the table of `tool-state.ts`. */
@@ -269,6 +276,36 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     return result;
   });
   const tapeAt = (p: InkPoint) => tapes.length ? resolved().findLast(s => isInk(s) && isTape(s) && hitsInk(s,p)) : undefined;
+
+  /** The middle of the paper in sight, under the bar, in the space of the canvas. */
+  function seenMiddle(): OverlayPoint | undefined {
+    if (!canvas) return;
+    const space = canvasSpace(canvas), rect = space.rect;
+    const bar = root.current?.querySelector(".notebook-tools")?.getBoundingClientRect().bottom ?? 0;
+    const top = Math.max(rect.top, bar), bottom = Math.min(rect.bottom, innerHeight);
+    const left = Math.max(rect.left, 0), right = Math.min(rect.right, innerWidth);
+    return space.point((left + right) / 2, (top + bottom) / 2);
+  }
+  const inserting: InsertContext = {
+    board: !!board,
+    place(shapes) {
+      const middle = seenMiddle(), first = shapes[0];
+      if (!middle || !first) return;
+      const box = getShapeBounds(first);
+      setMenu(null); clear();
+      if (!commit(d => insertFigures(d, shapes, {}, { x: Math.max(0, middle.x - box.w / 2), y: Math.max(0, middle.y - box.h / 2) }))) return;
+      placed.current = first.id;
+      if (first.type === "graph2dShape") setEditing(first.id);
+    },
+  };
+  useEffect(() => {
+    const id = placed.current;
+    if (!id || !inkShapes(doc).some(s => s.id === id)) return;
+    placed.current = undefined;
+    selection.choose([id]);
+  }, [doc, selection]);
+  /** The settings of what is chosen, as a double click opens them in the editor of the material. */
+  const editable = selection.chosen.length === 1 && selection.chosen[0].type === "graph2dShape" ? selection.chosen[0].id : undefined;
 
   function insert() {
     const { area, chosenIds } = selection;
@@ -502,6 +539,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       else selection.lasso(points, points);
     },
     moveSelection: selection.move,
+    tapChosen: () => { if (editable) setEditing(editable); },
     tap: (point, element, at, byFinger) => {
       const before = lastTap.current;
       lastTap.current = undefined;
@@ -683,12 +721,15 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     <Button tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon size={18}/>{label}</Button>;
   const paper = (board ? undefined : activeSection()?.background) ?? doc.pageLayout?.background ?? "none";
   const menuTitle = menu==="options" ? tools.find(([id])=>id===tool)![1] : menu==="pages" ? t("notebook.pages")
-    : menu==="comments" ? t("comment.dockPanel") : menu==="search" ? chrome("search.find") : t("notebook.more");
+    : menu==="comments" ? t("comment.dockPanel") : menu==="search" ? chrome("search.find")
+    : menu==="insert" ? chrome("appMenu.insert.label") : t("notebook.more");
 
   const zoomTo = view?.zoomTo ?? magnify;
   const fitLabel = board ? t("notebook.fitBoard") : t("notebook.fitWidth");
 
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
+    insert: () => inserts.map(entry => { const Icon = entry.icon, label = entry.label(chrome as (key: string) => string);
+      return <Button key={entry.id} tone="ghost" onClick={()=>entry.run(inserting)}><Icon size={18}/>{label}</Button>; }),
     options: () => tool !== "text" && tool !== "eraser" &&
       <ToolOptions tool={tool} preferences={preferences} change={prefer} tapes={tool==="tape" ? tapeSwitch : undefined}/>,
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
@@ -746,6 +787,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       setRename(false);
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
+  const inserts = INSERT_ITEMS.filter(entry => entry.shown?.({ board: !!board }) ?? true);
+  const insertButton = inserts.length > 0 && <ToolButton label={chrome("appMenu.insert.label")} icon={Plus} action={()=>toggle("insert")}
+    active={menu==="insert"} expanded={menu==="insert"} ref={insertAnchor}/>;
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const page = getPageMetrics(doc.pageLayout).page;
@@ -760,6 +804,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
           <div className="notebook-spacer"/>
           <div className="notebook-primary-tools">{toolButtons}</div>
           <div className="notebook-spacer"/>
+          {insertButton}
           {counts.all>0 && <Button className="notebook-discussions" tone="ghost" iconOnly aria-label={t("comment.toggle")}
             aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
             <MessageSquare size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
@@ -787,7 +832,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : moreAnchor} onClose={event=>{
+    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
@@ -819,11 +864,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         polygon={region?.polygon} scale={scale} reshape={selection.reshape}/>}
       {area && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
+        edit={editable ? () => setEditing(editable) : undefined}
         comment={tablet && !discussion.pendingAnchor ? () => {
           discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});
           clear(); setFilter("all"); setMenu("comments");
         } : undefined}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
+    {editing && canvas && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
+      drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}
   </>;
 }

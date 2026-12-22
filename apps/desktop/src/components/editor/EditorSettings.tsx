@@ -181,7 +181,8 @@ export interface SelectedOverlayGraph {
   onAxisLabelChange: (key: GraphAxisLabelKey, visible: boolean) => void;
   onAxisLabelTextChange: (key: GraphAxisLabelKey, text: string) => void;
   onFormulaLabelChange: (curveId: string, visible: boolean) => void;
-  onStartCrop: () => void;
+  /** Left out where the graph cannot be trimmed: the button stays, unavailable, with the reason. */
+  onStartCrop?: () => void;
   onStartOriginPick: () => void;
   onStartFillPick: () => void;
   onClose: () => void;
@@ -737,9 +738,11 @@ export function OverlayGraphSettings({ selectedOverlayGraph }: { selectedOverlay
 
           <IconButton
             label={tShape("graph.trim")}
-            tooltip={{ label: tShape("graph.trimTooltip") }}
+            title={onStartCrop ? undefined : tShape("graph.trimUnavailable")}
+            tooltip={onStartCrop ? { label: tShape("graph.trimTooltip") } : undefined}
             tone="secondary"
             className="graph-tool-button"
+            disabled={!onStartCrop}
             onClick={onStartCrop}
             data-testid="overlay-graph-crop-button"
           >

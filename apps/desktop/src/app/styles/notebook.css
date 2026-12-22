@@ -265,3 +265,5 @@
   .notebook-tools[data-tablet] .notebook-title { display:none; }
   .notebook-tools[data-tablet] > .notebook-file { overflow:auto; scrollbar-width:none; }
 }
+/* While the origin or a region of a graph is picked, a tap on the graph is that pick, and not a line or a move of the paper. */
+.notebook-graph-pick { position: absolute; z-index: var(--z-page-floating); cursor: crosshair; touch-action: none; }

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pencil, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint } from "@/features/document";
@@ -15,9 +15,11 @@ const SMALLER = .85;
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the rest is
  * behind the dots. Without anything chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, edit }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
+  /** Opens the settings of the one part chosen, as a double click does in the editor of the material. */
+  edit?: () => void;
   /** Left out where comments have no place. */
   comment?: () => void;
 }) {
@@ -51,6 +53,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     <BarButton label={tablet ? t("notebook.askSigma") : t("notebook.ask")} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
     {some && <>
       <i/>
+      {edit && <BarButton label={t("notebook.edit")} icon={<Pencil size={18}/>} act={edit}/>}
       {palette && <BarButton label={t("notebook.style")} icon={<Palette size={18}/>} pressed={styling} act={() => setStyling(!styling)}/>}
       <BarButton label={t("notebook.copy")} icon={<Copy size={18}/>} act={() => { selection.copy(); copied(); }}/>
       <BarButton label={t("notebook.duplicate")} icon={<CopyPlus size={18}/>} act={selection.duplicate}/>

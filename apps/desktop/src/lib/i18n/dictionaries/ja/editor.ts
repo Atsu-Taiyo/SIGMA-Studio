@@ -54,6 +54,7 @@ export const editor = {
     page: "{{value}} ページ",
     split: "分ける",
     duplicate: "複製",
+    edit: "編集",
     earlier: "前へ",
     later: "後ろへ",
     merge: "前と結合",

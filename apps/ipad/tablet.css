@@ -203,3 +203,8 @@
   to { box-shadow:0 0 0 0 transparent; }
 }
 @media (prefers-reduced-motion: reduce) { .notebook-primary-tools button[data-switched] { animation:none; } }
+/* The settings of a graph are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them. */
+[data-graph-settings-panel] :is(button, select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
+[data-graph-settings-panel] :is(button[data-icon-only=true], button[aria-label]:not(:has(span)), [role=switch]) { min-width:44px; }
+[data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
+[data-graph-settings-panel] input[type=checkbox] { width:20px; height:20px; }

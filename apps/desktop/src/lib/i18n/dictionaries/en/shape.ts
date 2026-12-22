@@ -538,6 +538,7 @@ export const shape = {
     fillTooltip: "Click an area enclosed by curves and axes to fill it",
     trim: "Trim the display area",
     trimTooltip: "Crops the graph to the area you drag",
+    trimUnavailable: "Not available on this screen yet. Trim the graph in the desktop app",
     addIntersection: "Add an intersection",
     axesAndRange: "Axes and range",
     rangeGroup: "Range",
