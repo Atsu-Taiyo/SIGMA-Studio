@@ -126,6 +126,10 @@ export function useInkGestures(options: {
   moveSelection(dx: number, dy: number): void;
   tap(point: InkPoint, element: Element, screen: ScreenPoint & { time: number }, finger: boolean): void;
   fingerMoved(): void;
+  /** The photo at a place on the page, which a finger resting there chooses. */
+  photoAt?(point: InkPoint): string | undefined;
+  /** A finger rested on a photo: it is chosen. The pencil never takes a photo but with the lasso. */
+  heldPhoto?(id: string): void;
 }) {
   const { canvas, tool } = options;
   const latest = useRef(options);
@@ -140,6 +144,11 @@ export function useInkGestures(options: {
     let penAt = -Infinity, workedAt = -Infinity;
     const fingersDown = new Set<number>();
     let together = false, lastType = "";
+    /** A finger which rests on a photo, until it has rested long enough to choose it. */
+    let resting: { id: number; x: number; y: number; timer: number } | undefined;
+    /** The click which ends a hold does not take away what it chose. */
+    let chose = false;
+    const unrest = () => { if (resting) window.clearTimeout(resting.timer); resting = undefined; };
     const position = (e: PointerEvent): InkPoint => ({ ...canvasSpace(canvas).point(e.clientX, e.clientY),
       pressure: e.pressure || undefined, time: e.timeStamp, ...hold(e) });
     /** The pencil measures its pressure a moment after it has landed. Until then it is the first one which is felt. */
@@ -271,13 +280,21 @@ export function useInkGestures(options: {
       if (touch) {
         fingersDown.add(e.pointerId);
         together = fingersDown.size > 1;
+        unrest(); chose = false;
         // More fingers move or zoom the page or undo, and a palm beside the pencil is ignored.
         if (fingersDown.size > 1 || gesture) { if (gesture?.type === "touch") cancel(); return; }
         if (penDown.current || performance.now() - penAt < PALM_MS) return;
       } else { cancel(); penAt = performance.now(); }
       begin();
       const held = !!selection.length && !!e.target.closest(".notebook-selection");
-      if (touch && !finger && !held) return;
+      if (touch && !finger && !held) {
+        const photo = latest.current.heldPhoto && latest.current.photoAt?.(position(e));
+        if (photo) resting = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => {
+          resting = undefined;
+          if (fingersDown.size === 1 && !penDown.current) { chose = true; latest.current.heldPhoto?.(photo); }
+        }, HOLD_MS) };
+        return;
+      }
       e.preventDefault();
       // A pencil carried over from the screen before may have left the glass already.
       try { surface.setPointerCapture(e.pointerId); } catch { /* nothing to capture */ }
@@ -287,6 +304,8 @@ export function useInkGestures(options: {
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
     };
     const move = (e: PointerEvent) => {
+      // A finger which moves the page does not choose the photo under it.
+      if (resting?.id === e.pointerId && Math.hypot(e.clientX - resting.x, e.clientY - resting.y) > TAP_PX) unrest();
       const g = gesture;
       if (!g || e.pointerId !== g.id) return;
       e.preventDefault(); e.stopImmediatePropagation();
@@ -321,6 +340,7 @@ export function useInkGestures(options: {
     };
     const end = (e: PointerEvent) => {
       fingersDown.delete(e.pointerId);
+      if (resting?.id === e.pointerId) unrest();
       if (e.pointerType === "pen") penAt = performance.now();
       const g = gesture;
       if (e.type === "pointercancel" && e.pointerType === "touch" && !g && onPage(e.target)) latest.current.fingerMoved();
@@ -355,6 +375,7 @@ export function useInkGestures(options: {
       if (!onPage(e.target)) return;
       e.preventDefault(); e.stopImmediatePropagation();
       // Two fingers which zoom or undo end with a click as well.
+      if (e.type === "click" && chose) { chose = false; return; }
       if (e.type === "click" && !together && performance.now() - workedAt > PALM_MS && !penDown.current && performance.now() - penAt > PALM_MS) {
         latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target, { x: e.clientX, y: e.clientY, time: performance.now() }, lastType === "touch");
       }
@@ -379,6 +400,7 @@ export function useInkGestures(options: {
       }
     }
     return () => {
+      unrest();
       const g = gesture, { note } = latest.current;
       if (note && notebookHost() && (!g || (g.pen && g.mode === "draw" && tool !== "eraser" && tool !== "lasso"))) {
         gesture = undefined;

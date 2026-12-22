@@ -1,6 +1,7 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
+import { notebookHost } from "./notebook/host";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
@@ -1929,6 +1930,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
   const requestBodyOverlayImages = useCallback((files: File[], point?: OverlayPoint) => {
     if (runningRegionEditKind || files.length === 0) {
+      return;
+    }
+    // On the tablet a picture goes in as a photo of the note, as one from the library does.
+    if (notebookHost()) {
+      window.dispatchEvent(new CustomEvent("sigma-photo-files", { detail: files }));
       return;
     }
 

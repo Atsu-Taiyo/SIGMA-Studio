@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import type { OverlayAsset } from "@/features/document";
+import { getCroppedImageLayout, strokeBounds, type OverlayImageShape } from "@/features/drawing";
+import { createInkStroke } from "@/lib/notebook-ink";
+import { figureArea } from "./figures";
+import { gripsOf } from "./grips";
+import { cropped, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture } from "./photos";
+
+const paper = { left: 60, top: 80, width: 666, height: 960 };
+const asset = { id: "asset_a", type: "image", props: { w: 1600, h: 1200, name: "photo", isAnimated: false, mimeType: "image/jpeg", src: "data:," } } as unknown as OverlayAsset;
+const photo = (over: Partial<OverlayImageShape> = {}): OverlayImageShape => ({
+  id: "overlay_shape_a", type: "image", x: 100, y: 300, rotation: 0, stackLayer: "background",
+  props: { assetId: "asset_a", w: 640, h: 480 }, ...over,
+} as OverlayImageShape);
+const overlaps = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>
+  a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+describe("where photos go", () => {
+  it("puts one photo in the middle of what is seen, half its pixels large", () => {
+    const [at] = placePhotos([{ width: 800, height: 600 }], { seen: { left: 60, top: 300, width: 666, height: 500 }, paper });
+    expect(at).toMatchObject({ width: 400, height: 300 });
+    expect(at.left + at.width / 2).toBeCloseTo(393, 5);
+    expect(at.top + at.height / 2).toBeCloseTo(550, 5);
+  });
+  it("makes a large photo as wide as the paper, and keeps it on the paper", () => {
+    const [at] = placePhotos([{ width: 1600, height: 1200 }], { seen: { left: 0, top: 900, width: 834, height: 600 }, paper });
+    expect(at.width).toBeCloseTo(paper.width, 5);
+    expect(at.height).toBeCloseTo(paper.width * 0.75, 5);
+    expect(at.top + at.height).toBeLessThanOrEqual(paper.top + paper.height + 1e-9);
+    expect(at.left).toBeCloseTo(paper.left, 5);
+  });
+  it("lays several side by side without covering each other, all on the paper", () => {
+    const places = placePhotos(Array.from({ length: 5 }, (_, i) => ({ width: 1600 - i * 100, height: 1200 })), { seen: paper, paper });
+    expect(places).toHaveLength(5);
+    places.forEach((a, i) => places.slice(i + 1).forEach(b => expect(overlaps(a, b)).toBe(false)));
+    for (const a of places) {
+      expect(a.left).toBeGreaterThanOrEqual(paper.left - 1e-9);
+      expect(a.left + a.width).toBeLessThanOrEqual(paper.left + paper.width + 1e-9);
+    }
+  });
+  it("makes an image figure under the ink, with the picture once among the assets", () => {
+    const { shapes, assets } = photoShapes([{ src: "data:,", width: 800, height: 600, mimeType: "image/jpeg", bytes: 3 }], [{ left: 1, top: 2, width: 400, height: 300 }]);
+    expect(shapes).toEqual([expect.objectContaining({ type: "image", x: 1, y: 2, rotation: 0, stackLayer: "background",
+      props: { assetId: shapes[0].type === "image" ? shapes[0].props.assetId : "", w: 400, h: 300 } })]);
+    expect(Object.values(assets)).toEqual([expect.objectContaining({ type: "image", props: expect.objectContaining({ w: 800, h: 600, mimeType: "image/jpeg" }) })]);
+  });
+  it("counts one page for each new sheet", () => {
+    // "a" had pages 0 and 1, "b" page 2; two new sheets came after "a".
+    const starts = sheetStarts([{ id: "a" }, { id: "n1" }, { id: "n2" }, { id: "b" }], { count: 3, pages: new Map([["a", 0], ["b", 2]]) });
+    expect(Object.fromEntries(starts)).toEqual({ a: 0, n1: 2, n2: 3, b: 4 });
+  });
+});
+
+describe("a photo once it is in", () => {
+  it("turns a quarter about its middle, and back to upright after four", () => {
+    let shape = photo();
+    for (let i = 0; i < 4; i++) shape = turned(shape);
+    expect(turned(photo()).rotation).toBeCloseTo(Math.PI / 2, 9);
+    expect(shape.rotation).toBe(0);
+  });
+  it("turns lines written on it about its middle as well", () => {
+    const line = createInkStroke([{ x: 200, y: 400 }, { x: 300, y: 400 }], "pen", "#000000", 2);
+    const box = strokeBounds([turnedInk(line, { x: 420, y: 540 })]);
+    // A line along the photo stands across it afterwards, as far from the middle as before.
+    expect(box.width).toBeLessThan(box.height);
+    expect(box.left + box.width / 2).toBeCloseTo(420 - (400 - 540), 0);
+  });
+  it("crops what the frame was made, and keeps the whole picture to crop again", () => {
+    const shape = photo();
+    const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "nw")!;
+    const change = grip.drag({ x: grip.at.x + 160, y: grip.at.y + 120 });
+    if (!("shape" in change)) throw new Error("a frame");
+    const cut = cropped(shape, asset, change.shape);
+    expect(cut).toMatchObject({ x: 260, y: 420, props: { w: 480, h: 360 } });
+    expect(cut.props.crop!.topLeft.x).toBeCloseTo(0.25, 9);
+    expect(cut.props.crop!.topLeft.y).toBeCloseTo(0.25, 9);
+    expect(cut.props.crop!.bottomRight).toEqual({ x: 1, y: 1 });
+    // The picture stays where it was, in the same size.
+    expect(wholePicture(cut, asset)).toEqual({ left: 100, top: 300, width: 640, height: 480 });
+    expect(getCroppedImageLayout(cut, asset)).toMatchObject({ width: 640, height: 480 });
+    expect(uncropped(cut, asset)).toEqual(shape);
+  });
+  it("does not crop beyond the picture", () => {
+    const shape = photo();
+    const frame = { ...shape, x: 50, y: 250, props: { ...shape.props, w: 900, h: 700 } };
+    const cut = cropped(shape, asset, frame);
+    expect(cut.props.crop).toEqual({ topLeft: { x: 0, y: 0 }, bottomRight: { x: 1, y: 1 } });
+    expect(cut).toMatchObject({ x: 100, y: 300, props: { w: 640, h: 480 } });
+  });
+  it("crops a turned photo in its own direction, about the same place", () => {
+    const shape = turned(photo());
+    const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "e")!;
+    const change = grip.drag({ x: grip.at.x - 160 * Math.cos(Math.PI / 2), y: grip.at.y - 160 });
+    if (!("shape" in change)) throw new Error("a frame");
+    const cut = cropped(shape, asset, change.shape);
+    expect(cut.rotation).toBeCloseTo(Math.PI / 2, 9);
+    expect(cut.props.w).toBeCloseTo(480, 6);
+    expect(cut.props.crop!.bottomRight.x).toBeCloseTo(0.75, 6);
+    expect(wholePicture(cut, asset).width).toBeCloseTo(640, 6);
+  });
+  it("is chosen as itself with the lines on it, and not with lines beside it", () => {
+    const on = createInkStroke([{ x: 200, y: 400 }, { x: 300, y: 420 }], "pen", "#000000", 2);
+    const beside = createInkStroke([{ x: 800, y: 400 }, { x: 900, y: 420 }], "pen", "#000000", 2);
+    expect(onePhoto([photo()])?.id).toBe("overlay_shape_a");
+    expect(onePhoto([photo(), on])?.id).toBe("overlay_shape_a");
+    expect(onePhoto([photo(), beside])).toBeUndefined();
+    expect(onePhoto([photo(), photo({ id: "overlay_shape_b" })])).toBeUndefined();
+    expect(onePhoto([photo({ locked: true })])).toBeUndefined();
+  });
+});

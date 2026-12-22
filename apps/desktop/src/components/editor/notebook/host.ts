@@ -1,5 +1,5 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo";
   id?: string;
   /** What the message of the last move or import takes back. */
@@ -13,6 +13,8 @@ export type NotebookMessage = {
   to?: string;
   /** Where an imported PDF leaves room to write. */
   room?: "none" | "below" | "beside";
+  /** Where photos come from: the library, the camera, the scanner of documents, or picture files. */
+  source?: "library" | "camera" | "scan" | "file";
   question?: string;
   name?: string;
   folder?: boolean;

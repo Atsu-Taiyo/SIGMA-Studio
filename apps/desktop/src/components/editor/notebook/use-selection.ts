@@ -7,6 +7,7 @@ import { withInkShapes } from "@/lib/notebook-ink";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
+import { onePhoto } from "./photos";
 
 type Commit = (change: (doc: SigmaDocument) => SigmaDocument) => boolean;
 type Asset = Parameters<typeof createOverlayClipboardPayload>[1][string];
@@ -38,8 +39,10 @@ function free<T extends OverlayShape>(shape: T): T {
 }
 
 /** Ink and figures which were chosen together, and all that is done with them. Each is one step of undo. */
-export function useSelection({ canvas, doc, board, paperOnly, commit, allInk }: {
+export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, photos = false }: {
   canvas: HTMLElement | null; doc: SigmaDocument; board: boolean;
+  /** Photos are chosen in their own frame (on the tablet). */
+  photos?: boolean;
   /** Ink is fixed to the paper, and not to the text next to it. */
   paperOnly: boolean;
   commit: Commit;
@@ -132,7 +135,9 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk }: 
     /** What the line of the lasso takes. `polygon` is left out for a rectangle, which needs no picture of its own. */
     lasso(line: readonly OverlayPoint[], polygon?: readonly OverlayPoint[]) {
       const left = Math.min(...line.map(p => p.x)), top = Math.min(...line.map(p => p.y));
-      const taken = [...allInk(), ...figures()].filter(s => lassoTakes(line, s)).map(s => s.id);
+      const shapes = [...allInk(), ...figures()].filter(s => lassoTakes(line, s)), taken = shapes.map(s => s.id);
+      // A photo is chosen as itself, in its own frame.
+      if (photos && onePhoto(shapes)) { choose(taken); return; }
       choose(taken, { left, top, width: Math.max(...line.map(p => p.x)) - left, height: Math.max(...line.map(p => p.y)) - top, polygon });
     },
     /** A tap takes the figure under the tip. Anywhere else it lets go of what is chosen. */

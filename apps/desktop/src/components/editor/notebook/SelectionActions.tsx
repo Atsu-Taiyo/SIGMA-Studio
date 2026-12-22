@@ -1,13 +1,18 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDownToLine, BringToFront, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, RotateCw, SendToBack, Sparkles, Trash2 } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint } from "@/features/document";
+import type { Area } from "./figures";
 import { isInk } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { hasStyle, hasWidths, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
 import type { Selection } from "./use-selection";
+import { isPhoto, onePhoto } from "./photos";
+
+/** What is done with photos among what is chosen. */
+export interface PhotoActions { crop(id: string): void; turn(): void; arrange(to: "front" | "back"): void }
 
 const SMALLER = .85;
 
@@ -15,9 +20,10 @@ const SMALLER = .85;
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the rest is
  * behind the dots. Without anything chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
+  photos?: PhotoActions;
   /** Left out where comments have no place. */
   comment?: () => void;
 }) {
@@ -27,7 +33,10 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const { chosen, area } = selection;
   if (!area) return null;
   const ink = chosen.filter(isInk), some = chosen.length > 0;
-  const palette = hasStyle(chosen) ? paletteOf(chosen) : undefined;
+  const pictures = photos ? chosen.filter(isPhoto) : [], figures = chosen.length > ink.length;
+  /** One photo, maybe with lines on it: its color is not offered, and it is turned from the row. */
+  const photo = photos ? onePhoto(chosen) : undefined;
+  const palette = !photo && hasStyle(chosen) ? paletteOf(chosen) : undefined;
   const pinned = ink.length > 0 && ink.every(s => s.props.ink.pin?.type === "sheet");
   const resize = (factor: number) => selection.reshape({ factor, origin: { x: area.left, y: area.top } });
   /** The list opens away from what is chosen. */
@@ -39,6 +48,9 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const items = [
     some && <MenuItem key="smaller" icon={<Minus size={16}/>} onSelect={() => resize(SMALLER)}>{t("notebook.smaller")}</MenuItem>,
     some && <MenuItem key="larger" icon={<Plus size={16}/>} onSelect={() => resize(1 / SMALLER)}>{t("notebook.larger")}</MenuItem>,
+    !photo && pictures.length > 0 && <MenuItem key="turn" icon={<RotateCw size={16}/>} onSelect={photos!.turn}>{t("notebook.turn")}</MenuItem>,
+    photos && figures && <MenuItem key="front" icon={<BringToFront size={16}/>} onSelect={() => photos.arrange("front")}>{t("notebook.front")}</MenuItem>,
+    photos && figures && <MenuItem key="back" icon={<SendToBack size={16}/>} onSelect={() => photos.arrange("back")}>{t("notebook.back")}</MenuItem>,
     !board && ink.length > 0 && <MenuItem key="pin" icon={pinned ? <Move size={16}/> : <Pin size={16}/>}
       onSelect={() => { selection.change(s => s, { fixed: !pinned }); selection.clear(); }}>{pinned ? t("notebook.follow") : t("notebook.pin")}</MenuItem>,
     !board && ink.length > 0 && <MenuItem key="insert" icon={<ArrowDownToLine size={16}/>} onSelect={insert}>{t("notebook.insert")}</MenuItem>,
@@ -52,6 +64,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     {some && <>
       <i/>
       {palette && <BarButton label={t("notebook.style")} icon={<Palette size={18}/>} pressed={styling} act={() => setStyling(!styling)}/>}
+      {pictures.length === 1 && <BarButton label={t("notebook.crop")} icon={<Crop size={18}/>} act={() => photos!.crop(pictures[0].id)}/>}
+      {photo && <BarButton label={t("notebook.turn")} icon={<RotateCw size={18}/>} act={photos!.turn}/>}
       <BarButton label={t("notebook.copy")} icon={<Copy size={18}/>} act={() => { selection.copy(); copied(); }}/>
       <BarButton label={t("notebook.duplicate")} icon={<CopyPlus size={18}/>} act={selection.duplicate}/>
       <BarButton label={t("notebook.delete")} icon={<Trash2 size={18}/>} act={selection.remove}/>
@@ -62,6 +76,19 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
         <MenuContent side={more} align="end" className="notebook-menu" aria-label={t("notebook.moreActions")}>{items}</MenuContent>
       </Menu>
     </>}
+  </SelectionBar>;
+}
+
+/** While a photo is cropped: its frame is moved by the grips, and the whole picture is seen around it. */
+export function CropActions({ canvas, scale, area, done, whole, cropped }: {
+  canvas: HTMLElement; scale: number; area: Area; done(): void; whole(): void;
+  /** Some of the picture is left out now. */
+  cropped: boolean;
+}) {
+  const t = useT("editor");
+  return <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.crop")}>
+    <BarButton label={t("notebook.wholePhoto")} icon={<Expand size={18}/>} act={whole} disabled={!cropped}/>
+    <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={done}/>
   </SelectionBar>;
 }
 
