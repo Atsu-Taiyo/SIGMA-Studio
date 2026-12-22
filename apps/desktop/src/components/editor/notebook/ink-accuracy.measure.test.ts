@@ -201,7 +201,9 @@ describe.skipIf(!process.env.INK_RECORD)("recorded strokes", () => {
     console.log(text);
     if (out) { mkdirSync(out, { recursive: true }); writeFileSync(join(out, "recorded.md"), text); }
   });
+});
 
+/**
  * Writing which stops on the way, as a hand which thinks: the pencil rests at the end of a stroke before it is lifted,
  * or in the middle of one and goes on. Counted for each length of rest: how often a stroke of a letter became a shape.
  *   INK_MEASURE=1 INK_ONLY=pause [INK_OUT=<folder>] vitest run ink-accuracy.measure
