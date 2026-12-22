@@ -188,9 +188,24 @@ export function inkParts(ink: InkStyle, points: readonly OverlayPoint[], opacity
   return knownParts(ink, points, () => makeParts(ink, points)).map(part => ({ ...part, opacity: Math.round(part.opacity * opacity * 1000) / 1000 }));
 }
 
+/**
+ * A band begins and ends flat. A hand trembles on the glass before it sets off and before it lifts, and a line this
+ * wide would draw a piece of a circle at each of those turns, so its ends point to where it has really gone.
+ */
+function band(points: readonly OverlayPoint[], width: number): OverlayPoint[] {
+  const first = points[0], last = points[points.length - 1];
+  const away = (from: OverlayPoint, reach: number) => (p: OverlayPoint) => Math.hypot(p.x - from.x, p.y - from.y) >= reach;
+  const begin = points.findIndex(away(first, width / 2)), end = points.findLastIndex(away(last, width / 2));
+  if (begin > 0 && end >= begin) return [first, ...points.slice(begin, end + 1), last];
+  return away(first, width * .15)(last) ? [first, last] : [];
+}
+
 function makeParts(ink: InkStyle, points: readonly OverlayPoint[]): InkPart[] {
-  if (isEven(ink) || points.length < 2) return [{ d: getLineSvgPath([...points], "freehand"), opacity: 1,
-    line: { width: ink.width, cap: ink.brush === "highlighter" || ink.brush === "tape" ? "butt" : "round" } }];
+  if (ink.brush === "highlighter" || ink.brush === "tape") {
+    const line = band(points, ink.width);
+    return line.length ? [{ d: getLineSvgPath(line, "freehand"), opacity: 1, line: { width: ink.width, cap: "butt" } }] : [];
+  }
+  if (isEven(ink) || points.length < 2) return [{ d: getLineSvgPath([...points], "freehand"), opacity: 1, line: { width: ink.width, cap: "round" } }];
   const line = steady(along(tips(ink, points))), all = line.map(tip => mark(ink, tip));
   const strip = (key: keyof Mark) => ribbon(line, all.map(m => m[key]!));
   if (ink.brush === "fountain") return [{ d: strip("line"), opacity: 1 }];

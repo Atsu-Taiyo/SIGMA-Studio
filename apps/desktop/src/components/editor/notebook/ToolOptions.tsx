@@ -8,13 +8,13 @@ type Change = (next: Partial<InkPreferences>) => void;
 export function ColorButton({ value, index, selected, choose }: { value: string; index: number; selected: boolean; choose(): void }) {
   const t = useT("editor");
   return <Button tone="ghost" iconOnly className="notebook-color" aria-label={t("notebook.color", { value: index + 1 })}
-    aria-pressed={selected} onClick={choose}><span style={{ background: value, "--ink-color": value } as React.CSSProperties}/></Button>;
+    aria-pressed={selected} onClick={choose}><span style={{ background: value }}/></Button>;
 }
 export function WidthButton({ tool, value, selected, choose }: { tool: DrawingTool; value: number; selected: boolean; choose(): void }) {
   const t = useT("editor");
   const height = tool === "pen" ? Math.max(1, value) : Math.max(3, value / 3);
   return <Button tone="ghost" iconOnly className="notebook-size" aria-label={t("notebook.width", { value })}
-    aria-pressed={selected} onClick={choose}><span style={{ height, width: 22 }}/></Button>;
+    aria-pressed={selected} onClick={choose}><span style={{ height }}/></Button>;
 }
 
 /** The three colors and widths beside the tool. */

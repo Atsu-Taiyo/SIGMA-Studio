@@ -62,7 +62,13 @@
 }
 .notebook-tools button.notebook-kind { min-height: 40px; }
 .notebook-tools button.notebook-color, .notebook-tools button.notebook-size { width: 32px; }
-.notebook-tools button.notebook-color[aria-pressed=true] { background: transparent; }
+/* A dot below says which color and which width is chosen, and nothing else does: it is seen under a white ink as well. */
+:is(.notebook-tools,.notebook-pop[data-menu=options]) button:is(.notebook-color,.notebook-size)[aria-pressed=true] { background: transparent; border-color: transparent; }
+:is(.notebook-tools,.notebook-pop[data-menu=options]) button:is(.notebook-color,.notebook-size) { position: relative; color: var(--text-primary); }
+:is(.notebook-color,.notebook-size)[aria-pressed=true]::after {
+  content: ""; position: absolute; left: calc(50% - 2.5px); bottom: 1px; width: 5px; height: 5px;
+  border-radius: var(--radius-round); background: currentColor;
+}
 .notebook-color > span, .notebook-size > span {
   pointer-events: none;
   background: currentColor;
@@ -70,8 +76,9 @@
   border-radius: var(--radius-round);
   flex: none;
 }
-.notebook-color > span { width: 19px; height: 19px; }
-.notebook-color[aria-pressed=true] > span { outline: 2px solid var(--ink-color); outline-offset: 3px; }
+/* The rim keeps white and pale inks apart from the ground. */
+.notebook-color > span { width: 20px; height: 20px; border: 1px solid color-mix(in srgb, var(--text-primary) 16%, transparent); }
+.notebook-size > span { width: 22px; }
 .notebook-pop, .notebook-actions {
   position: absolute;
   background: var(--background);
@@ -107,7 +114,6 @@
 .notebook-swatches { display:grid; grid-template-columns:repeat(5,44px); }
 .notebook-swatches[data-count="6"] { grid-template-columns:repeat(6,44px); }
 .notebook-pop .notebook-swatches button[data-icon-only=true] { width:44px; height:44px; }
-.notebook-pop[data-menu=options] button.notebook-color[aria-pressed=true] { background:transparent; }
 .notebook-paper { display:block; flex:none; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
 [aria-checked=true] > .notebook-paper { outline:2px solid var(--accent); outline-offset:1px; }
 .notebook-pop[data-menu=pages] { width:min(420px,calc(100vw - 16px)); padding:var(--space-md); overflow:hidden; }
@@ -216,9 +222,6 @@
 .notebook-palette button.notebook-grip:active { cursor:grabbing; }
 .notebook-tools[data-tablet] .notebook-palette button:not(.notebook-grip)[data-icon-only=true] { width:40px; }
 .notebook-tools[data-tablet] .notebook-palette button:not([aria-pressed=true]):not(.notebook-grip) { color:var(--text-primary); }
-.notebook-size[aria-pressed=true] { color:var(--text-primary); background:var(--surface-muted); }
-.notebook-palette .notebook-color > span { width:21px; height:21px; }
-.notebook-palette .notebook-color[aria-pressed=true] > span { outline-offset:2px; }
 @media (max-width: 800px) {
   .notebook-primary-tools { gap:0; }
   .notebook-tools[data-tablet] .notebook-file button[data-icon-only=true] { width:37px; }
