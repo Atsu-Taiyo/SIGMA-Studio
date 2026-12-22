@@ -1,0 +1,55 @@
+/* The colored sheet. Its layers lie over the page, the stroke being written included, and under the bar
+   (`--z-page-floating` - 2) and the menus. They take no touches. */
+.layer, .frame {
+  position: fixed;
+  pointer-events: none;
+}
+.layer { z-index: calc(var(--z-page-floating) - 3); }
+.frame { z-index: var(--z-page-floating); }
+.frame[data-part] { outline: 1px solid var(--border-strong); }
+.frame[data-part][data-peek] { outline-style: dashed; }
+
+/* The one place to touch the sheet: drag it, hold it to look under it, tap it for the choices. */
+.frame > .grip {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-md);
+  width: 64px;
+  height: 28px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  touch-action: none;
+  color: var(--text-secondary);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-round);
+  box-shadow: var(--shadow-floating);
+  -webkit-tap-highlight-color: transparent;
+}
+.frame[data-part] > .grip { top: -32px; bottom: auto; }
+
+.corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  pointer-events: auto;
+  touch-action: none;
+}
+.corner::after {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  background: var(--background);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-round);
+}
+.corner[data-corner=nw] { left: -14px; top: -14px; }
+.corner[data-corner=ne] { right: -14px; top: -14px; }
+.corner[data-corner=sw] { left: -14px; bottom: -14px; }
+.corner[data-corner=se] { right: -14px; bottom: -14px; }
+
+.choices { display: flex; flex-direction: column; gap: var(--space-sm); width: 296px; padding: var(--space-md); }
+.row { display: flex; align-items: center; gap: var(--space-xs); }
+.density { display: flex; align-items: center; gap: var(--space-md); font-size: 12px; color: var(--text-secondary); }
+.density > input { flex: 1; }
+.hint { position: fixed; left: 50%; bottom: var(--space-xl); transform: translateX(-50%); z-index: var(--z-page-floating); }

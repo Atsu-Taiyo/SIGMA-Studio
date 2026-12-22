@@ -4,11 +4,12 @@ import { useT } from "@/lib/i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ChevronLeft, ChevronRight, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
+  ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
   Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
+import { ColorSheet } from "./ColorSheet";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
 import { discussionCounts, hasMention, type NotebookDiscussion } from "./comments";
@@ -141,6 +142,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const [status, setStatus] = useState("");
   const [hint, setHint] = useState(false);
   const [omitTape, setOmitTape] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [rename, setRename] = useState(false);
   const [cover, setCover] = useState<(size: CoverSize) => void>();
   const loop = useRef<SVGPathElement>(null), ring = useRef<HTMLDivElement>(null);
@@ -701,6 +703,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       setRename(false);
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
+  const sheetButton = toolButton(t("notebook.sheet"),EyeOff,()=>setSheet(on=>!on),{active:sheet});
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const page = getPageMetrics(doc.pageLayout).page;
@@ -719,7 +722,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
             aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
             <MessageSquare size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
           </Button>}
-          {!board && <>{pagesButton}{addButton}</>}{moreButton}
+          {sheetButton}{!board && <>{pagesButton}{addButton}</>}{moreButton}
         </div>
         <FloatingPalette hidden={!quick || menu === "options"}>
           {quick}
@@ -729,7 +732,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
-          {pagesButton}{addButton}{moreButton}
+          {sheetButton}{pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),X,close)}
         </div>
         <div className="notebook-pens">
@@ -737,6 +740,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         </div>
       </>}
     </div>
+    {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
