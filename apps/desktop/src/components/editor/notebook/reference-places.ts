@@ -1,6 +1,5 @@
 import type { SigmaDocument } from "@/features/document";
 import { inkShapes } from "@/features/drawing";
-import { parseShareLink } from "@/features/collaboration/model/share-link";
 import { inkMembers, safeWebUrl, type ReferencePlace, type ReferenceInput } from "@/lib/object-references";
 import { notebookSections } from "@/lib/notebook";
 import { findBlockElement } from "../page-canvas/comment-geometry";
@@ -24,18 +23,6 @@ export function copiedPlaceFor(doc: SigmaDocument): CopiedPlace | undefined {
   return { ...copiedPlace, row };
 }
 export const forgetCopiedPlace = () => { copiedPlace = undefined; };
-
-/** A link that was copied elsewhere, as a reference: a web page, or a place of a shared note. */
-export function rowFromLink(value: string): ReferenceInput | undefined {
-  const web = safeWebUrl(value);
-  if (web) return { kind: "url", url: web };
-  const shared = parseShareLink(value);
-  if (!shared || shared.target.kind !== "document" || shared.token) return;
-  const note = `catalog_${shared.target.catalogNodeId}`, at = shared.location;
-  const place: ReferencePlace = at?.type === "overlayShape" && at.shapeIds.length === 1 ? { shapeId: at.shapeIds[0] }
-    : at?.type === "block" || at?.type === "inlineMath" ? { blockId: at.blockId } : {};
-  return { kind: "place", note, ...place };
-}
 
 /** Where a place of this note is drawn now. */
 export function areaOfPlace(canvas: HTMLElement, doc: SigmaDocument, place: ReferencePlace): { area: Area; shapeIds: string[] } | undefined {
