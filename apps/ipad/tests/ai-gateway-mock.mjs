@@ -1,7 +1,8 @@
 // A stand-in for SIGMA AI's gateway (apps/web/ai-gateway) on this Mac, for the simulator only. It answers like
 // the gateway does and never reaches a model. The scenario is the first argument or the file `scenario` beside the
 // log (written by the runner between questions): answer, slow, cut, limit (used up
-// before asking), limit-late (used up by this question), pro, expired.
+// before asking), limit-late (used up by this question), pro, expired, and answers that make a part for the note
+// with the tools (graph, figure, table, formula) or ask first because the writing cannot be read (unreadable).
 //   node apps/ipad/tests/ai-gateway-mock.mjs [port] [state-dir]
 // Point a Debug build at it with SIGMA_AI_GATEWAY_URL=http://127.0.0.1:<port>/v1.
 import { createServer } from "node:http";
@@ -25,6 +26,18 @@ const ANSWER = [
   "**答え** $x=2,\\ 3$\n",
 ];
 
+/** Answers that call a tool: the words first, then the call, sent in pieces as a model sends it. */
+const TOOL_ANSWERS = {
+  graph: ["読み取った式: $y=x^2-2x$、範囲は $-1 \\le x \\le 3$ です。グラフにします。\n", { name: "insert_graph", arguments: {
+    curves: [{ id: "f", expr: "x^2-2*x" }], graphViewBox: { xMin: "-1", xMax: "3", yMin: "-2", yMax: "4" }, axes: { xLabel: "x", yLabel: "y" } } }],
+  figure: ["読み取った内容: 直角三角形 ABC、$AB=3$cm、$BC=4$cm、$\\angle B=90^\\circ$ です。図にします。\n", { name: "insert_shape", arguments: {
+    kind: "polyline", closed: true, points: [{ x: 0, y: 0 }, { x: 0, y: 114 }, { x: 152, y: 114 }] } }],
+  table: ["増減表にします。\n", { name: "insert_table", arguments: {
+    kind: "variation", criticalPoints: ["1"], intervalSigns: ["-", "+"], trends: ["down", "up"], criticalValues: ["-1"] } }],
+  formula: ["読み取った式を数式にします。\n", { name: "insert_content", arguments: { markdown: "$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$" } }],
+  unreadable: ["2行目の式が $y=x^2-2x$ か $y=x^2-2$ か読み取れません。読み取った式は $y=x^2-2x$ です。これで合っていますか。\n"],
+};
+
 createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   const signedIn = /^Bearer \S{20,}$/.test(request.headers.authorization ?? "");
@@ -47,16 +60,29 @@ createServer((request, response) => {
     const picture = Array.isArray(first?.content) ? first.content.find(part => part.type === "image_url")?.image_url?.url ?? "" : "";
     log({ route: "chat", mode, bytes: size, model: body.model, stream: body.stream, turns: body.messages?.length,
       system: body.messages?.[0]?.role === "system", picture: picture.startsWith("data:image/png;base64,") ? picture.length : 0,
+      tools: (body.tools ?? []).map(tool => tool.function?.name), toolResults: (body.messages ?? []).filter(m => m.role === "tool").map(m => m.content),
       question: Array.isArray(first?.content) ? first.content.find(part => part.type === "text")?.text : first?.content,
       last: typeof body.messages?.at(-1)?.content === "string" ? body.messages.at(-1).content : "(the first question)" });
     if (mode === "pro") return fail(response, 403, "PRO_REQUIRED");
     if (mode === "limit" || mode === "limit-late") return fail(response, 402, "USAGE_LIMIT_REACHED", { resetsAt: resetsAt() });
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     response.write(": OPENROUTER PROCESSING\n\n");
-    const parts = mode === "cut" ? ANSWER.slice(0, 2) : ANSWER;
+    // A tool answer is given to the first question; a follow-up is answered in words.
+    const tooled = TOOL_ANSWERS[mode] && !body.messages?.some(m => m.role === "tool") ? TOOL_ANSWERS[mode] : undefined;
+    const parts = tooled ?? (mode === "cut" ? ANSWER.slice(0, 2) : ANSWER);
     let index = 0;
     const next = () => {
       if (response.destroyed) return;
+      if (index < parts.length && typeof parts[index] === "object") {
+        const { name, arguments: args } = parts[index];
+        const text = JSON.stringify(args);
+        response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_mock_1", type: "function", function: { name, arguments: "" } }] } }] })}\n\n`);
+        for (const piece of text.match(/[\s\S]{1,40}/g)) {
+          response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: piece } }] } }] })}\n\n`);
+        }
+        index += 1;
+        return setTimeout(next, 350);
+      }
       if (index < parts.length) {
         for (const piece of parts[index].match(/[\s\S]{1,6}/g)) {
           response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: piece }, finish_reason: null }] })}\n\n`);
@@ -65,7 +91,8 @@ createServer((request, response) => {
         return setTimeout(next, mode === "slow" ? 8000 : 350);
       }
       if (mode === "cut") return response.destroy();
-      response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { cost: 0.0004 } })}\n\n`);
+      const reason = parts.some(part => typeof part === "object") ? "tool_calls" : "stop";
+      response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: reason }], usage: { cost: 0.0004 } })}\n\n`);
       response.end("data: [DONE]\n\n");
     };
     setTimeout(next, 500);

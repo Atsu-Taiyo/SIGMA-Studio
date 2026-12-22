@@ -4,6 +4,7 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { insertAnswer, isRuledAt, padBlocks, ruledSpacing } from "@/lib/notebook";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import { Conversation, problemOf, readAccess } from "../../ai/ask";
+import { choicesFor } from "../../ai/choices";
 
 // Run from apps/desktop: pnpm exec vitest run --root ../ipad --config "$PWD/vitest.config.ts" tests/unit
 const alice = "00000000-0000-4000-8000-0000000000a1";
@@ -69,6 +70,23 @@ describe("a conversation about a selection", () => {
       turns: [{ role: "user", text: "解き方を教えて" }, { role: "assistant", text: "$x=2$" }, { role: "user", text: "なぜ？" }] });
     // The page sends words only: no picture, model, address or sign-in.
     expect(JSON.stringify(side.calls)).not.toMatch(/image|model|http|Bearer|token/i);
+    conversation.close();
+  });
+
+  it("keeps the tools an answer called, and sends them back with what came of them", async () => {
+    const call = { id: "call_1", name: "insert_graph", arguments: "{\"curves\":[]}" };
+    const { conversation, side } = start({ events: () => [{ building: true }, { calls: [call] }, { end: "done" }] });
+    const tools = [{ type: "function" as const, function: { name: "insert_graph" as const, description: "d", parameters: {} } }];
+    (conversation as unknown as { options: { tools: unknown } }).options.tools = tools;
+    await conversation.ask("グラフにする");
+    expect(side.calls.at(-1)).toMatchObject({ tools });
+    await tick(); await tick();
+    // An answer of a call alone, without words, is an answer.
+    expect(conversation.turns.at(-1)).toEqual({ role: "assistant", text: "", status: "done", calls: [call] });
+    conversation.turns.at(-1)!.results = [{ id: "call_1", text: "Added to the note by the person." }];
+    await conversation.ask("頂点は？");
+    expect((side.calls.at(-1) as { turns: unknown[] }).turns[1]).toEqual({ role: "assistant", text: "", calls: [call],
+      results: [{ id: "call_1", text: "Added to the note by the person." }] });
     conversation.close();
   });
 
@@ -172,5 +190,17 @@ describe("pasting an answer into the note", () => {
     expect(padBlocks(doc, new Map([[id, 0]]))).toBe(doc);
     expect(padBlocks(doc, new Map([[id, 12]])).content[0]).toMatchObject({ spaceAfterPx: 12 });
     expect(padBlocks(doc, new Map([[id, 999]])).content[0]).toMatchObject({ spaceAfterPx: 400 });
+  });
+});
+
+describe("the requests offered first", () => {
+  it("fit what the selection seems to hold, four at most", () => {
+    expect(choicesFor(undefined)).toEqual(["solve", "hint", "mistakes"]);
+    expect(choicesFor("y=x²-2x")).toEqual(["solve", "graph", "formula", "hint"]);
+    expect(choicesFor("AB=3cm, ∠B=90°")).toEqual(["solve", "figure", "formula", "hint"]);
+    expect(choicesFor("x²-5x+6=0")).toEqual(["solve", "formula", "hint", "mistakes"]);
+    expect(choicesFor("今日のまとめ")).toEqual(["solve", "hint", "mistakes"]);
+    // Nothing that cannot go into the note.
+    expect(choicesFor("y=x²-2x", { insert: false })).toEqual(["solve", "hint", "mistakes"]);
   });
 });

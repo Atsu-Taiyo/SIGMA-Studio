@@ -11,8 +11,18 @@ const DOT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
  * `SigmaAIRelay.swift` over a gateway that is signed in and on Pro. Each answer arrives in pieces.
  */
 const PRO = { plan: "pro", included: true, weekly: { usedRatio: .1, resetsAt: null, reached: false } };
-async function open(page: Page, usage: object = PRO, { ruled = false } = {}) {
-  await page.addInitScript(([actorId, usageBody]) => {
+/** Answers that make a part for the note: a few words, then one tool call. */
+const CALLS: Record<string, { text: string; name: string; arguments: object }> = {
+  graph: { text: "読み取った式: $y=x^2-2x$。グラフにします。", name: "insert_graph",
+    arguments: { curves: [{ id: "f", expr: "x^2-2*x" }], graphViewBox: { xMin: "-1", xMax: "3", yMin: "-2", yMax: "4" } } },
+  figure: { text: "直角三角形 ABC を図にします。", name: "insert_shape",
+    arguments: { kind: "polyline", closed: true, points: [{ x: 0, y: 0 }, { x: 0, y: 114 }, { x: 152, y: 114 }] } },
+  table: { text: "増減表にします。", name: "insert_table",
+    arguments: { kind: "variation", criticalPoints: ["1"], intervalSigns: ["-", "+"], trends: ["down", "up"], criticalValues: ["-1"] } },
+  formula: { text: "数式にします。", name: "insert_content", arguments: { markdown: "$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$" } },
+};
+async function open(page: Page, usage: object = PRO, { ruled = false, tool }: { ruled?: boolean; tool?: string } = {}) {
+  await page.addInitScript(([actorId, usageBody, call]) => {
     const sent: Record<string, unknown>[] = [];
     const answer = ["この式は $x^2-5x+6=0$ の形なので、", "因数分解します。\n\n$$x^2-5x+6=(x-2)(x-3)$$\n\n$$x=\\frac{5\\pm 1}{2}$$\n\n", "**答え** $x=2,\\ 3$\n"];
     Object.assign(window, { sent, webkit: { messageHandlers: {
@@ -22,6 +32,15 @@ async function open(page: Page, usage: object = PRO, { ruled = false } = {}) {
         if (message.method === "account") return { configured: true, ai: true, user: { actorId, email: "alice@example.test", displayName: "alice" } };
         if (message.method === "journalList") return [];
         if (message.method === "aiUsage") return { status: 200, body: usageBody };
+        if (message.method === "aiAsk" && call && !(message.turns as { calls?: unknown }[]).some(turn => turn.calls)) {
+          const request = message.request, made = JSON.parse(call) as { text: string; name: string; arguments: object };
+          const send = (detail: object, at: number) => setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-ai", { detail: { request, ...detail } })), at);
+          send({ text: made.text }, 200);
+          send({ building: true }, 400);
+          send({ calls: [{ id: "call_1", name: made.name, arguments: JSON.stringify(made.arguments) }] }, 900);
+          send({ end: "done" }, 950);
+          return null;
+        }
         if (message.method === "aiAsk") {
           const request = message.request;
           answer.forEach((piece, index) => setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-ai", { detail: { request, text: piece } })), 300 + index * 700));
@@ -30,7 +49,7 @@ async function open(page: Page, usage: object = PRO, { ruled = false } = {}) {
         return null;
       } },
     } } });
-  }, [alice, JSON.stringify(usage)] as const);
+  }, [alice, JSON.stringify(usage), tool ? JSON.stringify(CALLS[tool]) : ""] as const);
   await page.goto("/");
   await page.waitForFunction(() => (window as unknown as { sent: { action: string }[] }).sent.some(m => m.action === "ready"));
   await page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-open", { detail })),
@@ -172,6 +191,83 @@ test("on ruled paper, each pasted line lies between two rules, and a fraction ta
   await expect(page.locator(".ProseMirror p", { hasText: "因数分解します" })).toHaveCount(0);
   expect(await page.locator(".ProseMirror > *").count()).toBeLessThan(before);
   await expect(page.locator(".ProseMirror > *")).toHaveCount(1);
+});
+
+test("offers the requests that fit what was written, and puts a graph near it, where nothing is written", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
+  await open(page, PRO, { tool: "graph" });
+  const panel = await ask(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-question-text", { detail: { id: "selection-1", text: "y=x²-2x" } })));
+  const chips = panel.locator(".tablet-ask-prompts button");
+  await expect(chips).toHaveText(["解き方を教えて", "グラフにする", "きれいな数式にする", "ヒントだけほしい"]);
+  await panel.getByRole("button", { name: "グラフにする" }).click();
+  const part = panel.getByRole("figure", { name: "ノートに入れるもの" });
+  await expect(part).toBeVisible();
+  await expect(part).toContainText("y = x^2-2*x");
+  await expect(part).toContainText("-1 ≦ x ≦ 3, -2 ≦ y ≦ 4");
+  await expect(part.getByRole("img", { name: "ノートに入れるものの見本" })).toBeVisible();
+  const [question] = await sent(page, "method", "aiAsk");
+  expect((question.tools as { function: { name: string } }[]).map(tool => tool.function.name)).toEqual(["insert_content", "insert_shape", "insert_table", "insert_graph"]);
+  expect(String(question.system)).toContain("推測して作らず");
+  // Nothing is in the note until the button is pressed.
+  await expect(page.locator(".editor-canvas [data-overlay-shape-id^='ai_']")).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/graph-1-preview.png` });
+  // The strokes written by `ask`: the only figures on the paper so far.
+  const strokes = await page.locator(".editor-canvas [data-overlay-shape-id]").evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+  expect(strokes).toHaveLength(2);
+  await part.getByRole("button", { name: "ノートに入れる" }).click();
+  await expect(part.getByRole("button", { name: "ノートに入れました" })).toBeDisabled();
+  const graph = page.locator(".editor-canvas [data-overlay-shape-id^='ai_graph']");
+  await expect(graph).toHaveCount(1);
+  const box = (await graph.boundingBox())!;
+  // Near the selection (its foot is at 480 on the screen), and on none of the strokes.
+  expect(box.y).toBeGreaterThan(470);
+  expect(box.y).toBeLessThan(700);
+  for (const stroke of strokes) expect(box.x < stroke.right && stroke.left < box.x + box.width && box.y < stroke.bottom && stroke.top < box.y + box.height).toBe(false);
+  if (shots) await page.screenshot({ path: `${shots}/graph-2-inserted.png` });
+  // A follow-up tells SIGMA AI that it was added.
+  await panel.getByRole("textbox", { name: "続けて質問する…" }).fill("頂点は？");
+  await panel.getByRole("button", { name: "送る" }).click();
+  await expect.poll(async () => (await sent(page, "method", "aiAsk")).length).toBe(2);
+  const turns = (await sent(page, "method", "aiAsk"))[1].turns as { calls?: unknown[]; results?: { text: string }[] }[];
+  expect(turns[1]).toMatchObject({ calls: [{ id: "call_1", name: "insert_graph" }], results: [{ id: "call_1", text: "Added to the note by the person." }] });
+  // One undo takes it away; redo brings it back.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-undo")));
+  await expect(graph).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-redo")));
+  await expect(graph).toHaveCount(1);
+  // It is a figure of the note like any other: with the text tool, it can be moved.
+  await panel.getByRole("button", { name: "閉じる" }).click();
+  await button(page, "テキスト・数式").click();
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 60, start.y + 40, { steps: 8 });
+  await page.mouse.up();
+  const moved = (await page.locator(".editor-canvas .overlay-shape-graph2dShape").last().boundingBox())!;
+  expect(moved.x - box.x).toBeCloseTo(60, -1);
+  expect(moved.y - box.y).toBeCloseTo(40, -1);
+});
+
+for (const tool of ["figure", "table", "formula"] as const) test(`makes a ${tool} as an editable part, shown before it is added`, async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
+  await open(page, PRO, { tool });
+  const panel = await ask(page);
+  await panel.getByRole("button", { name: "解き方を教えて" }).click();
+  const part = panel.getByRole("figure", { name: "ノートに入れるもの" });
+  await expect(part.getByRole("button", { name: "ノートに入れる" })).toBeVisible();
+  const before = await page.locator(".ProseMirror > *").count();
+  if (shots) await page.screenshot({ path: `${shots}/${tool}-1-preview.png` });
+  await part.getByRole("button", { name: "ノートに入れる" }).click();
+  if (tool === "formula") {
+    await expect(page.locator(".ProseMirror .ML__latex").first()).toBeAttached();
+    expect(await page.locator(".ProseMirror > *").count()).toBeGreaterThan(before);
+  } else {
+    await expect(page.locator(`.editor-canvas [data-overlay-shape-id^='${tool === "table" ? "ai_table" : "ai_shape"}']`).first()).toBeVisible();
+  }
+  // What was there is still there.
+  await expect(page.locator(".ProseMirror p", { hasText: "二次方程式を解く。" })).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/${tool}-2-inserted.png` });
 });
 
 test("shows the selection's picture, but not a dot", async ({ page }) => {

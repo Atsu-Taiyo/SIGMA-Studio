@@ -67,6 +67,52 @@ struct SigmaAITest {
         var cut = SigmaAI.Stream()
         _ = cut.read(#"data: {"choices":[{"delta":{"content":"half"}}]}"#)
         precondition(!cut.complete && !cut.ended)
+        precondition(cut.calls.isEmpty)
+
+        // Tools: the page's definitions of the insert tools only, and the calls of an answer with what came of them.
+        let graph: [String: Any] = ["type": "function", "function": ["name": "insert_graph", "description": "Insert a graph.",
+                                                                     "parameters": ["type": "object", "properties": [:]]]]
+        let other: [String: Any] = ["type": "function", "function": ["name": "delete_block", "description": "x", "parameters": ["type": "object"]]]
+        let calling = try SigmaAI.body(system: "system", turns: [
+            ["role": "user", "text": "グラフにする"],
+            ["role": "assistant", "text": "", "calls": [["id": "call_1", "name": "insert_graph", "arguments": #"{"curves":[]}"#]],
+             "results": [["id": "call_1", "text": "Shown to the person as a preview; not inserted yet."]]],
+            ["role": "user", "text": "もっと広く"],
+        ], picture: picture, tools: [graph])
+        let sent = try JSONSerialization.jsonObject(with: calling) as! [String: Any]
+        precondition((sent["tools"] as! [[String: Any]]).count == 1 && sent["tool_choice"] as? String == "auto")
+        let said = sent["messages"] as! [[String: Any]]
+        precondition(said.map { $0["role"] as! String } == ["system", "user", "assistant", "tool", "user"])
+        precondition(((said[2]["tool_calls"] as! [[String: Any]])[0]["function"] as! [String: Any])["name"] as? String == "insert_graph")
+        precondition(said[3]["tool_call_id"] as? String == "call_1")
+        precondition(body["tools"] == nil)
+        for bad in [
+            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"]], picture: picture, tools: [other]) },
+            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"]], picture: picture, tools: [graph, graph]) },
+            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"],
+                ["role": "assistant", "text": "", "calls": [["id": "c", "name": "delete_block", "arguments": "{}"]]], ["role": "user", "text": "q"]],
+                picture: picture) },
+            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"],
+                ["role": "assistant", "text": "", "calls": [["id": "c", "name": "insert_graph", "arguments": "[1]"]]], ["role": "user", "text": "q"]],
+                picture: picture) },
+            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"], ["role": "assistant", "text": " "], ["role": "user", "text": "q"]],
+                picture: picture) },
+        ] as [() throws -> Void] {
+            var refused = false
+            do { try bad() } catch { refused = true }
+            precondition(refused)
+        }
+
+        // A tool call arrives in pieces, and is given whole once the answer is complete.
+        var tool = SigmaAI.Stream()
+        precondition(tool.read(#"data: {"choices":[{"delta":{"content":"グラフにします。"}}]}"#) == .text("グラフにします。"))
+        precondition(tool.read(#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_9","function":{"name":"insert_graph","arguments":"{\"cur"}}]}}]}"#) == .building)
+        precondition(tool.read(#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ves\":[]}"}}]}}]}"#) == nil)
+        precondition(tool.calls.isEmpty)
+        precondition(tool.read(#"data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_x","function":{"name":"delete_block","arguments":"{}"}}]}}]}"#) == .building)
+        precondition(tool.read(#"data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#) == nil && tool.complete)
+        let whole = tool.calls
+        precondition(whole.count == 1 && whole[0]["id"] as? String == "call_9" && whole[0]["arguments"] as? String == #"{"curves":[]}"#)
         print("SigmaAITest: ok")
     }
 }

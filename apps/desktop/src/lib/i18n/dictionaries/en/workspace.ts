@@ -390,6 +390,10 @@ export const workspace = {
   ipadAi: {
     title: "Ask SIGMA AI", close: "Close", selection: "Selected area",
     solve: "How do I solve this?", hint: "Just a hint", mistakes: "Find my mistakes",
+    graph: "Make it a graph", figure: "Make it a figure", formula: "Typeset the math",
+    building: "Making it for your notes…", notMade: "Could not make it for your notes",
+    part: "To add to your notes", partPicture: "Preview of what will be added", read: "Read as",
+    insert: "Add to notes", inserted: "Added to notes",
     placeholder: "Ask about this part…", followUp: "Ask a follow-up…", send: "Send", stop: "Stop",
     thinking: "Thinking…", you: "You", answer: "SIGMA AI",
     paste: "Paste into note", pasted: "Pasted into your note", copy: "Copy answer", copied: "Copied",

@@ -1,5 +1,5 @@
 // Simulator QA bundle only, never in a release: a note, handwriting, the lasso, then SIGMA AI, as a user would.
-// `step.js` beside it sets window.SIGMA_STEP: answer (ask, follow up, paste), cut, blocked (whatever the gateway
+// `step.js` beside it sets window.SIGMA_STEP: answer (ask, follow up, paste), insert (a part made with the tools), cut, blocked (whatever the gateway
 // stand-in `ai-gateway-mock.mjs` refuses), offline (the runner stops the stand-in before the question), slow (stays
 // mid-answer), signedout (signs out first).
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -107,6 +107,19 @@ async function run() {
     press([...panel().querySelectorAll(".tablet-ask-actions button")].find(b => b.textContent.includes("ノートに貼る")));
     await sleep(1500);
     report("pasted: " + ([...document.querySelectorAll(".ProseMirror p")].some(p => p.textContent.includes("因数分解")) ? "in the body" : "NOT FOUND"));
+    return;
+  }
+  if (step === "insert") {
+    // A part for the note (the stand-in's scenario says which): its preview, then 「ノートに入れる」.
+    const add = await until(() => [...panel().querySelectorAll(".tablet-ask-part button")].find(b => b.textContent.includes("ノートに入れる")), 30000)
+      .catch(() => null);
+    if (!add) { report("no part: " + (panel().querySelector(".tablet-ask-body")?.textContent ?? "").slice(-80)); return; }
+    report("preview: " + (panel().querySelector(".tablet-ask-part figcaption")?.textContent ?? "").slice(0, 60));
+    await sleep(4000);
+    press(add);
+    await sleep(1500);
+    const figures = document.querySelectorAll(".editor-canvas [data-overlay-shape-id^='ai_']").length;
+    report(`inserted: ${figures} figure(s), ${document.querySelectorAll(".ProseMirror .ML__latex").length} formula(s)`);
     return;
   }
   await sleep(step === "cut" ? 4000 : 3000);

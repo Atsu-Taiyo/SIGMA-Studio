@@ -418,3 +418,59 @@ export function moveTextPins(next: SigmaDocument, before: SigmaDocument) {
   });
   return changed ? withInkShapes(next,result) : next;
 }
+
+/** A box on the paper, in the notebook's own px (the overlay's coordinates). */
+export interface PaperBox { x: number; y: number; w: number; h: number }
+
+const overlaps = (a: PaperBox, b: PaperBox, gap: number) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+/**
+ * Where a figure of `size` can go near `near` (the lasso) without lying on anything in `taken` (strokes, text,
+ * other figures): under it, beside it on the right, then further down. It stays inside the margins of one sheet.
+ * When there is no room nearby, it goes under the lasso all the same.
+ */
+export function findRoom(size: { w: number; h: number }, near: PaperBox, taken: readonly PaperBox[],
+  sheet: { width: number; height: number; stride: number; margin: { top: number; right: number; bottom: number; left: number } }, gap = 16): PaperBox {
+  const page = Math.max(0, Math.floor(near.y / sheet.stride)), top = page * sheet.stride;
+  const left = sheet.margin.left, right = sheet.width - sheet.margin.right - size.w;
+  const bottom = top + sheet.height - sheet.margin.bottom - size.h;
+  const x0 = Math.min(Math.max(near.x, left), Math.max(left, right));
+  const fits = (box: PaperBox) => box.x >= left - .5 && box.x <= right + .5 && box.y >= top + sheet.margin.top - .5 && box.y <= bottom + .5
+    && !taken.some(other => overlaps(box, other, gap / 2));
+  const candidates: PaperBox[] = [
+    { x: x0, y: near.y + near.h + gap, ...size },
+    { x: near.x + near.w + gap, y: near.y, ...size },
+  ];
+  for (let y = near.y + near.h + gap; y <= bottom; y += gap) {
+    candidates.push({ x: x0, y, ...size });
+    for (let x = left; x <= right; x += gap * 4) candidates.push({ x, y, ...size });
+  }
+  return candidates.find(fits) ?? candidates[0];
+}
+
+/**
+ * Figures that an answer made, put on the paper with their top left at `at`: the figures and what belongs to them
+ * (labels fixed to a figure) are moved together, and stay where they are put (fixed to the paper, not to the text).
+ * Nothing that was on the paper before is changed; their pictures are added to the ones there.
+ */
+export function insertFigures(doc: SigmaDocument, shapes: readonly OverlayShape[], assets: Readonly<Record<string, unknown>>, at: { x: number; y: number }): SigmaDocument {
+  if (!shapes.length) return doc;
+  const ids = new Set(shapes.map(s => s.id));
+  const roots = shapes.filter(s => !(s.anchor?.type === "shape" && ids.has(s.anchor.shapeId)));
+  const bounds = roots.map(s => getShapeBounds(s));
+  const dx = at.x - Math.min(...bounds.map(b => b.x)), dy = at.y - Math.min(...bounds.map(b => b.y));
+  const placed = shapes.map(shape => {
+    const moved = moveShape(shape, dx, dy);
+    if (roots.includes(shape)) { const free = { ...moved }; delete free.anchor; return free as OverlayShape; }
+    return moved;
+  });
+  const existing = inkShapes(doc);
+  if (placed.some(s => existing.some(e => e.id === s.id))) return doc;
+  const next = withInkShapes(doc, [...existing, ...placed]);
+  const overlay = next.pageLayout!.overlay!, snapshot = overlay.overlaySnapshot!;
+  const added = Object.entries(assets).filter(([id]) => !(id in snapshot.assets));
+  if (!added.length) return next;
+  return { ...next, pageLayout: { ...next.pageLayout!, overlay: { ...overlay,
+    overlaySnapshot: { ...snapshot, assets: { ...snapshot.assets, ...Object.fromEntries(added) } as typeof snapshot.assets } } } };
+}

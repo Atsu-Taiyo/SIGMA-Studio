@@ -260,6 +260,13 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             if #available(iOS 26.0, *) { available = SystemLanguageModel.default.isAvailable }
             self.dispatch("sigma-question", ["id":id, "image":"data:image/png;base64," + data.base64EncodedString(),
                                              "available":available] as [String:Any])
+            // What the selection seems to hold, read on this iPad, so the panel offers the requests that fit it
+            // (a graph for a function, a figure for a triangle). It stays on the page: SIGMA AI gets the picture.
+            Task { [weak self] in
+                let text = (try? await Task.detached(priority: .utility) { try Self.recognize(data) }.value) ?? ""
+                guard let self, self.selectionID == id else { return }
+                self.dispatch("sigma-question-text", ["id": id, "text": String(text.prefix(500))] as [String: Any])
+            }
         }
     }
 }

@@ -35,7 +35,8 @@ final class SigmaAIRelay {
             // Only the selection the page was shown: its picture was made here, with the closed tapes left out.
             guard let selection = body["selection"] as? String, let owner, owner.selectionID == selection,
                   let image = owner.selectionImage, let picture = Self.picture(image) else { throw SharedFailure("SELECTION_GONE") }
-            let payload = try SigmaAI.body(system: system, turns: turns, picture: picture)
+            let tools = body["tools"] as? [[String: Any]] ?? []
+            let payload = try SigmaAI.body(system: system, turns: turns, picture: picture, tools: tools)
             let (gateway, generation) = try current(actor)
             let authorization = try await signIn(actor, generation)
             var request = URLRequest(url: gateway.appendingPathComponent("chat/completions"))
@@ -88,6 +89,12 @@ final class SigmaAIRelay {
             pending = ""
             flushed = Date()
         }
+        /// A complete answer: the tools it called (whole), then its end.
+        let finish = { (reader: SigmaAI.Stream) in
+            let calls = reader.calls
+            if !calls.isEmpty { send(["calls": calls]) }
+            send(["end": "done"])
+        }
         defer { if asking[id] != nil { asking[id] = nil } }
         do {
             let (bytes, response) = try await account.network.bytes(for: request)
@@ -109,13 +116,14 @@ final class SigmaAIRelay {
                     guard received <= SigmaAI.maxOutput * 8 else { flush(); send(["end": "interrupted"]); return }
                     pending += text
                     if Date().timeIntervalSince(flushed) > 0.06 { flush() }
-                case .finished?: flush(); send(["end": "done"]); return
+                case .building?: flush(); send(["building": true])
+                case .finished?: flush(); finish(reader); return
                 case .failed(let code)?: flush(); send(["end": "failed", "code": code]); return
                 case nil: break
                 }
             }
             flush()
-            send(["end": reader.complete ? "done" : "interrupted"])
+            if reader.complete { finish(reader) } else { send(["end": "interrupted"]) }
         } catch {
             flush()
             if Task.isCancelled { send(["end": "stopped"]); return }

@@ -76,6 +76,9 @@
 - 送るのは囲んだ範囲の画像だけです（閉じたテープの下は写しません。長い辺は 1280px まで）。初めて開いたときに一度だけ、そのことを知らせます。会話は閉じると消えます。
 - 使えるのは利用枠のあるプランの人だけです。ログインしていない人・枠の無いプランの人・使い切った人には、その一行だけを出します（購入の画面や外へのリンクは出しません）。「…」から、この iPad の AI で答える・ほかの AI アプリに渡す、はいつでも選べます。
 - 「ノートに貼る」は、答えを書き直せる文字と数式として、囲んだ所のすぐ下の本文に入れます（ホワイトボードには出しません）。
+- 「グラフにする」「図にする」「きれいな数式にする」など、囲んだ所に合う依頼（端末の文字認識で選び、4つまで）を押すと、AI はデスクトップ版と同じ道具（`insert_content`・`insert_graph`・`insert_shape`・`insert_table`）で SIGMA の部品を作ります。道具の入力の形と検査は `apps/desktop/mcp/sigma-doc-mcp-insert-schemas.ts`、部品の組み立てはデスクトップ版の WebMCP の実装を、ページの中でそのまま使います（`ai/insert.ts`）。
+- 作った部品は、パネルに実物と同じ描き方の見本と「読み取った内容」（グラフの式と範囲など）を出すだけです。「ノートに入れる」を押したときだけ、囲んだ所の近くの手書きや本文に重ならない空いた所に足し、1回の取り消しで全部戻ります。AI が既にある手書き・本文・図を変えたり消したりする道はありません。読み取れないときは、推測せずに読み取った式を示して確かめます。
+- 罫線の用紙では、貼った答えの行を罫線に合わせ、分数など背の高い行は罫線2本分にします。
 - 中継の場所はビルド設定 `SIGMA_AI_GATEWAY_URL`（`/v1` で終わる）から Info.plist に入ります。無いビルドでは「この版では SIGMA AI を使えません」と出ます。Debug は同じ名前の環境変数と `127.0.0.1` の中継のまね（`tests/ai-gateway-mock.mjs`）にもつなげます。
 
 ## Goodnotes から移す
@@ -121,9 +124,10 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/unit/shared.test.ts` は、ネイティブ側の口を模して `BrowserSharedClient` を動かし、オフラインの編集・再起動・アカウントの切り替え・画像・ソケット・手書きの下書きを確かめます。
 - `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。
 - `tests/shared-exercise.mjs` は同じ流れを画面の中から1段ずつ動かします。シミュレータで UI テストの実行役が使えないときに、QA 用に複製したバンドルの `Web/` へ置き、`step.js` で段（`edit`・`edit-offline`・`ink`・`offline-logout`・`list`・`delete`）を選んで起動します。製品のバンドルには入れません。
-- SIGMA AI: `xcrun swiftc -parse-as-library Notebook/AccountCore.swift Notebook/SigmaAICore.swift tests/SigmaAITest.swift` で要求の形・断られたときの読み方・ストリームの読み方を、`tests/unit/ask.test.ts` で会話の状態と貼り付けを、`tests/browser/ask.spec.ts` で横向き・縦向きのパネル、Pencil で押せること、答え・続けての質問・ノートに貼る・閉じる、枠の無いプランを確かめます。シミュレータでは `tests/ai-gateway-mock.mjs`（ふつうの答え・遅い答え・途中で切れる・枠切れ・Pro 以外・ログイン切れ）と `tests/ask-exercise.mjs` で、なげなわから答えまでを通します。
+- SIGMA AI: `xcrun swiftc -parse-as-library Notebook/AccountCore.swift Notebook/SigmaAICore.swift tests/SigmaAITest.swift` で要求の形・断られたときの読み方・ストリームの読み方を、`tests/unit/ask.test.ts` で会話の状態と貼り付けを、`tests/browser/ask.spec.ts` で横向き・縦向きのパネル、Pencil で押せること、答え・続けての質問・ノートに貼る・閉じる、枠の無いプランを確かめます。シミュレータでは `tests/ai-gateway-mock.mjs`（ふつうの答え・遅い答え・途中で切れる・枠切れ・Pro 以外・ログイン切れ・グラフ・図・表・数式・読み取れない）と `tests/ask-exercise.mjs` で、なげなわから答えまでを通します。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
-- `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad` で実行します。
+- `tests/unit/insert-corpus.ts` は高校の例36個（グラフ・図形・表・数式）です。正しい道具の呼び出しから、狙った部品と読み取った内容ができるかを `insert-corpus.test.ts` で確かめます。モデルが正しく呼ぶかは、開発用の中継の設定がある所でしか測れません。
+- `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad --config ../desktop/vitest.config.ts tests/unit` で実行します。
 - 2.0 の教材を 2.1 の区間（`pageLayout.sections`）に変換する処理は `sections.ts` にあります。配布する版には入れていません。`SIGMA_SECTIONS=yes` を付けて `build-web.mjs` を実行した版だけで動き、`tests/browser/sections.spec.ts` も同じ変数を付けて実行します。
 - シミュレータの Debug ビルドで `SIGMA_UI_OPEN` にアプリの Documents 内のファイル名を指定すると、そのファイルを開くか取り込みます。
 - シミュレータの Debug ビルドで `SIGMA_UI_FIXTURE` にテスト用 JSON、または `SIGMA_UI_OPEN` にファイル名を指定し、`SIGMA_UI_PENCIL=yes` を付けると、9点の PKStroke を使ってネイティブ経路を確認できます。実機での筆圧・遅延・手のひらの誤検知や、iCloud の複数端末同期は別の検証が必要です。

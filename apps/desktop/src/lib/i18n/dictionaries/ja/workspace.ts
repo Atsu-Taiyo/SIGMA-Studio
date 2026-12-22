@@ -401,6 +401,10 @@ export const workspace = {
   ipadAi: {
     title: "SIGMA AI に質問", close: "閉じる", selection: "囲んだ範囲",
     solve: "解き方を教えて", hint: "ヒントだけほしい", mistakes: "間違いを見つけて",
+    graph: "グラフにする", figure: "図にする", formula: "きれいな数式にする",
+    building: "ノートに入れるものを作っています…", notMade: "ノートに入れるものを作れませんでした",
+    part: "ノートに入れるもの", partPicture: "ノートに入れるものの見本", read: "読み取った内容",
+    insert: "ノートに入れる", inserted: "ノートに入れました",
     placeholder: "この部分について質問する…", followUp: "続けて質問する…", send: "送る", stop: "止める",
     thinking: "考えています…", you: "あなた", answer: "SIGMA AI",
     paste: "ノートに貼る", pasted: "ノートに貼りました", copy: "答えをコピー", copied: "コピーしました",

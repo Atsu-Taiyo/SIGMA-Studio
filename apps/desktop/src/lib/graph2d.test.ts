@@ -476,6 +476,12 @@ describe("graph2d", () => {
     );
   });
 
+  it("accepts a curve with a gap in the middle of its range, such as 1/x", () => {
+    const spec = createGraph2DSpecPreset("quadratic");
+    spec.curves[0] = { ...spec.curves[0], expr: "1/x" };
+    expect(getGraphIssues(spec, "graph_reciprocal").filter((issue) => issue.code === "curveEvaluate")).toEqual([]);
+  });
+
   it("reports invalid graph display ranges", () => {
     const spec = {
       ...createGraph2DSpecPreset("line"),

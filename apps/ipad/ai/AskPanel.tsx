@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDownToLine, ArrowUp, Check, Copy, Cpu, Ellipsis, RotateCcw, Share, Square, X } from "lucide-react";
+import type { SigmaDocument } from "@/features/document";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
@@ -10,7 +11,10 @@ import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import type { AccountState } from "../shared/native";
-import { Conversation, readAccess, type Access, type Problem } from "./ask";
+import { Conversation, readAccess, type Access, type Problem, type Turn } from "./ask";
+import { choicesFor } from "./choices";
+import { buildInsertion, toolDefinitions, type Built } from "./insert";
+import { PartPicture } from "./PartPicture";
 import { askSystem } from "./prompt";
 
 export interface Selection { id: string; image: string; available: boolean }
@@ -18,7 +22,7 @@ export interface Selection { id: string; image: string; available: boolean }
 const NOTICE_KEY = "sigma-ai-picture-notice";
 /** これより小さい絵 (長い辺の画素数) は出さない。 */
 const PICTURE_MIN = 24;
-const PROMPTS = ["solve", "hint", "mistakes"] as const;
+const INSERTED = "Added to the note by the person.";
 
 /**
  * Asking SIGMA AI about a lasso selection, beside the page: a panel on the right in landscape, a sheet from the
@@ -39,10 +43,24 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const body = useRef<HTMLDivElement>(null);
   /** A whiteboard has no body text to paste into. */
   const [board] = useState(() => !!document.querySelector(".editor-canvas .whiteboard-canvas"));
-  const [system] = useState(() => askSystem(locale));
+  const [system] = useState(() => askSystem(locale, !board));
+  const [tools] = useState(() => board ? [] : toolDefinitions());
   const conversation = useMemo(() => actorId
-    ? new Conversation({ actorId, selection: selection.id, system, changed: render })
-    : undefined, [actorId, selection.id, system]);
+    ? new Conversation({ actorId, selection: selection.id, system, tools, changed: render })
+    : undefined, [actorId, selection.id, system, tools]);
+  /** What the selection seems to hold (read on the iPad): which requests to offer. */
+  const [read, setRead] = useState<string>();
+  useEffect(() => {
+    const heard = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; text: string }>).detail;
+      if (detail?.id === selection.id) setRead(detail.text);
+    };
+    window.addEventListener("sigma-question-text", heard);
+    return () => window.removeEventListener("sigma-question-text", heard);
+  }, [selection.id]);
+  /** The parts each answer made with the tools, made on a copy of the note once the answer is complete. */
+  const [built, setBuilt] = useState<Map<Turn, Built | "building">>(new Map());
+  const [inserted, setInserted] = useState<Set<Turn>>(new Set());
   useEffect(() => () => conversation?.close(), [conversation]);
   useEffect(() => {
     let live = true;
@@ -60,6 +78,27 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   }, [selection.id]);
   const turns = conversation?.turns ?? [];
   const last = turns.at(-1);
+  useEffect(() => {
+    for (const turn of turns) {
+      if (turn.role !== "assistant" || !turn.calls?.length || turn.status === "streaming" || built.has(turn)) continue;
+      const note: { doc?: SigmaDocument } = {};
+      window.dispatchEvent(new CustomEvent("sigma-notebook-document", { detail: note }));
+      if (!note.doc) continue;
+      setBuilt(map => new Map(map).set(turn, "building"));
+      void buildInsertion(note.doc, turn.calls).then(result => {
+        // The next question tells the model what came of each call.
+        turn.results = result.results;
+        setBuilt(map => new Map(map).set(turn, result));
+      });
+    }
+  });
+  const insert = (turn: Turn, made: Built) => {
+    const part = { blocks: made.insertion!.blocks, shapes: made.insertion!.shapes, assets: made.insertion!.assets, inserted: false };
+    window.dispatchEvent(new CustomEvent("sigma-notebook-insert", { detail: part }));
+    if (!part.inserted) return;
+    turn.results = turn.results?.map(result => result.text.startsWith("Not made") ? result : { ...result, text: INSERTED });
+    setInserted(done => new Set(done).add(turn));
+  };
   useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight }); }, [last?.text, turns.length, device]);
 
   const busy = conversation?.busy ?? false;
@@ -103,10 +142,28 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
       {turns.map((turn, index) => turn.role === "user"
         ? <p key={index} className="tablet-ask-question">{turn.text}</p>
         : <section key={index} className="tablet-ask-answer" aria-label={t("ipadAi.answer")} aria-busy={turn.status === "streaming"}>
-          {turn.text ? <AiStreamRenderer text={turn.text}/> : <p role="status" className="tablet-ask-muted">{t("ipadAi.thinking")}</p>}
+          {turn.text ? <AiStreamRenderer text={turn.text}/> : !turn.calls?.length && <p role="status" className="tablet-ask-muted">{t("ipadAi.thinking")}</p>}
+          {(turn.building || built.get(turn) === "building") && <p role="status" className="tablet-ask-muted">{t("ipadAi.building")}</p>}
+          {(() => {
+            const made = built.get(turn);
+            if (!made || made === "building") return null;
+            if (!made.insertion) return <p role="status" className="tablet-ask-muted">{t("ipadAi.notMade")}</p>;
+            const done = inserted.has(turn);
+            return <figure className="tablet-ask-part" aria-label={t("ipadAi.part")}>
+              {made.insertion.readings.length > 0 && <figcaption>
+                <span>{t("ipadAi.read")}</span>
+                {made.insertion.readings.map(reading => <code key={reading}>{reading}</code>)}
+              </figcaption>}
+              {made.insertion.shapes.length > 0 && <PartPicture shapes={made.insertion.shapes} assets={made.insertion.assets} label={t("ipadAi.partPicture")}/>}
+              {made.insertion.markdown.map((markdown, at) => <div key={at} className="tablet-ask-part-text"><AiStreamRenderer text={markdown}/></div>)}
+              <Button tone={done ? "secondary" : "primary"} size="sm" disabled={done} onClick={() => insert(turn, made)}>
+                {done ? <Check size={16}/> : <ArrowDownToLine size={16}/>}{t(done ? "ipadAi.inserted" : "ipadAi.insert")}
+              </Button>
+            </figure>;
+          })()}
           {turn.status === "interrupted" && <p role="status" className="tablet-ask-muted">{t("ipadAi.interrupted")}</p>}
           {turn.status !== "streaming" && turn.text.trim() && <div className="tablet-ask-actions">
-            {!board && <Button tone="secondary" size="sm" onClick={() => {
+            {!board && !turn.calls?.length && <Button tone="secondary" size="sm" onClick={() => {
               window.dispatchEvent(new CustomEvent("sigma-notebook-answer", { detail: { markdown: turn.text } }));
               setPasted(index);
             }}>{pasted === index ? <Check size={16}/> : <ArrowDownToLine size={16}/>}{t(pasted === index ? "ipadAi.pasted" : "ipadAi.paste")}</Button>}
@@ -130,7 +187,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
     {access.state !== "blocked" || !lasting.includes(access.problem) ? <footer className="tablet-ask-compose">
       {notice && turns.length === 0 && <p className="tablet-ask-muted">{t("ipadAi.notice")}</p>}
       {turns.length === 0 && <div className="tablet-ask-prompts">
-        {PROMPTS.map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
+        {choicesFor(read, { insert: !board }).map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
       </div>}
       <div className="tablet-ask-input">
         <AiChatTextInput autoGrow rows={1} aria-label={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}

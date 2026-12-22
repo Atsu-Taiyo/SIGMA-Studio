@@ -1,4 +1,5 @@
 import { callNative, sharedChannel } from "../shared/native";
+import type { ToolCall, ToolDefinition, ToolResult } from "./insert";
 
 /**
  * Questions to SIGMA AI about a lasso selection. The page holds the words of the conversation only: the native
@@ -12,7 +13,17 @@ export type Problem = "signedOut" | "proRequired" | "unavailable" | "limit" | "o
   | "failed" | "selectionGone";
 export type Access = { state: "checking" } | { state: "ready" } | { state: "blocked"; problem: Problem; resetsAt?: number };
 
-export interface Turn { role: "user" | "assistant"; text: string; status?: "streaming" | "done" | "interrupted" | "stopped" }
+export interface Turn {
+  role: "user" | "assistant";
+  text: string;
+  status?: "streaming" | "done" | "interrupted" | "stopped";
+  /** The answer is making a part for the note (a tool call is arriving). */
+  building?: boolean;
+  /** The tools the answer called, whole, and what came of each (sent back with the next question). */
+  calls?: ToolCall[];
+  results?: ToolResult[];
+}
+const said = (turn: Turn) => turn.text.trim() !== "" || !!turn.calls?.length;
 interface Refusal { code?: string; resetsAt?: string }
 
 export function problemOf(code: string | undefined): Problem {
@@ -50,7 +61,7 @@ export async function readAccess(account: { ai?: boolean; user: { actorId: strin
   }
 }
 
-interface AiEvent { request: string; text?: string; end?: "done" | "interrupted" | "stopped" | "failed" | "refused" }
+interface AiEvent { request: string; text?: string; building?: boolean; calls?: ToolCall[]; end?: "done" | "interrupted" | "stopped" | "failed" | "refused" }
 
 /**
  * One conversation about one selection. `changed` is called after every change, with the turns and the problem
@@ -63,7 +74,9 @@ export class Conversation {
   private request?: string;
   private readonly receive = (event: Event) => this.received((event as CustomEvent<AiEvent & Refusal>).detail);
 
-  constructor(private readonly options: { actorId: string; selection: string; system: string; changed(): void; channel?: Channel }) {
+  constructor(private readonly options: { actorId: string; selection: string; system: string; changed(): void; channel?: Channel;
+    /** The tools the answer may call; none, where nothing can be added (a whiteboard). */
+    tools?: ToolDefinition[] }) {
     window.addEventListener("sigma-ai", this.receive);
   }
   get busy() { return this.request !== undefined; }
@@ -73,14 +86,16 @@ export class Conversation {
     if (!question || this.busy) return;
     this.problem = undefined;
     const history = this.turns.filter((turn, index, all) => turn.role === "user"
-      ? all[index + 1]?.role === "assistant" && all[index + 1].text.trim() !== "" : turn.text.trim() !== "");
+      ? all[index + 1]?.role === "assistant" && said(all[index + 1]) : said(turn));
     this.turns = [...history, { role: "user", text: question }, { role: "assistant", text: "", status: "streaming" }];
     const request = crypto.randomUUID();
     this.request = request;
     this.options.changed();
     try {
       await callNative("aiAsk", { actorId: this.options.actorId, selection: this.options.selection, request, system: this.options.system,
-        turns: [...history, { role: "user", text: question }].map(({ role, text }) => ({ role, text })) },
+        turns: [...history, { role: "user", text: question } as Turn].map(({ role, text, calls, results }) =>
+          ({ role, text, ...(calls?.length && { calls, results: results ?? [] }) })),
+        ...(this.options.tools?.length && { tools: this.options.tools }) },
       this.options.channel ?? sharedChannel());
     } catch (error) {
       if (this.request === request) this.finish({ request, end: "refused" }, { code: codeOf(error) });
@@ -111,7 +126,11 @@ export class Conversation {
   private received(detail: AiEvent & Refusal) {
     if (!detail || detail.request !== this.request) return;
     const answer = this.turns.at(-1);
-    if (detail.text && answer?.role === "assistant") answer.text += detail.text;
+    if (answer?.role === "assistant") {
+      if (detail.text) answer.text += detail.text;
+      if (detail.building) answer.building = true;
+      if (detail.calls?.length) { answer.calls = detail.calls; delete answer.building; }
+    }
     if (detail.end) this.finish(detail, detail);
     else this.options.changed();
   }
@@ -121,10 +140,11 @@ export class Conversation {
     const answer = this.turns.at(-1);
     if (answer?.role === "assistant") {
       answer.status = detail.end === "done" ? "done" : detail.end === "stopped" ? "stopped" : "interrupted";
+      delete answer.building;
       if (detail.end === "failed" || detail.end === "refused") this.problem = blocked(refusal) as Access & { state: "blocked" };
       // Nothing came: the question stays in the box to send again, not in the conversation.
-      if (!answer.text.trim() && detail.end !== "stopped") this.turns = this.turns.slice(0, -1);
-      if (!answer.text.trim() && detail.end === "stopped") this.turns = this.turns.slice(0, -2);
+      if (!said(answer) && detail.end !== "stopped") this.turns = this.turns.slice(0, -1);
+      if (!said(answer) && detail.end === "stopped") this.turns = this.turns.slice(0, -2);
     }
     this.options.changed();
   }
