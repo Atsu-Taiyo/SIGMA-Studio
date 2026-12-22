@@ -65,10 +65,12 @@ export function useCustomFonts(): {
 
   useEffect(() => {
     reloadCustomFonts();
+    const unsubscribeLocal = getLocalFontBridge()?.subscribe?.(reloadCustomFonts);
     const unsubscribe = getExtensionBridge()?.onMenuChange(() => reloadCustomFonts());
     window.addEventListener("focus", reloadCustomFonts);
     return () => {
       loadRevision.current += 1;
+      unsubscribeLocal?.();
       unsubscribe?.();
       window.removeEventListener("focus", reloadCustomFonts);
     };

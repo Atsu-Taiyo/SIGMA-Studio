@@ -14,6 +14,8 @@ export interface LocalFontCatalog {
 }
 export interface LocalFontBridge {
   list(): Promise<LocalFontCatalog>;
+  subscribe?(listener: () => void): () => void;
+  resources?(): readonly { hash: string }[];
 }
 export function getLocalFontBridge(): LocalFontBridge | null {
   if (typeof window === "undefined") return null;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ExtensionsDialog } from "./Extensions";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -45,6 +46,7 @@ export function NotebookDialogs({account}:{account:AccountState}) {
     };
   },[]);
   return <>
+    <ExtensionsDialog/>
     {selection && <AskPanel key={selection.id} selection={selection} account={account} close={()=>{
       sendToTablet({action:"questionAction",operation:"close",id:selection.id});
       setSelection(undefined);

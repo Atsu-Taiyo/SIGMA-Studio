@@ -38,6 +38,7 @@ extension NotebookController {
         do {
             let url = try copyURL("pdf")
             let setup = """
+                await document.fonts.ready;
                 const pages = [...document.querySelectorAll('.preview-drawer .paged-surface-pages .paged-surface-page')];
                 const p = pages[0];
                 if (!p) throw Error('No pages');
@@ -61,6 +62,7 @@ extension NotebookController {
                     host.append(clone);
                     document.body.append(host);
                     await Promise.all([...clone.querySelectorAll('img[src]')].filter(i=>i.getAttribute('src') && !i.complete).map(i=>i.decode()));
+                    await document.fonts.ready;
                     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
                     return true;
                     """

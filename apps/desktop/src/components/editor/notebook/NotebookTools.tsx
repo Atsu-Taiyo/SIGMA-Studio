@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { createPortal, flushSync } from "react-dom";
 import {
   ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
-  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
+  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Puzzle, Redo2, Save, ScanLine, Search, Shapes, Share,
   Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
@@ -730,6 +730,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     more: () => <>
       <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
       <hr/>
+      {tablet && item(chrome("appMenu.settings.extensions"),Puzzle,()=>window.dispatchEvent(new Event("sigma-extensions")))}
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}

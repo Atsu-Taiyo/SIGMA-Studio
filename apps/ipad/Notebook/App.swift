@@ -50,6 +50,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let web = WKWebView(frame: .zero, configuration: {
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(NotebookAssets(), forURLScheme: "sigma-app")
+        configuration.setURLSchemeHandler(FontBridge.shared, forURLScheme: "sigma-app-font")
         return configuration
     }())
     /// The page and the pencil share these coordinates. The paper reaches the lower edge of the screen.
