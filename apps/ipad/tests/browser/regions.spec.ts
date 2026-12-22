@@ -22,7 +22,7 @@ test("手書きで帯を通っても編集せず、テキストなら1回でヘ�
   await page.touchscreen.tap(x, y);
   const editor = band(page, "header");
   await expect(editor).toBeFocused();
-  await page.keyboard.press("Meta+a");
+  await expect(editor).toHaveText("");
   await page.keyboard.insertText("数学演習　");
   await picture(page, "header");
   await button(page, "ヘッダーの設定").tap();
@@ -83,4 +83,52 @@ test("狭い画面でフッターを直接編集", async ({ page }) => {
   await toggle.tap();
   await expect(page.locator(".page-running-options-card")).toBeVisible();
   await picture(page, "narrow-options");
+});
+
+for (const kind of ["header", "footer"]) {
+  test(`空の ${kind} を閉じても内容と取り消し・やり直しは変わらない`, async ({ page }) => {
+    await page.setViewportSize({ width: 680, height: 1194 });
+    await open(page, note());
+    const canvas = page.locator(".editor-canvas .page-canvas");
+    const box = (await canvas.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = kind === "header" ? box.y + box.width * .04 : box.y + box.height - box.width * .04;
+    await stylus(page, line(x, box.y + 320, x + 120, box.y + 320));
+    await button(page, "取り消す").click();
+    await expect.poll(async () => (await strokes(page)).length).toBe(0);
+    await pick(page, "テキスト・数式");
+    const before = await saved(page);
+    await page.touchscreen.tap(x, y);
+    const editor = band(page, kind);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveText("");
+    expect(await saved(page)).toEqual(before);
+    await page.touchscreen.tap(x, box.y + 400);
+    await expect(editor).toHaveCount(0);
+    expect(await saved(page)).toEqual(before);
+    await button(page, "やり直す").click();
+    await expect.poll(async () => (await strokes(page)).length).toBe(1);
+    await button(page, "取り消す").click();
+    await expect.poll(async () => (await strokes(page)).length).toBe(0);
+  });
+}
+
+test("最初の入力を1回取り消すとフッターごと消え、やり直すと入力した文字だけが戻る", async ({ page }) => {
+  await page.setViewportSize({ width: 680, height: 1194 });
+  await open(page, note());
+  await pick(page, "テキスト・数式");
+  const box = (await page.locator(".editor-canvas .page-canvas").boundingBox())!;
+  const x = box.x + box.width / 2;
+  await page.touchscreen.tap(x, box.y + box.height - box.width * .04);
+  const editor = band(page, "footer");
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("演習");
+  await page.touchscreen.tap(x, box.y + 400);
+  await expect(editor).toHaveCount(0);
+  expect((await saved(page)).pageLayout.footer.blocks[0].children[0].text).toBe("演習");
+  await button(page, "取り消す").click();
+  expect((await saved(page)).pageLayout?.footer?.enabled).toBeFalsy();
+  await button(page, "やり直す").click();
+  await reopen(page);
+  expect((await saved(page)).pageLayout.footer.blocks[0].children[0].text).toBe("演習");
 });

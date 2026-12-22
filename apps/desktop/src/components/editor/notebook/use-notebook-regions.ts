@@ -1,7 +1,7 @@
-import { useContext, useLayoutEffect, type RefObject } from "react";
+import { useContext, useLayoutEffect, useMemo, type RefObject } from "react";
 import type { Editor } from "@tiptap/core";
 import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
-import type { PageLayout, PageMetrics } from "@/features/document";
+import { enablePageRunningRegion, type PageLayout, type PageMetrics } from "@/features/document";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { getPageDoubleTapHit } from "../page-canvas/pointer-model";
 import { getPagePointerContext } from "../page-canvas/pointer-targets";
@@ -72,14 +72,26 @@ export function useNotebookRegions({ canvasRef, writable, metrics, pageCount, la
     };
   }, [canvasRef, edit, editing, open, tablet, writable]);
 
-  if (!tablet || !writable) return undefined;
-  return (event: React.MouseEvent<HTMLDivElement>) => {
+  // Only the tapped page gets an empty editor. The first block change enables
+  // the region through the normal text flow, without a separate undo entry.
+  const draft = useMemo(() => {
+    if (!tablet || !writable || !editing || layout[editing]?.enabled) return null;
+    const region = enablePageRunningRegion(layout, editing)[editing];
+    if (!region) return null;
+    const first = region.blocks[0];
+    const blocks = first?.type === "paragraph" ? [{ ...first, children: [] }] : [];
+    return { ...layout, [editing]: { ...region, blocks, pageContents: undefined } };
+  }, [tablet, writable, editing, layout]);
+
+  if (!tablet || !writable) return { draft, tapNotebookRegion: undefined };
+  const tapNotebookRegion = (event: React.MouseEvent<HTMLDivElement>) => {
     const canvas = event.currentTarget;
     const target = event.target;
     if (!canvas.closest('[data-notebook-tool="text"]') || !(target instanceof Element) || !canvas.contains(target)
       || target.closest("button, a, input, .page-running-options, .page-running-direct-editor, [data-notebook-control], [data-overlay-shape-id]")) return;
     const hit = notebookRegionAt(canvas, event, layout, metrics, pageCount);
-    if (hit) open(hit.kind, hit.pageNumber);
+    if (hit) edit(hit.kind, hit.pageNumber);
     else if (editing) edit(null);
   };
+  return { draft, tapNotebookRegion };
 }
