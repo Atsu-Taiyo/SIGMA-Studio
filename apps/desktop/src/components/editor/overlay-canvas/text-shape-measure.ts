@@ -88,10 +88,8 @@ export function measureOverlayTextNaturalWidth(content: HTMLElement): number | u
   const copy = content.cloneNode(true) as HTMLElement;
   copy.removeAttribute("contenteditable");
   copy.setAttribute("aria-hidden", "true");
-  Object.assign(copy.style, {
-    position: "absolute", left: "0", top: "0", width: "max-content", maxWidth: "none",
-    visibility: "hidden", pointerEvents: "none",
-  });
+  // One line as long as its text: no width, and no limit to it.
+  copy.style.cssText += ";position:absolute;left:0;top:0;width:max-content;max-width:none;visibility:hidden;pointer-events:none";
   parent.append(copy);
   const width = copy.offsetWidth;
   copy.remove();
