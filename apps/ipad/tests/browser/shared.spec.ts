@@ -104,6 +104,12 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
     if (route.endsWith("/members")) return json([]);
     return { status: 403, type: "application/json", body: '{"error":"ROUTE_NOT_PERMITTED"}' };
   });
+  // A note of this iPad was open before. What is written on the shared material must not go to its strokes.
+  await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "note", name: "前のノート" } })),
+    JSON.stringify(createBlankDocument("前のノート")));
+  await ready(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-workspace", { detail:
+    { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }], items: [] } })));
   await button(page, "共有の教材").click();
   await page.getByRole("button", { name: /^極限/ }).click();
   await ready(page);
@@ -119,6 +125,7 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
   if (shots) await page.screenshot({ path: `${shots}/shared-draft.png` });
   expect(lines, texts.join(" | ")).toEqual(lines.map(() => 1));
   await expect.poll(() => files.has("draft" + id)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { sent: { action: string }[] }).sent.filter(message => message.action === "ink"))).toEqual([]);
   // The page shows what the material holds: the stroke is in the draft, not here.
   await expect.poll(() => page.evaluate(() => document.querySelectorAll(".editor-canvas [data-ink-brush]").length)).toBe(0);
   await page.waitForTimeout(400);

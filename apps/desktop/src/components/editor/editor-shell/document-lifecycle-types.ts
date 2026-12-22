@@ -11,6 +11,8 @@ export interface EmbeddedEditorHost {
   rename?: (name: string) => void;
   onChange: (document: SigmaDocument) => void;
   onSave?: (document: SigmaDocument) => void | Promise<void>;
+  /** The opening of a note whose strokes the app keeps until the file has them. A shared material has none. */
+  inkSession?: string;
   /** What a file handed to someone else contains. Without it, the document as it is. */
   contents?: (document: SigmaDocument) => string;
 }
