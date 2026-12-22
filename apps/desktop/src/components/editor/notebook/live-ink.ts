@@ -1,0 +1,57 @@
+import type { InkStroke } from "@/features/drawing";
+import { inkMarkup } from "@/features/rendering/adapters/react";
+
+const element = (canvas: HTMLElement, id: string) =>
+  canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
+function draw(into: SVGElement, { x, y, props }: InkStroke, id: string) {
+  into.innerHTML = inkMarkup(props.ink, props.points, { id, color: props.color, opacity: props.strokeOpacity, x, y });
+  return into;
+}
+const svgElement = <T extends "svg" | "g">(name: T) => document.createElementNS("http://www.w3.org/2000/svg", name);
+
+let count = 0;
+/**
+ * The stroke under the pencil. It is drawn by the same code as the finished one, in the same layer and with the same
+ * blending, so that lifting the pencil changes nothing.
+ */
+export class LiveInk {
+  private readonly svg = svgElement("svg");
+  private readonly id = "live-" + ++count;
+  constructor(private readonly canvas: HTMLElement) {
+    this.svg.setAttribute("class", "overlay-vector-svg notebook-live");
+    this.svg.setAttribute("aria-hidden", "true");
+  }
+  show(stroke: InkStroke) {
+    const layer = stroke.stackLayer === "background" ? ".page-overlay-background-layer" : ".page-overlay-layer";
+    const parent = this.canvas.querySelector(layer) ?? this.canvas;
+    if (this.svg.parentNode !== parent) parent.append(this.svg);
+    this.svg.dataset.brush = stroke.props.ink.brush;
+    draw(this.svg, stroke, this.id);
+  }
+  remove() { this.svg.remove(); }
+  /** Stay until the page draws the stroke itself. An observer runs before the next picture, so nothing blinks or doubles. */
+  handOver(id: string) {
+    const done = () => { observer.disconnect(); clearTimeout(timer); this.remove(); };
+    const observer = new MutationObserver(() => { if (element(this.canvas, id)) done(); });
+    // A stroke which is out of sight by now never appears.
+    const timer = setTimeout(done, 600);
+    observer.observe(this.canvas, { childList: true, subtree: true });
+    if (element(this.canvas, id)) done();
+  }
+}
+
+/** What an eraser has left of the strokes, shown in place of them until the document says the same. */
+export class Rubbed {
+  private readonly before = new Map<Element, ChildNode[]>();
+  constructor(private readonly canvas: HTMLElement) {}
+  show(stroke: InkStroke, rest: readonly InkStroke[]) {
+    const ink = element(this.canvas, stroke.id)?.querySelector("[data-ink]");
+    if (!ink) return;
+    if (!this.before.has(ink)) this.before.set(ink, Array.from(ink.childNodes));
+    ink.replaceChildren(...rest.map((piece, i) => draw(svgElement("g"), piece, `${stroke.id}-${i}`)));
+  }
+  restore() {
+    for (const [ink, nodes] of this.before) ink.replaceChildren(...nodes);
+    this.before.clear();
+  }
+}

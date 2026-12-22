@@ -14,6 +14,8 @@ export {
   type Graph3DSectionSvgResult,
 } from "./graph3d-intersection-svg";
 
+export { inkMarkup, type InkMarkupOptions } from "./ink-svg";
+
 export {
   serializeOverlayPreviewSvg,
   serializeOverlaySvg,

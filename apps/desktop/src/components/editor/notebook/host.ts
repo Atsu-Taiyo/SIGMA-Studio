@@ -1,5 +1,5 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "workspace";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy";
   id?: string;
   /** The folder a note moves to. */
@@ -9,16 +9,12 @@ export type NotebookMessage = {
   question?: string;
   name?: string;
   folder?: boolean;
-  controls?: {x:number; y:number; width:number; height:number}[];
   json?: string;
   report?: string;
   session?: string;
   /** The original file cannot hold this. It stays as it is, and the note goes on in a file of its own. */
   separate?: boolean;
-  brush?: string;
   finger?: boolean;
-  width?: number;
-  color?: string;
   polygon?: { x: number; y: number }[];
   rect?: { x: number; y: number; width: number; height: number };
 };

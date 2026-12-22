@@ -1,6 +1,7 @@
 import type {
   InkStyle, OverlayLineShape, OverlayPoint, OverlayShape, SigmaDocument,
 } from "@/features/document";
+import { inkExtent, inkWidths } from "./ink-look";
 
 export interface InkPoint extends OverlayPoint {
   pressure?: number;
@@ -11,6 +12,12 @@ export interface InkPoint extends OverlayPoint {
 export type InkStroke = OverlayLineShape & { props: { ink: InkStyle } };
 export function isInk(shape: OverlayShape): shape is InkStroke {
   return shape.type === "line" && shape.props.kind === "freehand" && !!shape.props.ink;
+}
+/** Handwriting nobody gave an arrow head, a sketched line or a filling: those are drawn like any other line. */
+export function isPlainInk(shape: OverlayShape): shape is InkStroke {
+  if (!isInk(shape)) return false;
+  const { arrowheadStart, arrowheadEnd, roughness, closed } = shape.props;
+  return !roughness && !closed && [arrowheadStart, arrowheadEnd].every(head => !head || head === "none");
 }
 export function isTape(shape: OverlayShape): boolean {
   return isInk(shape) && shape.props.ink.brush === "tape";
@@ -42,24 +49,29 @@ export function distanceToSegment(p: OverlayPoint, a: OverlayPoint, b: OverlayPo
 /** How far a point is from the edge of a stroke. On the stroke it is zero. */
 export function distanceToInk(shape: InkStroke, point: OverlayPoint): number {
   const local = { x: point.x - shape.x, y: point.y - shape.y };
+  const { points, ink } = shape.props, widths = inkWidths(ink, points);
   let nearest = Infinity;
-  for (let i = 0; i < shape.props.points.length; i++) {
-    const p = shape.props.points[i];
-    nearest = Math.min(nearest, distanceToSegment(local, shape.props.points[i-1] ?? p, p));
+  for (let i = 0; i < points.length; i++) {
+    const before = Math.max(0, i-1);
+    nearest = Math.min(nearest, distanceToSegment(local, points[before], points[i]) - Math.max(widths[before], widths[i]) / 2);
   }
-  return Math.max(0, nearest - shape.props.ink.width / 2);
+  return Math.max(0, nearest);
 }
 
 export function hitsInk(shape: InkStroke, point: OverlayPoint, radius = 0): boolean {
   return distanceToInk(shape, point) <= radius;
 }
 
-/** Clip each segment against an eraser disk, including sparse two-point lines. */
+/**
+ * Cut the way of an eraser disk out of a stroke, including sparse two-point lines.
+ * What disappears is as long as the disk is wide where it crosses the stroke, however wide the stroke itself is.
+ */
 export function clipInk(shape: InkStroke, point: OverlayPoint, radius: number, whole: boolean, newId: () => string): InkStroke[] {
   if (!hitsInk(shape, point, radius)) return [shape];
   if (whole || shape.props.points.length === 1) return [];
-  const { points, ink } = shape.props;
-  const cx = point.x - shape.x, cy = point.y - shape.y, r = radius + ink.width / 2;
+  const { points, ink } = shape.props, widths = inkWidths(ink, points);
+  const cx = point.x - shape.x, cy = point.y - shape.y;
+  const round = ink.brush !== "highlighter" && ink.brush !== "tape";
   const pieces: InkStroke[] = [];
   let run: OverlayPoint[] = [], samples: number[] = [];
   function end() {
@@ -73,11 +85,14 @@ export function clipInk(shape: InkStroke, point: OverlayPoint, radius: number, w
   }
   for (let i = 1; i < points.length; i++) {
     const a = points[i-1], b = points[i], dx = b.x-a.x, dy = b.y-a.y;
-    const length2 = dx*dx + dy*dy;
-    if (length2 === 0) continue;
-    const t = ((cx-a.x)*dx + (cy-a.y)*dy) / length2;
-    const half2 = (r*r - (a.x+t*dx-cx)**2 - (a.y+t*dy-cy)**2) / length2;
-    const cuts = half2 <= 0 ? [0, 1] : [0, t-Math.sqrt(half2), t+Math.sqrt(half2), 1].filter(v => v >= 0 && v <= 1);
+    const length = Math.hypot(dx, dy);
+    if (length === 0) continue;
+    const t = ((cx-a.x)*dx + (cy-a.y)*dy) / (length*length);
+    const half = Math.max(widths[i-1], widths[i]) / 2;
+    // How far the disk stays outside the edge of the stroke. Beside it only a part of the disk touches.
+    const outside = Math.max(0, Math.abs((cx-a.x)*dy - (cy-a.y)*dx) / length - half);
+    const reach = outside >= radius ? 0 : (Math.sqrt(radius*radius - outside*outside) + (round ? half : 0)) / length;
+    const cuts = reach ? [0, t-reach, t+reach, 1].filter(v => v >= 0 && v <= 1) : [0, 1];
     const append = (u: number) => {
       run.push({ x: a.x + u*dx, y: a.y + u*dy });
       if (ink.samples) for (let c=0; c<4; c++) {
@@ -86,9 +101,9 @@ export function clipInk(shape: InkStroke, point: OverlayPoint, radius: number, w
       }
     };
     for (let j=1; j<cuts.length; j++) {
-      const left = cuts[j-1], right = cuts[j], mid = (left + right) / 2;
+      const left = cuts[j-1], right = cuts[j];
       if (left === right) continue;
-      if (Math.hypot(a.x+mid*dx-cx, a.y+mid*dy-cy) < r) end();
+      if (Math.abs((left+right)/2 - t) < reach) end();
       else { if (!run.length) append(left); append(right); }
     }
   }
@@ -124,12 +139,15 @@ export function resolveInk(shape: InkStroke, geometry: InkGeometry): InkStroke {
 
 export function strokeBounds(strokes: InkStroke[]) {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const s of strokes) for (const p of s.props.points) {
-    const r = s.props.ink.width / 2;
-    left = Math.min(left, s.x+p.x-r);
-    top = Math.min(top, s.y+p.y-r);
-    right = Math.max(right, s.x+p.x+r);
-    bottom = Math.max(bottom, s.y+p.y+r);
+  for (const s of strokes) {
+    const widths = inkExtent(s.props.ink, s.props.points);
+    s.props.points.forEach((p, i) => {
+      const r = widths[i] / 2;
+      left = Math.min(left, s.x+p.x-r);
+      top = Math.min(top, s.y+p.y-r);
+      right = Math.max(right, s.x+p.x+r);
+      bottom = Math.max(bottom, s.y+p.y+r);
+    });
   }
   return { left, top, width: right-left, height: bottom-top };
 }
@@ -139,23 +157,4 @@ export function scaleInk(shape:InkStroke, factor:number, origin:OverlayPoint):In
   return {...shape,x:origin.x+(shape.x-origin.x)*factor,y:origin.y+(shape.y-origin.y)*factor,
     props:{...shape.props,strokeScale:width/5,ink:{...shape.props.ink,width},
       points:shape.props.points.map(p=>({x:p.x*factor,y:p.y*factor}))}};
-}
-
-/** A single filled outline avoids darker seams where translucent strokes overlap themselves. */
-export function nibOutline(ink:InkStyle, points:OverlayPoint[]) {
-  const samples=ink.samples;
-  if (!samples || (ink.brush!=="pencil" && ink.brush!=="fountain") || points.length<2) return;
-  const sides:string[][]=[[],[]];
-  for (let i=0;i<points.length;i++) {
-    const p=points[i],a=points[i-1] ?? p,b=points[i+1] ?? p;
-    const angle = Math.atan2(b.y-a.y,b.x-a.x);
-    const pressure=Math.min(1,Math.max(0,samples[i*4]));
-    const tilt=Math.cos(samples[i*4+1]), azimuth=samples[i*4+2];
-    const aspect=ink.brush==="fountain" ? .65+.35*Math.abs(Math.sin(angle-azimuth)) : 1+.6*tilt;
-    const r=ink.width*(.14+.56*pressure)*aspect;
-    const nx=Math.sin(angle)*r,ny=Math.cos(angle)*r;
-    sides[0].push((p.x-nx).toFixed(2)+","+(p.y+ny).toFixed(2));
-    sides[1].push((p.x+nx).toFixed(2)+","+(p.y-ny).toFixed(2));
-  }
-  return "M"+sides[0].concat(sides[1].reverse()).join("L")+"Z";
 }

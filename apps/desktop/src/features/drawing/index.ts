@@ -27,6 +27,7 @@ export * from "./graph3d-transform";
 export * from "./image-crop-geometry";
 export * from "./image-insertion";
 export * from "./ink";
+export { INK_GRAIN, inkExtent, inkParts, inkWidths, ribbon, type InkPart, type Nib } from "./ink-look";
 export * from "./interaction-mode";
 export * from "./line-geometry";
 export * from "./math";

@@ -3,7 +3,6 @@ import { GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 
-export const paletteMoved = "sigma-toolbar-moved";
 /** Dropped this close to the bar, the palette returns to its place below the bar. */
 const DOCKED_PX = 72;
 
@@ -20,7 +19,6 @@ export function FloatingPalette({ children, hidden }: { children: ReactNode; hid
     function fit() {
       if (panel.hidden) return;
       if (panel.style.left) position(panel.offsetLeft, panel.offsetTop);
-      else window.dispatchEvent(new Event(paletteMoved));
     }
     const observer = new ResizeObserver(fit);
     observer.observe(panel);
@@ -40,7 +38,6 @@ export function FloatingPalette({ children, hidden }: { children: ReactNode; hid
     panel.style.left = floating ? Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8,left)) + "px" : "";
     panel.style.top = floating ? Math.min(innerHeight - panel.offsetHeight - 12, Math.max(DOCKED_PX,top)) + "px" : "";
     panel.toggleAttribute("data-moved", floating);
-    window.dispatchEvent(new Event(paletteMoved));
   }
 
   return <div ref={palette} hidden={hidden} className="notebook-pens notebook-palette" data-notebook-control=""

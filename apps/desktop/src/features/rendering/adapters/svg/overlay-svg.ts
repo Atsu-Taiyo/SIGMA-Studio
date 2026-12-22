@@ -43,7 +43,9 @@ import {
   getTextShapeRenderedFontSizePx,
   graphOwnsOriginLabel,
   isClosedPolyline,
+  isPlainInk,
   isSolidShape,
+  isTape,
   normalizeLineKind,
   normalizePositiveAngle,
   normalizeRegularPolygonSides,
@@ -81,6 +83,7 @@ import {
   escapeHtmlAttribute as escapeAttr,
 } from "../rich-text-html";
 import { drawGraph3DStill } from "./graph3d-still-drawing";
+import { inkMarkup } from "./ink-svg";
 
 const EXPORT_VIEWPORT_PADDING_PX = 64;
 const SHARP_STROKE_ATTRS = 'stroke-linecap="butt" stroke-linejoin="miter"';
@@ -206,7 +209,8 @@ export function serializeOverlaySvg(
   // document passes the scope of the whole of it, so the table may sit outside `shapes` too.
   const { tablesById } = options.referenceScope ?? createOverlayReferenceScope(normalizedShapes);
 
-  const body = exportShapes
+  // A tape lies over everything on the page (`notebook.css`), also over what was written after it.
+  const body = [...exportShapes.filter((shape) => !isTape(shape)), ...exportShapes.filter(isTape)]
     .map((shape) => shapeToSvg(
       withEffectiveOpacity(shape, getEffectiveShapeOpacity(stackShapes, shape)),
       normalizedAssets,
@@ -365,6 +369,12 @@ function shapeToSvg(
     const fillOpacity = closed ? opacityAttr("fill-opacity", shape.props.fillOpacity) : "";
     const strokeAttrs = `fill="${fill}" stroke="${escapeAttr(shape.props.color)}" stroke-width="${overlayStrokeWidth(shape.props.size, shape.props.strokeScale)}" ${SHARP_STROKE_ATTRS}${dashAttr(shape.props.dash, shape.props.dashPattern)}${opacityAttr("stroke-opacity", shape.props.strokeOpacity)}${fillOpacity}${markerStart}${markerEnd}`;
     const bounds = getShapeBounds(shape);
+    if (isPlainInk(shape)) {
+      const { ink, color, strokeOpacity: opacity, size, strokeScale } = shape.props;
+      const markup = inkMarkup({ ...ink, width: overlayStrokeWidth(size, strokeScale) }, shape.props.points, { id: svgId, color, opacity, x: shape.x, y: shape.y });
+      svg = `<g${dashAttr(shape.props.dash, shape.props.dashPattern)}${ink.brush === "highlighter" ? ' style="mix-blend-mode:multiply"' : ""}>${markup}</g>`;
+      return withShapeOpacity(shape, withShapeRotation(shape, withLineLabel(shape, svg)));
+    }
     const path = shape.props.roughness && sketchLine(shape, (closed ? points : drawnPoints).map(p => ({ x: p.x - bounds.x, y: p.y - bounds.y })), closed);
     svg = path
       ? `<defs>${markerDefs}${fillPatternDefs}</defs><path transform="translate(${bounds.x} ${bounds.y})" d="${path}" ${strokeAttrs} />`

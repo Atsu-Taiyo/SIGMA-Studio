@@ -12,6 +12,8 @@ import {
   WIDEST_ARROWHEAD_EXTENT_IN_STROKES,
 } from "@/features/rendering/core";
 
+import { isPlainInk } from "./ink";
+import { inkExtent } from "./ink-look";
 import { getGraphOwnedLabelShapeIds } from "./graph-label-layout";
 import {
   angleInSweep,
@@ -255,6 +257,10 @@ export function getStrokeInflation(shape: OverlayShape): number {
   }
 
   const strokeWidth = overlayStrokeWidth(shape.props.size, shape.props.strokeScale);
+  if (isPlainInk(shape)) {
+    // The side of a pencil is broader than its point, and a nib broader than its name says.
+    return inkExtent(shape.props.ink, shape.props.points).reduce((widest, width) => Math.max(widest, width), strokeWidth) / 2;
+  }
   const heads = [shape.props.arrowheadStart, shape.props.arrowheadEnd]
     .filter((head) => typeof head === "string" && head !== "none")
     .map((head) => String(head));

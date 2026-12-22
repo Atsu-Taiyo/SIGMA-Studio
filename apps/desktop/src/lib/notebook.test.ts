@@ -105,10 +105,20 @@ describe("SigmaDoc notebook", () => {
     const pieces = eraseInk(stroke, { x: 119, y: 63 }, 8, false);
     expect(pieces).toHaveLength(2);
     expect(pieces[0].id).not.toBe(pieces[1].id);
-    expect(pieces[0].props.points.at(-1)?.x).toBeLessThan(90);
-    expect(pieces[1].props.points[0].x).toBeGreaterThan(110);
+    // The eraser is 16 wide, and so is the gap: a broad marker does not lose more of its length than it touches.
+    expect(pieces[1].props.points[0].x - pieces[0].props.points.at(-1)!.x).toBeCloseTo(16, 0);
     expect(inkShapes(reopen(withInkShapes(note(), pieces)))).toEqual(pieces);
     expect(eraseInk(stroke, { x: 119, y: 63 }, 8, true)).toEqual([]);
+  });
+  it("leaves a gap as wide as the eraser between the round ends of a pen", () => {
+    const pen = createInkStroke([{ x: 0, y: 0 }, { x: 100, y: 0 }], "pen", "#111111", 6);
+    const [left, right] = eraseInk(pen, { x: 50, y: 0 }, 5, false).map(s => s.props.points);
+    expect(left.at(-1)!.x + 3).toBeCloseTo(45);
+    expect(right[0].x - 3).toBeCloseTo(55);
+    // Beside the line only the rim of the eraser touches it, and only that is taken away.
+    const [near, far] = eraseInk(pen, { x: 50, y: 7 }, 5, false).map(s => s.props.points);
+    expect(far[0].x - near.at(-1)!.x).toBeCloseTo(12);
+    expect(eraseInk(pen, { x: 50, y: 8.1 }, 5, false)).toEqual([pen]);
   });
 });
 

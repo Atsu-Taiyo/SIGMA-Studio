@@ -1,4 +1,4 @@
-import { Eraser, Highlighter, Lasso, Pencil, PenLine, PenTool, SquareDashed, type LucideIcon } from "lucide-react";
+import { CircleDashed, Highlighter, Lasso, Pencil, PenLine, PenTool, Slash, SquareDashed, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 import { chooseColor, chooseWidth, INK_COLORS, INK_WIDTHS, type DrawingTool, type InkChoices, type InkPreferences } from "./ink-preferences";
@@ -30,23 +30,30 @@ export function QuickChoices({ tool, preferences, change }: { tool: DrawingTool;
   </>;
 }
 
+function Kinds<T>({ items, value, choose }: { items: readonly (readonly [T, string, LucideIcon])[]; value: T; choose(value: T): void }) {
+  return items.map(([id, label, Icon]) =>
+    <Button key={label} tone="ghost" className="notebook-kind" aria-pressed={id === value} onClick={() => choose(id)}><Icon size={20} strokeWidth={1.8}/>{label}</Button>);
+}
+
+/** What the eraser takes. It stays in sight while the eraser is chosen: what disappears must not come as a surprise. */
+export function EraserChoices({ preferences, change }: { preferences: InkPreferences; change: Change }) {
+  const t = useT("editor");
+  return <Kinds items={[["stroke", t("notebook.stroke"), Slash], ["partial", t("notebook.partial"), CircleDashed],
+    ["highlight", t("notebook.lightOnly"), Highlighter]] as const} value={preferences.eraser} choose={eraser => change({ eraser })}/>;
+}
+
 /** Everything about the selected tool. It opens when that tool is tapped again, and each choice applies at once. */
 export function ToolOptions({ tool, preferences, change, tapes }: {
-  tool: DrawingTool | "eraser" | "lasso"; preferences: InkPreferences; change: Change;
+  tool: DrawingTool | "lasso"; preferences: InkPreferences; change: Change;
   tapes?: { open: boolean; toggle(): void };
 }) {
   const t = useT("editor");
-  const pick = <T,>(items: readonly (readonly [T, string, LucideIcon])[], value: T, choose: (value: T) => void) =>
-    <div className="notebook-kinds">{items.map(([id, label, Icon]) =>
-      <Button key={label} tone="ghost" aria-pressed={id === value} onClick={() => choose(id)}><Icon size={20} strokeWidth={1.8}/>{label}</Button>)}</div>;
-  if (tool === "eraser") return pick([["stroke", t("notebook.stroke"), Eraser], ["partial", t("notebook.partial"), Eraser],
-    ["highlight", t("notebook.lightOnly"), Highlighter]] as const, preferences.eraser, eraser => change({ eraser }));
-  if (tool === "lasso") return pick([[false, t("notebook.freehand"), Lasso], [true, t("notebook.rectangle"), SquareDashed]] as const,
-    preferences.rectangle, rectangle => change({ rectangle }));
+  if (tool === "lasso") return <div className="notebook-kinds"><Kinds items={[[false, t("notebook.freehand"), Lasso],
+    [true, t("notebook.rectangle"), SquareDashed]] as const} value={preferences.rectangle} choose={rectangle => change({ rectangle })}/></div>;
   const current = preferences[tool];
   return <>
-    {tool === "pen" && pick([["pen", t("notebook.ballpoint"), PenLine], ["fountain", t("notebook.fountain"), PenTool],
-      ["pencil", t("notebook.pencil"), Pencil]] as const, preferences.kind, kind => change({ kind }))}
+    {tool === "pen" && <div className="notebook-kinds"><Kinds items={[["pen", t("notebook.ballpoint"), PenLine], ["fountain", t("notebook.fountain"), PenTool],
+      ["pencil", t("notebook.pencil"), Pencil]] as const} value={preferences.kind} choose={kind => change({ kind })}/></div>}
     <div className="notebook-swatches" data-count={INK_COLORS[tool].length}>{INK_COLORS[tool].map((value, i) => <ColorButton key={value} value={value} index={i}
       selected={value === current.colors[current.color]} choose={() => change({ [tool]: chooseColor(current, value) })}/>)}</div>
     <div className="notebook-swatches">{INK_WIDTHS[tool].map(value => <WidthButton key={value} tool={tool} value={value}

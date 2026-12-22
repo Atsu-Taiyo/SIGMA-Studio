@@ -1,4 +1,3 @@
-import { nibOutline } from "@/features/drawing";
 import { memo, useCallback, useContext, useMemo, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -11,6 +10,7 @@ import { getTextBoxDecoration, overlayTextScale } from "@/features/rendering/cor
 import {
   ChemicalStructureView,
   Graph2DPreview,
+  inkMarkup,
   OverlayChartStaticView,
   OverlayTableStaticView,
   sketchArrowhead,
@@ -46,6 +46,7 @@ import {
   getTextShapeFontSizePt,
   getTextShapeRenderedLineHeightPx,
   graphOwnsOriginLabel,
+  isPlainInk,
   isSolidShape,
   MIN_TEXT_SHAPE_WIDTH,
   trimPolylinePoints,
@@ -631,7 +632,7 @@ export function ShapeBody({
     const plan = getShapeArrowheadPlan(shape);
     const drawnPoints = trimPolylinePoints(points, plan.start.trimPx, plan.end.trimPx);
     const sketch = sketchLine(shape, closed ? points : drawnPoints, closed);
-    const nib = shape.props.ink && nibOutline(shape.props.ink,points);
+    const ink = isPlainInk(shape) && { ...shape.props.ink, width: strokeWidth };
     const markerStart = markerUrl(shape.id, "start", plan.start.spec?.kind);
     const markerEnd = markerUrl(shape.id, "end", plan.end.spec?.kind);
     const patternId = `fill-${shape.id}`;
@@ -643,12 +644,15 @@ export function ShapeBody({
     return (
       <svg
         className="overlay-vector-svg"
-        viewBox={`0 0 ${bounds.w} ${bounds.h}`}
+        viewBox={ink ? undefined : `0 0 ${bounds.w} ${bounds.h}`}
         aria-hidden="true"
         style={{
           color: shape.props.color,
           strokeWidth,
           strokeDasharray: dashToStrokeDasharray(shape.props.dash, shape.props.dashPattern),
+          // The browser moves each drawing to whole pixels of the screen. Drawn from the corner of the page like the stroke
+          // under the pencil, handwriting stays exactly where it was written.
+          ...(ink && { position: "absolute", left: -bounds.x, top: -bounds.y, width: 1, height: 1 }),
         }}
       >
         <defs>
@@ -672,8 +676,8 @@ export function ShapeBody({
             </pattern>
           )}
         </defs>
-        {nib ? <path d={nib} fill={shape.props.color} fillOpacity={shape.props.strokeOpacity} stroke="none" /> :
-        sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
+        {ink ? <g data-ink="" dangerouslySetInnerHTML={{ __html: inkMarkup(ink, shape.props.points,
+          { id: shape.id, color: shape.props.color, opacity: shape.props.strokeOpacity, x: shape.x, y: shape.y }) }} /> : sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
           markerStart={markerStart} markerEnd={markerEnd} /> : closed ? (
           <polygon
             points={getLinePolylinePoints(points)}
@@ -691,7 +695,6 @@ export function ShapeBody({
         ) : (
           <path
             d={getLineSvgPath(points, kind, getArrowheadPathTrim(plan))}
-            strokeLinecap={shape.props.ink && !["highlighter","tape"].includes(shape.props.ink.brush) ? "round" : "butt"}
             strokeOpacity={shape.props.strokeOpacity}
             markerStart={markerStart}
             markerEnd={markerEnd}

@@ -455,6 +455,8 @@ describe("rendering feature dependency boundary", () => {
       // 図形プレビュー: SVG の出所は `exportOverlaySvg` だけ (下の it が固定する)。
       { symbol: "buildShapesSvgPreview", module: "@/lib/ai/ai-edit-shape-preview" },
       { symbol: "buildShapeOnlyPreview", module: "@/lib/ai/ai-edit-shape-preview" },
+      // 手書きの線: 座標・太さは数、色と id は `escapeHtmlAttribute` を通す (`ink-parity.test.tsx`)。
+      { symbol: "inkMarkup", module: "@/features/rendering/adapters/react" },
     ];
 
     /**
@@ -1034,6 +1036,8 @@ describe("rendering feature dependency boundary", () => {
       expect(injectionSiteFiles()).toEqual([
         "components/editor/EditorSettings.tsx",
         "components/editor/MaterialPreview.tsx",
+        "components/editor/notebook/live-ink.ts",
+        "components/editor/overlay-canvas/shape-renderer.tsx",
         "components/print/PrintPreview.tsx",
         "components/print/SigmaDocFlowSurface.tsx",
         "features/ai-edit/view/AiChatPreviewImages.tsx",

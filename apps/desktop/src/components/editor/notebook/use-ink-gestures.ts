@@ -1,19 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { hitsInk, inkPoint, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
+import { hitsInk, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
 import { eraseInk } from "@/lib/notebook-ink";
-import { canvasSpace } from "./ink-geometry";
+import { canvasSpace, coversMarks } from "./ink-geometry";
 import type { EraserMode, NotebookTool } from "./ink-preferences";
+import { LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
-import { canStraighten, HOLD_MOVE_PX, HOLD_MS, straightLine } from "./straight-stroke";
+import { canStraighten, HOLD_MOVE_PX, HOLD_MS } from "./straight-stroke";
 
 /** A hand resting on the page after the pencil has left it does nothing for this long. */
 const PALM_MS = 500;
-const ERASER_RADIUS = 8;
+/** Whole strokes are easier to hit with a broad eraser. A narrow one leaves something of a letter. */
+const eraserRadius = (mode: EraserMode) => mode === "partial" ? 5 : 8;
+const ERASER_STEP = 3;
+/** How far a marker goes before the page is asked again whether a picture lies under it. */
+const LOOK_PX = 12;
 
-export type StrokeRequest = { points: InkPoint[]; straight: boolean };
-interface Gesture { id: number; type: string; mode: "move" | "draw"; heard: PointerEvent[]; points: InkPoint[]; straight: boolean; timer: number; erased?: Erased }
-interface Erased { all: { stroke: InkStroke; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkStroke[]> }
+export interface StrokeRequest {
+  points: InkPoint[];
+  straight: boolean;
+  /** It passes over a picture or a filled box. */
+  over: boolean;
+  pen: boolean;
+}
+interface Gesture extends StrokeRequest {
+  id: number; type: string; mode: "move" | "draw"; heard: PointerEvent[]; felt: boolean; timer: number; live?: LiveInk; looked?: InkPoint; erased?: Erased;
+}
+interface Erased { all: { stroke: InkStroke; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkStroke[]>; shown: Rubbed }
 
 /** WebKit sends the first points of a finger once more with its next event. Drawn again, they add a line back to the start. */
 function unheard(heard: readonly PointerEvent[], events: PointerEvent[]) {
@@ -28,20 +41,33 @@ const path = (points: readonly { x: number; y: number }[]) => "M" + points.map(p
 const shapeElement = (canvas: HTMLElement, id: string) =>
   canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
 
+/** How the pencil is held. An iPad before iOS 18.2 only knows the tilt to the side and to the back. */
+function hold({ altitudeAngle, azimuthAngle, tiltX, tiltY, pointerType }: PointerEvent) {
+  if (pointerType !== "pen") return {};
+  if (altitudeAngle !== undefined && azimuthAngle !== undefined) return { altitude: altitudeAngle, azimuth: azimuthAngle };
+  if (!tiltX && !tiltY) return {};
+  const x = Math.tan(tiltX * Math.PI / 180), y = Math.tan(tiltY * Math.PI / 180);
+  return { altitude: Math.atan(1 / Math.hypot(x, y)), azimuth: Math.atan2(y, x) };
+}
+
 /**
  * The pencil (or a mouse) works with the tool. A finger moves the page, unless writing with a finger is on.
- * Strokes made in PencilKit arrive as events from the app; the other tools and fingers are handled here.
+ * The app only says when the pencil is on the glass, so that a palm beside it does nothing.
  */
 export function useInkGestures(options: {
   canvas: HTMLElement | null;
-  preview: RefObject<SVGPathElement | null>;
-  leftovers: RefObject<SVGGElement | null>;
+  /** The line of the lasso, and the size of the eraser at the tip. */
+  loop: RefObject<SVGPathElement | null>; ring: RefObject<HTMLElement | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
   selection: readonly string[];
   /** Current strokes at the place where they are drawn. */
   strokes(): InkStroke[];
   begin(): void;
-  write(request: StrokeRequest): void;
+  /** The stroke these points become. It is asked for on each move as well as at the end. */
+  stroke(request: StrokeRequest): InkStroke | undefined;
+  /** Returns the ID the stroke will have on the page. */
+  write(request: StrokeRequest): string | undefined;
+  straightened(): void;
   erase(rest: ReadonlyMap<string, InkStroke[]>): void;
   lasso(points: InkPoint[]): void;
   moveSelection(dx: number, dy: number): void;
@@ -62,10 +88,24 @@ export function useInkGestures(options: {
     const fingersDown = new Set<number>();
     let together = false, lastType = "";
     const position = (e: PointerEvent): InkPoint => ({ ...canvasSpace(canvas).point(e.clientX, e.clientY),
-      pressure: e.pressure || .5, time: e.timeStamp });
-    const draw = (d?: string) => {
-      const line = latest.current.preview.current;
-      if (d) line?.setAttribute("d", d); else line?.removeAttribute("d");
+      pressure: e.pressure || undefined, time: e.timeStamp, ...hold(e) });
+    /** The pencil measures its pressure a moment after it has landed. Until then it is the first one which is felt. */
+    const feel = (g: Gesture, added: readonly InkPoint[]) => {
+      const first = g.felt ? undefined : added.find(p => p.pressure);
+      if (first) { g.felt = true; for (const p of g.points) p.pressure ??= first.pressure; }
+      if (g.felt) for (const p of added) p.pressure ??= 0;
+    };
+    const draw = (d: string) => latest.current.loop.current?.setAttribute("d", d);
+    const circle = ({ x, y }: { x: number; y: number }, radius: number) => {
+      const ring = latest.current.ring.current;
+      if (!ring) return;
+      ring.hidden = false;
+      ring.style.width = ring.style.height = radius * 2 + "px";
+      ring.style.transform = `translate(${x - radius}px, ${y - radius}px)`;
+    };
+    const clean = () => {
+      latest.current.loop.current?.removeAttribute("d");
+      if (latest.current.ring.current) latest.current.ring.current.hidden = true;
     };
     const onPage = (target: EventTarget | null): target is Element =>
       target instanceof Element && surface.contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
@@ -77,44 +117,48 @@ export function useInkGestures(options: {
     };
 
     /** Show what the eraser has taken while it moves. The document changes once, when it is lifted. */
-    const rub = (g: Gesture, points: InkPoint[]) => {
-      const { eraser, leftovers, strokes } = latest.current;
-      g.erased ??= { rest: new Map(), all: strokes().filter(s => eraser !== "highlight" || s.props.ink.brush === "highlighter")
+    const rub = (g: Gesture, added: InkPoint[]) => {
+      const { eraser, strokes } = latest.current, radius = eraserRadius(eraser);
+      g.erased ??= { rest: new Map(), shown: new Rubbed(canvas), all: strokes().filter(s => eraser !== "highlight" || s.props.ink.brush === "highlighter")
         .map(stroke => ({ stroke, box: strokeBounds([stroke]) })) };
-      const { all, rest } = g.erased;
-      let changed = false;
+      const { all, rest, shown } = g.erased;
+      // A fast hand reports places which lie further apart than the eraser is wide.
+      let last = g.points[g.points.length - added.length - 1] ?? added[0];
+      const points = added.flatMap(p => {
+        const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / ERASER_STEP)), from = last;
+        last = p;
+        return Array.from({ length: steps }, (_, i) => ({ x: from.x + (p.x - from.x) * (i + 1) / steps, y: from.y + (p.y - from.y) * (i + 1) / steps }));
+      });
+      const changed = new Set<InkStroke>();
       for (const p of points) for (const { stroke, box } of all) {
-        if (p.x < box.left - ERASER_RADIUS || p.x > box.left + box.width + ERASER_RADIUS
-          || p.y < box.top - ERASER_RADIUS || p.y > box.top + box.height + ERASER_RADIUS) continue;
+        if (p.x < box.left - radius || p.x > box.left + box.width + radius || p.y < box.top - radius || p.y > box.top + box.height + radius) continue;
         const before = rest.get(stroke.id) ?? [stroke];
-        if (!before.some(s => hitsInk(s, p, ERASER_RADIUS))) continue;
-        rest.set(stroke.id, before.flatMap(s => eraseInk(s, p, ERASER_RADIUS, eraser !== "partial")));
-        const element = shapeElement(canvas, stroke.id);
-        if (element) element.style.visibility = "hidden";
-        changed = true;
+        if (!before.some(s => hitsInk(s, p, radius))) continue;
+        rest.set(stroke.id, before.flatMap(s => eraseInk(s, p, radius, eraser !== "partial")));
+        changed.add(stroke);
       }
-      if (changed) leftovers.current?.replaceChildren(...Array.from(rest.values()).flat().map(s => {
-        const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        for (const [name, value] of Object.entries({ d: path(s.props.points.map(p => inkPoint(s, p))), stroke: s.props.color,
-          "stroke-width": s.props.ink.width, "stroke-opacity": s.props.strokeOpacity ?? 1, "stroke-linecap": "round",
-          "stroke-linejoin": "round", fill: "none" })) line.setAttribute(name, String(value));
-        return line;
-      }));
-      const p = points[points.length - 1];
-      draw(`M${p.x - ERASER_RADIUS},${p.y} a${ERASER_RADIUS},${ERASER_RADIUS} 0 1,0 ${ERASER_RADIUS * 2},0 a${ERASER_RADIUS},${ERASER_RADIUS} 0 1,0 ${-ERASER_RADIUS * 2},0`);
+      for (const stroke of changed) shown.show(stroke, rest.get(stroke.id)!);
+      circle(last, radius);
     };
-    const showErased = (erased: Erased) => {
-      latest.current.leftovers.current?.replaceChildren();
-      for (const id of erased.rest.keys()) shapeElement(canvas, id)?.style.removeProperty("visibility");
+    /** The stroke so far, the way it is going to stay. */
+    const trace = (g: Gesture) => {
+      const at = g.points[g.points.length - 1];
+      if (latest.current.brush === "highlighter" && !g.over && (!g.looked || Math.hypot(at.x - g.looked.x, at.y - g.looked.y) > LOOK_PX)) {
+        g.over = coversMarks(canvas, [at]);
+        g.looked = at;
+      }
+      const stroke = latest.current.stroke(g);
+      if (stroke) (g.live ??= new LiveInk(canvas)).show(stroke);
     };
     const cancel = () => {
       const g = gesture;
       if (!g) return;
       gesture = undefined;
       window.clearTimeout(g.timer);
-      draw();
+      clean();
       if (g.mode === "move") shift();
-      if (g.erased) showErased(g.erased);
+      g.live?.remove();
+      g.erased?.shown.restore();
     };
     const rest = (g: Gesture) => {
       window.clearTimeout(g.timer);
@@ -123,7 +167,8 @@ export function useInkGestures(options: {
       g.timer = window.setTimeout(() => {
         if (gesture !== g || !canStraighten(g.points, brush)) return;
         g.straight = true;
-        draw(path(straightLine(g.points)));
+        trace(g);
+        latest.current.straightened();
       }, HOLD_MS);
     };
 
@@ -146,7 +191,8 @@ export function useInkGestures(options: {
       if (touch && !finger && !held) return;
       e.preventDefault();
       surface.setPointerCapture(e.pointerId);
-      gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)], straight: false, timer: 0 };
+      gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)],
+        felt: !!e.pressure, straight: false, over: false, pen: e.pointerType === "pen", timer: 0 };
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
     };
     const move = (e: PointerEvent) => {
@@ -164,14 +210,15 @@ export function useInkGestures(options: {
         added.push(p);
       }
       if (!added.length) return;
+      feel(g, added);
       const first = g.points[0], p = g.points[g.points.length - 1];
       if (g.mode === "move") { shift(p.x - first.x, p.y - first.y); return; }
       if (tool === "eraser") { rub(g, added); return; }
-      if (g.straight) { draw(path(straightLine(g.points))); return; }
+      if (g.straight) { trace(g); return; }
       const before = g.points[g.points.length - 1 - added.length];
       if (Math.hypot(before.x - p.x, before.y - p.y) > HOLD_MOVE_PX / 4) rest(g);
-      draw(path(tool === "lasso" && latest.current.rectangle
-        ? [first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }, first] : g.points));
+      if (tool === "lasso") draw(path(latest.current.rectangle ? [first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }, first] : g.points));
+      else trace(g);
     };
     const end = (e: PointerEvent) => {
       fingersDown.delete(e.pointerId);
@@ -184,17 +231,19 @@ export function useInkGestures(options: {
       if (e.type === "pointercancel") { cancel(); return; }
       gesture = undefined;
       window.clearTimeout(g.timer);
-      draw();
+      clean();
       const first = g.points[0], p = g.points[g.points.length - 1];
       if (g.mode === "move") {
         shift();
         if (g.points.length > 1) latest.current.moveSelection(p.x - first.x, p.y - first.y);
       } else if (g.erased) {
-        const { erased } = g;
-        if (erased.rest.size) latest.current.erase(erased.rest);
-        requestAnimationFrame(() => requestAnimationFrame(() => showErased(erased)));
+        // The page draws the strokes anew, which takes away what was shown in their place.
+        if (g.erased.rest.size) latest.current.erase(g.erased.rest);
       } else if (tool === "lasso") latest.current.lasso(g.points);
-      else latest.current.write({ points: g.points, straight: g.straight });
+      else {
+        const id = latest.current.write(g);
+        if (id) g.live?.handOver(id); else g.live?.remove();
+      }
     };
     // Mouse events follow a tap. They would select the body or a figure and bring up the keyboard.
     const quiet = (e: MouseEvent) => {
@@ -212,7 +261,8 @@ export function useInkGestures(options: {
     const writing = (e: Event) => {
       penDown.current = (e as CustomEvent<boolean>).detail;
       penAt = performance.now();
-      if (penDown.current) { if (gesture?.type === "touch") cancel(); latest.current.begin(); }
+      // It may land on a button as well. Only a pencil on the page closes what is open.
+      if (penDown.current && gesture?.type === "touch") cancel();
     };
     window.addEventListener("sigma-writing", writing);
     return () => {

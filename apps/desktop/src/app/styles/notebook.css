@@ -60,6 +60,7 @@
   color: var(--accent);
   background: var(--primary-surface-selected);
 }
+.notebook-tools button.notebook-kind { min-height: 40px; }
 .notebook-tools button.notebook-color, .notebook-tools button.notebook-size { width: 32px; }
 .notebook-tools button.notebook-color[aria-pressed=true] { background: transparent; }
 .notebook-color > span, .notebook-size > span {
@@ -130,14 +131,29 @@
 }
 /* A finger writes, and a selection moves under it. Everywhere else a finger moves the page. */
 .app-shell[data-notebook-finger]:is([data-notebook-tool=pen],[data-notebook-tool=highlighter],[data-notebook-tool=tape],[data-notebook-tool=eraser],[data-notebook-tool=lasso]) .page-canvas { touch-action: none; }
+/* Both have a surface of their own: taken away from the page they would leave traces of their edges on it. */
+.notebook-loop, .notebook-ring {
+  position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform;
+  z-index: calc(var(--z-page-floating) - 1);
+}
+.notebook-loop {
+  width: 1px; height: 1px; overflow: visible;
+  fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round;
+}
+.notebook-ring { border: 1px solid var(--text-muted); border-radius: 50%; }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
 .app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-[data-ink-brush=highlighter] { mix-blend-mode: multiply; }
-[data-ink-brush=tape] { z-index: 10; }
+/* The stroke under the pencil lies where the finished one will be, and is mixed with the page in the same way. */
+.notebook-live { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; }
+:is([data-ink-brush=highlighter],.notebook-live[data-brush=highlighter]) { mix-blend-mode: multiply; }
+:is([data-ink-brush=tape],.notebook-live[data-brush=tape]) { z-index: 10; }
+/* A pencil near the glass would bring up the handles and the insertion line of the text, and Scribble would write into it. */
+.app-shell[data-notebook]:not([data-notebook-tool=text]) .page-block-affordance-layer { display: none; }
+.app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas [contenteditable] { -webkit-user-modify: read-only !important; }
 .app-shell[data-notebook] .editor-canvas [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
 .app-shell[data-notebook] .editor-canvas [data-ink-brush] { pointer-events: none; }
 @media (max-width: 900px) {
