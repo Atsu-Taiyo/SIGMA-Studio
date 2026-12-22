@@ -63,6 +63,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var answerTask: Task<Void,Never>?
     let input = PencilInput()
     let drag = LibraryDrag()
+    let video = VideoPlayer()
     var document: NotebookDocument?
     /// The note which is being made for writing the open material cannot hold.
     var separating: NotebookDocument?
@@ -117,6 +118,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         ])
         input.attach(to: self)
         drag.attach(to: self)
+        video.attach(to: self)
         #if DEBUG && targetEnvironment(simulator)
         SimulatorStylus.shared.listen(to: web, file: { [weak self] in self?.document?.fileURL })
         SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
@@ -195,6 +197,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
         case "pull": input.pulled(body["armed"] as? Bool == true)
+        case "video": video.handle(body, rect: rect)
         case "pdf": Task { await savePDF() }
         case "questionAction":
             guard let id = body["id"] as? String, id == selectionID, let image = selectionImage else { return }

@@ -120,7 +120,7 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     }
 
     /// The scroll view of the page. The library, menus and comments have their own.
-    private func pageScroller() -> UIScrollView? {
+    func pageScroller() -> UIScrollView? {
         if let scroller, scroller.window != nil { return scroller }
         guard let web, let view = owner?.stage, !page.isEmpty else { return nil }
         var found: UIScrollView?
