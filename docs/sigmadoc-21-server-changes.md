@@ -100,11 +100,48 @@
 
 2.0 の共有教材に 2.1 の内容 (手書き・区間・罫線の紙) を使うときは、教材ごとに 2.1 へ移します。
 
+移行を始める端末が、新しい epoch の本文とまとまりの Yjs の状態を 1 度だけ作って送ります (共有の開始と同じ考え方)。サーバーと端末が同じ JSON から別々に `initialize` すると、Yjs の client ID が違う別の履歴になります。合流で片方の書き込みが消え、文字の相対位置 (`at`) も相手の側で解けません (`shared-notebook.test.ts` で確かめています)。
+
 1. 端末は送信待ちの編集をすべて送り終え、`GET /contract` で 2.1 を受け付けることを確かめます。
-2. 端末は、移行の元にした本文の版と、2.1 にした内容 (本文と、まとまりの初めの状態) を送ります。経路の案は `POST /documents/{id}/upgrade`、本文は `{ "fromRevision": 412, "epoch": 3, "body": …, "chunks": […] }` です。
-3. サーバーは、最新の確定版が `fromRevision` と同じときだけ、新しい epoch に切り替えます。違えば `REVISION_MISMATCH` で断り、端末は取り直してやり直します。
-4. 教材の ID (`docId`・共有の ID) は変えません。
-5. 元の epoch の journal は消さずに残し、古い端末の未送信の編集を写しとして取り出せるようにします。
+2. 端末は状態を作り (`upgrade.ts` の `prepareUpgrade`)、要求をそのまま保存してから送ります。
+
+   ```
+   POST /documents/{共有の ID}/upgrade   (owner・admin・editor。agent token は不可。全体で 24 MiB まで)
+   {
+     "protocol": 1,
+     "operationId": "<UUID。再送では同じもの>",
+     "fromRevision": <本文の最新の確定版>,
+     "epoch": <今の epoch + 1>,
+     "state": "<新しい本文の SharedDocument.snapshot() の base64 (標準、= の埋めあり)>",
+     "chunks": [ { "id": "<chunkId>", "state": "<そのまとまりの snapshot() の base64>" } ]
+   }
+   ```
+
+   - 本文の `state`:
+     - 素性は { 共有の ID, 今の epoch + 1 } です。
+     - 復号して 16 MiB まで。
+     - 教材に直すと、`version` が `"2.1"`、`docId` が今と同じで、`ink` を持ちません。
+   - まとまりの `state`:
+     - 素性は { `<共有の ID>:<chunkId>`, 今の epoch + 1 } です。
+     - 復号して 2 MiB、線 1,000 本・JSON 512 KiB まで。
+     - 線の無いまとまりは送りません。
+     - 本文の `inkLayer` と 1 対 1 です。2.0 からの移行では、ふつう `chunks` は空です。
+   - `fromRevision`: 本文の最後に確定した seq です。`GET /documents/{id}/snapshot` と `POST /documents/{id}/sync` の応答の `revision` から取ります。
+3. サーバーは上の形と、教材が今の 2.0 の本文と同じであること (`version` と `updatedAt` を除く) を確かめます。そのうえで、本文と全部のまとまりを 1 度に新しい epoch に切り替えます。
+   - 移行前の 2.0 の状態は、版 (kind `restore`) として残ります。
+   - 他の端末の socket は 4409 (`EPOCH_CHANGED`) で閉じます。
+4. 応答と、端末が次にすること (`afterUpgrade`) は次のとおりです。
+
+| 応答 | 端末 |
+|---|---|
+| 200 `{ "epoch", "revision": 0 }` | 送ったその状態を使う。作り直さない |
+| 応答が届かない | 保存した同じ要求 (同じ `operationId`) を送り直す。再起動の後も同じ。受け付け済みなら同じ 200 が返り、二重に移行しない |
+| 409 `EPOCH_CHANGED`・`ALREADY_UPGRADED` | 別の端末の移行が先に通った。自分で `initialize` せず、snapshot を取り直す |
+| 409 `REVISION_MISMATCH` | 取り直して、`prepareUpgrade` からやり直す |
+| 400 `INVALID_REQUEST`・403・413・409 `INK_CHUNK_LIMIT` | 止めて理由を出す |
+
+5. 教材の ID (`docId`・共有の ID) は変えません。
+6. 元の epoch の journal は消さずに残し、古い端末の未送信の編集を写しとして取り出せるようにします。
 
 古い端末 (0.2026.1012 まで) の挙動:
 

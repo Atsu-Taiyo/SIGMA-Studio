@@ -1,24 +1,38 @@
 import type { SigmaDocument } from "@/features/document";
-import { sharedTextPositions, splitInkForSharing, type SharedInkChunk } from "./ink-units";
+import { sharedTextPositions, splitInkForSharing } from "./ink-units";
+import { fromBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, toBase64 } from "./protocol";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
 /**
  * 共有の 2.0 の教材を 2.1 にする移行 (docs/sigma-doc-schema.md「共有」、
- * docs/sigmadoc-21-server-changes.md「2.1 への移行 (新しい epoch)」)。端末側の手順だけで、送る先はサーバーの
- * `POST /documents/{id}/upgrade`。教材の ID (`docId`・共有の ID) は変えない。
+ * docs/sigmadoc-21-server-changes.md「2.1 への移行 (新しい epoch)」)。
+ *
+ * 移行を始める端末が、新しい epoch の本文とまとまりの Yjs の状態を 1 度だけ作って送る (共有の開始と同じ考え方)。
+ * サーバーと端末が同じ JSON から別々に作ると、Yjs の client ID が違う別の履歴になり、合流で片方の書き込みが消え、
+ * 文字の相対位置 (`at`) も相手の側で解けない。受け付けられたら送ったその状態を使い、作り直さない。
+ * 応答が届かなければ、保存しておいた同じ要求 (同じ `operationId`) を送り直す。断られた端末とほかの端末は、
+ * サーバーから新しい epoch の状態を取る。
  */
 
-/** `POST /documents/{id}/upgrade` の本文。 */
+/** `POST /documents/{共有の ID}/upgrade` の本文。JSON のまま保存して、再起動の後も同じものを送り直す。 */
 export interface UpgradeRequest {
-  /** 移行の元にした本文の確定版。サーバーの最新の確定版と違えば `REVISION_MISMATCH` で断られる。 */
+  protocol: 1;
+  /** 再送では同じもの。サーバーは受け付け済みの再送に同じ応答を返す (二重に移行しない)。 */
+  operationId: string;
+  /** 移行の元にした本文の最新の確定版。違えば `REVISION_MISMATCH`。 */
   fromRevision: number;
+  /** 今の epoch + 1。 */
   epoch: number;
-  body: ObjectValue;
-  chunks: SharedInkChunk[];
+  /** 新しい本文の `SharedDocument.snapshot()` の base64。素性は { 共有の ID, epoch }。 */
+  state: string;
+  /** まとまりごとの状態。素性は { `<共有の ID>:<chunkId>`, epoch }。線の無いまとまりは送らない。 */
+  chunks: { id: string; state: string }[];
 }
 
-/** 移行を始めてよいかを確かめ、送る本文を作る。`document` は今の内容に 2.1 の操作を当てる前の教材。 */
+export const inkChunkSharedId = (sharedDocumentId: string, chunkId: string) => `${sharedDocumentId}:${chunkId}`;
+
+/** 移行を始めてよいかを確かめ、送る状態を 1 度だけ作る。`document` は今の 2.0 の内容。 */
 export function prepareUpgrade(input: {
   /** サーバーの `GET /contract` の `sigmaDocVersions`。無い (古いサーバー) なら 2.0 だけ。 */
   sigmaDocVersions?: readonly string[];
@@ -26,35 +40,60 @@ export function prepareUpgrade(input: {
   pending: number;
   revision: number;
   epoch: number;
+  sharedDocumentId: string;
   document: SigmaDocument;
+  operationId?: string;
 }): UpgradeRequest {
   if (input.document.version !== "2.0") throw new Error("ALREADY_UPGRADED");
   if (input.pending > 0) throw new Error("PENDING_EDITS");
   if (!input.sigmaDocVersions?.includes("2.1")) throw new Error("SERVER_UPGRADE_REQUIRED");
+  const epoch = input.epoch + 1;
   const upgraded: SigmaDocument = { ...input.document, version: "2.1" };
-  const { document: body, units } = splitInkForSharing(upgraded);
-  return { fromRevision: input.revision, epoch: input.epoch + 1, body: json(body), chunks: units.map((unit) => json(unit) as unknown as SharedInkChunk) };
-}
-
-/** サーバーが受け付けた移行から、新しい epoch の本文とまとまりの共有の文書を作る (サーバーと端末で同じ初めの状態)。 */
-export function openUpgraded(request: UpgradeRequest, sharedDocumentId: string): { body: SharedDocument; units: Map<string, SharedDocument> } {
+  const { document: content } = splitInkForSharing(upgraded);
   const body = new SharedDocument();
-  body.initialize(request.body, { sharedDocumentId, epoch: request.epoch });
-  const positions = sharedTextPositions(body);
-  const units = new Map<string, SharedDocument>();
-  for (const chunk of request.chunks) {
-    // 文字に固定した線の相対位置は、新しい epoch の本文で付け直す。
-    const { units: [unit] } = splitInkForSharing({ ink: { chunks: [chunk] } } as unknown as SigmaDocument, positions);
-    const room = new SharedDocument();
-    room.initialize(json(unit), { sharedDocumentId: `${sharedDocumentId}:${chunk.id}`, epoch: request.epoch });
-    units.set(chunk.id, room);
+  const rooms: SharedDocument[] = [body];
+  try {
+    body.initialize(json(content), { sharedDocumentId: input.sharedDocumentId, epoch });
+    // 文字に固定した線の相対位置は、送るこの本文で付ける (サーバーと端末で同じ項目を指す)。
+    const { units } = splitInkForSharing(upgraded, sharedTextPositions(body));
+    const chunks = units.filter((unit) => unit.strokes.length > 0).map((unit) => {
+      const room = new SharedDocument();
+      rooms.push(room);
+      room.initialize(json(unit), { sharedDocumentId: inkChunkSharedId(input.sharedDocumentId, unit.id), epoch });
+      return { id: unit.id, state: toBase64(room.snapshot()) };
+    });
+    return {
+      protocol: 1, operationId: input.operationId ?? crypto.randomUUID(), fromRevision: input.revision, epoch,
+      state: toBase64(body.snapshot()), chunks,
+    };
+  } finally {
+    for (const room of rooms) room.destroy();
   }
-  return { body, units };
 }
 
-/** 断られた移行のうち、取り直してやり直せばよいもの。 */
-export function retriesUpgrade(error: string): boolean {
-  return error === "REVISION_MISMATCH" || error === "PENDING_EDITS";
+/** 本文とまとまりの共有の文書を、状態から開く (自分では initialize しない)。 */
+export function openSharedNotebook(state: string, chunks: readonly { id: string; state: string }[]): { body: SharedDocument; units: Map<string, SharedDocument> } {
+  const body = new SharedDocument(fromBase64(state, MAX_DOCUMENT_BYTES));
+  body.identity();
+  return { body, units: new Map(chunks.map((chunk) => [chunk.id, new SharedDocument(fromBase64(chunk.state, MAX_UPDATE_BYTES))])) };
+}
+
+/** 受け付けられた移行: 送ったその状態を使う。 */
+export function openUpgraded(request: UpgradeRequest): { body: SharedDocument; units: Map<string, SharedDocument> } {
+  return openSharedNotebook(request.state, request.chunks);
+}
+
+/**
+ * 移行の応答から次にすること。`use-sent` は送った状態を使う、`reload` はサーバーから新しい epoch の状態を取る
+ * (別の端末の移行が先に通った)、`retry` は取り直して `prepareUpgrade` からやり直す、`resend` は同じ要求を送り直す。
+ */
+export function afterUpgrade(response: { status: "ok" } | { status: "lost" } | { status: "refused"; error: string }):
+  "use-sent" | "reload" | "retry" | "resend" | "stop" {
+  if (response.status === "ok") return "use-sent";
+  if (response.status === "lost") return "resend";
+  if (response.error === "EPOCH_CHANGED" || response.error === "ALREADY_UPGRADED") return "reload";
+  if (response.error === "REVISION_MISMATCH") return "retry";
+  return "stop";
 }
 
 const json = (value: unknown): ObjectValue => JSON.parse(JSON.stringify(value)) as ObjectValue;

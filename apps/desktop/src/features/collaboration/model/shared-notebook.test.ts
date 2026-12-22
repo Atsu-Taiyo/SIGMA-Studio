@@ -12,7 +12,7 @@ import { inkSetOf, joinInkFromSharing, sharedTextPositions, splitInkForSharing, 
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import { SharedNotebookHistory } from "./notebook-history";
 import { SharedDocument } from "./shared-document";
-import { openUpgraded, prepareUpgrade } from "./upgrade";
+import { afterUpgrade, openUpgraded, prepareUpgrade, type UpgradeRequest } from "./upgrade";
 import { assertJsonValue, type ObjectValue } from "./value";
 
 /**
@@ -410,31 +410,138 @@ describe("undo, reconnection and repair in a shared notebook", () => {
 });
 
 describe("upgrading a shared 2.0 material to 2.1", () => {
-  const material = () => parseSigmaDocument({ ...createBlankDocument("移行"), docId: "doc_upgrade", content: [p("a", "本文")] });
+  const material = () => parseSigmaDocument({ ...createBlankDocument("移行"), docId: "doc_upgrade", content: [p("a", "本文"), p("b", "次")] });
+  const ready = { sigmaDocVersions: ["2.0", "2.1"], pending: 0, sharedDocumentId: "shared" };
+
+  /**
+   * 共有サーバーの役 (docs/sigmadoc-21-server-changes.md 5 節)。送られた状態をそのまま新しい epoch にし、
+   * 受け付けた operationId の再送には同じ応答を返す。
+   */
+  class Server {
+    epoch = 1;
+    revision = 7;
+    upgrades = 0;
+    room: Device;
+    private readonly accepted = new Map<string, { epoch: number }>();
+    constructor(document: SigmaDocument) {
+      const body = new SharedDocument();
+      body.initialize(json(document), { sharedDocumentId: "shared", epoch: this.epoch });
+      this.room = { body, units: new Map() };
+    }
+    upgrade(sent: UpgradeRequest): { status: "ok"; epoch: number } | { status: "refused"; error: string } {
+      const request = JSON.parse(JSON.stringify(sent)) as UpgradeRequest;
+      const done = this.accepted.get(request.operationId);
+      if (done) return { status: "ok", ...done };
+      if (request.epoch !== this.epoch + 1) return { status: "refused", error: "EPOCH_CHANGED" };
+      if (request.fromRevision !== this.revision) return { status: "refused", error: "REVISION_MISMATCH" };
+      const opened = openUpgraded(request);
+      expect(opened.body.identity()).toMatchObject({ sharedDocumentId: "shared", epoch: request.epoch });
+      this.room = opened;
+      this.epoch = request.epoch;
+      this.revision = 0;
+      this.upgrades++;
+      this.accepted.set(request.operationId, { epoch: this.epoch });
+      return { status: "ok", epoch: this.epoch };
+    }
+    /** `GET /documents/{id}/snapshot` と同じ: 今の epoch の状態。 */
+    snapshot(): Device { return copy(this.room); }
+  }
+  const textOf = (document: SigmaDocument) => document.content.flatMap((block) =>
+    block.type === "paragraph" ? [(block.children as { text: string }[]).map((child) => child.text).join("")] : []);
+  const pinned = (offset: number) => createInkStroke(
+    [{ x: 0, y: 0, pressure: 0.5, time: 0 }, { x: 10, y: 0, pressure: 0.5, time: 8 }], "pen", "#222222", 2,
+    { type: "text", blockId: "a", offset, dx: 0, dy: -4 });
 
   it("waits for the pending edits and for a server that accepts 2.1", () => {
-    const base = { revision: 12, epoch: 2, document: material() };
+    const base = { revision: 12, epoch: 2, sharedDocumentId: "shared", document: material() };
     expect(() => prepareUpgrade({ ...base, pending: 1, sigmaDocVersions: ["2.0", "2.1"] })).toThrow("PENDING_EDITS");
     expect(() => prepareUpgrade({ ...base, pending: 0 })).toThrow("SERVER_UPGRADE_REQUIRED");
     expect(() => prepareUpgrade({ ...base, pending: 0, sigmaDocVersions: ["2.0"] })).toThrow("SERVER_UPGRADE_REQUIRED");
     expect(() => prepareUpgrade({ ...base, document: { ...material(), version: "2.1" }, pending: 0, sigmaDocVersions: ["2.1"] })).toThrow("ALREADY_UPGRADED");
   });
 
-  it("moves to a new epoch with the same material and ID, and then takes the first stroke", () => {
+  it("sends the Yjs state it built once, in the server's form, and keeps the material and its ID", () => {
     const before = material();
-    const request = prepareUpgrade({ revision: 12, epoch: 2, pending: 0, sigmaDocVersions: ["2.0", "2.1"], document: before });
-    expect(request).toMatchObject({ fromRevision: 12, epoch: 3, chunks: [] });
-    const device: Device = openUpgraded(request, "shared");
-    expect(device.body.identity()).toMatchObject({ sharedDocumentId: "shared", epoch: 3 });
-    const upgraded = read(device);
+    const request = prepareUpgrade({ ...ready, revision: 7, epoch: 1, document: before, operationId: "op_1" });
+    expect(request).toMatchObject({ protocol: 1, operationId: "op_1", fromRevision: 7, epoch: 2, chunks: [] });
+    expect(request.state).toMatch(/^[A-Za-z0-9+/]+=*$/);
+    // 同じ要求から開けば、何度でもバイト列まで同じ状態 (作り直さない)。
+    expect(openUpgraded(request).body.snapshot()).toEqual(openUpgraded(request).body.snapshot());
+    const upgraded = read(openUpgraded(request));
     expect(upgraded).toEqual(reload({ ...before, version: "2.1" }));
     expect(upgraded.docId).toBe("doc_upgrade");
+  });
 
-    write(device, (d) => addInkStrokes(d, [createInkStroke(
-      [{ x: 0, y: 0, pressure: 0.5, time: 0 }, { x: 10, y: 0, pressure: 0.5, time: 8 }], "pen", "#222222", 2,
-      { type: "text", blockId: "a", offset: 1, dx: 0, dy: -4 })]));
-    const inked = read(device);
-    expect(strokes(inked)).toHaveLength(1);
-    expect(inked.version).toBe("2.1");
+  it("merges edits on the device and on the server without losing or doubling them, and the text pins resolve on both", () => {
+    // 今までの形 (サーバーと端末が同じ JSON から別々に initialize する) では、合流で片方の書き込みが消え、at も解けない。
+    const separately = (document: SigmaDocument) => { const room = new SharedDocument(); room.initialize(json(document), { sharedDocumentId: "shared", epoch: 2 }); return room; };
+    const upgraded = { ...material(), version: "2.1" as const };
+    const [mine, theirs] = [separately(upgraded), separately(upgraded)];
+    const rewrite = (room: SharedDocument, text: string) => {
+      const before = room.project();
+      const after = structuredClone(before);
+      (after.content as ObjectValue[])[0] = json(p("a", text));
+      room.change(before, after);
+    };
+    rewrite(mine, "本文X");
+    rewrite(theirs, "Y本文");
+    exchange(mine, theirs);
+    // どちらの client ID が勝つかで残る側は変わるが、両方の書き込みが残ることはない (負けた側の本文を指す at も解けない)。
+    expect(textOf(read({ body: mine, units: new Map() }))[0]).not.toBe("Y本文X");
+    expect(textOf(read({ body: theirs, units: new Map() }))).toEqual(textOf(read({ body: mine, units: new Map() })));
+
+    const server = new Server(material());
+    const request = prepareUpgrade({ ...ready, revision: server.revision, epoch: server.epoch, document: read(server.snapshot()) });
+    expect(server.upgrade(request)).toEqual({ status: "ok", epoch: 2 });
+    const device = openUpgraded(request);
+    const other = server.snapshot();
+    write(device, (d) => addInkStrokes(typeAtStart("a", "X")(d), [pinned(2)]));
+    write(other, (d) => insertAfter("b", p("c", "三"))(typeAtStart("a", "Y")(d)));
+    sync(device, other);
+    const merged = read(device);
+    expect(read(other)).toEqual(merged);
+    expect(textOf(merged)).toEqual([expect.stringMatching(/^(XY|YX)本文$/), "次", "三"]);
+    expect(merged.content.map((block) => block.id)).toEqual(["a", "b", "c"]);
+    // 線は「文」に付いたまま。端末の本文で作った at がサーバー側の端末でも解ける。
+    const stroke = strokes(merged)[0];
+    const text = textOf(merged)[0];
+    expect(text[(stroke.pin as { offset: number }).offset]).toBe("文");
+    const unit = [...other.units.values()][0].project() as unknown as SharedInkChunk;
+    const sharedPin = unit.strokes[0].pin as { at: string };
+    expect(sharedTextPositions(other.body).resolve(sharedPin.at)).toEqual({ blockId: "a", offset: 3 });
+  });
+
+  it("resends the saved request when the answer is lost, also after a restart, and upgrades only once", () => {
+    const server = new Server(material());
+    const request = prepareUpgrade({ ...ready, revision: server.revision, epoch: server.epoch, document: read(server.snapshot()) });
+    const saved = JSON.stringify(request);
+    server.upgrade(request);
+    expect(afterUpgrade({ status: "lost" })).toBe("resend");
+    // 再起動: 保存した同じ要求を送り直す。
+    const restored = JSON.parse(saved) as UpgradeRequest;
+    const answer = server.upgrade(restored);
+    expect(answer).toEqual({ status: "ok", epoch: 2 });
+    expect(afterUpgrade(answer)).toBe("use-sent");
+    expect(server.upgrades).toBe(1);
+    expect(openUpgraded(restored).body.snapshot()).toEqual(server.snapshot().body.snapshot());
+  });
+
+  it("lets only one of two devices that start at once upgrade; the other takes the new epoch from the server", () => {
+    const server = new Server(material());
+    const start = read(server.snapshot());
+    const first = prepareUpgrade({ ...ready, revision: server.revision, epoch: server.epoch, document: start });
+    const second = prepareUpgrade({ ...ready, revision: server.revision, epoch: server.epoch, document: start });
+    expect(server.upgrade(first)).toEqual({ status: "ok", epoch: 2 });
+    const refused = server.upgrade(second);
+    expect(refused).toEqual({ status: "refused", error: "EPOCH_CHANGED" });
+    expect(afterUpgrade(refused)).toBe("reload");
+    expect(server.upgrades).toBe(1);
+
+    const winner = openUpgraded(first), loser = server.snapshot();
+    write(winner, typeAtStart("a", "1"));
+    write(loser, typeAtStart("b", "2"));
+    sync(winner, loser);
+    expect(textOf(read(winner))).toEqual(["1本文", "2次"]);
+    expect(read(loser)).toEqual(read(winner));
   });
 });
