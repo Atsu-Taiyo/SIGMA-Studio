@@ -8,6 +8,7 @@ export const schemaRecovery = {
     disallowedKeys: "Disallowed keys: {{keys}}",
     requiredStructure: "Could not read the required SigmaDoc structure{{location}}: {{detail}}",
     invalidFormat: "The format is invalid",
+    newerVersion: "This material was saved by a newer version of Sigma Studio (SigmaDoc {{version}}). Update Sigma Studio to open it. The material has not been changed.",
     dropped: {
       commentList: "Dropped the comment list because its format is invalid.",
       block: "Dropped a body element because its format is invalid.",

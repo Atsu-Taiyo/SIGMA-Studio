@@ -45,7 +45,7 @@ import {
 } from "@/features/document/custom-frame";
 import { getUndrawableFormulaIssues, getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
-import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import { isNewerSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -992,6 +992,11 @@ export function describeSigmaDocumentSchemaFailures(
  * 最後は必ず通常の SigmaDocumentSchema を通して正規データへ戻す。
  */
 export function recoverSigmaDocument(input: unknown): SigmaDocumentRecoveryResult {
+  // A later app's document is not broken: say which app reads it, and leave the file as it is.
+  if (isRecord(input) && isNewerSigmaDocVersion(input.version)) {
+    const message = te("schemaRecovery.newerVersion", { version: input.version });
+    return { ok: false, error: message, failures: [{ path: "version", message, code: "newer_version", received: JSON.stringify(input.version) }] };
+  }
   const normalized = normalizeFontSizeUnits(normalizeLegacyChapters(input));
 
   // 健全な文書はここで終わる。

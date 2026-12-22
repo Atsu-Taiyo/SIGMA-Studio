@@ -21,3 +21,12 @@ export function requiredSigmaDocVersion(document: Pick<SigmaDocument, "version" 
     || hasInk(layout?.overlay) || hasInk(layout?.header?.overlay) || hasInk(layout?.footer?.overlay);
   return usesNewerFeatures ? "2.1" : "2.0";
 }
+
+/** A version written by a later app ("2.2", "3.0"), which this app must not try to read or rewrite. */
+export function isNewerSigmaDocVersion(value: unknown): value is string {
+  const match = typeof value === "string" ? /^(\d{1,4})\.(\d{1,4})$/u.exec(value) : null;
+  if (!match) return false;
+  const [newestMajor, newestMinor] = NEWEST_SIGMA_DOC_VERSION.split(".").map(Number);
+  const major = Number(match[1]), minor = Number(match[2]);
+  return major > newestMajor || (major === newestMajor && minor > newestMinor);
+}

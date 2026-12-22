@@ -200,7 +200,7 @@ export class SharedDocument {
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
-    if (after.docId !== before.docId || after.version !== before.version)
+    if (after.docId !== before.docId || !isVersionStep(before.version, after.version))
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
     const clock = Y.getState(this.doc.store, this.doc.clientID);
@@ -421,7 +421,7 @@ export class SharedDocument {
         throw new Error("DOCUMENT_LIMIT");
       const next = candidate.project(MAX_DOCUMENT_BYTES - reserve);
       const current = this.project();
-      if (next.docId !== current.docId || next.version !== current.version)
+      if (next.docId !== current.docId || !isVersionStep(current.version, next.version))
         throw new Error("DOCUMENT_IDENTITY_CHANGED");
       validate(next);
       return candidate;
@@ -1073,6 +1073,15 @@ export class SharedDocument {
       return this.readEntity(value[REF], ancestors);
     return value;
   }
+}
+
+/**
+ * The version is part of a material's identity, except for the one step forward a device takes when it
+ * first writes something only SigmaDoc 2.1 has. A version never goes back, and never to one this app
+ * does not know.
+ */
+function isVersionStep(before: unknown, after: unknown): boolean {
+  return after === before || (before === "2.0" && after === "2.1");
 }
 
 export function collectIds(

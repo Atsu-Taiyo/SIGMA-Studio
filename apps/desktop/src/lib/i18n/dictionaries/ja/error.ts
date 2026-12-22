@@ -9,6 +9,7 @@ export const schemaRecovery = {
     disallowedKeys: "許可されていないキー: {{keys}}",
     requiredStructure: "SigmaDocの必須構造を読み込めませんでした{{location}}: {{detail}}",
     invalidFormat: "形式が正しくありません",
+    newerVersion: "この教材は新しい版の Sigma Studio で保存されています (SigmaDoc {{version}})。開くには Sigma Studio を最新の版に更新してください。教材は変更していません。",
     dropped: {
       commentList: "コメント一覧の形式が異なるため除外しました",
       block: "本文要素の形式が異なるため除外しました",

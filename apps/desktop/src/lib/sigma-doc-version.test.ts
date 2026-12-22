@@ -5,7 +5,7 @@ import type { SigmaDocument } from "@/features/document";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
-import { parseSigmaDocument } from "./sigma-doc-schema";
+import { parseSigmaDocument, recoverSigmaDocument } from "./sigma-doc-schema";
 
 const base = (): SigmaDocument => parseSigmaDocument({
   ...createBlankDocument("版"),
@@ -42,5 +42,24 @@ describe("SigmaDoc version", () => {
     expect(requiredSigmaDocVersion(doc)).toBe("2.1");
     expect(reopen(doc).version).toBe("2.1");
     expect(ensurePageLayout(doc).version).toBe("2.1");
+  });
+});
+
+describe("a document from a newer app", () => {
+  it("says a newer version of the app is needed, instead of a broken structure", () => {
+    const result = recoverSigmaDocument({ ...base(), version: "2.2" });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("新しい版");
+    expect(result.error).toContain("2.2");
+    expect(result.failures[0]).toMatchObject({ path: "version", code: "newer_version" });
+  });
+
+  it("still reports an unknown older or malformed version as a broken structure", () => {
+    for (const version of ["1.0", "two", 2.1]) {
+      const result = recoverSigmaDocument({ ...base(), version });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.failures[0]?.code).not.toBe("newer_version");
+    }
   });
 });
