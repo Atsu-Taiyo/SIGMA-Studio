@@ -35,6 +35,8 @@ export interface InkPreferences {
   finger: boolean;
   /** A pen which scribbles over handwriting takes it away. */
   scratchOut: boolean;
+  /** Keep the last strokes and what was made of them on this device, to check the judgments (`ink-record.ts`). */
+  recordInk: boolean;
   paperOnly: boolean;
   tap: PencilChoice;
   squeeze: PencilChoice;
@@ -76,7 +78,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   highlighter: choices("highlighter", [13, 21, 30]),
   tape: choices("tape", [13, 21, 30]),
   shape: { ...choices("pen", [2, 3.5, 6]), command: "line", dash: "solid" },
-  eraser: "stroke", rectangle: false, finger: false, scratchOut: true, paperOnly: false, tap: "system", squeeze: "palette",
+  eraser: "stroke", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
 };
 
 const STORAGE_KEY = "sigma-notebook-tools";
@@ -107,7 +109,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
       command: isFigureCommand(stored.shape?.command) ? stored.shape.command : base.shape.command },
     eraser: one(stored.eraser, ["partial", "stroke", "highlight"], base.eraser),
     rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
-    scratchOut: stored.scratchOut !== false,
+    scratchOut: stored.scratchOut !== false, recordInk: stored.recordInk === true,
     tap: one(stored.tap, PENCIL_CHOICES, base.tap), squeeze: one(stored.squeeze, PENCIL_CHOICES, base.squeeze),
   };
 }

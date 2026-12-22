@@ -188,6 +188,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "ink": ink(body)
+        case "inkLog": if let json = body["json"] as? String { shareInkRecord(json) }
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
         case "pdf": Task { await savePDF() }

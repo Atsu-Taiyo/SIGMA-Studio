@@ -42,6 +42,7 @@ import { useInputMode } from "./use-input-mode";
 import { clipSelection } from "./lasso";
 import { NextSheet } from "./NextSheet";
 import { NotebookSettings } from "./NotebookSettings";
+import { clearRecords, exportRecords, recordUndo } from "./ink-record";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
@@ -161,12 +162,23 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** Every change of the material from here comes after the strokes written before it. */
   const commit: Change = (change, options) => { pending().flush(); return commitNow(change, options); };
   /** Points of a figure which are being placed go back one by one. */
-  const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); undo(); };
+  const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); recordUndo(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
   const clear = () => { selection.clear(); setPasteAt(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
-  const prefer = (next: Partial<InkPreferences>) => { if (next.shape) figure.finish(); setPreferences(next); };
+  const prefer = (next: Partial<InkPreferences>) => {
+    if (next.shape) figure.finish();
+    // The record is kept only while it is on.
+    if (next.recordInk === false) void clearRecords();
+    setPreferences(next);
+  };
+  /** The record goes to the share sheet of the iPad, or is downloaded in a browser. */
+  const exportRecord = async () => {
+    const json = await exportRecords();
+    if (notebookHost()) { sendToTablet({ action: "inkLog", json }); return; }
+    try { await downloadGeneratedFile(new Blob([json], { type: "application/json" }), "ink-record.json"); } catch { /* The user closed the dialog. */ }
+  };
   /** Every change of the tool goes through the table of `tool-state.ts`. */
   const act = (event: ToolEvent) => {
     const before = store.get();
@@ -486,7 +498,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const takesFigures = tool === "shape" || tool === "lasso";
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection: selection.moving,
-    scratchOut: preferences.scratchOut,
+    scratchOut: preferences.scratchOut, record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
     figures: () => selection.figures().filter(figureLines),
@@ -714,7 +726,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       </div>
     </>,
     more: () => <>
-      <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet}/>
+      <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
