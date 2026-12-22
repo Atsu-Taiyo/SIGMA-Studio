@@ -17,6 +17,7 @@
 .note-settings section > header { align-items:center; flex-wrap:wrap; gap:var(--space-sm); }
 .note-settings section > header h3 { font-size:16px; }
 .note-settings [role=radio] > span { font-size:14px; }
+.note-settings [data-has-control=true] { grid-template-columns:minmax(0,1fr) auto; min-height:44px; }
 .note-settings [data-inline] section p { display:none; }
 .note-settings [data-inline] :has(> input[type=number]) { grid-template-columns:44px minmax(0,1fr) auto 44px; padding:0; }
 .note-settings [data-inline] [data-unitless]:has(> input) { grid-template-columns:44px minmax(0,1fr) 44px; }

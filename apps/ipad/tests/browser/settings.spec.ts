@@ -13,6 +13,7 @@ test("用紙を変更して開き直す。本文と背景の区切りを保つ",
   await dialog.getByRole("button", { name: "背景の模様" }).click();
   await dialog.getByRole("radio", { name: "方眼" }).click();
   await dialog.getByRole("button", { name: "用紙と余白" }).click();
+  await expect(dialog.getByTestId("page-setup-preview")).toHaveCSS("background-image", /linear-gradient/);
   await dialog.getByRole("radio", { name: "横" }).click();
   await dialog.locator("#margin-left").fill("23");
   await dialog.getByRole("radio", { name: "2段" }).click();
@@ -47,6 +48,7 @@ test("新規ノートの既定は今のノートに書き込まない", async ({
   const dialog = await settings(page);
   await dialog.getByRole("button", { name: "新規ノート" }).click();
   await dialog.getByRole("radio", { name: "五線譜" }).click();
+  await expect(dialog.getByTestId("page-setup-preview")).toHaveCSS("background-image", /url/);
   await dialog.getByRole("radio", { name: "横", exact: true }).click();
   await dialog.locator("#margin-top").fill("25");
   await dialog.getByRole("button", { name: "閉じる" }).click();
@@ -59,4 +61,16 @@ test("新規ノートの既定は今のノートに書き込まない", async ({
   await expect(dialog.getByRole("radio", { name: "横" })).toHaveAttribute("aria-checked", "true");
   await dialog.getByRole("button", { name: "背景の模様" }).click();
   await expect(dialog.getByRole("radio", { name: "五線譜" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("異なる背景を既定と同じ無地にまとめて戻せる", async ({ page }) => {
+  await open(page, sample([text("p1", "背景")], [], "2.1"));
+  const dialog = await settings(page);
+  await dialog.getByRole("button", { name: "背景の模様" }).click();
+  await dialog.getByRole("radio", { name: "方眼" }).click();
+  await dialog.getByRole("button", { name: "ノート全体" }).click();
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("radio", { name: "無地" }).click();
+  await expect(dialog.getByRole("radio", { name: "無地" })).toHaveAttribute("aria-checked", "true");
+  expect((await saved(page)).pageLayout.sections[0].background).toBeUndefined();
 });

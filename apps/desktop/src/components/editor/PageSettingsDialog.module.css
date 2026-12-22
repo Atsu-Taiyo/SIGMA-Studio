@@ -173,6 +173,11 @@
   fill: var(--background);
 }
 
+.previewSvg[data-pattern] { background-color: var(--background); }
+.previewSvg[data-pattern] .previewPaper,
+.previewSvg[data-pattern] .previewBody { fill: none; }
+.previewSvg[data-pattern] .previewLine { display: none; }
+
 .previewPaperEdge {
   fill: none;
   stroke: var(--border-strong);

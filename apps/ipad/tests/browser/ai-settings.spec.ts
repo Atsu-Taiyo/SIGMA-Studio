@@ -13,6 +13,7 @@ async function settings(page: Page) {
 test("使用量・指示と履歴の範囲を質問に反映する", async ({ page }) => {
   await open(page);
   const dialog = await settings(page);
+  await expect(dialog.locator(".note-ai").getByText("SIGMA AI", { exact: true })).toBeVisible();
   await expect(dialog.getByText("10%")).toBeVisible();
   await dialog.getByRole("radio", { name: "回答のみ" }).click();
   await dialog.getByRole("radio", { name: "選択範囲と今回の質問" }).click();
