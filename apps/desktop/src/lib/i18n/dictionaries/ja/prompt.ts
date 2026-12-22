@@ -434,6 +434,7 @@ export const prompt = {
       unwrapBoxInvalidParent: "この位置には枠の中身を移せません。",
       unwrapBoxNotFound: "指定された囲み枠が見つかりません。",
       pageSectionNotEditable: "区間の開始 (紙の境目) は本文要素として消したり動かしたりできません。",
+      inkLayerNotEditable: "手書きの層は図形として消したり動かしたり作ったりできません。手書きの線は手書きの道具で編集してください。",
       runningMargin: "{{kind}}の高さとオフセットの合計（{{required}}mm）が余白（{{available}}mm）を超えます。帯を縮めるかmarginsMm.{{side}}を広げてください。",
       pageLayoutPatch1: "ページ設定のpatchには少なくとも1つのfieldを指定してください。",
       updateLayoutSectionOp1: "columnCount、columnGapMm、columnWidths、または unwrap:true のいずれかを指定してください。",
