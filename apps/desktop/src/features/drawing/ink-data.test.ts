@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { crc32 } from "node:zlib";
+
+import { recoverSigmaDocument } from "@/lib/sigma-doc-schema";
+import { createBlankDocument } from "@/lib/blank-document";
 import { decodeInkData, encodeInkData, type InkPoint } from "./ink-data";
 
 /**
@@ -12,6 +16,37 @@ const stroke = (count: number, samples: boolean): InkPoint[] => Array.from({ len
 }));
 
 describe("ink data", () => {
+  // docs/sigma-doc-schema.md「筆跡のデータ」の固定の例。別の実装 (iPad・サーバー) でも同じバイト列になる。
+  it("writes the fixed bytes of the spec, including missing samples, rounding and the CRC", () => {
+    const samples: InkPoint[] = [
+      { x: 12.34, y: 56.78, pressure: 0.5, altitude: Math.PI / 4, azimuth: Math.PI, time: 1000 },
+      { x: 13, y: 55, pressure: 1, altitude: 0, azimuth: -Math.PI / 2, time: 1008.4 },
+      { x: -2.05, y: 60 },
+    ];
+    const data = encodeInkData(samples);
+    expect(data).toBe("AQED9gHwCA4jqwJkgICA_wDAgP8AAAgAWlR43A");
+    expect(Buffer.from(data, "base64url").toString("hex")).toBe("010103f601f0080e23ab0264808080ff00c080ff000008005a5478dc");
+    expect(encodeInkData([{ x: 0, y: 0 }, { x: 100, y: 0 }])).toBe("AQACAADQDwADV1Hu");
+    const decoded = decodeInkData(data);
+    if (!decoded.ok) throw new Error(decoded.reason);
+    expect(decoded.points[2]).toMatchObject({ x: -2, y: 60, pressure: 128 / 255, altitude: Math.PI / 2, azimuth: 0, time: 8 });
+  });
+
+  it("refuses unknown flags, an unknown format and trailing bytes", () => {
+    const bytes = Buffer.from("AQACAADQDwADV1Hu", "base64url");
+    const withCrc = (body: Buffer) => {
+      const out = Buffer.alloc(body.length + 4);
+      body.copy(out);
+      out.writeUInt32LE(crc32(body), body.length);
+      return out.toString("base64url");
+    };
+    const body = bytes.subarray(0, -4);
+    expect(decodeInkData(withCrc(Buffer.concat([body])))).toMatchObject({ ok: true });
+    expect(decodeInkData(withCrc(Buffer.from([2, ...body.subarray(1)])))).toMatchObject({ ok: false });
+    expect(decodeInkData(withCrc(Buffer.from([1, 2, ...body.subarray(2)])))).toMatchObject({ ok: false });
+    expect(decodeInkData(withCrc(Buffer.concat([body, Buffer.from([0])])))).toMatchObject({ ok: false });
+  });
+
   it("round-trips points and samples within the stored precision", () => {
     const points = stroke(32, true);
     const decoded = decodeInkData(encodeInkData(points));
@@ -43,5 +78,17 @@ describe("ink data", () => {
     const decoded = decodeInkData(encodeInkData(points));
     if (!decoded.ok) throw new Error(decoded.reason);
     expect(decoded.points.map((point) => point.time)).toEqual([0, 10, 20]);
+  });
+
+  it("drops a stroke whose data is broken on open, reports it, and keeps the others and the source", () => {
+    const good = { id: "good", brush: "pen", color: "#222222", width: 2, pin: { type: "free" }, data: encodeInkData(stroke(4, false)) };
+    const broken = { ...good, id: "broken", data: good.data.slice(0, -2) };
+    const input = { ...createBlankDocument("欠け"), version: "2.1", ink: { chunks: [{ id: "chunk", strokes: [good, broken] }] } };
+    const source = JSON.stringify(input);
+    const result = recoverSigmaDocument(input);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.document.ink?.chunks[0].strokes.map((s) => s.id)).toEqual(["good"]);
+    expect(result.issues.some((issue) => JSON.stringify(issue).includes("broken"))).toBe(true);
+    expect(JSON.stringify(input)).toBe(source);
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { mergeEntity3 } from "@/features/document/application/three-way-merge";
@@ -23,6 +24,11 @@ const doc = (content: unknown[]): SigmaDocument => parseSigmaDocument({ ...creat
 const owners = (document: SigmaDocument) =>
   sectionsOf(document.content).map(({ section, blocks }) => `${section.id}:${blocks.map((b) => b.id).join(",")}`).join(" | ");
 const ids = (document: SigmaDocument) => document.content.map((block) => block.id);
+const hashed = (input: string) => `page_section_${createHash("sha256").update(input).digest("hex").slice(0, 16)}`;
+const reload = (document: SigmaDocument) => parseSigmaDocument(JSON.parse(JSON.stringify(document)));
+const pen = (pin: Parameters<typeof createInkStroke>[4]) => createInkStroke([{ x: 0, y: 0 }, { x: 5, y: 5 }], "pen", "#222222", 2, pin);
+const allStrokes = (document: SigmaDocument) => document.ink?.chunks.flatMap((chunk) => chunk.strokes) ?? [];
+const box = (id: string, blocks: unknown[]) => ({ type: "boxBlock", id, styleId: "plain", frame: {}, blocks });
 
 describe("the shape of a section", () => {
   it("is the run of blocks from its start to the next start, and an empty run is a blank paper", () => {
@@ -32,8 +38,8 @@ describe("the shape of a section", () => {
   });
 
   it("refuses a start inside a container, a repeated section id, and a body that does not open with one", () => {
-    const box = { type: "boxBlock", id: "box", blocks: [start("inner"), p("a")] };
-    expect(() => doc([start("s0"), box])).toThrow();
+    expect(() => doc([start("s0"), box("box", [p("b")])])).not.toThrow();
+    expect(() => doc([start("s0"), box("box", [start("inner"), p("a")])])).toThrow();
     expect(() => doc([start("s0"), p("a"), start("s0"), p("b")])).toThrow();
     expect(() => doc([p("a"), start("s1"), p("b")])).toThrow();
   });
@@ -43,6 +49,8 @@ describe("the shape of a section", () => {
     if (!result.ok) throw new Error(result.error);
     const [first] = sectionsOf(result.document.content);
     expect(first.blocks.map((b) => b.id)).toEqual(["a"]);
+    // 二つの端末が同時に直しても同じ開始になるよう、ID は先頭のブロックから決まる。
+    expect(first.section.id).toBe(hashed("lead\0a"));
     expect(result.issues.length).toBeGreaterThan(0);
     // §2A: 後ろの区間を消しても、前の区間の本文は残る。
     expect(ids(removeSheet(result.document, "s1"))).toEqual([first.section.id, "a"]);
@@ -75,25 +83,52 @@ describe("section operations", () => {
     expect(owners(moveSheet(note(), "s0", 1))).toBe("s1:c | s0:a,b");
   });
 
-  it("removes a section with its blocks and the ink on its paper, and leaves one blank paper at the end", () => {
-    const inked = { ...note(), ink: { chunks: [{ id: "chunk_s1", sectionId: "s1", strokes: [
-      createInkStroke([{ x: 0, y: 0 }, { x: 5, y: 5 }], "pen", "#222222", 2, { type: "sheet", sectionId: "s1", leaf: 0, dx: 4, dy: 4 }),
-    ] }] } };
-    const next = removeSheet(inked, "s1");
+  it("removes a section with its blocks and the ink that belongs to it, and nothing of the other sections", () => {
+    const figure = { id: "fig", type: "geo", x: 0, y: 0, anchor: { type: "block", blockId: "a", dx: 0, dy: 0 },
+      props: { w: 40, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" } };
+    const kept = [
+      pen({ type: "sheet", sectionId: "s0", leaf: 0, dx: 4, dy: 4 }),
+      pen({ type: "text", blockId: "a", offset: 0, dx: 0, dy: -4 }),
+      pen({ type: "figure", shapeId: "fig", rx: -0.2, ry: 0.5 }),
+      pen({ type: "free" }),
+    ];
+    const gone = [pen({ type: "sheet", sectionId: "s1", leaf: 0, dx: 4, dy: 4 }), pen({ type: "text", blockId: "c", offset: 0, dx: 0, dy: 0 })];
+    const base = note();
+    const inked = reload({
+      ...base,
+      pageLayout: { ...base.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [figure] } } },
+      ink: { chunks: [{ id: "chunk", strokes: [...kept, ...gone] }] },
+    } as SigmaDocument);
+    const next = reload(removeSheet(inked, "s1"));
     expect(owners(next)).toBe("s0:a,b");
-    expect(next.ink?.chunks.flatMap((chunk) => chunk.strokes) ?? []).toEqual([]);
+    expect(allStrokes(next)).toEqual(kept);
+    expect(next.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.id)).toContain("fig");
     const last = removeSheet(removeSheet(note(), "s1"), "s0");
     expect(sectionsOf(last.content)).toHaveLength(1);
     expect(sectionsOf(last.content)[0].blocks).toEqual([]);
     expect(sectionsOf(last.content)[0].section.id).not.toBe("s0");
   });
 
-  it("duplicates a section with fresh ids for what it holds", () => {
-    const next = duplicateSheet(note(), "s1");
+  it("duplicates a section with fresh ids for what it holds and its ink, leaving the other sections alone", () => {
+    const own = pen({ type: "text", blockId: "c", offset: 0, dx: 0, dy: 0 });
+    const sheet = pen({ type: "sheet", sectionId: "s1", leaf: 0, dx: 1, dy: 1 });
+    const other = pen({ type: "sheet", sectionId: "s0", leaf: 0, dx: 4, dy: 4 });
+    const inked = reload({ ...note(), ink: { chunks: [{ id: "chunk", strokes: [other, own, sheet] }] } });
+    const next = reload(duplicateSheet(inked, "s1"));
     const sections = sectionsOf(next.content);
     expect(sections).toHaveLength(3);
-    expect(sections[2].section.id).not.toBe("s1");
-    expect(sections[2].blocks[0].id).not.toBe("c");
+    const [copySection, copyBlock] = [sections[2].section.id, sections[2].blocks[0].id];
+    expect(copySection).not.toBe("s1");
+    expect(copyBlock).not.toBe("c");
+    const strokes = allStrokes(next);
+    expect(strokes.slice(0, 3)).toEqual([other, own, sheet]);
+    const copies = strokes.slice(3);
+    expect(copies.map((stroke) => stroke.pin)).toEqual([
+      { type: "text", blockId: copyBlock, offset: 0, dx: 0, dy: 0 },
+      { type: "sheet", sectionId: copySection, leaf: 0, dx: 1, dy: 1 },
+    ]);
+    expect(copies.map((stroke) => stroke.data)).toEqual([own.data, sheet.data]);
+    expect(new Set(strokes.map((stroke) => stroke.id)).size).toBe(5);
   });
 
   it("never deletes or moves a start through an ordinary block edit", () => {
@@ -110,12 +145,15 @@ describe("AI edits (§2B)", () => {
   } as never).nextDocument;
 
   it("keeps the paper and its pinned ink when the AI deletes its first block", () => {
-    const note = { ...doc([start("s0"), p("a"), start("s1"), p("b"), p("c")]), ink: { chunks: [{ id: "chunk_s0", sectionId: "s0", strokes: [
-      createInkStroke([{ x: 0, y: 0 }, { x: 5, y: 5 }], "pen", "#222222", 2, { type: "sheet", sectionId: "s0", leaf: 0, dx: 4, dy: 4 }),
+    const note = { ...doc([start("s0"), p("a"), start("s1"), p("b"), p("c")]), ink: { chunks: [{ id: "chunk", strokes: [
+      pen({ type: "sheet", sectionId: "s0", leaf: 0, dx: 4, dy: 4 }),
+      pen({ type: "text", blockId: "a", offset: 0, dx: 0, dy: 0 }),
     ] }] } };
     const next = ai(note, { operation: "deleteBlocks", blockIds: ["a"] });
     expect(owners(next)).toBe("s0: | s1:b,c");
     expect(next.ink?.chunks[0].strokes[0].pin).toEqual({ type: "sheet", sectionId: "s0", leaf: 0, dx: 4, dy: 4 });
+    // 組版の無い所で相手を消したので、付け替えずに参照の切れた置き場所を残す (描いた座標を紙の位置にしない)。
+    expect(reload(next).ink?.chunks[0].strokes[1].pin).toEqual({ type: "text", blockId: "a", offset: 0, dx: 0, dy: 0 });
   });
 
   it("moves only the block it was asked to move", () => {
@@ -156,26 +194,92 @@ describe("conversion from 2.0", () => {
   it("makes a section at each top-level manual page break of a one-column material, with stable ids", () => {
     const material = parseSigmaDocument({
       ...createBlankDocument("変換"), docId: "doc_convert",
-      content: [p("a"), { ...p("b"), pagination: { break: true } }, { type: "boxBlock", id: "box", blocks: [{ ...p("c"), pagination: { break: true } }] }],
+      content: [
+        { ...p("a"), pagination: { break: true } },
+        { ...p("b"), pagination: { break: true } },
+        box("box", [{ ...p("c"), pagination: { break: true } }]),
+      ],
     });
     const once = convertToSections(material);
-    const twice = convertToSections(convertToSections(material));
     expect(once.version).toBe("2.1");
-    expect(once).toEqual(twice);
-    expect(sectionsOf(once.content).map(({ blocks }) => blocks.map((b) => b.id).join(","))).toEqual(["a", "b,box"]);
-    expect(once.content.find((block) => block.id === "b")?.pagination?.break).toBeUndefined();
-    // 枠の中の改ページは残す。
-    expect(JSON.stringify(once.content)).toContain('"break":true');
-    expect(convertToSections({ ...material }).content[0]).toEqual(convertToSections(material).content[0]);
+    expect(convertToSections(once)).toEqual(once);
+    expect(convertToSections(reload(material))).toEqual(once);
+    // 先頭のブロックの改ページでは開始を増やさない。枠の中の改ページでは分けない。
+    expect(owners(once)).toBe(`${hashed("first\0doc_convert")}:a | ${hashed("break\0doc_convert\0b")}:b,box`);
+    // 改ページは外さない (開始の直後なので紙は増えない。区間をつないでも元の改ページが残る)。
+    expect(once.content.filter((block) => block.pagination?.break).map((block) => block.id)).toEqual(["a", "b"]);
+    expect(JSON.stringify(once.content.find((block) => block.id === "box"))).toContain('"break":true');
+  });
+
+  it("does not let a block id collide with the first section's id", () => {
+    const material = parseSigmaDocument({
+      ...createBlankDocument("変換"), docId: "doc_convert",
+      content: [p("start"), { ...p("first"), pagination: { break: true } }],
+    });
+    const converted = convertToSections(material);
+    const sectionIds = sectionsOf(converted.content).map(({ section }) => section.id);
+    expect(new Set(sectionIds).size).toBe(2);
   });
 
   it("makes one section of a material with two or more columns, and none of a whiteboard", () => {
     const material = parseSigmaDocument({
-      ...createBlankDocument("段組"), content: [p("a"), { ...p("b"), pagination: { break: true } }],
+      ...createBlankDocument("段組"), docId: "doc_columns", content: [p("a"), { ...p("b"), pagination: { break: true } }],
       pageLayout: { ...createBlankDocument("段組").pageLayout, flow: twoColumns },
     });
     expect(sectionsOf(convertToSections(material).content)).toHaveLength(1);
-    const board = parseSigmaDocument({ ...createBlankDocument("板"), pageLayout: { preset: "whiteboard" }, content: [] });
+    const board = parseSigmaDocument({ ...createBlankDocument("板"), docId: "doc_board", pageLayout: { preset: "whiteboard" }, content: [] });
     expect(convertToSections(board).content.some((block) => block.type === "pageSection")).toBe(false);
+  });
+});
+
+describe("where ink belongs and draws (layers, groups, pins)", () => {
+  const geo = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, type: "geo", x: 0, y: 0, anchor: { type: "page" },
+    props: { w: 40, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" }, ...extra,
+  });
+  const layer = (id: string, chunkId: string, extra: Record<string, unknown> = {}) => ({ id, type: "inkLayer", x: 0, y: 0, props: { chunkId }, ...extra });
+  const withOverlay = (shapes: unknown[], chunks: unknown[]) => {
+    const base = doc([start("s0"), p("a")]);
+    return { ...base, pageLayout: { ...base.pageLayout, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } } }, ink: { chunks } };
+  };
+  const shapeIds = (document: SigmaDocument) => document.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.id) ?? [];
+
+  it("keeps the order image, ink, text shape, and a layer behind the body text", () => {
+    const input = withOverlay(
+      [geo("image"), layer("layer_front", "front"), geo("label"), layer("layer_back", "back", { stackLayer: "background" })],
+      [{ id: "front", strokes: [pen({ type: "free" })] }, { id: "back", strokes: [pen({ type: "free" })] }],
+    );
+    const opened = reload(parseSigmaDocument(input));
+    expect(shapeIds(opened)).toEqual(["image", "layer_front", "label", "layer_back"]);
+    expect(opened.pageLayout?.overlay?.overlaySnapshot?.shapes[3]).toMatchObject({ stackLayer: "background" });
+  });
+
+  it("groups ink with figures through its layer, and refuses grouped ink that is not pinned to the group", () => {
+    const group = { id: "group", type: "group", x: 0, y: 0, anchor: { type: "page" }, props: { w: 40, h: 20 } };
+    const pinned = pen({ type: "figure", shapeId: "group", rx: 0.5, ry: 1.5 });
+    const ok = withOverlay([group, geo("member", { parentId: "group" }), layer("layer_g", "grouped", { parentId: "group" })],
+      [{ id: "grouped", strokes: [pinned] }]);
+    expect(reload(parseSigmaDocument(ok)).ink?.chunks[0].strokes).toEqual([pinned]);
+    const loose = withOverlay([group, geo("member", { parentId: "group" }), layer("layer_g", "grouped", { parentId: "group" })],
+      [{ id: "grouped", strokes: [pen({ type: "sheet", sectionId: "s0", leaf: 0, dx: 0, dy: 0 })] }]);
+    expect(() => parseSigmaDocument(loose)).toThrow();
+  });
+
+  it("adds a missing layer on top and drops a layer without ink, and reports both", () => {
+    const result = recoverSigmaDocument(withOverlay([geo("image"), layer("orphan", "nothing")], [{ id: "loose", strokes: [pen({ type: "free" })] }]));
+    if (!result.ok) throw new Error(result.error);
+    const shapes = result.document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+    expect(shapes.map((shape) => shape.type)).toEqual(["geo", "inkLayer"]);
+    expect(shapes[1]).toMatchObject({ props: { chunkId: "loose" } });
+    expect(result.issues.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("allows only free and figure pins on a whiteboard, and figure pins outside the frame", () => {
+    const board = (pin: Parameters<typeof createInkStroke>[4]) => ({
+      ...createBlankDocument("板"), version: "2.1", pageLayout: { preset: "whiteboard" }, content: [],
+      ink: { chunks: [{ id: "chunk", strokes: [pen(pin)] }] },
+    });
+    expect(() => parseSigmaDocument(board({ type: "free" }))).not.toThrow();
+    expect(() => parseSigmaDocument(board({ type: "sheet", sectionId: "s0", leaf: 0, dx: 0, dy: 0 }))).toThrow();
   });
 });

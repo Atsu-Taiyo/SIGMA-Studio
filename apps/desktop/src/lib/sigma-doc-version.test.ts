@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { drawnLineTargets } from "@/components/editor/page-canvas/placed-anchors";
@@ -25,12 +26,12 @@ const withShapes = (doc: SigmaDocument, shapes: OverlayShape[]): SigmaDocument =
 });
 
 describe("SigmaDoc version", () => {
-  it("keeps a 2.0 document 2.0, byte for byte, through open and the save normalization", () => {
-    const doc = withShapes(base(), [rectangle("figure")]);
-    expect(doc.version).toBe("2.0");
-    const saved = ensurePageLayout(reopen(doc));
-    expect(JSON.stringify(saved)).toBe(JSON.stringify(ensurePageLayout(doc)));
-    expect(saved.version).toBe("2.0");
+  it("keeps a 2.0 document 2.0, byte for byte, through open and save", () => {
+    // 固定の 2.0 の入力 (main の保存と同じ形)。正規化した同士ではなく、ファイルの文字列そのものと比べる。
+    const raw = readFileSync(new URL("../../tests/fixtures/sigmadoc-2.0/plain.sigma", import.meta.url), "utf8");
+    const opened = parseSigmaDocument(JSON.parse(raw));
+    expect(requiredSigmaDocVersion(opened)).toBe("2.0");
+    expect(JSON.stringify(ensurePageLayout(opened), null, 2) + "\n").toBe(raw);
   });
 
   it.each([
@@ -61,6 +62,18 @@ describe("SigmaDoc version", () => {
 });
 
 describe("a document from a newer app", () => {
+  it("refuses the trial 2.1 shape with a message, instead of dropping its sections and ink", () => {
+    const trial = {
+      ...base(), version: "2.1",
+      pageLayout: { ...base().pageLayout!, sections: [{ id: "s0", firstBlockId: "a" }] },
+    };
+    const result = recoverSigmaDocument(trial);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("試験版");
+    expect(result.failures[0]).toMatchObject({ code: "trial_format" });
+  });
+
   it("says a newer version of the app is needed, instead of a broken structure", () => {
     const result = recoverSigmaDocument({ ...base(), version: "2.2" });
     expect(result.ok).toBe(false);
