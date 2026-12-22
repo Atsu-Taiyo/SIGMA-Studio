@@ -12,8 +12,17 @@ const PALM_MS = 500;
 const ERASER_RADIUS = 8;
 
 export type StrokeRequest = { points: InkPoint[]; straight: boolean };
-interface Gesture { id: number; type: string; mode: "move" | "draw"; points: InkPoint[]; straight: boolean; timer: number; erased?: Erased }
+interface Gesture { id: number; type: string; mode: "move" | "draw"; heard: PointerEvent[]; points: InkPoint[]; straight: boolean; timer: number; erased?: Erased }
 interface Erased { all: { stroke: InkStroke; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkStroke[]> }
+
+/** WebKit sends the first points of a finger once more with its next event. Drawn again, they add a line back to the start. */
+function unheard(heard: readonly PointerEvent[], events: PointerEvent[]) {
+  for (let n = Math.min(heard.length, events.length); n > 0; n--) {
+    const end = heard.slice(-n);
+    if (end.every((e, i) => e.clientX === events[i].clientX && e.clientY === events[i].clientY)) return events.slice(n);
+  }
+  return events;
+}
 
 const path = (points: readonly { x: number; y: number }[]) => "M" + points.map(p => p.x + "," + p.y).join(" L");
 const shapeElement = (canvas: HTMLElement, id: string) =>
@@ -137,16 +146,18 @@ export function useInkGestures(options: {
       if (touch && !finger && !held) return;
       e.preventDefault();
       surface.setPointerCapture(e.pointerId);
-      gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", points: [position(e)], straight: false, timer: 0 };
+      gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)], straight: false, timer: 0 };
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
     };
     const move = (e: PointerEvent) => {
       const g = gesture;
       if (!g || e.pointerId !== g.id) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      const samples = (e.getCoalescedEvents?.() ?? []).map(position);
+      const merged = e.getCoalescedEvents?.() ?? [];
+      const events = unheard(g.heard, merged.length ? merged : [e]);
+      g.heard.push(...events);
       const added: InkPoint[] = [];
-      for (const p of samples.length ? samples : [position(e)]) {
+      for (const p of events.map(position)) {
         const last = g.points[g.points.length - 1];
         if (Math.hypot(last.x - p.x, last.y - p.y) < .4) continue;
         g.points.push(p);
