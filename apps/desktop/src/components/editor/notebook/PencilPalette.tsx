@@ -141,7 +141,7 @@ export function PencilPalette({ control, tool, preferences, change, choose, undo
   const face = (item: PaletteItem) => {
     if ((item === "color" || item === "width") && current) return swatch(item, item === "color" ? current.color : current.width);
     const Icon = item === "undo" ? Undo2 : item === "redo" ? Redo2 : looks[item as NotebookTool][1];
-    return <Icon size={21} strokeWidth={1.8}/>;
+    return <Icon size={18} strokeWidth={1.8}/>;
   };
   const spot = ({ x, y }: Point) => ({ left: x, top: y });
 
