@@ -134,3 +134,47 @@ test("2.1：段落がページの境目で分かれると、次のページの�
   await reopen(page);
   same(await measure(page, marks), was);
 });
+
+/** The same distances in the pages which become the PDF, in the measure of the document. */
+const printed = (page: Page, marks: Record<string, string>) => page.evaluate((marks) => {
+  const slots = [...document.querySelectorAll<HTMLElement>(".paged-surface-page-slot")];
+  return Object.fromEntries(Object.entries(marks).map(([id, mark]) => {
+    for (const slot of slots) {
+      const frame = slot.getBoundingClientRect();
+      const paper = slot.querySelector<HTMLElement>(".page-canvas")!;
+      const scale = paper.getBoundingClientRect().width / parseFloat(getComputedStyle(paper).width);
+      const rects: DOMRect[] = [];
+      if (mark === "$") for (const el of slot.querySelectorAll('[data-id="m_1"]')) rects.push(el.getBoundingClientRect());
+      else {
+        const walker = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode as Text, i = node.data.indexOf(mark);
+          if (i < 0) continue;
+          const range = document.createRange(); range.setStart(node, i); range.setEnd(node, i+1);
+          rects.push(range.getBoundingClientRect());
+        }
+      }
+      const glyph = rects.find(r => r.height && r.top >= frame.top && r.bottom <= frame.bottom);
+      const figure = slot.querySelector(`[data-overlay-shape-id="${id}"]`)?.getBoundingClientRect();
+      if (glyph && figure) return [`${id.replace(/_.{6,}/, "")} ${mark}`,
+        { x: Math.round((figure.x-glyph.x)/scale), y: Math.round((figure.y-glyph.y)/scale) }];
+    }
+    throw Error(`${mark} is on none of ${slots.length} pages`);
+  }));
+}, marks);
+
+for (const version of ["2.0", "2.1"] as const) for (const [name, edit] of [
+  ["改行したあと", edits["②の前で改行し、取り消してやり直す"]], ["段落が2ページに分かれたあと", across],
+] as const) test(`${version}：${name}のPDFでも、図形は文字に対して同じ所にある`, async ({ page }) => {
+  const marks = await setup(page, version);
+  await edit(page);
+  await page.waitForTimeout(900);
+  const scale = await page.evaluate(() => { const c = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!; return c.getBoundingClientRect().width/c.offsetWidth; });
+  const shown = Object.fromEntries(Object.entries(await measure(page, marks)).map(([id, p]) => [id, { x: Math.round(p.x/scale), y: Math.round(p.y/scale) }]));
+  await button(page, "その他").click();
+  await page.getByRole("button", { name: "PDFにする" }).click();
+  await expect(page.locator(".paged-surface-page-slot .page-canvas [data-overlay-shape-id=geo_2]").first()).toBeAttached();
+  await page.waitForTimeout(500);
+  same(await printed(page, marks), shown);
+});
+

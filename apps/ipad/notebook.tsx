@@ -38,8 +38,8 @@ function App() {
       setStatus("");
       try {
         const {json, session} = (event as CustomEvent<{json:string;session:string}>).detail;
-        setSession(session);
         const next = json ? parseSigmaDocument(JSON.parse(json)) : newNote();
+        setSession(session);
         setDoc(next);
         setError("");
         if (!json) sendToTablet({ action: "save", session, json: JSON.stringify(next) });

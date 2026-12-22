@@ -37,3 +37,23 @@ test("本文を直した直後に書いても、線も本文も残る", async ({
   await reopen(page);
   expect((await strokes(page)).length).toBe(9);
 });
+
+test("この版で開けないノートは、そう伝えて、中身を変えない", async ({ page }) => {
+  const broken = sample([{ type: "ink-page", id: "p_1", strokes: [] }], [], "2.1");
+  await page.addInitScript(json => { localStorage.setItem("sigma-ipad", json); }, JSON.stringify(broken));
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("この版では開けません");
+  await page.waitForTimeout(1200);
+  expect(await saved(page)).toEqual(broken);
+
+  // Leaving a note which is open for one that cannot be opened changes neither of them.
+  const note = sample([text("p_a", LONG)], [], "2.1");
+  await page.evaluate(([good, bad]) => {
+    window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "good", json: good } }));
+    setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "bad", json: bad } })), 1500);
+  }, [JSON.stringify(note), JSON.stringify(broken)]);
+  await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("この版では開けません");
+  await page.waitForTimeout(800);
+  expect(await saved(page)).toEqual(broken);
+});
