@@ -434,6 +434,7 @@ import { useRequestedCommentThread } from "@/components/editor/editor-shell/use-
 import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/use-requested-document-location";
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
 import type { Board } from "@/components/editor/notebook/use-board-view";
+import { fitTextBox, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import {
 panCamera,
 resetCamera,
@@ -3649,6 +3650,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     },
     write: (point) => requestOverlayAction({ type: "insertTextAtPoint", point }),
   }), [editorStore, requestOverlayAction]);
+  /** iPad のノートで置いた文字の箱は、打つと右へ伸び、紙の端の手前で折り返す。 */
+  const notebookTextWidth = useCallback((shape: Parameters<typeof fitTextBox>[0], naturalWidth: number) =>
+    fitTextBox(shape, naturalWidth, documentRef.current.pageLayout), []);
+  /** 手書きツールのテキストの道具がノートのページに置く文字の箱 (`notebook/use-text-boxes.ts`)。 */
+  const notebookTextBoxes = useMemo((): TextBoxes => ({
+    busy: () => !!window.document.activeElement?.closest(".page-canvas [data-overlay-shape-id] [contenteditable=true]"),
+    release: () => {
+      (window.document.activeElement as HTMLElement | null)?.blur();
+      requestOverlayAction({ type: "selectShapesForBlocks", blockIds: [] });
+    },
+    write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
+  }), [requestOverlayAction]);
   // ポケットの項目を紙面へ置く窓口。ホワイトボードは本文が無いので、本文のコピーも文章の図形として置く。
   usePocketPageHost({
     ownsInput: ownsWorkspaceInput,
@@ -5316,7 +5329,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools root={appShellRef} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={{query:searchQuery, change:setSearchQuery, next:findNext, previous:findPrevious, matches:searchMatchCount}}
-          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} undo={undoDocumentChange} redo={redoDocumentChange}
+          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
@@ -5593,6 +5606,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             overlayCommandRequest={overlayCommandRequest}
             overlayImageRequest={overlayImageRequest}
             overlayActionRequest={overlayActionRequest}
+            overlayTextWidth={notebookActive && embeddedHost?.notebook && !isWhiteboardDocument ? notebookTextWidth : undefined}
             overlayArrangeShortcutLabels={overlayArrangeShortcutLabels}
             onOverlayCommandHandled={handleOverlayCommandHandled}
             onOverlayImageHandled={handleOverlayImageHandled}

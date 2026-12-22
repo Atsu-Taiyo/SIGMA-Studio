@@ -55,13 +55,14 @@ import { EraserChoices, FigureChoices, QuickChoices, ToolOptions } from "./ToolO
 import { useBoardView, type Board } from "./use-board-view";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
+import { useTextBoxes, type TextBoxes } from "./use-text-boxes";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
-type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => boolean;
+type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean }) => boolean;
 
 interface Props {
   root: RefObject<HTMLDivElement | null>;
@@ -75,6 +76,8 @@ interface Props {
   file?: Pick<EmbeddedEditorHost, "name" | "rename" | "contents" | "inkSession">;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
+  /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
+  textBoxes?: TextBoxes;
   discussion: CommentDockProps["panel"];
   search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
   zoom: number;
@@ -112,7 +115,7 @@ function canvasIn(root: HTMLElement | null) {
   return root?.querySelector<HTMLElement>(".editor-canvas .whiteboard-canvas") ?? root?.querySelector<HTMLElement>(".editor-canvas .page-canvas") ?? null;
 }
 
-export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, setPreferences] = useInkPreferences();
@@ -223,6 +226,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
 
+  useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit });
   const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk });
   const { area, region } = selection;
   const scale = zoom / 100;

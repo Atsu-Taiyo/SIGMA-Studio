@@ -227,6 +227,18 @@ export function useOverlayExternalRequests({
       if (shape) openShapeContextMenu?.(request.point, shape.id, { fromButton: true });
     } else if (request.type === "closeShapeMenu") {
       closeButtonShapeContextMenu?.();
+    } else if (request.type === "writeTextAtPoint") {
+      // The text there is written in where it is. Only on free paper a new box begins.
+      const there = getEditableTextShapeAtPoint(request.point);
+      // The editor of a box written in before may be gone already.
+      const previous = activeTextEditorRef.current;
+      if (previous && !previous.isDestroyed) previous.commands.blur();
+      if (there && !isShapeLockedInTree(shapesRef.current, there)) {
+        selectShape(there.id);
+        transitionMode({ type: "editText", shapeId: there.id });
+      } else if (!there) {
+        createShapeFromInsertDrag({ kind: "insert", command: "text" }, request.point, request.point);
+      }
     } else if (request.type === "insertTextAtPoint") {
       activeTextEditorRef.current?.commands.blur();
       // No drag, so no width was asked for: an empty rect at the point lets the builder apply the
@@ -240,7 +252,7 @@ export function useOverlayExternalRequests({
     }
 
     onActionHandled(request.id);
-  }, [handledActionRequestIdRef, onActionHandled, duplicateSelectedShapes, deleteSelectedShapes, arrangeSelectedShapes, alignSelectedShapes, distributeSelectedShapes, groupSelectedShapes, ungroupSelectedShapes, shapesRef, selectedIdsRef, setSelectedShapesLocked, setSelectedShapesHidden, setPreview, editPolicyLockedShapeIdsRef, applyStyleToSelectedShapes, solidEdgeRef, learnShapeStyleDefaults, applyPastedOverlayShapes, setFocusedGroupId, setSelectedShapeIds, refreshAnchorMeasurements, transitionMode, extendedActionRunnerRef, activeTextEditorRef, createShapeFromInsertDrag, openShapeContextMenu, closeButtonShapeContextMenu]);
+  }, [handledActionRequestIdRef, onActionHandled, duplicateSelectedShapes, deleteSelectedShapes, arrangeSelectedShapes, alignSelectedShapes, distributeSelectedShapes, groupSelectedShapes, ungroupSelectedShapes, shapesRef, selectedIdsRef, setSelectedShapesLocked, setSelectedShapesHidden, setPreview, editPolicyLockedShapeIdsRef, applyStyleToSelectedShapes, solidEdgeRef, learnShapeStyleDefaults, applyPastedOverlayShapes, setFocusedGroupId, setSelectedShapeIds, refreshAnchorMeasurements, transitionMode, extendedActionRunnerRef, activeTextEditorRef, createShapeFromInsertDrag, openShapeContextMenu, closeButtonShapeContextMenu, getEditableTextShapeAtPoint, selectShape]);
 
   useEffect(() => {
     if (actionRequest) {

@@ -33,6 +33,7 @@ import { OverlayTextShapeSpaceHandle } from "./text-shape-space-after-handle";
 import {
   measureOverlayTextContentHeight,
   OVERLAY_TEXT_HEIGHT_ATTRIBUTES,
+  measureOverlayTextNaturalWidth,
   overlayTextBoxHeightForContent,
 } from "./text-shape-measure";
 import type {
@@ -51,6 +52,7 @@ export function OverlayTextShapeEditor({
   onFocus,
   onCancel,
   onMeasuredHeight,
+  onNaturalWidth,
   onChange,
 }: {
   shape: Extract<OverlayShape, { type: "text" | "callout" }>;
@@ -63,6 +65,8 @@ export function OverlayTextShapeEditor({
    * 追従させるが、確定の 1 手に混ぜるため履歴にも保存にも積まない)。
    */
   onMeasuredHeight: (shapeId: OverlayShapeId, height: number, options?: { preview?: boolean }) => void;
+  /** Where the box follows its text: how wide the text is with each paragraph on one line. */
+  onNaturalWidth?: (shapeId: OverlayShapeId, width: number) => void;
   onChange: (shapeId: OverlayShapeId, blocks: OverlayTextBlock[]) => void;
 }) {
   const { preferredFont, seedPreferredFont } = usePreferredFontSeed();
@@ -235,6 +239,10 @@ export function OverlayTextShapeEditor({
       // would jump at the moment the editor mounts and again when it unmounts.
       const contentHeight = measureOverlayTextContentHeight(content, { rotated: rotation !== 0 });
       const currentShape = measuredShapeRef.current;
+      if (onNaturalWidth && editing) {
+        const width = measureOverlayTextNaturalWidth(content);
+        if (width !== undefined) onNaturalWidth(currentShape.id, width);
+      }
       const boxHeight = overlayTextBoxHeightForContent(currentShape, contentHeight);
       if (spaceAfterDraggingRef.current) {
         onMeasuredHeight(currentShape.id, boxHeight, { preview: true });
@@ -279,7 +287,7 @@ export function OverlayTextShapeEditor({
     // height re-arm the effect that produced it. The measurement itself reads the *content*
     // element, one level inside that wrapper, which is what makes the write unable to grow its own
     // reading; the dependency list must not undo that.
-  }, [editing, editor, lineHeightPx, onMeasuredHeight, rotation, shape.id, shape.type, shape.props.blocks, shape.props.w]);
+  }, [editing, editor, lineHeightPx, onMeasuredHeight, onNaturalWidth, rotation, shape.id, shape.type, shape.props.blocks, shape.props.w]);
 
   return (
     <div

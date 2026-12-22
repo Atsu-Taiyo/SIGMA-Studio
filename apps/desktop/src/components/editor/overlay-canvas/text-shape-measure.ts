@@ -77,6 +77,28 @@ export function measureOverlayTextContentHeight(
 }
 
 /**
+ * How wide the text would be with no line broken but its own: each paragraph on one line. A copy of the
+ * content is laid out beside it at its widest, so the box being written in is not disturbed.
+ */
+export function measureOverlayTextNaturalWidth(content: HTMLElement): number | undefined {
+  const parent = content.parentElement;
+  if (!parent) {
+    return undefined;
+  }
+  const copy = content.cloneNode(true) as HTMLElement;
+  copy.removeAttribute("contenteditable");
+  copy.setAttribute("aria-hidden", "true");
+  Object.assign(copy.style, {
+    position: "absolute", left: "0", top: "0", width: "max-content", maxWidth: "none",
+    visibility: "hidden", pointerEvents: "none",
+  });
+  parent.append(copy);
+  const width = copy.offsetWidth;
+  copy.remove();
+  return width;
+}
+
+/**
  * The `props.h` a measured content height means for this shape.
  *
  * A callout's text is drawn inside `getCalloutTextRect`, which has already taken the padding off
