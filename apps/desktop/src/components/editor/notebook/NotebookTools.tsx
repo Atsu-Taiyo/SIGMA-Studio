@@ -44,7 +44,11 @@ type Change = (change: (doc: SigmaDocument) => SigmaDocument) => unknown;
 interface NativeStroke { points: InkPoint[]; held?: boolean; painted?: Promise<void> }
 
 interface Props {
-  root: RefObject<HTMLDivElement | null>;
+  /**
+   * The editor's own canvas (`.editor-canvas`). A desktop workspace mounts it outside the editor's shell and moves it
+   * when the tabs are split, so the page and the notebook styles are found from it, not from the shell.
+   */
+  surface: HTMLElement | null;
   doc: SigmaDocument;
   commit: Change;
   currentPage: number;
@@ -76,8 +80,8 @@ function ToolButton({ label, icon: Icon, action, active, disabled, expanded, ref
 const toolButton = (label: string, icon: LucideIcon, action: () => void, options: ToolButtonOptions = {}) =>
   <ToolButton key={label} label={label} icon={icon} action={action} {...options}/>;
 
-function canvasIn(root: HTMLElement | null) {
-  return root?.querySelector<HTMLElement>(".editor-canvas .page-canvas") ?? null;
+function canvasIn(surface: HTMLElement | null) {
+  return surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
 /** Resolves once the stroke is on the page, or after a moment when it is out of sight. */
@@ -89,7 +93,7 @@ async function painted(canvas: HTMLElement, id: string) {
   await frame();
 }
 
-export function NotebookTools({ root, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, prefer] = useInkPreferences();
@@ -152,24 +156,23 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   };
 
   useEffect(() => {
-    const shell = root.current;
-    if (!shell) return;
-    const sync = () => setCanvas(canvasIn(shell));
+    const sync = () => setCanvas(canvasIn(surface));
+    if (!surface) { sync(); return; }
     sync();
     const observer = new MutationObserver(() => {
       if (!canvas?.isConnected) sync();
     });
-    observer.observe(shell, { childList: true, subtree: true });
+    observer.observe(surface, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [root, canvas]);
+  }, [surface, canvas]);
   useLayoutEffect(() => {
-    const shell = root.current;
-    if (!shell) return;
-    shell.setAttribute("data-notebook-tool", tool);
+    if (!surface) return;
+    surface.setAttribute("data-notebook", "true");
+    surface.setAttribute("data-notebook-tool", tool);
     // The app lets two fingers scroll while one writes. A browser has no such setting.
-    shell.toggleAttribute("data-notebook-finger", finger && !notebookHost());
-    return () => { shell.removeAttribute("data-notebook-tool"); shell.removeAttribute("data-notebook-finger"); };
-  }, [root, tool, finger]);
+    surface.toggleAttribute("data-notebook-finger", finger && !notebookHost());
+    return () => { for (const name of ["data-notebook", "data-notebook-tool", "data-notebook-finger"]) surface.removeAttribute(name); };
+  }, [surface, tool, finger]);
   useLayoutEffect(() => {
     if (!canvas) return;
     const updateTapes = () => {

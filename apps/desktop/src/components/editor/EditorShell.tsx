@@ -5306,7 +5306,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {/* ヘッダーはリボン UI (`editor-shell/chrome`) が描く。保存状態のバッジとタブの点は
           リボンの中で葉が購読するので、ここで saveState を読む必要はない。 */}
       {paneFocused && (notebookActive ?
-        <NotebookTools root={appShellRef} doc={document} commit={commitDocumentChange}
+        <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={{query:searchQuery, change:setSearchQuery, next:findNext, previous:findPrevious, matches:searchMatchCount}}
           tablet={!!embeddedHost?.notebook} undo={undoDocumentChange} redo={redoDocumentChange}

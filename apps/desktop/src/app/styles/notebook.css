@@ -5,7 +5,7 @@
   min-height: 0;
   overflow: hidden;
 }
-.app-shell[data-notebook] .editor-canvas {
+.editor-canvas[data-notebook] {
   background: color-mix(in srgb, var(--primary-50) 20%, var(--surface-muted));
   overscroll-behavior: contain;
 }
@@ -130,26 +130,27 @@
   overflow: visible;
   z-index: calc(var(--z-page-floating) - 1);
 }
+/* The canvas carries the notebook state itself: a desktop workspace mounts it outside the editor's `.app-shell`. */
 /* A finger writes, and a selection moves under it. Everywhere else a finger moves the page. */
-.app-shell[data-notebook-finger]:is([data-notebook-tool=pen],[data-notebook-tool=highlighter],[data-notebook-tool=tape],[data-notebook-tool=eraser],[data-notebook-tool=lasso]) .page-canvas { touch-action: none; }
+.editor-canvas[data-notebook-finger]:is([data-notebook-tool=pen],[data-notebook-tool=highlighter],[data-notebook-tool=tape],[data-notebook-tool=eraser],[data-notebook-tool=lasso]) .page-canvas { touch-action: none; }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
-.app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 [data-ink-brush=highlighter] { mix-blend-mode: multiply; }
 [data-ink-brush=tape] { z-index: 10; }
-.app-shell[data-notebook] .editor-canvas [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
-.app-shell[data-notebook] .editor-canvas [data-ink-brush] { pointer-events: none; }
+.editor-canvas[data-notebook] [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
+.editor-canvas[data-notebook] [data-ink-brush] { pointer-events: none; }
 @media (max-width: 900px) {
   .notebook-pens { gap: 0; padding: 0 var(--space-xs); }
   .notebook-pens button[data-icon-only=true] { width: 36px; }
 }
-.app-shell[data-notebook] .text-formatting-mark { display: none; }
+.editor-canvas[data-notebook] .text-formatting-mark { display: none; }
 
-.app-shell[data-notebook] .page-break-marker, .app-shell[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
-.app-shell[data-notebook] .editor-canvas .is-editor-empty::before { display: none; }
+.editor-canvas[data-notebook] .page-break-marker, .editor-canvas[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
+.editor-canvas[data-notebook] .is-editor-empty::before { display: none; }
 .notebook-actions button[data-icon-only=true] { min-width: 36px; height: 36px; }
 .notebook-actions { max-width: calc(100vw - 80px); overflow-x: auto; white-space: nowrap; }
 .notebook-file span[role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
