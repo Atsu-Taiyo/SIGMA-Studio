@@ -94,4 +94,18 @@ describe("scribbling over handwriting", () => {
     // It takes about a tenth of this. The limit only notices when the work grows with the page.
     expect(times[4]).toBeLessThan(60);
   });
+
+  it("takes a letter scribbled over two and a half to three times, or in loops, but not a W or an m written over it", async () => {
+    const { scratches, writing } = await import("../../../tests/fixtures/pen-cases");
+    const rate = (name: string) => {
+      const cases = scratches(7, 20).filter(c => c.name === name);
+      return cases.filter(c => scratchOut(c.points, c.under!, newId, { scale: c.hand.zoom })).length / cases.length;
+    };
+    expect(rate("1文字を2往復半〜3往復")).toBeGreaterThanOrEqual(.7);
+    expect(rate("2往復半〜3往復 横")).toBeGreaterThanOrEqual(.7);
+    expect(rate("輪で3〜6周")).toBeGreaterThanOrEqual(.5);
+    const kept = writing(7, 20).filter(c => !c.name.includes("参考") && scratchOut(c.points, c.under!, newId, { scale: c.hand.zoom }));
+    expect(kept.map(c => c.name)).toEqual([]);
+  });
 });
+

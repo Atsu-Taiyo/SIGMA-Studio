@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { HOLD_MS, holdFor, recognizeShape, resizeShape, shapePoints, SHAPE_HOLD_MS, type HeldShape } from "./held-shape";
+import { HOLD_MS, holdFor, recognizeShape, resizeShape, shapePoints, SHAPE_HOLD_MS, Stillness, STILL_MM, type HeldShape } from "./held-shape";
+import { frames, hands, penStream, stops } from "../../../../tests/fixtures/pen-motion";
+import { ring } from "../../../../tests/fixtures/pen-cases";
+import { chance } from "../../../../tests/fixtures/scribbles";
 import { judge, letters, shapes, type Drawn } from "./held-shape-strokes";
 
 const rate = (all: Drawn[]) => {
@@ -96,5 +99,34 @@ describe("a marker", () => {
     const wave = Array.from({ length: 30 }, (_, i) => ({ x: 150 + i * 8, y: 420 + Math.sin(i / 4) * 24, pressure: .5 }));
     expect(recognizeShape(wave, "highlighter")?.kind).toBe("line");
     expect(recognizeShape(wave, "pen")).toBeUndefined();
+  });
+
+  it("counts a trembling, creeping pencil as resting, and a moving one as not", () => {
+    for (let k = 1; k <= 40; k++) {
+      const next = chance(k), hand = hands(next), points = penStream(next, ring(next, 30, 28, 0, 1.05), hand, stops(next, "usual", 1000));
+      const still = new Stillness(STILL_MM, hand.zoom);
+      let since = 0;
+      for (const frame of frames(points)) if (still.add(frame)) since = still.since;
+      const end = points[points.length - 1].time! - 1000;
+      // It rests from about the end of the stroke, and the hand did not stop before.
+      expect(since - end, "hand " + k).toBeLessThan(400);
+      expect(since - end, "hand " + k).toBeGreaterThan(-100);
+    }
+  });
+  it("judges the size of a shape on the glass, whatever the zoom", () => {
+    for (const zoom of [.8, 1, 2]) {
+      const next = chance(3), hand = { ...hands(next, "calm", zoom) }, round = (mm: number) => penStream(next, ring(next, mm, mm, 0, 1.06, .02), hand, stops(next, "firm", 600));
+      expect(recognizeShape(round(20), "pen", zoom)?.kind, "20 mm at " + zoom).toBe("ellipse");
+      expect(recognizeShape(round(9), "pen", zoom)?.kind, "9 mm at " + zoom).toBe("ellipse");
+      expect(recognizeShape(round(6), "pen", zoom), "6 mm at " + zoom).toBeUndefined();
+    }
+  });
+
+  it("leaves a short stroke of a letter which rests as it is, at any zoom", () => {
+    const bar = (mm: number, zoom: number) => Array.from({ length: 30 }, (_, i) => ({ x: 10 + i / 29 * mm / (25.4 / 132) / zoom, y: 40 + (i % 2) * .2, time: i * 8 }));
+    for (const zoom of [.8, 1, 2]) {
+      expect(recognizeShape(bar(5, zoom), "pen", zoom), "5 mm at " + zoom).toBeUndefined();
+      expect(recognizeShape(bar(20, zoom), "pen", zoom)?.kind, "20 mm at " + zoom).toBe("line");
+    }
   });
 });
