@@ -15,31 +15,26 @@
 
 ## 1. 文書のスキーマの写しを取り直す (MISS R21)
 
-サーバーは、アプリのファイルの写しで共有教材を検証します。写しの記録は `apps/collaboration/public-sources.json` で、今は 868ed1a2 (2026-12-20) です。2.1 のコミットとの差は、CI の「Sharing server drift」が出す次の 13 ファイルです (2026-12-22、#1014 の 2958d715)。
+サーバーは、アプリのファイルの写しで共有教材を検証します。写しの記録は `apps/collaboration/public-sources.json` で、今は 164da753 (段階 3 の最初のコミット) です。段階 3 の dd970eec との差は次の 13 ファイルです (2026-12-22、`vendor/desktop` とファイルごとに比べた結果)。
 
-- `src/features/document/application/page-layout.ts`
+- `src/features/collaboration/model/ink-units.ts`
+- `src/features/collaboration/model/refusal-reason.ts`
+- `src/features/document/application/index.ts`
 - `src/features/document/model/blocks.ts`
-- `src/features/document/model/id-references.ts`
-- `src/features/document/overlay-model.ts`
-- `src/features/document/overlay-snapshot.ts`
-- `src/features/document/overlay-validation.ts`
+- `src/features/document/model/version.ts`
 - `src/features/drawing/anchor-position.ts`
-- `src/features/text-editing/application/manual-break-rules.ts`
-- `src/features/text-editing/application/unwrap-box.ts`
-- `src/lib/ai/sigma-doc-edit-schema.ts`
-- `src/lib/document-tree.ts`
-- `src/lib/id.ts`
+- `src/features/rendering/core/pagination/build-flow-model.ts`
+- `src/features/rendering/core/pagination/model.ts`
+- `src/features/rendering/core/pagination/place-flow.ts`
+- `src/features/rendering/core/pagination/probe-types.ts`
+- `src/features/text-editing/application/index.ts`
+- `src/lib/notebook-ink.ts`
 - `src/lib/sigma-doc-schema.ts`
 
-これらが新しく読むファイルも写します (`scripts/sync-public-worker-sources.mjs` が import をたどります)。
+これらが新しく読むファイルも写します (固定行、#1019。`scripts/sync-public-worker-sources.mjs` が import をたどります)。
 
-- `features/document/model/version.ts`
-- `features/document/model/ink.ts`
-- `features/document/model/page-section.ts`
-- `features/document/model/notebook-validation.ts`
-- `features/document/model/sha256.ts`
-- `features/drawing/ink.ts`
-- `features/drawing/ink-data.ts`
+- `src/features/document/application/fixed-line.ts`
+- `src/features/text-editing/application/fixed-line-release.ts`
 
 サーバーがそのまま動かす共有のモデル (`features/collaboration/model/` の `public-sources.json` の分) も変わります。
 
@@ -65,36 +60,47 @@
 
 ## 3. 手書きのまとまりを別の同期の単位にする
 
-100 枚のノートは JSON で約 25 MB・60 万値になり、共有の文書 1 つの上限 (16 MiB・50 万値) を超えます。そのため手書きのまとまり (`ink.chunks[]` の 1 つ) は、本文と別の Yjs の文書として同期します。
+100 枚のノートは JSON で約 25 MB・60 万値になり、共有の文書 1 つの上限 (16 MiB・50 万値) を超えます。そのため手書きのまとまり (`ink.chunks[]` の 1 つ) は、本文と別の Yjs の文書として同期します。素性は `<共有の ID>:<chunkId>` と今の epoch です。
 
-- 単位: 共有の文書 1 つにつき、本文の文書 1 つと、まとまりの文書を 0 個以上持ちます。まとまりの ID は `ink.chunks[].id` です。
-- 経路の案: 本文と同じ形で、`/documents/{id}/chunks/{chunkId}/updates`・`/snapshot`・`/sync` を足します。socket は本文と同じ接続に、まとまりの ID を付けて流します。
-- 上限: 更新 1 つは今と同じ 2 MiB です。まとまり 1 つは 1,000 本か 512 KiB までで、端末が満ちる前に新しいまとまりを作ります。1 本で 512 KiB を超える線は、その線だけのまとまりにします。サーバーは、上限を超えた状態になる更新を断ります (新しい拒否の理由 `INK_CHUNK_LIMIT`)。
-- 検証: まとまりの中身は `ink.chunks[]` の 1 つとして、写したスキーマで検証します (線の ID・筆種・色・幅・置き場所・`data` の形と CRC)。線の色は、公開ビューアと同じ検査 (`packages/viewer/src/viewer-safety.ts` の `validateColor`) を通します。
-- 本文の `inkLayer` 図形とまとまりの 1 対 1 は、組 (次の節) を作るときに確かめます。片方だけの状態は組にしません。
+送り方・上限・拒否の理由の正は、サーバーの設計 (Internal の段階 3 の PR) です。端末が前提にしている点は次のとおりです。
+
+- 新しいまとまりは、それを置く層を足す本文の更新と一緒に、1 回のまとめた書き込み (`POST /documents/{id}/ink/commit`) で作る。両方通るか、両方断られる。
+- 本文の `inkLayer` 図形と、組に並ぶまとまりは 1 対 1。層が本文に無いまとまりには書けない (`INK_CHUNK_UNPLACED`)。
+- 線の ID は作られたまとまりから動かない。別のまとまりに同じ ID が届くと `INK_STROKE_ID_TAKEN`。
+- まとまり 1 つの状態は 4 MiB まで。超える書き込みは `INK_CHUNK_LIMIT`。
+
+端末の決めごと (段階 3 の PR、`shared-notebook.test.ts` で固定):
+
+- **層を外さない**: 共有の本文にある層は、線が無くなっても外しません (`planInkWrites`)。空のまとまりは組に並びますが、端末は表示も保存もしません。次に新しいまとまりが要るとき、まずこの空のまとまりを使います (`sharedInkChoice`)。層を外さないので、同時に「全部消す」と「一部を消す」が来ても層とまとまりが食い違いません。
+- **1 MiB で切り替える**: まとまりの共有の状態が 1 MiB (`INK_CHUNK_SWITCH_BYTES`) を超えたら、新しい線 (消しゴムで分けた残りも) はそのまとまりに入れず、直上の新しいまとまりに入れます。大きさは受け取った更新のバイト数の合計で数えるので、実際の状態より大きめに出ます。上に続く線も一緒に移り、重なりの順は変わりません。消すだけの書き込みは、状態の大きいまとまりにも書きます (900 本を消しても状態の増え方は 64 KB 未満)。同じ場所で書いて消すを 2 万回くり返しても、線を失わず、どのまとまりも 4 MiB を超えません。
+- **移す線は新しい ID**: 別のまとまりへ移る線は、新しい ID で足し、元の ID を消します (`withInkShapes` の `renewMoved`)。
+- **`INK_CHUNK_LIMIT` で線を捨てない**: 断られた書き込みで足した線を、直上の新しいまとまりへ移して送り直します (`rehomeRefusedStrokes`)。受理済みの線はそのままです。
+- **読むときは置かれたまとまりだけ**: 組か本文の層にあるまとまりだけを結び、層の無いまとまりは読みません (`joinInkFromSharing`)。
+
+まだ端末に無いもの (サーバーの要求の形が決まってから作る): まとめた書き込みの送信と記録・再送、`INK_CHUNK_REQUIRED`・`INK_CHUNK_UNPLACED`・`INK_STROKE_ID_TAKEN`・`INK_PIN_INVALID` の後の当て直し、当て直せない分の控え。
+
+線を別のまとまりへ移す所 (まとめた書き込み 1 回で送る対象):
+
+- 編集面の線の並べ替え・層の属性 (グループ・ロック・非表示・不透明度) の変更・なげなわでの移動 (`withInkShapes`)
+- まとまりの上限を超えたときの分割 (`settleInk`)
+- 紙の移動・複製 (`lib/notebook.ts` の `addInkStrokes` に `chunkId` を渡す所)
+- 手書きの挿入 (`insertInk`)、ノートの道具の確定 (`NotebookTools`)、GoodNotes の取り込み
 
 ## 4. 確定した組を公開する
 
-端末が書くのは本文とまとまりの中身だけです。サーバーは受け付けた更新から、確定した組を作って公開します。端末は組を書きません。
-
-組の形:
+端末は組を書きません。サーバーが受け付けた更新から組を作り、公開します。組は常にあり (手書きが無ければ空)、pending はありません。
 
 ```json
 {
-  "body": { "revision": 412, "hash": "<sha256>" },
-  "chunks": [
-    { "id": "ink_chunk_…", "revision": 37, "strokes": 812, "hash": "<sha256>" }
-  ]
+  "revision": 9, "epoch": 2,
+  "body": { "revision": 412 },
+  "chunks": [ { "id": "ink_chunk_…", "revision": 37, "strokes": 812, "hash": "<sha256>" } ]
 }
 ```
 
-- `hash` は、その版のまとまり `{ id, strokes }` を SigmaDoc の JSON にしてから取ります (`ink-units.ts` の `inkChunkHash`)。
-  - 作り方: キーを並べ替え、`undefined` の欄を落とした JSON の、UTF-8 の sha256 を 16 進で書きます。
-  - `text` の置き場所: 共有の中で持つ相対位置 `at` を外し、その組の本文の版で `blockId`・`offset` に直してから hash を取ります。
-- 線の無いまとまりは、消したまとまりです。共有の文書は消せないので、端末は線を空にして書きます。組には並べません。
-- 端末は、組に並ぶまとまりの状態がすべて揃ったときだけ、その組を教材として表示・保存・書き出しします。揃わない間は直前に揃った組を使い、足りないまとまりを取り直します。到着の順は問いません。
-- 履歴・未送信の編集・複製が参照している組の状態は消しません。
-- 経路の案: `GET /documents/{id}/set` (最新の組)、`GET /documents/{id}/set/{revision}`。
+- `hash` は、その版のまとまり `{ id, strokes }` の SigmaDoc の JSON の sha256 です (`ink-units.ts` の `inkChunkHash`)。キーを並べ替え、`undefined` の欄を落とした JSON を UTF-8 にして取ります。`text` の置き場所は、共有の中の相対位置 `at` を外し、組の本文の版で `blockId`・`offset` に直してから取ります。
+- 端末は、組に並ぶまとまりの状態がすべて揃ったときだけ、その組を教材として表示・保存・書き出しします。
+- ロックされた共有教材を手元に移すときは、`GET /documents/{id}/recovery` の `{ state, revision, ink: { set } }` と、`recovery/chunks?set=<rev>&after=<id>` を最後まで読み、線を組の `strokes`・`hash` と照らします。合わなければ、サーバーの削除を求めません (`electron/collaboration/sessions.ts`、`recovery.test.ts`)。
 
 ## 5. 2.1 への移行 (新しい epoch)
 
@@ -123,7 +129,7 @@
      - 教材に直すと、`version` が `"2.1"`、`docId` が今と同じで、`ink` を持ちません。
    - まとまりの `state`:
      - 素性は { `<共有の ID>:<chunkId>`, 今の epoch + 1 } です。
-     - 復号して 2 MiB、線 1,000 本・JSON 512 KiB まで。
+     - 復号して 4 MiB まで (3 の上限)。
      - 線の無いまとまりは送りません。
      - 本文の `inkLayer` と 1 対 1 です。2.0 からの移行では、ふつう `chunks` は空です。
    - `fromRevision`: 本文の最後に確定した seq です。`GET /documents/{id}/snapshot` と `POST /documents/{id}/sync` の応答の `revision` から取ります。
@@ -138,7 +144,7 @@
 | 応答が届かない | 保存した同じ要求 (同じ `operationId`) を送り直す。再起動の後も同じ。受け付け済みなら同じ 200 が返り、二重に移行しない |
 | 409 `EPOCH_CHANGED`・`ALREADY_UPGRADED` | 別の端末の移行が先に通った。自分で `initialize` せず、snapshot を取り直す |
 | 409 `REVISION_MISMATCH` | 取り直して、`prepareUpgrade` からやり直す |
-| 400 `INVALID_REQUEST`・403・413・409 `INK_CHUNK_LIMIT` | 止めて理由を出す |
+| 400 `INVALID_REQUEST`・403・413・`INK_CHUNK_LIMIT` | 止めて理由を出す |
 
 5. 教材の ID (`docId`・共有の ID) は変えません。
 6. 元の epoch の journal は消さずに残し、古い端末の未送信の編集を写しとして取り出せるようにします。
@@ -151,13 +157,10 @@
 
 ## 6. 拒否の理由
 
-- `REFUSAL_PATH_FIELDS` (端末の `refusal-reason.ts`) に、2.1 の項目 `ink`・`chunks`・`strokes`・`brush`・`data`・`pin`・`dx`・`dy`・`edge`・`leaf`・`rx`・`ry` を足しました (#1013)。サーバーの `PATH_FIELDS` は今の部分集合のままでも合いますが、2.1 の検証の理由に項目名を出すなら同じものを足します。
-- 新しい拒否の理由の案:
-  - `INK_CHUNK_LIMIT`: まとまりの上限を超える更新
-  - `INK_SET_INCOMPLETE`: 本文の `inkLayer` とまとまりの 1 対 1 が崩れる更新
-  - `VERSION_UPGRADE_REQUIRED`: 2.0 の共有教材に 2.1 の内容を書く更新
-- `VERSION_UPGRADE_REQUIRED` は、共有のモデル (`shared-document.ts`) が投げます。端末の `REASON_CODES` と CLI の説明 (`cli/server-failure.ts`) には足してあります。サーバーの `REFUSAL_CODES` にも足します。
-- 端末は、知らない理由をコードだけで出します (`refusal-reason.ts`)。ほかの新しい理由も、サーバーが出す前に端末の `REASON_CODES` に足します。
+- `REFUSAL_PATH_FIELDS` (端末の `refusal-reason.ts`) に、2.1 の項目 `ink`・`chunks`・`strokes`・`brush`・`data`・`pin`・`dx`・`dy`・`edge`・`leaf`・`rx`・`ry` を足しました (#1013)。
+- 端末の `REASON_CODES` と CLI の説明 (`cli/server-failure.ts`) に足した理由: `VERSION_UPGRADE_REQUIRED` (共有のモデル `shared-document.ts` が投げる)、`ALREADY_UPGRADED`、`CATALOG_COPY_UNSUPPORTED`、`INK_CHUNK_LIMIT`、`INK_CHUNK_REQUIRED`、`INK_PIN_INVALID`、`INK_SET_GONE`、`INK_SET_INCOMPLETE`、`INK_SET_PENDING`、`UPGRADE_CHANGES_CONTENT`。
+- 改訂した設計の `INK_CHUNK_UNPLACED`・`INK_STROKE_ID_TAKEN` は、まとめた書き込みを作るときに足します。`INK_SET_PENDING` は pending が無くなったので、そのとき外します。
+- 端末は、知らない理由をコードだけで出します (`refusal-reason.ts`)。
 
 ## 7. 順番
 
