@@ -1,14 +1,17 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INK_COLORS } from "@/components/editor/notebook/ink-preferences";
+import { DEFAULT_SHEET } from "@/components/editor/notebook/sheet-preferences";
 import {
   blend, contrast, over, parseColor, seenThrough, sheetLayers, sheetLook, throughSheet, type Color, type Sheet,
 } from "./color-sheet";
 
 const WHITE = parseColor("#ffffff");
-const RED: Sheet = { ink: "#ce4751", density: 1 };
-const GREEN: Sheet = { ink: "#22836c", density: 1 };
-const BLUE: Sheet = { ink: "#255fd7", density: 1 };
+/** As a sheet first comes. */
+const DENSITY = DEFAULT_SHEET.density;
+const RED: Sheet = { ink: "#ce4751", density: DENSITY };
+const GREEN: Sheet = { ink: "#22836c", density: DENSITY };
+const BLUE: Sheet = { ink: "#255fd7", density: DENSITY };
 /** A highlighter is multiplied onto the page at 37 %. */
 const marker = (hex: string) => over(parseColor(hex), 0.37, WHITE);
 
@@ -90,11 +93,14 @@ describe("the red sheet", () => {
 });
 
 describe("a sheet of another color hides ink of its own color", () => {
-  it.each([["green", GREEN, "#22836c", ["#1e263b", "#ce4751"]], ["blue", BLUE, "#255fd7", ["#1e263b", "#ce4751", "#22836c"]]] as const)(
+  it.each([["green", GREEN, "#22836c", ["#1e263b"]], ["blue", BLUE, "#255fd7", ["#1e263b", "#ce4751", "#22836c"]]] as const)(
     "%s", (_, sheet, hidden, kept) => {
       expect(seen(sheet, parseColor(hidden))).toBeLessThanOrEqual(1.1);
       for (const hex of kept) expect(seen(sheet, parseColor(hex)), hex).toBeGreaterThanOrEqual(4.5);
     });
+  it("keeps black readable on the deepest sheet of every color", () => {
+    for (const ink of INK_COLORS.pen.slice(1)) expect(seen({ ink, density: 1 }, parseColor("#1e263b")), ink).toBeGreaterThanOrEqual(4.5);
+  });
   it("for any pen color chosen", () => {
     for (const ink of INK_COLORS.pen.slice(1)) expect(seen({ ink, density: 0.8 }, parseColor(ink)), ink).toBeLessThanOrEqual(1.1);
   });

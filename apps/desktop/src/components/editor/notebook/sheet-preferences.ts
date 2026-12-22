@@ -19,7 +19,7 @@ export interface SheetPreferences {
 }
 /** Red, green and blue of the pens, first; any color after them. */
 export const SHEET_INKS = ["#ce4751", "#22836c", "#255fd7"] as const;
-export const DEFAULT_SHEET: SheetPreferences = { mode: "full", ink: SHEET_INKS[0], density: 1, told: false };
+export const DEFAULT_SHEET: SheetPreferences = { mode: "full", ink: SHEET_INKS[0], density: 0.85, told: false };
 export const MIN_SHEET = { width: 120, height: 72 };
 
 const STORAGE_KEY = "sigma-notebook-sheet";

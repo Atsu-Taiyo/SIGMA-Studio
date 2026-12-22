@@ -46,7 +46,13 @@ const MARGIN = 0.05;
 /** Light below `high` by this much is black. Grey pencil stays readable through a red sheet. */
 const RANGE = 0.3;
 /** Black ink on the sheet's paper stays at least this far apart (WCAG 2 contrast). */
-const DARK_CONTRAST = 6;
+const DARK_CONTRAST = 5;
+/**
+ * A deep sheet is as dark as black ink allows (`DARK_CONTRAST`) and a little greyer than the ink, like a green sheet
+ * of the shops. Full strength, the ink's own hue glares over a whole screen.
+ */
+const SHEET_SATURATION = 0.65;
+const SHEET_LUMINANCE = 0.2;
 
 const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
 const map = (c: Color, f: (value: number, channel: Channel) => number): Color => ({ r: f(c.r, "r"), g: f(c.g, "g"), b: f(c.b, "b") });
@@ -78,11 +84,18 @@ export function sheetLook(sheet: Sheet): SheetLook {
   const channel = CHANNELS.reduce((best, k) => ink[k] > ink[best] ? k : best, "r" as Channel);
   const high = clamp(ink[channel] - MARGIN, 0.2, 0.95);
   const low = Math.max(0.02, high - RANGE);
-  // A deep sheet is the ink's own hue at full strength; a light one goes towards white. Either is kept light enough
+  // A deep sheet is the ink's hue, calmed and darkened; a light one goes towards white. Either is kept light enough
   // for black ink to read.
   const strongest = Math.max(ink.r, ink.g, ink.b);
-  const pure = map(ink, v => v / strongest);
-  let tint = map(pure, v => 1 - clamp(sheet.density) * (1 - v));
+  const pure = map(ink, v => v / strongest), mean = (pure.r + pure.g + pure.b) / 3;
+  const calm = map(pure, v => mean + (v - mean) * SHEET_SATURATION);
+  let [dark, bright] = [0, 1 / Math.max(calm.r, calm.g, calm.b)];
+  for (let i = 0; i < 30; i++) {
+    const k = (dark + bright) / 2;
+    if (luminance(map(calm, v => v * k)) < SHEET_LUMINANCE) dark = k; else bright = k;
+  }
+  const deep = map(calm, v => clamp(v * bright));
+  let tint = map(deep, v => 1 - clamp(sheet.density) * (1 - v));
   while (contrast(tint, gray(0)) < DARK_CONTRAST) tint = map(tint, v => v + (1 - v) * 0.05);
   return { channel, low, high, tint };
 }

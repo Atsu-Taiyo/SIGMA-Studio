@@ -31,6 +31,9 @@ test("赤シートは1回で出て1回で消え、ペンはシート越しに書
   await button(page, "赤シート").click();
   await expect(layers(page)).toHaveAttribute("data-color-sheet", "full");
   await expect(page.getByText("赤ペンで書いた答えは、シートを通すと見えなくなります。")).toBeVisible();
+  // The sentence leaves the grip free.
+  const hint = (await page.getByRole("status").filter({ hasText: "赤ペンで書いた答えは" }).boundingBox())!, below = (await grip(page).boundingBox())!;
+  expect(hint.y + hint.height).toBeLessThan(below.y);
   await shot(page, "2-full");
   // The pencil writes through the sheet, and the stroke is in the note as always.
   await stylus(page, [[300, 900], [340, 920], [380, 900], [420, 930]]);
