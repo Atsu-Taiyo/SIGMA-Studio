@@ -49,6 +49,12 @@
 
 左上のボタンで一覧に戻ります。最初のページの絵で探せます。並び順（新しい順・名前順）と検索があり、「…」から名前を変える、複製、移動、削除ができます。削除したノートは「ファイル」アプリの「最近削除した項目」に入り、そこから元に戻せます。
 
+- ノートとフォルダは、指かペンで長押しして持ち上げ、ほかのフォルダや、上の道（パンくず）のフォルダに落とすと移ります。持ち上げたまま別の指でほかのノートを押すと、一緒に運べます。「選択」で選んだものは、どれか1つを運ぶとまとめて移り、「移動」からも動かせます。
+- 落とせる所は枠と灰色の面で示します。いまのフォルダや、フォルダ自身の中には落とせず、何も起きません。同じ名前があるときは上書きせず番号を付けます。移した後と読み込んだ後のお知らせの「取り消す」で元に戻ります。
+- 移すときは名前の変更と同じ道（`NSFileCoordinator` で動かし、開いているノート・表紙・ブックマークを付け替える）を通るので、iCloud のフォルダ、開いているノート、同期中のノートでも中身は失われません。
+- 「ファイル」アプリやほかのアプリから PDF・写真・Goodnotes・`.sigma`・ZIP を一覧やフォルダに落とすと、そのフォルダに読み込みます（開かずに一覧に残ります）。ノートをほかのアプリへ引き出すと `.sigma` のファイルとして渡ります。フォルダはアプリの外へは出せません。
+- ドラッグはシステムのドラッグ＆ドロップ（`Notebook/LibraryDrag.swift`）です。一覧が出ている間だけ、ページがノート・フォルダ・パンくずの位置を送り（`dragmap`）、Web ビュー自身のドラッグとドロップは止めます。
+
 ### PDF・写真に書き込む
 
 - 「新しく作る」の「PDFに書き込む」か、「…」の「PDF・写真・ファイルを読み込む」から選びます。ほかのアプリの共有や「ファイル」からも開けます。
@@ -89,6 +95,8 @@
 ログインは任意です。しなくても今までどおり使えます。一覧の左の欄の「SIGMAにログイン」から Google のアカウントで入ると、「共有の教材」に PC や Web で共有している教材が出ます。開くと文字・数式・コメントを直せ、直した分はすぐ共有に届きます。オフラインで直した分はこの iPad に残り、つながったとき（アプリを次に開いたときを含む）に送ります。左の欄のアカウント名から、ログアウトとアカウントの削除ができます。iPad では購入の画面も外の決済へのリンクも出しません。
 
 - ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは Web の中継（`apps/web/worker.mjs`）と同じものとアカウントの削除に限ります。
+- キーチェーンはアプリを消しても残るので、入れ直した後の最初の起動で、前のアプリのログインを消します（`AccountCore.swift` の `Installation`）。更新では残ります。入れ直しかどうかは、アプリを消すと一緒に消える設定の印と、Web ビューのデータがあるかで見分けます。
+- 次に開くノートは、ノート置き場の中の場所とノートの id（`docId`）で覚えます（`Notebook/LastNote.swift`）。iPadOS のブックマークは、ファイルに付いた番号からたどります。保存のたびに番号の違う新しいファイルになり、システムのファイル提供サービスが起動し直した後（iPad の再起動など）はたどれないので、ノート置き場の外のファイルにだけ使います。
 - 共有のしくみは Web と同じ `BrowserSharedClient` です。送っていない編集は アカウントごとに `Application Support/Shared/<アカウント>/<教材>.json` に残り、ログアウトしても消えません。別の人がログインしても見えず、同じ人が入り直すと送ります。
 - 共有の教材（2.0）はまだ手書きを持てません。ペンで書いた線は共有に送らず、`Application Support/Drafts/<アカウント>/<教材>.sigma`（2.1、別の docId）に残し、「下書きを開く」で開けます。
 - 接続先はビルド設定 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` から Info.plist に入ります。ソースには書きません。どれかが無いビルドにはログインが出ません。値はデスクトップ版と同じ参照ファイルから渡します（Release は「TestFlight 向けの準備」の `release.mjs`、Debug は `envrun -f <参照ファイル> -- xcodebuild …`）。公開鍵だけを受け付け、Release は https だけです。Debug は `127.0.0.1` のローカルバックエンドにもつなげます。
@@ -153,6 +161,8 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/shared-exercise.mjs` は同じ流れを画面の中から1段ずつ動かします。シミュレータで UI テストの実行役が使えないときに、QA 用に複製したバンドルの `Web/` へ置き、`step.js` で段（`edit`・`edit-offline`・`ink`・`offline-logout`・`list`・`delete`）を選んで起動します。製品のバンドルには入れません。
 - SIGMA AI: `xcrun swiftc -parse-as-library Notebook/AccountCore.swift Notebook/SigmaAICore.swift tests/SigmaAITest.swift` で要求の形・断られたときの読み方・ストリームの読み方を、`tests/unit/ask.test.ts` で会話の状態と貼り付けを、`tests/browser/ask.spec.ts` で横向き・縦向きのパネル、Pencil で押せること、答え・続けての質問・ノートに貼る・閉じる、枠の無いプランを確かめます。シミュレータでは `tests/ai-gateway-mock.mjs`（ふつうの答え・遅い答え・途中で切れる・枠切れ・Pro 以外・ログイン切れ・グラフ・図・表・数式・読み取れない）と `tests/ask-exercise.mjs` で、なげなわから答えまでを通します。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
+- `tests/LastNoteTest.swift` は、次に開くノートを場所と id で見つけることの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/LastNote.swift apps/ipad/tests/LastNoteTest.swift -o tmp/ipad/last-note-test && tmp/ipad/last-note-test` で実行します。シミュレータでは `node --no-warnings apps/ipad/tests/reopen-sim.mjs <シミュレータ>` が、ふつうの終了、保存した後にファイル提供サービスが起動し直したとき、閉じている間に名前が変わったときに、同じノートへ戻ることを確かめます。
+- `node --no-warnings apps/ipad/tests/install-sim.mjs <シミュレータ> <SigmaNotebook.app> [前の版の SigmaNotebook.app]` は、更新ではログインが残り、アプリを消して入れ直すと消えることを確かめます。シミュレータのアプリとキーチェーンを消すので、専用のシミュレータで実行します。
 - `tests/unit/insert-corpus.ts` は高校の例36個（グラフ・図形・表・数式）です。正しい道具の呼び出しから、狙った部品と読み取った内容ができるか、問題の値（名前・長さ・角・O・切片・頂点・表の値）が部品に出ているか、図の文字が線やほかの文字に重ならないか、グラフの点が描く範囲に入っているかを `insert-corpus.test.ts` で確かめます。`SIGMA_CORPUS_SHOTS=<フォルダ>` を付けて `tests/browser/corpus.spec.ts` を流すと、36個の見本を1枚ずつ撮ります。モデルが正しく呼ぶかは、開発用の中継の設定がある所でしか測れません。
 - `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad --config ../desktop/vitest.config.ts tests/unit` で実行します。
 - 2.0 の教材を 2.1 の区間（`pageLayout.sections`）に変換する処理は `sections.ts` にあります。配布する版には入れていません。`SIGMA_SECTIONS=yes` を付けて `build-web.mjs` を実行した版だけで動き、`tests/browser/sections.spec.ts` も同じ変数を付けて実行します。

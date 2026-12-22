@@ -71,3 +71,40 @@ export const savedInApp = (page: Page) => page.evaluate(() => window.tablet.save
 export async function inkInApp(page: Page): Promise<{ id: string }[]> {
   return (await savedInApp(page))?.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
 }
+
+/** A written word: a few strokes that go up and down like letters, in one color. */
+function word(id: string, color: string, x: number, y: number, { brush = "pen", width = 2.5, letters = 7 } = {}) {
+  const marker = brush === "highlighter";
+  return Array.from({ length: marker ? 1 : letters }, (_, k) => {
+    const points = marker ? Array.from({ length: 12 }, (_, i) => ({ x: i * letters * 2.2, y: Math.sin(i) * .6 }))
+      : Array.from({ length: 16 }, (_, i) => ({ x: i * 1.3 + Math.sin(i * 1.7 + k) * 2, y: Math.sin(i / 2.2 + k) * 9 + (i % 5) * 1.5 }));
+    return {
+      type: "line", id: id + "_" + k, x: x + (marker ? 0 : k * 24), y, stackLayer: "foreground",
+      props: { kind: "freehand", closed: false, color, dash: "solid", size: "xl", strokeScale: width / 5, strokeOpacity: marker ? .37 : 1, points,
+        ink: { brush, width, pin: { type: "sheet", sectionId: "section_0", leaf: 0, dx: x, dy: y } } },
+    };
+  }).flat();
+}
+/** Text, a formula and handwriting in the colors a learner uses, for the colored sheet. */
+export function colorSheetNote() {
+  const run = (value: string, color?: string) => ({ type: "text", text: value, ...(color ? { color } : {}) });
+  const content = [
+    { type: "paragraph", id: "p_0", children: [run("問1 日本の首都は "), run("東京", "#e60012"), run(" である。")] },
+    { type: "paragraph", id: "p_1", children: [run("問2 "), { type: "mathInline", id: "m_0", display: "inline", tex: "x^2-5x+6=0" }, run(" の解は "),
+      { type: "mathInline", id: "m_1", display: "inline", tex: "x=2,3", color: "#e60012" }, run("。")] },
+    { type: "paragraph", id: "p_2", children: [run("青い文字", "#255fd7"), run("、"), run("緑の文字", "#22836c"), run("、"), run("灰色の文字", "#7b8190"), run("は残る。")] },
+  ];
+  const doc = sample(content, [], "2.1") as ReturnType<typeof sample> & { pageLayout?: Record<string, unknown> };
+  const pens = ["#1e263b", "#7b8190", "#255fd7", "#22836c", "#8a55bc", "#ce4751", "#d97b1f", "#d6569b"];
+  const markers = ["#fc849e", "#f8994e", "#ffcb16", "#68b4ff"];
+  const shapes = [
+    ...pens.flatMap((color, i) => word("pen" + i, color, 90 + (i % 2) * 330, 290 + Math.floor(i / 2) * 60)),
+    ...markers.flatMap((color, i) => [...word("under" + i, "#1e263b", 90 + (i % 2) * 330, 560 + Math.floor(i / 2) * 60),
+      ...word("marker" + i, color, 84 + (i % 2) * 330, 560 + Math.floor(i / 2) * 60, { brush: "highlighter", width: 21 })]),
+  ];
+  return { ...doc, pageLayout: {
+    preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 }, marginsMm: { top: 18, right: 17, bottom: 18, left: 17 },
+    flow: { type: "columns", columnCount: 1, columnGapMm: 8 }, background: "none", sections: [{ id: "section_0", startBlockId: "p_0" }],
+    overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } },
+  } };
+}

@@ -9,7 +9,7 @@
  *   In landscape the tabs take the place of the name of the note instead.
  */
 export const BAR_START = ["workspace", "title", "undo", "redo"] as const;
-export const BAR_END = ["insert", "comments"] as const;
+export const BAR_END = ["insert", "comments", "sheet"] as const;
 export const BAR_ABOVE = ["tabs"] as const;
 export type BarEnd = typeof BAR_END[number];
 

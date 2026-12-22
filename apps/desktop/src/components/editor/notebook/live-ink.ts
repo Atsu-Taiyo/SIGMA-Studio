@@ -63,3 +63,18 @@ export class Rubbed {
     this.before.clear();
   }
 }
+
+/** Strokes which a scribble is going to take away, shown faint while it is drawn, so that it is clear before lifting. */
+export class Fading {
+  private readonly faded = new Set<HTMLElement>();
+  constructor(private readonly canvas: HTMLElement) {}
+  show(ids: Iterable<string>) {
+    const now = new Set<HTMLElement>();
+    for (const id of ids) { const el = element(this.canvas, id); if (el) now.add(el); }
+    for (const el of this.faded) if (!now.has(el)) el.style.removeProperty("opacity");
+    for (const el of now) el.style.opacity = ".3";
+    this.faded.clear();
+    for (const el of now) this.faded.add(el);
+  }
+  clear() { this.show([]); }
+}
