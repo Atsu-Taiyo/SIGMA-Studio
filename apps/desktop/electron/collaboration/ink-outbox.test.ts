@@ -80,6 +80,23 @@ describe("the unsent combined ink writes kept on the device", () => {
     expect(ids(server.check())).toEqual(["k1"]);
   });
 
+  it("does not write strokes twice when the answer was lost, someone wrote there meanwhile, and the app restarted", async () => {
+    const directory = await folder();
+    const server = new InkServer(material());
+    other(server, (document) => addInkStrokes(document, [at("k0", "s0", 0)]));
+    const write = pending(server.fetch(), (document) => addInkStrokes(document, [at("k1", "s0", 20)]));
+    await (await InkOutbox.open(directory)).add(write, "op-body-1");
+    expect(await sendFirstInkCommit(await InkOutbox.open(directory), transport(server, 1))).toEqual({ status: "lost" });
+    // 答えを待つ間に、ほかの端末が同じまとまりに書く。
+    other(server, (document) => addInkStrokes(document, [at("b1", "s0", 40)]));
+    // 起動し直して送り直す: 同じ要求なので、サーバーは前の答えを返し、線は増えない。
+    const result = await sendFirstInkCommit(await InkOutbox.open(directory), transport(server));
+    expect(result).toMatchObject({ status: "accepted", accepted: { replayed: true } });
+    expect((await InkOutbox.open(directory)).list()).toEqual([]);
+    expect(allInkStrokes(server.check()).map((stroke) => stroke.id)).toEqual(expect.arrayContaining(["k0", "k1", "b1"]));
+    expect(allInkStrokes(server.check())).toHaveLength(3);
+  });
+
   it("reapplies a refused write to the latest, keeps it in its place in the order, and keeps aside strokes whose page is gone", async () => {
     const directory = await folder();
     const server = new InkServer(material());
