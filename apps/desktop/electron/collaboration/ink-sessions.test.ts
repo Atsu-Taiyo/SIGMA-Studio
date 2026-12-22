@@ -50,7 +50,7 @@ const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) =>
 /** `InkServer` を HTTP でつなぐ。`log` は届いた順の要求 (本文の更新の operationId と、まとめた書き込み)。 */
 async function listen(server: InkServer) {
   const log: string[] = [];
-  const state = { down: false };
+  const state = { down: false, refuseOnce: false };
   const http = createServer(async (request, response) => {
     const reply = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     const parts: Buffer[] = [];
@@ -67,6 +67,10 @@ async function listen(server: InkServer) {
       const acks: { operationId: string; seq: number }[] = [];
       for (const operation of body.operations as { operationId: string; update: string }[]) {
         log.push(`updates ${operation.operationId}`);
+        if (state.refuseOnce) {
+          state.refuseOnce = false;
+          return reply({ error: "INVALID_REQUEST", reason: "SHARED_DOCUMENT_INVALID", operationId: operation.operationId }, 400);
+        }
         const refusal = server.updates(fromBase64(operation.update, MAX_DOCUMENT_BYTES));
         if (refusal) return reply({ error: "INVALID_REQUEST", reason: refusal.error, operationId: operation.operationId }, 400);
         acks.push({ operationId: operation.operationId, seq: server.bodySeq });
@@ -161,6 +165,23 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     expect(ids(await shown(app))).toEqual(["k1"]);
     expect((await app.sessions.inkState("file"))!.pending).toEqual([]);
     expect(app.events.some((event) => event.type === "ink")).toBe(true);
+  });
+
+  it("merges refused edits only up to the next ink write, then drains the rest in order", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const first = await app.write(typed("one"));
+    await app.write(typed("two"));
+    const read = await shown(app);
+    app.state.refuseOnce = true;
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("k1", "s0", 0)])));
+    const last = await app.write(typed("three"));
+    await app.sessions.flush("file", true, true);
+    expect(app.log).toEqual(["updates " + first, expect.stringMatching(/^updates /), expect.stringMatching(/^commit /), "updates " + last]);
+    expect(ids(server.check())).toEqual(["k1"]);
+    expect(server.check().content.find((block) => block.id === "a")).toMatchObject({ children: [{ text: "three" }] });
+    expect((await app.sessions.inkState("file"))!.pending).toEqual([]);
   });
 
   it("sends a kept ink write again after a restart", async () => {

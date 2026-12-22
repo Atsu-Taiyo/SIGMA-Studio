@@ -1433,11 +1433,9 @@ export class CollaborationSessions {
       // Ink and body edits go in the order they were made: the ink waits for the body edits before it, and the
       // body edits after the first unsent ink write wait for it (`InkSession.bodyLimit`).
       if (session.ink) await this.sendInk(fileId);
-      const limit = session.ink?.bodyLimit();
-      const outbox = session.journal.outbox();
-      const sendable = limit === undefined ? outbox : outbox.slice(0, limit === null ? 0 : outbox.findIndex((item) => item.identity.operationId === limit) + 1);
+      const sendable = this.sendableBody(session);
       if (!sendable.length) {
-        if (outbox.length && limit !== undefined) throw new Error("INK_PENDING");
+        if (session.journal.pendingCount()) throw new Error("INK_PENDING");
         break;
       }
       let size = 0;
@@ -1592,7 +1590,9 @@ export class CollaborationSessions {
       this.logRefusal("shared-document-edit-separated", fileId, refusalCause(refusal), { pending: session.journal.pendingCount(), attempt });
       // Kept before the edits are taken as sent: what the marks wrote over is put back by an edit of its own.
       if (made.marks) await this.receive(fileId, toBase64(made.theirs), sent, made.marks);
+      session.ink?.applyBody(made.update);
       for (const operationId of covers) {
+        await session.ink?.bodyAccepted(operationId);
         await session.journal.acknowledge(operationId);
         this.traced("ack", fileId, operationId);
       }
@@ -2749,6 +2749,10 @@ export class CollaborationSessions {
           const count = await this.sendMerged(fileId, prefix);
           if (merged === "asset") this.logAssetRepair(fileId, { merged: count });
           else this.logRefusal("shared-document-edits-merged", fileId, refused ? refusalCause(refused) : held, { merged: count, held: Boolean(held) });
+          if (session.ink) {
+            merged = undefined;
+            continue;
+          }
         } else await this.sendBatches(fileId, prefix);
         session.recovery = undefined;
         session.unresolvedAssets = undefined;
@@ -2867,9 +2871,16 @@ export class CollaborationSessions {
       ...(cause ? { code: cause.code, status: cause.status, reason: readRefusalReason(cause.reason) ?? cause.code } : {}),
     });
   }
-  /** The unsent edits as one update, when that fits in one operation. */
+  /** Neither batching nor retrying a refusal may move a body edit ahead of an ink write. */
+  private sendableBody(session: Session) {
+    const limit = session.ink?.bodyLimit();
+    const outbox = session.journal.outbox();
+    return limit === undefined ? outbox : outbox.slice(0, limit === null ? 0 : outbox.findIndex((item) => item.identity.operationId === limit) + 1);
+  }
+  /** The sendable edits as one update, when that fits in one operation. */
   private mergedOutbox(session: Session): { operationIds: string[]; update: Uint8Array } | undefined {
-    const pending = session.journal.outbox();
+    const pending = this.sendableBody(session);
+    if (pending.length < 2) return undefined;
     const update = mergeOperationUpdates(pending.map((item) => fromBase64(item.update)));
     return update.byteLength > MAX_UPDATE_BYTES ? undefined : { operationIds: pending.map((item) => item.identity.operationId), update };
   }
@@ -2894,7 +2905,9 @@ export class CollaborationSessions {
     validateAcknowledgements(result, [identity.operationId]);
     // The server holds every merged edit now; a crash before the last acknowledgement resends the
     // rest, which the server accepts again as nothing.
+    session.ink?.applyBody(merged.update);
     for (const id of merged.operationIds) {
+      await session.ink?.bodyAccepted(id);
       await session.journal.acknowledge(id);
       this.traced("ack", fileId, id);
     }

@@ -10,7 +10,8 @@ import {
 import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 import { tiptapNodesToInlineNodes } from "./tiptap-adapter";
-import { insertInk, placeStrokesOnNewSheet, settleNotebookEdit } from "./notebook";
+import { placeStrokesOnNewSheet } from "./ink-stash";
+import { insertInk, settleNotebookEdit } from "./notebook";
 
 /*
  * 編集面の線 (InkLine) と保存される手書き (`ink` のまとまりと `inkLayer` 図形) の行き来。
