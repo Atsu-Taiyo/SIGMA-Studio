@@ -58,7 +58,7 @@ interface Props {
   discussion: CommentDockProps["panel"];
   search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
   zoom: number;
-  go(page: number): void;
+  go(page: number, behavior?: ScrollBehavior): void;
   magnify(zoom: number): void;
   undo(): void;
   redo(): void;
@@ -249,7 +249,8 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
     const nextPage = canvas && next && locateSheets(canvas,sections).find(s => s.id === next.id)?.page;
     commit(d => appendSheet(d,section?.id));
     setMenu(null);
-    setTimeout(() => go((nextPage ?? pageCount)+1), 220);
+    // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
+    setTimeout(() => go((nextPage ?? pageCount)+1, "instant"), 220);
   }
   function actOnPage(action: PageAction) {
     const section = activeSection();

@@ -1001,11 +1001,17 @@ function TextFlowEditorImpl({
   // paid a full textFlowToTiptap() per unit for a value nothing reads. **This dependency list
   // must stay identical to the `useEditor` one below**: if the editor is recreated without
   // recomputing this, the new editor starts from the blocks of an older render.
-  const initialContent = useMemo(
-    () => textFlowToTiptap(blocks),
+  // `useEditor` と同じ依存で作り直す。作られた面に入る中身と、その内容の印を必ず組にする。
+  const { content: initialContent, key: initialContentKey } = useMemo(
+    () => ({ content: textFlowToTiptap(blocks), key: blocksSyncKey }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mathEnvironment, mathFractionSizing, readOnlyBoxTitle, showPlaceholder, singleBlock],
   );
+  const initialContentKeyRef = useRef(initialContentKey);
+  const createdEditorRef = useRef<TiptapEditor | null>(null);
+  useLayoutEffect(() => {
+    initialContentKeyRef.current = initialContentKey;
+  }, [initialContentKey]);
   const breakGapsRef = useRef<Record<string, number>>(breakGaps ?? {});
   const paginationBeforeIdsRef = useRef<string[]>(paginationBeforeIds ?? []);
   // 区切りの**種別**を受け取り、表示文言はここで解決する
@@ -2070,8 +2076,16 @@ function TextFlowEditorImpl({
 
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) return;
+    // 設定 (先頭の段落だけが持つ見本の文字など) が変わると、Tiptap は面を作り直す。新しい面にあるのは
+    // 作られたときの中身で、前の面へ同期した内容でも、最初に開いたときの内容でもない。
+    if (createdEditorRef.current !== editor) {
+      createdEditorRef.current = editor;
+      mountContentKeyRef.current = initialContentKeyRef.current;
+      syncedContentKeyRef.current = null;
+    }
     const root = readMountedEditorDom(editor);
-    if (root) acknowledgeTextFlowContent(root, mountContentKeyRef.current ?? getTextFlowBlocksSyncKey(blocksRef.current));
+    if (root) acknowledgeTextFlowContent(root,
+      syncedContentKeyRef.current ?? mountContentKeyRef.current ?? getTextFlowBlocksSyncKey(blocksRef.current));
   }, [editor]);
 
   /**

@@ -158,6 +158,11 @@ export function nextStartInkCommit(shared: SharedNotebook, target: SigmaDocument
   }
 }
 
+/** Initial state for /initialize. The layer container exists before the first combined write. */
+export function initialNotebookBody(target: SigmaDocument): SigmaDocument {
+  return splitInkForSharing(onlyChunks(target, new Set())).document;
+}
+
 /** `keep` のまとまりと、その層だけを残す。 */
 function onlyChunks(document: SigmaDocument, keep: ReadonlySet<string>): SigmaDocument {
   const chunks = (document.ink?.chunks ?? []).filter((chunk) => keep.has(chunk.id));

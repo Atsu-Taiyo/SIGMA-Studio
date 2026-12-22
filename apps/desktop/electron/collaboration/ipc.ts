@@ -128,7 +128,7 @@ export function registerCollaborationIpc(
     if (!result.fileId) throw new Error("TARGET_KIND_REQUIRED");
     return { fileId: result.fileId };
   });
-  handle("update", (id, update, operationId, kind, epoch, journal) =>
+  handle("update", (id, update, operationId, kind, epoch, journal, pairedInk) =>
     sessions.update(
       fileId.parse(id),
       z.string().max(3_000_000).parse(update),
@@ -136,6 +136,7 @@ export function registerCollaborationIpc(
       z.enum(["manual", "undo", "redo"]).parse(kind),
       z.number().int().positive().parse(epoch),
       fileId.optional().parse(journal),
+      pairedInk === undefined ? undefined : parseInkIntent(pairedInk),
     ),
   );
   handleFrom("title-editing", (window, id, visit, editing) => {

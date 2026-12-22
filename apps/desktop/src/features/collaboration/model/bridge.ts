@@ -182,6 +182,8 @@ export interface CollaborationBridge {
      * server's version is kept in that record and in its copy, never in the new one.
      */
     journal?: string,
+    /** Stage the layer removal with its page so a concurrent flush cannot send the page first. */
+    pairedInk?: import("./ink-commit").InkIntent,
   ): Promise<void>;
   /**
    * The repair of entities lost with their container that a window made after its write

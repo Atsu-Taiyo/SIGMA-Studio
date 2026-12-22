@@ -2077,6 +2077,8 @@ test("re-enters text shape editing after focus leaves", async ({ page }) => {
 
   const resumedShape = page.locator(".overlay-shape-text").first();
   await expect(resumedShape).toBeVisible();
+  await expect(resumedShape).toHaveClass(/selected/);
+  await expect(resumedShape.locator(".ProseMirror")).toHaveCount(0);
   const resumedBox = await resumedShape.boundingBox();
   expect(resumedBox).not.toBeNull();
   await page.mouse.dblclick(resumedBox!.x + resumedBox!.width / 2, resumedBox!.y + resumedBox!.height / 2);
