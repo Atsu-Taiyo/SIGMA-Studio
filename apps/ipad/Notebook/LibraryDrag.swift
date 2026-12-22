@@ -24,6 +24,7 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
     private var dropping: UIDropInteraction?
     /// The web view's own drop targets, given back when the editor is shown again.
     private var setAside: [(view: UIView, interaction: UIInteraction)] = []
+    private var pasting: [(view: UIView, configuration: UIPasteConfiguration)] = []
     private var shownTarget: String?
     static let context = "sigma-library"
     static let accepted: [UTType] = [.pdf, .image, .zip] + ["com.atsutaiyo.sigmastudio.document", "com.atsutaiyo.sigmastudio.goodnotes"].compactMap { UTType($0) }
@@ -69,6 +70,8 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
                     if let drag = interaction as? UIDragInteraction { drag.isEnabled = false; setAside.append((view, drag)) }
                     else if interaction is UIDropInteraction { view.removeInteraction(interaction); setAside.append((view, interaction)) }
                 }
+                // Without its own target, UIKit would hand the drop to the web content as a paste, which it does not take: the app ends.
+                if let configuration = view.pasteConfiguration { pasting.append((view, configuration)); view.pasteConfiguration = nil }
                 view.subviews.forEach(collect)
             }
             owner.web.subviews.forEach(collect)
@@ -76,7 +79,8 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
             for (view, interaction) in setAside {
                 if let drag = interaction as? UIDragInteraction { drag.isEnabled = true } else { view.addInteraction(interaction) }
             }
-            setAside = []
+            for (view, configuration) in pasting { view.pasteConfiguration = configuration }
+            setAside = []; pasting = []
             show(nil)
         }
     }
