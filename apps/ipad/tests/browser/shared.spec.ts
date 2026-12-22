@@ -234,6 +234,8 @@ test("ログアウトやアカウントの切り替えでは、前の人の教�
   // Signed out: the same.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-account", { detail: { configured: true, ai: true, user: null } })));
   await expect(page.locator("[data-shared-screen]")).toHaveCount(0);
+});
+
 test("端末と共有を横断して探し、閲覧権限・表紙・更新順を開く前に確認できる", async ({ page }) => {
   const second = id.slice(0,-1)+"2";
   const can = ["read", "editDocument", "createChildren", "rename", "move", "deleteDescendants", "invite", "manageEditorViewer", "appointAdmin",
