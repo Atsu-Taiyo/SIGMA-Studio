@@ -395,6 +395,20 @@ export function applyInkIntents(base: InkIntentBase, intents: readonly InkIntent
   return { document: current.document, stash };
 }
 
+/**
+ * 1 つの編集を、手書き (まとめた書き込みで送る) と本文 (/updates で送る) に分ける。本文の側では、層と線は `read` のまま
+ * にする (/updates は層を足せず、線のある層を外せない)。ページの削除は、手書き (層を外す) を先に受け付けてもらってから
+ * 本文を送る。本文が断られたら、`inverseInkIntent` で層を戻す。
+ */
+export function splitInkEdit(read: SigmaDocument, next: SigmaDocument, options: Parameters<typeof inkIntentOf>[2] = {}): { intent: InkIntent; body: SigmaDocument } {
+  const intent = inkIntentOf(read, next, options);
+  let body = withoutLayers(next, new Set(placedChunkIds(next)));
+  for (const placement of layerPlacements(read).values()) body = withLayerShape(body, placement);
+  body = { ...body, ink: read.ink };
+  if (!read.ink) delete body.ink;
+  return { intent, body };
+}
+
 /** 層を外すときに付ける revision: 利用者が見ていたもの。取り消しで外す層 (-1) は、送るときに手元で見ているもの。 */
 export function seenInkRevisions(intent: InkIntent): Map<string, number> {
   return new Map(intent.unplace.filter(({ revision }) => revision >= 0).map(({ chunkId, revision }) => [chunkId, revision]));
@@ -462,6 +476,11 @@ function hasLayer(document: SigmaDocument, chunkId: string): boolean {
 
 /** 層を `below` の直上 (無ければ一番上、null なら一番下) に置き、まとまりに `strokes` を入れる。 */
 function withLayerAt(document: SigmaDocument, placement: InkLayerPlacement, strokes: readonly InkStroke[]): SigmaDocument {
+  return { ...withLayerShape(document, placement), ink: { chunks: [...(document.ink?.chunks ?? []), { id: placement.chunkId, strokes: [...strokes] }] } };
+}
+
+/** 層の図形だけを `below` の直上 (無ければ一番上、null なら一番下) に置く。 */
+function withLayerShape(document: SigmaDocument, placement: InkLayerPlacement): SigmaDocument {
   const overlay = document.pageLayout?.overlay;
   const shapes = overlay?.overlaySnapshot?.shapes ?? [];
   const at = placement.below === null ? 0 : shapes.findIndex((shape) => shape.id === placement.below) + 1 || shapes.length;
@@ -469,7 +488,6 @@ function withLayerAt(document: SigmaDocument, placement: InkLayerPlacement, stro
   return {
     ...document,
     pageLayout: { ...document.pageLayout!, overlay: { ...overlay, overlaySnapshot: { version: 1, assets: {}, ...overlay?.overlaySnapshot, shapes: [...shapes.slice(0, at), layer, ...shapes.slice(at)] } } },
-    ink: { chunks: [...(document.ink?.chunks ?? []), { id: placement.chunkId, strokes: [...strokes] }] },
   };
 }
 

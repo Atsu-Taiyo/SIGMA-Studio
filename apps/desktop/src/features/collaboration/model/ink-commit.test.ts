@@ -6,10 +6,10 @@ import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/
 import { appendSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
-  acceptInkCommit, afterInkCommit, applyInkIntent, applyInkIntents, emptiedInkChunks, inkIntentBase, inkIntentOf, inverseInkIntent, isEmptyInkIntent, seenInkRevisions, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit,
+  acceptInkCommit, afterInkCommit, applyInkIntent, applyInkIntents, emptiedInkChunks, inkIntentBase, inkIntentOf, inverseInkIntent, isEmptyInkIntent, seenInkRevisions, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit, splitInkEdit,
   type InkCommitRequest, type InkIntent, type PendingInkCommit, type InkCommitResponse, type SharedNotebook,
 } from "./ink-commit";
-import { placedChunkIds } from "./ink-units";
+import { placedChunkIds, splitInkForSharing } from "./ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "./protocol";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
@@ -327,6 +327,55 @@ describe("the combined ink write (ink/commit)", () => {
     expect(ids(document)).toEqual(["k1"]);
     expect(document.content.find((block) => block.id === "a")).toMatchObject({ children: [{ text: "a 1 2" }] });
     expect(document.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.type).sort()).toEqual(["geo", "inkLayer"]);
+  });
+
+  it("takes the layer off before the page goes, and puts it back with its strokes when the page removal is refused", () => {
+    for (const refused of [false, true]) {
+      const server = new InkServer(start());
+      const a = new Device(server);
+      a.write(draw(at("k1", "s1", 0), at("k2", "s0", 0)));
+      a.write((document) => addInkStrokes(document, [at("k3", "s1", 20)], { choice: { full: new Set(placedChunkIds(document)) } }));
+      const order = server.placed();
+      const read = a.read();
+      const next = settleNotebookEdit(removeSheet(read, "s1"), read);
+      const unplace = emptiedInkChunks(read, next);
+      expect(unplace).toEqual([order[1]]);
+      const { intent, body } = splitInkEdit(read, next, { unplace, revisions: a.shared.revisions });
+      // 本文の側は層と線に触れない。ページだけが消える。
+      expect(placedChunkIds(body)).toEqual(order);
+      expect(body.content.some((block) => block.id === "s1")).toBe(false);
+      const local = new SharedDocument(a.shared.body.snapshot());
+      const sent = local.vector();
+      local.change(local.project(), json(splitInkForSharing(body).document));
+      const pageRemoval = local.difference(sent);
+      // 層を外すのを先に受け付けてもらう。
+      expect(a.sendIntent(intent).status).toBe("ok");
+      expect(server.placed()).toEqual([order[0]]);
+      server.refuseUpdates = refused ? "SHARED_DOCUMENT_INVALID" : undefined;
+      const answer = server.updates(pageRemoval);
+      if (!refused) {
+        expect(answer).toBeUndefined();
+        const document = server.check();
+        expect(document.content.some((block) => block.id === "s1")).toBe(false);
+        expect(ids(document)).toEqual(["k2"]);
+        continue;
+      }
+      // 本文が断られた: ページは残るので、線を隠したままにせず、層を元の位置に戻す (まとまりはサーバーに残してある)。
+      expect(answer).toEqual({ error: "SHARED_DOCUMENT_INVALID" });
+      a.pull();
+      const undo = inverseInkIntent(intent);
+      expect(a.sendIntent(undo).status).toBe("ok");
+      expect(server.placed()).toEqual(order);
+      const document = server.check();
+      expect(document.content.some((block) => block.id === "s1")).toBe(true);
+      // 消した線を同じまとまりに戻すと、共有の文書は消した ID を使い直さないので新しい ID になる (中身と置き場所は同じ)。
+      const strokes = allInkStrokes(document);
+      expect(strokes).toHaveLength(3);
+      const { id: _id, ...k1 } = strokes.find((stroke) => stroke.id.startsWith("k1"))!;
+      const { id: _was, ...was } = allInkStrokes(read).find((stroke) => stroke.id === "k1")!;
+      expect(k1).toEqual(was);
+      expect(ids(a.read())).toEqual(ids(document));
+    }
   });
 
   it("shows pending ink over the accepted state, and an undo while pending leaves nothing to send", () => {

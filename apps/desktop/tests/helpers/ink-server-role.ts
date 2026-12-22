@@ -32,6 +32,8 @@ export class InkServer {
   /** はっきり消された線 (その線を見た端末が消した)。 */
   erased = new Set<string>();
   bodyUpdates: string[] = [];
+  /** 本文の更新を、この理由で断る (本文の検査で断られた場合の代わり)。 */
+  refuseUpdates?: string;
 
   constructor(document: SigmaDocument) {
     this.body.initialize(json(splitInkForSharing(document).document), { sharedDocumentId: this.id, epoch: this.epoch });
@@ -80,6 +82,7 @@ export class InkServer {
 
   /** `POST updates` (本文だけ): 層を足せない。線のあるまとまりの層は外せない。 */
   updates(update: Uint8Array): Refusal | undefined {
+    if (this.refuseUpdates) return { error: this.refuseUpdates };
     const candidate = new SharedDocument(this.body.snapshot());
     candidate.applyUpdate(update);
     if (missesEarlier(candidate)) return { error: MISSING_EARLIER };
@@ -177,9 +180,9 @@ export class InkServer {
 }
 
 /**
- * 前の差分が届いていない更新 (409)。サーバーは受け付けない (#107)。応答の形はサーバー側で決まるので、ここでは仮の名前。
+ * 前の差分が届いていない更新。サーバーは 409 で受け付けない (#107)。
  */
-export const MISSING_EARLIER = "UPDATE_MISSING_EARLIER";
+export const MISSING_EARLIER = "EARLIER_UPDATE_MISSING";
 
 function missesEarlier(document: SharedDocument): boolean {
   return document.doc.store.pendingStructs !== null || document.doc.store.pendingDs !== null;
