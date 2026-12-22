@@ -342,7 +342,11 @@ export function recognizeShape(points: readonly InkPoint[], brush: InkStyle["bru
     const corners = asLine(kept, grip, brush);
     return corners && { kind: "line", corners, grip, pen };
   };
-  if (brush === "tape" || kept.length < 3) return line();
+  // A marker is drawn along a line of text, and wavers more than a pen: when it can be a line, it is one.
+  if (brush === "tape" || brush === "highlighter" || kept.length < 3) {
+    const straight = line();
+    if (straight || brush === "tape" || kept.length < 3) return straight;
+  }
   const { width, height } = bounds(kept), size = Math.max(width, height);
   if (size < MIN_SHAPE_PX) return line();
   const way = resample(kept, SAMPLES);

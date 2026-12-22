@@ -36,7 +36,7 @@ import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { SelectionBar } from "./SelectionBar";
-import { straightLine } from "./straight-stroke";
+import { shapePoints } from "./held-shape";
 import { EraserChoices, QuickChoices, ToolOptions } from "./ToolOptions";
 import { useBoardView, type Board } from "./use-board-view";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
@@ -298,15 +298,25 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
 
   const last = useRef<WrittenStroke>(undefined);
   const isDot = ([start,...others]: readonly InkPoint[]) => others.every(p => Math.hypot(p.x-start.x,p.y-start.y) < 4);
-  function strokeOf({ points, straight, over }: StrokeRequest) {
+  function strokeOf({ points, held, over }: StrokeRequest) {
     if (!points.length || !brush) return;
     const start = points[0];
-    const shape = createInkStroke(isDot(points) ? [start,{...start,x:start.x+.2}] : straight ? straightLine(points) : points,brush,color,width);
+    const shape = createInkStroke(held ? shapePoints(held.shape) : isDot(points) ? [start,{...start,x:start.x+.2}] : points,brush,color,width);
     // A marker lies under the letters. Only over a picture or a filled box it has to stay on top to be seen.
     if (brush === "highlighter" && !board && !over) shape.stackLayer = "background";
     return shape;
   }
   function write(request: StrokeRequest): string | undefined {
+    const { held } = request;
+    if (held) {
+      // The hand-drawn stroke is written first and then becomes the shape: undoing once brings the hand-drawn one back.
+      const id = write({ ...request, held: undefined, points: request.points.slice(0, held.drawn) });
+      const formed = strokeOf(request), start = request.points[0];
+      if (id && formed) update(all => all.map(s => s.id !== id || !isInk(s) ? s : { ...s, props: { ...s.props,
+        points: formed.props.points.map(p => ({ x: p.x + formed.x - start.x, y: p.y + formed.y - start.y })),
+        ink: { ...s.props.ink, samples: formed.props.ink.samples } } }));
+      return id;
+    }
     if (request.pen) try { localStorage.setItem(HINT_KEY,"shown"); } catch { /* The hint may show once more. */ }
     const drawn = strokeOf(request);
     if (!canvas || !drawn) return;
