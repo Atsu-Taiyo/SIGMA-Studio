@@ -387,7 +387,7 @@ describe("LocalSigmaDocStore", () => {
     const after = await fs.stat(libraryPath);
     expect(after.ino).toBe(before.ino);
     expect(events).toEqual([]);
-    unwatch();
+    await unwatch();
   });
 
   it("does not report its own library writes as external changes", async () => {
@@ -403,7 +403,7 @@ describe("LocalSigmaDocStore", () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     expect(events).toEqual([]);
-    unwatch();
+    await unwatch();
   });
 
   it("recreates a failed filesystem watcher with bounded backoff and reports permanent failure", async () => {
@@ -439,7 +439,7 @@ describe("LocalSigmaDocStore", () => {
     })));
 
     expect(watchFactory).toHaveBeenCalledTimes(3);
-    unwatch();
+    await unwatch();
   });
 
   it("does not replace a malformed existing library with a new empty library", async () => {
