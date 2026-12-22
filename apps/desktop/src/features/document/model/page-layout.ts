@@ -13,7 +13,7 @@ export type PageOrientation = "portrait" | "landscape";
  * 投影するため。**用紙プリセットでも保持されなければならないフィールド**であって、
  * ホワイトボード専用ではない。
  */
-export type PageBackground = "grid" | "dots" | "none";
+export type PageBackground = "grid" | "dots" | "lines" | "none";
 
 /**
  * 下地 1 マスのワールド座標での大きさ。

@@ -8,6 +8,7 @@ import { WorkspaceFileActionMenu } from "./WorkspaceContextMenus";
 import { WorkspaceSharingDialog } from "./WorkspaceSharingDialog";
 import type { CatalogSharingDetails, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import * as bridgeModule from "@/lib/desktop-bridge";
+import { createTranslator } from "@/lib/i18n";
 vi.mock("@/features/rendering/adapters/react", () => ({ DocumentTitleText: ({ title }: { title: string }) => <>{title}</> }));
 let root: Root;
 let container: HTMLDivElement;
@@ -302,6 +303,16 @@ describe("workspace for materials opened from links", () => {
     await settle(); await click(button("共有を開始")); await settle();
     expect(f.catalog.start).toHaveBeenCalledWith(local);
     expect(document.body.textContent).toContain(copy);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+  it("says why a material with sections or handwriting (2.1) is not shared yet", async () => {
+    const f = setupCatalog();
+    vi.mocked(f.catalog.start).mockRejectedValue(new Error("Error invoking remote method 'shared-catalog:start': Error: NEWER_FORMAT_NOT_SHAREABLE"));
+    const local = { kind: "document" as const, fileId: "note" };
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="手書きのノート" onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await click(button("共有を開始")); await settle();
+    expect(f.catalog.start).toHaveBeenCalledWith(local);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(createTranslator("ja", "chrome")("collaboration.newerFormatNotShareable"));
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 });

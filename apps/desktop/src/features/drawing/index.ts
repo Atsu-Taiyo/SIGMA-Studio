@@ -26,6 +26,7 @@ export * from "./graph3d-thumbnail";
 export * from "./graph3d-transform";
 export * from "./image-crop-geometry";
 export * from "./image-insertion";
+export * from "./ink";
 export * from "./interaction-mode";
 export * from "./line-geometry";
 export * from "./math";

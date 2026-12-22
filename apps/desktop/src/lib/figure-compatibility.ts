@@ -6,6 +6,7 @@ import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 const knownTypes = {
   group: true, geo: true, arc: true, arrow: true, line: true, text: true, image: true, callout: true,
   graph2dShape: true, graph3dShape: true, chemicalStructureShape: true, tableShape: true, chartShape: true,
+  inkLayer: true,
 } satisfies Record<OverlayShape["type"], true>;
 
 function unknownType(type: unknown): boolean {

@@ -1,5 +1,6 @@
 "use client";
 
+import { collectFixedLines, withFixedLineAnchorTops } from "@/components/editor/page-canvas/fixed-lines";
 import { probeFlow } from "@/components/editor/page-canvas/flow-probe";
 import { buildRenderUnits } from "@/components/editor/page-canvas/render-units";
 import { PageRunningRegionView } from "@/components/editor/PageRunningRegionView";
@@ -35,6 +36,7 @@ import { createId } from "@/lib/id";
 import { createMathRenderEnvironment } from "@/lib/math-environment";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
+import { expandInkOverlay } from "@/lib/notebook-ink";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
 import {
   useCallback,
@@ -247,6 +249,8 @@ export function SigmaDocPrintSurface({
       )),
     ),
     breakHostIds: collectManualBreakHostIds(printable.content),
+    // 固定行も文書から読む (編集画面・PDF と同じ指定)。
+    fixedLines: collectFixedLines(printable.content),
   }), [printable.content]);
   const surfaceId = useSurfaceId();
   const stackRef = useRef<HTMLElement | null>(null);
@@ -259,9 +263,10 @@ export function SigmaDocPrintSurface({
   const activePages = measured?.key === measurementKey ? measured.pages : null;
   const [blockRects, setBlockRects] = useState<PrintBlockRectsState | null>(null);
   const measuredBlockRects = blockRects?.key === measurementKey ? blockRects.rects : NO_BLOCK_RECTS;
+  // 手書き (2.1) の層は線に広げて描く。置き場所は文字の位置を測れないので、描いた時の座標のまま。
   const resolvedOverlay = useMemo(
-    () => resolvePrintOverlay(layout.overlay, measuredBlockRects),
-    [layout.overlay, measuredBlockRects],
+    () => resolvePrintOverlay(layout.overlay && expandInkOverlay(layout.overlay, printable.ink), measuredBlockRects),
+    [layout.overlay, printable.ink, measuredBlockRects],
   );
   const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(referenceDocument), [referenceDocument]);
   const pageCount = Math.max(
@@ -340,15 +345,22 @@ export function SigmaDocPrintSurface({
       return;
     }
 
-    const rects = measureDrawnBlocks(stackRoot, metrics.page.widthPx, metrics.page.heightPx, pageStride);
+    // 固定行の段落に固定した図形は、編集画面と同じく固定した基準線から吊る。
+    const rects = withFixedLineAnchorTops(
+      measureDrawnBlocks(stackRoot, metrics.page.widthPx, metrics.page.heightPx, pageStride),
+      manualBreaks.fixedLines,
+      { stride: pageStride, contentTop: metrics.margins.topPx },
+    );
     setBlockRects((current) => (
       current?.key === measurementKey && sameBlockRectMap(current.rects, rects) ? current : { key: measurementKey, rects }
     ));
   }, [
     activePages,
     hasOverlayShapes,
+    manualBreaks.fixedLines,
     measurementKey,
     measurementRevision,
+    metrics.margins.topPx,
     metrics.page.heightPx,
     metrics.page.widthPx,
     pageStride,

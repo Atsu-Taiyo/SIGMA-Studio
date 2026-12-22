@@ -27,6 +27,14 @@ type Attempt = Parameters<typeof planPaywallReasonFromError>[1];
 const REMOVE = "remove";
 
 /** The captured target is immutable for the lifetime of this dialog, including OAuth. */
+/** Shares the app refuses before anything is sent, with what the dialog says instead (the error code main raises). */
+type RefusedShare = "linkedMaterialsNotShareable" | "newerFormatNotShareable";
+const REFUSED_SHARES: ReadonlyArray<readonly [string, RefusedShare]> = [
+  ["LINKED_MATERIALS_NOT_SHAREABLE", "linkedMaterialsNotShareable"],
+  // 2.1 (区間の開始・手書き) の共有は段階 3 まで無い。`loadDocumentForSharing` が断る。
+  ["NEWER_FORMAT_NOT_SHAREABLE", "newerFormatNotShareable"],
+];
+
 export function WorkspaceSharingDialog({ target, name, onClose, onChanged, startTarget, onOpenDetails, notShareable = false }: {
   target: LibrarySharingTarget;
   name: string;
@@ -49,7 +57,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<RefusedShare | null>(null);
   const [invite, setInvite] = useState<{ token: string; tokenHash: string } | null>(null);
   const [role, setRole] = useState<GrantRole>("editor");
   const [copied, setCopied] = useState(false);
@@ -111,7 +119,8 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
     try { await action(); if (alive.current) { await refresh(); onChanged(); } }
     catch (cause) {
       if (!alive.current || (cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) return;
-      if (cause instanceof Error && cause.message.includes("LINKED_MATERIALS_NOT_SHAREABLE")) { setRefused(true); return; }
+      const refusal = cause instanceof Error ? REFUSED_SHARES.find(([code]) => cause.message.includes(code)) : undefined;
+      if (refusal) { setRefused(refusal[1]); return; }
       const reason = attempted ? planPaywallReasonFromError(cause, attempted) : null;
       if (reason) setPaywall(reason); else setError(true);
     }
@@ -182,14 +191,15 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   // Trying to share what the plan does not allow opens the paywall directly.
   // The sharing dialog would only have repeated the same limit in words.
   // Signing in or a plan would not help here: this place is never shared.
-  const linkedMaterials = (notShareable || refused) && !details;
-  const blockedStart = loaded && !details && !unavailable && !confirmation && needsUpgrade && paywallPlan !== null && !linkedMaterials;
+  const refusedReason: RefusedShare | null = details ? null : notShareable ? "linkedMaterialsNotShareable" : refused;
+  const shareRefused = refusedReason !== null;
+  const blockedStart = loaded && !details && !unavailable && !confirmation && needsUpgrade && paywallPlan !== null && !shareRefused;
   if (blockedStart && paywallPlan) {
     return <CollaborationPlanDialog billingAvailable={status?.capabilities?.billingAvailable} plan={paywallPlan} reason={startReason} onClose={onClose} />;
   }
 
   const title = t("collaboration.shareTitle", { name: details?.name ?? name });
-  const body = linkedMaterials ? <p role="status" className={styles.message}>{t("collaboration.linkedMaterialsNotShareable")}</p>
+  const body = shareRefused ? <p role="status" className={styles.message}>{t(`collaboration.${refusedReason!}`)}</p>
     : !catalog || !auth || configured === false ? <p className={styles.message}>{t("collaboration.unconfigured")}</p>
     : configured === null ? <SharingSkeleton />
     : status?.state === "signed-out" ? <Stack gap="md">

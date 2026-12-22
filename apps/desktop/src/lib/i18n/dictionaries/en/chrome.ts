@@ -126,6 +126,8 @@ export const chrome = {
     unavailableTarget: "This item is no longer available. Select it again from the list.",
     startUnavailable: "Sharing cannot be started for this item.",
     linkedMaterialsNotShareable: "The workspace for materials opened from public site links and its folders cannot be shared. You can share materials individually. Open the material you want to share and select Share.",
+    newerFormatNotShareable: "Materials with page sections or handwriting cannot be shared yet. Sharing a folder or workspace includes the materials in it. Until a version that can share them is available, edit this material without sharing it.",
+    newerFormatInSharedMaterial: "Page sections and handwriting cannot be added to a shared material yet. This change was undone.",
     ownerPlanRequired: "Starting a shared collaboration requires the owner's paid plan. Invited participants can join for free.",
     sharedItems: "Shared items",
     sharedBadge: "Shared",

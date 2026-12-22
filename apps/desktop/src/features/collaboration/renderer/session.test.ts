@@ -4,6 +4,8 @@ import { createGraph3DSpecPreset } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
+import { addInkStrokes, createInkStroke } from "@/lib/notebook-ink";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { SharedDocument } from "../model/shared-document";
 import { richText } from "../model/rich-text";
 import type { ObjectValue } from "../model/value";
@@ -42,6 +44,33 @@ it.each(["body", "header", "footer"])("synchronizes a pasted chemical structure 
     const saved = peer.project().pageLayout;
     const overlay = { overlay: { overlaySnapshot: { shapes: [methanol] } } };
     expect(saved).toMatchObject(region === "body" ? overlay : { [region]: overlay });
+  } finally { peer.destroy(); }
+});
+
+it("refuses with a reason to make a shared 2.0 material 2.1 (handwriting, sections), and writes nothing", () => {
+  const document = createBlankDocument();
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+  const update = vi.fn(async () => {});
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    { update, presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  try {
+    const before = session.project();
+    const inked = addInkStrokes(before, [createInkStroke([{ x: 1, y: 1 }, { x: 5, y: 5 }], "pen", "#000000", 2)]);
+    expect(inked.version).toBe("2.1");
+    let refusal: unknown;
+    try { session.change(before, inked); } catch (error) { refusal = error; }
+    expect(refusal).toBeInstanceOf(DocumentChangeRefused);
+    expect((refusal as Error).message).toBe(createTranslator("ja", "chrome")("collaboration.newerFormatInSharedMaterial"));
+    expect(session.project()).toEqual(before);
+    // 版を 2.0 のままにした 2.1 の内容 (区間) も、同じ理由で断る。
+    const sectioned = { ...before, content: [{ type: "pageSection" as const, id: "page_section_x" }, ...before.content] };
+    expect(() => session.change(before, sectioned)).toThrow(DocumentChangeRefused);
+    expect(session.project()).toEqual(before);
+    expect(update).not.toHaveBeenCalled();
   } finally { peer.destroy(); }
 });
 

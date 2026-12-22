@@ -1,6 +1,8 @@
 import {
   ANCHOR_PAGE_STRIDE_PX,
+  anchorReferenceTop,
   getShapeBounds,
+  lineTop,
 } from "@/features/drawing";
 import type {
   BlockExtent,
@@ -31,6 +33,7 @@ export type {
 } from "@/features/drawing";
 import { countPerformanceEvent } from "@/lib/performance";
 
+import { withPublishedShifts } from "../page-canvas/layout-snapshot";
 import { createBodyLayerRectReader } from "../page-canvas/page-arrangement-dom";
 import { isPickableAnchorBlock, isUndrawnElement, keepUndrawnBlock } from "../page-canvas/undrawn-blocks";
 import { EDITOR_CONTROL_ANCHOR_CLASS } from "@/components/tiptap/editor-control-anchor";
@@ -95,10 +98,10 @@ function pickAnchorLine(shapeTop: number, shapeY: number, block: MeasuredBlock):
     return undefined;
   }
 
-  const sorted = [...lines].sort((a, b) => a.top - b.top);
+  const sorted = [...lines].sort((a, b) => lineTop(a) - lineTop(b));
   let chosen = sorted[0];
   for (const line of sorted) {
-    if (line.top <= shapeTop + 0.5) {
+    if (lineTop(line) <= shapeTop + 0.5) {
       chosen = line;
     } else {
       break;
@@ -107,8 +110,13 @@ function pickAnchorLine(shapeTop: number, shapeY: number, block: MeasuredBlock):
 
   return {
     index: chosen.index,
-    dy: shapeY - chosen.top,
+    dy: shapeY - lineTop(chosen),
   };
+}
+
+/** How far across the figure's line is drawn from its natural place (a block continued in the next column). */
+function lineShiftX(block: MeasuredBlock, lineIndex: number | undefined): number {
+  return block.lines?.find((line) => line.index === lineIndex)?.drawn?.dx ?? 0;
 }
 
 export function pickShapeAnchor(
@@ -172,12 +180,13 @@ export function pickBlockAnchor(
   const candidates = columnCandidates.length > 0 ? columnCandidates : blocks;
   const chosen = pickBlockByReadOrder(shapeTop, candidates, anchorColumns, shapeColumn?.index);
 
-  const dx = chosen.left === undefined || shapeX === undefined ? undefined : shapeX - chosen.left;
   const line = pickAnchorLine(shapeTop, shapeY, chosen);
+  const dx = chosen.left === undefined || shapeX === undefined ? undefined
+    : shapeX - chosen.left - lineShiftX(chosen, line?.index);
   return {
     type: "block",
     blockId: chosen.id,
-    dy: shapeY - chosen.top,
+    dy: shapeY - anchorReferenceTop(chosen),
     ...(dx === undefined ? {} : { dx }),
     ...(line === undefined ? {} : { line }),
   };
@@ -193,7 +202,7 @@ export function getBlockAnchorBoundaries(block: MeasuredBlock): AnchorBoundary[]
   const left = getMeasuredBlockLeft(block);
   const width = getMeasuredBlockWidth(block);
   const blockBottom = block.top + (block.height ?? 0);
-  const lines = [...(block.lines ?? [])].sort((a, b) => a.top - b.top);
+  const lines = [...(block.lines ?? [])].sort((a, b) => lineTop(a) - lineTop(b));
   if (lines.length === 0) {
     return [{ blockId: block.id, y: blockBottom, left, width }];
   }
@@ -202,8 +211,8 @@ export function getBlockAnchorBoundaries(block: MeasuredBlock): AnchorBoundary[]
     blockId: block.id,
     lineIndex: line.index,
     y: index === lines.length - 1
-      ? Math.max(line.top + line.height, blockBottom)
-      : line.top + line.height,
+      ? Math.max(lineTop(line) + line.height, blockBottom)
+      : lineTop(line) + line.height,
     left,
     width,
   }));
@@ -237,14 +246,14 @@ export function getAnchorBoundaryForAnchor(
  */
 export function getShapeAnchorBoundaryInBlock(block: MeasuredBlock, shapeTop: number): AnchorBoundary {
   const boundaries = getBlockAnchorBoundaries(block);
-  const lines = [...(block.lines ?? [])].sort((a, b) => a.top - b.top);
+  const lines = [...(block.lines ?? [])].sort((a, b) => lineTop(a) - lineTop(b));
   if (lines.length === 0) {
     return boundaries[0];
   }
 
   let chosen = 0;
   for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index].top <= shapeTop + 0.5) {
+    if (lineTop(lines[index]) <= shapeTop + 0.5) {
       chosen = index;
     } else {
       break;
@@ -300,13 +309,14 @@ export function buildBlockAnchorAtBoundary(
   const line = boundary.lineIndex === undefined
     ? undefined
     : block.lines?.find((item) => item.index === boundary.lineIndex);
-  const dx = block.left === undefined || shapeX === undefined ? undefined : shapeX - block.left;
+  const dx = block.left === undefined || shapeX === undefined ? undefined
+    : shapeX - block.left - lineShiftX(block, line?.index);
   return {
     type: "block",
     blockId: block.id,
-    dy: shapeY - block.top,
+    dy: shapeY - anchorReferenceTop(block),
     ...(dx === undefined ? {} : { dx }),
-    ...(line === undefined ? {} : { line: { index: line.index, dy: shapeY - line.top } }),
+    ...(line === undefined ? {} : { line: { index: line.index, dy: shapeY - lineTop(line) } }),
   };
 }
 
@@ -595,7 +605,7 @@ export function measureBlockTops(
     const top = (rect.top - pageRect.top) * scaleY - shift.y;
     const left = (rect.left - pageRect.left) * scaleX - shift.x;
     const containerId = findMeasurableContainerId(el, id);
-    const lines = measureElementLineBoxes(el, pageRect, scaleX, scaleY);
+    const lines = withPublishedShifts(el, id, measureElementLineBoxes(el, pageRect, scaleX, scaleY));
     const measured = {
       id,
       top,

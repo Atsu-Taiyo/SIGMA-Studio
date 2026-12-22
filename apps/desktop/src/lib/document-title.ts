@@ -248,6 +248,7 @@ function firstTitleLineFromBlock(block: TitleSourceBlock): InlineNode[] | null {
     case "quote":
       return firstTitleLineFromBlocks(block.blocks);
     case "divider":
+    case "pageSection":
       return null;
   }
 }

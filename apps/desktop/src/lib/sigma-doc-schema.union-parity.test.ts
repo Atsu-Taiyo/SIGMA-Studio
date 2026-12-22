@@ -214,7 +214,7 @@ describe("recoverSigmaDocument: 速い道と復旧の道", () => {
 });
 
 describe("discriminator の前提", () => {
-  it("10 メンバーがそれぞれ固有の type リテラルを持つ", () => {
+  it("11 メンバーがそれぞれ固有の type リテラルを持つ (2.1 の区間の開始 pageSection を含む)", () => {
     // zod は discriminator を持たないメンバーや重複があると、**safeParse の中から
     // 素の Error を投げる** (最初のパース時)。`recoverSigmaDocument` はそれを捕まえないので、
     // 壊れた教材の失敗画面にすら乗らずレンダラごと落ちる。ここで型ではなく実体を固定する。
@@ -237,6 +237,7 @@ describe("discriminator の前提", () => {
         "heading",
         "layoutSection",
         "list",
+        "pageSection",
         "paragraph",
         "problem",
         "quote",

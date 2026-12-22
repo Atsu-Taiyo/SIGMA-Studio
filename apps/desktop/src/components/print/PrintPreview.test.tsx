@@ -11,6 +11,7 @@ import { renderMathHtml } from "@/features/rendering/adapters";
 import { MM_TO_PX } from "@/features/document";
 import { createBoxBlock, setBoxCustomFrame } from "@/lib/box-blocks";
 import { createMathRenderEnvironment } from "@/lib/math-environment";
+import { addInkStrokes, createInkStroke } from "@/lib/notebook-ink";
 import type { SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 
 const document: SigmaDocument = {
@@ -45,6 +46,14 @@ afterEach(() => {
 });
 
 describe("PrintPreview layout modes", () => {
+  it("draws the strokes of a 2.1 ink layer (the public viewer surface)", () => {
+    const inked = addInkStrokes({ ...document, version: "2.1" } as SigmaDocument, [
+      createInkStroke([{ x: 10, y: 10 }, { x: 40, y: 40 }], "pen", "#ff0000", 2),
+    ]);
+    const html = renderToStaticMarkup(<PrintPreview document={inked} profile="teacher" />);
+    expect(html).toContain('<path d="M 10 10 L 40 40" fill="none" stroke="#ff0000"');
+  });
+
   it("renders page and local rules independently in the public viewer", () => {
     const ruled = documentWithColumns(2, [{
       type: "layoutSection", id: "local-rule",

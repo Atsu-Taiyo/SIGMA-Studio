@@ -4,7 +4,7 @@ import { atPaperScale, captureTextMeasurements, type TextMeasurements } from "./
 import { useMathRenderEnvironment } from "@/features/rendering/adapters/react";
 import { type TextFlowBoxFragmentSourceLayout } from "@/components/editor/TextFlowEditor";
 import type { PageMetrics,SigmaDocument } from "@/features/document";
-import { normalizeOverlaySnapshot,PAGE_GAP_PX,type PageOverlay } from "@/features/document";
+import { normalizeOverlaySnapshot,PAGE_GAP_PX,type OverlaySnapshot,type PageOverlay } from "@/features/document";
 import { getRotatedShapeVisualBounds } from "@/features/drawing";
 import { EDITOR_ZOOM_CHANGE_EVENT } from "@/features/rendering/adapters/editor-zoom-event";
 import {
@@ -42,6 +42,7 @@ import {
   sameDisplacementMap,
   sameUnitPieces,
 } from "./flow-presentation";
+import { collectFixedLines, withFixedLineAnchorTops } from "./fixed-lines";
 import { createFlowProbeCache,FLOW_EXTENSION_NODE_ATTRIBUTE,probeFlow } from "./flow-probe";
 import {
   canMeasureIncrementally,
@@ -71,7 +72,8 @@ import {
 import { type PageLayoutSnapshot } from "./layout-snapshot";
 import { useConnectUnanchoredOnOpen } from "./use-connect-unanchored-on-open";
 import { resolveOverlayBleed } from "./overlay-bleed";
-import { placeBlockAnchors } from "./placed-anchors";
+import { drawnLineTargets, placeBlockAnchors, placeSplitLines } from "./placed-anchors";
+import { useFiguresFollowText } from "./use-figures-follow-text";
 import { waitForSpaceAfterCommitPaint } from "./space-after-commit-paint";
 import { SpaceAfterDragSession } from "./space-after-drag-session";
 import type {
@@ -92,7 +94,7 @@ interface MeasurementDocument {
   overlay: PageOverlay;
   overlaySource: PageOverlay | undefined;
   pendingDeletion: PendingContentDeletion | null;
-  onReanchorOverlay: (overlay: PageOverlay) => void;
+  onReanchorOverlay: (overlay: PageOverlay, base: OverlaySnapshot) => void;
   /** 固定の補修が書き換えない図形 (`OverlayEditPolicy.preservedShapeIds`)。 */
   preservedShapeIds?: ReadonlySet<string>;
   /**
@@ -218,6 +220,11 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
   const breakBeforeIdsRef = useRef(breakBeforeIds);
 
+  // 固定行も文書から読む (PDF の出力面と同じ指定でページ割りする)。
+  const fixedLines = useMemo(() => collectFixedLines(pageDocument.content), [pageDocument.content]);
+
+  const fixedLinesRef = useRef(fixedLines);
+
   // 入れ子の区切りを探す最上位ブロックを文書から絞る (計測で引用・リスト・箱の中を毎回歩かない)。
   const breakHostIds = useMemo(() => collectManualBreakHostIds(pageDocument.content), [pageDocument.content]);
 
@@ -226,7 +233,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   useLayoutEffect(() => {
     breakBeforeIdsRef.current = breakBeforeIds;
     breakHostIdsRef.current = breakHostIds;
-  }, [breakBeforeIds, breakHostIds]);
+    fixedLinesRef.current = fixedLines;
+  }, [breakBeforeIds, breakHostIds, fixedLines]);
 
   const onReanchorOverlayRef = useRef(onReanchorOverlay);
   const preservedShapeIdsRef = useRef(preservedShapeIds);
@@ -387,8 +395,16 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       updatedAt: new Date().toISOString(),
     };
     overlayRef.current = nextOverlay;
-    onReanchorOverlayRef.current(nextOverlay);
+    onReanchorOverlayRef.current(nextOverlay, normalized);
   }, [isOpenPassPending, isWhiteboard, layoutViewState.blockRects, overlay.overlaySnapshot, pageHeightPx]);
+
+  // Before the repair for deleted blocks: joining two paragraphs removes one, but its words live on.
+  useFiguresFollowText({
+    enabled: !isWhiteboard && !isPagedRender && !layoutFiltered,
+    docId: pageDocument.docId, content: pageDocument.content, zoomFactor: zoom / 100,
+    fontRevision: layoutViewState.fontRevision, blockRects: layoutViewState.blockRects,
+    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef,
+  });
 
   // When a content block is deleted, re-anchor figures glued to it and move them
   // UP by the deleted content's height (mirror of how a newline pushes them
@@ -440,7 +456,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     onReanchorOverlayRef.current({
       overlaySnapshot: { ...normalized, shapes: nextShapes },
       updatedAt: new Date().toISOString(),
-    });
+    }, normalized);
     // Fire only on a new deletion; zoom/margin are read from the current closure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageWidthPx, pendingDeletion]);
@@ -561,6 +577,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         zoomFactor,
         breakIds: breakBeforeIdsRef.current,
         breakHostIds: breakHostIdsRef.current,
+        fixedLines: fixedLinesRef.current,
         cache: flowProbeCacheRef.current,
         segments: measurement.segments,
         cacheEpoch: fontRevisionRef.current,
@@ -595,6 +612,10 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       if (!isPagedRender && !isWhiteboard && normalizedOverlaySnapshot) {
         placedMeasurement = placeBlockAnchors(measurement, built, modelPlan, normalizedOverlaySnapshot.shapes);
       }
+      // 描いた行の位置を測っておく。付いていくのは anchor.follow を持つ図形だけ (drawnLineTargets)。
+      if (!isWhiteboard && normalizedOverlaySnapshot && drawnLineTargets(normalizedOverlaySnapshot.shapes).size > 0) {
+        placedMeasurement = placeSplitLines(placedMeasurement, modelPlan);
+      }
       if (placement.diagnostics.tallLines.length > 0) {
         countPerformanceEvent("PageCanvasEditor.tallLineOverflow");
       }
@@ -613,7 +634,11 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       textPageCount = flowPlan.pageCount;
     }
 
-    const { anchorable, rects: blockCanvasRects, extents } = placedMeasurement;
+    const { anchorable, extents } = placedMeasurement;
+    const blockCanvasRects = withFixedLineAnchorTops(placedMeasurement.rects, fixedLinesRef.current, {
+      stride: pageHeightPx + PAGE_GAP_PX,
+      contentTop: marginTopPx,
+    });
     latestMeasureRef.current = extents;
     const nextBoxLayoutSectionSideNoteLayouts = measureBoxLayoutSectionSideNotes(
       flow,
@@ -642,7 +667,10 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         // Page count follows painted ink, including rotation and stroke.
         // Hit-target padding must not create an extra blank page.
         const bounds = getRotatedShapeVisualBounds(shape);
-        maxShapeBottom = Math.max(maxShapeBottom, bounds.y + bounds.h);
+        // Pen marks can touch a paper edge. Page creation belongs to the text flow and explicit sections.
+        if (shape.type !== "line" || !shape.props.ink) {
+          maxShapeBottom = Math.max(maxShapeBottom, bounds.y + bounds.h);
+        }
         if (bounds.x < 0) {
           minShapeLeft = Math.min(minShapeLeft, bounds.x);
         }

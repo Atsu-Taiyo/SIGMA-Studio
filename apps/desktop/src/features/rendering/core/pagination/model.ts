@@ -35,6 +35,14 @@ export interface FlowLine {
   opens?: readonly string[];
   /** Container ids whose closing chrome is glued to this line (already included in `fitBottom`). */
   closes?: readonly string[];
+  /**
+   * Fixed line (`ParagraphNode.fixedLine`): the baseline goes to `baselinePx` below the content
+   * top of page `page`, column `column`, whatever the natural flow or the region's fill says.
+   * `naturalBaseline` is the line's baseline in natural coordinates.
+   */
+  fixed?: { page: number; column: number; baselinePx: number; naturalBaseline: number; group?: string };
+  /** The problem the line belongs to (`ProbeNode.group`); read only when the document has fixed lines. */
+  group?: string;
 }
 
 /** Splittable vertical space. It may be cut at any position. */
@@ -55,7 +63,11 @@ export interface FlowBlank {
    */
   closingChrome?: number;
   /** Container ids whose closing chrome is glued to the end of this blank. */
-  closes?: readonly string[];
+  closes?: readonly string[];  /**
+   * The start of a section (SigmaDoc 2.1 `pageSection`). Zero height, placed at the top of its page so
+   * that the start has a place, but it is not content: a manual break right after it adds no page.
+   */
+  sectionStart?: true;
 }
 
 /** Manual break. It is a no-op when nothing is placed yet in the current page (or column). */
@@ -64,6 +76,11 @@ export interface FlowBreak {
   key: string;
   ownerId: string;
   target: BreakKind;
+  /**
+   * The start of a section: always turns to a new page, also when the page so far is empty (an empty
+   * section is a blank paper). Only at the start of the document it is a no-op.
+   */
+  sectionStart?: true;
 }
 
 /** One independent column of a band. Its items form their own flow keyed by `key`. */
@@ -216,6 +233,8 @@ export interface FlowPlacementDiagnostics {
   balancedTails: readonly BalancedTail[];
   /** Breaks inside band columns (column ownership is structural, R9). */
   ignoredBreaks: readonly string[];
+  /** Fixed lines whose page/column was already passed; they were placed by the ordinary flow. */
+  unplacedFixedLines?: readonly string[];
 }
 
 export interface FlowPlacement {

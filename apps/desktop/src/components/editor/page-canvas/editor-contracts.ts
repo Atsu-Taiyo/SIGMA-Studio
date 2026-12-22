@@ -12,6 +12,7 @@ import {
   type OverlayAsset,
   type OverlayGraph3DShape,
   type PageLayout,
+  type OverlaySnapshot,
   type PageOverlay,
   type ProblemAreaBlock,
   type ProblemAreaKind,
@@ -162,7 +163,8 @@ export interface PageCanvasEditorProps {
   /** Signals a content deletion so figures anchored to removed blocks can re-anchor and move up. */
   pendingDeletion: PendingContentDeletion | null;
   /** Persists an automatic re-anchor without adding a separate undo entry (folds into the deletion). */
-  onReanchorOverlay: (overlay: PageOverlay) => void;
+  /** `base` is what the change was computed from. A stroke drawn since then must stay (MISS.md R33). */
+  onReanchorOverlay: (overlay: PageOverlay, base: OverlaySnapshot) => void;
   overlayCommandRequest: OverlayCommandRequest | null;
   overlayImageRequest: OverlayImageRequest | null;
   overlayActionRequest: OverlayActionRequest | null;

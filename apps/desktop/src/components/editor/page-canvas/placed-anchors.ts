@@ -2,7 +2,29 @@ import type { OverlayShape } from "@/features/document";
 import type { MeasuredBlock } from "@/features/drawing";
 import type { BuiltFlowModel, FlowRenderPlan } from "@/features/rendering/core";
 
+import { withDrawnLines } from "./layout-snapshot";
 import { composeFlowMeasurement, type FlowMeasurement } from "./incremental-layout";
+
+/** 描いた行に付いていく図形 (anchor.follow が "text")。版では決めない。 */
+export function drawnLineTargets(shapes: readonly OverlayShape[]): Set<string> {
+  return new Set(shapes.flatMap((shape) => shape.anchor?.type === "block" && shape.anchor.follow === "text" ? [shape.id] : []));
+}
+
+/** Lines of a paragraph that continues on the next page hang their figures where they are drawn. */
+export function placeSplitLines(
+  measurement: FlowMeasurement,
+  plan: Pick<FlowRenderPlan, "fragmentSources" | "fragmentReplicas">,
+): FlowMeasurement {
+  const moved = withDrawnLines(measurement.rects, {
+    boxFragmentSourceLayouts: plan.fragmentSources, boxBlockFragmentLayouts: plan.fragmentReplicas,
+  });
+  if (!moved.size) return measurement;
+  return {
+    ...measurement,
+    rects: new Map([...measurement.rects].map(([id, block]) => [id, moved.get(id) ?? block])),
+    anchorable: measurement.anchorable.map((block) => moved.get(block.id) ?? block),
+  };
+}
 
 /**
  * measureFlowBlocks reads the DOM with the *previous* displacements. The body

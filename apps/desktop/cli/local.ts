@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
+import { isNewerSigmaDocVersion } from "@/features/document/model/version";
 import { scanLocalDirectory, type LocalDirectoryScan, type LocalSkippedEntry } from "./local-files";
 import { organizeLocal } from "./local-organize";
 import { createLocalDocument } from "./local-create";
@@ -437,6 +438,11 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       if (!(await lstat(file)).isFile()) throw new AgentCliError("INVALID_INPUT", "通常の .sigma ファイルを指定してください。", help);
       bytes = await readFile(file);
       candidate = JSON.parse(bytes.toString("utf8"));
+    }
+    const version = typeof candidate === "object" && candidate !== null ? (candidate as { version?: unknown }).version : undefined;
+    if (isNewerSigmaDocVersion(version)) {
+      // A later app's material: not broken, and never written back by this CLI.
+      throw new AgentCliError("DOCUMENT_UNSUPPORTED", createTranslator("ja", "error")("schemaRecovery.newerVersion", { version }));
     }
     if (hasUnknownFigures(candidate)) {
       figureWarning = createTranslator("ja", "error")("unsupportedFigures");

@@ -29,6 +29,7 @@ import { blockSpaceAfterPx } from "./block-space-after";
 import { normalizeOverlaySnapshot } from "../overlay-snapshot";
 import { normalizeLineHeight } from "./line-height";
 import { DEFAULT_PAGE_NUMBER_START, normalizePageNumberStart } from "./running-region-fields";
+import { requiredSigmaDocVersion } from "../model/version";
 import type { SigmaValidationCode } from "../validation-error";
 
 type PageRunningRegionInput = Partial<PageRunningRegion>;
@@ -184,7 +185,7 @@ export function getPageSizeForPreset(
   };
 }
 
-const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "none"];
+const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "lines", "none"];
 
 function normalizePageBackground(value: unknown): PageBackground | undefined {
   return PAGE_BACKGROUNDS.includes(value as PageBackground) ? value as PageBackground : undefined;
@@ -271,7 +272,7 @@ export function ensurePageLayout(document: SigmaDocument): SigmaDocument {
   const pageLayout = expandMarginsForRunningRegions(normalizePageLayout(document.pageLayout));
   return {
     ...document,
-    version: "2.0",
+    version: requiredSigmaDocVersion({ ...document, pageLayout }),
     content: document.content,
     pageLayout,
   };

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createId } from "@/lib/id";
 import { z } from "zod";
 import {
   getOverlayTextBlocksLabelText,
@@ -175,7 +175,7 @@ export function planMathLabels(original: SigmaDocument, input?: string) {
     if (run.type === "mathInline") run.tex = after;
     else {
       const { color, fontSize, backgroundColor, fontFamily } = run;
-      runs[0] = { type: "mathInline", display: "inline", id: "overlay_math_" + randomUUID(),
+      runs[0] = { type: "mathInline", display: "inline", id: createId("m_inline"),
         tex: after, color, fontSize, backgroundColor, fontFamily };
     }
   }
