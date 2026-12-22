@@ -173,6 +173,22 @@ export function DesktopEditor() {
           sessions.current.forEach((session) => session.composition(false));
       }, 0);
     };
+    const pointers = new Set<number>();
+    const pointerStart = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest("[data-notebook]")) return;
+      pointers.add(event.pointerId);
+      sessions.current.forEach(session => session.drawing(true));
+    };
+    const pointerEnd = (event: PointerEvent) => {
+      if (!pointers.delete(event.pointerId)) return;
+      // The drawing surface commits the final sample during pointerup.
+      setTimeout(() => {
+        if (mounted && !pointers.size) sessions.current.forEach(session => session.drawing(false));
+      }, 0);
+    };
+    window.addEventListener("pointerdown", pointerStart, true);
+    window.addEventListener("pointerup", pointerEnd, true);
+    window.addEventListener("pointercancel", pointerEnd, true);
     window.addEventListener("compositionstart", compositionStart, true);
     window.addEventListener("compositionend", compositionEnd, true);
     const pageHide = () => {
@@ -189,6 +205,9 @@ export function DesktopEditor() {
       refreshAfterView.current = () => {};
       attachSession.current = async () => {};
       unsubscribe?.();
+      window.removeEventListener("pointerdown", pointerStart, true);
+      window.removeEventListener("pointerup", pointerEnd, true);
+      window.removeEventListener("pointercancel", pointerEnd, true);
       window.removeEventListener("compositionstart", compositionStart, true);
       window.removeEventListener("compositionend", compositionEnd, true);
       window.removeEventListener("pagehide", pageHide);

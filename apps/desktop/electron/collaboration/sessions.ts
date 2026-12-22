@@ -139,6 +139,7 @@ interface Session {
   repair?: { update: string; operationId: string };
   /** The ink of a shared 2.1 material: the accepted state and the unsent combined writes (`InkSession`). */
   ink?: InkSession;
+  stagingInk?: string;
 }
 /** Input stopped for a switch of a record, until every window that may write has answered (`inputPaused`). */
 interface InputPause {
@@ -611,7 +612,7 @@ export class CollaborationSessions {
     if (!session && this.has(fileId))
       throw new Error("SHARED_SESSION_UNAVAILABLE");
     return session
-      ? parseSigmaDocument(session.journal.document.project())
+      ? session.ink?.project(session.journal.document) ?? parseSigmaDocument(session.journal.document.project())
       : undefined;
   }
   async boundarySave(
@@ -1170,11 +1171,12 @@ export class CollaborationSessions {
     kind: "manual" | "undo" | "redo",
     epoch: number,
     journal?: string,
+    pairedInk?: InkIntent,
     /** False for a title that comes from the catalog's side (`retitle`). */
     reportTitle = true,
   ): Promise<void> {
     const session = this.sessions.get(fileId);
-    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch, journal, reportTitle));
+    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch, journal, pairedInk, reportTitle));
     // An edit of the record this one replaced by following the server's version: its window had not
     // taken the new record yet. It is kept in that record and its copy, in that record's order.
     const from = session.followedFrom;
@@ -1222,7 +1224,15 @@ export class CollaborationSessions {
           kind,
         };
         const title = session.journal.document.title();
+        // queue-ink follows update over IPC. An in-flight sync can see the journal before that
+        // second call. Persist its other half first so even a restart cannot send the page alone.
+        if (pairedInk) {
+          if (!session.ink || !pairedInk.unplace.length) throw new Error("INVALID_INK_INTENT");
+          session.stagingInk = operationId;
+          await durableWrite(path.join(session.journal.directory, "paired-ink.json"), JSON.stringify({ operationId, intent: pairedInk, kind }));
+        }
         await session.journal.append(update, identity, true);
+        if (pairedInk) await this.finishInkPair(session);
         this.contentChanged(fileId, "edit", operationId);
         if (reportTitle) await this.titleChanged(fileId, title, kind !== "manual");
         this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: toBase64(written), ...(marks ? { marks: toBase64(marks) } : {}), identity });
@@ -1282,7 +1292,7 @@ export class CollaborationSessions {
     } finally {
       writer.destroy();
     }
-    await this.update(fileId, toBase64(update), randomUUID(), "manual", session.journal.binding.epoch, undefined, false);
+    await this.update(fileId, toBase64(update), randomUUID(), "manual", session.journal.binding.epoch, undefined, undefined, false);
     return true;
   }
   /**
@@ -1411,6 +1421,7 @@ export class CollaborationSessions {
       else await this.openInk(fileId, prefix);
       this.emitInk(fileId);
     }
+    if (session.role === "viewer" && session.ink?.pending().length) throw new Error("READ_ONLY");
     await this.sendOutbox(fileId, prefix);
     // A repair goes only after every edit before it: it may build on them. Edits taken meanwhile go first.
     while (session.repair) {
@@ -1435,7 +1446,7 @@ export class CollaborationSessions {
       if (session.ink) await this.sendInk(fileId);
       const sendable = this.sendableBody(session);
       if (!sendable.length) {
-        if (session.journal.pendingCount()) throw new Error("INK_PENDING");
+        if (session.journal.pendingCount() && !session.stagingInk) throw new Error("INK_PENDING");
         break;
       }
       let size = 0;
@@ -1500,15 +1511,39 @@ export class CollaborationSessions {
       choice: inkChoiceOf,
     });
     session.ink = ink;
+    await this.finishInkPair(session);
     return ink;
+  }
+  private async finishInkPair(session: Session) {
+    const file = path.join(session.journal.directory, "paired-ink.json");
+    const raw = await fs.readFile(file, "utf8").catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (!raw) return;
+    const { operationId, intent, kind } = JSON.parse(raw) as { operationId: string; intent: InkIntent; kind: "manual" | "undo" | "redo" };
+    const outbox = session.journal.outbox();
+    const index = outbox.findIndex(item => item.identity.operationId === operationId);
+    if (index >= 0 && !session.ink!.paired(operationId)) {
+      await session.ink!.queue(intent, outbox[index - 1]?.identity.operationId ?? null, { pairedBody: operationId, kind });
+    }
+    await fs.rm(file, { force: true });
+    session.stagingInk = undefined;
   }
   /** Sends the combined ink writes whose body edits before them are taken. A stopped one waits like a refused edit. */
   private async sendInk(fileId: string): Promise<void> {
     const session = this.require(fileId);
-    const result = await session.ink!.flush((operationId) => session.journal.outbox().some((item) => item.identity.operationId === operationId));
+    const result = await session.ink!.flush(
+      operationId => session.journal.outbox().some(item => item.identity.operationId === operationId),
+      request => this.receive(fileId, request.body!, { operationId: request.operationId, actorId: "remote", kind: request.kind }),
+    );
     if (result.status === "lost") throw new Error("INK_COMMIT_LOST");
     if (result.status === "reload") throw new Error("EPOCH_CHANGED");
-    if (result.status === "stopped") throw new CollaborationHttpError(result.error, 400, 0, { action: "ink", operationId: result.operationId });
+    if (result.status === "stopped") {
+      const error = new CollaborationHttpError(result.error, 400, 0, { action: "ink", operationId: result.operationId });
+      await this.holdRefusal(fileId, error, [error], false);
+      throw error;
+    }
     this.emitInk(fileId);
   }
   private emitInk(fileId: string): void {
@@ -1539,9 +1574,12 @@ export class CollaborationSessions {
   async queueInk(fileId: string, intent: InkIntent, options: { kind?: "manual" | "undo" | "redo"; pairedBody?: string } = {}): Promise<void> {
     const session = this.require(fileId);
     if (!session.ink) throw new Error("INK_UNAVAILABLE");
+    if (session.role === "viewer" || session.stopped || session.failed || session.status === "epoch-error") throw new Error("READ_ONLY");
     const outbox = session.journal.outbox();
+    if (options.pairedBody && (session.ink.paired(options.pairedBody) || !outbox.some(item => item.identity.operationId === options.pairedBody))) return;
     const after = outbox.filter((item) => item.identity.operationId !== options.pairedBody).at(-1)?.identity.operationId ?? null;
     await session.ink.queue(intent, after, options);
+    this.status(fileId, session.refusal ? "sync-rejected" : "local-saved");
     this.emitInk(fileId);
     void this.backgroundFlush(fileId);
   }
@@ -2702,7 +2740,7 @@ export class CollaborationSessions {
   }
   private syncDetail(session: Session): SyncDetail {
     return {
-      pendingOperations: session.journal.pendingCount(),
+      pendingOperations: session.journal.pendingCount() + (session.ink?.pending().length ?? 0),
       pendingAssets: [...session.unsentAssets ?? []].filter((id) => !session.refusedAssets?.has(id)).length,
       ...(session.recovery ? { recovery: { images: session.recovery.images.map((image) => ({ ...image })) } } : {}),
       ...(session.refusal ? { refusal: {
@@ -2727,7 +2765,7 @@ export class CollaborationSessions {
    */
   private async sendOutbox(fileId: string, prefix: string): Promise<void> {
     const session = this.require(fileId);
-    if (!session.journal.pendingCount()) {
+    if (!session.journal.pendingCount() && !session.ink?.pending().length) {
       session.recovery = undefined;
       await this.clearRefusal(session);
       // Ink writes with no body edit before them go now.
@@ -2793,7 +2831,10 @@ export class CollaborationSessions {
   }
   /** Which unsent edits wait: their operation ids, in order. */
   private outboxKey(session: Session): string {
-    return createHash("sha256").update(JSON.stringify(session.journal.outbox().map((item) => item.identity.operationId))).digest("hex");
+    return createHash("sha256").update(JSON.stringify(this.pendingIds(session))).digest("hex");
+  }
+  private pendingIds(session: Session) {
+    return [...session.journal.outbox().map(item => item.identity.operationId), ...(session.ink?.list().map(item => item.request.operationId) ?? [])];
   }
   /**
    * Whether refused edits are sent again now: they changed, the app or the server was updated, the user asked, or,
@@ -2816,7 +2857,7 @@ export class CollaborationSessions {
    */
   private async holdRefusal(fileId: string, error: CollaborationHttpError, named: (CollaborationHttpError | string | undefined)[], merged: boolean): Promise<void> {
     const session = this.require(fileId);
-    const ids = session.journal.outbox().map((item) => item.identity.operationId);
+    const ids = this.pendingIds(session);
     const operationId = named.map((item) => item instanceof CollaborationHttpError ? item.details.operationId : item)
       .find((id): id is string => Boolean(id && ids.includes(id)));
     const refusal: EditRefusal = {
@@ -2875,7 +2916,9 @@ export class CollaborationSessions {
   private sendableBody(session: Session) {
     const limit = session.ink?.bodyLimit();
     const outbox = session.journal.outbox();
-    return limit === undefined ? outbox : outbox.slice(0, limit === null ? 0 : outbox.findIndex((item) => item.identity.operationId === limit) + 1);
+    const staging = session.stagingInk && outbox.findIndex(item => item.identity.operationId === session.stagingInk);
+    const ready = typeof staging === "number" && staging >= 0 ? outbox.slice(0, staging) : outbox;
+    return limit === undefined ? ready : ready.slice(0, limit === null ? 0 : ready.findIndex((item) => item.identity.operationId === limit) + 1);
   }
   /** The sendable edits as one update, when that fits in one operation. */
   private mergedOutbox(session: Session): { operationIds: string[]; update: Uint8Array } | undefined {

@@ -12,6 +12,7 @@ import {
   LogOut,
   X,
 } from "lucide-react";
+import { InkStashNotice } from "@/components/editor/notebook/InkStashNotice";
 import { WorkspaceSharingDialog } from "@/components/workspace/WorkspaceSharingDialog";
 import { useMemo } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -76,6 +77,11 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     () => session?.status ?? "saved",
     () => "saved",
   );
+  const stashCount = useSyncExternalStore(
+    listener => session?.subscribeStatus(listener) ?? (() => {}),
+    () => session?.stashCount ?? 0,
+    () => 0,
+  );
   const detail = useSyncExternalStore<SyncDetail | undefined>(
     (listener) => session?.subscribeStatus(listener) ?? (() => {}),
     () => session?.syncDetail,
@@ -126,6 +132,9 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   };
   return (
     <>
+      {session && stashCount > 0 && <InkStashNotice count={stashCount}
+        onPlace={() => void session.resolveStash(true)}
+        onDiscard={() => void session.resolveStash(false)} />}
       <Inline gap="sm">
         {roster.length > 0 && (
           <span className={styles.roster} role="group" aria-label={t("collaboration.viewers", { count: roster.length })}>

@@ -45,6 +45,20 @@ const transport = (server: InkServer, lose = 0): InkCommitTransport => ({
 });
 
 describe("the ink side of a shared 2.1 session in main", () => {
+  it("retains an erase of a still-unsent line across restart", async () => {
+    const server = new InkServer(material());
+    const directory = await folder();
+    const session = await InkSession.open(directory, server.fetch(), transport(server));
+    const before = read(session.accepted);
+    const drawn = addInkStrokes(before, [at("k1", "s0", 0)]);
+    await session.queue(inkIntentOf(before, drawn), null);
+    await session.queue(inkIntentOf(drawn, before), null);
+    const reopened = await InkSession.open(directory, server.fetch(), transport(server));
+    expect(await reopened.flush(() => false)).toEqual({ status: "idle" });
+    expect(ids(server.check())).toEqual([]);
+    expect(reopened.pending()).toEqual([]);
+  });
+
   it("sends an ink write after the body updates made before it, and keeps the accepted state without unsent body updates", async () => {
     const server = new InkServer(material());
     const session = await InkSession.open(await folder(), server.fetch(), transport(server));

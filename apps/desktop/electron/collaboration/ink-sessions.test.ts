@@ -142,6 +142,23 @@ async function shown(app: Awaited<ReturnType<typeof start>>) {
 const typed = (text: string) => (value: SigmaDocument): SigmaDocument => ({ ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)) as SigmaDocument["content"] });
 
 describe("the ink of a shared 2.1 material in the sessions", () => {
+  it("reads the accepted layer back from the journal and retains a refused ink edit", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const read = await shown(app);
+    const drawn = addInkStrokes(read, [at("k1", "s0", 0)]);
+    await app.sessions.queueInk("file", inkIntentOf(read, drawn));
+    await app.sessions.flush("file", true, true);
+    expect(ids(app.sessions.project("file")!)).toEqual(["k1"]);
+    const refuse = vi.spyOn(server, "commit").mockReturnValue({ status: "refused", error: "EARLIER_UPDATE_MISSING" });
+    await app.sessions.queueInk("file", inkIntentOf(drawn, read));
+    await expect(app.sessions.flush("file", true, true)).rejects.toThrow("EARLIER_UPDATE_MISSING");
+    expect((await app.sessions.inkState("file"))!.pending).toHaveLength(1);
+    expect(app.events).toContainEqual(expect.objectContaining({ type: "status", status: "sync-rejected", detail: expect.objectContaining({ pendingOperations: 1 }) }));
+    refuse.mockRestore();
+  });
+
   it("sends body edits and ink writes in the order they were made, and tells the window", async () => {
     const server = new InkServer(material());
     const app = await start(server);
@@ -200,6 +217,30 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     await again.sessions.flush("file", true);
     expect(ids(server.check())).toEqual(["k1"]);
     expect((await again.sessions.inkState("file"))!.pending).toEqual([]);
+  });
+
+  it("cannot send a page removal while the queue-ink IPC is still in transit", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const initial = await shown(app);
+    await app.sessions.queueInk("file", inkIntentOf(initial, addInkStrokes(initial, [at("k1", "s1", 0)])));
+    await app.sessions.flush("file", true, true);
+    const read = await shown(app);
+    const next = settleNotebookEdit(removeSheet(read, "s1"), read);
+    const { intent, body } = splitInkEdit(read, next, { unplace: emptiedInkChunks(read, next), revisions: server.fetch().revisions });
+    const writer = new SharedDocument(app.journal().document.snapshot());
+    const vector = writer.vector();
+    writer.change(writer.project(), json(splitInkForSharing(body).document));
+    const pairedBody = randomUUID();
+    const update = Buffer.from(writer.difference(vector)).toString("base64");
+    writer.destroy();
+    await app.sessions.update("file", update, pairedBody, "manual", 1, undefined, intent);
+    await app.sessions.flush("file", true, true);
+    await app.sessions.queueInk("file", intent, { pairedBody });
+    await app.sessions.flush("file", true, true);
+    expect(app.log.map(line => line.split(" ")[0])).toEqual(["commit", "commit", "updates"]);
+    expect(ids(server.check())).toEqual([]);
   });
 
   it("puts a page's layer back when the page removal is refused after the layer came off", async () => {
