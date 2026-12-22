@@ -39,6 +39,14 @@ enum LibraryIndexTest {
         precondition(RecentNotes.read(defaults: store)["local:数学2/演習.sigma"] == date)
         RecentNotes.move("local:数学2", to: nil, defaults: store)
         precondition(RecentNotes.read(defaults: store).isEmpty && RecentNotes.read(actor: "one", defaults: store)["doc"] != nil)
+        // One place has two paths on an iPad, with and without /private. The place itself is no folder of its own path.
+        let real = URL(fileURLWithPath: "/private/tmp/" + UUID().uuidString), short = URL(fileURLWithPath: String(real.path.dropFirst("/private".count)))
+        try files.createDirectory(at: real.appendingPathComponent("数学/微分"), withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: real) }
+        for (one, other) in [(real, short), (short, real), (short, short)] {
+            precondition(LibraryIndex.trail(to: one, from: other).isEmpty)
+            precondition(LibraryIndex.trail(to: one.appendingPathComponent("数学/微分"), from: other).map(\.lastPathComponent) == ["数学", "微分"])
+        }
         print("Library index passed")
     }
 }

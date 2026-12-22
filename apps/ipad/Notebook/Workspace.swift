@@ -27,7 +27,7 @@ final class NotebookLibrary {
         where contains(parent, in: folder) {
             localOnly = isLocal
             root = folder
-            current = parent.path == folder.path ? nil : parent
+            current = LibraryIndex.trail(to: parent, from: folder).isEmpty ? nil : parent
             return
         }
     }
@@ -170,12 +170,7 @@ final class NotebookLibrary {
             guard let owner, taskID == generation else { return }
             lookups.removeAll()
             handles.removeAll(keepingCapacity:true)
-            var path: [[String:String]] = []
-            var parent = folder
-            while parent.path != base.path && parent.pathComponents.count > base.pathComponents.count {
-                path.insert(["id": token(parent), "name":parent.shownName(folder: true)],at:0)
-                parent.deleteLastPathComponent()
-            }
+            let path = LibraryIndex.trail(to: folder, from: base).map { ["id": token($0), "name": $0.shownName(folder: true)] }
             let stars = bookmarks, visits = RecentNotes.read()
             let items: [[String:Any]] = rows.map { entry in
                 let opened = entry.url.path == owner.document?.fileURL.standardizedFileURL.path
