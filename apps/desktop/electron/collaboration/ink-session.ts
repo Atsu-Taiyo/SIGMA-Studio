@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { InkStroke } from "../../src/features/document";
+import type { InkStroke, SigmaDocument } from "../../src/features/document";
 import {
   acceptInkRequest, applyInkIntent, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
@@ -8,6 +8,8 @@ import {
 import { MAX_UPDATE_BYTES, fromBase64 } from "../../src/features/collaboration/model/protocol";
 import type { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { settleMergedNotebook, settleNotebookEdit } from "../../src/lib/notebook";
+import type { InkChunkChoice } from "../../src/lib/notebook-ink";
+import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../../src/features/collaboration/model/ink-units";
 import { InkOutbox, sendFirstInkCommit, type InkCommitTransport, type StoredInkCommit } from "./ink-outbox";
 import { applyInkUpdate } from "./ink-sync";
 import { durableWrite } from "./journal";
@@ -86,6 +88,11 @@ export class InkSession {
     return stored;
   }
 
+  /** 受け付けられた状態をサーバーから取り直す (知らないまとまりの更新が来た、つなぎ直した)。 */
+  async refresh(): Promise<void> {
+    this.accepted = await this.transport.latest();
+  }
+
   /** 本文の更新をここまで送ってよい: 送信待ちの最初の手書きの変更の `after`。手書きの送信待ちが無ければ undefined (制限なし)。 */
   bodyLimit(): string | null | undefined {
     const first = this.outbox.list()[0];
@@ -161,4 +168,15 @@ export class InkSession {
 /** 本文の更新 (base64) を写しに当てるための復号。 */
 export function bodyUpdateBytes(update: string): Uint8Array {
   return fromBase64(update, MAX_UPDATE_BYTES);
+}
+
+/**
+ * 最新に新しい線を入れるときのまとまりの選び方: 状態が切り替えの大きさを超えたまとまりには入れず、層のある空の
+ * まとまりは使い直す (`sharedInkChoice` と同じ決まりを、今の状態の大きさで)。
+ */
+export function inkChoiceOf(shared: SharedNotebook): InkChunkChoice {
+  const placed = placedChunkIds(shared.body.project() as unknown as SigmaDocument);
+  const full = new Set([...shared.units].filter(([, unit]) => unit.snapshot().byteLength > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
+  const reuse = placed.filter((id) => !full.has(id) && (shared.units.get(id)?.project() as { strokes?: unknown[] } | undefined)?.strokes?.length === 0);
+  return { full, reuse, renewMoved: true };
 }

@@ -2,6 +2,8 @@ import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document
 import { isPageSection } from "@/features/document/model/page-section";
 import { addInkStrokes, allInkStrokes, inkSectionOf, mapInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
 import { createId } from "@/lib/id";
+import { createBlankDocument } from "@/lib/blank-document";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
   inkChunkSharedId, joinInkFromSharing, placedChunkIds, planInkWrites, sharedTextPositions, splitInkForSharing, type SharedInkChunk,
 } from "./ink-units";
@@ -306,6 +308,46 @@ export function inkIntentOf(read: SigmaDocument, next: SigmaDocument, options: r
       return placement ? [{ ...placement, revision: revisions?.get(chunkId) ?? 0 }] : [];
     }),
   };
+}
+
+/**
+ * 画面から届いた手書きの変更を確かめる (main の IPC)。形が違う、線が SigmaDoc の線として読めない、層の図形が
+ * `inkLayer` でないものは断る (`INVALID_INK_INTENT`)。
+ */
+export function parseInkIntent(value: unknown): InkIntent {
+  const fail = (): never => { throw new Error("INVALID_INK_INTENT"); };
+  if (!value || typeof value !== "object") fail();
+  const intent = value as Record<string, unknown>;
+  const list = (key: string) => (Array.isArray(intent[key]) && (intent[key] as unknown[]).length <= 100_000 ? intent[key] as Record<string, unknown>[] : fail());
+  const id = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v) ? v : fail());
+  const strokes: unknown[] = [];
+  const stroke = (v: unknown) => {
+    if (!v || typeof v !== "object") fail();
+    id((v as InkStroke).id);
+    strokes.push(v);
+    return v as InkStroke;
+  };
+  const placement = (v: Record<string, unknown>): InkLayerPlacement => {
+    const layer = v.layer as OverlayShape;
+    if (!layer || layer.type !== "inkLayer" || typeof layer.id !== "string") fail();
+    if (v.below !== null && typeof v.below !== "string") fail();
+    return { chunkId: id(v.chunkId), layer, below: v.below as string | null };
+  };
+  const parsed: InkIntent = {
+    added: list("added").map((v) => ({ chunkId: id(v.chunkId), stroke: stroke(v.stroke) })),
+    changed: list("changed").map((v) => ({ before: stroke(v.before), after: stroke(v.after) })),
+    removed: list("removed").map((v) => ({ chunkId: id(v.chunkId), stroke: stroke(v.stroke) })),
+    placed: list("placed").map(placement),
+    unplace: list("unplace").map((v) => ({ ...placement(v), revision: Number.isInteger(v.revision) && (v.revision as number) >= -1 ? v.revision as number : fail() })),
+  };
+  // 線は SigmaDoc の読み込みと同じ規則で確かめる (1 つのまとまりに入れて読む)。
+  try {
+    const checked = parseSigmaDocument({ ...createBlankDocument("ink"), version: "2.1", ink: { chunks: [{ id: "ink_chunk_check", strokes: strokes.map((each, index) => ({ ...(each as object), id: `stroke_check_${index}` })) }] } });
+    if ((checked.ink?.chunks[0]?.strokes.length ?? 0) !== strokes.length) fail();
+  } catch {
+    fail();
+  }
+  return parsed;
 }
 
 /** 取り消し: 足した線を消し、消した線を同じまとまりに戻し、置いた層を外し、外した層を戻す。 */

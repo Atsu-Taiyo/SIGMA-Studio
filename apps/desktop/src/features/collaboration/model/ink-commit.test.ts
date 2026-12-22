@@ -6,7 +6,7 @@ import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/
 import { appendSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
-  acceptInkCommit, afterInkCommit, applyInkIntent, applyInkIntents, emptiedInkChunks, inkIntentBase, inkIntentOf, inverseInkIntent, isEmptyInkIntent, seenInkRevisions, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit, splitInkEdit,
+  acceptInkCommit, afterInkCommit, applyInkIntent, applyInkIntents, emptiedInkChunks, inkIntentBase, inkIntentOf, inverseInkIntent, isEmptyInkIntent, parseInkIntent, seenInkRevisions, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit, splitInkEdit,
   type InkCommitRequest, type InkIntent, type PendingInkCommit, type InkCommitResponse, type SharedNotebook,
 } from "./ink-commit";
 import { placedChunkIds, splitInkForSharing } from "./ink-units";
@@ -372,6 +372,18 @@ describe("the combined ink write (ink/commit)", () => {
       expect({ ...restored, id: "k1" }).toEqual(allInkStrokes(read).find((stroke) => stroke.id === "k1"));
       expect(ids(a.read())).toEqual(ids(document));
     }
+  });
+
+  it("checks an intent a window sends before main takes it", () => {
+    const read = start();
+    const intent = inkIntentOf(read, draw(at("k1", "s0", 0))(read));
+    expect(parseInkIntent(JSON.parse(JSON.stringify(intent)))).toEqual(intent);
+    for (const broken of [
+      null, {}, { ...intent, added: "k1" },
+      { ...intent, added: [{ chunkId: "x y", stroke: intent.added[0].stroke }] },
+      { ...intent, added: [{ chunkId: "ink_chunk_a", stroke: { ...intent.added[0].stroke, data: 3 } }] },
+      { ...intent, placed: [{ ...intent.placed[0], layer: { ...intent.placed[0].layer, type: "geo" } }] },
+    ]) expect(() => parseInkIntent(broken)).toThrow("INVALID_INK_INTENT");
   });
 
   it("shows pending ink over the accepted state, and an undo while pending leaves nothing to send", () => {
