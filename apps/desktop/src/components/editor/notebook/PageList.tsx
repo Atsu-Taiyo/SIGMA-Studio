@@ -75,9 +75,6 @@ export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrou
   });
   useLayoutEffect(() => { list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" }); }, []);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, OverlayAsset>;
-  const actions: [PageAction, string, LucideIcon][] = [["earlier", t("notebook.earlier"), ArrowLeft], ["later", t("notebook.later"), ArrowRight],
-    ["duplicate", t("notebook.duplicate"), Copy], ["split", t("notebook.split"), Split], ["merge", t("notebook.merge"), Merge],
-    ["remove", t("notebook.removePage"), Trash2]];
   return <>
     <div className="notebook-thumbs" ref={list}>
       {byPage.map((items, i) => <Button tone="ghost" key={i} aria-current={i + 1 === currentPage ? "page" : undefined}
@@ -86,9 +83,17 @@ export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrou
         <span>{i + 1}</span>
       </Button>)}
     </div>
-    <div className="notebook-page-actions">
+    <PageActions act={act} disabled={disabled}/>
+  </>;
+}
+
+export function PageActions({ act, disabled }: { act(action: PageAction): void; disabled: Partial<Record<PageAction, boolean>> }) {
+  const t = useT("editor");
+  const actions: [PageAction, string, LucideIcon][] = [["earlier", t("notebook.earlier"), ArrowLeft], ["later", t("notebook.later"), ArrowRight],
+    ["duplicate", t("notebook.duplicate"), Copy], ["split", t("notebook.split"), Split], ["merge", t("notebook.merge"), Merge],
+    ["remove", t("notebook.removePage"), Trash2]];
+  return <div className="notebook-page-actions">
       {actions.map(([id, label, Icon]) => <Button key={id} tone="ghost" disabled={disabled[id]} onClick={() => act(id)}>
         <Icon size={18} strokeWidth={1.8}/><span>{label}</span></Button>)}
-    </div>
-  </>;
+    </div>;
 }

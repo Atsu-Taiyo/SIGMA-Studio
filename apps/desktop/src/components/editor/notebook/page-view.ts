@@ -1,0 +1,24 @@
+import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+import type { ResolvedOverlayView } from "../overlay-canvas/view-cache";
+
+// The editor mounts only nearby shapes. Its page slices also hold the ones off screen,
+// with the same resolved text, picture and ink anchors. Keep them scoped to this canvas.
+const views = new WeakMap<HTMLElement, ResolvedOverlayView>();
+const changed = "notebook-page-view";
+
+export function usePublishPageView(ref: RefObject<HTMLElement | null>, view: ResolvedOverlayView) {
+  useLayoutEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    views.set(canvas, view);
+    canvas.dispatchEvent(new Event(changed));
+    return () => { views.delete(canvas); };
+  }, [ref, view]);
+}
+
+export function usePageView(canvas: HTMLElement) {
+  return useSyncExternalStore(notify => {
+    canvas.addEventListener(changed, notify);
+    return () => canvas.removeEventListener(changed, notify);
+  }, () => views.get(canvas));
+}

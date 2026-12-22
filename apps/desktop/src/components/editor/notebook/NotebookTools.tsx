@@ -47,7 +47,8 @@ import { NextSheet } from "./NextSheet";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
-import { PageList, type PageAction } from "./PageList";
+import { PageOverview, type PictureCache } from "./PageOverview";
+import { PageActions, PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
 import { figureLines } from "./figures";
@@ -129,6 +130,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** Set when the pencil changed the tool, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
   const optionsAnchor = useRef<HTMLButtonElement>(null);
+  const [pictures] = useState<PictureCache>(() => new Map());
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const insertAnchor = useRef<HTMLButtonElement>(null);
@@ -744,6 +746,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
+      {tablet && !board && barWidth === "narrow" && item(t("notebook.panel"),LayoutGrid,()=>setMenu("pages"))}
       {tablet && !board && item(t("notebook.add"),Plus,()=>addPage())}
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
@@ -824,7 +827,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
+    {tablet && menu === "pages" && canvas && <PageOverview canvas={canvas} doc={doc} count={pageCount} current={Math.min(currentPage,pageCount)}
+      cache={pictures} close={()=>setMenu(null)} go={page=>{setMenu(null);go(page);}}
+      actions={<PageActions act={actOnPage} disabled={{ split:!selectedId, merge:currentPage===1, earlier:currentPage===1, later:currentPage===pageCount }}/>}/>}
+    {menu && !(tablet && menu==="pages") && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
