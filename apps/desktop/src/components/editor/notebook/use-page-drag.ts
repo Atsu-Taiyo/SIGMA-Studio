@@ -1,13 +1,15 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 
 /** A short swipe still scrolls the native list. Only take it over after a stationary hold. */
 export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boolean, drop: (from: string, to: string, after: boolean) => void) {
   const move = useStableCallback(drop);
+  // The press which ends a drag can arrive after the paper was laid out again, when this has been set up anew.
+  const suppressClick = useRef(false);
   useLayoutEffect(() => {
     const root = list.current;
     if (!root || !enabled) return;
-    let timer = 0, frame = 0, suppressClick = false;
+    let timer = 0, frame = 0;
     let start: PointerEvent | undefined, source: HTMLElement | undefined, target: HTMLElement | null = null;
     let ghost: HTMLElement | undefined;
     let x = 0, y = 0, left = 0, top = 0;
@@ -57,7 +59,7 @@ export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boo
     }
     function down(event: PointerEvent) {
       reset();
-      suppressClick = false;
+      suppressClick.current = false;
       if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
       const cell = event.target.closest<HTMLElement>("[data-sheet]");
       if (!cell) return;
@@ -68,7 +70,7 @@ export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boo
         const paper = cell.querySelector<HTMLElement>(".notebook-thumb");
         if (!paper || !cell.isConnected) return;
         source = cell;
-        suppressClick = true;
+        suppressClick.current = true;
         const box = paper.getBoundingClientRect();
         left = x - box.left;
         top = y - box.top;
@@ -100,8 +102,8 @@ export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boo
     }
     function touch(event: TouchEvent) { if (ghost && event.cancelable) event.preventDefault(); }
     function click(event: MouseEvent) {
-      if (suppressClick && event.detail) { event.preventDefault(); event.stopPropagation(); }
-      suppressClick = false;
+      if (suppressClick.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
+      suppressClick.current = false;
     }
     root.addEventListener("pointerdown", down);
     root.addEventListener("touchmove", touch, { passive: false });

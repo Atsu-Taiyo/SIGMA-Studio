@@ -1,4 +1,4 @@
-import { Check, Copy, FileText, Grid2X2, Grid3X3, ImageIcon, Plus, Trash2, X } from "lucide-react";
+import { Check, Copy, FileText, Grid2X2, Grid3X3, ImageIcon, Plus, Redo2, Trash2, Undo2, X } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalFrame } from "@/components/ui/Modal";
@@ -124,9 +124,9 @@ export type OverviewEdit =
   | { kind: "insert"; id: string }
   | { kind: "duplicate" | "remove"; ids: ReadonlySet<string> };
 
-export function PageOverview({ canvas, doc, count, current, go, close, cache, edit, omitTape }: {
+export function PageOverview({ canvas, doc, count, current, go, close, cache, edit, undo, redo, omitTape }: {
   canvas: HTMLElement; doc: SigmaDocument; count: number; current: number;
-  go(page: number): void; close(): void; cache: PictureCache; edit(action: OverviewEdit): void; omitTape: boolean;
+  go(page: number): void; close(): void; cache: PictureCache; edit(action: OverviewEdit): void; undo(): void; redo(): void; omitTape: boolean;
 }) {
   const t = useT("editor");
   const list = useRef<HTMLDivElement>(null);
@@ -153,13 +153,33 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ed
     if (!next.delete(id)) next.add(id);
     choose(next);
   }
-  usePageDrag(list, editable && !output, (id, to, after) => edit({ kind: "move", id, to, after }));
+  /** The page a change is seen at, or the one after it. */
+  const seek = useRef<{ id: string; next: boolean }>(undefined);
+  function change(action: OverviewEdit, id = sections[pages[pages.length - 1]].id, next = true) {
+    seek.current = { id, next };
+    choose(undefined);
+    edit(action);
+  }
+  usePageDrag(list, editable && !output, (id, to, after) => change({ kind: "move", id, to, after }, id, false));
   const size = large ? 228 : 144;
+  // The page on the screen when the list opens. Afterwards the list stays where the hand left it.
+  useLayoutEffect(() => {
+    list.current!.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" });
+  }, [size]);
+  useLayoutEffect(() => {
+    const wanted = seek.current;
+    // Until the paper has been laid out again, the pages and the sections do not agree.
+    if (!wanted || !editable) return;
+    seek.current = undefined;
+    const at = sections.findIndex(section => section.id === wanted.id);
+    if (at >= 0) list.current!.children[Math.min(at + Number(wanted.next), count - 1)].scrollIntoView({ block: "nearest" });
+  });
+  // The pictures which are drawn stay while pages are added and taken away.
+  const drawing = useRef(new Set([current - 1]));
   useLayoutEffect(() => {
     const root = list.current!;
-    root.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" });
     const wanted = new Set<number>();
-    const drawn = new Set<number>([current - 1]);
+    const drawn = drawing.current;
     let frame = 0;
     const paint = () => {
       frame = 0;
@@ -179,12 +199,16 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ed
     }, { root, rootMargin: "80px" });
     for (const cell of root.children) observer.observe(cell);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [count, size, current]);
+  }, [count, size]);
   return <ModalFrame open size="fullscreen" ariaLabel={t("notebook.panel")} onDismiss={close} surfaceClassName="notebook-overview">
     <header>
       <Button tone="ghost" iconOnly aria-label={t("aria.closePageList")} onClick={close}><X size={18}/></Button>
       <strong aria-live="polite">{selecting ? t("notebook.selectedPages", { value: pages.length }) : t("notebook.panel")}</strong>
       <span className="notebook-spacer"/>
+      {editable && <>
+        <Button tone="ghost" iconOnly aria-label={t("notebook.undo")} onClick={undo}><Undo2 size={18}/></Button>
+        <Button tone="ghost" iconOnly aria-label={t("notebook.redo")} onClick={redo}><Redo2 size={18}/></Button>
+      </>}
       {editable && <Button tone="ghost" onClick={() => { choose(selecting ? undefined : new Set()); fail(false); }}>
         {t(selecting ? "notebook.finish" : "notebook.selectPage")}
       </Button>}
@@ -204,14 +228,14 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ed
       </Button>)}
     </div>
     {pages.length > 0 && <footer inert={!!output}>
-      <Button tone="ghost" onClick={() => edit({ ids, kind:"duplicate" })}><Copy size={18}/>{t("notebook.duplicate")}</Button>
-      <Button tone="ghost" disabled={pages.length !== 1} onClick={() => edit({ id:sections[pages[0]].id, kind:"insert" })}><Plus size={18}/>{t("notebook.insertAfter")}</Button>
+      <Button tone="ghost" onClick={() => change({ ids, kind:"duplicate" })}><Copy size={18}/>{t("notebook.duplicate")}</Button>
+      <Button tone="ghost" disabled={pages.length !== 1} onClick={() => change({ id:sections[pages[0]].id, kind:"insert" })}><Plus size={18}/>{t("notebook.insertAfter")}</Button>
       {notebookHost() && (["png", "pdf"] as const).map(format =>
         <Button key={format} tone="ghost" onClick={() => { fail(false); exportPage({ doc, count, pages, format }); }}>
           {format === "png" ? <ImageIcon size={18}/> : <FileText size={18}/>}
           {format === "png" ? t("notebook.pageImage") : "PDF"}
         </Button>)}
-      <Button tone="danger" onClick={() => edit({ ids, kind:"remove" })}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
+      <Button tone="danger" onClick={() => { choose(undefined); edit({ ids, kind:"remove" }); }}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
     </footer>}
     {failed && <div role="alert">{t("notebook.pageOutputFailed")}</div>}
     {output && <>

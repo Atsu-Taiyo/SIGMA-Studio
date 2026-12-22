@@ -614,7 +614,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         clear();
         setStatus(t("notebook.pageRemoved"));
       }
-      setMenu(null);
       return;
     }
     const section = edit ? live?.find(s => s.id === edit.id) : activeSection();
@@ -645,7 +644,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       clear();
       setStatus(t("notebook.pageRemoved"));
     }
-    setMenu(null);
+    // The list over the whole screen stays: the next page is moved or copied there as well.
+    if (!edit) setMenu(null);
   }
   function setPaper(background: PageBackground) {
     const section=activeSection()?.id ?? sections[0]?.id;
@@ -1176,7 +1176,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {tablet && menu === "pages" && canvas && <PageOverview canvas={canvas} doc={doc} count={pageCount} current={Math.min(currentPage,pageCount)}
       cache={pictures} close={()=>setMenu(null)} go={page=>{setMenu(null);go(page);}}
-      edit={actOnPage} omitTape={omitTape}/>}
+      edit={actOnPage} undo={undoNow} redo={redoNow} omitTape={omitTape}/>}
     {menu && !(tablet && menu==="pages") && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
