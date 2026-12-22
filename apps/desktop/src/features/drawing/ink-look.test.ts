@@ -133,3 +133,31 @@ describe("the look of each tool", () => {
     }
   });
 });
+
+describe("the ends of a marker and a tape", () => {
+  // A hand trembles on the glass before it sets off, and again before it lifts.
+  const tremor: OverlayPoint[] = [[0, 0], [.4, .5], [.2, 1.1], [-.5, 1.4], [-.2, .6], [.6, .2]].map(([x, y]) => ({ x, y }));
+  const way = Array.from({ length: 30 }, (_, i) => ({ x: 2 + i * 4, y: .4 * (i % 2) }));
+  const back = tremor.map(({ x, y }) => ({ x: 119 - x, y: y - .5 }));
+  const turns = (d: string) => {
+    const at = d.replace(/[A-Z]/g, " ").trim().split(/[\s,]+/).map(Number), points = at.flatMap((x, i) => i % 2 ? [] : [[x, at[i + 1]]]);
+    const angles = points.slice(1).map(([x, y], i) => [x - points[i][0], y - points[i][1]]).filter(([x, y]) => Math.hypot(x, y) > .01).map(([x, y]) => Math.atan2(y, x));
+    return Math.max(...angles.map(Math.abs));
+  };
+  it.each(["highlighter", "tape"] as const)("are flat from the first moment on (%s)", brush => {
+    for (const points of [[...tremor, ...way], [...tremor, ...way, ...back], [...tremor, ...way.slice(0, 3)]]) {
+      const [part, ...more] = inkParts(ink(brush, 20, points.length), points);
+      expect(more).toEqual([]);
+      expect(part.line!.cap).toBe("butt");
+      // Where a line this wide turns round, a piece of a circle appears.
+      expect(turns(part.d)).toBeLessThan(.3);
+    }
+  });
+  it.each(["highlighter", "tape"] as const)("leave nothing of a touch which goes nowhere (%s)", brush => {
+    expect(inkParts(ink(brush, 20, 1), [tremor[0]])).toEqual([]);
+    expect(inkParts(ink(brush, 20, tremor.length), tremor)).toEqual([]);
+  });
+  it("a pen still makes a dot", () => {
+    expect(inkParts(ink("pen", 3, 1), [tremor[0]])[0].line!.cap).toBe("round");
+  });
+});

@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/Button";
 import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
-import { hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
+import { hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
@@ -323,7 +323,10 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
     const start = request.points[0], tap = isDot(request.points);
     const covered = tap && tapeAt(start);
     if (covered) { flip(covered.id); return; }
+    // A marker which has not gone anywhere leaves nothing behind.
+    const seen = inkParts(drawn.props.ink, drawn.props.points).length;
     if (board) {
+      if (!seen) return;
       update(all => [...all,drawn]);
       return drawn.id;
     }
@@ -331,6 +334,7 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
     const page = Math.floor(start.y/stride);
     const beyond = tablet && page >= (Number(canvas.dataset.pageCount) || pageCount);
     if (beyond && tap) { addPage(true); return; }
+    if (!seen) return;
     const { ink } = drawn.props, marker = isMarker(ink.brush), coords = drawn.props.points.map(p => inkPoint(drawn,p));
     const pin = beyond ? undefined : anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker, beside:marker ? undefined : sameLetter(last.current,coords),
       around:paperOnly ? [] : strokesAround(canvas,coords,inkShapes(doc),sections) });
