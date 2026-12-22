@@ -517,6 +517,7 @@ jobs:
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
             if [ "${{ matrix.shard }}" = "1" ]; then
+              node apps/desktop/tests/helpers/build-notebook-test.mjs
               pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/shared-notebook.spec.ts
             fi
             pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/2 \

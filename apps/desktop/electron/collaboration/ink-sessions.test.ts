@@ -20,6 +20,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkServer } from "../../tests/helpers/ink-server-role";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { SharedDocumentJournal } from "./journal";
+import * as notebookStart from "./notebook-start";
 import { CollaborationSessions } from "./sessions";
 
 vi.mock("electron", () => ({ safeStorage: {} }));
@@ -175,21 +176,25 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     };
     const sessions = await open();
     const initialize = () => sessions.initializeCatalogDocument("file", server.id, randomUUID(), target, true);
-    state.versions = ["2.0"];
     await expect(initialize()).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
-    expect(sessions.has("file")).toBe(false);
-    state.versions = ["2.0", "2.1"];
-    await initialize();
-    state.dropFirstCommit = true;
-    await expect(sessions.flush("file", true)).rejects.toThrow();
-    expect(server.placed()).toHaveLength(64);
-    expect(ids(sessions.project("file")!)).toEqual(ids(target));
-    await sessions.close();
-    const again = await open();
-    await again.flush("file", true, true);
-    expect(log.filter(line => line.startsWith("commit"))).toHaveLength(2);
-    expect(ids(server.check())).toEqual(ids(target));
-    expect(ids(again.project("file")!)).toEqual(ids(target));
+    const enable = vi.spyOn(notebookStart, "notebookSharingEnabled").mockReturnValue(true);
+    try {
+      state.versions = ["2.0"];
+      await expect(initialize()).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+      expect(sessions.has("file")).toBe(false);
+      state.versions = ["2.0", "2.1"];
+      await initialize();
+      state.dropFirstCommit = true;
+      await expect(sessions.flush("file", true)).rejects.toThrow();
+      expect(server.placed()).toHaveLength(64);
+      expect(ids(sessions.project("file")!)).toEqual(ids(target));
+      await sessions.close();
+      const again = await open();
+      await again.flush("file", true, true);
+      expect(log.filter(line => line.startsWith("commit"))).toHaveLength(2);
+      expect(ids(server.check())).toEqual(ids(target));
+      expect(ids(again.project("file")!)).toEqual(ids(target));
+    } finally { enable.mockRestore(); }
   }, 20_000);
 
   it("reads the accepted layer back from the journal and retains a refused ink edit", async () => {

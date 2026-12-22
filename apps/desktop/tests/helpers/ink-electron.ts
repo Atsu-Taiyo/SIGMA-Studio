@@ -43,8 +43,6 @@ export class NotebookRoom {
   readonly replayed: string[] = [];
   holdReply?: number;
   held?: string;
-  versions = ["2.0", "2.1"];
-  creations = 0;
   initialized = false;
   error?: unknown;
   endpoint = "";
@@ -55,12 +53,9 @@ export class NotebookRoom {
       const index = actors.findIndex(id => request.headers.authorization === "Bearer " + id);
       const route = request.url ?? "";
       if (route === "/health") return reply({ protocol: 1, revision: "fixture" });
-      if (route === "/contract") return reply({ protocol: 1, sigmaDocVersions: this.versions });
+      if (route === "/contract") return reply({ protocol: 1, sigmaDocVersions: ["2.0", "2.1"] });
       if (index < 0 || this.offline.has(index)) return reply({ error: "OFFLINE" }, 503);
-      if (route === "/documents") {
-        this.creations++;
-        return reply({ id: sharedId, epoch: 1 });
-      }
+      if (route === "/documents") return reply({ id: sharedId, epoch: 1 });
       const prefix = "/documents/" + sharedId + "/";
       if (!route.startsWith(prefix)) return reply({ error: "OFFLINE" }, 503);
       const parts: Buffer[] = [];
