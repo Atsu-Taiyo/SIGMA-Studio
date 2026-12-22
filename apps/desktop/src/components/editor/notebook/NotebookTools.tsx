@@ -14,6 +14,7 @@ import type { SqueezePhase } from "./pencil-palette";
 import { ColorSheet } from "./ColorSheet";
 import { INSERT_ITEMS, type InsertContext } from "./insert-items";
 import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
+import { NotebookShapeEditor } from "./NotebookShapeEditor";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
@@ -88,7 +89,7 @@ type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
-const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape"]);
+const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "tableShape", "text"]);
 
 interface Props {
   root: RefObject<HTMLDivElement | null>;
@@ -179,7 +180,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** The photo whose frame is being cropped. */
   const [cropping, setCropping] = useState<string>();
   const insertAnchor = useRef<HTMLButtonElement>(null);
-  /** The graph or the 3D figure whose settings are open. */
+  /** The part whose settings are open. */
   const [editing, setEditing] = useState<string>();
   /** What was just put on the paper, to be chosen once it is in the note. */
   const placed = useRef<string>(undefined);
@@ -431,6 +432,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     // The app brings photos from there, made ready, back to `sigma-photos`.
     photo: source => sendToTablet({ action: "photo", source }),
     video: () => setAskVideo(true),
+    chooseShape() { choose("shape"); setMenu("options"); },
     place(shapes) {
       const middle = seenMiddle(), first = shapes[0];
       if (!middle || !first) return;
@@ -450,6 +452,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** The settings of what is chosen, as a double click opens them in the editor of the material. */
   const editable = selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
   const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
+
+  const inline = editing && (editingType === "tableShape" || editingType === "text")
+    ? selection.figures().find(s => s.id === editing) : undefined;
 
   function insert() {
     const { area, chosenIds } = selection;
@@ -1215,14 +1220,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
             whole={() => selection.change(s => isPhoto(s) ? uncropped(s, asset) : s, { move: true })} cropped={!!photo.props.crop}/>
         </>;
       })()}
-      {area && !photo && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
+      {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
       <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
-      {area && !photo && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} photos={tablet ? photoActions : undefined} references={referenceActions}
+      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} photos={tablet ? photoActions : undefined} references={referenceActions}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
         picture={notebookHost() ? () => void picture() : undefined}
@@ -1232,6 +1237,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         } : undefined}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
+    {canvas && (inline?.type === "tableShape" || inline?.type === "text") &&
+      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} commit={commit}
+        close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}
     {editing && canvas && editingType === "graph3dShape" && <NotebookGraph3DSettings key={editing} doc={doc} shapeId={editing} canvas={canvas}

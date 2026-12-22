@@ -2746,6 +2746,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   useEffect(() => {
     const selectInlineMath = (event: Event) => {
       if (!ownsWorkspaceInput()) return;
+      // The editor on the paper owns its formula. Do not retain it as a body selection after the box closes.
+      if (writing && appShellRef.current?.querySelector(".notebook-shape-editor")) return;
       if (!(event instanceof CustomEvent)) {
         return;
       }
@@ -2796,7 +2798,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
     window.addEventListener(SELECT_INLINE_MATH_EVENT, selectInlineMath);
     return () => window.removeEventListener(SELECT_INLINE_MATH_EVENT, selectInlineMath);
-  }, [ownsWorkspaceInput, setSelectedId, setSelectedInlineMath]);
+  }, [ownsWorkspaceInput, setSelectedId, setSelectedInlineMath, writing]);
 
   const tikzEditor = useTikzEditor({
     ownsInput: ownsWorkspaceInput, document, fileId: activeFileId, writable: sessionWritable, commit: commitDocumentChange,
@@ -5650,7 +5652,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onOpenSourceDocument={openSourceReferenceDocument}
             // AI・コメントの入力欄を選んだところに浮かべている間は、その下で出る選択の操作を隠す
             // (コメントの入力欄に焦点が移ると本文の選択がカーソル扱いになり、右下のチップが重なる)。
-            suppressSelectionActions={!paneFocused || (aiDisplayMode === "inline" && aiInlineOpen) || Boolean(pendingCommentAnchor && pendingCommentPlacement)}
+            suppressSelectionActions={!paneFocused || (notebookActive && !!embeddedHost?.notebook) || (aiDisplayMode === "inline" && aiInlineOpen) || Boolean(pendingCommentAnchor && pendingCommentPlacement)}
             renderSelectionActions={renderSelectionActions ? anchor => renderSelectionActions({ fileId: activeFileId, document, metadata: activeDocumentMetadata ?? undefined, anchor }) : undefined}
             selectionTools={selectionToolbarExtension}
             externalDrop={POCKET_PAGE_DROP}
