@@ -119,6 +119,26 @@ describe.skipIf(!data || !out)("measured recognition of held shapes", () => {
     measure("合成の文字 15〜30mm", letters(6, 30, [15, 30]), rows, () => "21種");
     const large = measure("UJI の文字 15〜30mm", uji(r, [15, 30]), rows, () => "全文字");
     const ms = rows.flatMap(row => row.ms).sort((a, b) => a - b);
+    // How the shapes were made even: what was nearly level, round or square became exactly so, and nothing else did.
+    const square = (c: Point[]) => c.every((p, i) => {
+      const a = c[(i + c.length - 1) % c.length], b = c[(i + 1) % c.length];
+      return Math.abs((a.x - p.x) * (b.x - p.x) + (a.y - p.y) * (b.y - p.y)) < 1e-6 * Math.hypot(a.x - p.x, a.y - p.y) * Math.hypot(b.x - p.x, b.y - p.y);
+    });
+    const level = (c: Point[]) => new Set(c.map(p => p.x.toFixed(6))).size === 2 && new Set(c.map(p => p.y.toFixed(6))).size === 2;
+    const even = (name: string, test: (shape: HeldShape) => boolean, of: (d: Drawn) => boolean) => {
+      const chosen = drawn.filter(({ drawn: d, shape }) => of(d) && shape && judge(d, shape));
+      return `| ${name} | ${chosen.length} | ${percent(chosen.filter(({ shape }) => test(shape!)).length, chosen.length)} |`;
+    };
+    const tidy = [
+      "| そろえ方（合成の図形のうち正しく変わったもの） | 数 | 割合 |",
+      "|---|---:|---:|",
+      even("±3°でかいた長方形が、水平・垂直の長方形になった", s => level(s.corners), d => d.name === "axis-rectangle"),
+      even("ほぼ正円（縦横比0.93〜1）が正円になった", s => s.ellipse!.rx === s.ellipse!.ry, d => d.name === "circle"),
+      even("縦横比1.3〜3の楕円が楕円のまま残った", s => s.ellipse!.rx !== s.ellipse!.ry, d => d.name === "ellipse"),
+      even("ひし形・平行四辺形・台形・一般の四角形が長方形にされなかった", s => !square(s.corners), d => /rhombus|parallelogram|trapezoid|^any/.test(d.name)),
+      even("直線のうち±4°でかいたものが水平・垂直になった", s => s.corners[0].x === s.corners[1].x || s.corners[0].y === s.corners[1].y,
+        d => d.name === "line" && Math.min(...[0, 90, 180].map(a => Math.abs(Math.abs(Math.atan2(d.corners![1].y - d.corners![0].y, d.corners![1].x - d.corners![0].x) * 180 / Math.PI) - a))) < 3.9 && Math.min(...[0, 90, 180].map(a => Math.abs(Math.abs(Math.atan2(d.corners![1].y - d.corners![0].y, d.corners![1].x - d.corners![0].x) * 180 / Math.PI) - a))) > .01),
+    ];
     const lines = [
       "| 組 | 種類 | 数 | 正しく変わった（図形）／変わらなかった（文字） | 文字が直線になった | 文字が図形になった |",
       "|---|---|---:|---:|---:|---:|",
@@ -126,6 +146,8 @@ describe.skipIf(!data || !out)("measured recognition of held shapes", () => {
         const letter = row.group.includes("文字");
         return `| ${row.group} | ${row.name} | ${row.all} | ${percent(row.right, row.all)} | ${letter ? percent(row.lines, row.all) : ""} | ${letter ? percent(row.all - row.right - row.lines, row.all) : ""} |`;
       }),
+      "",
+      ...tidy,
       "",
       `判定の時間: 平均 ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(3)} ms、99% ${ms[Math.floor(ms.length * .99)].toFixed(3)} ms、最大 ${ms[ms.length - 1].toFixed(3)} ms（${ms.length} 本、Node で計測）`,
     ];

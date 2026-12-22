@@ -194,7 +194,7 @@ function straighten(sides: Side[], closed: boolean) {
 function rectangle(corners: Point[], sides: Side[]): Point[] | undefined {
   const square = corners.every((c, i) => {
     const a = sides[(i + 3) % 4], b = sides[i];
-    return Math.abs(apart(a.angle, b.angle) - Math.PI / 2) < SQUARE * 1.5;
+    return Math.abs(apart(a.angle, b.angle) - Math.PI / 2) < SQUARE;
   });
   if (!square) return;
   // One direction for all four sides, from the way the longer sides lie.
