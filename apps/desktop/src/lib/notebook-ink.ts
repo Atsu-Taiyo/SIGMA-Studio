@@ -7,7 +7,7 @@ import {
 } from "@/features/document/model/notebook-validation";
 import { isPageSection } from "@/features/document/model/page-section";
 import { decodeInkData, encodeInkData, inkDataPoints, type InkPoint } from "@/features/drawing/ink-data";
-import { clipInk, type InkLine } from "@/features/drawing/ink";
+import { clipInk, lerpAngle, type InkLine } from "@/features/drawing/ink";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { createId } from "@/lib/id";
 
@@ -59,21 +59,19 @@ function lerp(a: number | undefined, b: number | undefined, t: number): number |
   return a + (b - a) * t;
 }
 
-function lerpAngle(a: number | undefined, b: number | undefined, t: number): number | undefined {
+function lerpTurn(a: number | undefined, b: number | undefined, t: number): number | undefined {
   if (a === undefined || b === undefined) return a ?? b;
-  let delta = (b - a) % (Math.PI * 2);
-  if (delta > Math.PI) delta -= Math.PI * 2;
-  if (delta < -Math.PI) delta += Math.PI * 2;
-  return a + delta * t;
+  return lerpAngle(a, b, t);
 }
 
 function pointAt(a: InkPoint, b: InkPoint, t: number): InkPoint {
   const point: InkPoint = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   const pressure = lerp(a.pressure, b.pressure, t), altitude = lerp(a.altitude, b.altitude, t);
-  const azimuth = lerpAngle(a.azimuth, b.azimuth, t), time = lerp(a.time, b.time, t);
+  const azimuth = lerpTurn(a.azimuth, b.azimuth, t), time = lerp(a.time, b.time, t), roll = lerpTurn(a.roll, b.roll, t);
   if (pressure !== undefined) point.pressure = pressure;
   if (altitude !== undefined) point.altitude = altitude;
   if (azimuth !== undefined) point.azimuth = azimuth;
+  if (roll !== undefined) point.roll = roll;
   if (time !== undefined) point.time = time;
   return point;
 }
@@ -383,13 +381,14 @@ function expandStroke(stroke: InkStroke): ExpandedStroke {
   const samples = decoded.ok && decoded.samples
     ? points.flatMap((p) => [p.pressure ?? 0.5, p.altitude ?? Math.PI / 2, p.azimuth ?? 0, p.time ?? 0])
     : undefined;
+  const roll = decoded.ok && decoded.roll ? points.map((p) => p.roll ?? 0) : undefined;
   const line: InkLine = {
     type: "line", id: stroke.id, x: first.x, y: first.y,
     props: {
       kind: "freehand", closed: false, color: stroke.color, dash: "solid", size: "xl",
       strokeScale: stroke.width / 5, strokeOpacity: inkOpacity(stroke.brush),
       points: points.map((p) => ({ x: p.x - first.x, y: p.y - first.y })),
-      ink: { brush: stroke.brush, width: stroke.width, ...(stroke.pin.type !== "free" && { pin: stroke.pin }), ...(samples && { samples }) },
+      ink: { brush: stroke.brush, width: stroke.width, ...(stroke.pin.type !== "free" && { pin: stroke.pin }), ...(samples && { samples }), ...(roll && { roll }) },
     },
   } as InkLine;
   const result = { line, points };
@@ -462,7 +461,8 @@ function foldLine(line: InkLine, old: InkStroke | undefined, frames: (pin: InkPi
   const before = old && expanded.get(old);
   let data: string | undefined;
   if (old && before && before.line.props.points === line.props.points
-    && (ink.samples === undefined || ink.samples === before.line.props.ink.samples)) {
+    && (ink.samples === undefined || ink.samples === before.line.props.ink.samples)
+    && (ink.roll === undefined || ink.roll === before.line.props.ink.roll)) {
     // 置き場所のある線の x,y は置き場所から決まる表示の値なので、点が同じならデータは変わらない。
     if (pin.type !== "free" || (line.x === before.line.x && line.y === before.line.y)) data = old.data;
   }
@@ -477,6 +477,7 @@ function foldLine(line: InkLine, old: InkStroke | undefined, frames: (pin: InkPi
         point.azimuth = samples[i * 4 + 2];
         point.time = samples[i * 4 + 3];
       }
+      if (ink.roll && i < ink.roll.length) point.roll = ink.roll[i];
       return point;
     });
     data = encodeInkData(points.length ? points : [{ x: line.x, y: line.y }]);

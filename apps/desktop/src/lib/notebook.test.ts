@@ -4,7 +4,7 @@ import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { isInk, resolveInk, type InkLine } from "@/features/drawing";
 import { decodeInkData } from "@/features/drawing/ink-data";
 import {
-  allInkStrokes, createInkLine, eraseInkLine, expandInkOverlay, foldInkOverlay, forTapeExport, inkShapes, withBodyShapes, withInkShapes,
+  allInkStrokes, createInkLine, createInkStroke, eraseInk, eraseInkLine, expandInkOverlay, foldInkOverlay, forTapeExport, inkShapes, withBodyShapes, withInkShapes,
 } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
@@ -90,6 +90,37 @@ describe("handwriting in the editor", () => {
     expect(decoded.ok && decoded.points[0].x).toBeCloseTo(stroke.x + start.x, 1);
     expect(decoded.ok && decoded.points[0].time).toBe(0);
     expect(eraseInkLine(stroke, { x: 119, y: 63 }, 8, true)).toEqual([]);
+  });
+
+  it("turns the azimuth and the roll the short way round where the eraser cuts", () => {
+    const deg = (d: number) => d * Math.PI / 180;
+    const points = [
+      { x: 0, y: 0, pressure: .5, altitude: 1, azimuth: deg(350), time: 0, roll: deg(350) },
+      { x: 100, y: 0, pressure: .5, altitude: 1, azimuth: deg(10), time: 100, roll: deg(10) },
+    ];
+    const near0 = (angle: number) => Math.min(angle, Math.PI * 2 - angle);
+    // The stored strokes (eraseInk) and the lines of the editor (eraseInkLine) cut alike.
+    for (const piece of eraseInk(createInkStroke(points, "pen", "#111111", 2), { x: 50, y: 0 }, 4)) {
+      const decoded = decodeInkData(piece.data);
+      if (!decoded.ok) throw Error();
+      const cut = decoded.points[decoded.points[0].x < 50 ? decoded.points.length - 1 : 0];
+      expect(near0(cut.azimuth!)).toBeLessThan(deg(6));
+      expect(near0(cut.roll!)).toBeLessThan(deg(6));
+    }
+    const line = createInkLine(points, "pen", "#111111", 2);
+    for (const piece of eraseInkLine(line, { x: 50, y: 0 }, 4, false)) {
+      const at = piece.props.points[0].x < 1 ? piece.props.points.length - 1 : 0;
+      const azimuth = ((piece.props.ink.samples![at * 4 + 2] % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const roll = ((piece.props.ink.roll![at] % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      expect(near0(azimuth)).toBeLessThan(deg(6));
+      expect(near0(roll)).toBeLessThan(deg(6));
+    }
+    // The roll survives folding into the document and opening again.
+    const saved = reopen(withInkShapes(note(), [line]));
+    const [stored] = allInkStrokes(saved);
+    const decoded = decodeInkData(stored.data);
+    expect(decoded.ok && decoded.roll).toBe(true);
+    expect(lines(saved)[0].props.ink.roll).toHaveLength(2);
   });
 
   it("shifts a figure pin of an erased piece with the figure's frame", () => {

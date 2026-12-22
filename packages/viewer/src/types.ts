@@ -2137,6 +2137,8 @@ export interface InkStyle {
     width: number;
     /** 点ごとの筆圧・傾き・方位・最初の点からの ms を 4 つずつ。 */
     samples?: number[];
+    /** 点ごとの軸まわりの回転 (ラジアン、Apple Pencil Pro)。測れないペンの線には無い。 */
+    roll?: number[];
     pin?: InkPin;
     /** 広げる前のまとまりと層。新しい線には無い。 */
     chunkId?: string;

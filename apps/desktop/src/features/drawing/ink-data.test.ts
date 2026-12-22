@@ -15,6 +15,9 @@ const stroke = (count: number, samples: boolean): InkPoint[] => Array.from({ len
   ...(samples && { pressure: 0.5 + Math.sin(i / 3) / 2, altitude: 1.2, azimuth: 0.7, time: i * 8.333 }),
 }));
 
+/** docs/sigma-doc-schema.md「筆跡のデータ」の回転ありの固定の例。 */
+const ROLL_VECTOR = "AQMD9gHwCA4jqwJkgICA_wDAgP8AAAgAQOAAtSbNJQ";
+
 describe("ink data", () => {
   // docs/sigma-doc-schema.md「筆跡のデータ」の固定の例。別の実装 (iPad・サーバー) でも同じバイト列になる。
   it("writes the fixed bytes of the spec, including missing samples, rounding and the CRC", () => {
@@ -30,6 +33,39 @@ describe("ink data", () => {
     const decoded = decodeInkData(data);
     if (!decoded.ok) throw new Error(decoded.reason);
     expect(decoded.points[2]).toMatchObject({ x: -2, y: 60, pressure: 128 / 255, altitude: Math.PI / 2, azimuth: 0, time: 8 });
+  });
+
+  it("adds the roll of Apple Pencil Pro behind the samples, and leaves a stroke without roll byte for byte as it was", () => {
+    const rolled: InkPoint[] = [
+      { x: 12.34, y: 56.78, pressure: 0.5, altitude: Math.PI / 4, azimuth: Math.PI, time: 1000, roll: Math.PI / 2 },
+      { x: 13, y: 55, pressure: 1, altitude: 0, azimuth: -Math.PI / 2, time: 1008.4, roll: -Math.PI / 4 },
+      { x: -2.05, y: 60 },
+    ];
+    const data = encodeInkData(rolled);
+    expect(data).toBe(ROLL_VECTOR);
+    // The same bytes as without roll, apart from bit 1 of the flags and one byte per point after the times.
+    const plain = Buffer.from("AQED9gHwCA4jqwJkgICA_wDAgP8AAAgAWlR43A", "base64url");
+    const withRoll = Buffer.from(data, "base64url");
+    expect(withRoll[1]).toBe(3);
+    expect(withRoll.subarray(2, plain.length - 4)).toEqual(plain.subarray(2, -4));
+    expect([...withRoll.subarray(plain.length - 4, -4)]).toEqual([64, 224, 0]);
+    const decoded = decodeInkData(data);
+    if (!decoded.ok) throw new Error(decoded.reason);
+    expect(decoded.roll).toBe(true);
+    expect(decoded.points.map((point) => point.roll)).toEqual([Math.PI / 2, Math.PI * 7 / 4, 0]);
+    // Without roll the stroke has no roll.
+    const none = decodeInkData("AQED9gHwCA4jqwJkgICA_wDAgP8AAAgAWlR43A");
+    expect(none.ok && none.roll).toBe(false);
+    expect(none.ok && none.points.some((point) => "roll" in point)).toBe(false);
+  });
+
+  it("refuses roll without samples", () => {
+    const body = Buffer.from("AQACAADQDwADV1Hu", "base64url").subarray(0, -4);
+    const flagged = Buffer.from([1, 2, ...body.subarray(2), 0, 0]);
+    const out = Buffer.alloc(flagged.length + 4);
+    flagged.copy(out);
+    out.writeUInt32LE(crc32(flagged), flagged.length);
+    expect(decodeInkData(out.toString("base64url"))).toMatchObject({ ok: false, reason: "ink roll needs samples" });
   });
 
   it("refuses unknown flags, an unknown format and trailing bytes", () => {
