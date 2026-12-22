@@ -87,19 +87,24 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var cover: UIImage?
     private var drawn = 0
     private var saved = 0
+    /// What came in stays in the library instead of being opened. It is told what was made.
+    private var landed: (([URL]) -> Void)?
+    private var made: [URL] = []
     var isRunning: Bool { folder != nil }
 
-    /// A PDF or a notebook becomes one note in the open folder. An archive brings its own folders.
-    func begin(_ name: String) throws {
+    /// A PDF or a notebook becomes one note in the open folder, or in the one it was dropped on. An archive brings its own folders.
+    func begin(_ name: String, into place: URL? = nil, landed: (([URL]) -> Void)? = nil) throws {
         guard let owner else { throw CocoaError(.fileWriteUnknown) }
-        let place = owner.library.destination(in: owner)
+        let place = place ?? owner.library.destination(in: owner)
         batch = name.lowercased().hasSuffix(".zip")
-        folder = place
+        made = []
         if batch {
             let own = owner.library.free((name as NSString).deletingPathExtension, folder: true, in: place)
             try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false)
-            folder = own
+            made = [own]
         }
+        folder = made.first ?? place
+        self.landed = landed
         first = nil
         cover = nil
         drawn = 0
@@ -108,13 +113,17 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     func finish(_ report: String, cancelled: Bool) {
         guard let owner, let folder else { return }
-        let opens = cancelled && batch ? nil : first
+        let opens = cancelled && batch || landed != nil ? nil : first
         // Nothing came out of the archive, so its folder is still empty.
-        if batch, saved == 0 { try? FileManager.default.removeItem(at: folder) }
+        if batch, saved == 0 { try? FileManager.default.removeItem(at: folder); made = [] }
         self.folder = nil
         pdf = nil
         pdfKey = nil
         cover = nil
+        if let landed {
+            self.landed = nil
+            landed(saved == 0 ? [] : made)
+        }
         if let opens { owner.requestOpen(opens) }
         else if owner.document == nil || saved > 0 { owner.library.handle([:], in: owner) }
         if cancelled { return }
@@ -165,6 +174,7 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let url = owner.library.free((file as NSString).deletingPathExtension, folder: false, in: directory)
             try Data(json.utf8).write(to:url,options:.withoutOverwriting)
+            if !batch { made.append(url) }
             if first == nil {
                 first = url
                 if let cover, let key = owner.library.key(url, in: owner) { Covers.store(cover, for: key) }

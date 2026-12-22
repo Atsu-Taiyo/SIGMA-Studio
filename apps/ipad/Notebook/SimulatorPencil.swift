@@ -9,11 +9,16 @@ import WebKit
 /// process of the page or the whole app ends without a chance to save, as in a crash. "before" is run on the page first.
 /// With "outside": n, another writer adds a paragraph to the open file n times while the pencil writes, every "every" ms,
 /// the way another device or a sync does.
+/// The simulator cannot squeeze or double-tap either. A step `squeeze-began`, `squeeze-ended`, `squeeze-cancelled` or
+/// `tap` reaches the page the way `PencilInput` sends those, with the pencil hovering at x, y (unless `"far":true`) and
+/// the choice of Settings > Apple Pencil in `system` (`palette`, `eraser`, `previous`, `options` or `nothing`).
 @MainActor final class SimulatorStylus {
     struct Step: Decodable {
         var phase: String
         var x, y: Double
         var pressure, altitude, azimuth, wait: Double?
+        var system: String?
+        var far: Bool?
     }
     struct Script: Decodable { var id: Int; var steps: [Step]; var stop: Int?; var kill: String?; var before: String?; var pause: Int?; var outside: Int?; var every: Int? }
 
@@ -27,6 +32,8 @@ import WebKit
     private typealias Address = @convention(c) (CFTypeRef, UInt32, Bool, Bool, CFString?, Double, Float) -> Void
 
     static let shared = SimulatorStylus()
+    /// Set by the app: the side of the pencil, as `PencilInput.side` sends it.
+    var side: ((String, String, String?, (location: CGPoint, azimuth: CGFloat)?) -> Void)?
     private let file = ProcessInfo.processInfo.environment["SIGMA_PENCIL_FILE"]
     private var played = 0
     private var timer: Timer?
@@ -81,6 +88,7 @@ import WebKit
           trace.sends.push({ at: now(), posted, stringify: parsed / 2, bytes: message.json.length });
         };
       }
+      window.addEventListener("sigma-arc-shown", e => trace.events.push({ type: "arc", at: now(), sent: e.detail.sent, shown: e.detail.shown }), true);
     })();
     """
 
@@ -154,6 +162,12 @@ import WebKit
         }
     }
     private func send(_ step: Step) {
+        if step.phase == "tap" || step.phase.hasPrefix("squeeze-") {
+            let pose = step.far == true ? nil : (location: CGPoint(x: step.x, y: step.y), azimuth: CGFloat(step.azimuth ?? 0.6))
+            side?(step.phase == "tap" ? "tap" : "squeeze", step.system ?? "palette",
+                  step.phase == "tap" ? nil : String(step.phase.dropFirst("squeeze-".count)), pose)
+            return
+        }
         guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
               let context = window.value(forKey: "_contextId") as? UInt32 else { return }
         // A hovering tip is in range without a touch.

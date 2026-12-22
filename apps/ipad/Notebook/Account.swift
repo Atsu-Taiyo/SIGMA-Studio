@@ -75,6 +75,10 @@ enum SigmaAIService {
 @MainActor
 final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = AccountStore()
+    /// A sign-in needs the page, so an installation which has one has the data of a web view. The app asks for this
+    /// before it makes the first one (`SigmaStudio.init`).
+    static let ownsSignIn = Installation.owns(.standard, usedBefore: FileManager.default.fileExists(
+        atPath: URL.libraryDirectory.appending(path: "WebKit").path), forget: { try AccountKeychain.write(nil) })
     let config = SigmaService.config
     private(set) var user: AccountUser?
     private var signingIn: ASWebAuthenticationSession?
@@ -93,7 +97,7 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
         configuration.timeoutIntervalForRequest = 20
         let network = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         self.network = network
-        let stored = config == nil ? nil : AccountKeychain.read()
+        let stored = config == nil || !Self.ownsSignIn ? nil : AccountKeychain.read()
         let authURL = config?.authURL, key = config?.publicKey ?? ""
         keeper = SessionKeeper(session: stored, exchange: { route, body in
             guard let authURL else { throw SharedFailure("COLLABORATION_NOT_CONFIGURED") }

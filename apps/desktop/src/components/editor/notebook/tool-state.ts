@@ -51,8 +51,11 @@ export function inputMode(tool: NotebookTool): InputMode {
 /** `previous` is the pencil tool to go back to. The text is never one of them. */
 export interface ToolState { tool: NotebookTool; previous: PencilTool }
 
-/** What the side of an Apple Pencil asked for, after the settings of the app and of the iPad. */
-export type PencilAction = "eraser" | "previous" | "options" | "nothing";
+/**
+ * What the side of an Apple Pencil asked for, after the settings of the app and of the iPad. `palette` opens the
+ * arc of tools beside the tip (`pencil-palette.ts`), which then chooses through this table like the bar.
+ */
+export type PencilAction = "eraser" | "previous" | "options" | "palette" | "nothing";
 
 export type ToolEvent =
   /** A tool of the bar was pressed. */
@@ -61,8 +64,8 @@ export type ToolEvent =
   /** A note was opened, or the tools came back from the editor of the material. The pencil writes again. */
   | { type: "resume" };
 
-/** What has to be shown besides the new state: the choices of the tool in hand. */
-export type ToolEffect = "options" | undefined;
+/** What has to be shown besides the new state: the choices of the tool in hand, or the arc beside the tip. */
+export type ToolEffect = "options" | "palette" | undefined;
 
 /** The tool to go back to is never the one in hand. */
 const settle = (tool: NotebookTool, previous: PencilTool): ToolState =>
@@ -83,6 +86,8 @@ export function nextToolState(state: ToolState, event: ToolEvent): { state: Tool
     case "pencil":
       switch (event.action) {
         case "nothing": return { state };
+        // The tool stays; the arc shows it and offers the others, also from the text.
+        case "palette": return { state, effect: "palette" };
         case "options": return isPencilTool(state.tool) ? { state, effect: hasOptions(state.tool) ? "options" : undefined } : { state: back(state) };
         case "previous": return { state: back(state) };
         case "eraser": return { state: state.tool === "eraser" ? back(state) : take(state, "eraser") };
