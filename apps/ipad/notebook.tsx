@@ -148,6 +148,17 @@ function App() {
     window.addEventListener("sigma-location",changed);
     return ()=>window.removeEventListener("sigma-location",changed);
   },[library]);
+  // The app opens the keyboard with the letters of English for a formula.
+  useEffect(()=>{
+    let formula = false;
+    const focused = (event: FocusEvent) => {
+      const into = event.target instanceof Element && event.target.matches("math-field, .inline-math-tex-field");
+      if (into || formula) sendToTablet({ action: "field", formula: into });
+      formula = into;
+    };
+    window.addEventListener("focusin", focused);
+    return () => window.removeEventListener("focusin", focused);
+  },[]);
   // A reference to another note: a note of this iPad by its docId, or a shared one by its number in the catalog.
   useEffect(()=>{
     const openNote = (event: Event) => {

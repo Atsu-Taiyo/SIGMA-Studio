@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openInApp } from "./fixtures";
 import { button, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
 
 /**
@@ -294,6 +295,24 @@ test("数式の箱には段落のつまみが出ず、完了後は文字の選�
   for (const action of await actions.all()) await action.tap({ trial: true });
   await actions.filter({ hasText: "編集" }).tap();
   await expect(field).toBeFocused();
+});
+
+test("数式とグラフの式の欄に入るとアプリに知らせ、ほかの欄に移ると取り消す", async ({ page }) => {
+  await openInApp(page, note());
+  const told = () => page.evaluate(() => window.tablet.sent.filter(message => message.action === "field").map(message => message.formula));
+  await insertPart(page, "数式");
+  await expect.poll(told).toContain(true);
+  expect((await told()).at(-1)).toBe(true);
+  await page.keyboard.type("x");
+  await finish(page);
+  await insertGraph(page);
+  await panel(page).getByRole("button", { name: "関数を追加" }).click();
+  await panel(page).getByLabel("関数 1 の式").first().click();
+  await expect(panel(page).locator("math-field")).toBeFocused();
+  await expect.poll(async () => (await told()).at(-1)).toBe(true);
+  // The range of the graph is written with numbers, in a field like any other.
+  await panel(page).getByRole("textbox").or(panel(page).getByRole("spinbutton")).last().click();
+  await expect.poll(async () => (await told()).at(-1)).toBe(false);
 });
 
 test("数式は本文に入らず、文字の箱に保存される", async ({ page }) => {

@@ -64,6 +64,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let input = PencilInput()
     let drag = LibraryDrag()
     let video = VideoPlayer()
+    let keyboard = FieldKeyboard()
     var document: NotebookDocument?
     /// The notes open in tabs, and the one shown before the one in front, which keeps its file and its screen open
     /// so that going back to it is immediate. Every other tab has neither until it comes to the front again.
@@ -127,6 +128,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         input.attach(to: self)
         drag.attach(to: self)
         video.attach(to: self)
+        keyboard.attach(to: web)
         #if DEBUG && targetEnvironment(simulator)
         SimulatorStylus.shared.listen(to: web, file: { [weak self] in self?.document?.fileURL })
         SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
@@ -215,6 +217,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "straight": input.straightened()
         case "pull": input.pulled(body["armed"] as? Bool == true)
         case "video": video.handle(body, rect: rect)
+        case "field": keyboard.focus(formula: body["formula"] as? Bool == true)
         case "pdf": Task { await saveOutput() }
         case "pageOutput":
             guard let input = body["output"] as? [String:Any], let output = PageOutput(input) else { return }

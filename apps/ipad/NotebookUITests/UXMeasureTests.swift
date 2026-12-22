@@ -68,9 +68,12 @@ class UXMeasure: XCTestCase {
     }
     /// WebKit exposes a button with aria-pressed as a switch or toggle.
     static let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .popUpButton, .menuButton, .checkBox, .radioButton]
+    /// A button that opens a menu (aria-haspopup) has no kind at all for the tests.
+    static let menus = ["新しく作る", "新しい順"]
     func control(_ name: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name,
-            Self.kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
+        let kinds = Self.menus.contains(name) || name.hasSuffix("の操作") ? Self.kinds + [.other] : Self.kinds
+        return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name,
+            kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
     }
     /// Controls that stay on screen while writing. One snapshot instead of a query per element.
     func visibleControls() -> [String] {

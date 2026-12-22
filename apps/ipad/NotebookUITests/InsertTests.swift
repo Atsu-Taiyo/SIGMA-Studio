@@ -35,6 +35,7 @@ final class InsertTests: UXMeasure {
         if keyboard.waitForExistence(timeout: 6) {
             sleep(1)
             shot("insert-3-keyboard")
+            XCTAssertTrue(app.keyboards.keys["q"].exists, "the formula opens with letters")
             // Its name has the formula in it while it is written.
             let field = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "関数 1 の式")).firstMatch
             XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY + 1, "the field is above the keyboard")
