@@ -22,6 +22,15 @@ overrides:
   # same exports. 8.x is ESM-only; their require() loads it through require(esm) (Electron 45 = Node 24).
   # Lift this pin when svgo and css-select themselves accept css-what >= 8.1.0.
   css-what: 8.1.0
+  # domutils <= 4.0.2 has GHSA-42h4-gpjh-8xhf and four related advisories, with no 3.x
+  # backport. css-select 5 (via node-tikzjax and svgo 3) declares ^3. Electron's Node 24
+  # loads the ESM-only release through require(esm). The css-select patch takes isTag
+  # from domhandler, as upstream css-select 7 does.
+  # Remove this override and the patch when svgo uses css-select with domutils >= 4.1.0 support.
+  domutils: 4.1.2
+  # Keep the MCP SDK and its @hono/node-server peer on a Hono 4 patch for GHSA-fchq-xxfc-3c5m.
+  # Remove once the SDK's declared range excludes Hono versions below 4.13.26.
+  'hono@<4.13.26': 4.13.28
   # Keep direct and transitive ws 8 on the patched release for GHSA-25qv-j4h4-x525 and GHSA-8862-65x6-997w.
   # Miniflare still pins ws 8.21.0. Remove this override once every consumer resolves a fixed version.
   'ws@^8': 8.23.4
@@ -71,4 +80,5 @@ allowBuilds:
 # Electron packaging/native-lock tests and existing imports rely on hoisting.
 nodeLinker: hoisted
 patchedDependencies:
+  css-select@5.2.2: patches/css-select@5.2.2.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
