@@ -165,8 +165,8 @@
 }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
 .notebook-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.notebook-outline > * { fill: var(--primary-surface); fill-opacity: .2; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
-.notebook-selection[data-edges] .notebook-outline > * { fill: none; }
+/* Only the line around what is chosen: a fill over it would make its own colours paler. */
+.notebook-outline > * { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .notebook-grip-point {
   position: absolute; width: 12px; height: 12px; border: 1.5px solid var(--accent); border-radius: var(--radius-round);
   background: var(--background);
@@ -394,3 +394,9 @@
   color: var(--text-secondary); font-size: 13px; background: var(--background); border: 1px solid var(--border-subtle); border-radius: var(--radius-control);
 }
 @media print { .notebook-video { display: none; } }
+/* While the origin or a region of a graph is picked, a tap on the graph is that pick, and not a line or a move of the paper. */
+.notebook-graph-pick { position: absolute; z-index: var(--z-page-floating); cursor: crosshair; touch-action: none; }
+/* The live view of a 3D figure whose settings are open, over its still picture: a finger turns it, as the mouse does on
+   the Mac, and the paper does not move. Once the settings are closed it only waits for its picture, and lets touches by. */
+.notebook-graph3d-live.overlay-graph3d-shape { position: absolute; z-index: var(--z-page-floating); touch-action: none; }
+.notebook-graph3d-live[data-closing] { pointer-events: none; }

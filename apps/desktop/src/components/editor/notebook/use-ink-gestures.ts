@@ -132,6 +132,8 @@ export function useInkGestures(options: {
   sketch(points: InkPoint[], state: "drawn" | "lifted" | "off", tapped: boolean): void;
   lasso(points: InkPoint[], tapped: boolean): void;
   moveSelection(dx: number, dy: number): void;
+  /** The pencil or a finger went down on what is chosen and up again without moving it. */
+  tapChosen?(): void;
   tap(point: InkPoint, element: Element, screen: ScreenPoint & { time: number }, finger: boolean): void;
   fingerMoved(): void;
   /** The photo at a place on the page, which a finger resting there chooses. */
@@ -363,7 +365,8 @@ export function useInkGestures(options: {
       const first = g.points[0], p = g.points[g.points.length - 1];
       if (g.mode === "move") {
         shift();
-        if (g.points.length > 1) latest.current.moveSelection(p.x - first.x, p.y - first.y);
+        if (tapped(g)) latest.current.tapChosen?.();
+        else latest.current.moveSelection(p.x - first.x, p.y - first.y);
       } else if (g.erased) {
         // The page draws the strokes anew, which takes away what was shown in their place.
         if (g.erased.rest.size || g.erased.gone.size) latest.current.erase(g.erased.rest, g.erased.gone);

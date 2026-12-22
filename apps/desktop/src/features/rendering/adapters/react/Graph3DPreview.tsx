@@ -152,6 +152,8 @@ export interface Graph3DPreviewProps {
   spec: Graph3DSpec;
   className?: string;
   interactive?: boolean;
+  /** Turned with fingers rather than a mouse: the help and the label speak of fingers. */
+  touch?: boolean;
   parameterOverrides?: MathExpressionVariables;
   /** Transient parameter playback never writes derived PNGs or lowers persisted output quality. */
   animationPlaying?: boolean;
@@ -185,6 +187,7 @@ export function Graph3DPreview({
   spec,
   className,
   interactive = false,
+  touch = false,
   parameterOverrides,
   animationPlaying = false,
   deferAnimationCapture = false,
@@ -740,7 +743,7 @@ export function Graph3DPreview({
     <div
       className={`graph3d-preview ${interactive ? "is-interactive" : "is-static"} ${className ?? ""}`}
       data-testid="graph3d-preview"
-      aria-label={interactive ? tShape("graph3d.interactiveAria") : tShape("graph3d.previewAria")}
+      aria-label={interactive ? tShape(touch ? "graph3d.touchInteractiveAria" : "graph3d.interactiveAria") : tShape("graph3d.previewAria")}
     >
       <div ref={viewportRef} className="graph3d-preview-viewport" />
       <div className="graph3d-annotation-overlay" data-graph3d-annotation-overlay="true" aria-hidden="true">
@@ -758,7 +761,7 @@ export function Graph3DPreview({
       </div>
       {interactive && (
         <div className="graph3d-preview-help" aria-hidden="true">
-          {tShape("graph3d.interactionHelp")}
+          {tShape(touch ? "graph3d.touchInteractionHelp" : "graph3d.interactionHelp")}
         </div>
       )}
       {diagnostics.length > 0 && (

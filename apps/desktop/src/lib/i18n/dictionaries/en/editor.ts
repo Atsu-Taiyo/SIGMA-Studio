@@ -120,6 +120,7 @@ export const editor = {
     page: "Page {{value}}",
     split: "Split",
     duplicate: "Duplicate",
+    edit: "Edit",
     earlier: "Earlier",
     later: "Later",
     merge: "Join previous",

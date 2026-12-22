@@ -5,13 +5,6 @@ import {
 import {
   type Graph2DSpec
 } from "@/features/document";
-import { createGraphFillId, toggleGraphFillAtPoint } from "@/lib/graph-fill";
-import {
-  getGraphNumericRange,
-  getGraphPlotBox,
-  moveGraphOriginToRatios,
-  unmapGraphPoint
-} from "@/lib/graph2d";
 import type {
   Dispatch,
   PointerEvent as ReactPointerEvent,
@@ -29,6 +22,7 @@ import {
   type OverlayInteractionAction
 } from "./interaction-mode";
 import type { OriginPickPreview } from "./shape-editors";
+import { fillPickSpec, originPickSpec } from "./graph-shape-edits";
 import {
   getGraphDisplaySpec
 } from "./shapes/graph";
@@ -71,33 +65,9 @@ export function useOverlayGraphPicking({
       return null;
     }
 
-    const spec = getGraphDisplaySpec(shape);
-    const plotBox = getGraphPlotBox(spec);
-    const plotWidth = spec.width - plotBox.left - plotBox.right;
-    const plotHeight = spec.height - plotBox.top - plotBox.bottom;
     const svgPoint = graphSvgPointFromClient(shape, clientX, clientY, pagePointFromClient);
-    if (!svgPoint || plotWidth <= 0 || plotHeight <= 0) {
-      return null;
-    }
-
-    if (
-      svgPoint.x < plotBox.left ||
-      svgPoint.x > spec.width - plotBox.right ||
-      svgPoint.y < plotBox.top ||
-      svgPoint.y > spec.height - plotBox.bottom
-    ) {
-      return null;
-    }
-
-    return {
-      shapeId,
-      spec: moveGraphOriginToRatios(
-        spec,
-        (svgPoint.x - plotBox.left) / plotWidth,
-        (svgPoint.y - plotBox.top) / plotHeight,
-      ),
-      point: svgPoint,
-    };
+    const spec = svgPoint && originPickSpec(shape, svgPoint);
+    return spec ? { shapeId, spec, point: svgPoint } : null;
   }, [pagePointFromClient, shapesRef]);
 
   const updateOriginPickPreviewFromEvent = useCallback((event: Pick<ReactPointerEvent<HTMLDivElement>, "clientX" | "clientY">) => {
@@ -160,40 +130,21 @@ export function useOverlayGraphPicking({
       return;
     }
 
-    const spec = getGraphDisplaySpec(shape);
-    if (spec.kind !== "cartesian") {
+    if (getGraphDisplaySpec(shape).kind !== "cartesian") {
       return;
     }
 
-    const reportUnresolvedFill = () => {
+    const svgPoint = graphSvgPointFromClient(shape, event.clientX, event.clientY, pagePointFromClient);
+    const nextSpec = svgPoint ? fillPickSpec(shape, svgPoint) : null;
+    if (nextSpec !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (!nextSpec) {
+      // 閉じた領域を解決できなかった。無反応に見えないよう設定パネルへ理由を渡す。
       window.dispatchEvent(new CustomEvent(GRAPH_FILL_UNRESOLVED_EVENT, {
         detail: { shapeId: graphFillPickShapeId },
       }));
-    };
-
-    const svgPoint = graphSvgPointFromClient(shape, event.clientX, event.clientY, pagePointFromClient);
-    if (!svgPoint) {
-      reportUnresolvedFill();
-      return;
-    }
-
-    const plotBox = getGraphPlotBox(spec);
-    let range: ReturnType<typeof getGraphNumericRange>;
-    try {
-      range = getGraphNumericRange(spec);
-    } catch {
-      reportUnresolvedFill();
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    const graphPoint = unmapGraphPoint(svgPoint.x, svgPoint.y, range, spec, plotBox);
-    const nextSpec = toggleGraphFillAtPoint(spec, graphPoint, createGraphFillId());
-    if (nextSpec === spec) {
-      // 閉じた領域を解決できなかった。無反応に見えないよう設定パネルへ理由を渡す。
-      reportUnresolvedFill();
       return;
     }
 

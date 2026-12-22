@@ -174,11 +174,17 @@ export function Graph3DSettingsPanel({
   onClose,
   onUndo,
   onRedo,
+  fitVisibleViewport,
+  videoExport: canExportVideo = true,
 }: {
   selectedOverlayGraph3D: SelectedOverlayGraph3D;
   onClose: () => void;
   onUndo: () => void;
   onRedo: () => void;
+  /** Kept above an on-screen keyboard (`GraphSettingsPanelFrame`). */
+  fitVisibleViewport?: boolean;
+  /** False where a video file cannot be saved yet: the row is left out rather than shown dead. */
+  videoExport?: boolean;
 }) {
   // モジュール版の翻訳子をシャドーする。パネル全面がロケールストアを購読し、
   // 言語切り替え時に開いたままのパネルも同じ描画パスで追従する。
@@ -424,6 +430,7 @@ export function Graph3DSettingsPanel({
       width={GRAPH3D_SETTINGS_PANEL_WIDTH_PX}
       minWidth={GRAPH_SETTINGS_PANEL_WIDTH_PX}
       onClose={onClose}
+      fitVisibleViewport={fitVisibleViewport}
     >
       <Inset className={styles.inspector} space="md" onKeyDownCapture={handleUndoShortcut}>
         <Stack gap="md">
@@ -454,11 +461,13 @@ export function Graph3DSettingsPanel({
             <GraphParameters key={selectedOverlayGraph3D.shapeId} parameters={spec.parameters}
               onChange={(updater) => updateSpec((current) => ({ ...current, parameters: updater(current.parameters) }))}
               onPreview={onAnimationPreview} />
-            <GraphVideoExportRow
-              parameters={graph3DVideoAnimationParameters(spec)}
-              state={videoExport}
-              onExport={() => void exportVideo()}
-            />
+            {canExportVideo && (
+              <GraphVideoExportRow
+                parameters={graph3DVideoAnimationParameters(spec)}
+                state={videoExport}
+                onExport={() => void exportVideo()}
+              />
+            )}
           </GraphSettingsSection>
 
           <GraphSettingsSection title={tShape("graph3dUi.objectsSection")} count={spec.objects.length}>

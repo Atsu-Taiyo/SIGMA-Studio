@@ -57,6 +57,14 @@ function getGraphAnchorElements(shapeId: string): HTMLElement[] {
   ];
 }
 
+/** パネルを置ける範囲。キーボードに合わせるときは、見えている範囲の下端までにする。 */
+function visibleViewportSize(fitVisibleViewport: boolean): { width: number; height: number } {
+  const viewport = fitVisibleViewport ? window.visualViewport : null;
+  return viewport
+    ? { width: window.innerWidth, height: Math.min(window.innerHeight, viewport.offsetTop + viewport.height) }
+    : { width: window.innerWidth, height: window.innerHeight };
+}
+
 function getGraphAnchorRect(shapeId: string): GraphSettingsPanelRect | null {
   const elements = getGraphAnchorElements(shapeId);
 
@@ -118,9 +126,12 @@ function clampManualOffset(
 export function GraphSettingsPanel({
   selectedOverlayGraph,
   onClose,
+  fitVisibleViewport,
 }: {
   selectedOverlayGraph: SelectedOverlayGraph;
   onClose: () => void;
+  /** タブレット用。画面のキーボードが出ている間は、その上の見えている範囲に収める。 */
+  fitVisibleViewport?: boolean;
 }) {
   const t = useT("shape");
   return (
@@ -133,6 +144,7 @@ export function GraphSettingsPanel({
       width={GRAPH_SETTINGS_GRID_PANEL_WIDTH_PX}
       minWidth={GRAPH_SETTINGS_PANEL_WIDTH_PX}
       closeOpenPickerOnEscape
+      fitVisibleViewport={fitVisibleViewport}
     >
       <OverlayGraphSettings selectedOverlayGraph={selectedOverlayGraph} />
     </GraphSettingsPanelFrame>
@@ -151,6 +163,7 @@ export function GraphSettingsPanelFrame({
   minWidth = width,
   headerActions,
   closeOpenPickerOnEscape = false,
+  fitVisibleViewport = false,
   onClose,
 }: {
   shapeId: string;
@@ -166,6 +179,8 @@ export function GraphSettingsPanelFrame({
    * (線種・太さのトリガーはマウスで focus を取らず、メニュー自身が Escape を受けられないため)。
    */
   closeOpenPickerOnEscape?: boolean;
+  /** 画面のキーボードで隠れる下端を除いた、見えている範囲に置く (タブレット)。既定はウィンドウ全体。 */
+  fitVisibleViewport?: boolean;
   onClose: () => void;
 }) {
   const t = useT("shape");
@@ -200,7 +215,7 @@ export function GraphSettingsPanelFrame({
         minWidth,
         height: panelBox?.height || FALLBACK_PANEL_HEIGHT_PX,
       },
-      { width: window.innerWidth, height: window.innerHeight },
+      visibleViewportSize(fitVisibleViewport),
       manualOffsetRef.current,
     );
 
@@ -214,7 +229,21 @@ export function GraphSettingsPanelFrame({
         ? current
         : next
     ));
-  }, [minWidth, shapeId, width]);
+  }, [fitVisibleViewport, minWidth, shapeId, width]);
+
+  useEffect(() => {
+    const viewport = fitVisibleViewport ? window.visualViewport : null;
+    if (!viewport) {
+      return;
+    }
+    // キーボードの出し入れはウィンドウの resize にならず、visualViewport だけが変わる。
+    viewport.addEventListener("resize", updatePlacement);
+    viewport.addEventListener("scroll", updatePlacement);
+    return () => {
+      viewport.removeEventListener("resize", updatePlacement);
+      viewport.removeEventListener("scroll", updatePlacement);
+    };
+  }, [fitVisibleViewport, updatePlacement]);
 
   // ズームは CSS transform なのでレイアウトサイズが変わらず ResizeObserver も
   // resize も発火しない。変化を起こしうる入力のあとに1フレームだけ遅らせて測り直す。

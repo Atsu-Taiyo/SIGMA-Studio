@@ -15,26 +15,12 @@ import {
 import {
   type OverlayChangeOptions
 } from "../page-overlay-types";
-import { createOverlayShapeId } from "./ids";
 import {
   type OverlayInteractionAction
 } from "./interaction-mode";
-import {
-  createGraphAxisLabelShapeEntries,
-  createGraphFormulaLabelShapeEntries,
-  getGraphOwnedLabelTextSyncedProps
-} from "./shapes/graph";
-import {
-  clearGraphFixedAxisLabels,
-  getExistingGraphAxisLabelTextShapeIdsByKey,
-  getExistingGraphLabelTextShapeIdsByCurveId,
-  syncGraphOwnedLabelTextShapePositions,
-  withGraphAxisLabelTextShapeIds,
-  withGraphLabelTextShapeIds
-} from "./shapes/graph-labels";
+import { setGraphAxisLabel, setGraphAxisLabelVisible, setGraphFormulaLabelVisible } from "./graph-shape-edits";
 import type {
   OverlayGraphAxisLabelKey,
-  OverlayGraphShape,
   OverlayShape,
   OverlayShapeId
 } from "./types";
@@ -70,59 +56,8 @@ export function useOverlayGraphLabelController({
 
   const setGraphCurveFormulaLabelTextVisible = useCallback((shapeId: OverlayShapeId, curveId: string, visible: boolean) => {
     setShapes((current) => {
-      const graphShape = current.find((shape): shape is OverlayGraphShape => (
-        shape.id === shapeId && shape.type === "graph2dShape"
-      ));
-      if (!graphShape) {
-        return current;
-      }
-
-      const currentLabelIdsByCurveId = getExistingGraphLabelTextShapeIdsByCurveId(graphShape, current);
-      const currentLabelId = currentLabelIdsByCurveId[curveId];
-      if (visible) {
-        if (currentLabelId) {
-          return current;
-        }
-
-        const nextVisibleCurveIds = graphShape.props.spec.curves
-          .map((curve) => curve.id)
-          .filter((id) => id === curveId || Boolean(currentLabelIdsByCurveId[id]));
-        const labelShapeEntries = createGraphFormulaLabelShapeEntries(graphShape, createOverlayShapeId, {
-          width: canvasWidthRef.current,
-          height: canvasHeightRef.current,
-        }, { curveIds: nextVisibleCurveIds });
-        const nextLabelShapeEntry = labelShapeEntries.find((entry) => entry.curveId === curveId);
-        if (!nextLabelShapeEntry) {
-          return current;
-        }
-
-        const nextLabelIdsByCurveId = {
-          ...currentLabelIdsByCurveId,
-          [curveId]: nextLabelShapeEntry.shape.id,
-        };
-        const nextGraph = withGraphLabelTextShapeIds(graphShape, nextLabelIdsByCurveId);
-        const next = current.map((shape) => (shape.id === shapeId ? nextGraph : shape)).concat(nextLabelShapeEntry.shape);
-        shapesRef.current = next;
-        return next;
-      }
-
-      if (!currentLabelId) {
-        return current;
-      }
-
-      const nextLabelIdsByCurveId = { ...currentLabelIdsByCurveId };
-      delete nextLabelIdsByCurveId[curveId];
-      const removeIdSet = new Set([currentLabelId]);
-      const next = current
-        .filter((shape) => !removeIdSet.has(shape.id))
-        .map((shape) => {
-          if (shape.id !== shapeId || shape.type !== "graph2dShape") {
-            return shape;
-          }
-
-          return withGraphLabelTextShapeIds(shape, nextLabelIdsByCurveId);
-        });
-      shapesRef.current = next;
+      const next = setGraphFormulaLabelVisible(current, shapeId, curveId, visible, { width: canvasWidthRef.current, height: canvasHeightRef.current });
+      if (next !== current) shapesRef.current = next;
       return next;
     });
     queueOverlaySave();
@@ -130,117 +65,17 @@ export function useOverlayGraphLabelController({
 
   const setGraphAxisLabelTextVisible = useCallback((shapeId: OverlayShapeId, key: OverlayGraphAxisLabelKey, visible: boolean) => {
     setShapes((current) => {
-      const graphShape = current.find((shape): shape is OverlayGraphShape => (
-        shape.id === shapeId && shape.type === "graph2dShape"
-      ));
-      if (!graphShape) {
-        return current;
-      }
-
-      const currentLabelIdsByKey = getExistingGraphAxisLabelTextShapeIdsByKey(graphShape, current);
-      const currentLabelId = currentLabelIdsByKey[key];
-      if (visible) {
-        if (currentLabelId) {
-          return current;
-        }
-
-        const labelShapeEntry = createGraphAxisLabelShapeEntries(graphShape, createOverlayShapeId, { keys: [key] })[0];
-        if (!labelShapeEntry) {
-          return current;
-        }
-
-        const nextLabelIdsByKey = {
-          ...currentLabelIdsByKey,
-          [key]: labelShapeEntry.shape.id,
-        };
-        const nextGraph = withGraphAxisLabelTextShapeIds(clearGraphFixedAxisLabels(graphShape), nextLabelIdsByKey);
-        const next = current.map((shape) => (shape.id === shapeId ? nextGraph : shape)).concat(labelShapeEntry.shape);
-        shapesRef.current = next;
-        return next;
-      }
-
-      const nextLabelIdsByKey = { ...currentLabelIdsByKey };
-      delete nextLabelIdsByKey[key];
-      const removeIdSet = new Set(currentLabelId ? [currentLabelId] : []);
-      const next = current
-        .filter((shape) => !removeIdSet.has(shape.id))
-        .map((shape) => {
-          if (shape.id !== shapeId || shape.type !== "graph2dShape") {
-            return shape;
-          }
-
-          return withGraphAxisLabelTextShapeIds(clearGraphFixedAxisLabels(shape), nextLabelIdsByKey);
-        });
-      shapesRef.current = next;
+      const next = setGraphAxisLabelVisible(current, shapeId, key, visible);
+      if (next !== current) shapesRef.current = next;
       return next;
     });
     queueOverlaySave();
   }, [queueOverlaySave, setShapes, shapesRef]);
 
   const setGraphAxisLabelText = useCallback((shapeId: OverlayShapeId, key: OverlayGraphAxisLabelKey, text: string) => {
-    const nextText = text.trim();
     setShapes((current) => {
-      const graphShape = current.find((shape): shape is OverlayGraphShape => (
-        shape.id === shapeId && shape.type === "graph2dShape"
-      ));
-      if (!graphShape) {
-        return current;
-      }
-
-      const currentLabelIdsByKey = getExistingGraphAxisLabelTextShapeIdsByKey(graphShape, current);
-      const currentLabelId = currentLabelIdsByKey[key];
-      if (!nextText) {
-        const nextLabelIdsByKey = { ...currentLabelIdsByKey };
-        delete nextLabelIdsByKey[key];
-        const removeIdSet = new Set(currentLabelId ? [currentLabelId] : []);
-        const next = current
-          .filter((shape) => !removeIdSet.has(shape.id))
-          .map((shape) => {
-            if (shape.id !== shapeId || shape.type !== "graph2dShape") {
-              return shape;
-            }
-
-            return withGraphAxisLabelTextShapeIds(clearGraphFixedAxisLabels(shape), nextLabelIdsByKey);
-          });
-        shapesRef.current = next;
-        return next;
-      }
-
-      const labelShapeEntry = createGraphAxisLabelShapeEntries(graphShape, () => currentLabelId ?? createOverlayShapeId(), {
-        keys: [key],
-        labelsByKey: { [key]: nextText },
-      })[0];
-      if (!labelShapeEntry) {
-        return current;
-      }
-
-      const nextLabelIdsByKey = {
-        ...currentLabelIdsByKey,
-        [key]: labelShapeEntry.shape.id,
-      };
-      const nextGraph = withGraphAxisLabelTextShapeIds(clearGraphFixedAxisLabels(graphShape), nextLabelIdsByKey);
-      const nextBeforeSync = current
-        .map((shape) => {
-          if (shape.id === shapeId) {
-            return nextGraph;
-          }
-          // Graph axis/point/annotation label shapes are always created as "text" (see
-          // createGraphAxisLabelShapeEntries etc.); callout is never a graph-owned label, so
-          // this stays text-only intentionally.
-          if (shape.id !== currentLabelId || shape.type !== "text") {
-            return shape;
-          }
-          return {
-            ...shape,
-            props: {
-              ...shape.props,
-              ...getGraphOwnedLabelTextSyncedProps(labelShapeEntry.shape.props),
-            },
-          } as OverlayShape;
-        })
-        .concat(currentLabelId ? [] : [labelShapeEntry.shape]);
-      const next = syncGraphOwnedLabelTextShapePositions(nextBeforeSync, nextGraph);
-      shapesRef.current = next;
+      const next = setGraphAxisLabel(current, shapeId, key, text);
+      if (next !== current) shapesRef.current = next;
       return next;
     });
     queueOverlaySave();

@@ -229,3 +229,11 @@
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror) { -webkit-user-modify:read-only; }
+/* The settings of a graph are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them.
+   A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). */
+[data-graph-settings-panel] :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
+[data-graph-settings-panel] :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch]) { min-width:44px; }
+[data-graph-settings-panel] [role=switch] { position:relative; z-index:1; }
+[data-graph-settings-panel] [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
+[data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
+[data-graph-settings-panel] input[type=checkbox] { width:20px; height:20px; }

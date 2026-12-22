@@ -19,7 +19,7 @@ import type {
   OverlayShapeId,
   OverlaySnapshot,
 } from "@/features/document";
-import { getGraph3DPreviewSourceHash, getShapeBounds } from "@/features/drawing";
+import { getGraph3DPreviewSourceHash } from "@/features/drawing";
 import type { Translate } from "@/lib/i18n";
 
 import type { OverlayChangeOptions } from "../page-overlay-types";
@@ -32,8 +32,15 @@ import {
   requestMovingGraph3DPicture,
   type Graph3DPictureRequests,
 } from "./graph3d-picture";
+import {
+  graph3DCopyShape,
+  graph3DImageShape,
+  placeBesideGraph3D,
+  setGraph3DCamera,
+  setGraph3DObjectTransform,
+  setGraph3DSpec,
+} from "./graph3d-shape-edits";
 import { normalizeOverlayGroups } from "./grouping";
-import { createOverlayAssetId, createOverlayShapeId } from "./ids";
 import type { OverlayInteractionAction } from "./interaction-mode";
 
 interface Graph3DControllerDependencies {
@@ -93,56 +100,40 @@ export function useOverlayGraph3DController({
     options?: { save?: boolean },
   ) => {
     setShapes((current) => {
-      const next = current.map((shape) => shape.id === shapeId && shape.type === "graph3dShape"
-        ? { ...shape, props: { ...shape.props, spec: nextSpec } }
-        : shape);
+      const next = setGraph3DSpec(current, shapeId, nextSpec);
       shapesRef.current = next;
       return next;
     });
     if (options?.save !== false) queueOverlaySave();
   }, [queueOverlaySave, setShapes, shapesRef]);
 
-  const handleGraph3DCameraChange = useCallback((shapeId: OverlayShapeId, camera: Graph3DCamera) => {
-    const currentShape = shapesRef.current.find((shape): shape is OverlayGraph3DShape => (
-      shape.id === shapeId && shape.type === "graph3dShape"
-    ));
-    if (!currentShape) return;
-    handleGraph3DSpecChange(shapeId, { ...currentShape.props.spec, camera });
+  /** A change worked out from the spec as it is now, written as `handleGraph3DSpecChange` writes one. */
+  const changeGraph3DSpec = useCallback((shapeId: OverlayShapeId, change: (current: OverlayShape[]) => OverlayShape[]) => {
+    const next = change(shapesRef.current);
+    if (next === shapesRef.current) return;
+    const changed = next.find((shape): shape is OverlayGraph3DShape => shape.id === shapeId && shape.type === "graph3dShape");
+    if (changed) handleGraph3DSpecChange(shapeId, changed.props.spec);
   }, [handleGraph3DSpecChange, shapesRef]);
+
+  const handleGraph3DCameraChange = useCallback((shapeId: OverlayShapeId, camera: Graph3DCamera) => {
+    changeGraph3DSpec(shapeId, (current) => setGraph3DCamera(current, shapeId, camera));
+  }, [changeGraph3DSpec]);
 
   const handleGraph3DObjectRotationChange = useCallback((
     shapeId: OverlayShapeId,
     objectId: string,
     rotation: Graph3DExpressionVector3,
   ) => {
-    const currentShape = shapesRef.current.find((shape): shape is OverlayGraph3DShape => (
-      shape.id === shapeId && shape.type === "graph3dShape"
-    ));
-    if (!currentShape) return;
-    handleGraph3DSpecChange(shapeId, {
-      ...currentShape.props.spec,
-      objects: currentShape.props.spec.objects.map((object) => (
-        object.id === objectId ? { ...object, rotation } : object
-      )),
-    });
-  }, [handleGraph3DSpecChange, shapesRef]);
+    changeGraph3DSpec(shapeId, (current) => setGraph3DObjectTransform(current, shapeId, objectId, { rotation }));
+  }, [changeGraph3DSpec]);
 
   const handleGraph3DObjectTransformChange = useCallback((
     shapeId: OverlayShapeId,
     objectId: string,
     transform: Pick<Graph3DObject, "rotation" | "translation" | "scale">,
   ) => {
-    const currentShape = shapesRef.current.find((shape): shape is OverlayGraph3DShape => (
-      shape.id === shapeId && shape.type === "graph3dShape"
-    ));
-    if (!currentShape) return;
-    handleGraph3DSpecChange(shapeId, {
-      ...currentShape.props.spec,
-      objects: currentShape.props.spec.objects.map((object) => (
-        object.id === objectId ? { ...object, ...transform } : object
-      )),
-    });
-  }, [handleGraph3DSpecChange, shapesRef]);
+    changeGraph3DSpec(shapeId, (current) => setGraph3DObjectTransform(current, shapeId, objectId, transform));
+  }, [changeGraph3DSpec]);
 
   // Opened for editing, not merely selected.
   useEffect(() => {
@@ -207,13 +198,7 @@ export function useOverlayGraph3DController({
     store();
   }, [assetsRef, commitOverlayChangeNow, explicitlySavedShapeStatesRef, extensionsRef, hasUnsavedOverlayChange, isGraph3DPictureWantedNow, pictureRequests, setAssets, setShapes, shapesRef, tShape]);
 
-  /**
-   * Puts something derived from a 3D material onto the page next to the material it came from.
-   *
-   * Beside it when the page has the width, under it otherwise, and always carrying the source's
-   * block anchor so the new shape travels with the same paragraph. Position lives in both `x`/`y`
-   * and the anchor offset: writing only one of them makes the shape jump back on the next save.
-   */
+  /** Puts something derived from a 3D material onto the page next to the material it came from (`placeBesideGraph3D`). */
   const insertShapeBesideGraph3D = useCallback((
     sourceShapeId: OverlayShapeId,
     build: () => { shape: OverlayShape; asset?: OverlayAsset },
@@ -221,38 +206,12 @@ export function useOverlayGraph3DController({
     const source = shapesRef.current.find((shape) => shape.id === sourceShapeId);
     if (!source || source.type !== "graph3dShape") return;
     const built = build();
-    const size = getShapeBounds(built.shape);
-    const fitsBeside = source.x + source.props.w + IMAGE_INSERT_GAP + size.w <= canvasWidthRef.current;
-    // Clamping happens before the anchor offsets are worked out, not after: `fitShapesWithinPage`
-    // moves `x`/`y` alone, and a block-anchored shape whose offset disagrees with its cached
-    // position snaps back the first time the anchor is resolved again.
-    const x = Math.max(0, Math.min(
-      source.x + (fitsBeside ? source.props.w + IMAGE_INSERT_GAP : 0),
-      Math.max(0, canvasWidthRef.current - size.w),
-    ));
-    const offsetX = x - source.x;
-    const offsetY = fitsBeside ? 0 : source.props.h + IMAGE_INSERT_GAP;
-    const blockAnchor = source.anchor?.type === "block" ? source.anchor : null;
-    const y = blockAnchor
-      ? source.y + offsetY
-      : Math.max(0, Math.min(source.y + offsetY, Math.max(0, canvasHeightRef.current - size.h)));
-    const anchor = blockAnchor
-      ? {
-          ...blockAnchor,
-          ...(typeof blockAnchor.dx === "number" ? { dx: blockAnchor.dx + offsetX } : {}),
-          dy: blockAnchor.dy + offsetY,
-          ...(blockAnchor.line
-            ? { line: { ...blockAnchor.line, dy: blockAnchor.line.dy + offsetY } }
-            : {}),
-        }
-      : undefined;
-    const nextShapes = normalizeOverlayGroups([{
-      ...built.shape,
-      x,
-      y,
-      ...(anchor ? { anchor } : {}),
-      ...(source.parentId ? { parentId: source.parentId } : {}),
-    } as OverlayShape]);
+    const nextShapes = normalizeOverlayGroups([placeBesideGraph3D(
+      source,
+      built.shape,
+      { width: canvasWidthRef.current, height: canvasHeightRef.current },
+      IMAGE_INSERT_GAP,
+    )]);
     if (built.asset) {
       const asset = built.asset;
       setAssets((current) => {
@@ -275,55 +234,16 @@ export function useOverlayGraph3DController({
     sourceShapeId: OverlayShapeId,
     image: Graph3DDerivedImage,
   ) => {
-    insertShapeBesideGraph3D(sourceShapeId, () => {
-      const asset: OverlayAsset = {
-        id: createOverlayAssetId(),
-        type: "image",
-        props: {
-          w: image.width,
-          h: image.height,
-          name: image.name,
-          isAnimated: false,
-          mimeType: "image/svg+xml",
-          src: image.dataUrl,
-          // The picture is drawn here, not read off disk: its bytes are the data URL itself.
-          fileSize: image.dataUrl.length,
-        },
-      };
-      return {
-        asset,
-        shape: {
-          id: createOverlayShapeId(),
-          type: "image",
-          x: 0,
-          y: 0,
-          rotation: 0,
-          props: { assetId: asset.id, w: image.width, h: image.height },
-        },
-      };
-    });
+    insertShapeBesideGraph3D(sourceShapeId, () => graph3DImageShape(image));
   }, [insertShapeBesideGraph3D]);
 
   const handleGraph3DInsertSpec = useCallback((
     sourceShapeId: OverlayShapeId,
     spec: OverlayGraph3DShape["props"]["spec"],
   ) => {
-    insertShapeBesideGraph3D(sourceShapeId, () => {
-      const source = shapesRef.current.find((shape) => shape.id === sourceShapeId);
-      const size = source?.type === "graph3dShape"
-        ? { w: source.props.w, h: source.props.h }
-        : { w: 240, h: 200 };
-      return {
-        shape: {
-          id: createOverlayShapeId(),
-          type: "graph3dShape",
-          x: 0,
-          y: 0,
-          rotation: 0,
-          props: { ...size, spec },
-        },
-      };
-    });
+    insertShapeBesideGraph3D(sourceShapeId, () => ({
+      shape: graph3DCopyShape(shapesRef.current.find((shape) => shape.id === sourceShapeId), spec),
+    }));
   }, [insertShapeBesideGraph3D, shapesRef]);
 
   useEffect(() => {
