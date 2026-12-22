@@ -71,6 +71,10 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var switching = false
     var scoped: URL?
     var session = UUID().uuidString
+    /// The note each recent session of the page was opened with. A screen read again may still send a stroke.
+    var inkSessions: [(session: String, key: String)] = []
+    /// The file changed while the pencil was writing. It is read again once the stroke is with the app.
+    var reloadWaiting: NotebookDocument?
     /// Where the chosen PDF leaves room to write.
     var room: String?
     /// The note as it was when its picture for the library was taken.
@@ -109,7 +113,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         ])
         input.attach(to: self)
         #if DEBUG && targetEnvironment(simulator)
-        SimulatorStylus.shared.listen(to: web)
+        SimulatorStylus.shared.listen(to: web, file: { [weak self] in self?.document?.fileURL })
         SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
         #endif
         launch.start(in: self)
@@ -144,6 +148,13 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     }
     func status(_ message: String) { dispatch("sigma-status", message) }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        #if DEBUG && targetEnvironment(simulator)
+        let began = CACurrentMediaTime()
+        defer {
+            let took = CACurrentMediaTime() - began
+            if (message.body as? [String:Any])?["action"] as? String == "ink" { SimulatorStylus.shared.inkTime(took) }
+        }
+        #endif
         guard message.frameInfo.isMainFrame, launch.isEntry(message.frameInfo.request.url),
               let body = message.body as? [String:Any], let action = body["action"] as? String else { return }
         let rect = (body["rect"] as? [String:CGFloat]).map {
@@ -171,6 +182,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "pick": pick(pdf: body["room"] as? String ?? "none")
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
+        case "ink": ink(body)
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
         case "pdf": Task { await savePDF() }

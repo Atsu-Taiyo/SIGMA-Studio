@@ -11,10 +11,12 @@ import { CreateDialog } from "./CreateDialog";
 import { NoteMark } from "./NoteMark";
 import { newDocument, NEW_NOTE, type NewKind } from "./new-note";
 import { anchoredOnly, for20, opened, printsTitle } from "./sections";
+import { losesEdit, withUnsavedFigures } from "./unsaved";
 import { setAppLocale } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
 import { peopleInNotebook } from "@/components/editor/notebook/comments";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
+import { openJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { useShared } from "./shared/useShared";
@@ -40,7 +42,11 @@ function App() {
   const touched = useRef(false);
   /** Something in it was changed by hand. Opening a note alone never writes to its file. */
   const edited = useRef(false);
-  const [notice, setNotice] = useState<{ message: string; draft?: string }>();
+  /** The note on the screen, and what its file has of it. */
+  const screen = useRef<SigmaDocument>(undefined);
+  screen.current = doc;
+  const filed = useRef<SigmaDocument>(undefined);
+  const [notice, setNotice] = useState<{ message: string; draft?: string; kind?: "warning" }>();
   const sigma = useShared({ notice: useCallback((message: string, draft?: string) => setNotice({ message, draft }), []) });
   const sigmaRef = useRef(sigma);
   sigmaRef.current = sigma;
@@ -53,12 +59,15 @@ function App() {
   const loadMembers = useCallback(async ()=>peopleInNotebook(doc?.comments),[doc?.comments]);
   useEffect(() => {
     const load = (event: Event) => {
-      // A note of this iPad takes the place of an open shared material, which keeps what was written.
-      void sigmaRef.current.close();
-      setLibrary(undefined);
+      const {json, session, name, ink, again} = (event as CustomEvent<{json:string;session:string;name?:string;ink?:string[];again?:boolean}>).detail;
+      // The open note was changed on another device. That does not take the library or a shared material off the screen.
+      if (!again) {
+        // A note of this iPad takes the place of an open shared material, which keeps what was written.
+        void sigmaRef.current.close();
+        setLibrary(undefined);
+      }
       setStatus("");
       try {
-        const {json, session, name} = (event as CustomEvent<{json:string;session:string;name?:string}>).detail;
         const file = json ? JSON.parse(json) : undefined;
         const read = file ? opened(parseSigmaDocument(file)) : newDocument(NEW_NOTE);
         shared.current = file?.version === "2.0";
@@ -68,8 +77,18 @@ function App() {
         const next = name && name !== read.metadata.title && !printsTitle(read) ? {...read,metadata:{...read.metadata,title:name}} : read;
         setName(name || undefined);
         setSession(session);
-        setDoc(next);
+        // Strokes written before a crash, which the file does not have yet, go back in when the note is on the screen.
+        openJournal(session, ink);
+        const before = again && screen.current && filed.current ? { screen: screen.current, filed: filed.current } : undefined;
+        const whole = before ? withUnsavedFigures(next, before.screen, before.filed) : next;
+        if (before && losesEdit(before.screen, before.filed)) setNotice({ kind: "warning", message: "ほかの端末での変更を読み込みました。同時に直した所が残っているか確かめてください。" });
+        filed.current = next;
+        setDoc(whole);
         setError("");
+        if (whole !== next) {
+          touched.current = edited.current = true;
+          sendToTablet({ action:"save", session, json:contents(whole) });
+        }
       } catch {
         // An older or damaged file is neither changed nor deleted.
         setError("このノートは、この版では開けません。元のファイルはそのまま残っています。");
@@ -79,7 +98,11 @@ function App() {
     // The note asked for is the one open under the shared material.
     const back = ()=>{ void sigmaRef.current.close(); setLibrary(undefined); };
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
-    const clear = ()=>setStatus("");
+    const saved = (e:Event)=>{
+      setStatus("");
+      // With words, the file has everything the page sent.
+      if ((e as CustomEvent<string>).detail) filed.current = screen.current;
+    };
     const start = ()=>create({});
     const closed = ()=>setDoc(undefined);
     // The writing has a file of its own from now on.
@@ -95,7 +118,7 @@ function App() {
     window.addEventListener("sigma-separated",separated);
     window.addEventListener("sigma-create",start);
     window.addEventListener("sigma-closed",closed);
-    window.addEventListener("sigma-saved",clear);
+    window.addEventListener("sigma-saved",saved);
     window.addEventListener("sigma-status",message);
     window.addEventListener("sigma-workspace",list);
     window.addEventListener("sigma-return",back);
@@ -108,7 +131,7 @@ function App() {
       window.removeEventListener("sigma-separated",separated);
       window.removeEventListener("sigma-create",start);
       window.removeEventListener("sigma-closed",closed);
-      window.removeEventListener("sigma-saved",clear);
+      window.removeEventListener("sigma-saved",saved);
       window.removeEventListener("sigma-status",message);
       window.removeEventListener("sigma-workspace",list);
       window.removeEventListener("sigma-return",back);
@@ -160,7 +183,7 @@ function App() {
     {doc && !error && !openedShared && <div inert={!!library} className="tablet-editor">
       <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
         <EditorShell key={session + doc.docId} loadCommentMentionCandidates={loadMembers} embeddedHost={{
-          notebook:true, mark:<NoteMark size={32}/>, document:doc, name,
+          notebook:true, mark:<NoteMark size={32}/>, document:doc, name, inkSession:session,
           rename(name) {
             setName(name);
             sendToTablet({action:"workspace",operation:"rename",name});
@@ -180,7 +203,7 @@ function App() {
       back={openedShared || (doc && !error) ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
       shared={sigma} sharedView={sharedView} showShared={showShared}/>}
     {/* What was drawn is kept: nothing went wrong, but what to do next is one press away. */}
-    {notice && <Toast kind={notice.draft ? "info" : "error"} onClose={()=>setNotice(undefined)}
+    {notice && <Toast kind={notice.kind ?? (notice.draft ? "info" : "error")} onClose={()=>setNotice(undefined)}
       action={notice.draft && <Button size="sm" onClick={() => { const id = notice.draft!; setNotice(undefined); void sigma.openDraft(id); }}>{t("ipadShared.openDraft")}</Button>}>{notice.message}</Toast>}
     {/* It stays until it is read: later saves clear the other messages. */}
     {apart && <Toast kind="warning" onClose={()=>setApart(undefined)}>元の「{apart.from}」は変えずに残しています。書き込みは「{apart.to}」に保存しています。</Toast>}

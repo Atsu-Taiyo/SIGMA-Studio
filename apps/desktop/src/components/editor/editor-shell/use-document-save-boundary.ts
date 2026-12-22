@@ -426,6 +426,13 @@ export function useDocumentSaveBoundary({
         document: nextDocument,
         observedRevision,
       });
+      // 書き込みの間に別の操作 (sigma ファイルの書き出しなど) が出した報告を、後から終わった
+      // 自動保存の決まり文句で消さないよう、書き込み前の表示を覚えておく。失敗と警告は上書きする。
+      let statusBeforeSave: string | undefined;
+      setStatusMessage((current) => {
+        statusBeforeSave = current;
+        return current;
+      });
       const saveTask = saveDocumentRecord(write)
         .then(async (result) => {
           updateVersionHistoryCaptureStatus(activeFileId, result);
@@ -460,13 +467,14 @@ export function useDocumentSaveBoundary({
               return;
             }
             setSaveState(result.versionCaptureError ? "warning" : "saved");
-            setStatusMessage(result.versionCaptureError
-              ? t("versionHistory.captureWarning")
-              : result.error
-                ? tEditor("status.localAutosavedWith", { reason: result.error })
-                : isDesktopApp
-                  ? tEditor("status.localAutosavedThisPc")
-                  : tEditor("status.localAutosaved"));
+            if (result.versionCaptureError) {
+              setStatusMessage(t("versionHistory.captureWarning"));
+            } else if (result.error) {
+              setStatusMessage(tEditor("status.localAutosavedWith", { reason: result.error }));
+            } else {
+              const autosaved = isDesktopApp ? tEditor("status.localAutosavedThisPc") : tEditor("status.localAutosaved");
+              setStatusMessage((current) => (current === statusBeforeSave ? autosaved : current));
+            }
           } else if (result.code === "revision-mismatch") {
             // queued済みの古いpayloadは一切mergeせず破棄する。metadataだけを読み直して
             // revisionを進めると同じstale payloadがCASを通るため、documentRefを外部変更
