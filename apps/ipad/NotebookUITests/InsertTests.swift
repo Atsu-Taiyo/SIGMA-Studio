@@ -67,4 +67,31 @@ final class InsertTests: UXMeasure {
         point(middle.x + 140, middle.y + 20).tap()
         XCTAssertTrue(panel.waitForExistence(timeout: 6), "a second press opens the settings")
     }
+
+    func testAFingerTurnsThe3DFigureWhileItsSettingsAreOpen() {
+        start()
+        makeNote()
+        XCTAssertTrue(control("挿入").waitForExistence(timeout: 20))
+        sleep(2)
+        tap("挿入")
+        XCTAssertTrue(tap("3D教材"))
+        let settings = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "3D教材の設定")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 6), "the settings of the 3D figure are open")
+        sleep(3)
+        shot("insert-7-graph3d")
+        let window = app.frame
+        // The figure lies at the middle of the paper in sight.
+        let middle = CGPoint(x: window.midX, y: (50 + window.maxY) / 2)
+        let before = app.screenshot().pngRepresentation
+        drag(middle.x - 80, middle.y, middle.x + 80, middle.y + 20)
+        sleep(2)
+        shot("insert-8-graph3d-turned")
+        XCTAssertNotEqual(app.screenshot().pngRepresentation, before, "the finger turned the figure")
+        tap("閉じる")
+        sleep(3)
+        shot("insert-9-graph3d-closed")
+        // Pressed again, it opens its settings.
+        point(middle.x, middle.y).tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 6), "a second press opens the settings")
+    }
 }
