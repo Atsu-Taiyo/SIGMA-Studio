@@ -5,7 +5,7 @@ import type { Figure } from "./figures";
 import { figureArea, onLines, type Area } from "./figures";
 import { eraseInk, scratchInk } from "@/lib/notebook-ink";
 import { canvasSpace, coversMarks } from "./ink-geometry";
-import type { EraserMode, NotebookTool } from "./ink-preferences";
+import { erasableOf, type Erasable, type EraserMode, type EraserSize, type NotebookTool } from "./ink-preferences";
 import { Fading, LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
 import { recordStroke } from "./ink-record";
@@ -14,9 +14,15 @@ import { notebookHost } from "./host";
 
 /** A hand resting on the page after the pencil has left it does nothing for this long. */
 const PALM_MS = 500;
-/** Whole strokes are easier to hit with a broad eraser. A narrow one leaves something of a letter. */
-const eraserRadius = (mode: EraserMode) => mode === "partial" ? 5 : 8;
 const ERASER_STEP = 3;
+/** What the eraser leaves of a line at the side of its circle can be a speck, which a wide brush would draw as a dot. */
+const SLIVER = 2;
+const sliver = (piece: InkStroke) => {
+  const points = piece.props.points;
+  let length = 0;
+  for (let i = 1; i < points.length && length < SLIVER; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  return length < SLIVER;
+};
 /** A pencil which stays within this many points of the screen has tapped. */
 export const TAP_PX = 6;
 /** How far a marker goes before the page is asked again whether a picture lies under it. */
@@ -101,6 +107,8 @@ export function useInkGestures(options: {
   /** The line of the lasso, and the size of the eraser at the tip. */
   loop: RefObject<SVGPathElement | null>; ring: RefObject<HTMLElement | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
+  /** The radius of the eraser on the paper, and what it takes. */
+  eraserSize: EraserSize; erases: Record<Erasable, boolean>;
   /** Scribbling over handwriting takes it away. */
   scratchOut: boolean;
   /** Keep what became of each stroke (`ink-record.ts`). */
@@ -185,10 +193,11 @@ export function useInkGestures(options: {
 
     /** Show what the eraser has taken while it moves. The document changes once, when it is lifted. */
     const rub = (g: Gesture, added: InkPoint[]) => {
-      const { eraser, strokes, figures } = latest.current, radius = eraserRadius(eraser);
+      const { eraser, eraserSize: radius, erases, strokes, figures } = latest.current;
+      // A stroke goes whole or in part as chosen; a figure only with whole strokes. Only the kinds chosen go.
       g.erased ??= { rest: new Map(), shown: new Rubbed(canvas), gone: new Set(),
-        figures: eraser === "stroke" ? figures().map(figure => ({ figure, box: figureArea(figure) })) : [], all: strokes().filter(s => eraser !== "highlight" || s.props.ink.brush === "highlighter")
-        .map(stroke => ({ stroke, box: strokeBounds([stroke]) })) };
+        figures: eraser === "stroke" && erases.shape ? figures().map(figure => ({ figure, box: figureArea(figure) })) : [],
+        all: strokes().filter(s => erases[erasableOf(s.props.ink.brush)]).map(stroke => ({ stroke, box: strokeBounds([stroke]) })) };
       const { all, rest, shown, gone } = g.erased;
       const near = (p: InkPoint, box: Area) => p.x >= box.left - radius && p.x <= box.left + box.width + radius && p.y >= box.top - radius && p.y <= box.top + box.height + radius;
       // A fast hand reports places which lie further apart than the eraser is wide.
@@ -203,7 +212,7 @@ export function useInkGestures(options: {
         if (!near(p, box)) continue;
         const before = rest.get(stroke.id) ?? [stroke];
         if (!before.some(s => hitsInk(s, p, radius))) continue;
-        rest.set(stroke.id, before.flatMap(s => eraseInk(s, p, radius, eraser !== "partial")));
+        rest.set(stroke.id, before.flatMap(s => eraseInk(s, p, radius, eraser !== "partial")).filter(piece => !sliver(piece)));
         changed.add(stroke);
       }
       for (const stroke of changed) shown.show(stroke, rest.get(stroke.id)!);

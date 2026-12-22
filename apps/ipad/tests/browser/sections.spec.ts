@@ -72,8 +72,7 @@ test("opening a material of the desktop app does not write to it", async ({ page
 
 test("a material stays 2.0 while its text is edited and its pages are moved", async ({ page }) => {
   await open(page, material());
-  await button(page, "その他").click();
-  await page.getByRole("button", { name: "ページを追加" }).first().click();
+  await addPage(page);
   await expect.poll(async () => (await saves(page)).length).toBeGreaterThan(0);
   const { doc, separate } = await latest(page);
   expect(separate).toBeUndefined();

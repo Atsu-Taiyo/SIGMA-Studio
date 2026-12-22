@@ -54,7 +54,7 @@ test("a whiteboard is made with its background, and opens with the pens", async 
   expect(doc).toMatchObject({ content: [], pageLayout: { preset: "whiteboard", background: "grid" } });
   await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "板書" } })), JSON.stringify(doc));
   await expect(page.locator(".editor-canvas .whiteboard-canvas")).toBeVisible();
-  await expect(button(page, "ペン")).toBeVisible();
+  await expect(button(page, "書く")).toBeVisible();
   await expect(page.locator(".notebook-title")).toHaveText("板書");
 });
 
@@ -111,7 +111,9 @@ for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 51
     await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);
     await expect(canvas).toHaveAttribute("data-page-count", String(count));
     // The colours lie above the first page, not on it, however wide the page is.
-    expect((await canvas.boundingBox())!.y).toBeCloseTo(102, 0);
+    // The paper starts a little below the bar and its row below.
+    const bar = (await page.locator(".notebook-tools").boundingBox())!;
+    expect((await canvas.boundingBox())!.y).toBeCloseTo(bar.y + bar.height + 16, 0);
     if (count < 2) return;
     // The next page takes the place of the first one, and nothing is left behind.
     await button(page, "ページ一覧").click();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { addPage, button, pick, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -155,7 +155,7 @@ test("指1本では書かず、道具を選んだまま紙が動く", async ({ p
   // Nothing on the page stops the browser from scrolling with one finger.
   expect(await page.locator(".page-canvas").evaluate(el => getComputedStyle(el).touchAction)).not.toBe("none");
   for (const name of ["消しゴム", "なげなわ", "蛍光ペン"]) {
-    await button(page, name).click();
+    await pick(page, name);
     await touch(page, "touch", line(200, 500, 300, 620));
   }
   expect(await strokes(page)).toHaveLength(0);
@@ -214,7 +214,7 @@ test("蛍光ペンとテープは曲がった線のまま引け、終わりで�
   await open(page, note());
   const wave = Array.from({ length: 30 }, (_, i): [number, number] => [150 + i * 8, 420 + Math.sin(i / 4) * 24]);
   for (const name of ["蛍光ペン", "マスキングテープ"]) {
-    await button(page, name).click();
+    await pick(page, name);
     await pencil(page, wave);
     const free = (await strokes(page)).at(-1);
     expect(free.props.points).toHaveLength(30);
@@ -224,7 +224,7 @@ test("蛍光ペンとテープは曲がった線のまま引け、終わりで�
     expect((await strokes(page)).at(-1).props.points).toHaveLength(2);
   }
   // Almost level becomes level.
-  await button(page, "蛍光ペン").click();
+  await pick(page, "蛍光ペン");
   await touch(page, "pen", line(150, 700, 380, 706), { hold: 600 });
   const line2 = (await strokes(page)).at(-1);
   expect(line2.props.points).toHaveLength(2);
@@ -242,7 +242,7 @@ test("ペンで書いた文字の終わりで止まっても、文字は直線�
 
 test("蛍光ペンは文字の下に入り、1本の中では濃さが変わらない", async ({ page }) => {
   await open(page, note());
-  await button(page, "蛍光ペン").click();
+  await pick(page, "蛍光ペン");
   const at = await glyph(page, "単調性");
   await pencil(page, line(at.x, at.y + 10, at.x + 120, at.y + 10));
   // Forth and back over the same place, beside the text.
@@ -271,24 +271,26 @@ test("蛍光ペンは文字の下に入り、1本の中では濃さが変わら�
   expect(letters).toBeLessThan(45);
 });
 
-test("選んでいる道具をもう一度押すと設定が開き、選ぶとすぐ効いて、次に開いても残る", async ({ page }) => {
+test("書くの種類は下の段で選ぶとすぐ効き、種類ごとの色と太さが開き直しても残る", async ({ page }) => {
   await open(page, note());
-  await button(page, "ペン").click();
   await expect(button(page, "万年筆")).toBeVisible();
   await button(page, "万年筆").click();
   await button(page, "色 4").click();
+  // Portrait shows three widths; the rest are under "ほか".
+  await button(page, "ほかの色と太さ").click();
   await button(page, "太さ 9").click();
+  await page.keyboard.press("Escape");
   // Writing goes on without closing the settings first.
   await pencil(page, line(200, 600, 300, 620));
   let [stroke] = await strokes(page);
   expect(stroke.props).toMatchObject({ color: "#22836c", ink: { brush: "fountain", width: 9 } });
-  await button(page, "蛍光ペン").click();
+  await pick(page, "蛍光ペン");
   await button(page, "色 2").click();
   await reopen(page);
   await expect(button(page, "蛍光ペン")).toHaveAttribute("aria-pressed", "true");
   await pencil(page, line(200, 660, 300, 680));
   expect((await strokes(page)).at(-1).props).toMatchObject({ color: "#5fddb4", ink: { brush: "highlighter" } });
-  await button(page, "ペン").click();
+  await button(page, "万年筆").click();
   await pencil(page, line(200, 700, 300, 720));
   [stroke] = (await strokes(page)).slice(-1);
   expect(stroke.props).toMatchObject({ color: "#22836c", ink: { brush: "fountain", width: 9 } });
@@ -304,14 +306,14 @@ test("2本指の合図で取り消し、3本指の合図でやり直す", async 
   await expect.poll(async () => (await strokes(page)).length).toBe(2);
 });
 
-test("ペンのダブルタップで消しゴムと行き来し、設定を開く動作にも応える", async ({ page }) => {
+test("ペンのダブルタップで消しゴムと行き来し、パレットを出す動作にも応える", async ({ page }) => {
   await open(page, note());
   await emit(page, "sigma-pencil-action", { gesture: "tap", system: "eraser" });
   await expect(button(page, "消しゴム")).toHaveAttribute("aria-pressed", "true");
   await emit(page, "sigma-pencil-action", { gesture: "tap", system: "eraser" });
-  await expect(button(page, "ペン")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "書く")).toHaveAttribute("aria-pressed", "true");
   await emit(page, "sigma-pencil-action", { gesture: "tap", system: "options" });
-  await expect(button(page, "ボールペン")).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "ペンのそばの道具" })).toBeVisible();
 });
 
 test("消しゴムはなぞった線だけを消し、取り消し1回で戻る", async ({ page }) => {
@@ -421,7 +423,7 @@ test("図は何本で描いてもばらばらにならず、上の文章と一�
   await page.waitForTimeout(1600);
   await pencil(page, line(x+305, y+16, x+318, y+30, 3));
   await pencil(page, line(x+318, y+16, x+305, y+30, 3));
-  await button(page, "蛍光ペン").click();
+  await pick(page, "蛍光ペン");
   await pencil(page, line(x+120, y-4, x+120, y-30));
   await expect.poll(async () => (await strokes(page)).length).toBe(6);
   const ids: string[] = (await strokes(page)).map((s: { id: string }) => s.id);
