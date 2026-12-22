@@ -267,7 +267,7 @@
 .notebook-row[data-row=write][data-width=wide] { width:898px; }
 .notebook-row[data-row=write][data-width=medium] { width:678px; }
 .notebook-tools .notebook-row button[data-icon-only=true] { width:44px; height:44px; }
-.notebook-tools .notebook-row button.notebook-kind-icon[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-radius:var(--radius-control); }
+.notebook-tools .notebook-row button.notebook-kind-icon[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; border-radius:var(--radius-control); }
 .notebook-tools .notebook-row button.notebook-kind { min-height:44px; padding:0 var(--space-md); }
 .notebook-tools .notebook-row button.notebook-kind[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; }
 .notebook-tools .notebook-row button:not([aria-pressed=true]) { color:var(--text-secondary); }
