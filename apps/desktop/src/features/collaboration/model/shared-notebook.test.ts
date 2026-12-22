@@ -541,48 +541,88 @@ describe("switching chunks by the size of the shared state", () => {
     expect(room.snapshot().byteLength - filled).toBeLessThan(64 * 1024);
   });
 
-  it("keeps writing and loses no stroke when a stroke is written and erased 20,000 times at one place", { timeout: 600_000 }, () => {
-    const LIMIT = 4 * 1024 * 1024;
+  /**
+   * 同じ場所で書いて消すを `cycles` 回くり返す。サーバー役は、まとまりの状態が `limit` を超える書き込みを INK_CHUNK_LIMIT で断る。
+   * 切り替えの大きさ `switchBytes` と `limit` の比は本物 (1 MiB と 4 MiB) と同じにする。
+   */
+  const writeAndErase = (cycles: number, switchBytes: number) => {
+    const limit = switchBytes * 4;
     let document = base();
     const kept = document.ink!.chunks[0].strokes;
     const body = new SharedDocument();
     body.initialize(json(splitInkForSharing(document).document), { sharedDocumentId: "shared", epoch: 1 });
     const units = new Map<string, SharedDocument>();
-    const sizes = new InkChunkSizes();
+    const sizes = new InkChunkSizes(switchBytes);
+    const reused: string[] = [];
     const room = (id: string) => {
       let shared = units.get(id);
       if (!shared) { units.set(id, shared = unitRoom({ id, strokes: [] })); sizes.watch(id, shared); }
       return shared;
     };
     for (const chunk of document.ink!.chunks) room(chunk.id).change(room(chunk.id).project(), json(chunk));
-    /** 共有に書く (サーバー役: まとまりの状態が上限を超える書き込みは INK_CHUNK_LIMIT で断る)。 */
     const send = (before: SigmaDocument, next: SigmaDocument) => {
       const plan = planInkWrites(before, next, body.project() as never);
       for (const id of plan.chunks) {
         const chunk = next.ink!.chunks.find((each) => each.id === id)!;
-        if (sizes.size(id) > LIMIT) throw new Error("INK_CHUNK_LIMIT");
+        if (sizes.size(id) > limit) throw new Error("INK_CHUNK_LIMIT");
         room(id).change(room(id).project(), json(chunk));
       }
       if (placedChunkIds(plan.body).join() !== placedChunkIds(body.project() as never).join()) body.change(body.project(), json(plan.body));
       for (const id of plan.emptied) room(id).change(room(id).project(), json({ id, strokes: [] }));
     };
-    const choice = () => sharedInkChoice(body.project() as never,
-      new Map([...units].map(([id, unit]) => [id, unit.project() as unknown as SharedInkChunk])), sizes);
-    for (let i = 0; i < 20_000; i++) {
-      const written = addInkStrokes(document, [at(`w${i}`, 70)], { choice: choice() });
+    for (let i = 0; i < cycles; i++) {
+      const choice = sharedInkChoice(body.project() as never,
+        new Map([...units].map(([id, unit]) => [id, unit.project() as unknown as SharedInkChunk])), sizes);
+      // 使い回す候補に、切り替えの大きさを超えたまとまりは入らない。
+      for (const id of choice.reuse ?? []) expect(choice.full!.has(id)).toBe(false);
+      const written = addInkStrokes(document, [at(`w${i}`, 70)], { choice });
+      const target = written.ink!.chunks.find((chunk) => chunk.strokes.some((stroke) => stroke.id === `w${i}`))!.id;
+      if (units.has(target)) reused.push(target);
       send(document, written);
       const erased = settleInk(mapInkStrokes(written, (stroke) => (stroke.id === `w${i}` ? null : stroke)));
       send(written, erased);
       document = erased;
     }
-    // 元の線はそのまま。まとまりの数は増え続けず、どの状態もサーバーの上限より小さい。
-    expect(allInkStrokes(document)).toEqual(kept);
-    expect(units.size).toBeLessThan(16);
-    for (const shared of units.values()) expect(shared.snapshot().byteLength).toBeLessThan(LIMIT);
-    // 状態が大きくなったまとまりから切り替えた。
-    expect(units.size).toBeGreaterThan(1);
-    expect(Math.max(...[...units.values()].map((shared) => shared.snapshot().byteLength))).toBeGreaterThan(INK_CHUNK_SWITCH_BYTES * 0.9);
     sizes.destroy();
+    return { document, kept, units, sizes, reused, limit };
+  };
+
+  it("keeps writing and loses no stroke when a stroke is written and erased many times at one place", { timeout: 60_000 }, () => {
+    const switchBytes = 64 * 1024;
+    const { document, kept, units, sizes, reused, limit } = writeAndErase(1_000, switchBytes);
+    // 元の線はそのまま。どの状態もサーバー役の上限より小さい。
+    expect(allInkStrokes(document)).toEqual(kept);
+    for (const shared of units.values()) expect(shared.snapshot().byteLength).toBeLessThan(limit);
+    // まとまりは切り替わったが、最後のもの以外はどれも切り替えの大きさまで使い切ってから離れた (小さいまま空のまとまりが増えない)。
+    const ids = [...units.keys()];
+    expect(ids.length).toBeGreaterThan(2);
+    for (const id of ids.slice(0, -1)) expect(sizes.size(id)).toBeGreaterThan(switchBytes);
+    // 消した後の空のまとまりは、次の線で使い回している。
+    expect(reused.length).toBeGreaterThan(900);
+  });
+
+  it("does not use again an empty chunk whose state passed the switch size", () => {
+    const sizes = new InkChunkSizes(1024);
+    const big = unitRoom({ id: "big", strokes: [] });
+    sizes.watch("big", big);
+    big.change(big.project(), json({ id: "big", strokes: Array.from({ length: 20 }, (_, i) => json(at(`s${i}`, i))) }));
+    big.change(big.project(), json({ id: "big", strokes: [] }));
+    const small = unitRoom({ id: "small", strokes: [] });
+    sizes.watch("small", small);
+    expect(sizes.choice(["big", "small"])).toEqual({ full: new Set(["big"]), reuse: ["small"] });
+    const added = addInkStrokes(base(), [at("new", 60)], { choice: { ...sizes.choice(["big"]) } });
+    expect(added.ink!.chunks.map((chunk) => chunk.id)).not.toContain("big");
+    sizes.destroy();
+  });
+
+  /** 本物の大きさでの測定。重いので手で動かす: SIGMA_INK_MEASURE=1 pnpm exec vitest run shared-notebook -t "20,000" */
+  it.runIf(process.env.SIGMA_INK_MEASURE)("measures 20,000 writes and erasures at one place with the real switch size", { timeout: 600_000 }, () => {
+    const { document, kept, units, sizes, limit } = writeAndErase(20_000, INK_CHUNK_SWITCH_BYTES);
+    expect(allInkStrokes(document)).toEqual(kept);
+    const ids = [...units.keys()];
+    expect(ids.length).toBeGreaterThan(1);
+    for (const id of ids.slice(0, -1)) expect(sizes.size(id)).toBeGreaterThan(INK_CHUNK_SWITCH_BYTES);
+    for (const shared of units.values()) expect(shared.snapshot().byteLength).toBeLessThan(limit);
   });
 });
 

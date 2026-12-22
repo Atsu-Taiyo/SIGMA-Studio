@@ -35,6 +35,9 @@ export class InkChunkSizes {
   private readonly sizes = new Map<string, number>();
   private readonly stops = new Map<string, () => void>();
 
+  /** `switchBytes` は試験で小さくするためだけのもの。 */
+  constructor(private readonly switchBytes = INK_CHUNK_SWITCH_BYTES) {}
+
   watch(id: string, document: SharedDocument): void {
     this.stops.get(id)?.();
     this.sizes.set(id, document.snapshot().byteLength);
@@ -45,9 +48,9 @@ export class InkChunkSizes {
 
   size(id: string): number { return this.sizes.get(id) ?? 0; }
 
-  /** `empty` は線の無いまとまり (共有の文書はあるもの)。 */
+  /** `empty` は線の無いまとまり (共有の文書はあるもの)。消した線の跡で切り替えの大きさを超えたものは使い回さない。 */
   choice(empty: Iterable<string> = []): { full: ReadonlySet<string>; reuse: string[] } {
-    const full = new Set([...this.sizes].filter(([, size]) => size > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
+    const full = new Set([...this.sizes].filter(([, size]) => size > this.switchBytes).map(([id]) => id));
     return { full, reuse: [...empty].filter((id) => !full.has(id)) };
   }
 
