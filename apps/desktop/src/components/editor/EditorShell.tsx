@@ -302,6 +302,7 @@ visibleCommentThreads,
 } from "@/lib/comments";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areStructurallyEqual } from "@/lib/structural-equality";
 import {
 documentTitleInputValue,
 isDocumentTitleExplicit,
@@ -2279,7 +2280,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (!documentSession) return;
     const apply = () => {
       const next = documentSession.project();
-      if (areSigmaDocumentsEquivalent(documentRef.current, next)) return;
+      // An existing layer receives strokes independently of its placement and the body.
+      // The shared body comparison intentionally has no chunk data.
+      const current = documentRef.current;
+      if (areSigmaDocumentsEquivalent(current, next)
+        && (next.version !== "2.1" || areStructurallyEqual(current.ink, next.ink))) return;
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
       lastSyncedDocumentRef.current = next;

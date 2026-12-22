@@ -186,7 +186,7 @@ export class NotebookPeer {
   private get journal() { return path.join(this.directory, "documents", sharedId); }
   constructor(readonly room: NotebookRoom, readonly index: number) {}
 
-  async launch(entry = root) {
+  async launch() {
     const env: Record<string, string> = {
       ...Object.fromEntries(Object.entries(process.env).filter((pair): pair is [string, string] => pair[1] !== undefined)),
       NODE_ENV: "development", SIGMA_STUDIO_USER_DATA_DIR: this.profile, SIGMA_COLLABORATION_URL: this.room.endpoint,
@@ -194,7 +194,7 @@ export class NotebookPeer {
     };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.SIGMA_STUDIO_DEV_SERVER_URL;
-    this.app = await electron.launch({ executablePath, args: [entry], cwd: root, env });
+    this.app = await electron.launch({ executablePath, args: [root], cwd: root, env });
     const page = this.page = await this.app.firstWindow();
     await handleSessionPrompts(page);
     await page.waitForFunction(() => Boolean(window.desktopAPI?.collaboration));
