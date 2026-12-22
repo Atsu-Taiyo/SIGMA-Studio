@@ -10,13 +10,13 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
-/* The page takes the whole width below one bar, and room for the page after the last one. */
+/* The page takes the whole width below one bar. Under the last page the end of the note shows; pulling it up adds a page. */
 .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:50px; }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
 .tablet-editor .app-shell[data-notebook] .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
   padding-top:calc(52px / var(--editor-zoom,1));
-  padding-bottom:calc(var(--page-height) + 72px);
+  padding-bottom:calc(72px / var(--editor-zoom,1));
 }
 /* The grey light of a touched button would still be there when the first page is photographed in the same corner. */
 .notebook-tools[data-tablet] .notebook-file > button:first-child { -webkit-tap-highlight-color:transparent; }

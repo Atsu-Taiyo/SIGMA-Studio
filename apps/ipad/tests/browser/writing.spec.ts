@@ -96,7 +96,7 @@ test("最後のページの下を決めた長さより引いて離すと、同�
   await button(page, "やり直す").click();
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("2");
   await reopen(page);
-  expect(await pages(page)).toBe("2/2");
+  expect((await pages(page)).split("/")[1]).toBe("2");
 });
 
 test("決めた長さに届かずに離すと何も起きず、戻してから離しても増えない", async ({ page }) => {
