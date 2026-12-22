@@ -62,7 +62,7 @@ import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
 import { addReference, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
 import { SelectionFrame } from "./SelectionFrame";
-import { siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
+import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
 import { shapePoints } from "./held-shape";
@@ -842,21 +842,18 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   },[]);
 
   // An address pasted on the paper, not into text, becomes a frame: a video of a known site, or a link.
-  const pasteRef = useRef<(text: string) => boolean>(() => false);
+  const pasteRef = useRef<(source: VideoSource) => boolean>(() => false);
   useLayoutEffect(() => {
-    pasteRef.current = text => {
-      const source = parseVideoUrl(text);
-      if (!source || !canvas) return false;
+    pasteRef.current = source => {
+      if (!canvas) return false;
       insertVideo(source);
       return true;
     };
   });
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("input, textarea, [contenteditable=true], [contenteditable=''], .ProseMirror, [role=dialog]")) return;
-      const text = event.clipboardData?.getData("text/plain") ?? "";
-      if (text && pasteRef.current(text)) event.preventDefault();
+      const source = event.defaultPrevented ? undefined : framePasted(event.target, event.clipboardData);
+      if (source && pasteRef.current(source)) event.preventDefault();
     };
     window.addEventListener("paste", paste);
     return () => { window.removeEventListener("paste", paste); sendToTablet({ action: "video", operation: "stop" }); };

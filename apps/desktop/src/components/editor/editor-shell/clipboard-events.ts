@@ -55,9 +55,9 @@ interface EditorClipboardPorts {
   getBodylessPasteCenter?: () => { x: number; y: number } | null;
   /**
    * iPad のノートのページ。文章は本文ではなく文字の箱に書くので、貼った文章も箱にする。
-   * 箱を置く点 (client 座標) を返す。本文にある文章の中へ貼るとき・ノートでないときは null。
+   * 箱を置く点 (client 座標) を返す。本文にある文章の中へ貼るとき・URL だけを紙に貼るとき (動画やリンクの枠になる)・ノートでないときは null。
    */
-  getTextBoxPastePoint?: (target: EventTarget | null) => { x: number; y: number } | null;
+  getTextBoxPastePoint?: (target: EventTarget | null, data: DataTransfer) => { x: number; y: number } | null;
   setCanPasteProblem: (canPaste: boolean) => void;
   setStatusMessage: (message: string) => void;
   translate: Translate<"editor">;
@@ -127,7 +127,7 @@ export function registerEditorClipboardEvents(ports: EditorClipboardPorts): () =
     ) {
       return false;
     }
-    const boxAt = ports.bodyless ? null : ports.getTextBoxPastePoint?.(event.target) ?? null;
+    const boxAt = ports.bodyless ? null : ports.getTextBoxPastePoint?.(event.target, data) ?? null;
     if (!ports.bodyless && !boxAt) {
       return false;
     }

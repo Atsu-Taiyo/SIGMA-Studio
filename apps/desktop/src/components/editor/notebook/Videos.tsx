@@ -37,6 +37,12 @@ export function siteName(source: VideoSource): string {
   try { return new URL(source.url).hostname.replace(/^www\./, ""); } catch { return source.url; }
 }
 
+/** What a paste puts on the paper as a frame: an address by itself, pasted on the paper and not into text. */
+export function framePasted(target: EventTarget | null, data: DataTransfer | null): VideoSource | undefined {
+  if (target instanceof Element && target.closest("input, textarea, [contenteditable=true], [contenteditable=''], .ProseMirror, [role=dialog]")) return;
+  return parseVideoUrl(data?.getData("text/plain") ?? "");
+}
+
 /**
  * Over each frame of a video, the button that plays it, and over a link the one that opens it. Nothing is loaded
  * before it is pressed. While the pencil writes, the buttons are part of the paper and a finger presses them.

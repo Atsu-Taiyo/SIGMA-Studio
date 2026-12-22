@@ -435,6 +435,7 @@ import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/u
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
 import type { Board } from "@/components/editor/notebook/use-board-view";
 import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
+import { framePasted } from "@/components/editor/notebook/Videos";
 import { useNoteSearch } from "@/components/editor/notebook/use-note-search";
 import {
 panCamera,
@@ -2867,8 +2868,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     getPointerPastePoint: getPointerPasteClientPoint,
     bodyless: isWhiteboardDocument,
     getBodylessPasteCenter: getWhiteboardViewportCenter,
-    // iPad のノートのページでは、貼った文章も文字の箱にする (本文の文章の中へ貼るときを除く)。
-    getTextBoxPastePoint: target => embeddedHostRef.current?.notebook && !isWhiteboardDocument
+    // iPad のノートのページでは、貼った文章も文字の箱にする (本文の文章の中へ貼るときと、枠になる URL を除く)。
+    getTextBoxPastePoint: (target, data) => embeddedHostRef.current?.notebook && !isWhiteboardDocument && !framePasted(target, data)
       ? textBoxPastePoint(editorCanvasRef.current, target) : null,
     setCanPasteProblem,
     setStatusMessage,
