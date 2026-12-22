@@ -1057,23 +1057,36 @@ span.inline-math-glue[contenteditable="false"] {
   text-decoration-skip-ink: none;
 }
 
-.sigma-underline-run .inline-math-node,
-u:has(.math-preview) .inline-math-node {
+.sigma-underline-run .inline-math-node {
   margin-right: 0;
   margin-left: 0;
 }
 
 /* MathLive's font leading is not ink. Its explicit struts retain the formula
    height and depth; extra leading would push a mixed text/math underline down. */
-.sigma-underline-run :is(.inline-math-node, .math-preview, .ML__latex),
-u:has(.math-preview) :is(.inline-math-node, .math-preview, .ML__latex) {
+.sigma-underline-run :is(.inline-math-node, .math-preview, .ML__latex) {
   line-height: 0;
 }
 
 /* WebKit の分数・根号 */
-.sigma-underline-run :is(.ML__vlist-t, .vlist-t),
-u:has(.math-preview) :is(.ML__vlist-t, .vlist-t) {
+.sigma-underline-run :is(.ML__vlist-t, .vlist-t) {
   line-height: 1.2;
+}
+
+/* `<u>` with math: a style query, not `u:has(.math-preview) …` (has-selector-invalidation.test.ts). */
+@container style(--sigma-underline-math-run: 1) {
+  u .inline-math-node {
+    margin-right: 0;
+    margin-left: 0;
+  }
+
+  u :is(.inline-math-node, .math-preview, .ML__latex) {
+    line-height: 0;
+  }
+
+  u :is(.ML__vlist-t, .vlist-t) {
+    line-height: 1.2;
+  }
 }
 
 /* 数式を含む下線はrun全体のborderで描き、背の高い数式と二重線を避ける。 */
@@ -1090,6 +1103,8 @@ u:has(.math-preview) {
   padding-bottom: var(--doc-underline-math-padding-bottom);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+  /* Read by the style queries on the formulas and nested decorations of the run. */
+  --sigma-underline-math-run: 1;
 }
 
 /* Native underline variants also apply to imported text/math runs. */
@@ -1157,11 +1172,13 @@ u:has(.math-preview) {
 }
 
 /* Kill any nested text-decoration inside a continuous math underline run so the
-   only stroke is the run's bottom border (no baseline-height second line). */
+   only stroke is the run's bottom border (no baseline-height second line).
+   Not `.sigma-underline-run:has(.math-preview) *`: see has-selector-invalidation.test.ts. */
 
-.sigma-underline-run:has(.math-preview) *,
-u:has(.math-preview) * {
-  text-decoration: none;
+@container style(--sigma-underline-math-run: 1) {
+  :is(.sigma-underline-run, u) * {
+    text-decoration: none;
+  }
 }
 
 .math-preview-display {
@@ -2233,9 +2250,14 @@ li[data-list-marker-typography]::marker {
    `.overlay-text-shape .inline-math-node` の宣言をそのまま写し取るため — あちらは
    カスタムプロパティを解決できないので、margin の規則は素のままにしておく。 */
 .overlay-text-shape .inline-math-node,
-.sigma-underline-run .inline-math-node,
-u:has(.math-preview) .inline-math-node {
+.sigma-underline-run .inline-math-node {
   --inline-math-node-margin-x: 0px;
+}
+
+@container style(--sigma-underline-math-run: 1) {
+  u .inline-math-node {
+    --inline-math-node-margin-x: 0px;
+  }
 }
 
 /* 引用・コード・区切り線は編集面、印刷、viewerで同じblock要素を描く。 */
