@@ -1,5 +1,5 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture" | "field";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo" | "switch" | "new" | "order" | "others" | "shared"
     /** `reference`: open a web page in the browser, or another note of this iPad by its `docId`. */
     | "link" | "note"
@@ -26,6 +26,8 @@ export type NotebookMessage = {
   room?: "none" | "below" | "beside";
   /** Where photos come from: the library, the camera, the scanner of documents, or picture files. */
   source?: "library" | "camera" | "scan" | "file";
+  /** `field`: the field with the focus holds a formula, so that its keyboard opens with the letters of English. */
+  formula?: boolean;
   question?: string;
   name?: string;
   folder?: boolean;

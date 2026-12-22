@@ -136,7 +136,7 @@ extension NotebookController {
         let tab = tabs.tab(for: material)
         if let tab, tab.id == sharedFront { tabs.show(material); publishTabs(); return }
         switching = true
-        if document != nil { await takeCover(leaving: true) }
+        if document != nil || sharedFront != nil { await takeCover(leaving: true) }
         await settlePage()
         clearQuestion()
         reloadWaiting = nil
@@ -155,7 +155,6 @@ extension NotebookController {
         // Nothing was in front: one screen stays behind, not two.
         if parked != nil, sharedBehind != nil { sharedBehind = nil }
         sharedFront = shown.id
-        covered = nil
         switching = false
         publishTabs()
         flush()
@@ -174,9 +173,9 @@ extension NotebookController {
         document = behind.doc
         session = behind.session
         scoped = behind.scope
-        covered = nil
         switching = false
         library.follow(behind.doc.fileURL, in: self)
+        if let key = library.key(behind.doc.fileURL, in: self) { RecentNotes.opened(key) }
         tabs.show(behind.doc.fileURL)
         publishTabs()
         dispatch("sigma-return", true)

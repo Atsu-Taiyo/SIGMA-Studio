@@ -389,9 +389,8 @@ export const workspace = {
     footnote: "あとからいつでも切り替えられます。",
   },
   ipadShared: {
-    section: "SIGMA", signIn: "SIGMAにログイン", signingIn: "ログインしています…", materials: "共有の教材", signOut: "ログアウト",
+    signIn: "SIGMAにログイン", signingIn: "ログインしています…", signOut: "ログアウト",
     account: "{{name}}のアカウント",
-    help: "PCやWebで共有している教材です。直した文字・数式・コメントは共有に届きます。オフラインで直した分は、つながったときに送ります。",
     signInFailed: "ログインできませんでした。もう一度お試しください。",
     alreadyOpen: "この教材は別のウィンドウで開いています。そちらで閉じてから、もう一度開いてください。",
     inkRefused: "手書きは共有されず、下書きに残ります",

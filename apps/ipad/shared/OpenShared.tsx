@@ -18,7 +18,8 @@ export function OpenShared({ material, front, covered, user, mentions }: { mater
     isReadOnly: (id: string) => id !== file,
   }), [file, material.session]);
   const document = useMemo(() => material.renderer.project(), [material.renderer]);
-  return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-shared-screen={material.info.binding.sharedDocumentId}>
+  return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-shared-actor={user.actorId}
+    data-shared-screen={material.info.binding.sharedDocumentId}>
     <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
       <EditorShell key={material.info.binding.sharedDocumentId} sessionHost={host} loadCommentMentionCandidates={mentions}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}

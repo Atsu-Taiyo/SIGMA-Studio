@@ -111,6 +111,7 @@ export function useInkGestures(options: {
   eraserSize: EraserSize; erases: Record<Erasable, boolean>;
   /** Scribbling over handwriting takes it away. */
   scratchOut: boolean;
+  shapeDelay: number;
   /** Keep what became of each stroke (`ink-record.ts`). */
   record?: boolean;
   /** What moves when the selection is dragged. */
@@ -262,18 +263,18 @@ export function useInkGestures(options: {
       window.clearTimeout(g.timer);
       // The time of a pointer event and of the page are the same clock. Anything else counts from now.
       const since = Math.abs(performance.now() - at) < 1000 ? at : performance.now();
-      const { brush } = latest.current;
-      if (!brush) return;
+      const { brush, shapeDelay } = latest.current;
+      if (!brush || !shapeDelay) return;
       const look = () => {
         const shape = gesture === g ? recognizeShape(g.points, brush, canvasSpace(canvas).scale) : undefined;
         if (!shape || scratched(g)) return;
-        const left = holdFor(shape) - (performance.now() - since);
+        const left = holdFor(shape) * shapeDelay - (performance.now() - since);
         if (left > 1) { g.timer = window.setTimeout(look, left); return; }
         g.held = { shape, drawn: g.points.length };
         trace(g);
         latest.current.straightened();
       };
-      g.timer = window.setTimeout(look, Math.max(0, HOLD_MS - (performance.now() - since)));
+      g.timer = window.setTimeout(look, Math.max(0, HOLD_MS * shapeDelay - (performance.now() - since)));
     };
 
     const remember = (g: Gesture, brush: InkStyle["brush"], erased?: ReadonlyMap<string, InkStroke[]>) => {

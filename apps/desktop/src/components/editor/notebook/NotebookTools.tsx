@@ -6,7 +6,7 @@ import { createPortal, flushSync } from "react-dom";
 import {
   ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Pencil, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
-  Type, Undo2, Video, X, type LucideIcon,
+  Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
@@ -41,7 +41,7 @@ import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheet
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
-import { currentColor, figureSize, pencilAction, useInkPreferences, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
+import { SHAPE_DELAY, currentColor, figureSize, pencilAction, useInkPreferences, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
 import { BAR_END, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
@@ -49,6 +49,8 @@ import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } fr
 import { useInputMode } from "./use-input-mode";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { PullMark } from "./PullMark";
+import { requestNotebookRegion } from "./use-notebook-regions";
+import { NotebookPreferences } from "./NotebookPreferences";
 import { NotebookSettings } from "./NotebookSettings";
 import { clearRecords, exportRecords, recordUndo } from "./ink-record";
 import { NoteCover, type CoverSize } from "./NoteCover";
@@ -161,6 +163,8 @@ function canvasIn(root: HTMLElement | null) {
 export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
+  const renderSettings = useContext(NotebookPreferences);
+  const [settingsOpen, showSettings] = useState(false);
   const [preferences, setPreferences] = useInkPreferences();
   const { finger, paperOnly } = preferences;
   const store = toolStore();
@@ -614,7 +618,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         clear();
         setStatus(t("notebook.pageRemoved"));
       }
-      setMenu(null);
       return;
     }
     const section = edit ? live?.find(s => s.id === edit.id) : activeSection();
@@ -645,7 +648,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       clear();
       setStatus(t("notebook.pageRemoved"));
     }
-    setMenu(null);
+    // The list over the whole screen stays: the next page is moved or copied there as well.
+    if (!edit) setMenu(null);
   }
   function setPaper(background: PageBackground) {
     const section=activeSection()?.id ?? sections[0]?.id;
@@ -778,7 +782,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const takesFigures = tool === "shape" || tool === "lasso";
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
-    scratchOut: preferences.scratchOut, record: preferences.recordInk,
+    scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
     figures: () => selection.figures().filter(figureLines),
@@ -1069,7 +1073,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       </div>
     </>,
     more: () => <>
-      <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
+      {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
+      {renderSettings
+        ? <SwitchField label={t("notebook.finger")} checked={preferences.finger} onCheckedChange={finger => prefer({ finger })}/>
+        : <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>}
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
@@ -1113,13 +1120,25 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       setRename(false);
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
-  const sheetButton = toolButton(t("notebook.sheet"),EyeOff,()=>setSheet(on=>!on),{active:sheet});
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
   const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined;
 
+  const settingsSheet = settingsOpen && !board ? activeSection() : undefined;
+  const nextSheet = settingsSheet && sections[sections.findIndex(s => s.id === settingsSheet.id) + 1];
+  const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
+    {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
+      editRegion: kind => {
+        if (!canvas) return;
+        choose("text");
+        showSettings(false);
+        requestNotebookRegion(canvas, kind, currentPage);
+      },
+      exportRecord: () => void exportRecord(),
+      preferences, change: prefer, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
+      paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
         <div className="notebook-above" data-slot="tabs">{barWidth !== "wide" && tabs?.("row")}</div>
@@ -1144,7 +1163,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
-          {sheetButton}{pagesButton}{addButton}{moreButton}
+          {endButtons.sheet}{pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),X,close)}
         </div>
         <div className="notebook-pens">
@@ -1176,7 +1195,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {tablet && menu === "pages" && canvas && <PageOverview canvas={canvas} doc={doc} count={pageCount} current={Math.min(currentPage,pageCount)}
       cache={pictures} close={()=>setMenu(null)} go={page=>{setMenu(null);go(page);}}
-      edit={actOnPage} omitTape={omitTape}/>}
+      edit={actOnPage} undo={undoNow} redo={redoNow} omitTape={omitTape}/>}
     {menu && !(tablet && menu==="pages") && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;

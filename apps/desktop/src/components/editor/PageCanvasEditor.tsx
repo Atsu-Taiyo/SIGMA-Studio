@@ -3,6 +3,7 @@ import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
 import { notebookHost } from "./notebook/host";
 import { usePublishPageView } from "./notebook/page-view";
+import { useNotebookRegions } from "./notebook/use-notebook-regions";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
@@ -119,6 +120,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
+import { getLocalFontBridge } from "@/lib/local-font-contracts";
 import { memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
 import { ColumnRuleDialog } from "./ColumnRuleDialog";
 import { createCameraDragAutoScrollPanBy } from "./drag-auto-scroll";
@@ -445,6 +447,18 @@ function PageCanvasEditorImpl({
   const getPreviousProblemStyle = useCallback((blockId: string) => findPreviousProblem(pageContentRef.current, blockId), []);
   const layout = pageDocument.pageLayout!;
   const isWhiteboard = isWhiteboardPageLayout(layout);
+  const localFonts = getLocalFontBridge();
+  const [resources, setResources] = useState(() => localFonts?.resources?.());
+  useEffect(() => {
+    const reload = () => setResources(localFonts?.resources?.());
+    reload();
+    return localFonts?.subscribe?.(reload);
+  }, [localFonts]);
+  const resolveFonts = useMemo<ApplicationFontResolver>(() => {
+    if (!resources) return resolveApplicationFonts;
+    const available = new Set(resources.map(font => font.hash));
+    return async ids => ({ resources: Object.fromEntries(ids.filter(id => available.has(id)).map(id => [id, `sigma-app-font://${id}/`])) });
+  }, [resources]);
   const [textRunDocumentId] = useState(() => createId("text_run_document"));
 const {
     pageLayoutDraft,
@@ -2788,6 +2802,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onOverlayChange(materialized.overlay, options);
   }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
 
+  const tapNotebookRegion = useNotebookRegions({
+    canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !isOverlayEditing,
+    metrics, pageCount, layout: visibleLayout, editing: runningRegionEditKind,
+    edit: editRunningRegion, enable: enableRunningRegion,
+  });
   const handlePagePointerDownCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {
       return;
@@ -2978,6 +2997,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     event.stopPropagation();
 
     if (hit.type === "runningRegion") {
+      if (canvasRef.current?.closest(".tablet-editor [data-notebook]")) return;
       if (visibleLayout[hit.kind]?.enabled) {
         editRunningRegion(hit.kind, hit.pageNumber);
       } else {
@@ -3173,7 +3193,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
       {graph3DPictureFinisher}
       <section className="page-mode whiteboard-mode" style={pageStyle}>
-        <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
+        <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveFonts} />
         {whiteboardStyleCard}
         <div className="page-stack whiteboard-page-stack">
           <div
@@ -3325,7 +3345,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     <EditorExtensionProvider value={editorExtensions}>
     <Graph3DPictureRequestsContext.Provider value={graph3DPictureRequests}>
       {graph3DPictureFinisher}
-      <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveApplicationFonts} />
+      <EmbeddedDocumentFonts snapshot={document.pageLayout?.overlay?.overlaySnapshot} resolveFonts={resolveFonts} />
       <TextRunSelectionOverlay />
       {mathLineFont.css && <style>{mathLineFont.css}</style>}
       <section
@@ -3361,6 +3381,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       >
         <div
           className="page-canvas"
+          onClickCapture={tapNotebookRegion}
           ref={setCanvasRef}
           style={canvasDisplayStyle}
           data-page-count={pageCount}

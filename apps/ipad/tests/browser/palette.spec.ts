@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, pick, LONG, open, sample, saved, strokes, stylus, stylusTap, text } from "./notebook";
+import { button, line, pick, LONG, open, sample, saved, strokes, stylus, stylusTap, text, writingSettings } from "./notebook";
 
 /**
  * The arc of tools which opens beside the tip when the pencil is squeezed. It follows the tool of the bar and its
@@ -105,11 +105,11 @@ test("ダブルタップでも、設定で選べば同じ弧が出る", async ({
   await side(page, { gesture: "tap", system: "eraser" });
   expect(await bar(page)).toBe("消しゴム");
   await button(page, "書く").click();
-  await button(page, "その他").click();
-  await page.getByRole("combobox", { name: "Pencilのダブルタップ" }).click();
+  await writingSettings(page);
+  await page.getByRole("combobox", { name: "ダブルタップ" }).click();
   await page.getByRole("option", { name: "パレットを出す" }).click();
-  await expect(page.getByRole("combobox", { name: "Pencilを握る" })).toHaveText(/パレットを出す/);
-  await button(page, "その他").click();
+  await expect(page.getByRole("combobox", { name: "握る" })).toHaveText(/パレットを出す/);
+  await page.getByRole("dialog", { name: "設定" }).getByRole("button", { name: "閉じる" }).click();
   await side(page, { gesture: "tap", system: "eraser", x: 500, y: 600 });
   await expect(arc(page)).toBeVisible();
   expect(await bar(page)).toBe("書く");

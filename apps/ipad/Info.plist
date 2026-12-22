@@ -8,7 +8,7 @@
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>9</string>
+  <key>CFBundleVersion</key><string>10</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>CFBundleDevelopmentRegion</key><string>ja</string>
   <key>NSCameraUsageDescription</key><string>ノートに写真を入れるために使います。</string>
@@ -24,6 +24,9 @@
   <key>SigmaCollaborationURL</key><string>$(SIGMA_COLLABORATION_URL)</string>
   <key>SigmaSupabaseURL</key><string>$(SIGMA_SUPABASE_URL)</string>
   <key>SigmaSupabaseAnonKey</key><string>$(SIGMA_SUPABASE_ANON_KEY)</string>
+  <key>SigmaFontCatalog</key><string>$(SIGMA_EXTENSIONS_CATALOG_URL)</string>
+  <key>SigmaFontPublicKey</key><string>$(SIGMA_FONT_PUBLIC_KEY)</string>
+  <key>SigmaFontCompatibility</key><string>$(SIGMA_FONT_COMPATIBILITY)</string>
   <key>SigmaAIGatewayURL</key><string>$(SIGMA_AI_GATEWAY_URL)</string>
   <!-- A development build may reach a local backend on this Mac. Everything else stays HTTPS only. -->
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

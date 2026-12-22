@@ -128,3 +128,11 @@ export async function stylusTap(page: Page, control: string | Locator) {
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false })));
   await page.waitForTimeout(60);
 }
+
+export async function writingSettings(page: Page) {
+  await button(page, "その他").click();
+  await button(page, "設定").click();
+  const dialog = page.getByRole("dialog", { name: "設定", exact: true });
+  await dialog.getByRole("button", { name: "書く", exact: true }).click();
+  return dialog;
+}

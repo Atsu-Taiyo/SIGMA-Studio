@@ -35,7 +35,13 @@ test("the app is told where notes, folders and the path above lie, and where the
   expect(note.rect.y).toBeLessThanOrEqual(box.y);
   // The places follow the list when the side bar closes.
   await button(page, "サイドバーを閉じる").click();
-  await expect.poll(async () => (await lastMap(page)).items.find(item => item.id === "n-1")!.rect.x).toBeLessThan(note.rect.x - 100);
+  // The rightmost column moves less than the full sidebar width. Compare to the actual target after reflow.
+  await expect.poll(async () => (await lastMap(page)).items.find(item => item.id === "n-1")!.rect.x).toBeLessThan(note.rect.x - 40);
+  await expect.poll(async () => {
+    const current = (await lastMap(page)).items.find(item => item.id === "n-1")!.rect;
+    const buttonBox = (await button(page, "微分").boundingBox())!;
+    return Math.abs(current.x-buttonBox.x) + Math.abs(current.width-buttonBox.width);
+  }).toBeLessThan(2);
   // A note which is opened takes the library away, and with it every place to drop.
   await emit(page, "sigma-open", { session: "s", json: "", name: "微分" });
   await expect.poll(async () => (await lastMap(page)).items.length).toBe(0);

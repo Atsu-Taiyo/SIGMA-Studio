@@ -70,7 +70,7 @@ test("共有の一覧を読めなかったことは一覧に出し、ほかの�
     if (method === "journalList") return [];
     if (method === "request") throw new Error("NETWORK_UNAVAILABLE");
   });
-  await button(page, "共有の教材").click();
+  await button(page, "共有アイテム").click();
   await expect(page.getByRole("alert")).toContainText("共有教材を取得できませんでした");
   await expect(page.getByText("読み込み中…")).toHaveCount(0);
   await button(page, "このiPad内").click();
@@ -117,7 +117,7 @@ async function material(page: Page, note?: (page: Page) => Promise<void>, accoun
   await note?.(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-workspace", { detail:
     { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }], items: [] } })));
-  await button(page, "共有の教材").click();
+  await button(page, "共有アイテム").click();
   await page.getByRole("button", { name: /^極限/ }).click();
   await ready(page);
   // The bar carries the mark of this app, as over a note of the iPad.
@@ -234,4 +234,71 @@ test("ログアウトやアカウントの切り替えでは、前の人の教�
   // Signed out: the same.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-account", { detail: { configured: true, ai: true, user: null } })));
   await expect(page.locator("[data-shared-screen]")).toHaveCount(0);
+});
+
+test("端末と共有を横断して探し、閲覧権限・表紙・更新順を開く前に確認できる", async ({ page }) => {
+  const second = id.slice(0,-1)+"2";
+  const can = ["read", "editDocument", "createChildren", "rename", "move", "deleteDescendants", "invite", "manageEditorViewer", "appointAdmin",
+    "stopRootShare", "deleteRootShare", "restoreDocument", "startHierarchyShare"];
+  const nodes = [id,second].map((document,i) => ({
+    id:"00000000-0000-4000-8000-0000000000c"+(i+1), kind:"document", parentId:null, isShareRoot:true, ownerId:alice, createdBy:alice,
+    name:i ? "演習10" : "演習2", sharedDocumentId:document, state:"active", role:i ? "viewer" : "editor",
+    capabilities:Object.fromEntries(can.map(k=>[k,k==="read" || (k==="editDocument" && !i)])),
+    updatedAt:"2026-11-"+(14+i)+"T01:00:00.000Z", titleVersion:1, revision:1
+  }));
+  let opened = "", offline = false;
+  let secondAccount = false;
+  const bob = "00000000-0000-4000-8000-0000000000b2";
+  const cover = "data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="140"><rect width="80" height="140" fill="gray"/></svg>');
+  await library(page,(method,message)=>{
+    if (method==="account") return {configured:true,user};
+    if (method==="journalList") return [];
+    if (method==="libraryIndex") return message.search ? [{id:"nested",folder:false,name:"演習3",location:"数学",modified:1}] : [];
+    if (method==="libraryOpen") { opened = String(message.id); return null; }
+    if (method==="sharedPreviews") return message.actorId===bob ? {} : {[id]:{cover,opened:5}};
+    if (method==="request") {
+      if (offline) throw new Error("NETWORK_UNAVAILABLE");
+      const visible = secondAccount ? [{...nodes[0],name:"別の教材"}] : nodes;
+      return { status:200,type:"application/json",body:JSON.stringify({revision:1,nodes:visible,tombstones:[]}) };
+    }
+  });
+  await page.getByRole("searchbox",{name:"すべてを検索"}).fill("演習");
+  await expect(page.getByRole("button",{name:/^演習/})).toHaveCount(3);
+  await page.getByRole("button",{name:/^演習3/}).click();
+  await expect.poll(()=>opened).toBe("nested");
+  await button(page,"共有アイテム").click();
+  const rows = page.locator(".tablet-notes article");
+  await expect(rows.locator("strong")).toHaveText(["演習10","演習2"]);
+  await expect(rows.first()).toContainText("閲覧のみ");
+  await expect(rows.first()).toContainText("11/15");
+  await expect(rows.first().locator("img")).toHaveCount(0);
+  await expect(rows.last().locator("img")).toHaveAttribute("src",cover);
+  if (shots) await page.screenshot({path:shots+"/shared-library.png"});
+  await button(page,"新しい順").click();
+  await page.getByRole("menuitemradio",{name:"名前順"}).click();
+  await expect(rows.locator("strong")).toHaveText(["演習2","演習10"]);
+  offline=true;
+  await button(page,"更新").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(rows).toHaveCount(2);
+  offline=false;
+  secondAccount=true;
+  // Check synchronously and again on the first animation frame, before the next catalog resolves.
+  const leak = await page.evaluate(async actorId=>{
+    const stale = ()=>!!document.querySelector(".tablet-library img") || document.body.innerText.includes("演習2");
+    window.dispatchEvent(new CustomEvent("sigma-account",{detail:{configured:true,user:{actorId,displayName:"bob",email:"bob@example.test"}}}));
+    const immediate = stale();
+    await new Promise(requestAnimationFrame);
+    return immediate || stale();
+  },bob);
+  expect(leak).toBe(false);
+  await expect(rows.locator("strong")).toHaveText(["別の教材"]);
+  await expect(rows.locator("img")).toHaveCount(0);
+  expect(await page.evaluate(()=>{
+    window.dispatchEvent(new CustomEvent("sigma-account",{detail:{configured:true,user:null}}));
+    return document.body.innerText.includes("別の教材") || !!document.querySelector(".tablet-library img");
+  })).toBe(false);
+  await expect(button(page,"SIGMAにログイン")).toBeVisible();
+  await expect(page.getByText("演習2")).toHaveCount(0);
+  await expect(page.locator("img")).toHaveCount(0);
 });

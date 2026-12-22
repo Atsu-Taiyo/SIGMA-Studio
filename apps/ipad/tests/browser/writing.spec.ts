@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, button, pick, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { addPage, button, pick, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text, writingSettings } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -148,6 +148,9 @@ test("ページを足すボタンは上のバーに無く、その他とペー�
   await button(page, "選ぶ").click();
   await button(page, "1 ページ").click();
   await button(page, "次に追加").click();
+  // The overview stays open and shows the new page.
+  await expect(button(page, "3 ページ")).toBeVisible();
+  await button(page, "ページ一覧を閉じる").click();
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
 });
 
@@ -390,7 +393,7 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
   await button(page, "選ぶ").click();
   await button(page, "1 ページ").click();
   await button(page, "削除").click();
-  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("1");
+  await expect(button(page, "2 ページ")).toHaveCount(0);
   expect(await strokes(page)).toHaveLength(0);
   await button(page, "取り消す").click();
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
@@ -399,9 +402,9 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
 
 test("紙面に固定した線は、上で改行しても動かない", async ({ page }) => {
   await open(page, note());
-  await button(page, "その他").click();
+  await writingSettings(page);
   await page.getByRole("switch", { name: "書いた線を紙面に固定する" }).click();
-  await button(page, "その他").click();
+  await page.getByRole("dialog", { name: "設定" }).getByRole("button", { name: "閉じる" }).click();
   const at = await glyph(page, "最後に", 0);
   await pencil(page, line(at.x, at.y + 20, at.x + 60, at.y + 20));
   const id = (await strokes(page))[0].id;

@@ -7,13 +7,15 @@ import type { EraserMode, InkPreferences, PencilChoice } from "./ink-preferences
 import { RECORD_SIZE } from "./ink-record";
 
 /** What is changed most often comes first. They are kept on this device, for all notes. */
-export function NotebookSettings({ preferences, change, board, pencil, exportRecord }: {
+export function NotebookSettings({ preferences, change, board, pencil, exportRecord, group }: {
   preferences: InkPreferences; change(next: Partial<InkPreferences>): void;
   /** Hands the record of strokes to the share sheet. */
   exportRecord(): void;
   board: boolean;
   /** The app reports the gestures on the side of an Apple Pencil. */
   pencil: boolean;
+  /** The notebook settings page groups these same controls under separate headings. */
+  group?: "writing" | "pencil" | "eraser" | "record";
 }) {
   const t = useT("editor");
   const id = useId();
@@ -25,15 +27,25 @@ export function NotebookSettings({ preferences, change, board, pencil, exportRec
       options={options.map(([value, label]) => ({ value, label }))} onChange={value => pick(value as T)}/>}/>;
   const gestures: [PencilChoice, string][] = [["palette", t("notebook.pencilPalette")], ["system", t("notebook.pencilSystem")], ["eraser", t("notebook.pencilEraser")],
     ["previous", t("notebook.pencilPrevious")], ["options", t("notebook.pencilOptions")], ["nothing", t("notebook.pencilNothing")]];
-  return <SettingsSection className="notebook-settings" title={t("notebook.settings")}>
-    {toggle("finger", t("notebook.finger"))}
-    {toggle("scratchOut", t("notebook.scratchOut"))}
-    {choose<EraserMode>(t("notebook.eraser"), preferences.eraser,
-      [["stroke", t("notebook.stroke")], ["partial", t("notebook.partial")]], eraser => change({ eraser }))}
-    {!board && toggle("paperOnly", t("notebook.pinAlways"))}
-    {pencil && choose<PencilChoice>(t("notebook.pencilTap"), preferences.tap, gestures, tap => change({ tap }))}
-    {pencil && choose<PencilChoice>(t("notebook.pencilSqueeze"), preferences.squeeze, gestures, squeeze => change({ squeeze }))}
+  const eraserMode = choose<EraserMode>(t(group ? "notebook.eraserMode" : "notebook.eraser"), preferences.eraser,
+    [["stroke", t("notebook.stroke")], ["partial", t("notebook.partial")]], eraser => change({ eraser }));
+  const pencilActions = pencil && <>
+    {choose<PencilChoice>(t(group ? "notebook.doubleTap" : "notebook.pencilTap"), preferences.tap, gestures, tap => change({ tap }))}
+    {choose<PencilChoice>(t(group ? "notebook.squeeze" : "notebook.pencilSqueeze"), preferences.squeeze, gestures, squeeze => change({ squeeze }))}
+  </>;
+  const recording = <>
     {toggle("recordInk", t("notebook.recordInk"), t("notebook.recordInkHint", { count: RECORD_SIZE }))}
     {preferences.recordInk && <SettingsRow label="" control={<Button size="sm" onClick={exportRecord}>{t("notebook.recordInkExport")}</Button>}/>}
+  </>;
+  if (group === "record") return recording;
+  if (group === "eraser") return eraserMode;
+  if (group === "pencil") return pencilActions;
+  return <SettingsSection className="notebook-settings" title={group ? undefined : t("notebook.settings")}>
+    {toggle("finger", t("notebook.finger"))}
+    {toggle("scratchOut", t("notebook.scratchOut"))}
+    {!group && eraserMode}
+    {!board && toggle("paperOnly", t("notebook.pinAlways"))}
+    {!group && pencilActions}
+    {!group && recording}
   </SettingsSection>;
 }

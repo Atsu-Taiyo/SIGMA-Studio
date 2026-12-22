@@ -122,8 +122,11 @@ test("区間のない教材も、自動で次の紙に流れる教材も、閲�
   await expect(page.locator(".notebook-count")).toHaveText(/^2 /);
 });
 
+const overview = (page: Page) => page.getByRole("dialog", { name:"ページ一覧" });
+/** The list stays open after a change. Undo and redo are in it as well. */
+const undoHere = (page: Page) => overview(page).getByRole("button", { name:"取り消す", exact:true }).click();
 async function select(page: Page, number: number) {
-  await button(page, "ページ一覧").click();
+  if (!await overview(page).count()) await button(page, "ページ一覧").click();
   await button(page, "選ぶ").click();
   await button(page, number + " ページ").click();
 }
@@ -153,17 +156,21 @@ test("長押しで1枚目を4枚目へ移動し、図と線が同じ紙に残る
   await expect(last).toHaveAttribute("data-destination","after");
   await shot(page, "drag");
   await page.mouse.up();
-  await expect(page.getByRole("dialog", { name:"ページ一覧" })).toHaveCount(0);
   const order = async () => (await saved(page)).content.map((b:{ id:string }) => b.id);
   await expect.poll(order).toEqual(["p_1","p_2","p_3","p_0","p_4","p_5"]);
-  await button(page, "ページ一覧").click();
+  await expect(overview(page)).toBeVisible();
   await expect(first.locator("[data-overlay-shape-id=stroke_fixture_2]")).toHaveCount(1);
   await expect(last.locator("[data-overlay-shape-id=figure]")).toHaveCount(1);
   await expect(last.locator("[data-overlay-shape-id=stroke_fixture_0]")).toHaveCount(1);
   await expect(last.locator("[data-overlay-shape-id=stroke_fixture_1]")).toHaveCount(1);
-  await button(page, "ページ一覧を閉じる").click();
-  await button(page, "取り消す").click();
+  await undoHere(page);
   await expect.poll(order).toEqual(["p_0","p_1","p_2","p_3","p_4","p_5"]);
+  await expect(first.locator("[data-overlay-shape-id=figure]")).toHaveCount(1);
+  await expect(last.locator("[data-overlay-shape-id=figure]")).toHaveCount(0);
+  await overview(page).getByRole("button", { name:"やり直す", exact:true }).click();
+  await expect(last.locator("[data-overlay-shape-id=figure]")).toHaveCount(1);
+  await undoHere(page);
+  await expect(first.locator("[data-overlay-shape-id=figure]")).toHaveCount(1);
   await reopen(page);
   await button(page, "ページ一覧").click();
   await expect(first.locator("[data-overlay-shape-id=figure]")).toHaveCount(1);
@@ -188,7 +195,6 @@ test("先頭の紙を入れ替えた後も、追加と複製で紙が増え、�
   await select(page, 2);
   await button(page, "複製").click();
   await expect(count).toHaveText(/\/ 3$/);
-  await button(page, "ページ一覧").click();
   await expect.poll(ink).toEqual([0,1,1]);
   await button(page, "ページ一覧を閉じる").click();
   await button(page, "その他").click();
@@ -200,6 +206,37 @@ test("先頭の紙を入れ替えた後も、追加と複製で紙が増え、�
   await button(page, "ページ一覧").click();
   // The page was added after the one on the screen, which is the first.
   await expect.poll(ink).toEqual([0,0,1,1]);
+});
+
+test("長い一覧でも、動かした紙と複製した紙が見える所に残り、文章だけの紙も新しい並びで描かれる", async ({ page }) => {
+  await page.setViewportSize({ width:834, height:1194 });
+  const doc = pages(40, 0);
+  doc.content = doc.content.map((block, i) => ({ ...block, ...text("p_"+i, "紙" + (i+1) + "の文章") }));
+  await open(page, doc);
+  await button(page, "ページ一覧").click();
+  const list = page.locator(".notebook-thumbs"), cell = (n: number) => button(page, n + " ページ");
+  await cell(38).scrollIntoViewIfNeeded();
+  await expect(cell(38)).toContainText("紙38の文章");
+  const place = await list.evaluate(node => node.scrollTop);
+  expect(place).toBeGreaterThan(200);
+  const a = (await cell(38).boundingBox())!, b = (await cell(36).boundingBox())!;
+  await page.mouse.move(a.x + a.width/2, a.y + a.height/2);
+  await page.mouse.down();
+  await expect(page.locator(".notebook-lift")).toBeVisible();
+  await page.mouse.move(b.x + b.width*.2, b.y + b.height/2, { steps:5 });
+  await page.mouse.up();
+  await expect(cell(36)).toContainText("紙38の文章");
+  await expect(cell(37)).toContainText("紙36の文章");
+  await expect(cell(36)).toBeInViewport();
+  expect(Math.abs(await list.evaluate(node => node.scrollTop) - place)).toBeLessThan(5);
+  await select(page, 40);
+  await button(page, "複製").click();
+  await expect(cell(41)).toContainText("紙40の文章");
+  await expect(cell(41)).toBeInViewport();
+  // A press on a page goes there and closes the list.
+  await cell(41).click();
+  await expect(overview(page)).toHaveCount(0);
+  await expect(page.locator(".notebook-count")).toHaveText("41 / 41");
 });
 
 test("行末の右と次の行頭の左は同じ挿入位置になる", async ({ page }) => {
@@ -249,7 +286,7 @@ test("複製の参照先、途中への追加と削除、取り消し、保存�
   await button(page, "削除").click();
   await expect(page.locator(".notebook-count")).toHaveText(/\/ 7$/);
   expect((await saved(page)).pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(13);
-  await button(page, "取り消す").click();
+  await undoHere(page);
   await expect(page.locator(".notebook-count")).toHaveText(/\/ 8$/);
   await saved(page);
   await reopen(page);
@@ -268,7 +305,7 @@ test("離れたページをまとめて複製・削除し、全削除も各1回�
     await button(page, "1 ページ").tap();
   };
   const undo = async () => {
-    await button(page, "取り消す").click();
+    await undoHere(page);
     await checkCount(6);
     const restored = await saved(page);
     expect(restored.content).toEqual(original.content);
@@ -279,10 +316,8 @@ test("離れたページをまとめて複製・削除し、全削除も各1回�
   await checkCount(8);
   const copy = await saved(page);
   expect(copy.content.slice(3,5).map((b:{ children:unknown }) => b.children)).toEqual([original.content[0].children,original.content[2].children]);
-  await button(page, "ページ一覧").click();
   for (const n of [1,3,4,5]) await expect(button(page,n+" ページ").locator("[data-ink-brush]")).toHaveCount(2);
   await expect(button(page, "6 ページ").locator("[data-overlay-shape-id=stroke_fixture_6]")).toHaveCount(1);
-  await button(page, "ページ一覧を閉じる").click();
   await undo();
   await selectPair();
   await button(page, "削除").click();

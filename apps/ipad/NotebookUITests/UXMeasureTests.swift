@@ -68,9 +68,12 @@ class UXMeasure: XCTestCase {
     }
     /// WebKit exposes a button with aria-pressed as a switch or toggle.
     static let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .popUpButton, .menuButton, .checkBox, .radioButton]
+    /// A button that opens a menu (aria-haspopup) has no kind at all for the tests.
+    static let menus = ["新しく作る", "新しい順"]
     func control(_ name: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name,
-            Self.kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
+        let kinds = Self.menus.contains(name) || name.hasSuffix("の操作") ? Self.kinds + [.other] : Self.kinds
+        return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name,
+            kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
     }
     /// Controls that stay on screen while writing. One snapshot instead of a query per element.
     func visibleControls() -> [String] {
@@ -86,7 +89,8 @@ class UXMeasure: XCTestCase {
         return names
     }
     /// How many of the pixels in a part of the screen carry ink.
-    func ink(_ rect: CGRect) -> Int {
+    func ink(_ rect: CGRect) -> Int { dark(rect, below: 190) }
+    func dark(_ rect: CGRect, below light: UInt8) -> Int {
         guard let image = XCUIScreen.main.screenshot().image.cgImage else { return -1 }
         let scale = CGFloat(image.width)/app.frame.width
         let part = CGRect(x: rect.minX*scale, y: rect.minY*scale, width: rect.width*scale, height: rect.height*scale)
@@ -95,7 +99,7 @@ class UXMeasure: XCTestCase {
         let context = CGContext(data: &pixels, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width*4,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         context?.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
-        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + (min(pixels[$1], pixels[$1+1], pixels[$1+2]) < 190 ? 1 : 0) }
+        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + (min(pixels[$1], pixels[$1+1], pixels[$1+2]) < light ? 1 : 0) }
     }
     /// The app plays what stands in this file as touches of an Apple Pencil (`SimulatorPencil.swift`).
     static let script = URL(filePath: "/tmp/sigma-note-pencil-\(ProcessInfo.processInfo.processIdentifier).json")
@@ -143,7 +147,7 @@ class UXMeasure: XCTestCase {
     func makeNote() {
         if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
         XCTAssertTrue(tap("新しく作る", timeout: 20))
-        sleep(1); choose("ノート"); taps -= 1
+        sleep(1); choose("ノート")
         XCTAssertTrue(tap("作成", timeout: 10))
     }
 }
@@ -157,7 +161,7 @@ final class UXTaskTests: UXMeasure {
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         shot("t-01-first-launch")
         begin()
-        tap("新しく作る"); sleep(1); shot("t-01-create"); tap("作成")
+        tap("新しく作る"); choose("ノート"); sleep(1); shot("t-01-create"); tap("作成")
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         record("起動して書き始める（初回）", taps)
