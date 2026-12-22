@@ -176,7 +176,7 @@ test("3D教材は設定を開いている間、指1本で回せ、紙は動か�
   await finger(page, [[x - 60, y], [x - 30, y + 10], [x, y + 20], [x + 30, y + 20], [x + 60, y + 20]]);
   await expect.poll(async () => (await figures(page))[0].props.spec.camera.position).not.toEqual(before);
   expect(await page.locator(".editor-canvas .page-canvas").boundingBox()).toEqual(paper);
-  expect((await strokes(page)).filter(s => s.type !== "graph3dShape")).toEqual([]);
+  expect((await strokes(page)).filter((s: { type: string }) => s.type !== "graph3dShape")).toEqual([]);
   await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
   await button(page, "取り消す").click();
   await expect.poll(async () => (await figures(page))[0]?.props.spec.camera.position).toEqual(before);
@@ -235,7 +235,13 @@ test("表を中央に置き、セルに書き、行と列を増減し、開き�
   await expect(live(page)).toHaveCount(0);
   await page.touchscreen.tap(box.x + 20, box.y + 10);
   await expect(cells.nth(1)).toContainText("極大");
+  await cells.nth(1).tap();
   await finish(page);
+  // Merely reopening and focusing a cell does not record another change.
+  await button(page, "取り消す").tap();
+  await expect(page.locator(".editor-canvas td")).toHaveCount(4);
+  await expect(page.locator(".editor-canvas td").nth(1)).toHaveText("");
+  await button(page, "やり直す").tap();
   await reopen(page);
   await expect(page.locator(".editor-canvas td").nth(1)).toContainText("極大");
   expect((await saved(page)).content.map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
