@@ -82,6 +82,7 @@ export class InkServer {
   updates(update: Uint8Array): Refusal | undefined {
     const candidate = new SharedDocument(this.body.snapshot());
     candidate.applyUpdate(update);
+    if (missesEarlier(candidate)) return { error: MISSING_EARLIER };
     const before = new Set(this.placed());
     const after = placedChunkIds(candidate.project() as unknown as SigmaDocument);
     if (after.some((id) => !before.has(id))) return { error: "INK_CHUNK_REQUIRED" };
@@ -115,6 +116,7 @@ export class InkServer {
     if (request.chunks.length > 64) return refuse("INK_COMMIT_LIMIT");
     const body = new SharedDocument(this.body.snapshot());
     if (request.body) body.applyUpdate(fromBase64(request.body, MAX_DOCUMENT_BYTES));
+    if (missesEarlier(body)) return refuse(MISSING_EARLIER);
     const before = new Set(this.placed());
     const after = placedChunkIds(body.project() as unknown as SigmaDocument);
     if (new Set(after).size !== after.length) return refuse("INK_LAYER_DUPLICATE");
@@ -174,3 +176,11 @@ export class InkServer {
   }
 }
 
+/**
+ * 前の差分が届いていない更新 (409)。サーバーは受け付けない (#107)。応答の形はサーバー側で決まるので、ここでは仮の名前。
+ */
+export const MISSING_EARLIER = "UPDATE_MISSING_EARLIER";
+
+function missesEarlier(document: SharedDocument): boolean {
+  return document.doc.store.pendingStructs !== null || document.doc.store.pendingDs !== null;
+}

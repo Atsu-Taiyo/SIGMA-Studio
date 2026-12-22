@@ -11,7 +11,9 @@ import {
 } from "./ink-commit";
 import { placedChunkIds } from "./ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "./protocol";
-import { InkServer } from "../../../../tests/helpers/ink-server-role";
+import { SharedDocument } from "./shared-document";
+import type { ObjectValue } from "./value";
+import { InkServer, MISSING_EARLIER } from "../../../../tests/helpers/ink-server-role";
 
 /** まとめた書き込み (ink/commit) を、サーバー役 (`tests/helpers/ink-server-role.ts`、#107 の決まり) と端末で確かめる。 */
 
@@ -23,6 +25,7 @@ const at = (id: string, section: string, dx: number): InkStroke => ({
   ...createInkStroke(Array.from({ length: 8 }, (_, k) => ({ x: k * 2, y: k, pressure: 0.5, time: k * 8 })), "pen", "#222222", 2,
     { type: "sheet", sectionId: section, leaf: 0, dx, dy: 40 }), id,
 });
+const json = (value: unknown): ObjectValue => JSON.parse(JSON.stringify(value)) as ObjectValue;
 const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) => stroke.id).sort();
 
 /** 端末。最後に取った共有の状態に書き、断られたら決まりどおりやり直す。 */
@@ -282,6 +285,48 @@ describe("the combined ink write (ink/commit)", () => {
     const response = server.commit(prepared.request);
     expect(response.status).toBe("ok");
     expect(ids(server.check())).toEqual(["k1"]);
+  });
+
+  it("builds the body of a combined write only from accepted state, so unsent typing before and after it still goes through", () => {
+    // 図形の入れ物 (overlaySnapshot) は最初からある教材で確かめる。入れ物の無い教材で 2 台が同時に最初の図形を足すと、
+    // 片方の図形が残らない (2.0 の共有でも同じ。この書き込みとは別の問題として報告済み)。
+    const material = start();
+    const server = new InkServer({ ...material, pageLayout: { ...material.pageLayout!, overlay: { ...material.pageLayout?.overlay, overlaySnapshot: { version: 1, assets: {}, shapes: [] } } } } as SigmaDocument);
+    const a = new Device(server);
+    // 手元の本文 (画面のもと): 送っていない入力が載る。受け付けられた状態 (a.shared) とは別の文書。
+    const local = new SharedDocument(a.shared.body.snapshot());
+    const sent = local.vector();
+    const typed = (text: string, shape?: unknown) => {
+      const value = local.project() as unknown as SigmaDocument;
+      const overlay = value.pageLayout?.overlay ?? {};
+      const snapshot = overlay.overlaySnapshot ?? { version: 1, assets: {}, shapes: [] };
+      local.change(local.project(), json({
+        ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)),
+        pageLayout: { ...value.pageLayout, overlay: { ...overlay, overlaySnapshot: { ...snapshot, shapes: [...snapshot.shapes, ...(shape ? [shape] : [])] } } },
+      }));
+    };
+    // 送っていない編集で図形を足し、その上に手書きの層を置く (層の位置が送っていない図形に依る)。
+    typed("a 1", { id: "square", type: "geo", x: 10, y: 10, rotation: 0, props: { w: 40, h: 20, geo: "rectangle", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "s" } });
+    const first = local.difference(sent);
+    const read = settleInk(readSharedNotebook({ ...a.shared, body: local }));
+    const drawn = inkIntentOf(read, draw(at("k1", "s0", 0))(read));
+    expect(drawn.placed.map(({ below }) => below)).toEqual(["square"]);
+    const between = local.vector();
+    typed("a 1 2");
+    const second = local.difference(between);
+    // 対照: 送っていない入力の載った本文から作ると、前の差分が届いていないので断られる。
+    const fromLocal = { ...a.shared, body: local };
+    const wrong = prepareInkCommit(fromLocal, read, settleNotebookEdit(applyInkIntent(inkIntentBase(fromLocal), drawn).document, read));
+    expect(server.commit(wrong.request)).toMatchObject({ status: "refused", error: MISSING_EARLIER });
+    // 送信を止めていた後で再開: まとめた書き込みを先に送っても、本文の更新はあとから届いて残らず当たる。
+    expect(a.sendIntent(drawn).status).toBe("ok");
+    expect(server.updates(first)).toBeUndefined();
+    expect(server.updates(second)).toBeUndefined();
+    expect(server.body.doc.store.pendingStructs).toBeNull();
+    const document = server.check();
+    expect(ids(document)).toEqual(["k1"]);
+    expect(document.content.find((block) => block.id === "a")).toMatchObject({ children: [{ text: "a 1 2" }] });
+    expect(document.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.type).sort()).toEqual(["geo", "inkLayer"]);
   });
 
   it("shows pending ink over the accepted state, and an undo while pending leaves nothing to send", () => {
