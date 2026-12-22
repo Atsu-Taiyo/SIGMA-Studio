@@ -306,7 +306,9 @@ it("knows every field of the schema, so that none is abolished or rewritten unno
     text: type text mentionUserId reference marks color backgroundColor fontFamily fontSize letterSpacingPx fontKerning baselineShiftPx underlineStyle boxedPaddingY boxedVariant boxedTone boxedRoundness
     text.reference: kind id
     mathInline: type id tex display marks color backgroundColor fontFamily fontSize underlineStyle boxedPaddingY boxedVariant boxedTone boxedRoundness semanticRole altText
-    paragraph: id pagination* spaceAfterPx* type children align lineHeight*
+    paragraph: id pagination* spaceAfterPx* type children align lineHeight* fixedLine*
+    paragraph.fixedLine: length lines
+    paragraph.fixedLine.lines: start page column baselinePx
     codeBlock: id pagination* spaceAfterPx* type children language* theme*
     divider: id pagination* spaceAfterPx* type
     list: id pagination* spaceAfterPx* type listType start markerStyle* indentEm* items
