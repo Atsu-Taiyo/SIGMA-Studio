@@ -1868,6 +1868,19 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(graph?.props.spec.axes.showTicks).toBe(false);
   });
 
+  it("uses graphViewBox as the axis range when a new graph has no viewBox", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+      id: "graph_ai_graph_view_box_only",
+      graphViewBox: { xMin: "-8", xMax: "12", yMin: "-3", yMax: "7" },
+      curves: [{ id: "curve_ai_graph_view_box_only", expr: "x" }],
+    });
+    expect(result.ok).toBe(true);
+    const graph = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
+      .find((shape): shape is OverlayGraphShape => shape.type === "graph2dShape");
+    expect(graph?.props.spec.viewBox).toEqual({ xMin: "-8", xMax: "12", yMin: "-3", yMax: "7" });
+  });
+
   it("keeps implicit graph curve mode for AI graph insertions", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
 

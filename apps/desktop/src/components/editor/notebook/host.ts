@@ -1,6 +1,6 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "reference";
-  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy"
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "reference";
+  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop"
     /** `reference`: open a web page in the browser, or another note of this iPad by its `docId`. */
     | "link" | "note";
   id?: string;
@@ -12,6 +12,8 @@ export type NotebookMessage = {
   name?: string;
   folder?: boolean;
   json?: string;
+  /** Strokes, by their ids. */
+  ids?: string[];
   report?: string;
   session?: string;
   /** The original file cannot hold this. It stays as it is, and the note goes on in a file of its own. */
