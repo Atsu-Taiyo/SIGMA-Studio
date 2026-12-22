@@ -383,7 +383,7 @@ export const workspace = {
     help: "Materials shared from your computer or the web. Your changes to text, math and comments reach everyone sharing them. Changes made offline are sent once you are connected.",
     signInFailed: "Could not sign in. Please try again.",
     alreadyOpen: "This material is open in another window. Close it there, then open it again.",
-    inkRefused: "Handwriting cannot be added to a shared material yet. Your strokes are saved in “{{name}}”.",
+    inkRefused: "Handwriting stays in your draft, not shared",
     draftTitle: "{{title}} (iPad draft)", openDraft: "Open draft",
     draftFailed: "Your handwriting could not be saved to the draft",
   },

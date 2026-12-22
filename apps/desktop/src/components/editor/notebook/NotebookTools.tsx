@@ -51,7 +51,7 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
-type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => unknown;
+type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => boolean;
 
 interface Props {
   root: RefObject<HTMLDivElement | null>;
@@ -321,8 +321,7 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
     const seen = inkParts(drawn.props.ink, drawn.props.points).length;
     if (board) {
       if (!seen) return;
-      update(all => [...all,drawn]);
-      return drawn.id;
+      return update(all => [...all,drawn]) ? drawn.id : undefined;
     }
     const { stride } = canvasSpace(canvas);
     const page = Math.floor(start.y/stride);
@@ -333,15 +332,16 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
     const pin = beyond ? undefined : anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker, beside:marker ? undefined : sameLetter(last.current,coords),
       around:paperOnly ? [] : strokesAround(canvas,coords,inkShapes(doc),sections) });
     const shape = pin ? {...drawn,props:{...drawn.props,ink:{...ink,pin}}} : drawn;
-    if (beyond) commit(d => {
+    // A document which cannot take it does not show it either.
+    const taken = beyond ? commit(d => {
       const known = newest.current?.page === page ? newest.current.id : undefined;
       const added = known && notebookSections(d).some(s=>s.id===known) ? d : appendSheet(d);
       const sectionId = added === d ? known! : notebookSections(added).at(-1)!.id;
       newest.current = { id: sectionId, page };
       const pin: InkPin = { type:"sheet", sectionId, leaf:0, dx:shape.x, dy:shape.y-page*stride };
       return withInkShapes(added,[...inkShapes(added),{...shape,props:{...shape.props,ink:{...shape.props.ink,pin}}}]);
-    });
-    else update(all => [...all,shape]);
+    }) : update(all => [...all,shape]);
+    if (!taken) return;
     last.current = justWritten(shape);
     return shape.id;
   }
