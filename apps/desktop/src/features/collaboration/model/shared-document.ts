@@ -12,6 +12,8 @@ import {
   type ObjectValue,
   type Value,
 } from "./value";
+import { placedInChanges, type PlacedIn } from "@/features/document/model/page-section";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { separateInsertedIds } from "./inserted-ids";
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import {
@@ -95,6 +97,11 @@ export class SharedDocument {
    * undo scope; older versions do not read it.
    */
   private readonly repairingClients: Y.Map<number>;
+  /**
+   * 書き足しの時点の区間の記録 (`PlacedIn`)。取り消しの対象の外に置き、合流の後の整えだけが読む
+   * (`settleMergedNotebook`)。古い版は読まない。
+   */
+  private readonly placedInSections: Y.Map<PlacedIn>;
   private projectingPlacements?: Map<string, Placement>;
   /** Only merging others' updates can lose a list entry; check again after one arrives. */
   private repairPending = true;
@@ -110,6 +117,7 @@ export class SharedDocument {
     this.header = this.doc.getMap("header");
     this.commentPositions = this.doc.getMap("commentPositions");
     this.repairingClients = this.doc.getMap("repairingClients");
+    this.placedInSections = this.doc.getMap("placedIn");
     this.doc.on("update", (_update: Uint8Array, origin: unknown) => {
       if (origin !== LOCAL_ORIGIN) this.repairPending = true;
     });
@@ -200,6 +208,10 @@ export class SharedDocument {
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
+    // 2.0 の共有教材に 2.1 の内容 (手書き・区間・罫線の紙) は書かない。教材ごと 2.1 へ移す (docs/sigma-doc-schema.md「共有」)。
+    if (after.docId === before.docId && before.version === "2.0"
+      && (after.version === "2.1" || requiredSigmaDocVersion(after as never) !== "2.0"))
+      throw new Error("VERSION_UPGRADE_REQUIRED");
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
@@ -211,11 +223,30 @@ export class SharedDocument {
       recordCommentPositions(this.commentPositions, before, after, (id) =>
         this.getRichFragment(id, "children"),
       );
+      this.recordPlacedIn(before, after);
       if (this.listsInOwnContainerSince(clock)) this.registerRepairing();
     }, origin);
   }
 
   /** Records this client in `repairingClients`, once per client id. */
+  private recordPlacedIn(before: ObjectValue, after: ObjectValue): void {
+    const blocks = (value: ObjectValue) => (Array.isArray(value.content) ? value.content : [])
+      .filter((block): block is ObjectValue & { id: string; type: string } =>
+        isObject(block) && typeof block.id === "string" && typeof block.type === "string");
+    const { set, remove } = placedInChanges(blocks(before), blocks(after), (id) => this.placedInSections.has(id));
+    for (const id of remove) this.placedInSections.delete(id);
+    for (const [id, place] of set) this.placedInSections.set(id, place);
+  }
+
+  /** 書き足しの時点の区間の記録。合流の後の整え (`settleMergedNotebook`) に渡す。 */
+  placedIn(): ReadonlyMap<string, PlacedIn> {
+    const records = new Map<string, PlacedIn>();
+    for (const [id, place] of this.placedInSections)
+      if (isObject(place) && typeof place.section === "string")
+        records.set(id, typeof place.after === "string" ? { section: place.section, after: place.after } : { section: place.section });
+    return records;
+  }
+
   private registerRepairing(): void {
     const key = String(this.doc.clientID);
     if (!this.repairingClients.has(key)) this.repairingClients.set(key, 1);

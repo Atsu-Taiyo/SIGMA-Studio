@@ -1,7 +1,9 @@
 import { createId } from "./id";
 import type { InkStroke, OverlayShape, PageSectionBlock, SigmaBlock, SigmaBodyBlock, SigmaDocument } from "@/features/document";
 import { followIdReferences, settleAnchorHolders } from "@/features/document/model/id-references";
-import { derivedSectionId, isPageSection, sectionsOf, settleSections, type SectionRun } from "@/features/document/model/page-section";
+import {
+  derivedSectionId, isPageSection, keepPlacedBlocks, sectionsOf, settleSections, type PlacedIn, type SectionRun,
+} from "@/features/document/model/page-section";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import {
   addInkStrokes, allInkStrokes, figureSection, inkOwners, inkSectionOf, inkShapes, mapInkStrokes, settleInk, withBodyShapes, withInkShapes,
@@ -244,9 +246,11 @@ export function settleNotebookSections(document: SigmaDocument): SigmaDocument {
 
 /**
  * 合流の後の整え (共有の合流・CLI の三者合流)。区間の整った形と、手書きのまとまりと層を直す。何度通しても同じ。
+ * `placedIn` (共有の文書の書き足しの時点の区間の記録) を渡すと、区間と一緒に動くはずだったブロックを戻す。
  */
-export function settleMergedNotebook(document: SigmaDocument): SigmaDocument {
-  return settleInk(settleNotebookSections(document));
+export function settleMergedNotebook(document: SigmaDocument, placedIn?: ReadonlyMap<string, PlacedIn>): SigmaDocument {
+  const content = placedIn ? keepPlacedBlocks(document.content, placedIn) : document.content;
+  return settleInk(settleNotebookSections(content === document.content ? document : { ...document, content: [...content] }));
 }
 
 /**

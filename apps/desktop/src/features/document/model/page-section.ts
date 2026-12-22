@@ -80,3 +80,64 @@ export function settleSections(
   const rest = existing ? content.filter((block) => block !== existing) : content;
   return { content: [existing ?? { type: "pageSection", id }, ...rest], repairs: ["lead"] };
 }
+
+/**
+ * 書き足しの時点の区間の記録 (docs/sigma-doc-schema.md「区間」の「書き足しの時点の区間の記録」)。共有の文書の
+ * 取り消し対象外の表 (`placedIn`) に置き、SigmaDoc のファイルには書かない。`after` は同じ区間で前にあったブロック。
+ */
+export interface PlacedIn { section: string; after?: string }
+
+/** 最上位のブロックごとの、属する区間と、同じ区間で前にあるブロック。 */
+function placesOf(content: readonly { id: string; type: string }[]): Map<string, PlacedIn> {
+  const places = new Map<string, PlacedIn>();
+  let section: string | undefined, after: string | undefined;
+  for (const block of content) {
+    if (isPageSection(block)) { section = block.id; after = undefined; continue; }
+    if (section !== undefined) places.set(block.id, after === undefined ? { section } : { section, after });
+    after = block.id;
+  }
+  return places;
+}
+
+/**
+ * 書き込み 1 回の記録の変更。新しく最上位に入れたブロックは、その時の区間を記録する。区間を移されたブロックと
+ * 消されたブロックの記録は捨てる (区間ごと動いたブロックは区間が同じなので残す)。
+ */
+export function placedInChanges(
+  before: readonly { id: string; type: string }[],
+  after: readonly { id: string; type: string }[],
+  recorded: (id: string) => boolean,
+): { set: [string, PlacedIn][]; remove: string[] } {
+  const was = placesOf(before), now = placesOf(after);
+  const oldIds = new Set(before.map((block) => block.id));
+  const set: [string, PlacedIn][] = [], remove: string[] = [];
+  for (const [id, place] of now) {
+    if (!oldIds.has(id)) set.push([id, place]);
+    else if (recorded(id) && was.get(id)?.section !== place.section) remove.push(id);
+  }
+  for (const id of oldIds) if (!now.has(id) && recorded(id)) remove.push(id);
+  return { set, remove };
+}
+
+/**
+ * 合流の後の整え: 書き足した区間が残っているのに、別の区間に入ったブロックを書き足した区間へ戻す
+ * (同時に区間を動かされても、書いたものは区間と一緒に動く)。記録の前のブロックがその区間にあればその後ろ、
+ * 無ければ区間の始まり。決まった並びで動かすので、二つの端末で同じ結果になる。動かさなければ同じ配列。
+ */
+export function keepPlacedBlocks<T extends { id: string; type: string }>(content: readonly T[], placedIn: ReadonlyMap<string, PlacedIn>): readonly T[] {
+  if (!placedIn.size) return content;
+  const sections = new Set(content.filter(isPageSection).map((block) => block.id));
+  let result = content as T[];
+  for (const block of content) {
+    const record = placedIn.get(block.id);
+    if (!record || isPageSection(block) || !sections.has(record.section)) continue;
+    if (placesOf(result).get(block.id)?.section === record.section) continue;
+    const rest = result.filter((each) => each !== block);
+    const places = placesOf(rest);
+    const anchor = record.after !== undefined && places.get(record.after)?.section === record.section
+      ? rest.findIndex((each) => each.id === record.after)
+      : rest.findIndex((each) => each.id === record.section);
+    result = [...rest.slice(0, anchor + 1), block, ...rest.slice(anchor + 1)];
+  }
+  return result;
+}

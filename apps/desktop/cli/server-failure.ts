@@ -328,6 +328,11 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
     retryable: true,
     nextAction: ASK_AGAIN_LATER,
   },
+  VERSION_UPGRADE_REQUIRED: {
+    message: "この共有教材は SigmaDoc 2.0 で、手書き・区間・罫線の紙など 2.1 の内容は書けません。",
+    retryable: false,
+    nextAction: "2.1 の内容を使わずに編集し直すか、利用者にアプリでこの共有教材を 2.1 にしてもらってください。",
+  },
 
   // Parts of the server this CLI never calls.
   ADMIN_REQUIRED: notSent("参加者と招待の管理"),

@@ -66,6 +66,10 @@ it("refuses with a reason to make a shared 2.0 material 2.1 (handwriting, sectio
     expect(refusal).toBeInstanceOf(DocumentChangeRefused);
     expect((refusal as Error).message).toBe(createTranslator("ja", "chrome")("collaboration.newerFormatInSharedMaterial"));
     expect(session.project()).toEqual(before);
+    // 版を 2.0 のままにした 2.1 の内容 (区間) も、同じ理由で断る。
+    const sectioned = { ...before, content: [{ type: "pageSection" as const, id: "page_section_x" }, ...before.content] };
+    expect(() => session.change(before, sectioned)).toThrow(DocumentChangeRefused);
+    expect(session.project()).toEqual(before);
     expect(update).not.toHaveBeenCalled();
   } finally { peer.destroy(); }
 });

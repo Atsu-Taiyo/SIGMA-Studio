@@ -3,9 +3,9 @@ import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
 /**
- * Until the sharing of 2.1 exists (stage 3: ink synced chunk by chunk), the version is part of a shared
- * material's identity: a shared 2.0 material never becomes 2.1, and no update may change the version.
- * The app stops before that with a reason (it never drops the 2.1 parts or writes them as 2.0).
+ * The version is part of a shared material's identity: a shared 2.0 material never becomes 2.1 by an update,
+ * and no update may change the version. Using 2.1 content in it asks for the upgrade to a new epoch
+ * (VERSION_UPGRADE_REQUIRED); the app never drops the 2.1 parts or writes them as 2.0.
  */
 function shared(version = "2.0") {
   const a = new SharedDocument();
@@ -29,7 +29,12 @@ const addSection = (value: ObjectValue) => {
 
 describe("the version of a shared material", () => {
   it("refuses to move a shared 2.0 material to 2.1, on the writer and on the reader", () => {
-    expect(() => write(shared(), addSection)).toThrow("DOCUMENT_IDENTITY_CHANGED");
+    // 書く端末は、2.1 の内容を書かずに教材ごとの移行を求める。版を 2.0 のままにした 2.1 の内容も同じ。
+    expect(() => write(shared(), addSection)).toThrow("VERSION_UPGRADE_REQUIRED");
+    const lines = shared();
+    const state = lines.snapshot();
+    expect(() => write(lines, (value) => { (value.pageLayout as ObjectValue).background = "lines"; })).toThrow("VERSION_UPGRADE_REQUIRED");
+    expect(lines.snapshot()).toEqual(state);
 
     const writer = shared();
     const reader = new SharedDocument(writer.snapshot());

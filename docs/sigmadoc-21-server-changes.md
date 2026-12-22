@@ -2,7 +2,16 @@
 
 この文書は、共有サーバー (非公開リポ `apps/collaboration`) に要る変更をまとめたものです。サーバーのコードはこのリポでは書きません。形の決まりは [sigma-doc-schema.md](sigma-doc-schema.md) の「共有」、端末側の実装は段階 3 の PR にあります。
 
-段階 3 の端末の実装が入るまでは、アプリは 2.1 の教材を共有しません。共有を始めると `NEWER_FORMAT_NOT_SHAREABLE` で、サーバーに何も送らずに断ります。共有中の 2.0 の教材を 2.1 に上げる変更は、何も書かずに断ります。そのため、今のサーバーのままでも共有教材は壊れません。
+サーバーがこの変更を出すまで、アプリは 2.1 の教材を共有しません。共有を始めると `NEWER_FORMAT_NOT_SHAREABLE` で断り、サーバーには何も送りません。共有中の 2.0 の教材を 2.1 に上げる変更も、何も書かずに断ります。そのため、今のサーバーのままでも共有教材は壊れません。
+
+端末側の仕組みは段階 3 の PR で作り、試験で固定してあります。つなぐのはサーバーが出てからです。
+
+| 仕組み | 端末のファイル | 試験 |
+|---|---|---|
+| まとまりの分け方・組の検証・`text` の相対位置 | `features/collaboration/model/ink-units.ts` | `shared-notebook.test.ts` |
+| 書き足しの時点の区間の記録 (`placedIn`) | `shared-document.ts`、`features/document/model/page-section.ts` | 同上 |
+| 本文とまとまりにまたがる取り消し | `notebook-history.ts` | 同上 |
+| 移行の手順 | `upgrade.ts` | 同上 |
 
 ## 1. 文書のスキーマの写しを取り直す (MISS R21)
 
@@ -31,6 +40,14 @@
 - `features/document/model/sha256.ts`
 - `features/drawing/ink.ts`
 - `features/drawing/ink-data.ts`
+
+サーバーがそのまま動かす共有のモデル (`features/collaboration/model/` の `public-sources.json` の分) も変わります。
+
+- `shared-document.ts`:
+  - `features/document/model/version.ts` と `page-section.ts` を読みます。
+  - 2.0 の共有教材に 2.1 の内容を書く変更を `VERSION_UPGRADE_REQUIRED` で断ります。
+  - 新しい最上位のブロックの区間を、Yjs の `placedIn` の表に書きます。取り消しの対象外で、古い版は読みません。
+- `ink-units.ts` (新しいファイル): 組の `hash` の作り方 (`inkChunkHash`) と、`text` の相対位置の解き方があります。組を作るサーバーも、この写しを使います。
 
 確認の手順:
 
@@ -71,7 +88,10 @@
 }
 ```
 
-- `hash` は、その版の中身を SigmaDoc の JSON にしてから取ります。`text` の置き場所は、その組の本文の版で `offset` に直してから hash を取ります。
+- `hash` は、その版のまとまり `{ id, strokes }` を SigmaDoc の JSON にしてから取ります (`ink-units.ts` の `inkChunkHash`)。
+  - 作り方: キーを並べ替え、`undefined` の欄を落とした JSON の、UTF-8 の sha256 を 16 進で書きます。
+  - `text` の置き場所: 共有の中で持つ相対位置 `at` を外し、その組の本文の版で `blockId`・`offset` に直してから hash を取ります。
+- 線の無いまとまりは、消したまとまりです。共有の文書は消せないので、端末は線を空にして書きます。組には並べません。
 - 端末は、組に並ぶまとまりの状態がすべて揃ったときだけ、その組を教材として表示・保存・書き出しします。揃わない間は直前に揃った組を使い、足りないまとまりを取り直します。到着の順は問いません。
 - 履歴・未送信の編集・複製が参照している組の状態は消しません。
 - 経路の案: `GET /documents/{id}/set` (最新の組)、`GET /documents/{id}/set/{revision}`。
@@ -99,7 +119,8 @@
   - `INK_CHUNK_LIMIT`: まとまりの上限を超える更新
   - `INK_SET_INCOMPLETE`: 本文の `inkLayer` とまとまりの 1 対 1 が崩れる更新
   - `VERSION_UPGRADE_REQUIRED`: 2.0 の共有教材に 2.1 の内容を書く更新
-- 端末は、知らない理由をコードだけで出します (`refusal-reason.ts`)。新しい理由を出す前に、端末の `REASON_CODES` に足します。
+- `VERSION_UPGRADE_REQUIRED` は、共有のモデル (`shared-document.ts`) が投げます。端末の `REASON_CODES` と CLI の説明 (`cli/server-failure.ts`) には足してあります。サーバーの `REFUSAL_CODES` にも足します。
+- 端末は、知らない理由をコードだけで出します (`refusal-reason.ts`)。ほかの新しい理由も、サーバーが出す前に端末の `REASON_CODES` に足します。
 
 ## 7. 順番
 
