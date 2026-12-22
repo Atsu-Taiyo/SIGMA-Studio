@@ -11,17 +11,17 @@ final class NotebookUITests: UXMeasure {
         // A new identifier, as the app remembers where each note was left.
         app.launchEnvironment["SIGMA_UI_FIXTURE"] = fixture.replacingOccurrences(of: "doc_sample_calculus", with: "doc_ui_\(Int(Date().timeIntervalSince1970))")
         start()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         // Tools reopen as they were left, and tapping the selected one would open its choices.
         tap("消しゴム")
-        tap("蛍光ペン")
+        take("蛍光ペン")
         tap("色 1")
         pencil([(0...40).map { CGPoint(x: 324+CGFloat($0)*8.2, y: 341+4*sin(CGFloat($0)/4)) }])
         pencil([(0...30).map { CGPoint(x: 80+CGFloat($0)*14, y: 535+3*sin(CGFloat($0)/3)) }], rest: 0.9)
         sleep(1)
         shot("s-1-marker")
-        tap("ペン")
+        take("ボールペン")
         tap("色 2")
         pencil(Self.formula.map { $0.map { CGPoint(x: $0.x+40, y: $0.y+610) } })
         sleep(1)
@@ -60,7 +60,7 @@ final class NotebookUITests: UXMeasure {
     func reopen() {
         app.terminate()
         start()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
     }
     /// S = ∫ x² dx, as a hand writes it.

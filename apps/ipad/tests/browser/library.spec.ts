@@ -43,6 +43,21 @@ test("a new note starts on the chosen paper, and the choice is kept", async ({ p
   expect(second.doc.docId).not.toBe(first.doc.docId);
 });
 
+test("on an iPad on its side, what makes the note is in sight without moving the list", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 810 });
+  await library(page);
+  await button(page, "ノート").click();
+  const make = button(page, "作成");
+  await expect(make).toBeInViewport({ ratio: 1 });
+  // The rest of the choices go under it, and the last one can be brought above it.
+  const name = page.getByRole("textbox", { name: "名前" });
+  await name.scrollIntoViewIfNeeded();
+  await name.click();
+  await name.fill("横向き");
+  await make.click();
+  expect((await made(page)).name).toBe("横向き");
+});
+
 test("a whiteboard is made with its background, and opens with the pens", async ({ page }) => {
   await library(page);
   await button(page, "ホワイトボード").click();

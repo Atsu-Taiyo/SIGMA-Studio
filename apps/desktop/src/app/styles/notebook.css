@@ -99,7 +99,7 @@
   gap: var(--space-xs);
   position: relative;
   width: min(280px, calc(100vw - 16px));
-  max-height: calc(100dvh - 90px);
+  max-height: var(--toolbar-popover-room, calc(100dvh - 90px));
   overflow-y: auto;
 }
 .notebook-pop[data-menu=more] { width:min(352px,calc(100vw - 16px)); }

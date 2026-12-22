@@ -119,7 +119,9 @@ export function ToolbarPopover({
       }
       // A portalled palette must stay above its menu even when it flips over the menu items.
       const layer = anchor.closest("[data-radix-menu-content]") ? "var(--z-tooltip)" : zIndex;
-      setStyle({ position: "fixed", top, left, zIndex: layer });
+      // A long list can be given this height, so that it scrolls instead of lying over its anchor.
+      const room = Math.floor(Math.max(window.innerHeight - margin - rect.bottom - gap, rect.top - gap - margin));
+      setStyle({ position: "fixed", top, left, zIndex: layer, "--toolbar-popover-room": `${room}px` } as CSSProperties);
     };
 
     update();

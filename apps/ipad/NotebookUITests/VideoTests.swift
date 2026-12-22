@@ -10,7 +10,7 @@ final class VideoTests: UXMeasure {
     func testPlaysOverItsFrame() throws {
         app.launchEnvironment["SIGMA_UI_FIXTURE"] = fixture.replacingOccurrences(of: "doc_video_fixture", with: "doc_ui_video_\(Int(Date().timeIntervalSince1970))")
         start()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         XCTAssertTrue(control("example.com で開く").waitForExistence(timeout: 5))
         XCTAssertFalse(app.webViews["video-player"].exists, "nothing is loaded before play is pressed")

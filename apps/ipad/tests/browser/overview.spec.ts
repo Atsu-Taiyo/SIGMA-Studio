@@ -170,6 +170,38 @@ test("長押しで1枚目を4枚目へ移動し、図と線が同じ紙に残る
   await expect(first.locator("[data-ink-brush]")).toHaveCount(2);
 });
 
+// The text which comes first is drawn by an editor of its own. After its sheet was moved there, the paper
+// waited for that editor for good, and no page which was added later appeared.
+test("先頭の紙を入れ替えた後も、追加と複製で紙が増え、線は元の紙に残る", async ({ page }) => {
+  const doc = pages(2, 1);
+  doc.pageLayout.overlay.overlaySnapshot.shapes.pop();
+  await open(page, doc);
+  const count = page.locator(".notebook-count");
+  const ink = async () => page.locator(".notebook-thumbs > button").evaluateAll(cells => cells.map(cell => cell.querySelectorAll("[data-ink-brush]").length));
+  await button(page, "ページ一覧").click();
+  const a = (await button(page, "1 ページ").boundingBox())!, b = (await button(page, "2 ページ").boundingBox())!;
+  await page.mouse.move(a.x + a.width/2, a.y + a.height/2);
+  await page.mouse.down();
+  await expect(page.locator(".notebook-lift")).toBeVisible();
+  await page.mouse.move(b.x + b.width*.8, b.y + b.height/2, { steps:5 });
+  await page.mouse.up();
+  await select(page, 2);
+  await button(page, "複製").click();
+  await expect(count).toHaveText(/\/ 3$/);
+  await button(page, "ページ一覧").click();
+  await expect.poll(ink).toEqual([0,1,1]);
+  await button(page, "ページ一覧を閉じる").click();
+  await button(page, "その他").click();
+  await button(page, "ページを追加").click();
+  await expect(count).toHaveText(/\/ 4$/);
+  await saved(page);
+  await reopen(page);
+  await expect(count).toHaveText(/\/ 4$/);
+  await button(page, "ページ一覧").click();
+  // The page was added after the one on the screen, which is the first.
+  await expect.poll(ink).toEqual([0,0,1,1]);
+});
+
 test("行末の右と次の行頭の左は同じ挿入位置になる", async ({ page }) => {
   await page.setViewportSize({ width:834, height:1194 });
   await open(page, pages(9, 1));

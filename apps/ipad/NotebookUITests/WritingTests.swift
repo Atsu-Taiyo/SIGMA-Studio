@@ -7,10 +7,10 @@ final class WritingTests: UXMeasure {
     func newNote() {
         start()
         makeNote()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         // The tool of the note before is still in the hand.
-        if control("ペン").value as? String != "1" { tap("ペン") }
+        take("ボールペン")
     }
     func testPencilWritesAndNothingIsLost() {
         newNote()
@@ -24,7 +24,7 @@ final class WritingTests: UXMeasure {
         XCUIDevice.shared.press(.home)
         app.terminate()
         start()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(3)
         XCTAssertGreaterThan(ink(area), 800, "both strokes are there after a restart")
         shot("n3-restarted")
@@ -32,12 +32,12 @@ final class WritingTests: UXMeasure {
 
     func testRestMakesMarkerStraight() {
         newNote()
-        tap("蛍光ペン")
+        take("蛍光ペン")
         pencil([line(150, 500, 520, 512)])
         pencil([line(150, 600, 520, 612)], rest: 0.8)
         sleep(1)
         shot("n3-marker")
-        tap("ペン")
+        take("ボールペン")
         pencil([line(150, 700, 520, 712)], rest: 0.8)
         sleep(1)
         // A level line covers few rows of the screen, the free one follows the pencil down.
@@ -95,7 +95,8 @@ final class WritingTests: UXMeasure {
     /// Lying down, the pencil leaves a broad and pale strip. The nib of the fountain pen is broad one way and narrow the other.
     func testTiltShowsOnThePage() {
         newNote()
-        pencilTap("ペン"); pencilTap("鉛筆"); pencilTap("ペン")
+        defer { take("ボールペン") }
+        pencilTap("書く"); pencilTap("鉛筆")
         pencil([line(150, 400, 520, 400)], altitude: 1.2, azimuth: 1.57)
         pencil([line(150, 480, 520, 480)], altitude: 0.42, azimuth: 1.57)
         sleep(1)

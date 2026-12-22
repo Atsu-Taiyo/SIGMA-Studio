@@ -6,9 +6,9 @@ final class ShapeTests: UXMeasure {
     func newNote() {
         start()
         makeNote()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
-        if control("ペン").value as? String != "1" { tap("ペン") }
+        take("ボールペン")
     }
     /// Straight sides with round corners, as a hand draws them. A closed way begins and ends at its second corner.
     func rounded(_ corners: [CGPoint], closed: Bool, radius r: CGFloat = 16) -> [CGPoint] {

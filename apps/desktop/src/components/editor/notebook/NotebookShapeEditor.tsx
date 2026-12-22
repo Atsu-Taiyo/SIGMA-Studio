@@ -95,6 +95,9 @@ export function NotebookShapeEditor({ shape, canvas, commit, close }: {
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("sigma-flush", flush, true);
       window.removeEventListener("pagehide", flush);
+      // A press on the paper is taken by the pen before `outside` hears of it, and closes this editor.
+      const editor = active.current;
+      if (editor && !editor.isDestroyed) commitInlineMathDrafts(editor);
     };
   }, []);
 
@@ -112,7 +115,9 @@ export function NotebookShapeEditor({ shape, canvas, commit, close }: {
     active.current = editor;
     if (opened.current || shape.type !== "text") return;
     opened.current = true;
-    if (formula) requestInlineMathEdit(editor, formula.id);
+    if (!formula) return;
+    // On an iPad the editor takes the focus at once and again in the next frame. The formula has to come after both.
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!editor.isDestroyed) requestInlineMathEdit(editor, formula.id); }));
   };
   const finish = () => {
     if (composing.current) return;

@@ -14,7 +14,7 @@ final class TabsTests: UXMeasure {
         start()
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         tap("新しく作る"); tap("作成", timeout: 10)
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         // One note: no row of tabs.
         XCTAssertFalse(control("ノートをタブで開く").exists)
         tap("ワークスペース", timeout: 10)
@@ -39,7 +39,40 @@ final class TabsTests: UXMeasure {
         // Closing one leaves the other alone, without a row.
         tap("無題のノート 2を閉じる")
         XCTAssertTrue(control("無題のノートを閉じる").waitForNonExistence(timeout: 10))
-        XCTAssertTrue(control("ペン").exists)
+        XCTAssertTrue(control("書く").exists)
         shot("t-03-closed")
+    }
+
+    /// Written, switched at once, written, switched, written, and the app is ended at once: every line is in its own note.
+    func testLinesStayInTheirNotesWhenTheAppEnds() {
+        app.launchEnvironment["SIGMA_UI_WORKSPACE"] = "yes"
+        app.launchEnvironment["SIGMA_UI_WORKSPACE_FRESH"] = "yes"
+        start()
+        XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
+        for _ in 0..<2 {
+            if !control("新しく作る").exists { tap("ワークスペース", timeout: 10) }
+            tap("新しく作る", timeout: 10); tap("作成", timeout: 10)
+            XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
+            sleep(2)
+        }
+        func write(_ rows: ClosedRange<Int>) {
+            for row in rows { pencil([(0...12).map { CGPoint(x: 160 + CGFloat($0)*30, y: 300 + CGFloat(row)*70) }]) }
+        }
+        func written() -> [Int] { (0...7).filter { ink(CGRect(x: 200, y: 285 + CGFloat($0)*70, width: 200, height: 30)) > 400 } }
+        write(0...2)
+        tab("無題のノート").tap()
+        write(3...5)
+        tab("無題のノート 2").tap()
+        write(6...7)
+        app.terminate()
+        app.launchEnvironment["SIGMA_UI_WORKSPACE_FRESH"] = "no"
+        app.launchEnvironment["SIGMA_UI_TABS"] = "yes"
+        start()
+        XCTAssertTrue(control("無題のノート 2を閉じる").waitForExistence(timeout: 30))
+        sleep(3); shot("t-04-second-after-the-end")
+        XCTAssertEqual(written(), [0, 1, 2, 6, 7])
+        tab("無題のノート").tap()
+        sleep(3); shot("t-05-first-after-the-end")
+        XCTAssertEqual(written(), [3, 4, 5])
     }
 }

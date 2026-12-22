@@ -34,9 +34,10 @@ final class PencilControlTests: UXMeasure {
     private func isOn(_ name: String) -> Bool { control(name).exists && control(name).value as? String == "1" }
     private func note() {
         press("新しく作る"); press("ノート"); press("作成")
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
-        if !isOn("ペン") { press("ペン") }
+        if !isOn("書く") { press("書く") }
+        if !isOn("ボールペン") { press("ボールペン") }
     }
     private let paper = CGRect(x: 60, y: 160, width: 700, height: 900)
 
@@ -74,17 +75,16 @@ final class PencilControlTests: UXMeasure {
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
-        press("ペン"); expect("万年筆", after: "ペン"); press("万年筆"); XCTAssertTrue(isOn("万年筆"))
-        press("色 5"); press("ボールペン"); press("ペン"); gone("万年筆", after: "ペン")
+        expect("万年筆", after: "書く"); press("万年筆"); XCTAssertTrue(isOn("万年筆"))
+        press("色 5"); press("ボールペン"); XCTAssertFalse(isOn("万年筆"))
         press("色 2"); XCTAssertTrue(isOn("色 2"))
         press("太さ 6"); XCTAssertTrue(isOn("太さ 6"))
         press("消しゴム"); press("なぞった所だけ消す"); XCTAssertTrue(isOn("なぞった所だけ消す"))
-        press("なげなわ"); press("なげなわ"); press("四角で囲む"); XCTAssertTrue(isOn("四角で囲む"))
-        press("ペン")
+        press("なげなわ"); press("四角で囲む"); XCTAssertTrue(isOn("四角で囲む"))
+        press("書く")
         press("その他"); press("指で書く"); XCTAssertTrue(isOn("指で書く")); shot("k-settings"); press("指で書く"); XCTAssertFalse(isOn("指で書く"))
         press("書いた線を紙面に固定する"); press("書いた線を紙面に固定する")
         // Lists which open from the menu belong to it.
-        press("消しゴム"); pick("蛍光ペンだけ消す"); expect("指で書く", after: "蛍光ペンだけ消す")
         press("Pencilを握る"); pick("前の道具と切り替え"); expect("指で書く", after: "前の道具と切り替え")
         press("方眼"); press("無地")
         // The end of the menu is under the edge of the screen: a finger brings it up.
@@ -134,7 +134,7 @@ final class PencilControlTests: UXMeasure {
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
-        press("テキスト・数式"); press("書式・数式ツール"); sleep(2); shot("k-tools")
+        press("テキスト・数式"); press("ほかの書式"); press("書式・数式ツール"); sleep(2); shot("k-tools")
         press("挿入"); shot("k-insert"); press("画像")
         XCTAssertNotNil(shown("写真ライブラリ"), "画像"); shot("k-picture")
         press(at: CGPoint(x: 400, y: 1000)); sleep(1)
@@ -196,7 +196,7 @@ final class PencilControlTests: UXMeasure {
         note()
         pencil([(0...40).map { CGPoint(x: 200+CGFloat($0)*6, y: 300+30*sin(CGFloat($0)/3)) }])
         press("なげなわ")
-        if !isOn("自由に囲む") { press("なげなわ"); press("自由に囲む"); press("なげなわ") }
+        if !isOn("自由に囲む") { press("自由に囲む") }
         pencil([[CGPoint(x: 170, y: 240), CGPoint(x: 480, y: 240), CGPoint(x: 480, y: 360), CGPoint(x: 170, y: 360), CGPoint(x: 170, y: 240)]]); sleep(1)
         press("SIGMA AI に質問"); expect("解き方を教えて", after: "SIGMA AI に質問"); shot("k-ask-1")
         press("そのほかの方法"); expect("ほかのAIアプリに渡す", after: "そのほかの方法"); press(at: CGPoint(x: 60, y: 700)); sleep(1)
@@ -232,9 +232,9 @@ final class PencilControlTests: UXMeasure {
         press("色"); press("色 3"); shot("k-figure-color"); press("色")
         // Down here nothing is written or drawn, and the first tap lets go of the figure.
         press(at: at(700, 1000)); gone("複製", after: "a tap beside it")
-        press("ペン"); pencil([(0...30).map { at(150+CGFloat($0)*5, 520+12*sin(CGFloat($0)/3)) }])
+        press("書く"); pencil([(0...30).map { at(150+CGFloat($0)*5, 520+12*sin(CGFloat($0)/3)) }])
         press("なげなわ")
-        if !isOn("自由に囲む") { press("なげなわ"); press("自由に囲む"); press("なげなわ") }
+        if !isOn("自由に囲む") { press("自由に囲む") }
         pencil([[at(110, 490), at(350, 490), at(350, 700), at(110, 700), at(110, 492)]]); sleep(1)
         expect("SIGMA AI に質問", after: "なげなわ"); shot("k-chosen-together")
         press("その他の操作"); expect("本文に挿入", after: "その他の操作"); shot("k-chosen-more"); press(at: at(700, 1040)); sleep(1)
@@ -244,7 +244,7 @@ final class PencilControlTests: UXMeasure {
         XCTAssertGreaterThan(ink(CGRect(x: 440, y: 850, width: 240, height: 220)), 200, "the copy"); shot("k-pasted")
         press("削除"); sleep(1)
         XCTAssertEqual(ink(CGRect(x: 440, y: 850, width: 240, height: 220)), 0, "the copy is gone")
-        app.terminate(); app.launch(); XCTAssertTrue(control("ペン").waitForExistence(timeout: 30)); sleep(2); shot("k-figures-again")
+        app.terminate(); app.launch(); XCTAssertTrue(control("書く").waitForExistence(timeout: 30)); sleep(2); shot("k-figures-again")
         XCTAssertGreaterThan(ink(CGRect(x: 230, y: 380, width: 20, height: 20)), 0, "kept in the file")
         XCTAssertGreaterThan(ink(CGRect(x: 455, y: 400, width: 10, height: 20)), 0, "where it was moved to")
     }
@@ -257,14 +257,14 @@ final class PencilControlTests: UXMeasure {
         let written = ink(paper)
         XCTAssertGreaterThan(written, 400)
         press("なげなわ")
-        if !isOn("自由に囲む") { press("なげなわ"); press("自由に囲む"); press("なげなわ") }
+        if !isOn("自由に囲む") { press("自由に囲む") }
         let around = [CGPoint(x: 170, y: 440), CGPoint(x: 480, y: 440), CGPoint(x: 480, y: 560), CGPoint(x: 170, y: 560), CGPoint(x: 170, y: 440)]
         pencil([around]); sleep(1)
         press("複製"); shot("k-lasso"); press("削除"); sleep(1)
         pencil([around]); sleep(1)
         press("SIGMA AI に質問"); expect("そのほかの方法", after: "SIGMA AI に質問"); shot("k-question")
         press("閉じる"); gone("そのほかの方法", after: "閉じる")
-        press("ペン")
+        press("書く")
         XCTAssertEqual(Double(ink(paper)), Double(written), accuracy: 40, "the stroke is as it was")
     }
 }

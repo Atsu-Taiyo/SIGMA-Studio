@@ -203,3 +203,17 @@ test("the tabs take the place of the name on the bar, and a row above it where t
   await expect(bar.locator(".notebook-title")).toBeVisible();
   expect((await bar.locator(".notebook-primary-tools").boundingBox())!.x).toBe(tools!.x);
 });
+
+test("with the row of tabs, a long menu ends above the edge of the screen and leaves its own button in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 700 });
+  await twoNotes(page);
+  const more = shown(page).locator(".notebook-tools").getByRole("button", { name: "その他", exact: true });
+  await more.click();
+  const menu = page.locator('.notebook-pop[data-menu="more"]');
+  await expect(menu).toBeVisible();
+  const [button, list] = [(await more.boundingBox())!, (await menu.boundingBox())!];
+  expect(list.y).toBeGreaterThanOrEqual(button.y + button.height);
+  expect(list.y + list.height).toBeLessThanOrEqual(700);
+  await more.click();
+  await expect(menu).toHaveCount(0);
+});

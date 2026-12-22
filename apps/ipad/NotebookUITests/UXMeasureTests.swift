@@ -39,6 +39,11 @@ class UXMeasure: XCTestCase {
         taps += 1
         return true
     }
+    /// A kind of "書く" from the row below the bar, with the tool it belongs to.
+    func take(_ kind: String) {
+        if control("書く").value as? String != "1" { tap("書く") }
+        if control(kind).value as? String != "1" { tap(kind) }
+    }
     /// A picture to choose from. WebKit gives a radio button inside a page no kind of its own.
     func choose(_ name: String) {
         let items = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name))
@@ -153,13 +158,14 @@ final class UXTaskTests: UXMeasure {
         shot("t-01-first-launch")
         begin()
         tap("新しく作る"); sleep(1); shot("t-01-create"); tap("作成")
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         record("起動して書き始める（初回）", taps)
         shot("t-02-editor")
         let controls = visibleControls()
         record("常に見えている部品", controls.count, controls.joined(separator: "、"))
-        XCTAssertLessThanOrEqual(controls.count, 20)
+        // The bar holds the tools, the row below it the choices of the one in hand.
+        XCTAssertLessThanOrEqual(controls.count, 30)
 
         begin()
         tap("その他"); shot("t-03-more"); choose("方眼")
@@ -187,21 +193,20 @@ final class UXTaskTests: UXMeasure {
         sleep(1)
 
         begin()
-        tap("蛍光ペン")
+        take("蛍光ペン")
         record("マーカーに替える", taps)
         begin()
         tap("色 3")
         record("色を替える（よく使う3色）", taps)
         begin()
-        tap("蛍光ペン"); sleep(1); shot("t-06-options"); tap("太さ 42")
-        record("ほかの色・太さを選ぶ", taps, "選んでいる道具をもう一度押して、その場で選ぶ")
-        tap("蛍光ペン")
+        shot("t-06-options"); tap("太さ 13")
+        record("太さを選ぶ（下の段）", taps)
 
         begin()
         tap("その他"); tap("指で書く")
         record("指で書く設定を入れる", taps)
         tap("その他")
-        tap("ペン")
+        take("ボールペン")
         drag(160, 500, 560, 540)
         sleep(1)
         before = picture()
@@ -213,11 +218,11 @@ final class UXTaskTests: UXMeasure {
         tap("なげなわ")
         record("囲んで動かす（道具を選ぶ）", taps)
         tap("その他"); tap("指で書く"); tap("その他")
-        tap("ペン")
+        take("ボールペン")
 
         begin()
         tap("その他"); tap("新しく作る", timeout: 10); tap("作成", timeout: 10)
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         record("新しいノートを作る（編集中）", taps)
         sleep(2)
         shot("t-07-new-note")
@@ -229,11 +234,11 @@ final class UXTaskTests: UXMeasure {
     func testPullingPastTheLastPageAddsOne() {
         start()
         makeNote()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         let has = { (page: Int) -> Bool in
             self.tap("ページ一覧")
-            defer { self.tap("ページ一覧"); sleep(1) }
+            defer { self.tap("ページ一覧を閉じる"); sleep(1) }
             return self.control("\(page) ページ").waitForExistence(timeout: 3)
         }
         for _ in 0..<4 { app.swipeUp(velocity: .fast); app.swipeUp() }
@@ -253,8 +258,8 @@ final class UXTaskTests: UXMeasure {
     /// The paper after the last page, reached with one finger, in both orientations.
     func testPaperAfterTheLastPage() {
         start()
-        if !control("ペン").waitForExistence(timeout: 15), control("新しく作る").exists { makeNote() }
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        if !control("書く").waitForExistence(timeout: 15), control("新しく作る").exists { makeNote() }
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         drag(420, 1000, 420, 200); drag(420, 1000, 420, 200)
         sleep(1)
@@ -263,10 +268,10 @@ final class UXTaskTests: UXMeasure {
         sleep(2)
         shot("t-10-landscape")
         tap("その他"); sleep(1); shot("t-11-landscape-more"); tap("その他")
-        XCTAssertTrue(control("ペン").isHittable)
+        XCTAssertTrue(control("書く").isHittable)
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         shot("t-12-portrait")
-        XCTAssertTrue(control("ペン").isHittable)
+        XCTAssertTrue(control("書く").isHittable)
     }
 }

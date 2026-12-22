@@ -311,6 +311,58 @@ test("数式は本文に入らず、文字の箱に保存される", async ({ pa
   expect((await saved(page)).content.map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
 });
 
+for (const [how, leave] of [
+  ["指で紙に触れて", (page: Page) => page.touchscreen.tap(400, 230)],
+  ["別の道具を選んで", (page: Page) => button(page, "消しゴム").tap()],
+] as const) test(`打ちかけの数式は、${how}離れても残る`, async ({ page }) => {
+  await open(page, note());
+  await insertPart(page, "数式");
+  await expect(live(page).locator("math-field, textarea.inline-math-tex-field")).toBeFocused();
+  await page.keyboard.type("x+2");
+  await expect.poll(() => live(page).locator("math-field").evaluate(field => (field as unknown as { value: string }).value)).toBe("x+2");
+  await page.waitForTimeout(100);
+  await leave(page);
+  await expect(live(page)).toHaveCount(0);
+  const tex = async () => (await strokes(page))[0]?.props.blocks[0].children[0]?.tex;
+  await expect.poll(tex).toBe("x+2");
+  await reopen(page);
+  expect(await tex()).toBe("x+2");
+});
+
+test("描き直しが遅い iPad でも、「数式」を選ぶとそのまま数式の欄に打てる", async ({ page }) => {
+  await open(page, note());
+  // The editor of the box takes the focus once more in a later frame. The formula has to come after it.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = run => frame(() => window.setTimeout(() => run(performance.now()), 250));
+  });
+  await insertPart(page, "数式");
+  const field = live(page).locator("math-field, textarea.inline-math-tex-field");
+  await expect(field).toBeFocused();
+  await page.waitForTimeout(900);
+  await expect(field).toBeFocused();
+});
+
+test("横向きでキーボードが出ても、グラフの式の欄は縮んだ設定の中に見えている", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 810 });
+  await open(page, note());
+  await insertGraph(page);
+  await panel(page).getByRole("button", { name: "関数を追加" }).tap();
+  const field = panel(page).getByLabel("関数 1 の式").first();
+  await field.tap();
+  await expect(panel(page).locator("math-field")).toBeFocused();
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport!, "height", { value: 390, configurable: true });
+    visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(async () => { const box = (await panel(page).boundingBox())!; return box.y + box.height; }).toBeLessThanOrEqual(390);
+  await expect.poll(async () => {
+    const [box, own] = [(await panel(page).boundingBox())!, (await field.boundingBox())!];
+    // The frame around the field is 44pt high.
+    return own.y - 12 >= box.y && own.y + own.height + 12 <= box.y + box.height;
+  }).toBe(true);
+});
+
 test("拡大した紙でセルがずれず、キーボードの上で変換を続けられる", async ({ page }) => {
   await open(page, note());
   await insertPart(page, "表");

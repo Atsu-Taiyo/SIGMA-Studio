@@ -29,6 +29,8 @@ import styles from "./GraphSettingsPanel.module.css";
 import { useT } from "@/lib/i18n/react";
 
 const FALLBACK_PANEL_HEIGHT_PX = 520;
+/** 打っている欄の枠まで見せるための、欄の上下のゆとり。 */
+const FOCUSED_FIELD_ROOM_PX = 24;
 
 function subscribeToHydration(): () => void {
   return () => undefined;
@@ -194,6 +196,7 @@ export function GraphSettingsPanelFrame({
     originOffset: GraphSettingsPanelOffset;
   } | null>(null);
   const placementFrameRef = useRef<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<GraphSettingsPanelPlacement | null>(null);
   // Modal.tsx の BodyPortal と同じ hydration ガード。body portal は水和後にしか張れない。
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
@@ -266,6 +269,22 @@ export function GraphSettingsPanelFrame({
       }
     };
   }, [updatePlacement]);
+
+  // キーボードが出てパネルが縮むと、押した欄がパネルの下の端へ隠れる。打っている欄を見える所へ送る。
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const field = document.activeElement;
+    if (!fitVisibleViewport || !body || !field || !body.contains(field)) {
+      return;
+    }
+    const view = body.getBoundingClientRect();
+    const own = field.getBoundingClientRect();
+    if (own.bottom + FOCUSED_FIELD_ROOM_PX > view.bottom) {
+      body.scrollTop += own.bottom - view.bottom + FOCUSED_FIELD_ROOM_PX;
+    } else if (own.top - FOCUSED_FIELD_ROOM_PX < view.top) {
+      body.scrollTop -= view.top - own.top + FOCUSED_FIELD_ROOM_PX;
+    }
+  }, [fitVisibleViewport, placement]);
 
   useEffect(() => {
     // body 末尾へ portal されるので、開いた時点でフォーカスを移さないと
@@ -438,7 +457,7 @@ export function GraphSettingsPanelFrame({
           </IconButton>
         </div>
       </header>
-      <div className={styles.body}>
+      <div className={styles.body} ref={bodyRef}>
         {children}
       </div>
     </div>
