@@ -56,7 +56,7 @@ interface OverlayShapeEditorHandlers {
   onTextEditorFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
 }
 
-function Graph3DInteractivePreview({
+export function Graph3DInteractivePreview({
   shape,
   interactive,
   onCameraChange,

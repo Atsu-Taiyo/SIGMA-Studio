@@ -1,5 +1,8 @@
-import { ChartSpline, type LucideIcon } from "lucide-react";
+import { ChartSpline, Cuboid, type LucideIcon } from "lucide-react";
 import type { OverlayShape } from "@/features/document";
+import { createGraph3DSpecPreset } from "@/features/drawing";
+import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { createId } from "@/lib/id";
 import { createGraphShapeFromPlotBounds, createGraphShapeProps } from "../overlay-canvas/shapes/graph";
 
@@ -31,6 +34,15 @@ export function newGraph(id = createId("overlay_shape")): OverlayShape {
   return createGraphShapeFromPlotBounds(id, { x: 0, y: 0, w, h }, "blank");
 }
 
+/** The size of a 3D figure made without a drag, as the tools of AI make one (`insert_graph3d`). */
+export const GRAPH3D_SIZE = { w: 360, h: 280 };
+
+/** A 3D figure as the editor of the material makes it: the solid of revolution its tool starts with. */
+export function newGraph3D(id = createId("overlay_shape")): OverlayShape {
+  const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createCurrentLocaleTranslator("shape")));
+  return { id, type: "graph3dShape", x: 0, y: 0, rotation: 0, props: { ...GRAPH3D_SIZE, spec } };
+}
+
 /**
  * The entries of "挿入", in the order on the screen: photos and files first, then those of the menu "挿入" of the
  * editor of the material in its order (graphs, 3D, tables), then videos. The button is on the bar only while this
@@ -38,4 +50,5 @@ export function newGraph(id = createId("overlay_shape")): OverlayShape {
  */
 export const INSERT_ITEMS: InsertItem[] = [
   { id: "graph", label: t => t("appMenu.insert.graph"), icon: ChartSpline, run: context => context.place([newGraph()]) },
+  { id: "graph3d", label: t => t("appMenu.insert.graph3d"), icon: Cuboid, run: context => context.place([newGraph3D()]) },
 ];

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
 import { INSERT_ITEMS, type InsertContext } from "./insert-items";
+import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
@@ -63,7 +64,10 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
-type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => boolean;
+type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean }) => boolean;
+
+/** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
+const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape"]);
 
 interface Props {
   root: RefObject<HTMLDivElement | null>;
@@ -128,7 +132,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const insertAnchor = useRef<HTMLButtonElement>(null);
-  /** The graph whose settings are open. */
+  /** The graph or the 3D figure whose settings are open. */
   const [editing, setEditing] = useState<string>();
   /** What was just put on the paper, to be chosen once it is in the note. */
   const placed = useRef<string>(undefined);
@@ -295,7 +299,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       setMenu(null); clear();
       if (!commit(d => insertFigures(d, shapes, {}, { x: Math.max(0, middle.x - box.w / 2), y: Math.max(0, middle.y - box.h / 2) }))) return;
       placed.current = first.id;
-      if (first.type === "graph2dShape") setEditing(first.id);
+      if (SETTINGS.has(first.type)) setEditing(first.id);
     },
   };
   useEffect(() => {
@@ -305,7 +309,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     selection.choose([id]);
   }, [doc, selection]);
   /** The settings of what is chosen, as a double click opens them in the editor of the material. */
-  const editable = selection.chosen.length === 1 && selection.chosen[0].type === "graph2dShape" ? selection.chosen[0].id : undefined;
+  const editable = selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
+  const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
 
   function insert() {
     const { area, chosenIds } = selection;
@@ -871,7 +876,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         } : undefined}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
-    {editing && canvas && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
+    {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}
+    {editing && canvas && editingType === "graph3dShape" && <NotebookGraph3DSettings key={editing} doc={doc} shapeId={editing} canvas={canvas}
+      commit={commit} drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)} undo={undoNow} redo={redoNow}
+      chosen={id => { setEditing(undefined); placed.current = id; }}/>}
   </>;
 }

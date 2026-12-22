@@ -22,10 +22,10 @@ const seen = (page: Page) => page.evaluate(() => {
   return { x: (Math.max(paper.left, 0) + Math.min(paper.right, innerWidth)) / 2, y: (top + bottom) / 2 };
 });
 
-test("「挿入」の一覧に、パソコンの挿入メニューと同じ名前でグラフがある", async ({ page }) => {
+test("「挿入」の一覧に、パソコンの挿入メニューと同じ名前と順でグラフと3D教材がある", async ({ page }) => {
   await open(page, note());
   await button(page, "挿入").click();
-  await expect(page.locator(".notebook-pop[data-menu=insert]").getByRole("button")).toHaveText(["グラフ"]);
+  await expect(page.locator(".notebook-pop[data-menu=insert]").getByRole("button")).toHaveText(["グラフ", "3D教材"]);
   await page.keyboard.press("Escape");
 });
 
@@ -109,4 +109,87 @@ test("原点は、パネルのボタンの後にグラフをたたいた所に�
   expect(Number(next.xMin)).toBeGreaterThan(Number(viewBox.xMin));
   expect(Number(next.yMin)).toBeGreaterThan(Number(viewBox.yMin));
   await expect(panel(page).getByRole("button", { name: "原点をクリックで指定" })).toHaveAttribute("aria-pressed", "false");
+});
+
+type Figure = { id: string; type: string; props: { w: number; h: number; previewAssetId?: string; spec: { objects: { id: string }[]; camera: { position: number[] } } } };
+const figures = async (page: Page) => (await strokes(page) as Figure[]).filter(s => s.type === "graph3dShape");
+const panel3D = (page: Page) => page.getByRole("dialog", { name: "3D教材の設定" });
+async function insertGraph3D(page: Page) {
+  await button(page, "挿入").click();
+  await page.getByRole("button", { name: "3D教材", exact: true }).click();
+  await expect(panel3D(page)).toBeVisible();
+}
+/** One finger on the glass, along a path, as the iPad sends it. */
+async function finger(page: Page, path: [number, number][]) {
+  await page.evaluate(async list => {
+    // A made-up pointer cannot be captured.
+    Element.prototype.setPointerCapture = () => {};
+    Element.prototype.releasePointerCapture = () => {};
+    const target = document.elementFromPoint(list[0][0], list[0][1])!;
+    const send = (type: string, [x, y]: number[]) => target.dispatchEvent(new PointerEvent(type,
+      { pointerId: 61, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+    send("pointerdown", list[0]);
+    for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => requestAnimationFrame(r)); }
+    send("pointerup", list[list.length - 1]);
+  }, path);
+  await page.waitForTimeout(200);
+}
+
+test("3D教材はパソコンと同じ形と大きさで紙の中央に置かれ、同じ設定が開き、絵が残る", async ({ page }) => {
+  await open(page, note());
+  const middle = await seen(page);
+  await insertGraph3D(page);
+  const [figure] = await figures(page);
+  expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["p_a", "p_b"]);
+  expect([figure.props.w, figure.props.h]).toEqual([360, 280]);
+  expect(figure.props.spec.objects.length).toBeGreaterThan(0);
+  const box = await shape(page, figure.id);
+  expect(Math.abs(box.x + box.width / 2 - middle.x)).toBeLessThan(40);
+  expect(Math.abs(box.y + box.height / 2 - middle.y)).toBeLessThan(40);
+  await expect(page.locator(".notebook-selection")).toBeVisible();
+  // The live view of the Mac is over the figure while the settings are open.
+  await expect(page.getByTestId("notebook-graph3d-live").locator("canvas")).toBeVisible();
+  // Its picture is written to the figure, for the paper, the PDF and the Mac.
+  await expect.poll(async () => (await figures(page))[0].props.previewAssetId, { timeout: 15_000 }).toBeTruthy();
+  // The panel of the Mac, each part as large as a finger needs; a video cannot be saved here yet.
+  const small = await panel3D(page).locator("button:visible:not([role=switch])").evaluateAll(list =>
+    list.map(b => b.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
+  expect(small).toBe(0);
+  await expect(panel3D(page).getByRole("button", { name: /動画/ })).toHaveCount(0);
+  await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
+  await expect(panel3D(page)).toBeHidden();
+  await expect(page.getByTestId("notebook-graph3d-live")).toHaveCount(0);
+  await reopen(page);
+  expect((await figures(page))[0].props.previewAssetId).toBeTruthy();
+});
+
+test("3D教材は設定を開いている間、指1本で回せ、紙は動かない。取り消し1回で戻る", async ({ page }) => {
+  await open(page, note());
+  await insertGraph3D(page);
+  const live = page.getByTestId("notebook-graph3d-live");
+  await expect(live.locator("canvas")).toBeVisible();
+  const before = (await figures(page))[0].props.spec.camera.position;
+  const box = (await live.boundingBox())!, paper = await page.locator(".editor-canvas .page-canvas").boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await finger(page, [[x - 60, y], [x - 30, y + 10], [x, y + 20], [x + 30, y + 20], [x + 60, y + 20]]);
+  await expect.poll(async () => (await figures(page))[0].props.spec.camera.position).not.toEqual(before);
+  expect(await page.locator(".editor-canvas .page-canvas").boundingBox()).toEqual(paper);
+  expect((await strokes(page)).filter(s => s.type !== "graph3dShape")).toEqual([]);
+  await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
+  await button(page, "取り消す").click();
+  await expect.poll(async () => (await figures(page))[0]?.props.spec.camera.position).toEqual(before);
+});
+
+test("置いた3D教材は、もう一度押すか「編集」で設定が開く", async ({ page }) => {
+  await open(page, note());
+  await insertGraph3D(page);
+  await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
+  await expect(page.getByTestId("notebook-graph3d-live")).toHaveCount(0);
+  const [{ id }] = await figures(page), box = await shape(page, id);
+  await page.locator(".notebook-actions").getByRole("button", { name: "編集", exact: true }).click();
+  await expect(panel3D(page)).toBeVisible();
+  await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
+  await expect(page.getByTestId("notebook-graph3d-live")).toHaveCount(0);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(panel3D(page)).toBeVisible();
 });

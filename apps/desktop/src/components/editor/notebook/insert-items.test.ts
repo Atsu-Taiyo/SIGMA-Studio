@@ -4,15 +4,18 @@ import { inkShapes } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { addShapes } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import type { OverlayGraph3DShape } from "@/features/document";
 import { changeGraphSpec, graphSettingsView, setGraphAxisLabel } from "../overlay-canvas/graph-shape-edits";
+import { graph3DCopyShape, placeBesideGraph3D, setGraph3DCamera, setGraph3DObjectTransform } from "../overlay-canvas/graph3d-shape-edits";
+import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { createGraphShapeProps } from "../overlay-canvas/shapes/graph";
 import type { OverlayGraphShape } from "../overlay-canvas/types";
-import { INSERT_ITEMS, newGraph } from "./insert-items";
+import { GRAPH3D_SIZE, INSERT_ITEMS, newGraph, newGraph3D } from "./insert-items";
 
 describe("the list of 挿入 on the iPad", () => {
   it("names its entries with the words of the menu 挿入 of the editor of the material", () => {
-    const words: Record<string, string> = { "appMenu.insert.graph": "グラフ" };
-    expect(INSERT_ITEMS.map(item => item.label(key => words[key] ?? key))).toEqual(["グラフ"]);
+    const words: Record<string, string> = { "appMenu.insert.graph": "グラフ", "appMenu.insert.graph3d": "3D教材" };
+    expect(INSERT_ITEMS.map(item => item.label(key => words[key] ?? key))).toEqual(["グラフ", "3D教材"]);
   });
   it("makes a graph as the editor of the material makes one, which a note keeps and the Mac reads", () => {
     const graph = newGraph("graph_a") as OverlayGraphShape;
@@ -35,5 +38,29 @@ describe("the list of 挿入 on the iPad", () => {
     expect(shapes.filter(s => s.type === "text")).toHaveLength(1);
     // Nothing changes, nothing new is made.
     expect(changeGraphSpec(shapes, "missing", spec)).toBe(shapes);
+  });
+  it("makes a 3D figure as the tool of the editor of the material makes one, which a note keeps and the Mac reads", () => {
+    const figure = newGraph3D("figure_a") as OverlayGraph3DShape;
+    const own = buildInsertShape({ kind: "insert", command: "graph3d" } as Parameters<typeof buildInsertShape>[0],
+      { x: 0, y: 0 }, { x: GRAPH3D_SIZE.w, y: GRAPH3D_SIZE.h }, "figure_a");
+    expect(figure).toEqual(own);
+    expect([figure.props.w, figure.props.h]).toEqual([360, 280]);
+    const read = parseSigmaDocument(JSON.parse(JSON.stringify(addShapes(createBlankDocument(), [figure], {}))));
+    expect(inkShapes(read).find(s => s.id === "figure_a")).toEqual(figure);
+  });
+  it("turns a 3D figure, and puts a copy beside it, in the same way on both", () => {
+    const figure = { ...newGraph3D("figure_a"), x: 40, y: 60 } as OverlayGraph3DShape;
+    const shapes: OverlayShape[] = [figure];
+    const camera = { ...figure.props.spec.camera, position: { x: 4, y: 3, z: 2 } };
+    const turned = setGraph3DCamera(shapes, "figure_a", camera);
+    expect((turned[0] as OverlayGraph3DShape).props.spec.camera).toEqual(camera);
+    expect(setGraph3DCamera(shapes, "missing", camera)).toBe(shapes);
+    const object = figure.props.spec.objects[0];
+    const moved = setGraph3DObjectTransform(shapes, "figure_a", object.id, { scale: { x: "2", y: "2", z: "2" } });
+    expect((moved[0] as OverlayGraph3DShape).props.spec.objects[0]).toMatchObject({ id: object.id, scale: { x: "2", y: "2", z: "2" } });
+    const copy = graph3DCopyShape(figure, figure.props.spec);
+    // Beside it where the page is wide enough, and under it where it is not.
+    expect(placeBesideGraph3D(figure, copy, { width: 1000, height: 1000 }, 16)).toMatchObject({ x: 416, y: 60 });
+    expect(placeBesideGraph3D(figure, copy, { width: 600, height: 1000 }, 16)).toMatchObject({ x: 40, y: 356 });
   });
 });
