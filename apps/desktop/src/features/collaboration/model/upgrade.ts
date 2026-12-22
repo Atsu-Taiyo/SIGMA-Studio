@@ -1,5 +1,5 @@
 import type { SigmaDocument } from "@/features/document";
-import { sharedTextPositions, splitInkForSharing } from "./ink-units";
+import { inkChunkSharedId, sharedTextPositions, splitInkForSharing } from "./ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, toBase64 } from "./protocol";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
@@ -29,8 +29,6 @@ export interface UpgradeRequest {
   /** まとまりごとの状態。素性は { `<共有の ID>:<chunkId>`, epoch }。線の無いまとまりは送らない。 */
   chunks: { id: string; state: string }[];
 }
-
-export const inkChunkSharedId = (sharedDocumentId: string, chunkId: string) => `${sharedDocumentId}:${chunkId}`;
 
 /** 移行を始めてよいかを確かめ、送る状態を 1 度だけ作る。`document` は今の 2.0 の内容。 */
 export function prepareUpgrade(input: {

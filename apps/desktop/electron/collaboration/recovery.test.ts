@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +6,10 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { toBase64 } from "@/features/collaboration/model/protocol";
+import { inkSetOf, sharedTextPositions, splitInkForSharing, type InkSet } from "@/features/collaboration/model/ink-units";
+import type { SigmaDocument } from "@/features/document";
+import { addInkStrokes, createInkStroke } from "@/lib/notebook-ink";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { CollaborationSessions } from "./sessions";
 vi.mock("electron", () => ({ safeStorage: {} }));
@@ -85,4 +89,79 @@ it("serializes simultaneous recovery requests", async () => {
   const f = await fixture();
   expect(await Promise.all([f.sessions.recoverLocked(), f.sessions.recoverLocked()])).toEqual([{ saved: 1, failed: 0 }, { saved: 0, failed: 0 }]);
   expect(await f.recovered()).toHaveLength(1);
+});
+
+/**
+ * 2.1 の手書きのある共有教材 (docs/sigmadoc-21-server-changes.md)。本文の状態には線が無く、線はまとまりの状態にある。
+ * 手元に作ったものの線が、サーバーの組と ID・本数・hash まで揃ったときだけ移せたことにし、サーバーの削除を求める。
+ */
+describe("a locked 2.1 material with handwriting", () => {
+  const strokeAt = (id: string, dx: number) => ({
+    ...createInkStroke([{ x: 0, y: 0, pressure: 0.5, time: 0 }, { x: 30, y: 0, pressure: 0.5, time: 8 }], "pen", "#222222", 2,
+      { type: "sheet", sectionId: "s0", leaf: 0, dx, dy: 20 }), id,
+  });
+  async function inkFixture() {
+    const f = await fixture();
+    const base = parseSigmaDocument({ ...createBlankDocument("recover me"), version: "2.1",
+      content: [{ type: "pageSection", id: "s0" }, { type: "paragraph", id: "a", children: [{ type: "text", text: "本文" }] }] });
+    const material = addInkStrokes(base, [strokeAt("one", 0), strokeAt("two", 40)]);
+    const { document: bodyValue } = splitInkForSharing(material);
+    const body = new SharedDocument();
+    body.initialize(JSON.parse(JSON.stringify(bodyValue)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const { units } = splitInkForSharing(material, sharedTextPositions(body));
+    const chunks = units.map((unit) => {
+      const room = new SharedDocument();
+      room.initialize(JSON.parse(JSON.stringify(unit)) as ObjectValue, { sharedDocumentId: `shared:${unit.id}`, epoch: 1 });
+      const state = toBase64(room.snapshot()); room.destroy();
+      return { id: unit.id, state };
+    });
+    const response: { state: string; chunks?: { id: string; state: string }[]; set?: InkSet | null } = {
+      state: toBase64(body.snapshot()), chunks, set: inkSetOf(material.ink!.chunks),
+    };
+    body.destroy();
+    const original = f.request.getMockImplementation()!;
+    f.request.mockImplementation(async <T>(route: string, ...rest: unknown[]): Promise<T> =>
+      route === "/documents/shared/recovery" ? response as T : original(route, ...(rest as [])) as Promise<T>);
+    return { ...f, response, material };
+  }
+  const strokeIds = (document: SigmaDocument | null | undefined) => (document?.ink?.chunks ?? []).flatMap((chunk) => chunk.strokes.map((stroke) => stroke.id)).sort();
+
+  it("moves the strokes along and deletes online only when they match the set", async () => {
+    const f = await inkFixture();
+    expect(await f.sessions.recoverLocked()).toEqual({ saved: 1, failed: 0 });
+    expect(f.server.locked).toBe(false);
+    const [file] = await f.recovered();
+    expect(strokeIds(await f.local.loadDocument(file.fileId))).toEqual(["one", "two"]);
+  });
+
+  it("keeps the online material when the recovery has only the body", async () => {
+    const f = await inkFixture();
+    delete f.response.chunks; delete f.response.set;
+    expect(await f.sessions.recoverLocked()).toEqual({ saved: 0, failed: 1 });
+    expect(f.server.locked).toBe(true);
+    expect(f.request).not.toHaveBeenCalledWith("/documents/shared/delete", {});
+  });
+
+  it.each([
+    ["a chunk is missing", (r: { chunks?: { id: string; state: string }[] }) => { r.chunks = []; }],
+    ["the set is still pending", (r: { set?: InkSet | null }) => { r.set = null; }],
+    ["a chunk is older than the set", (r: { set?: InkSet | null }) => { r.set = { chunks: r.set!.chunks.map((c) => ({ ...c, strokes: c.strokes + 1 })) }; }],
+  ])("keeps the online material when %s", async (_name, spoil) => {
+    const f = await inkFixture();
+    spoil(f.response as never);
+    expect(await f.sessions.recoverLocked()).toEqual({ saved: 0, failed: 1 });
+    expect(f.server.locked).toBe(true);
+    expect(f.request).not.toHaveBeenCalledWith("/documents/shared/delete", {});
+  });
+
+  it("keeps the online material when the local copy reads back without a stroke", async () => {
+    const f = await inkFixture();
+    const load = f.local.loadDocument.bind(f.local);
+    vi.spyOn(f.local, "loadDocument").mockImplementation(async (fileId) => {
+      const saved = await load(fileId);
+      return saved && { ...saved, ink: { chunks: saved.ink!.chunks.map((chunk) => ({ ...chunk, strokes: chunk.strokes.slice(1) })) } };
+    });
+    expect(await f.sessions.recoverLocked()).toEqual({ saved: 0, failed: 1 });
+    expect(f.server.locked).toBe(true);
+  });
 });

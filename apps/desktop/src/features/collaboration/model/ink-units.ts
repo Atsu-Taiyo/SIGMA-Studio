@@ -20,6 +20,9 @@ export type SharedInkPin = InkPin | (Extract<InkPin, { type: "text" }> & { at?: 
 export interface SharedInkStroke extends Omit<InkStroke, "pin"> { pin: SharedInkPin }
 export interface SharedInkChunk { id: string; strokes: SharedInkStroke[] }
 
+/** まとまりの共有の文書の ID (素性の `sharedDocumentId`)。 */
+export const inkChunkSharedId = (sharedDocumentId: string, chunkId: string) => `${sharedDocumentId}:${chunkId}`;
+
 /** サーバーが公開する確定した組。`hash` は `inkChunkHash` (置き場所を本文の版で `offset` に直した後)。 */
 export interface InkSet {
   chunks: { id: string; strokes: number; hash: string }[];
@@ -48,6 +51,21 @@ function canonicalJson(value: unknown): string {
 /** サーバーが作る組と同じもの。端末は自分では公開せず、試験と、組の検証の手本に使う。 */
 export function inkSetOf(chunks: readonly InkChunk[]): InkSet {
   return { chunks: chunks.filter((chunk) => chunk.strokes.length > 0).map((chunk) => ({ id: chunk.id, strokes: chunk.strokes.length, hash: inkChunkHash(chunk) })) };
+}
+
+/**
+ * 手元に作った教材の線が、組と揃っているか (まとまりごとに ID・線の数・hash、線のあるまとまりの数)。組が無ければ、
+ * 線が無いこと。共有教材を手元に移したことにして、サーバーの削除を求めてよいかの判定に使う。
+ */
+export function matchesInkSet(document: Pick<SigmaDocument, "ink">, set: InkSet | null | undefined): boolean {
+  const chunks = (document.ink?.chunks ?? []).filter((chunk) => chunk.strokes.length > 0);
+  const expected = set?.chunks ?? [];
+  if (chunks.length !== expected.length) return false;
+  const byId = new Map(chunks.map((chunk) => [chunk.id, chunk]));
+  return expected.every((entry) => {
+    const chunk = byId.get(entry.id);
+    return chunk !== undefined && chunk.strokes.length === entry.strokes && inkChunkHash(chunk) === entry.hash;
+  });
 }
 
 /**

@@ -62,6 +62,9 @@ import {
   type AccountDeletionTransport,
 } from "@/features/collaboration/model/account-deletion";
 import type { DeviceProtocolAction, DeviceProtocolMove } from "@/features/collaboration/model/sync-protocol";
+import {
+  inkChunkSharedId, joinInkFromSharing, matchesInkSet, sharedTextPositions, type InkSet, type SharedInkChunk,
+} from "@/features/collaboration/model/ink-units";
 
 import { isNetworkUnavailable, transportFailure } from "../network-unavailable";
 import { SharedVersionCache } from "./version-cache";
@@ -763,9 +766,11 @@ export class CollaborationSessions {
     let savedCount = 0, failedCount = 0;
     for (const item of documents) {
       try {
-      const snapshot = await this.request<{ state: string }>(`/documents/${item.id}/recovery`);
+      const snapshot = await this.request<RecoverySnapshot>(`/documents/${item.id}/recovery`);
       const shared = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
       try {
+        // 2.1 の手書きは本文の外 (まとまりの状態) にある。組が揃わなければ、本文だけで移したことにしない。
+        const value = withRecoveredInk(item.id, shared, snapshot);
         const replace = async (value: unknown): Promise<unknown> => {
           if (typeof value === "string" && value.startsWith("sigma-doc-storage://")) {
             const id = value.slice(20);
@@ -777,11 +782,11 @@ export class CollaborationSessions {
           if (!isObject(value)) return value;
           return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key, child]) => [key, await replace(child)])));
         };
-        const document = parseSigmaDocument(await replace(shared.project()));
+        const document = parseSigmaDocument(await replace(value));
         if (actor !== this.actorId()) throw new Error("ACCOUNT_CHANGED");
         // Stable identity makes a failed online deletion retryable after restart
         // without repeatedly creating the same local copy.
-        const docId = `doc_recovered_${createHash("sha256").update(JSON.stringify([actor, item.id, snapshot.state])).digest("hex")}`;
+        const docId = `doc_recovered_${createHash("sha256").update(JSON.stringify([actor, item.id, snapshot.state, ...(snapshot.chunks?.length ? [snapshot.chunks] : [])])).digest("hex")}`;
         // Not into a workspace I share, where the catalog would upload it again.
         const place = await this.local.privateFilePlace();
         await this.local.withLocalLibrary(async () => {
@@ -789,12 +794,13 @@ export class CollaborationSessions {
           let verified = false;
           for (const file of candidates) {
             const saved = await this.local.loadDocument(file.fileId).catch(() => null);
-            if (saved && areSigmaDocumentsEquivalent(saved, { ...document, docId, metadata: { ...document.metadata, title: saved.metadata.title } })) { verified = true; break; }
+            if (saved && matchesInkSet(saved, snapshot.set) && areSigmaDocumentsEquivalent(saved, { ...document, docId, metadata: { ...document.metadata, title: saved.metadata.title } })) { verified = true; break; }
           }
           if (!verified) {
             const created = await this.local.createFileFromDocument({ ...place, document: { ...document, docId } });
             const saved = await this.local.loadDocument(created.file.fileId);
-            if (!saved || !areSigmaDocumentsEquivalent(saved, created.document)) throw new Error("LOCAL_RECOVERY_VERIFY_FAILED");
+            // 線は組と ID・本数・hash まで揃っていること (手書きが欠けたまま削除へ進まない)。
+            if (!saved || !areSigmaDocumentsEquivalent(saved, created.document) || !matchesInkSet(saved, snapshot.set)) throw new Error("LOCAL_RECOVERY_VERIFY_FAILED");
           }
         });
         if (actor !== this.actorId()) throw new Error("ACCOUNT_CHANGED");
@@ -3203,3 +3209,28 @@ function isPresenceParticipant(value: unknown): value is PresenceParticipant {
 
 const MAX_VERSION_ASSETS = 500;
 
+
+/** ロックされた共有教材の取り出しの応答。2.1 では、まとまりの状態と確定した組も返る。 */
+interface RecoverySnapshot {
+  state: string;
+  chunks?: { id: string; state: string }[];
+  set?: InkSet | null;
+}
+
+/** 共有の本文に、組どおりのまとまりの線を戻す。手書きの層があるのに組が無い・揃わないときは止める。 */
+function withRecoveredInk(sharedDocumentId: string, body: SharedDocument, snapshot: RecoverySnapshot): ObjectValue {
+  const value = body.project();
+  const shapes = isObject(value.pageLayout) && isObject(value.pageLayout.overlay) && isObject(value.pageLayout.overlay.overlaySnapshot)
+    && Array.isArray(value.pageLayout.overlay.overlaySnapshot.shapes) ? value.pageLayout.overlay.overlaySnapshot.shapes : [];
+  const layered = shapes.some((shape) => isObject(shape) && shape.type === "inkLayer");
+  if (!layered && !snapshot.set?.chunks.length) return value;
+  if (!snapshot.set) throw new Error("INK_SET_INCOMPLETE");
+  const units = (snapshot.chunks ?? []).map((chunk) => {
+    const room = new SharedDocument(fromBase64(chunk.state, MAX_UPDATE_BYTES));
+    try {
+      if (room.identity().sharedDocumentId !== inkChunkSharedId(sharedDocumentId, chunk.id)) throw new Error("PROTOCOL_ERROR");
+      return room.project() as unknown as SharedInkChunk;
+    } finally { room.destroy(); }
+  });
+  return joinInkFromSharing(value as unknown as SigmaDocument, units, snapshot.set, sharedTextPositions(body)) as unknown as ObjectValue;
+}
