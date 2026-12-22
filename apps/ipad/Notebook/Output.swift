@@ -2,6 +2,24 @@ import WebKit
 import Vision
 import FoundationModels
 
+struct PageOutput {
+    let pages: [Int]
+    let surface: String
+    let revision: Int
+    let format: String
+
+    init?(_ input: [String:Any]) {
+        guard let pages = input["pages"] as? [Int], !pages.isEmpty, pages.allSatisfy({ $0 >= 0 }),
+              let surface = input["surface"] as? String, !surface.isEmpty,
+              let revision = input["revision"] as? Int,
+              let format = input["format"] as? String, ["pdf","png"].contains(format) else { return nil }
+        self.pages = Set(pages).sorted()
+        self.surface = surface
+        self.revision = revision
+        self.format = format
+    }
+}
+
 extension NotebookController {
     /// The words in a picture, read on this iPad (Vision), line by line.
     nonisolated static func recognize(_ data: Data) throws -> String {
@@ -31,52 +49,83 @@ extension NotebookController {
 
     // Render the public print surface one page at a time, including its own
     // pagination and visible layers. Rasterize to keep masked text out of PDF extraction.
-    func savePDF() async {
+    func saveOutput(_ selected: PageOutput? = nil) async {
+        defer {
+            if let selected { dispatch("sigma-page-output", selected.surface) }
+        }
         guard !switching, web.isUserInteractionEnabled else { return }
         web.isUserInteractionEnabled = false
         defer { web.isUserInteractionEnabled = true }
         do {
-            let url = try copyURL("pdf")
+            let format = selected?.format ?? "pdf"
+            let url = try copyURL(format)
+            var arguments: [String:Any] = ["surface":selected?.surface ?? "", "revision":selected?.revision ?? 0]
             let setup = """
-                const pages = [...document.querySelectorAll('.preview-drawer .paged-surface-pages .paged-surface-page')];
+                const root = surface ? [...document.querySelectorAll('.notebook-page-output [data-paged-surface-id]')]
+                  .find(el => el.dataset.pagedSurfaceId === surface && el.dataset.pagedSurfaceState === 'ready'
+                    && Number(el.dataset.pagedSurfaceRevision) === revision) : document.querySelector('.preview-drawer');
+                if (!root) throw Error('No print surface');
+                const pages = root.querySelectorAll('.paged-surface-pages .paged-surface-page');
                 const p = pages[0];
                 if (!p) throw Error('No pages');
+                // Displaying a clone can load fonts and trigger a fresh pagination pass.
+                // Keep the static NodeList of this settled revision for the entire export.
+                document.getElementById('sigma-output-page')?.remove();
+                const host=document.createElement('div');
+                host.id='sigma-output-page';
+                host.className='paged-surface paged-surface--preview';
+                host.outputPages=pages;
+                document.body.append(host);
                 return [pages.length,p.offsetWidth,p.offsetHeight];
                 """
-            guard let info = try await web.callAsyncJavaScript(setup, arguments: [:], in:nil, contentWorld:.page) as? [CGFloat],
+            guard let info = try await web.callAsyncJavaScript(setup, arguments: arguments, in:nil, contentWorld:.page) as? [CGFloat],
                   info.count == 3, info[1] > 0, info[2] > 0 else { throw CocoaError(.fileReadCorruptFile) }
             var mediaBox = CGRect(x:0,y:0,width:info[1]*0.75,height:info[2]*0.75)
-            guard let writer = CGContext(url as CFURL,mediaBox:&mediaBox,nil) else { throw CocoaError(.fileWriteUnknown) }
+            let writer = format == "pdf" ? CGContext(url as CFURL,mediaBox:&mediaBox,nil) : nil
+            guard format == "png" || writer != nil else { throw CocoaError(.fileWriteUnknown) }
             let scale = min(web.bounds.width/info[1],web.bounds.height/info[2],1)
-            for index in 0..<Int(info[0]) {
+            let indices = selected?.pages ?? Array(0..<Int(info[0]))
+            guard indices.allSatisfy({ $0 < Int(info[0]) }) else { throw CocoaError(.fileReadCorruptFile) }
+            var files = [URL]()
+            for index in indices {
                 let show = """
-                    document.getElementById('sigma-output-page')?.remove();
-                    const page=document.querySelectorAll('.preview-drawer .paged-surface-pages .paged-surface-page')[index];
-                    const host=document.createElement('div');
-                    host.id='sigma-output-page';
-                    host.className='paged-surface paged-surface--preview';
+                    const host=document.getElementById('sigma-output-page');
+                    const page=host.outputPages[index];
                     Object.assign(host.style,{position:'fixed',inset:'0',zIndex:'2147483647',display:'block',background:'white',padding:'0',margin:'0'});
                     const clone=page.cloneNode(true);
                     Object.assign(clone.style,{position:'absolute',top:'0',left:'0',transformOrigin:'0 0',transform:'scale('+scale+')',margin:'0',boxShadow:'none'});
-                    host.append(clone);
-                    document.body.append(host);
+                    host.replaceChildren(clone);
+                    await document.fonts.ready;
                     await Promise.all([...clone.querySelectorAll('img[src]')].filter(i=>i.getAttribute('src') && !i.complete).map(i=>i.decode()));
                     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
                     return true;
                     """
-                _ = try await web.callAsyncJavaScript(show,arguments:["index":index,"scale":scale],in:nil,contentWorld:.page)
+                arguments["index"] = index
+                arguments["scale"] = scale
+                _ = try await web.callAsyncJavaScript(show, arguments:arguments, in:nil, contentWorld:.page)
                 let config = WKSnapshotConfiguration()
                 config.rect = CGRect(x:0,y:0,width:info[1]*scale,height:info[2]*scale)
                 config.snapshotWidth = NSNumber(value:Double(info[1]))
                 let photo = try await web.takeSnapshot(configuration:config)
-                guard let image = photo.cgImage else { throw CocoaError(.fileWriteUnknown) }
-                writer.beginPDFPage(nil)
-                writer.draw(image,in:mediaBox)
-                writer.endPDFPage()
+                if let writer, let image = photo.cgImage {
+                    writer.beginPDFPage(nil)
+                    writer.draw(image,in:mediaBox)
+                    writer.endPDFPage()
+                } else if format == "png", let data = photo.pngData() {
+                    let number = String(format: "%04d", index + 1)
+                    let stem = url.deletingPathExtension().lastPathComponent
+                    let file = indices.count == 1 ? url : url.deletingLastPathComponent()
+                        .appendingPathComponent("\(stem)-\(number).png")
+                    try data.write(to:file, options:.atomic)
+                    files.append(file)
+                } else { throw CocoaError(.fileWriteUnknown) }
             }
-            writer.closePDF()
+            if let writer {
+                writer.closePDF()
+                files.append(url)
+            }
             _ = try await web.evaluateJavaScript("document.getElementById('sigma-output-page')?.remove(); true")
-            let picker = UIDocumentPickerViewController(forExporting:[url],asCopy:false)
+            let picker = UIDocumentPickerViewController(forExporting:files,asCopy:false)
             present(picker,animated:true)
         } catch {
             _ = try? await web.evaluateJavaScript("document.getElementById('sigma-output-page')?.remove(); true")
@@ -85,7 +134,7 @@ extension NotebookController {
             #else
             let reason = "ページの読み込み後にもう一度お試しください。"
             #endif
-            notice("PDFを作成できませんでした", reason)
+            notice(selected?.format == "png" ? "画像を作成できませんでした" : "PDFを作成できませんでした", reason)
         }
     }
 }

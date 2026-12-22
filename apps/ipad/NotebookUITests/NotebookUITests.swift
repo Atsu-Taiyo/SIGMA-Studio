@@ -44,7 +44,7 @@ final class NotebookUITests: UXMeasure {
         tap("ページ一覧")
         XCTAssertTrue(control("1 ページ").waitForExistence(timeout: 5))
         XCTAssertFalse(control("2 ページ").exists)
-        tap("ページ一覧")
+        tap("ページ一覧を閉じる")
         pullNextPage()
         sleep(2)
         pencil(Self.formula.map { $0.map { CGPoint(x: $0.x, y: $0.y+200) } })

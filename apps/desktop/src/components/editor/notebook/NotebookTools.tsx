@@ -30,7 +30,7 @@ import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, 
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { addShapes, findRoom, insertFigures, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
+import { addShapes, findRoom, insertFigures, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
@@ -52,6 +52,7 @@ import { NotebookSettings } from "./NotebookSettings";
 import { clearRecords, exportRecords, recordUndo } from "./ink-record";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet, type NotebookMessage } from "./host";
+import { PageOverview, type PictureCache, type OverviewEdit } from "./PageOverview";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
@@ -170,6 +171,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** Set when the pencil changed the tool, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
   const optionsAnchor = useRef<HTMLButtonElement>(null);
+  const [pictures] = useState<PictureCache>(() => ({ drawings: new Map(), text: new Map() }));
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
   /** Scanned pages which wait for the choice where they go. */
@@ -593,26 +595,47 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     if (notebookHost()) sendToTablet({ action: "video", operation: "open", link });
     else window.open(link, "_blank", "noopener,noreferrer");
   }
-  function actOnPage(action: PageAction) {
+  function actOnPage(action: PageAction | OverviewEdit) {
+    const edit = typeof action === "object" ? action : undefined;
     if (action === "add") { addPage(); return; }
-    const section = activeSection();
-    if (!canvas || !section) return;
-    if (section.page === undefined) return;
+    if (!canvas) return;
+    const live = edit && locateSheets(canvas, sections);
+    // Recheck against the current layout, including after a remote edit during a long press.
+    if (live && (!doc.pageLayout?.sections?.length || live.length !== pageCount || live.some((s, i) => s.page !== i))) return;
     const places = sheetPlaces(canvas,doc,pageCount);
+    if (edit && "ids" in edit) {
+      const changed = commit(d => editSelectedPages(d, places, edit.ids, edit.kind));
+      if (changed && edit.kind === "remove") {
+        clear();
+        setStatus(t("notebook.pageRemoved"));
+      }
+      setMenu(null);
+      return;
+    }
+    const section = edit ? live?.find(s => s.id === edit.id) : activeSection();
+    if (!section || section.page === undefined) return;
     const at = sections.findIndex(s=>s.id===section.id);
     const end = places.pages.get(sections[at+1]?.id) ?? pageCount;
     // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
     const there = new Set(Array.from(figuresOnPaper(doc,places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
     const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) =>
       commit(d => carryFigures(next(ownSheetInk(d,places)),d,places,options));
-    if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
+    if (edit?.kind === "move") {
+      const to = sections.findIndex(s => s.id === edit.to);
+      if (to < 0 || to === at) return;
+      const gap = to + (edit.after ? 1 : 0);
+      const delta = gap - (at < gap ? 1 : 0) - at;
+      if (delta) change(d => moveSheet(d, section.id, delta));
+      else return;
+    } else if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
+    else if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
     else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
     else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
     else if (action === "merge") {
       const previous = places.pages.get(sections[at-1]?.id);
       if (previous === undefined) return;
       change(d=>mergeSheet(d,section.id,section.page!-previous),{joined:section.id});
-    } else {
+    } else if (action === "remove") {
       change(d=>removeSheet(d,section.id,there));
       clear();
       setStatus(t("notebook.pageRemoved"));
@@ -1012,6 +1035,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
+      {tablet && !board && barWidth === "narrow" && item(t("notebook.panel"),LayoutGrid,()=>setMenu("pages"))}
       {tablet && !board && item(t("notebook.add"),Plus,()=>addPage())}
       {tablet && (tabs || barWidth === "narrow") && item(t("notebook.rename"),Pencil,()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
@@ -1112,7 +1136,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
+    {tablet && menu === "pages" && canvas && <PageOverview canvas={canvas} doc={doc} count={pageCount} current={Math.min(currentPage,pageCount)}
+      cache={pictures} close={()=>setMenu(null)} go={page=>{setMenu(null);go(page);}}
+      edit={actOnPage} omitTape={omitTape}/>}
+    {menu && !(tablet && menu==="pages") && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);

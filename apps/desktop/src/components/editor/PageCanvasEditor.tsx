@@ -2,6 +2,7 @@
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
 import { notebookHost } from "./notebook/host";
+import { usePublishPageView } from "./notebook/page-view";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
@@ -1222,6 +1223,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     )),
     [blockRects, isWhiteboard, layoutViewState.revision, drawingOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
+  usePublishPageView(canvasRef, overlayView);
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
       overlayShapes: overlay.overlaySnapshot?.shapes ?? [],

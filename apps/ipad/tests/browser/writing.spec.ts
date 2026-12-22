@@ -384,6 +384,8 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
   await button(page, "1 ページ").click();
   await expect.poll(() => pages(page)).toBe("1/2");
   await button(page, "ページ一覧").click();
+  await button(page, "選ぶ").click();
+  await button(page, "1 ページ").click();
   await button(page, "削除").click();
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("1");
   expect(await strokes(page)).toHaveLength(0);
