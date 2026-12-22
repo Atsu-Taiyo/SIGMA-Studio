@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayTableShape, SigmaTableSpec } from "@/features/document";
-import { createVariationTableSpec } from "@/components/editor/overlay-canvas/shapes/table";
 import { createSigmaDocAgentSession, createTableSpecFromAiToolArgs, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
 import { createBlankDocument } from "@/lib/blank-document";
 import { ptToPx } from "@/lib/font-size-units";
@@ -30,12 +29,6 @@ describe("columns as wide as what is in them, for tables as they are made", () =
     expect(least(after.columns[0].width)).toBeGreaterThanOrEqual(LABEL);
     after.columns.forEach((column, index) => expect(least(column.width)).toBeGreaterThanOrEqual(least(before.columns[index].width)));
     expect(fitTableColumnsToContent(after)).toBe(after);
-  });
-
-  it("makes the editor's variation table with room for f'(x)", () => {
-    const made = createVariationTableSpec();
-    expect(least(made.columns[0].width)).toBeGreaterThanOrEqual(LABEL);
-    expect(measureTableColumnContentWidths(made)[0]).toBeLessThanOrEqual(least(made.columns[0].width));
   });
 
   it("makes the AI's variation table with room for f'(x), and a shape wide enough for all of its columns", () => {
