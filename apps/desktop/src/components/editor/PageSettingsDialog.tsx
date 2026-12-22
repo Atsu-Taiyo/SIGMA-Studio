@@ -49,6 +49,7 @@ import {
   type PageRunningRegion,
   type PageSizePreset,
   type RunningRegionPageRange,
+  type PageBackground,
   type HeadingNumberingConfig,
   type HeadingNumberingStyle,
 } from "@/features/document";
@@ -62,6 +63,8 @@ interface PageSettingsDialogProps {
   /** Embed the same controls in a settings surface that commits valid edits immediately. */
   inline?: "paper" | "regions" | "defaults";
   extraFields?: ReactNode;
+  /** Current sheet, which may override the whole document background. */
+  previewBackground?: PageBackground;
   layout?: PageLayout;
   headingNumbering?: HeadingNumberingConfig;
   hasContent?: boolean;
@@ -107,6 +110,7 @@ export function PageSettingsDialog({
   hasContent,
   inline,
   extraFields,
+  previewBackground,
 }: PageSettingsDialogProps) {
   const t = useT("settings");
   const tShape = useT("shape");
@@ -208,7 +212,7 @@ export function PageSettingsDialog({
           {!isWhiteboard ? (
             <aside className={styles.previewPane} aria-label={t("page.preview")}>
               <div className={styles.previewStage}>
-                <PageSetupPreview layout={nextLayout} highlight={highlight}
+                <PageSetupPreview layout={nextLayout} background={previewBackground} highlight={highlight}
                   onColumnRuleChange={inline ? undefined : columnRule => update(current => ({
                     ...current, flow: { ...current.flow, columnRule, pageColumnRules: undefined },
                   }))} />
