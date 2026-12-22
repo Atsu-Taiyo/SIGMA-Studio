@@ -1,0 +1,75 @@
+import type { OverlayPoint, OverlayShape } from "@/features/document";
+import {
+  CORNER_RESIZE_HANDLES, EDGE_RESIZE_HANDLES, getResizeHandleSet, getShapeRotation, getShapeSelectionBounds, isCornerResizeHandle, isInk,
+  resizeBounds, resizeShapesToBounds, updateShapePoint, type PointHandle, type ResizeHandle,
+} from "@/features/drawing";
+import { reshaped, scaleFigure, type Area } from "./figures";
+
+/** What is dragged with a grip: one figure in a new shape, or all that is chosen in a new size. */
+export type Reshaping = { shape: OverlayShape } | { factor: number; origin: OverlayPoint };
+export interface Grip { id: string; at: OverlayPoint; kind: "corner" | "side" | "point"; cursor?: string; drag(to: OverlayPoint): Reshaping }
+
+/** On the screen, a selection has room for grips on its sides above the first of these, and on all corners above the second. */
+const SIDES_FROM_PX = 88, CORNERS_FROM_PX = 40;
+/** A line with more points than this is changed as a whole. */
+const MOST_POINTS = 12;
+const SMALLEST = .1;
+
+const place = (handle: ResizeHandle, { left, top, width, height }: Area): OverlayPoint => ({
+  x: handle.includes("w") ? left : handle.includes("e") ? left + width : left + width / 2,
+  y: handle.includes("n") ? top : handle.includes("s") ? top + height : top + height / 2,
+});
+const cursor = (handle: ResizeHandle) => handle + "-resize";
+
+/** The ends and the corners of a line, and the tip of a triangle: moved by themselves. */
+function pointsOf(shape: OverlayShape): { handle: PointHandle; at: OverlayPoint }[] {
+  if (getShapeRotation(shape) || shape.flipX || shape.flipY) return [];
+  const on = (p: OverlayPoint) => ({ x: shape.x + p.x, y: shape.y + p.y });
+  if (shape.type === "arrow") return (["start", "end"] as const).map(endpoint => ({ handle: { type: "arrow", endpoint }, at: on(shape.props[endpoint]) }));
+  if (shape.type === "line" && !isInk(shape) && shape.props.points.length <= MOST_POINTS) {
+    return shape.props.points.map((p, index) => ({ handle: { type: "line", index }, at: on(p) }));
+  }
+  if (shape.type === "geo" && shape.props.geo === "triangle") return [{ handle: { type: "triangleApex" }, at: on({ x: shape.props.apexX ?? shape.props.w / 2, y: 0 }) }];
+  if (shape.type === "arc") {
+    const rx = shape.props.rx ?? shape.props.r, ry = shape.props.ry ?? shape.props.r;
+    return (["start", "end"] as const).map(endpoint => {
+      const angle = shape.props[endpoint === "start" ? "startAngle" : "endAngle"];
+      return { handle: { type: "arc", endpoint }, at: on({ x: rx + rx * Math.cos(angle), y: ry + ry * Math.sin(angle) }) };
+    });
+  }
+  return [];
+}
+const isLine = (shape: OverlayShape) => shape.type === "arrow" || (shape.type === "line" && !isInk(shape));
+
+export function gripsOf(chosen: readonly OverlayShape[], area: Area, scale: number): Grip[] {
+  const only = chosen.length === 1 && !isInk(chosen[0]) ? chosen[0] : undefined;
+  const points = only ? pointsOf(only).map(({ handle, at }, i): Grip => ({ id: "point-" + i, at, kind: "point",
+    drag: to => ({ shape: reshaped(only, updateShapePoint(only, handle, to)) }) })) : [];
+  if (only && isLine(only) && points.length) return points;
+  const short = Math.min(area.width, area.height) * scale;
+  const box = only && !getShapeRotation(only) && !only.flipX && !only.flipY && !isLine(only) ? getShapeSelectionBounds(only) : undefined;
+  if (!only || !box) {
+    const corners = short >= CORNERS_FROM_PX ? CORNER_RESIZE_HANDLES : ["se"] as const;
+    return corners.map((handle): Grip => {
+      const at = place(handle, area), origin = { x: at.x === area.left ? area.left + area.width : area.left, y: at.y === area.top ? area.top + area.height : area.top };
+      const dx = at.x - origin.x, dy = at.y - origin.y, length = dx * dx + dy * dy || 1;
+      return { id: handle, at, kind: "corner", cursor: cursor(handle),
+        drag: to => ({ origin, factor: Math.max(SMALLEST, ((to.x - origin.x) * dx + (to.y - origin.y) * dy) / length) }) };
+    });
+  }
+  const { visible, hitOnly } = getResizeHandleSet([only]);
+  const own = { left: box.x, top: box.y, width: box.w, height: box.h };
+  const offered = [...visible, ...hitOnly].filter(h => isCornerResizeHandle(h) ? h === "se" || short >= CORNERS_FROM_PX : short >= SIDES_FROM_PX || only.type === "text");
+  return [...[...CORNER_RESIZE_HANDLES, ...EDGE_RESIZE_HANDLES].filter(h => offered.includes(h)).map((handle): Grip => {
+    const at = place(handle, own);
+    return { id: handle, at, kind: isCornerResizeHandle(handle) ? "corner" : "side", cursor: cursor(handle), drag: to => {
+      // A picture keeps its sides in proportion. Everything else is drawn as wide and as high as it is pulled.
+      const next = resizeBounds(box, handle, to.x - at.x, to.y - at.y, { preserveAspect: only.type === "image" && isCornerResizeHandle(handle) });
+      return { shape: reshaped(only, resizeShapesToBounds([only], box, next)[0]) };
+    } };
+  }), ...points];
+}
+
+/** Everything chosen after the drag. */
+export const applyReshaping = (chosen: readonly OverlayShape[], change: Reshaping): OverlayShape[] =>
+  "shape" in change ? [change.shape] : chosen.map(s => scaleFigure(s, change.factor, change.origin));

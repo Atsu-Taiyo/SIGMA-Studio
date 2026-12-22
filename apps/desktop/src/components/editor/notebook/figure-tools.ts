@@ -1,0 +1,53 @@
+import type { OverlayDash, OverlayPoint, OverlayShape } from "@/features/document";
+import { constrainPointToAspectFromStart, type OverlayInsertCommand } from "@/features/drawing";
+import type { Translate } from "@/lib/i18n";
+import { createId } from "@/lib/id";
+import { buildLineToolItems, buildShapeGallerySections, type ShapeGalleryItem } from "../overlay-canvas/shape-gallery";
+import { buildInsertShape, getRegularInsertAspect } from "../overlay-canvas/shapes/create-shape";
+import type { FigureSize } from "./figures";
+
+/** The figures a notebook of mathematics needs most. They stay in sight while the tool is in hand. `graph` is a pair of axes. */
+export const FIRST_FIGURES = ["line", "arrow", "rectangle", "circle", "triangle", "graph"] as const satisfies readonly OverlayInsertCommand[];
+/** Drawn by the pen itself, or edited with a keyboard. */
+const ELSEWHERE = new Set<OverlayInsertCommand>(["freehand", "text", "callout", "table"]);
+
+export interface FigureChoice { command: OverlayInsertCommand; label: string; icon: ShapeGalleryItem["icon"] }
+/** The rest, in the groups of the editor of the material. */
+export function moreFigures(t: Translate<"shape">): { id: string; label: string; items: FigureChoice[] }[] {
+  const lines = { id: "lines", label: t("gallery.lines"), items: buildLineToolItems(t).map(item => ({ action: "command" as const, ...item })) };
+  return [lines, ...buildShapeGallerySections(t)].flatMap(({ id, label, items }) => {
+    const left = items.flatMap(({ command, label, icon }): FigureChoice[] =>
+      command && command !== "select" && !ELSEWHERE.has(command) && !FIRST_FIGURES.some(first => first === command) ? [{ command, label, icon }] : []);
+    return left.length ? [{ id, label, items: left }] : [];
+  });
+}
+/** Placed point by point. All others are drawn with one line of the pencil. */
+export const isPlaced = (command: OverlayInsertCommand) => ["polyline", "curve", "threePointArc"].includes(command);
+
+/** Within this angle a line lies flat or stands upright, and within this share of its size a box has equal sides. */
+const FLAT = 4 * Math.PI / 180, EVEN = .08;
+
+/** There is no Shift key beside a pencil: what is nearly level, upright or even becomes so. */
+export function tidyEnd(command: OverlayInsertCommand, start: OverlayPoint, end: OverlayPoint): OverlayPoint {
+  const dx = Math.abs(end.x - start.x), dy = Math.abs(end.y - start.y);
+  if (command === "line" || command === "arrow") {
+    if (dy < dx * Math.tan(FLAT)) return { ...end, y: start.y };
+    if (dx < dy * Math.tan(FLAT)) return { ...end, x: start.x };
+    return end;
+  }
+  const aspect = getRegularInsertAspect({ kind: "insert", command });
+  if (!aspect || !dx || Math.abs(dy / dx / aspect - 1) > EVEN) return end;
+  return constrainPointToAspectFromStart(start, end, aspect);
+}
+
+export interface FigureStyle { color: string; size: FigureSize; dash: OverlayDash }
+/** A tap leaves nothing: the size is what the pencil has drawn. */
+const SMALLEST_PX = 6;
+
+/** The figure between two points, made the way the editor of the material makes it. */
+export function drawFigure(command: OverlayInsertCommand, start: OverlayPoint, end: OverlayPoint, { color, size, dash }: FigureStyle,
+  { points, closed, id = createId("overlay_shape") }: { points?: OverlayPoint[]; closed?: boolean; id?: string } = {}): OverlayShape | undefined {
+  if (!points && Math.hypot(end.x - start.x, end.y - start.y) < SMALLEST_PX) return;
+  const at = points ? end : tidyEnd(command, start, end);
+  return buildInsertShape({ kind: "insert", command }, start, at, id, points, closed, { color, size, dash }) ?? undefined;
+}
