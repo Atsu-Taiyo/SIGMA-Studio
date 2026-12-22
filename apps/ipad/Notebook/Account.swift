@@ -58,6 +58,19 @@ enum SigmaService {
     }()
 }
 
+/// Where SIGMA AI's gateway is (`SIGMA_AI_GATEWAY_URL`, ending in `/v1`). It takes the same sign-in.
+enum SigmaAIService {
+    static let gateway: URL? = {
+        var address = Bundle.main.infoDictionary?["SigmaAIGatewayURL"] as? String
+        var loopback = false
+        #if DEBUG
+        loopback = true
+        address = ProcessInfo.processInfo.environment["SIGMA_AI_GATEWAY_URL"] ?? address
+        #endif
+        return SigmaAI.gateway(address, loopback: loopback)
+    }()
+}
+
 /// Shared by every window of the app: one sign-in, one refresh at a time.
 @MainActor
 final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProviding {
@@ -106,7 +119,8 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
     }
 
     var page: [String: Any] {
-        ["configured": config != nil, "user": user.map { $0.page as Any } ?? NSNull()]
+        ["configured": config != nil, "ai": config != nil && SigmaAIService.gateway != nil,
+         "user": user.map { $0.page as Any } ?? NSNull()]
     }
 
     func signIn(from window: UIWindow?) async throws -> AccountUser {

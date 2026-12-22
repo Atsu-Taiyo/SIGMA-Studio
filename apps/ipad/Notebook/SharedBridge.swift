@@ -6,7 +6,8 @@ import UIKit
 /// sign-in, so no token, refresh token or service address ever reaches the page (`window`, messages or logs).
 @MainActor
 final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
-    weak var owner: NotebookController?
+    weak var owner: NotebookController? { didSet { ai.owner = owner } }
+    let ai = SigmaAIRelay()
     private let account = AccountStore.shared
     private var sockets = [String: SharedSocket]()
     /// Journals this window is writing. One window writes a material's journal, as one browser tab does on the web.
@@ -37,6 +38,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "signOut":
             await account.signOut()
             closeSockets()
+            ai.reset()
             announce()
             return account.page
         case "request":
@@ -83,6 +85,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             let key = try journalKey(actor, body["id"] as? String)
             if Self.held[key] == ObjectIdentifier(self) { Self.held[key] = nil }
             return NSNull()
+        case "aiUsage", "aiAsk", "aiStop": return try await ai.handle(method, body)
         default: throw SharedFailure("INVALID_REQUEST")
         }
     }
@@ -93,6 +96,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     /// A new page has none of the journals or sockets of the old one.
     func reset() {
         closeSockets()
+        ai.reset()
         let me = ObjectIdentifier(self)
         Self.held = Self.held.filter { $0.value != me }
     }
@@ -135,6 +139,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
            (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["deleted"] as? Bool == true {
             await account.signOut()
             closeSockets()
+            ai.reset()
             announce()
         }
         var result: [String: Any] = ["status": http.statusCode, "type": contentType]

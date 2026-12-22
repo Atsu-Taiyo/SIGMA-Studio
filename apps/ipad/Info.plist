@@ -23,6 +23,7 @@
   <key>SigmaCollaborationURL</key><string>$(SIGMA_COLLABORATION_URL)</string>
   <key>SigmaSupabaseURL</key><string>$(SIGMA_SUPABASE_URL)</string>
   <key>SigmaSupabaseAnonKey</key><string>$(SIGMA_SUPABASE_ANON_KEY)</string>
+  <key>SigmaAIGatewayURL</key><string>$(SIGMA_AI_GATEWAY_URL)</string>
   <!-- A development build may reach a local backend on this Mac. Everything else stays HTTPS only. -->
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
