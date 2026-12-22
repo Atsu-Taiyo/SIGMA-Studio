@@ -45,12 +45,14 @@ for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 
 
     await panel.getByRole("button", { name: "ノートに貼る" }).first().click();
     await expect(panel.getByRole("button", { name: "ノートに貼りました" })).toBeVisible();
-    const pasted = page.locator(".ProseMirror p", { hasText: "因数分解します" });
+    // One text box of editable text with math, under the selection. The body is left as it was.
+    const pasted = page.locator(".editor-canvas .page-canvas [data-overlay-shape-id]", { hasText: "因数分解します" });
+    await expect(pasted).toHaveCount(1);
     await expect(pasted).toBeVisible();
-    // Editable text with math, under the selection.
     expect((await pasted.boundingBox())!.y).toBeGreaterThan(selection);
     expect((await pasted.boundingBox())!.y).toBeLessThan(selection + 80);
-    await expect(page.locator(".ProseMirror p").filter({ hasText: "答え" }).locator(".ML__latex").first()).toBeAttached();
+    await expect(pasted.filter({ hasText: "答え" }).locator(".ML__latex").first()).toBeAttached();
+    await expect(page.locator(".page-flow .ProseMirror p", { hasText: "因数分解します" })).toHaveCount(0);
 
     await stylusTap(page, panel.getByRole("button", { name: "閉じる" }));
     await expect(panel).toBeHidden();
@@ -71,48 +73,21 @@ test("in portrait, the button that puts the part into the note is in sight once 
   })).toBe(true);
 });
 
-test("on ruled paper, each pasted line lies between two rules, and a fraction takes two", async ({ page }) => {
+test("on ruled paper too, the answer is one box, and one undo takes it away", async ({ page }) => {
   await page.setViewportSize({ width: 1194, height: 834 });
   await open(page, PRO, { ruled: true });
+  const body = await page.locator(".page-flow .ProseMirror > *").count();
   const panel = await ask(page);
   await panel.getByRole("button", { name: "解き方を教えて" }).click();
   await panel.getByRole("button", { name: "ノートに貼る" }).click();
-  await expect(page.locator(".ProseMirror p", { hasText: "因数分解します" })).toBeVisible();
-  // Where each pasted block starts and ends on its sheet, in the paper's own px; rules lie every 32px.
-  const measure = () => page.evaluate(() => {
-    const sheet = document.querySelector(".a4-page-sheet")!.getBoundingClientRect();
-    const canvas = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!;
-    const scale = canvas.getBoundingClientRect().width / canvas.offsetWidth;
-    return Array.from(document.querySelectorAll(".ProseMirror > *")).slice(1).map(el => {
-      const r = el.getBoundingClientRect();
-      return { text: el.textContent ?? "", top: (r.top - sheet.top) / scale, height: (r.height) / scale,
-        line: parseFloat(getComputedStyle(el).lineHeight) };
-    });
-  });
-  const onRule = (y: number) => Math.abs(y - Math.round(y / 32) * 32) <= 2.5;
-  await expect.poll(async () => (await measure()).filter(b => b.text && !b.text.includes("±")).every(b => onRule(b.top)),
-    { timeout: 5000 }).toBe(true);
-  const blocks = (await measure()).filter(b => b.text);
-  expect(blocks.map(b => b.text.slice(0, 2))).toEqual(["この", "x2", "x=", "答え"]);
-  // A line of text and a line of math are each one rule high. The fraction has two rules, and lies in their middle.
-  expect(blocks[1].top - blocks[0].top).toBeCloseTo(32, -0.7);
-  expect(blocks[3].top - blocks[1].top).toBeCloseTo(32 * 3, -0.7);
-  const fraction = await page.locator(".ProseMirror > *", { hasText: "±" }).locator(".ML__latex").evaluate(el => {
-    const sheet = document.querySelector(".a4-page-sheet")!.getBoundingClientRect();
-    const canvas = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!;
-    const scale = canvas.getBoundingClientRect().width / canvas.offsetWidth, r = el.getBoundingClientRect();
-    return { top: (r.top - sheet.top) / scale, bottom: (r.bottom - sheet.top) / scale };
-  });
-  expect(fraction.top).toBeGreaterThan(blocks[1].top + 32 + 1);
-  expect(fraction.bottom).toBeLessThan(blocks[3].top - 1);
-  expect(Math.abs((fraction.top + fraction.bottom) / 2 - (blocks[1].top + 64))).toBeLessThanOrEqual(3);
+  const pasted = page.locator(".editor-canvas .page-canvas [data-overlay-shape-id]", { hasText: "因数分解します" });
+  await expect(pasted).toHaveCount(1);
+  await expect(pasted.locator(".ML__latex").first()).toBeAttached();
+  expect(await page.locator(".page-flow .ProseMirror > *").count()).toBe(body);
   if (shots) await page.screenshot({ path: `${shots}/ruled.png` });
-  // One undo takes the whole answer away, with the space under it.
-  const before = await page.locator(".ProseMirror > *").count();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-undo")));
-  await expect(page.locator(".ProseMirror p", { hasText: "因数分解します" })).toHaveCount(0);
-  expect(await page.locator(".ProseMirror > *").count()).toBeLessThan(before);
-  await expect(page.locator(".ProseMirror > *")).toHaveCount(1);
+  await expect(pasted).toHaveCount(0);
+  expect(await page.locator(".page-flow .ProseMirror > *").count()).toBe(body);
 });
 
 test("offers the requests that fit what was written, and puts a graph near it, where nothing is written", async ({ page }) => {
@@ -186,12 +161,13 @@ for (const tool of ["figure", "table", "formula"] as const) test(`makes a ${tool
   await panel.getByRole("button", { name: "解き方を教えて" }).click();
   const part = panel.getByRole("figure", { name: "ノートに入れるもの" });
   await expect(part.getByRole("button", { name: "ノートに入れる" })).toBeVisible();
-  const before = await page.locator(".ProseMirror > *").count();
+  const before = await page.locator(".page-flow .ProseMirror > *").count();
   if (shots) await page.screenshot({ path: `${shots}/${tool}-1-preview.png` });
   await part.getByRole("button", { name: "ノートに入れる" }).click();
   if (tool === "formula") {
-    await expect(page.locator(".ProseMirror .ML__latex").first()).toBeAttached();
-    expect(await page.locator(".ProseMirror > *").count()).toBeGreaterThan(before);
+    // Text and math go into a box; the body is left as it was.
+    await expect(page.locator(".editor-canvas .page-canvas [data-overlay-shape-id] .ML__latex").first()).toBeAttached();
+    expect(await page.locator(".page-flow .ProseMirror > *").count()).toBe(before);
   } else {
     await expect(page.locator(`.editor-canvas [data-overlay-shape-id^='${tool === "table" ? "ai_table" : "ai_shape"}']`).first()).toBeVisible();
   }

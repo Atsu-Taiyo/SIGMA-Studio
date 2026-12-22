@@ -275,6 +275,10 @@ test("書く道具では本文を編集できる場所と見なさせず、手�
     await choose(page, tool);
     expect(await editable(), tool).toBe(0);
   }
+  // With the text tool the text goes into boxes: the body is edited only where its text is tapped.
   await choose(page, "テキスト・数式");
-  expect(await editable()).toBeGreaterThan(0);
+  expect(await editable()).toBe(0);
+  const line = (await page.locator(".editor-canvas .page-canvas .ProseMirror p").first().boundingBox())!;
+  await page.touchscreen.tap(line.x + 40, line.y + 8);
+  await expect.poll(editable).toBeGreaterThan(0);
 });

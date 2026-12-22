@@ -23,6 +23,12 @@ const TAP_PX = 8;
 const START_WIDTH = getTextShapeLineHeightPx("m") * 2;
 /** Without a margin on the right the text stops this far before the edge of the paper. */
 const EDGE_PX = 16;
+/** A box being written in is kept this far above the keyboard. */
+const KEYBOARD_GAP_PX = 24;
+/** On the canvas while the text tool writes into boxes (`tablet.css`): the body is read only. */
+const TEXT_BOXES = "data-text-boxes";
+/** On the canvas while the text of the body is written in, after it was tapped. */
+const BODY_WRITING = "data-body-writing";
 
 const shapesOf = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
 const isText = (shape: OverlayShape): shape is TextShape => shape.type === "text";
@@ -39,11 +45,34 @@ const withShapes = (doc: SigmaDocument, change: (all: OverlayShape[]) => Overlay
 
 /** The text which is already in the body, under the point: it is edited where it is. */
 function bodyTextAt(target: Element, x: number, y: number) {
-  const block = target.closest(".page-canvas .ProseMirror :is(p, h1, h2, h3, h4, h5, h6, li, td, th)");
+  // The layer of a selected figure may lie over the body: what is under it counts.
+  if (target.closest("[data-overlay-shape-id]")) return false;
+  const block = document.elementsFromPoint(x, y)
+    .map(el => el.closest(".page-canvas .ProseMirror :is(p, h1, h2, h3, h4, h5, h6, li, td, th)"))
+    .find(el => el && !el.closest("[data-overlay-shape-id]"));
   if (!block || block.closest("[data-overlay-shape-id]") || !block.textContent?.trim() && !block.querySelector(".ML__latex, img, svg")) return false;
   const range = document.createRange();
   range.selectNodeContents(block);
   return Array.from(range.getClientRects()).some(r => x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 4 && y <= r.bottom + 4);
+}
+
+/** The caret into the text of the body at the point. */
+function caretInBody(x: number, y: number) {
+  // The layer of the figures stays over the body for a while: it is looked through.
+  const over: [HTMLElement, string][] = [];
+  for (const el of document.elementsFromPoint(x, y)) {
+    if (el.closest(".page-canvas .ProseMirror:not([data-overlay-shape-id] .ProseMirror)")) break;
+    if (el instanceof HTMLElement) { over.push([el, el.style.pointerEvents]); el.style.pointerEvents = "none"; }
+  }
+  const range = document.caretRangeFromPoint?.(x, y);
+  for (const [el, before] of over) el.style.pointerEvents = before;
+  const start = range?.startContainer;
+  const editor = (start instanceof Element ? start : start?.parentElement)?.closest<HTMLElement>(".page-canvas .ProseMirror");
+  if (!range || !editor || editor.closest("[data-overlay-shape-id]")) return;
+  editor.focus({ preventScroll: true });
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }
 
 /** Boxes begun with the text tool on this iPad. They follow their text while they are written in. */
@@ -113,42 +142,79 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
 
   useEffect(() => {
     if (!active || !canvas || !boxes) return;
-    let start: { id: number; x: number; y: number; target: Element } | undefined;
+    let start: { id: number; x: number; y: number; target: Element; body: boolean; through?: boolean } | undefined;
     const down = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : undefined;
       start = undefined;
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
       // The caret moves in the box being written in, and the body is edited where its text is.
       if (target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
-      if (bodyTextAt(target, e.clientX, e.clientY)) return;
+      // A figure or a box is moved and sized as before; only a tap on a box writes in it (`up`).
+      if (target.closest("[data-overlay-shape-id], .overlay-selection-box, [class*='overlay-'][class*='-handle']")) {
+        start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body: false, through: true };
+        return;
+      }
+      const body = bodyTextAt(target, e.clientX, e.clientY);
+      if (body) canvas.setAttribute(BODY_WRITING, "");
+      // The text of the body is edited where it is, unless the layer of a selected figure lies over it.
+      if (body && target.closest(".page-canvas .ProseMirror")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      start = { id: e.pointerId, x: e.clientX, y: e.clientY, target };
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body };
     };
     const up = (e: PointerEvent) => {
       const from = start;
       if (!from || from.id !== e.pointerId) return;
       start = undefined;
-      e.stopImmediatePropagation();
+      if (!from.through) e.stopImmediatePropagation();
       if (e.type !== "pointerup" || Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_PX) return;
       const { boxes, doc } = latest.current;
       if (!boxes) return;
+      if (from.body) {
+        // The figure lets go, and the caret goes into the body under the tap.
+        boxes.release();
+        const { clientX: x, clientY: y } = e;
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => caretInBody(x, y)));
+        return;
+      }
       const point = canvasSpace(canvas).point(e.clientX, e.clientY);
       const box = from.target.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       const inBox = !!box && shapesOf(doc).some(s => s.id === box && isText(s));
+      if (from.through && !inBox) return;
       if (!inBox && boxes.busy()) { boxes.release(); return; }
       if (!inBox) known.current = new Set(shapesOf(doc).filter(isText).map(s => s.id));
       boxes.write(point);
     };
+    // The keyboard takes the lower part of the screen: the box being written in is kept above it.
+    let frame = 0;
+    const keepInSight = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const box = document.activeElement?.closest<HTMLElement>(".page-canvas [data-overlay-shape-id]");
+        const seenHeight = window.visualViewport?.height ?? window.innerHeight;
+        const rect = box?.getBoundingClientRect();
+        if (box && rect && (rect.bottom > seenHeight - KEYBOARD_GAP_PX || rect.top < 0)) box.scrollIntoView({ block: "nearest" });
+      });
+    };
     const focused = (e: FocusEvent) => {
       const id = (e.target as Element | null)?.closest?.("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       if (id && begun.current.has(id)) seen.current.add(id);
-      if (id) setWriting(true);
+      if (id) { setWriting(true); keepInSight(); }
     };
+    window.addEventListener("resize", keepInSight);
+    canvas.addEventListener("input", keepInSight);
+    window.visualViewport?.addEventListener("resize", keepInSight);
     const events = [["pointerdown", down], ["pointerup", up], ["pointercancel", up]] as const;
     for (const [type, handler] of events) window.addEventListener(type, handler, true);
     let timer = 0;
-    const left = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { look(); setWriting(!!boxEditor()); }); };
+    const left = () => { window.clearTimeout(timer); timer = window.setTimeout(() => {
+      look();
+      setWriting(!!boxEditor());
+      const editing = document.activeElement?.closest(".ProseMirror");
+      if (!editing || editing.closest("[data-overlay-shape-id]")) canvas.removeAttribute(BODY_WRITING);
+    }); };
+    // The body takes no writing (nor Scribble) but where its text is tapped: elsewhere the text goes into boxes.
+    canvas.setAttribute(TEXT_BOXES, "");
     canvas.addEventListener("focusin", focused);
     canvas.addEventListener("focusout", left);
     return () => {
@@ -156,6 +222,12 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
       canvas.removeEventListener("focusin", focused);
       canvas.removeEventListener("focusout", left);
       window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", keepInSight);
+      canvas.removeEventListener("input", keepInSight);
+      window.visualViewport?.removeEventListener("resize", keepInSight);
+      canvas.removeAttribute(TEXT_BOXES);
+      canvas.removeAttribute(BODY_WRITING);
       setWriting(false);
     };
   }, [active, canvas, boxes]);

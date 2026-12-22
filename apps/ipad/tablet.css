@@ -208,3 +208,5 @@
 .tablet-editor .app-shell[data-notebook] :is(.overlay-rotate-handle, .overlay-shape-dimension-label, .overlay-anchor-handle,
   .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle) { display:none; }
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
+/* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
+.page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror) { -webkit-user-modify:read-only; }
