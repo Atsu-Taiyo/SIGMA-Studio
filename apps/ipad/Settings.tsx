@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Bot, ChevronLeft, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
+import { Bot, Eye, PenLine, ChevronLeft, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
 import { ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,7 @@ import { normalizePageLayout, type PageBackground } from "@/features/document";
 import { LINE_HEIGHT_PRESETS } from "@/features/document/application/line-height";
 import { newDocument, storedChoices, storeChoices } from "./new-note";
 import { AiSettings } from "./ai/AiSettings";
+import { Reading, Writing } from "./Writing";
 import "./settings.css";
 
 interface Category {
@@ -96,6 +97,8 @@ export function Settings(props: NotebookPreferencesProps) {
     { label: "背景の模様", icon: PaintBucket, keywords: "用紙 無地 横罫 罫線 方眼 ドット 点 コーネル 五線 チェック やること 左右2分割 二分割", content: <Background {...props}/> },
     { label: "新規ノート", icon: FilePlus2, keywords: "既定 デフォルト 新しく作る 用紙 背景 余白 向き 段組み ヘッダー フッター", content: <Defaults/> },
     { label: "SIGMA AI", icon: Bot, keywords: "モデル 思考 挿入 自動 確認 回答 指示文 書き方 読ませる範囲 質問 履歴 会話 使用量 利用枠 リセット", content: <AiSettings/> },
+    { label: "書く", icon: PenLine, keywords: "ペン 鉛筆 指 Apple Pencil ダブルタップ 握る スクイーズ 消しゴム 大きさ 記録 書き出す ぐちゃぐちゃ 紙面 固定 図形 感度 長押し 何を消すか", content: <Writing {...props}/> },
+    { label: "見る", icon: Eye, keywords: "表示 倍率 ズーム 拡大 縮小 幅 言葉 言語 日本語 英語 English", content: <Reading {...props}/> },
   ];
   const term = query.normalize("NFKC").trim().toLowerCase();
   const matches = categories.filter(c => (c.label + " " + c.keywords).toLowerCase().includes(term));

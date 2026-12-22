@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { chance, scribble, written } from "../../../desktop/tests/fixtures/scribbles";
-import { button, pick, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { button, pick, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text, writingSettings } from "./notebook";
 
 type Spot = [number, number];
 const X = 220, Y = 560;
@@ -27,9 +27,9 @@ async function over(page: Page, x: number, y: number, width: number, height = 32
   await page.waitForTimeout(200);
 }
 const menu = async (page: Page, name: string) => {
-  await button(page, "その他").click();
+  await writingSettings(page);
   await page.getByRole("switch", { name }).click();
-  await button(page, "その他").click();
+  await page.getByRole("dialog", { name: "設定" }).getByRole("button", { name: "閉じる" }).click();
 };
 const emit = (page: Page, name: string) => page.evaluate(n => { window.dispatchEvent(new CustomEvent(n, { detail: true })); }, name);
 
@@ -138,7 +138,7 @@ test("書いた線の記録は入れた間だけ残り、書き出したファ�
   await menu(page, "書いた線の記録");
   const before = (await strokes(page)).length, total = await write(page, "73");
   await over(page, X, Y, 56);
-  await button(page, "その他").click();
+  await writingSettings(page);
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "書き出す" }).click()]);
   expect(download.suggestedFilename()).toBe("ink-record.json");
   const file = JSON.parse(await readFile(await download.path(), "utf8"));

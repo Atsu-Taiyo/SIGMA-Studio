@@ -109,9 +109,7 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, widt
     <Kinds compact={width === "narrow"} items={[["stroke", t("notebook.stroke"), Slash], ["partial", t("notebook.partial"), CircleDashed]] as const}
       value={preferences.eraser} choose={eraser => change({ eraser })}/>
     <i/>
-    {ERASER_SIZES.map(size => <Button key={size} tone="ghost" iconOnly className="notebook-eraser-size" aria-label={t("notebook.eraserSize", { value: size })}
-      title={t("notebook.eraserSize", { value: size })} aria-pressed={size === preferences.eraserSize} onClick={() => change({ eraserSize: size })}>
-      <span style={{ width: 4 + size * .75, height: 4 + size * .75 }}/></Button>)}
+    <EraserSizes preferences={preferences} change={change}/>
     <i/>
     <Erases preferences={preferences} change={change} folded={width === "narrow"}/>
   </div>;
@@ -126,9 +124,18 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, widt
   return text ? <TextRow text={text} width={width}/> : null;
 }
 
+export function EraserSizes({ preferences, change }: { preferences: InkPreferences; change: Change }) {
+  const t = useT("editor");
+  return <>
+    {ERASER_SIZES.map(size => <Button key={size} tone="ghost" iconOnly className="notebook-eraser-size" aria-label={t("notebook.eraserSize", { value: size })}
+      title={t("notebook.eraserSize", { value: size })} aria-pressed={size === preferences.eraserSize} onClick={() => change({ eraserSize: size })}>
+      <span style={{ width: 4 + size * .75, height: 4 + size * .75 }}/></Button>)}
+  </>;
+}
+
 const ERASABLE_ICONS: Record<Erasable, LucideIcon> = { pen: PenLine, pencil: Pencil, highlighter: Highlighter, tape: ScanLine, shape: Shapes };
 /** What the eraser takes, each on or off. In a narrow window they are under one button. */
-function Erases({ preferences, change, folded }: { preferences: InkPreferences; change: Change; folded: boolean }) {
+export function Erases({ preferences, change, folded }: { preferences: InkPreferences; change: Change; folded: boolean }) {
   const t = useT("editor"), labels = useKindLabels();
   const names: Record<Erasable, string> = { pen: t("notebook.pen"), pencil: labels.pencil, highlighter: labels.highlighter, tape: labels.tape, shape: t("notebook.shape") };
   const anchor = useRef<HTMLButtonElement>(null);

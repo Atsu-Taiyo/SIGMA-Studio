@@ -13,7 +13,7 @@ import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import { CreateDialog } from "./CreateDialog";
 import type { NewKind } from "./new-note";
-import { setAppLocale } from "@/lib/i18n";
+import { setAppLocale, UI_LOCALE_STORAGE_KEY } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
 import { BarTabs } from "@/components/editor/notebook/bar-tabs";
@@ -223,7 +223,9 @@ function App() {
   </BarTabs.Provider></AiAccount.Provider>;
 }
 
-setAppLocale("ja");
+// Keep the original Japanese default on devices without a choice.
+try { setAppLocale(localStorage.getItem(UI_LOCALE_STORAGE_KEY) === "en" ? "en" : "ja"); }
+catch { setAppLocale("ja"); }
 createRoot(document.getElementById("root")!).render(
   <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><App/></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

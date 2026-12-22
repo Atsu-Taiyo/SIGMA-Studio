@@ -41,7 +41,7 @@ import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheet
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
-import { currentColor, figureSize, pencilAction, useInkPreferences, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
+import { SHAPE_DELAY, currentColor, figureSize, pencilAction, useInkPreferences, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
 import { BAR_END, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
@@ -781,7 +781,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const takesFigures = tool === "shape" || tool === "lasso";
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
-    scratchOut: preferences.scratchOut, record: preferences.recordInk,
+    scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
     figures: () => selection.figures().filter(figureLines),
@@ -1073,7 +1073,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     </>,
     more: () => <>
       {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
-      <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
+      <NotebookSettings group={renderSettings ? "quick" : undefined} preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
@@ -1127,6 +1127,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
     {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
+      exportRecord: () => void exportRecord(),
+      preferences, change: prefer, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
       paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>

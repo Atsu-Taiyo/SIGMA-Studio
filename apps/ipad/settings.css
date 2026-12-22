@@ -34,3 +34,24 @@
 .note-ai-usage { display:flex; align-items:center; gap:var(--space-md); }
 .note-ai-usage progress { flex:1; height:8px; }
 .note-ai [role=radio] > span { white-space:normal; }
+.note-writing { display:grid; gap:var(--space-md); padding:var(--space-sm) var(--space-xl) var(--space-xl); }
+.note-writing > section { gap:var(--space-xs); }
+.note-writing > section + section { padding-top:var(--space-md); }
+.note-writing > section > header { margin-bottom:var(--space-xs); }
+.note-writing .notebook-settings { gap:var(--space-xs); }
+.note-writing .ui-select { width:200px; max-width:52vw; }
+.note-writing .ui-select > span { white-space:normal; overflow-wrap:anywhere; }
+.note-writing [data-fill] > button { flex:1; }
+.note-writing [data-has-control=true] { gap:var(--space-sm); }
+.note-writing [data-has-control=true]:has(.notebook-erases) { grid-template-columns:minmax(5em,1fr) minmax(0,auto); }
+.note-writing [data-has-control=true] > div:last-child, .note-writing .notebook-erases { justify-content:flex-end; }
+.note-writing :is(.notebook-erases button, .notebook-eraser-size) { border-radius:var(--radius-control); border-color:transparent; }
+.note-writing .notebook-erases button[aria-pressed=true] { background:transparent; color:var(--text-primary); }
+.note-writing .notebook-eraser-size[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); }
+.note-writing :has(> #note-zoom) { grid-template-columns:44px minmax(0,1fr) auto 44px; max-width:260px; }
+.note-writing .notebook-erases { gap:var(--space-xs); flex-wrap:wrap; }
+[data-modal-backdrop]:has(.note-settings) [role=option] { min-height:44px; }
+@media(max-width:600px) {
+  .note-writing { padding:var(--space-md); }
+  .note-writing .ui-select { font-size:14px; }
+}
