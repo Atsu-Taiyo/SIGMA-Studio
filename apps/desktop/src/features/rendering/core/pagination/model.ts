@@ -40,7 +40,9 @@ export interface FlowLine {
    * top of page `page`, column `column`, whatever the natural flow or the region's fill says.
    * `naturalBaseline` is the line's baseline in natural coordinates.
    */
-  fixed?: { page: number; column: number; baselinePx: number; naturalBaseline: number };
+  fixed?: { page: number; column: number; baselinePx: number; naturalBaseline: number; group?: string };
+  /** The problem the line belongs to (`ProbeNode.group`); read only when the document has fixed lines. */
+  group?: string;
 }
 
 /** Splittable vertical space. It may be cut at any position. */

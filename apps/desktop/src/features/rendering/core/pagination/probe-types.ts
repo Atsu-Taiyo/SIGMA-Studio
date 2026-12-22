@@ -65,6 +65,11 @@ export interface ProbeNode {
    * ページ (段) から続ける。最初の行より前にある区切りはブロック自身の前の区切りとして扱う。
    */
   innerBreaks?: readonly ProbeInnerBreak[];
+  /**
+   * このブロックを含む問題の id。固定行のある文書でだけ読む。固定行を下へ送るかの判断で、問題は
+   * 自分の中の行 (問題番号・空の欄) には押されない。
+   */
+  group?: string;
 }
 
 export interface ProbeInnerBreak {
@@ -128,4 +133,9 @@ export interface ProbeFixedLine {
   baselinePx: number;
   /** 自然配置での 1 行目の基準線 (自然座標)。 */
   naturalBaseline: number;
+  /**
+   * まとめて動かす単位 (問題の id、問題の外の段落は自身の id)。前の中身が編集で伸びて重なったら、
+   * この単位の固定行を並びを保ったまま同じ量だけ下へ送る。
+   */
+  group?: string;
 }

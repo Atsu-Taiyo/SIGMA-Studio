@@ -40,7 +40,7 @@ SigmaDoc のブロックはページ境界で分割して保存しない。ペ�
 
 ### 固定行 (試作)
 
-`ParagraphNode.fixedLine` を持つ段落の 1 行目は、計測 (`probeFlow`) が自然配置での基準線を読み (`ProbeNode.fixed`)、行モデルの行に `fixed` として載る。`placeFlow` はその行を指定のページ・段まで領域を進めてから、基準線が「ページの本文上端 + `baselinePx`」に来る位置に置く。収まるかは見ない。変位はほかの行と同じく 1/64px にそろえるので、自然位置の復元 (開ループ) は保たれる。指定のページ・段を過ぎていたら (`diagnostics.unplacedFixedLines`) 普通の行として流す。
+`ParagraphNode.fixedLine` を持つ段落の 1 行目は、計測 (`probeFlow`) が自然配置での基準線を読み (`ProbeNode.fixed`)、行モデルの行に `fixed` として載る。`placeFlow` はその行を指定のページ・段まで領域を進めてから、基準線が「ページの本文上端 + `baselinePx`」に最も近い、印刷で文字が載る位置に来るように置く (`snapFixedBaseline`)。Chromium の印刷は、ページを隙間なく積んだ座標で各行の基準線を整数 px に寄せるので、編集画面も同じ整数 px に置いて PDF と一致させる。収まるかは見ない。元の紙面どうしの行の重なりは残す。編集で固定が外れて普通に流れた行 (と、下へ送った固定行) が次の固定行に届いたら、その固定行の問題 (`fixed.group`) を並びを保ったまま同じ量だけ下へ送り、ページからはみ出す行は次のページの頭へ送る。段落に固定した図形は段落の上端ではなく固定した基準線から吊る (`MeasuredBlock.anchorTop`)。変位はほかの行と同じく 1/64px にそろえるので、自然位置の復元 (開ループ) は保たれる。指定のページ・段を過ぎていたら (`diagnostics.unplacedFixedLines`) 普通の行として流す。
 
 ## 描画 (`planFlowRender` と React)
 

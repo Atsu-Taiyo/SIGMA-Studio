@@ -27,8 +27,10 @@ export function normalizeFixedLine(value: unknown): FixedLine | undefined {
     || baselinePx < -FIXED_LINE_MAX_BASELINE_PX || baselinePx > FIXED_LINE_MAX_BASELINE_PX) {
     return undefined;
   }
-  // 1/64 px (Chromium のレイアウト単位) より細かい値は描けない。保存値を揃えて往復で揺れないようにする。
-  const snapped = Math.round(baselinePx * 64) / 64;
+  // 保存値を揃えて往復で揺れないようにする。置く位置は印刷の整数 px に寄せる (`snapFixedBaseline`) ので、
+  // 指定は寄せ先を正しく選べる細かさ (1/1024 px) で持つ。1/64 px に丸めると、端数がちょうど 0.5 付近の
+  // 行で遠い側へ寄り、指定から 0.5px を超えてずれる。
+  const snapped = Math.round(baselinePx * 1024) / 1024;
   return columnValue === 0 ? { page, baselinePx: snapped } : { page, column: columnValue, baselinePx: snapped };
 }
 

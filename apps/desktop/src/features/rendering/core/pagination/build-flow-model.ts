@@ -152,12 +152,13 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
         fitBottom: band.bottom,
         bottom: band.bottom,
         leadingSpace: 0,
+        ...(node.group === undefined ? {} : { group: node.group }),
       };
     });
     nodeLines.forEach((line, index) => inkTopOf.set(line, bands[index].top));
     if (node.fixed && nodeLines[0]) {
-      const { page, column, baselinePx, naturalBaseline } = node.fixed;
-      nodeLines[0].fixed = { page, column, baselinePx, naturalBaseline };
+      const { page, column, baselinePx, naturalBaseline, group } = node.fixed;
+      nodeLines[0].fixed = { page, column, baselinePx, naturalBaseline, ...(group === undefined ? {} : { group }) };
     }
     // 見える縁の接着。入れ子の箱も外側から順に同じ規則で。拡張ノードは中身を知らない部品
     // (操作の帯・枠・余白) を持つので、自分の矩形全体を縁として扱い、中身の最初と最後の行に付ける。

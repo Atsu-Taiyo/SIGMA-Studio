@@ -42,7 +42,8 @@ import {
   sameDisplacementMap,
   sameUnitPieces,
 } from "./flow-presentation";
-import { createFlowProbeCache,FLOW_EXTENSION_NODE_ATTRIBUTE,probeFlow,type FlowFixedLine } from "./flow-probe";
+import { collectFixedLines, withFixedLineAnchorTops } from "./fixed-lines";
+import { createFlowProbeCache,FLOW_EXTENSION_NODE_ATTRIBUTE,probeFlow } from "./flow-probe";
 import {
   canMeasureIncrementally,
   MAX_CONSECUTIVE_INCREMENTAL_MEASURES,
@@ -220,13 +221,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   const breakBeforeIdsRef = useRef(breakBeforeIds);
 
   // 固定行も文書から読む (PDF の出力面と同じ指定でページ割りする)。
-  const fixedLines = useMemo(() => {
-    const lines = new Map<string, FlowFixedLine>();
-    for (const [id, block] of collectBlocksById(pageDocument.content)) {
-      if (block.type === "paragraph" && block.fixedLine) lines.set(id, block.fixedLine);
-    }
-    return lines;
-  }, [pageDocument.content]);
+  const fixedLines = useMemo(() => collectFixedLines(pageDocument.content), [pageDocument.content]);
 
   const fixedLinesRef = useRef(fixedLines);
 
@@ -639,7 +634,11 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       textPageCount = flowPlan.pageCount;
     }
 
-    const { anchorable, rects: blockCanvasRects, extents } = placedMeasurement;
+    const { anchorable, extents } = placedMeasurement;
+    const blockCanvasRects = withFixedLineAnchorTops(placedMeasurement.rects, fixedLinesRef.current, {
+      stride: pageHeightPx + PAGE_GAP_PX,
+      contentTop: marginTopPx,
+    });
     latestMeasureRef.current = extents;
     const nextBoxLayoutSectionSideNoteLayouts = measureBoxLayoutSectionSideNotes(
       flow,
