@@ -1,0 +1,72 @@
+name: Discard a CD draft whose commit failed
+description: >-
+  Delete the pending Store draft only if this CD workflow created it for the release,
+  its commit failed with InvalidState alone, and the version has not used its one retry.
+  The retry record is uploaded before the delete. Requires checkout of main and Python.
+inputs:
+  release_tag:
+    description: Release whose draft may be discarded.
+    required: true
+  github_token:
+    description: Reads this workflow's records (actions:read).
+    required: true
+  WINDOWS_STORE_TENANT_ID:
+    description: Supplied by the caller from GitHub Secrets.
+    required: true
+  WINDOWS_STORE_CLIENT_ID:
+    description: Supplied by the caller from GitHub Secrets.
+    required: true
+  WINDOWS_STORE_CLIENT_SECRET:
+    description: Supplied by the caller from GitHub Secrets.
+    required: true
+  WINDOWS_STORE_APPLICATION_ID:
+    description: Supplied by the caller from GitHub Secrets.
+    required: true
+  WINDOWS_STORE_IDENTITY_NAME:
+    description: Supplied by the caller from GitHub Secrets.
+    required: true
+  WINDOWS_STORE_PUBLISHER:
+    description: Supplied by the caller from GitHub Secrets.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check every retry condition without changing the Store
+      id: check
+      shell: bash
+      run: python3 scripts/windows_store_cd.py check "$RUNNER_TEMP/store-cd-recovery"
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        STORE_RELEASE_TAG: ${{ inputs.release_tag }}
+        WINDOWS_STORE_TENANT_ID: ${{ inputs.WINDOWS_STORE_TENANT_ID }}
+        WINDOWS_STORE_CLIENT_ID: ${{ inputs.WINDOWS_STORE_CLIENT_ID }}
+        WINDOWS_STORE_CLIENT_SECRET: ${{ inputs.WINDOWS_STORE_CLIENT_SECRET }}
+        WINDOWS_STORE_APPLICATION_ID: ${{ inputs.WINDOWS_STORE_APPLICATION_ID }}
+        WINDOWS_STORE_IDENTITY_NAME: ${{ inputs.WINDOWS_STORE_IDENTITY_NAME }}
+        WINDOWS_STORE_PUBLISHER: ${{ inputs.WINDOWS_STORE_PUBLISHER }}
+    # The one retry per version is counted by this record, so it exists before the delete.
+    - name: Record that this version used its automatic retry
+      if: steps.check.outputs.upload == 'true'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ${{ steps.check.outputs.record_name }}
+        path: ${{ steps.check.outputs.record_path }}
+        if-no-files-found: error
+        retention-days: 90
+    - name: Delete the failed draft
+      if: steps.check.outputs.discard == 'true'
+      shell: bash
+      run: python3 scripts/windows_store_cd.py discard
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        STORE_RELEASE_TAG: ${{ inputs.release_tag }}
+        WINDOWS_STORE_TENANT_ID: ${{ inputs.WINDOWS_STORE_TENANT_ID }}
+        WINDOWS_STORE_CLIENT_ID: ${{ inputs.WINDOWS_STORE_CLIENT_ID }}
+        WINDOWS_STORE_CLIENT_SECRET: ${{ inputs.WINDOWS_STORE_CLIENT_SECRET }}
+        WINDOWS_STORE_APPLICATION_ID: ${{ inputs.WINDOWS_STORE_APPLICATION_ID }}
+        WINDOWS_STORE_IDENTITY_NAME: ${{ inputs.WINDOWS_STORE_IDENTITY_NAME }}
+        WINDOWS_STORE_PUBLISHER: ${{ inputs.WINDOWS_STORE_PUBLISHER }}
+    - name: Remove temporary record data
+      if: always()
+      shell: bash
+      run: rm -rf -- "$RUNNER_TEMP/store-cd-recovery"

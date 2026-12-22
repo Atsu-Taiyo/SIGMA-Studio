@@ -81,6 +81,12 @@ WindowsのStore版（AppX）はMicrosoft Storeが更新を管理します。ア�
 Microsoft Storeへのアップロード・審査提出・状態確認は、ビルドとは独立した
 [Microsoft Storeへの提出と審査](windows-store-deployment.md) を参照してください。
 
+正式Releaseを公開すると、**Microsoft Store continuous delivery** がAppXを作って審査に出します（毎時41分にも確認します）。
+commitがエラーコード `InvalidState` だけの `CommitFailed` になったときは、このCDが作った同じ版の下書きに限り、
+版ごとに1回だけ自動で下書きを消し、2時間あけて次の毎時の確認で出し直します。2回目も失敗したら下書きを残してActionsを失敗にするので、
+Partner Centerで原因を確かめて手動で復旧します。条件・数え方・待つ時間の理由・ログに出す内容は
+[CommitFailedからの自動の出し直し](windows-store-deployment.md#commitfailedからの自動の出し直し) にあります。
+
 署名用の `MAC_CSC_LINK`・`MAC_CSC_KEY_PASSWORD`、公証用の `APPLE_ID`・`APPLE_APP_SPECIFIC_PASSWORD`・`APPLE_TEAM_ID` をリポジトリSecretsに設定します。
 配布物の混入検査には `RELEASE_CONTENT_RULES` を設定します。値は正規表現文字列のJSON配列で、ソースへ含めません。Releaseビルドでは設定がない場合も検査に失敗します。
 同じリポジトリの下書きReleaseへのアップロードには、workflowの `contents: write` と `GITHUB_TOKEN` を使います。
