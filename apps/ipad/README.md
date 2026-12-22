@@ -111,6 +111,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/AccountTest.swift` は、PKCE・戻り先の検査・トークンの更新を1本にまとめること・キーチェーンに書く前に使わないこと・許可するルートの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/tests/AccountTest.swift -o tmp/ipad/account-test && tmp/ipad/account-test` で実行します。
 - `tests/unit/shared.test.ts` は、ネイティブ側の口を模して `BrowserSharedClient` を動かし、オフラインの編集・再起動・アカウントの切り替え・画像・ソケット・手書きの下書きを確かめます。
 - `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。
+- `tests/shared-exercise.mjs` は同じ流れを画面の中から1段ずつ動かします。シミュレータで UI テストの実行役が使えないときに、QA 用に複製したバンドルの `Web/` へ置き、`step.js` で段（`edit`・`edit-offline`・`ink`・`offline-logout`・`list`・`delete`）を選んで起動します。製品のバンドルには入れません。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
 - `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad` で実行します。
 - 2.0 の教材を 2.1 の区間（`pageLayout.sections`）に変換する処理は `sections.ts` にあります。配布する版には入れていません。`SIGMA_SECTIONS=yes` を付けて `build-web.mjs` を実行した版だけで動き、`tests/browser/sections.spec.ts` も同じ変数を付けて実行します。
