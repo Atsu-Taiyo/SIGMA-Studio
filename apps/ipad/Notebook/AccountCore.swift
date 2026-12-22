@@ -251,3 +251,20 @@ enum SharedRoutes {
         value.range(of: "^[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil
     }
 }
+
+/// The keychain outlives the app: iPadOS keeps its items when the app is deleted, so a new installation would find the
+/// sign-in of the old one. Everything else of the app goes with it, and stays when the app is updated.
+enum Installation {
+    private static let key = "sigma-account-installation"
+    /// Whether the sign-in in the keychain belongs to this installation. When it does not, `forget` removes it, once.
+    ///
+    /// Versions up to 1.0 (6) left no mark of their own, so `usedBefore` says whether the app has run here before.
+    static func owns(_ defaults: UserDefaults, usedBefore: Bool, forget: () throws -> Void) -> Bool {
+        if defaults.string(forKey: key) == nil { defaults.set(usedBefore ? "settled" : "new", forKey: key) }
+        guard defaults.string(forKey: key) != "settled" else { return true }
+        // Without the removal it stays new, and the next start tries again.
+        guard (try? forget()) != nil else { return false }
+        defaults.set("settled", forKey: key)
+        return true
+    }
+}

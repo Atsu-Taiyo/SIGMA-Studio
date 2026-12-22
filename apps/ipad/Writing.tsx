@@ -8,9 +8,9 @@ import { SettingsNumberField } from "@/components/editor/SettingsNumberField";
 import { MAX_ZOOM, MIN_ZOOM } from "@/components/editor/editor-shell/constants";
 import { setAppLocale, useAppLocale, useT } from "@/lib/i18n/react";
 
-export function Writing({ doc, preferences, change }: NotebookPreferencesProps) {
+export function Writing({ doc, preferences, change, exportRecord }: NotebookPreferencesProps) {
   const t = useT("editor");
-  const controls = { preferences, change, pencil: true, board: doc.pageLayout?.preset === "whiteboard" };
+  const controls = { exportRecord, preferences, change, pencil: true, board: doc.pageLayout?.preset === "whiteboard" };
   return <div className="note-writing">
     <NotebookSettings {...controls} group="writing"/>
     <SettingsSection title="図形にするまでの時間">
@@ -26,6 +26,9 @@ export function Writing({ doc, preferences, change }: NotebookPreferencesProps) 
       <NotebookSettings {...controls} group="eraser"/>
       <SettingsRow label="大きさ" control={<EraserSizes preferences={preferences} change={change}/>}/>
       <SettingsRow label={t("notebook.whatToErase")} control={<Erases preferences={preferences} change={change} folded={false}/>}/>
+    </SettingsSection>
+    <SettingsSection>
+      <NotebookSettings {...controls} group="record"/>
     </SettingsSection>
   </div>;
 }

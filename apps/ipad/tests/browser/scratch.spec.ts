@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { chance, scribble, written } from "../../../desktop/tests/fixtures/scribbles";
 import { button, pick, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
@@ -129,4 +130,30 @@ test("斜線の塗りと字の書き直しは消さない", async ({ page }) => 
     .flatMap((p, i, all) => i ? line(...all[i - 1], ...p, 6).slice(1) : [p]));
   await write(page, "3", X + 1, Y + 1);
   expect((await strokes(page)).length).toBe(total + 4);
+});
+
+test("書いた線の記録は入れた間だけ残り、書き出したファイルにはノートの名前も本文も入らない", async ({ page }) => {
+  await open(page, note());
+  await write(page, "7");
+  await menu(page, "書いた線の記録");
+  const before = (await strokes(page)).length, total = await write(page, "73");
+  await over(page, X, Y, 56);
+  await button(page, "その他").click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "書き出す" }).click()]);
+  expect(download.suggestedFilename()).toBe("ink-record.json");
+  const file = JSON.parse(await readFile(await download.path(), "utf8"));
+  expect(file.format).toBe("sigma-ink-record");
+  // The strokes written after it was turned on, and the scribble which took the letters away.
+  expect(file.strokes).toHaveLength(total - before + 1);
+  expect(file.strokes.at(-1)).toMatchObject({ made: "scratch" });
+  expect(file.strokes.at(-1).under.length).toBeGreaterThan(0);
+  const text = JSON.stringify(file);
+  expect(text).not.toContain(LONG.slice(0, 12));
+  expect(text).not.toContain("docId");
+  // Turned off, the record is gone, and the button with it.
+  await page.getByRole("switch", { name: "書いた線の記録" }).click();
+  await expect(page.getByRole("button", { name: "書き出す" })).toHaveCount(0);
+  await page.getByRole("switch", { name: "書いた線の記録" }).click();
+  const [empty] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "書き出す" }).click()]);
+  expect(JSON.parse(await readFile(await empty.path(), "utf8")).strokes).toHaveLength(0);
 });

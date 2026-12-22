@@ -6,9 +6,10 @@ import { figureArea, onLines, type Area } from "./figures";
 import { eraseInk, scratchInk } from "@/lib/notebook-ink";
 import { canvasSpace, coversMarks } from "./ink-geometry";
 import { erasableOf, type Erasable, type EraserMode, type EraserSize, type NotebookTool } from "./ink-preferences";
-import { LiveInk, Rubbed } from "./live-ink";
+import { Fading, LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
-import { HOLD_MOVE_PX, HOLD_MS, holdFor, recognizeShape, resizeShape, type HeldShape } from "./held-shape";
+import { recordStroke } from "./ink-record";
+import { HOLD_MS, holdFor, recognizeShape, resizeShape, Stillness, STILL_MM, type HeldShape } from "./held-shape";
 import { notebookHost } from "./host";
 
 /** A hand resting on the page after the pencil has left it does nothing for this long. */
@@ -26,6 +27,8 @@ const sliver = (piece: InkStroke) => {
 export const TAP_PX = 6;
 /** How far a marker goes before the page is asked again whether a picture lies under it. */
 const LOOK_PX = 12;
+/** How often a stroke which may be a scribble asks what it would take away. */
+const FADE_MS = 120;
 
 export interface StrokeRequest {
   points: InkPoint[];
@@ -37,6 +40,7 @@ export interface StrokeRequest {
 }
 interface Gesture extends StrokeRequest {
   id: number; type: string; mode: "move" | "draw"; heard: PointerEvent[]; felt: boolean; timer: number; live?: LiveInk; looked?: InkPoint; erased?: Erased;
+  still: Stillness; fading?: Fading; fadedAt?: number;
 }
 interface Erased {
   all: { stroke: InkStroke; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkStroke[]>; shown: Rubbed;
@@ -108,6 +112,8 @@ export function useInkGestures(options: {
   /** Scribbling over handwriting takes it away. */
   scratchOut: boolean;
   shapeDelay: number;
+  /** Keep what became of each stroke (`ink-record.ts`). */
+  record?: boolean;
   /** What moves when the selection is dragged. */
   selection: readonly string[];
   /** The note on the screen. A stroke goes on in the next screen of the same note. */
@@ -227,6 +233,7 @@ export function useInkGestures(options: {
       clean();
       if (g.mode === "move") shift();
       g.live?.remove();
+      g.fading?.clear();
       g.erased?.shown.restore();
       if (tool === "shape") latest.current.sketch(g.points, "off", tapped(g));
     };
@@ -241,13 +248,14 @@ export function useInkGestures(options: {
       return scratchInk(g.points, strokes(), options);
     };
     /** A stroke which rests becomes the shape it was meant to be. Shapes other than a line wait longer, and a scribble stays one. */
-    const rest = (g: Gesture) => {
+    const rest = (g: Gesture, at = performance.now()) => {
       window.clearTimeout(g.timer);
+      // The time of a pointer event and of the page are the same clock. Anything else counts from now.
+      const since = Math.abs(performance.now() - at) < 1000 ? at : performance.now();
       const { brush, shapeDelay } = latest.current;
       if (!brush || !shapeDelay) return;
-      const since = performance.now();
       const look = () => {
-        const shape = gesture === g ? recognizeShape(g.points, brush) : undefined;
+        const shape = gesture === g ? recognizeShape(g.points, brush, canvasSpace(canvas).scale) : undefined;
         if (!shape || scratched(g)) return;
         const left = holdFor(shape) * shapeDelay - (performance.now() - since);
         if (left > 1) { g.timer = window.setTimeout(look, left); return; }
@@ -255,9 +263,14 @@ export function useInkGestures(options: {
         trace(g);
         latest.current.straightened();
       };
-      g.timer = window.setTimeout(look, HOLD_MS * shapeDelay);
+      g.timer = window.setTimeout(look, Math.max(0, HOLD_MS * shapeDelay - (performance.now() - since)));
     };
 
+    const remember = (g: Gesture, brush: InkStyle["brush"], erased?: ReadonlyMap<string, InkStroke[]>) => {
+      const held = g.held, first = g.points[0]?.time;
+      const heldAt = held && first !== undefined ? (g.points[held.drawn - 1]?.time ?? first) - first : undefined;
+      recordStroke({ points: g.points, brush, scale: canvasSpace(canvas).scale, held: held?.shape, heldAt }, latest.current.strokes, erased);
+    };
     const start = (e: PointerEvent) => {
       if (!onPage(e.target) || e.button !== 0) return;
       // The body under the paper is not being edited with this tool.
@@ -279,7 +292,8 @@ export function useInkGestures(options: {
       // A pencil carried over from the screen before may have left the glass already.
       try { surface.setPointerCapture(e.pointerId); } catch { /* nothing to capture */ }
       gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)],
-        felt: !!e.pressure, over: false, pen: e.pointerType === "pen", timer: 0 };
+        felt: !!e.pressure, over: false, pen: e.pointerType === "pen", timer: 0, still: new Stillness(STILL_MM, canvasSpace(canvas).scale) };
+      gesture.still.add(gesture.points);
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
     };
     const move = (e: PointerEvent) => {
@@ -304,8 +318,14 @@ export function useInkGestures(options: {
       if (tool === "shape") { latest.current.sketch(g.points, "drawn", tapped(g)); return; }
       // Moving on changes the size of the shape, or where a line ends.
       if (g.held) { g.held.shape = resizeShape(g.held.shape, p); trace(g); return; }
-      const before = g.points[g.points.length - 1 - added.length];
-      if (Math.hypot(before.x - p.x, before.y - p.y) > HOLD_MOVE_PX / 4) rest(g);
+      // A trembling, creeping hand still rests. Only leaving the place where it rests starts the time anew.
+      if (g.still.add(added)) rest(g, g.still.since);
+      // What a scribble would take away turns faint before the pencil is lifted.
+      if (tool !== "lasso" && performance.now() - (g.fadedAt ?? 0) > FADE_MS) {
+        g.fadedAt = performance.now();
+        const left = scratched(g);
+        (g.fading ??= new Fading(canvas)).show(left ? [...left].filter(([, rest]) => !rest.length).map(([id]) => id) : []);
+      }
       if (tool === "lasso") draw(path(latest.current.rectangle ? [first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }, first] : g.points));
       else trace(g);
     };
@@ -331,7 +351,10 @@ export function useInkGestures(options: {
       } else if (tool === "lasso") latest.current.lasso(g.points, tapped(g));
       else if (tool === "shape") latest.current.sketch(g.points, "lifted", tapped(g));
       else {
+        g.fading?.clear();
         const left = scratched(g);
+        const { record, brush } = latest.current;
+        if (record && brush) remember(g, brush, left);
         if (left) { latest.current.erase(left, new Set()); g.live?.remove(); return; }
         // The stroke stays on the page as it is, until the page draws it from the material.
         if (!latest.current.write(g, g.live)) g.live?.remove();
