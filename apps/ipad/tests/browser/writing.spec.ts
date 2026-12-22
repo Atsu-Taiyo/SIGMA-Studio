@@ -268,11 +268,11 @@ test("2本指の合図で取り消し、3本指の合図でやり直す", async 
 
 test("ペンのダブルタップで消しゴムと行き来し、設定を開く動作にも応える", async ({ page }) => {
   await open(page, note());
-  await emit(page, "sigma-pencil-action", "eraser");
+  await emit(page, "sigma-pencil-action", { gesture: "tap", system: "eraser" });
   await expect(button(page, "消しゴム")).toHaveAttribute("aria-pressed", "true");
-  await emit(page, "sigma-pencil-action", "eraser");
+  await emit(page, "sigma-pencil-action", { gesture: "tap", system: "eraser" });
   await expect(button(page, "ペン")).toHaveAttribute("aria-pressed", "true");
-  await emit(page, "sigma-pencil-action", "options");
+  await emit(page, "sigma-pencil-action", { gesture: "squeeze", system: "options" });
   await expect(button(page, "ボールペン")).toBeVisible();
 });
 

@@ -90,7 +90,7 @@ test("「なぞった所だけ」は、道具を替えても、開き直して�
   await reopen(page);
   await expect(button(page, partial)).toHaveAttribute("aria-pressed", "true");
   await cut(580, 7);
-  const action = (name: string) => page.evaluate(detail => { window.dispatchEvent(new CustomEvent("sigma-pencil-action", { detail })); }, name);
+  const action = (system: string) => page.evaluate(detail => { window.dispatchEvent(new CustomEvent("sigma-pencil-action", { detail })); }, { gesture: "tap", system });
   await action("eraser");
   await expect(button(page, "ペン")).toHaveAttribute("aria-pressed", "true");
   await action("eraser");

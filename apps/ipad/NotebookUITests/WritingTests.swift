@@ -71,6 +71,27 @@ final class WritingTests: UXMeasure {
         XCTAssertEqual(ink(CGRect(x: 140, y: 450, width: 400, height: 20)), 0)
         shot("n4-whole")
     }
+    /// Back and forth over the integral sign and the first x of a formula. The rest of it stays.
+    func testScribblingErasesAndTwoFingersBringItBack() throws {
+        newNote()
+        pencil(NotebookUITests.formula.map { $0.map { CGPoint(x: $0.x, y: $0.y+200) } })
+        sleep(1)
+        let under = CGRect(x: 275, y: 460, width: 110, height: 110), beside = CGRect(x: 396, y: 480, width: 75, height: 65), left = CGRect(x: 145, y: 485, width: 125, height: 75)
+        let before = [under, beside, left].map(ink)
+        shot("n4-scribble-1")
+        pencil([(0...22).map { i -> CGPoint in
+            let low = i % 2 == 0, x = 270 + CGFloat(i) * 5.3
+            return low ? CGPoint(x: x, y: 572) : CGPoint(x: x + 8, y: 456)
+        }])
+        sleep(1)
+        shot("n4-scribble-2")
+        XCTAssertEqual(ink(under), 0, "neither the writing nor the scribble is left")
+        XCTAssertEqual([beside, left].map(ink), Array(before.dropFirst()))
+        try Fingers.tap(2, near: CGPoint(x: 300, y: 800))
+        sleep(1)
+        shot("n4-scribble-3")
+        XCTAssertEqual([under, beside, left].map(ink), before, "one step brings all of it back")
+    }
     /// Lying down, the pencil leaves a broad and pale strip. The nib of the fountain pen is broad one way and narrow the other.
     func testTiltShowsOnThePage() {
         newNote()

@@ -1,0 +1,13 @@
+{
+  "sourceLanguage" : "ja",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The camera is used to add photos to your notes." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ノートに写真を入れるために使います。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

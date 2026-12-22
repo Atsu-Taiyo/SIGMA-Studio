@@ -8,6 +8,7 @@ import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { CreateDialog } from "./CreateDialog";
+import { NoteMark } from "./NoteMark";
 import { newDocument, NEW_NOTE, type NewKind } from "./new-note";
 import { anchoredOnly, for20, opened, printsTitle } from "./sections";
 import { setAppLocale } from "@/lib/i18n";
@@ -132,7 +133,7 @@ function App() {
     {doc && !error && <div inert={!!library} className="tablet-editor">
       <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
         <EditorShell key={session + doc.docId} loadCommentMentionCandidates={loadMembers} embeddedHost={{
-          notebook:true, document:doc, name,
+          notebook:true, mark:<NoteMark size={32}/>, document:doc, name,
           rename(name) {
             setName(name);
             sendToTablet({action:"workspace",operation:"rename",name});

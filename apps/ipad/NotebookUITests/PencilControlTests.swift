@@ -1,0 +1,169 @@
+import XCTest
+
+/// Everything which can be pressed, pressed with the pencil alone. Only the paper is a place to write.
+/// Uninstall the app first, and use a simulator without other notes.
+@MainActor
+final class PencilControlTests: UXMeasure {
+    private func any(_ name: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name))
+    }
+    private func shown(_ name: String, within timeout: TimeInterval = 5) -> XCUIElement? {
+        guard any(name).firstMatch.waitForExistence(timeout: timeout) else { return nil }
+        return any(name).allElementsBoundByIndex.last(where: \.isHittable)
+    }
+    /// One tap of the pencil in the middle of the control.
+    @discardableResult
+    private func press(_ name: String, line: UInt = #line) -> Bool {
+        guard let item = shown(name) else { XCTFail("not on the screen: \(name)", line: line); return false }
+        press(at: CGPoint(x: item.frame.midX, y: item.frame.midY))
+        return true
+    }
+    /// An item of an open list. The size reported for it is wrong, only its corner is right.
+    private func pick(_ name: String, line: UInt = #line) {
+        guard any(name).firstMatch.waitForExistence(timeout: 5) else { return XCTFail("not in the list: \(name)", line: line) }
+        let item = any(name).firstMatch.frame
+        press(at: CGPoint(x: item.minX+40, y: item.minY+12))
+    }
+    private func press(at p: CGPoint) { pencil([[p]]); usleep(500_000) }
+    private func expect(_ name: String, after what: String, line: UInt = #line) {
+        XCTAssertNotNil(shown(name), "\(what) → \(name)", line: line)
+    }
+    private func gone(_ name: String, after what: String, line: UInt = #line) {
+        XCTAssertTrue(any(name).firstMatch.waitForNonExistence(timeout: 4), "\(what) → \(name)", line: line)
+    }
+    private func isOn(_ name: String) -> Bool { control(name).exists && control(name).value as? String == "1" }
+    private func note() {
+        press("新しく作る"); press("ノート"); press("作成")
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        sleep(2)
+        if !isOn("ペン") { press("ペン") }
+    }
+    private let paper = CGRect(x: 60, y: 160, width: 700, height: 900)
+
+    func testLibraryAndItsDialogs() {
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        // The dialog for something new: pictures, choices, the name, and both ways out.
+        press("新しく作る"); expect("キャンセル", after: "新しく作る")
+        press("ホワイトボード"); expect("背景", after: "ホワイトボード")
+        press("ノート"); expect("大きさ", after: "ノート")
+        press("方眼"); press("横"); press("縦")
+        let field = app.textFields.firstMatch
+        press(at: CGPoint(x: field.frame.midX, y: field.frame.midY))
+        field.typeText("Physics")
+        press("キャンセル"); gone("キャンセル", after: "キャンセル")
+        press("新しく作る"); press("閉じる"); gone("キャンセル", after: "閉じる")
+        note()
+        press("ワークスペース"); expect("編集に戻る", after: "ワークスペース")
+        press("サイドバーを閉じる"); expect("サイドバーを開く", after: "サイドバーを閉じる"); press("サイドバーを開く")
+        press("新しい順"); press("名前順"); expect("名前順", after: "並べ替え")
+        press("新しいフォルダ"); expect("作成", after: "新しいフォルダ"); press("作成"); gone("キャンセル", after: "作成")
+        press("無題のノートの操作"); press("ブックマークに追加")
+        press("ブックマーク"); expect("無題のノート", after: "ブックマーク"); press("このiPad内")
+        press("無題のノートの操作"); press("名前を変える"); expect("変更", after: "名前を変える"); press("キャンセル"); gone("変更", after: "キャンセル")
+        press("無題のノートの操作"); press("複製"); expect("無題のノート のコピー", after: "複製")
+        press("無題のノート のコピーの操作"); press("移動"); expect("新しいフォルダ", after: "移動"); press("新しいフォルダ")
+        gone("無題のノート のコピー", after: "移動")
+        press("無題のノートの操作"); press("削除"); expect("削除する", after: "削除"); press("キャンセル"); gone("削除する", after: "キャンセル")
+        shot("k-library")
+        press("編集に戻る"); sleep(1)
+        XCTAssertEqual(ink(paper), 0, "nothing was drawn on the paper under the dialogs")
+    }
+
+    func testToolsAndTheirMenus() {
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        press("ペン"); expect("万年筆", after: "ペン"); press("万年筆"); XCTAssertTrue(isOn("万年筆"))
+        press("色 5"); press("ボールペン"); press("ペン"); gone("万年筆", after: "ペン")
+        press("色 2"); XCTAssertTrue(isOn("色 2"))
+        press("太さ 6"); XCTAssertTrue(isOn("太さ 6"))
+        press("消しゴム"); press("なぞった所だけ消す"); XCTAssertTrue(isOn("なぞった所だけ消す"))
+        press("なげなわ"); press("なげなわ"); press("四角で囲む"); XCTAssertTrue(isOn("四角で囲む"))
+        press("ペン")
+        press("その他"); press("指で書く"); XCTAssertTrue(isOn("指で書く")); shot("k-settings"); press("指で書く"); XCTAssertFalse(isOn("指で書く"))
+        press("書いた線を紙面に固定する"); press("書いた線を紙面に固定する")
+        // Lists which open from the menu belong to it.
+        press("消しゴム"); pick("蛍光ペンだけ消す"); expect("指で書く", after: "蛍光ペンだけ消す")
+        press("Pencilを握る"); pick("前の道具と切り替え"); expect("指で書く", after: "前の道具と切り替え")
+        press("方眼"); press("無地")
+        press("拡大"); press("縮小")
+        press("検索"); expect("次を検索", after: "検索")
+        press("その他"); press("コメント"); expect("コメントを追加", after: "コメント"); press("コメントを閉じる")
+        press("ページを追加"); sleep(1)
+        press("その他"); press("PDFにする"); expect("PDF保存", after: "PDFにする"); sleep(2); shot("k-pdf")
+        let above = XCUIScreen.main.screenshot().pngRepresentation
+        pencil([[CGPoint(x: 420, y: 900), CGPoint(x: 420, y: 400)]]); sleep(1)
+        XCTAssertNotEqual(above, XCUIScreen.main.screenshot().pngRepresentation, "the pencil scrolls what is not paper")
+        press("閉じる"); gone("PDF保存", after: "閉じる")
+        press("ページ一覧"); expect("2 ページ", after: "ページを追加"); press("1 ページ"); gone("2 ページ", after: "1 ページ")
+        XCTAssertEqual(ink(paper), 0, "nothing was drawn on the paper under the menus")
+    }
+
+    /// The file moves while the last change is still on its way into it.
+    func testTheOpenNoteIsRenamedWhileItIsWritten() {
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        var name = "無題のノート"
+        for i in 1...5 {
+            let y = 260+CGFloat(i)*90
+            pencil([(0...30).map { CGPoint(x: 200+CGFloat($0)*8, y: y+20*sin(CGFloat($0)/3)) }])
+            press(name); app.typeText("\(i)\n"); name += "\(i)"
+            XCTAssertFalse(any("同期に競合があります。別名で保存してください").firstMatch.waitForExistence(timeout: 2), "rename \(i)")
+            expect(name, after: "the name")
+        }
+        let written = ink(paper)
+        shot("k-renamed")
+        app.terminate(); app.launch()
+        expect(name, after: "opened again"); sleep(2)
+        XCTAssertEqual(Double(ink(paper)), Double(written), accuracy: 40, "every stroke is in the file")
+        press("ワークスペース"); expect(name, after: "ワークスペース")
+        XCTAssertNil(shown("無題のノート", within: 1), "one file, under its new name")
+        shot("k-renamed-library")
+    }
+
+    /// The page asks the system for a picture, which offers the camera where there is one.
+    func testAPictureForTheText() {
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        press("テキスト・数式"); press("書式・数式ツール"); sleep(2); shot("k-tools")
+        press("挿入"); shot("k-insert"); press("画像")
+        XCTAssertNotNil(shown("写真ライブラリ"), "画像"); shot("k-picture")
+        press(at: CGPoint(x: 400, y: 1000)); sleep(1)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// Text is written with the keyboard or by hand, where the pencil has put the insertion line.
+    func testTextOnThePaper() {
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        press("無題のノート"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the name")
+        app.typeText("2\n"); expect("無題のノート2", after: "the name")
+        press("テキスト・数式"); press(at: CGPoint(x: 300, y: 218))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the first line")
+        app.typeText("limit"); sleep(1); shot("k-text")
+        XCTAssertGreaterThan(ink(paper), 60)
+    }
+
+    func testWhatLiesOnThePaper() {
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        pencil([(0...40).map { CGPoint(x: 200+CGFloat($0)*6, y: 500+30*sin(CGFloat($0)/3)) }])
+        let written = ink(paper)
+        XCTAssertGreaterThan(written, 400)
+        press("なげなわ")
+        if !isOn("自由に囲む") { press("なげなわ"); press("自由に囲む"); press("なげなわ") }
+        let around = [CGPoint(x: 170, y: 440), CGPoint(x: 480, y: 440), CGPoint(x: 480, y: 560), CGPoint(x: 170, y: 560), CGPoint(x: 170, y: 440)]
+        pencil([around]); sleep(1)
+        press("複製"); shot("k-lasso"); press("削除"); sleep(1)
+        pencil([around]); sleep(1)
+        press("AIに質問"); expect("ヒントだけほしい", after: "AIに質問"); press("ヒントだけほしい"); shot("k-question")
+        press("閉じる"); gone("ヒントだけほしい", after: "閉じる")
+        press("ペン")
+        XCTAssertEqual(Double(ink(paper)), Double(written), accuracy: 40, "the stroke is as it was")
+    }
+}

@@ -9,7 +9,7 @@ import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparat
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
 import { Inline, Stack } from "@/components/ui/layout";
-import { SigmaMark } from "@/components/branding/SigmaMark";
+import { NoteMark } from "./NoteMark";
 import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmDialog";
 import { useWorkspaceViewPreference, type WorkspaceSortKey } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
@@ -73,8 +73,9 @@ export function Workspace({ data, back, note, create }: {data:Listing; back?():v
   // A folder which was opened starts with everything in it.
   useEffect(()=>{ search(""); setBookmarks(false); },[place.name,data.local]);
 
+  // The bookmarks are a view of the same folder. Its place shows everything in it again.
   const source = (name:string, Icon:typeof Folder, onClick:()=>void, active=false) =>
-    <Button tone="ghost" aria-pressed={active} onClick={onClick}><Icon size={19}/><span>{name}</span></Button>;
+    <Button tone="ghost" aria-pressed={active} onClick={()=>{ setBookmarks(false); onClick(); }}><Icon size={19}/><span>{name}</span></Button>;
   const open = (item:Entry) => item.active && back ? back() : send("enter",{id:item.id});
   const targets = [
     ...path.slice(0,-1).reverse().map(folder=>({id:folder.id,name:folder.name})),
@@ -103,7 +104,7 @@ export function Workspace({ data, back, note, create }: {data:Listing; back?():v
 
   return <div className="tablet-library" data-collapsed={view.sidebarCollapsed} data-notebook-control="">
     <aside aria-label="保存場所" inert={view.sidebarCollapsed}>
-      <div className="tablet-brand"><SigmaMark size={28}/><strong>sigma note</strong></div>
+      <div className="tablet-brand"><NoteMark size={28}/><strong>sigma note</strong></div>
       {source(localName,Tablet,()=>send("local"),data.local && !bookmarks)}
       {data.chosen && source(data.cloud ? "iCloud Drive" : data.chosen,data.cloud ? Cloud : Folder,()=>send("default"),!data.local && !bookmarks)}
       {source("保存先を選ぶ",FolderSync,()=>sendToTablet({action:"folder"}))}

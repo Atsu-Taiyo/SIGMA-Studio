@@ -7,12 +7,24 @@ final class NotebookDocument: UIDocument {
     var externalChange: (() -> Void)?
     /// It was made for writing which the material it comes from cannot hold.
     var separated = false
+    /// Written while the file was being moved or read by someone else. It goes in when that is over.
+    var waiting: Data?
     override func contents(forType typeName: String) throws -> Any { bytes }
     override func load(fromContents contents: Any, ofType typeName: String?) throws {
         guard let data = contents as? Data, !data.isEmpty, String(data: data, encoding: .utf8) != nil else {
             throw CocoaError(.fileReadCorruptFile)
         }
         bytes = data
+    }
+    func settle() {
+        guard let waiting else { return }
+        self.waiting = nil
+        bytes = waiting
+        updateChangeCount(.done)
+    }
+    override func close(completionHandler: ((Bool) -> Void)? = nil) {
+        settle()
+        super.close(completionHandler: completionHandler)
     }
     override func revert(toContentsOf url: URL, completionHandler: ((Bool) -> Void)? = nil) {
         super.revert(toContentsOf: url) { success in
@@ -171,6 +183,11 @@ extension NotebookController: UIDocumentPickerDelegate {
     private func watch(_ doc: NotebookDocument) {
         doc.externalChange = { [weak self, weak doc] in
             guard let self, let doc, self.document === doc, !doc.documentState.contains(.inConflict) else { return }
+            // Both sides changed it at once. What another device wrote is in the file already.
+            if doc.waiting != nil {
+                doc.waiting = nil
+                self.status("同期に競合があります。別名で保存してください")
+            }
             self.display(doc)
         }
     }
@@ -222,15 +239,18 @@ extension NotebookController: UIDocumentPickerDelegate {
     func save(_ json: String, separate: Bool = false) {
         guard let document else { return }
         if separate, !document.separated { self.separate(json); return }
-        guard !document.documentState.contains(.inConflict), !document.documentState.contains(.editingDisabled) else {
+        guard !document.documentState.contains(.inConflict) else {
             status("同期に競合があります。別名で保存してください")
             return
         }
         let data = Data(json.utf8)
-        guard document.bytes != data else { return }
+        guard (document.waiting ?? document.bytes) != data else { return }
         dispatch("sigma-saved","")
-        document.bytes = data
-        document.updateChangeCount(.done)
+        document.waiting = data
+        if !document.documentState.contains(.editingDisabled) { write(document) }
+    }
+    private func write(_ document: NotebookDocument) {
+        document.settle()
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(flush), object: nil)
         // The last stroke can arrive when the app is already on its way out.
         if UIApplication.shared.applicationState == .active { perform(#selector(flush), with: nil, afterDelay: 0.3) }
@@ -266,9 +286,9 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
     @objc func documentStateChanged(_ notification: Notification) {
         guard let doc = notification.object as? NotebookDocument, document === doc else { return }
-        if doc.documentState.contains(.inConflict) || doc.documentState.contains(.savingError) {
-            status("同期に競合があります。別名で保存してください")
-        }
+        if doc.documentState.contains(.inConflict) { status("同期に競合があります。別名で保存してください") }
+        else if doc.documentState.contains(.savingError) { status("保存に失敗しました") }
+        else if doc.waiting != nil, !doc.documentState.contains(.editingDisabled) { write(doc) }
     }
 
     func chooseDirectory() {

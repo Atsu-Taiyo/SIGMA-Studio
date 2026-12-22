@@ -154,21 +154,23 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     @objc private func stepBack() { owner?.dispatch("sigma-undo", true) }
     @objc private func stepForward() { owner?.dispatch("sigma-redo", true) }
 
-    // The choice in Settings > Apple Pencil applies to both gestures.
-    private func perform(_ action: UIPencilPreferredAction) {
-        switch action {
-        case .switchEraser: owner?.dispatch("sigma-pencil-action", "eraser")
-        case .switchPrevious: owner?.dispatch("sigma-pencil-action", "previous")
-        case .showColorPalette, .showInkAttributes: owner?.dispatch("sigma-pencil-action", "options")
+    /// The page knows whether something else was chosen there than in Settings > Apple Pencil.
+    private func perform(_ gesture: String, _ preferred: UIPencilPreferredAction) {
+        var system = "nothing"
+        switch preferred {
+        case .switchEraser: system = "eraser"
+        case .switchPrevious: system = "previous"
+        case .showColorPalette, .showInkAttributes: system = "options"
         default:
-            if #available(iOS 17.5, *), action == .showContextualPalette { owner?.dispatch("sigma-pencil-action", "options") }
+            if #available(iOS 17.5, *), preferred == .showContextualPalette { system = "options" }
         }
+        owner?.dispatch("sigma-pencil-action", ["gesture":gesture, "system":system])
     }
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
-        perform(UIPencilInteraction.preferredTapAction)
+        perform("tap", UIPencilInteraction.preferredTapAction)
     }
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
-        if squeeze.phase == .ended { perform(UIPencilInteraction.preferredSqueezeAction) }
+        if squeeze.phase == .ended { perform("squeeze", UIPencilInteraction.preferredSqueezeAction) }
     }
 }
 
