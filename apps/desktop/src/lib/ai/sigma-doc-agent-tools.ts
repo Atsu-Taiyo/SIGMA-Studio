@@ -26,7 +26,8 @@ import {
   TEXT_DESCENT_EM,
   TEXT_SHAPE_LINE_HEIGHT,
 } from "@/features/drawing";
-import { createGraphLabelLayoutPort, fitTableColumnsToContent, measureTexBoxEm, tableMinimumWidth } from "@/features/rendering/adapters";
+import { createGraphLabelLayoutPort, measureTexBoxEm } from "@/features/rendering/adapters";
+import { fitTableColumnsToContent, fitTableRowsToContent, tableMinimumHeight, tableMinimumWidth } from "@/lib/table-content-fit";
 import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
@@ -1819,9 +1820,13 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
   const built = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
-  // A table made here shows each cell whole, such as `f'(x)` in a variation table's label column; widths the
-  // caller gave are kept as they are (a variation table made from its values takes none).
-  const table = args.table || (args.columns && !isSemanticVariationTable) ? built : fitTableColumnsToContent(built);
+  // A variation table made here shows each cell whole, such as `f'(x)` in its label column; widths the caller gave
+  // are kept as they are (a variation table made from its values takes none). Other tables keep their widths.
+  const fitsColumns = isSemanticVariationTable || (!args.table && args.kind === "variation" && !args.columns);
+  // Its rows likewise hold a fraction or a root whole, unless the caller gave row heights.
+  const fitsRows = (isSemanticVariationTable || (!args.table && args.kind === "variation")) && !args.rows?.some((row) => row.height !== undefined);
+  const widened = fitsColumns ? fitTableColumnsToContent(built) : built;
+  const table = fitsRows ? fitTableRowsToContent(widened) : widened;
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
@@ -1840,7 +1845,7 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
     anchor: placed.anchor,
     props: {
       w: args.w ?? Math.max(getDefaultAiTableShapeWidth(table), Math.ceil(tableMinimumWidth(table))),
-      h: args.h ?? getDefaultAiTableShapeHeight(table),
+      h: args.h ?? Math.max(getDefaultAiTableShapeHeight(table), Math.ceil(tableMinimumHeight(table))),
       table,
     },
   });
@@ -5030,7 +5035,8 @@ function createGraphSpecFromToolArgs(args: z.infer<typeof DraftInsertGraphArgsSc
     title: args.title ?? "",
     width: args.width ?? (args.w === undefined ? 560 : args.w + plotBox.left + plotBox.right),
     height: args.height ?? (args.h === undefined ? (kind === "numberLine" ? 150 : 320) : args.h + plotBox.top + plotBox.bottom),
-    viewBox: normalizeGraphViewBox(args.viewBox, getDefaultGraphViewBox(kind)),
+    // A new graph given only the range to show draws its axes and curves over that range, not the default one.
+    viewBox: normalizeGraphViewBox(args.viewBox ?? args.graphViewBox, getDefaultGraphViewBox(kind)),
     ...(args.graphViewBox ? { graphViewBox: normalizeGraphViewBox(args.graphViewBox, getDefaultGraphViewBox(kind)) } : {}),
     axes: normalizeGraphAxes(args.axes, kind),
     curves: (args.curves ?? []).map((curve, index, curves) => normalizeGraphCurve(curve, index, curves.length)),
