@@ -45,6 +45,7 @@ import {
 } from "@/features/document/custom-frame";
 import { getUndrawableFormulaIssues, getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -787,9 +788,7 @@ const SigmaDocumentInputSchema = z.object({
 
 export const SigmaDocumentSchema: z.ZodType<SigmaDocument> = SigmaDocumentInputSchema.transform((document) => ({
   ...document,
-  version: document.pageLayout?.sections?.length || document.pageLayout?.overlay?.overlaySnapshot?.shapes.some(
-    (shape) => shape.type === "line" && shape.props.ink,
-  ) ? "2.1" : document.version,
+  version: requiredSigmaDocVersion(document),
   metadata: {
     ...document.metadata,
     styleUnits: {

@@ -29,6 +29,7 @@ import { blockSpaceAfterPx } from "./block-space-after";
 import { normalizeOverlaySnapshot } from "../overlay-snapshot";
 import { normalizeLineHeight } from "./line-height";
 import { DEFAULT_PAGE_NUMBER_START, normalizePageNumberStart } from "./running-region-fields";
+import { requiredSigmaDocVersion } from "../model/version";
 import type { SigmaValidationCode } from "../validation-error";
 
 type PageRunningRegionInput = Partial<PageRunningRegion>;
@@ -273,7 +274,7 @@ export function ensurePageLayout(document: SigmaDocument): SigmaDocument {
   const pageLayout = expandMarginsForRunningRegions(normalizePageLayout(document.pageLayout));
   return {
     ...document,
-    version: pageLayout.sections?.length ? "2.1" : document.version,
+    version: requiredSigmaDocVersion({ version: document.version, pageLayout }),
     content: document.content,
     pageLayout,
   };
