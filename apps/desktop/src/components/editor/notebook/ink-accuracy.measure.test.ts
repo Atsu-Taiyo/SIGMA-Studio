@@ -1,0 +1,174 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "vitest";
+import type { InkPoint } from "@/features/drawing";
+import { scratchOut } from "@/features/drawing/scratch-out";
+import { heldShapes, scratches, writing, page, type PenCase } from "../../../../tests/fixtures/pen-cases";
+import { between, frames, hands, penStream, stops, type Spot } from "../../../../tests/fixtures/pen-motion";
+import { chance } from "../../../../tests/fixtures/scribbles";
+import { holdFor, HOLD_MS, recognizeShape, Stillness, STILL_MM, type HeldShape } from "./held-shape";
+
+/**
+ * How often "hold to make a shape" and "scribble to erase" do what the hand meant, on strokes made like those of a
+ * pencil on an iPad (`pen-motion.ts`) and on strokes drawn by people. It runs only when asked:
+ *   INK_MEASURE=1 [INK_DATA=<folder>] [INK_OUT=<folder>] [INK_SET=tune|check] vitest run ink-accuracy.measure
+ * INK_DATA may hold Quick, Draw! (CC BY 4.0) as `<word>.part`, the first 3 MB of `full/raw/<word>.ndjson`, and the
+ * UJI Pen Characters 2 (CC BY 4.0) as `ujipenchars2.txt`. Neither is kept here. `tune` takes the first half of the
+ * drawings and the UJI "trn" writers, `check` the rest and the "tst" writers, and other seeds for the made strokes.
+ */
+const data = process.env.INK_DATA, out = process.env.INK_OUT, set = process.env.INK_SET === "check" ? "check" : "tune";
+const SEED = set === "tune" ? 1 : 2;
+
+type Kind = HeldShape["kind"] | "none";
+/** When the page, as it listens to the events of WebKit, turns the stroke into a shape, and which. */
+function hold(points: InkPoint[], scale: number, rule: "old" | "new"): { kind: Kind; at?: number } {
+  const events = frames(points), kept: InkPoint[] = [events[0][0]];
+  const still = new Stillness(STILL_MM, scale);
+  still.add([events[0][0]]);
+  let since = events[0][0].time!, due = since + HOLD_MS;
+  const look = (now: number): HeldShape | undefined | "wait" => {
+    const shape = recognizeShape(kept, "pen", scale);
+    if (!shape) { due = Infinity; return; }
+    const left = holdFor(shape) - (now - since);
+    if (left > 1) { due = now + left; return "wait"; }
+    return shape;
+  };
+  for (const [i, frame] of events.entries()) {
+    const now = frame[frame.length - 1].time!;
+    while (due <= now) {
+      const found = look(due);
+      if (found && found !== "wait") return { kind: found.kind, at: due };
+    }
+    if (i === 0) continue;
+    const before = kept[kept.length - 1], added: InkPoint[] = [];
+    for (const p of frame) {
+      if (Math.hypot(kept[kept.length - 1].x - p.x, kept[kept.length - 1].y - p.y) < .4) continue;
+      kept.push(p); added.push(p);
+    }
+    if (!added.length) continue;
+    const last = added[added.length - 1];
+    if (rule === "old" ? Math.hypot(before.x - last.x, before.y - last.y) > .75 : still.add(added)) {
+      since = rule === "old" ? now : still.since;
+      due = since + HOLD_MS;
+    }
+  }
+  return { kind: "none" };
+}
+
+interface Row { set: string; group: string; name: string; right: number; all: number; wrong: number; late: number[]; ms: number[] }
+const rows: Row[] = [];
+function row(group: string, name: string) {
+  let r = rows.find(r => r.group === group && r.name === name);
+  if (!r) rows.push(r = { set, group, name, right: 0, all: 0, wrong: 0, late: [], ms: [] });
+  return r;
+}
+
+function measureHold(cases: PenCase[], group: string, rule: "old" | "new") {
+  for (const c of cases) {
+    const r = row(group, c.name), start = performance.now(), got = hold(c.points, c.hand.zoom, rule);
+    r.ms.push(performance.now() - start);
+    r.all++;
+    const end = c.points[c.points.length - 1].time! - 1200;
+    if (c.shape === "none") { if (got.kind !== "none") r.wrong++; else r.right++; continue; }
+    if (got.kind === c.shape) { r.right++; r.late.push(got.at! - end); } else if (got.kind !== "none") r.wrong++;
+  }
+}
+
+let ids = 0;
+function measureScratch(cases: PenCase[], group: string) {
+  for (const c of cases) {
+    const r = row(group, c.name), start = performance.now();
+    const rest = scratchOut(c.points, c.under!, () => "rest-" + ids++, { scale: c.hand.zoom });
+    r.ms.push(performance.now() - start);
+    r.all++;
+    const touched = rest ? [...rest.keys()] : [];
+    if (!c.target) { if (touched.length) r.wrong++; else r.right++; continue; }
+    const extra = touched.some(id => !c.target!.has(id));
+    const all = [...c.target].every(id => rest?.has(id) && rest.get(id)!.length === 0);
+    if (extra) r.wrong++;
+    else if (all) r.right++;
+  }
+}
+
+const MMW = (k: number) => k;
+/** Quick, Draw! drawings of one stroke, as spots in mm, `size` mm large. */
+function quickDraw(word: string, from: number, count: number, size: [number, number], seed: number) {
+  const file = join(data ?? "", word + ".part");
+  if (!data || !existsSync(file)) return [];
+  const found: Spot[][] = [], next = chance(seed);
+  for (const line of readFileSync(file, "utf8").split("\n").slice(0, -1)) {
+    let d: { recognized: boolean; drawing: number[][][] };
+    try { d = JSON.parse(line); } catch { continue; }
+    if (!d.recognized || d.drawing.length !== 1 || d.drawing[0][0].length < 3) continue;
+    const [xs, ys] = d.drawing[0], x0 = Math.min(...xs), y0 = Math.min(...ys);
+    const k = between(next, ...size) / Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0, 1);
+    found.push(xs.map((x, i): Spot => [MMW((x - x0) * k), (ys[i] - y0) * k]));
+    if (found.length >= from + count) break;
+  }
+  return found.slice(from);
+}
+/** The characters of the UJI Pen Characters 2, by writer set, each as its strokes. */
+function uji(writers: "trn" | "tst") {
+  const file = join(data ?? "", "ujipenchars2.txt");
+  if (!data || !existsSync(file)) return [];
+  const all: { name: string; strokes: Spot[][] }[] = [];
+  let take = false;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    const word = /^WORD (\S+) ([a-z]+)_/.exec(line);
+    if (word) { take = word[2] === writers; if (take) all.push({ name: word[1], strokes: [] }); continue; }
+    const points = /POINTS \d+ # (.*)/.exec(line);
+    if (!points || !take) continue;
+    const v = points[1].trim().split(/\s+/).map(Number);
+    all[all.length - 1].strokes.push(Array.from({ length: v.length / 2 }, (_, i): Spot => [v[2 * i], v[2 * i + 1]]));
+  }
+  return all;
+}
+
+const percent = (a: number, b: number) => (b ? (a / b * 100).toFixed(1) : "-") + "%";
+const quantile = (v: number[], q: number) => v.length ? [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * q))] : NaN;
+
+describe.skipIf(!process.env.INK_MEASURE)("measured accuracy of ink gestures", () => {
+  const rule = (process.env.INK_RULE === "old" ? "old" : "new") as "old" | "new";
+  it.skipIf(process.env.INK_ONLY === "scratch")("holds", () => {
+    measureHold(heldShapes(SEED, 60), "止めて図形（合成）", rule);
+    const words = { circle: "ellipse", square: "quadrilateral", triangle: "triangle", line: "line", zigzag: "polyline" } as const;
+    for (const [word, shape] of Object.entries(words)) {
+      const drawings = quickDraw(word, set === "tune" ? 0 : 200, 200, [15, 60], SEED);
+      measureHold(drawings.map((spots, i) => {
+        const next = chance(SEED * 7000 + i), hand = hands(next);
+        return { group: "", name: "Quick, Draw! " + word, shape, hand, points: penStream(next, spots, hand, stops(next)) };
+      }), "止めて図形（人の線）", rule);
+    }
+    // Letters whose writer rested at the end of a stroke before lifting the pencil.
+    const letters = uji(set === "tune" ? "trn" : "tst");
+    const lettersAt = (mm: [number, number], name: string) => measureHold(letters.flatMap(({ strokes }, i) => {
+      const next = chance(SEED * 9000 + i), hand = hands(next), every = strokes.flat(), ys = every.map(p => p[1]), xs = every.map(p => p[0]);
+      const k = between(next, ...mm) / Math.max(Math.max(...ys) - Math.min(...ys), 1);
+      return strokes.filter(s => s.length > 1).map(s => ({ group: "", name, shape: "none" as const, hand,
+        points: penStream(next, s.map(([x, y]): Spot => [(x - Math.min(...xs)) * k, (y - Math.min(...ys)) * k]), hand, stops(next)) }));
+    }), "止めた文字（UJI）", rule);
+    lettersAt([4, 8], "4〜8mm の文字を止めた");
+    lettersAt([10, 20], "10〜20mm の文字を止めた");
+  }, 600_000);
+
+  it("scratches", () => {
+    measureScratch(scratches(SEED, 60), "ぐちゃぐちゃで消す（合成）");
+    measureScratch(writing(SEED, 60), "残すもの（合成）");
+    const letters = uji(set === "tune" ? "trn" : "tst");
+    for (const over of [false, true]) measureScratch(letters.flatMap(({ strokes }, i) => {
+      const next = chance(SEED * 11000 + i + (over ? 1 : 0)), hand = hands(next), h = between(next, 4, 8);
+      const { under, box } = page(next, "23", hand, h), every = strokes.flat(), ys = every.map(p => p[1]), xs = every.map(p => p[0]);
+      const k = h / Math.max(Math.max(...ys) - Math.min(...ys), 1), x = over ? box[0] : box[0] + box[2] + 3 * h;
+      return strokes.filter(s => s.length > 1).map(s => ({ group: "", name: over ? "UJI の字を字の上に" : "UJI の字を字の横に", hand, under,
+        points: penStream(next, s.map(([px, py]): Spot => [x + (px - Math.min(...xs)) * k, box[1] + (py - Math.min(...ys)) * k]), hand) }));
+    }), "残すもの（人の字）");
+  }, 600_000);
+
+  it("writes the table", () => {
+    const lines = ["| 組 | 種類 | 数 | 正しい | 誤って効いた | 遅れ中央値 ms | 判定 99% ms |", "|---|---|---:|---:|---:|---:|---:|"];
+    for (const r of rows) lines.push(`| ${r.group} | ${r.name} | ${r.all} | ${percent(r.right, r.all)} | ${percent(r.wrong, r.all)} | ${r.late.length ? quantile(r.late, .5).toFixed(0) : ""} | ${quantile(r.ms, .99).toFixed(2)} |`);
+    const text = `規則: ${rule}、組: ${set}\n\n` + lines.join("\n") + "\n";
+    console.log(text);
+    if (out) { mkdirSync(out, { recursive: true }); writeFileSync(join(out, `table-${rule}-${set}.md`), text); }
+  });
+});

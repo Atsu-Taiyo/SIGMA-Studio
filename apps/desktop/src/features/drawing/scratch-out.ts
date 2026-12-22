@@ -38,6 +38,11 @@ export const SCRATCH_OUT = {
   lying: 43 * Math.PI / 180,
   /** Lines which are shading themselves are being shaded again. This many parallel ones are shading. */
   parallel: 4,
+  /**
+   * Two or three times back and forth, or round in loops, is a scribble too when the ways lie close together for their
+   * length and go over what is under them. A W or an m on a letter has wider gaps; an 8 or ∞ fewer ways.
+   */
+  close: { passes: 5, gapPart: .3, crossed: .6, ends: .65, loops: 7, loopGapPart: .3, loopCrossed: .5, loopEnds: .7 },
 } as const;
 
 interface Way { from: number; to: number; length: number }
@@ -112,7 +117,7 @@ function within(p: OverlayPoint, { corners }: Patch) {
 }
 
 const CELL = 2;
-const cell = (x: number, y: number) => Math.round(x / CELL) * 65536 + Math.round(y / CELL);
+const cell = (x: number, y: number, size = CELL) => Math.round(x / size) * 65536 + Math.round(y / size);
 /** The places of some strokes, to be asked quickly whether one of them is near. */
 function places(samples: readonly OverlayPoint[]) {
   const known = new Set(samples.map(p => cell(p.x, p.y)));
@@ -121,12 +126,40 @@ function places(samples: readonly OverlayPoint[]) {
     return false;
   };
 }
+/** The outline of a scribble, as a convex polygon counterclockwise. */
+function hull(points: readonly OverlayPoint[]): OverlayPoint[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: OverlayPoint, a: OverlayPoint, b: OverlayPoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const half = (list: OverlayPoint[]) => {
+    const out: OverlayPoint[] = [];
+    for (const p of list) { while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop(); out.push(p); }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
+}
+const inHull = (ring: readonly OverlayPoint[], p: OverlayPoint) => ring.length > 2
+  && ring.every((a, i) => { const b = ring[(i + 1) % ring.length]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0; });
+
+/** Whether a place lies within `reach` of the samples. */
+function closeTo(samples: readonly OverlayPoint[], reach: number) {
+  const size = Math.max(CELL, reach), known = new Map<number, OverlayPoint[]>();
+  for (const p of samples) { const k = cell(p.x, p.y, size); (known.get(k) ?? known.set(k, []).get(k)!).push(p); }
+  return (p: OverlayPoint) => {
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const q of known.get(cell(p.x + dx * size, p.y + dy * size, size)) ?? []) if (distance(p, q) <= reach) return true;
+    }
+    return false;
+  };
+}
 
 export interface ScratchOptions {
   /** How many points of the screen one of the page takes. */
   scale?: number;
   brush?: InkStyle["brush"];
+  /** Other limits, to measure them. */
+  limits?: ScratchLimits;
 }
+export type ScratchLimits = { -readonly [K in keyof typeof SCRATCH_OUT]: (typeof SCRATCH_OUT)[K] extends object ? { -readonly [J in keyof (typeof SCRATCH_OUT)[K]]: number } : number };
 export interface ScratchReading {
   passes: number; pass: number; gap: number; straight: number; rate: number; speed: number; sides: [number, number];
   whole: InkStroke[]; partly: InkStroke[]; crossed: number; ends: number;
@@ -135,8 +168,8 @@ export interface ScratchReading {
 }
 
 /** What is measured on a stroke of the pen, and what it hides. Without `no` it takes that away. */
-export function readScratchOut(points: readonly InkPoint[], strokes: readonly InkStroke[], { scale = 1, brush = "pen" }: ScratchOptions = {}): ScratchReading {
-  const L = SCRATCH_OUT;
+export function readScratchOut(points: readonly InkPoint[], strokes: readonly InkStroke[], { scale = 1, brush = "pen", limits }: ScratchOptions = {}): ScratchReading {
+  const L = limits ?? SCRATCH_OUT;
   const reading: ScratchReading = { passes: 0, pass: 0, gap: 0, straight: 0, rate: 0, speed: 0, sides: [0, 0], whole: [], partly: [], crossed: 0, ends: 0 };
   const no = (why: string) => ({ ...reading, no: why });
   const path = trace(points, scale);
@@ -160,26 +193,34 @@ export function readScratchOut(points: readonly InkPoint[], strokes: readonly In
   reading.rate = seconds > 0 ? ways.length / seconds : Infinity;
   reading.speed = seconds > 0 ? path.points.length * 2 / seconds : Infinity;
 
-  if (ways.length < (usual >= L.longPass ? L.longPasses : L.passes)) return no("passes");
-  if (path.straight < L.straight) return no("round");
+  const round = path.straight < L.straight;
+  // Many ways across in one direction are a scribble by their form. Fewer, or loops, have to lie closer together.
+  const clear = !round && ways.length >= (usual >= L.longPass ? L.longPasses : L.passes);
+  if (ways.length < (round ? L.close.loops : L.close.passes)) return no("passes");
   if (usual < L.pass || Math.min(...reading.sides) < L.side || Math.max(...reading.sides) < L.reach) return no("small");
-  if (reading.gap > L.gap || reading.gap > usual * (L.letter.gapPart + (L.gapPart - L.letter.gapPart) * large)) return no("loose");
+  // Large letters are scribbled over with wider gaps.
+  if (reading.gap > Math.max(L.gap, usual * L.close.gapPart * large) || reading.gap > usual * (L.letter.gapPart + (L.gapPart - L.letter.gapPart) * large)) return no("loose");
+  if (!clear && reading.gap > usual * (round ? L.close.loopGapPart : L.close.gapPart)) return no(round ? "round" : "passes");
   if (reading.rate < L.rate && reading.speed < L.speed) return no("slow");
 
   const box = { left: Math.min(...all.map(p => p.left)), right: Math.max(...all.map(p => p.right)), top: Math.min(...all.map(p => p.top)), bottom: Math.max(...all.map(p => p.bottom)) };
   const hides = (p: OverlayPoint) => all.some(patch => p.x >= patch.left && p.x <= patch.right && p.y >= patch.top && p.y <= patch.bottom && within(p, patch));
   // A scribble rarely ends exactly where the writing ends.
-  const close = places(path.points);
+  // The edge of what is scribbled over lies about a gap beyond the outer ways and the turns.
+  const nearPath = closeTo(path.points, Math.max(3, reading.gap * 1.1)), area = hull(path.points.slice(ways[0].from, ways[ways.length - 1].to + 1));
+  const close = (p: OverlayPoint) => inHull(area, p) || nearPath(p);
   const hidden = new Map<InkStroke, { samples: OverlayPoint[]; whole: boolean }>();
   for (const stroke of strokes) {
     const b = strokeBounds([stroke]);
     if (b.left * scale > box.right || (b.left + b.width) * scale < box.left || b.top * scale > box.bottom || (b.top + b.height) * scale < box.top) continue;
     const outline = stroke.props.points.map(p => inkPoint(stroke, p));
     const samples = [{ x: outline[0].x * scale, y: outline[0].y * scale }, ...evenly(outline, scale, 2)];
-    const under = samples.filter(hides);
-    if (!under.length) continue;
+    const under = samples.filter(hides), inside = samples.filter(p => inHull(area, p)).length;
+    // A line at the turns of the scribble lies within it, though not between its ways.
+    if (!under.length && inside < samples.length * L.hidden) continue;
     const near = under.length < samples.length ? samples.filter(p => hides(p) || close(p)) : under;
-    const whole = under.length >= samples.length * .5 && near.length >= samples.length * L.hidden || (samples.length - near.length) * 2 <= L.rest;
+    const whole = (under.length >= samples.length * .3 || inside >= samples.length * L.hidden) && near.length >= samples.length * L.hidden
+      || (samples.length - near.length) * 2 <= L.rest;
     hidden.set(stroke, { samples: under, whole });
   }
   /** The part of the ways across which meet these strokes between their ends. */
@@ -195,12 +236,15 @@ export function readScratchOut(points: readonly InkPoint[], strokes: readonly In
   reading.crossed = meets(whole.flatMap(([, h]) => h.samples), ways);
   const nearWhole = places(whole.flatMap(([, h]) => h.samples));
   reading.ends = ways.filter(({ to }) => nearWhole(path.points[to])).length / ways.length;
-  if (large < 1 && reading.ends > L.letter.ends) return no("letters");
-  const taken = whole.length > 0 && reading.crossed >= L.crossed && !isShading(whole.map(([stroke, h]) => ({ stroke, length: h.samples.length })), scale);
+  // An m or a w turns on the lines it is written over, where a scribble goes beyond them. Few ways close together
+  // are no letter (a W or an m has wider gaps), but a turn may well fall on a line.
+  if (large < 1 && reading.ends > (round ? L.close.loopEnds : clear ? L.letter.ends : L.close.ends)) return no("letters");
+  const crossed = clear ? L.crossed : round ? L.close.loopCrossed : L.close.crossed;
+  const taken = whole.length > 0 && reading.crossed >= crossed && !isShading(whole.map(([stroke, h]) => ({ stroke, length: h.samples.length })), scale);
 
   // A long line: only the ways across which reach it count.
   const partly = found.filter(([, h]) => {
-    if (h.whole) return false;
+    if (h.whole || !clear) return false;
     const near = places(h.samples);
     const over = ways.filter(({ from, to }) => { for (let i = from; i <= to; i++) if (near(path.points[i])) return true; return false; });
     if (over.length < 3 || meets(h.samples, over) < L.part.crossed) return false;
