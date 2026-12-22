@@ -1,11 +1,11 @@
 "use client";
 
 import { useT } from "@/lib/i18n/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
   ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
-  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
+  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Pencil, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
   Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
@@ -43,6 +43,7 @@ import type { LiveInk } from "./live-ink";
 import { currentColor, figureSize, pencilAction, useInkPreferences, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
 import { BAR_END, type BarEnd } from "./bar-items";
+import { BarTabs } from "./bar-tabs";
 import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
 import { useInputMode } from "./use-input-mode";
 import { clipSelection } from "./lasso";
@@ -163,6 +164,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const store = toolStore();
   const { tool, hand, kind } = useSyncExternalStore(store.subscribe, store.get, store.get);
   const barWidth = useBarWidth();
+  const tabs = useContext(BarTabs);
   const kindLabels = useKindLabels();
   const mode = inputMode(tool);
   /** Set when the pencil changed the tool, so that the bar shows it. */
@@ -279,10 +281,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     commit(d => then(withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d)))));
   /** Strokes taken in a moment ago, which the page does not draw yet. */
   const fresh = useRef<InkStroke[]>([]);
-  /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
-  const taken = useRef(new Set<string>());
   /** This screen of the note: what it sends keeps going to its note while the note is read again. */
   const [journal] = useState(() => journalFor(file?.inkSession ?? ""));
+  /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
+  const taken = useRef(journal.held);
   useLayoutEffect(() => {
     // The material changes at once, so this render has every stroke taken in before it. One which is not in it was
     // undone or erased already, even in the same moment as it was taken in.
@@ -704,17 +706,13 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       if (!(e.target instanceof Element) || !e.target.closest(".editor-canvas") || e.target.closest("[data-notebook-control]")) leave();
     };
     window.addEventListener("pointerdown", press, true);
-    // A saved file has these: the app has let them go.
-    const kept = (e: Event) => { for (const id of (e as CustomEvent<string[]>).detail ?? []) taken.current.delete(id); };
     window.addEventListener("sigma-writing", writing);
-    window.addEventListener("sigma-ink-kept", kept);
     window.addEventListener("sigma-flush", gone);
     window.addEventListener("pagehide", gone);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("sigma-writing", writing);
-      window.removeEventListener("sigma-ink-kept", kept);
       window.removeEventListener("sigma-flush", gone);
       window.removeEventListener("pagehide", gone);
       document.removeEventListener("visibilitychange", hidden);
@@ -861,6 +859,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         (detail as { done?: Promise<CoverSize> }).done = new Promise(resolve => setCover(() => resolve));
       },
       "sigma-cover-done": () => setCover(undefined),
+      "sigma-rename-note": detail => renameTo(detail as string),
       // Photos made ready by the app (`Photos.swift`), or dropped or pasted on the page: all come in here.
       "sigma-photos": detail => {
         const { photos = [], scan = false } = detail as { photos?: Photo[]; scan?: boolean };
@@ -891,7 +890,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     };
   });
   useEffect(()=>{
-    const names = ["sigma-notebook-answer","sigma-notebook-insert","sigma-notebook-document","sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done","sigma-photos","sigma-photo-files","sigma-video","sigma-insert-video"];
+    const names = ["sigma-notebook-answer","sigma-notebook-insert","sigma-notebook-document","sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done","sigma-rename-note","sigma-photos","sigma-photo-files","sigma-video","sigma-insert-video"];
     const receive = (e:Event) => events.current[e.type]?.((e as CustomEvent).detail);
     for (const name of names) window.addEventListener(name,receive);
     return ()=>{ for (const name of names) window.removeEventListener(name,receive); };
@@ -1014,6 +1013,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
       {tablet && !board && item(t("notebook.add"),Plus,()=>addPage())}
+      {tablet && (tabs || barWidth === "narrow") && item(t("notebook.rename"),Pencil,()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {!tablet && item(t("notebook.video"),Video,()=>setAskVideo(true))}
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
@@ -1036,17 +1036,18 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       sheets.findLast(s=>s.page!==undefined && s.page<=i)?.background ?? doc.pageLayout?.background);
   }
   const name = file?.name ?? doc.metadata.title;
+  const renameTo = (value: string) => {
+    if (!value || value === name) return;
+    commit(d => ({...d, metadata:{...d.metadata,title:value}}));
+    file?.rename?.(value);
+  };
   const title = rename ? <input autoFocus defaultValue={name} aria-label={t("notebook.title")} onKeyDown={e => {
       if (e.nativeEvent.isComposing) return;
       if (e.key === "Enter") e.currentTarget.blur();
       if (e.key === "Escape") setRename(false);
     }}
     onBlur={e => {
-      const value = e.currentTarget.value.trim();
-      if (value && value !== name) {
-        commit(d => ({...d, metadata:{...d.metadata,title:value}}));
-        file?.rename?.(value);
-      }
+      renameTo(e.currentTarget.value.trim());
       setRename(false);
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
@@ -1059,11 +1060,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   return <>
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
-        <div className="notebook-above" data-slot="tabs"/>
+        <div className="notebook-above" data-slot="tabs">{barWidth !== "wide" && tabs?.("row")}</div>
         <div className="notebook-file" data-width={barWidth}>
           <div className="notebook-start">
             {toolButton(t("notebook.workspace"),LayoutGrid,()=>{setMenu(null); sendToTablet({action:"workspace"});})}
-            {barWidth !== "narrow" && title}
+            {tabs ? barWidth === "wide" && tabs("bar") : barWidth !== "narrow" && title}
             {!board && barWidth !== "narrow" && pagesButton}
             {historyButtons}
           </div>

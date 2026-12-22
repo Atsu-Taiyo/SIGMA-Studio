@@ -114,6 +114,7 @@ export const editor = {
     zoomOut: "Zoom out",
     zoomIn: "Zoom in",
     create: "New",
+    rename: "Rename",
     save: "Save as a SigmaDoc file",
     noTape: "Leave tape out of the PDF",
     pdf: "Create PDF",

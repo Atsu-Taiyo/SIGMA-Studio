@@ -112,6 +112,7 @@ export const editor = {
     zoomOut: "縮小",
     zoomIn: "拡大",
     create: "新しく作る",
+    rename: "名前を変える",
     save: "SigmaDocのファイルに保存",
     noTape: "PDFにテープを出さない",
     pdf: "PDFにする",

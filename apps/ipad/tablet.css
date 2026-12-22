@@ -237,3 +237,25 @@
 [data-graph-settings-panel] [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 [data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
 [data-graph-settings-panel] input[type=checkbox] { width:20px; height:20px; }
+/*
+ * 開いているノートのタブ。2冊以上のときだけ、上の帯の中に出す。横向きはノートの名前の場所 (bar)、
+ * 縦向きと狭い幅は上の段の上に1列 (row)。色は帯に合わせ、手前のタブだけを紙の色の面にする。
+ */
+.tablet-editor .app-shell[data-notebook]:has(.notebook-above > *) { --editor-chrome-height:152px; }
+@media (max-width: 599px) { .tablet-editor .app-shell[data-notebook]:has(.notebook-above > *) { --editor-chrome-height:200px; } }
+.note-tabs { display:flex; align-items:center; gap:var(--space-xs); min-width:0; overflow:auto hidden; scrollbar-width:none; touch-action:pan-x; }
+.note-tabs[data-placement=row] { height:44px; padding:0 var(--space-sm); }
+.note-tabs[data-placement=bar] { flex:0 1 auto; height:44px; }
+/* As on the desktop app: tabs narrow to a width which still shows the start of the name, then the row scrolls. */
+.note-tab { position:relative; display:flex; flex:0 1 150px; min-width:96px; align-items:center; height:36px; border:1px solid transparent; border-radius:var(--radius-control);
+  color:var(--tab-inactive); transition:transform 120ms ease; }
+.note-tab[data-front] { background:var(--background); border-color:var(--border-subtle); color:var(--text-primary); }
+.note-tab[data-pulled] { z-index:1; transition:none; box-shadow:var(--shadow-floating); background:var(--background); }
+.note-tab > button:first-child { flex:1; min-width:0; height:100%; justify-content:flex-start; padding:0 0 0 var(--space-md); border:0; background:transparent;
+  color:inherit; font-size:13px; font-weight:500; touch-action:none; -webkit-touch-callout:none; user-select:none; }
+.note-tab[data-front] > button:first-child { font-weight:650; }
+.note-tab > button:first-child span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.note-tab > button:first-child svg { flex:none; color:var(--tab-inactive); }
+.note-tab > button:last-child:not(:first-child) { flex:none; }
+.notebook-tools[data-tablet] .notebook-file .note-tab > button[data-icon-only=true] { width:32px; height:36px; }
+.note-tabs[data-placement=bar] > button { flex:none; }

@@ -1,13 +1,13 @@
 import Foundation
 
-/// The note which was open last, so that the app goes back to it. A note of the library is remembered by its place in
+/// A note which was open in a tab, so that the app goes back to it. A note of the library is remembered by its place in
 /// the library and by its own identifier.
 ///
 /// A bookmark is not enough for one. iPadOS makes it from a number which its file provider service gave the file, and
 /// every save puts a new file with a new number in the place of the old one. Only the memory of that service leads from
 /// the old number to the new: when the service has started again, as after a restart of the iPad, the bookmark of a
 /// note which was written in ends in "no such file". A note from outside the library cannot be opened without its
-/// bookmark, which is kept apart (`NotebookController.remember`).
+/// bookmark, which is kept apart (`NotebookController.publishTabs`).
 struct LastNote: Codable, Equatable {
     /// Which folder of the library: the one of this iPad, or the one chosen for the notes.
     enum Root: String, Codable, CaseIterable { case local, chosen }
@@ -68,6 +68,8 @@ struct LastNote: Codable, Equatable {
         guard let range = head.range(of: "\"docId\"\\s*:\\s*\"[^\"]+\"", options: .regularExpression) else { return nil }
         return head[range].split(separator: "\"").last.map(String.init)
     }
+    /// Of a file which is on this iPad. One only in iCloud is not waited for.
+    static func identifier(at url: URL) -> String? { downloaded(url) ? identifier(of: url) : nil }
     private static func identifier(of url: URL) -> String? {
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }

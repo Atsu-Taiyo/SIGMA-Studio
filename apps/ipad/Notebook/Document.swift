@@ -96,9 +96,6 @@ extension NotebookController: UIDocumentPickerDelegate {
         #endif
         return home
     }
-    /// The bookmark of the last note when it is from outside the library. For one of the library it is `LastNote`.
-    private var last: String { "last-sigma-document" }
-    private var lastNote: String { "last-sigma-note" }
 
     private var locationKey: String { "sigma-notebook-directory" }
     var notesFolder: URL { notebookDirectory ?? local }
@@ -116,6 +113,8 @@ extension NotebookController: UIDocumentPickerDelegate {
             if ProcessInfo.processInfo.environment["SIGMA_UI_WORKSPACE_FRESH"] == "yes" { try? FileManager.default.removeItem(at: local) }
             try? FileManager.default.createDirectory(at:local,withIntermediateDirectories:true)
             library.handle(["operation":"local"],in:self)
+            // The tabs of the run before, for a test of what comes back after a restart.
+            if ProcessInfo.processInfo.environment["SIGMA_UI_TABS"] == "yes" { restoreTabs { if let tab = $0 { self.open(tab) } } }
             return
         }
         if let name = ProcessInfo.processInfo.environment["SIGMA_UI_OPEN"] {
@@ -137,28 +136,14 @@ extension NotebookController: UIDocumentPickerDelegate {
             return
         }
         #endif
-        if let data = UserDefaults.standard.data(forKey: lastNote), let note = try? JSONDecoder().decode(LastNote.self, from: data) {
-            let roots = roots
-            if let url = note.here(in: roots) { requestOpen(url); return }
-            Task {
-                let url = await Task.detached { note.elsewhere(in: roots) }.value
-                // Another note may have been opened meanwhile, from Files.
-                guard document == nil, !switching else { return }
-                if let url { requestOpen(url) } else { library.handle([:], in: self) }
-            }
-            return
+        // The tabs of the last time come back. Only the one in front is read now.
+        restoreTabs { tab in
+            // A shared material is opened by the page once it has the account. The library is under it until then.
+            if tab?.url == nil { self.library.handle([:],in:self) }
+            if let tab { self.open(tab) }
         }
-        if let bookmark = UserDefaults.standard.data(forKey: last) {
-            var stale = false
-            if let url = try? URL(resolvingBookmarkData: bookmark, options: .withoutUI,
-                                  relativeTo: nil, bookmarkDataIsStale: &stale) {
-                requestOpen(url)
-                return
-            }
-        }
-        library.handle([:],in:self)
     }
-    private var roots: [LastNote.Root: URL] {
+    var roots: [LastNote.Root: URL] {
         var roots: [LastNote.Root: URL] = [.local: local]
         if let notebookDirectory { roots[.chosen] = notebookDirectory }
         return roots
@@ -166,42 +151,69 @@ extension NotebookController: UIDocumentPickerDelegate {
 
     private func unique(_ title: String) -> URL { library.free(title, folder: false, in: notesFolder) }
 
-    /// `again`: its file changed elsewhere while it was open.
-    func display(_ doc: NotebookDocument, again: Bool = false) {
-        clearQuestion()
+    /// `again`: its file changed elsewhere while it was open; the screen of the same note is replaced, in front or behind.
+    /// `keep`: the screen of the note which stays open behind this one.
+    func display(_ doc: NotebookDocument, again: Bool = false, keep: String? = nil) {
         doc.stale = false
-        session = UUID().uuidString
+        let next = UUID().uuidString
+        var replaces = ""
+        if doc === parked?.doc {
+            replaces = parked?.session ?? ""
+            parked?.session = next
+        } else {
+            clearQuestion()
+            if again { replaces = session }
+            session = next
+        }
         // The file and the note have one name. A file from elsewhere keeps the title it came with.
         let name = library.key(doc.fileURL, in: self) == nil ? "" : doc.fileURL.shownName
-        inkSessions = (inkSessions + [(session, inkKey(doc.fileURL))]).suffix(16)
-        dispatch("sigma-open", ["session":session, "json":String(data: doc.bytes, encoding: .utf8) ?? "", "name":name,
-                                "again":again, "ink":InkJournal.strokes(for: inkKey(doc.fileURL))])
+        inkSessions = (inkSessions + [(next, inkKey(doc.fileURL))]).suffix(16)
+        dispatch("sigma-open", ["session":next, "json":String(data: doc.bytes, encoding: .utf8) ?? "", "name":name,
+                                "again":again, "replaces":replaces, "keep":keep ?? "",
+                                "ink":InkJournal.strokes(for: inkKey(doc.fileURL))])
     }
 
-    /// After a move the note is remembered at its new place.
+    /// After a move or a new name the tabs show the note at its new place, under its new name.
     func moved(from old: URL, to new: URL) {
-        guard let document else { return }
-        let path = document.fileURL.standardizedFileURL.path, place = new.standardizedFileURL.path
-        if path == old.path { remember(new) }
-        else if path.hasPrefix(old.path+"/") { remember(new.appendingPathComponent(String(path.dropFirst(old.path.count+1)))) }
-        else if path == place || path.hasPrefix(place+"/") { remember(document.fileURL) }
+        tabs.moved(from: old, to: new)
+        publishTabs()
     }
     /// Its file is about to go away.
+    /// Its tab closes with it. The note behind, if it stays, comes to the front under the library.
     func closeDocument(under item: URL) async {
-        guard let document, let path = Optional(document.fileURL.standardizedFileURL.path), path == item.path || path.hasPrefix(item.path+"/") else { return }
-        if !document.documentState.contains(.closed) { _ = await document.close() }
-        self.document = nil
-        scoped?.stopAccessingSecurityScopedResource()
-        scoped = nil
-        for key in [last, lastNote] { UserDefaults.standard.removeObject(forKey: key) }
-        dispatch("sigma-closed", true)
+        func under(_ doc: NotebookDocument) -> Bool {
+            let path = doc.fileURL.standardizedFileURL.path
+            return path == item.path || path.hasPrefix(item.path+"/")
+        }
+        tabs.remove(under: item)
+        if let behind = parked, under(behind.doc) {
+            parked = nil
+            if !behind.doc.documentState.contains(.closed) { _ = await behind.doc.close() }
+            behind.scope?.stopAccessingSecurityScopedResource()
+        }
+        if let document, under(document) {
+            if !document.documentState.contains(.closed) { _ = await document.close() }
+            dispatch("sigma-closed", session)
+            scoped?.stopAccessingSecurityScopedResource()
+            self.document = nil
+            scoped = nil
+            if let behind = parked {
+                parked = nil
+                self.document = behind.doc
+                session = behind.session
+                scoped = behind.scope
+                tabs.show(behind.doc.fileURL)
+            }
+        }
+        publishTabs()
     }
 
     func requestOpen(_ url: URL) {
         guard ready else { requestedURL = url; return }
         requestedURL = nil
         guard !switching, url.isFileURL else { return }
-        if url == document?.fileURL { dispatch("sigma-return",true); return }
+        if url.standardizedFileURL.path == document?.fileURL.standardizedFileURL.path { dispatch("sigma-return",true); return }
+        if url.standardizedFileURL.path == parked?.doc.fileURL.standardizedFileURL.path { Task { await showParked() }; return }
         let scope = url.startAccessingSecurityScopedResource() ? url : nil
         let ext = url.pathExtension.lowercased()
         if ["zip","goodnotes","pdf"].contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true {
@@ -220,6 +232,8 @@ extension NotebookController: UIDocumentPickerDelegate {
             guard success else {
                 scope?.stopAccessingSecurityScopedResource()
                 if self.document == nil { DispatchQueue.main.async { self.library.handle([:],in:self) } }
+                // A tab whose file cannot be opened any more goes away.
+                if let tab = self.tabs.tab(for: url) { self.tabs.close(tab.id); self.publishTabs() }
                 self.status("開けませんでした。ファイルを選び直してください")
                 return
             }
@@ -227,43 +241,59 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
     }
 
+    /// The note comes to the front in a tab. The one in front stays open behind it; the one which was behind is put away.
     private func replace(with doc: NotebookDocument, scope: URL?) {
         guard !switching else { return }
         switching = true
         web.isUserInteractionEnabled = false
-        let activate: (Bool) -> Void = { success in
-            self.switching = false
-            self.web.isUserInteractionEnabled = true
-            guard success else {
-                doc.close { _ in scope?.stopAccessingSecurityScopedResource() }
-                self.status("編集中のノートを保存できません。別名で保存してください")
-                return
-            }
-            self.scoped?.stopAccessingSecurityScopedResource()
-            self.scoped = scope
-            self.document = doc
-            self.covered = nil
-            self.library.follow(doc.fileURL, in: self)
-            self.watch(doc)
-            self.remember(doc.fileURL)
-            self.display(doc)
-        }
-        guard let document, !document.documentState.contains(.closed) else { activate(true); return }
+        let leaving = document.flatMap { $0.documentState.contains(.closed) ? nil : $0 }
+        let closes = closing
+        closing = nil
         Task {
-            await takeCover(leaving: true)
-            document.close(completionHandler: activate)
+            if leaving != nil {
+                await takeCover(leaving: true)
+                // What the pencil wrote a moment ago goes to the note it was written on.
+                await settlePage()
+            }
+            if let behind = parked { parked = nil; putAway(behind) }
+            // Two screens at most: the note which leaves takes the place behind, or the shared material which was in front.
+            if let leaving, leaving !== closes { sharedBehind = nil }
+            else if let shown = sharedFront { sharedBehind = shown }
+            sharedFront = nil
+            if let leaving, leaving !== closes {
+                parked = Parked(doc: leaving, session: session, scope: scoped)
+            } else if let leaving {
+                let scope = scoped
+                leaving.close { _ in scope?.stopAccessingSecurityScopedResource() }
+            } else {
+                scoped?.stopAccessingSecurityScopedResource()
+            }
+            switching = false
+            web.isUserInteractionEnabled = true
+            reloadWaiting = nil
+            scoped = scope
+            document = doc
+            covered = nil
+            library.follow(doc.fileURL, in: self)
+            watch(doc)
+            tabs.show(doc.fileURL)
+            display(doc, keep: parked?.session)
+            publishTabs()
+            flush()
         }
     }
 
     private func watch(_ doc: NotebookDocument) {
         doc.externalChange = { [weak self, weak doc] in
-            guard let self, let doc, self.document === doc, !doc.documentState.contains(.inConflict) else { return }
+            guard let self, let doc, self.isOpen(doc), !doc.documentState.contains(.inConflict) else { return }
             self.reload(doc)
         }
     }
     /// The file changed elsewhere. A stroke under the pencil goes to the app before the page is replaced.
     private func reload(_ doc: NotebookDocument) {
-        guard !input.writing else { reloadWaiting = doc; return }
+        // A note behind has no pencil on it. Its screen is replaced, and stays behind.
+        if doc === parked?.doc, !switching { display(doc, again: true); return }
+        guard !input.writing || doc !== document else { reloadWaiting = doc; return }
         reloadWaiting = nil
         display(doc, again: true)
     }
@@ -276,16 +306,6 @@ extension NotebookController: UIDocumentPickerDelegate {
             if self.document === doc { self.display(doc, again: true) }
         }
     }
-    private func remember(_ url: URL) {
-        if let note = LastNote(url, id: document.flatMap { LastNote.identifier(in: $0.bytes) }, in: roots) {
-            UserDefaults.standard.set(try? JSONEncoder().encode(note), forKey: lastNote)
-            UserDefaults.standard.removeObject(forKey: last)
-        } else if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
-            UserDefaults.standard.set(bookmark, forKey: last)
-            UserDefaults.standard.removeObject(forKey: lastNote)
-        }
-    }
-
     /// The desktop app cannot open what a pen writes. The material stays as it can read it, and the
     /// note goes on under a name of its own next to it, without a pause for the hand.
     private func separate(_ json: String) {
@@ -323,7 +343,9 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.covered = nil
         self.library.follow(next.fileURL, in: self)
         self.watch(next)
-        self.remember(next.fileURL)
+        // The tab goes on with the note of its own.
+        self.tabs.moved(from: original.fileURL, to: next.fileURL)
+        self.publishTabs()
         self.dispatch("sigma-separated", ["from": original.fileURL.shownName, "to": next.fileURL.shownName])
         flush()
     }
@@ -341,22 +363,24 @@ extension NotebookController: UIDocumentPickerDelegate {
     /// note its screen was opened with, also when the note has been read again since; never to another note.
     func ink(_ body: [String:Any]) {
         guard let from = body["session"] as? String, let key = inkSessions.last(where: { $0.session == from })?.key else { return }
-        let ids = Set(body["ids"] as? [String] ?? []), here = from == session
-        // The note on the screen now, when it is the same one.
-        let open = document.flatMap { inkKey($0.fileURL) == key ? $0 : nil }
+        let ids = Set(body["ids"] as? [String] ?? [])
+        // The note which is open now, in front or behind, when it is the same one, and the screen which shows it.
+        let open = openDocuments.first { inkKey($0.fileURL) == key }
+        let screen = open.flatMap { session(of: $0) } ?? ""
+        let here = from == screen
         switch body["operation"] as? String {
         case "add":
             guard let id = body["id"] as? String, let json = body["json"] as? String else { return }
             InkJournal.add(id, json: json, for: key)
             // It left a screen which was replaced meanwhile: the one there now takes it.
-            if !here, open != nil { dispatch("sigma-ink-late", ["session":session, "strokes":[json]]) }
+            if !here, open != nil { dispatch("sigma-ink-late", ["session":screen, "strokes":[json]]) }
         case "taken":
             // What an older screen took in was never saved from it: the strokes stay kept.
             if here { open?.taken.formUnion(ids) }
         case "drop":
             open?.taken.subtract(ids)
             InkJournal.remove(ids, for: key)
-            if !here, open != nil { dispatch("sigma-ink-dropped", ["session":session, "ids":Array(ids)]) }
+            if !here, open != nil { dispatch("sigma-ink-dropped", ["session":screen, "ids":Array(ids)]) }
         default: break
         }
     }
@@ -364,24 +388,29 @@ extension NotebookController: UIDocumentPickerDelegate {
     private func settleInk(_ document: NotebookDocument) {
         InkJournal.settle(document.taken, written: document.written, for: inkKey(document.fileURL)) { [weak self] found in
             document.taken.subtract(found)
-            if self?.document === document { self?.dispatch("sigma-ink-kept", Array(found)) }
+            if self?.isOpen(document) == true { self?.dispatch("sigma-ink-kept", Array(found)) }
         }
     }
 
-    func save(_ json: String, separate: Bool = false) {
+    /// What a screen of the page saves goes to the note it shows, in front or behind; from any other screen, nowhere.
+    func save(_ json: String, separate: Bool = false, session from: String) {
         // The file changed and the page shows the note as it was: what it saves now would undo that change.
         // Its strokes are kept in the journal and go into the page which is read next. A note in conflict is not read
         // again, and what the page has stays to be saved under another name.
-        guard let document else { return }
-        guard document.documentState.contains(.inConflict) || (!document.stale && reloadWaiting == nil) else { return }
-        if separate, !document.separated { self.separate(json); return }
+        guard let document = document(for: from) else { return }
+        let front = document === self.document
+        guard document.documentState.contains(.inConflict) || (!document.stale && (!front || reloadWaiting == nil)) else { return }
+        if separate, !document.separated {
+            if front { self.separate(json) }
+            return
+        }
         guard !document.documentState.contains(.inConflict) else {
             status("同期に競合があります。別名で保存してください")
             return
         }
         let data = Data(json.utf8)
         guard (document.waiting ?? document.bytes) != data else { return }
-        dispatch("sigma-saved","")
+        if front { dispatch("sigma-saved","") }
         document.waiting = data
         if !document.documentState.contains(.editingDisabled) { write(document) }
     }
@@ -394,21 +423,23 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
 
     private func didSave(_ document: NotebookDocument) {
-        guard !document.hasUnsavedChanges else { return }
+        guard !document.hasUnsavedChanges, document === self.document else { return }
         let cloud = FileManager.default.isUbiquitousItem(at: document.fileURL)
         dispatch("sigma-saved", cloud ? "iCloud Drive に保存" : "保存済み")
     }
 
     @objc func flush() {
-        guard let document, document.hasUnsavedChanges, !switching,
-              !document.documentState.contains(.inConflict) else { return }
+        for document in openDocuments { write(file: document) }
+    }
+    private func write(file document: NotebookDocument) {
+        guard document.hasUnsavedChanges, !document.documentState.contains(.inConflict) else { return }
         document.autosave { success in
-            guard self.document === document else { return }
+            guard self.isOpen(document) else { return }
             // The file is read again instead, with the change from elsewhere. Strokes wait in the journal meanwhile.
             if !success, document.outdated {
                 document.outdated = false
                 // Not inside the save, which is still going on.
-                DispatchQueue.main.async { if self.document === document { document.catchUp() } }
+                DispatchQueue.main.async { if self.isOpen(document) { document.catchUp() } }
                 return
             }
             if success { self.didSave(document); self.settleInk(document) }
@@ -434,7 +465,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now()+2, execute: end)
     }
     @objc func documentStateChanged(_ notification: Notification) {
-        guard let doc = notification.object as? NotebookDocument, document === doc else { return }
+        guard let doc = notification.object as? NotebookDocument, isOpen(doc) else { return }
         if doc.documentState.contains(.inConflict) { status("同期に競合があります。別名で保存してください") }
         else if doc.documentState.contains(.savingError) { status("保存に失敗しました") }
         else if doc.waiting != nil, !doc.documentState.contains(.editingDisabled) { write(doc) }

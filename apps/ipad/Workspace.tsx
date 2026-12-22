@@ -95,7 +95,7 @@ function useDragState() {
   return {lifted,target,taps};
 }
 
-function NameDialog({title,name:initial,confirm,submit,close}:{title:string;name:string;confirm:string;submit(name:string):void;close():void}) {
+export function NameDialog({title,name:initial,confirm,submit,close}:{title:string;name:string;confirm:string;submit(name:string):void;close():void}) {
   const [name,setName] = useState(initial);
   return <ModalFrame open size="sm" onDismiss={close}>
     <ModalHeader title={title} onClose={close}/>
