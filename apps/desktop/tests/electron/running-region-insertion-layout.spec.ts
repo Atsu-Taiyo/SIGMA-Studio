@@ -265,6 +265,87 @@ test("the position dialog measures from page edges, aligns and cancels without c
   }
 });
 
+test("a tall structure inserted in the footer stays on the sheet", async ({}, info) => {
+  const { page, cleanup } = await openMaterial("構造式の配置");
+  try {
+    const footer = page.locator(".page-running-editor-band.footer");
+    await footer.dblclick({ position: { x: 120, y: 14 } });
+    await page.getByRole("button", { name: "挿入", exact: true }).click();
+    await page.getByRole("menuitem", { name: "構造式", exact: true }).click();
+    const search = page.getByRole("dialog", { name: "化学構造式を挿入" }).getByRole("searchbox");
+    await search.fill("フェノール");
+    await search.press("Enter");
+    await expect(footer.locator(".overlay-shape-chemicalStructureShape")).toBeVisible();
+    await page.keyboard.press("Escape");
+    const figure = page.locator(".page-running-region.footer .overlay-shape-chemicalStructureShape");
+    await expect(figure).toBeVisible();
+    await footer.scrollIntoViewIfNeeded();
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: info.outputPath("footer-structure.png"), scale: "css" });
+    const rect = await box(figure);
+    const band = await box(footer);
+    expect(rect.height).toBeGreaterThan(band.height);
+    expect(rect.y + rect.height).toBeCloseTo(band.y + band.height, 0);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a tall drawing pasted into the footer keeps its size above the bottom edge", async () => {
+  const { page, saved, cleanup } = await openMaterial("図の貼り付け");
+  try {
+    const header = page.locator(".page-running-editor-band.header");
+    const footer = page.locator(".page-running-editor-band.footer");
+    await header.dblclick({ position: { x: 120, y: 14 } });
+    await chooseShape(page, "四角形", "rectangle");
+    const start = await box(header);
+    await page.mouse.move(start.x + 160, start.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 280, start.y + 142, { steps: 6 });
+    await page.mouse.up();
+    const source = await box(header.locator(".overlay-shape.selected"));
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.keyboard.press("Escape");
+    await footer.dblclick({ position: { x: 120, y: 14 } });
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(footer.locator(".overlay-shape.selected")).toHaveCount(1);
+    const pasted = await box(footer.locator(".overlay-shape.selected"));
+    const band = await box(footer);
+    expect(pasted.height).toBeCloseTo(source.height, 0);
+    expect(pasted.y + pasted.height).toBeCloseTo(band.y + band.height, 0);
+    await expect.poll(async () => (await saved())?.pageLayout?.footer?.overlay?.overlaySnapshot?.shapes[0]?.y).toBeLessThan(0);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("duplicate keeps the offset of drawings outside either band", async () => {
+  const { page, saved, cleanup } = await openMaterial("図の複製");
+  try {
+    for (const kind of ["header", "footer"] as const) {
+      const band = page.locator(`.page-running-editor-band.${kind}`);
+      await band.dblclick({ position: { x: 120, y: 14 } });
+      await chooseShape(page, "四角形", "rectangle");
+      const rect = await box(band);
+      const y = kind === "header" ? rect.y + rect.height + 40 : rect.y - 110;
+      await page.mouse.move(rect.x - 26, y);
+      await page.mouse.down();
+      await page.mouse.move(rect.x + 84, y + 42, { steps: 6 });
+      await page.mouse.up();
+      await expect(band.locator(".overlay-shape.selected")).toHaveCount(1);
+      await page.keyboard.press("ControlOrMeta+d");
+      const drawings = async () => (await saved())?.pageLayout?.[kind]?.overlay?.overlaySnapshot?.shapes;
+      await expect.poll(drawings).toHaveLength(2);
+      const [original, copy] = (await drawings())!;
+      expect.soft(copy.y - original.y, kind).toBeCloseTo(20, 1);
+      expect.soft(copy.x - original.x, kind).toBeCloseTo(20, 1);
+      await page.keyboard.press("Escape");
+    }
+  } finally {
+    await cleanup();
+  }
+});
+
 async function chooseShape(page: Page, name: string, command: string) {
   await page.getByRole("button", { name: command === "polyline" ? "線" : "図形", exact: true }).click();
   await page.getByRole("menu").getByRole("menuitem", { name, exact: true }).click();
