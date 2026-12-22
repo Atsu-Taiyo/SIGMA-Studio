@@ -227,6 +227,48 @@ export function afterInkCommit(response: InkCommitResponse): "accepted" | "resen
   }
 }
 
+/**
+ * 1 つの書き込みで、自分が手書きに何をしたか。送る前の要求と一緒に端末に残し (`PendingInkCommit`)、断られたら
+ * これを最新に当て直す。教材の全体を残さずに済むよう、変えた線だけを持つ。
+ */
+export interface InkIntent {
+  /** 足した線と、入れたまとまり。別のまとまりへ移した線もここに入る (元の ID のまま。当て直しで新しい ID にする)。 */
+  added: { chunkId: string; stroke: InkStroke }[];
+  /** 同じまとまりのまま変えた線。 */
+  changed: InkStroke[];
+  /** 消した線 (移した線の元も)。 */
+  removed: string[];
+  /** 別のまとまりへ移した線の元の ID。 */
+  moved: string[];
+  /** 利用者がはっきり消したページ・層で、層を外すまとまり。 */
+  unplace: string[];
+}
+
+/** `read` → `next` の手書きの変更。 */
+export function inkIntentOf(read: SigmaDocument, next: SigmaDocument, unplace: readonly string[] = []): InkIntent {
+  const before = new Map(allInkStrokes(read).map((stroke) => [stroke.id, stroke]));
+  const chunkOf = new Map((next.ink?.chunks ?? []).flatMap((chunk) => chunk.strokes.map((stroke) => [stroke.id, chunk.id] as const)));
+  const readChunkOf = new Map((read.ink?.chunks ?? []).flatMap((chunk) => chunk.strokes.map((stroke) => [stroke.id, chunk.id] as const)));
+  const after = allInkStrokes(next);
+  const afterIds = new Set(after.map((stroke) => stroke.id));
+  // 別のまとまりへ移した線は、元を消して新しい ID で足す (線の ID は作られたまとまりから動かない)。
+  const moved = after.filter((stroke) => before.has(stroke.id) && readChunkOf.get(stroke.id) !== chunkOf.get(stroke.id)).map((stroke) => stroke.id);
+  return {
+    added: after.filter((stroke) => !before.has(stroke.id) || moved.includes(stroke.id)).map((stroke) => ({ chunkId: chunkOf.get(stroke.id)!, stroke })),
+    changed: after.filter((stroke) => before.has(stroke.id) && !moved.includes(stroke.id) && JSON.stringify(stroke) !== JSON.stringify(before.get(stroke.id))),
+    removed: [...before.keys()].filter((id) => !afterIds.has(id) || moved.includes(id)),
+    moved,
+    unplace: [...unplace],
+  };
+}
+
+/** 送る前の要求と、その手書きの変更。JSON のまま端末に残し、アプリを閉じても同じ `operationId` で送り直す。 */
+export interface PendingInkCommit {
+  version: 1;
+  request: InkCommitRequest;
+  intent: InkIntent;
+}
+
 /** 当て直した結果。`stash` は教材に戻せなかった自分の線 (ページごと消えたなど)。端末に控えとして残し、利用者に知らせる。 */
 export interface ReappliedInkCommit {
   read: SigmaDocument;
@@ -237,20 +279,16 @@ export interface ReappliedInkCommit {
 }
 
 /**
- * 断られた書き込みを、最新 (`latest`) に当て直す。`pending` は断られた書き込みの元 (`read` → `next` と送った要求)。
+ * 断られた書き込みを、最新 (`latest`) に当て直す。`pending` は断られた要求と、その手書きの変更。
  * - 本文: 送った本文の更新を最新の本文に当てる (Yjs の更新は、ほかの端末の更新と合流する)。
  * - 線: 自分が足した線・変えた線・消した線を、最新の教材に当て直す。足した線のまとまりが置かれたままなら
  *   そのまとまりへ、ほかの人が層を外したなら新しいまとまりへ入れる。線の置き場所 (ページなど) が無くなっていれば控えに残す。
- *   最新でほかのまとまりにある ID の線は、新しい ID で足す。
+ *   移した線と、最新でほかのまとまりにある ID の線は、新しい ID で足す。
  * - 層を外す (`unplace`): 利用者がはっきり消したもので、最新でも置かれているものだけ。最新の revision で送り直す
  *   (その間に書かれた線も一緒に消える。取り消しでは、層を戻す本文の更新で、残しておいたまとまりがそのまま戻る)。
  */
-export function reapplyInkCommit(latest: SharedNotebook, pending: {
-  read: SigmaDocument;
-  next: SigmaDocument;
-  request: InkCommitRequest;
-  unplace?: readonly string[];
-}, choice?: InkChunkChoice): ReappliedInkCommit {
+export function reapplyInkCommit(latest: SharedNotebook, pending: Pick<PendingInkCommit, "request" | "intent">, choice?: InkChunkChoice): ReappliedInkCommit {
+  const { intent } = pending;
   const bodyFrom = new SharedDocument(latest.body.snapshot());
   if (pending.request.body) bodyFrom.applyUpdate(fromBase64(pending.request.body, MAX_UPDATE_BYTES));
   // 最新の本文と自分の本文の更新を合わせた本文で読む。自分の新しいまとまりの層 (まとまりはまだ受理されていない) は外して読む。
@@ -260,27 +298,19 @@ export function reapplyInkCommit(latest: SharedNotebook, pending: {
   const view = withBody(bodyFrom, withoutLayers(latestBody, new Set(ownNew)));
   const read = readSharedNotebook({ body: view, units: latest.units });
   view.destroy();
-  const before = new Map(allInkStrokes(pending.read).map((stroke) => [stroke.id, stroke]));
-  const after = allInkStrokes(pending.next);
-  const afterIds = new Set(after.map((stroke) => stroke.id));
-  const chunkOf = new Map((pending.next.ink?.chunks ?? []).flatMap((chunk) => chunk.strokes.map((stroke) => [stroke.id, chunk.id] as const)));
-  const readChunkOf = new Map((pending.read.ink?.chunks ?? []).flatMap((chunk) => chunk.strokes.map((stroke) => [stroke.id, chunk.id] as const)));
-  // 別のまとまりへ移した線は、元を消して新しい ID で足す (線の ID は作られたまとまりから動かない)。
-  const moved = new Set(after.filter((stroke) => before.has(stroke.id) && readChunkOf.get(stroke.id) !== chunkOf.get(stroke.id)).map((stroke) => stroke.id));
-  const removed = new Set([...before.keys()].filter((id) => !afterIds.has(id) || moved.has(id)));
-  const changed = new Map(after.filter((stroke) => before.has(stroke.id) && !moved.has(stroke.id) && JSON.stringify(stroke) !== JSON.stringify(before.get(stroke.id))).map((stroke) => [stroke.id, stroke]));
-  const added = after.filter((stroke) => !before.has(stroke.id) || moved.has(stroke.id));
+  const removed = new Set(intent.removed);
+  const moved = new Set(intent.moved);
+  const changed = new Map(intent.changed.map((stroke) => [stroke.id, stroke]));
   let next = mapInkStrokes(read, (stroke) => (removed.has(stroke.id) ? null : changed.get(stroke.id) ?? stroke));
   const present = new Map((next.ink?.chunks ?? []).flatMap((chunk) => chunk.strokes.map((stroke) => [stroke.id, chunk.id] as const)));
   const placedNow = new Set(placedChunkIds(latestBody));
   const stash: InkStroke[] = [];
   const groups = new Map<string, InkStroke[]>();
-  for (const stroke of added) {
+  for (const { chunkId, stroke } of intent.added) {
     if (!lands(stroke, next)) {
       stash.push(stroke);
       continue;
     }
-    const chunkId = chunkOf.get(stroke.id)!;
     const taken = present.get(stroke.id);
     const renewed = moved.has(stroke.id) || (taken !== undefined && taken !== chunkId) ? { ...stroke, id: createId(prefixOf(stroke.id)) } : stroke;
     // 置かれたまま (自分の新しいまとまりも含む) ならそのまとまりへ。ほかの人が層を外したまとまりは使わない。
@@ -292,8 +322,8 @@ export function reapplyInkCommit(latest: SharedNotebook, pending: {
       ? withOwnChunk(next, latestBody, chunkId, strokes)
       : addInkStrokes(next, strokes, chunkId ? { chunkId, choice } : { choice });
   }
-  const unplace = (pending.unplace ?? pending.request.unplace?.map((entry) => entry.id) ?? []).filter((id) => placedChunkIds(latest.body.project() as unknown as SigmaDocument).includes(id));
-  return { read, next, unplace, bodyFrom, stash };
+  const placedLatest = placedChunkIds(latest.body.project() as unknown as SigmaDocument);
+  return { read, next, unplace: intent.unplace.filter((id) => placedLatest.includes(id)), bodyFrom, stash };
 }
 
 /** 自分の新しいまとまり (層は合流した本文にある) に線を戻す。 */

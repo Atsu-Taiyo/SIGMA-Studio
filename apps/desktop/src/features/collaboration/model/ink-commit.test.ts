@@ -6,8 +6,8 @@ import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/
 import { appendSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
-  acceptInkCommit, afterInkCommit, emptiedInkChunks, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit,
-  type InkCommitAccepted, type InkCommitRequest, type InkCommitResponse, type SharedNotebook,
+  acceptInkCommit, afterInkCommit, emptiedInkChunks, inkIntentOf, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit,
+  type InkCommitAccepted, type InkCommitRequest, type PendingInkCommit, type InkCommitResponse, type SharedNotebook,
 } from "./ink-commit";
 import { inkChunkSharedId, placedChunkIds, splitInkForSharing, type SharedInkChunk } from "./ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "./protocol";
@@ -209,7 +209,7 @@ class Device {
         return response;
       }
       this.pull();
-      const again = reapplyInkCommit(this.shared, { read, next, request: prepared.request, unplace });
+      const again = reapplyInkCommit(this.shared, { request: prepared.request, intent: inkIntentOf(read, next, unplace) });
       this.stash.push(...again.stash);
       ({ read, next, unplace } = again);
       prepared = prepareInkCommit(this.shared, read, next, { unplace, bodyFrom: again.bodyFrom });
@@ -255,6 +255,33 @@ describe("the combined ink write (ink/commit)", () => {
     expect(again).toEqual(first.status === "ok" ? { status: "ok", accepted: { ...first.accepted, replayed: true } } : first);
     expect(server.units.size).toBe(1);
     expect(server.commit({ ...saved, chunks: [] })).toMatchObject({ status: "refused", error: "OPERATION_REUSED" });
+  });
+
+  it("sends a write kept on the device again with the same operation ID after a restart, and reapplies it from what it kept", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s1", 0)));
+    // 送る前に残した書き込み (応答の前にアプリが閉じた)。
+    const pending = a.edit(draw(at("a1", "s1", 10)));
+    const kept = JSON.stringify({ version: 1, request: pending.prepared.request, intent: inkIntentOf(pending.read, pending.next) } satisfies PendingInkCommit);
+    const first = server.commit(pending.prepared.request);
+    expect(first.status).toBe("ok");
+    // 起動し直して、残した要求をそのまま送る。受け付け済みなので同じ答え。
+    const restored = JSON.parse(kept) as PendingInkCommit;
+    expect(server.commit(restored.request)).toMatchObject({ status: "ok", accepted: { replayed: true } });
+    expect(ids(server.check())).toEqual(["a1", "k1"]);
+
+    // 届く前に、ほかの端末がページごと消した場合: 残した変更を最新に当て直し、ページの無い線は控えに残す。
+    const b = new Device(server);
+    const later = a.edit(draw(at("a2", "s1", 20), at("a3", "s0", 0)));
+    const saved = JSON.parse(JSON.stringify({ version: 1, request: later.prepared.request, intent: inkIntentOf(later.read, later.next) })) as PendingInkCommit;
+    b.write((document) => removeSheet(document, "s1"), { explicit: true });
+    expect(afterInkCommit(server.commit(saved.request))).toBe("reapply");
+    const fresh = new Device(server);
+    const again = reapplyInkCommit(fresh.shared, saved);
+    expect(again.stash.map((stroke) => stroke.id)).toEqual(["a2"]);
+    expect(server.commit(prepareInkCommit(fresh.shared, again.read, again.next, { bodyFrom: again.bodyFrom }).request).status).toBe("ok");
+    expect(ids(server.check())).toEqual(["a3"]);
   });
 
   it("moves its revision forward only when nobody wrote between (previous)", () => {
@@ -349,7 +376,7 @@ describe("the combined ink write (ink/commit)", () => {
     expect(afterInkCommit(refused)).toBe("reapply");
     // 当て直すと、元を消して新しい ID で足す。
     a.pull();
-    const again = reapplyInkCommit(a.shared, { read, next: wrong, request });
+    const again = reapplyInkCommit(a.shared, { request, intent: inkIntentOf(read, wrong) });
     const response = server.commit(prepareInkCommit(a.shared, again.read, again.next, { bodyFrom: again.bodyFrom }).request);
     expect(response.status).toBe("ok");
     const strokes = allInkStrokes(server.check());
