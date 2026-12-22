@@ -56,6 +56,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let stage = UIView()
     let library = NotebookLibrary()
     let importer = ImportBridge()
+    let shared = SharedBridge()
     var selectionImage: UIImage?
     var selectionID: String?
     var answerTask: Task<Void,Never>?
@@ -85,6 +86,13 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         web.configuration.userContentController.add(self, name: "notebook")
         importer.owner = self
         web.configuration.userContentController.addScriptMessageHandler(importer, contentWorld: .page, name: "convert")
+        shared.owner = self
+        web.configuration.userContentController.addScriptMessageHandler(shared, contentWorld: .page, name: "sigmaShared")
+        #if DEBUG && targetEnvironment(simulator)
+        if let path = ProcessInfo.processInfo.environment["SIGMA_UI_SESSION"] {
+            Task { await AccountStore.shared.adoptTestSession(path); shared.announce() }
+        }
+        #endif
         web.navigationDelegate = self
         web.scrollView.bounces = false
         web.scrollView.isScrollEnabled = false
@@ -122,6 +130,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         decisionHandler(launch.isEntry(action.request.url) ? .allow : .cancel)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        shared.reset()
         launch.terminated(in: self)
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -147,6 +156,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "ready":
             guard !ready else { return }
             ready = true
+            shared.reset()
             if let url = requestedURL { requestOpen(url) }
             else if let document { display(document) }
             else { resume() }

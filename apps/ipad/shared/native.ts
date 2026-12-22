@@ -1,0 +1,143 @@
+import type { CollaborationProfile } from "@/features/collaboration/model/bridge";
+import { readAccountDeletionFetchResponse } from "@/features/collaboration/model/account-deletion";
+import { readResponseJson, responseError } from "@/features/collaboration/client/transport";
+import type { SharedLinks, SharedSocketLike } from "@/features/collaboration/browser/client";
+import type { BrowserSharedRecord, SharedBrowserStore } from "@/features/collaboration/browser/journal";
+
+/**
+ * The iPad's native side holds the sign-in and talks to the shared service. The page names a route and the
+ * account it acts for, and gets the answer back. It never sees a token or the service's address.
+ */
+type Channel = { postMessage(message: Record<string, unknown>): Promise<unknown> };
+export function sharedChannel(): Channel | undefined {
+  return (window as Window & { webkit?: { messageHandlers?: { sigmaShared?: Channel } } }).webkit?.messageHandlers?.sigmaShared;
+}
+/** A refusal carries a machine code only (`ACCOUNT_CHANGED`, `AUTH_CANCELLED`, …). */
+export async function callNative<T>(method: string, params: Record<string, unknown> = {}, channel = sharedChannel()): Promise<T> {
+  if (!channel) throw new Error("COLLABORATION_NOT_CONFIGURED");
+  try { return await channel.postMessage({ method, ...params }) as T; }
+  catch (error) {
+    const code = error instanceof Error ? error.message : String(error);
+    throw new Error(/^[A-Z][A-Z0-9_]*$/.test(code) ? code : "SHARED_REQUEST_FAILED");
+  }
+}
+
+export interface AccountState { configured: boolean; user: CollaborationProfile | null }
+
+interface NativeReply { status: number; type?: string; body?: string; data?: string; retryAfter?: string }
+/** The native answer as a fetch Response, so the web client's own checks read it the same way. */
+export function replyResponse(reply: NativeReply): Response {
+  const empty = [101, 204, 205, 304].includes(reply.status);
+  return new Response(empty ? null : reply.body ?? "", { status: reply.status,
+    headers: { ...(reply.type ? { "content-type": reply.type } : {}), ...(reply.retryAfter ? { "retry-after": reply.retryAfter } : {}) } });
+}
+
+export function nativeRequest(actorId: string, channel = sharedChannel()) {
+  return async <T>(route: string, body?: unknown): Promise<T> => {
+    const reply = await callNative<NativeReply>("request", { route, actorId, httpMethod: body === undefined ? "GET" : "POST",
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, channel);
+    const response = replyResponse(reply);
+    if (!response.ok) throw await responseError(response);
+    return readResponseJson<T>(response, 24 * 1024 * 1024);
+  };
+}
+
+/** Journals are files of the app, per account (`Application Support/Shared/<account>/<material>.json`). */
+export function nativeStore(channel = sharedChannel()): SharedBrowserStore {
+  return {
+    async get(actorId, id) {
+      const text = await callNative<string | null>("journalGet", { actorId, id }, channel);
+      return text ? JSON.parse(text) as BrowserSharedRecord : undefined;
+    },
+    async put(record) {
+      await callNative("journalPut", { actorId: record.actorId, id: record.sharedDocumentId, json: JSON.stringify(record) }, channel);
+    },
+    async acquire(actorId, id) {
+      await callNative("journalAcquire", { actorId, id }, channel);
+      return () => { void callNative("journalRelease", { actorId, id }, channel).catch(() => {}); };
+    },
+  };
+}
+
+type SocketEvent = { id: string; event: "open" | "message" | "close"; data?: string; code?: number };
+const sockets = new Map<string, NativeSocket>();
+/** Events which came before the page learned the socket's id. */
+const early = new Map<string, SocketEvent[]>();
+let listening = false;
+function listen() {
+  if (listening) return;
+  listening = true;
+  window.addEventListener("sigma-shared-socket", event => {
+    const detail = (event as CustomEvent<SocketEvent>).detail;
+    const socket = sockets.get(detail.id);
+    if (socket) socket.deliver(detail);
+    else early.set(detail.id, [...early.get(detail.id) ?? [], detail].slice(-64));
+  });
+}
+
+/** A WebSocket which the native side opened with this device's sign-in, relayed frame by frame. */
+export class NativeSocket implements SharedSocketLike {
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onmessage: ((message: { data: unknown }) => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  private id?: string;
+  constructor(actorId: string, sharedDocumentId: string, private readonly channel = sharedChannel()) {
+    listen();
+    void callNative<string>("socketOpen", { actorId, sharedDocumentId }, channel).then(id => {
+      if (this.readyState === 3) { void callNative("socketClose", { id }, channel).catch(() => {}); return; }
+      this.id = id;
+      sockets.set(id, this);
+      for (const event of early.get(id) ?? []) this.deliver(event);
+      early.delete(id);
+    }, () => this.deliver({ id: "", event: "close", code: 1006 }));
+  }
+  deliver(event: SocketEvent) {
+    if (this.readyState === 3) return;
+    if (event.event === "open") { this.readyState = 1; this.onopen?.(); }
+    else if (event.event === "message") this.onmessage?.({ data: event.data });
+    else {
+      this.readyState = 3;
+      if (this.id) sockets.delete(this.id);
+      if (event.code === 1006) this.onerror?.();
+      this.onclose?.({ code: event.code ?? 1006 });
+    }
+  }
+  send(data: string) {
+    if (this.readyState !== 1 || !this.id) return;
+    void callNative("socketSend", { id: this.id, data }, this.channel).catch(() => this.deliver({ id: this.id!, event: "close", code: 1006 }));
+  }
+  close(code?: number) {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    if (this.id) { sockets.delete(this.id); void callNative("socketClose", { id: this.id, ...(code ? { code } : {}) }, this.channel).catch(() => {}); }
+  }
+}
+
+const IMAGE = /^data:(image\/(?:png|jpeg|webp|gif|svg\+xml))(;base64)?,([\s\S]*)$/i;
+export function nativeLinks(actorId: string, channel = sharedChannel()): SharedLinks {
+  const route = (shared: string, id: string) => `/documents/${shared}/assets/${id}`;
+  return {
+    socket: shared => new NativeSocket(actorId, shared, channel),
+    async getAsset(shared, id) {
+      const reply = await callNative<NativeReply>("asset", { route: route(shared, id), actorId }, channel);
+      if (reply.status < 200 || reply.status > 299 || !reply.data) throw await responseError(replyResponse(reply));
+      const type = reply.type?.split(";", 1)[0].trim().toLowerCase() ?? "";
+      if (!/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(type)) throw new Error("INVALID_ASSET");
+      return `data:${type};base64,${reply.data}`;
+    },
+    async putAsset(shared, id, source) {
+      const match = IMAGE.exec(source);
+      if (!match) throw new Error("INVALID_ASSET");
+      // An SVG may come as text. Its bytes go as they are.
+      let data = match[3];
+      if (!match[2]) { data = ""; for (const byte of new TextEncoder().encode(decodeURIComponent(match[3]))) data += String.fromCharCode(byte); data = btoa(data); }
+      const reply = await callNative<NativeReply>("asset", { route: route(shared, id), actorId, data, type: match[1] }, channel);
+      if (reply.status < 200 || reply.status > 299) throw await responseError(replyResponse(reply));
+    },
+    // No `assetUrl`: the page cannot load the service's images by address, so the client fetches them here.
+    account: actor => async ({ method, route, body }) => readAccountDeletionFetchResponse(replyResponse(
+      await callNative<NativeReply>("request", { route, actorId: actor, httpMethod: method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, channel))),
+  };
+}
