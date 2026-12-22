@@ -11,6 +11,7 @@ import {
   MAX_PRESENCE_PREVIEW_SHAPES,
   MAX_PRESENCE_SHAPE_IDS,
 } from "../../src/features/collaboration/model/presence";
+import { parseInkIntent } from "../../src/features/collaboration/model/ink-commit";
 
 const fileId = z
   .string()
@@ -225,6 +226,15 @@ export function registerCollaborationIpc(
   handle("restore", (id, backupId) =>
     sessions.restore(fileId.parse(id), uuid.parse(backupId)),
   );
+  handle("queue-ink", (id, intent, options) =>
+    sessions.queueInk(
+      fileId.parse(id),
+      parseInkIntent(intent),
+      z.object({ kind: z.enum(["manual", "undo", "redo"]).optional(), pairedBody: uuid.optional() }).strict().optional().parse(options) ?? {},
+    ),
+  );
+  handle("ink-state", (id) => sessions.inkState(fileId.parse(id)));
+  handle("take-ink-stash", (id) => sessions.takeInkStash(fileId.parse(id)));
   handle("reload", (id) => sessions.reload(fileId.parse(id)));
   handle("visible-files", (ids) => sessions.visibleFiles(z.array(fileId).max(3).parse(ids)));
   handle("view", (id) => sessions.view(fileId.nullable().parse(id)));

@@ -1225,6 +1225,8 @@ export default function OverlayCanvasEditorClient({
     getRemovableSelectedShapeIds,
     applyQuickTransformToSelectedShapes,
   } = useOverlaySelectionCommands({
+    runningPage: runningPlacement ? insertionBounds : undefined,
+    runningRegion: runningPlacement?.kind,
     shapesRef,
     selectedIdsRef,
     editPolicyLockedShapeIdsRef,

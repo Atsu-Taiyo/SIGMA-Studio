@@ -1,0 +1,226 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { InkStroke, SigmaDocument } from "@/features/document";
+import type { CollaborationEvent } from "@/features/collaboration/model/bridge";
+import {
+  emptiedInkChunks, inkIntentOf, readSharedNotebook, splitInkEdit, type InkCommitRequest,
+} from "@/features/collaboration/model/ink-commit";
+import { splitInkForSharing } from "@/features/collaboration/model/ink-units";
+import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
+import { SharedDocument } from "@/features/collaboration/model/shared-document";
+import type { ObjectValue } from "@/features/collaboration/model/value";
+import { createBlankDocument } from "@/lib/blank-document";
+import { removeSheet, settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
+import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-ink";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { InkServer } from "../../tests/helpers/ink-server-role";
+import { LocalSigmaDocStore } from "../local-sigma-doc-store";
+import { SharedDocumentJournal } from "./journal";
+import { CollaborationSessions } from "./sessions";
+
+vi.mock("electron", () => ({ safeStorage: {} }));
+
+/**
+ * 共有の 2.1 の教材の手書きを、本物の `CollaborationSessions` で送る (docs/sigmadoc-21-server-changes.md「3」)。
+ * サーバーは HTTP の役 (`InkServer` に sync・updates・chunks・ink/commit をつないだもの)。
+ */
+const actor = "55555555-5555-4555-8555-555555555555";
+const directories: string[] = [];
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  await Promise.all(directories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
+});
+
+const p = (id: string, text = id) => ({ type: "paragraph", id, children: [{ type: "text", text }] });
+const S = (id: string) => ({ type: "pageSection", id });
+const material = () => parseSigmaDocument({ ...createBlankDocument("手書き"), docId: "doc_ink_sessions", version: "2.1", content: [S("s0"), p("a"), S("s1"), p("b")] });
+const at = (id: string, section: string, dx: number): InkStroke => ({
+  ...createInkStroke(Array.from({ length: 8 }, (_, k) => ({ x: k * 2, y: k, pressure: 0.5, time: k * 8 })), "pen", "#222222", 2,
+    { type: "sheet", sectionId: section, leaf: 0, dx, dy: 40 }), id,
+});
+const json = (value: unknown): ObjectValue => JSON.parse(JSON.stringify(value)) as ObjectValue;
+const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) => stroke.id).sort();
+
+/** `InkServer` を HTTP でつなぐ。`log` は届いた順の要求 (本文の更新の operationId と、まとめた書き込み)。 */
+async function listen(server: InkServer) {
+  const log: string[] = [];
+  const state = { down: false, refuseOnce: false };
+  const http = createServer(async (request, response) => {
+    const reply = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(Buffer.from(part));
+    if (request.url === "/health") return reply({ protocol: 1 });
+    const prefix = `/documents/${server.id}/`;
+    if (!request.url?.startsWith(prefix)) return reply({ error: "NOT_FOUND" }, 404);
+    const action = request.url.slice(prefix.length);
+    const body = parts.length ? JSON.parse(Buffer.concat(parts).toString()) as Record<string, unknown> : {};
+    if (action === "sync")
+      return reply({ update: Buffer.from(server.body.difference(fromBase64(String(body.vector), MAX_DOCUMENT_BYTES))).toString("base64"), role: "editor", epoch: server.epoch, protocol: 1 });
+    if (action === "chunks") return reply(server.chunks(body as Parameters<InkServer["chunks"]>[0]));
+    if (action === "updates") {
+      const acks: { operationId: string; seq: number }[] = [];
+      for (const operation of body.operations as { operationId: string; update: string }[]) {
+        log.push(`updates ${operation.operationId}`);
+        if (state.refuseOnce) {
+          state.refuseOnce = false;
+          return reply({ error: "INVALID_REQUEST", reason: "SHARED_DOCUMENT_INVALID", operationId: operation.operationId }, 400);
+        }
+        const refusal = server.updates(fromBase64(operation.update, MAX_DOCUMENT_BYTES));
+        if (refusal) return reply({ error: "INVALID_REQUEST", reason: refusal.error, operationId: operation.operationId }, 400);
+        acks.push({ operationId: operation.operationId, seq: server.bodySeq });
+      }
+      return reply({ acks });
+    }
+    if (action === "ink/commit") {
+      if (state.down) return reply({ error: "UNAVAILABLE" }, 503);
+      const commit = body as unknown as InkCommitRequest;
+      log.push(`commit ${commit.operationId}`);
+      const answer = server.commit(commit);
+      if (answer.status === "ok") return reply(answer.accepted);
+      if (answer.status === "refused") return reply({ error: answer.error, operationId: commit.operationId, ...(answer.chunkIds ? { chunkIds: answer.chunkIds } : {}) }, 409);
+    }
+    reply({ error: "NOT_FOUND" }, 404);
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => http.close(() => resolve())));
+  const address = http.address() as { port: number };
+  return { url: `http://127.0.0.1:${address.port}`, log, state };
+}
+
+async function start(server: InkServer, directory?: string) {
+  vi.stubEnv("SIGMA_COLLABORATION_URL", "");
+  if (!directory) {
+    directory = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-ink-sessions-"));
+    directories.push(directory);
+    const root = path.join(directory, "collaboration-v1");
+    const shared = new SharedDocument(server.body.snapshot());
+    const journal = await SharedDocumentJournal.create(path.join(root, "documents", server.id), {
+      sharedDocumentId: server.id, epoch: 1, protocol: 1, localFileId: "file", docId: shared.project().docId as string,
+    }, shared);
+    await journal.flush();
+    shared.destroy();
+    await fs.writeFile(path.join(root, "registry.json"), JSON.stringify({ version: 1, files: {
+      file: { sharedDocumentId: server.id, actorId: actor, role: "editor", operationId: randomUUID(), initialized: true },
+    } }));
+  }
+  const { url, log, state } = await listen(server);
+  const events: CollaborationEvent[] = [];
+  const sessions = new CollaborationSessions(directory, new LocalSigmaDocStore(directory), (event) => events.push(event), "0.548.0");
+  Object.defineProperty(sessions, "auth", { value: {
+    initialize: async () => {}, user: () => ({ id: actor }), cancelSignIn: () => {},
+    accountSignal: () => new AbortController().signal, authorization: async () => "Bearer fixture", config: { apiUrl: url },
+  } });
+  await sessions.initialize();
+  sessions.restrictCatalog(new Map([[server.id, "editor" as const]]));
+  cleanups.push(() => sessions.close());
+  const internal = sessions as unknown as { sessions: Map<string, { journal: SharedDocumentJournal }> };
+  const journal = () => internal.sessions.get("file")!.journal;
+  /** 画面が本文に書いた更新 (送信待ち)。 */
+  const write = async (change: (value: SigmaDocument) => SigmaDocument) => {
+    const document = journal().document;
+    const vector = document.vector();
+    document.change(document.project(), json(change(document.project() as unknown as SigmaDocument)));
+    const operationId = randomUUID();
+    await journal().append(document.difference(vector), { operationId, actorId: actor, kind: "manual" }, true);
+    return operationId;
+  };
+  return { sessions, directory, events, log, journal, write, state };
+}
+
+/** 受け付けられた状態の教材 (`inkState` と本文から)。 */
+async function shown(app: Awaited<ReturnType<typeof start>>) {
+  const state = (await app.sessions.inkState("file"))!;
+  const units = new Map(state.chunks.map((chunk) => [chunk.id, new SharedDocument(fromBase64(chunk.state, MAX_DOCUMENT_BYTES))]));
+  return settleMergedNotebook(readSharedNotebook({ body: app.journal().document, units }));
+}
+const typed = (text: string) => (value: SigmaDocument): SigmaDocument => ({ ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)) as SigmaDocument["content"] });
+
+describe("the ink of a shared 2.1 material in the sessions", () => {
+  it("sends body edits and ink writes in the order they were made, and tells the window", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    expect(await app.sessions.inkState("file")).toEqual({ chunks: [], pending: [], stash: [] });
+    // 本文を書き、手書きを足し、また本文を書く (送信を止めた間)。
+    const first = await app.write(typed("a 1"));
+    const read = await shown(app);
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("k1", "s0", 0)])));
+    const second = await app.write(typed("a 1 2"));
+    expect((await app.sessions.inkState("file"))!.pending).toHaveLength(1);
+    await app.sessions.flush("file", true, true);
+    const commit = app.log.find((line) => line.startsWith("commit"))!;
+    expect(app.log.filter((line) => line !== commit && line.startsWith("updates"))).toEqual([`updates ${first}`, `updates ${second}`]);
+    expect(app.log.indexOf(`updates ${first}`)).toBeLessThan(app.log.indexOf(commit));
+    expect(app.log.indexOf(commit)).toBeLessThan(app.log.indexOf(`updates ${second}`));
+    const document = server.check();
+    expect(ids(document)).toEqual(["k1"]);
+    expect(document.content.find((block) => block.id === "a")).toMatchObject({ children: [{ text: "a 1 2" }] });
+    expect(server.body.doc.store.pendingStructs).toBeNull();
+    expect(ids(await shown(app))).toEqual(["k1"]);
+    expect((await app.sessions.inkState("file"))!.pending).toEqual([]);
+    expect(app.events.some((event) => event.type === "ink")).toBe(true);
+  });
+
+  it("merges refused edits only up to the next ink write, then drains the rest in order", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const first = await app.write(typed("one"));
+    await app.write(typed("two"));
+    const read = await shown(app);
+    app.state.refuseOnce = true;
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("k1", "s0", 0)])));
+    const last = await app.write(typed("three"));
+    await app.sessions.flush("file", true, true);
+    expect(app.log).toEqual(["updates " + first, expect.stringMatching(/^updates /), expect.stringMatching(/^commit /), "updates " + last]);
+    expect(ids(server.check())).toEqual(["k1"]);
+    expect(server.check().content.find((block) => block.id === "a")).toMatchObject({ children: [{ text: "three" }] });
+    expect((await app.sessions.inkState("file"))!.pending).toEqual([]);
+  });
+
+  it("sends a kept ink write again after a restart", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const read = await shown(app);
+    // サーバーが答えない間に描き、送れないまま閉じる。
+    app.state.down = true;
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("k1", "s0", 0)])));
+    await app.sessions.flush("file", true, true).catch(() => undefined);
+    expect(server.placed()).toEqual([]);
+    expect((await app.sessions.inkState("file"))!.pending).toHaveLength(1);
+    await app.sessions.close();
+    const again = await start(server, app.directory);
+    await again.sessions.flush("file", true);
+    expect(ids(server.check())).toEqual(["k1"]);
+    expect((await again.sessions.inkState("file"))!.pending).toEqual([]);
+  });
+
+  it("puts a page's layer back when the page removal is refused after the layer came off", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    let read = await shown(app);
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("k1", "s1", 0), at("k2", "s0", 0)])));
+    await app.sessions.flush("file", true, true);
+    const order = server.placed();
+    read = await shown(app);
+    const next = settleNotebookEdit(removeSheet(read, "s1"), read);
+    const { intent, body } = splitInkEdit(read, next, { unplace: emptiedInkChunks(read, next), revisions: new Map(server.placed().map((id) => [id, server.units.get(id)!.seq])) });
+    const pairedBody = await app.write(() => splitInkForSharing(body).document);
+    await app.sessions.queueInk("file", intent, { pairedBody });
+    server.refuseUpdates = "SHARED_DOCUMENT_INVALID";
+    await expect(app.sessions.flush("file", true, true)).rejects.toThrow("INVALID_REQUEST");
+    // 層を外したまとめた書き込みは先に通り、本文は断られたので、層と線を戻した。
+    expect(app.log.filter((line) => line.startsWith("commit"))).toHaveLength(3);
+    expect(server.placed()).toEqual(order);
+    expect(server.check().content.some((block) => block.id === "s1")).toBe(true);
+    expect(allInkStrokes(server.check())).toHaveLength(2);
+  });
+});
