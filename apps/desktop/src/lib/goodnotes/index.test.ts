@@ -5,6 +5,7 @@ import {join} from "node:path";
 import {importNotebooks} from "./index";
 import { inkShapes } from "@/features/drawing";
 import {parseSigmaDocument} from "@/lib/sigma-doc-schema";
+import {createBlankDocument} from "@/lib/blank-document";
 import {Message,unpack} from "./binary";
 
 function record(field:number,str:string) {
@@ -30,9 +31,58 @@ describe("Goodnotes",()=>{
     expect(results[0].path).toEqual(["授業","数学","1.goodnotes"]);
     if ("document" in results[0]) expect(results[0].document.pageLayout?.sections).toHaveLength(1);
   });
+  it("takes in notes as they are, and names every file it leaves out",async()=>{
+    const zip=new JSZip(), note=parseSigmaDocument({...createBlankDocument("数列")});
+    zip.file("授業/数列.sigma",JSON.stringify(note));
+    zip.file("壊れた.sigma","{");
+    zip.file("メモ.txt","a");
+    zip.file("授業/.DS_Store","a");
+    zip.file("__MACOSX/授業/._数列.sigma","a");
+    zip.file("1.goodnotes",await blank());
+    const results=await Array.fromAsync(importNotebooks("一括.zip",await zip.generateAsync({type:"uint8array"})));
+    expect(results.map(r=>[r.path.join("/"),"document" in r ? r.document.version : r.error])).toEqual([
+      ["授業/数列.sigma","2.0"],["壊れた.sigma",expect.stringContaining("開けない")],["1.goodnotes","2.1"],["メモ.txt",expect.stringContaining("対応していない形式")]]);
+    if ("document" in results[0]) expect(results[0].document).toEqual(note);
+  });
   it("limits malformed binary data",()=>{
     expect(()=>new Message(Uint8Array.of(10,255,0))).toThrow();
     expect(()=>unpack(Uint8Array.of(98,118,52,49,255,255,255,255))).toThrow();
+  });
+  describe("the paper of a PDF",()=>{
+    const mm=(pt:number)=>pt*25.4/72, px=(pt:number)=>pt*96/72;
+    /** `pages` are the sizes in points, as the PDF has them. */
+    const open=async(pages:[number,number][],room:"none"|"below"|"beside"="none")=>{
+      const [result]=await Array.fromAsync(importNotebooks("資料.pdf",new TextEncoder().encode("%PDF-1.4"),
+        async(_,page)=>({src:"data:image/png;base64,AA==",width:pages[page-1][0],height:pages[page-1][1],count:pages.length}),undefined,{room}));
+      if (!("document" in result)) throw new Error(result.error);
+      const layout=parseSigmaDocument(JSON.parse(JSON.stringify(result.document))).pageLayout!;
+      return {paper:layout.pageSize,orientation:layout.orientation,pictures:inkShapes(result.document).map(s=>{ if (s.type!=="image") throw Error(); return s; })};
+    };
+    it.each([["A4",595.28,841.89],["B5",515.91,728.5],["A3 横",1190.55,841.89],["16:9 のスライド",960,540],["レシート",164,600]] as const)("is as large as the page (%s)",async(_,w,h)=>{
+      const {paper,orientation,pictures}=await open([[w,h],[w,h]]);
+      expect(paper.widthMm).toBeCloseTo(mm(w),1);
+      expect(paper.heightMm).toBeCloseTo(mm(h),1);
+      expect(orientation).toBe(w>h?"landscape":"portrait");
+      for (const {x,props} of pictures) {
+        expect(x).toBeCloseTo(0,0);
+        expect(Math.abs(props.w-px(w))).toBeLessThan(1.5);
+        expect(Math.abs(props.h-px(h))).toBeLessThan(2.5);
+      }
+    });
+    it("grows by the room to write, and the page stays as large as it is",async()=>{
+      const below=await open([[515.91,728.5]],"below"), beside=await open([[515.91,728.5]],"beside");
+      expect(below.paper.heightMm).toBeCloseTo(mm(728.5)*1.5,1);
+      expect(beside.paper.widthMm).toBeCloseTo(mm(515.91)*1.6,1);
+      for (const {pictures:[{props}]} of [below,beside]) expect(Math.abs(props.w-px(515.91))).toBeLessThan(1.5);
+    });
+    it("is that of most pages. A smaller page is not enlarged, a larger one is fitted",async()=>{
+      const {paper,pictures}=await open([[420,595],[595.28,841.89],[595.28,841.89],[841.89,595.28]]);
+      expect(paper.widthMm).toBeCloseTo(210,0);
+      expect(paper.heightMm).toBeCloseTo(297,0);
+      expect(Math.abs(pictures[0].props.w-px(420))).toBeLessThan(1.5);
+      expect(pictures[0].x).toBeCloseTo((px(595.28)-px(420))/2,0);
+      expect(Math.abs(pictures[3].props.w-px(595.28))).toBeLessThan(1.5);
+    });
   });
   const dir=process.env.SIGMA_GOODNOTES_SAMPLES;
   if (dir) for(const file of readdirSync(dir).filter(f=>f.endsWith(".goodnotes"))) {

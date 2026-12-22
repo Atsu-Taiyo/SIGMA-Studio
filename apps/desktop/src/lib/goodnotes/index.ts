@@ -1,5 +1,5 @@
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import {getDefaultPageLayout, getPageMetrics, PAGE_GAP_PX, type OverlayAsset, type OverlayShape, type PageSection, type SigmaDocument} from "@/features/document";
+import {getDefaultPageLayout, getPageMetrics, MIN_PAGE_BODY_HEIGHT_MM, PAGE_GAP_PX, type OverlayAsset, type OverlayShape, type PageSection, type SigmaDocument} from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
@@ -25,6 +25,19 @@ export interface ImportResult {
 /** A PDF fills its pages, or leaves ruled room to write below or beside it. */
 export interface ImportOptions {room?:"none"|"below"|"beside"}
 const ROOM_BELOW=.5, ROOM_BESIDE=.6;
+/** Files which are not read are named one by one, up to this many. */
+const LISTED=30;
+/** Goodnotes counts 132 units to the inch, a PDF 72. */
+const UNITS=132, MM_PER_INCH=25.4, PX_PER_INCH=96;
+/** The paper is as large as the page, but for a rounding of the units. */
+const centered=(paper:number,page:number)=>{ const free=(paper-page)/2; return free<.5 ? 0 : free; };
+/** The size most pages have. Of two equally common ones, the first. */
+function usualPage(pages:PdfPage[]):PdfPage {
+  const key=(p:PdfPage)=>Math.round(p.width)+"x"+Math.round(p.height);
+  const times=new Map<string,number>();
+  for (const page of pages) times.set(key(page),(times.get(key(page))??0)+1);
+  return pages.reduce((best,page)=>times.get(key(page))!>times.get(key(best))! ? page : best);
+}
 export interface ImportProblem {path:string[];error:string}
 
 function safePath(path:string):string[] {
@@ -68,6 +81,14 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   const pages = zip ? await zip.index("notes") : Array.from({length:first!.count},(_,i)=>({id:String(i+1),path:""}));
   if (!pages.length || pages.length>3000) throw new Error(t("notebook.noIndex"));
   const backgrounds = new Map<string,PdfPage>();
+  if (first) {
+    backgrounds.set("pdf/1",first);
+    for (let page=2; page<=first.count; page++) {
+      try { backgrounds.set("pdf/"+page,await render!(bytes,page)); }
+      catch { throw new Error(t("notebook.invalidPdf")); }
+    }
+  }
+  const usual = first && usualPage(Array.from(backgrounds.values()));
   let drawn = 0;
   for (const [i,page] of pages.entries()) {
     const block=createId("p"), id=createId("page_section");
@@ -82,28 +103,31 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
         paper=backgrounds.get(key);
         if (!paper) {
           try {
-            paper = isPdf && i===0 ? first : await render(raw,ref.page);
-            if (paper) backgrounds.set(key,paper);
-          } catch { if (isPdf) throw new Error(t("notebook.invalidPdf")); }
+            paper = await render(raw,ref.page);
+            backgrounds.set(key,paper);
+          } catch { /* The page stays without its paper, and the report says so. */ }
         }
       }
       if (!paper) warnings.push(t("notebook.lostBackground",{value:i+1}));
     }
-    const w=paper ? paper.width*132/72 : 1091.35;
-    const h=paper ? paper.height*132/72 : 1543.5;
-    const sheetW=isPdf && room==="beside" ? w*(1+ROOM_BESIDE) : w, sheetH=isPdf && room==="below" ? h*(1+ROOM_BELOW) : h;
-    if (!i && paper) {
-      // The PDF keeps its own size. The room to write makes the paper larger.
-      const factor = 210/Math.min(w,h);
+    const w=paper ? paper.width*UNITS/72 : 1091.35;
+    const h=paper ? paper.height*UNITS/72 : 1543.5;
+    const wider=isPdf && room==="beside" ? 1+ROOM_BESIDE : 1, taller=isPdf && room==="below" ? 1+ROOM_BELOW : 1;
+    const sheetW=w*wider, sheetH=h*taller;
+    const model=usual ?? paper;
+    if (!i && model) {
+      // The paper is as large as the page itself. The room to write is added to it.
+      const widthMm=model.width/72*MM_PER_INCH*wider, heightMm=model.height/72*MM_PER_INCH*taller;
       document.pageLayout.preset="custom";
-      document.pageLayout.pageSize={widthMm:sheetW*factor,heightMm:sheetH*factor};
-      document.pageLayout.orientation=sheetW>sheetH?"landscape":"portrait";
+      document.pageLayout.pageSize={widthMm,heightMm:Math.max(heightMm,MIN_PAGE_BODY_HEIGHT_MM+1)};
+      document.pageLayout.orientation=widthMm>heightMm?"landscape":"portrait";
       if (isPdf && room!=="none") document.pageLayout.background="lines";
     }
     const size = getPageMetrics({...document.pageLayout,sections:undefined}).page;
-    const scale=Math.min(size.widthPx/sheetW,size.heightPx/sheetH);
+    // A page keeps its size as well. Only one that is larger than the paper is made to fit.
+    const scale=Math.min(PX_PER_INCH/UNITS,size.widthPx/sheetW,size.heightPx/sheetH);
     const sheet:Sheet={id,block,scale,shapes,assets,attachment,rtf,render,legacyText:[],top:i*(size.heightPx+PAGE_GAP_PX),
-      x:(size.widthPx-sheetW*scale)/2,y:(size.heightPx-sheetH*scale)/2};
+      x:centered(size.widthPx,sheetW*scale),y:centered(size.heightPx,sheetH*scale)};
     if (paper?.src) image(sheet,paper.src,name,sheet.x,sheet.y,Math.floor(w*scale),Math.floor(h*scale)-1,true);
     if (!zip) continue;
     for (const {tag,value} of contents(await zip.read(page.path))) {
@@ -132,6 +156,12 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   return {path,document:parseSigmaDocument(document),warnings};
 }
 
+/** A note of this app goes in as it is. */
+function note(bytes:Uint8Array):SigmaDocument {
+  try { return parseSigmaDocument(JSON.parse(new TextDecoder().decode(bytes))); }
+  catch { throw new Error(t("notebook.unreadable")); }
+}
+
 /** Process the backup serially. A failed member cannot erase the other documents. */
 export async function* importNotebooks(name:string, data:Uint8Array, render?:Rasterize,rtf?:TextDecoderRTF,options:ImportOptions={}):AsyncGenerator<ImportResult|ImportProblem> {
   const budget=archiveBudget();
@@ -140,15 +170,21 @@ export async function* importNotebooks(name:string, data:Uint8Array, render?:Ras
     return;
   }
   const zip=await archive(data,budget);
-  const items=zip.names.filter(s=>!s.startsWith("__MACOSX/") && /\.(goodnotes|pdf)$/i.test(s));
+  // Folders end with a slash. The system keeps its own files next to those of the user.
+  const files=zip.names.filter(s=>!s.endsWith("/") && !s.startsWith("__MACOSX/") && !/(^|\/)\./.test(s));
+  const [items,others]=[true,false].map(known=>files.filter(s=>/\.(goodnotes|pdf|sigma|sigmadoc)$/i.test(s)===known));
   if (!items.length) throw new Error(t("notebook.empty"));
   for (const item of items) {
     let path = [item];
     try {
       path=safePath(item);
-      yield await convert(path,await zip.read(item),budget,render,rtf);
+      const bytes=await zip.read(item);
+      yield /\.sigma(doc)?$/i.test(item) ? {path,document:note(bytes),warnings:[]} : await convert(path,bytes,budget,render,rtf);
     } catch (error) {
       yield {path,error:error instanceof Error ? error.message : t("notebook.importError")};
     }
   }
+  // Nothing is left out in silence.
+  for (const item of others.slice(0,LISTED)) yield {path:item.split("/"),error:t("notebook.otherFormat")};
+  if (others.length>LISTED) yield {path:[name],error:t("notebook.otherFiles",{total:others.length-LISTED})};
 }
