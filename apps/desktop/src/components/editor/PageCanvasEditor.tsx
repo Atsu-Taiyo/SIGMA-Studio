@@ -2802,7 +2802,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onOverlayChange(materialized.overlay, options);
   }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
 
-  const tapNotebookRegion = useNotebookRegions({
+  const { draft: notebookRegionDraft, tapNotebookRegion } = useNotebookRegions({
     canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !isOverlayEditing,
     metrics, pageCount, layout: visibleLayout, editing: runningRegionEditKind,
     edit: editRunningRegion, enable: enableRunningRegion,
@@ -3493,7 +3493,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 <RunningRegionControls
                   key={`running-region-controls-${index}`}
                   marginEditing={horizontalMarginEditPageNumber === index + 1}
-                  layout={visibleLayout}
+                  layout={notebookRegionDraft && index + 1 === runningRegionEditPageNumber ? notebookRegionDraft : visibleLayout}
                   metrics={metrics}
                   pageTopPx={pageOrigin(arrangement, index).y}
                   pageLeftPx={pageOrigin(arrangement, index).x}
@@ -3512,7 +3512,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   onPageContentChange={(kind, pageNumber, enabled) => setRunningRegionPageContentAt(kind, pageNumber, enabled, pageCount)}
                   onClearPageContents={clearRunningRegionPageContentsFor}
                   onBlocksChange={updateRunningRegionBlocks}
-                  onContentHeightChange={resizeRunningRegionForContent}
+                  onContentHeightChange={notebookRegionDraft ? () => {} : resizeRunningRegionForContent}
                   onEdgePointerDown={startRunningRegionDrag}
                   onMarginPointerDown={startPageMarginDrag}
                   overlayCommandRequest={runningRegionEditKind ? overlayCommandRequest : null}

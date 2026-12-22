@@ -154,6 +154,29 @@ test("ページを足すボタンは上のバーに無く、その他とペー�
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
 });
 
+test("足したページは、移る間も今のページのままになる", async ({ page }) => {
+  await open(page, note());
+  await pencil(page, line(200, 500, 320, 500));
+  await addPage(page);
+  await expect.poll(() => pages(page)).toBe("2/2");
+  await button(page, "ページ一覧").click();
+  await button(page, "1 ページ").click();
+  await expect.poll(() => pages(page)).toBe("1/2");
+  await page.waitForTimeout(600);
+  // Every page shown from the moment the next one is added. The page before it must not come back while the paper moves.
+  await page.evaluate(() => {
+    const seen: string[] = [], label = document.querySelector(".notebook-tools [aria-label='ページ一覧']")!;
+    Object.assign(window, { seen });
+    new MutationObserver(() => seen.push(label.textContent!.replaceAll(" ", ""))).observe(label, { childList: true, characterData: true, subtree: true });
+  });
+  await addPage(page);
+  await expect.poll(() => pages(page)).toBe("2/3");
+  await page.waitForTimeout(1200);
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  const arrived = seen.indexOf("2/3");
+  expect(seen.slice(arrived).every(value => value === "2/3"), seen.join(" ")).toBe(true);
+});
+
 test("指1本では書かず、道具を選んだまま紙が動く", async ({ page }) => {
   await open(page, note());
   await touch(page, "touch", line(200, 500, 300, 620));
