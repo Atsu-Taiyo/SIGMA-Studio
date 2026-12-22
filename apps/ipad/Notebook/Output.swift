@@ -61,6 +61,7 @@ extension NotebookController {
             let url = try copyURL(format)
             var arguments: [String:Any] = ["surface":selected?.surface ?? "", "revision":selected?.revision ?? 0]
             let setup = """
+                await document.fonts.ready;
                 const root = surface ? [...document.querySelectorAll('.notebook-page-output [data-paged-surface-id]')]
                   .find(el => el.dataset.pagedSurfaceId === surface && el.dataset.pagedSurfaceState === 'ready'
                     && Number(el.dataset.pagedSurfaceRevision) === revision) : document.querySelector('.preview-drawer');
@@ -97,6 +98,7 @@ extension NotebookController {
                     host.replaceChildren(clone);
                     await document.fonts.ready;
                     await Promise.all([...clone.querySelectorAll('img[src]')].filter(i=>i.getAttribute('src') && !i.complete).map(i=>i.decode()));
+                    await document.fonts.ready;
                     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
                     return true;
                     """

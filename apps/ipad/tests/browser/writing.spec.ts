@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, button, pick, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { addPage, button, pick, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text, writingSettings } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -399,9 +399,9 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
 
 test("紙面に固定した線は、上で改行しても動かない", async ({ page }) => {
   await open(page, note());
-  await button(page, "その他").click();
+  await writingSettings(page);
   await page.getByRole("switch", { name: "書いた線を紙面に固定する" }).click();
-  await button(page, "その他").click();
+  await page.getByRole("dialog", { name: "設定" }).getByRole("button", { name: "閉じる" }).click();
   const at = await glyph(page, "最後に", 0);
   await pencil(page, line(at.x, at.y + 20, at.x + 60, at.y + 20));
   const id = (await strokes(page))[0].id;

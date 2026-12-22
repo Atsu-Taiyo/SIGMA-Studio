@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 import type { Editor } from "@tiptap/core";
 import { createId } from "@/lib/id";
 import { inlineNodesToPlainText, removeShapes, type OverlayShape, type PageLayout, type SigmaDocument } from "@/features/document";
-import { getPageMetrics } from "@/features/document/application/page-layout";
+import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
 import { canvasSpace } from "./ink-geometry";
+import { notebookRegionAt } from "./use-notebook-regions";
 
 /** What the editor offers for the text boxes on the paper. */
 export interface TextBoxes {
@@ -154,6 +155,10 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
         start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body: false, through: true };
         return;
       }
+      // The first tap away from a running region ends editing without starting a box.
+      if (canvas.querySelector(".page-running-editor-band.editing")) return;
+      const layout = latest.current.doc.pageLayout ?? getDefaultPageLayout();
+      if (canvas instanceof HTMLDivElement && notebookRegionAt(canvas, e, layout, getPageMetrics(layout), Number(canvas.dataset.pageCount) || 1)) return;
       const body = bodyTextAt(target, e.clientX, e.clientY);
       if (body) canvas.setAttribute(BODY_WRITING, "");
       // The text of the body is edited where it is, unless the layer of a selected figure lies over it.

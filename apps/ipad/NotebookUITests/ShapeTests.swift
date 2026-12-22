@@ -121,13 +121,13 @@ final class ShapeTests: UXMeasure {
     /// The record of strokes is off until it is turned on, and goes to the share sheet.
     func testTheRecordOfStrokesGoesToTheShareSheet() {
         newNote()
-        XCTAssertTrue(tap("その他"))
+        XCTAssertTrue(tap("その他")); XCTAssertTrue(tap("設定")); XCTAssertTrue(tap("書く"))
         XCTAssertFalse(control("書き出す").exists)
         XCTAssertTrue(tap("書いた線の記録"))
-        XCTAssertTrue(tap("その他"))
+        XCTAssertTrue(tap("閉じる"))
         pencil([seven(CGPoint(x: 200, y: 400))])
         sleep(2)
-        XCTAssertTrue(tap("その他"))
+        XCTAssertTrue(tap("その他")); XCTAssertTrue(tap("設定")); XCTAssertTrue(tap("書く"))
         XCTAssertTrue(tap("書き出す"))
         let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "ActivityListView")).firstMatch
         let shown = sheet.waitForExistence(timeout: 10) || app.otherElements["UIActivityContentView"].waitForExistence(timeout: 2)

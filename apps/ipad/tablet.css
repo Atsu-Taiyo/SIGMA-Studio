@@ -260,7 +260,7 @@
   .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle) { display:none; }
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
-.page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror) { -webkit-user-modify:read-only; }
+.page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }
 /* The settings of a graph are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them.
    A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). */
 [data-graph-settings-panel] :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
@@ -294,6 +294,10 @@
 
 .notebook-tools[data-tablet] .notebook-file .notebook-count { min-width:44px; }
 .notebook-pop[data-menu=more] > button { min-height:44px; }
+.notebook-pop[data-menu=more] > label:has([role=switch]) {
+  width:100%; min-height:44px; flex-direction:row-reverse; justify-content:space-between;
+}
+.notebook-pop[data-menu=more] > label [role=switch]::after { content:""; position:absolute; inset:-12px -6px; }
 .notebook-overview[data-size=fullscreen] { animation:none; min-width:0; }
 .notebook-overview > header {
   display:flex; align-items:center; flex:none; gap:var(--space-xs);
@@ -356,3 +360,14 @@
 /* What WebKit draws again when a figure goes ends at half a pixel, and a hair of its line stays on the paper.
    An outline which is not seen makes that area larger. */
 .page-canvas .overlay-vector-svg { outline:2px solid transparent; }
+
+.tablet-extensions button:not([role=switch]), .tablet-font-switch {
+  min-width:44px; min-height:44px; touch-action:manipulation;
+}
+.tablet-font-switch { display:grid; place-items:center; }
+.tablet-font {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:var(--space-sm); border-top:1px solid var(--border-subtle); padding-top:var(--space-md);
+}
+.tablet-font > div:first-child { display:grid; gap:var(--space-xs); min-width:0; overflow-wrap:anywhere; }
+.tablet-font span { color:var(--text-secondary); }

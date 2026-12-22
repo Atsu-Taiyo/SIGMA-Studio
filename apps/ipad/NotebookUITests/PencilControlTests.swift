@@ -83,9 +83,10 @@ final class PencilControlTests: UXMeasure {
         press("なげなわ"); press("四角で囲む"); XCTAssertTrue(isOn("四角で囲む"))
         press("書く")
         press("その他"); press("指で書く"); XCTAssertTrue(isOn("指で書く")); shot("k-settings"); press("指で書く"); XCTAssertFalse(isOn("指で書く"))
+        press("設定"); press("書く")
         press("書いた線を紙面に固定する"); press("書いた線を紙面に固定する")
-        // Lists which open from the menu belong to it.
-        press("Pencilを握る"); pick("前の道具と切り替え"); expect("指で書く", after: "前の道具と切り替え")
+        press("握る"); pick("前の道具と切り替え"); expect("指で書く", after: "前の道具と切り替え")
+        press("閉じる"); press("その他")
         press("方眼"); press("無地")
         // The end of the menu is under the edge of the screen: a finger brings it up.
         if let item = shown("検索") {

@@ -59,6 +59,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
                 if cover != nil || visits[id] != nil { previews[id] = ["cover": cover ?? "", "opened": visits[id] ?? 0] }
             }
             return previews
+        case "fonts": return try await FontBridge.shared.handle(body, owner: owner)
         case "account": return account.page
         case "signIn":
             _ = try await account.signIn(from: owner?.view.window)

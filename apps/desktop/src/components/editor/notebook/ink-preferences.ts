@@ -8,6 +8,7 @@ import type { DrawingTool, PencilAction, WriteKind } from "./tool-state";
 
 /** The tool in hand is kept by `tool-state.ts`. */
 export type { DrawingTool, NotebookTool, PencilAction, WriteKind } from "./tool-state";
+export const SHAPE_DELAY = { quick: .6, normal: 1, slow: 1.6, off: 0 } as const;
 export type EraserMode = "partial" | "stroke";
 /** The radius of the eraser on the paper, in points. It is the same whether whole strokes or only the part rubbed go. */
 export const ERASER_SIZES = [4, 8, 16] as const;
@@ -44,6 +45,7 @@ export interface InkPreferences extends Record<WriteKind, InkChoices> {
   finger: boolean;
   /** A pen which scribbles over handwriting takes it away. */
   scratchOut: boolean;
+  shapeDelay: keyof typeof SHAPE_DELAY;
   /** Keep the last strokes and what was made of them on this device, to check the judgments (`ink-record.ts`). */
   recordInk: boolean;
   paperOnly: boolean;
@@ -86,7 +88,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   ballpoint: choices("ballpoint", 3.5), fountain: choices("fountain", 3.5), pencil: choices("pencil", 3.5),
   highlighter: choices("highlighter", 21), tape: choices("tape", 21),
   shape: { ...choices("shape", 3.5), command: "line", dash: "solid" },
-  eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
+  eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
 };
 
 const STORAGE_KEY = "sigma-notebook-inks";
@@ -119,6 +121,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
     erases: (stored.eraser as string) === "highlight" ? { pen: false, pencil: false, highlighter: true, tape: false, shape: false }
       : Object.fromEntries(ERASABLE.map(k => [k, (stored.erases as Partial<Record<Erasable, unknown>> | undefined)?.[k] !== false])) as Record<Erasable, boolean>,
     rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
+    shapeDelay: one(stored.shapeDelay, Object.keys(SHAPE_DELAY) as (keyof typeof SHAPE_DELAY)[], base.shapeDelay),
     scratchOut: stored.scratchOut !== false, recordInk: stored.recordInk === true,
     tap: one(stored.tap, PENCIL_CHOICES, base.tap), squeeze: one(stored.squeeze, PENCIL_CHOICES, base.squeeze),
   };

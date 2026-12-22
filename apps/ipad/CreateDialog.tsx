@@ -58,7 +58,7 @@ export function CreateDialog({ kind, close }: { kind?: NewKind; close(): void })
         <div className="tablet-create-options" data-kind={choices.kind}>
           {choices.kind === "note" && <>
             <PaperChoice label="用紙" value={choices.paper} change={paper => change({ paper })} width={ratio > 1 ? 74 : 104} ratio={ratio}/>
-            <Choice label="大きさ" value={choices.size} options={NOTE_SIZES.map(size => [size, size] as const)} change={size => change({ size })}/>
+            <Choice label="大きさ" value={choices.size} options={[...NOTE_SIZES.map(size => [size, size] as const), ...(choices.setup?.pageLayout.preset === "custom" ? [["custom", "指定"] as const] : [])]} change={size => change({ size })}/>
             <Choice label="向き" value={choices.orientation} options={[["portrait", "縦"], ["landscape", "横"]]} change={orientation => change({ orientation })}/>
           </>}
           {choices.kind === "board" && <PaperChoice label="背景" board value={choices.board} change={board => change({ board })} columns={2} width={196} ratio={.62}/>}

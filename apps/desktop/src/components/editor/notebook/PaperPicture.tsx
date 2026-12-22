@@ -31,11 +31,11 @@ function picture(background: PageBackground, width: number, ratio: number) {
 
 /** A board has no edges, so it takes the patterns which go on without an end. */
 export function PaperChoice({ value, change, board, label, columns, width = 58, ratio = 1.24 }: {
-  value: PageBackground; change(paper: PageBackground): void; board?: boolean; label: string; columns?: 2 | 4; width?: number;
+  value: PageBackground | "mixed"; change(paper: PageBackground): void; board?: boolean; label: string; columns?: 2 | 4; width?: number;
   /** Height by width. */ ratio?: number;
 }) {
   const t = useT("editor");
-  return <ChoiceGroup aria-label={label} columns={columns} value={value} onChange={change}
+  return <ChoiceGroup aria-label={label} columns={columns} value={value} onChange={paper => { if (paper !== "mixed") change(paper); }}
     options={PAGE_BACKGROUNDS.filter(paper => !board || !isPageTemplate(paper))
       .map(paper => ({ value: paper, label: t(`notebook.papers.${paper}`), icon: picture(paper, width, ratio) }))}/>;
 }

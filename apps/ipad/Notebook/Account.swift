@@ -85,6 +85,7 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
         didSet {
             if oldValue?.id != user?.id {
                 CoverCache.device.retainShared(actor: user?.id)
+                FontBridge.shared.accountChanged()
                 NotificationCenter.default.post(name: Self.changed, object: self)
             }
         }
