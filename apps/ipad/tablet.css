@@ -203,3 +203,21 @@
   to { box-shadow:0 0 0 0 transparent; }
 }
 @media (prefers-reduced-motion: reduce) { .notebook-primary-tools button[data-switched] { animation:none; } }
+/*
+ * 開いているノートのタブ。2冊以上のときだけ、画面の上に1列で出す。見た目は控えめにし、上の帯が
+ * 横向きで上の段の左に置くときは data-placement="bar" で場所だけ替える。
+ */
+:root { --note-tabs-height:44px; }
+.note-tabs { display:flex; align-items:center; gap:4px; height:var(--note-tabs-height); padding:0 var(--space-sm); overflow:auto hidden; scrollbar-width:none;
+  background:var(--surface); touch-action:pan-x; }
+.note-tabs[data-placement=row] { border-bottom:1px solid var(--border-subtle); }
+#root:has(> .note-tabs[data-placement=row]) :is(.tablet-editor, .app-shell[data-notebook]) { height:calc(100dvh - var(--note-tabs-height)); }
+.note-tab { position:relative; display:flex; flex:none; align-items:center; width:150px; height:36px; border:1px solid transparent; border-radius:var(--radius-control);
+  color:var(--tab-inactive); transition:transform 120ms ease; }
+.note-tab[data-front] { background:var(--background); border-color:var(--border-subtle); color:var(--text-primary); }
+.note-tab[data-pulled] { z-index:1; transition:none; box-shadow:var(--shadow-floating); background:var(--background); }
+.note-tab > button:first-child { flex:1; min-width:0; height:100%; justify-content:flex-start; padding:0 0 0 var(--space-md); border:0; background:transparent;
+  color:inherit; font-size:13px; font-weight:500; touch-action:none; }
+.note-tab[data-front] > button:first-child { font-weight:650; }
+.note-tab > button:first-child span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.note-tab > button:last-child { flex:none; }

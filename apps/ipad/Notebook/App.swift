@@ -61,6 +61,12 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var answerTask: Task<Void,Never>?
     let input = PencilInput()
     var document: NotebookDocument?
+    /// The notes open in tabs, and the one shown before the one in front, which keeps its file and its screen open
+    /// so that going back to it is immediate. Every other tab has neither until it comes to the front again.
+    var tabs = NoteTabList()
+    var parked: Parked?
+    /// The note in front closes once the next tab is open, instead of staying behind it.
+    var closing: NotebookDocument?
     /// The note which is being made for writing the open material cannot hold.
     var separating: NotebookDocument?
     var requestedURL: URL?
@@ -166,13 +172,16 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             guard !ready else { return }
             ready = true
             shared.reset()
+            // A page which started again has no screen for the note behind: it is put away, and read again when shown.
+            if let parked { self.parked = nil; putAway(parked) }
             if let url = requestedURL { requestOpen(url) }
-            else if let document { display(document) }
+            else if let document { display(document); publishTabs() }
             else { resume() }
         case "imported":
             importer.finish(body["report"] as? String ?? "", cancelled: body["operation"] as? String == "close")
         case "save":
-            if body["session"] as? String == session, let json = body["json"] as? String { save(json, separate: body["separate"] as? Bool == true) }
+            if let from = body["session"] as? String, let json = body["json"] as? String { save(json, separate: body["separate"] as? Bool == true, session: from) }
+        case "tabs": tabAction(body)
         case "workspace":
             if body["operation"] == nil { Task { await takeCover(); library.handle(body, in:self) } }
             else { library.handle(body, in:self) }

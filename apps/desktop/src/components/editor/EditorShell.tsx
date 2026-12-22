@@ -688,8 +688,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     runAiEditViaDesktopRuntime
   } = assistance;
   const persistent = usePersistentWorkspacePane();
-  const paneFocused = !persistent || persistent.workspace.isFocused(persistent.pane.id);
-  const ownsWorkspaceInput = useCallback(() => !persistent || persistent.workspace.isFocused(persistent.pane.id), [persistent]);
+  const inBackground = !!embeddedHost?.background;
+  const paneFocused = persistent ? persistent.workspace.isFocused(persistent.pane.id) : !inBackground;
+  const ownsWorkspaceInput = useCallback(() => persistent ? persistent.workspace.isFocused(persistent.pane.id) : !inBackground, [persistent, inBackground]);
   countPerformanceEvent("EditorShell.render");
   // クロームの文言。`renderEditorChrome` は hook を呼べないので、ここで解決して
   // `chrome.shared.t` から配る。同一ロケール内では参照が変わらない。

@@ -202,10 +202,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     commit(d => withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d))));
   /** Strokes taken in a moment ago, which the page does not draw yet. */
   const fresh = useRef<InkStroke[]>([]);
-  /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
-  const taken = useRef(new Set<string>());
   /** This screen of the note: what it sends keeps going to its note while the note is read again. */
   const [journal] = useState(() => journalFor(file?.inkSession ?? ""));
+  /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
+  const taken = useRef(journal.held);
   useLayoutEffect(() => {
     // The material changes at once, so this render has every stroke taken in before it. One which is not in it was
     // undone or erased already, even in the same moment as it was taken in.
@@ -434,17 +434,13 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       if (!(e.target instanceof Element) || !e.target.closest(".editor-canvas") || e.target.closest("[data-notebook-control]")) leave();
     };
     window.addEventListener("pointerdown", press, true);
-    // A saved file has these: the app has let them go.
-    const kept = (e: Event) => { for (const id of (e as CustomEvent<string[]>).detail ?? []) taken.current.delete(id); };
     window.addEventListener("sigma-writing", writing);
-    window.addEventListener("sigma-ink-kept", kept);
     window.addEventListener("sigma-flush", gone);
     window.addEventListener("pagehide", gone);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("sigma-writing", writing);
-      window.removeEventListener("sigma-ink-kept", kept);
       window.removeEventListener("sigma-flush", gone);
       window.removeEventListener("pagehide", gone);
       document.removeEventListener("visibilitychange", hidden);
