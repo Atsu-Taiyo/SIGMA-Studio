@@ -6,8 +6,8 @@ export type NotebookMessage = {
   to?: string;
   /** Where an imported PDF leaves room to write. */
   room?: "none" | "below" | "beside";
-  /** Where photos come from: the library, the camera, or the scanner of documents. */
-  source?: "library" | "camera" | "scan";
+  /** Where photos come from: the library, the camera, the scanner of documents, or picture files. */
+  source?: "library" | "camera" | "scan" | "file";
   question?: string;
   name?: string;
   folder?: boolean;

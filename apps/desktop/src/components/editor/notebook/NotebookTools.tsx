@@ -41,7 +41,7 @@ import { clipSelection } from "./lasso";
 import { NextSheet } from "./NextSheet";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
-import { notebookHost, sendToTablet } from "./host";
+import { notebookHost, sendToTablet, type NotebookMessage } from "./host";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
@@ -845,7 +845,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
   const photoButton = <ToolButton label={t("notebook.photo")} icon={ImagePlus} action={()=>toggle("photo")}
     expanded={menu==="photo"} ref={photoAnchor}/>;
-  const takePhoto = (source: "library" | "camera" | "scan") => sendToTablet({ action:"photo", source });
+  /** The app brings photos from here, made ready, back to `sigma-photos`. The menu of the bar calls it, and so may others. */
+  const takePhoto = (source: NonNullable<NotebookMessage["source"]>) => sendToTablet({ action:"photo", source });
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const page = getPageMetrics(doc.pageLayout).page;

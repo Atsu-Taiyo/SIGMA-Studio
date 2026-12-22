@@ -55,6 +55,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let stage = UIView()
     let library = NotebookLibrary()
     let importer = ImportBridge()
+    let photos = PhotoTaker()
     let shared = SharedBridge()
     var selectionImage: UIImage?
     var selectionID: String?
@@ -84,6 +85,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         super.viewDidLoad()
         web.configuration.userContentController.add(self, name: "notebook")
         importer.owner = self
+        photos.owner = self
         web.configuration.userContentController.addScriptMessageHandler(importer, contentWorld: .page, name: "convert")
         shared.owner = self
         web.configuration.userContentController.addScriptMessageHandler(shared, contentWorld: .page, name: "sigmaShared")
@@ -182,6 +184,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "ink": ink(body)
+        case "photo": photos.take(body["source"] as? String ?? "library")
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
         case "pdf": Task { await savePDF() }

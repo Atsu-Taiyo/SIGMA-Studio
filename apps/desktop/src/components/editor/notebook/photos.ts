@@ -10,6 +10,7 @@ import { figureArea, type Area } from "./figures";
  * The app makes every picture as large as this at most, a JPEG of this quality, upright and without what the camera
  * wrote into it (the place, the time). A photo of 12 MP is then about 0.6 MB, about 0.8 MB in the note: sharp at the
  * width of the page on the screen of an iPad, and thirty of them still open and save without making the pen wait.
+ * A scanned page is kept at 2400, as its small print is read up close.
  */
 export const PHOTO_LONG_SIDE = 1600;
 export const PHOTO_QUALITY = 0.8;
