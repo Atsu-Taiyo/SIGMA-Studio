@@ -21,6 +21,7 @@ import {
   type SigmaCommentAnchor,
   type SigmaDocument,
   normalizeBlockSpaceAfterPx,
+  normalizeFixedLine,
   normalizeCodeBlockTheme,
   normalizeCodeLanguage,
   normalizeLineHeight,
@@ -253,11 +254,15 @@ const HeadingNodeSchema = BaseNodeSchema.extend({
   lineHeight: LineHeightSchema,
 });
 
+/** 固定行。壊れた値は落として普通の段落に戻す (`normalizeFixedLine`)。 */
+const FixedLineSchema = z.unknown().transform((value) => normalizeFixedLine(value)).optional();
+
 const ParagraphNodeSchema = BaseNodeSchema.extend({
   type: z.literal("paragraph"),
   children: z.array(InlineNodeSchema),
   align: TextAlignSchema,
   lineHeight: LineHeightSchema,
+  fixedLine: FixedLineSchema,
 });
 
 const CodeBlockNodeSchema = BaseNodeSchema.extend({

@@ -248,6 +248,12 @@ export function SigmaDocPrintSurface({
       )),
     ),
     breakHostIds: collectManualBreakHostIds(printable.content),
+    // 固定行も文書から読む (編集画面・PDF と同じ指定)。
+    fixedLines: new Map(
+      [...collectBlocksById(printable.content)].flatMap(([id, block]) => (
+        block.type === "paragraph" && block.fixedLine ? [[id, block.fixedLine] as const] : []
+      )),
+    ),
   }), [printable.content]);
   const surfaceId = useSurfaceId();
   const stackRef = useRef<HTMLElement | null>(null);

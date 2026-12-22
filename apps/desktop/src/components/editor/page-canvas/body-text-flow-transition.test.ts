@@ -412,4 +412,39 @@ describe("fragment structural edits", () => {
     expect(result.children.map((block) => block.id)).toEqual(["left", "new", "right"]);
     expect(result.layout).toEqual(section.layout);
   });
+
+  describe("fixed lines (prototype)", () => {
+    const text = (value: string) => ({ type: "text" as const, text: value });
+    const rows = (): TextFlowBlock[] => Array.from({ length: 4 }, (_, index) => ({
+      type: "paragraph",
+      id: `r${index}`,
+      // 編集面は数式の semanticRole を書き足す。触っていない行を「編集した」と見ないこと。
+      children: index === 2 ? [text("a "), { type: "mathInline", id: "m", tex: "x^2", display: "inline" }] : [text(`row ${index}`)],
+      fixedLine: { page: 0, baselinePx: 40 + index * 30 },
+    }) as TextFlowBlock);
+    const problem = (): ProblemNode => ({ type: "problem", id: "q", tags: [], lead: [], hints: [], solution: [], prompt: rows() } as unknown as ProblemNode);
+    const edit = (nextBlocks: TextFlowBlock[]) => {
+      const target = problem();
+      const result = resolveBodyTextFlowTransition([target], {
+        scope: "problemArea", targetId: "q", area: "prompt", previousIds: target.prompt.map((block) => block.id), nextBlocks,
+      }).reduce(target);
+      if (result.type !== "problem") throw new Error("expected problem");
+      return result.prompt.map((block) => [block.id, block.type === "paragraph" ? block.fixedLine?.baselinePx ?? null : null]);
+    };
+    // 編集面から戻ったブロック: 固定行は同じ id の段落へ載せ直される (`tiptapToTextFlow`)。
+    const roundTripped = () => rows().map((block) => {
+      if (block.type !== "paragraph") return block;
+      return { ...block, children: block.children.map((child) => child.type === "mathInline" ? { ...child, semanticRole: "expression" as const } : child) } as TextFlowBlock;
+    });
+
+    it("keeps every fixed line when the editor reports the same rows", () => {
+      expect(edit(roundTripped())).toEqual([["r0", 40], ["r1", 70], ["r2", 100], ["r3", 130]]);
+    });
+
+    it("releases fixed lines from an inserted row downward", () => {
+      const next = roundTripped();
+      next.splice(2, 0, { type: "paragraph", id: "new", children: [text("added")] } as TextFlowBlock);
+      expect(edit(next)).toEqual([["r0", 40], ["r1", 70], ["new", null], ["r2", null], ["r3", null]]);
+    });
+  });
 });

@@ -12,6 +12,13 @@ import type {
 
 import { isUndrawnElement } from "./undrawn-blocks";
 
+/** 固定行の指定。文書から渡す (`collectFixedLines`)。 */
+export interface FlowFixedLine {
+  page: number;
+  column?: number;
+  baselinePx: number;
+}
+
 /**
  * 本文フローの**自然配置**を読む。
  *
@@ -108,6 +115,8 @@ interface NodeCacheEntry {
   /** ブロック上端からの相対値。 */
   ink: ProbeInk[];
   chrome: ProbeChromeBox[];
+  /** 1 行目の基準線 (ブロック上端からの相対値)。固定行のときだけ測る。 */
+  baseline?: number | null;
 }
 
 export interface FlowProbeCache {
@@ -134,6 +143,8 @@ export interface FlowProbeOptions {
   cacheEpoch?: number;
   /** 実測を持ち越したユニットだけが同じキーを保つ。 */
   segments?: readonly { unitId: string | null }[];
+  /** 固定行を持つ段落 id → 指定。文書から渡す (手動改ページと同じく紙面の印を読まない)。 */
+  fixedLines?: ReadonlyMap<string, FlowFixedLine>;
 }
 
 interface Displacement {
@@ -201,6 +212,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     const cached = cache?.nodes.get(id);
     let inkRelative: ProbeInk[];
     let chromeRelative: ProbeChromeBox[];
+    let baselineRelative: number | null | undefined;
     if (
       cached
       && cached.element === element
@@ -210,6 +222,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     ) {
       inkRelative = cached.ink;
       chromeRelative = cached.chrome;
+      baselineRelative = cached.baseline;
     } else {
       const measured = measureNodeContent(
         range,
@@ -221,6 +234,15 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       chromeRelative = measured.chrome;
       cache?.nodes.set(id, { element, revision, width: rect.width, height, ink: inkRelative, chrome: chromeRelative });
     }
+    const fixedSpec = isExtension ? undefined : options.fixedLines?.get(id);
+    if (fixedSpec && baselineRelative === undefined) {
+      baselineRelative = measureFirstBaseline(range, element, (clientY) => toY(clientY, acc) - rect.top);
+      const entry = cache?.nodes.get(id);
+      if (entry?.element === element) entry.baseline = baselineRelative;
+    }
+    const fixed = fixedSpec && typeof baselineRelative === "number"
+      ? { page: fixedSpec.page, column: fixedSpec.column ?? 0, baselinePx: fixedSpec.baselinePx, naturalBaseline: rect.top + baselineRelative }
+      : undefined;
     const innerBreaks = isExtension
       || TEXT_LEAF_TAGS.has(element.tagName.toUpperCase())
       || (options.breakHostIds !== undefined && !options.breakHostIds.has(id))
@@ -234,6 +256,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       chrome: chromeRelative.map((box) => ({ ...box, top: box.top + rect.top, bottom: box.bottom + rect.top })),
       breakBefore: !isExtension && options.breakIds.has(id),
       ...(innerBreaks.length > 0 ? { innerBreaks } : {}),
+      ...(fixed ? { fixed } : {}),
     };
   };
 
@@ -483,4 +506,80 @@ function measureNodeContent(
   };
   visit(element, NO_CLIP);
   return { ink, chrome };
+}
+
+let baselineContext: CanvasRenderingContext2D | null | undefined;
+
+function fontMetrics(style: CSSStyleDeclaration, sample: string): { ascent: number; descent: number } | null {
+  if (baselineContext === undefined) {
+    baselineContext = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+  }
+  if (!baselineContext) return null;
+  baselineContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const metrics = baselineContext.measureText(sample);
+  return { ascent: metrics.fontBoundingBoxAscent, descent: metrics.fontBoundingBoxDescent };
+}
+
+/**
+ * 段落の 1 行目の基準線 (`toY` の座標)。固定行の配置にだけ使う。
+ *
+ * - 文字があれば、数式の外の最初の文字の内容領域の上端 + 書体の ascent (内容領域の上端は
+ *   基準線 − ascent。文書の計測 `document-measurement.ts` と同じ定義)。
+ * - 数式だけなら、数式の strut の下端 + vertical-align (MathLive・KaTeX とも)。
+ * - 空白だけなら、その空白の内容領域の上端 + ascent。
+ * - 空の段落なら、行末の改行 (`<br>`) の箱の上端 + ascent。それも無ければ行の高さの中で書体を中央に置いたときの基準線。
+ */
+function measureFirstBaseline(range: Range, element: HTMLElement, toY: (clientY: number) => number): number | null {
+  const view = element.ownerDocument.defaultView;
+  if (!view) return null;
+  const textBaseline = (node: Node, offset: number, first: string): number | null => {
+    range.setStart(node, offset);
+    range.setEnd(node, offset + first.length);
+    const rect = range.getBoundingClientRect();
+    const metrics = fontMetrics(view.getComputedStyle(node.parentElement!), first);
+    return metrics && rect.height > 0 ? toY(rect.top) + metrics.ascent : null;
+  };
+  let blank: Text | null = null;
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? "";
+    const parent = node.parentElement;
+    if (!text || !parent || parent.closest(".inline-math-node") || parent.closest(EDITOR_ONLY_SELECTOR)) continue;
+    if (!text.trim()) {
+      blank ??= node as Text;
+      continue;
+    }
+    const offset = text.length - text.trimStart().length;
+    const baseline = textBaseline(node, offset, [...text.trimStart()][0]);
+    if (baseline !== null) return baseline;
+  }
+  // 数式の strut: MathLive の `ML__strut` (高さ = ascent、基準線に載る) と KaTeX の `strut`
+  // (vertical-align: -depth で基準線の下へ出る)。どちらも「下端 + vertical-align」が基準線。
+  const strut = element.querySelector<HTMLElement>(".inline-math-node .ML__strut, .inline-math-node .katex-html .strut");
+  if (strut) {
+    const rect = strut.getBoundingClientRect();
+    const verticalAlign = parseFloat(view.getComputedStyle(strut).verticalAlign);
+    return toY(rect.bottom) + (Number.isFinite(verticalAlign) ? verticalAlign : 0);
+  }
+  // 空白だけの行は、その空白の文字の書体で測る (段落の書体と違うことがある)。
+  if (blank) {
+    const baseline = textBaseline(blank, 0, [...(blank.textContent ?? " ")][0]);
+    if (baseline !== null) return baseline;
+  }
+  // 空の段落は行末の改行 (`<br>`) の箱で測る。改行も文字と同じく内容領域の上端 = 基準線 − ascent。
+  const lineBreak = element.querySelector("br");
+  if (lineBreak) {
+    const rect = lineBreak.getBoundingClientRect();
+    const metrics = fontMetrics(view.getComputedStyle(lineBreak), "x");
+    if (metrics && rect.height > 0) return toY(rect.top) + metrics.ascent;
+  }
+  const style = view.getComputedStyle(element);
+  const metrics = fontMetrics(style, "x");
+  if (!metrics) return null;
+  // 行の組版は書体の ascent / descent を整数 px に丸めて使う (canvas の値は丸めない)。
+  const ascent = Math.round(metrics.ascent);
+  const descent = Math.round(metrics.descent);
+  const lineHeight = parseFloat(style.lineHeight);
+  const leading = Number.isFinite(lineHeight) ? (lineHeight - ascent - descent) / 2 : 0;
+  return toY(element.getBoundingClientRect().top) + (parseFloat(style.paddingTop) || 0) + leading + ascent;
 }

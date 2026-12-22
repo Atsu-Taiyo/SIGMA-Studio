@@ -42,7 +42,7 @@ import {
   sameDisplacementMap,
   sameUnitPieces,
 } from "./flow-presentation";
-import { createFlowProbeCache,FLOW_EXTENSION_NODE_ATTRIBUTE,probeFlow } from "./flow-probe";
+import { createFlowProbeCache,FLOW_EXTENSION_NODE_ATTRIBUTE,probeFlow,type FlowFixedLine } from "./flow-probe";
 import {
   canMeasureIncrementally,
   MAX_CONSECUTIVE_INCREMENTAL_MEASURES,
@@ -219,6 +219,17 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
   const breakBeforeIdsRef = useRef(breakBeforeIds);
 
+  // 固定行も文書から読む (PDF の出力面と同じ指定でページ割りする)。
+  const fixedLines = useMemo(() => {
+    const lines = new Map<string, FlowFixedLine>();
+    for (const [id, block] of collectBlocksById(pageDocument.content)) {
+      if (block.type === "paragraph" && block.fixedLine) lines.set(id, block.fixedLine);
+    }
+    return lines;
+  }, [pageDocument.content]);
+
+  const fixedLinesRef = useRef(fixedLines);
+
   // 入れ子の区切りを探す最上位ブロックを文書から絞る (計測で引用・リスト・箱の中を毎回歩かない)。
   const breakHostIds = useMemo(() => collectManualBreakHostIds(pageDocument.content), [pageDocument.content]);
 
@@ -227,7 +238,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   useLayoutEffect(() => {
     breakBeforeIdsRef.current = breakBeforeIds;
     breakHostIdsRef.current = breakHostIds;
-  }, [breakBeforeIds, breakHostIds]);
+    fixedLinesRef.current = fixedLines;
+  }, [breakBeforeIds, breakHostIds, fixedLines]);
 
   const onReanchorOverlayRef = useRef(onReanchorOverlay);
   const preservedShapeIdsRef = useRef(preservedShapeIds);
@@ -570,6 +582,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         zoomFactor,
         breakIds: breakBeforeIdsRef.current,
         breakHostIds: breakHostIdsRef.current,
+        fixedLines: fixedLinesRef.current,
         cache: flowProbeCacheRef.current,
         segments: measurement.segments,
         cacheEpoch: fontRevisionRef.current,

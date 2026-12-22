@@ -47,7 +47,8 @@ export function placeFlow(model: FlowModel, geometry: PageGeometry): FlowPlaceme
   const ignoredBreaks: string[] = [];
   const balanced: string[] = [];
   const balancedTails: BalancedTail[] = [];
-  const context: FillContext = { g, allocator, tallLines, ignoredBreaks };
+  const unplacedFixedLines: string[] = [];
+  const context: FillContext = { g, allocator, tallLines, ignoredBreaks, unplacedFixedLines };
 
   let page = 0;
   let startTop: number | null = null;
@@ -111,7 +112,13 @@ export function placeFlow(model: FlowModel, geometry: PageGeometry): FlowPlaceme
     blanks: sink.blanks,
     pageCount: lastPage + 1,
     // 均等化は最後のページの尾を置き直すので、同じ行が 2 回数えられうる。
-    diagnostics: { tallLines: [...new Set(tallLines)], balanced, balancedTails, ignoredBreaks: [...new Set(ignoredBreaks)] },
+    diagnostics: {
+      tallLines: [...new Set(tallLines)],
+      balanced,
+      balancedTails,
+      ignoredBreaks: [...new Set(ignoredBreaks)],
+      ...(unplacedFixedLines.length > 0 ? { unplacedFixedLines: [...new Set(unplacedFixedLines)] } : {}),
+    },
   };
 }
 
@@ -120,6 +127,7 @@ interface FillContext {
   allocator: RegionAllocator;
   tallLines: string[];
   ignoredBreaks: string[];
+  unplacedFixedLines: string[];
 }
 
 interface Sink {
@@ -244,7 +252,44 @@ function fillFlow(
     });
   };
 
+  /**
+   * 固定行: 指定のページ・段まで領域を進め、基準線が指定の位置に来るように置く。収まるかは見ない
+   * (紙面の計算がページ割りを決めている)。中身の背が高くても位置は動かない。
+   * 指定のページ・段をもう過ぎていたら (前の行が編集で伸びたなど) 置けないので、普通の行として流す。
+   * 戻り値: 置いたら true、置けなかったら null (普通の行として流す)、領域が尽きたら false。
+   */
+  const placeFixedLine = (line: FlowLine): boolean | null => {
+    const fixed = line.fixed!;
+    const behind = () => cursor.region.page < fixed.page
+      || (cursor.region.page === fixed.page && cursor.region.column >= 0 && cursor.region.column < fixed.column);
+    for (let guard = 0; guard < 10_000 && behind(); guard += 1) {
+      if (!advance(cursor.region.page < fixed.page)) return false;
+    }
+    const region = cursor.region;
+    if (region.page !== fixed.page || (region.column >= 0 && region.column !== fixed.column)) {
+      context.unplacedFixedLines.push(line.key);
+      return null;
+    }
+    cursor.clearY = null;
+    const y = pageContentTop(g, region.page) + fixed.baselinePx - (fixed.naturalBaseline - line.top);
+    const dy = y - line.top;
+    const height = Math.max(line.fitBottom, line.bottom) - line.top;
+    sink.lines.set(line.key, { key: line.key, regionIndex: region.index, y, dx: region.dx, dy });
+    pushSegment(line, region, dy);
+    cursor.y = Math.max(cursor.y, y + (line.bottom - line.top));
+    cursor.prevBottom = line.bottom;
+    cursor.placedInRegion = true;
+    cursor.forced = false;
+    cursor.documentStart = false;
+    noteBottom(region, y + height);
+    return true;
+  };
+
   const placeLine = (line: FlowLine): boolean => {
+    if (line.fixed) {
+      const placed = placeFixedLine(line);
+      if (placed !== null) return placed;
+    }
     if (!clearTallOverflow()) return false;
     const fitHeight = Math.max(0, line.fitBottom - line.top);
     let y = startY(line.top, line.leadingSpace);
