@@ -22,7 +22,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   comment?: () => void;
 }) {
   const t = useT("editor");
-  const [styling, setStyling] = useState(false), [more, setMore] = useState(false);
+  const [styling, setStyling] = useState(false), [more, setMore] = useState<"top" | "bottom">();
   const dots = useRef<HTMLButtonElement>(null);
   const { chosen, area } = selection;
   if (!area) return null;
@@ -30,6 +30,12 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const palette = hasStyle(chosen) ? paletteOf(chosen) : undefined;
   const pinned = ink.length > 0 && ink.every(s => s.props.ink.pin?.type === "sheet");
   const resize = (factor: number) => selection.reshape({ factor, origin: { x: area.left, y: area.top } });
+  /** The list opens away from what is chosen. */
+  const openMore = () => {
+    setStyling(false);
+    const above = dots.current!.getBoundingClientRect().top < canvas.getBoundingClientRect().top + area.top * scale;
+    setMore(more ? undefined : above ? "top" : "bottom");
+  };
   const items = [
     some && <MenuItem key="smaller" icon={<Minus size={16}/>} onSelect={() => resize(SMALLER)}>{t("notebook.smaller")}</MenuItem>,
     some && <MenuItem key="larger" icon={<Plus size={16}/>} onSelect={() => resize(1 / SMALLER)}>{t("notebook.larger")}</MenuItem>,
@@ -51,9 +57,9 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
       <BarButton label={t("notebook.delete")} icon={<Trash2 size={18}/>} act={selection.remove}/>
     </>}
     {items.length > 0 && <>
-      <BarButton ref={dots} label={t("notebook.more")} icon={<MoreHorizontal size={18}/>} pressed={more} aria-haspopup="menu" aria-expanded={more} act={() => { setStyling(false); setMore(!more); }}/>
-      <Menu open={more} onOpenChange={setMore} anchorRef={dots}>
-        <MenuContent align="end" className="notebook-menu" aria-label={t("notebook.more")}>{items}</MenuContent>
+      <BarButton ref={dots} label={t("notebook.more")} aria-label={t("notebook.moreActions")} icon={<MoreHorizontal size={18}/>} pressed={!!more} aria-haspopup="menu" aria-expanded={!!more} act={openMore}/>
+      <Menu open={!!more} onOpenChange={open => { if (!open) setMore(undefined); }} anchorRef={dots}>
+        <MenuContent side={more} align="end" className="notebook-menu" aria-label={t("notebook.moreActions")}>{items}</MenuContent>
       </Menu>
     </>}
   </SelectionBar>;

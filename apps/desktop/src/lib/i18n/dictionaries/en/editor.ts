@@ -62,6 +62,7 @@ export const editor = {
     smaller: "Make smaller",
     larger: "Make larger",
     shape: "Shapes",
+    moreActions: "More actions",
     moreFigures: "More shapes",
     axes: "Axes",
     solidLine: "Solid",
