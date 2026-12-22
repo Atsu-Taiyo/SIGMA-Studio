@@ -1,6 +1,8 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull";
-  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference";
+  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo"
+    /** `reference`: open a web page in the browser, or another note of this iPad by its `docId`. */
+    | "link" | "note";
   id?: string;
   /** What the message of the last move or import takes back. */
   token?: string;

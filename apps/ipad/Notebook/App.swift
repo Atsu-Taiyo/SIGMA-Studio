@@ -222,6 +222,15 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             }
         case "question":
             if let rect { ask(rect, polygon: body["polygon"] as? [[String: CGFloat]]) }
+        case "reference":
+            guard let id = body["id"] as? String else { return }
+            switch body["operation"] as? String {
+            case "link":
+                // Only a page on the web, in the browser. The note never opens anything itself.
+                if let url = URL(string: id), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { UIApplication.shared.open(url) }
+            case "note": library.openNote(docId: id, in: self)
+            default: break
+            }
         default: break
         }
     }

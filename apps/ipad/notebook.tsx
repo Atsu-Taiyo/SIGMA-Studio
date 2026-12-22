@@ -20,6 +20,7 @@ import { openJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { useShared } from "./shared/useShared";
+import { forgetWaitingNote, noteOpenedAs } from "@/components/editor/notebook/reference-places";
 
 // Loading the library does not need the editor or the Goodnotes converter.
 const EditorShell = lazy(async () => ({ default: (await import("@/components/editor/EditorShell")).EditorShell }));
@@ -156,6 +157,23 @@ function App() {
     window.addEventListener("sigma-location",changed);
     return ()=>window.removeEventListener("sigma-location",changed);
   },[library]);
+  // A reference to another note: a note of this iPad by its docId, or a shared one by its number in the catalog.
+  useEffect(()=>{
+    const openNote = (event: Event) => {
+      const { note } = (event as CustomEvent<{ note: string }>).detail;
+      const catalog = /^catalog_(.+)$/.exec(note)?.[1];
+      if (!catalog) {
+        if (notebookHost()) sendToTablet({ action: "reference", operation: "note", id: note });
+        else { forgetWaitingNote(note); setStatus("ノートが見つかりません"); }
+        return;
+      }
+      const node = sigmaRef.current.nodes?.find(item => item.id === catalog && item.kind === "document");
+      if (!node) { forgetWaitingNote(note); setStatus("ノートが見つかりません"); return; }
+      void sigmaRef.current.open(node);
+    };
+    window.addEventListener("sigma-open-note", openNote);
+    return () => window.removeEventListener("sigma-open-note", openNote);
+  },[]);
   // A shared material which was opened from the list is shown at once.
   const openedShared = sigma.opened;
   useEffect(()=>{ if (openedShared) setLibrary(undefined); },[openedShared]);
@@ -164,6 +182,10 @@ function App() {
     isReadOnly: (file: string) => openedShared.info.binding.localFileId !== file,
   }, [openedShared]);
   const sharedDocument = useMemo(() => openedShared?.renderer.project(), [openedShared]);
+  useEffect(()=>{
+    const catalog = openedShared && sigma.nodes?.find(node => node.sharedDocumentId === openedShared.info.binding.sharedDocumentId)?.id;
+    if (catalog && sharedDocument) noteOpenedAs(`catalog_${catalog}`, sharedDocument.docId);
+  },[openedShared, sharedDocument, sigma.nodes]);
   const user = sigma.account.user;
   useEffect(()=>{
     if (!status) return;
