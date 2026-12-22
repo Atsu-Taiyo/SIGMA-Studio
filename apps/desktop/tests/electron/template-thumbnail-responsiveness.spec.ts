@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { createBlankDocument } from "@/lib/blank-document";
 import { openMaterial } from "./open-material";
 
@@ -10,23 +10,51 @@ const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
 const PREPARED = Boolean(devUrl) || (existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")) && existsSync(path.join(APP_ROOT, "out/index.html")));
 /** 遅いパソコンの代わりに、画面のプロセスの CPU を10分の1に絞る。 */
 const CPU_THROTTLE = 10;
-/** 20ms ごとのタイマーが、これ以上遅れたら固まったとみなす。 */
-const MAX_TIMER_DELAY_MS = 200;
-/** 測り始める前に、画面がこれだけの間、この遅れを超えずに動いていること。 */
+/** 画面のプロセスの1回の処理 (Long Animation Frame) が、これ以上続いたら固まったとみなす。 */
+const MAX_FRAME_MS = 200;
+/** 落ち着いたとみなすには、これだけの間、この長さを超えるフレームが無いこと。 */
 const SETTLED_FOR_MS = 1_000;
-const SETTLED_MAX_DELAY_MS = MAX_TIMER_DELAY_MS / 2;
+const SETTLED_FRAME_MS = MAX_FRAME_MS / 2;
+const THUMBNAIL_COUNT = 9;
+/** 測り始める前に描き上がってよい枚数。残りの6枚以上を測る。 */
+const MAX_DRAWN_BEFORE_MEASURING = 3;
+const IMAGE_SELECTOR = ".template-gallery-dialog img.template-gallery-card-image";
 
-interface TimerRecord {
-  maxDelay: number;
-  delays: number[];
-  /** 遅れの起きた時刻と、画像が届いた時刻 (測り始めからの ms)。 */
-  delayTimes: number[];
-  imageTimes: number[];
-  /** 100ms を超えたフレームと、その中で走ったスクリプト。落ちたときに何が長かったかを見るため。 */
-  longFrames: string[];
+interface ResponsivenessRecord {
+  /** 測り始めた時刻 (performance.now)。記録する時刻はここからの ms。 */
   since: number;
+  /** 測る間で最も長かったフレーム。 */
+  maxFrame: number;
+  /** 100ms を超えたフレームと、その中身。落ちたときに何が長かったかを見るため。 */
+  longFrames: string[];
+  /** 100ms を超えたフレームが最後に終わった時刻。測る前に、画面が落ち着くのを待つのに使う。 */
+  lastLongFrameEnd: number;
+  /** 20ms ごとのタイマーの最大の遅れと、50ms を超えた遅れ。記録のためで、合否には使わない。 */
+  maxTimerDelay: number;
+  timerDelays: string[];
+  imageTimes: number[];
   pageCanvasMounted: boolean;
-  lastLongDelayAt: number;
+}
+
+interface LongAnimationFrame extends PerformanceEntry {
+  renderStart?: number;
+  styleAndLayoutStart?: number;
+  scripts?: Array<{ invoker: string; duration: number; sourceURL: string; sourceFunctionName: string }>;
+}
+
+type ResponsivenessWindow = Window & { __thumbnailResponsiveness: ResponsivenessRecord; __takeThumbnailFrames: () => void };
+
+/** 画面のプロセスで、100ms を超えるフレームが無いまま1秒たつのを待つ。 */
+async function waitUntilSettled(page: Page): Promise<void> {
+  await page.waitForFunction(
+    (settledForMs) => {
+      const target = window as unknown as ResponsivenessWindow;
+      target.__takeThumbnailFrames();
+      return performance.now() - target.__thumbnailResponsiveness.lastLongFrameEnd >= settledForMs;
+    },
+    SETTLED_FOR_MS,
+    { timeout: 120_000, polling: 100 },
+  );
 }
 
 /**
@@ -34,10 +62,15 @@ interface TimerRecord {
  * 紙面の配置) は数秒かかることがあり、画面のプロセスで描くと、CPU を絞った条件で1回に3秒以上固まっていた。
  * サムネイルは隠した窓 (別のプロセス) で描くので、画面には描き上がった画像しか来ない。
  *
- * 測るのは、サムネイルを描いている間だけ。ギャラリーを開いた直後は、メニューを閉じた・窓を開いたことに
- * 編集画面全体が描き直しで応え、CPU を絞るとその1回が遅い機械では 200ms を超える (CI では遅い方の
- * 機械でだけ落ちていた)。それはサムネイルとは別の話なので、ギャラリーを (サムネイルの無い) 利用者の
- * ワークスペースのタブで開き、同じ絞りのまま画面が落ち着いてから公式のタブへ切り替えて測る。
+ * 測るのは、サムネイルを描いている間に画面のプロセスが自分で抱えた処理の長さ (Long Animation Frame)。
+ * 以前は 20ms ごとのタイマーの遅れで測り始めをタブの切り替え直後にしていて、CI の遅い方の機械でだけ
+ * 落ちていた。遅れの中身は、サムネイルとは別の次のものだった。
+ * - ギャラリーを開いたこと・公式のタブを押したことに応える、編集画面全体の描き直しとごみ集め。CPU を絞ると
+ *   遅い機械で 200ms を超え、測り始めた後にずれ込んでいた。どちらの後も、落ち着くのを待ってから測る。
+ * - Playwright が9枚そろうのを数える問い合わせ。絞った画面のプロセスで何度も走る。そろうのは画面の中で待つ。
+ * - 長いフレームの無いところでのタイマーの遅れ (CI で 311ms)。隠した窓が紙面を組む間、機械の CPU が
+ *   足りず、絞った画面のプロセスに順番が回らない。画面が何かを抱えたのではないので、タイマーでは判定しない。
+ * 画面の中で紙面を組み立てると、描いている間ずっと落ち着かないので、測り始める前に描き上がる枚数の上限で落ちる。
  */
 test("drawing the official template thumbnails keeps the window responsive on a slow CPU", async () => {
   test.skip(!PREPARED, "Build Electron and the static renderer first, or point SIGMA_STUDIO_E2E_BASE_URL at a dev server.");
@@ -76,67 +109,69 @@ test("drawing the official template thumbnails keeps the window responsive on a 
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_THROTTLE });
     try {
-      await page.evaluate((settledMaxDelay) => {
-        const record: TimerRecord = { maxDelay: 0, delays: [], delayTimes: [], imageTimes: [], longFrames: [], since: performance.now(), pageCanvasMounted: false, lastLongDelayAt: performance.now() };
-        (window as unknown as { __thumbnailResponsiveness: TimerRecord }).__thumbnailResponsiveness = record;
-        let last = performance.now();
+      await page.evaluate((settledFrameMs) => {
+        const now = performance.now();
+        const record: ResponsivenessRecord = {
+          since: now, maxFrame: 0, longFrames: [], lastLongFrameEnd: now, maxTimerDelay: 0, timerDelays: [], imageTimes: [], pageCanvasMounted: false,
+        };
+        const takeFrames = (entries: PerformanceEntry[]) => {
+          for (const frame of entries as LongAnimationFrame[]) {
+            const end = frame.startTime + frame.duration;
+            if (frame.duration > settledFrameMs) record.lastLongFrameEnd = Math.max(record.lastLongFrameEnd, end);
+            if (frame.startTime < record.since) continue;
+            record.maxFrame = Math.max(record.maxFrame, frame.duration);
+            if (frame.duration < 100) continue;
+            const render = frame.renderStart ? Math.round(end - frame.renderStart) : 0;
+            const styleAndLayout = frame.styleAndLayoutStart ? Math.round(end - frame.styleAndLayoutStart) : 0;
+            const scripts = (frame.scripts ?? []).map((script) => `${script.invoker} ${Math.round(script.duration)}ms ${script.sourceURL.split("/").pop()}:${script.sourceFunctionName}`);
+            record.longFrames.push(`${Math.round(frame.duration)}ms@${Math.round(frame.startTime - record.since)} render=${render}ms styleLayoutPaint=${styleAndLayout}ms [${scripts.join(", ")}]`);
+          }
+        };
+        const frames = new PerformanceObserver((list) => takeFrames(list.getEntries()));
+        frames.observe({ type: "long-animation-frame" });
+        const target = window as unknown as ResponsivenessWindow;
+        target.__thumbnailResponsiveness = record;
+        // 届いていないフレームの記録も読み込む。
+        target.__takeThumbnailFrames = () => takeFrames(frames.takeRecords());
+        let last = now;
         window.setInterval(() => {
-          const now = performance.now();
-          const delay = now - last - 20;
-          last = now;
-          record.maxDelay = Math.max(record.maxDelay, delay);
-          if (delay > 50) {
-            record.delays.push(Math.round(delay));
-            record.delayTimes.push(Math.round(now - record.since));
-          }
-          if (delay > settledMaxDelay) record.lastLongDelayAt = now;
+          const tick = performance.now();
+          const delay = tick - last - 20;
+          last = tick;
+          record.maxTimerDelay = Math.max(record.maxTimerDelay, delay);
+          if (delay > 50) record.timerDelays.push(`${Math.round(delay)}@${Math.round(tick - record.since)}`);
         }, 20);
-        new PerformanceObserver((list) => {
-          for (const entry of list.getEntries() as PerformanceEntry[] & Array<{ blockingDuration?: number; scripts?: Array<{ invoker: string; duration: number; sourceURL: string; sourceFunctionName: string }> }>) {
-            if (entry.duration < 100) continue;
-            const scripts = (entry.scripts ?? []).map((script) => `${script.invoker} ${Math.round(script.duration)}ms ${script.sourceURL.split("/").pop()}:${script.sourceFunctionName}`);
-            record.longFrames.push(`${Math.round(entry.duration)}ms@${Math.round(entry.startTime - record.since)} [${scripts.join(", ")}]`);
-          }
-        }).observe({ type: "long-animation-frame" });
         new MutationObserver(() => {
           if (document.querySelector(".paged-thumbnail-host")) record.pageCanvasMounted = true;
         }).observe(document.body, { childList: true, subtree: true });
-      }, SETTLED_MAX_DELAY_MS);
-      // ギャラリーを開いたことへの応え (編集画面全体の描き直し) が済むまで待つ。
-      await page.waitForFunction(
-        ({ settledForMs }) => {
-          const record = (window as unknown as { __thumbnailResponsiveness: TimerRecord }).__thumbnailResponsiveness;
-          return performance.now() - record.lastLongDelayAt >= settledForMs;
-        },
-        { settledForMs: SETTLED_FOR_MS },
-        { timeout: 60_000, polling: 100 },
-      );
-
+      }, SETTLED_FRAME_MS);
+      // ギャラリーを開いたことへの応え (編集画面全体の描き直し) が済んでから、公式のタブを押す。
+      await waitUntilSettled(page);
       await gallery.getByRole("tab", { name: "公式" }).click();
-      await expect(cards).toHaveCount(9);
-      // 描き始めてから測る。タブを切り替えて9枚の札を並べる描画は、サムネイルとは別の話。
-      // 9枚そろうのは画面の中で待つ。Playwright に数えさせると、その問い合わせが絞った画面のプロセスで
-      // 何度も走り、それ自体が遅い機械で 100ms を超える。値はそろった直後のものを使う。
+      await expect(cards).toHaveCount(THUMBNAIL_COUNT);
+      // タブを押したことへの応え (札を並べる描画、編集画面全体の描き直し) が済んでから測る。
+      await waitUntilSettled(page);
+
+      // 9枚そろうのは画面の中で待つ (Playwright に数えさせると、その問い合わせも絞った画面で走る)。
       const result = await page.evaluate(async ({ imageSelector, count, timeoutMs }) => {
-        const record = (window as unknown as { __thumbnailResponsiveness: TimerRecord }).__thumbnailResponsiveness;
+        const target = window as unknown as ResponsivenessWindow;
+        const record = target.__thumbnailResponsiveness;
         const started = performance.now();
-        record.maxDelay = 0;
-        record.delays = [];
-        record.delayTimes = [];
-        record.imageTimes = [];
-        record.longFrames = [];
-        record.since = started;
-        return new Promise<{ elapsedMs: number; snapshot: TimerRecord } | null>((resolve) => {
+        Object.assign(record, { since: started, maxFrame: 0, longFrames: [], maxTimerDelay: 0, timerDelays: [], imageTimes: [] });
+        const drawnBefore = document.querySelectorAll(imageSelector).length;
+        return new Promise<{ drawnBefore: number; elapsedMs: number; record: ResponsivenessRecord } | null>((resolve) => {
           const check = () => {
             const drawn = document.querySelectorAll(imageSelector).length;
-            const now = Math.round(performance.now() - started);
-            while (record.imageTimes.length < drawn) record.imageTimes.push(now);
+            while (drawnBefore + record.imageTimes.length < drawn) record.imageTimes.push(Math.round(performance.now() - started));
             if (drawn < count) return false;
             observer.disconnect();
             window.clearTimeout(timer);
-            // 最後の画像を受け取った処理の遅れも、次のタイマーの回で記録されてから読む。
             const elapsedMs = Math.round(performance.now() - started);
-            window.setTimeout(() => resolve({ elapsedMs, snapshot: JSON.parse(JSON.stringify(record)) as TimerRecord }), 100);
+            // 最後の画像を受け取った処理も、フレームが終わって記録されてから読む。
+            window.setTimeout(() => {
+              target.__takeThumbnailFrames();
+              resolve({ drawnBefore, elapsedMs, record: JSON.parse(JSON.stringify(record)) as ResponsivenessRecord });
+            }, 100);
             return true;
           };
           const observer = new MutationObserver(check);
@@ -146,23 +181,26 @@ test("drawing the official template thumbnails keeps the window responsive on a 
           }, timeoutMs);
           if (!check()) observer.observe(document.body, { childList: true, subtree: true });
         });
-      }, { imageSelector: ".template-gallery-dialog img.template-gallery-card-image", count: 9, timeoutMs: 240_000 });
+      }, { imageSelector: IMAGE_SELECTOR, count: THUMBNAIL_COUNT, timeoutMs: 240_000 });
       expect(result, "9枚のサムネイルが描き上がる").not.toBeNull();
-      await expect(images).toHaveCount(9);
-      const { elapsedMs, snapshot: record } = result!;
+      await expect(images).toHaveCount(THUMBNAIL_COUNT);
+      const { drawnBefore, elapsedMs, record } = result!;
       const measured = JSON.stringify({
         cpuThrottle: CPU_THROTTLE,
+        drawnBefore,
         elapsedMs,
-        maxTimerDelayMs: Math.round(record.maxDelay),
-        delaysOver50Ms: record.delays.map((delay, index) => `${delay}@${record.delayTimes[index]}`),
-        imagesAt: record.imageTimes,
+        maxFrameMs: Math.round(record.maxFrame),
         longFrames: record.longFrames,
+        maxTimerDelayMs: Math.round(record.maxTimerDelay),
+        timerDelaysOver50Ms: record.timerDelays,
+        imagesAt: record.imageTimes,
       });
       test.info().annotations.push({ type: "thumbnail responsiveness", description: measured });
       // 通った回の値も CI の記録に残す。機械による揺れを後から比べるため。
       console.log(`thumbnail responsiveness: ${measured}`);
       expect(record.pageCanvasMounted, "紙面は画面の中で組み立てない").toBe(false);
-      expect(record.maxDelay, "サムネイルを描く間、画面が固まり続けない").toBeLessThan(MAX_TIMER_DELAY_MS);
+      expect(drawnBefore, "描いている間も画面が落ち着き、残りのサムネイルを測れる").toBeLessThanOrEqual(MAX_DRAWN_BEFORE_MEASURING);
+      expect(record.maxFrame, "サムネイルを描く間、画面が固まり続けない").toBeLessThan(MAX_FRAME_MS);
     } finally {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => undefined);
     }
