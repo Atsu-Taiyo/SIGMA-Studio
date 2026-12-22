@@ -5,13 +5,17 @@ import WebKit
 /// Real pencil touches in the simulator, which has no pencil of its own. They reach the page the way those of an
 /// Apple Pencil do, with pressure, tilt and direction. A test names a file on the Mac; each new content is played once.
 /// {"id":1,"steps":[{"phase":"down","x":200,"y":300,"pressure":0.5,"altitude":1,"azimuth":0.6,"wait":16}, …]}
+/// With "stop": n and "kill": "web" or "app", the pencil leaves the glass after the n-th stroke, and a moment later the
+/// process of the page or the whole app ends without a chance to save, as in a crash. "before" is run on the page first.
+/// With "outside": n, another writer adds a paragraph to the open file n times while the pencil writes, every "every" ms,
+/// the way another device or a sync does.
 @MainActor final class SimulatorStylus {
     struct Step: Decodable {
         var phase: String
         var x, y: Double
         var pressure, altitude, azimuth, wait: Double?
     }
-    struct Script: Decodable { var id: Int; var steps: [Step] }
+    struct Script: Decodable { var id: Int; var steps: [Step]; var stop: Int?; var kill: String?; var before: String?; var pause: Int?; var outside: Int?; var every: Int? }
 
     private typealias Event = Unmanaged<CFTypeRef>
     private typealias Digitizer = @convention(c) (CFAllocator?, UInt64, UInt32, UInt32, UInt32, UInt32, UInt32,
@@ -36,6 +40,9 @@ import WebKit
     /// handled and the frame which showed it, and the time each step was sent from here (both in ms since 1970).
     private weak var web: WKWebView?
     private var sent: [Double] = []
+    /// How long the app took for each stroke from the page, in ms.
+    private var inkTimes: [Double] = []
+    func inkTime(_ seconds: Double) { inkTimes.append(seconds * 1000) }
     private static let recorder = """
     (() => {
       const trace = window.sigmaTrace = { events: [], frames: [] };
@@ -47,14 +54,41 @@ import WebKit
         if (e.pointerType !== "pen") return;
         const entry = { type, id: e.pointerId, at: now(), x: e.clientX, y: e.clientY, n: e.getCoalescedEvents?.().length ?? 1 };
         trace.events.push(entry); waiting.push(entry);
+        // Whether the tools on the page took it.
+        if (type === "pointerdown") setTimeout(() => { entry.taken = e.defaultPrevented; });
       }, true);
       window.addEventListener("sigma-writing", e => trace.events.push({ type: e.detail ? "writing" : "lifted", at: now() }), true);
+      window.addEventListener("sigma-open", () => trace.events.push({ type: "open", at: now() }), true);
+      // When the page of the note is replaced by a new screen.
+      new MutationObserver(records => {
+        for (const r of records) for (const [list, type] of [[r.removedNodes, "gone"], [r.addedNodes, "new"]])
+          for (const n of list) if (n instanceof Element && (n.matches(".page-canvas") || n.querySelector(".page-canvas"))) trace.events.push({ type: "canvas-" + type, at: now() });
+      }).observe(document, { childList: true, subtree: true });
+      // How long the page works on a lift, and what sending a stroke to the app costs of it.
+      trace.lifts = []; trace.sends = [];
+      // The page stops the lift from going further, so it is timed up to the next task.
+      const after = new MessageChannel();
+      let lifting = 0;
+      after.port1.onmessage = () => trace.lifts.push(performance.now() - lifting);
+      window.addEventListener("pointerup", e => { if (e.pointerType === "pen") { lifting = performance.now(); after.port2.postMessage(0); } }, true);
+      const handler = window.webkit?.messageHandlers?.notebook, proto = handler && Object.getPrototypeOf(handler);
+      if (proto?.postMessage) {
+        const post = proto.postMessage;
+        proto.postMessage = function (message) {
+          if (message?.action !== "ink" || message.operation !== "add") return post.call(this, message);
+          const t = performance.now(); post.call(this, message); const posted = performance.now() - t;
+          const s = performance.now(); JSON.stringify(JSON.parse(message.json)); const parsed = performance.now() - s;
+          trace.sends.push({ at: now(), posted, stringify: parsed / 2, bytes: message.json.length });
+        };
+      }
     })();
     """
 
-    func listen(to web: WKWebView) {
+    private var note: () -> URL? = { nil }
+    func listen(to web: WKWebView, file note: @escaping () -> URL?) {
         guard let file, timer == nil else { return }
         self.web = web
+        self.note = note
         web.configuration.userContentController.addUserScript(WKUserScript(source: Self.recorder, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -67,23 +101,57 @@ import WebKit
     }
     private func play(_ script: Script) async {
         sent = []
-        _ = try? await web?.evaluateJavaScript("window.sigmaTrace && (sigmaTrace.events = [], true)")
+        inkTimes = []
+        _ = try? await web?.evaluateJavaScript("window.sigmaTrace && (sigmaTrace.events = [], sigmaTrace.lifts = [], sigmaTrace.sends = [], true)")
         // Each step is due at its own time from the start, however late the one before was sent.
         let start = ContinuousClock.now
-        var due = Duration.zero
+        var due = Duration.zero, lifted = 0
+        if let times = script.outside {
+            let every = Duration.milliseconds(script.every ?? 1500)
+            Task {
+                for change in 0..<times {
+                    try? await Task.sleep(until: start + every * (change + 1), clock: .continuous)
+                    if let url = note() { await Task.detached { Self.changeOutside(url, change) }.value }
+                }
+            }
+        }
         for step in script.steps {
             try? await Task.sleep(until: start + due, clock: .continuous)
             send(step)
             sent.append(Date().timeIntervalSince1970 * 1000)
             due += .microseconds(Int((step.wait ?? 8) * 1000))
+            if step.phase == "up" { lifted += 1 }
+            if let stop = script.stop, lifted == stop, let kill = script.kill {
+                try? await Task.sleep(for: .milliseconds(250))
+                // Something the user does in between, such as renaming the note.
+                if let before = script.before {
+                    _ = try? await web?.evaluateJavaScript(before)
+                    try? await Task.sleep(for: .milliseconds(script.pause ?? 1500))
+                }
+                try? Data("\(script.id) \(lifted)".utf8).write(to: URL(filePath: file! + ".done"))
+                if kill == "app" { Darwin.kill(getpid(), SIGKILL) }
+                web?.perform(NSSelectorFromString("_killWebContentProcess"))
+                return
+            }
         }
         try? await Task.sleep(for: .milliseconds(300))
         if let trace = try? await web?.evaluateJavaScript("JSON.stringify(window.sigmaTrace ?? null)") as? String,
-           let sentJSON = try? JSONSerialization.data(withJSONObject: sent) {
-            try? Data(("{\"sent\":" + String(decoding: sentJSON, as: UTF8.self) + ",\"page\":" + trace + "}").utf8)
+           let sentJSON = try? JSONSerialization.data(withJSONObject: sent), let inkJSON = try? JSONSerialization.data(withJSONObject: inkTimes) {
+            try? Data(("{\"sent\":" + String(decoding: sentJSON, as: UTF8.self) + ",\"app\":" + String(decoding: inkJSON, as: UTF8.self) + ",\"page\":" + trace + "}").utf8)
                 .write(to: URL(filePath: file! + ".trace"))
         }
         try? Data("\(script.id)".utf8).write(to: URL(filePath: file! + ".done"))
+    }
+    /// Adds a paragraph to the file, coordinated like any other writer, without the app's own document.
+    nonisolated private static func changeOutside(_ url: URL, _ change: Int) {
+        var refused: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &refused) { url in
+            guard let data = try? Data(contentsOf: url), var doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  var content = doc["content"] as? [Any] else { return }
+            content.append(["type": "paragraph", "id": "outside_\(change)", "children": [["type": "text", "text": "外の変更\(change)"]]])
+            doc["content"] = content
+            if let out = try? JSONSerialization.data(withJSONObject: doc) { try? out.write(to: url) }
+        }
     }
     private func send(_ step: Step) {
         guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
