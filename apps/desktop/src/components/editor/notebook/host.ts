@@ -1,6 +1,8 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace";
-  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "reference";
+  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy"
+    /** `reference`: open a web page in the browser, or another note of this iPad by its `docId`. */
+    | "link" | "note";
   id?: string;
   /** The folder a note moves to. */
   to?: string;

@@ -183,6 +183,40 @@ final class NotebookLibrary {
         }
     }
 
+    /// A reference names another note by its docId, which stays when the note is renamed or moved.
+    /// The notes of this iPad and of the chosen folder are looked through; nothing else is read.
+    func openNote(docId: String, in owner: NotebookController) {
+        guard !docId.isEmpty, docId.count <= 200, !docId.contains("\"") else { return }
+        if owner.document.map({ Self.docId(of: $0.bytes) == docId }) == true { owner.dispatch("sigma-return", true); return }
+        let folders = Array(Set([owner.local.standardizedFileURL, owner.notesFolder.standardizedFileURL]))
+        Task { [weak owner] in
+            let found = await Task.detached(priority: .userInitiated) { Self.find(docId, in: folders) }.value
+            guard let owner else { return }
+            if let found { owner.requestOpen(found) } else { owner.status("ノートが見つかりません") }
+        }
+    }
+    private nonisolated static func find(_ wanted: String, in folders: [URL]) -> URL? {
+        for folder in folders {
+            guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey],
+                                                            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let url as URL in files where url.pathExtension.lowercased() == "sigma" {
+                guard (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true,
+                      let handle = try? FileHandle(forReadingFrom: url) else { continue }
+                // The docId is written near the start of the file.
+                let head = try? handle.read(upToCount: 4096)
+                try? handle.close()
+                if docId(of: head) == wanted { return url.standardizedFileURL }
+            }
+        }
+        return nil
+    }
+    private nonisolated static func docId(of data: Data?) -> String? {
+        guard let data else { return nil }
+        let text = String(decoding: data.prefix(4096), as: UTF8.self)
+        guard let range = text.range(of: "\"docId\"\\s*:\\s*\"[^\"]*\"", options: .regularExpression) else { return nil }
+        return text[range].split(separator: "\"").last.map(String.init)
+    }
+
     /// A copy is a note of its own, with its own place and its own identifier.
     private nonisolated static func copy(_ note: Data) throws -> Data {
         guard var json = String(data: note, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }

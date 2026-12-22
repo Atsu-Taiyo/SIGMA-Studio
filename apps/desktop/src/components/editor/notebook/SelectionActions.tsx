@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Link2, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint } from "@/features/document";
@@ -15,11 +15,13 @@ const SMALLER = .85;
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the rest is
  * behind the dots. Without anything chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, references }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
   /** Left out where comments have no place. */
   comment?: () => void;
+  /** Left out where nothing chosen can have references. `paste` is there while a place is copied. */
+  references?: { open(): void; copyPlace(): void; paste?: () => void };
 }) {
   const t = useT("editor");
   const [styling, setStyling] = useState(false), [more, setMore] = useState<"top" | "bottom">();
@@ -42,7 +44,11 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     !board && ink.length > 0 && <MenuItem key="pin" icon={pinned ? <Move size={16}/> : <Pin size={16}/>}
       onSelect={() => { selection.change(s => s, { fixed: !pinned }); selection.clear(); }}>{pinned ? t("notebook.follow") : t("notebook.pin")}</MenuItem>,
     !board && ink.length > 0 && <MenuItem key="insert" icon={<ArrowDownToLine size={16}/>} onSelect={insert}>{t("notebook.insert")}</MenuItem>,
-    comment && some && <MenuSeparator key="line"/>,
+    references && some && <MenuSeparator key="references-line"/>,
+    references && <MenuItem key="references" icon={<Link2 size={16}/>} onSelect={references.open}>{t("notebook.references")}</MenuItem>,
+    references && <MenuItem key="copy-place" icon={<MapPin size={16}/>} onSelect={references.copyPlace}>{t("notebook.copyPlace")}</MenuItem>,
+    references?.paste && <MenuItem key="paste-place" icon={<MapPinned size={16}/>} onSelect={references.paste}>{t("notebook.pastePlace")}</MenuItem>,
+    comment && (some || references) && <MenuSeparator key="line"/>,
     comment && <MenuItem key="comment" icon={<MessageSquarePlus size={16}/>} onSelect={comment}>{t("notebook.discussRegion")}</MenuItem>,
   ].filter(Boolean);
   return <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.selection")} panel={styling && palette && <SelectionStyle palette={palette}

@@ -3,6 +3,7 @@ import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/docum
 import { inkPoint, inkShapes, isInk, strokeBounds, type InkStroke } from "@/features/drawing";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { addShapes, notebookSections } from "@/lib/notebook";
+import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/object-references";
 import { withInkShapes } from "@/lib/notebook-ink";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
@@ -12,7 +13,7 @@ type Commit = (change: (doc: SigmaDocument) => SigmaDocument) => boolean;
 type Asset = Parameters<typeof createOverlayClipboardPayload>[1][string];
 
 /** What was copied in this app. It stays for the next note as well. */
-let copied: { payload: ReturnType<typeof createOverlayClipboardPayload>; area: Area } | undefined;
+let copied: { payload: ReturnType<typeof createOverlayClipboardPayload>; area: Area; references?: CopiedReferences } | undefined;
 export const hasCopied = () => !!copied;
 
 interface Chosen {
@@ -112,7 +113,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk }: 
     });
   };
   /** Copies of shapes, with everything which belongs together among them. */
-  const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint) => {
+  const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, references?: CopiedReferences) => {
     const copy = cloneOverlayShapesForPaste(payload, offset, { dropBlockAnchors: payload.sourceDocId !== doc.docId });
     const renamed = new Map(payload.shapes.map((s, i) => [s.id, copy.shapes[i].id]));
     const shapes = copy.shapes.map(s => {
@@ -122,7 +123,8 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk }: 
     });
     // On a board nothing hangs on text, and what is written there has no owner.
     const placed = board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
-    commit(d => addShapes(d, placed, copy.assets));
+    // The copies have the references of what they were copied from.
+    commit(d => copyReferences(addShapes(d, placed, copy.assets), references, renamed));
     set({ ids: placed.map(s => s.id), places: new Map() });
   };
   const payload = () => createOverlayClipboardPayload(chosen, assets, doc.docId);
@@ -144,13 +146,13 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk }: 
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
     reshape: (by: Reshaping) => change(s => applyReshaping(s, by, chosenIds), { move: true }),
     remove() { commit(d => withoutShapes(d, ids)); clear(); },
-    duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }),
-    copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from }; },
+    duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }, referencesToCopy(doc, ids)),
+    copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from, references: referencesToCopy(doc, ids) }; },
     /** What was copied, with its middle at the point. */
     paste(at: OverlayPoint) {
       if (!copied) return;
       const { left, top, width, height } = copied.area;
-      add(copied.payload, { x: Math.max(0, at.x - width / 2) - left, y: Math.max(0, at.y - height / 2) - top });
+      add(copied.payload, { x: Math.max(0, at.x - width / 2) - left, y: Math.max(0, at.y - height / 2) - top }, copied.references);
     },
   };
 }

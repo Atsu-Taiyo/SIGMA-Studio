@@ -46,6 +46,9 @@ import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
 import { figureLines } from "./figures";
 import { PasteAction, SelectionActions } from "./SelectionActions";
+import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
+import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
+import { addReference, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
 import { SelectionFrame } from "./SelectionFrame";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
@@ -106,6 +109,19 @@ function ToolButton({ label, icon: Icon, action, active, disabled, expanded, ref
 }
 const toolButton = (label: string, icon: LucideIcon, action: () => void, options: ToolButtonOptions = {}) =>
   <ToolButton key={label} label={label} icon={icon} action={action} {...options}/>;
+
+const PLACE_FIELDS = ["note", "shapeId", "blockId", "sectionId", "ink"] as const;
+const samePlace = (a: object, b: object) => (a as { kind?: string }).kind === "place" && (b as { kind?: string }).kind === "place"
+  && PLACE_FIELDS.every(field => (a as Record<string, unknown>)[field] === (b as Record<string, unknown>)[field]);
+
+/** The block of the body in the middle of `area`, for references on a problem or a formula. */
+function blockAt(canvas: HTMLElement, doc: SigmaDocument, area: { left: number; top: number; width: number; height: number }): string | undefined {
+  const { screen } = canvasSpace(canvas), middle = screen({ x: area.left + area.width / 2, y: area.top + area.height / 2 });
+  return doc.content.find(block => {
+    const box = findBlockElement(canvas, block.id)?.getBoundingClientRect();
+    return box && box.height > 0 && middle.x >= box.left && middle.x <= box.right && middle.y >= box.top && middle.y <= box.bottom;
+  })?.id;
+}
 
 function canvasIn(root: HTMLElement | null) {
   return root?.querySelector<HTMLElement>(".editor-canvas .whiteboard-canvas") ?? root?.querySelector<HTMLElement>(".editor-canvas .page-canvas") ?? null;
@@ -197,8 +213,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
 
   /** The strokes at the place where the editor draws them now. */
   const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(doc),sections) : inkShapes(doc);
-  const update = (change: (all: OverlayShape[]) => OverlayShape[], { place = false } = {}) =>
-    commit(d => withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d))));
+  const update = (change: (all: OverlayShape[]) => OverlayShape[], { place = false, then = (d: SigmaDocument) => d } = {}) =>
+    commit(d => then(withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d)))));
   /** Strokes taken in a moment ago, which the page does not draw yet. */
   const fresh = useRef<InkStroke[]>([]);
   useLayoutEffect(() => {
@@ -216,6 +232,75 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const { area, region } = selection;
   const scale = zoom / 100;
   const sketch = useRef<SketchView>(null);
+  /** The references of what is chosen, open in their dialog. `strokes`: handwriting which becomes a group with its first row. */
+  const [editing, setEditing] = useState<{ owner: ReferenceOwner; strokes?: string[] }>();
+  /** Where the page was before going to a reference. */
+  const [back, setBack] = useState<BackPoint>();
+  /** What is chosen, as one thing with references: a figure, handwriting, or the block of the body the lasso went around. */
+  const chosenOwner = (): { owner: ReferenceOwner; strokes?: string[]; label: string } | undefined => {
+    const { chosen } = selection;
+    if (chosen.length) {
+      const made = ownerOfChoice(doc, chosen);
+      if (!made) return;
+      return { owner: made.owner, ...(made.doc !== doc && { strokes: chosen.filter(isInk).map(s => s.id) }), label: t(`notebook.referencePlace.${placeLabel(chosen)}`) };
+    }
+    const blockId = canvas && area ? blockAt(canvas, doc, area) : undefined;
+    return blockId ? { owner: { type: "block", blockId }, label: t("notebook.referencePlace.block") } : undefined;
+  };
+  const withOwner = (d: SigmaDocument, { owner, strokes }: { owner: ReferenceOwner; strokes?: string[] }) =>
+    owner.type === "ink" && strokes ? withInkGroup(d, owner.key, strokes) : d;
+  const placeOf = (owner: ReferenceOwner): ReferencePlace =>
+    owner.type === "shape" ? { shapeId: owner.shapeId } : owner.type === "ink" ? { ink: owner.key } : { blockId: owner.blockId };
+  const copiedPlace = copiedPlaceFor(doc);
+  const owned = area ? chosenOwner() : undefined;
+  /** The copied place is the thing itself, or one of its references already. */
+  const pointsHere = (owner: ReferenceOwner) => !!copiedPlace && (
+    (copiedPlace.docId === doc.docId && JSON.stringify(copiedPlace.place) === JSON.stringify(placeOf(owner)))
+    || referencesOf(doc, owner).some(row => samePlace(row, copiedPlace.row)));
+  const referenceActions = owned && {
+    open: () => setEditing(owned),
+    copyPlace: () => {
+      if (owned.strokes) commit(d => withOwner(d, owned));
+      copyPlace(doc, placeOf(owned.owner), owned.label);
+      setStatus(t("notebook.placeCopied"));
+    },
+    ...(copiedPlace && !pointsHere(owned.owner) && { paste: () => {
+      commit(d => addReference(withOwner(d, owned), owned.owner, copiedPlace.row));
+      setStatus(t("notebook.referenceAdded"));
+    } }),
+  };
+  /** Show a place of this note: it comes to the middle of the screen and is chosen. */
+  const show = (place: ReferencePlace, from?: BackPoint) => {
+    const found = canvas && areaOfPlace(canvas, doc, place);
+    if (!canvas || !found) { setStatus(t("notebook.referenceMissing")); return; }
+    if (from) setBack(from);
+    scrollToArea(canvas, found.area);
+    if (found.shapeIds.length) selection.choose(found.shapeIds); else clear();
+  };
+  const goTo = (reference: Reference) => {
+    if (reference.kind === "url") { openWebPage(reference.url); return; }
+    if (reference.kind !== "place" || !canvas) return;
+    const here = hereNow(canvas, doc);
+    if (reference.note && reference.note !== doc.docId) openNote(reference.note, { place: reference }, here);
+    else show(reference, here);
+  };
+  const goBack = () => {
+    if (!back || !canvas) return;
+    if (back.docId === doc.docId) scrollBack(canvas, back); else openNote(back.docId, { scroll: back });
+    setBack(undefined);
+  };
+  // A note opened for a reference shows its place, or the place it was left at.
+  useEffect(() => {
+    if (!canvas) return;
+    const waiting = takeWaitingPlace(doc);
+    if (!waiting) return;
+    const frame = requestAnimationFrame(() => {
+      if ("scroll" in waiting.target) scrollBack(canvas, waiting.target.scroll); else show(waiting.target.place, waiting.back);
+    });
+    return () => cancelAnimationFrame(frame);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each note that opens
+  }, [canvas, doc.docId]);
+
   /** A figure drawn below the last page takes a new page with it. */
   const addFigure = (shape: OverlayShape) => {
     const beyond = !board && tablet && canvas && Math.floor(getShapeBounds(shape).y / canvasSpace(canvas).stride) >= (Number(canvas.dataset.pageCount) || pageCount);
@@ -274,7 +359,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   }
   async function exportDocument() {
     setMenu(null);
-    const json=file?.contents?.(doc) ?? JSON.stringify(doc);
+    // A copy of the note leaves out the references of what is gone. In the note itself an undo may bring them back.
+    const copy=withoutLostReferences(doc), json=file?.contents?.(copy) ?? JSON.stringify(copy);
     if (notebookHost()) sendToTablet({action:"export",json});
     else {
       try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
@@ -445,7 +531,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     stroke: strokeOf,
     write,
     straightened: () => sendToTablet({ action:"straight" }),
-    erase: (rest, gone) => update(all => removeShapes(all.flatMap(s => rest.get(s.id) ?? [s]), Array.from(gone)), { place: true }),
+    erase: (rest, gone) => update(all => removeShapes(all.flatMap(s => rest.get(s.id) ?? [s]), Array.from(gone)), { place: true, then: d => followStrokes(d, rest) }),
     sketch: (points, state, tapped) => {
       if (area && !tapped) clear();
       figure.sketch(points, state, tapped);
@@ -670,7 +756,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(doc)}))}
+      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(withoutLostReferences(doc))}))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
       {item(t("notebook.save"),Save,()=>void exportDocument())}
@@ -738,6 +824,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       </>}
     </div>
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
+    {back && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><Undo2 size={16}/>{t("notebook.back")}</Button>}
+    {editing && <ReferencesDialog doc={doc} references={referencesOf(doc, editing.owner)}
+      copied={copiedPlace && !pointsHere(editing.owner) ? copiedPlace : undefined}
+      add={row => { commit(d => addReference(withOwner(d, editing), editing.owner, row)); setEditing({ owner: editing.owner }); }}
+      remove={key => commit(d => removeReference(d, key))} close={() => setEditing(undefined)}/>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
@@ -772,7 +863,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
       {area && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape}/>}
-      {area && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board}
+      <ReferenceMarks canvas={canvas} doc={doc} scale={scale} go={goTo}
+        writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
+      {area && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} references={referenceActions}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         comment={tablet && !discussion.pendingAnchor ? () => {
           discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});
