@@ -31,6 +31,7 @@ struct FontListing: Encodable {
         var enabled: Bool
         var version: String?
         var update: Bool = false
+        var repair: Bool = false
         var installed: Bool = true
     }
     var rows = [Row]()
@@ -194,7 +195,8 @@ actor FontLibrary {
                     (try? font.check(Data(contentsOf: file(font.sha256)))) == nil
                 }
                 result.rows.append(.init(id: id, name: item.name, enabled: installed.enabled, version: item.version,
-                                         update: broken || offer.map { $0.version.compare(item.version, options: .numeric) == .orderedDescending } == true))
+                                         update: offer.map { $0.version.compare(item.version, options: .numeric) == .orderedDescending } == true,
+                                         repair: broken && offer?.version == item.version))
                 if installed.enabled && !broken {
                     let editing = Set(item.editing.map(\.sha256))
                     for font in item.fonts {

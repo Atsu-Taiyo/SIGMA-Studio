@@ -51,7 +51,8 @@ test("追加・更新・有効無効・削除と、PCで選んだ書体の復元
   await expect(toggle).toHaveAttribute("aria-checked","false");
   await expect(page.locator("#sigma-custom-font-faces")).toHaveJSProperty("textContent", "");
   await toggle.click();
-  await pick("更新", "等幅書体");
+  await expect(button(page, "更新")).toHaveCount(0);
+  await pick("差し替え", "等幅書体");
   await expect(page.getByRole("switch", { name: "等幅書体" })).toHaveAttribute("aria-checked","true");
   await expect.poll(() => page.locator("#sigma-custom-font-faces").textContent()).toContain(family);
   const loaded = () => page.evaluate(async () => {
@@ -108,12 +109,14 @@ test("権限を失うと配布書体は表示と書体一覧から外れる", as
   Object.assign(paragraph.children[0], { fontFamily: `"Sigma Plugin Font ${hash}"` });
   await open(page, sample([paragraph], [], "2.1"));
   await show(page);
+  await expect(button(page, "更新")).toHaveCount(0);
   await button(page, "入れる").click();
   await expect.poll(() => page.locator("#sigma-custom-font-faces").textContent()).toContain("Sigma Plugin Font " + hash);
   await button(page, "更新").click();
   await expect(page.getByText("フォント · 2.0.0")).toBeVisible();
+  await expect(button(page, "更新")).toHaveCount(0);
   permitted = false;
-  await button(page, "更新を確認").click();
+  await button(page, "一覧を読み直す").click();
   await expect(page.getByRole("group", { name: "配布書体" })).toHaveCount(0);
   await expect(page.locator("#sigma-custom-font-faces")).toHaveJSProperty("textContent", "");
 });

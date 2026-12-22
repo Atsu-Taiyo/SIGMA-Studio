@@ -14,6 +14,7 @@ interface Row {
   version?: string;
   installed: boolean;
   update: boolean;
+  repair?: boolean;
 }
 interface Face { id: string; name: string; hash: string; format: string; enabled: boolean }
 interface Listing { rows: Row[]; fonts: Face[]; failed: boolean }
@@ -133,7 +134,7 @@ export function ExtensionsPanel() {
     }}/>
     <Inline justify="between">
       <Button tone="secondary" disabled={busy} onClick={() => choose()}><Plus size={18}/>フォントを追加</Button>
-      <Button tone="ghost" disabled={busy} aria-label="更新を確認" onClick={() => perform("check")} iconOnly><RefreshCw size={18}/></Button>
+      <Button tone="ghost" disabled={busy} aria-label="一覧を読み直す" onClick={() => perform("check")} iconOnly><RefreshCw size={18}/></Button>
     </Inline>
     {busy ? <span role="status">処理中…</span> : (retry || failed) && <Inline justify="between">
       <span role="alert">{retry ? "操作に失敗しました" : "配布書体を確認できません"}</span>
@@ -145,6 +146,8 @@ export function ExtensionsPanel() {
     </Inline>)}
     {rows.map(row => {
       const font = fonts.find(face => face.id === row.id);
+      const action = !row.version ? "差し替え" : !row.installed ? "入れる"
+        : row.update ? "更新" : row.repair ? "入れ直す" : null;
       return <div key={row.id} className="tablet-font" role="group" aria-label={row.name}>
         <div><strong>{row.name}</strong>
           {row.version ? <span>フォント · {row.version}</span> :
@@ -155,8 +158,8 @@ export function ExtensionsPanel() {
             <Button tone="ghost" onClick={() => setRemoving("")}>戻る</Button>
             <Button tone="secondary" disabled={busy} onClick={() => { setRemoving(""); perform("remove", row.id); }}>削除する</Button>
           </> : <>
-            {!row.installed || row.update || !row.version ? <Button tone="secondary" disabled={busy}
-              onClick={() => row.version ? perform("install", row.id) : choose(row.id)}>{row.installed ? "更新" : "入れる"}</Button> : null}
+            {action && <Button tone="secondary" disabled={busy}
+              onClick={() => row.version ? perform("install", row.id) : choose(row.id)}>{action}</Button>}
             {row.installed && <>
               <label className="tablet-font-switch">
                 <Switch label={row.name} checked={row.enabled} disabled={busy}
