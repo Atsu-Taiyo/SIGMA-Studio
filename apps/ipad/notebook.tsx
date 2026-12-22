@@ -162,7 +162,8 @@ function App() {
       </Suspense>
     </div>}
     {editing && tabs.length > 1 && !library && <NoteTabs tabs={tabs} front={front}/>}
-    {!error && !openedShared && notes.map(note => <OpenNote key={note.key} opened={note.opened} front={note.opened.session === front}
+    {/* Behind a shared material or a message, the notes keep their screens: coming back shows them as they were left. */}
+    {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !openedShared && note.opened.session === front}
       covered={!!library} events={events}/>)}
     {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : doc}
       back={openedShared || editing ? ()=>{setLibrary(undefined);setStatus("");} : undefined}

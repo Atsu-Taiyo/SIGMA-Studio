@@ -78,7 +78,8 @@ test("共有の一覧を読めなかったことは一覧に出し、ほかの�
   await expect(toast(page)).toHaveCount(0);
 });
 
-test("共有の教材にペンで書くと、下書きに残したことを1行で知らせる", async ({ page }) => {
+/** A note of this iPad is open, then the shared material 極限 is opened from the list over it. */
+async function material(page: Page, note?: (page: Page) => Promise<void>) {
   const server = new SharedDocument(), material = createBlankDocument("極限");
   material.content = [text("p_a", "はさみうちの原理を使って、極限を求める。")] as typeof material.content;
   server.initialize(JSON.parse(JSON.stringify(material)) as ObjectValue, { sharedDocumentId: id, epoch: 1 });
@@ -108,11 +109,18 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
   await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "note", name: "前のノート" } })),
     JSON.stringify(createBlankDocument("前のノート")));
   await ready(page);
+  await note?.(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-workspace", { detail:
     { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }], items: [] } })));
   await button(page, "共有の教材").click();
   await page.getByRole("button", { name: /^極限/ }).click();
   await ready(page);
+  // The bar carries the mark of this app, as over a note of the iPad.
+  return { files, called };
+}
+
+test("共有の教材にペンで書くと、下書きに残したことを1行で知らせる", async ({ page }) => {
+  const { files, called } = await material(page);
   // The bar carries the mark of this app, as over a note of the iPad.
   if (shots) await page.screenshot({ path: `${shots}/shared-open.png` });
   await button(page, "ペン").click();
@@ -135,4 +143,16 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
   await expect.poll(() => called.includes("draftOpen")).toBe(true);
   // Nothing about it stays behind.
   await expect(toast(page)).toHaveCount(0);
+});
+
+test("共有の教材から戻ると、前のノートは書いたところまでそのまま出る", async ({ page }) => {
+  await material(page, async page => {
+    await pencil(page, line(200, 420, 360, 420));
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll(".tablet-editor:not([hidden]) .editor-canvas [data-ink-brush]").length)).toBe(1);
+  });
+  // The note asked for is the one under the material.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-return", { detail: true })));
+  await ready(page);
+  await expect(page.locator(".tablet-editor:not([hidden])")).toHaveAttribute("data-note-session", "note");
+  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas [data-ink-brush]")).toHaveCount(1);
 });

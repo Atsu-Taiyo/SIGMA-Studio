@@ -19,8 +19,9 @@ export async function open(page: Page, doc: object) {
 }
 /** The tools take a stroke once they have found the page, and figures settle a moment after opening. */
 export async function ready(page: Page) {
-  await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
-  await expect(page.locator(".editor-canvas .notebook-preview")).toBeAttached();
+  // A note in a tab behind keeps a screen of its own, hidden.
+  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")).toBeVisible();
+  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .notebook-preview")).toBeAttached();
   await page.waitForTimeout(700);
 }
 export async function reopen(page: Page) {
