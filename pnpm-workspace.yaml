@@ -50,7 +50,17 @@ overrides:
   buffer-image-size>@types/node: 24.19.0
   happy-dom>@types/node: 24.19.0
   # Keep the npm @types/jsdom parser graph, including entities 8.1.0.
-  '@types/jsdom>parse5': 8.0.1
+  # parse5 < 8.1.1 has GHSA-wp8c-jm64-5g84 with no 7.x backport. jsdom 23 (node-tikzjax, shipped) declares ^7;
+  # 8.x is ESM-only and loads through require(esm). Lift this pin when node-tikzjax moves to a jsdom on parse5 >= 8.1.1.
+  '@types/jsdom>parse5': 8.1.1
+  'jsdom@23>parse5': 8.1.1
+  # plist < 5.0.1 has GHSA-rwwr-mcmf-whxp (binary plist parser), with no 3.x backport. The build-only
+  # electron-builder 26 (app-builder-lib, @electron/osx-sign 1, @electron/universal 2) declares 3.x and calls
+  # only parse() and build(), which 5.x keeps. 5.x is ESM-only and loads through require(esm) (Node 24).
+  # Lift these pins when electron-builder itself depends on plist >= 5.0.1.
+  'app-builder-lib>plist': 5.2.2
+  '@electron/osx-sign>plist': 5.2.2
+  '@electron/universal>plist': 5.2.2
 # Preserve lifecycle scripts already present in the npm lockfile.
 allowBuilds:
   electron-winstaller: true
