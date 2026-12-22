@@ -15,7 +15,7 @@ import { NoteMark } from "./NoteMark";
 import { newDocument, NEW_NOTE, type NewKind } from "./new-note";
 import { anchoredOnly, for20, opened, printsTitle } from "./sections";
 import { losesEdit, withUnsavedFigures } from "./unsaved";
-import { setAppLocale } from "@/lib/i18n";
+import { setAppLocale, UI_LOCALE_STORAGE_KEY } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
 import { peopleInNotebook } from "@/components/editor/notebook/comments";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
@@ -216,7 +216,9 @@ function App() {
   </AiAccount.Provider>;
 }
 
-setAppLocale("ja");
+// Keep the original Japanese default on devices without a choice.
+try { setAppLocale(localStorage.getItem(UI_LOCALE_STORAGE_KEY) === "en" ? "en" : "ja"); }
+catch { setAppLocale("ja"); }
 createRoot(document.getElementById("root")!).render(
   <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><App/></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

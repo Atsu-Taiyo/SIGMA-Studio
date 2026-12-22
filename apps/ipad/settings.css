@@ -33,3 +33,14 @@
 .note-ai-usage { display:flex; align-items:center; gap:var(--space-md); }
 .note-ai-usage progress { flex:1; height:8px; }
 .note-ai [role=radio] > span { white-space:normal; }
+.note-writing { display:grid; gap:var(--space-xl); padding:var(--space-xl); }
+.note-writing .notebook-settings { gap:var(--space-xs); }
+.note-writing .notebook-settings > header { display:none; }
+.note-writing [role=group] button[aria-pressed=true], .note-writing .notebook-eraser-size[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); }
+.note-writing :has(> #note-zoom) { grid-template-columns:44px minmax(0,1fr) auto 44px; max-width:260px; }
+.note-writing .notebook-erases { gap:var(--space-xs); flex-wrap:wrap; }
+[data-modal-backdrop]:has(.note-settings) [role=option] { min-height:44px; }
+@media(max-width:600px) {
+  .note-writing { padding:var(--space-md); }
+  .note-writing .notebook-settings { gap:var(--space-lg); }
+}

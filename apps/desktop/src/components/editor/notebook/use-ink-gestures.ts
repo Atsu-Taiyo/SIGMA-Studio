@@ -107,6 +107,7 @@ export function useInkGestures(options: {
   eraserSize: EraserSize; erases: Record<Erasable, boolean>;
   /** Scribbling over handwriting takes it away. */
   scratchOut: boolean;
+  shapeDelay: number;
   /** What moves when the selection is dragged. */
   selection: readonly string[];
   /** The note on the screen. A stroke goes on in the next screen of the same note. */
@@ -242,19 +243,19 @@ export function useInkGestures(options: {
     /** A stroke which rests becomes the shape it was meant to be. Shapes other than a line wait longer, and a scribble stays one. */
     const rest = (g: Gesture) => {
       window.clearTimeout(g.timer);
-      const { brush } = latest.current;
-      if (!brush) return;
+      const { brush, shapeDelay } = latest.current;
+      if (!brush || !shapeDelay) return;
       const since = performance.now();
       const look = () => {
         const shape = gesture === g ? recognizeShape(g.points, brush) : undefined;
         if (!shape || scratched(g)) return;
-        const left = holdFor(shape) - (performance.now() - since);
+        const left = holdFor(shape) * shapeDelay - (performance.now() - since);
         if (left > 1) { g.timer = window.setTimeout(look, left); return; }
         g.held = { shape, drawn: g.points.length };
         trace(g);
         latest.current.straightened();
       };
-      g.timer = window.setTimeout(look, HOLD_MS);
+      g.timer = window.setTimeout(look, HOLD_MS * shapeDelay);
     };
 
     const start = (e: PointerEvent) => {
