@@ -133,6 +133,36 @@ export function prepareInkCommit(shared: SharedNotebook, read: SigmaDocument, ne
   }
 }
 
+/**
+ * 共有の開始: 層の無い本文で initialize した後、`target` のまとまりを、まとめた書き込みで順に足す。まだ送っていない
+ * まとまりを層の順に、上限 (64 個・8 MiB) に収まるだけ 1 つの要求にする。全部送り終えたら undefined。
+ * 受け付けられたら `acceptInkCommit` で手元に入れてから次を作る。全部受け付けられるまで、端末の元の教材は残す。
+ */
+export function nextStartInkCommit(shared: SharedNotebook, target: SigmaDocument): PreparedInkCommit | undefined {
+  const read = readSharedNotebook(shared);
+  const waiting = (target.ink?.chunks ?? []).filter((chunk) => chunk.strokes.length > 0 && !shared.units.has(chunk.id)).map((chunk) => chunk.id);
+  if (!waiting.length) return undefined;
+  let count = Math.min(waiting.length, INK_COMMIT_MAX_CHUNKS);
+  for (;;) {
+    const keep = new Set([...shared.units.keys(), ...waiting.slice(0, count)]);
+    try {
+      return prepareInkCommit(shared, read, onlyChunks(target, keep));
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "INK_COMMIT_LIMIT" || count === 1) throw error;
+      count = Math.ceil(count / 2);
+    }
+  }
+}
+
+/** `keep` のまとまりと、その層だけを残す。 */
+function onlyChunks(document: SigmaDocument, keep: ReadonlySet<string>): SigmaDocument {
+  const chunks = (document.ink?.chunks ?? []).filter((chunk) => keep.has(chunk.id));
+  const gone = new Set((document.ink?.chunks ?? []).filter((chunk) => !keep.has(chunk.id)).map((chunk) => chunk.id));
+  const { ink: _ink, ...rest } = withoutLayers(document, gone);
+  void _ink;
+  return chunks.length ? { ...rest, ink: { chunks } } : rest;
+}
+
 /** `POST ink/commit` の 200 の本文。 */
 export interface InkCommitAccepted {
   body?: number;

@@ -6,7 +6,7 @@ import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/
 import { appendSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
-  acceptInkCommit, afterInkCommit, emptiedInkChunks, prepareInkCommit, readSharedNotebook, reapplyInkCommit,
+  acceptInkCommit, afterInkCommit, emptiedInkChunks, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit,
   type InkCommitAccepted, type InkCommitRequest, type InkCommitResponse, type SharedNotebook,
 } from "./ink-commit";
 import { inkChunkSharedId, placedChunkIds, splitInkForSharing, type SharedInkChunk } from "./ink-units";
@@ -372,6 +372,31 @@ describe("the combined ink write (ink/commit)", () => {
     const response = server.commit(prepared.request);
     expect(response.status).toBe("ok");
     expect(ids(server.check())).toEqual(["k1"]);
+  });
+
+  it("starts sharing with a body without layers, then adds the chunks in requests within the limits", { timeout: 60_000 }, () => {
+    const pages = Array.from({ length: 30 }, (_, i) => [S(`s${i}`), p(`a${i}`)]).flat();
+    let material = note(pages);
+    // ページごとに 5 つのまとまり (150 個)。
+    for (let i = 0; i < 30; i++)
+      for (let k = 0; k < 5; k++)
+        material = addInkStrokes(material, [at(`p${i}_${k}`, `s${i}`, k * 20)], { choice: { full: new Set(placedChunkIds(material)) } });
+    expect(material.ink!.chunks).toHaveLength(150);
+    const server = new InkServer(note(pages));
+    const device = new Device(server);
+    const sizes: number[] = [];
+    for (let prepared = nextStartInkCommit(device.shared, material); prepared; prepared = nextStartInkCommit(device.shared, material)) {
+      sizes.push(prepared.request.chunks.length);
+      expect(prepared.request.chunks.length).toBeLessThanOrEqual(INK_COMMIT_MAX_CHUNKS);
+      const response = server.commit(prepared.request);
+      expect(response.status).toBe("ok");
+      if (response.status === "ok") device.shared = acceptInkCommit(device.shared, prepared, response.accepted);
+    }
+    expect(sizes).toEqual([64, 64, 22]);
+    // 全部送り終えると、共有の教材は元の教材と同じ線を同じ重なりの順で持つ。
+    const shared = server.check();
+    expect(placedChunkIds(shared)).toEqual(placedChunkIds(material));
+    expect(allInkStrokes(shared)).toEqual(allInkStrokes(material));
   });
 
   it("maps every refusal to the step the rules name", () => {
