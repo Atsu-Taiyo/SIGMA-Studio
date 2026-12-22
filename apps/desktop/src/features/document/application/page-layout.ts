@@ -99,7 +99,6 @@ export const A4_CONTENT_PX = {
 export const PAGE_GAP_PX = 36;
 
 export interface PageMetrics {
-  sectionStarts?: string[];
   page: {
     widthMm: number;
     heightMm: number;
@@ -265,7 +264,6 @@ export function normalizePageLayout(input?: PageLayoutInput): PageLayout {
     // 用紙プリセットでも落とさない。印刷の切り出しは preset:"custom" の紙を返すので、
     // ここで捨てると画面で選んだ背景が印刷経路の再正規化で消える。
     background: normalizePageBackground(input?.background),
-    ...(input?.sections?.length ? { sections: input.sections.map(section => ({ ...section })) } : {}),
     ...pageNumberStartField,
   };
 }
@@ -274,7 +272,7 @@ export function ensurePageLayout(document: SigmaDocument): SigmaDocument {
   const pageLayout = expandMarginsForRunningRegions(normalizePageLayout(document.pageLayout));
   return {
     ...document,
-    version: requiredSigmaDocVersion({ version: document.version, pageLayout }),
+    version: requiredSigmaDocVersion({ ...document, pageLayout }),
     content: document.content,
     pageLayout,
   };
@@ -290,7 +288,6 @@ export function getPageMetrics(layout: PageLayout = getDefaultPageLayout()): Pag
     : contentWidthMm;
 
   return {
-    ...(normalized.sections?.length ? { sectionStarts: normalized.sections.slice(1).map(s => s.startBlockId) } : {}),
     page: {
       widthMm: normalized.pageSize.widthMm,
       heightMm: normalized.pageSize.heightMm,

@@ -2,6 +2,9 @@
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
 import { useInkLayout } from "./notebook/use-ink-layout";
+import { expandInkOverlay } from "@/lib/notebook-ink";
+import { FLOW_SECTION_START_ATTRIBUTE, FLOW_SPAN_ATTRIBUTE } from "./page-canvas/flow-probe";
+import { sectionsOf } from "@/features/document/model/page-section";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
@@ -469,7 +472,8 @@ const {
   } = usePageCanvasRunningRegions({ documentId: pageDocument.docId, onRunningRegionEditingChange, onSelect, onPageLayoutChange, layout, tEditorText, zoom });
 
   const visibleLayout = pageLayoutDraft ?? layout;
-  const overlay = useMemo(() => layout.overlay ?? {}, [layout.overlay]);
+  // 手書きの層は編集面では線に広げる。書くときは EditorShell が畳み直す (lib/notebook-ink.ts)。
+  const overlay = useMemo(() => expandInkOverlay(layout.overlay ?? {}, pageDocument.ink), [layout.overlay, pageDocument.ink]);
   const metrics = useMemo(() => getPageMetrics(visibleLayout), [visibleLayout]);
   // 段組のページか。段組でも本文は段幅の自然フローとして置き、配置は変位で与える
   // (1 段組と同じ描画・同じ計測・同じページ割り)。手動改ページは改段になる。
@@ -3026,8 +3030,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
    */
   const pagePatterns = useMemo(()=>{
     const starts=new Map<number,typeof visibleLayout.background>();
-    for (const [i,section] of (visibleLayout.sections??[]).entries()) {
-      const y=blockRects.get(section.startBlockId)?.top;
+    for (const [i,{section,blocks}] of sectionsOf(pageDocument.content).entries()) {
+      const y=blockRects.get(section.id)?.top ?? (blocks[0] && blockRects.get(blocks[0].id)?.top);
       if (i===0 || y!==undefined) starts.set(i===0 ? 0 : Math.max(0,Math.floor((y??0)/(pageHeightPx+PAGE_GAP_PX))),
         section.background??visibleLayout.background);
     }
@@ -3036,7 +3040,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       patterns.push(starts.has(i) ? starts.get(i) : patterns[i-1] ?? visibleLayout.background);
     }
     return patterns;
-  },[visibleLayout,blockRects,pageHeightPx,pageCount]);
+  },[visibleLayout,blockRects,pageHeightPx,pageCount,pageDocument.content]);
   const sheetBackgroundStyle = (index:number) => {
     const pattern = getWhiteboardBackgroundStyle({
       background: pagePatterns[index],
@@ -3696,6 +3700,16 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   materials={materials}
                   onMaterialInsert={handleMaterialInsert}
                   changeDecorationState={textFlowChangeDecorationState}
+                />
+              ) : unit.block.type === "pageSection" ? (
+                // 区間の開始。高さ 0 の印で、紙を改めるのは組版が決める (flow-probe の FLOW_SECTION_START_ATTRIBUTE)。
+                <div
+                  key={unit.block.id}
+                  aria-hidden="true"
+                  data-flow-unit-id={unit.id}
+                  {...{ [FLOW_SECTION_START_ATTRIBUTE]: unit.block.id, [FLOW_SPAN_ATTRIBUTE]: "full" }}
+                  {...getFlowDisplacementProps(unitDisplacements[unit.id]).attributes}
+                  style={mergeFlowUnitStyle({ ...getFlowUnitPlacementStyle(unit, modelUnitDisplacements[unit.id], metrics, isColumnPage), height: 0 }, unitDisplacements[unit.id])}
                 />
               ) : (
                 <div

@@ -57,7 +57,10 @@ describe("SigmaDoc version", () => {
     const shapes = [rectangle("old"), rectangle("new", "text")];
     expect([...drawnLineTargets(shapes)]).toEqual(["new"]);
     const inked = { ...withShapes(base(), shapes), ink: { chunks: [{ id: "chunk_body", strokes: [stroke()] }] } };
-    expect(reopen(inked).pageLayout?.overlay?.overlaySnapshot?.shapes).toEqual(shapes);
+    // 層を補っても、前からある図形は同じ (補った層は一番上に足すだけ)。
+    const reopened = reopen(inked).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+    expect(reopened.filter((shape) => shape.type !== "inkLayer")).toEqual(shapes);
+    expect(reopened.at(-1)).toMatchObject({ type: "inkLayer", props: { chunkId: "chunk_body" } });
   });
 });
 

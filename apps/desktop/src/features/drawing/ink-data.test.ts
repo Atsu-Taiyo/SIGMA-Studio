@@ -53,8 +53,9 @@ describe("ink data", () => {
     if (!decoded.ok) throw new Error(decoded.reason);
     expect(decoded.points).toHaveLength(32);
     decoded.points.forEach((point, i) => {
-      expect(point.x).toBeCloseTo(points[i].x, 1);
-      expect(point.y).toBeCloseTo(points[i].y, 1);
+      // 0.1 px 単位なので、ずれは半単位まで。
+      expect(Math.abs(point.x - points[i].x)).toBeLessThanOrEqual(0.05 + 1e-9);
+      expect(Math.abs(point.y - points[i].y)).toBeLessThanOrEqual(0.05 + 1e-9);
       expect(point.pressure!).toBeCloseTo(points[i].pressure!, 1);
       expect(Math.abs(point.time! - points[i].time!)).toBeLessThanOrEqual(1);
     });

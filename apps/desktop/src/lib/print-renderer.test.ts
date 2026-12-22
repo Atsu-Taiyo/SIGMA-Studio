@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { WHITEBOARD_BASE_CELL_PX } from "@/features/document";
+import { type SigmaBodyBlock, WHITEBOARD_BASE_CELL_PX } from "@/features/document";
 import { createTranslator } from "@/lib/i18n";
 import { ensurePageLayout, getDefaultPageLayout, MM_TO_PX } from "@/lib/page-layout";
 import { getPrintableDocument, getShapeSelectionDocument, hidesContent, SHAPE_SELECTION_PRINT_PADDING_PX, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
@@ -116,7 +116,7 @@ describe("print renderer profile filtering", () => {
   it("filters answers inside nested boxes and includes their solutions in the answer book", () => {
     const document: SigmaDocument = { ...profileFilteringDocument, content: [
       { type: "boxBlock", id: "outer", styleId: "itembox", blocks: [
-        { type: "boxBlock", id: "inner", styleId: "itembox", blocks: profileFilteringDocument.content },
+        { type: "boxBlock", id: "inner", styleId: "itembox", blocks: profileFilteringDocument.content as SigmaBodyBlock[] },
       ] },
     ] };
     const student = getPrintableDocument(document, "student");

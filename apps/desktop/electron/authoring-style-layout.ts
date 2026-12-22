@@ -34,7 +34,7 @@ const SUBTITLE_MAX_LENGTH = 40;
 
 const KIND: Record<SigmaBlock["type"], (typeof LAYOUT_KINDS)[number]> = {
   section: "heading", heading: "heading", paragraph: "text", list: "list", quote: "quote", codeBlock: "code",
-  divider: "divider", problem: "problem", layoutSection: "columns", boxBlock: "box",
+  divider: "divider", problem: "problem", layoutSection: "columns", boxBlock: "box", pageSection: "divider",
 };
 // Checked in this order: 例題 before 例, and a box titled 練習問題 is a problem box.
 const BOX_TITLES: readonly (readonly [RegExp, (typeof BOX_CATEGORIES)[number]])[] = [

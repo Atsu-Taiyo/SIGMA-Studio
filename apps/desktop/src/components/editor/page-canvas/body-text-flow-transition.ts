@@ -6,7 +6,7 @@ import {
   replaceTopLevelTextFlowBlocks,
   type TextFlowBlock,
 } from "@/features/text-editing";
-import { PROBLEM_AREA_ORDER } from "@/features/document";
+import { type SigmaBodyBlock, PROBLEM_AREA_ORDER } from "@/features/document";
 import type {
   ProblemAreaBlock,
   ProblemAreaKind,
@@ -83,7 +83,7 @@ export function resolveBodyTextFlowTransition(
     return {
       targetId: request.targetId,
       reduce: (target) => target.type === "boxBlock"
-        ? { ...target, blocks: replaceTopLevelTextFlowBlocks(target.blocks, request.previousIds, request.nextBlocks) }
+        ? { ...target, blocks: replaceTopLevelTextFlowBlocks(target.blocks, request.previousIds, request.nextBlocks) as SigmaBodyBlock[] }
         : target,
     };
   }

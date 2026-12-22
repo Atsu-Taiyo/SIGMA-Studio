@@ -69,6 +69,28 @@ describe("placeFlow", () => {
     expect(placedY(result, "b")).toBe(174);
   });
 
+  it("starts each section on fresh paper: an empty section is a blank page, a break right after a start adds none", () => {
+    const start = (id: string, top: number): FlowItem[] => [
+      { kind: "break", key: `${id}#break`, ownerId: id, target: "page", sectionStart: true },
+      { kind: "blank", key: `${id}#section`, ownerId: id, top, height: 0, virtual: false, sectionStart: true },
+    ];
+    const items: FlowItem[] = [
+      ...start("s0", 10),
+      line("a", 10, 20),
+      // s1 is empty: its paper stays blank.
+      ...start("s1", 30),
+      ...start("s2", 30),
+      // The block after s2 keeps its manual break from 2.0. It adds no page.
+      { kind: "break", key: "b#break", ownerId: "b", target: "page" },
+      line("b", 30, 20),
+    ];
+    const result = placeFlow(model(items), GEOMETRY);
+    expect(placedY(result, "a")).toBe(10);
+    expect(result.blanks.map((piece) => [piece.key, piece.y])).toEqual([["s0#section", 10], ["s1#section", 166], ["s2#section", 322]]);
+    expect(placedY(result, "b")).toBe(322);
+    expect(result.pageCount).toBe(3);
+  });
+
   it("splits blank space across pages and continues after it", () => {
     const items: FlowItem[] = [
       line("a", 10, 40),

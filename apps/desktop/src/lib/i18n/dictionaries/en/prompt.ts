@@ -406,6 +406,7 @@ export const prompt = {
       runningWhiteboard: "Whiteboards do not support a header, footer or page number.",
       unwrapBoxInvalidParent: "The contents of the box cannot be moved to this position.",
       unwrapBoxNotFound: "The specified box was not found.",
+      pageSectionNotEditable: "A page section start (a paper boundary) cannot be deleted or moved as a body element.",
       runningMargin: "The {{kind}} height plus offset ({{required}}mm) exceeds the margin ({{available}}mm). Reduce the region or increase marginsMm.{{side}}.",
       pageLayoutPatch1: "Specify at least one field in the page settings patch.",
       updateLayoutSectionOp1: "Specify one of columnCount, columnGapMm, columnWidths, or unwrap:true.",

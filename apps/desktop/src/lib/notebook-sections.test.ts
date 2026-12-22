@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import { mergeEntity3 } from "@/features/document/application/three-way-merge";
 import type { SigmaBlock, SigmaDocument } from "@/features/document";
-import { sectionsOf, type PageSectionBlock } from "@/features/document/model/page-section";
+import { sectionsOf, settleSections, type PageSectionBlock } from "@/features/document/model/page-section";
+import { getNotebookIssues, INK_CHUNK_MAX_BYTES, INK_CHUNK_MAX_STROKES } from "@/features/document/model/notebook-validation";
 import { createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
 import { decodeInkData } from "@/features/drawing/ink-data";
-import { createInkStroke, moveOverlaySelection } from "@/lib/notebook-ink";
+import { addInkStrokes, createInkStroke, moveOverlaySelection, settleInk } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import {
   appendSheet, convertToSections, duplicateSheet, moveSheet, removeSheet, settleNotebookEdit, splitSheet,
@@ -20,7 +21,8 @@ import { parseSigmaDocument, recoverSigmaDocument } from "./sigma-doc-schema";
 const p = (id: string, text = id): SigmaBlock => ({ type: "paragraph", id, children: [{ type: "text", text }] });
 const start = (id: string, background?: PageSectionBlock["background"]): PageSectionBlock =>
   ({ type: "pageSection", id, ...(background && { background }) });
-const doc = (content: unknown[]): SigmaDocument => parseSigmaDocument({ ...createBlankDocument("区間"), version: "2.1", content });
+const doc = (content: unknown[]): SigmaDocument =>
+  parseSigmaDocument({ ...createBlankDocument("区間"), docId: "doc_sections", version: "2.1", content });
 /** 区間ごとの中身。`s0:a,b | s1:c` の形。 */
 const owners = (document: SigmaDocument) =>
   sectionsOf(document.content).map(({ section, blocks }) => `${section.id}:${blocks.map((b) => b.id).join(",")}`).join(" | ");
@@ -76,7 +78,8 @@ describe("section operations", () => {
 
   it("splits before a top-level block, and does nothing at a section's first block", () => {
     expect(owners(splitSheet(note(), "b"))).toMatch(/^s0:a \| [^:]+:b \| s1:c$/);
-    expect(splitSheet(note(), "c")).toEqual(note());
+    const before = note();
+    expect(splitSheet(before, "c")).toBe(before);
   });
 
   it("moves a section with its blocks, and the first section by moving the next one up", () => {
@@ -297,5 +300,74 @@ describe("where ink belongs and draws (layers, groups, pins)", () => {
     });
     expect(() => parseSigmaDocument(board({ type: "free" }))).not.toThrow();
     expect(() => parseSigmaDocument(board({ type: "sheet", sectionId: "s0", leaf: 0, dx: 0, dy: 0 }))).toThrow();
+  });
+});
+
+describe("settling and the limits of a chunk", () => {
+  const settle = (content: SigmaBlock[]) => settleSections(content, { docId: "doc_sections", version: "2.1", whiteboard: false });
+
+  it("moves an existing start with the derived id to the front instead of adding a second one, and settles idempotently", () => {
+    // R = lead(x). AaRx → Rx merged with AaxR gives xR; settling it gives Rx, never RxR.
+    const R = hashed("lead\0x");
+    const merged = [p("x"), start(R)];
+    const once = settle(merged);
+    expect(once.content.map((block) => block.id)).toEqual([R, "x"]);
+    expect(settle(once.content).content).toEqual(once.content);
+    expect(settle(once.content).repairs).toEqual([]);
+    // Without such a start, the derived start goes in front; settling again changes nothing.
+    const fresh = settle([p("x"), p("y"), start("s1")]);
+    expect(fresh.content.map((block) => block.id)).toEqual([R, "x", "y", "s1"]);
+    // A body without sections (2.0) is left alone.
+    expect(settle([p("x")]).content.map((block) => block.id)).toEqual(["x"]);
+    expect(settle(fresh.content).content).toEqual(fresh.content);
+  });
+
+  it("opens a new chunk and layer right above a full one, with the same layer attributes", () => {
+    const base = doc([start("s0"), p("a")]);
+    const strokes = Array.from({ length: INK_CHUNK_MAX_STROKES + 1 }, () => pen({ type: "free" }));
+    const added = addInkStrokes(base, strokes, { layer: { stackLayer: "background" } });
+    expect(added.ink?.chunks.map((chunk) => chunk.strokes.length)).toEqual([INK_CHUNK_MAX_STROKES, 1]);
+    const layers = added.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+    expect(layers.map((shape) => shape.type === "inkLayer" && shape.props.chunkId)).toEqual(added.ink?.chunks.map((chunk) => chunk.id));
+    expect(layers.every((shape) => shape.stackLayer === "background")).toBe(true);
+    expect(getNotebookIssues(reload(added))).toEqual([]);
+  });
+
+  it("keeps a single stroke over 512 KiB in a chunk of its own", () => {
+    // 65,535 points far apart, with samples: about 0.9 MB of data.
+    const points = Array.from({ length: 65_535 }, (_, i) => ({ x: (i * 7919) % 20_000, y: (i * 104_729) % 20_000, pressure: (i % 100) / 100, time: i * 8 }));
+    const huge = createInkStroke(points, "pen", "#222222", 2);
+    expect(huge.data.length).toBeGreaterThan(INK_CHUNK_MAX_BYTES);
+    const base = doc([start("s0"), p("a")]);
+    const small = () => pen({ type: "free" });
+    const crowded = { ...base, ink: { chunks: [{ id: "chunk", strokes: [small(), huge, small()] }] } } as SigmaDocument;
+    const settled = settleInk(crowded);
+    expect(settled.ink?.chunks.map((chunk) => chunk.strokes.length)).toEqual([1, 1, 1]);
+    expect(settled.ink?.chunks[1].strokes[0]).toBe(huge);
+    expect(getNotebookIssues(settled)).toEqual([]);
+  });
+
+  it("finds every fault of the shape in one pass", () => {
+    const stroke = pen({ type: "free" });
+    const faulty = {
+      ...doc([start("s0"), p("a")]),
+      ink: { chunks: [{ id: "one", strokes: [stroke, stroke] }, { id: "one", strokes: [] }, { id: "bare", strokes: [pen({ type: "free" })] }] },
+      pageLayout: {
+        ...doc([start("s0"), p("a")]).pageLayout!,
+        overlay: { overlaySnapshot: { version: 1 as const, assets: {}, shapes: [
+          { id: "l1", type: "inkLayer" as const, x: 0, y: 0, props: { chunkId: "one" } },
+          { id: "l2", type: "inkLayer" as const, x: 0, y: 0, props: { chunkId: "one" } },
+          { id: "l3", type: "inkLayer" as const, x: 0, y: 0, props: { chunkId: "gone" } },
+        ] } },
+      },
+    } as SigmaDocument;
+    const messages = getNotebookIssues(faulty).map((issue) => issue.message);
+    expect(messages).toEqual(expect.arrayContaining([
+      "ink chunk id one is repeated",
+      `ink stroke id ${stroke.id} is repeated`,
+      "ink chunk one has two layers",
+      "ink layer l3 has no chunk",
+      "ink chunk bare has no layer",
+    ]));
   });
 });

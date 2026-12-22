@@ -904,7 +904,7 @@ export function ShapeBody({
     return <ChemicalStructureView spec={shape.props.spec} width={shape.props.w} height={shape.props.h} />;
   }
 
-  if (shape.type === "group") {
+  if (shape.type === "group" || shape.type === "inkLayer") {
     return null;
   }
 

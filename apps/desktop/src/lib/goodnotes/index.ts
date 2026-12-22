@@ -1,8 +1,9 @@
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import {getDefaultPageLayout, getPageMetrics, PAGE_GAP_PX, type OverlayAsset, type OverlayShape, type PageSection, type SigmaDocument} from "@/features/document";
+import {getDefaultPageLayout, getPageMetrics, PAGE_GAP_PX, type OverlayAsset, type OverlayShape, type SigmaDocument} from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
+import { withInkShapes } from "@/lib/notebook-ink";
 import { archive, archiveBudget, contents, sources, type ArchiveBudget } from "./archive";
 import { Message } from "./binary";
 import { element, image, type Sheet } from "./elements";
@@ -42,13 +43,12 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   const unsupported = new Map<number,number>();
   const shapes:OverlayShape[]=[];
   const assets:Record<string,OverlayAsset>={};
-  const sections:PageSection[]=[];
   const layout=getDefaultPageLayout();
   layout.marginsMm={top:0,left:0,right:0,bottom:0};
   document.version="2.1";
   document.content=[];
   document.metadata.source={format:isPdf?"pdf":"goodnotes",originalFileName:name,importedAt:new Date().toISOString()};
-  document.pageLayout={...layout,sections,overlay:{overlaySnapshot:{version:1,shapes,assets}}};
+  document.pageLayout={...layout,overlay:{overlaySnapshot:{version:1,shapes,assets}}};
   const entries = new Map((await zip?.index("attachments") ?? []).map(({id,path})=>[id,path]));
   const cache = new Map<string,Uint8Array>();
   async function attachment(id:string) {
@@ -68,8 +68,8 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   let drawn = 0;
   for (const [i,page] of pages.entries()) {
     const block=createId("p"), id=createId("page_section");
-    document.content.push({id:block,type:"paragraph",children:[],...(i ? {pagination:{break:true}} : {})});
-    sections.push({id,startBlockId:block});
+    // Each page is a section of its own (SigmaDoc 2.1). The start begins a new sheet.
+    document.content.push({id,type:"pageSection"},{id:block,type:"paragraph",children:[]});
     const ref = isPdf ? {attachment:"pdf",page:i+1} : background(page.id);
     let paper:PdfPage|undefined;
     if (ref) {
@@ -94,7 +94,7 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
       document.pageLayout.pageSize={widthMm:w*factor,heightMm:h*factor};
       document.pageLayout.orientation=w>h?"landscape":"portrait";
     }
-    const size = getPageMetrics({...document.pageLayout,sections:undefined}).page;
+    const size = getPageMetrics(document.pageLayout).page;
     const scale=Math.min(size.widthPx/w,size.heightPx/h);
     const sheet:Sheet={id,block,scale,shapes,assets,attachment,rtf,render,legacyText:[],top:i*(size.heightPx+PAGE_GAP_PX),
       x:(size.widthPx-w*scale)/2,y:(size.heightPx-h*scale)/2};
@@ -123,7 +123,8 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   if (schema && ![24,25,35].includes(schema)) warnings.push(t("notebook.schema",{value:schema}));
   // The source file stays intact at its original URL. Do not copy deleted records into shared notes.
   document.pageLayout.overlay!.overlaySnapshot!.extensions={"sigma.import":{path,schema:schema??null,drawn,warnings}};
-  return {path,document:parseSigmaDocument(document),warnings};
+  // The strokes were collected as lines. The document keeps them as ink chunks and layers.
+  return {path,document:parseSigmaDocument(withInkShapes(document,shapes)),warnings};
 }
 
 /** Process the backup serially. A failed member cannot erase the other documents. */
