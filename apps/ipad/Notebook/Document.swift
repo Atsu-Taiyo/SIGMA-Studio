@@ -59,6 +59,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["SIGMA_UI_WORKSPACE"] == "yes" {
+            if ProcessInfo.processInfo.environment["SIGMA_UI_WORKSPACE_FRESH"] == "yes" { try? FileManager.default.removeItem(at: local) }
             try? FileManager.default.createDirectory(at:local,withIntermediateDirectories:true)
             library.handle(["operation":"local"],in:self)
             return
@@ -354,8 +355,9 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { room = nil }
 
-    func importNotebook(_ url: URL, scope: URL?) {
-        guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); return }
+    /// Dropped files land in `place` and stay in the library; `landed` hears what was made, or nothing when it could not start.
+    func importNotebook(_ url: URL, scope: URL?, into place: URL? = nil, landed: (([URL]) -> Void)? = nil) {
+        guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); landed?([]); return }
         let layout = room ?? "none"
         let isPhoto = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
         dispatch("sigma-import-progress", ["name":url.deletingPathExtension().lastPathComponent, "done":0, "total":0] as [String:Any])
@@ -375,9 +377,10 @@ extension NotebookController: UIDocumentPickerDelegate {
                     return isPhoto ? try PhotoPage.pdf(result.get()) : try result.get()
                 }.value
                 let name = NotebookLibrary.clean(url.deletingPathExtension().lastPathComponent)
-                try importer.begin(url.lastPathComponent)
+                try importer.begin(url.lastPathComponent, into: place, landed: landed)
                 dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+(isPhoto ? "pdf" : url.pathExtension), "base64":data.base64EncodedString(), "room":layout])
             } catch {
+                landed?([])
                 dispatch("sigma-import-progress", ["name":""])
                 notice("読み込めませんでした", (error as? CocoaError)?.code == .fileReadTooLarge ? "256MBまでのファイルを読み込めます。" : "ファイルを確かめて、もう一度お試しください。")
             }

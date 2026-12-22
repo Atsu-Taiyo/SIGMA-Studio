@@ -203,3 +203,14 @@
   to { box-shadow:0 0 0 0 transparent; }
 }
 @media (prefers-reduced-motion: reduce) { .notebook-primary-tools button[data-switched] { animation:none; } }
+/* ドラッグ＆ドロップ。落とせる所だけを、灰色の枠と面で示す。持ち上げているものは薄くする。 */
+.tablet-library [data-drop] { outline:2px solid var(--text-primary); outline-offset:-2px; background:var(--surface-muted); }
+.tablet-items[data-drop] { outline-offset:-6px; border-radius:var(--radius-panel); }
+.tablet-library [data-lifted] { opacity:.4; }
+.tablet-library [data-drag-id] { -webkit-touch-callout:none; }
+.tablet-selecting > strong { flex:1; font-size:15px; font-weight:650; }
+.tablet-item-mark { display:grid; place-items:center; width:44px; height:44px; flex:none; color:var(--text-primary); pointer-events:none; }
+.tablet-notes .tablet-item-mark { position:absolute; right:-4px; bottom:-2px; }
+.tablet-notes article > button[aria-pressed=true] > .tablet-cover { outline:2px solid var(--text-primary); outline-offset:-2px; }
+.tablet-notes article > button[aria-pressed] { border-color:transparent; background:transparent; box-shadow:none; }
+.tablet-folder .tablet-item-mark { align-self:center; }
