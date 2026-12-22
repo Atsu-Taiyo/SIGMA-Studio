@@ -7,6 +7,7 @@ export interface NotebookPreferencesProps {
   doc: SigmaDocument;
   commit(change: (current: SigmaDocument) => SigmaDocument): boolean;
   close(): void;
+  editRegion(kind: "header" | "footer"): void;
   preferences: InkPreferences;
   change(next: Partial<InkPreferences>): void;
   zoom: number;

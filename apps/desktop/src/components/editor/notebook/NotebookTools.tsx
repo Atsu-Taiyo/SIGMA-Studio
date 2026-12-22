@@ -44,6 +44,7 @@ import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } fr
 import { useInputMode } from "./use-input-mode";
 import { clipSelection } from "./lasso";
 import { NextSheet } from "./NextSheet";
+import { requestNotebookRegion } from "./use-notebook-regions";
 import { NotebookPreferences } from "./NotebookPreferences";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
@@ -794,6 +795,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
     {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
+      editRegion: kind => {
+        if (!canvas) return;
+        choose("text");
+        showSettings(false);
+        requestNotebookRegion(canvas, kind, currentPage);
+      },
       preferences, change: prefer, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
       paper, setPaper, firstPage: (sheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">

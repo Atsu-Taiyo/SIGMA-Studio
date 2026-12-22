@@ -1,6 +1,7 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
+import { useNotebookRegions } from "./notebook/use-notebook-regions";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
@@ -2779,6 +2780,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onOverlayChange(materialized.overlay, options);
   }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
 
+  const tapNotebookRegion = useNotebookRegions({
+    canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !isOverlayEditing,
+    metrics, pageCount, layout: visibleLayout, editing: runningRegionEditKind,
+    edit: editRunningRegion, enable: enableRunningRegion,
+  });
   const handlePagePointerDownCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {
       return;
@@ -2969,6 +2975,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     event.stopPropagation();
 
     if (hit.type === "runningRegion") {
+      if (canvasRef.current?.closest(".tablet-editor [data-notebook]")) return;
       if (visibleLayout[hit.kind]?.enabled) {
         editRunningRegion(hit.kind, hit.pageNumber);
       } else {
@@ -3352,6 +3359,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       >
         <div
           className="page-canvas"
+          onClickCapture={tapNotebookRegion}
           ref={setCanvasRef}
           style={canvasDisplayStyle}
           data-page-count={pageCount}
