@@ -70,6 +70,10 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var switching = false
     var scoped: URL?
     var session = UUID().uuidString
+    /// The note each recent session of the page was opened with. A screen read again may still send a stroke.
+    var inkSessions: [(session: String, key: String)] = []
+    /// The file changed while the pencil was writing. It is read again once the stroke is with the app.
+    var reloadWaiting: NotebookDocument?
     /// Where the chosen PDF leaves room to write.
     var room: String?
     /// The note as it was when its picture for the library was taken.
@@ -101,7 +105,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         ])
         input.attach(to: self)
         #if DEBUG && targetEnvironment(simulator)
-        SimulatorStylus.shared.listen(to: web)
+        SimulatorStylus.shared.listen(to: web, file: { [weak self] in self?.document?.fileURL })
         #endif
         launch.start(in: self)
         NotificationCenter.default.addObserver(self, selector: #selector(resign),

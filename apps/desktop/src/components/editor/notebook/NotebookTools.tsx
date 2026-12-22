@@ -28,7 +28,7 @@ import { insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, m
 import { createId } from "@/lib/id";
 import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { PendingInk, type PendingStroke } from "./pending-ink";
-import { journalDropped, journalStroke, journalTaken, keptStrokes } from "./ink-journal";
+import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
 import { useInkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { inputMode, isDrawingTool, NOTEBOOK_TOOLS, toolStore, type NotebookTool, type ToolEvent } from "./tool-state";
@@ -194,6 +194,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const fresh = useRef<InkStroke[]>([]);
   /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
   const taken = useRef(new Set<string>());
+  /** This screen of the note: what it sends keeps going to its note while the note is read again. */
+  const [journal] = useState(() => journalFor());
   useLayoutEffect(() => {
     // The material changes at once, so this render has every stroke taken in before it. One which is not in it was
     // undone or erased already, even in the same moment as it was taken in.
@@ -202,8 +204,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     // Gone before the file had them: they must not come back after a crash.
     const gone = [...taken.current].filter(id => !known.has(id));
     for (const id of gone) taken.current.delete(id);
-    journalDropped(gone);
-  }, [doc]);
+    journal.dropped(gone);
+  }, [doc, journal]);
   /** All the ink there is, the strokes just written included, where it is drawn now. */
   const allInk = (): InkStroke[] => {
     pending().flush();
@@ -364,14 +366,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     // A marker which has not gone anywhere leaves nothing behind.
     if (!inkParts(drawn.props.ink, drawn.props.points).length) return;
     pending().add(drawn, live);
-    journalStroke(drawn);
+    journal.stroke(drawn);
     return drawn.id;
   }
   /** Strokes written one after another become part of the material together: one step of undo each, in order. */
   function takeIn(written: PendingStroke[]) {
     const drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
     // A stroke kept by the app may be in the file already, when the app ended between saving and letting it go.
-    const known = new Set(inkShapes(doc).map(s => s.id));
+    const known = new Set([...inkShapes(doc), ...fresh.current].map(s => s.id));
     const placed: InkStroke[] = [];
     for (const { stroke, at, live } of written) {
       if (known.has(stroke.id)) { live?.remove(); continue; }
@@ -381,7 +383,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       taken.current.add(shape.id);
       live?.handOver(shape.id);
     }
-    journalTaken(placed.map(s => s.id));
+    journal.taken(placed.map(s => s.id));
   }
   function place(drawn: InkStroke, at: number, drawnInk: ReturnType<typeof inkOnScreen>, placed: InkStroke[]): InkStroke {
     if (board || !canvas) {
@@ -432,20 +434,36 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     };
   }, []);
 
-  // Strokes the app kept through a crash go back where they were written, in order, once the pages are laid out.
+  // Strokes the app kept go back where they were written, in order, once the pages are laid out: those kept through a
+  // crash, and those which left the screen before this one while the note was read again.
+  const late = useRef<{ take(strokes: InkStroke[]): void; drop(ids: string[]): void }>({ take: () => {}, drop: () => {} });
+  // Undone on the screen before, perhaps before this one has taken them in.
+  const undone = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    late.current = {
+      take: strokes => {
+        const waiting = new Set(pending().strokes.map(s => s.id));
+        for (const stroke of strokes) if (!waiting.has(stroke.id) && !undone.current.has(stroke.id)) pending().add(stroke);
+        pending().flush();
+      },
+      drop: ids => {
+        const gone = new Set(ids);
+        for (const id of ids) undone.current.add(id);
+        if (inkShapes(doc).some(s => gone.has(s.id))) update(all => all.filter(s => !gone.has(s.id)));
+      },
+    };
+  });
   useEffect(() => {
     if (!canvas) return;
-    const strokes = keptStrokes();
-    if (!strokes.length) return;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      for (const stroke of strokes) pending().add(stroke);
-      pending().flush();
-    }));
-  }, [canvas]);
+    return receiveKept(journal.session,
+      strokes => requestAnimationFrame(() => requestAnimationFrame(() => late.current.take(strokes))),
+      ids => late.current.drop(ids));
+  }, [canvas, journal]);
 
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
     scratchOut: preferences.scratchOut,
+    note: doc.docId,
     strokes: allInk,
     begin: () => { if (menu) setMenu(null); if (mode.kind !== "ink") pending().flush(); },
     stroke: strokeOf,

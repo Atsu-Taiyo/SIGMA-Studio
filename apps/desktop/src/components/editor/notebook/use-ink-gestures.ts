@@ -7,6 +7,7 @@ import type { EraserMode, NotebookTool } from "./ink-preferences";
 import { LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
 import { canStraighten, HOLD_MOVE_PX, HOLD_MS } from "./straight-stroke";
+import { notebookHost } from "./host";
 
 /** A hand resting on the page after the pencil has left it does nothing for this long. */
 const PALM_MS = 500;
@@ -27,6 +28,35 @@ interface Gesture extends StrokeRequest {
   id: number; type: string; mode: "move" | "draw"; heard: PointerEvent[]; felt: boolean; timer: number; live?: LiveInk; looked?: InkPoint; erased?: Erased;
 }
 interface Erased { all: { stroke: InkStroke; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkStroke[]>; shown: Rubbed }
+
+/**
+ * In the app the screen of a note is replaced when its file is read again. A stroke the pencil is drawing then, and
+ * what the pencil does until the next screen is there, go on in that screen when it shows the same note.
+ */
+type Carried = { note: string; tool: NotebookTool; gesture?: Gesture; later: PointerEvent[]; stop(): void };
+let carried: Carried | undefined;
+const CARRY_MS = 1000;
+function carry(note: string, tool: NotebookTool, gesture: Gesture | undefined) {
+  carried?.stop();
+  const later: PointerEvent[] = [];
+  const types = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
+  let timer = 0;
+  const stop = () => {
+    window.clearTimeout(timer);
+    for (const type of types) window.removeEventListener(type, keep, true);
+    if (carried === mine) carried = undefined;
+  };
+  const keep = (e: PointerEvent) => {
+    if (e.pointerType !== "pen") return;
+    later.push(e);
+    window.clearTimeout(timer);
+    timer = window.setTimeout(stop, CARRY_MS);
+  };
+  const mine: Carried = { note, tool, gesture, later, stop };
+  for (const type of types) window.addEventListener(type, keep, true);
+  timer = window.setTimeout(stop, CARRY_MS);
+  carried = mine;
+}
 
 /** WebKit sends the first points of a finger once more with its next event. Drawn again, they add a line back to the start. */
 function unheard(heard: readonly PointerEvent[], events: PointerEvent[]) {
@@ -62,6 +92,8 @@ export function useInkGestures(options: {
   /** Scribbling over handwriting takes it away. */
   scratchOut: boolean;
   selection: readonly string[];
+  /** The note on the screen. A stroke goes on in the next screen of the same note. */
+  note?: string;
   /** Current strokes at the place where they are drawn. */
   strokes(): InkStroke[];
   begin(): void;
@@ -202,7 +234,8 @@ export function useInkGestures(options: {
       const held = !!selection.length && !!e.target.closest(".notebook-selection");
       if (touch && !finger && !held) return;
       e.preventDefault();
-      surface.setPointerCapture(e.pointerId);
+      // A pencil carried over from the screen before may have left the glass already.
+      try { surface.setPointerCapture(e.pointerId); } catch { /* nothing to capture */ }
       gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)],
         felt: !!e.pressure, straight: false, over: false, pen: e.pointerType === "pen", timer: 0 };
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
@@ -279,8 +312,22 @@ export function useInkGestures(options: {
       if (penDown.current && gesture?.type === "touch") cancel();
     };
     window.addEventListener("sigma-writing", writing);
+    const before = carried;
+    if (before) {
+      before.stop();
+      if (before.note === latest.current.note && before.tool === tool) {
+        gesture = before.gesture;
+        for (const e of before.later) (e.type === "pointerdown" ? start : e.type === "pointermove" ? move : end)(e);
+      }
+    }
     return () => {
-      cancel();
+      const g = gesture, { note } = latest.current;
+      if (note && notebookHost() && (!g || (g.pen && g.mode === "draw" && tool !== "eraser" && tool !== "lasso"))) {
+        gesture = undefined;
+        if (g) { window.clearTimeout(g.timer); g.live?.remove(); g.live = undefined; }
+        clean();
+        carry(note, tool, g);
+      } else cancel();
       for (const [type, handler] of pointer) window.removeEventListener(type, handler, true);
       for (const type of mouse) window.removeEventListener(type, quiet, true);
       window.removeEventListener("sigma-writing", writing);

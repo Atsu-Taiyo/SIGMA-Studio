@@ -9,10 +9,51 @@ final class NotebookDocument: UIDocument {
     var separated = false
     /// Written while the file was being moved or read by someone else. It goes in when that is over.
     var waiting: Data?
+    /// The file was read again, and the page does not show that yet. What it saves meanwhile is out of date.
+    var stale = false
+    /// Something besides strokes, written on the page, was given up for the change from elsewhere.
+    var lostEdit = false
+    /// The two notes differ in their strokes at most.
+    static func sameButInk(_ a: Data, _ b: Data) -> Bool {
+        func rest(_ data: Data) -> NSDictionary? {
+            guard var doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            if var layout = doc["pageLayout"] as? [String: Any], var overlay = layout["overlay"] as? [String: Any],
+               var snapshot = overlay["overlaySnapshot"] as? [String: Any] {
+                snapshot["shapes"] = nil
+                overlay["overlaySnapshot"] = snapshot
+                layout["overlay"] = overlay
+                doc["pageLayout"] = layout
+            }
+            return doc as NSDictionary
+        }
+        guard let a = rest(a), let b = rest(b) else { return false }
+        return a == b
+    }
     /// Strokes the page has taken into the note, which `InkJournal` keeps until a saved file has them.
     var taken = Set<String>()
     /// What the last save wrote.
     private(set) var written = Data()
+    /// Another writer changed the file after this one last read or wrote it. Writing now would lose that change.
+    var outdated = false
+    /// When the file was last read or written here.
+    private var known: Date?
+    private static func changed(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+    override func writeContents(_ contents: Any, andAttributes attributes: [AnyHashable: Any]? = nil, safelyTo url: URL,
+                                for saveOperation: UIDocument.SaveOperation) throws {
+        if saveOperation == .forOverwriting, let known, let now = Self.changed(url), now != known {
+            outdated = true
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try super.writeContents(contents, andAttributes: attributes, safelyTo: url, for: saveOperation)
+        known = Self.changed(url)
+    }
+    override func read(from url: URL) throws {
+        let date = Self.changed(url)
+        try super.read(from: url)
+        known = date
+    }
     override func contents(forType typeName: String) throws -> Any {
         written = bytes
         return bytes
@@ -20,6 +61,13 @@ final class NotebookDocument: UIDocument {
     override func load(fromContents contents: Any, ofType typeName: String?) throws {
         guard let data = contents as? Data, !data.isEmpty, String(data: data, encoding: .utf8) != nil else {
             throw CocoaError(.fileReadCorruptFile)
+        }
+        // Read again because the file changed elsewhere. What the page sent before is out of date: written now, it
+        // would undo that change. Its strokes are in the journal and go into the page which shows the file next.
+        if !bytes.isEmpty {
+            stale = true
+            if let waiting, !Self.sameButInk(waiting, bytes) { lostEdit = true }
+            waiting = nil
         }
         bytes = data
     }
@@ -33,11 +81,26 @@ final class NotebookDocument: UIDocument {
         settle()
         super.close(completionHandler: completionHandler)
     }
+    /// UIDocument reads the file again by itself when another writer changed it, and allows one reading at a time.
+    private var reverting = false, readAgain = false
     override func revert(toContentsOf url: URL, completionHandler: ((Bool) -> Void)? = nil) {
+        reverting = true
         super.revert(toContentsOf: url) { success in
+            self.reverting = false
             if success { self.externalChange?() }
             completionHandler?(success)
+            // It may have read the file before the change which refused the save.
+            if self.readAgain {
+                self.readAgain = false
+                self.catchUp()
+            }
         }
+    }
+    /// A save was refused because the file changed elsewhere: read it, unless that is going on already.
+    func catchUp() {
+        guard !reverting else { readAgain = true; return }
+        guard !documentState.contains(.closed), Self.changed(fileURL) != known else { return }
+        revert(toContentsOf: fileURL)
     }
 }
 
@@ -104,9 +167,11 @@ extension NotebookController: UIDocumentPickerDelegate {
 
     func display(_ doc: NotebookDocument) {
         clearQuestion()
+        doc.stale = false
         session = UUID().uuidString
         // The file and the note have one name. A file from elsewhere keeps the title it came with.
         let name = library.key(doc.fileURL, in: self) == nil ? "" : doc.fileURL.shownName
+        inkSessions = (inkSessions + [(session, inkKey(doc.fileURL))]).suffix(16)
         dispatch("sigma-open", ["session":session, "json":String(data: doc.bytes, encoding: .utf8) ?? "", "name":name,
                                 "ink":InkJournal.strokes(for: inkKey(doc.fileURL))])
     }
@@ -191,12 +256,27 @@ extension NotebookController: UIDocumentPickerDelegate {
     private func watch(_ doc: NotebookDocument) {
         doc.externalChange = { [weak self, weak doc] in
             guard let self, let doc, self.document === doc, !doc.documentState.contains(.inConflict) else { return }
-            // Both sides changed it at once. What another device wrote is in the file already.
-            if doc.waiting != nil {
-                doc.waiting = nil
+            // Both sides changed it at once. What another device wrote is in the file already; strokes are kept.
+            if doc.lostEdit {
+                doc.lostEdit = false
                 self.status("同期に競合があります。別名で保存してください")
             }
-            self.display(doc)
+            self.reload(doc)
+        }
+    }
+    /// The file changed elsewhere. A stroke under the pencil goes to the app before the page is replaced.
+    private func reload(_ doc: NotebookDocument) {
+        guard !input.writing else { reloadWaiting = doc; return }
+        reloadWaiting = nil
+        display(doc)
+    }
+    func lifted() {
+        guard let doc = reloadWaiting else { return }
+        // The page sends the stroke as soon as it sees the pencil leave.
+        DispatchQueue.main.asyncAfter(deadline: .now()+0.15) { [weak self] in
+            guard let self, self.reloadWaiting === doc, !self.input.writing else { return }
+            self.reloadWaiting = nil
+            if self.document === doc { self.display(doc) }
         }
     }
     private func remember(_ url: URL) {
@@ -234,7 +314,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.document = next
         // What was written before the note had a file of its own belongs to it now.
         next.taken = original.taken
-        InkJournal.move(inkKey(original.fileURL), to: inkKey(next.fileURL))
+        inkMoved(inkKey(original.fileURL), to: inkKey(next.fileURL))
         let scope = self.scoped
         self.scoped = nil
         // Text edited before the first stroke still belongs to the material.
@@ -249,17 +329,33 @@ extension NotebookController: UIDocumentPickerDelegate {
 
     /// The key under which `InkJournal` keeps the strokes of a note. A note from outside the library has its path.
     func inkKey(_ url: URL) -> String { library.key(url, in: self) ?? "file:" + url.standardizedFileURL.path }
-    /// A stroke from the page: written, taken into the note, or gone again before a file had it.
+    /// The strokes of a note, and the sessions which write to it, follow the note when it moves.
+    func inkMoved(_ old: String, to new: String) {
+        InkJournal.move(old, to: new)
+        inkSessions = inkSessions.map { entry in
+            entry.key == old || entry.key.hasPrefix(old + "/") ? (entry.session, new + entry.key.dropFirst(old.count)) : entry
+        }
+    }
+    /// A stroke from the page: written, taken into the note, or gone again before a file had it. It belongs to the
+    /// note its screen was opened with, also when the note has been read again since; never to another note.
     func ink(_ body: [String:Any]) {
-        guard body["session"] as? String == session, let document else { return }
-        let key = inkKey(document.fileURL), ids = Set(body["ids"] as? [String] ?? [])
+        guard let from = body["session"] as? String, let key = inkSessions.last(where: { $0.session == from })?.key else { return }
+        let ids = Set(body["ids"] as? [String] ?? []), here = from == session
+        // The note on the screen now, when it is the same one.
+        let open = document.flatMap { inkKey($0.fileURL) == key ? $0 : nil }
         switch body["operation"] as? String {
         case "add":
-            if let id = body["id"] as? String, let json = body["json"] as? String { InkJournal.add(id, json: json, for: key) }
-        case "taken": document.taken.formUnion(ids)
+            guard let id = body["id"] as? String, let json = body["json"] as? String else { return }
+            InkJournal.add(id, json: json, for: key)
+            // It left a screen which was replaced meanwhile: the one there now takes it.
+            if !here, open != nil { dispatch("sigma-ink-late", ["session":session, "strokes":[json]]) }
+        case "taken":
+            // What an older screen took in was never saved from it: the strokes stay kept.
+            if here { open?.taken.formUnion(ids) }
         case "drop":
-            document.taken.subtract(ids)
+            open?.taken.subtract(ids)
             InkJournal.remove(ids, for: key)
+            if !here, open != nil { dispatch("sigma-ink-dropped", ["session":session, "ids":Array(ids)]) }
         default: break
         }
     }
@@ -272,7 +368,11 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
 
     func save(_ json: String, separate: Bool = false) {
+        // The file changed and the page shows the note as it was: what it saves now would undo that change.
+        // Its strokes are kept in the journal and go into the page which is read next. A note in conflict is not read
+        // again, and what the page has stays to be saved under another name.
         guard let document else { return }
+        guard document.documentState.contains(.inConflict) || (!document.stale && reloadWaiting == nil) else { return }
         if separate, !document.separated { self.separate(json); return }
         guard !document.documentState.contains(.inConflict) else {
             status("同期に競合があります。別名で保存してください")
@@ -303,6 +403,13 @@ extension NotebookController: UIDocumentPickerDelegate {
               !document.documentState.contains(.inConflict) else { return }
         document.autosave { success in
             guard self.document === document else { return }
+            // The file is read again instead, with the change from elsewhere. Strokes wait in the journal meanwhile.
+            if !success, document.outdated {
+                document.outdated = false
+                // Not inside the save, which is still going on.
+                DispatchQueue.main.async { if self.document === document { document.catchUp() } }
+                return
+            }
             if success { self.didSave(document); self.settleInk(document) }
             else { self.status("保存に失敗しました") }
         }

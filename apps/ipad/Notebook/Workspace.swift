@@ -209,7 +209,7 @@ final class NotebookLibrary {
         }.value
         let old = bookmarkKey(item, local: owner.local), new = bookmarkKey(next.standardizedFileURL, local: owner.local)
         Covers.move(old, to: new)
-        InkJournal.move(old, to: new)
+        owner.inkMoved(old, to: new)
         bookmarks = Set(bookmarks.map { $0 == old ? new : $0.hasPrefix(old+"/") ? new+$0.dropFirst(old.count) : $0 })
         owner.moved(from: item, to: next)
     }
