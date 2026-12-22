@@ -35,6 +35,7 @@ import { createId } from "@/lib/id";
 import { createMathRenderEnvironment } from "@/lib/math-environment";
 import { getPrintableDocument } from "@/lib/print-renderer";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
+import { expandInkOverlay } from "@/lib/notebook-ink";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
 import {
   useCallback,
@@ -259,9 +260,10 @@ export function SigmaDocPrintSurface({
   const activePages = measured?.key === measurementKey ? measured.pages : null;
   const [blockRects, setBlockRects] = useState<PrintBlockRectsState | null>(null);
   const measuredBlockRects = blockRects?.key === measurementKey ? blockRects.rects : NO_BLOCK_RECTS;
+  // 手書き (2.1) の層は線に広げて描く。置き場所は文字の位置を測れないので、描いた時の座標のまま。
   const resolvedOverlay = useMemo(
-    () => resolvePrintOverlay(layout.overlay, measuredBlockRects),
-    [layout.overlay, measuredBlockRects],
+    () => resolvePrintOverlay(layout.overlay && expandInkOverlay(layout.overlay, printable.ink), measuredBlockRects),
+    [layout.overlay, printable.ink, measuredBlockRects],
   );
   const referenceScope = useMemo(() => getDocumentOverlayReferenceScope(referenceDocument), [referenceDocument]);
   const pageCount = Math.max(
