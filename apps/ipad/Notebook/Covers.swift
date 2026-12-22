@@ -46,6 +46,8 @@ extension NotebookController {
         stage.addSubview(still)
         defer { still.removeFromSuperview() }
         let ask = """
+            // The list of notes lies over the page: there is nothing to photograph.
+            if (document.querySelector(".tablet-editor[inert]")) return null;
             const detail = {};
             window.dispatchEvent(new CustomEvent("sigma-cover", { detail }));
             if (!detail.done) return null;

@@ -18,6 +18,8 @@
   padding-top:calc(52px / var(--editor-zoom,1));
   padding-bottom:calc(var(--page-height) + 72px);
 }
+/* The grey light of a touched button would still be there when the first page is photographed in the same corner. */
+.notebook-tools[data-tablet] .notebook-file > button:first-child { -webkit-tap-highlight-color:transparent; }
 .notebook-tools[data-tablet] .notebook-discussions { position:relative; }
 .notebook-discussions > span {
   position:absolute; top:0; right:0; padding:2px 3px; min-width:16px;

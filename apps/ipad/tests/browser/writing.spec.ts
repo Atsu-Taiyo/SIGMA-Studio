@@ -21,6 +21,37 @@ async function touch(page: Page, type: "touch" | "pen", points: [number, number]
   }, [type, points, id, first, last, hold] as const);
   await page.waitForTimeout(150);
 }
+test("指の書き始めの点が2度届いても、線は1度だけ引かれる", async ({ page }) => {
+  await open(page, note());
+  await button(page, "その他").click();
+  await page.getByRole("switch", { name: "指で書く" }).click();
+  await button(page, "その他").click();
+  await page.evaluate(() => {
+    const target = document.elementFromPoint(200, 500)!;
+    const make = (name: string, x: number) => new PointerEvent(name, { pointerId: 11, pointerType: "touch", clientX: 200 + x, clientY: 500 + x / 2,
+      bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 });
+    Element.prototype.setPointerCapture = () => {};
+    // This is what an iPad sends: the second event starts over from the first point.
+    const move = (...xs: number[]) => {
+      const e = make("pointermove", xs[xs.length - 1]);
+      e.getCoalescedEvents = () => xs.map(x => make("pointermove", x));
+      target.dispatchEvent(e);
+    };
+    target.dispatchEvent(make("pointerdown", 0));
+    move(10, 20, 30);
+    move(10, 20, 30, 40, 50);
+    move(60);
+    move(60, 70);
+    // Going back over the line is still drawn.
+    move(60, 50);
+    target.dispatchEvent(make("pointerup", 50));
+  });
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+  const [{ props }] = await strokes(page);
+  const xs = props.points.map((p: { x: number }) => p.x);
+  expect(xs.map((x: number) => Math.round(x / xs[1]))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 6, 5]);
+});
+
 const emit = (page: Page, name: string, detail: unknown) =>
   page.evaluate(([type, value]) => { window.dispatchEvent(new CustomEvent(type as string, { detail: value })); }, [name, detail]);
 
