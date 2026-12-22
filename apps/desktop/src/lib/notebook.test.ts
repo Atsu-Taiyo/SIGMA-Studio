@@ -144,6 +144,15 @@ describe("handwriting in the editor", () => {
     expect(layers(added)[0]).toEqual(layers(before)[0]);
   });
 
+  it("adds a new stroke to a layer that names the foreground, the place a layer without a name is drawn too", () => {
+    // The iPad writes `stackLayer: "foreground"` on its layers; a line written on the PC names none. Both are the foreground.
+    const doc = withInkShapes(note(), [createInkLine(path, "pen", "#111111", 2)]);
+    const named = withBodyShapes(doc, (doc.pageLayout!.overlay!.overlaySnapshot!.shapes).map((s) => ({ ...s, stackLayer: "foreground" as const })));
+    const added = withInkShapes(named, [...inkShapes(named), createInkLine(path, "pen", "#222222", 2)]);
+    expect(added.ink?.chunks.map((c) => c.strokes.length)).toEqual([2]);
+    expect(layers(added)).toEqual(layers(named));
+  });
+
   it("keeps the layer's group, lock and order, and drops a layer whose strokes were all deleted", () => {
     const doc = withInkShapes(note(), [createInkLine(path, "pen", "#111111", 2), figure("f")]);
     const grouped = inkShapes(doc).map((s) => (isInk(s) ? { ...s, parentId: "g", locked: true } : s));

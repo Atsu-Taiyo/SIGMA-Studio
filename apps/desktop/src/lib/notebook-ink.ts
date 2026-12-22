@@ -446,8 +446,9 @@ function isInkLine(shape: OverlayShape): shape is InkLine {
   return shape.type === "line" && shape.props.kind === "freehand" && !!shape.props.ink;
 }
 
+/** Whether two lines may share a layer. A layer that names no stack layer is drawn in the foreground, as one that names it. */
 function sameLayer(a: Partial<OverlayShape>, b: Partial<OverlayShape>): boolean {
-  return a.stackLayer === b.stackLayer && a.parentId === b.parentId && a.locked === b.locked && a.hidden === b.hidden && a.opacity === b.opacity;
+  return (a.stackLayer ?? "foreground") === (b.stackLayer ?? "foreground") && a.parentId === b.parentId && a.locked === b.locked && a.hidden === b.hidden && a.opacity === b.opacity;
 }
 
 function samePin(a: InkPin, b: InkPin): boolean {
