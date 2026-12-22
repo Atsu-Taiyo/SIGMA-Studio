@@ -250,7 +250,9 @@ test("PDFにする紙面でも、すべての道具の線が編集画面と同�
   }
   await button(page, "その他").click();
   await page.getByRole("button", { name: "PDFにする" }).click();
-  const drawn = (place: string) => page.evaluate(selector => Array.from(document.querySelectorAll(selector + " [data-ink]"), el => el.innerHTML), place);
+  // The two are measured on their own: the place of a line on the text may differ by a rounding of the browser.
+  const drawn = (place: string) => page.evaluate(selector => Array.from(document.querySelectorAll(selector + " [data-ink]"),
+    el => el.innerHTML.replace(/translate\(([^)]*)\)/g, (_, at: string) => "translate(" + at.split(" ").map(v => Math.round(Number(v))).join(" ") + ")")), place);
   const written = await drawn(".editor-canvas");
   expect(written).toHaveLength(5);
   await expect.poll(async () => await drawn(".preview-drawer .paged-surface-page")).toEqual(expect.arrayContaining(written));

@@ -77,24 +77,30 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     /// Scribble turns the pencil into text wherever the page could be edited. With a tool which draws, the page
     /// says so and the web view loses it until the text tool comes back.
     private var takenScribble: [(view: UIView, interaction: UIInteraction)] = []
+    private static func isScribble(_ interaction: any UIInteraction) -> Bool {
+        // WebKit adds the second one, the type of UIKit for a view with several fields. Swift has a generic
+        // class of its own under that name and keeps the one of the header with the underscores.
+        interaction is UIScribbleInteraction || interaction is __UIIndirectScribbleInteraction
+    }
     private func scribble(_ allowed: Bool) {
-        guard let web else { return }
         if allowed {
-            for (view, interaction) in takenScribble where view.window != nil { view.addInteraction(interaction) }
+            for (view, interaction) in takenScribble where view.window != nil && !view.interactions.contains(where: Self.isScribble) {
+                view.addInteraction(interaction)
+            }
             takenScribble = []
             return
         }
-        guard takenScribble.isEmpty else { return }
         func look(_ view: UIView) {
-            // WebKit adds an indirect one of its own; its type is generic, so it is known by its name.
-            for interaction in view.interactions where interaction is UIScribbleInteraction
-                || NSStringFromClass(type(of: interaction)).contains("ScribbleInteraction") {
+            let found = view.interactions.filter(Self.isScribble)
+            // A page which was loaded anew has a new one, and the one before is of no use any more.
+            if !found.isEmpty { takenScribble.removeAll { $0.view === view } }
+            for interaction in found {
                 view.removeInteraction(interaction)
                 takenScribble.append((view, interaction))
             }
             view.subviews.forEach(look)
         }
-        look(web)
+        if let web { look(web) }
     }
     /// The stroke has become a straight line under the pencil.
     func straightened() {
