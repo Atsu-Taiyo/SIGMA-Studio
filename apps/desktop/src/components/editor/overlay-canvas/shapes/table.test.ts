@@ -27,11 +27,18 @@ import {
   upsertTableLineOverride,
 } from "./table";
 
+import type { SigmaTableTrackSize as Track } from "@/features/document";
+/** The least width a column track asks for. */
+const least = (track: Track) => track.mode === "fixed" ? track.value : track.min ?? 0;
+
 describe("overlay table shape sizing", () => {
   it("keeps auto columns at their minimum while fr columns take remaining space", () => {
     const table = createVariationTableSpec();
 
-    expect(resolveTableColumnWidths(table, 260)).toEqual([48, 80, 52, 80]);
+    // The label column is as wide as `f'(x)`, more than its least of 48.
+    const label = least(table.columns[0].width);
+    expect(label).toBeGreaterThan(48);
+    expect(resolveTableColumnWidths(table, 260)).toEqual([label, (260 - label - 52) / 2, 52, (260 - label - 52) / 2]);
   });
 
   it("uses mathInline for math-like default variation table cells", () => {

@@ -27,7 +27,10 @@ describe("the tools SIGMA AI may call on the iPad", () => {
     const insertion = built.insertion!;
     expect(insertion.shapes.map(shape => shape.type)).toContain("graph2dShape");
     expect(insertion.blocks).toEqual([]);
-    expect(insertion.readings).toEqual(["y = x^2-2*x", "-2 ≦ x ≦ 4, -2 ≦ y ≦ 6"]);
+    // As the answer writes math, not as the program's expression.
+    expect(insertion.readings).toEqual(["y=x^{2} - 2 x", "-2\\le x\\le 4,\\ -2\\le y\\le 6"]);
+    // The graph of a textbook: O, and the exact top and intercept.
+    expect(insertion.shown).toEqual(["O", "(1,\\,-1)", "2"]);
     // The note itself is as it was.
     expect(doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).toEqual([]);
   });

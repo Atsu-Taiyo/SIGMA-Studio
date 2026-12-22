@@ -1,6 +1,6 @@
 import { build, transform } from "esbuild";
 import { resolve } from "node:path";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createBuildOptions } from "../../packages/editor/scripts/build-options.mjs";
 import { copyImportMetaUrlAssets, assertImportMetaUrlAssetsExist } from "../../packages/editor/scripts/import-meta-url-assets.mjs";
 
@@ -40,3 +40,9 @@ await writeFile(resolve(outdir, "index.html"), `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' sigma-app:; style-src 'self' sigma-app: 'unsafe-inline'; font-src 'self' sigma-app: data:; img-src 'self' sigma-app: data: blob:; worker-src 'self' sigma-app: blob:; connect-src 'self' sigma-app: blob: data:">
 <title>sigma note</title><link rel="stylesheet" href="notebook.css">
 </head><body><div id="root"></div><script defer src="notebook.js"></script></body></html>`);
+// The QA scripts (tests/*exercise.mjs, reflow.mjs) and their status badge are copied only into a QA copy of the app.
+// Nothing of them may be in the bundle that is shipped.
+for (const name of await readdir(outdir, { recursive: true })) {
+  if (/(^|\/)(exercise|reflow|step)\.js$/.test(name)) throw new Error(`QA script in the bundle: ${name}`);
+  if (/\.(js|html)$/.test(name) && /data-exercise|SIGMA_STEP/.test(await readFile(resolve(outdir, name), "utf8"))) throw new Error(`QA code in the bundle: ${name}`);
+}

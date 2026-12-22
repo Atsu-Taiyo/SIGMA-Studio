@@ -152,7 +152,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
             return <figure className="tablet-ask-part" aria-label={t("ipadAi.part")}>
               {made.insertion.readings.length > 0 && <figcaption>
                 <span>{t("ipadAi.read")}</span>
-                {made.insertion.readings.map(reading => <code key={reading}>{reading}</code>)}
+                {made.insertion.readings.map(reading => <span key={reading} className="tablet-ask-part-reading"><AiStreamRenderer text={`$${reading}$`}/></span>)}
               </figcaption>}
               {made.insertion.shapes.length > 0 && <PartPicture shapes={made.insertion.shapes} assets={made.insertion.assets} label={t("ipadAi.partPicture")}/>}
               {made.insertion.markdown.map((markdown, at) => <div key={at} className="tablet-ask-part-text"><AiStreamRenderer text={markdown}/></div>)}

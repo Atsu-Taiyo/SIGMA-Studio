@@ -26,7 +26,7 @@ import {
   TEXT_DESCENT_EM,
   TEXT_SHAPE_LINE_HEIGHT,
 } from "@/features/drawing";
-import { createGraphLabelLayoutPort, measureTexBoxEm } from "@/features/rendering/adapters";
+import { createGraphLabelLayoutPort, fitTableColumnsToContent, measureTexBoxEm, tableMinimumWidth } from "@/features/rendering/adapters";
 import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
@@ -1818,7 +1818,10 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
-  const table = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
+  const built = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
+  // A table made here shows each cell whole, such as `f'(x)` in a variation table's label column; widths the
+  // caller gave are kept as they are (a variation table made from its values takes none).
+  const table = args.table || (args.columns && !isSemanticVariationTable) ? built : fitTableColumnsToContent(built);
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
@@ -1836,7 +1839,7 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
     rotation: 0,
     anchor: placed.anchor,
     props: {
-      w: args.w ?? getDefaultAiTableShapeWidth(table),
+      w: args.w ?? Math.max(getDefaultAiTableShapeWidth(table), Math.ceil(tableMinimumWidth(table))),
       h: args.h ?? getDefaultAiTableShapeHeight(table),
       table,
     },

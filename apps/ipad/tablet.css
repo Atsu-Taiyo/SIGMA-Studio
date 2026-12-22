@@ -156,7 +156,8 @@
   border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--background);
 }
 .tablet-ask-part figcaption { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--space-xs); font-size:13px; line-height:1.6; color:var(--text-secondary); }
-.tablet-ask-part code { padding:0 var(--space-xs); border-radius:var(--radius-control); background:var(--surface-muted); color:var(--text-primary); font-size:13px; }
+.tablet-ask-part-reading { padding:0 var(--space-xs); border-radius:var(--radius-control); background:var(--surface-muted); color:var(--text-primary); font-size:15px; }
+.tablet-ask-part-reading > *, .tablet-ask-part-reading p { display:inline; margin:0; }
 .tablet-ask-part-picture { position:relative; align-self:stretch; overflow:hidden; }
 .tablet-ask-part-figures { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; }
 .tablet-ask-part-text { align-self:stretch; font-size:15px; line-height:1.75; }

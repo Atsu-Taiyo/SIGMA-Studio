@@ -31,7 +31,8 @@ const TOOL_ANSWERS = {
   graph: ["読み取った式: $y=x^2-2x$、範囲は $-1 \\le x \\le 3$ です。グラフにします。\n", { name: "insert_graph", arguments: {
     curves: [{ id: "f", expr: "x^2-2*x" }], graphViewBox: { xMin: "-1", xMax: "3", yMin: "-2", yMax: "4" }, axes: { xLabel: "x", yLabel: "y" } } }],
   figure: ["読み取った内容: 直角三角形 ABC、$AB=3$cm、$BC=4$cm、$\\angle B=90^\\circ$ です。図にします。\n", { name: "insert_shape", arguments: {
-    kind: "polyline", closed: true, points: [{ x: 0, y: 0 }, { x: 0, y: 114 }, { x: 152, y: 114 }] } }],
+    kind: "polyline", closed: true, points: [{ x: 0, y: 0 }, { x: 0, y: 114 }, { x: 152, y: 114 }],
+    vertexLabels: ["A", "B", "C"], sideLabels: ["3cm", "4cm", null], angleLabels: [null, "90°", null] } }],
   table: ["増減表にします。\n", { name: "insert_table", arguments: {
     kind: "variation", criticalPoints: ["1"], intervalSigns: ["-", "+"], trends: ["down", "up"], criticalValues: ["-1"] } }],
   formula: ["読み取った式を数式にします。\n", { name: "insert_content", arguments: { markdown: "$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$" } }],
