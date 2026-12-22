@@ -18,6 +18,8 @@ import { discussionCounts, type NotebookDiscussion } from "@/components/editor/n
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { KINDS } from "./CreateDialog";
 import type { NewKind } from "./new-note";
+import { SharedList, SharedSources } from "./shared/SharedWorkspace";
+import type { Shared } from "./shared/useShared";
 
 interface Entry { id:string; name:string; folder:boolean; modified:number; active:boolean; starred:boolean; cloudOnly:boolean; cover?:string }
 export interface Listing {
@@ -49,7 +51,8 @@ function NameDialog({title,name:initial,confirm,submit,close}:{title:string;name
   </ModalFrame>;
 }
 
-export function Workspace({ data, back, note, create }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void}) {
+export function Workspace({ data, back, note, create, shared, sharedView=false, showShared }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void;
+  shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void}) {
   const counts = discussionCounts(note?.comments);
   function openDiscussion(filter: NotebookDiscussion) {
     if (!back) return;
@@ -101,14 +104,17 @@ export function Workspace({ data, back, note, create }: {data:Listing; back?():v
     </Menu>;
   };
 
+  const toggle = <IconButton label={view.sidebarCollapsed ? "サイドバーを開く" : "サイドバーを閉じる"} tone="ghost"
+    onClick={()=>setView({sidebarCollapsed:!view.sidebarCollapsed})}><PanelLeft size={20}/></IconButton>;
   return <div className="tablet-library" data-collapsed={view.sidebarCollapsed} data-notebook-control="">
     <aside aria-label="保存場所" inert={view.sidebarCollapsed}>
       <div className="tablet-brand"><SigmaMark size={28}/><strong>sigma note</strong></div>
-      {source(localName,Tablet,()=>send("local"),data.local && !bookmarks)}
-      {data.chosen && source(data.cloud ? "iCloud Drive" : data.chosen,data.cloud ? Cloud : Folder,()=>send("default"),!data.local && !bookmarks)}
+      {source(localName,Tablet,()=>{ showShared?.(false); send("local"); },data.local && !bookmarks && !sharedView)}
+      {data.chosen && source(data.cloud ? "iCloud Drive" : data.chosen,data.cloud ? Cloud : Folder,()=>{ showShared?.(false); send("default"); },!data.local && !bookmarks && !sharedView)}
       {source("保存先を選ぶ",FolderSync,()=>sendToTablet({action:"folder"}))}
       <hr/>
-      {source("ブックマーク",Bookmark,()=>{ search(""); setBookmarks(!bookmarks); },bookmarks)}
+      {source("ブックマーク",Bookmark,()=>{ showShared?.(false); search(""); setBookmarks(!bookmarks || sharedView); },bookmarks && !sharedView)}
+      {shared && <SharedSources shared={shared} active={sharedView} show={()=>showShared?.(true)}/>}
       {back && counts.all>0 && <>
         <hr/>
         <h2>編集中のノート</h2>
@@ -116,10 +122,10 @@ export function Workspace({ data, back, note, create }: {data:Listing; back?():v
         {counts.mentions>0 && source("メンション "+counts.mentions,AtSign,()=>openDiscussion("mentions"))}
       </>}
     </aside>
-    <main>
+    {sharedView && shared?.account.user ? <main><SharedList shared={shared} toggle={toggle}
+      trailing={back && <Button tone="ghost" className="tablet-back" onClick={back}><PenLine size={17}/>編集に戻る</Button>}/></main> : <main>
       <header>
-        <IconButton label={view.sidebarCollapsed ? "サイドバーを開く" : "サイドバーを閉じる"} tone="ghost"
-          onClick={()=>setView({sidebarCollapsed:!view.sidebarCollapsed})}><PanelLeft size={20}/></IconButton>
+        {toggle}
         <nav aria-label="現在のフォルダ">
           {path.slice(0,-1).map(folder=><div key={folder.id}>
             <Button tone="ghost" onClick={()=>send("enter",{id:folder.id})}>{folder.name}</Button><ChevronRight size={16} aria-hidden="true"/>
@@ -171,7 +177,7 @@ export function Workspace({ data, back, note, create }: {data:Listing; back?():v
                 <Icon size={30} aria-hidden/><b>{label}</b><small>{hint}</small></Button>)}</div>
             </div>)}
       </div>
-    </main>
+    </main>}
     {asked?.kind==="folder" && <NameDialog title="新しいフォルダ" name="新しいフォルダ" confirm="作成" close={()=>ask(undefined)}
       submit={name=>sendToTablet({action:"workspace",operation:"create",folder:true,name})}/>}
     {asked?.kind==="rename" && <NameDialog title="名前を変える" name={asked.item.name} confirm="変更" close={()=>ask(undefined)}

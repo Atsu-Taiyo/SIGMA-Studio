@@ -377,6 +377,16 @@ export const workspace = {
     docsDescription: "Puts everything in one toolbar (default)",
     footnote: "You can switch at any time",
   },
+  ipadShared: {
+    section: "SIGMA", signIn: "Sign in to SIGMA", signingIn: "Signing in…", materials: "Shared materials", signOut: "Sign out",
+    account: "Account of {{name}}",
+    help: "Materials shared from your computer or the web. Your changes to text, math and comments reach everyone sharing them. Changes made offline are sent once you are connected.",
+    signInFailed: "Could not sign in. Please try again.",
+    alreadyOpen: "This material is open in another window. Close it there, then open it again.",
+    inkRefused: "Handwriting cannot be added to a shared material yet. Your strokes are saved in “{{name}}”.",
+    draftTitle: "{{title}} (iPad draft)", openDraft: "Open draft",
+    draftFailed: "Your handwriting could not be saved to the draft.",
+  },
   webShared: {
     title: "Shared materials", login: "Sign in with Google", logout: "Sign out", loading: "Loading…", refresh: "Refresh", back: "Back to shared materials",
     loginHelp: "Sign in with the same account as the desktop app to open your shared materials.",

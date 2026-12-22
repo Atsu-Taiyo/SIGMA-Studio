@@ -143,3 +143,16 @@
   .tablet-start > div { grid-template-columns:minmax(0,1fr); width:100%; }
 }
 @media (prefers-reduced-motion:reduce) { .tablet-library, .tablet-notes article > button:first-child { transition:none; } }
+
+/* The shared materials of the SIGMA account (shared/SharedWorkspace.tsx). */
+.tablet-shared-help { margin:0 0 var(--space-md); font-size:13px; line-height:1.6; color:var(--text-secondary); }
+.tablet-shared-error { margin:0 0 var(--space-md); font-size:13px; color:var(--danger); }
+.tablet-shared { display:flex; flex-direction:column; gap:var(--space-xs); margin:0; padding:0; list-style:none; }
+.tablet-shared button { width:100%; justify-content:flex-start; gap:var(--space-md); min-height:60px; padding:0 var(--space-md); border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--surface); text-align:left; }
+.tablet-shared button[aria-current=true] { border-color:var(--border-strong); }
+.tablet-shared button > svg { flex:none; color:var(--text-muted); }
+.tablet-shared button > span { display:flex; flex:1; flex-direction:column; min-width:0; }
+.tablet-shared strong, .tablet-shared small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tablet-shared strong { font-size:15px; font-weight:600; color:var(--text-primary); }
+.tablet-shared small { font-size:12px; color:var(--text-muted); }
+.tablet-shared em { flex:none; font-size:12px; font-style:normal; color:var(--text-secondary); }

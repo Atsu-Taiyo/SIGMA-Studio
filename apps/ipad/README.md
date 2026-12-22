@@ -59,6 +59,16 @@
 - 返信・メンション先の ID・解決状態は同じ `.sigma` に保存します。テープや蛍光線と同様、コメントの操作で本文の文字や式は変わりません。
 - ローカルファイルでは本人を特定しないため、宛先を問わずノート内のメンションを表示します。共有サーバーへの自動送信、宛先へのプッシュ通知、コメントからのエージェント起動はありません。ファイルを共有するときは、コメントの内容と参加者情報も含まれることを確認してください。
 
+## SIGMA の共有教材
+
+ログインは任意です。しなくても今までどおり使えます。一覧の左の欄の「SIGMAにログイン」から Google のアカウントで入ると、「共有の教材」に PC や Web で共有している教材が出ます。開くと文字・数式・コメントを直せ、直した分はすぐ共有に届きます。オフラインで直した分はこの iPad に残り、つながったとき（アプリを次に開いたときを含む）に送ります。左の欄のアカウント名から、ログアウトとアカウントの削除ができます。iPad では購入の画面も外の決済へのリンクも出しません。
+
+- ログインは `ASWebAuthenticationSession` で Supabase の PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは Web の中継（`apps/web/worker.mjs`）と同じものとアカウントの削除に限ります。
+- 共有のしくみは Web と同じ `BrowserSharedClient` です。送っていない編集は アカウントごとに `Application Support/Shared/<アカウント>/<教材>.json` に残り、ログアウトしても消えません。別の人がログインしても見えず、同じ人が入り直すと送ります。
+- 共有の教材（2.0）はまだ手書きを持てません。ペンで書いた線は共有に送らず、`Application Support/Drafts/<アカウント>/<教材>.sigma`（2.1、別の docId）に残し、「下書きを開く」で開けます。
+- 接続先はビルド設定 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` から Info.plist に入ります。ソースには書きません。どれかが無いビルドにはログインが出ません。値はデスクトップ版と同じ参照ファイルから `envrun -f <参照ファイル> -- xcodebuild …` で渡します。公開鍵だけを受け付け、Release は https だけです。Debug は `127.0.0.1` のローカルバックエンドにもつなげます。
+- 本番の Supabase の Redirect URLs に戻り先を足す必要があります。
+
 ## Goodnotes から移す
 
 「PDF・写真・ファイルを読み込む」から `.goodnotes` か、それを含むバックアップ ZIP を選びます。1冊だけならノートとして開き、ZIP は中の階層を保ったフォルダになります。1冊ずつ別の `.sigma` に変換し、同名のデータには番号を付けます。ZIP の中の PDF と `.sigma` も入ります。対応していない形式のファイルは、名前を挙げて「読み込んでいない」と示します。原本は読み取り専用で扱います。
@@ -98,6 +108,9 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/exercise.mjs` と `tests/reflow.mjs` はシミュレータでの画面収録用です。配布用の Web バンドルに含めません。専用のテストコピーでエディタのボタンを操作し、PencilKit と共通のイベントに座標列を渡します。
 - `tests/browser/` は、同梱する Web の画面を Playwright の WebKit で動かす検査です。ペン・指・手のひらの扱い、曲がったマーカー、ページの追加、改行後に線が付いていく先、保存を確かめます。`build-web.mjs` のあと `mise exec -- pnpm --dir apps/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts` で実行します。
 - `NotebookUITests` は、ペンの線が PencilKit から保存まで届くこと、指で動かすときに書かれないこと、書いた直後に終了しても残ることをシミュレータで確かめます。シミュレータにはペンがないので、`SIGMA_UI_FINGER_PENCIL=yes` のときだけ指1本をペンの代わりにします。`UXTaskTests` は日常の操作のタップ数を数えます。個人のノートが入っていない専用のシミュレータで実行してください。
+- `tests/AccountTest.swift` は、PKCE・戻り先の検査・トークンの更新を1本にまとめること・キーチェーンに書く前に使わないこと・許可するルートの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/tests/AccountTest.swift -o tmp/ipad/account-test && tmp/ipad/account-test` で実行します。
+- `tests/unit/shared.test.ts` は、ネイティブ側の口を模して `BrowserSharedClient` を動かし、オフラインの編集・再起動・アカウントの切り替え・画像・ソケット・手書きの下書きを確かめます。
+- `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
 - `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad` で実行します。
 - 2.0 の教材を 2.1 の区間（`pageLayout.sections`）に変換する処理は `sections.ts` にあります。配布する版には入れていません。`SIGMA_SECTIONS=yes` を付けて `build-web.mjs` を実行した版だけで動き、`tests/browser/sections.spec.ts` も同じ変数を付けて実行します。
