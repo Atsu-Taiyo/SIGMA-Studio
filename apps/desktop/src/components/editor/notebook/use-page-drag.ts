@@ -4,8 +4,18 @@ import { useStableCallback } from "@/lib/react/use-stable-callback";
 /** A short swipe still scrolls the native list. Only take it over after a stationary hold. */
 export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boolean, drop: (from: string, to: string, after: boolean) => void) {
   const move = useStableCallback(drop);
-  // The press which ends a drag can arrive after the paper was laid out again, when this has been set up anew.
+  // The press which ends a drag arrives while the paper is laid out again, and nothing can be dragged. It is never one on a page.
   const suppressClick = useRef(false);
+  useLayoutEffect(() => {
+    const root = list.current;
+    if (!root) return;
+    function click(event: MouseEvent) {
+      if (suppressClick.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
+      suppressClick.current = false;
+    }
+    root.addEventListener("click", click, true);
+    return () => root.removeEventListener("click", click, true);
+  }, [list]);
   useLayoutEffect(() => {
     const root = list.current;
     if (!root || !enabled) return;
@@ -101,13 +111,8 @@ export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boo
       }
     }
     function touch(event: TouchEvent) { if (ghost && event.cancelable) event.preventDefault(); }
-    function click(event: MouseEvent) {
-      if (suppressClick.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
-      suppressClick.current = false;
-    }
     root.addEventListener("pointerdown", down);
     root.addEventListener("touchmove", touch, { passive: false });
-    root.addEventListener("click", click, true);
     window.addEventListener("pointermove", drag);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", reset);
@@ -116,7 +121,6 @@ export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boo
       reset();
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("touchmove", touch);
-      root.removeEventListener("click", click, true);
       window.removeEventListener("pointermove", drag);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", reset);
