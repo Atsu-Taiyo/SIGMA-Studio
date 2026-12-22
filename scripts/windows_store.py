@@ -163,10 +163,7 @@ def fetch_status(client, submission_id):
     return state, details.get("errors") or [], details.get("warnings") or []
 
 
-def read_status(client, submission_id):
-    state, error_items, warning_items = fetch_status(client, submission_id)
-    errors = len(error_items)
-    warnings = len(warning_items)
+def report_status(state, error_items, warning_items):
     meaning = {
         "Published": "Publication complete.",
         "PendingPublication": "Certification complete; publication is held.",
@@ -174,9 +171,14 @@ def read_status(client, submission_id):
         "PreProcessing": "Submission accepted; certification is not yet complete.",
         "PendingCommit": "Draft only; not submitted for certification.",
     }.get(state, "Certification/publication is not confirmed.")
-    report(state, message=meaning, errors=errors, warnings=warnings,
+    report(state, message=meaning, errors=len(error_items), warnings=len(warning_items),
            codes=detail_codes(error_items) + detail_codes(warning_items))
-    if state in FAILED or errors:
+
+
+def read_status(client, submission_id):
+    state, error_items, warning_items = fetch_status(client, submission_id)
+    report_status(state, error_items, warning_items)
+    if state in FAILED or error_items:
         raise StoreError("Submission needs attention; inspect error details in Partner Center privately.")
     return state
 
@@ -279,7 +281,8 @@ def prepare_submission(draft, package, mode, notes):
     return result
 
 
-def submit(client, env, path, *, sleep=time.sleep, transport=request, polls=40):
+def check_submittable(client, env, path):
+    """Validate the package and the published baseline using GET only."""
     package = package_details(path, env)
     mode = env.get("STORE_PUBLISH_MODE", "Manual")
     if mode not in {"Manual", "Immediate"}:
@@ -288,38 +291,66 @@ def submit(client, env, path, *, sleep=time.sleep, transport=request, polls=40):
     if any(version_tuple(p.get("version")) >= version_tuple(package["version"])
            for p in previous["applicationPackages"]):
         raise StoreError("Package version must exceed every published package; duplicate/rollback blocked.")
-    # Finish all local work before the first mutation. Only packages enter this ZIP.
-    with tempfile.TemporaryDirectory(prefix="sigma-store-") as directory:
-        archive_path = Path(directory) / "submission.zip"
-        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
-            archive.write(path, package["fileName"])
-        try:
-            draft = client.call("/submissions", method="POST")
-            submission_id = numeric_id(draft.get("id"))
-            upload_url = validate_upload_url(draft.get("fileUploadUrl"))
-            # A concurrent publisher must not change the baseline between checks.
-            if draft.get("applicationPackages") != previous["applicationPackages"]:
-                raise StoreError("Published packages changed during preparation.")
-            updated = prepare_submission(draft, package, mode, env.get("WINDOWS_STORE_CERTIFICATION_NOTES"))
-            client.call(f"/submissions/{submission_id}", method="PUT", data=updated)
-            with archive_path.open("rb") as archive:
-                transport(upload_url, method="PUT", headers={
-                    "x-ms-blob-type": "BlockBlob", "x-ms-version": "2023-11-03",
-                    "Content-Type": "application/zip", "Content-Length": str(archive_path.stat().st_size),
-                }, body=archive, expect_json=False, timeout=600)
-            client.call(f"/submissions/{submission_id}/commit", method="POST", expect_json=False)
-        except Exception:
-            # Do not retry POST or delete the draft: timeout may mean it committed.
-            raise StoreError("Submission preparation/commit did not complete with confirmation. "
-                             "A draft or committed submission may remain; run status before recovery. "
-                             "Nothing was automatically deleted.") from None
+    return package, mode, previous
+
+
+def write_archive(path, package, directory):
+    # Only packages enter this ZIP.
+    archive_path = Path(directory) / "submission.zip"
+    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.write(path, package["fileName"])
+    return archive_path
+
+
+def upload_and_commit(client, env, submission_id, draft, package, previous, mode, archive_path, transport):
+    upload_url = validate_upload_url(draft.get("fileUploadUrl"))
+    # A concurrent publisher must not change the baseline between checks.
+    if draft.get("applicationPackages") != previous["applicationPackages"]:
+        raise StoreError("Published packages changed during preparation.")
+    updated = prepare_submission(draft, package, mode, env.get("WINDOWS_STORE_CERTIFICATION_NOTES"))
+    client.call(f"/submissions/{submission_id}", method="PUT", data=updated)
+    with archive_path.open("rb") as archive:
+        transport(upload_url, method="PUT", headers={
+            "x-ms-blob-type": "BlockBlob", "x-ms-version": "2023-11-03",
+            "Content-Type": "application/zip", "Content-Length": str(archive_path.stat().st_size),
+        }, body=archive, expect_json=False, timeout=600)
+    client.call(f"/submissions/{submission_id}/commit", method="POST", expect_json=False)
+
+
+UNCONFIRMED_COMMIT = ("Submission preparation/commit did not complete with confirmation. "
+                      "A draft or committed submission may remain; run status before recovery. "
+                      "Nothing was automatically deleted.")
+
+
+def wait_for_commit(client, submission_id, *, sleep=time.sleep, polls=40, allow_commit_failed=False):
+    """Poll until accepted. CommitFailed is returned only when the caller handles it."""
     for attempt in range(polls):
-        state = read_status(client, submission_id)
+        state, error_items, warning_items = fetch_status(client, submission_id)
+        report_status(state, error_items, warning_items)
         if state in ACCEPTED:
             return state
+        if state == "CommitFailed" and allow_commit_failed:
+            return state
+        if state in FAILED or error_items:
+            raise StoreError("Submission needs attention; inspect error details in Partner Center privately.")
         if attempt + 1 < polls:
             sleep(30)
     raise StoreError("Commit acceptance is still unconfirmed. Run status; do not create another submission.")
+
+
+def submit(client, env, path, *, sleep=time.sleep, transport=request, polls=40):
+    package, mode, previous = check_submittable(client, env, path)
+    # Finish all local work before the first mutation.
+    with tempfile.TemporaryDirectory(prefix="sigma-store-") as directory:
+        archive_path = write_archive(path, package, directory)
+        try:
+            draft = client.call("/submissions", method="POST")
+            submission_id = numeric_id(draft.get("id"))
+            upload_and_commit(client, env, submission_id, draft, package, previous, mode, archive_path, transport)
+        except Exception:
+            # Do not retry POST or delete the draft: timeout may mean it committed.
+            raise StoreError(UNCONFIRMED_COMMIT) from None
+    return wait_for_commit(client, submission_id, sleep=sleep, polls=polls)
 
 
 def status(client):
