@@ -38,7 +38,7 @@ function Background({ doc, commit, paper, setPaper, firstPage, lastPage }: Noteb
         pageLayout: { ...layout, background, sections } };
     });
   };
-  return <SettingsSection title="背景の模様">
+  return <SettingsSection>
     {!board && <Segmented role="group" aria-label="変更する範囲">
       <Button tone="ghost" aria-pressed={!all} onClick={() => setAll(false)}>
         {firstPage === lastPage ? `このページ（${firstPage}）` : `${firstPage}〜${lastPage} ページ`}
@@ -46,7 +46,7 @@ function Background({ doc, commit, paper, setPaper, firstPage, lastPage }: Noteb
       <Button tone="ghost" aria-pressed={all} onClick={() => setAll(true)}>ノート全体</Button>
     </Segmented>}
     {all && mixed && <span>ページごとに異なる背景</span>}
-    <PaperChoice label="背景" board={board} value={all ? doc.pageLayout?.background ?? "none" : paper} change={change}/>
+    <PaperChoice label="背景" board={board} value={all && mixed ? "mixed" : all ? doc.pageLayout?.background ?? "none" : paper} change={change}/>
   </SettingsSection>;
 }
 

@@ -60,3 +60,15 @@ test("新規ノートの既定は今のノートに書き込まない", async ({
   await dialog.getByRole("button", { name: "背景の模様" }).click();
   await expect(dialog.getByRole("radio", { name: "五線譜" })).toHaveAttribute("aria-checked", "true");
 });
+
+test("異なる背景を既定と同じ無地にまとめて戻せる", async ({ page }) => {
+  await open(page, sample([text("p1", "背景")], [], "2.1"));
+  const dialog = await settings(page);
+  await dialog.getByRole("button", { name: "背景の模様" }).click();
+  await dialog.getByRole("radio", { name: "方眼" }).click();
+  await dialog.getByRole("button", { name: "ノート全体" }).click();
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("radio", { name: "無地" }).click();
+  await expect(dialog.getByRole("radio", { name: "無地" })).toHaveAttribute("aria-checked", "true");
+  expect((await saved(page)).pageLayout.sections[0].background).toBeUndefined();
+});
