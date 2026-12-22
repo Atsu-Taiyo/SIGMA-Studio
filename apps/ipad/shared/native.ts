@@ -22,7 +22,8 @@ export async function callNative<T>(method: string, params: Record<string, unkno
   }
 }
 
-export interface AccountState { configured: boolean; user: CollaborationProfile | null }
+/** `ai`: this build can reach SIGMA AI's gateway. */
+export interface AccountState { configured: boolean; ai?: boolean; user: CollaborationProfile | null }
 
 interface NativeReply { status: number; type?: string; body?: string; data?: string; retryAfter?: string }
 /** The native answer as a fetch Response, so the web client's own checks read it the same way. */

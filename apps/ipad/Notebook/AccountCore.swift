@@ -52,10 +52,10 @@ func base64urlDecode(_ text: String) -> Data? {
     return Data(base64Encoded: value)
 }
 
-/// Google sign-in through Supabase Auth with PKCE, as the desktop app and the web site do it.
+/// Google sign-in through the shared service's Auth server with PKCE, as the desktop app and the web site do it.
 enum SignInFlow {
     static let scheme = "com.chocoschools.sigma.note"
-    /// Supabase sends the code here. It has a host part: a bare scheme has failed with Supabase before.
+    /// The Auth server sends the code here. It has a host part: a bare scheme has failed with that server before.
     static let callback = "\(scheme)://auth/callback"
 
     static func verifier() -> String {
@@ -80,7 +80,7 @@ enum SignInFlow {
     }
     /// The code from the address the sign-in returned to. Anything else is refused.
     ///
-    /// There is no `state` of our own: Supabase compares the whole return address with its list, so a query
+    /// There is no `state` of our own: the Auth server compares the whole return address with its list, so a query
     /// would need a pattern there. The code is bound to this device's verifier (PKCE), and only the session
     /// which started the sign-in receives its return address.
     static func code(from url: URL) throws -> String {
@@ -88,7 +88,7 @@ enum SignInFlow {
               parts.host == "auth", parts.path == "/callback", parts.user == nil, parts.password == nil
         else { throw SharedFailure("AUTH_FAILED") }
         let query = parts.queryItems ?? []
-        // Supabase reports a refusal in the query or in the fragment.
+        // The Auth server reports a refusal in the query or in the fragment.
         if query.contains(where: { $0.name == "error" }) || (parts.fragment ?? "").contains("error=") {
             throw SharedFailure("AUTH_FAILED")
         }
@@ -119,7 +119,7 @@ struct AccountSession: Codable, Equatable, Sendable {
     var expiresAt: Double
     var user: AccountUser
 
-    /// Keeps the Supabase session and the user's id, email and name. Google's own tokens are dropped.
+    /// Keeps the Auth session and the user's id, email and name. Google's own tokens are dropped.
     static func parse(_ data: Data, now: Double) throws -> AccountSession {
         guard let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let access = value["access_token"] as? String, !access.isEmpty,
@@ -139,7 +139,7 @@ struct AccountSession: Codable, Equatable, Sendable {
 }
 
 /// Holds this device's sign-in. A new pair of tokens is used only once it is stored, and one refresh runs at a time:
-/// Supabase lets a refresh token be used once, and using it again later ends the whole session.
+/// The Auth server lets a refresh token be used once, and using it again later ends the whole session.
 actor SessionKeeper {
     typealias Exchange = @Sendable (_ route: String, _ body: [String: String]) async throws -> Data
     typealias Persist = @Sendable (_ session: AccountSession?) async throws -> Void
@@ -184,7 +184,7 @@ actor SessionKeeper {
                 let data = try await exchange("/token?grant_type=refresh_token", ["refresh_token": token])
                 let next = try AccountSession.parse(data, now: clock())
                 guard started == generation, next.user.id == current.user.id else { throw SharedFailure("ACCOUNT_CHANGED") }
-                // Stored before anything uses it. The old pair is spent once Supabase has answered.
+                // Stored before anything uses it. The old pair is spent once the Auth server has answered.
                 try await persist(next)
                 guard started == generation else { throw SharedFailure("ACCOUNT_CHANGED") }
                 session = next

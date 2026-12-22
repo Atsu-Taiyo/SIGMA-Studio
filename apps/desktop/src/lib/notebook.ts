@@ -331,6 +331,21 @@ export function insertInk(doc: SigmaDocument, ids: Set<string>, after: string, w
   return withInkShapes({...doc,content},next);
 }
 
+/**
+ * An answer pasted under the lasso it was asked about: editable text and math in the body, after `after`.
+ * `gap` (px) is the paper left empty above it, so that the answer starts under the selection, not under the
+ * text before it.
+ */
+export function insertAnswer(doc: SigmaDocument, after: string | undefined, blocks: SigmaDocument["content"], gap = 0): SigmaDocument {
+  if (!blocks.length) return doc;
+  const at = after === undefined ? -1 : doc.content.findIndex(b=>b.id===after);
+  if (after !== undefined && at < 0) return doc;
+  const spacer = gap >= 1 ? [{id:createId("p"),type:"paragraph" as const,children:[],spaceAfterPx:Math.round(gap)}] : [];
+  const content = doc.content.slice();
+  content.splice(at+1,0,...spacer,...blocks);
+  return {...doc,content};
+}
+
 /** Keep the marks on their characters while the body around them is edited, split or joined (`followText`). */
 export function moveTextPins(next: SigmaDocument, before: SigmaDocument) {
   const shapes=inkShapes(next);

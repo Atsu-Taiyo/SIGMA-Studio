@@ -1,0 +1,131 @@
+import { callNative, sharedChannel } from "../shared/native";
+
+/**
+ * Questions to SIGMA AI about a lasso selection. The page holds the words of the conversation only: the native
+ * side adds the selection's picture, the model and the sign-in (`SigmaAIRelay.swift`), and sends the answer back
+ * as `sigma-ai` events while it arrives. Nothing is kept once the conversation is closed.
+ */
+type Channel = NonNullable<ReturnType<typeof sharedChannel>>;
+
+/** Why SIGMA AI cannot answer now. Each has its own line in the panel (`workspace.ipadAi`). */
+export type Problem = "signedOut" | "proRequired" | "unavailable" | "limit" | "offline" | "expired" | "rateLimited"
+  | "failed" | "selectionGone";
+export type Access = { state: "checking" } | { state: "ready" } | { state: "blocked"; problem: Problem; resetsAt?: number };
+
+export interface Turn { role: "user" | "assistant"; text: string; status?: "streaming" | "done" | "interrupted" | "stopped" }
+interface Refusal { code?: string; resetsAt?: string }
+
+export function problemOf(code: string | undefined): Problem {
+  switch (code) {
+    case "USAGE_LIMIT_REACHED": return "limit";
+    case "PRO_REQUIRED": return "proRequired";
+    case "UNAUTHORIZED": case "AUTH_REQUIRED": case "AUTH_FAILED": case "AUTH_EXPIRED": case "ACCOUNT_CHANGED": return "expired";
+    case "RATE_LIMITED": return "rateLimited";
+    case "NETWORK_UNAVAILABLE": return "offline";
+    case "SELECTION_GONE": return "selectionGone";
+    case "AI_NOT_CONFIGURED": case "COLLABORATION_NOT_CONFIGURED": return "unavailable";
+    default: return "failed";
+  }
+}
+function blocked(refusal: Refusal): Access {
+  const problem = problemOf(refusal.code);
+  const resetsAt = refusal.resetsAt ? Date.parse(refusal.resetsAt) : NaN;
+  return { state: "blocked", problem, ...(problem === "limit" && Number.isFinite(resetsAt) ? { resetsAt } : {}) };
+}
+const codeOf = (error: unknown) => error instanceof Error ? error.message : undefined;
+
+/** Whether this person can ask now: signed in, on a plan with an allowance, and not used up (`GET /v1/usage`). */
+export async function readAccess(account: { ai?: boolean; user: { actorId: string } | null }, channel: Channel | undefined = sharedChannel()): Promise<Access> {
+  if (!account.ai || !channel) return { state: "blocked", problem: "unavailable" };
+  if (!account.user) return { state: "blocked", problem: "signedOut" };
+  try {
+    const reply = await callNative<{ status: number; body?: string } & Refusal>("aiUsage", { actorId: account.user.actorId }, channel);
+    if (reply.status < 200 || reply.status > 299) return blocked(reply);
+    const usage = JSON.parse(reply.body ?? "{}") as { included?: boolean; weekly?: { reached?: boolean; resetsAt?: string | null } | null };
+    if (usage.included !== true) return { state: "blocked", problem: "proRequired" };
+    if (usage.weekly?.reached) return blocked({ code: "USAGE_LIMIT_REACHED", resetsAt: usage.weekly.resetsAt ?? undefined });
+    return { state: "ready" };
+  } catch (error) {
+    return blocked({ code: codeOf(error) });
+  }
+}
+
+interface AiEvent { request: string; text?: string; end?: "done" | "interrupted" | "stopped" | "failed" | "refused" }
+
+/**
+ * One conversation about one selection. `changed` is called after every change, with the turns and the problem
+ * the last question ran into. Only finished words are sent again: an answer that failed before it said anything
+ * is left out, so the conversation still alternates.
+ */
+export class Conversation {
+  turns: Turn[] = [];
+  problem?: Access & { state: "blocked" };
+  private request?: string;
+  private readonly receive = (event: Event) => this.received((event as CustomEvent<AiEvent & Refusal>).detail);
+
+  constructor(private readonly options: { actorId: string; selection: string; system: string; changed(): void; channel?: Channel }) {
+    window.addEventListener("sigma-ai", this.receive);
+  }
+  get busy() { return this.request !== undefined; }
+
+  async ask(text: string) {
+    const question = text.trim();
+    if (!question || this.busy) return;
+    this.problem = undefined;
+    const history = this.turns.filter((turn, index, all) => turn.role === "user"
+      ? all[index + 1]?.role === "assistant" && all[index + 1].text.trim() !== "" : turn.text.trim() !== "");
+    this.turns = [...history, { role: "user", text: question }, { role: "assistant", text: "", status: "streaming" }];
+    const request = crypto.randomUUID();
+    this.request = request;
+    this.options.changed();
+    try {
+      await callNative("aiAsk", { actorId: this.options.actorId, selection: this.options.selection, request, system: this.options.system,
+        turns: [...history, { role: "user", text: question }].map(({ role, text }) => ({ role, text })) },
+      this.options.channel ?? sharedChannel());
+    } catch (error) {
+      if (this.request === request) this.finish({ request, end: "refused" }, { code: codeOf(error) });
+    }
+  }
+
+  /** The words already shown stay. */
+  stop() {
+    const request = this.request;
+    if (!request) return;
+    void callNative("aiStop", { request }, this.options.channel ?? sharedChannel()).catch(() => {});
+    this.finish({ request, end: "stopped" }, {});
+  }
+
+  /** The last question again, after an answer that was cut off or never came. */
+  retry() {
+    const last = this.turns.findLast(turn => turn.role === "user");
+    if (!last || this.busy) return;
+    this.turns = this.turns.slice(0, this.turns.lastIndexOf(last));
+    void this.ask(last.text);
+  }
+
+  close() {
+    this.stop();
+    window.removeEventListener("sigma-ai", this.receive);
+  }
+
+  private received(detail: AiEvent & Refusal) {
+    if (!detail || detail.request !== this.request) return;
+    const answer = this.turns.at(-1);
+    if (detail.text && answer?.role === "assistant") answer.text += detail.text;
+    if (detail.end) this.finish(detail, detail);
+    else this.options.changed();
+  }
+
+  private finish(detail: AiEvent, refusal: Refusal) {
+    this.request = undefined;
+    const answer = this.turns.at(-1);
+    if (answer?.role === "assistant") {
+      answer.status = detail.end === "done" ? "done" : detail.end === "stopped" ? "stopped" : "interrupted";
+      if (detail.end === "failed" || detail.end === "refused") this.problem = blocked(refusal) as Access & { state: "blocked" };
+      // Nothing came: the question stays in the box to send again, not in the conversation.
+      if (!answer.text.trim() && detail.end !== "stopped") this.turns = this.turns.slice(0, -1);
+      if (!answer.text.trim() && detail.end === "stopped") this.turns = this.turns.slice(0, -2);
+    }
+    this.options.changed();
+  }
+}

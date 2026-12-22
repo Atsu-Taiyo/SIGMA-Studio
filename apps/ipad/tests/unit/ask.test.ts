@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { createBlankDocument } from "@/lib/blank-document";
+import { insertAnswer } from "@/lib/notebook";
+import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
+import { Conversation, problemOf, readAccess } from "../../ai/ask";
+
+// Run from apps/desktop: pnpm exec vitest run --root ../ipad --config "$PWD/vitest.config.ts" tests/unit
+const alice = "00000000-0000-4000-8000-0000000000a1";
+const signedIn = { ai: true, user: { actorId: alice } };
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+/** What `SigmaAIRelay.swift` does, scripted: answers `aiUsage`, and streams `sigma-ai` events for `aiAsk`. */
+function nativeSide(script: { usage?: unknown; refuse?: string; events?: (request: string) => object[] } = {}) {
+  const calls: Record<string, unknown>[] = [];
+  const channel = {
+    async postMessage(message: Record<string, unknown>) {
+      calls.push(message);
+      if (message.method === "aiUsage") {
+        if (script.refuse) throw new Error(script.refuse);
+        return script.usage ?? { status: 200, body: JSON.stringify({ plan: "pro", included: true, weekly: { usedRatio: .2, resetsAt: null, reached: false } }) };
+      }
+      if (message.method === "aiAsk") {
+        if (script.refuse) throw new Error(script.refuse);
+        const request = message.request as string;
+        setTimeout(() => { for (const detail of script.events?.(request) ?? []) window.dispatchEvent(new CustomEvent("sigma-ai", { detail: { request, ...detail } })); }, 0);
+      }
+      return null;
+    },
+  };
+  return { channel, calls };
+}
+
+describe("SIGMA AI access", () => {
+  it("tells who may ask", async () => {
+    expect(await readAccess({ ai: true, user: null }, nativeSide().channel)).toEqual({ state: "blocked", problem: "signedOut" });
+    expect(await readAccess({ ai: false, user: signedIn.user }, nativeSide().channel)).toEqual({ state: "blocked", problem: "unavailable" });
+    expect(await readAccess(signedIn, nativeSide().channel)).toEqual({ state: "ready" });
+    expect(await readAccess(signedIn, nativeSide({ usage: { status: 200, body: JSON.stringify({ plan: "free", included: false, weekly: null }) } }).channel))
+      .toEqual({ state: "blocked", problem: "proRequired" });
+    expect(await readAccess(signedIn, nativeSide({ usage: { status: 200, body: JSON.stringify({ plan: "pro", included: true,
+      weekly: { usedRatio: 1, resetsAt: "2026-12-29T03:00:00.000Z", reached: true } }) } }).channel))
+      .toEqual({ state: "blocked", problem: "limit", resetsAt: Date.parse("2026-12-29T03:00:00.000Z") });
+    expect(await readAccess(signedIn, nativeSide({ usage: { status: 401, code: "UNAUTHORIZED" } }).channel)).toEqual({ state: "blocked", problem: "expired" });
+    expect(await readAccess(signedIn, nativeSide({ refuse: "NETWORK_UNAVAILABLE" }).channel)).toEqual({ state: "blocked", problem: "offline" });
+    expect(problemOf("SOMETHING_ELSE")).toBe("failed");
+  });
+});
+
+describe("a conversation about a selection", () => {
+  const start = (script: Parameters<typeof nativeSide>[0]) => {
+    const side = nativeSide(script);
+    const changes: string[] = [];
+    const conversation = new Conversation({ actorId: alice, selection: "selection-1", system: "system", channel: side.channel,
+      changed: () => changes.push(conversation.turns.map(turn => `${turn.role}:${turn.text}:${turn.status ?? ""}`).join("|")) });
+    return { conversation, side, changes };
+  };
+
+  it("shows the answer as it arrives, then asks again with the history", async () => {
+    const { conversation, side, changes } = start({ events: () => [{ text: "$x" }, { text: "=2$" }, { end: "done" }] });
+    await conversation.ask("  解き方を教えて ");
+    expect(conversation.busy).toBe(true);
+    await tick(); await tick();
+    expect(changes).toContain("user:解き方を教えて:|assistant:$x:streaming");
+    expect(conversation.turns).toEqual([{ role: "user", text: "解き方を教えて" }, { role: "assistant", text: "$x=2$", status: "done" }]);
+    expect(conversation.busy).toBe(false);
+    await conversation.ask("なぜ？");
+    expect(side.calls.at(-1)).toMatchObject({ method: "aiAsk", actorId: alice, selection: "selection-1", system: "system",
+      turns: [{ role: "user", text: "解き方を教えて" }, { role: "assistant", text: "$x=2$" }, { role: "user", text: "なぜ？" }] });
+    // The page sends words only: no picture, model, address or sign-in.
+    expect(JSON.stringify(side.calls)).not.toMatch(/image|model|http|Bearer|token/i);
+    conversation.close();
+  });
+
+  it("keeps a cut-off answer and offers it again", async () => {
+    const { conversation, side } = start({ events: () => [{ text: "途中まで" }, { end: "interrupted" }] });
+    await conversation.ask("解き方を教えて");
+    await tick(); await tick();
+    expect(conversation.turns.at(-1)).toEqual({ role: "assistant", text: "途中まで", status: "interrupted" });
+    expect(conversation.problem).toBeUndefined();
+    conversation.retry();
+    await tick();
+    expect(side.calls.filter(call => call.method === "aiAsk").at(-1)).toMatchObject({ turns: [{ role: "user", text: "解き方を教えて" }] });
+    conversation.close();
+  });
+
+  it("says why nothing came, and leaves the question out of the next one", async () => {
+    const { conversation, side } = start({ events: () => [{ end: "refused", status: 402, code: "USAGE_LIMIT_REACHED", resetsAt: "2026-12-29T03:00:00.000Z" }] });
+    await conversation.ask("解き方を教えて");
+    await tick(); await tick();
+    expect(conversation.problem).toEqual({ state: "blocked", problem: "limit", resetsAt: Date.parse("2026-12-29T03:00:00.000Z") });
+    expect(conversation.turns).toEqual([{ role: "user", text: "解き方を教えて" }]);
+    await conversation.ask("ヒントだけ");
+    expect(side.calls.at(-1)).toMatchObject({ turns: [{ role: "user", text: "ヒントだけ" }] });
+    conversation.close();
+  });
+
+  it("reports a refusal from this side (offline, signed out, selection gone)", async () => {
+    for (const [code, problem] of [["NETWORK_UNAVAILABLE", "offline"], ["AUTH_REQUIRED", "expired"], ["SELECTION_GONE", "selectionGone"]] as const) {
+      const { conversation } = start({ refuse: code });
+      await conversation.ask("質問");
+      expect(conversation.problem).toMatchObject({ problem });
+      expect(conversation.busy).toBe(false);
+      conversation.close();
+    }
+  });
+
+  it("stops: the words already shown stay, later ones are dropped", async () => {
+    const { conversation, side } = start({ events: () => [{ text: "はじめ" }] });
+    await conversation.ask("解き方を教えて");
+    await tick(); await tick();
+    conversation.stop();
+    expect(side.calls.at(-1)).toMatchObject({ method: "aiStop" });
+    window.dispatchEvent(new CustomEvent("sigma-ai", { detail: { request: side.calls[0].request, text: "あと" } }));
+    expect(conversation.turns.at(-1)).toEqual({ role: "assistant", text: "はじめ", status: "stopped" });
+    conversation.close();
+  });
+});
+
+describe("pasting an answer into the note", () => {
+  it("adds editable text and math under the selection", () => {
+    const doc = createBlankDocument("note");
+    const first = doc.content[0].id;
+    const blocks = parseMarkdownToTextFlowBlocks("因数分解して $x=2,\\ 3$\n\n$$x^2-5x+6=(x-2)(x-3)$$", { requireMarkdownSyntax: false }) ?? [];
+    const next = insertAnswer(doc, first, blocks, 120);
+    expect(next.content[0].id).toBe(first);
+    expect(next.content[1]).toMatchObject({ type: "paragraph", children: [], spaceAfterPx: 120 });
+    const json = JSON.stringify(next.content.slice(2));
+    expect(json).toContain("因数分解して");
+    expect(json).toMatch(/"type":"mathInline"/);
+    expect(json).toContain("x^2-5x+6=(x-2)(x-3)");
+    expect(insertAnswer(doc, first, blocks).content).toHaveLength(doc.content.length + blocks.length);
+    expect(insertAnswer(doc, "missing", blocks)).toBe(doc);
+    expect(insertAnswer(doc, first, [])).toBe(doc);
+  });
+});

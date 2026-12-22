@@ -63,11 +63,20 @@
 
 ログインは任意です。しなくても今までどおり使えます。一覧の左の欄の「SIGMAにログイン」から Google のアカウントで入ると、「共有の教材」に PC や Web で共有している教材が出ます。開くと文字・数式・コメントを直せ、直した分はすぐ共有に届きます。オフラインで直した分はこの iPad に残り、つながったとき（アプリを次に開いたときを含む）に送ります。左の欄のアカウント名から、ログアウトとアカウントの削除ができます。iPad では購入の画面も外の決済へのリンクも出しません。
 
-- ログインは `ASWebAuthenticationSession` で Supabase の PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは Web の中継（`apps/web/worker.mjs`）と同じものとアカウントの削除に限ります。
+- ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは Web の中継（`apps/web/worker.mjs`）と同じものとアカウントの削除に限ります。
 - 共有のしくみは Web と同じ `BrowserSharedClient` です。送っていない編集は アカウントごとに `Application Support/Shared/<アカウント>/<教材>.json` に残り、ログアウトしても消えません。別の人がログインしても見えず、同じ人が入り直すと送ります。
 - 共有の教材（2.0）はまだ手書きを持てません。ペンで書いた線は共有に送らず、`Application Support/Drafts/<アカウント>/<教材>.sigma`（2.1、別の docId）に残し、「下書きを開く」で開けます。
 - 接続先はビルド設定 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` から Info.plist に入ります。ソースには書きません。どれかが無いビルドにはログインが出ません。値はデスクトップ版と同じ参照ファイルから `envrun -f <参照ファイル> -- xcodebuild …` で渡します。公開鍵だけを受け付け、Release は https だけです。Debug は `127.0.0.1` のローカルバックエンドにもつなげます。
-- 本番の Supabase の Redirect URLs に戻り先を足す必要があります。
+- 本番の認証サーバーの Redirect URLs に戻り先を足す必要があります。
+
+## なげなわから SIGMA AI に質問する
+
+- なげなわで囲んで「AIに質問」を押すと、横向きは右のパネル、縦向きは下からのシートが開きます。囲んだ所は見えたままで、ページは閉じずに使えます。開いている間、ペンはパネルを押す・入力欄に手書きで書く道具になります（ノートには書きません）。
+- 質問は SIGMA AI の中継（`docs/sigma-ai.md` の「中継」）の `POST /v1/chat/completions` に、`GET /v1/usage` で使えるか確かめてから送ります。どちらも Swift が送り（`Notebook/SigmaAIRelay.swift`）、サインイン・モデル・囲んだ範囲の画像は Swift が足します。ページが渡すのは会話の文字だけで、答えは届いた順に `sigma-ai` イベントで戻ります。
+- 送るのは囲んだ範囲の画像だけです（閉じたテープの下は写しません。長い辺は 1280px まで）。初めて開いたときに一度だけ、そのことを知らせます。会話は閉じると消えます。
+- 使えるのは利用枠のあるプランの人だけです。ログインしていない人・枠の無いプランの人・使い切った人には、その一行だけを出します（購入の画面や外へのリンクは出しません）。「…」から、この iPad の AI で答える・ほかの AI アプリに渡す、はいつでも選べます。
+- 「ノートに貼る」は、答えを書き直せる文字と数式として、囲んだ所のすぐ下の本文に入れます（ホワイトボードには出しません）。
+- 中継の場所はビルド設定 `SIGMA_AI_GATEWAY_URL`（`/v1` で終わる）から Info.plist に入ります。無いビルドでは「この版では SIGMA AI を使えません」と出ます。Debug は同じ名前の環境変数と `127.0.0.1` の中継のまね（`tests/ai-gateway-mock.mjs`）にもつなげます。
 
 ## Goodnotes から移す
 
@@ -112,6 +121,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/unit/shared.test.ts` は、ネイティブ側の口を模して `BrowserSharedClient` を動かし、オフラインの編集・再起動・アカウントの切り替え・画像・ソケット・手書きの下書きを確かめます。
 - `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。
 - `tests/shared-exercise.mjs` は同じ流れを画面の中から1段ずつ動かします。シミュレータで UI テストの実行役が使えないときに、QA 用に複製したバンドルの `Web/` へ置き、`step.js` で段（`edit`・`edit-offline`・`ink`・`offline-logout`・`list`・`delete`）を選んで起動します。製品のバンドルには入れません。
+- SIGMA AI: `xcrun swiftc -parse-as-library Notebook/AccountCore.swift Notebook/SigmaAICore.swift tests/SigmaAITest.swift` で要求の形・断られたときの読み方・ストリームの読み方を、`tests/unit/ask.test.ts` で会話の状態と貼り付けを、`tests/browser/ask.spec.ts` で横向き・縦向きのパネル、Pencil で押せること、答え・続けての質問・ノートに貼る・閉じる、枠の無いプランを確かめます。シミュレータでは `tests/ai-gateway-mock.mjs`（ふつうの答え・遅い答え・途中で切れる・枠切れ・Pro 以外・ログイン切れ）と `tests/ask-exercise.mjs` で、なげなわから答えまでを通します。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
 - `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad` で実行します。
 - 2.0 の教材を 2.1 の区間（`pageLayout.sections`）に変換する処理は `sections.ts` にあります。配布する版には入れていません。`SIGMA_SECTIONS=yes` を付けて `build-web.mjs` を実行した版だけで動き、`tests/browser/sections.spec.ts` も同じ変数を付けて実行します。

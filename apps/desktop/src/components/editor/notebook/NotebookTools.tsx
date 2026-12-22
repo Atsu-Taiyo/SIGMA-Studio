@@ -24,8 +24,9 @@ import { hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, t
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
+import { insertAnswer, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
+import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import { anchorInk, canvasSpace, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { useInkPreferences, type DrawingTool, type NotebookTool } from "./ink-preferences";
 import { clipSelection, lassoHits } from "./lasso";
@@ -372,8 +373,28 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
   });
 
   const events = useRef<Record<string, (detail: unknown) => void>>({});
+  /** The area last asked about (canvas space), where its answer is pasted. */
+  const asked = useRef<{ top: number; bottom: number }>(undefined);
   useLayoutEffect(()=>{
     events.current = {
+      "sigma-notebook-answer": detail => {
+        const markdown = (detail as { markdown?: string } | undefined)?.markdown;
+        const place = asked.current;
+        if (!markdown?.trim() || !place || !canvas || board) return;
+        const blocks = parseMarkdownToTextFlowBlocks(markdown, { requireMarkdownSyntax: false }) ?? [];
+        const space = canvasSpace(canvas);
+        const placed = doc.content.flatMap(b => {
+          const el = findBlockElement(canvas, b.id);
+          const box = el && space.box(el.getBoundingClientRect());
+          return box ? [{ id: b.id, top: box.y, bottom: box.y + box.h }] : [];
+        });
+        // After the last block that starts above the selection's foot; a page keeps its first block first.
+        const above = placed.filter(b => b.top <= place.bottom).at(-1) ?? placed[0];
+        // An empty line of the spacer is about one line high: the answer starts a little under the selection.
+        const gap = place.bottom + 12 - (above?.bottom ?? 0) - 24;
+        commit(d => insertAnswer(d, above?.id, blocks, Math.max(0, gap)));
+        setStatus(t("notebook.inserted"));
+      },
       "sigma-notebook-comments": detail => { setFilter(detail as NotebookDiscussion); setMenu("comments"); },
       "sigma-undo": () => { clear(); undo(); },
       "sigma-redo": () => { clear(); redo(); },
@@ -409,7 +430,7 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
     };
   });
   useEffect(()=>{
-    const names = ["sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done","sigma-pencil","sigma-line"];
+    const names = ["sigma-notebook-answer","sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done","sigma-pencil","sigma-line"];
     const receive = (e:Event) => events.current[e.type]?.((e as CustomEvent).detail);
     for (const name of names) window.addEventListener(name,receive);
     return ()=>{ for (const name of names) window.removeEventListener(name,receive); };
@@ -456,6 +477,7 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
     const p = screen({ x:area.left, y:area.top });
     const rect = { x:p.x, y:p.y, width:area.width*scale, height:area.height*scale };
     const polygon = region?.polygon?.map(screen);
+    asked.current = { top: area.top, bottom: area.top + area.height };
     setRevealed(new Set());
     clear();
     if (tablet) window.dispatchEvent(new Event("sigma-dock-palette"));
