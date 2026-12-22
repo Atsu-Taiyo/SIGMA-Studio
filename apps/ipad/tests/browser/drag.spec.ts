@@ -61,6 +61,19 @@ test("where a drag would land is marked, and what is in the hand is faded", asyn
   await expect(page.locator("[data-drop], [data-lifted]")).toHaveCount(0);
 });
 
+test("an item which was lifted and let go does not open", async ({ page }) => {
+  await library(page);
+  const folder = page.locator(".tablet-folder").getByRole("button").first();
+  // The click comes at the end of the touch which lifted it, before or after the app says that the drag is over.
+  await emit(page, "sigma-drag", { lifted: ["f-sub"] });
+  await folder.dispatchEvent("click");
+  await emit(page, "sigma-drag", { lifted: [] });
+  await folder.dispatchEvent("click");
+  expect(await sent(page, "enter")).toEqual([]);
+  await folder.click();
+  expect(await sent(page, "enter")).toHaveLength(1);
+});
+
 test("several notes are chosen and moved together, by drag or from the menu", async ({ page }) => {
   await library(page);
   await button(page, "選択").click();

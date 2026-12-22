@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import {
   ArrowDownWideNarrow, AtSign, Check, Circle, CircleCheck, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Cloud, CloudDownload, Copy, FileDown, FileText, Folder,
   FolderInput, FolderPlus, FolderSync, MessageSquare, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Tablet, Trash2, X,
@@ -75,14 +75,24 @@ function useDragMap(root:RefObject<HTMLElement|null>, shown:boolean, here:string
 function useDragState() {
   const [lifted,setLifted] = useState<string[]>([]);
   const [target,setTarget] = useState("");
+  // The finger which lifted something ends with a click when it lets go in place. Only a new touch is a tap again.
+  const carried = useRef(false);
   useEffect(()=>{
-    const lift = (event:Event)=>setLifted((event as CustomEvent<{lifted:string[]}>).detail.lifted);
+    const lift = (event:Event)=>{
+      const {lifted} = (event as CustomEvent<{lifted:string[]}>).detail;
+      if (lifted.length) carried.current = true;
+      setLifted(lifted);
+    };
     const drop = (event:Event)=>setTarget((event as CustomEvent<{target:string}>).detail.target);
     window.addEventListener("sigma-drag",lift);
     window.addEventListener("sigma-drop",drop);
     return ()=>{ window.removeEventListener("sigma-drag",lift); window.removeEventListener("sigma-drop",drop); };
   },[]);
-  return {lifted,target};
+  const taps = {
+    onPointerDownCapture:()=>{ carried.current = false; },
+    onClickCapture:(event:MouseEvent)=>{ if (carried.current) event.stopPropagation(); },
+  };
+  return {lifted,target,taps};
 }
 
 function NameDialog({title,name:initial,confirm,submit,close}:{title:string;name:string;confirm:string;submit(name:string):void;close():void}) {
@@ -116,7 +126,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(()=>new Set());
   const root = useRef<HTMLDivElement>(null);
-  const {lifted, target} = useDragState();
+  const {lifted, target, taps} = useDragState();
   const localName = "このiPad内";
   const rootName = data.local ? localName : data.cloud ? "iCloud Drive" : data.chosen;
   const path = [{id:data.root,name:rootName},...data.path];
@@ -233,7 +243,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         <IconButton label="新しいフォルダ" tone="ghost" onClick={()=>ask({kind:"folder"})}><FolderPlus size={19}/></IconButton>
         <Button tone="ghost" onClick={()=>setSelecting(true)}>選択</Button>
       </div>}
-      <div className="tablet-items" data-drop={target!=="" && target===place.id || undefined}>
+      <div className="tablet-items" data-drop={target!=="" && target===place.id || undefined} {...taps}>
         {folders.length>0 && <div className="tablet-folders">
           {folders.map(item=><div key={item.id} className="tablet-folder" data-drag-id={item.id} data-drag-kind="folder" data-drag-name={item.name}
             data-drop={target===item.id || undefined} data-lifted={lifted.includes(item.id) || undefined}>

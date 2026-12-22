@@ -62,7 +62,8 @@ final class LibraryDragTests: UXMeasure {
         XCTAssertTrue(item("無題のノート").waitForNonExistence(timeout: 8))
         XCTAssertFalse(item("無題のノート 2").exists)
         shot("d-11-moved")
-        tap("数学")
+        // More can be chosen until this is pressed.
+        tap("完了"); tap("数学")
         XCTAssertTrue(item("無題のノート").waitForExistence(timeout: 8))
         XCTAssertTrue(item("無題のノート 2").exists)
     }
@@ -74,9 +75,14 @@ final class LibraryDragTests: UXMeasure {
         sleep(1)
         XCTAssertTrue(item("無題のノート").exists)
         XCTAssertFalse(control("取り消す").exists)
+        // Lifted and let go where it was: it does not open either.
         carry(item("数学"), to: item("数学"))
         sleep(1)
+        XCTAssertTrue(item("無題のノート").exists)
         XCTAssertTrue(item("数学").exists)
         XCTAssertFalse(control("取り消す").exists)
+        // The next touch is a tap again.
+        tap("数学")
+        XCTAssertTrue(item("無題のノート").waitForNonExistence(timeout: 8))
     }
 }
