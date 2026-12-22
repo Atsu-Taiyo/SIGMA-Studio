@@ -56,12 +56,14 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let stage = UIView()
     let library = NotebookLibrary()
     let importer = ImportBridge()
+    let photos = PhotoTaker()
     let shared = SharedBridge()
     var selectionImage: UIImage?
     var selectionID: String?
     var answerTask: Task<Void,Never>?
     let input = PencilInput()
     let drag = LibraryDrag()
+    let video = VideoPlayer()
     var document: NotebookDocument?
     /// The note which is being made for writing the open material cannot hold.
     var separating: NotebookDocument?
@@ -86,6 +88,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         super.viewDidLoad()
         web.configuration.userContentController.add(self, name: "notebook")
         importer.owner = self
+        photos.owner = self
         web.configuration.userContentController.addScriptMessageHandler(importer, contentWorld: .page, name: "convert")
         shared.owner = self
         web.configuration.userContentController.addScriptMessageHandler(shared, contentWorld: .page, name: "sigmaShared")
@@ -115,6 +118,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         ])
         input.attach(to: self)
         drag.attach(to: self)
+        video.attach(to: self)
         #if DEBUG && targetEnvironment(simulator)
         SimulatorStylus.shared.listen(to: web, file: { [weak self] in self?.document?.fileURL })
         SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
@@ -189,8 +193,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "ink": ink(body)
         case "inkLog": if let json = body["json"] as? String { shareInkRecord(json) }
+        case "photo": photos.take(body["source"] as? String ?? "library")
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
+        case "pull": input.pulled(body["armed"] as? Bool == true)
+        case "video": video.handle(body, rect: rect)
         case "pdf": Task { await savePDF() }
         case "questionAction":
             guard let id = body["id"] as? String, id == selectionID, let image = selectionImage else { return }
@@ -218,6 +225,15 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             }
         case "question":
             if let rect { ask(rect, polygon: body["polygon"] as? [[String: CGFloat]]) }
+        case "reference":
+            guard let id = body["id"] as? String else { return }
+            switch body["operation"] as? String {
+            case "link":
+                // Only a page on the web, in the browser. The note never opens anything itself.
+                if let url = URL(string: id), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { UIApplication.shared.open(url) }
+            case "note": library.openNote(docId: id, in: self)
+            default: break
+            }
         default: break
         }
     }

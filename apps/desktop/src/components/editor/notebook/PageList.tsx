@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Copy, Merge, Split, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, Merge, Plus, Split, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import type { OverlayAsset } from "../overlay-canvas/types";
@@ -56,7 +56,7 @@ export function PagePicture({ canvas, page, width: shownWidth = THUMB_WIDTH, bac
   </span>;
 }
 
-export type PageAction = "duplicate" | "earlier" | "later" | "merge" | "split" | "remove";
+export type PageAction = "add" | "duplicate" | "earlier" | "later" | "merge" | "split" | "remove";
 
 export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrounds, go, act, disabled }: {
   canvas: HTMLElement; doc: SigmaDocument; shapes: OverlayShape[]; pageCount: number; currentPage: number;
@@ -75,7 +75,7 @@ export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrou
   });
   useLayoutEffect(() => { list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" }); }, []);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, OverlayAsset>;
-  const actions: [PageAction, string, LucideIcon][] = [["earlier", t("notebook.earlier"), ArrowLeft], ["later", t("notebook.later"), ArrowRight],
+  const actions: [PageAction, string, LucideIcon][] = [["add", t("notebook.add"), Plus], ["earlier", t("notebook.earlier"), ArrowLeft], ["later", t("notebook.later"), ArrowRight],
     ["duplicate", t("notebook.duplicate"), Copy], ["split", t("notebook.split"), Split], ["merge", t("notebook.merge"), Merge],
     ["remove", t("notebook.removePage"), Trash2]];
   return <>

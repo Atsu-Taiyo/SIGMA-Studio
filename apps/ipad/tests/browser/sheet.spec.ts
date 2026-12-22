@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { colorSheetNote, filledNote, inkInApp, openInApp, savedInApp } from "./fixtures";
 import { compare, drawn, handwriting, play, quantiles } from "./handwriting";
 import { button, stylus } from "./notebook";
@@ -112,6 +112,35 @@ test("一部のシートは取っ手で動き、角で大きさが変わり、�
   await page.setViewportSize({ width: 1194, height: 600 });
   await expect.poll(async () => { const r = (await layers(page).boundingBox())!; return r.y + r.height <= 600 && r.x + r.width <= 1194 && r.y > 40; }).toBe(true);
   await expect(page.locator("[data-corner=se]")).toBeInViewport();
+});
+
+test("画面の下で触るものは、ホームへ戻るバーの所から 24 以上離れている", async ({ page }) => {
+  await openInApp(page, colorSheetNote());
+  // As on an iPad without a home button, where the bar takes 20 at the bottom.
+  await page.evaluate(() => document.documentElement.style.setProperty("--safe-bottom", "20px"));
+  const { height, width } = page.viewportSize()!, limit = height - 20 - 24;
+  const end = async (what: Locator) => { const box = (await what.boundingBox())!; return box.y + box.height; };
+  await button(page, "赤シート").click();
+  expect(await end(grip(page))).toBeLessThanOrEqual(limit);
+  await quiet(page);
+  // A part of the page: pulled down as far as it goes, its corners stay off the bottom as well.
+  await grip(page).click();
+  await button(page, "一部").click();
+  await page.keyboard.press("Escape");
+  const from = await center(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, height - 2, { steps: 8 });
+  await page.mouse.up();
+  expect(await end(page.locator("[data-corner=se]"))).toBeLessThanOrEqual(limit);
+  await button(page, "赤シート").click();
+  // The palette of the tool, dragged down.
+  const palette = page.locator(".notebook-palette").first(), handle = (await palette.getByRole("button").first().boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(width / 2, height - 2, { steps: 8 });
+  await page.mouse.up();
+  expect(await end(palette)).toBeLessThanOrEqual(limit);
 });
 
 test("緑のシートは緑を消し、選んだ色と濃さを覚えている", async ({ page }) => {

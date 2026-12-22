@@ -39,7 +39,7 @@ const SCHEMAS: Record<InsertTool, z.ZodObject> = {
   insert_graph: z.object(omit(GraphContentToolInputSchema)),
 };
 const DESCRIPTIONS: Record<InsertTool, string> = {
-  insert_content: "ノートの本文に、編集できる文章と数式を足します。手書きの式をきれいな数式にするときも使います。",
+  insert_content: "ノートに、編集できる文章と数式をテキストボックスで足します (本文は変えません)。手書きの式をきれいな数式にするときも使います。",
   insert_shape: "ノートに図形を1つ足します。三角形・円・四角形・線・矢印・折れ線・円弧・扇形・文字・吹き出し。三角形などの辺の長さや角度を合わせる図は、kind:\"polyline\" と closed:true で頂点を points に与えます (単位は px、1cm はおよそ 38px)。問題に書かれた頂点の名前・辺の長さ・角は vertexLabels・sideLabels・angleLabels で、円・扇形の中心の名前・半径・中心角は centerLabel・radiusLabel・angleLabel で同じ呼び出しに渡します。線に重ならない位置に、それぞれ編集できる文字・直角の印・角の弧として足されます。",
   insert_table: "ノートに表を1つ足します。通常の表は kind:\"plain\" と cells、増減表は kind:\"variation\" と criticalPoints・intervalSigns・trends・criticalValues を使います。",
   insert_graph: "ノートに関数のグラフや座標平面を1つ足します。式は TeX ではなく評価用の式 (例 \"x^2-2*x\") で、curves[].expr に書きます。表示範囲は graphViewBox {xMin,xMax,yMin,yMax} (数を文字列で、例 \"-2\")。原点 O と、値がちょうど決まる切片・頂点は、points を渡さなければ自動で足されます。",

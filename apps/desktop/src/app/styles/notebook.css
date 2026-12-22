@@ -19,6 +19,8 @@
   box-shadow: var(--shadow-floating);
 }
 .notebook-tools {
+  /* The room below what floats over the page, read as a length (`bottom-room.ts`). */
+  scroll-margin-bottom: var(--bottom-room, 0px);
   grid-column: 1;
   grid-row: 1;
   display: grid;
@@ -101,6 +103,7 @@
   overflow-y: auto;
 }
 .notebook-pop[data-menu=more] { width:min(352px,calc(100vw - 16px)); }
+.notebook-pop[data-menu=photo] { width:max-content; }
 .notebook-pop[data-menu=search] { gap:var(--space-sm); padding:var(--space-md); }
 .notebook-pop .notebook-file { border:0; }
 .notebook-pop > button { min-height:40px; }
@@ -127,14 +130,14 @@
 .notebook-thumb { position:relative; display:block; overflow:hidden; background:var(--background); outline:1px solid var(--border); }
 .notebook-thumbs [aria-current=page] .notebook-thumb { outline:2px solid var(--accent); }
 .notebook-thumb-page { position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family); }
-.notebook-page-actions { display:grid; grid-template-columns:repeat(6,1fr); border-top:1px solid var(--border-subtle); padding-top:var(--space-sm); }
+.notebook-page-actions { display:grid; grid-template-columns:repeat(7,1fr); border-top:1px solid var(--border-subtle); padding-top:var(--space-sm); }
 .notebook-page-actions button { flex-direction:column; height:auto; min-height:48px; padding:var(--space-xs) 0; gap:2px; font-size:11px; }
-.notebook-next-sheet {
-  position:absolute; left:0; width:100%; display:flex; justify-content:center; align-items:flex-start;
-  padding-top:var(--space-2xl); background-color:color-mix(in srgb,var(--background) 55%,transparent);
-  outline:1px dashed var(--border-strong); outline-offset:-1px;
+.notebook-pull {
+  position:fixed; display:grid; place-items:center; width:36px; height:36px; margin-top:calc(-1 * var(--space-lg));
+  border:1.5px solid var(--text-muted); border-radius:var(--radius-round); color:var(--text-secondary);
+  background:var(--background); pointer-events:none; z-index:calc(var(--z-page-floating) - 1);
 }
-.notebook-next-sheet button { min-height:44px; color:var(--text-secondary); }
+.notebook-pull[data-armed] { border-color:var(--text-primary); background:var(--text-primary); color:var(--background); }
 .notebook-pop > button { justify-content: flex-start; }
 .notebook-pop > .notebook-file { padding: 0 var(--space-sm); }
 .notebook-preview {
@@ -159,15 +162,22 @@
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
 .notebook-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .notebook-outline > * { fill: var(--primary-surface); fill-opacity: .2; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.notebook-selection[data-edges] .notebook-outline > * { fill: none; }
 .notebook-grip-point {
   position: absolute; width: 12px; height: 12px; border: 1.5px solid var(--accent); border-radius: var(--radius-round);
   background: var(--background);
 }
 .notebook-grip-point[data-kind=side] { width: 9px; height: 9px; }
 .notebook-selection .notebook-grip-point { touch-action: none; }
-/* The dot is small to leave the figure in sight. It is taken hold of from as far as a finger needs. */
-.notebook-selection .notebook-grip-point::after { content: ""; position: absolute; inset: -14px; border-radius: var(--radius-round); }
+/* The dot is small to leave the figure in sight. It is taken hold of from as far as a finger needs: 44pt. */
+.notebook-selection .notebook-grip-point::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: -50% -50%; border-radius: var(--radius-round);
+}
 .notebook-reshaped { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 3); }
+/* While a photo is cropped, the rest of the picture is seen faintly around its frame. Both lie over the photos and
+   under the lines, which stay where they were written. */
+.notebook-crop-whole { opacity: .3; }
+.notebook-crop-whole, .notebook-reshaped[data-under-ink] { z-index: 1; }
 .app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
   user-select: none;
   -webkit-user-select: none;
@@ -226,6 +236,10 @@
 .notebook-tools[data-tablet] .notebook-file button { color:inherit; }
 .notebook-tools[data-tablet] .notebook-file button[data-icon-only=true] { width:42px; height:42px; }
 .notebook-tools[data-tablet] .notebook-file button:not(:disabled,[aria-pressed=true]):is(:hover,:focus-visible) {
+  background:color-mix(in srgb,currentColor 14%,transparent);
+}
+/* A button whose menu is open is not a chosen tool: it keeps a faint face, as under a finger. */
+.notebook-tools[data-tablet] .notebook-file button[aria-expanded=true]:not([aria-pressed=true]) {
   background:color-mix(in srgb,currentColor 14%,transparent);
 }
 .notebook-tools[data-tablet] .notebook-file button:not(:disabled)[aria-pressed=true] {
@@ -296,3 +310,50 @@
   border-radius:var(--radius-round); background:currentColor;
 }
 @media (prefers-reduced-motion: reduce) { .notebook-arc button { transition:none; } }
+
+/* A reference: a small mark beside what has one. It never covers the paper and is not printed. */
+.editor-canvas button.notebook-reference-mark[data-icon-only=true][data-size] {
+  position: absolute; z-index: var(--z-page-floating); transform-origin: 0 100%;
+  display: grid; place-items: center; width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0;
+  color: var(--text-secondary); background: var(--background); border: 1px solid var(--border-subtle); border-radius: var(--radius-round);
+  opacity: .82; touch-action: manipulation; cursor: pointer;
+}
+.notebook-reference-mark[aria-expanded=true] { color: var(--text-primary); opacity: 1; }
+.notebook-reference-mark:not([data-notebook-control]) { pointer-events: auto; }
+@media print { .notebook-reference-mark { display: none; } }
+.notebook-reference-text { display: grid; min-width: 0; }
+.notebook-reference-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notebook-reference-text > small { color: var(--text-secondary); font-size: 12px; }
+.notebook-references { max-width: min(360px, calc(100vw - 32px)); }
+.notebook-reference-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.notebook-reference-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); color: var(--text-primary); }
+.notebook-back {
+  position: fixed; z-index: var(--z-page-floating); left: 50%; bottom: var(--bottom-room, var(--space-lg)); transform: translateX(-50%);
+  box-shadow: var(--shadow-floating);
+}
+
+/* Videos: a button over each frame. The frame and its label are drawn by the paper; nothing here hides them. */
+.notebook-video {
+  position: absolute; z-index: var(--z-page-floating); pointer-events: none;
+  display: grid; justify-items: center; align-content: start;
+}
+.notebook-video > * { pointer-events: auto; touch-action: manipulation; }
+/* A link is one line: its button at the end, beside the address. */
+.notebook-video[data-link] { justify-items: end; align-content: center; }
+.editor-canvas .notebook-video[data-link] > button.notebook-video-play[data-icon-only=true][data-size] {
+  width: 36px; height: 36px; margin-right: var(--space-xs); transform-origin: 100% 50%; box-shadow: none;
+}
+.editor-canvas button.notebook-video-play[data-icon-only=true][data-size] {
+  width: 48px; height: 48px; border-radius: var(--radius-round); color: var(--text-primary); background: var(--background);
+  border: 1px solid var(--border-subtle); box-shadow: var(--shadow-floating);
+}
+.editor-canvas button.notebook-video-stop[data-icon-only=true][data-size] {
+  /* Above the corner of the frame: the player covers the frame itself. */
+  position: absolute; bottom: 100%; right: 0; margin-bottom: var(--space-xs); transform-origin: 100% 100%; border-radius: var(--radius-round);
+  color: var(--text-secondary); background: var(--background); border: 1px solid var(--border-subtle);
+}
+.notebook-video-failed {
+  display: grid; justify-items: center; gap: var(--space-xs); padding: var(--space-sm) var(--space-md);
+  color: var(--text-secondary); font-size: 13px; background: var(--background); border: 1px solid var(--border-subtle); border-radius: var(--radius-control);
+}
+@media print { .notebook-video { display: none; } }

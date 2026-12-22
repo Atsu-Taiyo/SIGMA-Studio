@@ -45,9 +45,14 @@ export interface Dependencies {
   updateShape: (patch: OverlayShapePatch, options?: { commit?: boolean; history?: OverlayChangeHistory; }) => void;
   updateGraphShapeSpec: (shapeId: OverlayShapeId, spec: Graph2DSpec, patch?: Partial<Pick<OverlayGraphShape, "x" | "y">>, options?: { preserveGraphOwnedLabelPositions?: boolean; commit?: boolean; }) => void;
   insertedTableFocusRef: RefObject<string | null>;
+  /**
+   * The width a text box takes for its text drawn on one line, where the host lets boxes follow their text
+   * (`OverlayCanvasEditorClient` `textWidth`). `undefined` keeps the width as it is.
+   */
+  textWidth?: (shape: Extract<OverlayShape, { type: "text" }>, naturalWidth: number) => number | undefined;
 }
 
-export function useOverlayShapeEditorController({ activeTextEditorRef, selectShape, transitionMode, shapesRef, updateShape, updateGraphShapeSpec, insertedTableFocusRef }: Dependencies) {
+export function useOverlayShapeEditorController({ activeTextEditorRef, selectShape, transitionMode, shapesRef, updateShape, updateGraphShapeSpec, insertedTableFocusRef, textWidth }: Dependencies) {
 
   const handleTextEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
     activeTextEditorRef.current = editor;
@@ -94,6 +99,19 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
       props: { h: nextHeight },
     }, options?.preview ? undefined : { history: "coalesce" });
   }, [shapesRef, updateShape]);
+
+  /** The width of the text on one line, from the editor. Like the height it never costs an undo step. */
+  const handleTextNaturalWidth = useCallback((shapeId: OverlayShapeId, naturalWidth: number) => {
+    const shape = shapesRef.current.find((item) => item.id === shapeId);
+    if (!shape || shape.type !== "text" || !textWidth) {
+      return;
+    }
+    const width = textWidth(shape, naturalWidth);
+    if (width === undefined || Math.abs(width - shape.props.w) < 1) {
+      return;
+    }
+    updateShape({ id: shapeId, type: shape.type, props: { w: width } }, { history: "coalesce" });
+  }, [shapesRef, textWidth, updateShape]);
 
   const handleTextChange = useCallback((shapeId: OverlayShapeId, blocks: OverlayTextBlock[]) => {
     const shape = shapesRef.current.find((item) => item.id === shapeId);
@@ -178,6 +196,7 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
     handleTableFirstCellReady,
     handleTableResize,
     handleTextMeasuredHeight,
+    handleTextNaturalWidth: textWidth ? handleTextNaturalWidth : undefined,
     handleTextChange,
     handleTextEditorCancel,
     handleTextEditorFocus,

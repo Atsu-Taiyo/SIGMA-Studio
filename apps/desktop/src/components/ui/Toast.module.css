@@ -2,7 +2,7 @@
 .toast {
   position: fixed;
   inset-inline-start: var(--space-lg);
-  bottom: var(--space-lg);
+  bottom: var(--bottom-room, var(--space-lg));
   z-index: var(--z-page-floating);
   display: inline-flex;
   align-items: center;

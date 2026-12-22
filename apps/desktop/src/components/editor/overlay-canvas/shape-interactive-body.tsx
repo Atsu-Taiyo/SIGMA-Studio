@@ -51,6 +51,8 @@ interface OverlayShapeEditorHandlers {
   onTableEditorFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   onTableResize: (shapeId: OverlayShapeId, patch: TableShapeResizePatch) => void;
   onTextMeasuredHeight: (shapeId: OverlayShapeId, height: number, options?: { preview?: boolean }) => void;
+  /** Given only where text boxes follow their text: the width of the text on one line. */
+  onTextNaturalWidth?: (shapeId: OverlayShapeId, width: number) => void;
   onTextChange: (shapeId: OverlayShapeId, blocks: OverlayTextBlock[]) => void;
   onTextEditorCancel: (shapeId: OverlayShapeId) => void;
   onTextEditorFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
@@ -142,6 +144,7 @@ export function useOverlayShapeEditorRenderers(
     onTableFirstCellReady,
     onTableResize,
     onTextMeasuredHeight,
+    onTextNaturalWidth,
     onTextChange,
     onTextEditorCancel,
     onTextEditorFocus,
@@ -189,6 +192,7 @@ export function useOverlayShapeEditorRenderers(
         onFocus={onTextEditorFocus}
         onCancel={onTextEditorCancel}
         onMeasuredHeight={onTextMeasuredHeight}
+        onNaturalWidth={shape.type === "text" ? onTextNaturalWidth : undefined}
         onChange={onTextChange}
       />
     ),
@@ -204,6 +208,7 @@ export function useOverlayShapeEditorRenderers(
     onTableFirstCellReady,
     onTableResize,
     onTextMeasuredHeight,
+    onTextNaturalWidth,
     onTextChange,
     onTextEditorCancel,
     onTextEditorFocus,

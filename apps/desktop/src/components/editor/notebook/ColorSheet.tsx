@@ -11,6 +11,7 @@ import { ColorPickerDialog } from "../ColorPickerDialog";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { INK_COLORS } from "./ink-preferences";
 import { ColorButton } from "./ToolOptions";
+import { bottomRoom } from "./bottom-room";
 import { dragSheet, placeSheet, SHEET_INKS, useSheetPreferences, type SheetBounds, type SheetEdge, type SheetRect } from "./sheet-preferences";
 import styles from "./ColorSheet.module.css";
 
@@ -18,12 +19,14 @@ import styles from "./ColorSheet.module.css";
 const PEEK_MS = 280;
 const MOVE_PX = 6;
 const GRIP_PX = 32;
+/** How far the place to touch a corner reaches out of the sheet. */
+const CORNER_PX = 14;
 const CORNERS: SheetEdge[] = ["nw", "ne", "sw", "se"];
 
-/** Where the part sheet may be: below the bar and with room for its grip, inside the screen. */
+/** Where the part sheet may be: below the bar and with room for its grip, inside the screen, its corners off the bottom edge. */
 function screenBounds(): SheetBounds {
   const bar = document.querySelector(".notebook-tools")?.getBoundingClientRect().bottom ?? 0;
-  return { left: 8, top: bar + GRIP_PX + 8, right: innerWidth - 8, bottom: innerHeight - 8 };
+  return { left: 8, top: bar + GRIP_PX + 8, right: innerWidth - 8, bottom: innerHeight - bottomRoom() - CORNER_PX };
 }
 
 /**

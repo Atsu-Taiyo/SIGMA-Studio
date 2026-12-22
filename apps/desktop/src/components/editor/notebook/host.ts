@@ -1,6 +1,10 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog";
-  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video";
+  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo"
+    /** `reference`: open a web page in the browser, or another note of this iPad by its `docId`. */
+    | "link" | "note"
+    /** `video`: the player over the frame. */
+    | "play" | "stop" | "open";
   id?: string;
   /** What the message of the last move or import takes back. */
   token?: string;
@@ -9,10 +13,15 @@ export type NotebookMessage = {
   /** The list itself, which takes a drop for the folder it shows. */
   area?: { x: number; y: number; width: number; height: number };
   here?: string;
+  /** The player of a video, built from its id (`embedUrl`), or the page of a video or a link (`watchUrl`). */
+  url?: string;
+  link?: string;
   /** The folder a note moves to. */
   to?: string;
   /** Where an imported PDF leaves room to write. */
   room?: "none" | "below" | "beside";
+  /** Where photos come from: the library, the camera, the scanner of documents, or picture files. */
+  source?: "library" | "camera" | "scan" | "file";
   question?: string;
   name?: string;
   folder?: boolean;
@@ -26,6 +35,10 @@ export type NotebookMessage = {
   finger?: boolean;
   /** Scribble may turn the pencil into text. Only the text tool allows it. */
   scribble?: boolean;
+  /** The view goes from page to page, and the end of the last one can be pulled to add a page. */
+  pages?: boolean;
+  /** A pull past the end has gone far enough that letting go adds a page. */
+  armed?: boolean;
   polygon?: { x: number; y: number }[];
   rect?: { x: number; y: number; width: number; height: number };
 };

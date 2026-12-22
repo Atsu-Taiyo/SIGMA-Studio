@@ -53,6 +53,14 @@ class UXMeasure: XCTestCase {
     func drag(_ x: CGFloat, _ y: CGFloat, _ ex: CGFloat, _ ey: CGFloat, hold: TimeInterval = 0.02) {
         point(x, y).press(forDuration: 0.08, thenDragTo: point(ex, ey), withVelocity: 500, thenHoldForDuration: hold)
     }
+    /// Quick pushes bring the end of the last page into view and add nothing. A finger which then holds the end, pulls it
+    /// up past the mark and lets go adds the next page.
+    func pullNextPage() {
+        app.swipeUp(velocity: .fast)
+        app.swipeUp(velocity: .fast)
+        sleep(2)
+        drag(420, 1000, 420, 560, hold: 0.4)
+    }
     /// WebKit exposes a button with aria-pressed as a switch or toggle.
     static let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .popUpButton, .menuButton, .checkBox, .radioButton]
     func control(_ name: String) -> XCUIElement {
@@ -160,9 +168,9 @@ final class UXTaskTests: UXMeasure {
         tap("その他")
 
         begin()
-        tap("ページを追加")
+        pullNextPage()
         sleep(2)
-        record("次のページを足す（ボタン）", taps)
+        record("次のページを足す（下へ引く）", taps)
         XCTAssertTrue(app.staticTexts["2 / 2"].exists || control("ページ一覧").exists)
         shot("t-04-added")
 
@@ -215,6 +223,31 @@ final class UXTaskTests: UXMeasure {
         shot("t-07-new-note")
         tap("ワークスペース"); sleep(2); shot("t-08-library")
         for row in rows { print(row) }
+    }
+
+    /// Pulled past its end and let go, the last page is followed by a new one. Only going to the end adds nothing.
+    func testPullingPastTheLastPageAddsOne() {
+        start()
+        makeNote()
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        sleep(2)
+        let has = { (page: Int) -> Bool in
+            self.tap("ページ一覧")
+            defer { self.tap("ページ一覧"); sleep(1) }
+            return self.control("\(page) ページ").waitForExistence(timeout: 3)
+        }
+        for _ in 0..<4 { app.swipeUp(velocity: .fast); app.swipeUp() }
+        sleep(2)
+        XCTAssertFalse(has(2), "a flick to the end adds nothing")
+        for (page, speed) in [(2, 500), (3, 150), (4, 1200)] as [(Int, CGFloat)] {
+            app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast)
+            sleep(2)
+            point(420, 1000).press(forDuration: 0.08, thenDragTo: point(420, 560), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0.4)
+            sleep(2)
+            shot("n-\(page)")
+            XCTAssertTrue(has(page), "a pull at \(speed) adds a page")
+            XCTAssertFalse(has(page + 1), "and only one")
+        }
     }
 
     /// The paper after the last page, reached with one finger, in both orientations.

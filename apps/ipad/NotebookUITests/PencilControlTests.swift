@@ -87,10 +87,16 @@ final class PencilControlTests: UXMeasure {
         press("消しゴム"); pick("蛍光ペンだけ消す"); expect("指で書く", after: "蛍光ペンだけ消す")
         press("Pencilを握る"); pick("前の道具と切り替え"); expect("指で書く", after: "前の道具と切り替え")
         press("方眼"); press("無地")
+        // The end of the menu is under the edge of the screen: a finger brings it up.
+        if let item = shown("検索") {
+            let from = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
+            sleep(1)
+        }
         press("拡大"); press("縮小")
         press("検索"); expect("次を検索", after: "検索")
         press("その他"); press("コメント"); expect("コメントを追加", after: "コメント"); press("コメントを閉じる")
-        press("ページを追加"); sleep(1)
+        press("その他"); press("ページを追加"); sleep(1)
         press("その他"); press("PDFにする"); expect("PDF保存", after: "PDFにする"); sleep(2); shot("k-pdf")
         let above = XCUIScreen.main.screenshot().pngRepresentation
         pencil([[CGPoint(x: 420, y: 900), CGPoint(x: 420, y: 400)]]); sleep(1)
