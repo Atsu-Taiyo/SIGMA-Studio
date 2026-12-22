@@ -1,11 +1,12 @@
 import {
   normalizeOverlayGroups,
   type OverlayAsset,
+  type OverlayBounds,
   type OverlayPoint,
   type OverlayShape,
   type OverlayShapeId,
 } from "@/features/document";
-import { fitShapesWithinPage, getShapesSelectionBounds } from "@/features/drawing";
+import { fitShapesWithinArea, fitShapesWithinPage, getShapesSelectionBounds } from "@/features/drawing";
 import { cloneOverlayShapesForPaste, type EditorClipboardPayload } from "@/lib/editor-clipboard";
 import {
   clampPasteCenterToNearestPage,
@@ -45,6 +46,7 @@ export interface PrepareOverlayShapesForPasteInput {
   canvasWidth: number;
   canvasHeight: number;
   offset?: OverlayPoint;
+  runningRegion?: { kind: "header" | "footer"; page: OverlayBounds };
   /**
    * Document being pasted into. When it differs from the payload's `sourceDocId` — or either is
    * unknown — the copy is treated as coming from elsewhere and block anchors are dropped, because
@@ -88,6 +90,7 @@ export function prepareOverlayShapesForPaste({
   canvasWidth,
   canvasHeight,
   offset = { x: 20, y: 20 },
+  runningRegion,
   targetDocId,
   anchorBlockIdMap,
   centerAt,
@@ -118,7 +121,17 @@ export function prepareOverlayShapesForPaste({
   }
 
   const unlocked = pasted.shapes.map(unlockPastedShape);
-  const shapes = normalizeOverlayGroups(unbounded ? unlocked : fitShapesWithinPage(unlocked, canvasWidth, canvasHeight));
+  // A drawing taller than its band must extend towards the body, away from the paper edge.
+  let fitted = unlocked;
+  if (!unbounded && runningRegion) {
+    const band = { x: 0, y: 0, w: canvasWidth, h: canvasHeight };
+    const edge = runningRegion.kind === "footer" ? "bottom" : "top";
+    // A selection wider than the band can still fit on the paper.
+    fitted = fitShapesWithinArea(fitShapesWithinArea(unlocked, band, edge), runningRegion.page, edge);
+  } else if (!unbounded) {
+    fitted = fitShapesWithinPage(unlocked, canvasWidth, canvasHeight);
+  }
+  const shapes = normalizeOverlayGroups(fitted);
   const shapeIds = new Set(shapes.map((shape) => shape.id));
   const selectedIds = shapes
     .filter((shape) => !shape.parentId || !shapeIds.has(shape.parentId))
