@@ -105,7 +105,11 @@ function App() {
       sigmaRef.current.keep(live);
       if (front) setFront(front);
     };
-    const list = (e:Event)=>setLibrary((e as CustomEvent<Listing>).detail);
+    const list = (event: Event) => {
+      const { detail } = event as CustomEvent<Listing>;
+      // Workspace adds the root itself. Keep only its descendants in the path.
+      setLibrary(detail.path[0]?.id === detail.root ? { ...detail, path: detail.path.slice(1) } : detail);
+    };
     // The note asked for is the one in front.
     const back = ()=>setLibrary(undefined);
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
