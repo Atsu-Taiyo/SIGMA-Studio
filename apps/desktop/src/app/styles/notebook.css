@@ -270,7 +270,7 @@
 .editor-canvas button.notebook-reference-mark[data-icon-only=true][data-size] {
   position: absolute; z-index: var(--z-page-floating); transform-origin: 0 100%;
   display: grid; place-items: center; width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0;
-  color: var(--text-secondary); background: var(--background); border: 1px solid var(--border-subtle); border-radius: 50%;
+  color: var(--text-secondary); background: var(--background); border: 1px solid var(--border-subtle); border-radius: var(--radius-round);
   opacity: .82; touch-action: manipulation; cursor: pointer;
 }
 .notebook-reference-mark[aria-expanded=true] { color: var(--text-primary); opacity: 1; }
