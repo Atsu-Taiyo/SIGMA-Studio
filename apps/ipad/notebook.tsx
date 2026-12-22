@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
 import { Workspace, type Listing } from "./Workspace";
@@ -9,6 +9,7 @@ import "./tablet.css";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { CreateDialog } from "./CreateDialog";
 import { newDocument, NEW_NOTE, type NewKind } from "./new-note";
+import { anchoredOnly, for20, opened, printsTitle } from "./sections";
 import { setAppLocale } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
 import { peopleInNotebook } from "@/components/editor/notebook/comments";
@@ -27,8 +28,15 @@ function App() {
   const [status, setStatus] = useState("");
   const [session, setSession] = useState("");
   const [doc, setDoc] = useState<SigmaDocument>();
+  const [name, setName] = useState<string>();
   const [error, setError] = useState("");
+  const [apart, setApart] = useState<{ from: string; to: string }>();
   const [creating, create] = useState<{ kind?: NewKind }>();
+  /** The file is a material of version 2.0, which the desktop app opens as well. */
+  const shared = useRef(false);
+  const touched = useRef(false);
+  /** Something in it was changed by hand. Opening a note alone never writes to its file. */
+  const edited = useRef(false);
   const visible = !!(library || doc || error);
   useEffect(() => {
     if (visible) sendToTablet({ action: "visible" });
@@ -40,9 +48,14 @@ function App() {
       setStatus("");
       try {
         const {json, session, name} = (event as CustomEvent<{json:string;session:string;name?:string}>).detail;
-        const read = json ? parseSigmaDocument(JSON.parse(json)) : newDocument(NEW_NOTE);
-        // The library shows the name of the file, so the note has the same one.
-        const next = name && name !== read.metadata.title ? {...read,metadata:{...read.metadata,title:name}} : read;
+        const file = json ? JSON.parse(json) : undefined;
+        const read = file ? opened(parseSigmaDocument(file)) : newDocument(NEW_NOTE);
+        shared.current = file?.version === "2.0";
+        touched.current = edited.current = false;
+        setApart(undefined);
+        // The library shows the name of the file, so the note has the same one. What is printed on the paper stays.
+        const next = name && name !== read.metadata.title && !printsTitle(read) ? {...read,metadata:{...read.metadata,title:name}} : read;
+        setName(name || undefined);
         setSession(session);
         setDoc(next);
         setError("");
@@ -57,6 +70,17 @@ function App() {
     const clear = ()=>setStatus("");
     const start = ()=>create({});
     const closed = ()=>setDoc(undefined);
+    // The writing has a file of its own from now on.
+    const separated = (e:Event)=>{
+      const names = (e as CustomEvent<{from:string;to:string}>).detail;
+      shared.current = false;
+      setApart(names);
+      setName(names.to);
+    };
+    const touch = ()=>{ touched.current = true; };
+    const touches = ["pointerdown","keydown","beforeinput","paste","drop","sigma-pencil","sigma-undo","sigma-redo"];
+    for (const name of touches) window.addEventListener(name,touch,true);
+    window.addEventListener("sigma-separated",separated);
     window.addEventListener("sigma-create",start);
     window.addEventListener("sigma-closed",closed);
     window.addEventListener("sigma-saved",clear);
@@ -68,6 +92,8 @@ function App() {
     if (notebookHost()) sendToTablet({ action: "ready" });
     else load(new CustomEvent("sigma-open", { detail: {session:"browser", json:localStorage.getItem("sigma-ipad") ?? ""} }));
     return () => {
+      for (const name of touches) window.removeEventListener(name,touch,true);
+      window.removeEventListener("sigma-separated",separated);
       window.removeEventListener("sigma-create",start);
       window.removeEventListener("sigma-closed",closed);
       window.removeEventListener("sigma-saved",clear);
@@ -88,9 +114,14 @@ function App() {
     const timer = window.setTimeout(()=>setStatus(""),6000);
     return ()=>window.clearTimeout(timer);
   },[status]);
+  /** A material of the desktop app stays readable there: 2.0 for as long as its content allows. */
+  const contents = (next: SigmaDocument) => JSON.stringify((shared.current && for20(next)) || next);
   function save(next: SigmaDocument) {
-    const json = JSON.stringify(next);
-    if (notebookHost()) sendToTablet({ action: "save", session, json });
+    if (!edited.current) return;
+    const plain = shared.current ? for20(next) : undefined, json = JSON.stringify(plain ?? next);
+    // Pen strokes need 2.1. They go into a note next to the material, which stays as it is.
+    const separate = shared.current && !plain;
+    if (notebookHost()) sendToTablet({ action: "save", session, json, ...(separate && { separate }) });
     else localStorage.setItem("sigma-ipad", json);
   }
   return <>
@@ -101,19 +132,26 @@ function App() {
     {doc && !error && <div inert={!!library} className="tablet-editor">
       <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
         <EditorShell key={session + doc.docId} loadCommentMentionCandidates={loadMembers} embeddedHost={{
-          notebook:true, document:doc,
+          notebook:true, document:doc, name,
+          rename(name) {
+            setName(name);
+            sendToTablet({action:"workspace",operation:"rename",name});
+          },
           onChange(next) {
             if (next === doc) return;
-            if (next.metadata.title !== doc.metadata.title) sendToTablet({action:"workspace",operation:"rename",name:next.metadata.title});
             setDoc(next);
+            if (touched.current || !anchoredOnly(next, doc)) edited.current = true;
             save(next);
           },
           onSave:save,
+          contents,
         }}/>
       </Suspense>
     </div>}
     {library && <Workspace data={library} create={kind=>create({kind})} note={error ? undefined : doc} back={doc && !error ? ()=>{setLibrary(undefined);setStatus("");} : undefined}/>}
-    {status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
+    {/* It stays until it is read: later saves clear the other messages. */}
+    {apart && <Toast kind="info" onClose={()=>setApart(undefined)}>「{apart.from}」はパソコンでも開けるように元のまま残し、書き込みは「{apart.to}」に保存しています。</Toast>}
+    {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
     <NotebookDialogs/>
   </>;

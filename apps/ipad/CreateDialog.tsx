@@ -13,7 +13,7 @@ import { NEW_BOARD, NEW_NOTE, newDocument, NOTE_SIZES, storeChoices, storedChoic
 export const KINDS: { value: NewKind; label: string; icon: ChoiceGroupIcon; hint: string }[] = [
   { value: "note", label: "ノート", icon: NotebookPen, hint: "ページをめくって書きます。最後まで書くと次のページが増えます。" },
   { value: "board", label: "ホワイトボード", icon: Presentation, hint: "端のない1枚に、どの向きへも書き広げられます。" },
-  { value: "pdf", label: "PDFに書き込む", icon: FileText, hint: "選んだPDFがノートになります。元のPDFは変わりません。" },
+  { value: "pdf", label: "PDFに書き込む", icon: FileText, hint: "選んだPDFが、同じ大きさの用紙でノートになります。元のPDFは変わりません。" },
 ];
 
 /** A small sheet: the printed page in grey, and the ruled room next to it. */

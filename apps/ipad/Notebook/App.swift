@@ -62,6 +62,8 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let input = PencilInput()
     var pencil: PencilLayer { input.layer }
     var document: NotebookDocument?
+    /// The note which is being made for writing the open material cannot hold.
+    var separating: NotebookDocument?
     var requestedURL: URL?
     var ready = false
     let launch = NotebookLaunch()
@@ -151,7 +153,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "imported":
             importer.finish(body["report"] as? String ?? "", cancelled: body["operation"] as? String == "close")
         case "save":
-            if body["session"] as? String == session, let json = body["json"] as? String { save(json) }
+            if body["session"] as? String == session, let json = body["json"] as? String { save(json, separate: body["separate"] as? Bool == true) }
         case "workspace":
             if body["operation"] == nil { Task { await takeCover(); library.handle(body, in:self) } }
             else { library.handle(body, in:self) }

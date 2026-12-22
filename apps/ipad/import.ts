@@ -56,6 +56,7 @@ export async function openArchive(event:Event) {
       const problem=(text:string)=>issues.push(single ? text : path+"　"+text);
       if ("error" in item) { problem(item.error); continue; }
       try {
+        // A material of version 2.0 is stored as it came. It is converted when it is opened.
         await bridge.postMessage({path:item.path,json:JSON.stringify(item.document)});
         if (item.warnings.length) problem(item.warnings.join("、"));
       } catch { problem("保存できませんでした"); }

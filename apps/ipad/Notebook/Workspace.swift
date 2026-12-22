@@ -187,7 +187,10 @@ final class NotebookLibrary {
     private nonisolated static func copy(_ note: Data) throws -> Data {
         guard var json = String(data: note, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
         if let id = json.range(of: "\"docId\"\\s*:\\s*\"[^\"]*\"", options: .regularExpression) {
-            json.replaceSubrange(id, with: "\"docId\":\"doc_\(UUID().uuidString.lowercased())\"")
+            let old = json[id].split(separator: "\"").last.map(String.init) ?? "", new = "doc_\(UUID().uuidString.lowercased())"
+            json.replaceSubrange(id, with: "\"docId\":\"\(new)\"")
+            // The first sheet takes its name from the note, and what is written on it names the sheet.
+            json = json.replacingOccurrences(of: "\"page_section_\(old)\"", with: "\"page_section_\(new)\"")
         }
         return Data(json.utf8)
     }

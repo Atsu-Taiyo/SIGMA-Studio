@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 final class NotebookDocument: UIDocument {
     var bytes = Data()
     var externalChange: (() -> Void)?
+    /// It was made for writing which the material it comes from cannot hold.
+    var separated = false
     override func contents(forType typeName: String) throws -> Any { bytes }
     override func load(fromContents contents: Any, ofType typeName: String?) throws {
         guard let data = contents as? Data, !data.isEmpty, String(data: data, encoding: .utf8) != nil else {
@@ -157,10 +159,7 @@ extension NotebookController: UIDocumentPickerDelegate {
             self.document = doc
             self.covered = nil
             self.library.follow(doc.fileURL, in: self)
-            doc.externalChange = { [weak self, weak doc] in
-                guard let self, let doc, self.document === doc, !doc.documentState.contains(.inConflict) else { return }
-                self.display(doc)
-            }
+            self.watch(doc)
             self.remember(doc.fileURL)
             self.display(doc)
         }
@@ -169,14 +168,60 @@ extension NotebookController: UIDocumentPickerDelegate {
         } else { activate(true) }
     }
 
+    private func watch(_ doc: NotebookDocument) {
+        doc.externalChange = { [weak self, weak doc] in
+            guard let self, let doc, self.document === doc, !doc.documentState.contains(.inConflict) else { return }
+            self.display(doc)
+        }
+    }
     private func remember(_ url: URL) {
         if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(bookmark, forKey: last)
         }
     }
 
-    func save(_ json: String) {
+    /// The desktop app cannot open what a pen writes. The material stays as it can read it, and the
+    /// note goes on under a name of its own next to it, without a pause for the hand.
+    private func separate(_ json: String) {
+        guard let original = document else { return }
+        if let next = separating {
+            next.bytes = Data(json.utf8)
+            next.updateChangeCount(.done)
+            return
+        }
+        let place = original.fileURL
+        let folder = library.key(place, in: self) == nil ? library.destination(in: self) : place.deletingLastPathComponent()
+        let next = NotebookDocument(fileURL: library.free(place.deletingPathExtension().lastPathComponent+"（iPad）", folder: false, in: folder))
+        next.separated = true
+        next.bytes = Data(json.utf8)
+        separating = next
+        next.save(to: next.fileURL, for: .forCreating) { success in
+            MainActor.assumeIsolated { self.separated(original, as: next, success: success) }
+        }
+    }
+    private func separated(_ original: NotebookDocument, as next: NotebookDocument, success: Bool) {
+        self.separating = nil
+        guard success, self.document === original else {
+            if !success { self.status("書き込みを保存できませんでした。空き容量と保存先を確かめてください") }
+            next.close()
+            return
+        }
+        self.document = next
+        let scope = self.scoped
+        self.scoped = nil
+        // Text edited before the first stroke still belongs to the material.
+        original.close { _ in scope?.stopAccessingSecurityScopedResource() }
+        self.covered = nil
+        self.library.follow(next.fileURL, in: self)
+        self.watch(next)
+        self.remember(next.fileURL)
+        self.dispatch("sigma-separated", ["from": original.fileURL.deletingPathExtension().lastPathComponent, "to": next.fileURL.deletingPathExtension().lastPathComponent])
+        flush()
+    }
+
+    func save(_ json: String, separate: Bool = false) {
         guard let document else { return }
+        if separate, !document.separated { self.separate(json); return }
         guard !document.documentState.contains(.inConflict), !document.documentState.contains(.editingDisabled) else {
             status("同期に競合があります。別名で保存してください")
             return

@@ -1,6 +1,7 @@
 import { createBlankDocument } from "@/lib/blank-document";
 import { getDefaultPageLayout, normalizePageLayout, PAGE_BACKGROUNDS, type PageBackground, type PageOrientation, type PageSizePreset, type SigmaDocument } from "@/features/document";
 import { isPageTemplate } from "@/components/editor/page-canvas/paper-templates";
+import { opened } from "./sections";
 
 export const NEW_NOTE = "無題のノート";
 export const NEW_BOARD = "無題のボード";
@@ -43,5 +44,5 @@ export function storeChoices(choices: NewChoices) {
 export function newDocument(name: string, { kind, paper, size, orientation, board }: NewChoices = storedChoices()): SigmaDocument {
   const doc = createBlankDocument(name);
   if (kind === "board") return { ...doc, version: "2.1", content: [], pageLayout: { ...getDefaultPageLayout("whiteboard"), background: board } };
-  return { ...doc, version: "2.1", pageLayout: normalizePageLayout({ ...getDefaultPageLayout(size), orientation, background: paper }) };
+  return opened({ ...doc, version: "2.1", pageLayout: normalizePageLayout({ ...getDefaultPageLayout(size), orientation, background: paper }) });
 }
