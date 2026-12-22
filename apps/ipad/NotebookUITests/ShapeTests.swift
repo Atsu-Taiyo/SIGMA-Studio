@@ -89,4 +89,50 @@ final class ShapeTests: UXMeasure {
         XCTAssertGreaterThan(ink(CGRect(x: 380, y: 695, width: 70, height: 10)), 100, "the line reaches the pencil")
         shot("shape-line-grown")
     }
+
+    /// A seven 40 high with its upper left at `at`.
+    func seven(_ at: CGPoint) -> [CGPoint] {
+        [CGPoint(x: at.x, y: at.y), CGPoint(x: at.x+30, y: at.y), CGPoint(x: at.x+10, y: at.y+40)]
+    }
+    /// Two and a half times up and down over one letter, and loops over another: each takes the letter and nothing beside it.
+    func testSmallScribblesTakeOneLetter() {
+        newNote()
+        let first = CGPoint(x: 200, y: 400), second = CGPoint(x: 360, y: 400), beside = CGPoint(x: 260, y: 400)
+        pencil([seven(first), seven(second), seven(beside)])
+        sleep(1)
+        let box = { (p: CGPoint) in CGRect(x: p.x-4, y: p.y-4, width: 40, height: 50) }
+        let besideInk = ink(box(beside))
+        XCTAssertGreaterThan(besideInk, 0)
+        // Five turns: down, up, down, up, down, up, a little to the right each time.
+        pencil([(0...6).map { i in CGPoint(x: first.x+2+CGFloat(i)*4.5, y: i % 2 == 0 ? first.y-6 : first.y+46) }])
+        sleep(1)
+        shot("scribble-two-and-a-half")
+        XCTAssertEqual(ink(box(first)), 0, "two and a half times up and down takes the letter")
+        pencil([(0...96).map { i -> CGPoint in
+            let t = CGFloat(i)/24 * 2 * .pi
+            return CGPoint(x: second.x+8+CGFloat(i)*0.18+16*cos(t), y: second.y+20+26*sin(t))
+        }])
+        sleep(1)
+        shot("scribble-loops")
+        XCTAssertEqual(ink(box(second)), 0, "loops take the letter")
+        XCTAssertEqual(ink(box(beside)), besideInk, "the letter between them stays")
+    }
+
+    /// The record of strokes is off until it is turned on, and goes to the share sheet.
+    func testTheRecordOfStrokesGoesToTheShareSheet() {
+        newNote()
+        XCTAssertTrue(tap("その他"))
+        XCTAssertFalse(control("書き出す").exists)
+        XCTAssertTrue(tap("書いた線の記録"))
+        XCTAssertTrue(tap("その他"))
+        pencil([seven(CGPoint(x: 200, y: 400))])
+        sleep(2)
+        XCTAssertTrue(tap("その他"))
+        XCTAssertTrue(tap("書き出す"))
+        let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "ActivityListView")).firstMatch
+        let shown = sheet.waitForExistence(timeout: 10) || app.otherElements["UIActivityContentView"].waitForExistence(timeout: 2)
+        shot("record-share-sheet")
+        XCTAssertTrue(shown, "the share sheet is shown")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ink-record")).firstMatch.waitForExistence(timeout: 5), "under the name of the record")
+    }
 }
