@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import type { InkChunk, InkPin, InkStroke, SigmaDocument } from "@/features/document";
+import type { InkChunkChoice } from "@/lib/notebook-ink";
 import { sha256Hex } from "@/features/document/model/sha256";
 import { fromBase64, toBase64 } from "./protocol";
 import { richText } from "./rich-text";
@@ -22,6 +23,39 @@ export interface SharedInkChunk { id: string; strokes: SharedInkStroke[] }
 
 /** まとまりの共有の文書の ID (素性の `sharedDocumentId`)。 */
 export const inkChunkSharedId = (sharedDocumentId: string, chunkId: string) => `${sharedDocumentId}:${chunkId}`;
+
+/** 共有のまとまりの状態がこの大きさを超えたら、新しい線は新しいまとまりに入れる (サーバーの上限 4 MiB の手前)。 */
+export const INK_CHUNK_SWITCH_BYTES = 1024 * 1024;
+
+/**
+ * 共有のまとまりの状態の大きさ。書いた・受け取った更新の大きさを足していく (毎回状態を符号化しない)。共有の状態は
+ * 消した線も残すので、線の数と JSON の大きさが小さくても大きくなる。`choice` を `addInkStrokes`・`withInkShapes` に渡す。
+ */
+export class InkChunkSizes {
+  private readonly sizes = new Map<string, number>();
+  private readonly stops = new Map<string, () => void>();
+
+  watch(id: string, document: SharedDocument): void {
+    this.stops.get(id)?.();
+    this.sizes.set(id, document.snapshot().byteLength);
+    const grow = (update: Uint8Array) => this.sizes.set(id, (this.sizes.get(id) ?? 0) + update.byteLength);
+    document.doc.on("update", grow);
+    this.stops.set(id, () => document.doc.off("update", grow));
+  }
+
+  size(id: string): number { return this.sizes.get(id) ?? 0; }
+
+  /** `empty` は線の無いまとまり (共有の文書はあるもの)。 */
+  choice(empty: Iterable<string> = []): { full: ReadonlySet<string>; reuse: string[] } {
+    const full = new Set([...this.sizes].filter(([, size]) => size > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
+    return { full, reuse: [...empty].filter((id) => !full.has(id)) };
+  }
+
+  destroy(): void {
+    for (const stop of this.stops.values()) stop();
+    this.stops.clear();
+  }
+}
 
 /** サーバーが公開する確定した組。`hash` は `inkChunkHash` (置き場所を本文の版で `offset` に直した後)。 */
 export interface InkSet {
@@ -137,27 +171,35 @@ export function placedChunkIds(body: Pick<SigmaDocument, "pageLayout">): string[
 }
 
 /**
- * 1 つの書き込みを、共有に送るものに分ける (docs/sigmadoc-21-server-changes.md「送る順番」)。
- * - `chunks`: 線の変わったまとまり (線のあるもの)。新しい層を置く本文より先に送る。
- * - `body`: 本文。
- * - `emptied`: この書き込みで線が無くなったまとまり。空にして送る。その層は、この本文では外さずに残し、次の書き込みで外す
- *   (空のまとまりの層は読むときに外れる)。同じ線を同時に部分消去した人の結果がまとまりに入っても、層が残っていて見える
- *   (「消しゴム」: 丸ごと消すのと部分消去が同時なら、部分消去の結果が残る)。
+ * 1 つの書き込みを、共有に送るものに分ける (docs/sigmadoc-21-server-changes.md)。
+ * - `chunks`: 線の変わったまとまり (線のあるもの)。
+ * - `body`: 本文。共有の本文にある層は外さない (層を外すとサーバーはそのまとまりを終わりにする)。線の無くなった
+ *   まとまりの層も残す。読むときは見えず、次に線を入れるまとまりとして使い直す (`sharedInkChoice`)。同じ線を同時に
+ *   部分消去した人の結果がまとまりに入っても、層が残っているので見える (「消しゴム」)。
+ * - `emptied`: この書き込みで線が無くなったまとまり。空にして送る。
  * 文字の相対位置は、本文を当てた後で `splitInkForSharing(next, positions, previous)` で付ける。
- * `read` は書く前に読んだ教材 (置かれたまとまりだけを持つ)。読んでいない (置かれていない) まとまりには触れない。
+ * `read` は書く前に読んだ教材 (置かれた、線のあるまとまりだけを持つ)、`shared` は共有の本文 (層をすべて持つ)。
  */
-export function planInkWrites(read: SigmaDocument, next: SigmaDocument): { chunks: string[]; body: SigmaDocument; emptied: string[] } {
+export function planInkWrites(
+  read: SigmaDocument, next: SigmaDocument, shared: Pick<SigmaDocument, "pageLayout"> = read,
+): { chunks: string[]; body: SigmaDocument; emptied: string[] } {
   const { document: body } = splitInkForSharing(next);
   const before = new Map((read.ink?.chunks ?? []).map((chunk) => [chunk.id, canonicalJson(chunk)]));
   const after = next.ink?.chunks ?? [];
   const chunks = after.filter((chunk) => chunk.strokes.length > 0 && canonicalJson(chunk) !== before.get(chunk.id)).map((chunk) => chunk.id);
   const kept = new Set(after.filter((chunk) => chunk.strokes.length > 0).map((chunk) => chunk.id));
   const emptied = [...before.keys()].filter((id) => !kept.has(id));
-  return { chunks, body: keepLayers(body, read, emptied), emptied };
+  return { chunks, body: keepLayers(body, shared, [...new Set([...placedChunkIds(shared), ...placedChunkIds(read)])]), emptied };
+}
+
+/** 共有でのまとまりの選び方: 状態の大きいまとまりと、使い直せる (層のある、線の無い) まとまり。 */
+export function sharedInkChoice(shared: Pick<SigmaDocument, "pageLayout">, units: ReadonlyMap<string, { strokes: readonly unknown[] }>, sizes: InkChunkSizes): InkChunkChoice {
+  const empty = placedChunkIds(shared).filter((id) => units.get(id)?.strokes.length === 0);
+  return { ...sizes.choice(empty), renewMoved: true };
 }
 
 /** `read` にあった `ids` の層を、`body` の同じ並びの位置に戻す。 */
-function keepLayers(body: SigmaDocument, read: SigmaDocument, ids: readonly string[]): SigmaDocument {
+function keepLayers(body: SigmaDocument, read: Pick<SigmaDocument, "pageLayout">, ids: readonly string[]): SigmaDocument {
   const overlay = body.pageLayout?.overlay;
   const shapes = overlay?.overlaySnapshot?.shapes ?? [];
   const wanted = new Set(ids.filter((id) => !placedChunkIds(body).includes(id)));

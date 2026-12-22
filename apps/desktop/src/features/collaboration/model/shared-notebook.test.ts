@@ -5,10 +5,14 @@ import type { InkStroke, OverlayShape, SigmaBlock, SigmaDocument } from "@/featu
 import { sectionsOf } from "@/features/document/model/page-section";
 import { decodeInkData, type InkPoint } from "@/features/drawing/ink-data";
 import { createBlankDocument } from "@/lib/blank-document";
-import { addInkStrokes, createInkStroke, eraseInk, withBodyShapes } from "@/lib/notebook-ink";
+import {
+  addInkStrokes, allInkStrokes, createInkStroke, eraseInk, eraseInkLine, inkShapes, mapInkStrokes, rehomeRefusedStrokes, withBodyShapes, withInkShapes,
+} from "@/lib/notebook-ink";
+import type { InkLine } from "@/features/drawing/ink";
 import { moveSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit, splitSheet } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { inkSetOf, joinInkFromSharing, placedChunkIds, planInkWrites, sharedTextPositions, splitInkForSharing, type SharedInkChunk } from "./ink-units";
+import {
+  INK_CHUNK_SWITCH_BYTES, InkChunkSizes, inkSetOf, joinInkFromSharing, placedChunkIds, planInkWrites, sharedInkChoice, sharedTextPositions, splitInkForSharing, type SharedInkChunk } from "./ink-units";
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import { SharedNotebookHistory } from "./notebook-history";
 import { SharedDocument } from "./shared-document";
@@ -61,7 +65,7 @@ function write(device: Device, edit: (document: SigmaDocument) => SigmaDocument,
   const current = read(device);
   const next = settleNotebookEdit(edit(current), current);
   const run = () => {
-    const plan = planInkWrites(current, next);
+    const plan = planInkWrites(current, next, device.body.project() as never);
     // 手元では本文を先に当て、その本文で文字の相対位置を作る (サーバーへは、新しいまとまりを本文より先に送る)。
     device.body.change(device.body.project(), json(plan.body));
     const { units } = splitInkForSharing(next, sharedTextPositions(device.body), unitsOf(device));
@@ -401,14 +405,19 @@ describe("undo, reconnection and repair in a shared notebook", () => {
     expect(figures(reload(merged))).toEqual(figures(merged));
   });
 
-  it("takes the layer of an emptied chunk off with the next write", () => {
+  it("keeps the layer of an emptied chunk in the shared body, hides it when read, and draws into that chunk again", () => {
     const device = copy(share(start()));
+    const [chunkId] = device.units.keys();
     write(device, (d) => settleInk({ ...d, ink: { chunks: [] } }));
-    // 空にした書き込みの本文には層が残る。読むときは外れ、次の書き込みで本文からも外れる。
-    expect(placedChunkIds(device.body.project() as never)).toHaveLength(1);
+    // 層を外すとサーバーはまとまりを終わりにするので、共有の本文の層は残す。読むときは見えない。
+    expect(placedChunkIds(device.body.project() as never)).toEqual([chunkId]);
     expect(layerIds(read(device))).toEqual([]);
     write(device, typeAtStart("a", "X"));
-    expect(placedChunkIds(device.body.project() as never)).toEqual([]);
+    expect(placedChunkIds(device.body.project() as never)).toEqual([chunkId]);
+    const units = new Map([...device.units].map(([id, unit]) => [id, unit.project() as unknown as SharedInkChunk]));
+    write(device, (d) => addInkStrokes(d, [stroke("again", 10)], { choice: sharedInkChoice(device.body.project() as never, units, new InkChunkSizes()) }));
+    expect(read(device).ink!.chunks.map((chunk) => chunk.id)).toEqual([chunkId]);
+    expect(ids(read(device))).toEqual(["again"]);
   });
 
   it("neither shows nor empties a chunk that another device sent before its layer", () => {
@@ -435,7 +444,7 @@ describe("undo, reconnection and repair in a shared notebook", () => {
     expect(figures(shown)).toEqual([expect.objectContaining({ id: "g", x: 300 })]);
   });
 
-  it("plans the writes: changed chunks with strokes, the body, and the chunks it emptied, keeping their layers for now", () => {
+  it("plans the writes: changed chunks with strokes, the body keeping every shared layer, and the chunks it emptied", () => {
     const device = copy(share(start()));
     const before = read(device);
     const [chunkId] = device.units.keys();
@@ -457,6 +466,123 @@ describe("undo, reconnection and repair in a shared notebook", () => {
     expect(one.content).toHaveLength(1);
     expect(other.content).toHaveLength(1);
     expect(one.content[0].id).not.toBe(other.content[0].id);
+  });
+});
+
+describe("switching chunks by the size of the shared state", () => {
+  const at = (id: string, dx: number): InkStroke => ({
+    ...createInkStroke(Array.from({ length: 24 }, (_, k) => ({ x: k * 2, y: Math.sin(k / 4) * 6, pressure: 0.5, time: k * 8 })), "pen", "#222222", 2,
+      { type: "sheet", sectionId: "s0", leaf: 0, dx, dy: 40 }), id,
+  });
+  const base = () => addInkStrokes(note([S("s0"), p("a")]), [at("k1", 0), at("k2", 20), at("k3", 40)]);
+  /** 重なりの順 (下から) の線の形 (ID を除く)。 */
+  const drawn = (document: SigmaDocument) => {
+    const chunks = new Map(document.ink!.chunks.map((chunk) => [chunk.id, chunk]));
+    return placedChunkIds(document).flatMap((id) => chunks.get(id)?.strokes.map((stroke) => stroke.data) ?? []);
+  };
+  /** 重なりの順 (下から) の線の ID。 */
+  const order = (document: SigmaDocument) => {
+    const chunks = new Map(document.ink!.chunks.map((chunk) => [chunk.id, chunk]));
+    return placedChunkIds(document).flatMap((id) => chunks.get(id)?.strokes.map((stroke) => stroke.id) ?? []);
+  };
+
+  it("puts new strokes and the pieces an eraser leaves into a new chunk right above a full one, keeping the order", () => {
+    const document = base();
+    const [chunk] = document.ink!.chunks;
+    const full = { full: new Set([chunk.id]) };
+    const added = addInkStrokes(document, [at("new", 60)], { choice: full });
+    expect(added.ink!.chunks.map((each) => each.strokes.map((stroke) => stroke.id))).toEqual([["k1", "k2", "k3"], ["new"]]);
+    expect(order(added)).toEqual(["k1", "k2", "k3", "new"]);
+    // 編集面から: 真ん中の線を消しゴムで分けた残りは新しいまとまりへ、その上の線も一緒に移って順は同じ。
+    const lines = inkShapes(document);
+    const middle = lines[1] as InkLine;
+    const pieces = eraseInkLine(middle, { x: middle.x + middle.props.points[12].x, y: middle.y + middle.props.points[12].y }, 3, false);
+    expect(pieces.length).toBeGreaterThan(1);
+    const erased = withInkShapes(document, [lines[0], ...pieces, lines[2]], undefined, { ...full, renewMoved: true });
+    const plain = withInkShapes(document, [lines[0], ...pieces, lines[2]]);
+    expect(drawn(erased)).toEqual(drawn(plain));
+    // 元の ID を保つ残り (k2 の短くなった方) はそのまま、新しい ID の残りから上が新しいまとまりへ移る。
+    expect(erased.ink!.chunks.find((each) => each.id === chunk.id)!.strokes.map((stroke) => stroke.id)).toEqual(["k1", "k2"]);
+    expect(erased.ink!.chunks).toHaveLength(2);
+    // 上へ移った k3 は新しい ID になり、元の ID はどこにも残らない (線の ID は作られたまとまりから動かない)。
+    const [, above] = erased.ink!.chunks;
+    expect(above.strokes.map((stroke) => stroke.id)).not.toContain("k3");
+    expect(allInkStrokes(erased).map((stroke) => stroke.id)).not.toContain("k3");
+    // 消すだけなら、状態の大きいまとまりにも書く。
+    const removed = withInkShapes(document, [lines[0], lines[2]], undefined, full);
+    expect(removed.ink!.chunks.map((each) => each.id)).toEqual([chunk.id]);
+    expect(order(removed)).toEqual(["k1", "k3"]);
+  });
+
+  it("uses an empty chunk again instead of making a new one", () => {
+    const document = base();
+    const added = addInkStrokes(document, [at("new", 60)], { choice: { full: new Set([document.ink!.chunks[0].id]), reuse: ["ink_chunk_spare"] } });
+    expect(added.ink!.chunks.map((each) => each.id)).toEqual([document.ink!.chunks[0].id, "ink_chunk_spare"]);
+  });
+
+  it("moves the strokes of a write refused with INK_CHUNK_LIMIT into a new chunk, without losing any", () => {
+    const document = base();
+    const [chunk] = document.ink!.chunks;
+    const written = addInkStrokes(document, [at("new1", 60), at("new2", 80)]);
+    expect(written.ink!.chunks).toHaveLength(1);
+    const rehomed = rehomeRefusedStrokes(document, written, chunk.id);
+    expect(rehomed.ink!.chunks.map((each) => each.strokes.map((stroke) => stroke.id))).toEqual([["k1", "k2", "k3"], ["new1", "new2"]]);
+    expect(order(rehomed)).toEqual(order(written));
+    expect(rehomed.ink!.chunks[0]).toEqual(document.ink!.chunks[0]);
+  });
+
+  it("can still erase every stroke of a chunk whose state passed the switch size, within the server's limit", () => {
+    const room = unitRoom({ id: "big", strokes: [] });
+    const strokesIn = Array.from({ length: 900 }, (_, i) => json(at(`s${i}`, i % 100)));
+    room.change(room.project(), json({ id: "big", strokes: strokesIn }));
+    const filled = room.snapshot().byteLength;
+    expect(filled).toBeGreaterThan(INK_CHUNK_SWITCH_BYTES / 4);
+    room.change(room.project(), json({ id: "big", strokes: [] }));
+    expect(room.snapshot().byteLength - filled).toBeLessThan(64 * 1024);
+  });
+
+  it("keeps writing and loses no stroke when a stroke is written and erased 20,000 times at one place", { timeout: 600_000 }, () => {
+    const LIMIT = 4 * 1024 * 1024;
+    let document = base();
+    const kept = document.ink!.chunks[0].strokes;
+    const body = new SharedDocument();
+    body.initialize(json(splitInkForSharing(document).document), { sharedDocumentId: "shared", epoch: 1 });
+    const units = new Map<string, SharedDocument>();
+    const sizes = new InkChunkSizes();
+    const room = (id: string) => {
+      let shared = units.get(id);
+      if (!shared) { units.set(id, shared = unitRoom({ id, strokes: [] })); sizes.watch(id, shared); }
+      return shared;
+    };
+    for (const chunk of document.ink!.chunks) room(chunk.id).change(room(chunk.id).project(), json(chunk));
+    /** 共有に書く (サーバー役: まとまりの状態が上限を超える書き込みは INK_CHUNK_LIMIT で断る)。 */
+    const send = (before: SigmaDocument, next: SigmaDocument) => {
+      const plan = planInkWrites(before, next, body.project() as never);
+      for (const id of plan.chunks) {
+        const chunk = next.ink!.chunks.find((each) => each.id === id)!;
+        if (sizes.size(id) > LIMIT) throw new Error("INK_CHUNK_LIMIT");
+        room(id).change(room(id).project(), json(chunk));
+      }
+      if (placedChunkIds(plan.body).join() !== placedChunkIds(body.project() as never).join()) body.change(body.project(), json(plan.body));
+      for (const id of plan.emptied) room(id).change(room(id).project(), json({ id, strokes: [] }));
+    };
+    const choice = () => sharedInkChoice(body.project() as never,
+      new Map([...units].map(([id, unit]) => [id, unit.project() as unknown as SharedInkChunk])), sizes);
+    for (let i = 0; i < 20_000; i++) {
+      const written = addInkStrokes(document, [at(`w${i}`, 70)], { choice: choice() });
+      send(document, written);
+      const erased = settleInk(mapInkStrokes(written, (stroke) => (stroke.id === `w${i}` ? null : stroke)));
+      send(written, erased);
+      document = erased;
+    }
+    // 元の線はそのまま。まとまりの数は増え続けず、どの状態もサーバーの上限より小さい。
+    expect(allInkStrokes(document)).toEqual(kept);
+    expect(units.size).toBeLessThan(16);
+    for (const shared of units.values()) expect(shared.snapshot().byteLength).toBeLessThan(LIMIT);
+    // 状態が大きくなったまとまりから切り替えた。
+    expect(units.size).toBeGreaterThan(1);
+    expect(Math.max(...[...units.values()].map((shared) => shared.snapshot().byteLength))).toBeGreaterThan(INK_CHUNK_SWITCH_BYTES * 0.9);
+    sizes.destroy();
   });
 });
 

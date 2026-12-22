@@ -175,10 +175,38 @@ export function mapInkStrokes(document: SigmaDocument, change: (stroke: InkStrok
 }
 
 /**
- * 線を足す。`chunkId` のまとまりの最後、無ければ一番上の層のまとまりの最後に足し、満ちていれば直上に新しい層を作る。
- * 返り値の文書は 2.1。
+ * 共有のまとまりの選び方 (docs/sigmadoc-21-server-changes.md「まとまりの切り替え」)。共有の状態は消した線も残して
+ * 大きくなるので、線の数と JSON の大きさだけでなく状態の大きさでもまとまりを切り替える。
+ * - `full`: 共有の状態が大きくなったまとまり。新しい線 (消しゴムで分けた残りも) を入れず、直上の新しいまとまりに入れる。
+ *   消すだけなら今までどおり書く。
+ * - `reuse`: 本文に層が残っている (終わっていない) 線の無いまとまりで、状態のまだ小さいもの。新しいまとまりを作る
+ *   代わりに使う (書いて消すを繰り返しても、まとまりの数が増え続けない)。
+ * - `renewMoved`: 別のまとまりへ移る線 (状態の大きいまとまりの上へ入れた線より上の線など) に新しい ID を付ける。
  */
-export function addInkStrokes(document: SigmaDocument, strokes: readonly InkStroke[], options: { chunkId?: string; layer?: Partial<OverlayShape> } = {}): SigmaDocument {
+export interface InkChunkChoice {
+  full?: ReadonlySet<string>;
+  reuse?: readonly string[];
+  /** 別のまとまりへ移る線に新しい ID を付ける (共有: 線の ID は作られたまとまりから動かない)。 */
+  renewMoved?: boolean;
+}
+
+/** 新しいまとまりの ID。使い直せるまとまりがあればそれ、無ければ新しい ID。 */
+function chunkIds(choice: InkChunkChoice | undefined, used: () => ReadonlySet<string>): () => string {
+  const reusable = [...(choice?.reuse ?? [])];
+  return () => {
+    while (reusable.length) {
+      const id = reusable.shift()!;
+      if (!used().has(id) && !choice?.full?.has(id)) return id;
+    }
+    return createId("ink_chunk");
+  };
+}
+
+/**
+ * 線を足す。`chunkId` のまとまりの最後、無ければ一番上の層のまとまりの最後に足し、満ちていれば直上に新しい層を作る。
+ * `choice` は共有でのまとまりの選び方 (`InkChunkChoice`)。返り値の文書は 2.1。
+ */
+export function addInkStrokes(document: SigmaDocument, strokes: readonly InkStroke[], options: { chunkId?: string; layer?: Partial<OverlayShape>; choice?: InkChunkChoice } = {}): SigmaDocument {
   if (strokes.length === 0) return document;
   let next = repairInkLayers({ ...document, version: "2.1", ink: document.ink ?? { chunks: [] } } as SigmaDocument);
   const shapes = bodyShapes(next);
@@ -187,8 +215,9 @@ export function addInkStrokes(document: SigmaDocument, strokes: readonly InkStro
   let chunks = next.ink!.chunks.slice();
   let index = targetId ? chunks.findIndex((chunk) => chunk.id === targetId) : -1;
   const shapeList = shapes.slice();
+  const nextId = chunkIds(options.choice, () => new Set(chunks.map((chunk) => chunk.id)));
   const openChunk = (after?: string) => {
-    const chunk: InkChunk = { id: createId("ink_chunk"), strokes: [] };
+    const chunk: InkChunk = { id: nextId(), strokes: [] };
     const layer = {
       ...(after ? copyLayerAttributes(shapeList.find((s) => s.type === "inkLayer" && s.props.chunkId === after)) : {}),
       ...options.layer,
@@ -203,7 +232,8 @@ export function addInkStrokes(document: SigmaDocument, strokes: readonly InkStro
   for (const stroke of strokes) {
     const current = chunks[index];
     const grown = { ...current, strokes: [...current.strokes, stroke] };
-    if (current.strokes.length > 0 && (grown.strokes.length > INK_CHUNK_MAX_STROKES || inkChunkBytes(grown) > INK_CHUNK_MAX_BYTES)) {
+    if (options.choice?.full?.has(current.id)
+      || (current.strokes.length > 0 && (grown.strokes.length > INK_CHUNK_MAX_STROKES || inkChunkBytes(grown) > INK_CHUNK_MAX_BYTES))) {
       index = openChunk(current.id);
       chunks[index] = { ...chunks[index], strokes: [stroke] };
     } else {
@@ -509,7 +539,9 @@ function foldLine(line: InkLine, old: InkStroke | undefined, frames: (pin: InkPi
  * (重なり・グループ・ロック・非表示・不透明度) の違う線や新しい線は、その位置に新しい層とまとまりを作る。
  * 線の無くなったまとまりは層ごと消える。`frames` は formula・figure に固定した線を切ったときの相手の枠。
  */
-export function withInkShapes(document: SigmaDocument, shapes: readonly OverlayShape[], frames?: (pin: InkPin) => InkFrame | undefined): SigmaDocument {
+export function withInkShapes(
+  document: SigmaDocument, shapes: readonly OverlayShape[], frames?: (pin: InkPin) => InkFrame | undefined, choice?: InkChunkChoice,
+): SigmaDocument {
   const hadInk = !!document.ink || bodyShapes(document).some((shape) => shape.type === "inkLayer");
   if (!hadInk && !shapes.some(isInkLine)) return withBodyShapes(document, shapes.slice());
   const oldStrokes = new Map(allInkStrokes(document).map((stroke) => [stroke.id, stroke]));
@@ -525,6 +557,7 @@ export function withInkShapes(document: SigmaDocument, shapes: readonly OverlayS
   const order: string[] = [];
   const out: OverlayShape[] = [];
   let run: { chunkId: string; attributes: Partial<OverlayShape> } | undefined;
+  const nextId = chunkIds(choice, () => new Set([...chunks.keys(), ...oldLayers.keys()]));
   const open = (chunkId: string, attributes: Partial<OverlayShape>) => {
     const id = oldLayers.get(chunkId)?.id ?? inkLayerIdFor(chunkId);
     out.push({ id, type: "inkLayer", x: 0, y: 0, ...attributes, props: { chunkId } } as OverlayShape);
@@ -540,16 +573,22 @@ export function withInkShapes(document: SigmaDocument, shapes: readonly OverlayS
     }
     const attributes = copyLayerAttributes(shape);
     const known = shape.props.ink.chunkId;
-    const own = known && oldLayers.has(known) ? known : undefined;
+    // 消しゴムで分けた残り (新しい ID) は、状態の大きいまとまりの線とは見なさない。
+    const own = known && oldLayers.has(known) && (oldStrokes.has(shape.id) || !choice?.full?.has(known)) ? known : undefined;
     const fits = !!run && sameLayer(run.attributes, attributes);
-    if (fits && (!own || own === run!.chunkId)) {
+    // 状態の大きくなったまとまりには新しい線を入れない。直上の新しいまとまりに入れ、その後に続く線も一緒に移る (重なりの順は同じ)。
+    const full = !own && !!run && !!choice?.full?.has(run.chunkId);
+    if (fits && !full && (!own || own === run!.chunkId)) {
       // 今の層の続き、または新しい線。
     } else if (own && !chunks.has(own)) {
       open(own, attributes);
-    } else if (!fits) {
-      open(createId("ink_chunk"), attributes);
+    } else if (!fits || full) {
+      open(nextId(), attributes);
     }
-    chunks.get(run!.chunkId)!.strokes.push(foldLine(shape, oldStrokes.get(shape.id), figureFrame));
+    const stroke = foldLine(shape, oldStrokes.get(shape.id), figureFrame);
+    // 共有では線の ID は作られたまとまりから動かさない。別のまとまりへ移る線は新しい ID で足す (元は消える)。
+    const moved = choice?.renewMoved && known !== undefined && oldLayers.has(known) && known !== run!.chunkId;
+    chunks.get(run!.chunkId)!.strokes.push(moved ? { ...stroke, id: createId(stroke.id.startsWith("highlight") ? "highlight" : stroke.id.startsWith("tape") ? "tape" : "stroke") } : stroke);
   }
   const kept = order.map((id) => chunks.get(id)!).filter((chunk) => chunk.strokes.length > 0);
   const keptIds = new Set(kept.map((chunk) => chunk.id));
@@ -562,6 +601,21 @@ export function withInkShapes(document: SigmaDocument, shapes: readonly OverlayS
   const next = withBodyShapes({ ...document, ink: { chunks: finalChunks } }, body);
   const settled = settleInk(finalChunks.length ? next : { ...next, ink: undefined });
   return { ...settled, version: requiredSigmaDocVersion(settled) };
+}
+
+/**
+ * 共有で `chunkId` への書き込みが `INK_CHUNK_LIMIT` で断られたとき: その書き込みで足した線を捨てずに、直上の新しい
+ * まとまりへ移す (後に続く線も一緒に移り、重なりの順は変わらない)。`before` は書く前の教材。送り直すのはこの結果。
+ */
+export function rehomeRefusedStrokes(before: SigmaDocument, next: SigmaDocument, chunkId: string, choice: InkChunkChoice = {}): SigmaDocument {
+  const old = new Set(before.ink?.chunks.find((chunk) => chunk.id === chunkId)?.strokes.map((stroke) => stroke.id) ?? []);
+  const shapes = inkShapes(next).map((shape) => {
+    if (!isInkLine(shape) || shape.props.ink.chunkId !== chunkId || old.has(shape.id)) return shape;
+    const { chunkId: _chunk, layerId: _layer, ...ink } = shape.props.ink;
+    void _chunk; void _layer;
+    return { ...shape, props: { ...shape.props, ink } } as OverlayShape;
+  });
+  return withInkShapes(next, shapes, undefined, { ...choice, full: new Set([...(choice.full ?? []), chunkId]) });
 }
 
 /** 線を消しゴムで切る (編集面の線)。`whole` なら当たった線ごと消す。 */
