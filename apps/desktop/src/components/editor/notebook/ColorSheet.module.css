@@ -13,7 +13,7 @@
 .frame > .grip {
   position: absolute;
   left: 50%;
-  bottom: var(--space-md);
+  bottom: var(--bottom-room, var(--space-md));
   width: 64px;
   height: 28px;
   transform: translateX(-50%);
@@ -54,4 +54,4 @@
 .density > input { flex: 1; }
 /* Above the grip of the whole sheet, which lies at the bottom in the middle. */
 /* Centered by its margins: the toast moves itself in with a transform. */
-.hint { position: fixed; inset-inline: 0; bottom: 72px; width: max-content; margin-inline: auto; z-index: var(--z-page-floating); }
+.hint { position: fixed; inset-inline: 0; bottom: calc(var(--bottom-room, var(--space-md)) + 60px); width: max-content; margin-inline: auto; z-index: var(--z-page-floating); }

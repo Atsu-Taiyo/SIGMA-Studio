@@ -1,5 +1,8 @@
 /* Only app chrome uses this neutral ramp. The document and ink retain their colors. */
 :root {
+  /* Below this lies the bar whose swipe leaves the app: what is touched or dragged stays 24 above it. */
+  --safe-bottom:env(safe-area-inset-bottom);
+  --bottom-room:calc(var(--safe-bottom) + var(--space-xl));
   --primary-500:var(--text-primary);
   --primary-600:var(--text-primary);
   --primary-50:var(--surface-soft);
@@ -126,7 +129,7 @@
 .tablet-ask {
   position:fixed; z-index:var(--z-page-floating); display:flex; flex-direction:column; overflow:hidden;
   top:calc(var(--editor-chrome-height,50px) + var(--space-sm)); right:var(--space-sm);
-  bottom:calc(var(--space-sm) + env(safe-area-inset-bottom)); width:min(400px,42vw);
+  bottom:var(--bottom-room); width:min(400px,42vw);
   background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-floating);
 }
 @media (orientation:portrait) {

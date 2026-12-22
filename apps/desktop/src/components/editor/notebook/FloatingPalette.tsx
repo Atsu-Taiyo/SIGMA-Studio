@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
+import { bottomRoom } from "./bottom-room";
 
 /** Dropped this close to the bar, the palette returns to its place below the bar. */
 const DOCKED_PX = 72;
@@ -36,7 +37,7 @@ export function FloatingPalette({ children, hidden }: { children: ReactNode; hid
     const panel = palette.current!;
     const floating = left !== undefined && top !== undefined && top > DOCKED_PX;
     panel.style.left = floating ? Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8,left)) + "px" : "";
-    panel.style.top = floating ? Math.min(innerHeight - panel.offsetHeight - 12, Math.max(DOCKED_PX,top)) + "px" : "";
+    panel.style.top = floating ? Math.min(innerHeight - panel.offsetHeight - Math.max(12, bottomRoom()), Math.max(DOCKED_PX,top)) + "px" : "";
     panel.toggleAttribute("data-moved", floating);
   }
 
