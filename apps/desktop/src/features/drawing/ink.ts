@@ -5,6 +5,8 @@ export interface InkPoint extends OverlayPoint {
   altitude?: number;
   azimuth?: number;
   time?: number;
+  /** Apple Pencil Pro: the roll about the pencil's axis (`UITouch.rollAngle`, radians). */
+  roll?: number;
 }
 /**
  * 編集面で描く手書きの線 (保存しない)。保存される線 (`InkLine`、model/ink.ts) を lib/notebook-ink.ts が
@@ -53,6 +55,14 @@ export function hitsInk(shape: InkLine, point: OverlayPoint, radius = 0): boolea
   return distanceToInk(shape, point) <= radius;
 }
 
+/** From angle `a` towards `b` (radians) the short way round. */
+export function lerpAngle(a: number, b: number, t: number): number {
+  let delta = (b - a) % (Math.PI * 2);
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+  return a + delta * t;
+}
+
 /** Clip each segment against an eraser disk, including sparse two-point lines. */
 export function clipInk(shape: InkLine, point: OverlayPoint, radius: number, whole: boolean, newId: () => string): InkLine[] {
   if (!hitsInk(shape, point, radius)) return [shape];
@@ -60,15 +70,16 @@ export function clipInk(shape: InkLine, point: OverlayPoint, radius: number, who
   const { points, ink } = shape.props;
   const cx = point.x - shape.x, cy = point.y - shape.y, r = radius + ink.width / 2;
   const pieces: InkLine[] = [];
-  let run: OverlayPoint[] = [], samples: number[] = [];
+  let run: OverlayPoint[] = [], samples: number[] = [], roll: number[] = [];
   function end() {
     if (run.length > 1) {
       // Keep the old local origin and pin. Both fragments translate together after a text edit.
       pieces.push({ ...shape, id: pieces.length ? newId() : shape.id,
-        props: { ...shape.props, points: run, ink: { ...ink, ...(ink.samples ? { samples } : {}) } } });
+        props: { ...shape.props, points: run, ink: { ...ink, ...(ink.samples ? { samples } : {}), ...(ink.roll ? { roll } : {}) } } });
     }
     run = [];
     samples = [];
+    roll = [];
   }
   for (let i = 1; i < points.length; i++) {
     const a = points[i-1], b = points[i], dx = b.x-a.x, dy = b.y-a.y;
@@ -79,10 +90,12 @@ export function clipInk(shape: InkLine, point: OverlayPoint, radius: number, who
     const cuts = half2 <= 0 ? [0, 1] : [0, t-Math.sqrt(half2), t+Math.sqrt(half2), 1].filter(v => v >= 0 && v <= 1);
     const append = (u: number) => {
       run.push({ x: a.x + u*dx, y: a.y + u*dy });
+      // The azimuth (third of four) and the roll turn the short way round.
       if (ink.samples) for (let c=0; c<4; c++) {
         const k = 4*(i-1)+c;
-        samples.push(ink.samples[k]*(1-u) + ink.samples[k+4]*u);
+        samples.push(c === 2 ? lerpAngle(ink.samples[k], ink.samples[k+4], u) : ink.samples[k]*(1-u) + ink.samples[k+4]*u);
       }
+      if (ink.roll) roll.push(lerpAngle(ink.roll[i-1], ink.roll[i], u));
     };
     for (let j=1; j<cuts.length; j++) {
       const left = cuts[j-1], right = cuts[j], mid = (left + right) / 2;
