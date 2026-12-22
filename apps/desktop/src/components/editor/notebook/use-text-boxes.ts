@@ -97,13 +97,13 @@ export function fitTextBox(shape: TextShape, naturalWidth: number, layout: PageL
  */
 export function textBoxPastePoint(canvas: HTMLElement | null, target: EventTarget | null): { x: number; y: number } | null {
   if (!canvas) return null;
-  if (target instanceof Element && (target.closest("[data-overlay-shape-id]") || !canvas.contains(target) && target !== document.body)) return null;
+  if (target instanceof Element && (target.closest("[data-overlay-shape-id], .notebook-shape-editor") || !canvas.contains(target) && target !== document.body)) return null;
   const selection = window.getSelection();
   const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
   const at = range?.startContainer instanceof Element ? range.startContainer : range?.startContainer.parentElement;
   if (at && canvas.contains(at)) {
     const block = at.closest(".page-canvas .ProseMirror :is(p, h1, h2, h3, h4, h5, h6, li, td, th)");
-    if (block?.closest("[data-overlay-shape-id]") || block?.textContent?.trim()) return null;
+    if (block?.closest("[data-overlay-shape-id], .notebook-shape-editor") || block?.textContent?.trim()) return null;
     const rect = range!.getBoundingClientRect();
     if (rect.width || rect.height || rect.left || rect.top) return { x: rect.left, y: rect.top };
   }

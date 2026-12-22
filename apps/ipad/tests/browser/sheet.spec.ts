@@ -10,6 +10,8 @@ const shot = async (page: Page, name: string) => { if (SHOTS) await page.screens
 /** The hint goes by itself after a while. */
 const quiet = async (page: Page) => { const close = page.getByRole("button", { name: "閉じる" }); if (await close.isVisible()) await close.click(); };
 const layers = (page: Page) => page.locator("[data-color-sheet]");
+/** Six layers lie one over the other in the same place. */
+const layer = (page: Page) => layers(page).first();
 const grip = (page: Page) => page.getByRole("button", { name: "ドラッグで移動、押し続けると下が見える、タップで設定" });
 async function hold(page: Page, at: { x: number; y: number }, ms: number, to = at) {
   await page.mouse.move(at.x, at.y);
@@ -29,7 +31,7 @@ test("赤シートは1回で出て1回で消え、ペンはシート越しに書
   await shot(page, "1-none");
   const strokes = note.pageLayout.overlay.overlaySnapshot.shapes.length;
   await button(page, "赤シート").click();
-  await expect(layers(page)).toHaveAttribute("data-color-sheet", "full");
+  await expect(layer(page)).toHaveAttribute("data-color-sheet", "full");
   await expect(page.getByText("赤ペンで書いた答えは、シートを通すと見えなくなります。")).toBeVisible();
   // The sentence leaves the grip free.
   const hint = (await page.getByRole("status").filter({ hasText: "赤ペンで書いた答えは" }).boundingBox())!, below = (await grip(page).boundingBox())!;
@@ -54,7 +56,7 @@ test("赤シートは1回で出て1回で消え、ペンはシート越しに書
 
   // Shown again, it says nothing more.
   await button(page, "赤シート").click();
-  await expect(layers(page)).toHaveCount(1);
+  await expect(layers(page)).toHaveCount(6);
   await expect(page.getByText("赤ペンで書いた答えは、シートを通すと見えなくなります。")).toHaveCount(0);
 });
 
@@ -63,28 +65,28 @@ test("一部のシートは取っ手で動き、角で大きさが変わり、�
   await button(page, "赤シート").click();
   await grip(page).click();
   await page.getByRole("button", { name: "一部", exact: true }).click();
-  await expect(layers(page)).toHaveAttribute("data-color-sheet", "part");
+  await expect(layer(page)).toHaveAttribute("data-color-sheet", "part");
   await page.keyboard.press("Escape");
   await page.mouse.click(5, 600);
-  const first = (await layers(page).boundingBox())!;
+  const first = (await layer(page).boundingBox())!;
 
   // Drag by the grip.
   const from = await center(page);
   await (await hold(page, from, 0, { x: from.x - 60, y: from.y + 80 })).up();
-  const moved = (await layers(page).boundingBox())!;
+  const moved = (await layer(page).boundingBox())!;
   expect(Math.round(moved.x - first.x)).toBe(-60);
   expect(Math.round(moved.y - first.y)).toBe(80);
   // A corner resizes; dragged far off, the sheet stays whole on the screen.
   const corner = page.locator("[data-corner=se]");
   const c = (await corner.boundingBox())!;
   await (await hold(page, { x: c.x + 14, y: c.y + 14 }, 0, { x: c.x + 2000, y: c.y + 2000 })).up();
-  const big = (await layers(page).boundingBox())!;
+  const big = (await layer(page).boundingBox())!;
   const view = page.viewportSize()!;
   expect(big.x + big.width).toBeLessThanOrEqual(view.width);
   expect(big.y + big.height).toBeLessThanOrEqual(view.height);
   const from2 = await center(page);
   await (await hold(page, from2, 0, { x: from2.x - 3000, y: from2.y - 3000 })).up();
-  const corner2 = (await layers(page).boundingBox())!;
+  const corner2 = (await layer(page).boundingBox())!;
   expect(corner2.x).toBeGreaterThanOrEqual(0);
   expect(corner2.y).toBeGreaterThan(40);
 
@@ -92,25 +94,25 @@ test("一部のシートは取っ手で動き、角で大きさが変わり、�
   const held = await hold(page, await center(page), 500);
   await expect(layers(page)).toHaveCount(0);
   await held.up();
-  await expect(layers(page)).toHaveCount(1);
+  await expect(layers(page)).toHaveCount(6);
 
   await (await hold(page, await center(page), 0, { x: 417, y: 196 })).up();
-  const placed = (await layers(page).boundingBox())!;
+  const placed = (await layer(page).boundingBox())!;
   await quiet(page);
   await shot(page, "3-part");
   await page.reload();
   await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
   await button(page, "赤シート").click();
-  expect(await layers(page).boundingBox()).toEqual(placed);
+  expect(await layer(page).boundingBox()).toEqual(placed);
 
   // Zooming moves the page, not the sheet. Turned to landscape, the sheet stays whole on the screen.
   await button(page, "その他").click();
   await button(page, "拡大").click();
   await button(page, "拡大").click();
   await page.keyboard.press("Escape");
-  expect(await layers(page).boundingBox()).toEqual(placed);
+  expect(await layer(page).boundingBox()).toEqual(placed);
   await page.setViewportSize({ width: 1194, height: 600 });
-  await expect.poll(async () => { const r = (await layers(page).boundingBox())!; return r.y + r.height <= 600 && r.x + r.width <= 1194 && r.y > 40; }).toBe(true);
+  await expect.poll(async () => { const r = (await layer(page).boundingBox())!; return r.y + r.height <= 600 && r.x + r.width <= 1194 && r.y > 40; }).toBe(true);
   await expect(page.locator("[data-corner=se]")).toBeInViewport();
 });
 
@@ -147,7 +149,7 @@ test("緑のシートは緑を消し、選んだ色と濃さを覚えている",
   await openInApp(page, colorSheetNote());
   await button(page, "赤シート").click();
   await grip(page).click();
-  await page.getByRole("button", { name: "色 4" }).click();
+  await page.getByRole("dialog", { name: "赤シート" }).getByRole("button", { name: "色 4" }).click();
   await page.getByRole("slider", { name: "濃さ" }).fill("70");
   await page.keyboard.press("Escape");
   await page.mouse.click(5, 600);

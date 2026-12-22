@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { getMathfieldLatex } from "@/lib/math-keyboard-shortcuts";
+import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
+import { configureInlineMathLiveField, type InlineMathLiveFieldElement } from "@/lib/mathlive-config";
 import { installMathLiveHalfWidthInput } from "@/lib/mathlive-half-width-input";
 
 type MathfieldElementClass = typeof import("mathlive").MathfieldElement;
@@ -93,5 +95,16 @@ describe("full-width input reaching a real MathLive field", () => {
     const sink = field.shadowRoot!.querySelector<HTMLElement>(".ML__keyboard-sink")!;
     directInput(sink, "ｘ＋１");
     expect(getMathfieldLatex(field)).not.toBe("x+1");
+  });
+});
+
+describe("the keyboard on the screen of a tablet", () => {
+  it("may come up for a math field: the field of MathLive itself keeps it down", async () => {
+    const { field, sink } = createField();
+    expect(sink.getAttribute("inputmode")).toBe("none");
+    configureInlineMathLiveField(field as unknown as InlineMathLiveFieldElement, DEFAULT_MATH_RENDER_ENVIRONMENT);
+    expect(sink.getAttribute("inputmode")).toBe("text");
+    // MathLive looks at the field once more in the next frame. It must still be there.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   });
 });

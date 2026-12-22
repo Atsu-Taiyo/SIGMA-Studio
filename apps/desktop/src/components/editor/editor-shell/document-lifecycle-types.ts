@@ -13,6 +13,11 @@ export interface EmbeddedEditorHost {
   onSave?: (document: SigmaDocument) => void | Promise<void>;
   /** The opening of a note whose strokes the app keeps until the file has them. A shared material has none. */
   inkSession?: string;
+  /**
+   * Open in a tab behind another note. It stays as it was, its history of changes included, but is not shown and
+   * takes no input, like an unfocused pane of the desktop app. Its pencil tools are put away.
+   */
+  background?: boolean;
   /** What a file handed to someone else contains. Without it, the document as it is. */
   contents?: (document: SigmaDocument) => string;
 }

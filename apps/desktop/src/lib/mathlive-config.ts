@@ -91,6 +91,12 @@ export function configureInlineMathLiveField(
     installMathLiveCompositionAnchor(mathField.shadowRoot);
     installMathLiveCompositionSelection(mathField, mathField.shadowRoot);
     installMathLiveHalfWidthInput(mathField.shadowRoot);
+    // MathLive は自前の数式キーボードを使う前提で、受け口に `inputmode=none` を付ける。こちらはそれを出さないので、
+    // そのままだと iPad などで画面のキーボードが出ず、数式を打てない。
+    const sink = mathField.shadowRoot.querySelector<HTMLElement>(".ML__keyboard-sink");
+    sink?.setAttribute("inputmode", "text");
+    // カーソルは MathLive が描く。iPad は受け口のカーソルも画面に出すので消す。
+    sink?.style.setProperty("caret-color", "transparent");
   }
   mathField.defaultMode = mathFieldDefaultMode(environment.typesetStyle);
   mathField.environmentPopoverPolicy = "off";

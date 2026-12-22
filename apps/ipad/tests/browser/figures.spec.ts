@@ -135,7 +135,7 @@ test("折れ線は点を打って引き、最後の点か「完了」で終わ�
   expect(await kept(page)).toHaveLength(3);
   // Another tool takes what is there so far.
   await stylus(page, [[450, 800]]); await stylus(page, [[560, 840]]);
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   expect(await kept(page)).toHaveLength(4);
 });
 
@@ -292,7 +292,7 @@ test("ホワイトボードでも、図形を引いて動かせる", async ({ pa
 test("ペンのときは、図形の上にも書ける", async ({ page }) => {
   await open(page, note());
   await tool(page, "四角形"); await stylus(page, line(300, 420, 500, 560));
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   await stylus(page, line(280, 480, 520, 500));
   expect((await figures(page)).length).toBe(1);
   expect(await kept(page)).toHaveLength(2);

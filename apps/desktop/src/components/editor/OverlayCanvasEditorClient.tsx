@@ -148,8 +148,7 @@ import {
   GRAPH_SHAPE_EDIT_EVENT
 } from "./overlay-canvas/shapes/graph";
 import {
-  DEFAULT_TABLE_COLUMN_WIDTH,
-  DEFAULT_TABLE_ROW_HEIGHT
+  TABLE_CLICK_CELL
 } from "./overlay-canvas/shapes/table";
 import {
   isOpenStrokeShape
@@ -986,7 +985,7 @@ export default function OverlayCanvasEditorClient({
         type: "setTool", tool: {
           kind: "insert",
           command: "table",
-          tableCellSize: { w: DEFAULT_TABLE_COLUMN_WIDTH, h: Math.max(36, DEFAULT_TABLE_ROW_HEIGHT) },
+          tableCellSize: TABLE_CLICK_CELL,
         }
       });
     } else {

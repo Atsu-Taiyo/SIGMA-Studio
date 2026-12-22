@@ -28,7 +28,7 @@ final class LibraryTests: UXMeasure {
     func testNotesAreRenamedCopiedAndDeleted() {
         start()
         makeNote()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         // A note made from within another one leaves a picture of the first behind.
         tap("その他"); tap("新しく作る"); tap("作成")
@@ -71,13 +71,13 @@ final class LibraryTests: UXMeasure {
             tap("新しく作る", timeout: 20)
             sleep(1); choose(kind); choose(paper)
             tap("作成")
-            XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+            XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
             sleep(2)
             tap("その他"); tap("指で書く"); tap("その他")
             drag(400, 500, 700, 700)
-            tap("蛍光ペン")
+            take("蛍光ペン")
             drag(400, 800, 700, 820)
-            tap("ペン")
+            take("ボールペン")
             tap("その他"); tap("指で書く"); tap("その他")
             tap("その他"); choose("PDFにする")
             let save = control("PDF保存")
@@ -98,7 +98,7 @@ final class LibraryTests: UXMeasure {
         choose("ホワイトボード")
         sleep(1); shot("l-06-board-dialog")
         tap("作成")
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         tap("その他"); tap("指で書く"); tap("その他")
         drag(200, 500, 600, 700); drag(200, 700, 600, 500)
@@ -115,7 +115,7 @@ final class LibraryTests: UXMeasure {
     func testTwoFingersZoomWhereTheyAre() throws {
         start()
         makeNote()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
         tap("その他"); tap("指で書く"); tap("その他")
         drag(500, 800, 700, 1000)
@@ -128,6 +128,6 @@ final class LibraryTests: UXMeasure {
         sleep(1); shot("l-13-back")
         try fingers(at: CGPoint(x: 400, y: 600), from: 300, to: 130)
         sleep(1); shot("l-14-small")
-        XCTAssertTrue(control("ペン").isHittable)
+        XCTAssertTrue(control("書く").isHittable)
     }
 }

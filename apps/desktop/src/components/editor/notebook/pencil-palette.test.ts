@@ -4,7 +4,7 @@ import {
   ARC, handDirection, itemPoints, nearestItem, outerPoints, paletteItems, placeArc, squeezeStep,
   type Bounds, type Point, type SqueezePhase, type SqueezeState,
 } from "./pencil-palette";
-import { NOTEBOOK_TOOLS, type PencilAction } from "./tool-state";
+import { barOf, WRITE_KINDS, type Hand, type PencilAction } from "./tool-state";
 
 /** The screens of an iPad: 11 and 13 inch both ways, and the narrow sides of Split View and Slide Over. */
 const SCREENS: Record<string, Bounds> = {
@@ -21,7 +21,7 @@ const inside = (p: Point, b: Bounds) =>
 const angleTo = (from: Point, to: Point) => Math.atan2(to.y - from.y, to.x - from.x);
 const apart = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-function place(tip: Point, bounds: Bounds, hand = RIGHT, tool = "pen" as const) {
+function place(tip: Point, bounds: Bounds, hand = RIGHT, tool: Hand = "ballpoint") {
   const items = paletteItems(tool);
   const outer = (["color", "width"] as const).map(name => ({ index: items.indexOf(name), count: 3 }));
   const layout = placeArc({ tip, hand, count: items.length, bounds, outer });
@@ -29,20 +29,21 @@ function place(tip: Point, bounds: Bounds, hand = RIGHT, tool = "pen" as const) 
 }
 
 describe("what the arc shows", () => {
-  it("undo, redo, four tools, the width and the color of a pen", () => {
-    expect(paletteItems("pen")).toEqual(["undo", "redo", "pen", "highlighter", "eraser", "lasso", "width", "color"]);
+  it("undo, redo, “write” with the kind in hand, the eraser, the lasso, the width and the color", () => {
+    for (const kind of WRITE_KINDS) expect(paletteItems(kind)).toEqual(["undo", "redo", "write", "eraser", "lasso", "width", "color"]);
   });
   it("no color or width for the eraser and the lasso", () => {
-    expect(paletteItems("eraser")).toEqual(["undo", "redo", "pen", "highlighter", "eraser", "lasso"]);
+    expect(paletteItems("eraser")).toEqual(["undo", "redo", "write", "eraser", "lasso"]);
     expect(paletteItems("lasso")).not.toContain("color");
   });
   it("always has the tool in hand, and never more than eight buttons", () => {
-    for (const { id } of NOTEBOOK_TOOLS) {
-      const items = paletteItems(id);
-      expect(items).toContain(id);
-      expect(items.length).toBeLessThanOrEqual(9);
+    for (const hand of [...WRITE_KINDS, "shape", "eraser", "lasso", "text"] as Hand[]) {
+      const items = paletteItems(hand);
+      expect(items).toContain(barOf(hand));
+      expect(items.length).toBeLessThanOrEqual(8);
       expect(new Set(items).size).toBe(items.length);
     }
+    expect(paletteItems("shape")).toEqual(["undo", "redo", "write", "eraser", "lasso", "shape", "width", "color"]);
   });
 });
 

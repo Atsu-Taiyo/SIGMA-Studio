@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, BringToFront, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, Link2, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, RotateCw, SendToBack, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDownToLine, BringToFront, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pencil, Pin, Plus, RotateCw, SendToBack, Sparkles, Trash2 } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint } from "@/features/document";
@@ -20,10 +20,14 @@ const SMALLER = .85;
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the rest is
  * behind the dots. Without anything chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references, edit, picture }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
   photos?: PhotoActions;
+  /** Opens the settings of the one part chosen, as a double click does in the editor of the material. */
+  edit?: () => void;
+  /** Makes a picture of all that is seen in the lasso, chosen or not, to keep or send. */
+  picture?: () => void;
   /** Left out where comments have no place. */
   comment?: () => void;
   /** Left out where nothing chosen can have references. `paste` is there while a place is copied. */
@@ -56,6 +60,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     !board && ink.length > 0 && <MenuItem key="pin" icon={pinned ? <Move size={16}/> : <Pin size={16}/>}
       onSelect={() => { selection.change(s => s, { fixed: !pinned }); selection.clear(); }}>{pinned ? t("notebook.follow") : t("notebook.pin")}</MenuItem>,
     !board && ink.length > 0 && <MenuItem key="insert" icon={<ArrowDownToLine size={16}/>} onSelect={insert}>{t("notebook.insert")}</MenuItem>,
+    picture && <MenuItem key="picture" icon={<ImageDown size={16}/>} onSelect={picture}>{t("notebook.picture")}</MenuItem>,
     references && some && <MenuSeparator key="references-line"/>,
     references && <MenuItem key="references" icon={<Link2 size={16}/>} onSelect={references.open}>{t("notebook.references")}</MenuItem>,
     references && <MenuItem key="copy-place" icon={<MapPin size={16}/>} onSelect={references.copyPlace}>{t("notebook.copyPlace")}</MenuItem>,
@@ -69,6 +74,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     <BarButton label={tablet ? t("notebook.askSigma") : t("notebook.ask")} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
     {some && <>
       <i/>
+      {edit && <BarButton label={t("notebook.edit")} icon={<Pencil size={18}/>} act={edit}/>}
       {palette && <BarButton label={t("notebook.style")} icon={<Palette size={18}/>} pressed={styling} act={() => setStyling(!styling)}/>}
       {pictures.length === 1 && <BarButton label={t("notebook.crop")} icon={<Crop size={18}/>} act={() => photos!.crop(pictures[0].id)}/>}
       {photo && <BarButton label={t("notebook.turn")} icon={<RotateCw size={18}/>} act={photos!.turn}/>}

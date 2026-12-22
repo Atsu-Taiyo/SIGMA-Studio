@@ -43,6 +43,21 @@ test("a new note starts on the chosen paper, and the choice is kept", async ({ p
   expect(second.doc.docId).not.toBe(first.doc.docId);
 });
 
+test("on an iPad on its side, what makes the note is in sight without moving the list", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 810 });
+  await library(page);
+  await button(page, "ノート").click();
+  const make = button(page, "作成");
+  await expect(make).toBeInViewport({ ratio: 1 });
+  // The rest of the choices go under it, and the last one can be brought above it.
+  const name = page.getByRole("textbox", { name: "名前" });
+  await name.scrollIntoViewIfNeeded();
+  await name.click();
+  await name.fill("横向き");
+  await make.click();
+  expect((await made(page)).name).toBe("横向き");
+});
+
 test("a whiteboard is made with its background, and opens with the pens", async ({ page }) => {
   await library(page);
   await button(page, "ホワイトボード").click();
@@ -54,7 +69,7 @@ test("a whiteboard is made with its background, and opens with the pens", async 
   expect(doc).toMatchObject({ content: [], pageLayout: { preset: "whiteboard", background: "grid" } });
   await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "板書" } })), JSON.stringify(doc));
   await expect(page.locator(".editor-canvas .whiteboard-canvas")).toBeVisible();
-  await expect(button(page, "ペン")).toBeVisible();
+  await expect(button(page, "書く")).toBeVisible();
   await expect(page.locator(".notebook-title")).toHaveText("板書");
 });
 
@@ -111,12 +126,18 @@ for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 51
     await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);
     await expect(canvas).toHaveAttribute("data-page-count", String(count));
     // The colours lie above the first page, not on it, however wide the page is.
-    expect((await canvas.boundingBox())!.y).toBeCloseTo(102, 0);
+    // The paper starts a little below the bar and its row below.
+    const bar = (await page.locator(".notebook-tools").boundingBox())!;
+    expect((await canvas.boundingBox())!.y).toBeCloseTo(bar.y + bar.height + 16, 0);
     if (count < 2) return;
     // The next page takes the place of the first one, and nothing is left behind.
     await button(page, "ページ一覧").click();
     await button(page, "1 ページ").click();
     await button(page, "ページ一覧").click();
+    await expect(button(page, "2 ページ").locator(".overlay-shape-image")).toHaveCount(1);
+    await expect(button(page, "選ぶ")).toBeVisible();
+    await button(page, "選ぶ").click();
+    await button(page, "1 ページ").click();
     await button(page, "削除").click();
     await expect(pictures).toHaveCount(count - 1);
     await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);

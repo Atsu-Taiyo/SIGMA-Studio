@@ -10,7 +10,7 @@ import { cssColor, sheetLayers, sheetLook } from "@/lib/color-sheet";
 import { ColorPickerDialog } from "../ColorPickerDialog";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { INK_COLORS } from "./ink-preferences";
-import { ColorButton } from "./ToolOptions";
+import { ColorButton } from "./ToolRow";
 import { bottomRoom } from "./bottom-room";
 import { dragSheet, placeSheet, SHEET_INKS, useSheetPreferences, type SheetBounds, type SheetEdge, type SheetRect } from "./sheet-preferences";
 import styles from "./ColorSheet.module.css";
@@ -104,7 +104,7 @@ export function ColorSheet({ host }: { host: Element }) {
 
   return createPortal(<>
     {/* Each layer has to blend with the page itself: a box around them would blend them with one another only. */}
-    {!peek && layers.map((layer, i) => <i key={i} className={styles.layer} data-color-sheet={i ? undefined : preferences.mode} aria-hidden="true"
+    {!peek && layers.map((layer, i) => <i key={i} className={styles.layer} data-color-sheet={preferences.mode} aria-hidden="true"
       style={{ ...place, mixBlendMode: layer.mode, background: cssColor(layer.color) }}/>)}
     <div className={styles.frame} style={place} data-part={part || undefined} data-peek={peek || undefined} data-notebook-control="">
       <Button ref={grip} tone="ghost" iconOnly className={styles.grip} aria-label={t("notebook.sheetGrip")} title={t("notebook.sheetGrip")}
@@ -127,7 +127,7 @@ export function ColorSheet({ host }: { host: Element }) {
             <button type="button" aria-pressed={part} onClick={() => change({ mode: "part" })}>{t("notebook.sheetPart")}</button>
           </Segmented>
           <div className={styles.row}>
-            {inks.map(value => <ColorButton key={value} value={value} index={Math.max(0, INK_COLORS.pen.indexOf(value))}
+            {inks.map(value => <ColorButton key={value} value={value} label={t("notebook.color", { value: Math.max(0, INK_COLORS.pen.indexOf(value)) + 1 })}
               selected={value === preferences.ink} choose={() => change({ ink: value })}/>)}
             <Button tone="ghost" iconOnly aria-label={t("notebook.sheetOtherColor")} title={t("notebook.sheetOtherColor")} onClick={() => setPicking(true)}>
               <Plus size={18}/>

@@ -200,7 +200,7 @@ test("動かした図形が外からの変更とぶつかったときは、外�
 test("止めて整えた図形は、控えからも整えた形で戻る", async ({ page, browser }) => {
   await openInApp(page, filledNote(1, 0));
   await givePen(page);
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   // A line by hand, a little bent, whose end rests.
   const bent = line(200, 420, 460, 440, 30).map(([x, y], i) => [x, y + Math.sin(i / 30 * Math.PI) * 5] as [number, number]);
   await stylus(page, bent, { lift: false });

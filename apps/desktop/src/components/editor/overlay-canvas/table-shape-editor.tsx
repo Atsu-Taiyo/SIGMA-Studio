@@ -8,6 +8,7 @@ import  {
   AlignLeft,
   AlignRight,
   GripVertical,
+  MoreHorizontal,
   MoveHorizontal,
   MoveVertical,
   Plus,
@@ -22,6 +23,7 @@ import  {
   useState,
 } from "react";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { FloatingEditorToolbar } from "./floating-editor-toolbar";
 
@@ -263,12 +265,15 @@ export function OverlayTableShapeEditor({
   onResize,
   onCreateChart,
   onFirstCellReady,
+  touchControls,
 }: {
   shape: Extract<OverlayShape, { type: "tableShape" }>;
   editing: boolean;
   onFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   onChange: (shapeId: OverlayShapeId, table: SigmaTableSpec) => void;
   onResize: (shapeId: OverlayShapeId, patch: TableShapeResizePatch) => void;
+  /** A way to reach the same cell menu without a secondary click. */
+  touchControls?: { menu: string; finish: string; close(): void };
   /** Called only once its first paragraph editor can receive focus. */
   onFirstCellReady?: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   /** Absent on surfaces that cannot insert shapes; the menu item is then hidden. */
@@ -1032,11 +1037,12 @@ export function OverlayTableShapeEditor({
     >
       {editing && (
         <>
-          {defaultToolbarPosition && (
+          {(defaultToolbarPosition || touchControls) && (
             <FloatingEditorToolbar
-              className={`overlay-table-floating-toolbar ${toolbarMode}`}
+              className={`overlay-table-floating-toolbar ${toolbarMode ?? ""}`}
               anchorRef={tableElementRef}
-              position={defaultToolbarPosition}
+              position={defaultToolbarPosition ?? { x: 0, y: 0 }}
+              aboveAnchor={!!touchControls}
             >
               <button
                 type="button"
@@ -1046,7 +1052,13 @@ export function OverlayTableShapeEditor({
               >
                 <GripVertical size={14} />
               </button>
-              {toolbarMode === "line" ? (
+              {touchControls && activeCellRange && (
+                <Button tone="ghost" aria-label={touchControls.menu} aria-haspopup="menu" aria-expanded={!!activeContextMenu}
+                  onClick={event => setContextMenu({ x: event.clientX, y: event.clientY, range: activeCellRange })}>
+                  <MoreHorizontal size={18}/>
+                </Button>
+              )}
+              {toolbarMode && (toolbarMode === "line" ? (
                 <>
                   <OverlayLineDashMenuButton
                     buttonRef={lineStyleButtonRef}
@@ -1154,7 +1166,8 @@ export function OverlayTableShapeEditor({
                     }}
                   />
                 </>
-              )}
+              ))}
+              {touchControls && <Button tone="ghost" onClick={touchControls.close}>{touchControls.finish}</Button>}
             </FloatingEditorToolbar>
           )}
           <div className="overlay-table-column-controls" aria-hidden={false}>

@@ -29,6 +29,8 @@ import styles from "./GraphSettingsPanel.module.css";
 import { useT } from "@/lib/i18n/react";
 
 const FALLBACK_PANEL_HEIGHT_PX = 520;
+/** 打っている欄の枠まで見せるための、欄の上下のゆとり。 */
+const FOCUSED_FIELD_ROOM_PX = 24;
 
 function subscribeToHydration(): () => void {
   return () => undefined;
@@ -55,6 +57,14 @@ function getGraphAnchorElements(shapeId: string): HTMLElement[] {
     ),
     ...document.querySelectorAll<HTMLElement>(`.graph-shape[id="${escaped}"]`),
   ];
+}
+
+/** パネルを置ける範囲。キーボードに合わせるときは、見えている範囲の下端までにする。 */
+function visibleViewportSize(fitVisibleViewport: boolean): { width: number; height: number } {
+  const viewport = fitVisibleViewport ? window.visualViewport : null;
+  return viewport
+    ? { width: window.innerWidth, height: Math.min(window.innerHeight, viewport.offsetTop + viewport.height) }
+    : { width: window.innerWidth, height: window.innerHeight };
 }
 
 function getGraphAnchorRect(shapeId: string): GraphSettingsPanelRect | null {
@@ -118,9 +128,12 @@ function clampManualOffset(
 export function GraphSettingsPanel({
   selectedOverlayGraph,
   onClose,
+  fitVisibleViewport,
 }: {
   selectedOverlayGraph: SelectedOverlayGraph;
   onClose: () => void;
+  /** タブレット用。画面のキーボードが出ている間は、その上の見えている範囲に収める。 */
+  fitVisibleViewport?: boolean;
 }) {
   const t = useT("shape");
   return (
@@ -133,6 +146,7 @@ export function GraphSettingsPanel({
       width={GRAPH_SETTINGS_GRID_PANEL_WIDTH_PX}
       minWidth={GRAPH_SETTINGS_PANEL_WIDTH_PX}
       closeOpenPickerOnEscape
+      fitVisibleViewport={fitVisibleViewport}
     >
       <OverlayGraphSettings selectedOverlayGraph={selectedOverlayGraph} />
     </GraphSettingsPanelFrame>
@@ -151,6 +165,7 @@ export function GraphSettingsPanelFrame({
   minWidth = width,
   headerActions,
   closeOpenPickerOnEscape = false,
+  fitVisibleViewport = false,
   onClose,
 }: {
   shapeId: string;
@@ -166,6 +181,8 @@ export function GraphSettingsPanelFrame({
    * (線種・太さのトリガーはマウスで focus を取らず、メニュー自身が Escape を受けられないため)。
    */
   closeOpenPickerOnEscape?: boolean;
+  /** 画面のキーボードで隠れる下端を除いた、見えている範囲に置く (タブレット)。既定はウィンドウ全体。 */
+  fitVisibleViewport?: boolean;
   onClose: () => void;
 }) {
   const t = useT("shape");
@@ -179,6 +196,7 @@ export function GraphSettingsPanelFrame({
     originOffset: GraphSettingsPanelOffset;
   } | null>(null);
   const placementFrameRef = useRef<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<GraphSettingsPanelPlacement | null>(null);
   // Modal.tsx の BodyPortal と同じ hydration ガード。body portal は水和後にしか張れない。
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
@@ -200,7 +218,7 @@ export function GraphSettingsPanelFrame({
         minWidth,
         height: panelBox?.height || FALLBACK_PANEL_HEIGHT_PX,
       },
-      { width: window.innerWidth, height: window.innerHeight },
+      visibleViewportSize(fitVisibleViewport),
       manualOffsetRef.current,
     );
 
@@ -214,7 +232,21 @@ export function GraphSettingsPanelFrame({
         ? current
         : next
     ));
-  }, [minWidth, shapeId, width]);
+  }, [fitVisibleViewport, minWidth, shapeId, width]);
+
+  useEffect(() => {
+    const viewport = fitVisibleViewport ? window.visualViewport : null;
+    if (!viewport) {
+      return;
+    }
+    // キーボードの出し入れはウィンドウの resize にならず、visualViewport だけが変わる。
+    viewport.addEventListener("resize", updatePlacement);
+    viewport.addEventListener("scroll", updatePlacement);
+    return () => {
+      viewport.removeEventListener("resize", updatePlacement);
+      viewport.removeEventListener("scroll", updatePlacement);
+    };
+  }, [fitVisibleViewport, updatePlacement]);
 
   // ズームは CSS transform なのでレイアウトサイズが変わらず ResizeObserver も
   // resize も発火しない。変化を起こしうる入力のあとに1フレームだけ遅らせて測り直す。
@@ -237,6 +269,22 @@ export function GraphSettingsPanelFrame({
       }
     };
   }, [updatePlacement]);
+
+  // キーボードが出てパネルが縮むと、押した欄がパネルの下の端へ隠れる。打っている欄を見える所へ送る。
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const field = document.activeElement;
+    if (!fitVisibleViewport || !body || !field || !body.contains(field)) {
+      return;
+    }
+    const view = body.getBoundingClientRect();
+    const own = field.getBoundingClientRect();
+    if (own.bottom + FOCUSED_FIELD_ROOM_PX > view.bottom) {
+      body.scrollTop += own.bottom - view.bottom + FOCUSED_FIELD_ROOM_PX;
+    } else if (own.top - FOCUSED_FIELD_ROOM_PX < view.top) {
+      body.scrollTop -= view.top - own.top + FOCUSED_FIELD_ROOM_PX;
+    }
+  }, [fitVisibleViewport, placement]);
 
   useEffect(() => {
     // body 末尾へ portal されるので、開いた時点でフォーカスを移さないと
@@ -409,7 +457,7 @@ export function GraphSettingsPanelFrame({
           </IconButton>
         </div>
       </header>
-      <div className={styles.body}>
+      <div className={styles.body} ref={bodyRef}>
         {children}
       </div>
     </div>

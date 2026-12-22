@@ -22,7 +22,7 @@ async function file(page: Page) {
   return { doc, shapes: snapshot.shapes as { id: string; type: string; props: { label?: string; w: number; h: number } }[], rows: (snapshot.extensions?.["sigma.video"] ?? {}) as Record<string, Row> };
 }
 async function askFor(page: Page, url: string) {
-  await button(page, "その他").click();
+  await button(page, "挿入").click();
   await button(page, "動画").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "動画やページの URL" }).fill(url);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { button, pick, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /**
@@ -41,9 +41,10 @@ async function writesInk(page: Page) {
 test("書式・数式ツールからペンのボタンで戻ると、ペンで書ける", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.getByRole("button", { name: "書式・数式ツール" }).click();
+  await button(page, "ほかの書式").click();
+  await button(page, "書式・数式ツール").click();
   await page.locator(".notebook-activate").click();
-  expect(await pressed(page)).toEqual(["ペン"]);
+  expect(await pressed(page)).toEqual(["書く"]);
   await writesInk(page);
 });
 
@@ -53,11 +54,11 @@ test("テキストの後でペンシルのダブルタップを2回しても、�
   await pencilAction(page, "eraser");
   expect(await pressed(page)).toEqual(["消しゴム"]);
   await pencilAction(page, "eraser");
-  expect(await pressed(page)).toEqual(["ペン"]);
+  expect(await pressed(page)).toEqual(["書く"]);
   await writesInk(page);
   await pencilAction(page, "previous");
   await pencilAction(page, "previous");
-  expect(await pressed(page)).toEqual(["ペン"]);
+  expect(await pressed(page)).toEqual(["書く"]);
 });
 
 test("文字を打った後でペンにすると、カーソルも選択も入力できる所も残らない", async ({ page }) => {
@@ -66,7 +67,7 @@ test("文字を打った後でペンにすると、カーソルも選択も入�
   await page.locator('.editor-canvas [data-sigma-doc-id="p_a"]').click();
   await page.keyboard.type("あ");
   expect((await typing(page)).caret).toBe(true);
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   expect(await typing(page)).toEqual(nothingTypes);
   await writesInk(page);
   // Undoing the stroke and the letter does not bring the caret back.
@@ -90,14 +91,14 @@ test("ペンのまま、ページを移しても、メニューを閉じても�
   await writesInk(page);
   await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("blur")); window.dispatchEvent(new Event("focus")); });
   await writesInk(page);
-  expect(await pressed(page)).toEqual(["ペン"]);
+  expect(await pressed(page)).toEqual(["書く"]);
 });
 
 test("テキストのまま閉じたノートは、ペンで開く", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
   await reopen(page);
-  expect(await pressed(page)).toEqual(["ペン"]);
+  expect(await pressed(page)).toEqual(["書く"]);
   await writesInk(page);
   expect((await saved(page)).content).toHaveLength(2);
 });
@@ -108,17 +109,109 @@ test("アプリには、テキストのときだけ手書きの文字入力を�
   await expect.poll(last).toMatchObject({ scribble: false });
   await button(page, "テキスト・数式").click();
   await expect.poll(last).toMatchObject({ scribble: true });
-  await button(page, "蛍光ペン").click();
+  await pick(page, "蛍光ペン");
   await expect.poll(last).toMatchObject({ scribble: false });
 });
 
-test("帯の道具には、選んだ色と太さが出て、ペンシルで替えたときも分かる", async ({ page }) => {
+test("「書く」には、いまの種類の色が出て、ペンシルで消しゴムに替えても残る", async ({ page }) => {
   await open(page, note());
-  const mark = (name: string) => button(page, name).locator("[data-tool-ink]");
-  await expect(mark("ペン")).toHaveAttribute("data-tool-ink", /#[0-9a-f]{6} \d/);
-  await button(page, "ペン").click();
-  await page.getByRole("button", { name: /^色 3/ }).first().click().catch(() => {});
+  const mark = button(page, "書く").locator("[data-tool-ink]");
+  await expect(mark).toHaveAttribute("data-tool-ink", /^#1e263b \d/);
+  await button(page, "色 3").click();
+  await expect(mark).toHaveAttribute("data-tool-ink", /^#ce4751 /);
+  await pick(page, "蛍光ペン");
+  await expect(mark).toHaveAttribute("data-tool-ink", /^#ffcb16 /);
   await pencilAction(page, "eraser");
   await expect(button(page, "消しゴム")).toHaveAttribute("data-switched", "");
-  await expect(mark("ペン")).toHaveCount(0);
+  await expect(mark).toHaveAttribute("data-tool-ink", /^#ffcb16 /);
+});
+
+const BRUSHES: Record<string, string> = { ボールペン: "pen", 万年筆: "fountain", 鉛筆: "pencil", 蛍光ペン: "highlighter", マスキングテープ: "tape" };
+test("書くの種類を替えても、手書きは線のままで、本文にも図形にもならない", async ({ page }) => {
+  await open(page, note());
+  for (const [kind, brush] of Object.entries(BRUSHES)) {
+    await pick(page, kind);
+    expect(await pressed(page)).toEqual(["書く"]);
+    await writesInk(page);
+    const last = (await strokes(page)).at(-1);
+    expect(last.props.ink.brush, kind).toBe(brush);
+  }
+  expect((await saved(page)).content).toHaveLength(2);
+});
+
+/** Landscape and portrait of an 11-inch iPad, and the narrow side of Split View. */
+for (const [name, size] of [["横", { width: 1194, height: 834 }], ["縦", { width: 834, height: 1194 }], ["狭い幅", { width: 375, height: 834 }]] as const) {
+  test(`${name}: 書くの種類を替えても、種類と太さのボタンの位置は変わらない`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await open(page, note());
+    const row = page.locator('.notebook-row[data-row="write"]');
+    // The kinds, then the widths: the same number of them for every kind.
+    const places = () => row.getByRole("button").evaluateAll(els => els.map(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { name: el.getAttribute("aria-label"), x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+    }).filter(b => !/^色|ほか/.test(b.name ?? "")));
+    const first = await places();
+    expect(first.slice(0, 5).map(b => b.name)).toEqual(Object.keys(BRUSHES));
+    for (const b of first) {
+      expect(b.width).toBeGreaterThanOrEqual(44); expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(size.width);
+    }
+    for (const kind of [...Object.keys(BRUSHES).slice(1), "ボールペン"]) {
+      await pick(page, kind);
+      const now = await places();
+      expect(now.slice(0, 5), kind).toEqual(first.slice(0, 5));
+      expect(now.slice(5).map(({ x, y }) => ({ x, y })), kind).toEqual(first.slice(5).map(({ x, y }) => ({ x, y })));
+    }
+    // The bar and the row below take the room above the paper, and every button of a row is on the screen.
+    for (const tool of ["消しゴム", "なげなわ", "書く"]) {
+      await pick(page, tool);
+      const edges = await page.locator(".notebook-palette button:visible").evaluateAll(els => els.map(el => el.getBoundingClientRect().right));
+      expect(Math.max(...edges), tool).toBeLessThanOrEqual(size.width);
+      const bar = (await page.locator(".notebook-tools").boundingBox())!;
+      expect(bar.height, tool).toBe(size.width < 600 ? 156 : 108);
+      expect((await page.locator(".editor-canvas .page-canvas").first().boundingBox())!.y).toBeGreaterThan(bar.height);
+    }
+    // Nothing on the bar scrolls sideways.
+    expect(await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>(".notebook-tools *"))
+      .filter(el => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map(el => el.className))).toEqual([]);
+  });
+}
+
+const barShots = process.env.SIGMA_BAR_SHOTS;
+test("帯と下の段の見本（SIGMA_BAR_SHOTS を付けたときだけ）", async ({ page }) => {
+  test.skip(!barShots, "Only for pictures of the bar.");
+  for (const [name, size] of [["landscape", { width: 1194, height: 834 }], ["portrait", { width: 834, height: 1194 }], ["narrow", { width: 375, height: 834 }]] as const) {
+    await page.setViewportSize(size);
+    await open(page, note());
+    for (const tool of ["書く", "消しゴム", "テキスト・数式"]) {
+      await pick(page, tool);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${barShots}/${name}-${tool === "書く" ? "write" : tool === "消しゴム" ? "eraser" : "text"}.png`, clip: { x: 0, y: 0, width: size.width, height: 260 } });
+    }
+  }
+});
+
+test("テキストの下の段で、選んだ文字の色・大きさ・太字を変えられ、書式・数式ツールも開ける", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  const row = page.locator('.notebook-row[data-row="text"]');
+  await expect(row).toBeVisible();
+  // The first words of the first paragraph.
+  await page.evaluate(() => {
+    const node = document.querySelector('.editor-canvas [data-sigma-doc-id="p_a"]')!;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOWTEXT ?? 4);
+    const text = walker.nextNode()!;
+    (node.closest("[contenteditable]") as HTMLElement | null)?.focus();
+    const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, 4);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
+  });
+  await row.getByRole("button", { name: "色 3", exact: true }).click();
+  await row.getByRole("button", { name: "文字を大きく" }).click();
+  await row.getByRole("button", { name: "ほかの書式" }).click();
+  await page.getByRole("button", { name: "太字", exact: true }).click();
+  await expect.poll(async () => JSON.stringify((await saved(page)).content[0])).toContain("#ce4751");
+  const first = JSON.stringify((await saved(page)).content[0]);
+  expect(first).toMatch(/bold/);
+  expect(first).toMatch(/fontSize/);
+  expect(JSON.stringify((await saved(page)).content[1])).not.toContain("#ce4751");
 });

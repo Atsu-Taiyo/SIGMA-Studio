@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, open, pencil, ready, reopen, sample, saved, text } from "./notebook";
+import { button, pick, open, pencil, ready, reopen, sample, saved, text } from "./notebook";
 
 /** Fingers on the glass, each given by its path. The browser has no pinch of its own to offer. */
 async function fingers(page: Page, paths: [number, number][][], { steps = 12, rest = true } = {}) {
@@ -111,7 +111,7 @@ test.describe("a page grows where the fingers are", () => {
 test.describe("a whiteboard", () => {
   test("takes the same tools, and keeps strokes where they are drawn", async ({ page }) => {
     await open(page, board);
-    await expect(button(page, "ペン")).toHaveAttribute("aria-pressed", "true");
+    await expect(button(page, "書く")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "ページを追加" })).toHaveCount(0);
     await pencil(page, [[300, 400], [420, 460]]);
     await expect.poll(async () => (await saved(page)).pageLayout.overlay.overlaySnapshot.shapes.length).toBe(1);
@@ -121,7 +121,7 @@ test.describe("a whiteboard", () => {
     const seen = await line();
     near(seen, { x: 300, y: 400 }, 5);
     near(await paperAt(page, 300, 400), stroke, 1);
-    await button(page, "蛍光ペン").click();
+    await pick(page, "蛍光ペン");
     await pencil(page, [[300, 500], [350, 540], [420, 500]]);
     await expect.poll(async () => (await saved(page)).pageLayout.overlay.overlaySnapshot.shapes.length).toBe(2);
     await reopen(page);

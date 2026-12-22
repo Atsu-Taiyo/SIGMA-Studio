@@ -217,7 +217,8 @@ function OverlayTableParagraphEditor({
   useDefaultFontChange(editor);
 
   useEffect(() => {
-    editor?.setEditable(editing);
+    // Mounting a cell (including the first one) must not save an edit or add an undo step.
+    editor?.setEditable(editing, false);
   }, [editing, editor]);
 
   useEffect(() => {

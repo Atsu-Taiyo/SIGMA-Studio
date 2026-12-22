@@ -123,7 +123,7 @@ test("ペンで書いている間は、印の上にも書ける", async ({ page 
   await open(page, start);
   const mark = page.locator('[data-reference-owner="shape:box_a"]');
   await expect(mark).toBeVisible();
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   const { x, y, width, height } = (await mark.boundingBox())!;
   await stylus(page, line(x - 30, y + height / 2, x + width + 30, y + height / 2));
   await expect.poll(async () => (await strokes(page)).length).toBe(3);

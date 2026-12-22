@@ -7,9 +7,9 @@ final class PhotoTests: UXMeasure {
     func testAPhotoFromTheLibraryLiesOnThePage() {
         start()
         makeNote()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
-        XCTAssertTrue(tap("写真"))
+        XCTAssertTrue(tap("挿入"))
         choose("写真から選ぶ")
         // The picker runs in its own process; its photos are seen through the app.
         let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
@@ -32,7 +32,7 @@ final class PhotoTests: UXMeasure {
         sleep(3)
         app.terminate()
         app.launch()
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         XCTAssertTrue(drawn(in: middle), "the photo is still on the page")
         shot("photo-after-restart")
         XCTAssertEqual(app.state, .runningForeground)

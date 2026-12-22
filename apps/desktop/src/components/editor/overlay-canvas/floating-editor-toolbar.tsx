@@ -7,18 +7,19 @@ import { EDITOR_ZOOM_CHANGE_EVENT } from "@/features/rendering/adapters/editor-z
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 /** 編集用UIは図形・用紙の座標面から分離し、画面の可視範囲だけを境界にする。 */
-export function FloatingEditorToolbar({ anchorRef, position, className, children }: {
+export function FloatingEditorToolbar({ anchorRef, position, className, children, aboveAnchor }: {
   anchorRef: RefObject<HTMLElement | null>;
   position: { x: number; y: number };
   className: string;
   children: ReactNode;
+  aboveAnchor?: boolean;
 }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   useIsomorphicLayoutEffect(() => {
     const anchor = anchorRef.current;
-    setPortalHost(anchor?.closest<HTMLElement>("[data-modal-backdrop]") ?? anchor?.ownerDocument.body ?? null);
-  }, [anchorRef]);
+    setPortalHost(anchor?.closest<HTMLElement>("[data-modal-backdrop]") ?? anchor?.ownerDocument.body ?? (aboveAnchor ? document.body : null));
+  }, [aboveAnchor, anchorRef]);
   const draggedPosition = useRef<{ x: number; y: number } | null>(null);
   const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number } | null>(null);
 
@@ -31,10 +32,13 @@ export function FloatingEditorToolbar({ anchorRef, position, className, children
     const place = () => {
       const rect = anchor.getBoundingClientRect();
       const scale = anchor.offsetWidth > 0 ? rect.width / anchor.offsetWidth : 1;
-      const point = draggedPosition.current ?? {
+      const point = draggedPosition.current ?? (aboveAnchor ? {
+        x: rect.left + (rect.width - toolbar.offsetWidth) / 2,
+        y: rect.top - toolbar.offsetHeight - 12,
+      } : {
         x: rect.left + position.x * scale,
         y: rect.top + position.y * scale,
-      };
+      });
       toolbar.style.left = `${Math.max(8, Math.min(point.x, ownerWindow.innerWidth - toolbar.offsetWidth - 8))}px`;
       toolbar.style.top = `${Math.max(8, Math.min(point.y, ownerWindow.innerHeight - toolbar.offsetHeight - 8))}px`;
     };
@@ -51,7 +55,7 @@ export function FloatingEditorToolbar({ anchorRef, position, className, children
       ownerWindow.removeEventListener("resize", place);
       ownerWindow.removeEventListener(EDITOR_ZOOM_CHANGE_EVENT, place);
     };
-  }, [anchorRef, portalHost, position.x, position.y]);
+  }, [aboveAnchor, anchorRef, portalHost, position.x, position.y]);
 
   if (!portalHost) return null;
   return createPortal(

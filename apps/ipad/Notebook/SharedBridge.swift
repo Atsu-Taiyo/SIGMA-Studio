@@ -91,7 +91,11 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// The page learns who is signed in now. Work for the previous account stops on its side as well.
-    func announce() { owner?.dispatch("sigma-account", account.page) }
+    /// The tabs of another account's shared materials leave first, so that none of them is seen with the new one.
+    func announce() {
+        owner?.keepShared(of: account.user?.id)
+        owner?.dispatch("sigma-account", account.page)
+    }
 
     /// A new page has none of the journals or sockets of the old one.
     func reset() {

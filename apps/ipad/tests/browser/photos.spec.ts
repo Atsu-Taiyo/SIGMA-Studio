@@ -154,7 +154,7 @@ test("写真の上に書いた線は上に見え、指で写真を動かして�
   await open(page, note());
   await give(page, [await picture(page, 1200, 900)]);
   const box = await photoBox(page);
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   const from: [number, number] = [box.x + box.width * .3, box.y + box.height * .4];
   await stylus(page, line(from[0], from[1], from[0] + 160, from[1] + 30, 16));
   // The pencil does not take the photo, nor move it: it writes on it.

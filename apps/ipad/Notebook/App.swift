@@ -65,6 +65,15 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let drag = LibraryDrag()
     let video = VideoPlayer()
     var document: NotebookDocument?
+    /// The notes open in tabs, and the one shown before the one in front, which keeps its file and its screen open
+    /// so that going back to it is immediate. Every other tab has neither until it comes to the front again.
+    var tabs = NoteTabList()
+    var parked: Parked?
+    /// The tab of the shared material in front, while one is; and of the one behind, while that is a shared material.
+    var sharedFront: String?
+    var sharedBehind: String?
+    /// The note in front closes once the next tab is open, instead of staying behind it.
+    var closing: NotebookDocument?
     /// The note which is being made for writing the open material cannot hold.
     var separating: NotebookDocument?
     var requestedURL: URL?
@@ -175,13 +184,18 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             guard !ready else { return }
             ready = true
             shared.reset()
+            // A page which started again has no screen for the note behind: it is put away, and read again when shown.
+            if let parked { self.parked = nil; putAway(parked) }
+            sharedFront = nil
+            sharedBehind = nil
             if let url = requestedURL { requestOpen(url) }
-            else if let document { display(document) }
+            else if let document { display(document); publishTabs() }
             else { resume() }
         case "imported":
             importer.finish(body["report"] as? String ?? "", cancelled: body["operation"] as? String == "close")
         case "save":
-            if body["session"] as? String == session, let json = body["json"] as? String { save(json, separate: body["separate"] as? Bool == true) }
+            if let from = body["session"] as? String, let json = body["json"] as? String { save(json, separate: body["separate"] as? Bool == true, session: from) }
+        case "tabs": tabAction(body)
         case "workspace":
             if body["operation"] == nil { Task { await takeCover(); library.handle(body, in:self) } }
             else { library.handle(body, in:self) }
@@ -198,7 +212,10 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "straight": input.straightened()
         case "pull": input.pulled(body["armed"] as? Bool == true)
         case "video": video.handle(body, rect: rect)
-        case "pdf": Task { await savePDF() }
+        case "pdf": Task { await saveOutput() }
+        case "pageOutput":
+            guard let input = body["output"] as? [String:Any], let output = PageOutput(input) else { return }
+            Task { await saveOutput(output) }
         case "questionAction":
             guard let id = body["id"] as? String, id == selectionID, let image = selectionImage else { return }
             let question = body["question"] as? String ?? ""
@@ -234,6 +251,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             case "note": library.openNote(docId: id, in: self)
             default: break
             }
+        case "picture":
+            if let rect { picture(rect, polygon: body["polygon"] as? [[String: CGFloat]], width: body["width"] as? CGFloat,
+                                  pages: body["pages"] as? String ?? "1") }
         default: break
         }
     }
@@ -250,37 +270,75 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         selectionImage = nil
     }
 
+    /**
+     * What is seen in a part of the page, as the lasso went around it: outside a freehand line it is white. `width` is
+     * how many pixels wide it is made; without it, as on the screen. The page waits for "sigma-picture-taken".
+     */
+    func capture(_ rect: CGRect, polygon: [[String: CGFloat]]?, width: CGFloat? = nil, done taken: @escaping (UIImage?) -> Void) {
+        // The page hid the marks, the bars and the colored sheet for it, and shows them again.
+        let done: (UIImage?) -> Void = { [weak self] image in
+            self?.dispatch("sigma-picture-taken", [:] as [String: Any])
+            taken(image)
+        }
+        let region = rect.intersection(web.bounds)
+        guard !region.isNull, !region.isEmpty else { done(nil); return }
+        let config = WKSnapshotConfiguration()
+        config.rect = region
+        let screen = web.window?.screen.scale ?? traitCollection.displayScale
+        if let width, width > 0 { config.snapshotWidth = NSNumber(value: Double(width * region.width / rect.width / screen)) }
+        web.takeSnapshot(with: config) { image, _ in
+            guard let snapshot = image else { done(nil); return }
+            guard let polygon else { done(snapshot); return }
+            guard polygon.count >= 3 else { done(nil); return }
+            let path = UIBezierPath()
+            path.usesEvenOddFillRule = true
+            for (index, point) in polygon.enumerated() {
+                guard let x = point["x"], let y = point["y"] else { done(nil); return }
+                let local = CGPoint(x: (x - region.minX) * snapshot.size.width / region.width,
+                                    y: (y - region.minY) * snapshot.size.height / region.height)
+                if index == 0 { path.move(to: local) } else { path.addLine(to: local) }
+            }
+            path.close()
+            let bounds = CGRect(origin: .zero, size: snapshot.size)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = snapshot.scale
+            format.opaque = true
+            done(UIGraphicsImageRenderer(size: snapshot.size, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(bounds)
+                path.addClip()
+                snapshot.draw(in: bounds)
+            })
+        }
+    }
+
+    /** A picture of a part of the page, to save in Photos, copy or send. It is named after the note and its pages. */
+    func picture(_ rect: CGRect, polygon: [[String: CGFloat]]?, width: CGFloat?, pages: String) {
+        capture(rect, polygon: polygon, width: width) { [weak self] image in
+            guard let self else { return }
+            guard let image, let data = image.pngData() else { self.status("画像にできませんでした"); return }
+            let note = self.document.map { NotebookLibrary.clean($0.fileURL.deletingPathExtension().lastPathComponent) } ?? "ノート"
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Pictures", isDirectory: true)
+            try? FileManager.default.removeItem(at: folder)
+            let url = folder.appendingPathComponent("\(note) \(pages)ページ.png")
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: url, options: .atomic)
+            } catch { self.status("画像にできませんでした"); return }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = self.web
+            sheet.popoverPresentationController?.sourceRect = rect.intersection(self.web.bounds)
+            self.present(sheet, animated: true)
+        }
+    }
+
     func ask(_ rect: CGRect, polygon: [[String: CGFloat]]?) {
         clearQuestion()
         let id = UUID().uuidString
         selectionID = id
-        let region = rect.intersection(web.bounds)
-        guard !region.isNull, !region.isEmpty else { return }
-        let config = WKSnapshotConfiguration()
-        config.rect = region
-        web.takeSnapshot(with: config) { [weak self] image, _ in
+        capture(rect, polygon: polygon) { [weak self] image in
             guard let self, self.selectionID == id else { return }
-            guard let snapshot = image else { self.status("選択部分の画像を取得できません"); return }
-            let image: UIImage
-            if let polygon {
-                guard polygon.count >= 3 else { return }
-                let path = UIBezierPath()
-                path.usesEvenOddFillRule = true
-                for (index, point) in polygon.enumerated() {
-                    guard let x = point["x"], let y = point["y"] else { return }
-                    let local = CGPoint(x: (x - region.minX) * snapshot.size.width / region.width,
-                                        y: (y - region.minY) * snapshot.size.height / region.height)
-                    if index == 0 { path.move(to: local) } else { path.addLine(to: local) }
-                }
-                path.close()
-                let bounds = CGRect(origin: .zero, size: snapshot.size)
-                image = UIGraphicsImageRenderer(size: snapshot.size).image { context in
-                    UIColor.white.setFill()
-                    context.fill(bounds)
-                    path.addClip()
-                    snapshot.draw(in: bounds)
-                }
-            } else { image = snapshot }
+            guard let image else { self.status("選択部分の画像を取得できません"); return }
             guard let data = image.pngData() else { self.status("選択部分を読み込めません"); return }
             self.selectionImage = image
             var available = false

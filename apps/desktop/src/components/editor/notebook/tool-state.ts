@@ -1,23 +1,24 @@
 /**
- * The one place which knows the tool in hand. The bar, the pencil, a finger, the caret, the keyboard and
- * Scribble of the iPad all follow from it; nothing else keeps a tool of its own.
+ * The one place which knows the tool in hand. The bar, the arc beside the pencil, the pencil, a finger, the caret,
+ * the keyboard and Scribble of the iPad all follow from it; nothing else keeps a tool of its own.
  *
- * A new tool is one more entry in `NOTEBOOK_TOOLS`. Its kind says what the pencil does with it.
+ * The bar has five tools. The first, "write", holds five kinds (ballpoint, fountain pen, pencil, highlighter and
+ * tape); what is in hand is one of those kinds or one of the other four tools (`Hand`). The page draws with the
+ * tool of the hand (`NotebookTool`), and a ballpoint, a fountain pen and a pencil are all the pen there.
  */
 
 /** What the pencil does on the paper. Only `text` lets the body be edited. */
 export type ToolKind = "ink" | "shape" | "erase" | "select" | "text";
 
 export const NOTEBOOK_TOOLS = [
-  { id: "pen", kind: "ink", options: true },
-  { id: "highlighter", kind: "ink", options: true },
-  { id: "tape", kind: "ink", options: true },
-  { id: "shape", kind: "shape", options: true },
-  // The choices of the eraser are always in sight.
-  { id: "eraser", kind: "erase", options: false },
-  { id: "lasso", kind: "select", options: true },
-  { id: "text", kind: "text", options: false },
-] as const satisfies readonly { id: string; kind: ToolKind; options: boolean }[];
+  { id: "pen", kind: "ink" },
+  { id: "highlighter", kind: "ink" },
+  { id: "tape", kind: "ink" },
+  { id: "shape", kind: "shape" },
+  { id: "eraser", kind: "erase" },
+  { id: "lasso", kind: "select" },
+  { id: "text", kind: "text" },
+] as const satisfies readonly { id: string; kind: ToolKind }[];
 
 type Entry = typeof NOTEBOOK_TOOLS[number];
 export type NotebookTool = Entry["id"];
@@ -29,10 +30,29 @@ export type PencilTool = Exclude<NotebookTool, ToolOf<"text">>;
 
 const entry = (tool: NotebookTool): Entry => NOTEBOOK_TOOLS.find(t => t.id === tool)!;
 export const toolKind = (tool: NotebookTool): ToolKind => entry(tool).kind;
-export const hasOptions = (tool: NotebookTool) => entry(tool).options;
 export const isNotebookTool = (value: unknown): value is NotebookTool => NOTEBOOK_TOOLS.some(t => t.id === value);
 export const isDrawingTool = (tool: NotebookTool): tool is DrawingTool => toolKind(tool) === "ink";
 export const isPencilTool = (tool: NotebookTool): tool is PencilTool => toolKind(tool) !== "text";
+
+/** The kinds of "write", in the order of the row below the bar. Each keeps its own color and width. */
+export const WRITE_KINDS = ["ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
+export type WriteKind = typeof WRITE_KINDS[number];
+/** The five tools of the bar, in their order. */
+export const BAR_TOOLS = ["write", "eraser", "lasso", "shape", "text"] as const;
+export type BarTool = typeof BAR_TOOLS[number];
+/** What is in hand. */
+export type Hand = WriteKind | Exclude<NotebookTool, DrawingTool>;
+export type PencilHand = Exclude<Hand, "text">;
+
+export const isWriteKind = (value: unknown): value is WriteKind => WRITE_KINDS.includes(value as WriteKind);
+export const isHand = (value: unknown): value is Hand =>
+  isWriteKind(value) || (isNotebookTool(value) && !isDrawingTool(value));
+/** The tool the page draws with. */
+export const toolOf = (hand: Hand): NotebookTool => hand === "highlighter" || hand === "tape" ? hand : isWriteKind(hand) ? "pen" : hand;
+/** The button of the bar which holds a tool. */
+export const barOf = (hand: Hand): BarTool => isWriteKind(hand) ? "write" : hand;
+/** The brush of a stroke: the pen draws as a ballpoint, a fountain pen or a pencil. */
+export const brushOf = (kind: WriteKind) => kind === "ballpoint" ? "pen" : kind;
 
 /**
  * How the page takes input with a tool. A tool which draws never leaves the body editable, never shows a caret
@@ -48,63 +68,76 @@ export function inputMode(tool: NotebookTool): InputMode {
   return { tool, kind: "text", pen: "type", editable: true, scribble: true };
 }
 
-/** `previous` is the pencil tool to go back to. The text is never one of them. */
-export interface ToolState { tool: NotebookTool; previous: PencilTool }
+/**
+ * `hand` is what is in hand and `tool` the tool the page draws with (always `toolOf(hand)`). `kind` is the last
+ * kind written with, which "write" takes up again and which the bar shows on it. `previous` is the pencil tool to
+ * go back to; the text is never one of them.
+ */
+export interface ToolState { hand: Hand; tool: NotebookTool; kind: WriteKind; previous: PencilHand }
 
 /**
  * What the side of an Apple Pencil asked for, after the settings of the app and of the iPad. `palette` opens the
  * arc of tools beside the tip (`pencil-palette.ts`), which then chooses through this table like the bar.
+ * `options` (the color palette of the iPad) opens the same arc: the colors and widths are on it.
  */
 export type PencilAction = "eraser" | "previous" | "options" | "palette" | "nothing";
 
 export type ToolEvent =
-  /** A tool of the bar was pressed. */
-  | { type: "choose"; tool: NotebookTool }
+  /** A tool of the bar was pressed. "write" takes up the last kind. */
+  | { type: "choose"; tool: BarTool }
+  /** A kind of the row below the bar, or a tool of the arc. */
+  | { type: "hand"; hand: Hand }
   | { type: "pencil"; action: PencilAction }
   /** A note was opened, or the tools came back from the editor of the material. The pencil writes again. */
   | { type: "resume" };
 
-/** What has to be shown besides the new state: the choices of the tool in hand, or the arc beside the tip. */
-export type ToolEffect = "options" | "palette" | undefined;
+/** What has to be shown besides the new state: the arc beside the tip. */
+export type ToolEffect = "palette" | undefined;
 
+const isPencilHand = (hand: Hand): hand is PencilHand => hand !== "text";
 /** The tool to go back to is never the one in hand. */
-const settle = (tool: NotebookTool, previous: PencilTool): ToolState =>
-  ({ tool, previous: previous !== tool ? previous : tool === "pen" ? "eraser" : "pen" });
-const take = (state: ToolState, tool: NotebookTool): ToolState => tool === state.tool ? state
-  : settle(tool, isPencilTool(state.tool) ? state.tool : state.previous);
+function settle(hand: Hand, previous: PencilHand, kind: WriteKind): ToolState {
+  const back = previous !== hand ? previous : isWriteKind(hand) ? "eraser" : kind;
+  return { hand, tool: toolOf(hand), kind: isWriteKind(hand) ? hand : kind, previous: back };
+}
+const take = (state: ToolState, hand: Hand): ToolState => hand === state.hand ? state
+  : settle(hand, isPencilHand(state.hand) ? state.hand : state.previous, state.kind);
 /** Back to the pencil tool before. From the text it is the last pencil tool, and the text is left behind. */
-const back = (state: ToolState): ToolState => isPencilTool(state.tool) ? take(state, state.previous) : settle(state.previous, state.previous);
+const back = (state: ToolState): ToolState => isPencilHand(state.hand) ? take(state, state.previous) : settle(state.previous, state.previous, state.kind);
 
 /** The transitions of the tool in hand, the whole of them. `tool-state.test.ts` goes through every pair. */
 export function nextToolState(state: ToolState, event: ToolEvent): { state: ToolState; effect?: ToolEffect } {
   switch (event.type) {
     case "choose":
-      if (event.tool === state.tool) return { state, effect: hasOptions(state.tool) ? "options" : undefined };
+      if (event.tool === "write") return { state: isWriteKind(state.hand) ? state : take(state, state.kind) };
       return { state: take(state, event.tool) };
+    case "hand":
+      return { state: take(state, event.hand) };
     case "resume":
-      return { state: isPencilTool(state.tool) ? state : back(state) };
+      return { state: isPencilHand(state.hand) ? state : back(state) };
     case "pencil":
       switch (event.action) {
         case "nothing": return { state };
         // The tool stays; the arc shows it and offers the others, also from the text.
-        case "palette": return { state, effect: "palette" };
-        case "options": return isPencilTool(state.tool) ? { state, effect: hasOptions(state.tool) ? "options" : undefined } : { state: back(state) };
+        case "palette": case "options": return { state, effect: "palette" };
         case "previous": return { state: back(state) };
-        case "eraser": return { state: state.tool === "eraser" ? back(state) : take(state, "eraser") };
+        case "eraser": return { state: state.hand === "eraser" ? back(state) : take(state, "eraser") };
       }
   }
 }
 
-export const DEFAULT_TOOL_STATE: ToolState = { tool: "pen", previous: "eraser" };
+export const DEFAULT_TOOL_STATE: ToolState = settle("ballpoint", "eraser", "ballpoint");
 const STORAGE_KEY = "sigma-notebook-tool";
-/** Before, the tool was kept with the colors and widths. */
-const OLD_KEY = "sigma-notebook-tools";
+/** Before the kinds of "write", the pen was one tool: what was kept then is read as the ballpoint. */
+const handOf = (value: unknown): Hand | undefined => value === "pen" ? "ballpoint" : isHand(value) ? value : undefined;
 
-export function readToolState(json: string | null, old: string | null = null): ToolState {
+export function readToolState(json: string | null): ToolState {
   let stored: Partial<Record<keyof ToolState, unknown>> = {};
-  try { stored = (json && JSON.parse(json)) || (old && { tool: JSON.parse(old)?.tool }) || {}; } catch { /* Use the default. */ }
-  const tool = isNotebookTool(stored.tool) ? stored.tool : DEFAULT_TOOL_STATE.tool;
-  return settle(tool, isNotebookTool(stored.previous) && isPencilTool(stored.previous) ? stored.previous : DEFAULT_TOOL_STATE.previous);
+  try { stored = (json && JSON.parse(json)) || {}; } catch { /* Use the default. */ }
+  const hand = handOf(stored.hand) ?? handOf(stored.tool) ?? DEFAULT_TOOL_STATE.hand;
+  const before = handOf(stored.previous);
+  const previous = before && isPencilHand(before) ? before : DEFAULT_TOOL_STATE.previous;
+  return settle(hand, previous, isWriteKind(stored.kind) ? stored.kind : DEFAULT_TOOL_STATE.kind);
 }
 
 type Listener = () => void;
@@ -113,9 +146,9 @@ export class ToolStore {
   private state: ToolState;
   private readonly listeners = new Set<Listener>();
   constructor(private readonly storage: Pick<Storage, "getItem" | "setItem"> | undefined) {
-    let json: string | null = null, old: string | null = null;
-    try { json = storage?.getItem(STORAGE_KEY) ?? null; old = json ? null : storage?.getItem(OLD_KEY) ?? null; } catch { /* Not kept. */ }
-    this.state = readToolState(json, old);
+    let json: string | null = null;
+    try { json = storage?.getItem(STORAGE_KEY) ?? null; } catch { /* Not kept. */ }
+    this.state = readToolState(json);
   }
   get = () => this.state;
   subscribe = (listener: Listener) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -123,7 +156,7 @@ export class ToolStore {
     const { state, effect } = nextToolState(this.state, event);
     if (state !== this.state) {
       this.state = state;
-      try { this.storage?.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* It still applies now. */ }
+      try { this.storage?.setItem(STORAGE_KEY, JSON.stringify({ hand: state.hand, kind: state.kind, previous: state.previous })); } catch { /* It still applies now. */ }
       for (const listener of this.listeners) listener();
     }
     return effect;

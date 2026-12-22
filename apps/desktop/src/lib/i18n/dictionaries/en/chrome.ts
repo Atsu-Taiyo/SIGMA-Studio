@@ -634,6 +634,7 @@ export const chrome = {
       label: "Chemical structure",
       title: "Insert a chemical structure",
     },
+    variationTable: "Variation table",
     table: {
       label: "Table",
       tooltip: "Insert a table",

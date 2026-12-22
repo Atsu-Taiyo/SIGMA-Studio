@@ -72,8 +72,7 @@ test("opening a material of the desktop app does not write to it", async ({ page
 
 test("a material stays 2.0 while its text is edited and its pages are moved", async ({ page }) => {
   await open(page, material());
-  await button(page, "その他").click();
-  await page.getByRole("button", { name: "ページを追加" }).first().click();
+  await addPage(page);
   await expect.poll(async () => (await saves(page)).length).toBeGreaterThan(0);
   const { doc, separate } = await latest(page);
   expect(separate).toBeUndefined();
@@ -124,7 +123,7 @@ test("taking away a break in the text joins the two sheets", async ({ page }) =>
   const before = await page.locator(".editor-canvas .page-canvas").getAttribute("data-page-count");
   // The marks of the breaks are shown with the tools of the desktop app.
   await button(page, "テキスト・数式").click();
-  await button(page, "その他").click();
+  await button(page, "ほかの書式").click();
   await button(page, "書式・数式ツール").click();
   const mark = page.locator(".editor-canvas .page-break-marker[data-page-break-block-id=z]").first();
   await mark.hover();

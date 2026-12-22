@@ -1,31 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_TOOL_STATE, inputMode, isPencilTool, NOTEBOOK_TOOLS, nextToolState, readToolState, ToolStore,
-  type NotebookTool, type PencilAction, type ToolEvent, type ToolState,
+  BAR_TOOLS, barOf, DEFAULT_TOOL_STATE, inputMode, isWriteKind, NOTEBOOK_TOOLS, nextToolState, readToolState, toolOf, ToolStore,
+  WRITE_KINDS, type Hand, type PencilAction, type PencilHand, type ToolEvent, type ToolState, type WriteKind,
 } from "./tool-state";
 
-const tools = NOTEBOOK_TOOLS.map(t => t.id);
-const pencilTools = tools.filter(isPencilTool);
-const states: ToolState[] = tools.flatMap(tool => pencilTools.filter(p => p !== tool).map(previous => ({ tool, previous })));
+const hands: Hand[] = [...WRITE_KINDS, "shape", "eraser", "lasso", "text"];
+const pencilHands = hands.filter((h): h is PencilHand => h !== "text");
+const make = (hand: Hand, previous: PencilHand, kind: WriteKind): ToolState => ({ hand, tool: toolOf(hand), kind, previous });
+const states: ToolState[] = hands.flatMap(hand => pencilHands.filter(p => p !== hand).flatMap(previous =>
+  (isWriteKind(hand) ? [hand] : WRITE_KINDS).map(kind => make(hand, previous, kind))));
 const actions: PencilAction[] = ["eraser", "previous", "options", "palette", "nothing"];
-const events: ToolEvent[] = [...tools.map(tool => ({ type: "choose", tool }) as const), ...actions.map(action => ({ type: "pencil", action }) as const), { type: "resume" }];
-const name = ({ tool, previous }: ToolState) => `${tool}(${previous})`;
-const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "pencil" ? "pencil " + e.action : "resume";
+const events: ToolEvent[] = [
+  ...BAR_TOOLS.map(tool => ({ type: "choose", tool }) as const),
+  ...hands.map(hand => ({ type: "hand", hand }) as const),
+  ...actions.map(action => ({ type: "pencil", action }) as const),
+  { type: "resume" },
+];
+const name = ({ hand, previous, kind }: ToolState) => `${hand}(${previous},${kind})`;
+const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "hand" ? "hand " + e.hand : e.type === "pencil" ? "pencil " + e.action : "resume";
 
-const withOptions: NotebookTool[] = ["pen", "highlighter", "tape", "shape", "lasso"];
-/** The table: for each state and event, the next state and what is shown. */
-function expected(state: ToolState, event: ToolEvent): { tool: NotebookTool; options?: boolean; palette?: boolean } {
-  const { tool, previous } = state;
-  const text = tool === "text";
+/** The table: for each state and event, what is in hand next and whether the arc opens. */
+function expected(state: ToolState, event: ToolEvent): { hand: Hand; palette?: boolean } {
+  const { hand, previous, kind } = state;
+  const text = hand === "text";
   switch (event.type) {
-    case "choose": return event.tool === tool ? { tool, options: withOptions.includes(tool) } : { tool: event.tool };
-    case "resume": return { tool: text ? previous : tool };
+    case "choose": return { hand: event.tool === "write" ? (isWriteKind(hand) ? hand : kind) : event.tool };
+    case "hand": return { hand: event.hand };
+    case "resume": return { hand: text ? previous : hand };
     case "pencil":
-      if (event.action === "nothing") return { tool };
-      if (event.action === "palette") return { tool, palette: true };
-      if (event.action === "options") return text ? { tool: previous } : { tool, options: withOptions.includes(tool) };
-      if (event.action === "previous") return { tool: previous };
-      return { tool: tool === "eraser" ? previous : "eraser" };
+      if (event.action === "nothing") return { hand };
+      if (event.action === "palette" || event.action === "options") return { hand, palette: true };
+      if (event.action === "previous") return { hand: previous };
+      return { hand: hand === "eraser" ? previous : "eraser" };
   }
 }
 
@@ -34,35 +40,54 @@ describe("the tool in hand", () => {
     it(`${name(state)} + ${said(event)}`, () => {
       const { state: next, effect } = nextToolState(state, event);
       const want = expected(state, event);
-      expect(next.tool).toBe(want.tool);
-      expect(effect === "options").toBe(!!want.options);
+      expect(next.hand).toBe(want.hand);
       expect(effect === "palette").toBe(!!want.palette);
+      // The page draws with the tool of the hand, and "write" remembers the last kind.
+      expect(next.tool).toBe(toolOf(next.hand));
+      if (isWriteKind(next.hand)) expect(next.kind).toBe(next.hand); else expect(next.kind).toBe(state.kind);
       // The tool to go back to is a tool of the pencil and never the one in hand.
-      expect(isPencilTool(next.previous)).toBe(true);
-      expect(next.previous).not.toBe(next.tool);
+      expect(next.previous).not.toBe("text");
+      expect(next.previous).not.toBe(next.hand);
       // Leaving a pencil tool remembers it.
-      if (next.tool !== state.tool && isPencilTool(state.tool)) expect(next.previous).toBe(state.tool);
+      if (next.hand !== state.hand && state.hand !== "text") expect(next.previous).toBe(state.hand);
       // An unchanged state is the same object, so that nothing is drawn again.
-      if (next.tool === state.tool && next.previous === state.previous) expect(next).toBe(state);
+      if (next.hand === state.hand) expect(next).toBe(state);
     });
   }
 
   it("never goes to the text from the side of the pencil", () => {
     for (const state of states) for (const action of actions) {
       const { state: next } = nextToolState(state, { type: "pencil", action });
-      if (state.tool !== "text") expect(next.tool).not.toBe("text");
+      if (state.hand !== "text") expect(next.hand).not.toBe("text");
     }
   });
 
-  it("two taps of the pencil from the text go to the eraser and back to the pen", () => {
-    let state: ToolState = { tool: "pen", previous: "eraser" };
+  it("two taps of the pencil from the text go to the eraser and back to the kind written with", () => {
+    let state = make("fountain", "eraser", "fountain");
     for (const event of [{ type: "choose", tool: "text" }, { type: "pencil", action: "eraser" }, { type: "pencil", action: "eraser" }] as const)
       state = nextToolState(state, event).state;
-    expect(state.tool).toBe("pen");
+    expect(state.hand).toBe("fountain");
+  });
+
+  it("“write” takes up the kind last written with, and a kind changes only the hand", () => {
+    let state = DEFAULT_TOOL_STATE;
+    for (const event of [{ type: "hand", hand: "highlighter" }, { type: "choose", tool: "lasso" }, { type: "choose", tool: "write" }] as const)
+      state = nextToolState(state, event).state;
+    expect(state).toMatchObject({ hand: "highlighter", tool: "highlighter", kind: "highlighter" });
+    state = nextToolState(state, { type: "hand", hand: "pencil" }).state;
+    expect(state).toMatchObject({ hand: "pencil", tool: "pen", previous: "highlighter" });
+  });
+
+  it("every kind of “write” draws: none of them takes text", () => {
+    for (const kind of WRITE_KINDS) {
+      const mode = inputMode(toolOf(kind));
+      expect(mode).toMatchObject({ kind: "ink", pen: "draw", editable: false, scribble: false });
+      expect(barOf(kind)).toBe("write");
+    }
   });
 
   it("derives everything else from the tool", () => {
-    for (const tool of tools) {
+    for (const { id: tool } of NOTEBOOK_TOOLS) {
       const mode = inputMode(tool);
       expect(mode.tool).toBe(tool);
       expect(mode.editable).toBe(tool === "text");
@@ -76,22 +101,32 @@ describe("the tool as it was left", () => {
   const memory = () => { const items = new Map<string, string>(); return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v); }, items }; };
   it("is kept and read back", () => {
     const storage = memory();
-    new ToolStore(storage).dispatch({ type: "choose", tool: "lasso" });
-    expect(new ToolStore(storage).get()).toEqual({ tool: "lasso", previous: "pen" });
+    const store = new ToolStore(storage);
+    store.dispatch({ type: "hand", hand: "tape" });
+    store.dispatch({ type: "choose", tool: "lasso" });
+    expect(new ToolStore(storage).get()).toEqual(make("lasso", "tape", "tape"));
   });
-  it("comes from where the colors were kept before", () => {
-    expect(readToolState(null, JSON.stringify({ tool: "highlighter", kind: "pen" }))).toEqual({ tool: "highlighter", previous: "eraser" });
-  });
-  it("falls back to the pen", () => {
+  it("falls back to the ballpoint", () => {
     expect(readToolState("{")).toEqual(DEFAULT_TOOL_STATE);
-    expect(readToolState(JSON.stringify({ tool: "hand", previous: "text" }))).toEqual(DEFAULT_TOOL_STATE);
-    expect(readToolState(JSON.stringify({ tool: "eraser", previous: "eraser" }))).toEqual({ tool: "eraser", previous: "pen" });
+    expect(DEFAULT_TOOL_STATE).toEqual(make("ballpoint", "eraser", "ballpoint"));
+    expect(readToolState(JSON.stringify({ hand: "pen", previous: "text" }))).toEqual(DEFAULT_TOOL_STATE);
+    expect(readToolState(JSON.stringify({ hand: "eraser", previous: "eraser", kind: "pencil" }))).toEqual(make("eraser", "pencil", "pencil"));
+  });
+  it("reads what was kept before the kinds of write, under its own key", () => {
+    expect(readToolState(JSON.stringify({ tool: "highlighter", previous: "pen" }))).toEqual(make("highlighter", "ballpoint", "highlighter"));
+    expect(readToolState(JSON.stringify({ tool: "pen", previous: "eraser" }))).toEqual(DEFAULT_TOOL_STATE);
+    const storage = memory();
+    new ToolStore(storage).dispatch({ type: "choose", tool: "eraser" });
+    // The arc keeps the hand which holds the pencil under another key.
+    storage.setItem("sigma-notebook-hand", "left");
+    expect(new ToolStore(storage).get().hand).toBe("eraser");
   });
   it("tells the ones who listen only when it changes", () => {
     const store = new ToolStore(memory());
     let heard = 0;
     store.subscribe(() => heard++);
-    expect(store.dispatch({ type: "choose", tool: "pen" })).toBe("options");
+    expect(store.dispatch({ type: "choose", tool: "write" })).toBeUndefined();
+    expect(store.dispatch({ type: "pencil", action: "palette" })).toBe("palette");
     store.dispatch({ type: "pencil", action: "nothing" });
     expect(heard).toBe(0);
     store.dispatch({ type: "pencil", action: "eraser" });

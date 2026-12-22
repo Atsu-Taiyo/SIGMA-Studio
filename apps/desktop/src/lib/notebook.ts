@@ -92,7 +92,8 @@ function chunksOf(doc: SigmaDocument) {
   }));
 }
 
-export function moveSheet(doc: SigmaDocument, sectionId: string, delta: -1 | 1): SigmaDocument {
+export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number): SigmaDocument {
+  if (!Number.isInteger(delta) || !delta) return doc;
   const chunks = chunksOf(doc);
   const from = chunks.findIndex(c => c.section.id === sectionId);
   if (from < 0 || !chunks[from+delta]) return doc;
@@ -121,23 +122,27 @@ function shapesByOwner(shapes: OverlayShape[]) {
 
 /** Remove a sheet with everything on it. `drawnThere` names figures without an owner. The last sheet becomes blank. */
 export function removeSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set()): SigmaDocument {
-  const chunks = chunksOf(doc);
-  const index = chunks.findIndex(c => c.section.id === sectionId);
-  if (index < 0) return doc;
-  const [removed] = chunks.splice(index, 1);
-  const gone = new Set<string>([sectionId, ...drawnThere]);
+  return removeSheets(doc, new Set([sectionId]), drawnThere);
+}
+
+function removeSheets(doc: SigmaDocument, selected: ReadonlySet<string>, drawnThere: ReadonlySet<string>): SigmaDocument {
+  const all = chunksOf(doc);
+  const removed = all.filter(c => selected.has(c.section.id));
+  if (!removed.length || removed.length !== selected.size) return doc;
+  const chunks = all.filter(c => !selected.has(c.section.id));
+  const gone = new Set<string>([...selected, ...drawnThere]);
   const collect = (node: unknown) => {
     if (!node || typeof node !== "object") return;
     const { id } = node as { id?: unknown };
     if (typeof id === "string") gone.add(id);
     for (const [key, value] of Object.entries(node)) if (key !== "reference" && key !== "extensions") collect(value);
   };
-  collect(removed.blocks);
+  for (const chunk of removed) collect(chunk.blocks);
   const owned = shapesByOwner(inkShapes(doc));
   for (const id of gone) for (const shape of owned.get(id) ?? []) gone.add(shape.id);
   if (!chunks.length) {
     const startBlockId = createId("p");
-    chunks.push({ section: { ...removed.section, id: createId("page_section"), startBlockId },
+    chunks.push({ section: { ...removed[0].section, id: createId("page_section"), startBlockId },
       blocks: [{ type: "paragraph", id: startBlockId, children: [] }] });
   }
   const next = writeSections(doc, chunks.flatMap(c => c.blocks), chunks.map(c => c.section));
@@ -149,10 +154,15 @@ export function removeSheet(doc: SigmaDocument, sectionId: string, drawnThere: R
  * `drawnThere` names figures without an owner. Their copies lie `below` them, on the new sheet.
  */
 export function duplicateSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set(), below = 0): SigmaDocument {
+  return duplicateSheets(doc, new Set([sectionId]), new Map(Array.from(drawnThere, id => [id, below])));
+}
+
+// Mint the whole selection before following references, including those between two copied pages.
+function duplicateSheets(doc: SigmaDocument, selected: ReadonlySet<string>, shifts: ReadonlyMap<string, number>): SigmaDocument {
   const chunks = chunksOf(doc);
-  const index = chunks.findIndex(c => c.section.id === sectionId);
-  if (index < 0) return doc;
-  const copy = structuredClone(chunks[index]);
+  const index = chunks.findLastIndex(c => selected.has(c.section.id));
+  const copiesOfSheets = structuredClone(chunks.filter(c => selected.has(c.section.id)));
+  if (index < 0 || copiesOfSheets.length !== selected.size) return doc;
   const ids = new Map<string, string>();
   const mint = (node: unknown) => {
     if (!node || typeof node !== "object") return;
@@ -167,14 +177,18 @@ export function duplicateSheet(doc: SigmaDocument, sectionId: string, drawnThere
     }
     for (const [key, value] of Object.entries(record)) if (key !== "reference" && key !== "extensions") mint(value);
   };
-  mint(copy.blocks);
-  copy.section.id = createId("page_section");
-  ids.set(sectionId, copy.section.id);
+  for (const copy of copiesOfSheets) {
+    mint(copy.blocks);
+    const id = createId("page_section");
+    ids.set(copy.section.id, id);
+    copy.section.id = id;
+  }
   const originals = inkShapes(doc);
   const copies = new Map<string, OverlayShape>();
   const pending = shapesByOwner(originals);
   for (const shape of originals) {
-    if (!drawnThere.has(shape.id)) continue;
+    const below = shifts.get(shape.id);
+    if (below === undefined) continue;
     const next = structuredClone(moveShape(shape, 0, below));
     mint(next);
     copies.set(shape.id, next);
@@ -182,13 +196,13 @@ export function duplicateSheet(doc: SigmaDocument, sectionId: string, drawnThere
   for (const id of ids.keys()) {
     for (const shape of pending.get(id) ?? []) {
       if (copies.has(shape.id)) continue;
-      const next = structuredClone(index ? shape : movePicture(shape, chunks[0].section.startBlockId, TEXT_INSET_PX));
+      const next = structuredClone(movePicture(shape, chunks[0].section.startBlockId, TEXT_INSET_PX));
       mint(next);
       copies.set(shape.id, next);
     }
   }
   const remap = (id: string) => ids.get(id) ?? id;
-  chunks.splice(index + 1, 0, followIdReferences(copy, remap));
+  chunks.splice(index + 1, 0, ...followIdReferences(copiesOfSheets, remap));
   const next = writeSections(doc, chunks.flatMap(c => c.blocks), chunks.map(c => c.section));
   return withInkShapes(next, [...originals, ...originals.flatMap(s => {
     const copied = copies.get(s.id);
@@ -256,6 +270,26 @@ export function carryFigures(
     return moveShape(shape, 0, by * places.stride);
   });
   return changed ? withInkShapes(next, shapes) : next;
+}
+
+/** The overview edits only whole, single-page sections. One document change is one undo step. */
+export function editSelectedPages(
+  doc: SigmaDocument, places: SheetPlaces, ids: ReadonlySet<string>, action: "duplicate" | "remove",
+): SigmaDocument {
+  const sections = doc.pageLayout?.sections;
+  if (!ids.size || !sections || sections.length !== places.count || sections.some((s, i) => places.pages.get(s.id) !== i)) return doc;
+  const pages = sections.flatMap((s, i) => ids.has(s.id) ? [i] : []);
+  if (pages.length !== ids.size) return doc;
+  const start = pages[pages.length - 1] + 1;
+  const offsets = new Map(pages.map((page, i) => [page, (start + i - page) * places.stride]));
+  const owned = ownSheetInk(doc, places);
+  const shifts = new Map<string, number>();
+  for (const [id, page] of figuresOnPaper(owned, places)) {
+    const shift = offsets.get(page);
+    if (shift !== undefined) shifts.set(id, shift);
+  }
+  const next = action === "duplicate" ? duplicateSheets(owned, ids, shifts) : removeSheets(owned, ids, new Set(shifts.keys()));
+  return carryFigures(next, doc, places);
 }
 
 /** The break before a sheet was taken away in the text. Text put in front of it may have taken it over. */

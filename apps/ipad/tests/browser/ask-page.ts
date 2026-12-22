@@ -93,6 +93,8 @@ export async function ask(page: Page, picture?: string) {
       g.beginPath(); g.moveTo(40, 60); g.lineTo(360, 60); g.moveTo(40, 120); g.lineTo(300, 120); g.stroke();
       image = canvas.toDataURL("image/png");
     }
+    // Like the app: the page shows its bars again once the picture is taken, then the question opens.
+    window.dispatchEvent(new CustomEvent("sigma-picture-taken", { detail: {} }));
     window.dispatchEvent(new CustomEvent("sigma-question", { detail: { id: "selection-1", image, available: false } }));
   }, picture);
   return page.getByRole("dialog", { name: "SIGMA AI に質問" });

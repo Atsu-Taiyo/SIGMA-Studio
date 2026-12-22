@@ -8,7 +8,7 @@ test("開いた直後から書き続けても、線は1本も消えない", asyn
   await open(page, sample([text("p_a", LONG), text("p_b", LONG)], [box("geo_1", 300, 120), box("geo_2", 400, 160)]));
   await page.reload();
   await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
-  await expect(button(page, "ペン")).toBeVisible();
+  await expect(button(page, "書く")).toBeVisible();
   await expect.poll(async () => { await pencil(page, line(200, 500, 230, 510)); return (await strokes(page)).length; }).toBeGreaterThan(2);
   const first = (await strokes(page)).length;
   await page.evaluate(async () => {
@@ -28,11 +28,11 @@ test("本文を直した直後に書いても、線も本文も残る", async ({
   await button(page, "テキスト・数式").click();
   await page.locator('.editor-canvas [data-sigma-doc-id="p_a"]').click();
   await page.keyboard.press("Home");
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   await button(page, "テキスト・数式").click();
   await page.locator('.editor-canvas [data-sigma-doc-id="p_a"]').click();
   for (let i=0; i<8; i++) await page.keyboard.press("Enter");
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   for (let i=0; i<8; i++) await pencil(page, line(200, 700+i*8, 260, 702+i*8));
   await expect.poll(async () => (await strokes(page)).length).toBe(9);
   expect((await saved(page)).content.length).toBe(10);

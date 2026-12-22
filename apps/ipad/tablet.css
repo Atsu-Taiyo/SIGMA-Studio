@@ -13,12 +13,14 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
-/* The page takes the whole width below one bar. Under the last page the end of the note shows; pulling it up adds a page. */
-.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:50px; }
+/* The page takes the whole width below the bar and its row below (three rows of the bar in a narrow window).
+   Under the last page the end of the note shows; pulling it up adds a page. */
+.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:108px; }
+@media (max-width: 599px) { .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:156px; } }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
 .tablet-editor .app-shell[data-notebook] .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
-  padding-top:calc(52px / var(--editor-zoom,1));
+  padding-top:calc(var(--space-lg) / var(--editor-zoom,1));
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
 /* The grey light of a touched button would still be there when the first page is photographed in the same corner. */
@@ -111,8 +113,13 @@
 .tablet-create-options { display:grid; align-content:start; gap:var(--space-md); min-height:452px; padding-top:var(--space-lg); border-top:1px solid var(--border-subtle); }
 .tablet-create-row { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; justify-items:start; font-size:13px; font-weight:600; color:var(--text-secondary); }
 .tablet-create-row [role=group] button { min-width:64px; min-height:38px; font-size:14px; touch-action:manipulation; }
+@media (max-width:480px) { .tablet-create-row [role=group] button { min-width:48px; } }
 .tablet-create-row input { width:100%; height:44px; font-size:16px; }
-.tablet-create form > :last-child { margin-top:var(--space-lg); }
+/* The way out stays at the bottom edge of the dialog: on its side an iPad is lower than the choices. */
+.tablet-create form > :last-child {
+  position:sticky; bottom:calc(-1 * var(--space-xl)); z-index:1; margin:var(--space-lg) calc(-1 * var(--space-xl)) calc(-1 * var(--space-xl));
+  padding:var(--space-md) var(--space-xl) var(--space-lg); border-top:1px solid var(--border-subtle); background:var(--background);
+}
 .tablet-create form > :last-child button { min-height:44px; min-width:112px; font-size:14px; }
 .tablet-create-options[data-kind=pdf] { align-content:center; }
 .tablet-create-options[data-kind=pdf] [role=radio] { min-height:260px; justify-content:flex-end; gap:var(--space-md); }
@@ -128,7 +135,7 @@
    area stays in view, and the page stays usable. */
 .tablet-ask {
   position:fixed; z-index:var(--z-page-floating); display:flex; flex-direction:column; overflow:hidden;
-  top:calc(var(--editor-chrome-height,50px) + var(--space-sm)); right:var(--space-sm);
+  top:calc(var(--editor-chrome-height,108px) + var(--space-sm)); right:var(--space-sm);
   bottom:var(--bottom-room); width:min(400px,42vw);
   background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-floating);
 }
@@ -197,9 +204,12 @@
 .tablet-shared strong { font-size:15px; font-weight:600; color:var(--text-primary); }
 .tablet-shared small { font-size:12px; color:var(--text-muted); }
 .tablet-shared em { flex:none; font-size:12px; font-style:normal; color:var(--text-secondary); }
-/* The tool in hand shows the color and width it leaves. When the pencil changes the tool, the new one lights up once. */
+/* "Write" shows the color of the kind in hand as a dot at its corner. When the pencil changes the tool, the new one lights up once. */
 .notebook-primary-tools button { position:relative; }
-.notebook-tool-ink { position:absolute; left:11px; right:11px; bottom:5px; border-radius:var(--radius-round); }
+.notebook-tool-ink {
+  position:absolute; left:30px; top:30px; width:10px; height:10px; border-radius:var(--radius-round);
+  box-shadow:0 0 0 2px var(--surface);
+}
 .notebook-primary-tools button[data-switched] { animation:notebook-switched 360ms ease-out; }
 @keyframes notebook-switched {
   from { box-shadow:0 0 0 5px color-mix(in srgb,var(--background) 70%,transparent); }
@@ -223,4 +233,99 @@
   .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle) { display:none; }
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
-.page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror) { -webkit-user-modify:read-only; }
+.page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror) { -webkit-user-modify:read-only; }
+/* The settings of a graph are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them.
+   A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). */
+[data-graph-settings-panel] :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
+[data-graph-settings-panel] :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch]) { min-width:44px; }
+[data-graph-settings-panel] [role=switch] { position:relative; z-index:1; }
+[data-graph-settings-panel] [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
+[data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
+[data-graph-settings-panel] input[type=checkbox] { width:20px; height:20px; }
+/*
+ * 開いているノートのタブ。2冊以上のときだけ、上の帯の中に出す。横向きはノートの名前の場所 (bar)、
+ * 縦向きと狭い幅は上の段の上に1列 (row)。色は帯に合わせ、手前のタブだけを紙の色の面にする。
+ */
+.tablet-editor .app-shell[data-notebook]:has(.notebook-above > *) { --editor-chrome-height:152px; }
+@media (max-width: 599px) { .tablet-editor .app-shell[data-notebook]:has(.notebook-above > *) { --editor-chrome-height:200px; } }
+.note-tabs { display:flex; align-items:center; gap:var(--space-xs); min-width:0; overflow:auto hidden; scrollbar-width:none; touch-action:pan-x; }
+.note-tabs[data-placement=row] { height:44px; padding:0 var(--space-sm); }
+.note-tabs[data-placement=bar] { flex:0 1 auto; height:44px; }
+/* As on the desktop app: tabs narrow to a width which still shows the start of the name, then the row scrolls. */
+.note-tab { position:relative; display:flex; flex:0 1 150px; min-width:96px; align-items:center; height:36px; border:1px solid transparent; border-radius:var(--radius-control);
+  color:var(--tab-inactive); transition:transform 120ms ease; }
+.note-tab[data-front] { background:var(--background); border-color:var(--border-subtle); color:var(--text-primary); }
+.note-tab[data-pulled] { z-index:1; transition:none; box-shadow:var(--shadow-floating); background:var(--background); }
+.note-tab > button:first-child { flex:1; min-width:0; height:100%; justify-content:flex-start; padding:0 0 0 var(--space-md); border:0; background:transparent;
+  color:inherit; font-size:13px; font-weight:500; touch-action:none; -webkit-touch-callout:none; user-select:none; }
+.note-tab[data-front] > button:first-child { font-weight:650; }
+.note-tab > button:first-child span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.note-tab > button:first-child svg { flex:none; color:var(--tab-inactive); }
+.note-tab > button:last-child:not(:first-child) { flex:none; }
+.notebook-tools[data-tablet] .notebook-file .note-tab > button[data-icon-only=true] { width:32px; height:36px; }
+.note-tabs[data-placement=bar] > button { flex:none; }
+
+.notebook-tools[data-tablet] .notebook-file .notebook-count { min-width:44px; }
+.notebook-pop[data-menu=more] > button { min-height:44px; }
+.notebook-overview[data-size=fullscreen] { animation:none; min-width:0; }
+.notebook-overview > header {
+  display:flex; align-items:center; flex:none; gap:var(--space-xs);
+  padding:var(--space-sm) var(--space-md); font-size:16px;
+}
+.notebook-overview > header button { min-width:44px; min-height:44px; color:var(--text-secondary); }
+.notebook-overview > header button[aria-pressed=true] { background:var(--surface-muted); border-color:transparent; color:var(--text-primary); }
+.notebook-overview .notebook-thumbs {
+  --page-gap:var(--space-sm);
+  flex:1; grid-auto-rows:max-content; align-content:start; gap:var(--space-lg) var(--page-gap); padding:var(--space-lg);
+  overflow-x:hidden; overscroll-behavior:contain; background:var(--surface-muted);
+}
+.notebook-overview .notebook-thumbs > button {
+  position:relative; min-width:0; gap:var(--space-md); color:var(--text-secondary); font-size:14px; font-weight:500;
+  -webkit-touch-callout:none; user-select:none;
+}
+.notebook-overview .notebook-thumbs [aria-current=page] { color:var(--text-primary); font-weight:700; }
+.notebook-overview .notebook-thumbs [aria-current=page] .notebook-thumb { outline:3px solid var(--text-primary); }
+.notebook-overview .notebook-thumbs > button > span { flex:none; }
+.notebook-overview .notebook-thumb-page {
+  color:var(--text-primary); white-space:normal; font-size:var(--editor-font-size,12pt); font-weight:400;
+  font-variant-numeric:normal; line-height:normal;
+}
+.notebook-page-text, .notebook-page-front { position:absolute; inset:0; z-index:1; }
+.notebook-page-front { z-index:2; }
+.notebook-overview > footer { flex:none; display:flex; justify-content:center; gap:var(--space-xs); padding:var(--space-sm); }
+.notebook-overview > footer button {
+  flex:1; max-width:110px; min-width:44px; min-height:54px; flex-direction:column; padding:var(--space-xs);
+}
+.notebook-overview .notebook-thumbs > button[aria-pressed] { border-color:transparent; background:transparent; }
+.notebook-page-tick {
+  position:absolute; bottom:var(--space-sm); right:var(--space-sm); display:grid; place-items:center;
+  width:23px; height:23px; border:1px solid var(--border-strong); border-radius:var(--radius-round); background:var(--background);
+}
+[aria-pressed=true] > .notebook-page-tick { color:var(--background); border-color:var(--text-primary); background:var(--text-primary); }
+.notebook-overview .notebook-thumbs [aria-current=page][aria-pressed=false] .notebook-thumb { outline:1px solid var(--border-strong); }
+.notebook-overview .notebook-thumbs [aria-current=page][aria-pressed=false] > span:nth-child(2) { text-decoration:underline; text-underline-offset:3px; }
+.notebook-overview .notebook-thumbs [aria-pressed=true] .notebook-thumb { outline:3px solid var(--text-primary); }
+.notebook-overview [data-lifted] { opacity:.25; }
+.notebook-overview > footer button[data-tone=danger] { border-color:transparent; }
+.notebook-overview > header strong { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.notebook-overview [data-destination]::after {
+  content:""; position:absolute; top:var(--space-sm); bottom:calc(var(--space-sm) + var(--space-md) + 14px);
+  width:3px; background:var(--text-primary); pointer-events:none; z-index:3;
+}
+.notebook-overview [data-destination=before]::after { left:calc(var(--page-gap) / -2 - 2px); }
+.notebook-overview [data-destination=after]::after { right:calc(var(--page-gap) / -2 - 2px); }
+.notebook-overview .notebook-lift {
+  position:fixed; top:0; left:0; z-index:2; box-shadow:var(--shadow-floating); pointer-events:none; opacity:.9;
+}
+.notebook-page-output { position:absolute; inset:0; overflow:hidden; pointer-events:none; opacity:0; }
+.notebook-overview progress { width:100%; accent-color:var(--text-primary); }
+.notebook-page-pattern { position:absolute; inset:0; opacity:.55; }
+
+.overlay-table-floating-toolbar :is(button, input), .overlay-table-context-menu [role=menuitem] {
+  min-height:44px; min-width:44px; touch-action:manipulation;
+}
+.overlay-table-floating-toolbar { max-width:calc(100vw - 16px); overflow-x:auto; }
+
+/* What WebKit draws again when a figure goes ends at half a pixel, and a hair of its line stays on the paper.
+   An outline which is not seen makes that area larger. */
+.page-canvas .overlay-vector-svg { outline:2px solid transparent; }

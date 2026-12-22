@@ -78,7 +78,8 @@ test("共有の一覧を読めなかったことは一覧に出し、ほかの�
   await expect(toast(page)).toHaveCount(0);
 });
 
-test("共有の教材にペンで書くと、下書きに残したことを1行で知らせる", async ({ page }) => {
+/** A note of this iPad is open, then the shared material 極限 is opened from the list over it. */
+async function material(page: Page, note?: (page: Page) => Promise<void>, account: { user: typeof user | null } = { user }) {
   const server = new SharedDocument(), material = createBlankDocument("極限");
   material.content = [text("p_a", "はさみうちの原理を使って、極限を求める。")] as typeof material.content;
   server.initialize(JSON.parse(JSON.stringify(material)) as ObjectValue, { sharedDocumentId: id, epoch: 1 });
@@ -91,7 +92,7 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
     titleVersion: 1, revision: 1 };
   await library(page, (method, message) => {
     called.push(method);
-    if (method === "account") return { configured: true, ai: true, user };
+    if (method === "account") return { configured: true, ai: true, user: account.user };
     if (method === "journalList") return [];
     if (method === "journalGet" || method === "draftGet") return files.get(method.slice(0, 5) + message.id) ?? null;
     if (method === "journalPut" || method === "draftPut") { files.set(method.slice(0, 5) + message.id, message.json as string); return null; }
@@ -102,20 +103,32 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
     if (route.endsWith("/snapshot")) return json({ state: toBase64(server.snapshot()), epoch: 1, role: "editor" });
     if (route.endsWith("/sync")) return json({ update: toBase64(server.difference(fromBase64(body!.vector))), role: "editor", epoch: 1 });
     if (route.endsWith("/members")) return json([]);
+    if (route.endsWith("/updates")) {
+      const { operations } = JSON.parse(message.body as string) as { operations: { operationId: string; update: string }[] };
+      operations.forEach(operation => server.applyUpdate(fromBase64(operation.update)));
+      return json({ acks: operations.map((operation, i) => ({ operationId: operation.operationId, seq: i + 1 })) });
+    }
     return { status: 403, type: "application/json", body: '{"error":"ROUTE_NOT_PERMITTED"}' };
   });
   // A note of this iPad was open before. What is written on the shared material must not go to its strokes.
   await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "note", name: "前のノート" } })),
     JSON.stringify(createBlankDocument("前のノート")));
   await ready(page);
+  await note?.(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-workspace", { detail:
     { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }], items: [] } })));
   await button(page, "共有の教材").click();
   await page.getByRole("button", { name: /^極限/ }).click();
   await ready(page);
   // The bar carries the mark of this app, as over a note of the iPad.
+  return { files, called, server };
+}
+
+test("共有の教材にペンで書くと、下書きに残したことを1行で知らせる", async ({ page }) => {
+  const { files, called } = await material(page);
+  // The bar carries the mark of this app, as over a note of the iPad.
   if (shots) await page.screenshot({ path: `${shots}/shared-open.png` });
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   await pencil(page, line(200, 420, 360, 420));
   await expect(toast(page).last()).toContainText("下書き");
   const { lines, texts } = await page.evaluate(() => {
@@ -135,4 +148,90 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
   await expect.poll(() => called.includes("draftOpen")).toBe(true);
   // Nothing about it stays behind.
   await expect(toast(page)).toHaveCount(0);
+});
+
+test("共有の教材から戻ると、前のノートは書いたところまでそのまま出る", async ({ page }) => {
+  await material(page, async page => {
+    await pencil(page, line(200, 420, 360, 420));
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll(".tablet-editor:not([hidden]) .editor-canvas [data-ink-brush]").length)).toBe(1);
+  });
+  // The app brings the note in its tab to the front again.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-tabs", { detail: { front: "note", live: ["note"], tabs: [] } })));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-return", { detail: true })));
+  await ready(page);
+  await expect(page.locator(".tablet-editor:not([hidden])")).toHaveAttribute("data-note-session", "note");
+  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas [data-ink-brush]")).toHaveCount(1);
+});
+
+const M = "shared:" + id;
+const sent = (page: Page) => page.evaluate(() => (window as unknown as { sent: Record<string, unknown>[] }).sent.filter(message => message.action === "tabs"));
+const emit = (page: Page, name: string, detail: unknown) => page.evaluate(([name, detail]) => window.dispatchEvent(new CustomEvent(name as string, { detail })), [name, detail] as const);
+/** The app's answer: the note and the material in tabs, and which is in front. */
+const both = (page: Page, front: string) => emit(page, "sigma-tabs", { front, live: ["note", M], tabs: [
+  { id: "N", name: "前のノート", session: "note" }, { id: "S", name: "極限", session: M, shared: id, actor: alice }] });
+const screen = (page: Page) => page.locator(".tablet-editor:not([hidden])");
+
+test("共有の教材はノートと同じタブの列に並び、裏へ回すと書いた分を送り、戻ると相手の変更に追いつく", async ({ page }) => {
+  const { called, server } = await material(page);
+  // The page asks the app for a tab of the material.
+  expect(await sent(page)).toEqual([{ action: "tabs", operation: "shared", shared: id, actor: alice, name: "極限" }]);
+  await both(page, M);
+  const row = page.locator(".note-tabs");
+  await expect(row.getByRole("tab")).toHaveText(["前のノート", "極限"]);
+  await expect(row.getByRole("tab", { name: "極限" })).toHaveAttribute("aria-selected", "true");
+  await expect(screen(page)).toHaveAttribute("data-shared-screen", id);
+  if (shots) await page.screenshot({ path: `${shots}/shared-tabs.png` });
+
+  // Something is written on the material, then the note comes to the front.
+  await button(page, "テキスト・数式").click();
+  // On its words: beside them the tool makes a text box.
+  await screen(page).locator('.editor-canvas [data-sigma-doc-id="p_a"]').click({ position: { x: 20, y: 10 } });
+  await page.keyboard.type("書いた");
+  await row.getByRole("tab", { name: "前のノート" }).click();
+  expect((await sent(page)).at(-1)).toEqual({ action: "tabs", operation: "switch", id: "N" });
+  await both(page, "note");
+  await emit(page, "sigma-return", true);
+  await expect(screen(page)).toHaveAttribute("data-note-session", "note");
+  // What was written went out as the material went behind. Its screen stays, hidden.
+  await expect.poll(() => JSON.stringify(server.project())).toContain("書いた");
+  await expect(page.locator(`.tablet-editor[hidden][data-shared-screen="${id}"]`)).toHaveCount(1);
+
+  // Another person adds a line while it is behind. It is not connected then, and catches up when it is in front.
+  const before = server.project();
+  const content = (before as { content: object[] }).content;
+  server.change(before, { ...before, content: [...content, text("p_b", "相手が足した一文。")] } as typeof before);
+  const syncs = called.filter(method => method === "request").length;
+  await both(page, M);
+  await expect(screen(page)).toHaveAttribute("data-shared-screen", id);
+  await expect(screen(page).getByText("相手が足した一文。")).toBeVisible();
+  expect(called.filter(method => method === "request").length).toBeGreaterThan(syncs);
+  await expect(screen(page).getByText(/書いた.*求める。/)).toBeVisible();
+});
+
+test("ログアウトやアカウントの切り替えでは、前の人の教材のタブも画面も出さない", async ({ page }) => {
+  const account = { user: user as typeof user | null };
+  await material(page, undefined, account);
+  await both(page, M);
+  await expect(page.locator(".note-tabs").getByRole("tab")).toHaveCount(2);
+  // The app takes the material's tab away and then says who is signed in. Even if the page heard of the account first,
+  // nothing of the material is drawn for the next person.
+  const bob = { actorId: "00000000-0000-4000-8000-0000000000b2", email: "bob@example.test", displayName: "bob" };
+  account.user = bob;
+  await page.evaluate(next => {
+    const seen: string[] = [];
+    new MutationObserver(() => {
+      if (document.querySelector('[data-shared-screen]:not([hidden]), .note-tabs [role=tab]')?.textContent?.includes("極限")) seen.push("shown");
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    (window as unknown as { seen: string[] }).seen = seen;
+    window.dispatchEvent(new CustomEvent("sigma-account", { detail: { configured: true, ai: true, user: next } }));
+  }, bob);
+  await expect(page.locator("[data-shared-screen]")).toHaveCount(0);
+  await expect(page.locator(".note-tabs")).toHaveCount(0);
+  await emit(page, "sigma-tabs", { front: "note", live: ["note"], tabs: [{ id: "N", name: "前のノート", session: "note" }] });
+  await emit(page, "sigma-return", true);
+  await expect(screen(page)).toHaveAttribute("data-note-session", "note");
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+  // Signed out: the same.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-account", { detail: { configured: true, ai: true, user: null } })));
+  await expect(page.locator("[data-shared-screen]")).toHaveCount(0);
 });

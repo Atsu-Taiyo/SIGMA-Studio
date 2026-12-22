@@ -7,7 +7,7 @@ import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 import { tiptapNodesToInlineNodes } from "./tiptap-adapter";
 import { ensurePageLayout } from "@/features/document";
-import { insertInk, appendSheet, carryFigures, duplicateSheet, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, settleNotebookEdit, splitSheet } from "./notebook";
+import { insertInk, appendSheet, carryFigures, duplicateSheet, editSelectedPages, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, settleNotebookEdit, splitSheet } from "./notebook";
 
 const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
 const note = () => parseSigmaDocument({
@@ -219,6 +219,31 @@ describe("what is fixed to the paper", () => {
     return { doc: parseSigmaDocument(withInkShapes(doc, shapes as never)), a, b, c, places: { pages: new Map([[a.id, 0], [b.id, 1], [c.id, 3]]), count: 4, stride: STRIDE } };
   };
   const at = (doc: ReturnType<typeof note>) => Object.fromEntries(inkShapes(doc).map(s => [s.id, s.y]));
+
+  it("duplicates and removes separate papers together, preserving their pins and the paper that follows", () => {
+    const base = appendSheet(appendSheet(splitSheet(note(), "b")));
+    const sections = notebookSections(base);
+    const places = { pages: new Map(sections.map((s,i) => [s.id,i])), count: 4, stride: STRIDE };
+    const selected = new Set([sections[2].id, sections[0].id]);
+    const pin = createInkStroke(path, "pen", "#111111", 2, { type: "figure", shapeId: "third", rx: .3, ry: .5 });
+    const doc = reopen(withInkShapes(base, [figure("first", 10), tape(), pin, figure("third", 2030), figure("last", 3040)] as never));
+    const copied = reopen(editSelectedPages(doc, places, selected, "duplicate"));
+    const [, , , firstCopy, thirdCopy, last] = notebookSections(copied);
+    expect(last).toEqual(sections[3]);
+    expect(thirdCopy.id).not.toBe(sections[2].id);
+    const [firstFigure, formula, linked, thirdFigure] = inkShapes(copied).slice(5);
+    expect(firstFigure.y).toBe(3010);
+    expect(thirdFigure.y).toBe(4030);
+    expect(at(copied).last).toBe(5040);
+    expect(isInk(formula) && formula.props.ink.pin).toMatchObject({ blockId:firstCopy.startBlockId, mathInlineId:expect.not.stringMatching(/^m$/) });
+    expect(isInk(linked) && linked.props.ink.pin).toMatchObject({ shapeId:thirdFigure.id });
+    expect(thirdFigure.id).not.toBe("third");
+    const removed = reopen(editSelectedPages(doc, places, selected, "remove"));
+    expect(notebookSections(removed)).toEqual([sections[1],sections[3]]);
+    expect(at(removed)).toEqual({ last:1040 });
+    expect(editSelectedPages(doc, places, new Set([...selected, "stale"]), "remove")).toBe(doc);
+    expect(editSelectedPages(doc, { ...places, count:5 }, selected, "duplicate")).toBe(doc);
+  });
 
   it("goes with its sheet when the sheets change places", () => {
     const { doc, c, places } = three();

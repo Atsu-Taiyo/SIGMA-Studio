@@ -43,3 +43,21 @@ export async function clipSelection(capture: CapturedImage,
     return blob ? { ...capture,blob } : null;
   } finally { bitmap.close(); }
 }
+
+/**
+ * The part the lasso went around, made a picture to keep or send. Paper is laid out at 96 px to the inch; the picture
+ * has 300 dots to the inch whatever the zoom, so that print in it reads as on paper. A whole A4 page is 2480 × 3508;
+ * the long side is kept under PICTURE_MAX_PX, so a region over two pages is made smaller rather than huge.
+ */
+export const PICTURE_DPI = 300, PICTURE_MAX_PX = 3600;
+export function pictureWidth({ width, height }: { width: number; height: number }) {
+  const factor = Math.min(PICTURE_DPI / 96, PICTURE_MAX_PX / Math.max(width, height, 1));
+  return Math.max(1, Math.round(width * factor));
+}
+
+/** The pages under a part of the note, counted from 1: "3", or "3-4" over two. */
+export function pagesUnder({ top, height }: { top: number; height: number }, stride: number) {
+  if (!(stride > 0)) return "1";
+  const first = Math.max(0, Math.floor(top / stride)), last = Math.max(first, Math.ceil((top + height) / stride) - 1);
+  return first === last ? `${first + 1}` : `${first + 1}-${last + 1}`;
+}

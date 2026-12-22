@@ -3,8 +3,9 @@ import { createPortal } from "react-dom";
 import { Redo2, Undo2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
-import { INK_COLORS, type InkChoices, type InkPreferences } from "./ink-preferences";
-import { isDrawingTool, type NotebookTool } from "./tool-state";
+import { INK_WIDTHS, paletteOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
+import { widthsInSight } from "./bar-items";
+import { barOf, isWriteKind, type BarTool, type Hand } from "./tool-state";
 import {
   ARC, arcPath, handDirection, itemPoints, nearestItem, outerAngles, outerPoints, paletteItems, placeArc, squeezeStep,
   type ArcLayout, type Bounds, type OuterArc, type PaletteItem, type Point, type SqueezePhase, type SqueezeState,
@@ -33,11 +34,12 @@ function capAzimuth({ altitudeAngle, azimuthAngle, tiltX, tiltY }: PointerEvent)
  * The arc of tools beside the tip. It reads the tool from `tool-state.ts` through `tool` and `choose`, and the inks
  * through `preferences`, like the bar; it only knows whether it is open and where.
  */
-export function PencilPalette({ control, tool, preferences, change, choose, undo, redo, looks }: {
+export function PencilPalette({ control, hand, preferences, change, choose, undo, redo, looks }: {
   control: Ref<PencilPaletteControl>;
-  tool: NotebookTool; preferences: InkPreferences; change(next: Partial<InkPreferences>): void;
-  choose(tool: NotebookTool): void; undo(): void; redo(): void;
-  looks: Record<NotebookTool, readonly [string, LucideIcon]>;
+  hand: Hand; preferences: InkPreferences; change(next: Partial<InkPreferences>): void;
+  choose(tool: BarTool): void; undo(): void; redo(): void;
+  /** As on the bar: "write" with the kind in hand. */
+  looks: Record<BarTool, readonly [string, LucideIcon]>;
 }) {
   const t = useT("editor");
   const [squeeze, setSqueeze] = useState<SqueezeState>({ open: false });
@@ -91,9 +93,13 @@ export function PencilPalette({ control, tool, preferences, change, choose, undo
     };
   }, []);
 
-  const items = paletteItems(tool);
-  const ink = tool === "shape" ? "shape" : isDrawingTool(tool) ? tool : undefined;
+  const items = paletteItems(hand);
+  const tool = barOf(hand);
+  const ink: InkKey | undefined = isWriteKind(hand) ? hand : hand === "shape" ? "shape" : undefined;
   const current: InkChoices | undefined = ink && preferences[ink];
+  /** Three colors and widths on the outer arc: the first colors, with the current one in the last place if it is further on. */
+  const colorsOut = current ? [0, 1, 2].map(i => i === 2 && current.color > 2 ? current.color : i) : [];
+  const widthsOut = current && ink ? widthsInSight(INK_WIDTHS[paletteOf(ink)], current.width, OUTER_COUNT) : [];
   const outerIndex = (name: OuterArc) => items.indexOf(name);
   const [bounds, setBounds] = useState<Bounds>();
   useLayoutEffect(() => {
@@ -122,7 +128,7 @@ export function PencilPalette({ control, tool, preferences, change, choose, undo
   const outerAt = outer ? outerIndex(outer) : -1;
   const outerSpots = outerAt >= 0 ? outerPoints(layout, outerAt, OUTER_COUNT) : [];
   const near = nearestItem([...points, ...outerSpots], hover);
-  const palette = ink === "shape" ? "pen" : ink;
+  const palette = ink && paletteOf(ink);
 
   const label = (item: PaletteItem) => item === "undo" ? t("notebook.undo") : item === "redo" ? t("notebook.redo")
     : item === "color" ? t("notebook.arcColor") : item === "width" ? t("notebook.arcWidth") : looks[item][0];
@@ -134,13 +140,14 @@ export function PencilPalette({ control, tool, preferences, change, choose, undo
     if (item !== tool) choose(item);
     close();
   };
-  const set = (next: Partial<InkChoices>) => ink && current && change({ [ink]: { ...current, ...next } });
-  const swatch = (item: "color" | "width", i: number) => item === "color"
-    ? <span className="notebook-arc-color" style={{ background: current!.colors[i] }}/>
-    : <span className="notebook-arc-width" style={{ height: Math.min(14, Math.max(2, palette === "pen" ? current!.widths[i] : current!.widths[i] / 3)) }}/>;
+  const set = (next: Partial<InkChoices>) => ink && current && change({ [ink]: { ...preferences[ink], ...next } });
+  const colorSwatch = (at: number) => <span className="notebook-arc-color" style={{ background: current!.colors[at] }}/>;
+  const widthSwatch = (value: number) =>
+    <span className="notebook-arc-width" style={{ height: Math.min(14, Math.max(2, palette === "pen" ? value : value / 3)) }}/>;
   const face = (item: PaletteItem) => {
-    if ((item === "color" || item === "width") && current) return swatch(item, item === "color" ? current.color : current.width);
-    const Icon = item === "undo" ? Undo2 : item === "redo" ? Redo2 : looks[item as NotebookTool][1];
+    if (item === "color" && current) return colorSwatch(current.color);
+    if (item === "width" && current) return widthSwatch(current.width);
+    const Icon = item === "undo" ? Undo2 : item === "redo" ? Redo2 : looks[item as BarTool][1];
     return <Icon size={18} strokeWidth={1.8}/>;
   };
   const spot = ({ x, y }: Point) => ({ left: x, top: y });
@@ -159,12 +166,12 @@ export function PencilPalette({ control, tool, preferences, change, choose, undo
       aria-pressed={item === tool || undefined} aria-expanded={item === "color" || item === "width" ? item === outer : undefined}
       onClick={() => press(item)}>{face(item)}</Button>)}
     {outer && current && palette && outerSpots.map((p, i) => {
-      const value = outer === "color" ? current.colors[i] : current.widths[i];
-      const name = outer === "color" ? t("notebook.color", { value: INK_COLORS[palette].indexOf(value as string) + 1 }) : t("notebook.width", { value });
-      const selected = i === (outer === "color" ? current.color : current.width);
+      const at = colorsOut[i], value = widthsOut[i];
+      const name = outer === "color" ? t("notebook.color", { value: at + 1 }) : t("notebook.width", { value });
+      const selected = outer === "color" ? at === current.color : value === current.width;
       return <Button key={outer + i} tone="ghost" iconOnly className="notebook-arc-choice" aria-label={name} title={name} style={spot(p)}
         data-near={near === points.length + i || undefined} aria-pressed={selected}
-        onClick={() => set(outer === "color" ? { color: i } : { width: i })}>{swatch(outer, i)}</Button>;
+        onClick={() => set(outer === "color" ? { color: at } : { width: value })}>{outer === "color" ? colorSwatch(at) : widthSwatch(value)}</Button>;
     })}
   </div>, document.body);
 }

@@ -85,7 +85,7 @@ final class SharedTests: UXMeasure {
         app.terminate()
         launch(pencil: true)
         openMaterial()
-        if control("ペン").waitForExistence(timeout: 5) == false, control("手書き").exists { tap("手書き") }
+        if control("書く").waitForExistence(timeout: 5) == false, control("手書き").exists { tap("手書き") }
         drag(200, 700, 500, 760)
         sleep(2)
         shot("s-05-ink-refused")

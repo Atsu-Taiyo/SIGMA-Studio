@@ -691,8 +691,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     runAiEditViaDesktopRuntime
   } = assistance;
   const persistent = usePersistentWorkspacePane();
-  const paneFocused = !persistent || persistent.workspace.isFocused(persistent.pane.id);
-  const ownsWorkspaceInput = useCallback(() => !persistent || persistent.workspace.isFocused(persistent.pane.id), [persistent]);
+  const inBackground = !!embeddedHost?.background;
+  const paneFocused = persistent ? persistent.workspace.isFocused(persistent.pane.id) : !inBackground;
+  const ownsWorkspaceInput = useCallback(() => persistent ? persistent.workspace.isFocused(persistent.pane.id) : !inBackground, [persistent, inBackground]);
   countPerformanceEvent("EditorShell.render");
   // クロームの文言。`renderEditorChrome` は hook を呼べないので、ここで解決して
   // `chrome.shared.t` から配る。同一ロケール内では参照が変わらない。
@@ -2745,6 +2746,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   useEffect(() => {
     const selectInlineMath = (event: Event) => {
       if (!ownsWorkspaceInput()) return;
+      // The editor on the paper owns its formula. Do not retain it as a body selection after the box closes.
+      if (writing && appShellRef.current?.querySelector(".notebook-shape-editor")) return;
       if (!(event instanceof CustomEvent)) {
         return;
       }
@@ -2795,7 +2798,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
     window.addEventListener(SELECT_INLINE_MATH_EVENT, selectInlineMath);
     return () => window.removeEventListener(SELECT_INLINE_MATH_EVENT, selectInlineMath);
-  }, [ownsWorkspaceInput, setSelectedId, setSelectedInlineMath]);
+  }, [ownsWorkspaceInput, setSelectedId, setSelectedInlineMath, writing]);
 
   const tikzEditor = useTikzEditor({
     ownsInput: ownsWorkspaceInput, document, fileId: activeFileId, writable: sessionWritable, commit: commitDocumentChange,
@@ -5351,7 +5354,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => setWriting(false)} />
+          close={() => setWriting(false)}
+          textTools={{ size: activeTextFontSize, color: textColor, step: direction => applyInlineFormat("fontSizeStep", String(direction)),
+            setColor: color => { setTextColor(color); applyInlineFormat("color", color); },
+            bold: boldActive, italic: italicActive, underline: underlineActive, format: runEditCommand,
+            math: () => insertInlineMath("", getActiveTextTarget()) }} />
         : <EditorChromeSlot chrome={chrome} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !documentWriteBlocked
         && (embeddedHost?.notebook || (!isEmbedded && !isWhiteboardDocument)) &&
@@ -5645,7 +5652,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onOpenSourceDocument={openSourceReferenceDocument}
             // AI・コメントの入力欄を選んだところに浮かべている間は、その下で出る選択の操作を隠す
             // (コメントの入力欄に焦点が移ると本文の選択がカーソル扱いになり、右下のチップが重なる)。
-            suppressSelectionActions={!paneFocused || (aiDisplayMode === "inline" && aiInlineOpen) || Boolean(pendingCommentAnchor && pendingCommentPlacement)}
+            suppressSelectionActions={!paneFocused || (notebookActive && !!embeddedHost?.notebook) || (aiDisplayMode === "inline" && aiInlineOpen) || Boolean(pendingCommentAnchor && pendingCommentPlacement)}
             renderSelectionActions={renderSelectionActions ? anchor => renderSelectionActions({ fileId: activeFileId, document, metadata: activeDocumentMetadata ?? undefined, anchor }) : undefined}
             selectionTools={selectionToolbarExtension}
             externalDrop={POCKET_PAGE_DROP}

@@ -29,7 +29,7 @@ export function NotebookSettings({ preferences, change, board, pencil, exportRec
     {toggle("finger", t("notebook.finger"))}
     {toggle("scratchOut", t("notebook.scratchOut"))}
     {choose<EraserMode>(t("notebook.eraser"), preferences.eraser,
-      [["stroke", t("notebook.stroke")], ["partial", t("notebook.partial")], ["highlight", t("notebook.lightOnly")]], eraser => change({ eraser }))}
+      [["stroke", t("notebook.stroke")], ["partial", t("notebook.partial")]], eraser => change({ eraser }))}
     {!board && toggle("paperOnly", t("notebook.pinAlways"))}
     {pencil && choose<PencilChoice>(t("notebook.pencilTap"), preferences.tap, gestures, tap => change({ tap }))}
     {pencil && choose<PencilChoice>(t("notebook.pencilSqueeze"), preferences.squeeze, gestures, squeeze => change({ squeeze }))}
