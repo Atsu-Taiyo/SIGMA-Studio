@@ -52,4 +52,5 @@
 .row { display: flex; align-items: center; gap: var(--space-xs); }
 .density { display: flex; align-items: center; gap: var(--space-md); font-size: 12px; color: var(--text-secondary); }
 .density > input { flex: 1; }
-.hint { position: fixed; left: 50%; bottom: var(--space-xl); transform: translateX(-50%); z-index: var(--z-page-floating); }
+/* Above the grip of the whole sheet, which lies at the bottom in the middle. */
+.hint { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: var(--z-page-floating); }

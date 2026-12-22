@@ -37,7 +37,10 @@ test("赤シートは1回で出て1回で消え、ペンはシート越しに書
   await expect.poll(async () => (await inkInApp(page)).length).toBe(strokes + 1);
   await button(page, "赤シート").click();
   await expect(layers(page)).toHaveCount(0);
-  // Nothing of the sheet is in the note, and showing it saves nothing.
+  // Nothing of the sheet is in the note, and showing it saves nothing. The writing is saved first.
+  let settled = -1;
+  await expect.poll(async () => { const now = await page.evaluate(() => window.tablet.saves), same = now === settled; settled = now; return same; },
+    { intervals: [1500] }).toBe(true);
   const saved = JSON.stringify(await savedInApp(page)), saves = await page.evaluate(() => window.tablet.saves);
   expect(saved).not.toMatch(/density|told|colorSheet/);
   await button(page, "赤シート").click();
@@ -96,6 +99,16 @@ test("一部のシートは取っ手で動き、角で大きさが変わり、�
   await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
   await button(page, "赤シート").click();
   expect(await layers(page).boundingBox()).toEqual(placed);
+
+  // Zooming moves the page, not the sheet. Turned to landscape, the sheet stays whole on the screen.
+  await button(page, "その他").click();
+  await button(page, "拡大").click();
+  await button(page, "拡大").click();
+  await page.keyboard.press("Escape");
+  expect(await layers(page).boundingBox()).toEqual(placed);
+  await page.setViewportSize({ width: 1194, height: 600 });
+  await expect.poll(async () => { const r = (await layers(page).boundingBox())!; return r.y + r.height <= 600 && r.x + r.width <= 1194 && r.y > 40; }).toBe(true);
+  await expect(page.locator("[data-corner=se]")).toBeInViewport();
 });
 
 test("緑のシートは緑を消し、選んだ色と濃さを覚えている", async ({ page }) => {
@@ -123,7 +136,7 @@ test.describe(() => {
   test("線が5千本あるページで、シートがあってもなくても書く速さが変わらない", async ({ page }) => {
     test.setTimeout(180_000);
     const results: Record<string, unknown> = {};
-    for (const way of ["none", "layers", "filter"] as const) {
+    for (const way of (process.env.SHEET_ORDER ?? "none,layers,filter").split(",") as ("none" | "layers" | "filter")[]) {
       const doc = filledNote(1, 5000);
       await openInApp(page, doc);
       if (way === "layers") await button(page, "赤シート").click();
