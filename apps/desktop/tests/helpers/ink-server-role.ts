@@ -1,4 +1,4 @@
-import { expect } from "vitest";
+import assert from "node:assert/strict";
 
 import type { SigmaDocument } from "../../src/features/document";
 import { readSharedNotebook, type InkCommitAccepted, type InkCommitRequest, type InkCommitResponse, type SharedNotebook } from "../../src/features/collaboration/model/ink-commit";
@@ -20,7 +20,7 @@ type Refusal = { error: string; chunkIds?: string[] };
 
 /** サーバー役。受理した線と、消された理由を記録して、不変条件 (a) を確かめる。 */
 export class InkServer {
-  readonly id = "shared";
+  readonly id: string;
   epoch = 1;
   body = new SharedDocument();
   bodySeq = 0;
@@ -35,7 +35,8 @@ export class InkServer {
   /** 本文の更新を、この理由で断る (本文の検査で断られた場合の代わり)。 */
   refuseUpdates?: string;
 
-  constructor(document: SigmaDocument) {
+  constructor(document: SigmaDocument, id = "shared") {
+    this.id = id;
     this.body.initialize(json(splitInkForSharing(document).document), { sharedDocumentId: this.id, epoch: this.epoch });
     // 層の無い本文で始め、まとまりはまとめた書き込みで足す (共有の開始)。
     const { units } = splitInkForSharing(document);
@@ -175,8 +176,8 @@ export class InkServer {
   check(): SigmaDocument {
     const document = readSharedNotebook(this.fetch());
     const present = allInkStrokes(document).map((stroke) => stroke.id);
-    expect(new Set(present).size).toBe(present.length);
-    for (const id of this.accepted.keys()) expect(present.includes(id) || this.erased.has(id), `受理した線 ${id}`).toBe(true);
+    assert.equal(new Set(present).size, present.length);
+    for (const id of this.accepted.keys()) assert(present.includes(id) || this.erased.has(id), `受理した線 ${id}`);
     return document;
   }
 }

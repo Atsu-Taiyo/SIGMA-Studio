@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { InkStroke, SigmaDocument } from "../../src/features/document";
 import {
-  acceptInkRequest, applyInkIntent, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
+  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
 } from "../../src/features/collaboration/model/ink-commit";
 import { MAX_UPDATE_BYTES, fromBase64 } from "../../src/features/collaboration/model/protocol";
@@ -74,18 +75,34 @@ export class InkSession {
    */
   async queue(intent: InkIntent, after: string | null, options: { kind?: InkCommitRequest["kind"]; pairedBody?: string } = {}): Promise<StoredInkCommit | undefined> {
     if (isEmptyInkIntent(intent)) return undefined;
+    // An erase can target a still-unsent stroke, and an addition a still-unsent page.
+    // Persist the intent now. Only a request built after those edits can name their Yjs items.
+    const pending = after || this.outbox.list().length
+      ? { version: 1 as const, deferred: true as const, intent, request: {
+        protocol: 1 as const, epoch: this.accepted.epoch, operationId: randomUUID(), kind: options.kind ?? "manual" as const, chunks: [],
+      } }
+      : await this.prepare(intent, options.kind);
+    if (!pending) return;
+    const stored = await this.outbox.add(pending, after);
+    if (options.pairedBody) await this.writePairs({ ...this.pairs, [options.pairedBody]: intent });
+    return stored;
+  }
+
+  project(body: SharedDocument) {
+    return settleMergedNotebook(applyInkIntents(inkIntentBase({ body, units: this.accepted.units }), this.pending()).document);
+  }
+
+  private async prepare(intent: InkIntent, kind?: InkCommitRequest["kind"], operationId?: string) {
     const base = inkIntentBase(this.accepted);
     const applied = applyInkIntent(base, intent, this.transport.choice?.(this.accepted));
     await this.outbox.addStash(applied.stash);
     const read = settleMergedNotebook(base.document);
     const next = settleNotebookEdit(applied.document, read);
-    const prepared = prepareInkCommit(this.accepted, read, next, { unplace: applied.unplace, seen: seenInkRevisions(intent), kind: options.kind });
+    const prepared = prepareInkCommit(this.accepted, read, next, { unplace: applied.unplace, seen: seenInkRevisions(intent), kind, operationId });
     prepared.body.destroy();
     for (const unit of prepared.units.values()) unit.destroy();
     if (!prepared.request.body && !prepared.request.chunks.length && !prepared.request.unplace?.length) return undefined;
-    const stored = await this.outbox.add({ version: 1, request: prepared.request, intent }, after);
-    if (options.pairedBody) await this.writePairs({ ...this.pairs, [options.pairedBody]: intent });
-    return stored;
+    return { version: 1 as const, request: prepared.request, intent };
   }
 
   /** 受け付けられた状態をサーバーから取り直す (知らないまとまりの更新が来た、つなぎ直した)。 */
@@ -107,6 +124,10 @@ export class InkSession {
   /** socket の `inkUpdate` を写しに当てる。知らないまとまりなら false (呼び出し側が取り直す)。 */
   applyChunk(message: { chunkId: string; update: string; seq: number }): boolean {
     return applyInkUpdate(this.accepted as SharedNotebook & { units: Map<string, SharedDocument>; revisions: Map<string, number> }, message);
+  }
+
+  paired(operationId: string) {
+    return Object.hasOwn(this.pairs, operationId);
   }
 
   /** 組の本文の更新が受け付けられた。 */
@@ -138,11 +159,19 @@ export class InkSession {
    * 送れる手書きの変更を順に送る。`bodyPending(operationId)` は、その本文の更新がまだ受け付けられていないか。
    * 断られたら最新を取り直して当て直す (`sendFirstInkCommit`)。受け付けられたら写しに当てる。
    */
-  async flush(bodyPending: (operationId: string) => boolean): Promise<InkFlushResult> {
+  async flush(bodyPending: (operationId: string) => boolean, onBody?: (request: InkCommitRequest) => Promise<void>): Promise<InkFlushResult> {
     for (;;) {
       const first = this.outbox.list()[0];
       if (!first) return { status: "idle" };
       if (first.after && bodyPending(first.after)) return { status: "waiting", for: first.after };
+      if (first.deferred) {
+        const prepared = await this.prepare(first.intent, first.request.kind, first.request.operationId);
+        if (!prepared) {
+          await this.outbox.remove(first.request.operationId);
+          continue;
+        }
+        await this.outbox.replace(first.request.operationId, prepared);
+      }
       const result = await sendFirstInkCommit(this.outbox, {
         post: (request) => this.transport.post(request),
         latest: async () => (this.accepted = await this.transport.latest()),
@@ -151,6 +180,7 @@ export class InkSession {
       if (!result) return { status: "idle" };
       if (result.status === "accepted") {
         this.accepted = acceptInkRequest(this.accepted, result.request, result.accepted);
+        if (result.request.body) await onBody?.(result.request);
         continue;
       }
       if (result.status === "nothing") continue;

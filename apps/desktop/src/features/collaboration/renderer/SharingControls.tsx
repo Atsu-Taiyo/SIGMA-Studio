@@ -12,6 +12,7 @@ import {
   LogOut,
   X,
 } from "lucide-react";
+import { InkStashNotice } from "@/components/editor/notebook/InkStashNotice";
 import { WorkspaceSharingDialog } from "@/components/workspace/WorkspaceSharingDialog";
 import { useMemo } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -76,6 +77,11 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     () => session?.status ?? "saved",
     () => "saved",
   );
+  const stashCount = useSyncExternalStore(
+    listener => session?.subscribeStatus(listener) ?? (() => {}),
+    () => session?.stashCount ?? 0,
+    () => 0,
+  );
   const detail = useSyncExternalStore<SyncDetail | undefined>(
     (listener) => session?.subscribeStatus(listener) ?? (() => {}),
     () => session?.syncDetail,
@@ -94,7 +100,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       await refresh();
     } catch (cause) {
       if (cause instanceof Error && cause.message.includes("AUTH_CANCELLED")) return;
-      // 2.1 (区間の開始・手書き) の教材は段階 3 まで共有しない。その理由を出す。
+      // 接続先がこの教材の形式に対応していないときは、理由を表示する。
       setError(cause instanceof Error && cause.message.includes("NEWER_FORMAT_NOT_SHAREABLE") ? "collaboration.newerFormatNotShareable" : "collaboration.error");
     } finally {
       setBusy(false);
@@ -126,6 +132,9 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   };
   return (
     <>
+      {session && stashCount > 0 && <InkStashNotice count={stashCount}
+        onPlace={() => void session.resolveStash(true)}
+        onDiscard={() => void session.resolveStash(false)} />}
       <Inline gap="sm">
         {roster.length > 0 && (
           <span className={styles.roster} role="group" aria-label={t("collaboration.viewers", { count: roster.length })}>

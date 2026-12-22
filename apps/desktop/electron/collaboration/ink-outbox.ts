@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { InkStroke } from "../../src/features/document";
 import {
-  afterInkCommit, inkIntentOf, prepareInkCommit, reapplyInkCommit, type InkCommitAccepted, type InkCommitRequest,
+  afterInkCommit, inkIntentOf, prepareInkCommit, readSharedNotebook, reapplyInkCommit, type InkCommitAccepted, type InkCommitRequest,
   type InkCommitResponse, type PendingInkCommit, type SharedNotebook,
 } from "../../src/features/collaboration/model/ink-commit";
 import { rehomeRefusedStrokes, type InkChunkChoice } from "../../src/lib/notebook-ink";
@@ -17,6 +17,8 @@ import { durableWrite } from "./journal";
  * - 控え (`stash.json`): 当て直しても教材に戻せなかった自分の線。利用者が「新しいページに入れる」か「捨てる」を選ぶまで残す。
  */
 export interface StoredInkCommit extends PendingInkCommit {
+  /** Never posted. Build its bytes only when the preceding edits have landed. */
+  deferred?: true;
   /** 作った順。ファイル名の頭に付ける。 */
   sequence: number;
   /** 作ったときに本文の記録で最後に送信待ちだった更新 (無ければ null)。それが受け付けられるまで送らない。 */
@@ -52,7 +54,7 @@ export class InkOutbox {
   }
 
   /** 送信待ちに足す。 */
-  async add(pending: PendingInkCommit, after: string | null): Promise<StoredInkCommit> {
+  async add(pending: PendingInkCommit & { deferred?: true }, after: string | null): Promise<StoredInkCommit> {
     const sequence = (this.items.at(-1)?.sequence ?? 0) + 1;
     const item: StoredInkCommit = { ...structuredClone(pending), sequence, after };
     await durableWrite(this.file(item), JSON.stringify(item));
@@ -86,7 +88,10 @@ export class InkOutbox {
 
   async addStash(strokes: readonly InkStroke[]): Promise<void> {
     if (!strokes.length) return;
-    const next = [...this.strokes, ...structuredClone(strokes)];
+    const known = new Set(this.strokes.map(stroke => stroke.id));
+    const added = strokes.filter(stroke => !known.has(stroke.id));
+    if (!added.length) return;
+    const next = [...this.strokes, ...structuredClone(added)];
     await durableWrite(path.join(this.directory, STASH), JSON.stringify(next));
     this.strokes = next;
   }
@@ -162,6 +167,15 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
     if ((action !== "reapply" && action !== "rehome") || attempt >= REAPPLY_ATTEMPTS) return { status: "stopped", error };
     const latest = await transport.latest();
     const choice = transport.choice?.(latest);
+    // Reapplying an unplacement removes the whole layer, including strokes this editor never saw.
+    // Save those before advancing the seen revision. A repeated refusal must not duplicate them.
+    if (error === "INK_CHUNK_CHANGED" && item.intent.unplace.length) {
+      const removing = new Set(item.intent.unplace.map(layer => layer.chunkId));
+      const seen = new Set(item.intent.removed.map(entry => entry.stroke.id));
+      const unseen = readSharedNotebook(latest).ink?.chunks.flatMap(chunk =>
+        removing.has(chunk.id) ? chunk.strokes.filter(stroke => !seen.has(stroke.id)) : []) ?? [];
+      await outbox.addStash(unseen);
+    }
     const again = reapplyInkCommit(latest, item, choice);
     await outbox.addStash(again.stash);
     let next = again.next;
