@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, open, sample, saved, strokes, stylus, stylusTap, text } from "./notebook";
+import { button, line, pick, LONG, open, sample, saved, strokes, stylus, stylusTap, text } from "./notebook";
 
 /**
  * The arc of tools which opens beside the tip when the pencil is squeezed. It follows the tool of the bar and its
@@ -24,8 +24,8 @@ test("握るとペン先のそばに弧が開き、いまの道具だけに面�
   await squeeze(page);
   await expect(arc(page)).toBeVisible();
   const names = await arc(page).getByRole("button").evaluateAll(els => els.map(el => el.getAttribute("aria-label")));
-  expect(names).toEqual(["取り消す", "やり直す", "ペン", "蛍光ペン", "消しゴム", "なげなわ", "太さ", "色"]);
-  expect(await arc(page).locator("[aria-pressed=true]").evaluateAll(els => els.map(el => el.getAttribute("aria-label")))).toEqual(["ペン"]);
+  expect(names).toEqual(["取り消す", "やり直す", "書く", "消しゴム", "なげなわ", "太さ", "色"]);
+  expect(await arc(page).locator("[aria-pressed=true]").evaluateAll(els => els.map(el => el.getAttribute("aria-label")))).toEqual(["書く"]);
   // Every button is near the tip, away from the hand (lower right), and on the screen.
   const view = page.viewportSize()!;
   for (const box of await arc(page).getByRole("button").evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()))) {
@@ -41,14 +41,17 @@ test("握るとペン先のそばに弧が開き、いまの道具だけに面�
 test("弧で選んだ道具は上の帯と同じになり、弧は閉じてすぐ書ける", async ({ page }) => {
   await open(page, note());
   await squeeze(page);
-  await stylusTap(page, item(page, "蛍光ペン"));
+  await stylusTap(page, item(page, "消しゴム"));
   await expect(arc(page)).toBeHidden();
-  expect(await bar(page)).toBe("蛍光ペン");
-  // The bar changes the arc as well.
-  await button(page, "消しゴム").click();
-  await squeeze(page);
-  await expect(item(page, "消しゴム")).toHaveAttribute("aria-pressed", "true");
+  expect(await bar(page)).toBe("消しゴム");
   await expect(item(page, "色")).toHaveCount(0);
+  // The bar changes the arc as well: the kind of "書く" in hand is the picture of "書く", with its ink.
+  await pick(page, "蛍光ペン");
+  await squeeze(page);
+  await expect(item(page, "書く")).toHaveAttribute("aria-pressed", "true");
+  await stylusTap(page, item(page, "色"));
+  await stylusTap(page, arc(page).locator(".notebook-arc-choice").nth(1));
+  await expect(button(page, "書く").locator("[data-tool-ink]")).toHaveAttribute("data-tool-ink", /^#5fddb4 /);
 });
 
 test("色を押すと外側に色の弧が開き、続けて色と太さを変えても開いたまま", async ({ page }) => {
@@ -101,7 +104,7 @@ test("ダブルタップでも、設定で選べば同じ弧が出る", async ({
   await open(page, note());
   await side(page, { gesture: "tap", system: "eraser" });
   expect(await bar(page)).toBe("消しゴム");
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   await button(page, "その他").click();
   await page.getByRole("combobox", { name: "Pencilのダブルタップ" }).click();
   await page.getByRole("option", { name: "パレットを出す" }).click();
@@ -109,7 +112,7 @@ test("ダブルタップでも、設定で選べば同じ弧が出る", async ({
   await button(page, "その他").click();
   await side(page, { gesture: "tap", system: "eraser", x: 500, y: 600 });
   await expect(arc(page)).toBeVisible();
-  expect(await bar(page)).toBe("ペン");
+  expect(await bar(page)).toBe("書く");
   expect((await saved(page)).content.length).toBe(2);
 });
 
@@ -137,7 +140,7 @@ test("ペンを近づけた候補だけが少し大きくなり、近づけた�
     { pointerType: "pen", clientX: x, clientY: y, buttons: 0, bubbles: true })), [target.x + 22, target.y + 22]);
   await expect(item(page, "なげなわ")).toHaveAttribute("data-near", "true");
   await expect(arc(page).locator("[data-near]")).toHaveCount(1);
-  expect(await bar(page)).toBe("ペン");
+  expect(await bar(page)).toBe("書く");
 });
 
 test("握ってから弧が見えるまでの時間", async ({ page }) => {

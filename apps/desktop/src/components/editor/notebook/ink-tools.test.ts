@@ -1,27 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { chooseColor, chooseWidth, DEFAULT_INK_PREFERENCES, INK_COLORS, readInkPreferences } from "./ink-preferences";
+import { chooseColor, currentColor, DEFAULT_INK_PREFERENCES, INK_COLORS, readInkPreferences } from "./ink-preferences";
 import type { InkStyle } from "@/features/document";
 import type { InkPoint } from "@/features/drawing";
 import { recognizeShape, shapePoints } from "./held-shape";
 
 describe("tools as they were left", () => {
-  it("reads back what was chosen", () => {
+  it("reads back what was chosen, for each kind on its own", () => {
     const left = { ...DEFAULT_INK_PREFERENCES, finger: true,
-      pen: chooseWidth(chooseColor(DEFAULT_INK_PREFERENCES.pen, INK_COLORS.pen[4]), 9) };
-    expect(readInkPreferences(JSON.stringify(left))).toEqual(left);
+      fountain: { ...chooseColor(DEFAULT_INK_PREFERENCES.fountain, INK_COLORS.pen[4]), width: 9 } };
+    const read = readInkPreferences(JSON.stringify(left));
+    expect(read).toEqual(left);
+    expect(read.ballpoint).toEqual(DEFAULT_INK_PREFERENCES.ballpoint);
   });
   it("falls back for each damaged value alone", () => {
     expect(readInkPreferences("{")).toEqual(DEFAULT_INK_PREFERENCES);
     expect(readInkPreferences(null)).toEqual(DEFAULT_INK_PREFERENCES);
-    const damaged = readInkPreferences(JSON.stringify({ tool: "hand", kind: "fountain", finger: "yes", pen: { colors: ["red"], color: 2, width: 7 } }));
-    expect(damaged).toEqual({ ...DEFAULT_INK_PREFERENCES, kind: "fountain", pen: { ...DEFAULT_INK_PREFERENCES.pen, color: 2 } });
+    const damaged = readInkPreferences(JSON.stringify({ finger: "yes", ballpoint: { colors: ["red"], color: 2, width: 7 } }));
+    expect(damaged).toEqual({ ...DEFAULT_INK_PREFERENCES, ballpoint: { ...DEFAULT_INK_PREFERENCES.ballpoint, color: 2 } });
   });
-  it("puts another color or width in the place of the current one", () => {
-    const { pen } = DEFAULT_INK_PREFERENCES;
-    expect(chooseColor(pen, pen.colors[2])).toEqual({ ...pen, color: 2 });
-    expect(chooseColor(pen, "#22836c").colors).toEqual(["#22836c", pen.colors[1], pen.colors[2]]);
-    // Widths stay in order from thin to thick, and the new one is the selected one.
-    expect(chooseWidth(pen, 9)).toMatchObject({ widths: [2, 6, 9], width: 2 });
+  it("a color in sight is chosen; one from “more” takes the place of the current one", () => {
+    const pen = { ...DEFAULT_INK_PREFERENCES.ballpoint, color: 1 };
+    expect(chooseColor(pen, pen.colors[3], 6)).toEqual({ ...pen, color: 3 });
+    const swapped = chooseColor(pen, pen.colors[8], 6);
+    expect(swapped.color).toBe(1);
+    expect(currentColor(swapped)).toBe(pen.colors[8]);
+    expect(swapped.colors[8]).toBe(pen.colors[1]);
+    expect([...swapped.colors].sort()).toEqual([...pen.colors].sort());
   });
 });
 

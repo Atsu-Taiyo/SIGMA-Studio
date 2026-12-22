@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { button, line, open, pencil, pick, reopen, sample, saved, shape, strokes, text } from "./notebook";
 
 // Unique characters stand for "the text beside the figure". Everything is compared with how far they moved.
 const BODY = "数列の極限を調べるときは、まず①単調性と有界性を確かめる。次に収束する値を式から求め、最後に元の条件へ戻して正しいかを確かめる。二つの数列②で挟むときは、両側の極限が同じ値になることを先に示しておく。はじめの数項だけが例外になるときは、そこを除いて考えてもよい③ことを一言そえる。答えは";
@@ -85,7 +85,7 @@ async function setup(page: Page, version: "2.0" | "2.1") {
   if (version === "2.1") {
     const canvas = await page.evaluate(() => { const { x, y } = document.querySelector(".editor-canvas .page-canvas")!.getBoundingClientRect(); return { x, y }; });
     const draw = async (tool: string, mark: string, dx: number, dy: number, w: number) => {
-      await button(page, tool).click();
+      await pick(page, tool);
       const p = await at(page, mark), x = canvas.x+p.x+dx, y = canvas.y+p.y+dy;
       const before = (await strokes(page)).length;
       await pencil(page, line(x, y, x+w, y+1));
@@ -93,7 +93,7 @@ async function setup(page: Page, version: "2.0" | "2.1") {
       return (await strokes(page)).at(-1).id as string;
     };
     marks[await draw("蛍光ペン", "①", 2, 9, 70)] = "①";
-    marks[await draw("ペン", "②", 2, 17, 30)] = "②";
+    marks[await draw("ボールペン", "②", 2, 17, 30)] = "②";
     marks[await draw("蛍光ペン", "③", 2, 9, 40)] = "③";
     marks[await draw("マスキングテープ", "$", 1, 14, 12)] = "$";
   }

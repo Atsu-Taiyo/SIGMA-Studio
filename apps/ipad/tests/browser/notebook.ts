@@ -59,6 +59,18 @@ export async function shape(page: Page, id: string) {
   }, id);
 }
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first();
+/** "ページを追加" is in "その他" on the iPad. */
+export async function addPage(page: Page) {
+  await button(page, "その他").click();
+  await button(page, "ページを追加").click();
+}
+/** The kinds of "書く", in the row below the bar while "書く" is in hand. */
+export const KINDS = ["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"];
+/** Takes a tool of the bar, or a kind of "書く" ("書く", then the kind in the row below). */
+export async function pick(page: Page, name: string) {
+  if (KINDS.includes(name)) await pick(page, "書く");
+  if (await button(page, name).getAttribute("aria-pressed") !== "true") await button(page, name).click();
+}
 
 type Tip = { altitude?: number; azimuth?: number; pressure?: number };
 declare global { interface Window { pen(name: string, point: readonly [number, number], tip?: Tip, time?: number): void } }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, pencil, ready, sample, text } from "./notebook";
+import { addPage, button, line, LONG, pencil, ready, sample, text } from "./notebook";
 
 /** The app side of the bridge. The page saves through it, and it can answer that a file of its own was made. */
 async function open(page: Page, doc: object, name = "教材") {
@@ -72,8 +72,7 @@ test("opening a material of the desktop app does not write to it", async ({ page
 
 test("a material stays 2.0 while its text is edited and its pages are moved", async ({ page }) => {
   await open(page, material());
-  await button(page, "その他").click();
-  await page.getByRole("button", { name: "ページを追加" }).first().click();
+  await addPage(page);
   await expect.poll(async () => (await saves(page)).length).toBeGreaterThan(0);
   const { doc, separate } = await latest(page);
   expect(separate).toBeUndefined();
@@ -114,7 +113,7 @@ test("a figure fixed to the paper goes with its sheet", async ({ page }) => {
   shapes[0].y = (pages - 1) * stride + 50;
   await again(page, { ...doc, pageLayout: { ...doc.pageLayout, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } } } }, "教材", "t");
   // A new sheet between the first and the second moves the last one down by a page.
-  await button(page, "ページを追加").click();
+  await addPage(page);
   await expect.poll(async () => (await saves(page)).length).toBeGreaterThan(0);
   expect((await latest(page)).doc.pageLayout.overlay.overlaySnapshot.shapes[0].y).toBeCloseTo(pages * stride + 50, 0);
 });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chance, scribble, written } from "../../../desktop/tests/fixtures/scribbles";
-import { button, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { button, pick, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 
 type Spot = [number, number];
 const X = 220, Y = 560;
@@ -37,7 +37,7 @@ for (const kind of ["ボールペン", "万年筆", "鉛筆"]) {
     await open(page, note());
     const total = await write(page, "73+2");
     const before = await strokes(page);
-    if (kind !== "ボールペン") { await button(page, "ペン").click(); await button(page, kind).click(); await button(page, "ペン").click(); }
+    await pick(page, kind);
     // Only the first two letters.
     await over(page, X, Y, 54);
     const left = await strokes(page);
@@ -58,10 +58,10 @@ test("長い線は隠れた所だけが消え、マーカーとテープも消�
   await stylus(page, line(120, Y + 13, 620, Y + 15, 60));
   await write(page, "73");
   for (const tool of ["蛍光ペン", "マスキングテープ"]) {
-    await button(page, tool).click();
+    await pick(page, tool);
     await stylus(page, line(X, Y + 12, X + 46, Y + 13));
   }
-  await button(page, "ペン").click();
+  await pick(page, "ボールペン");
   await over(page, X, Y, 56);
   const left = await strokes(page);
   expect(left).toHaveLength(2);
@@ -93,11 +93,11 @@ test("白い所のぐちゃぐちゃ、マーカーとテープ、設定を切�
   await over(page, 480, Y, 60);
   expect(await strokes(page)).toHaveLength(total + 1);
   for (const [i, tool] of ["蛍光ペン", "マスキングテープ"].entries()) {
-    await button(page, tool).click();
+    await pick(page, tool);
     await over(page, X, Y, 56);
     expect(await strokes(page)).toHaveLength(total + 2 + i);
   }
-  await button(page, "ペン").click();
+  await pick(page, "ボールペン");
   await menu(page, "ぐちゃぐちゃに書いて消す");
   await over(page, X, Y, 56);
   expect(await strokes(page)).toHaveLength(total + 4);

@@ -10,12 +10,14 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
-/* The page takes the whole width below one bar, and room for the page after the last one. */
-.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:50px; }
+/* The page takes the whole width below the bar and its row below (three rows of the bar in a narrow window),
+   and room for the page after the last one. */
+.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:108px; }
+@media (max-width: 599px) { .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:156px; } }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
 .tablet-editor .app-shell[data-notebook] .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
-  padding-top:calc(52px / var(--editor-zoom,1));
+  padding-top:calc(var(--space-lg) / var(--editor-zoom,1));
   padding-bottom:calc(var(--page-height) + 72px);
 }
 /* The grey light of a touched button would still be there when the first page is photographed in the same corner. */
@@ -125,7 +127,7 @@
    area stays in view, and the page stays usable. */
 .tablet-ask {
   position:fixed; z-index:var(--z-page-floating); display:flex; flex-direction:column; overflow:hidden;
-  top:calc(var(--editor-chrome-height,50px) + var(--space-sm)); right:var(--space-sm);
+  top:calc(var(--editor-chrome-height,108px) + var(--space-sm)); right:var(--space-sm);
   bottom:calc(var(--space-sm) + env(safe-area-inset-bottom)); width:min(400px,42vw);
   background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-floating);
 }
@@ -194,9 +196,12 @@
 .tablet-shared strong { font-size:15px; font-weight:600; color:var(--text-primary); }
 .tablet-shared small { font-size:12px; color:var(--text-muted); }
 .tablet-shared em { flex:none; font-size:12px; font-style:normal; color:var(--text-secondary); }
-/* The tool in hand shows the color and width it leaves. When the pencil changes the tool, the new one lights up once. */
+/* "Write" shows the color of the kind in hand as a dot at its corner. When the pencil changes the tool, the new one lights up once. */
 .notebook-primary-tools button { position:relative; }
-.notebook-tool-ink { position:absolute; left:11px; right:11px; bottom:5px; border-radius:var(--radius-round); }
+.notebook-tool-ink {
+  position:absolute; left:30px; top:30px; width:10px; height:10px; border-radius:var(--radius-round);
+  box-shadow:0 0 0 2px var(--surface);
+}
 .notebook-primary-tools button[data-switched] { animation:notebook-switched 360ms ease-out; }
 @keyframes notebook-switched {
   from { box-shadow:0 0 0 5px color-mix(in srgb,var(--background) 70%,transparent); }

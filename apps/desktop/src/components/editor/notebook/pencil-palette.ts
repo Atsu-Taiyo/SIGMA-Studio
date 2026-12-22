@@ -3,26 +3,26 @@
  * What it shows follows from the tool in hand (`tool-state.ts`) and the inks (`ink-preferences.ts`); it keeps
  * nothing of its own except whether it is open. Everything here is plain geometry, without React or the page.
  */
-import { isDrawingTool, type NotebookTool } from "./tool-state";
+import { barOf, isWriteKind, type BarTool, type Hand } from "./tool-state";
 
 export interface Point { x: number; y: number }
 export interface Bounds { left: number; top: number; right: number; bottom: number }
 
-/** The four tools a note needs most, then undo and redo. Tape, figures and text stay on the bar. */
-const CORE_TOOLS = ["pen", "highlighter", "eraser", "lasso"] as const satisfies readonly NotebookTool[];
-export type PaletteItem = "undo" | "redo" | NotebookTool | "width" | "color";
+/** "Write" (with the kind in hand, or the last one), the eraser and the lasso. Figures and text stay on the bar. */
+const CORE_TOOLS = ["write", "eraser", "lasso"] as const satisfies readonly BarTool[];
+export type PaletteItem = "undo" | "redo" | BarTool | "width" | "color";
 /** The items with a second arc outside of them. */
 export type OuterArc = "color" | "width";
 
 /**
  * From the end near the hand to the far end: undo and redo, the tools, then the width and the color of the tool in
  * hand. The color is last so that its outer arc opens where nothing else is. A tool in hand which is not one of
- * the four takes the place after them, so the tool in hand is always on the arc.
+ * the three takes the place after them, so the tool in hand is always on the arc.
  */
-export function paletteItems(tool: NotebookTool): PaletteItem[] {
-  const tools: NotebookTool[] = [...CORE_TOOLS];
-  if (!tools.includes(tool)) tools.push(tool);
-  const ink = isDrawingTool(tool) || tool === "shape";
+export function paletteItems(hand: Hand): PaletteItem[] {
+  const tools: BarTool[] = [...CORE_TOOLS];
+  if (!tools.includes(barOf(hand))) tools.push(barOf(hand));
+  const ink = isWriteKind(hand) || hand === "shape";
   return ["undo", "redo", ...tools, ...(ink ? ["width", "color"] as const : [])];
 }
 

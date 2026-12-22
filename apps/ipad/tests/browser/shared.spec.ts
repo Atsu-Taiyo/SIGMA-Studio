@@ -115,7 +115,7 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
   await ready(page);
   // The bar carries the mark of this app, as over a note of the iPad.
   if (shots) await page.screenshot({ path: `${shots}/shared-open.png` });
-  await button(page, "ペン").click();
+  await button(page, "書く").click();
   await pencil(page, line(200, 420, 360, 420));
   await expect(toast(page).last()).toContainText("下書き");
   const { lines, texts } = await page.evaluate(() => {

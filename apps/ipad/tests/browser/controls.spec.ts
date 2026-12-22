@@ -46,7 +46,7 @@ test("ダブルタップと握る操作は、設定で選んだ動きをする",
   }
   await button(page, "その他").click();
   await side("tap", "eraser");
-  await expect(button(page, "ペン")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "書く")).toHaveAttribute("aria-pressed", "true");
   await side("squeeze", "nothing");
   await expect(button(page, "消しゴム")).toHaveAttribute("aria-pressed", "true");
 });

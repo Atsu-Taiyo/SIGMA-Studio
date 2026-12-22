@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, LONG, open, sample, strokes, stylus, text } from "./notebook";
+import { button, pick, LONG, open, sample, strokes, stylus, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 type Way = [number, number][];
@@ -81,7 +81,7 @@ test("文字の大きさの丸や角は、止めても変わらない", async ({
 
 test("マスキングテープは止めても直線にしかならない", async ({ page }) => {
   await open(page, note());
-  await button(page, "マスキングテープ").click();
+  await pick(page, "マスキングテープ");
   await stylus(page, sides([[160, 470], [330, 470], [330, 600], [160, 600]], true), { hold: 900 });
   expect((await last(page)).props.points.length).toBeGreaterThan(20);
 });
