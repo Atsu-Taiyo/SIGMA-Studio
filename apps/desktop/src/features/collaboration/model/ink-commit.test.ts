@@ -371,9 +371,8 @@ describe("the combined ink write (ink/commit)", () => {
       // 消した線を同じまとまりに戻すと、共有の文書は消した ID を使い直さないので新しい ID になる (中身と置き場所は同じ)。
       const strokes = allInkStrokes(document);
       expect(strokes).toHaveLength(3);
-      const { id: _id, ...k1 } = strokes.find((stroke) => stroke.id.startsWith("k1"))!;
-      const { id: _was, ...was } = allInkStrokes(read).find((stroke) => stroke.id === "k1")!;
-      expect(k1).toEqual(was);
+      const restored = strokes.find((stroke) => stroke.id.startsWith("k1"))!;
+      expect({ ...restored, id: "k1" }).toEqual(allInkStrokes(read).find((stroke) => stroke.id === "k1"));
       expect(ids(a.read())).toEqual(ids(document));
     }
   });
