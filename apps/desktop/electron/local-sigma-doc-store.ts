@@ -416,7 +416,6 @@ export class LocalSigmaDocStore {
   // 直前に実際に .bak へ書き込んだ内容。lastGoodLibraryRaw と一致する間は
   // 書き込み済みなので、同じ内容で.bakを何度も書き直さないための節約用。
   private lastBackedUpLibraryRaw: string | null = null;
-  private watchTimers = new Map<string, NodeJS.Timeout>();
   // per-fileId の非同期直列化キュー (runExclusive)。値は「そのfileIdの直前のタスクが
   // 完了した(成功/失敗いずれでも)ことを表す、常に resolve するマーカー」。
   private readonly fileLockQueues = new Map<string, Promise<unknown>>();
@@ -1857,7 +1856,7 @@ export class LocalSigmaDocStore {
       : { state: "error", error: error instanceof Error ? error.message : fallback };
   }
 
-  watch(onChange: (event: LocalStoreChangeEvent) => void): () => void {
+  watch(notify: (event: LocalStoreChangeEvent) => void): () => Promise<void> {
     this.ensureBaseDirsSync();
     type WatchScope = "documents" | "library";
     type WatchListener = (eventType: WatchEventType, filename: string | Buffer | null) => void;
@@ -1927,21 +1926,30 @@ export class LocalSigmaDocStore {
       }, delay);
       retryTimers.add(timer);
     };
-    const schedule = (key: string, callback: () => void) => {
-      const current = this.watchTimers.get(key);
+    const onChange = (event: LocalStoreChangeEvent) => {
+      if (!stopped) notify(event);
+    };
+    const watchTimers = new Map<string, NodeJS.Timeout>();
+    const pending = new Set<Promise<void>>();
+    const schedule = (key: string, callback: () => Promise<void>) => {
+      if (stopped) return;
+      const current = watchTimers.get(key);
       if (current) {
         clearTimeout(current);
       }
       const timer = setTimeout(() => {
-        this.watchTimers.delete(key);
-        callback();
+        watchTimers.delete(key);
+        const task = callback().catch(error => {
+          logLedgerEvent(this.dataDir, "local-store-watch-failed", { key, error: String(error) });
+        }).finally(() => pending.delete(task));
+        pending.add(task);
       }, WATCH_DEBOUNCE_MS);
-      this.watchTimers.set(key, timer);
+      watchTimers.set(key, timer);
     };
 
     const watchDocumentFile = (filename: string | Buffer | null) => {
       if (!filename) {
-        schedule("documents", () => void this.reconcileAllDocumentFiles(onChange));
+        schedule("documents", () => this.reconcileAllDocumentFiles(onChange));
         return;
       }
       const name = filename.toString();
@@ -1952,13 +1960,13 @@ export class LocalSigmaDocStore {
       if (!fileId) {
         return;
       }
-      schedule(`document:${fileId}`, () => void this.reconcileDocumentFile(fileId, onChange));
+      schedule(`document:${fileId}`, () => this.reconcileDocumentFile(fileId, onChange));
     };
 
     startWatcher("documents", this.documentsDir, (_event, filename) => watchDocumentFile(filename));
     startWatcher("library", this.dataDir, (_event, filename) => {
       if (!filename) {
-        schedule("library", () => void (async () => {
+        schedule("library", async () => {
           const [libraryIsInternal, workspaceIsInternal] = await Promise.all([
             this.writeIdentity.matchesFile(this.libraryPath),
             this.writeIdentity.matchesFile(this.workspacePath),
@@ -1967,28 +1975,28 @@ export class LocalSigmaDocStore {
             return;
           }
           onChange({ type: "library", timestamp: Date.now() });
-        })());
+        });
         return;
       }
       const name = filename.toString();
       if (name === WORKSPACE_FILE_NAME) {
-        schedule("workspace", () => void (async () => {
+        schedule("workspace", async () => {
           if (await this.writeIdentity.matchesFile(this.workspacePath)) {
             return;
           }
           onChange({ type: "workspace", timestamp: Date.now() });
-        })());
+        });
       } else if (name === LIBRARY_FILE_NAME) {
-        schedule("library", () => void (async () => {
+        schedule("library", async () => {
           if (await this.writeIdentity.matchesFile(this.libraryPath)) {
             return;
           }
           onChange({ type: "library", timestamp: Date.now() });
-        })());
+        });
       }
     });
 
-    return () => {
+    return async () => {
       stopped = true;
       for (const watcher of watchers.values()) {
         watcher.close();
@@ -1998,10 +2006,12 @@ export class LocalSigmaDocStore {
         clearTimeout(timer);
       }
       retryTimers.clear();
-      for (const timer of this.watchTimers.values()) {
+      for (const timer of watchTimers.values()) {
         clearTimeout(timer);
       }
-      this.watchTimers.clear();
+      watchTimers.clear();
+      // 通知後も台帳の書き込みやロック解放が続くため、開始済みの処理を待つ。
+      await Promise.all(pending);
     };
   }
 

@@ -358,7 +358,8 @@ export function AiEditPanel({
     const nextRoom = createEmptyChatRoom(documentIdentityKey, documentTitleRef.current, tAiNow);
     addChatRoom(nextRoom, { makeActive: true });
     activeRoomIdRef.current = nextRoom.id;
-    resetComposerState({ focusComposer: true });
+    // 表示時のフォーカスは下の effect に任せる。二重に予約すると次のキー操作から焦点を奪う。
+    resetComposerState();
   }, [documentIdentityKey, inlineSessionId, resetComposerState, variant]);
 
   useEffect(() => {
@@ -371,8 +372,7 @@ export function AiEditPanel({
     if (isRunning || latestAssistant?.isRunning) {
       return;
     }
-    const handle = window.setTimeout(() => composerRef.current?.focus(), 0);
-    return () => window.clearTimeout(handle);
+    composerRef.current?.focus();
   }, [inlineSessionId, variant, inlineOpen, isRunning, latestAssistant?.isRunning, composerRef]);
 
   const setUserTurnElement = useCallback((turnId: string, element: HTMLDivElement | null) => {

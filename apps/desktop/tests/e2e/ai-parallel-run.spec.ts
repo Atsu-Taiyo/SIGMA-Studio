@@ -420,12 +420,10 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await page.keyboard.press("ControlOrMeta+K");
   const composer = page.locator(".ai-chat-composer--inline");
   const modelButton = composer.locator(".ai-chat-model-button");
-  // Control+K focuses the inline composer asynchronously. Wait for that
-  // initialization before deliberately moving focus to the model trigger,
-  // otherwise its pending focus task can race the focus-restoration check.
+  // ボタンを再フォーカスせず、利用者が押す Enter の届き先を確かめる。
   await expect(composer.locator("textarea")).toBeFocused();
   await modelButton.focus();
-  await modelButton.press("Enter");
+  await page.keyboard.press("Enter");
 
   const menu = page.locator(".ai-chat-model-menu");
   // キーボードで開くと先頭の項目に焦点が入る (WAI-ARIA のメニューの決まり)。
@@ -435,7 +433,7 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await expect(menu).toHaveCount(0);
   await expect(modelButton).toBeFocused();
 
-  await modelButton.press("Enter");
+  await page.keyboard.press("Enter");
   await expect(firstProvider).toBeFocused();
   // 1 回押すごとに 1 つ下へ移る。メニューは焦点を次のタスクで移すので、移ったのを見てから次を押す
   // (続けて送ると、同じ項目の上で何度も押したことになる。人のキーの連打ではこの間隔は縮まらない)。

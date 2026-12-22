@@ -239,7 +239,7 @@ let activeWindowCloseHandshake: WindowCloseHandshake | null = null;
 let allowMainWindowClose = false;
 let quitAfterMainWindowClose = false;
 let installUpdateAfterMainWindowClose = false;
-let stopLocalStoreWatch: (() => void) | null = null;
+let stopLocalStoreWatch: (() => Promise<void>) | null = null;
 let stopLocalProposalWatch: (() => void) | null = null;
 let stopAiResourceWatch: (() => void) | null = null;
 let stopAiSettingsWatch: (() => void) | null = null;
@@ -2136,8 +2136,8 @@ let authoringStyleQuitFlush: Promise<void> | undefined;
 const WORKSPACE_RECORD_QUIT_WAIT_MS = 2000;
 let workspaceRecordsSettledForQuit = false;
 let workspaceRecordQuitWait: Promise<unknown> | undefined;
-let sigmaAiStoppedForQuit = false;
-let sigmaAiQuitStop: Promise<void> | undefined;
+let servicesStoppedForQuit = false;
+let quitServicesStop: Promise<void> | undefined;
 app.on("before-quit", (event) => {
   if (mainWindow && !mainWindow.isDestroyed() && !allowMainWindowClose) {
     event.preventDefault();
@@ -2165,18 +2165,18 @@ app.on("before-quit", (event) => {
     return;
   }
   // 内蔵AIの橋渡しが dsh を畳み終えるまで (上限つきで) 待つ。待たないと dsh が孤児で残る。
-  if (!sigmaAiStoppedForQuit) {
+  if (!servicesStoppedForQuit) {
     event.preventDefault();
-    sigmaAiQuitStop ??= dshHarnessClient.dispose().finally(() => {
-      sigmaAiStoppedForQuit = true;
+    // 監視中に始まった台帳更新もロック解放まで待ってから終了する。
+    quitServicesStop ??= Promise.allSettled([dshHarnessClient.dispose(), stopLocalStoreWatch?.()]).then(() => {
+      stopLocalStoreWatch = null;
+      servicesStoppedForQuit = true;
       app.quit();
     });
     return;
   }
   codexAppServerClient.dispose();
   claudeStreamClient.dispose();
-  stopLocalStoreWatch?.();
-  stopLocalStoreWatch = null;
   stopLocalProposalWatch?.();
   stopLocalProposalWatch = null;
   stopAiResourceWatch?.();
