@@ -10,8 +10,19 @@ const devUrl = process.env.SIGMA_STUDIO_E2E_BASE_URL;
 const PREPARED = Boolean(devUrl) || (existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")) && existsSync(path.join(APP_ROOT, "out/index.html")));
 /** 遅いパソコンの代わりに、画面のプロセスの CPU を10分の1に絞る。 */
 const CPU_THROTTLE = 10;
-/** 20ms ごとのタイマーが、これ以上遅れたら固まったとみなす。 */
-const MAX_TIMER_DELAY_MS = 200;
+/**
+ * 画面のプロセスの1回の処理 (Long Animation Frame) が、これ以上続いたら固まり続けたとみなす。
+ * 10倍に絞った条件で、隠した窓で描く今は CI の遅い機械でも最大 378ms、画面の中で紙面を組み立てる
+ * 不具合を戻すと最大のフレームは 4862〜9453ms (手元で3回)。その間で、機械の速さやごみ集め、ギャラリーを
+ * 開いた後の編集画面全体の描き直し (負荷の高い手元で最大 850ms ほど) では越えない線にする。
+ * 以前の「20ms のタイマーの遅れが 200ms 未満」は、ギャラリーを開いた後の編集画面全体の描き直しや、
+ * 機械の CPU の取り合いでも越え、CI の遅い機械でだけ落ちていた。
+ */
+const MAX_FRAME_MS = 2_000;
+
+interface LongAnimationFrame extends PerformanceEntry {
+  scripts?: Array<{ invoker: string; duration: number }>;
+}
 
 /**
  * 公式テンプレートのサムネイルを描く間も、画面が固まらない。紙面の組み立て (テキストのエディターの生成と
@@ -54,15 +65,21 @@ test("drawing the official template thumbnails keeps the window responsive on a 
       await expect(cards).toHaveCount(9);
       // 描き始めてから測る。タブを切り替えて9枚の札を並べる描画は、サムネイルとは別の話。
       await page.evaluate(() => {
-        const record = { maxDelay: 0, delays: [] as number[], last: performance.now(), pageCanvasMounted: false };
+        const record = { maxFrame: 0, longFrames: [] as string[], pageCanvasMounted: false, take: () => {} };
         (window as unknown as { __thumbnailResponsiveness: typeof record }).__thumbnailResponsiveness = record;
-        window.setInterval(() => {
-          const now = performance.now();
-          const delay = now - record.last - 20;
-          record.last = now;
-          record.maxDelay = Math.max(record.maxDelay, delay);
-          if (delay > 50) record.delays.push(Math.round(delay));
-        }, 20);
+        const since = performance.now();
+        const takeFrames = (entries: PerformanceEntry[]) => {
+          for (const frame of entries as LongAnimationFrame[]) {
+            if (frame.startTime < since) continue;
+            record.maxFrame = Math.max(record.maxFrame, frame.duration);
+            if (frame.duration < 100) continue;
+            const scripts = (frame.scripts ?? []).map((script) => `${script.invoker} ${Math.round(script.duration)}ms`);
+            record.longFrames.push(`${Math.round(frame.duration)}ms@${Math.round(frame.startTime - since)} [${scripts.join(", ")}]`);
+          }
+        };
+        const frames = new PerformanceObserver((list) => takeFrames(list.getEntries()));
+        frames.observe({ type: "long-animation-frame" });
+        record.take = () => takeFrames(frames.takeRecords());
         new MutationObserver(() => {
           if (document.querySelector(".paged-thumbnail-host")) record.pageCanvasMounted = true;
         }).observe(document.body, { childList: true, subtree: true });
@@ -70,15 +87,19 @@ test("drawing the official template thumbnails keeps the window responsive on a 
       const started = Date.now();
       await expect(images).toHaveCount(9, { timeout: 240_000 });
       const elapsedMs = Date.now() - started;
-      const record = await page.evaluate(() => (window as unknown as {
-        __thumbnailResponsiveness: { maxDelay: number; delays: number[]; pageCanvasMounted: boolean };
-      }).__thumbnailResponsiveness);
-      test.info().annotations.push({
-        type: "thumbnail responsiveness",
-        description: JSON.stringify({ cpuThrottle: CPU_THROTTLE, elapsedMs, maxTimerDelayMs: Math.round(record.maxDelay), delaysOver50Ms: record.delays }),
+      const record = await page.evaluate(() => {
+        const current = (window as unknown as {
+          __thumbnailResponsiveness: { maxFrame: number; longFrames: string[]; pageCanvasMounted: boolean; take: () => void };
+        }).__thumbnailResponsiveness;
+        current.take();
+        return { maxFrame: current.maxFrame, longFrames: current.longFrames, pageCanvasMounted: current.pageCanvasMounted };
       });
+      const measured = JSON.stringify({ cpuThrottle: CPU_THROTTLE, elapsedMs, maxFrameMs: Math.round(record.maxFrame), longFrames: record.longFrames });
+      test.info().annotations.push({ type: "thumbnail responsiveness", description: measured });
+      // 合否の線より下の揺れも、通った回の値として CI の記録に残す。
+      console.log(`thumbnail responsiveness: ${measured}`);
       expect(record.pageCanvasMounted, "紙面は画面の中で組み立てない").toBe(false);
-      expect(record.maxDelay, "サムネイルを描く間、画面が固まり続けない").toBeLessThan(MAX_TIMER_DELAY_MS);
+      expect(record.maxFrame, "サムネイルを描く間、画面が固まり続けない").toBeLessThan(MAX_FRAME_MS);
     } finally {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => undefined);
     }
