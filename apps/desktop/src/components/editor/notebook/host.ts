@@ -1,5 +1,5 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo" | "switch" | "new" | "order" | "others" | "shared"
     /** `reference`: open a web page in the browser, or another note of this iPad by its `docId`. */
     | "link" | "note"
@@ -39,12 +39,17 @@ export type NotebookMessage = {
   finger?: boolean;
   /** Scribble may turn the pencil into text. Only the text tool allows it. */
   scribble?: boolean;
-  /** The view goes from page to page, and the end of the last one can be pulled to add a page. */
-  pages?: boolean;
+  /**
+   * `tool`: the view goes from page to page, and the end of the last one can be pulled to add a page.
+   * `picture`: the pages it is of ("3", or "3-4").
+   */
+  pages?: boolean | string;
   /** A pull past the end has gone far enough that letting go adds a page. */
   armed?: boolean;
   polygon?: { x: number; y: number }[];
   rect?: { x: number; y: number; width: number; height: number };
+  /** How wide a picture is made, in pixels. */
+  width?: number;
 };
 export function notebookHost() {
   const host = window as Window & { webkit?: { messageHandlers?: { notebook?: { postMessage(message: NotebookMessage): void } } } };

@@ -46,7 +46,7 @@ import { BAR_END, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
 import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
 import { useInputMode } from "./use-input-mode";
-import { clipSelection } from "./lasso";
+import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { PullMark } from "./PullMark";
 import { NotebookSettings } from "./NotebookSettings";
 import { clearRecords, exportRecords, recordUndo } from "./ink-record";
@@ -953,6 +953,20 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   }, [canvas, finger, tablet, mode.scribble, board]);
   useEffect(() => () => sendToTablet({action:"tool"}), []);
 
+  /**
+   * While the app takes a picture of the page, only the page is seen: the marks of the selection, the bars, the menus
+   * and the colored sheet, which is not part of the note, are out of sight until it says it has taken it.
+   */
+  async function onlyThePage() {
+    const root = document.documentElement;
+    root.setAttribute("data-notebook-picture", "");
+    const shown = () => { root.removeAttribute("data-notebook-picture"); window.removeEventListener("sigma-picture-taken", shown); };
+    window.addEventListener("sigma-picture-taken", shown);
+    window.setTimeout(shown, 5000);
+    await waitForNextPaint();
+    await waitForNextPaint();
+  }
+
   async function query() {
     if (!area || !canvas) return;
     const { screen, scale } = canvasSpace(canvas);
@@ -963,14 +977,33 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     setRevealed(new Set());
     clear();
     if (tablet) window.dispatchEvent(new Event("sigma-dock-palette"));
+    if (notebookHost()) {
+      await onlyThePage();
+      sendToTablet({action:"question", rect, ...(polygon && {polygon})});
+      return;
+    }
     await waitForNextPaint();
-    if (notebookHost()) { sendToTablet({action:"question", rect, ...(polygon && {polygon})}); return; }
     const captured = await captureRegionImage({ left: p.x, top:p.y, width:rect.width, height:rect.height });
     const image = captured && polygon ? await clipSelection(captured, rect, polygon).catch(()=>null) : captured;
     if (!image) { setStatus(t("notebook.captureError")); return; }
     const reader = new FileReader();
     reader.onload = () => ask({ id:createId("attachment"), name:image.fileName, mimeType:"image/png", dataUrl:String(reader.result) },{left:p.x,top:p.y});
     reader.readAsDataURL(image.blob);
+  }
+
+  /**
+   * Shares a picture of all that is seen in the lasso, at 300 dpi of paper. The app takes it the way it takes the part
+   * asked about.
+   */
+  async function picture() {
+    if (!area || !canvas) return;
+    const { screen, scale } = canvasSpace(canvas);
+    const p = screen({ x:area.left, y:area.top });
+    const rect = { x:p.x, y:p.y, width:area.width*scale, height:area.height*scale };
+    const polygon = region?.polygon?.map(screen);
+    await onlyThePage();
+    sendToTablet({ action:"picture", rect, ...(polygon && {polygon}), width:pictureWidth(area),
+      pages:pagesUnder(area, Number(canvas.dataset.pageStride)) });
   }
 
   const tapeSwitch = tapes.length ? { open: revealed.size > 0,
@@ -1163,7 +1196,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       </section> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
-      <svg className="notebook-loop"><path ref={loop}/></svg>
+      <svg className="notebook-loop" data-rectangle={tool === "lasso" && preferences.rectangle ? "" : undefined}>
+        <defs><marker id="notebook-loop-corner" viewBox="-4 -4 8 8" markerWidth="7" markerHeight="7">
+          <circle className="notebook-loop-corner" r="3"/></marker></defs>
+        <path ref={loop} {...(tool === "lasso" && preferences.rectangle && { markerStart:"url(#notebook-loop-corner)", markerMid:"url(#notebook-loop-corner)" })}/>
+      </svg>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
       {photo && (() => {
@@ -1188,6 +1225,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       {area && !photo && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} photos={tablet ? photoActions : undefined} references={referenceActions}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
+        picture={notebookHost() ? () => void picture() : undefined}
         comment={tablet && !discussion.pendingAnchor ? () => {
           discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});
           clear(); setFilter("all"); setMenu("comments");

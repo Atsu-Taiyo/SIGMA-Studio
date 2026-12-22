@@ -147,6 +147,7 @@ export const editor = {
     copiedParts: "Copied. Tap an empty place with the lasso to paste.",
     follow: "Follow text or figure",
     insert: "Insert into text",
+    picture: "Save as image",
     delete: "Delete",
     ask: "Ask AI",
     clear: "Deselect",

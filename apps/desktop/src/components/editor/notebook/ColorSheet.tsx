@@ -104,7 +104,7 @@ export function ColorSheet({ host }: { host: Element }) {
 
   return createPortal(<>
     {/* Each layer has to blend with the page itself: a box around them would blend them with one another only. */}
-    {!peek && layers.map((layer, i) => <i key={i} className={styles.layer} data-color-sheet={i ? undefined : preferences.mode} aria-hidden="true"
+    {!peek && layers.map((layer, i) => <i key={i} className={styles.layer} data-color-sheet={preferences.mode} aria-hidden="true"
       style={{ ...place, mixBlendMode: layer.mode, background: cssColor(layer.color) }}/>)}
     <div className={styles.frame} style={place} data-part={part || undefined} data-peek={peek || undefined} data-notebook-control="">
       <Button ref={grip} tone="ghost" iconOnly className={styles.grip} aria-label={t("notebook.sheetGrip")} title={t("notebook.sheetGrip")}
