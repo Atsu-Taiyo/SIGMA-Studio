@@ -25,6 +25,8 @@ export const MIN_SHAPE_PX = 57;
  * their size there: from 12 mm, and a round from 8 mm, as a small o is rarely held still.
  */
 export const MIN_SHAPE_MM = 12, MIN_ROUND_MM = 8;
+/** A line shorter than this on the glass is a stroke of a letter which rests, as 一 or the bar of a 7 while the hand thinks. */
+export const MIN_LINE_MM = 8;
 
 type Point = { x: number; y: number };
 export type ShapeKind = "line" | "polyline" | "triangle" | "quadrilateral" | "ellipse";
@@ -352,7 +354,7 @@ function closing(points: readonly Point[], size: number): Point[] | undefined {
 }
 
 /** A letter which ends with a rest stays a letter. A marker may bend more, as it is drawn along text. */
-function asLine(kept: readonly Point[], end: Point, brush: InkStyle["brush"]): Point[] | undefined {
+function asLine(kept: readonly Point[], end: Point, brush: InkStyle["brush"], least = 24): Point[] | undefined {
   const a = kept[0];
   let length = 0, last = a;
   for (const p of kept) {
@@ -363,7 +365,7 @@ function asLine(kept: readonly Point[], end: Point, brush: InkStyle["brush"]): P
   }
   length += distance(end, last);
   const direct = distance(end, a);
-  if (direct < 24 || direct / length <= (brush === "highlighter" || brush === "tape" ? .6 : .92)) return;
+  if (direct < least || direct / length <= (brush === "highlighter" || brush === "tape" ? .6 : .92)) return;
   return levelLine(a, end);
 }
 /** Almost level or upright lines become exactly level or upright, as an underline should be. */
@@ -389,13 +391,13 @@ export function recognizeShape(points: readonly InkPoint[], brush: InkStyle["bru
   if (points.length < 2) return;
   const grip = { x: points[points.length - 1].x, y: points[points.length - 1].y }, pen = penOf(points);
   const kept = settled(points);
+  const onGlass = (mm: number) => scale ? mm / MM_PER_POINT / scale : MIN_SHAPE_PX;
   const line = (): HeldShape | undefined => {
-    const corners = asLine(kept, grip, brush);
+    const corners = asLine(kept, grip, brush, scale ? Math.max(24, onGlass(MIN_LINE_MM)) : 24);
     return corners && { kind: "line", corners, grip, pen };
   };
   if (brush === "tape" || kept.length < 3) return line();
   const { width, height } = bounds(kept), size = Math.max(width, height);
-  const onGlass = (mm: number) => scale ? mm / MM_PER_POINT / scale : MIN_SHAPE_PX;
   const small = size < onGlass(MIN_SHAPE_MM);
   if (small && size < onGlass(MIN_ROUND_MM)) return line();
   const way = resample(kept, SAMPLES);

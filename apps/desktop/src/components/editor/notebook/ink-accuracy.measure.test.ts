@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, it } from "vitest";
 import type { InkPoint } from "@/features/drawing";
 import { scratchOut } from "@/features/drawing/scratch-out";
-import { heldShapes, scratches, writing, page, type PenCase } from "../../../../tests/fixtures/pen-cases";
+import { heldShapes, ring, scratches, writing, page, type PenCase } from "../../../../tests/fixtures/pen-cases";
 import { between, frames, hands, penStream, stops, type Spot } from "../../../../tests/fixtures/pen-motion";
 import { chance } from "../../../../tests/fixtures/scribbles";
 import { recordedCases } from "./ink-record";
@@ -201,4 +201,72 @@ describe.skipIf(!process.env.INK_RECORD)("recorded strokes", () => {
     console.log(text);
     if (out) { mkdirSync(out, { recursive: true }); writeFileSync(join(out, "recorded.md"), text); }
   });
+
+ * Writing which stops on the way, as a hand which thinks: the pencil rests at the end of a stroke before it is lifted,
+ * or in the middle of one and goes on. Counted for each length of rest: how often a stroke of a letter became a shape.
+ *   INK_MEASURE=1 INK_ONLY=pause [INK_OUT=<folder>] vitest run ink-accuracy.measure
+ */
+const LETTERS: Record<string, Spot[][]> = {
+  "一": [[[0, .5], [1, .48]]],
+  "二": [[[.15, .25], [.85, .23]], [[0, .8], [1, .78]]],
+  "十": [[[0, .45], [1, .43]], [[.5, 0], [.5, 1]]],
+  "口": [[[.1, .1], [.1, .9]], [[.1, .1], [.9, .1], [.9, .9]], [[.1, .9], [.9, .9]]],
+  "日": [[[.15, 0], [.15, 1]], [[.15, 0], [.85, 0], [.85, 1]], [[.15, .5], [.85, .5]], [[.15, 1], [.85, 1]]],
+  "く": [[[.7, 0], [.2, .5], [.7, 1]]],
+  "し": [[[.3, 0], [.3, .75], [.45, 1], [.9, .8]]],
+  "つ": [[[0, .35], [.5, .15], [.95, .35], [.8, .75], [.4, .95]]],
+  "2": [[[.1, .25], [.3, 0], [.7, .05], [.75, .35], [.1, 1], [.85, 1]]],
+  "7": [[[.05, .05], [.85, .05], [.35, 1]]],
+  "L": [[[.1, 0], [.1, 1], [.9, 1]]],
+  "V": [[[0, 0], [.5, 1], [1, 0]]],
+};
+describe.skipIf(!process.env.INK_MEASURE || process.env.INK_ONLY !== "pause")("writing which stops on the way", () => {
+  it("rarely becomes a shape", () => {
+    const RESTS = [300, 450, 650, 1000, 1500, 3000];
+    const next = chance(SEED + 40);
+    type Count = { all: number; shape: number; kinds: Record<string, number> };
+    const table = new Map<string, Count[]>();
+    const count = (key: string, i: number, kind: Kind) => {
+      const row = table.get(key) ?? RESTS.map((): Count => ({ all: 0, shape: 0, kinds: {} }));
+      table.set(key, row);
+      row[i].all++;
+      if (kind !== "none") { row[i].shape++; row[i].kinds[kind] = (row[i].kinds[kind] ?? 0) + 1; }
+    };
+    const strokesOf = (letter: string, size: number) => letter === "○"
+      ? [ring(next, size, size * between(next, .85, 1.1), between(next, 0, 3), between(next, .92, 1.08))]
+      : LETTERS[letter].map(spots => spots.map(([x, y]): Spot => [x * size * .9 + between(next, -.03, .03) * size, y * size + between(next, -.03, .03) * size]));
+    for (const rule of ["old", "new"] as const) for (const [ri, rest] of RESTS.entries()) for (let k = 0; k < 40; k++) {
+      for (const size of [5, 12]) for (const letter of [...Object.keys(LETTERS), "○"]) {
+        const hand = hands(next, k % 4 === 0 ? "calm" : "usual"), stop = stops(next, ["firm", "usual", "loose"][k % 3] as "firm", rest);
+        const strokes = strokesOf(letter, size);
+        const s = strokes[k % strokes.length];
+        // At the end: it rests, then is lifted. In the middle: it rests, then goes on to the end.
+        const ended = hold(penStream(next, s, hand, stop), hand.zoom, rule).kind;
+        count(`${rule}|${size}|${letter}|終わりで止まる`, ri, ended);
+        {
+          const line = s.length > 2 ? s : [s[0], [(s[0][0] + s[1][0]) / 2, (s[0][1] + s[1][1]) / 2] as Spot, s[1]];
+          const cut = Math.floor((line.length - 1) / 2) || 1;
+          const head = penStream(next, line.slice(0, cut + 1), hand, stop);
+          const t0 = head[head.length - 1].time!, tail = penStream(next, line.slice(cut), hand).slice(1).map(p => ({ ...p, time: p.time! + t0 }));
+          const middle = hold([...head, ...tail], hand.zoom, rule).kind;
+          count(`${rule}|${size}|${letter}|途中で止まって続ける`, ri, middle);
+        }
+      }
+    }
+    const lines = [`| 規則 | 大きさ mm | 字 | 止め方 | ${RESTS.map(r => r + "ms").join(" | ")} |`, `|---|---:|---|---|${RESTS.map(() => "---:").join("|")}|`];
+    const sums = new Map<string, Count[]>();
+    for (const [key, row] of table) {
+      const [rule, size, letter, how] = key.split("|");
+      lines.push(`| ${rule} | ${size} | ${letter} | ${how} | ${row.map(c => percent(c.shape, c.all) + (c.shape ? " " + Object.entries(c.kinds).map(([k, n]) => k[0] + n).join("") : "")).join(" | ")} |`);
+      const group = `${rule}|${size}|${letter === "一" || letter === "二" || letter === "十" ? "一二十（直線の字）" : letter === "○" ? "○" : "その他の字"}|${how}`;
+      const sum = sums.get(group) ?? RESTS.map((): Count => ({ all: 0, shape: 0, kinds: {} }));
+      sums.set(group, sum);
+      row.forEach((c, i) => { sum[i].all += c.all; sum[i].shape += c.shape; });
+    }
+    const head = [`| 規則 | 大きさ mm | 字 | 止め方 | ${RESTS.map(r => r + "ms").join(" | ")} |`, `|---|---:|---|---|${RESTS.map(() => "---:").join("|")}|`];
+    for (const [key, row] of [...sums].sort(([a], [b]) => a.split("|").slice(1).join().localeCompare(b.split("|").slice(1).join()))) { const [rule, size, group, how] = key.split("|"); head.push(`| ${rule} | ${size} | ${group} | ${how} | ${row.map(c => percent(c.shape, c.all)).join(" | ")} |`); }
+    const text = "止めた時間ごとに、字の画が図形になった割合（l=直線 e=丸 r=四角 t=三角 p=折れ線）\n\n" + head.join("\n") + "\n\n" + lines.join("\n") + "\n";
+    console.log(text);
+    if (out) { mkdirSync(out, { recursive: true }); writeFileSync(join(out, "pause.md"), text); }
+  }, 600_000);
 });
