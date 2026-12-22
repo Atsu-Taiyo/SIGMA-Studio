@@ -29,6 +29,36 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     private func handle(_ method: String, _ body: [String: Any]) async throws -> Any {
         let actor = body["actorId"] as? String ?? ""
         switch method {
+        // Local metadata only. Never send the index, visits or thumbnails over the network.
+        case "libraryIndex":
+            guard let owner, let root = body["root"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            return await owner.library.lookup(rootID: root, search: body["search"] as? Bool == true, in: owner)
+        case "libraryCoverStop":
+            owner?.coverRenderer.stop()
+            return NSNull()
+        case "libraryCover":
+            guard let owner, let id = body["id"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            return await owner.makeLibraryCover(id) as Any? ?? NSNull()
+        case "libraryOpen":
+            guard let owner, let id = body["id"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            owner.library.openLookup(id, in: owner)
+            return NSNull()
+        case "sharedVisit":
+            _ = try current(actor)
+            guard let id = body["id"] as? String, SharedRoutes.safeName(id) else { throw SharedFailure("INVALID_REQUEST") }
+            RecentNotes.opened(id, actor: actor)
+            return NSNull()
+        case "sharedPreviews":
+            _ = try current(actor)
+            guard let ids = body["ids"] as? [String] else { throw SharedFailure("INVALID_REQUEST") }
+            CoverCache.device.retainShared(actor: actor, ids: Set(ids))
+            let visits = RecentNotes.read(actor: actor)
+            var previews = [String: [String: Any]]()
+            for id in ids where SharedRoutes.safeName(id) {
+                let cover = CoverCache.device.address(for: CoverCache.sharedKey(actor: actor, id: id))
+                if cover != nil || visits[id] != nil { previews[id] = ["cover": cover ?? "", "opened": visits[id] ?? 0] }
+            }
+            return previews
         case "account": return account.page
         case "signIn":
             _ = try await account.signIn(from: owner?.view.window)
@@ -137,6 +167,14 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         catch { throw SharedFailure(generation == account.generation ? "NETWORK_UNAVAILABLE" : "ACCOUNT_CHANGED") }
         guard generation == account.generation, account.user?.id == actor else { throw SharedFailure("ACCOUNT_CHANGED") }
         guard let http = response as? HTTPURLResponse, bytes.count <= SharedRoutes.maxResponse else { throw SharedFailure("RESPONSE_LIMIT") }
+        if http.statusCode == 403 || http.statusCode == 404 {
+            let parts = route.split(separator: "/")
+            if parts.count == 3, parts[0] == "documents", ["snapshot", "sync", "updates"].contains(parts[2]) {
+                let id = String(parts[1])
+                CoverCache.device.revoke(actor: actor, id: id)
+                owner?.dispatch("sigma-revoked", ["actorId": actor, "id": id])
+            }
+        }
         let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
         // The server has deleted the account: its sign-in here is gone as well.
         if route == "/account/delete", (200...299).contains(http.statusCode),

@@ -378,9 +378,8 @@ export const workspace = {
     footnote: "You can switch at any time",
   },
   ipadShared: {
-    section: "SIGMA", signIn: "Sign in to SIGMA", signingIn: "Signing in…", materials: "Shared materials", signOut: "Sign out",
+    signIn: "Sign in to SIGMA", signingIn: "Signing in…", signOut: "Sign out",
     account: "Account of {{name}}",
-    help: "Materials shared from your computer or the web. Your changes to text, math and comments reach everyone sharing them. Changes made offline are sent once you are connected.",
     signInFailed: "Could not sign in. Please try again.",
     alreadyOpen: "This material is open in another window. Close it there, then open it again.",
     inkRefused: "Handwriting stays in your draft, not shared",

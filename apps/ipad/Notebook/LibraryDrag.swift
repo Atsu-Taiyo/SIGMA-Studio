@@ -194,7 +194,7 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
             let picture = UIImageView(frame: CGRect(x: 10, y: 10, width: width-20, height: 160))
             picture.contentMode = .scaleAspectFit
             picture.backgroundColor = .secondarySystemBackground
-            if let url = Covers.file(at: URL(string: lifted.cover) ?? URL(fileURLWithPath: "/")), let image = UIImage(contentsOfFile: url.path) {
+            if let url = CoverCache.device.file(at: URL(string: lifted.cover) ?? URL(fileURLWithPath: "/")), let image = UIImage(contentsOfFile: url.path) {
                 picture.image = image
                 picture.backgroundColor = .white
             } else {

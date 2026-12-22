@@ -31,7 +31,7 @@ struct NotebookView: UIViewControllerRepresentable {
 // Only bundled resources are reachable. Imported files are data, never navigations.
 final class NotebookAssets: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url, let asset = Covers.file(at: url) ?? WebResources.bundled.file(for: url)
+        guard let url = task.request.url, let asset = CoverCache.device.file(at: url) ?? WebResources.bundled.file(for: url)
         else { task.didFailWithError(URLError(.badURL)); return }
         guard let data = try? Data(contentsOf: asset, options: .mappedIfSafe)
         else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
@@ -90,8 +90,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var reloadWaiting: NotebookDocument?
     /// Where the chosen PDF leaves room to write.
     var room: String?
-    /// The note as it was when its picture for the library was taken.
-    var covered: Data?
+    let coverRenderer = LibraryCoverRenderer()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -133,6 +132,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
         #endif
         launch.start(in: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: AccountStore.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resign),
               name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(finishInBackground),
@@ -140,6 +140,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         NotificationCenter.default.addObserver(self, selector: #selector(documentStateChanged(_:)),
               name: UIDocument.stateChangedNotification, object: nil)
     }
+
+    // All windows lose the previous account immediately, even while the logout request is still pending.
+    @objc private func accountChanged() { shared.announce() }
 
     // Three fingers redo here. The text editing gestures of the system would open their own bar.
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }

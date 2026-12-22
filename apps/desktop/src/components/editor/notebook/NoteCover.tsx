@@ -26,7 +26,16 @@ function BoardPicture({ shapes, assets, background }: { shapes: OverlayShape[]; 
   </span>;
 }
 
-export type CoverSize = { width: number; height: number };
+export type CoverSize = { width: number; height: number; docId: string; page: string };
+
+/** Only the first sheet participates. The page list also partitions overlays before it renders PagePicture. */
+function firstSheet(canvas: HTMLElement, shapes: OverlayShape[]) {
+  const height = Number(canvas.dataset.pageHeight) || canvas.offsetWidth * 1.414;
+  return shapes.filter(shape => {
+    const box = getShapeBounds(shape);
+    return box.y < height && box.y + box.h >= 0;
+  });
+}
 
 /**
  * The first page, small, in the corner of the screen. The app keeps a still picture of the screen over it,
@@ -44,12 +53,22 @@ export function NoteCover({ canvas, doc, shapes, background, board, ready }: {
       if (!page) return;
       await Promise.allSettled(Array.from(page.querySelectorAll("img"), image => image.decode()));
       await waitForNextPaint();
-      if (!gone) ready({ width: page.offsetWidth, height: page.offsetHeight });
+      if (gone) return;
+      // Use the settled sheet, including paper, ink and images. Ignore ephemeral editor selection and focus.
+      const copy = page.cloneNode(true) as HTMLElement;
+      for (const element of copy.querySelectorAll("[contenteditable], [data-selected], [aria-selected]")) {
+        for (const name of ["contenteditable", "data-selected", "aria-selected"]) element.removeAttribute(name);
+      }
+      const source = copy.outerHTML;
+      // The custom URL scheme may not expose SubtleCrypto. The host hashes the source in that case.
+      const digest = globalThis.crypto?.subtle && await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
+      if (!gone) ready({ width: page.offsetWidth, height: page.offsetHeight, docId: doc.docId,
+        page: digest ? Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("") : source });
     })();
     return () => { gone = true; };
-  }, [ready]);
+  }, [ready, doc.docId]);
   return createPortal(<div ref={holder} className="notebook-cover" aria-hidden="true">
     {board ? <BoardPicture shapes={shapes} assets={assets} background={background}/>
-      : <PagePicture canvas={canvas} page={0} width={COVER_WIDTH} background={background} shapes={shapes} assets={assets} eager/>}
+      : <PagePicture canvas={canvas} page={0} width={COVER_WIDTH} background={background} shapes={firstSheet(canvas, shapes)} assets={assets} eager/>}
   </div>, document.body);
 }

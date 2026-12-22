@@ -12,12 +12,12 @@ final class LibraryDragTests: UXMeasure {
         start()
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         for _ in 0..<2 {
-            tap("新しく作る"); tap("作成", timeout: 10)
+            tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
             XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
             sleep(1)
             tap("ワークスペース", timeout: 10)
         }
-        tap("新しいフォルダ", timeout: 10)
+        tap("新しく作る", timeout: 10); choose("新しいフォルダ")
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("数学")

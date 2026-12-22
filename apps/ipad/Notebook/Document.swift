@@ -273,8 +273,8 @@ extension NotebookController: UIDocumentPickerDelegate {
             reloadWaiting = nil
             scoped = scope
             document = doc
-            covered = nil
             library.follow(doc.fileURL, in: self)
+            if let key = library.key(doc.fileURL, in: self) { RecentNotes.opened(key) }
             watch(doc)
             tabs.show(doc.fileURL)
             display(doc, keep: parked?.session)
@@ -340,7 +340,6 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.scoped = nil
         // Text edited before the first stroke still belongs to the material.
         original.close { _ in scope?.stopAccessingSecurityScopedResource() }
-        self.covered = nil
         self.library.follow(next.fileURL, in: self)
         self.watch(next)
         // The tab goes on with the note of its own.
