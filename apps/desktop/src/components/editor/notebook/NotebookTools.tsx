@@ -4,13 +4,14 @@ import { useT } from "@/lib/i18n/react";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ChevronLeft, ChevronRight, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
+  ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
   Settings, Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
 import type { SqueezePhase } from "./pencil-palette";
+import { ColorSheet } from "./ColorSheet";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
 import { discussionCounts, hasMention, type NotebookDiscussion } from "./comments";
@@ -46,6 +47,7 @@ import { clipSelection } from "./lasso";
 import { NextSheet } from "./NextSheet";
 import { NotebookPreferences } from "./NotebookPreferences";
 import { NotebookSettings } from "./NotebookSettings";
+import { clearRecords, exportRecords, recordUndo } from "./ink-record";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
@@ -158,6 +160,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const [status, setStatus] = useState("");
   const [hint, setHint] = useState(false);
   const [omitTape, setOmitTape] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [rename, setRename] = useState(false);
   const [cover, setCover] = useState<(size: CoverSize) => void>();
   const loop = useRef<SVGPathElement>(null), ring = useRef<HTMLDivElement>(null);
@@ -177,12 +180,23 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** Every change of the material from here comes after the strokes written before it. */
   const commit: Change = (change, options) => { pending().flush(); return commitNow(change, options); };
   /** Points of a figure which are being placed go back one by one. */
-  const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); undo(); };
+  const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); recordUndo(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
   const clear = () => { selection.clear(); setPasteAt(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
-  const prefer = (next: Partial<InkPreferences>) => { if (next.shape) figure.finish(); setPreferences(next); };
+  const prefer = (next: Partial<InkPreferences>) => {
+    if (next.shape) figure.finish();
+    // The record is kept only while it is on.
+    if (next.recordInk === false) void clearRecords();
+    setPreferences(next);
+  };
+  /** The record goes to the share sheet of the iPad, or is downloaded in a browser. */
+  const exportRecord = async () => {
+    const json = await exportRecords();
+    if (notebookHost()) { sendToTablet({ action: "inkLog", json }); return; }
+    try { await downloadGeneratedFile(new Blob([json], { type: "application/json" }), "ink-record.json"); } catch { /* The user closed the dialog. */ }
+  };
   /** Every change of the tool goes through the table of `tool-state.ts`. */
   const act = (event: ToolEvent) => {
     const before = store.get();
@@ -502,7 +516,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const takesFigures = tool === "shape" || tool === "lasso";
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
-    scratchOut: preferences.scratchOut,
+    scratchOut: preferences.scratchOut, record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
     figures: () => selection.figures().filter(figureLines),
@@ -709,6 +723,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const endButtons: Record<BarEnd, ReactNode> = {
     insert: inserts.length > 0 && <ToolButton key="insert" label={chrome("appMenu.insert.label")} icon={Plus} action={()=>toggle("insert")}
       active={menu==="insert"} expanded={menu==="insert"} ref={insertAnchor}/>,
+    sheet: toolButton(t("notebook.sheet"),EyeOff,()=>setSheet(on=>!on),{active:sheet}),
     comments: counts.all>0 && <Button key="comments" className="notebook-discussions" tone="ghost" iconOnly aria-label={t("comment.toggle")}
       aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
       <MessageSquare size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
@@ -745,7 +760,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     </>,
     more: () => <>
       {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
-      <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet}/>
+      <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
@@ -789,12 +804,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const page = getPageMetrics(doc.pageLayout).page;
 
-  const sheet = settingsOpen && !board ? activeSection() : undefined;
-  const nextSheet = sheet && sections[sections.findIndex(s => s.id === sheet.id) + 1];
+  const settingsSheet = settingsOpen && !board ? activeSection() : undefined;
+  const nextSheet = settingsSheet && sections[sections.findIndex(s => s.id === settingsSheet.id) + 1];
   const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
     {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
-      paper, setPaper, firstPage: (sheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
+      paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
         <div className="notebook-above" data-slot="tabs"/>
@@ -819,7 +834,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
-          {pagesButton}{addButton}{moreButton}
+          {endButtons.sheet}{pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),X,close)}
         </div>
         <div className="notebook-pens">
@@ -829,6 +844,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     </div>
     {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose}
       undo={undoNow} redo={redoNow} looks={barLooks}/>}
+    {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}

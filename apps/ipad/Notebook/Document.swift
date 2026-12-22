@@ -96,7 +96,9 @@ extension NotebookController: UIDocumentPickerDelegate {
         #endif
         return home
     }
+    /// The bookmark of the last note when it is from outside the library. For one of the library it is `LastNote`.
     private var last: String { "last-sigma-document" }
+    private var lastNote: String { "last-sigma-note" }
 
     private var locationKey: String { "sigma-notebook-directory" }
     var notesFolder: URL { notebookDirectory ?? local }
@@ -111,6 +113,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["SIGMA_UI_WORKSPACE"] == "yes" {
+            if ProcessInfo.processInfo.environment["SIGMA_UI_WORKSPACE_FRESH"] == "yes" { try? FileManager.default.removeItem(at: local) }
             try? FileManager.default.createDirectory(at:local,withIntermediateDirectories:true)
             library.handle(["operation":"local"],in:self)
             return
@@ -134,6 +137,17 @@ extension NotebookController: UIDocumentPickerDelegate {
             return
         }
         #endif
+        if let data = UserDefaults.standard.data(forKey: lastNote), let note = try? JSONDecoder().decode(LastNote.self, from: data) {
+            let roots = roots
+            if let url = note.here(in: roots) { requestOpen(url); return }
+            Task {
+                let url = await Task.detached { note.elsewhere(in: roots) }.value
+                // Another note may have been opened meanwhile, from Files.
+                guard document == nil, !switching else { return }
+                if let url { requestOpen(url) } else { library.handle([:], in: self) }
+            }
+            return
+        }
         if let bookmark = UserDefaults.standard.data(forKey: last) {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: bookmark, options: .withoutUI,
@@ -143,6 +157,11 @@ extension NotebookController: UIDocumentPickerDelegate {
             }
         }
         library.handle([:],in:self)
+    }
+    private var roots: [LastNote.Root: URL] {
+        var roots: [LastNote.Root: URL] = [.local: local]
+        if let notebookDirectory { roots[.chosen] = notebookDirectory }
+        return roots
     }
 
     private func unique(_ title: String) -> URL { library.free(title, folder: false, in: notesFolder) }
@@ -174,7 +193,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.document = nil
         scoped?.stopAccessingSecurityScopedResource()
         scoped = nil
-        UserDefaults.standard.removeObject(forKey: last)
+        for key in [last, lastNote] { UserDefaults.standard.removeObject(forKey: key) }
         dispatch("sigma-closed", true)
     }
 
@@ -258,8 +277,12 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
     }
     private func remember(_ url: URL) {
-        if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+        if let note = LastNote(url, id: document.flatMap { LastNote.identifier(in: $0.bytes) }, in: roots) {
+            UserDefaults.standard.set(try? JSONEncoder().encode(note), forKey: lastNote)
+            UserDefaults.standard.removeObject(forKey: last)
+        } else if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(bookmark, forKey: last)
+            UserDefaults.standard.removeObject(forKey: lastNote)
         }
     }
 
@@ -455,6 +478,19 @@ extension NotebookController: UIDocumentPickerDelegate {
             present(picker, animated: true)
         } catch { status("書き出せませんでした") }
     }
+    /// The record of strokes goes to the share sheet under a name of its own, never the name of the note.
+    func shareInkRecord(_ json: String) {
+        do {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("ink-record.json")
+            try Data(json.utf8).write(to: url, options: .atomic)
+            let sheet=UIActivityViewController(activityItems:[url],applicationActivities:nil)
+            sheet.popoverPresentationController?.sourceView=web
+            sheet.popoverPresentationController?.sourceRect=CGRect(x:web.bounds.width-45,y:12,width:36,height:36)
+            present(sheet,animated:true)
+        } catch { status("書き出せませんでした") }
+    }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url=urls.first else { return }
         if !choosingDirectory { requestOpen(url); room = nil; return }
@@ -474,8 +510,9 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { room = nil }
 
-    func importNotebook(_ url: URL, scope: URL?) {
-        guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); return }
+    /// Dropped files land in `place` and stay in the library; `landed` hears what was made, or nothing when it could not start.
+    func importNotebook(_ url: URL, scope: URL?, into place: URL? = nil, landed: (([URL]) -> Void)? = nil) {
+        guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); landed?([]); return }
         let layout = room ?? "none"
         let isPhoto = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
         dispatch("sigma-import-progress", ["name":url.deletingPathExtension().lastPathComponent, "done":0, "total":0] as [String:Any])
@@ -495,9 +532,10 @@ extension NotebookController: UIDocumentPickerDelegate {
                     return isPhoto ? try PhotoPage.pdf(result.get()) : try result.get()
                 }.value
                 let name = NotebookLibrary.clean(url.deletingPathExtension().lastPathComponent)
-                try importer.begin(url.lastPathComponent)
+                try importer.begin(url.lastPathComponent, into: place, landed: landed)
                 dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+(isPhoto ? "pdf" : url.pathExtension), "base64":data.base64EncodedString(), "room":layout])
             } catch {
+                landed?([])
                 dispatch("sigma-import-progress", ["name":""])
                 notice("読み込めませんでした", (error as? CocoaError)?.code == .fileReadTooLarge ? "256MBまでのファイルを読み込めます。" : "ファイルを確かめて、もう一度お試しください。")
             }

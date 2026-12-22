@@ -11,8 +11,22 @@ export const HOLD_MS = 450;
 /** Other shapes wait longer: a letter may end with a short rest, and it should stay a letter. */
 export const SHAPE_HOLD_MS = 650;
 export const HOLD_MOVE_PX = 3;
-/** Smaller strokes are letters. 15 mm on the page, which is larger than handwriting in a notebook. */
+/**
+ * A resting pencil is not still: the hand trembles and creeps. It rests while its places stay this many millimetres of
+ * the glass from the newest one (js-draw takes 11 points of the screen, about 2 mm).
+ */
+export const STILL_MM = 2;
+/** Millimetres of the glass in a point of the screen of an iPad (132 points an inch). */
+const MM_PER_POINT = 25.4 / 132;
+/** Without the zoom, smaller strokes are letters: 15 mm on the page, which is larger than handwriting in a notebook. */
 export const MIN_SHAPE_PX = 57;
+/**
+ * Handwriting has its size on the glass, whatever the zoom. Where the zoom is known, shapes are told from letters by
+ * their size there: from 12 mm, and a round from 8 mm, as a small o is rarely held still.
+ */
+export const MIN_SHAPE_MM = 12, MIN_ROUND_MM = 8;
+/** A line shorter than this on the glass is a stroke of a letter which rests, as 一 or the bar of a 7 while the hand thinks. */
+export const MIN_LINE_MM = 8;
 
 type Point = { x: number; y: number };
 export type ShapeKind = "line" | "polyline" | "triangle" | "quadrilateral" | "ellipse";
@@ -239,6 +253,33 @@ function ellipseOf(points: readonly Point[]): Ellipse | undefined {
   if (mean - spread <= 0) return;
   return { cx, cy, rx: 2 * Math.sqrt(mean + spread), ry: 2 * Math.sqrt(mean - spread), angle: Math.atan2(2 * xy, xx - yy) / 2 };
 }
+/**
+ * The ellipse through the points by least squares on x² + bxy + cy² + dx + ey + f = 0. Unlike the area, it needs no
+ * closed way: an arc of most of the round is enough.
+ */
+function conicOf(points: readonly Point[]): Ellipse | undefined {
+  const n = points.length, cx = points.reduce((s, p) => s + p.x, 0) / n, cy = points.reduce((s, p) => s + p.y, 0) / n;
+  const m = Array.from({ length: 5 }, () => new Array<number>(6).fill(0));
+  for (const p of points) {
+    const x = p.x - cx, y = p.y - cy, row = [x * y, y * y, x, y, 1], rhs = -x * x;
+    for (let i = 0; i < 5; i++) { for (let j = 0; j < 5; j++) m[i][j] += row[i] * row[j]; m[i][5] += row[i] * rhs; }
+  }
+  for (let i = 0; i < 5; i++) {
+    let best = i;
+    for (let k = i + 1; k < 5; k++) if (Math.abs(m[k][i]) > Math.abs(m[best][i])) best = k;
+    [m[i], m[best]] = [m[best], m[i]];
+    if (Math.abs(m[i][i]) < 1e-12) return;
+    for (let k = 0; k < 5; k++) if (k !== i) { const f = m[k][i] / m[i][i]; for (let j = i; j < 6; j++) m[k][j] -= f * m[i][j]; }
+  }
+  const [b, c, d, e, f] = m.map((row, i) => row[5] / row[i]), a = 1;
+  if (b * b - 4 * a * c >= 0) return;
+  const det = 4 * a * c - b * b, x0 = (b * e - 2 * c * d) / det, y0 = (b * d - 2 * a * e) / det;
+  const value = a * x0 * x0 + b * x0 * y0 + c * y0 * y0 + d * x0 + e * y0 + f;
+  const angle = Math.atan2(b, a - c) / 2, cos = Math.cos(angle), sin = Math.sin(angle);
+  const along = a * cos * cos + b * cos * sin + c * sin * sin, across = a * sin * sin - b * cos * sin + c * cos * cos;
+  if (value >= 0 || along <= 0 || across <= 0) return;
+  return { cx: x0 + cx, cy: y0 + cy, rx: Math.sqrt(-value / along), ry: Math.sqrt(-value / across), angle };
+}
 function offEllipse({ cx, cy, rx, ry, angle }: Ellipse, p: Point) {
   const dx = p.x - cx, dy = p.y - cy, u = dx * Math.cos(angle) + dy * Math.sin(angle), v = -dx * Math.sin(angle) + dy * Math.cos(angle);
   const k = Math.hypot(u / rx, v / ry) || 1e-9;
@@ -302,7 +343,8 @@ function closing(points: readonly Point[], size: number): Point[] | undefined {
   let best = Infinity, from = 0, to = n - 1;
   for (let i = 0; i < n * .12; i++) for (let j = Math.ceil(n * .88); j < n; j++) {
     const d = distance(points[i], points[j]);
-    if (d > size * .28) continue;
+    // A round shape left open by up to 15 % of its way is closed too, as in Excalidraw. A C is open wider.
+    if (d > Math.max(size * .28, step * (n - 1) * .15)) continue;
     const cost = d + .15 * step * (i + n - 1 - j);
     if (cost < best) { best = cost; from = i; to = j; }
   }
@@ -312,7 +354,7 @@ function closing(points: readonly Point[], size: number): Point[] | undefined {
 }
 
 /** A letter which ends with a rest stays a letter. A marker may bend more, as it is drawn along text. */
-function asLine(kept: readonly Point[], end: Point, brush: InkStyle["brush"]): Point[] | undefined {
+function asLine(kept: readonly Point[], end: Point, brush: InkStyle["brush"], least = 24): Point[] | undefined {
   const a = kept[0];
   let length = 0, last = a;
   for (const p of kept) {
@@ -323,7 +365,7 @@ function asLine(kept: readonly Point[], end: Point, brush: InkStyle["brush"]): P
   }
   length += distance(end, last);
   const direct = distance(end, a);
-  if (direct < 24 || direct / length <= (brush === "highlighter" || brush === "tape" ? .6 : .92)) return;
+  if (direct < least || direct / length <= (brush === "highlighter" || brush === "tape" ? .6 : .92)) return;
   return levelLine(a, end);
 }
 /** Almost level or upright lines become exactly level or upright, as an underline should be. */
@@ -345,21 +387,28 @@ function penOf(points: readonly InkPoint[]): HeldShape["pen"] {
 }
 
 /** The shape a stroke which has come to rest was meant to be, or nothing when it is writing. */
-export function recognizeShape(points: readonly InkPoint[], brush: InkStyle["brush"]): HeldShape | undefined {
+export function recognizeShape(points: readonly InkPoint[], brush: InkStyle["brush"], scale?: number): HeldShape | undefined {
   if (points.length < 2) return;
   const grip = { x: points[points.length - 1].x, y: points[points.length - 1].y }, pen = penOf(points);
   const kept = settled(points);
+  const onGlass = (mm: number) => scale ? mm / MM_PER_POINT / scale : MIN_SHAPE_PX;
   const line = (): HeldShape | undefined => {
-    const corners = asLine(kept, grip, brush);
+    const corners = asLine(kept, grip, brush, scale ? Math.max(24, onGlass(MIN_LINE_MM)) : 24);
     return corners && { kind: "line", corners, grip, pen };
   };
   if (brush === "tape" || kept.length < 3) return line();
   const { width, height } = bounds(kept), size = Math.max(width, height);
-  if (size < MIN_SHAPE_PX) return line();
+  const small = size < onGlass(MIN_SHAPE_MM);
+  if (small && size < onGlass(MIN_ROUND_MM)) return line();
   const way = resample(kept, SAMPLES);
   const ring = closing(way, size);
+  if (small) {
+    const round = ring && closedShape(resample(ring, SAMPLES), size, grip, pen);
+    return round && round.kind === "ellipse" ? round : line();
+  }
   // A clear corner makes two lines, even where the whole is nearly straight.
-  return ring ? closedShape(resample(ring, SAMPLES), size, grip, pen) ?? line() : openShape(way, size, grip, pen) ?? line();
+  // Ends which happen to come close do not make a line with corners a closed shape.
+  return (ring && closedShape(resample(ring, SAMPLES), size, grip, pen)) || openShape(way, size, grip, pen) || line();
 }
 
 function openShape(way: Point[], size: number, grip: Point, pen: HeldShape["pen"]): HeldShape | undefined {
@@ -404,13 +453,13 @@ function closedShape(ring: Point[], size: number, grip: Point, pen: HeldShape["p
       if (straightSides(turned, at, found, true, size) && error.mean < size * .04 && error.most < size * .14) polygon = { corners: found, error: error.mean };
     }
   }
-  const fitted = ellipseOf(turned);
   let ellipse: { shape: Ellipse; error: number } | undefined;
-  if (fitted) {
+  for (const fitted of [ellipseOf(turned), conicOf(turned)]) {
+    if (!fitted || Math.max(fitted.rx, fitted.ry) > size) continue;
     let sum = 0, most = 0;
     for (const p of turned) { const d = offEllipse(fitted, p); sum += d; most = Math.max(most, d); }
-    const round = Math.sqrt(fitted.rx * fitted.ry);
-    if (sum / turned.length < round * .085 && most < round * .3 && Math.min(fitted.rx, fitted.ry) > size * .08) ellipse = { shape: fitted, error: sum / turned.length };
+    const round = Math.sqrt(fitted.rx * fitted.ry), error = sum / turned.length;
+    if (error < round * .085 && most < round * .3 && Math.min(fitted.rx, fitted.ry) > size * .08 && (!ellipse || error < ellipse.error)) ellipse = { shape: fitted, error };
   }
   if (polygon && (!ellipse || polygon.error <= ellipse.error)) {
     return { kind: polygon.corners.length === 3 ? "triangle" : "quadrilateral", corners: polygon.corners, grip, pen };
@@ -464,3 +513,26 @@ export function shapePoints(shape: HeldShape): InkPoint[] {
 
 /** How long the pencil has to rest for this shape. */
 export const holdFor = (shape: HeldShape) => shape.kind === "line" ? HOLD_MS : SHAPE_HOLD_MS;
+
+/**
+ * Since when the pencil has rested: the time from which all its places lie within `STILL_MM` of the newest one.
+ * `scale` is the points of the screen in one of the page.
+ */
+export class Stillness {
+  private recent: (Point & { time: number })[] = [];
+  since = -Infinity;
+  constructor(private readonly mm: number, private readonly scale: number) {}
+  /** Takes the newest points and tells whether the pencil moved, so that the time of rest starts anew. */
+  add(points: readonly (Point & { time?: number })[]): boolean {
+    const reach = this.mm / MM_PER_POINT / this.scale, before = this.since;
+    for (const p of points) {
+      const time = p.time ?? 0;
+      this.recent.push({ x: p.x, y: p.y, time });
+      let first = this.recent.length - 1;
+      while (first > 0 && distance(this.recent[first - 1], p) <= reach) first--;
+      if (first > 0) this.recent.splice(0, first);
+      this.since = this.recent[0].time;
+    }
+    return this.since !== before;
+  }
+}

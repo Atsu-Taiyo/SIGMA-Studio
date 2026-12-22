@@ -20,6 +20,24 @@ func tokenResponse(_ access: String, refresh: String, user: String = "00000000-0
 @main
 enum AccountTest {
     static func main() async throws {
+        // The keychain outlives the app. A sign-in which is there on the first start is of an app which was deleted.
+        let suite = "sigma-account-test-" + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        var removed = 0
+        func owns(usedBefore: Bool, fails: Bool = false) -> Bool {
+            Installation.owns(defaults, usedBefore: usedBefore) { if fails { throw SharedFailure("SECURE_STORAGE_UNAVAILABLE") }; removed += 1 }
+        }
+        precondition(!owns(usedBefore: false, fails: true), "a sign-in which could not be removed is not used")
+        // By now the app has run here, but its first start is not over.
+        precondition(owns(usedBefore: true) && removed == 1, "removed on the next start")
+        precondition(owns(usedBefore: true) && owns(usedBefore: false) && removed == 1, "kept from then on, also after an update")
+        // Deleting the app removes its settings.
+        defaults.removePersistentDomain(forName: suite)
+        precondition(owns(usedBefore: false) && removed == 2, "removed after the app was installed again")
+        // An update from a version without the mark.
+        defaults.removePersistentDomain(forName: suite)
+        precondition(owns(usedBefore: true) && removed == 2, "an update keeps the sign-in")
+        defaults.removePersistentDomain(forName: suite)
+
         // PKCE as RFC 7636 Appendix B.
         precondition(SignInFlow.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
         let verifier = SignInFlow.verifier()

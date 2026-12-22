@@ -1,7 +1,14 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink";
-  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog";
+  operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo";
   id?: string;
+  /** What the message of the last move or import takes back. */
+  token?: string;
+  /** Where the library shows its notes, folders and the path above, so that the app can drag them and drop on them. */
+  items?: { id: string; kind: "note" | "folder" | "crumb"; rect: { x: number; y: number; width: number; height: number }; selected: boolean; name: string; cover: string }[];
+  /** The list itself, which takes a drop for the folder it shows. */
+  area?: { x: number; y: number; width: number; height: number };
+  here?: string;
   /** The folder a note moves to. */
   to?: string;
   /** Where an imported PDF leaves room to write. */
@@ -10,7 +17,7 @@ export type NotebookMessage = {
   name?: string;
   folder?: boolean;
   json?: string;
-  /** Strokes, by their ids. */
+  /** Strokes by their ids, or notes and folders of the library moved together. */
   ids?: string[];
   report?: string;
   session?: string;
