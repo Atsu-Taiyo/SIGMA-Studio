@@ -6,7 +6,7 @@ import { canvasSpace, coversMarks } from "./ink-geometry";
 import type { EraserMode, NotebookTool } from "./ink-preferences";
 import { LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
-import { canStraighten, HOLD_MOVE_PX, HOLD_MS } from "./straight-stroke";
+import { HOLD_MOVE_PX, HOLD_MS, holdFor, recognizeShape, resizeShape, type HeldShape } from "./held-shape";
 
 /** A hand resting on the page after the pencil has left it does nothing for this long. */
 const PALM_MS = 500;
@@ -18,7 +18,8 @@ const LOOK_PX = 12;
 
 export interface StrokeRequest {
   points: InkPoint[];
-  straight: boolean;
+  /** The shape the stroke became while the pencil rested. The first `drawn` points are what the hand drew. */
+  held?: { shape: HeldShape; drawn: number };
   /** It passes over a picture or a filled box. */
   over: boolean;
   pen: boolean;
@@ -162,26 +163,32 @@ export function useInkGestures(options: {
       g.live?.remove();
       g.erased?.shown.restore();
     };
-    /** What is left under a scribble. A marker and a tape go back and forth to cover, and a straightened line is meant to stay. */
+    /** What is left under a scribble. A marker and a tape go back and forth to cover, and a shape is meant to stay. */
     const scratched = (g: Gesture) => {
       const { brush, scratchOut, strokes } = latest.current;
-      if (!scratchOut || g.straight || !brush || brush === "highlighter" || brush === "tape") return;
+      if (!scratchOut || g.held || !brush || brush === "highlighter" || brush === "tape") return;
       const options = { scale: canvasSpace(canvas).scale, brush };
       // Most strokes are no scribble by their form alone. Only a scribble asks for the strokes under it,
       // which takes the strokes just written into the material.
       if (readScratchOut(g.points, [], options).no !== "blank") return;
       return scratchInk(g.points, strokes(), options);
     };
+    /** A stroke which rests becomes the shape it was meant to be. Shapes other than a line wait longer, and a scribble stays one. */
     const rest = (g: Gesture) => {
       window.clearTimeout(g.timer);
       const { brush } = latest.current;
       if (!brush) return;
-      g.timer = window.setTimeout(() => {
-        if (gesture !== g || !canStraighten(g.points, brush)) return;
-        g.straight = true;
+      const since = performance.now();
+      const look = () => {
+        const shape = gesture === g ? recognizeShape(g.points, brush) : undefined;
+        if (!shape || scratched(g)) return;
+        const left = holdFor(shape) - (performance.now() - since);
+        if (left > 1) { g.timer = window.setTimeout(look, left); return; }
+        g.held = { shape, drawn: g.points.length };
         trace(g);
         latest.current.straightened();
-      }, HOLD_MS);
+      };
+      g.timer = window.setTimeout(look, HOLD_MS);
     };
 
     const start = (e: PointerEvent) => {
@@ -204,7 +211,7 @@ export function useInkGestures(options: {
       e.preventDefault();
       surface.setPointerCapture(e.pointerId);
       gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)],
-        felt: !!e.pressure, straight: false, over: false, pen: e.pointerType === "pen", timer: 0 };
+        felt: !!e.pressure, over: false, pen: e.pointerType === "pen", timer: 0 };
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
     };
     const move = (e: PointerEvent) => {
@@ -226,7 +233,8 @@ export function useInkGestures(options: {
       const first = g.points[0], p = g.points[g.points.length - 1];
       if (g.mode === "move") { shift(p.x - first.x, p.y - first.y); return; }
       if (tool === "eraser") { rub(g, added); return; }
-      if (g.straight) { trace(g); return; }
+      // Moving on changes the size of the shape, or where a line ends.
+      if (g.held) { g.held.shape = resizeShape(g.held.shape, p); trace(g); return; }
       const before = g.points[g.points.length - 1 - added.length];
       if (Math.hypot(before.x - p.x, before.y - p.y) > HOLD_MOVE_PX / 4) rest(g);
       if (tool === "lasso") draw(path(latest.current.rectangle ? [first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }, first] : g.points));

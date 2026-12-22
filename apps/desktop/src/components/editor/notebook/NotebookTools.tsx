@@ -44,7 +44,7 @@ import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { SelectionBar } from "./SelectionBar";
-import { straightLine } from "./straight-stroke";
+import { shapePoints } from "./held-shape";
 import { EraserChoices, QuickChoices, ToolOptions } from "./ToolOptions";
 import { useBoardView, type Board } from "./use-board-view";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
@@ -336,16 +336,26 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
 
   const last = useRef<WrittenStroke>(undefined);
   const isDot = ([start,...others]: readonly InkPoint[]) => others.every(p => Math.hypot(p.x-start.x,p.y-start.y) < 4);
-  function strokeOf({ points, straight, over }: StrokeRequest) {
+  function strokeOf({ points, held, over }: StrokeRequest) {
     if (!points.length || !brush) return;
     const start = points[0];
-    const shape = createInkStroke(isDot(points) ? [start,{...start,x:start.x+.2}] : straight ? straightLine(points) : points,brush,color,width);
+    const shape = createInkStroke(held ? shapePoints(held.shape) : isDot(points) ? [start,{...start,x:start.x+.2}] : points,brush,color,width);
     // A marker lies under the letters. Only over a picture or a filled box it has to stay on top to be seen.
     if (brush === "highlighter" && !board && !over) shape.stackLayer = "background";
     return shape;
   }
+  /** Shapes which strokes in waiting become, by the ID of the stroke as the hand drew it. */
+  const formedRef = useRef(new Map<string, InkStroke>());
   /** The pencil left the glass. The stroke stays on the page as it was drawn and is taken into the material later. */
   function write(request: StrokeRequest, live?: LiveInk): string | undefined {
+    const { held } = request;
+    if (held) {
+      // The hand-drawn stroke goes in first and then becomes the shape: undoing once brings the hand-drawn one back.
+      const id = write({ ...request, held: undefined, points: request.points.slice(0, held.drawn) }, live);
+      const formed = strokeOf(request);
+      if (id && formed) formedRef.current.set(id, formed);
+      return id;
+    }
     if (request.pen) try { localStorage.setItem(HINT_KEY,"shown"); } catch { /* The hint may show once more. */ }
     const drawn = strokeOf(request);
     if (!canvas || !drawn) return;
@@ -367,10 +377,16 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const placed: InkStroke[] = [];
     for (const { stroke, at, live } of written) {
       const shape = place(stroke, at, drawnInk, placed);
+      const formed = formedRef.current.get(stroke.id);
+      formedRef.current.delete(stroke.id);
       // A document which cannot take it does not show it either.
       if (!shape) { live?.remove(); continue; }
-      placed.push(shape);
-      fresh.current.push(shape);
+      const form = (s: InkStroke): InkStroke => !formed ? s : { ...s, props: { ...s.props,
+        points: formed.props.points.map(p => ({ x: p.x + formed.x - stroke.x, y: p.y + formed.y - stroke.y })),
+        ink: { ...s.props.ink, samples: formed.props.ink.samples } } };
+      if (formed) commitNow(d => withInkShapes(d, inkShapes(d).map(s => s.id === shape.id && isInk(s) ? form(s) : s)));
+      placed.push(form(shape));
+      fresh.current.push(form(shape));
       live?.handOver(shape.id);
     }
   }

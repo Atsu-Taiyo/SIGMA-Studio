@@ -87,15 +87,14 @@ class UXMeasure: XCTestCase {
     /// The app plays what stands in this file as touches of an Apple Pencil (`SimulatorPencil.swift`).
     static let script = URL(filePath: "/tmp/sigma-note-pencil-\(ProcessInfo.processInfo.processIdentifier).json")
     private static var played = 0
-    /// Write one line after another with the pencil. `rest` keeps it still at the end before it lifts.
-    func pencil(_ lines: [[CGPoint]], rest: TimeInterval = 0, altitude: Double = 1, azimuth: Double = 0.7, pressure: Double = 0.4) {
+    /// Write one line after another with the pencil. `rest` keeps it still at the end before it lifts, and `then` moves on from there.
+    func pencil(_ lines: [[CGPoint]], rest: TimeInterval = 0, then: [CGPoint] = [], altitude: Double = 1, azimuth: Double = 0.7, pressure: Double = 0.4) {
         var steps = [[String:Any]](), time = 0.0
         func step(_ phase: String, _ p: CGPoint, wait: Double = 8) {
             steps.append(["phase":phase, "x":p.x, "y":p.y, "pressure":pressure, "altitude":altitude, "azimuth":azimuth, "wait":wait])
             time += max(wait, 10)/1000
         }
-        for points in lines {
-            step("down", points[0])
+        func go(_ points: [CGPoint]) {
             for (last, p) in zip(points, points.dropFirst()) {
                 let parts = max(1, Int(hypot(p.x-last.x, p.y-last.y)/5))
                 for part in 1...parts {
@@ -103,8 +102,13 @@ class UXMeasure: XCTestCase {
                     step("move", CGPoint(x: last.x+(p.x-last.x)*t, y: last.y+(p.y-last.y)*t))
                 }
             }
+        }
+        for points in lines {
+            step("down", points[0])
+            go(points)
             if rest > 0 { step("move", points.last!, wait: rest*1000) }
-            step("up", points.last!, wait: 60)
+            go(then.isEmpty ? [] : [points.last!] + then)
+            step("up", then.last ?? points.last!, wait: 60)
         }
         Self.played += 1
         try? JSONSerialization.data(withJSONObject: ["id":Self.played, "steps":steps]).write(to: Self.script, options: .atomic)
