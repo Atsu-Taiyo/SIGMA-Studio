@@ -265,3 +265,31 @@
   .notebook-tools[data-tablet] .notebook-title { display:none; }
   .notebook-tools[data-tablet] > .notebook-file { overflow:auto; scrollbar-width:none; }
 }
+/* The arc of tools beside the tip of the pencil (PencilPalette.tsx). Only the buttons take touches: a stroke
+   which begins on the band goes onto the paper, and closes the arc. */
+.notebook-arc { position:fixed; inset:0; z-index:calc(var(--z-page-floating) + 1); pointer-events:none; user-select:none; }
+.notebook-arc svg {
+  position:absolute; inset:0; width:100%; height:100%; overflow:visible;
+  filter:drop-shadow(0 4px 10px color-mix(in srgb, var(--text-primary) 16%, transparent));
+}
+.notebook-arc path { fill:none; stroke-linecap:round; }
+.notebook-arc-rim { stroke:var(--border); stroke-width:54px; }
+.notebook-arc-band { stroke:var(--surface-muted); stroke-width:52px; }
+.notebook-arc button {
+  position:absolute; width:44px; height:44px; transform:translate(-50%,-50%);
+  pointer-events:auto; touch-action:manipulation; color:var(--text-primary);
+  transition:transform 120ms ease, background 120ms ease;
+}
+.notebook-arc button[aria-pressed=true]:not(.notebook-arc-choice) { color:var(--accent); background:var(--primary-surface-selected); }
+/* A hovering tip makes the button under it a little larger. Hovering never chooses. */
+.notebook-arc button[data-near] { transform:translate(-50%,-50%) scale(1.18); }
+.notebook-arc-color, .notebook-arc-width { display:block; pointer-events:none; border-radius:var(--radius-round); }
+.notebook-arc-color { width:22px; height:22px; border:1px solid color-mix(in srgb, var(--text-primary) 16%, transparent); }
+.notebook-arc-width { width:24px; background:var(--text-primary); }
+/* As on the bar, a small dot below says which color or width is chosen. */
+.notebook-arc button.notebook-arc-choice[aria-pressed=true] { background:transparent; border-color:transparent; }
+.notebook-arc-choice[aria-pressed=true]::after {
+  content:""; position:absolute; left:calc(50% - 2.5px); bottom:1px; width:5px; height:5px;
+  border-radius:var(--radius-round); background:currentColor;
+}
+@media (prefers-reduced-motion: reduce) { .notebook-arc button { transition:none; } }

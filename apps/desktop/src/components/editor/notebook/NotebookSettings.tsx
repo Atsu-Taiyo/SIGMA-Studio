@@ -19,7 +19,7 @@ export function NotebookSettings({ preferences, change, board, pencil }: {
   const choose = <T extends string>(label: string, value: T, options: readonly (readonly [T, string])[], pick: (value: T) => void) =>
     <SettingsRow label={label} control={<Select variant="field" aria-label={label} value={value}
       options={options.map(([value, label]) => ({ value, label }))} onChange={value => pick(value as T)}/>}/>;
-  const gestures: [PencilChoice, string][] = [["system", t("notebook.pencilSystem")], ["eraser", t("notebook.pencilEraser")],
+  const gestures: [PencilChoice, string][] = [["palette", t("notebook.pencilPalette")], ["system", t("notebook.pencilSystem")], ["eraser", t("notebook.pencilEraser")],
     ["previous", t("notebook.pencilPrevious")], ["options", t("notebook.pencilOptions")], ["nothing", t("notebook.pencilNothing")]];
   return <SettingsSection className="notebook-settings" title={t("notebook.settings")}>
     {toggle("finger", t("notebook.finger"))}

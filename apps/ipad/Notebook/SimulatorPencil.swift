@@ -5,11 +5,16 @@ import WebKit
 /// Real pencil touches in the simulator, which has no pencil of its own. They reach the page the way those of an
 /// Apple Pencil do, with pressure, tilt and direction. A test names a file on the Mac; each new content is played once.
 /// {"id":1,"steps":[{"phase":"down","x":200,"y":300,"pressure":0.5,"altitude":1,"azimuth":0.6,"wait":16}, …]}
+/// The simulator cannot squeeze or double-tap either. A step `squeeze-began`, `squeeze-ended`, `squeeze-cancelled` or
+/// `tap` reaches the page the way `PencilInput` sends those, with the pencil hovering at x, y (unless `"far":true`) and
+/// the choice of Settings > Apple Pencil in `system` (`palette`, `eraser`, `previous`, `options` or `nothing`).
 @MainActor final class SimulatorStylus {
     struct Step: Decodable {
         var phase: String
         var x, y: Double
         var pressure, altitude, azimuth, wait: Double?
+        var system: String?
+        var far: Bool?
     }
     struct Script: Decodable { var id: Int; var steps: [Step] }
 
@@ -23,6 +28,8 @@ import WebKit
     private typealias Address = @convention(c) (CFTypeRef, UInt32, Bool, Bool, CFString?, Double, Float) -> Void
 
     static let shared = SimulatorStylus()
+    /// Set by the app: the side of the pencil, as `PencilInput.side` sends it.
+    var side: ((String, String, String?, (location: CGPoint, azimuth: CGFloat)?) -> Void)?
     private let file = ProcessInfo.processInfo.environment["SIGMA_PENCIL_FILE"]
     private var played = 0
     private var timer: Timer?
@@ -49,6 +56,7 @@ import WebKit
         trace.events.push(entry); waiting.push(entry);
       }, true);
       window.addEventListener("sigma-writing", e => trace.events.push({ type: e.detail ? "writing" : "lifted", at: now() }), true);
+      window.addEventListener("sigma-arc-shown", e => trace.events.push({ type: "arc", at: now(), sent: e.detail.sent, shown: e.detail.shown }), true);
     })();
     """
 
@@ -86,6 +94,12 @@ import WebKit
         try? Data("\(script.id)".utf8).write(to: URL(filePath: file! + ".done"))
     }
     private func send(_ step: Step) {
+        if step.phase == "tap" || step.phase.hasPrefix("squeeze-") {
+            let pose = step.far == true ? nil : (location: CGPoint(x: step.x, y: step.y), azimuth: CGFloat(step.azimuth ?? 0.6))
+            side?(step.phase == "tap" ? "tap" : "squeeze", step.system ?? "palette",
+                  step.phase == "tap" ? nil : String(step.phase.dropFirst("squeeze-".count)), pose)
+            return
+        }
         guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
               let context = window.value(forKey: "_contextId") as? UInt32 else { return }
         // A hovering tip is in range without a touch.

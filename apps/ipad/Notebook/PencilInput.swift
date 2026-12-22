@@ -184,23 +184,41 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     @objc private func stepBack() { owner?.dispatch("sigma-undo", true) }
     @objc private func stepForward() { owner?.dispatch("sigma-redo", true) }
 
-    /// The page knows whether something else was chosen there than in Settings > Apple Pencil.
-    private func perform(_ gesture: String, _ preferred: UIPencilPreferredAction) {
+    /// The page knows whether something else was chosen there than in Settings > Apple Pencil. The tool palette of the
+    /// iPad is the arc beside the tip there. A squeeze is sent as it begins, so that the arc is there at once; the
+    /// page does everything else when it ends. Where the pencil hovers, and which way its cap points, place the arc.
+    func perform(_ gesture: String, _ preferred: UIPencilPreferredAction, phase: String?, pose: (location: CGPoint, azimuth: CGFloat)?) {
         var system = "nothing"
         switch preferred {
         case .switchEraser: system = "eraser"
         case .switchPrevious: system = "previous"
         case .showColorPalette, .showInkAttributes: system = "options"
         default:
-            if #available(iOS 17.5, *), preferred == .showContextualPalette { system = "options" }
+            if #available(iOS 17.5, *), preferred == .showContextualPalette { system = "palette" }
         }
-        owner?.dispatch("sigma-pencil-action", ["gesture":gesture, "system":system])
+        side(gesture, system: system, phase: phase, pose: pose)
+    }
+    func side(_ gesture: String, system: String, phase: String?, pose: (location: CGPoint, azimuth: CGFloat)?) {
+        var detail: [String:Any] = ["gesture":gesture, "system":system, "at":Date().timeIntervalSince1970 * 1000]
+        if let phase { detail["phase"] = phase }
+        if let pose, let web {
+            let point = owner?.stage.convert(pose.location, to: web) ?? pose.location
+            detail["x"] = point.x; detail["y"] = point.y; detail["azimuth"] = pose.azimuth
+        }
+        owner?.dispatch("sigma-pencil-action", detail)
     }
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
-        perform("tap", UIPencilInteraction.preferredTapAction)
+        perform("tap", UIPencilInteraction.preferredTapAction, phase: nil, pose: tap.hoverPose.map { ($0.location, $0.azimuthAngle) })
     }
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
-        if squeeze.phase == .ended { perform("squeeze", UIPencilInteraction.preferredSqueezeAction) }
+        let phase: String
+        switch squeeze.phase {
+        case .began: phase = "began"
+        case .ended: phase = "ended"
+        case .cancelled: phase = "cancelled"
+        default: return
+        }
+        perform("squeeze", UIPencilInteraction.preferredSqueezeAction, phase: phase, pose: squeeze.hoverPose.map { ($0.location, $0.azimuthAngle) })
     }
 }
 

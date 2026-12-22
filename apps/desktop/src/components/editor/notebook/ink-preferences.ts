@@ -39,7 +39,20 @@ export interface InkPreferences {
   tap: PencilChoice;
   squeeze: PencilChoice;
 }
-const PENCIL_CHOICES = ["system", "eraser", "previous", "options", "nothing"] as const;
+const PENCIL_CHOICES = ["system", "palette", "eraser", "previous", "options", "nothing"] as const;
+
+/**
+ * What a gesture does, from the choice in the app and the one in Settings > Apple Pencil (`system`, already turned
+ * into an action by the app: the tool palette of the iPad is `palette`).
+ * The squeeze shows the arc by default, but someone who turned the squeeze off in the iPad, or gave it to the
+ * eraser, the previous tool or a shortcut, keeps that. A double tap shows it only when it was chosen here: the
+ * double tap of the iPad switches to the eraser unless someone changed it.
+ */
+export function pencilAction(choice: PencilChoice, system: PencilAction, gesture: PencilGesture): PencilAction {
+  if (choice === "system") return system;
+  if (choice === "palette" && gesture === "squeeze" && (system === "nothing" || system === "eraser" || system === "previous")) return system;
+  return choice;
+}
 
 export const INK_COLORS: Record<DrawingTool, readonly string[]> = {
   pen: ["#1e263b", "#255fd7", "#ce4751", "#22836c", "#8a55bc", "#d97b1f", "#8a5a3c", "#7b8190", "#2a9bc4", "#d6569b"],
@@ -63,7 +76,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   highlighter: choices("highlighter", [13, 21, 30]),
   tape: choices("tape", [13, 21, 30]),
   shape: { ...choices("pen", [2, 3.5, 6]), command: "line", dash: "solid" },
-  eraser: "stroke", rectangle: false, finger: false, scratchOut: true, paperOnly: false, tap: "system", squeeze: "system",
+  eraser: "stroke", rectangle: false, finger: false, scratchOut: true, paperOnly: false, tap: "system", squeeze: "palette",
 };
 
 const STORAGE_KEY = "sigma-notebook-tools";
