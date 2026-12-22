@@ -189,6 +189,23 @@ export function acceptInkCommit(shared: SharedNotebook, prepared: PreparedInkCom
   return { ...shared, body: prepared.body, units, revisions };
 }
 
+/**
+ * 受け付けられた要求を、受け付けられた状態の写し (`shared`) に当てる。作ったときの文書が無くても (再起動の後でも)、
+ * 保存した要求から同じ状態になる。新しいまとまりの更新は状態そのもの。revision は `acceptInkCommit` と同じ決まり。
+ */
+export function acceptInkRequest(shared: SharedNotebook, request: InkCommitRequest, accepted: InkCommitAccepted): SharedNotebook {
+  const body = new SharedDocument(shared.body.snapshot());
+  if (request.body) body.applyUpdate(fromBase64(request.body, MAX_UPDATE_BYTES));
+  const units = new Map<string, SharedDocument>();
+  for (const chunk of request.chunks) {
+    const old = shared.units.get(chunk.id);
+    const unit = new SharedDocument(old ? old.snapshot() : undefined);
+    unit.applyUpdate(fromBase64(chunk.update, MAX_INK_CHUNK_STATE_BYTES));
+    units.set(chunk.id, unit);
+  }
+  return acceptInkCommit(shared, { request, body, units }, accepted);
+}
+
 export type InkCommitResponse =
   | { status: "ok"; accepted: InkCommitAccepted }
   | { status: "lost" }
