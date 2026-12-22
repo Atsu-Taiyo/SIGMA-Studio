@@ -224,11 +224,17 @@ function copyLayerAttributes(shape: OverlayShape | undefined): Partial<OverlaySh
 }
 
 /**
- * 手書きを整える: まとまりと層を 1 対 1 にし、上限を超えたまとまりを直上の新しい層へ分ける。
- * 何も直さなければ同じ文書を返す。読み込み・保存・合流の後に通す。
+ * 手書きを整える: 線の無くなったまとまりを層ごと消し、まとまりと層を 1 対 1 にし、上限を超えたまとまりを
+ * 直上の新しい層へ分ける。何も直さなければ同じ文書を返す。読み込み・保存・合流の後に通す。
+ * 線を全部消したまとまりは、どの経路でも層と一緒に消える (編集面の `withInkShapes` と同じ)。共有では、まとまりを
+ * 空にする書き込みの本文に層を残し、次の書き込みで外す (`planInkWrites`、docs/sigmadoc-21-server-changes.md)。
  */
 export function settleInk(document: SigmaDocument): SigmaDocument {
-  let next = repairInkLayers(document);
+  const chunks = document.ink?.chunks;
+  const emptied = chunks?.some((chunk) => chunk.strokes.length === 0)
+    ? { ...document, ink: chunks.some((chunk) => chunk.strokes.length > 0) ? { chunks: chunks.filter((chunk) => chunk.strokes.length > 0) } : undefined }
+    : document;
+  let next = repairInkLayers(emptied);
   if (!next.ink) return next;
   const over = next.ink.chunks.filter((chunk) => chunk.strokes.length > INK_CHUNK_MAX_STROKES
     || (chunk.strokes.length > 1 && inkChunkBytes(chunk) > INK_CHUNK_MAX_BYTES));

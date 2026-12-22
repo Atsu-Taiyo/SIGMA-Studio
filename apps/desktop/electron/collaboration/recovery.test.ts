@@ -104,7 +104,8 @@ describe("a locked 2.1 material with handwriting", () => {
     const f = await fixture();
     const base = parseSigmaDocument({ ...createBlankDocument("recover me"), version: "2.1",
       content: [{ type: "pageSection", id: "s0" }, { type: "paragraph", id: "a", children: [{ type: "text", text: "本文" }] }] });
-    const material = addInkStrokes(base, [strokeAt("one", 0), strokeAt("two", 40)]);
+    // 不透明度の違う 2 つの層 (まとまり 2 つ、ページ 2 枚)。
+    const material = addInkStrokes(addInkStrokes(base, [strokeAt("one", 0)]), [strokeAt("two", 40)], { layer: { opacity: 0.5 } });
     const { document: bodyValue } = splitInkForSharing(material);
     const body = new SharedDocument();
     body.initialize(JSON.parse(JSON.stringify(bodyValue)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
@@ -115,20 +116,30 @@ describe("a locked 2.1 material with handwriting", () => {
       const state = toBase64(room.snapshot()); room.destroy();
       return { id: unit.id, state };
     });
-    const response: { state: string; chunks?: { id: string; state: string }[]; set?: InkSet | null } = {
-      state: toBase64(body.snapshot()), chunks, set: inkSetOf(material.ink!.chunks),
+    // サーバーの GET recovery の形: 組の本文と ink: { set, pending }。まとまりは recovery/chunks から 1 つずつのページで。
+    const response: { state: string; revision: number; ink?: { set: (InkSet & { revision: number }) | null; pending: boolean }; chunks: { id: string; state: string }[] } = {
+      state: toBase64(body.snapshot()), revision: 3, ink: { set: { revision: 5, ...inkSetOf(material.ink!.chunks) }, pending: false }, chunks,
     };
     body.destroy();
     const original = f.request.getMockImplementation()!;
-    f.request.mockImplementation(async <T>(route: string, ...rest: unknown[]): Promise<T> =>
-      route === "/documents/shared/recovery" ? response as T : original(route, ...(rest as [])) as Promise<T>);
+    f.request.mockImplementation(async <T>(route: string, ...rest: unknown[]): Promise<T> => {
+      if (route === "/documents/shared/recovery") return { state: response.state, revision: response.revision, ...(response.ink ? { ink: response.ink } : {}) } as T;
+      const page = /^\/documents\/shared\/recovery\/chunks\?set=5(?:&after=(.+))?$/.exec(route);
+      if (page) {
+        const at = page[1] ? response.chunks.findIndex((chunk) => chunk.id === decodeURIComponent(page[1])) + 1 : 0;
+        return { chunks: response.chunks.slice(at, at + 1), ...(at + 1 < response.chunks.length ? { next: response.chunks[at].id } : {}) } as T;
+      }
+      return original(route, ...(rest as [])) as Promise<T>;
+    });
     return { ...f, response, material };
   }
   const strokeIds = (document: SigmaDocument | null | undefined) => (document?.ink?.chunks ?? []).flatMap((chunk) => chunk.strokes.map((stroke) => stroke.id)).sort();
 
   it("moves the strokes along and deletes online only when they match the set", async () => {
     const f = await inkFixture();
+    expect(f.response.chunks).toHaveLength(2);
     expect(await f.sessions.recoverLocked()).toEqual({ saved: 1, failed: 0 });
+    expect(f.request).toHaveBeenCalledWith(`/documents/shared/recovery/chunks?set=5&after=${encodeURIComponent(f.response.chunks[0].id)}`);
     expect(f.server.locked).toBe(false);
     const [file] = await f.recovered();
     expect(strokeIds(await f.local.loadDocument(file.fileId))).toEqual(["one", "two"]);
@@ -136,16 +147,18 @@ describe("a locked 2.1 material with handwriting", () => {
 
   it("keeps the online material when the recovery has only the body", async () => {
     const f = await inkFixture();
-    delete f.response.chunks; delete f.response.set;
+    delete f.response.ink;
     expect(await f.sessions.recoverLocked()).toEqual({ saved: 0, failed: 1 });
     expect(f.server.locked).toBe(true);
     expect(f.request).not.toHaveBeenCalledWith("/documents/shared/delete", {});
   });
 
   it.each([
-    ["a chunk is missing", (r: { chunks?: { id: string; state: string }[] }) => { r.chunks = []; }],
-    ["the set is still pending", (r: { set?: InkSet | null }) => { r.set = null; }],
-    ["a chunk is older than the set", (r: { set?: InkSet | null }) => { r.set = { chunks: r.set!.chunks.map((c) => ({ ...c, strokes: c.strokes + 1 })) }; }],
+    ["a chunk is missing", (r: { chunks: { id: string; state: string }[] }) => { r.chunks = r.chunks.slice(1); }],
+    ["the set is still pending", (r: { ink?: { set: unknown; pending: boolean } }) => { r.ink = { set: null, pending: true }; }],
+    ["a chunk is older than the set", (r: { ink?: { set: (InkSet & { revision: number }) | null } }) => {
+      r.ink!.set = { ...r.ink!.set!, chunks: r.ink!.set!.chunks.map((c) => ({ ...c, strokes: c.strokes + 1 })) };
+    }],
   ])("keeps the online material when %s", async (_name, spoil) => {
     const f = await inkFixture();
     spoil(f.response as never);

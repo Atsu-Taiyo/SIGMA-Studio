@@ -8,11 +8,11 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { addInkStrokes, createInkStroke, eraseInk, withBodyShapes } from "@/lib/notebook-ink";
 import { moveSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit, splitSheet } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { inkSetOf, joinInkFromSharing, sharedTextPositions, splitInkForSharing, type SharedInkChunk } from "./ink-units";
+import { inkSetOf, joinInkFromSharing, placedChunkIds, planInkWrites, sharedTextPositions, splitInkForSharing, type SharedInkChunk } from "./ink-units";
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import { SharedNotebookHistory } from "./notebook-history";
 import { SharedDocument } from "./shared-document";
-import { afterUpgrade, openUpgraded, prepareUpgrade, type UpgradeRequest } from "./upgrade";
+import { afterUpgrade, confirmUpgraded, openUpgraded, prepareUpgrade, type UpgradeRequest } from "./upgrade";
 import { assertJsonValue, type ObjectValue } from "./value";
 
 /**
@@ -61,10 +61,11 @@ function write(device: Device, edit: (document: SigmaDocument) => SigmaDocument,
   const current = read(device);
   const next = settleNotebookEdit(edit(current), current);
   const run = () => {
-    const { document: body } = splitInkForSharing(next);
-    device.body.change(device.body.project(), json(body));
+    const plan = planInkWrites(current, next);
+    // 手元では本文を先に当て、その本文で文字の相対位置を作る (サーバーへは、新しいまとまりを本文より先に送る)。
+    device.body.change(device.body.project(), json(plan.body));
     const { units } = splitInkForSharing(next, sharedTextPositions(device.body), unitsOf(device));
-    for (const unit of units) {
+    for (const unit of units.filter((each) => plan.chunks.includes(each.id))) {
       let shared = device.units.get(unit.id);
       if (!shared) {
         device.units.set(unit.id, shared = unitRoom({ id: unit.id, strokes: [] }));
@@ -72,9 +73,10 @@ function write(device: Device, edit: (document: SigmaDocument) => SigmaDocument,
       }
       shared.change(shared.project(), json(unit));
     }
-    // 消したまとまりは、線を空にして書く (共有の文書そのものは残る)。
-    const kept = new Set(units.map((unit) => unit.id));
-    for (const [id, shared] of device.units) if (!kept.has(id)) shared.change(shared.project(), json({ id, strokes: [] }));
+    for (const id of plan.emptied) {
+      const shared = device.units.get(id)!;
+      shared.change(shared.project(), json({ id, strokes: [] }));
+    }
     return [device.body, ...device.units.values()];
   };
   if (history) history.step(run);
@@ -380,7 +382,7 @@ describe("undo, reconnection and repair in a shared notebook", () => {
     expect(ids(read(right))).toEqual(["first", "offline_1", "online"]);
   });
 
-  it("repairs the layer when one device deletes a chunk while the other draws into it, and keeps the figures the same", () => {
+  it("keeps what the other device drew when one device erases a whole chunk, and keeps the figures the same", () => {
     const deleteChunk = (document: SigmaDocument) => settleInk({ ...document, ink: { chunks: [] } });
     const moveFigure = (document: SigmaDocument): SigmaDocument => {
       const overlay = document.pageLayout!.overlay!;
@@ -392,11 +394,60 @@ describe("undo, reconnection and repair in a shared notebook", () => {
       expect(layerIds(left)).toEqual([]);
       expect(ids(right)).toEqual(["drawn", "first"]);
     });
-    // 削除が勝つのは消した線だけ。もう一方が描いた線は残り、その層は直る。図形は動かした位置で同じ。
+    // 消した線は消え、もう一方が描いた線は残る (まとまりを空にした書き込みは層を残すので、描いた線が見える)。
     expect(ids(merged)).toEqual(["drawn"]);
     expect(layerIds(merged)).toEqual(merged.ink!.chunks.map((chunk) => chunk.id));
     expect(figures(merged)).toEqual([expect.objectContaining({ id: "g", x: 340 })]);
     expect(figures(reload(merged))).toEqual(figures(merged));
+  });
+
+  it("takes the layer of an emptied chunk off with the next write", () => {
+    const device = copy(share(start()));
+    write(device, (d) => settleInk({ ...d, ink: { chunks: [] } }));
+    // 空にした書き込みの本文には層が残る。読むときは外れ、次の書き込みで本文からも外れる。
+    expect(placedChunkIds(device.body.project() as never)).toHaveLength(1);
+    expect(layerIds(read(device))).toEqual([]);
+    write(device, typeAtStart("a", "X"));
+    expect(placedChunkIds(device.body.project() as never)).toEqual([]);
+  });
+
+  it("neither shows nor empties a chunk that another device sent before its layer", () => {
+    const origin = share(start());
+    const device = copy(origin);
+    // ほかの端末がまとまりを送り、層を置く本文はまだ届いていない。
+    const unplaced = { id: "ink_chunk_unplaced", strokes: [json(stroke("pending", 120))] } as unknown as SharedInkChunk;
+    device.units.set(unplaced.id, unitRoom(unplaced));
+    expect(ids(read(device))).toEqual(["first"]);
+    write(device, add("mine", 40));
+    write(device, (d) => settleInk({ ...d, ink: { chunks: [] } }));
+    expect(ids(read(device))).toEqual([]);
+    expect((device.units.get(unplaced.id)!.project() as unknown as SharedInkChunk).strokes.map((each) => each.id)).toEqual(["pending"]);
+  });
+
+  it("drops the layer of a chunk that was emptied before the body that removes its layer arrived", () => {
+    const origin = share(start());
+    const device = copy(origin);
+    const [chunkId, unit] = [...device.units][0];
+    unit.change(unit.project(), json({ id: chunkId, strokes: [] }));
+    const shown = read(device);
+    expect(strokes(shown)).toEqual([]);
+    expect(layerIds(shown)).toEqual([]);
+    expect(figures(shown)).toEqual([expect.objectContaining({ id: "g", x: 300 })]);
+  });
+
+  it("plans the writes: changed chunks with strokes, the body, and the chunks it emptied, keeping their layers for now", () => {
+    const device = copy(share(start()));
+    const before = read(device);
+    const [chunkId] = device.units.keys();
+    const growing = planInkWrites(before, add("mine", 40)(before));
+    expect(growing).toMatchObject({ chunks: [chunkId], emptied: [] });
+    const removed = planInkWrites(before, settleInk({ ...before, ink: { chunks: [] } }));
+    expect(removed.chunks).toEqual([]);
+    expect(removed.emptied).toEqual([chunkId]);
+    expect(placedChunkIds(removed.body)).toEqual([chunkId]);
+    expect(figures(removed.body)).toEqual(figures(before));
+    // 変わらないまとまりは送らない。
+    expect(planInkWrites(before, typeAtStart("a", "X")(before)).chunks).toEqual([]);
   });
 
   it("derives the repaired starts from the material, so two materials never share one, while two devices of one material do", () => {
@@ -406,6 +457,53 @@ describe("undo, reconnection and repair in a shared notebook", () => {
     expect(one.content).toHaveLength(1);
     expect(other.content).toHaveLength(1);
     expect(one.content[0].id).not.toBe(other.content[0].id);
+  });
+});
+
+describe("fixed lines in a shared material", () => {
+  const fixed = (id: string, text: string, starts: number[]): SigmaBlock => ({
+    ...p(id, text),
+    fixedLine: { length: [...text].length, lines: starts.map((start, i) => ({ start, page: 0, baselinePx: 20 + i * 24 })) },
+  } as SigmaBlock);
+  const paragraph = (document: SigmaDocument, id: string) =>
+    document.content.find((block) => block.id === id) as SigmaBlock & { children: { text: string }[]; fixedLine?: { length: number } };
+  const retext = (id: string, text: string, keep?: number[]) => (document: SigmaDocument): SigmaDocument => ({
+    ...document,
+    content: document.content.map((block) => block.id !== id ? block : keep ? fixed(id, text, keep) : p(id, text)),
+  });
+
+  it("does not write a fixed line into a shared 2.0 material, and asks for the upgrade", () => {
+    const material = parseSigmaDocument({ ...createBlankDocument("共有の2.0"), docId: "doc_fixed_20", content: [p("a", "ABCD")] });
+    const room = new SharedDocument();
+    room.initialize(json(material), { sharedDocumentId: "shared", epoch: 1 });
+    const before = room.project();
+    const state = room.snapshot();
+    const after = { ...before, content: [json(fixed("a", "ABCD", [0, 2]))] };
+    expect(() => room.change(before, after)).toThrow("VERSION_UPGRADE_REQUIRED");
+    expect(room.snapshot()).toEqual(state);
+  });
+
+  /** 合流した教材のどの固定行も、その段落の中身の長さと合う (合わない固定は残らない)。 */
+  const expectFixedLinesMatch = (document: SigmaDocument) => {
+    for (const block of document.content) {
+      const fixedLine = (block as { fixedLine?: { length: number } }).fixedLine;
+      if (fixedLine) expect(fixedLine.length).toBe([...(block as { children: { text: string }[] }).children.map((c) => c.text).join("")].length);
+    }
+  };
+
+  it.each([
+    ["both type into it and keep the fixed line", retext("a", "ABXCD", [0, 2]), retext("a", "ABCYD", [0, 3])],
+    ["one releases it by typing, the other fixes it again", retext("a", "ABXCD"), retext("a", "ABCD", [0, 1])],
+    ["one fixes it again while the other types and keeps another fixed line", retext("a", "AB", [0, 1]), retext("a", "ABCDEF", [0, 3])],
+  ])("leaves no fixed line that does not match the paragraph when two devices %s", (_name, left, right) => {
+    const merged = concurrently(note([S("s0"), fixed("a", "ABCD", [0, 2]), p("b")]), left, right);
+    expectFixedLinesMatch(merged);
+    expectFixedLinesMatch(reload(merged));
+  });
+
+  it("keeps the fixed line when the other device edits another paragraph", () => {
+    const merged = concurrently(note([S("s0"), fixed("a", "ABCD", [0, 2]), p("b")]), retext("b", "bb"), retext("b", "bbb"));
+    expect(paragraph(merged, "a").fixedLine).toEqual({ length: 4, lines: [{ start: 0, page: 0, baselinePx: 20 }, { start: 2, page: 0, baselinePx: 44 }] });
   });
 });
 
@@ -428,10 +526,13 @@ describe("upgrading a shared 2.0 material to 2.1", () => {
       body.initialize(json(document), { sharedDocumentId: "shared", epoch: this.epoch });
       this.room = { body, units: new Map() };
     }
-    upgrade(sent: UpgradeRequest): { status: "ok"; epoch: number } | { status: "refused"; error: string } {
+    /** 同じ operationId の再送に、世代が先へ進んでいても同じ成功を返した古いサーバーの振る舞い。 */
+    answersStaleResends = false;
+    upgrade(sent: UpgradeRequest): { status: "ok"; epoch: number; resent?: boolean } | { status: "refused"; error: string } {
       const request = JSON.parse(JSON.stringify(sent)) as UpgradeRequest;
       const done = this.accepted.get(request.operationId);
-      if (done) return { status: "ok", ...done };
+      if (done && done.epoch !== this.epoch && !this.answersStaleResends) return { status: "refused", error: "EPOCH_CHANGED" };
+      if (done) return { status: "ok", ...done, resent: true };
       if (request.epoch !== this.epoch + 1) return { status: "refused", error: "EPOCH_CHANGED" };
       if (request.fromRevision !== this.revision) return { status: "refused", error: "REVISION_MISMATCH" };
       const opened = openUpgraded(request);
@@ -442,6 +543,13 @@ describe("upgrading a shared 2.0 material to 2.1", () => {
       this.upgrades++;
       this.accepted.set(request.operationId, { epoch: this.epoch });
       return { status: "ok", epoch: this.epoch };
+    }
+    /** ほかの端末の版の復元: 世代を進める。 */
+    restore(): void {
+      const body = new SharedDocument();
+      body.initialize(json(read(this.room)), { sharedDocumentId: "shared", epoch: this.epoch + 1 });
+      this.room = { body, units: new Map() };
+      this.epoch++;
     }
     /** `GET /documents/{id}/snapshot` と同じ: 今の epoch の状態。 */
     snapshot(): Device { return copy(this.room); }
@@ -515,15 +623,33 @@ describe("upgrading a shared 2.0 material to 2.1", () => {
     const server = new Server(material());
     const request = prepareUpgrade({ ...ready, revision: server.revision, epoch: server.epoch, document: read(server.snapshot()) });
     const saved = JSON.stringify(request);
-    server.upgrade(request);
-    expect(afterUpgrade({ status: "lost" })).toBe("resend");
-    // 再起動: 保存した同じ要求を送り直す。
+    expect(afterUpgrade(request, server.upgrade(request))).toBe("use-sent");
+    expect(afterUpgrade(request, { status: "lost" })).toBe("resend");
+    // 再起動: 保存した同じ要求を送り直す。受け付け済みなので同じ成功。今の世代を確かめてから使う。
     const restored = JSON.parse(saved) as UpgradeRequest;
     const answer = server.upgrade(restored);
-    expect(answer).toEqual({ status: "ok", epoch: 2 });
-    expect(afterUpgrade(answer)).toBe("use-sent");
+    expect(answer).toEqual({ status: "ok", epoch: 2, resent: true });
+    expect(afterUpgrade(restored, answer)).toBe("confirm");
+    expect(confirmUpgraded(restored, { epoch: server.epoch })).toBe("use-sent");
     expect(server.upgrades).toBe(1);
     expect(openUpgraded(restored).body.snapshot()).toEqual(server.snapshot().body.snapshot());
+  });
+
+  it("does not use a resent upgrade when another restore moved the epoch while the answer was lost", () => {
+    const server = new Server(material());
+    const request = prepareUpgrade({ ...ready, revision: server.revision, epoch: server.epoch, document: read(server.snapshot()) });
+    server.upgrade(request);
+    // 応答が消えている間に、ほかの端末が版を復元した。
+    server.restore();
+    const refused = server.upgrade(request);
+    expect(refused).toEqual({ status: "refused", error: "EPOCH_CHANGED" });
+    expect(afterUpgrade(request, refused)).toBe("reload");
+    // 同じ成功を返すサーバーでも、今の世代を確かめて送った状態を使わない。
+    server.answersStaleResends = true;
+    const stale = server.upgrade(request);
+    expect(afterUpgrade(request, stale)).toBe("confirm");
+    expect(confirmUpgraded(request, { epoch: server.epoch })).toBe("reload");
+    expect(server.snapshot().body.identity().epoch).toBe(3);
   });
 
   it("lets only one of two devices that start at once upgrade; the other takes the new epoch from the server", () => {
@@ -534,7 +660,7 @@ describe("upgrading a shared 2.0 material to 2.1", () => {
     expect(server.upgrade(first)).toEqual({ status: "ok", epoch: 2 });
     const refused = server.upgrade(second);
     expect(refused).toEqual({ status: "refused", error: "EPOCH_CHANGED" });
-    expect(afterUpgrade(refused)).toBe("reload");
+    expect(afterUpgrade(second, refused)).toBe("reload");
     expect(server.upgrades).toBe(1);
 
     const winner = openUpgraded(first), loser = server.snapshot();

@@ -4,7 +4,8 @@ import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { isInk, resolveInk, type InkLine } from "@/features/drawing";
 import { decodeInkData } from "@/features/drawing/ink-data";
 import {
-  allInkStrokes, createInkLine, createInkStroke, eraseInk, eraseInkLine, expandInkOverlay, foldInkOverlay, forTapeExport, inkShapes, withBodyShapes, withInkShapes,
+  allInkStrokes, createInkLine, createInkStroke, eraseInk, eraseInkLine, expandInkOverlay, foldInkOverlay, forTapeExport, inkShapes, mapInkStrokes, settleInk,
+  withBodyShapes, withInkShapes,
 } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
@@ -41,6 +42,21 @@ const plain = (line: OverlayShape) => {
 };
 
 describe("handwriting in the editor", () => {
+  it("removes a chunk together with its layer when its last stroke is erased, on every path", () => {
+    // 不透明度の違う線は別の層になる。
+    const two = withInkShapes(note(), [createInkLine(path, "pen", "#111111", 2), { ...createInkLine(path, "pen", "#222222", 2), opacity: 0.5 }]);
+    expect(layers(two)).toHaveLength(2);
+    const [first] = two.ink!.chunks;
+    // 消しゴム (AI・CLI の経路) は線だけを消し、まとまりを空にする。整えで層ごと消える。
+    const erased = settleInk(mapInkStrokes(two, (stroke, chunk) => (chunk.id === first.id ? null : stroke)));
+    expect(erased.ink!.chunks.map((chunk) => chunk.id)).not.toContain(first.id);
+    expect(layers(erased).map((layer) => (layer.props as { chunkId: string }).chunkId)).toEqual(erased.ink!.chunks.map((chunk) => chunk.id));
+    const none = settleInk(mapInkStrokes(two, () => null));
+    expect(none.ink).toBeUndefined();
+    expect(layers(none)).toEqual([]);
+    expect(reopen(none).version).toBe("2.1");
+  });
+
   it("stores 100 strokes as ink, keeps the body and the 2.0 original, and opens them as the same lines", () => {
     const doc = note();
     const strokes = Array.from({ length: 100 }, (_, i) => (i % 2 ? tape() : createInkLine(path, "highlighter", "#ffdd00", 12)));

@@ -328,6 +328,27 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
     retryable: true,
     nextAction: ASK_AGAIN_LATER,
   },
+  CATALOG_COPY_UNSUPPORTED: {
+    message: "手書きのある SigmaDoc 2.1 の教材は、まだ共有フォルダの中で複製できません。",
+    retryable: false,
+    nextAction: "利用者に、アプリで開いて別名で保存してから共有するよう伝えてください。",
+  },
+  INK_SET_PENDING: {
+    message: "この共有教材の手書きがまだそろっていないため、版を保存できません。",
+    retryable: true,
+    nextAction: "数秒待ってから、同じ引数で再試行してください。",
+  },
+  INK_PIN_INVALID: {
+    message: "手書きの線の置き場所が、この教材では使えません (枠の無い図形への固定、ホワイトボードでの文字への固定など)。",
+    retryable: false,
+    nextAction: "線の置き場所を変えずに編集し直すか、利用者に伝えてください。",
+  },
+  INK_CHUNK_REQUIRED: notSent("手書きのまとまりより先に届いた層の受け付け"),
+  INK_CHUNK_LIMIT: notSent("手書きのまとまりの書き込み"),
+  INK_SET_GONE: notSent("手書きの組の読み込み"),
+  INK_SET_INCOMPLETE: notSent("版の復元と 2.1 への移行"),
+  ALREADY_UPGRADED: notSent("2.1 への移行"),
+  UPGRADE_CHANGES_CONTENT: notSent("2.1 への移行"),
   VERSION_UPGRADE_REQUIRED: {
     message: "この共有教材は SigmaDoc 2.0 で、手書き・区間・罫線の紙など 2.1 の内容は書けません。",
     retryable: false,

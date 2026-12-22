@@ -82,16 +82,29 @@ export function openUpgraded(request: UpgradeRequest): { body: SharedDocument; u
 }
 
 /**
- * 移行の応答から次にすること。`use-sent` は送った状態を使う、`reload` はサーバーから新しい epoch の状態を取る
- * (別の端末の移行が先に通った)、`retry` は取り直して `prepareUpgrade` からやり直す、`resend` は同じ要求を送り直す。
+ * 移行の応答から次にすること。
+ * - `use-sent`: 送った状態を使う。
+ * - `confirm`: 送り直した要求が受け付けられた。応答が消えている間に、ほかの復元などで世代が先へ進んだかもしれないので、
+ *   今の世代を取り直して `confirmUpgraded` で確かめてから使う。
+ * - `reload`: サーバーから新しい世代の状態を取る (別の端末の移行が先に通った)。
+ * - `retry`: 取り直して `prepareUpgrade` からやり直す。
+ * - `resend`: 保存した同じ要求を送り直す。
+ * - `stop`: 止めて理由を出す。
  */
-export function afterUpgrade(response: { status: "ok" } | { status: "lost" } | { status: "refused"; error: string }):
-  "use-sent" | "reload" | "retry" | "resend" | "stop" {
-  if (response.status === "ok") return "use-sent";
+export function afterUpgrade(
+  request: Pick<UpgradeRequest, "epoch">,
+  response: { status: "ok"; epoch: number; resent?: boolean } | { status: "lost" } | { status: "refused"; error: string },
+): "use-sent" | "confirm" | "reload" | "retry" | "resend" | "stop" {
   if (response.status === "lost") return "resend";
+  if (response.status === "ok") return response.epoch !== request.epoch ? "reload" : response.resent ? "confirm" : "use-sent";
   if (response.error === "EPOCH_CHANGED" || response.error === "ALREADY_UPGRADED") return "reload";
   if (response.error === "REVISION_MISMATCH") return "retry";
   return "stop";
+}
+
+/** 送り直して受け付けられた移行を使ってよいか。今の世代が移行した世代のままのときだけ、送った状態を使う。 */
+export function confirmUpgraded(request: Pick<UpgradeRequest, "epoch">, current: { epoch: number }): "use-sent" | "reload" {
+  return current.epoch === request.epoch ? "use-sent" : "reload";
 }
 
 const json = (value: unknown): ObjectValue => JSON.parse(JSON.stringify(value)) as ObjectValue;

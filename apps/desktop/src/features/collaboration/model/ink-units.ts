@@ -99,10 +99,12 @@ export function splitInkForSharing(
 }
 
 /**
- * 共有の本文とまとまりを教材に戻す。`set` を渡すと、組に並ぶまとまりが、同じ線の数・同じ hash ですべて揃ったときだけ
- * 戻し、揃わなければ `INK_CHUNK_MISSING` で止める (端末は直前に揃った組を使い続け、足りないまとまりを取り直す)。
- * 組に無いまとまり (組がまだ追いついていない新しいまとまり) は使わない。到着の順は問わない。
- * 線の無いまとまりは、消したまとまりとして扱う。
+ * 共有の本文とまとまりを教材に戻す。置かれたまとまり (本文に層があるもの) だけを、層の順に結ぶ。
+ * - 層の無いまとまりは「まだ置かれていない」(送る順で、まとまりは層より先に届く)。表示も、空にもしない。
+ * - 層があってもまとまりが空なら、消したまとまり (層を外す本文より先に届いた)。結ばず、層は整えで外れる。
+ * - `set` (サーバーの確定した組。層の順) を渡すと、組に並ぶまとまりが同じ線の数・同じ hash ですべて揃ったときだけ
+ *   戻し、揃わなければ `INK_CHUNK_MISSING` で止める (端末は直前に揃った組を使い続け、足りないまとまりを取り直す)。
+ *   組が無ければ、層のあるまとまりがまだ届いていないときに同じく止める。到着の順は問わない。
  */
 export function joinInkFromSharing(
   body: SigmaDocument,
@@ -111,8 +113,9 @@ export function joinInkFromSharing(
   positions?: Pick<InkTextPositions, "resolve">,
 ): SigmaDocument {
   const byId = new Map(units.map((unit) => [unit.id, unit]));
-  // 空のまとまりは消したまとまり (共有の文書は消せないので、線を空にして書く)。組にも並ばない。
-  const order = set ? set.chunks.map((entry) => entry.id) : units.filter((unit) => unit.strokes.length > 0).map((unit) => unit.id);
+  const placed = placedChunkIds(body);
+  if (!set) for (const id of placed) if (!byId.has(id)) throw new Error("INK_CHUNK_MISSING");
+  const order = set ? set.chunks.map((entry) => entry.id) : placed.filter((id) => byId.get(id)!.strokes.length > 0);
   const chunks: InkChunk[] = [];
   for (const [index, id] of order.entries()) {
     const unit = byId.get(id);
@@ -125,6 +128,51 @@ export function joinInkFromSharing(
   const { ink: _ink, ...rest } = body;
   void _ink;
   return chunks.length ? { ...rest, ink: { chunks } } : rest;
+}
+
+/** 本文に層のあるまとまりの ID (層の順)。 */
+export function placedChunkIds(body: Pick<SigmaDocument, "pageLayout">): string[] {
+  return (body.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) =>
+    shape.type === "inkLayer" ? [(shape.props as { chunkId: string }).chunkId] : []);
+}
+
+/**
+ * 1 つの書き込みを、共有に送るものに分ける (docs/sigmadoc-21-server-changes.md「送る順番」)。
+ * - `chunks`: 線の変わったまとまり (線のあるもの)。新しい層を置く本文より先に送る。
+ * - `body`: 本文。
+ * - `emptied`: この書き込みで線が無くなったまとまり。空にして送る。その層は、この本文では外さずに残し、次の書き込みで外す
+ *   (空のまとまりの層は読むときに外れる)。同じ線を同時に部分消去した人の結果がまとまりに入っても、層が残っていて見える
+ *   (「消しゴム」: 丸ごと消すのと部分消去が同時なら、部分消去の結果が残る)。
+ * 文字の相対位置は、本文を当てた後で `splitInkForSharing(next, positions, previous)` で付ける。
+ * `read` は書く前に読んだ教材 (置かれたまとまりだけを持つ)。読んでいない (置かれていない) まとまりには触れない。
+ */
+export function planInkWrites(read: SigmaDocument, next: SigmaDocument): { chunks: string[]; body: SigmaDocument; emptied: string[] } {
+  const { document: body } = splitInkForSharing(next);
+  const before = new Map((read.ink?.chunks ?? []).map((chunk) => [chunk.id, canonicalJson(chunk)]));
+  const after = next.ink?.chunks ?? [];
+  const chunks = after.filter((chunk) => chunk.strokes.length > 0 && canonicalJson(chunk) !== before.get(chunk.id)).map((chunk) => chunk.id);
+  const kept = new Set(after.filter((chunk) => chunk.strokes.length > 0).map((chunk) => chunk.id));
+  const emptied = [...before.keys()].filter((id) => !kept.has(id));
+  return { chunks, body: keepLayers(body, read, emptied), emptied };
+}
+
+/** `read` にあった `ids` の層を、`body` の同じ並びの位置に戻す。 */
+function keepLayers(body: SigmaDocument, read: SigmaDocument, ids: readonly string[]): SigmaDocument {
+  const overlay = body.pageLayout?.overlay;
+  const shapes = overlay?.overlaySnapshot?.shapes ?? [];
+  const wanted = new Set(ids.filter((id) => !placedChunkIds(body).includes(id)));
+  if (!wanted.size) return body;
+  const result = [...shapes];
+  const old = read.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  old.forEach((shape, index) => {
+    if (shape.type !== "inkLayer" || !wanted.has((shape.props as { chunkId: string }).chunkId)) return;
+    const before = old.slice(0, index).reverse().find((each) => result.some((kept) => kept.id === each.id));
+    result.splice(before ? result.findIndex((kept) => kept.id === before.id) + 1 : 0, 0, shape);
+  });
+  return {
+    ...body,
+    pageLayout: { ...body.pageLayout!, overlay: { ...overlay, overlaySnapshot: { version: 1, assets: {}, ...overlay?.overlaySnapshot, shapes: result } } },
+  };
 }
 
 function plainPin(pin: SharedInkPin, positions?: Pick<InkTextPositions, "resolve">): InkPin {
