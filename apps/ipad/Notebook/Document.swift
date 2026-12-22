@@ -96,7 +96,9 @@ extension NotebookController: UIDocumentPickerDelegate {
         #endif
         return home
     }
+    /// The bookmark of the last note when it is from outside the library. For one of the library it is `LastNote`.
     private var last: String { "last-sigma-document" }
+    private var lastNote: String { "last-sigma-note" }
 
     private var locationKey: String { "sigma-notebook-directory" }
     var notesFolder: URL { notebookDirectory ?? local }
@@ -134,6 +136,17 @@ extension NotebookController: UIDocumentPickerDelegate {
             return
         }
         #endif
+        if let data = UserDefaults.standard.data(forKey: lastNote), let note = try? JSONDecoder().decode(LastNote.self, from: data) {
+            let roots = roots
+            if let url = note.here(in: roots) { requestOpen(url); return }
+            Task {
+                let url = await Task.detached { note.elsewhere(in: roots) }.value
+                // Another note may have been opened meanwhile, from Files.
+                guard document == nil, !switching else { return }
+                if let url { requestOpen(url) } else { library.handle([:], in: self) }
+            }
+            return
+        }
         if let bookmark = UserDefaults.standard.data(forKey: last) {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: bookmark, options: .withoutUI,
@@ -143,6 +156,11 @@ extension NotebookController: UIDocumentPickerDelegate {
             }
         }
         library.handle([:],in:self)
+    }
+    private var roots: [LastNote.Root: URL] {
+        var roots: [LastNote.Root: URL] = [.local: local]
+        if let notebookDirectory { roots[.chosen] = notebookDirectory }
+        return roots
     }
 
     private func unique(_ title: String) -> URL { library.free(title, folder: false, in: notesFolder) }
@@ -174,7 +192,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.document = nil
         scoped?.stopAccessingSecurityScopedResource()
         scoped = nil
-        UserDefaults.standard.removeObject(forKey: last)
+        for key in [last, lastNote] { UserDefaults.standard.removeObject(forKey: key) }
         dispatch("sigma-closed", true)
     }
 
@@ -258,8 +276,12 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
     }
     private func remember(_ url: URL) {
-        if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+        if let note = LastNote(url, id: document.flatMap { LastNote.identifier(in: $0.bytes) }, in: roots) {
+            UserDefaults.standard.set(try? JSONEncoder().encode(note), forKey: lastNote)
+            UserDefaults.standard.removeObject(forKey: last)
+        } else if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(bookmark, forKey: last)
+            UserDefaults.standard.removeObject(forKey: lastNote)
         }
     }
 

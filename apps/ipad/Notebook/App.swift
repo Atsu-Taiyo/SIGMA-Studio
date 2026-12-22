@@ -5,6 +5,7 @@ import FoundationModels
 @main
 struct SigmaStudio: App {
     @State private var requested: URL?
+    init() { _ = AccountStore.ownsSignIn }
     var body: some Scene {
         WindowGroup {
             NotebookView(requested: $requested)
