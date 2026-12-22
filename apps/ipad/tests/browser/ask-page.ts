@@ -81,7 +81,7 @@ export async function ask(page: Page, picture?: string) {
     for (const p of points.slice(1)) send("pointermove", p);
     send("pointerup", points.at(-1)!);
   }, [[180, 390], [390, 390], [390, 480], [180, 480], [180, 392]]);
-  await button(page, "AIに質問").click();
+  await button(page, "SIGMA AI に質問").click();
   await expect.poll(async () => (await sent(page, "action", "question")).length).toBe(1);
   await page.evaluate(image => {
     if (!image) {

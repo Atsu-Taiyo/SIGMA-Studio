@@ -192,13 +192,55 @@ final class PencilControlTests: UXMeasure {
         press("なげなわ")
         if !isOn("自由に囲む") { press("なげなわ"); press("自由に囲む"); press("なげなわ") }
         pencil([[CGPoint(x: 170, y: 240), CGPoint(x: 480, y: 240), CGPoint(x: 480, y: 360), CGPoint(x: 170, y: 360), CGPoint(x: 170, y: 240)]]); sleep(1)
-        press("AIに質問"); expect("解き方を教えて", after: "AIに質問"); shot("k-ask-1")
+        press("SIGMA AI に質問"); expect("解き方を教えて", after: "SIGMA AI に質問"); shot("k-ask-1")
         press("そのほかの方法"); expect("ほかのAIアプリに渡す", after: "そのほかの方法"); press(at: CGPoint(x: 60, y: 700)); sleep(1)
         press("解き方を教えて")
         XCTAssertNotNil(shown("ノートに入れる", within: 20), "the answer has made a part"); shot("k-ask-2")
         press("ノートに入れる"); expect("ノートに入れました", after: "ノートに入れる")
         press("閉じる"); gone("解き方を教えて", after: "閉じる"); sleep(1); shot("k-ask-3")
         press("取り消す"); sleep(1); shot("k-ask-4")
+    }
+
+    /// Figures drawn, taken with a tap, changed and copied, and ink and figures taken together: with the pencil alone.
+    func testFiguresAndWhatIsChosen() {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        press("図形"); expect("座標軸", after: "図形")
+        if !isOn("線") { press("線") }
+        pencil([[at(140, 320), at(340, 460)]], rest: 1.2)
+        XCTAssertGreaterThan(ink(CGRect(x: 230, y: 380, width: 20, height: 20)), 0, "a line")
+        press("四角形"); pencil([[at(420, 320), at(620, 460)]], rest: 1.2)
+        press("円"); pencil([[at(220, 600), at(290, 670)]])
+        press("座標軸"); pencil([[at(400, 540), at(660, 760)]])
+        press("ほかの図形"); expect("球", after: "ほかの図形"); shot("k-figure-list"); press("折れ線")
+        pencil([[at(120, 860), at(220, 800)]]); pencil([[at(320, 880)]]); pencil([[at(420, 820)]])
+        expect("完了", after: "points of a line"); shot("k-figure-points"); press("完了"); gone("完了", after: "完了")
+        shot("k-figures")
+        // A tap on a side takes the figure. The room inside it moves it.
+        press(at: at(420, 380)); expect("複製", after: "a tap on the figure"); shot("k-figure-chosen")
+        pencil([[at(520, 390), at(560, 430)]]); sleep(1)
+        XCTAssertGreaterThan(ink(CGRect(x: 455, y: 400, width: 10, height: 20)), 0, "it was moved")
+        XCTAssertEqual(ink(CGRect(x: 416, y: 435, width: 8, height: 20)), 0, "and is not at the old place")
+        press("色"); press("色 3"); shot("k-figure-color"); press("色")
+        // Down here nothing is written or drawn, and the first tap lets go of the figure.
+        press(at: at(700, 1000)); gone("複製", after: "a tap beside it")
+        press("ペン"); pencil([(0...30).map { at(150+CGFloat($0)*5, 520+12*sin(CGFloat($0)/3)) }])
+        press("なげなわ")
+        if !isOn("自由に囲む") { press("なげなわ"); press("自由に囲む"); press("なげなわ") }
+        pencil([[at(110, 490), at(350, 490), at(350, 700), at(110, 700), at(110, 492)]]); sleep(1)
+        expect("SIGMA AI に質問", after: "なげなわ"); shot("k-chosen-together")
+        press("その他の操作"); expect("本文に挿入", after: "その他の操作"); shot("k-chosen-more"); press(at: at(700, 1040)); sleep(1)
+        if shown("コピー", within: 1) == nil { pencil([[at(110, 490), at(350, 490), at(350, 700), at(110, 700), at(110, 492)]]); sleep(1) }
+        press("コピー"); press(at: at(700, 1040)); gone("複製", after: "a tap beside it")
+        press(at: at(560, 960)); expect("ペースト", after: "a tap on free paper"); shot("k-paste"); press("ペースト"); sleep(1)
+        XCTAssertGreaterThan(ink(CGRect(x: 440, y: 850, width: 240, height: 220)), 200, "the copy"); shot("k-pasted")
+        press("削除"); sleep(1)
+        XCTAssertEqual(ink(CGRect(x: 440, y: 850, width: 240, height: 220)), 0, "the copy is gone")
+        app.terminate(); app.launch(); XCTAssertTrue(control("ペン").waitForExistence(timeout: 30)); sleep(2); shot("k-figures-again")
+        XCTAssertGreaterThan(ink(CGRect(x: 230, y: 380, width: 20, height: 20)), 0, "kept in the file")
+        XCTAssertGreaterThan(ink(CGRect(x: 455, y: 400, width: 10, height: 20)), 0, "where it was moved to")
     }
 
     func testWhatLiesOnThePaper() {
@@ -214,7 +256,7 @@ final class PencilControlTests: UXMeasure {
         pencil([around]); sleep(1)
         press("複製"); shot("k-lasso"); press("削除"); sleep(1)
         pencil([around]); sleep(1)
-        press("AIに質問"); expect("そのほかの方法", after: "AIに質問"); shot("k-question")
+        press("SIGMA AI に質問"); expect("そのほかの方法", after: "SIGMA AI に質問"); shot("k-question")
         press("閉じる"); gone("そのほかの方法", after: "閉じる")
         press("ペン")
         XCTAssertEqual(Double(ink(paper)), Double(written), accuracy: 40, "the stroke is as it was")
