@@ -110,7 +110,7 @@ interface Props {
   discussion: CommentDockProps["panel"];
   search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
   zoom: number;
-  go(page: number): void;
+  go(page: number, behavior?: ScrollBehavior): void;
   magnify(zoom: number, at?: ZoomAnchor): void;
   undo(): void;
   redo(): void;
@@ -494,7 +494,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const places = canvas && sheetPlaces(canvas,doc,pageCount);
     commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(d,places),section?.id),d,places) : appendSheet(d,section?.id));
     setMenu(null);
-    setTimeout(() => go((nextPage ?? pageCount)+1), 220);
+    // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
+    setTimeout(() => go((nextPage ?? pageCount)+1, "instant"), 220);
   }
   /** What is seen of the page now, and the paper of that page: where photos go. */
   function photoPlace(): { seen: Area; paper: Area; page: number } | undefined {
@@ -548,7 +549,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       const placed = photos.map((photo, i) => { const paper = paperOf(pages[i], stride); return photoShapes([photo], placePhotos([photo], { seen: paper, paper })); });
       return addShapes(next, placed.flatMap(p => p.shapes), Object.assign({}, ...placed.map(p => p.assets)));
     });
-    if (first !== undefined) { const page = first; setTimeout(() => go(page + 1), 220); }
+    if (first !== undefined) { const page = first; setTimeout(() => go(page + 1, "instant"), 220); }
   }
   const photoActions: PhotoActions = {
     // Only the photo stays chosen while it is cropped.
