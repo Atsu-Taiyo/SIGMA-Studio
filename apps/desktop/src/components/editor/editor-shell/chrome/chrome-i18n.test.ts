@@ -35,6 +35,7 @@ const CHROME_SOURCES = [
   // クロームと語彙を共有する面。線種・文字揃えの語は `chrome.format.*` が唯一の出典なので、
   // ここを入れておかないと「使っているのに辞書に無い」も「誰も使っていない」も見逃す。
   "src/components/editor/EditorSettings.tsx",
+  "src/components/editor/notebook/insert-items.ts",
   "src/components/editor/overlay-canvas/table-shape-editor.tsx",
   "src/components/editor/chemistry/StructureEditor.tsx",
   "src/components/editor/chemistry/StructureCanvas.tsx",
