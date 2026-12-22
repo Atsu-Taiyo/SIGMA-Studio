@@ -1,3 +1,5 @@
+import { createInkStroke } from "@/lib/notebook-ink";
+import { attachUnanchoredShapesToMeasuredBlocks, reanchorShapesAgainstMeasuredBlocks } from "./reanchor-model";
 import { describe, expect, it } from "vitest";
 import { resolveShapesPosition, type MeasuredBlock } from "./anchor";
 import { connectUnanchoredShapesToBody, type BodyPageBand } from "./connect-unanchored-shapes";
@@ -48,6 +50,19 @@ function positionsOf(shapes: OverlayShape[], measured: readonly MeasuredBlock[] 
 }
 
 describe("connectUnanchoredShapesToBody", () => {
+  it("keeps ink pins independent of inferred line anchors during opening, measurement and save", () => {
+    const pin = { type: "text" as const, blockId: "p1", offset: 2, dx: 0, dy: 0 };
+    const ink = createInkStroke([{ x: 200, y: 108 }, { x: 350, y: 108 }], "highlighter", "#ffcc11", 18, pin);
+    const shapes = [ink, rect("ordinary", 300, 130, 32, 22)];
+    for (const resolved of [
+      connectUnanchoredShapesToBody(shapes, blocks, band),
+      attachUnanchoredShapesToMeasuredBlocks(shapes, blocks),
+      reanchorShapesAgainstMeasuredBlocks(shapes, blocks),
+    ]) {
+      expect(resolved[0]).toEqual(ink);
+      expect(resolved[1].anchor?.type).toBe("block");
+    }
+  });
   it("connects a page-fixed or anchorless figure to the body line at its top, without moving it", () => {
     const shapes = [
       rect("fixed", 400, 125, 80, 30, page),

@@ -1,6 +1,7 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
+import { useInkLayout } from "./notebook/use-ink-layout";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
@@ -1202,9 +1203,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
   // Before the first measurement every unresolved block anchor falls on page one.
   const showAnchoredShapes = !loadingBody || layoutViewState.input?.documentId === pageDocument.docId;
+  const drawingOverlay=useInkLayout(canvasRef,overlay,pageDocument,layoutViewState.revision,zoom);
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
-      overlay,
+      drawingOverlay,
       isWhiteboard ? new Map() : blockRects,
       {
         canvasHeight: isWhiteboard ? 20000 : totalHeight,
@@ -1216,7 +1218,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       },
       overlayIdentityCache,
     )),
-    [blockRects, isWhiteboard, layoutViewState.revision, overlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
+    [blockRects, isWhiteboard, layoutViewState.revision, drawingOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
@@ -3022,9 +3024,22 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
    * inline は個別プロパティで渡す — `background` ショートハンドにすると
    * `.a4-page-sheet` の `background: #ffffff` を巻き添えで消してしまう。
    */
-  const sheetBackgroundStyle = useMemo(() => {
+  const pagePatterns = useMemo(()=>{
+    const starts=new Map<number,typeof visibleLayout.background>();
+    for (const [i,section] of (visibleLayout.sections??[]).entries()) {
+      const y=blockRects.get(section.startBlockId)?.top;
+      if (i===0 || y!==undefined) starts.set(i===0 ? 0 : Math.max(0,Math.floor((y??0)/(pageHeightPx+PAGE_GAP_PX))),
+        section.background??visibleLayout.background);
+    }
+    const patterns: Array<typeof visibleLayout.background> = [];
+    for (let i = 0; i < pageCount; i++) {
+      patterns.push(starts.has(i) ? starts.get(i) : patterns[i-1] ?? visibleLayout.background);
+    }
+    return patterns;
+  },[visibleLayout,blockRects,pageHeightPx,pageCount]);
+  const sheetBackgroundStyle = (index:number) => {
     const pattern = getWhiteboardBackgroundStyle({
-      background: visibleLayout.background,
+      background: pagePatterns[index],
       zoom: 100,
       panX: 0,
       panY: 0,
@@ -3046,7 +3061,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       // 影やボーダーまで刷られてしまう。
       printColorAdjust: "exact" as const,
     };
-  }, [visibleLayout.background]);
+  };
 
   /** 用紙の位置。2 ページ並びでは右の列・次の行へ置く (`pageOrigin`)。 */
   const getPageSheetStyle = (index: number): CSSProperties => {
@@ -3054,7 +3069,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     return {
       top: `${origin.y}px`,
       ...(origin.x ? { left: `${origin.x}px` } : {}),
-      ...sheetBackgroundStyle,
+      ...sheetBackgroundStyle(index),
     };
   };
   // 紙面の表示の寸法。1 列では従来どおり高さだけ (幅は CSS の `--page-width`)。

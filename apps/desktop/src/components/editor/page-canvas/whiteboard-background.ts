@@ -26,6 +26,9 @@ export const WHITEBOARD_PATTERN_FADE_SPACING_PX = 15;
 /** 点の濃さ。線より濃いのは、点のほうが面積が小さく同じ濃度だと見えないため。 */
 const DOT_ALPHA = 0.22;
 const GRID_LINE_ALPHA = 0.16;
+const RULED_LINE_ALPHA = 0.24;
+/** 横罫の間隔 (約8.5mm)。マス目より広く、手書きの1行に合わせる。 */
+const RULED_SPACING_PX = 32;
 
 /** フェードは要素の opacity ではなくパターンのアルファに載せる (理由は下の patternImage)。 */
 function ink(alpha: number, fade: number): string {
@@ -68,6 +71,10 @@ function patternImage(background: Exclude<PageBackground, "none">, fade: number)
     ].join(", ");
   }
 
+  if (background === "lines") {
+    return `linear-gradient(to top, ${ink(RULED_LINE_ALPHA, fade)} 0 1px, transparent 1px)`;
+  }
+
   return `radial-gradient(circle, ${ink(DOT_ALPHA, fade)} 0 1px, transparent 1.25px)`;
 }
 
@@ -77,11 +84,11 @@ export function getWhiteboardBackgroundStyle({
   panX,
   panY,
 }: WhiteboardBackgroundInput): WhiteboardBackgroundStyle | null {
-  if (background !== "grid" && background !== "dots") {
+  if (background !== "grid" && background !== "dots" && background !== "lines") {
     return null;
   }
 
-  const spacing = WHITEBOARD_BASE_CELL_PX * (zoom / 100);
+  const spacing = (background === "lines" ? RULED_SPACING_PX : WHITEBOARD_BASE_CELL_PX) * (zoom / 100);
   if (!Number.isFinite(spacing)) {
     return null;
   }

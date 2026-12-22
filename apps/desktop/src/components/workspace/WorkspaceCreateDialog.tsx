@@ -22,6 +22,8 @@ export type WorkspaceCreateDialogState = {
 interface WorkspaceCreateDialogProps {
   dialog: WorkspaceCreateDialogState;
   folders: WorkspaceFolderSummary[];
+  targetLabel?: string;
+  documentTitle?: string;
   saving: boolean;
   onNameChange: (name: string) => void;
   onSubmit: (event: FormEvent, openAfterCreate: boolean) => void;
@@ -31,6 +33,8 @@ interface WorkspaceCreateDialogProps {
 export function WorkspaceCreateDialog({
   dialog,
   folders,
+  targetLabel,
+  documentTitle,
   saving,
   onNameChange,
   onSubmit,
@@ -65,8 +69,8 @@ export function WorkspaceCreateDialog({
           ? t("newFolder")
           : dialog.kind === "workspace"
             ? t("newWorkspace")
-            : t("create.newMaterialTitle")}
-        description={createTargetLabel}
+            : documentTitle ?? t("create.newMaterialTitle")}
+        description={targetLabel ?? createTargetLabel}
         onClose={onClose}
       />
       <ModalBody>

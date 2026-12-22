@@ -54,7 +54,7 @@ import {
   type RichBlock,
   type TextAlign,
 } from "@/features/document";
-import { settleAnchorHolders } from "@/features/document/model/id-references";
+import { settleNotebookEdit } from "@/lib/notebook";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 
 import {
@@ -991,7 +991,7 @@ export function createAiEditSessionDocumentDraft(
     // What holds the item each anchor points at, followed once the whole draft is in, where the draft
     // says where the item went (MISS R29). The session, a preview and an approval all apply a draft
     // here, so all follow it alike.
-    nextDocument: parseSigmaDocument(settleAnchorHolders(nextDocument, document)),
+    nextDocument: parseSigmaDocument(settleNotebookEdit(nextDocument, document)),
     operationResults,
   };
 }

@@ -1704,7 +1704,7 @@ describe("the bundled sigma.cjs", () => {
    * AI が新しく書いた式の ID。新しく作るものの ID はアプリが付け、AI が書いた ID は使わない (MISS R29) ので、
    * 検査の文言は、アプリが付けた ID で式を指す。
    */
-  const APP_FORMULA_ID = /ai_math_[0-9a-f-]{36}/;
+  const APP_FORMULA_ID = /m_inline_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
 
   it("refuses TeX the screen cannot draw and previews ordinary formulas", async () => {
     const expectedRevision = await readRevision();

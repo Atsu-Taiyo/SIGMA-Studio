@@ -37,6 +37,13 @@ describe("getWhiteboardBackgroundStyle", () => {
     expect(style?.backgroundImage).toContain("rgba(85, 85, 85, 0.16)");
   });
 
+  it("draws one line at the foot of each row for ruled paper, wider apart than the grid", () => {
+    const style = getWhiteboardBackgroundStyle({ background: "lines", ...AT_100 });
+
+    expect(style?.backgroundImage).toBe("linear-gradient(to top, rgba(85, 85, 85, 0.24) 0 1px, transparent 1px)");
+    expect(parseFloat(style!.backgroundSize)).toBeGreaterThan(WHITEBOARD_BASE_CELL_PX);
+  });
+
   it("keeps the dot radius and line width in screen pixels so they never bloat", () => {
     const near = getWhiteboardBackgroundStyle({ background: "dots", zoom: 100, panX: 0, panY: 0 });
     const far = getWhiteboardBackgroundStyle({ background: "dots", zoom: 400, panX: 0, panY: 0 });
