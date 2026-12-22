@@ -37,7 +37,7 @@ import type { LiveInk } from "./live-ink";
 import { figureSize, useInkPreferences, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { inputMode, isDrawingTool, NOTEBOOK_TOOLS, toolStore, type NotebookTool, type ToolEvent } from "./tool-state";
 import { useInputMode } from "./use-input-mode";
-import { clipSelection } from "./lasso";
+import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { NextSheet } from "./NextSheet";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
@@ -664,6 +664,27 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     reader.readAsDataURL(image.blob);
   }
 
+  /**
+   * Shares a picture of all that is seen in the lasso, at 300 dpi of paper. The app takes it the way it takes the part
+   * asked about; the marks of the selection, the bars and the colored sheet are out of sight while it does.
+   */
+  async function picture() {
+    if (!area || !canvas) return;
+    const { screen, scale } = canvasSpace(canvas);
+    const p = screen({ x:area.left, y:area.top });
+    const rect = { x:p.x, y:p.y, width:area.width*scale, height:area.height*scale };
+    const polygon = region?.polygon?.map(screen);
+    const root = document.documentElement;
+    root.setAttribute("data-notebook-picture", "");
+    const shown = () => { root.removeAttribute("data-notebook-picture"); window.removeEventListener("sigma-picture-taken", shown); };
+    window.addEventListener("sigma-picture-taken", shown);
+    window.setTimeout(shown, 5000);
+    await waitForNextPaint();
+    await waitForNextPaint();
+    sendToTablet({ action:"picture", rect, ...(polygon && {polygon}), width:pictureWidth(area),
+      pages:pagesUnder(area, Number(canvas.dataset.pageStride)) });
+  }
+
   const tapeSwitch = tapes.length ? { open: revealed.size > 0,
     toggle: () => setRevealed(revealed.size ? new Set() : new Set(tapes.map(s=>s.id))) } : undefined;
   const historyButtons = <>
@@ -812,13 +833,18 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     </ToolbarPopover>}
     {canvas && createPortal(<>
       {tablet && !board && <NextSheet doc={doc} page={pageCount} width={page.widthPx} height={page.heightPx} stride={Number(canvas.dataset.pageStride)} add={()=>addPage(true)}/>}
-      <svg className="notebook-loop"><path ref={loop}/></svg>
+      <svg className="notebook-loop" data-rectangle={tool === "lasso" && preferences.rectangle ? "" : undefined}>
+        <defs><marker id="notebook-loop-corner" viewBox="-4 -4 8 8" markerWidth="7" markerHeight="7">
+          <circle className="notebook-loop-corner" r="3"/></marker></defs>
+        <path ref={loop} {...(tool === "lasso" && preferences.rectangle && { markerStart:"url(#notebook-loop-corner)", markerMid:"url(#notebook-loop-corner)" })}/>
+      </svg>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
       {area && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape}/>}
       {area && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
+        picture={notebookHost() ? () => void picture() : undefined}
         comment={tablet && !discussion.pendingAnchor ? () => {
           discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});
           clear(); setFilter("all"); setMenu("comments");

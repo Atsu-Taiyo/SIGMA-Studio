@@ -74,6 +74,7 @@ export const editor = {
     copiedParts: "コピーしました。なげなわで空いた所をタップすると貼れます。",
     follow: "書いた位置の文字や図に追従",
     insert: "本文に挿入",
+    picture: "画像にする",
     delete: "削除",
     ask: "AIに質問",
     clear: "選択解除",

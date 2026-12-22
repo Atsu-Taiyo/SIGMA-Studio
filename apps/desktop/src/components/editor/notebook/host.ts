@@ -1,5 +1,5 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "picture";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop";
   id?: string;
   /** The folder a note moves to. */
@@ -21,6 +21,9 @@ export type NotebookMessage = {
   scribble?: boolean;
   polygon?: { x: number; y: number }[];
   rect?: { x: number; y: number; width: number; height: number };
+  /** How wide a picture is made, in pixels, and the pages it is of ("3", or "3-4"). */
+  width?: number;
+  pages?: string;
 };
 export function notebookHost() {
   const host = window as Window & { webkit?: { messageHandlers?: { notebook?: { postMessage(message: NotebookMessage): void } } } };

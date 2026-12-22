@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, ImageDown, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pin, Plus, Sparkles, Trash2 } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint } from "@/features/document";
@@ -15,9 +15,11 @@ const SMALLER = .85;
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the rest is
  * behind the dots. Without anything chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, picture }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
+  /** Makes a picture of all that is seen in the lasso, chosen or not, to keep or send. */
+  picture?: () => void;
   /** Left out where comments have no place. */
   comment?: () => void;
 }) {
@@ -42,6 +44,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     !board && ink.length > 0 && <MenuItem key="pin" icon={pinned ? <Move size={16}/> : <Pin size={16}/>}
       onSelect={() => { selection.change(s => s, { fixed: !pinned }); selection.clear(); }}>{pinned ? t("notebook.follow") : t("notebook.pin")}</MenuItem>,
     !board && ink.length > 0 && <MenuItem key="insert" icon={<ArrowDownToLine size={16}/>} onSelect={insert}>{t("notebook.insert")}</MenuItem>,
+    picture && <MenuItem key="picture" icon={<ImageDown size={16}/>} onSelect={picture}>{t("notebook.picture")}</MenuItem>,
     comment && some && <MenuSeparator key="line"/>,
     comment && <MenuItem key="comment" icon={<MessageSquarePlus size={16}/>} onSelect={comment}>{t("notebook.discussRegion")}</MenuItem>,
   ].filter(Boolean);
