@@ -54,6 +54,18 @@ export interface MeasuredBlock {
    * anchor, a re-anchor after a deletion or on save (`page-canvas/undrawn-blocks.ts`).
    */
   undrawn?: boolean;
+  /**
+   * The y a block anchor without `line` hangs from, when it is not the block's top. A paragraph with
+   * a fixed line (`ParagraphNode.fixedLine`) reports its fixed baseline, so a figure placed against
+   * the same computed page keeps its position whatever the paragraph's line box looks like
+   * ({@link anchorReferenceTop}).
+   */
+  anchorTop?: number;
+}
+
+/** The y a block anchor's `dy` is measured from (see `MeasuredBlock.anchorTop`). */
+export function anchorReferenceTop(block: Pick<MeasuredBlock, "top" | "anchorTop">): number {
+  return block.anchorTop ?? block.top;
 }
 
 export interface BlockExtent {
@@ -269,7 +281,7 @@ function resolveShapePositionWithOrder<T extends Pick<OverlayShape, "x" | "y" | 
     ? anchorBlock.left + shape.anchor.dx + (follows && shape.anchor.line ? target?.line.drawn?.dx ?? 0 : 0)
     : shape.x;
   const y = target === undefined || !shape.anchor.line
-    ? rect.top - reserveGap + shape.anchor.dy
+    ? anchorReferenceTop(rect) - reserveGap + shape.anchor.dy
     : (follows ? lineTop(target.line) : target.line.top) - reserveGap + shape.anchor.line.dy;
 
   return x === shape.x && y === shape.y ? shape : { ...shape, x, y };

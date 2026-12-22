@@ -35,6 +35,14 @@ export interface FlowLine {
   opens?: readonly string[];
   /** Container ids whose closing chrome is glued to this line (already included in `fitBottom`). */
   closes?: readonly string[];
+  /**
+   * Fixed line (`ParagraphNode.fixedLine`): the baseline goes to `baselinePx` below the content
+   * top of page `page`, column `column`, whatever the natural flow or the region's fill says.
+   * `naturalBaseline` is the line's baseline in natural coordinates.
+   */
+  fixed?: { page: number; column: number; baselinePx: number; naturalBaseline: number; group?: string };
+  /** The problem the line belongs to (`ProbeNode.group`); read only when the document has fixed lines. */
+  group?: string;
 }
 
 /** Splittable vertical space. It may be cut at any position. */
@@ -225,6 +233,8 @@ export interface FlowPlacementDiagnostics {
   balancedTails: readonly BalancedTail[];
   /** Breaks inside band columns (column ownership is structural, R9). */
   ignoredBreaks: readonly string[];
+  /** Fixed lines whose page/column was already passed; they were placed by the ordinary flow. */
+  unplacedFixedLines?: readonly string[];
 }
 
 export interface FlowPlacement {

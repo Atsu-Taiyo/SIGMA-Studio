@@ -24,6 +24,16 @@ function hasInkLayer(overlay: PageOverlay | undefined): boolean {
   return overlay?.overlaySnapshot?.shapes.some((shape) => shape.type === "inkLayer") ?? false;
 }
 
+/** 段落の固定行 (`ParagraphNode.fixedLine`)。問題・箱・段組の中の段落も見る。 */
+function hasFixedLine(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some(hasFixedLine);
+  const record = value as Record<string, unknown>;
+  if (record.type === "paragraph") return record.fixedLine !== undefined;
+  if (record.type === "text" || record.type === "mathInline") return false;
+  return Object.values(record).some((child) => child !== null && typeof child === "object" && hasFixedLine(child));
+}
+
 function usesSections(content: readonly SigmaBlock[] | undefined): { sections: boolean; lines: boolean } {
   let sections = false, lines = false;
   for (const block of content ?? []) {
@@ -50,6 +60,7 @@ export function requiredSigmaDocVersion(
     || document.ink !== undefined
     || hasInkLayer(layout?.overlay)
     || layout?.background === "lines"
-    || followsText(layout?.overlay) || followsText(layout?.header?.overlay) || followsText(layout?.footer?.overlay);
+    || followsText(layout?.overlay) || followsText(layout?.header?.overlay) || followsText(layout?.footer?.overlay)
+    || hasFixedLine(document.content);
   return usesNewerFeatures ? "2.1" : "2.0";
 }

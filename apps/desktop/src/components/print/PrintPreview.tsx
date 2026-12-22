@@ -1,5 +1,6 @@
 "use client";
 
+import { collectFixedLines, withFixedLineAnchorTops } from "@/components/editor/page-canvas/fixed-lines";
 import { probeFlow } from "@/components/editor/page-canvas/flow-probe";
 import { buildRenderUnits } from "@/components/editor/page-canvas/render-units";
 import { PageRunningRegionView } from "@/components/editor/PageRunningRegionView";
@@ -248,6 +249,8 @@ export function SigmaDocPrintSurface({
       )),
     ),
     breakHostIds: collectManualBreakHostIds(printable.content),
+    // 固定行も文書から読む (編集画面・PDF と同じ指定)。
+    fixedLines: collectFixedLines(printable.content),
   }), [printable.content]);
   const surfaceId = useSurfaceId();
   const stackRef = useRef<HTMLElement | null>(null);
@@ -342,15 +345,22 @@ export function SigmaDocPrintSurface({
       return;
     }
 
-    const rects = measureDrawnBlocks(stackRoot, metrics.page.widthPx, metrics.page.heightPx, pageStride);
+    // 固定行の段落に固定した図形は、編集画面と同じく固定した基準線から吊る。
+    const rects = withFixedLineAnchorTops(
+      measureDrawnBlocks(stackRoot, metrics.page.widthPx, metrics.page.heightPx, pageStride),
+      manualBreaks.fixedLines,
+      { stride: pageStride, contentTop: metrics.margins.topPx },
+    );
     setBlockRects((current) => (
       current?.key === measurementKey && sameBlockRectMap(current.rects, rects) ? current : { key: measurementKey, rects }
     ));
   }, [
     activePages,
     hasOverlayShapes,
+    manualBreaks.fixedLines,
     measurementKey,
     measurementRevision,
+    metrics.margins.topPx,
     metrics.page.heightPx,
     metrics.page.widthPx,
     pageStride,
