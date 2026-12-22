@@ -159,6 +159,22 @@ for (const [name, tool, kind] of [["ボールペン", "ペン", "ボールペン
   });
 }
 
+test("マーカーとテープは、触れただけでは何も残さず、ペンは点を打てる", async ({ page }) => {
+  await open(page, note());
+  const shapes = () => page.locator(".page-canvas [data-ink-brush]").count();
+  for (const tool of ["蛍光ペン", "マスキングテープ"]) {
+    await choose(page, tool);
+    await stylus(page, [[300, 700]]);
+    await stylus(page, [[300, 760], [300.6, 761], [299.5, 760.4]]);
+  }
+  await page.waitForTimeout(200);
+  expect(await shapes()).toBe(0);
+  await choose(page, "ペン");
+  await stylus(page, [[300, 820]]);
+  await expect.poll(shapes).toBe(1);
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+});
+
 test("離した瞬間に、線が消えたり二重に重なったりしない", async ({ page }) => {
   await open(page, note());
   await choose(page, "蛍光ペン");
