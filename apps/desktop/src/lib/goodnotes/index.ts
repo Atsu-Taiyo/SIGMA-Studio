@@ -29,6 +29,8 @@ const ROOM_BELOW=.5, ROOM_BESIDE=.6;
 const LISTED=30;
 /** Goodnotes counts 132 units to the inch, a PDF 72. */
 const UNITS=132, MM_PER_INCH=25.4, PX_PER_INCH=96;
+/** Never past the edge of the paper by a rounding error. */
+const inside=(px:number)=>Math.floor(px*100)/100;
 /** The paper is as large as the page, but for a rounding of the units. */
 const centered=(paper:number,page:number)=>{ const free=(paper-page)/2; return free<.5 ? 0 : free; };
 /** The size most pages have. Of two equally common ones, the first. */
@@ -128,7 +130,7 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
     const scale=Math.min(PX_PER_INCH/UNITS,size.widthPx/sheetW,size.heightPx/sheetH);
     const sheet:Sheet={id,block,scale,shapes,assets,attachment,rtf,render,legacyText:[],top:i*(size.heightPx+PAGE_GAP_PX),
       x:centered(size.widthPx,sheetW*scale),y:centered(size.heightPx,sheetH*scale)};
-    if (paper?.src) image(sheet,paper.src,name,sheet.x,sheet.y,Math.floor(w*scale),Math.floor(h*scale)-1,true);
+    if (paper?.src) image(sheet,paper.src,name,sheet.x,sheet.y,inside(w*scale),inside(h*scale),true);
     if (!zip) continue;
     for (const {tag,value} of contents(await zip.read(page.path))) {
       if (shapes.length>=250_000) throw new Error(t("notebook.tooManyShapes"));

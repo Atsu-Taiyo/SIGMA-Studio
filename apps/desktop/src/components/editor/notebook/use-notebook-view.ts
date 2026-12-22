@@ -73,8 +73,9 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
     if (!canvas || !view) return;
     const { scroller } = view;
     const fits = () => Math.abs(latest.current.zoom - fitted) <= 1;
-    /** Without a place of its own the page keeps the line at the top of the screen. */
-    const top = (): ZoomAnchor => { const { clientX } = centerOf(scroller); return { clientX, clientY: scroller.getBoundingClientRect().top }; };
+    /** Without a place of its own the page keeps the line at the top of the screen. The space above the first page keeps its height. */
+    const top = (): ZoomAnchor => ({ clientX: centerOf(scroller).clientX,
+      clientY: Math.max(scroller.getBoundingClientRect().top, canvas.getBoundingClientRect().top) });
     let fitted = fitZoom(canvas);
     let frame = 0, timer = 0;
 

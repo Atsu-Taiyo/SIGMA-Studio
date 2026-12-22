@@ -6,6 +6,9 @@ import { getShapeBounds, inkShapes, isInk, moveShape, scaleInk, strokeBounds } f
 import { withInkShapes } from "@/lib/notebook-ink";
 import { followText } from "@/lib/text-positions";
 
+/** Text starts this far inside the margins. On the first page it does so from above as well: a break takes that space away. */
+export const TEXT_INSET_PX = 2;
+
 export function notebookSections(doc: SigmaDocument): PageSection[] {
   if (doc.pageLayout?.sections?.length) return doc.pageLayout.sections;
   const start = doc.content[0];
@@ -20,15 +23,23 @@ function boundary(block: SigmaBlock, start: boolean): SigmaBlock {
   return next;
 }
 
+/** The locked picture behind a sheet, such as the page of a PDF, is held by the first block. It lies on the paper, as strokes do. */
+function movePicture(shape: OverlayShape, block: string | undefined, by: number): OverlayShape {
+  return shape.locked && shape.stackLayer === "background" && shape.anchor?.type === "block" && shape.anchor.blockId === block
+    ? { ...shape, anchor: { ...shape.anchor, dy: shape.anchor.dy + by } } : shape;
+}
+
 function writeSections(doc: SigmaDocument, content: SigmaBlock[], sections: PageSection[]): SigmaDocument {
   const starts = new Set(sections.slice(1).map(s => s.startBlockId));
-  const first = sections[0]?.startBlockId;
+  const first = sections[0]?.startBlockId, was = notebookSections(doc)[0]?.startBlockId;
   const layout = doc.pageLayout ?? getDefaultPageLayout();
-  return {
+  const next: SigmaDocument = {
     ...doc, version: "2.1", pageLayout: { ...layout, sections },
     content: content.map(block => starts.has(block.id) ? boundary(block, true)
       : block.id === first ? boundary(block, false) : block),
   };
+  return first === was ? next : withInkShapes(next, inkShapes(next).map(shape =>
+    movePicture(movePicture(shape, was, TEXT_INSET_PX), first, -TEXT_INSET_PX)));
 }
 
 /** Insert at the end of a flow, never in the middle of an automatically paginated paragraph. */
@@ -130,7 +141,7 @@ export function removeSheet(doc: SigmaDocument, sectionId: string, drawnThere: R
       blocks: [{ type: "paragraph", id: startBlockId, children: [] }] });
   }
   const next = writeSections(doc, chunks.flatMap(c => c.blocks), chunks.map(c => c.section));
-  return withInkShapes(next, inkShapes(doc).filter(shape => !gone.has(shape.id)));
+  return withInkShapes(next, inkShapes(next).filter(shape => !gone.has(shape.id)));
 }
 
 /**
@@ -171,7 +182,7 @@ export function duplicateSheet(doc: SigmaDocument, sectionId: string, drawnThere
   for (const id of ids.keys()) {
     for (const shape of pending.get(id) ?? []) {
       if (copies.has(shape.id)) continue;
-      const next = structuredClone(shape);
+      const next = structuredClone(index ? shape : movePicture(shape, chunks[0].section.startBlockId, TEXT_INSET_PX));
       mint(next);
       copies.set(shape.id, next);
     }

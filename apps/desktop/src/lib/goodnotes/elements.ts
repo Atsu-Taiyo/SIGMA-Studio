@@ -1,5 +1,6 @@
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type { OverlayAsset, OverlayPoint, OverlayShape } from "@/features/document";
+import { TEXT_INSET_PX } from "@/lib/notebook";
 import { createInkStroke } from "@/lib/notebook-ink";
 import { createId } from "@/lib/id";
 import { bytesToBase64 } from "@/lib/powerpoint-import/xml-source";
@@ -81,8 +82,10 @@ function stroke(sheet:Sheet, value: Message, equation=false) {
   sheet.shapes.push(shape);
 }
 
+/** The place on the paper, held by the first paragraph. That one starts a little inside the paper, and strokes do not. */
 function anchor(sheet:Sheet, x:number, y:number) {
-  return {x,y:sheet.top+y,anchor:{type:"block" as const,blockId:sheet.block,dy:y,dx:x,reserveSpace:false}};
+  return {x,y:sheet.top+y,anchor:{type:"block" as const,blockId:sheet.block,
+    dy:y-(sheet.top ? 0 : TEXT_INSET_PX),dx:x-TEXT_INSET_PX,reserveSpace:false}};
 }
 
 export function image(sheet:Sheet, src:string, name:string, x:number, y:number, w:number, h:number, locked=false) {

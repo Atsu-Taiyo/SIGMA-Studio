@@ -234,6 +234,20 @@ describe("what is fixed to the paper", () => {
     expect(at(copied)).toMatchObject({ "on-b": 2 * STRIDE + 20, "on-c": 5 * STRIDE + 30 });
     expect(inkShapes(copied).map(s => s.y)).toContain(4 * STRIDE + 20);
   });
+  it("keeps the picture of a page on its paper when that page becomes the first one, or no longer is", () => {
+    const { doc, a, b, c } = three();
+    // The first page starts its text two pixels lower, so its picture hangs two pixels higher.
+    const picture = (id: string, blockId: string, dy: number) => figure(id, 0, { locked: true, stackLayer: "background", anchor: { type: "block", blockId, dx: -2, dy } });
+    const pictured = parseSigmaDocument(withInkShapes(doc, [picture("pdf-1", a.startBlockId, -2), picture("pdf-2", b.startBlockId, 0),
+      figure("note", 40, { anchor: { type: "block", blockId: b.startBlockId, dy: 12 } })] as never));
+    const hangs = (next: ReturnType<typeof note>) => inkShapes(next).map(s => s.anchor?.type === "block" && s.anchor.dy);
+    expect(hangs(moveSheet(pictured, a.id, 1))).toEqual([0, -2, 12]);
+    expect(hangs(moveSheet(moveSheet(pictured, a.id, 1), a.id, -1))).toEqual([-2, 0, 12]);
+    expect(hangs(moveSheet(pictured, c.id, -1))).toEqual([-2, 0, 12]);
+    expect(hangs(removeSheet(pictured, a.id))).toEqual([-2, 12]);
+    expect(hangs(duplicateSheet(pictured, a.id))).toEqual([-2, 0, 12, 0]);
+    expect(hangs(duplicateSheet(pictured, b.id))).toEqual([-2, 0, 12, 0, 12]);
+  });
   it("gives ink to the sheet it lies on before the sheets change", () => {
     const { doc, a, b, c, places } = three();
     const ink = (sectionId: string, leaf: number) => createInkStroke(path, "pen", "#111111", 2, { type: "sheet", sectionId, leaf, dx: 19, dy: 60 });

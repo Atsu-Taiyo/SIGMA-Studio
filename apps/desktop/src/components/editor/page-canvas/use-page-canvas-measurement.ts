@@ -27,6 +27,7 @@ import {
   resolveShapesPosition,
   type BlockExtent,
 } from "../overlay-canvas/anchor";
+import { TEXT_INSET_PX } from "@/lib/notebook";
 import { attachUnanchoredShapesToMeasuredBlocks } from "../overlay-canvas/reanchor-model";
 import { endBlockSpaceAfterPreview } from "../text-flow/block-space-after-preview";
 import { isTextFlowMeasurementReady,TEXT_FLOW_MEASUREMENT_READY } from "../text-flow/measurement-revision";
@@ -682,9 +683,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         : nextBleed
     ));
 
-    const shapePageCount = maxShapeBottom > pageHeightPx
-      ? Math.ceil((maxShapeBottom - pageHeightPx) / pageStride) + 1
-      : 1;
+    // A picture as large as the paper can end a little below it, as it hangs on the text. That takes no page of its own.
+    const over = maxShapeBottom - pageHeightPx - (pageDocument.version === "2.1" ? TEXT_INSET_PX : 0);
+    const shapePageCount = over > 0 ? Math.ceil(over / pageStride) + 1 : 1;
     const nextPageCount = Math.max(textPageCount, shapePageCount);
 
     const nextTotalHeight = (nextPageCount - 1) * pageStride + pageHeightPx;

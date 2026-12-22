@@ -65,23 +65,23 @@ describe("Goodnotes",()=>{
       expect(orientation).toBe(w>h?"landscape":"portrait");
       for (const {x,props} of pictures) {
         expect(x).toBeCloseTo(0,0);
-        expect(Math.abs(props.w-px(w))).toBeLessThan(1.5);
-        expect(Math.abs(props.h-px(h))).toBeLessThan(2.5);
+        expect(Math.abs(props.w-px(w))).toBeLessThan(.02);
+        expect(Math.abs(props.h-px(h))).toBeLessThan(.02);
       }
     });
     it("grows by the room to write, and the page stays as large as it is",async()=>{
       const below=await open([[515.91,728.5]],"below"), beside=await open([[515.91,728.5]],"beside");
       expect(below.paper.heightMm).toBeCloseTo(mm(728.5)*1.5,1);
       expect(beside.paper.widthMm).toBeCloseTo(mm(515.91)*1.6,1);
-      for (const {pictures:[{props}]} of [below,beside]) expect(Math.abs(props.w-px(515.91))).toBeLessThan(1.5);
+      for (const {pictures:[{props}]} of [below,beside]) expect(Math.abs(props.w-px(515.91))).toBeLessThan(.02);
     });
     it("is that of most pages. A smaller page is not enlarged, a larger one is fitted",async()=>{
       const {paper,pictures}=await open([[420,595],[595.28,841.89],[595.28,841.89],[841.89,595.28]]);
       expect(paper.widthMm).toBeCloseTo(210,0);
       expect(paper.heightMm).toBeCloseTo(297,0);
-      expect(Math.abs(pictures[0].props.w-px(420))).toBeLessThan(1.5);
+      expect(Math.abs(pictures[0].props.w-px(420))).toBeLessThan(.02);
       expect(pictures[0].x).toBeCloseTo((px(595.28)-px(420))/2,0);
-      expect(Math.abs(pictures[3].props.w-px(595.28))).toBeLessThan(1.5);
+      expect(Math.abs(pictures[3].props.w-px(595.28))).toBeLessThan(.02);
     });
   });
   const dir=process.env.SIGMA_GOODNOTES_SAMPLES;

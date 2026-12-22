@@ -27,7 +27,7 @@ export const editor = {
     lasso: "なげなわ",
     text: "テキスト・数式",
     panel: "ページ一覧",
-    open: "PDF・ファイルを読み込む",
+    open: "PDF・写真・ファイルを読み込む",
     title: "ノート名",
     add: "ページを追加",
     exit: "通常の編集画面に戻る",

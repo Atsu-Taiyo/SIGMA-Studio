@@ -29,7 +29,7 @@ export const editor = {
     lasso: "Lasso",
     text: "Text and math",
     panel: "Show pages",
-    open: "Import a PDF or file",
+    open: "Import a PDF, photo or file",
     title: "Notebook name",
     add: "Add page",
     exit: "Return to editor",
