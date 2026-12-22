@@ -1,6 +1,4 @@
 import { expect, test as base, type Page } from "@playwright/test";
-import path from "node:path";
-import { copyFile, rename } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { createBlankDocument } from "@/lib/blank-document";
 import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-ink";
@@ -278,29 +276,28 @@ test("start: restart after the first 64 chunks and finish the remaining one", as
   const source = Array.from({ length: 65 }, (_, i) => i).reduce(drawSeed, empty());
   const target = await a.seed(source);
   await b.seed(target);
-  // Electron needs the package directory as its entry for the static renderer.
-  // This suite runs alone in a single worker. Always restore the ordinary smoke build.
-  const main = path.resolve(__dirname, "../../dist-electron/main.cjs");
-  await rename(main, main + ".original");
-  try {
-    await copyFile(path.join(path.dirname(main), "notebook-test-main.cjs"), main);
-    await a.launch();
-    room.holdReply = 0;
-    await a.page.evaluate(({ file, document }) => {
-      void window.desktopAPI!.collaboration!.start(file, document).catch(() => {});
-    }, { file: a.file, document: target });
-    await expect.poll(() => room.held, { timeout: 30_000 }).toBeTruthy();
-    expect(room.accepted.map(batch => batch.length)).toEqual([64]);
-    const incomplete = ids(room.document());
-    await a.kill();
-    room.holdReply = undefined;
-    await a.bind(false);
-    await a.launch();
-    await a.sync();
-    await expect.poll(() => room.accepted.map(batch => batch.length)).toEqual([64, 1]);
-    detects(ids(room.document()), incomplete, ids(target));
-    await b.bind();
-    await b.launch();
-    await converge(pair, ids(target));
-  } finally { await rename(main + ".original", main); }
+  await a.launch();
+  room.versions = ["2.0"];
+  await expect(a.page.evaluate(({ file, document }) => window.desktopAPI!.collaboration!.start(file, document),
+    { file: a.file, document: target })).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+  expect(room.creations).toBe(0);
+  room.versions = ["2.0", "2.1"];
+  room.holdReply = 0;
+  await a.page.evaluate(({ file, document }) => {
+    void window.desktopAPI!.collaboration!.start(file, document).catch(() => {});
+  }, { file: a.file, document: target });
+  await expect.poll(() => room.held, { timeout: 30_000 }).toBeTruthy();
+  expect(room.accepted.map(batch => batch.length)).toEqual([64]);
+  const incomplete = ids(room.document());
+  await a.kill();
+  room.holdReply = undefined;
+  await a.bind(false);
+  await a.launch();
+  await a.sync();
+  await expect.poll(() => room.accepted.map(batch => batch.length)).toEqual([64, 1]);
+  expect(room.creations).toBe(1);
+  detects(ids(room.document()), incomplete, ids(target));
+  await b.bind();
+  await b.launch();
+  await converge(pair, ids(target));
 });

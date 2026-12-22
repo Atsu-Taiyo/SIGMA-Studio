@@ -1520,10 +1520,7 @@ export class CollaborationSessions {
   }
   private async checkNotebookStart(document: SigmaDocument) {
     if (document.version === "2.0") return;
-    if (document.version === "2.1" && notebookSharingEnabled()) {
-      const contract = await this.request<{ sigmaDocVersions?: unknown }>("/contract");
-      if (Array.isArray(contract?.sigmaDocVersions) && contract.sigmaDocVersions.includes("2.1")) return;
-    }
+    if (document.version === "2.1" && notebookSharingEnabled(await this.request("/contract"))) return;
     throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
   }
   private async initialValue(directory: string, document: SigmaDocument): Promise<ObjectValue> {

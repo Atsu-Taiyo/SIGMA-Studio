@@ -100,7 +100,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       await refresh();
     } catch (cause) {
       if (cause instanceof Error && cause.message.includes("AUTH_CANCELLED")) return;
-      // 2.1 (区間の開始・手書き) の教材は段階 3 まで共有しない。その理由を出す。
+      // 接続先がこの教材の形式に対応していないときは、理由を表示する。
       setError(cause instanceof Error && cause.message.includes("NEWER_FORMAT_NOT_SHAREABLE") ? "collaboration.newerFormatNotShareable" : "collaboration.error");
     } finally {
       setBusy(false);

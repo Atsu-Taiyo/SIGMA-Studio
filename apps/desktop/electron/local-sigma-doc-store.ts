@@ -5,7 +5,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { notebookSharingEnabled } from "./collaboration/notebook-start";
 import { atomicRename } from "./atomic-rename";
 
 import {
@@ -734,8 +733,8 @@ export class LocalSigmaDocStore {
     const result = await this.loadDocumentWithRecovery(fileId);
     if (!result.ok) return null;
     if (result.readOnlyReason) throw new Error(te("unsupportedFigures"));
-    // 2.1 では、開始時にセッション側でもサーバーの対応を確認する。
-    if (result.document.version !== "2.0" && !(result.document.version === "2.1" && notebookSharingEnabled())) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+    // The catalog checks server support before staging. Sessions check it again at initialization.
+    if (result.document.version !== "2.0" && result.document.version !== "2.1") throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
     return result.document;
   }
 
