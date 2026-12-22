@@ -114,7 +114,7 @@ extension NotebookController: UIDocumentPickerDelegate {
             try? FileManager.default.createDirectory(at:local,withIntermediateDirectories:true)
             library.handle(["operation":"local"],in:self)
             // The tabs of the run before, for a test of what comes back after a restart.
-            if ProcessInfo.processInfo.environment["SIGMA_UI_TABS"] == "yes", let url = restoreTabs() { requestOpen(url) }
+            if ProcessInfo.processInfo.environment["SIGMA_UI_TABS"] == "yes", let tab = restoreTabs() { open(tab) }
             return
         }
         if let name = ProcessInfo.processInfo.environment["SIGMA_UI_OPEN"] {
@@ -137,8 +137,10 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
         #endif
         // The tabs of the last time come back. Only the one in front is read now.
-        if let url = restoreTabs() {
-            requestOpen(url)
+        if let tab = restoreTabs() {
+            // A shared material is opened by the page once it has the account. The library is under it until then.
+            if tab.material != nil { library.handle([:],in:self) }
+            open(tab)
             return
         }
         library.handle([:],in:self)
@@ -251,6 +253,10 @@ extension NotebookController: UIDocumentPickerDelegate {
                 await settlePage()
             }
             if let behind = parked { parked = nil; putAway(behind) }
+            // Two screens at most: the note which leaves takes the place behind, or the shared material which was in front.
+            if let leaving, leaving !== closes { sharedBehind = nil }
+            else if let shown = sharedFront { sharedBehind = shown }
+            sharedFront = nil
             if let leaving, leaving !== closes {
                 parked = Parked(doc: leaving, session: session, scope: scoped)
             } else if let leaving {

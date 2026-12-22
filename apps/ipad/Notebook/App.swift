@@ -65,6 +65,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     /// so that going back to it is immediate. Every other tab has neither until it comes to the front again.
     var tabs = NoteTabList()
     var parked: Parked?
+    /// The tab of the shared material in front, while one is; and of the one behind, while that is a shared material.
+    var sharedFront: String?
+    var sharedBehind: String?
     /// The note in front closes once the next tab is open, instead of staying behind it.
     var closing: NotebookDocument?
     /// The note which is being made for writing the open material cannot hold.
@@ -174,6 +177,8 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             shared.reset()
             // A page which started again has no screen for the note behind: it is put away, and read again when shown.
             if let parked { self.parked = nil; putAway(parked) }
+            sharedFront = nil
+            sharedBehind = nil
             if let url = requestedURL { requestOpen(url) }
             else if let document { display(document); publishTabs() }
             else { resume() }

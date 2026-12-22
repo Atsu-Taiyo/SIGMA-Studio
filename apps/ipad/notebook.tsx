@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OpenNote, type NoteEvents, type Opened } from "./OpenNote";
 import { NoteTabs, type Tab } from "./NoteTabs";
 import { Button } from "@/components/ui/Button";
@@ -9,7 +9,6 @@ import { createRoot } from "react-dom/client";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import { CreateDialog } from "./CreateDialog";
-import { NoteMark } from "./NoteMark";
 import type { NewKind } from "./new-note";
 import { setAppLocale } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
@@ -17,10 +16,10 @@ import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
 import { openJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
-import { useShared } from "./shared/useShared";
+import { sharedScreen, useShared } from "./shared/useShared";
+import { OpenShared } from "./shared/OpenShared";
 
-// Loading the library does not need the editor or the Goodnotes converter.
-const EditorShell = lazy(async () => ({ default: (await import("@/components/editor/EditorShell")).EditorShell }));
+// Loading the library does not need the Goodnotes converter.
 async function openArchive(event: Event) {
   const converter = await import("./import");
   return converter.openArchive(event);
@@ -41,7 +40,9 @@ function App() {
   const [apart, setApart] = useState<{ from: string; to: string }>();
   const [creating, create] = useState<{ kind?: NewKind }>();
   const [notice, setNotice] = useState<{ message: string; draft?: string; kind?: "warning" }>();
-  const sigma = useShared({ notice: useCallback((message: string, draft?: string) => setNotice({ message, draft }), []) });
+  const sigma = useShared({ notice: useCallback((message: string, draft?: string) => setNotice({ message, draft }), []),
+    // A shared material which was opened is shown at once, in front of the notes.
+    shown: useCallback((id: string) => { setFront(sharedScreen(id)); setLibrary(undefined); }, []) });
   const sigmaRef = useRef(sigma);
   sigmaRef.current = sigma;
   const [sharedView, showShared] = useState(false);
@@ -63,12 +64,8 @@ function App() {
       // Strokes written before a crash, which the file does not have yet, go back in when the note is on the screen.
       // At once: what the app sends next for this screen may come before the screen is drawn.
       openJournal(detail.session, detail.ink);
-      // The open note was changed on another device. That does not take the library or a shared material off the screen.
-      if (!detail.again) {
-        // A note of this iPad takes the place of an open shared material, which keeps what was written.
-        void sigmaRef.current.close();
-        setLibrary(undefined);
-      }
+      // The open note was changed on another device. That does not take the library off the screen.
+      if (!detail.again) setLibrary(undefined);
       setStatus("");
       setError("");
       // Read again: the same screen goes on with what the file has now. Without a word which one, the one in front.
@@ -87,11 +84,12 @@ function App() {
       const { tabs, front, live } = (event as CustomEvent<{ tabs: Tab[]; front: string; live: string[] }>).detail;
       setTabs(tabs);
       setNotes(notes => notes.filter(note => live.includes(note.opened.session)));
+      sigmaRef.current.keep(live);
       if (front) setFront(front);
     };
     const list = (e:Event)=>setLibrary((e as CustomEvent<Listing>).detail);
-    // The note asked for is the one open under the shared material.
-    const back = ()=>{ void sigmaRef.current.close(); setLibrary(undefined); };
+    // The note asked for is the one in front.
+    const back = ()=>setLibrary(undefined);
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
     const saved = ()=>setStatus("");
     const start = ()=>create({});
@@ -131,13 +129,10 @@ function App() {
     window.addEventListener("sigma-location",changed);
     return ()=>window.removeEventListener("sigma-location",changed);
   },[library]);
-  // A shared material which was opened from the list is shown at once.
+  // The shared material in front, when a tab of one is.
+  const sharedFront = front.startsWith("shared:") ? front.slice(7) : undefined;
+  useEffect(() => { sigma.show(sharedFront); }, [sigma.show, sharedFront]);
   const openedShared = sigma.opened;
-  useEffect(()=>{ if (openedShared) setLibrary(undefined); },[openedShared]);
-  const sharedHost = useMemo(() => openedShared && {
-    get: (file: string) => openedShared.info.binding.localFileId === file ? openedShared.session : undefined,
-    isReadOnly: (file: string) => openedShared.info.binding.localFileId !== file,
-  }, [openedShared]);
   const sharedDocument = useMemo(() => openedShared?.renderer.project(), [openedShared]);
   const user = sigma.account.user;
   useEffect(()=>{
@@ -148,22 +143,20 @@ function App() {
   const shown = notes.find(note => note.opened.session === front);
   // A note which is not open any more is not counted in the library.
   useEffect(() => { if (!shown) setDoc(undefined); }, [shown]);
-  const editing = !!shown && !error && !openedShared;
+  const editing = !!shown && !error && !sharedFront;
+  // Only the tabs of the account signed in now are drawn, even before the app has taken the others away.
+  const shownTabs = tabs.filter(tab => !tab.actor || tab.actor === user?.actorId);
   return <>
     {error && !library && <div className="tablet-empty" role="alert">{error}
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
       <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
     </div>}
-    {openedShared && sharedHost && sharedDocument && user && <div inert={!!library} className="tablet-editor">
-      <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
-        <EditorShell key={openedShared.info.binding.sharedDocumentId} sessionHost={sharedHost} loadCommentMentionCandidates={sigma.mentionCandidates}
-          commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}
-          embeddedHost={{ notebook:true, mark:<NoteMark size={32}/>, document:sharedDocument, name:openedShared.name, onChange:()=>{}, onSave:()=>openedShared.renderer.flush() }}/>
-      </Suspense>
-    </div>}
-    {editing && tabs.length > 1 && !library && <NoteTabs tabs={tabs} front={front}/>}
+    {(editing || !!openedShared) && shownTabs.length > 1 && !library && <NoteTabs tabs={shownTabs} front={front}/>}
+    {/* Only the materials of the account signed in now: in the moment after another signs in, the last one's are not drawn. */}
+    {user && sigma.materials.filter(material => material.info.actorId === user.actorId).map(material => <OpenShared key={material.info.binding.sharedDocumentId} material={material} user={user}
+      front={!error && material === openedShared} covered={!!library} mentions={sigma.mentionCandidates}/>)}
     {/* Behind a shared material or a message, the notes keep their screens: coming back shows them as they were left. */}
-    {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !openedShared && note.opened.session === front}
+    {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !sharedFront && note.opened.session === front}
       covered={!!library} events={events}/>)}
     {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : doc}
       back={openedShared || editing ? ()=>{setLibrary(undefined);setStatus("");} : undefined}

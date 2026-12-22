@@ -136,3 +136,35 @@ test("tabs close by their ×, move along the row, and a note without a screen is
   await expect(page.locator('.tablet-editor[data-note-session="a1"]')).toHaveCount(0);
   await expect(row.getByRole("tab")).toHaveText(["数学", "英語", "物理"]);
 });
+
+test("holding a tab offers to close it or the others; a hold is not a press", async ({ page }) => {
+  await twoNotes(page);
+  const tab = page.locator(".note-tabs").getByRole("tab", { name: "数学" });
+  const box = (await tab.boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["閉じる", "ほかのタブを閉じる"]);
+  expect(await tabMessages(page)).toEqual([]);
+  await menu.getByRole("menuitem", { name: "ほかのタブを閉じる" }).click();
+  expect(await tabMessages(page)).toEqual([{ action: "tabs", operation: "others", id: "A" }]);
+  await expect(menu).toHaveCount(0);
+});
+
+test("tabs narrow before the row scrolls, and a long name is cut short", async ({ page }) => {
+  await start(page);
+  await open(page, A, "a1", "数学");
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: "T" + i, name: i === 3 ? "とても長い名前のノート、二学期の期末試験の復習" : "ノート" + i }));
+  await tabs(page, [{ id: "A", name: "数学", session: "a1" }, ...many], "a1");
+  const widths = await page.locator(".note-tab").evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().width));
+  expect(Math.min(...widths)).toBeGreaterThanOrEqual(96);
+  expect(Math.max(...widths)).toBeLessThan(150);
+  const row = page.locator(".note-tabs");
+  expect(await row.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  // The one in front is scrolled into view.
+  await tabs(page, [{ id: "A", name: "数学" }, ...many.slice(0, 11), { ...many[11], session: "a1" }], "a1");
+  await expect(row.locator("[data-front]")).toBeInViewport();
+  await expect(row.getByRole("tab", { name: many[3].name })).toHaveAttribute("title", many[3].name);
+});

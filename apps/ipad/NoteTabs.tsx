@@ -1,28 +1,44 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Plus, Users, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { sendToTablet } from "@/components/editor/notebook/host";
 
-/** A note which is open in a tab. `session` is its screen, while it has one. */
-export interface Tab { id: string; name: string; session?: string }
+/**
+ * A note or a shared material which is open in a tab. `session` is its screen, while it has one. A shared material
+ * has its id and the account it belongs to.
+ */
+export interface Tab { id: string; name: string; session?: string; shared?: string; actor?: string }
 
-const send = (operation: "switch" | "close" | "order" | "new", more: { id?: string; ids?: string[] } = {}) =>
+const send = (operation: "switch" | "close" | "others" | "order" | "new", more: { id?: string; ids?: string[] } = {}) =>
   sendToTablet({ action: "tabs", operation, ...more });
 
 /**
- * The notes which are open, one tab each, shown only while there is more than one. A tab switches by a press, closes
- * by its ×, and moves along the row when it is pulled sideways, by finger or pencil. The look is kept plain, so that
- * the top bar can place and draw the row its own way (`.note-tabs`, `data-placement`).
+ * The notes and shared materials which are open, one tab each, shown only while there is more than one. A tab switches
+ * by a press, closes by its ×, moves along the row when it is pulled sideways, and offers to close it or the others
+ * when it is held, by finger or pencil. As on the desktop app, tabs narrow before the row scrolls, and the one in front
+ * is scrolled into view. The look is kept plain, so that the top bar can place and draw the row its own way
+ * (`.note-tabs`, `data-placement`).
  */
 export function NoteTabs({ tabs, front, placement = "row" }: { tabs: Tab[]; front: string; placement?: "row" | "bar" }) {
   const row = useRef<HTMLDivElement>(null);
   /** The tab being pulled, how far, and where it would go. */
   const [pulled, setPulled] = useState<{ id: string; dx: number; to: number }>();
-  const press = useRef<{ id: string; x: number; pointer: number; moved: boolean }>(undefined);
+  const press = useRef<{ id: string; x: number; pointer: number; moved: boolean; held?: boolean; timer?: number }>(undefined);
+  /** The menu of a held tab, where it was held. */
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
+  const frontTab = tabs.find(tab => tab.session && tab.session === front)?.id;
+  useEffect(() => {
+    row.current?.querySelector("[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [frontTab]);
 
   const down = (tab: Tab, event: ReactPointerEvent) => {
     if (event.button !== 0) return;
-    press.current = { id: tab.id, x: event.clientX, pointer: event.pointerId, moved: false };
+    const { clientX: x, clientY: y } = event;
+    const held = { id: tab.id, x, pointer: event.pointerId, moved: false } as NonNullable<typeof press.current>;
+    // Held still for a moment: the menu of the tab, instead of a press.
+    held.timer = window.setTimeout(() => { if (!held.moved) { held.held = true; setMenu({ id: tab.id, x, y }); } }, 500);
+    press.current = held;
   };
   const move = (event: ReactPointerEvent) => {
     const held = press.current;
@@ -31,6 +47,7 @@ export function NoteTabs({ tabs, front, placement = "row" }: { tabs: Tab[]; fron
     if (!held.moved && Math.abs(dx) < 10) return;
     if (!held.moved) {
       held.moved = true;
+      window.clearTimeout(held.timer);
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     }
     // The place among the others where the middle of the pulled tab is now.
@@ -44,6 +61,8 @@ export function NoteTabs({ tabs, front, placement = "row" }: { tabs: Tab[]; fron
     const held = press.current;
     if (!held || held.pointer !== event.pointerId) return;
     press.current = undefined;
+    window.clearTimeout(held.timer);
+    if (held.held) return;
     if (!held.moved) {
       if (tab.session !== front) send("switch", { id: tab.id });
       return;
@@ -53,21 +72,28 @@ export function NoteTabs({ tabs, front, placement = "row" }: { tabs: Tab[]; fron
     setPulled(undefined);
     if (order.some((id, i) => id !== tabs[i].id)) send("order", { ids: order });
   };
-  const cancel = () => { press.current = undefined; setPulled(undefined); };
+  const cancel = () => { window.clearTimeout(press.current?.timer); press.current = undefined; setPulled(undefined); };
 
-  return <div ref={row} className="note-tabs" role="tablist" aria-label="開いているノート" data-placement={placement} data-notebook-control="">
+  return <div ref={row} className="note-tabs" role="tablist" aria-label="開いているノートと教材" data-placement={placement} data-notebook-control="">
     {tabs.map(tab => {
       const shown = !!tab.session && tab.session === front;
       return <div key={tab.id} className="note-tab" data-tab-id={tab.id} data-front={shown || undefined}
         data-pulled={pulled?.id === tab.id || undefined} style={pulled?.id === tab.id ? { transform: `translateX(${pulled.dx}px)` } : undefined}>
         <Button tone="ghost" role="tab" aria-selected={shown} title={tab.name}
           onPointerDown={event => down(tab, event)} onPointerMove={move} onPointerUp={event => up(tab, event)} onPointerCancel={cancel}
+          onContextMenu={event => { event.preventDefault(); setMenu({ id: tab.id, x: event.clientX, y: event.clientY }); }}
           onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !shown) { event.preventDefault(); send("switch", { id: tab.id }); } }}>
+          {tab.shared && <Users size={14} aria-hidden/>}
           <span>{tab.name}</span>
         </Button>
         <IconButton tone="tab-close" size="sm" label={tab.name + "を閉じる"} onClick={() => send("close", { id: tab.id })}><X size={15}/></IconButton>
       </div>;
     })}
     <IconButton tone="ghost" size="sm" label="ノートをタブで開く" onClick={() => send("new")}><Plus size={18}/></IconButton>
+    {menu && <ContextMenu className="tablet-menu" aria-label={(tabs.find(tab => tab.id === menu.id)?.name ?? "") + "のメニュー"}
+      point={menu} onClose={() => setMenu(undefined)}>
+      <ContextMenuItem icon={<X size={16}/>} onSelect={() => send("close", { id: menu.id })}>閉じる</ContextMenuItem>
+      <ContextMenuItem onSelect={() => send("others", { id: menu.id })}>ほかのタブを閉じる</ContextMenuItem>
+    </ContextMenu>}
   </div>;
 }
