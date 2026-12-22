@@ -20,6 +20,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkServer } from "../../tests/helpers/ink-server-role";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { SharedDocumentJournal } from "./journal";
+import * as notebookStart from "./notebook-start";
 import { CollaborationSessions } from "./sessions";
 
 vi.mock("electron", () => ({ safeStorage: {} }));
@@ -50,18 +51,26 @@ const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) =>
 /** `InkServer` を HTTP でつなぐ。`log` は届いた順の要求 (本文の更新の operationId と、まとめた書き込み)。 */
 async function listen(server: InkServer) {
   const log: string[] = [];
-  const state = { down: false, refuseOnce: false };
+  const state = { down: false, viewer: false, refuseOnce: false, versions: ["2.0", "2.1"], dropFirstCommit: false };
   const http = createServer(async (request, response) => {
     const reply = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(Buffer.from(part));
     if (request.url === "/health") return reply({ protocol: 1 });
+    if (request.url === "/contract") return reply({ sigmaDocVersions: state.versions });
     const prefix = `/documents/${server.id}/`;
     if (!request.url?.startsWith(prefix)) return reply({ error: "NOT_FOUND" }, 404);
     const action = request.url.slice(prefix.length);
     const body = parts.length ? JSON.parse(Buffer.concat(parts).toString()) as Record<string, unknown> : {};
+    if (action === "initialize") {
+      if (!server.units.size) {
+        server.body = new SharedDocument(fromBase64(String(body.state), MAX_DOCUMENT_BYTES));
+        if (server.placed().length || server.body.project().ink) return reply({ error: "INVALID_DOCUMENT" }, 400);
+      }
+      return reply({});
+    }
     if (action === "sync")
-      return reply({ update: Buffer.from(server.body.difference(fromBase64(String(body.vector), MAX_DOCUMENT_BYTES))).toString("base64"), role: "editor", epoch: server.epoch, protocol: 1 });
+      return reply({ update: Buffer.from(server.body.difference(fromBase64(String(body.vector), MAX_DOCUMENT_BYTES))).toString("base64"), role: state.viewer ? "viewer" : "editor", epoch: server.epoch, protocol: 1 });
     if (action === "chunks") return reply(server.chunks(body as Parameters<InkServer["chunks"]>[0]));
     if (action === "updates") {
       const acks: { operationId: string; seq: number }[] = [];
@@ -82,6 +91,10 @@ async function listen(server: InkServer) {
       const commit = body as unknown as InkCommitRequest;
       log.push(`commit ${commit.operationId}`);
       const answer = server.commit(commit);
+      if (answer.status === "ok" && state.dropFirstCommit) {
+        state.dropFirstCommit = false;
+        return reply({ error: "UNAVAILABLE" }, 503);
+      }
       if (answer.status === "ok") return reply(answer.accepted);
       if (answer.status === "refused") return reply({ error: answer.error, operationId: commit.operationId, ...(answer.chunkIds ? { chunkIds: answer.chunkIds } : {}) }, 409);
     }
@@ -142,6 +155,48 @@ async function shown(app: Awaited<ReturnType<typeof start>>) {
 const typed = (text: string) => (value: SigmaDocument): SigmaDocument => ({ ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)) as SigmaDocument["content"] });
 
 describe("the ink of a shared 2.1 material in the sessions", () => {
+  it("checks the notebook capability before creating a shared record and resumes an interrupted start from accepted chunks", async () => {
+    const target = Array.from({ length: 65 }, (_, i) => i).reduce(
+      (d, i) => addInkStrokes(d, [at("k" + i, "s0", i)], { layer: {} }), material(),
+    );
+    const server = new InkServer(material());
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-notebook-start-"));
+    directories.push(directory);
+    const { url, state, log } = await listen(server);
+    const open = async () => {
+      const sessions = new CollaborationSessions(directory, new LocalSigmaDocStore(directory), () => {});
+      Object.defineProperty(sessions, "auth", { value: {
+        initialize: async () => {}, user: () => ({ id: actor }), cancelSignIn: () => {},
+        accountSignal: () => new AbortController().signal, authorization: async () => "Bearer fixture", config: { apiUrl: url },
+      } });
+      await sessions.initialize();
+      sessions.restrictCatalog(new Map([[server.id, "editor" as const]]));
+      cleanups.push(() => sessions.close());
+      return sessions;
+    };
+    const sessions = await open();
+    const initialize = () => sessions.initializeCatalogDocument("file", server.id, randomUUID(), target, true);
+    await expect(initialize()).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+    const enable = vi.spyOn(notebookStart, "notebookSharingEnabled").mockReturnValue(true);
+    try {
+      state.versions = ["2.0"];
+      await expect(initialize()).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+      expect(sessions.has("file")).toBe(false);
+      state.versions = ["2.0", "2.1"];
+      await initialize();
+      state.dropFirstCommit = true;
+      await expect(sessions.flush("file", true)).rejects.toThrow();
+      expect(server.placed()).toHaveLength(64);
+      expect(ids(sessions.project("file")!)).toEqual(ids(target));
+      await sessions.close();
+      const again = await open();
+      await again.flush("file", true, true);
+      expect(log.filter(line => line.startsWith("commit"))).toHaveLength(2);
+      expect(ids(server.check())).toEqual(ids(target));
+      expect(ids(again.project("file")!)).toEqual(ids(target));
+    } finally { enable.mockRestore(); }
+  }, 20_000);
+
   it("reads the accepted layer back from the journal and retains a refused ink edit", async () => {
     const server = new InkServer(material());
     const app = await start(server);
@@ -199,6 +254,46 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     expect(ids(server.check())).toEqual(["k1"]);
     expect(server.check().content.find((block) => block.id === "a")).toMatchObject({ children: [{ text: "three" }] });
     expect((await app.sessions.inkState("file"))!.pending).toEqual([]);
+  });
+
+  it("reopens a complete notebook offline before the next sync, with its unsent ink", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const empty = await shown(app);
+    await app.sessions.queueInk("file", inkIntentOf(empty, addInkStrokes(empty, [at("sent", "s0", 0)])));
+    await app.sessions.flush("file", true, true);
+    const read = await shown(app);
+    app.state.down = true;
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("waiting", "s0", 20)])));
+    await app.sessions.flush("file", true, true).catch(() => {});
+    await app.sessions.close();
+    const reopened = await start(server, app.directory);
+    const local = await reopened.sessions.read("file");
+    expect(ids(local!)).toEqual(["sent", "waiting"]);
+    expect((await reopened.sessions.inkState("file"))!.pending).toHaveLength(1);
+    expect(reopened.log).toEqual([]);
+  });
+
+  it("retains pending ink as a refused edit when the writer becomes a viewer", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const read = await shown(app);
+    app.state.viewer = true;
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("mine", "s0", 0)])));
+    await expect(app.sessions.flush("file", true, true)).rejects.toThrow("READ_ONLY");
+    expect(app.events).toContainEqual(expect.objectContaining({
+      type: "status", role: "viewer", status: "sync-rejected",
+      detail: expect.objectContaining({ pendingOperations: 1, refusal: expect.objectContaining({ position: 1 }) }),
+    }));
+    expect(server.placed()).toEqual([]);
+    expect(ids(app.sessions.project("file")!)).toEqual(["mine"]);
+    await app.sessions.close();
+    const again = await start(server, app.directory);
+    await again.sessions.flush("file", true, true);
+    expect(ids(server.check())).toEqual(["mine"]);
+    expect((await again.sessions.inkState("file"))!.pending).toEqual([]);
   });
 
   it("sends a kept ink write again after a restart", async () => {
