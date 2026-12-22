@@ -21,7 +21,7 @@
 
 ## ノートと教材を同じ文書で扱う
 
-`pageLayout.sections` は手動で作った区間の配列です。各要素は `id`、先頭の本文ブロックを指す `startBlockId`、任意の用紙模様 `background` (`none`・`lines` 横罫・`grid` 方眼・`dots` ドット) を持ちます。先頭以外は改ページから始まり、各区間の中では既存の自動改ページが働きます。一時的なページ番号を ID にしません。複製時は本文・式・図形と区間の ID を新しくし、複製内の参照を張り直します。画像の asset は共有します。
+`pageLayout.sections` は手動で作った区間の配列です。各要素は `id`、先頭の本文ブロックを指す `startBlockId`、任意の用紙模様 `background` (`none`・`lines` 横罫・`grid` 方眼・`dots` ドット・`cornell` コーネル・`halves` 左右2分割・`checklist` やること・`staff` 五線譜) を持ちます。先頭以外は改ページから始まり、各区間の中では既存の自動改ページが働きます。一時的なページ番号を ID にしません。複製時は本文・式・図形と区間の ID を新しくし、複製内の参照を張り直します。画像の asset は共有します。
 
 筆跡は既存の `pageLayout.overlay.overlaySnapshot.shapes` に `line` の `freehand` として保存します。`props.points` は始点からの差、`props.ink` は筆種、線幅、任意の筆圧・傾き・方位・時刻のサンプルと位置参照を持ちます。`pin` は次のいずれかです。
 
