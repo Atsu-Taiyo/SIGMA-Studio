@@ -1,3 +1,4 @@
+import { pageFigureBounds } from "./page-view";
 import type { InkPin, OverlayPoint, OverlayShape, PageSection, SigmaDocument } from "@/features/document";
 import { distanceToInk, getShapeBounds, isInk, resolveInk, strokeBounds, type InkGeometry, type InkStroke } from "@/features/drawing";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
@@ -20,7 +21,9 @@ export function locateSheets(canvas: HTMLElement, sections: PageSection[], space
   return sections.map((section, index) => {
     const head = findBlockElement(canvas, section.startBlockId);
     const y = head && space.box(head.getBoundingClientRect()).y;
-    return { ...section, page: !index ? 0 : y == null ? undefined : Math.max(0, Math.floor(y/space.stride)) };
+    // A zero-margin PDF starts exactly at the stride. WebKit rounds the block's top
+    // to a layout subpixel, sometimes just inside the gap above its sheet.
+    return { ...section, page: !index ? 0 : y == null ? undefined : Math.max(0, Math.floor((y + .5)/space.stride)) };
   });
 }
 
@@ -334,6 +337,7 @@ export function resolveCanvasInk(canvas: HTMLElement, shapes: OverlayShape[], se
     figure(id) {
       const el = findOverlayShapeElement(canvas,id);
       if (el?.getBoundingClientRect().width) return space.box(el.getBoundingClientRect());
+      return pageFigureBounds(canvas, id);
     },
   };
   let changed = false;

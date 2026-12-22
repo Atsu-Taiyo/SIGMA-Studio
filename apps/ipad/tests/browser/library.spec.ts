@@ -119,6 +119,10 @@ for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 51
     await button(page, "ページ一覧").click();
     await button(page, "1 ページ").click();
     await button(page, "ページ一覧").click();
+    await expect(button(page, "2 ページ").locator(".overlay-shape-image")).toHaveCount(1);
+    await expect(button(page, "選ぶ")).toBeVisible();
+    await button(page, "選ぶ").click();
+    await button(page, "1 ページ").click();
     await button(page, "削除").click();
     await expect(pictures).toHaveCount(count - 1);
     await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);

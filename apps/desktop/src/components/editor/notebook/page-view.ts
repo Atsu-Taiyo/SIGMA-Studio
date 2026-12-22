@@ -16,6 +16,11 @@ export function usePublishPageView(ref: RefObject<HTMLElement | null>, view: Res
   }, [ref, view]);
 }
 
+/** The owning figure can move completely outside the editor's mounted page range. */
+export function pageFigureBounds(canvas: HTMLElement, id: string) {
+  return views.get(canvas)?.boundsById.get(id);
+}
+
 export function usePageView(canvas: HTMLElement) {
   return useSyncExternalStore(notify => {
     canvas.addEventListener(changed, notify);

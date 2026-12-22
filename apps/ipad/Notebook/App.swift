@@ -185,7 +185,10 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "ink": ink(body)
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
-        case "pdf": Task { await savePDF() }
+        case "pdf": Task { await saveOutput() }
+        case "pageOutput":
+            guard let input = body["output"] as? [String:Any], let output = PageOutput(input) else { return }
+            Task { await saveOutput(output) }
         case "questionAction":
             guard let id = body["id"] as? String, id == selectionID, let image = selectionImage else { return }
             let question = body["question"] as? String ?? ""

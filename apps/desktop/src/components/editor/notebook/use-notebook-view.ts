@@ -134,6 +134,8 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
     let origin = { left: 0, top: 0 }, frameAt = origin;
     let free = () => {};
     const move = (e: Event) => {
+      // A native pinch still reaches window while the overview isolates the paper.
+      if (!now && canvas.closest("[inert]")) return;
       const detail = (e as CustomEvent<PinchDetail>).detail;
       if (detail.phase === "ended") {
         if (!now) return;

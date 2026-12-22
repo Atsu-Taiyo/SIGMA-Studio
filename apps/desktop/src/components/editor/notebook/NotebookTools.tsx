@@ -47,8 +47,8 @@ import { NextSheet } from "./NextSheet";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
-import { PageOverview, type PictureCache } from "./PageOverview";
-import { PageActions, PageList, type PageAction } from "./PageList";
+import { PageOverview, type PictureCache, type OverviewEdit } from "./PageOverview";
+import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
 import { figureLines } from "./figures";
@@ -130,7 +130,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** Set when the pencil changed the tool, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
   const optionsAnchor = useRef<HTMLButtonElement>(null);
-  const [pictures] = useState<PictureCache>(() => new Map());
+  const [pictures] = useState<PictureCache>(() => ({ drawings: new Map(), text: new Map() }));
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const insertAnchor = useRef<HTMLButtonElement>(null);
@@ -324,10 +324,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     setMenu(null);
     setTimeout(() => go((nextPage ?? pageCount)+1), 220);
   }
-  function actOnPage(action: PageAction) {
-    const section = activeSection();
-    if (!canvas || !section) return;
-    if (section.page === undefined) return;
+  function actOnPage(action: PageAction | OverviewEdit) {
+    const edit = typeof action === "object" ? action : undefined;
+    if (!canvas) return;
+    const live = edit && locateSheets(canvas, sections);
+    // Recheck against the current layout, including after a remote edit during a long press.
+    if (live && (!doc.pageLayout?.sections?.length || live.length !== pageCount || live.some((s, i) => s.page !== i))) return;
+    const section = edit ? live?.find(s => s.id === edit.id) : activeSection();
+    if (!section || section.page === undefined) return;
     const places = sheetPlaces(canvas,doc,pageCount);
     const at = sections.findIndex(s=>s.id===section.id);
     const end = places.pages.get(sections[at+1]?.id) ?? pageCount;
@@ -335,14 +339,19 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const there = new Set(Array.from(figuresOnPaper(doc,places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
     const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) =>
       commit(d => carryFigures(next(ownSheetInk(d,places)),d,places,options));
-    if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
-    else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
+    if (edit?.kind === "move") {
+      const to = sections.findIndex(s => s.id === edit.to);
+      if (to < 0 || to === at) return;
+      change(d => moveSheet(d, section.id, to - at));
+    } else if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
+    else if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
+    else if (action === "duplicate" || edit?.kind === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
     else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
     else if (action === "merge") {
       const previous = places.pages.get(sections[at-1]?.id);
       if (previous === undefined) return;
       change(d=>mergeSheet(d,section.id,section.page!-previous),{joined:section.id});
-    } else {
+    } else if (action === "remove" || edit?.kind === "remove") {
       change(d=>removeSheet(d,section.id,there));
       clear();
       setStatus(t("notebook.pageRemoved"));
@@ -829,7 +838,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {tablet && menu === "pages" && canvas && <PageOverview canvas={canvas} doc={doc} count={pageCount} current={Math.min(currentPage,pageCount)}
       cache={pictures} close={()=>setMenu(null)} go={page=>{setMenu(null);go(page);}}
-      actions={<PageActions act={actOnPage} disabled={{ split:!selectedId, merge:currentPage===1, earlier:currentPage===1, later:currentPage===pageCount }}/>}/>}
+      edit={actOnPage} omitTape={omitTape}/>}
     {menu && !(tablet && menu==="pages") && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;

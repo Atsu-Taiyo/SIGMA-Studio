@@ -87,7 +87,7 @@ export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrou
   </>;
 }
 
-export function PageActions({ act, disabled }: { act(action: PageAction): void; disabled: Partial<Record<PageAction, boolean>> }) {
+function PageActions({ act, disabled }: { act(action: PageAction): void; disabled: Partial<Record<PageAction, boolean>> }) {
   const t = useT("editor");
   const actions: [PageAction, string, LucideIcon][] = [["earlier", t("notebook.earlier"), ArrowLeft], ["later", t("notebook.later"), ArrowRight],
     ["duplicate", t("notebook.duplicate"), Copy], ["split", t("notebook.split"), Split], ["merge", t("notebook.merge"), Merge],

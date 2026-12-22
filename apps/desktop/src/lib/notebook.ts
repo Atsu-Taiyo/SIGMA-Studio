@@ -92,7 +92,8 @@ function chunksOf(doc: SigmaDocument) {
   }));
 }
 
-export function moveSheet(doc: SigmaDocument, sectionId: string, delta: -1 | 1): SigmaDocument {
+export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number): SigmaDocument {
+  if (!Number.isInteger(delta) || !delta) return doc;
   const chunks = chunksOf(doc);
   const from = chunks.findIndex(c => c.section.id === sectionId);
   if (from < 0 || !chunks[from+delta]) return doc;

@@ -9,6 +9,10 @@ import type { TranslationsOf } from "../types";
  */
 export const editor = {
   notebook: {
+    selectPage: "Select",
+    insertAfter: "Insert after",
+    pageImage: "Image",
+    pageOutputFailed: "Could not export this page",
     mentions: "Mentions",
     noMentions: "No mentions in this notebook",
     fileDiscussion: "Comments are saved in the notebook. No notifications are sent.",

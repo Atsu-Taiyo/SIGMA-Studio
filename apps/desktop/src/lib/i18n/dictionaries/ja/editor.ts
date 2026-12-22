@@ -7,6 +7,10 @@
  */
 export const editor = {
   notebook: {
+    selectPage: "選ぶ",
+    insertAfter: "次に追加",
+    pageImage: "画像",
+    pageOutputFailed: "ページを書き出せませんでした",
     mentions: "メンション",
     noMentions: "このノートにメンションはありません",
     fileDiscussion: "コメントはノートに保存されます。相手への通知は送られません。",

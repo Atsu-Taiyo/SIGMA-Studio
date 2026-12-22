@@ -1,5 +1,5 @@
-import { Grid2X2, Grid3X3, X } from "lucide-react";
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, Copy, FileText, Grid2X2, Grid3X3, ImageIcon, Plus, Trash2, X } from "lucide-react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalFrame } from "@/components/ui/Modal";
 import { sanitizePagedClone } from "@/components/print/paged-render/page-windows";
@@ -10,11 +10,21 @@ import { OverlayPreview } from "../page-canvas/overlay-preview";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import { RunningRegionPageView } from "../page-canvas/running-region-view";
 import { canvasSpace, locateSheets } from "./ink-geometry";
+import { notebookHost } from "./host";
+import { PageOutput, type PaperOutput } from "./PageOutput";
+import { usePageDrag } from "./use-page-drag";
 import { usePageView } from "./page-view";
 
 type Block = { source: HTMLElement; x: number; y: number; w: number };
 type Drawing = { shapes: ResolvedOverlayView["shapes"]; assets: ResolvedOverlayView["assets"]; node: HTMLElement };
-export type PictureCache = Map<number, Drawing>;
+type PageText = { signature: string; nodes: Element[] };
+export type PictureCache = { drawings: Map<number, Drawing>; text: Map<number, PageText> };
+const CACHE_LIMIT = 24;
+
+function remember<T>(cache: Map<number, T>, page: number, item: T) {
+  cache.set(page, item);
+  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+}
 
 function measure(canvas: HTMLElement, count: number) {
   const space = canvasSpace(canvas);
@@ -30,26 +40,35 @@ function measure(canvas: HTMLElement, count: number) {
   return { blocks, width, height, stride: space.stride };
 }
 
-function TextLayer({ blocks }: { blocks: Block[] }) {
+function TextLayer({ blocks, page, cache }: { blocks: Block[]; page: number; cache: PictureCache["text"] }) {
   const holder = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const target = holder.current!;
-    for (const { source, x, y, w } of blocks) {
+    // Changed ink need not invalidate the text. Include placement because a preceding
+    // paragraph can move identical markup to another position on the paper.
+    const signature = JSON.stringify(blocks.map(({ source, x, y, w }) => [source.outerHTML, x, y, w]));
+    const old = cache.get(page);
+    cache.delete(page);
+    const nodes = old?.signature === signature ? old.nodes : blocks.map(({ source, x, y, w }) => {
       const copy = source.cloneNode(true) as HTMLElement;
       sanitizePagedClone(copy);
       copy.removeAttribute("contenteditable");
       Object.assign(copy.style, { position: "absolute", left: x + "px", top: y + "px", width: w + "px", margin: "0", transform: "none" });
-      target.append(copy);
-    }
-    return () => target.replaceChildren();
-  }, [blocks]);
+      return copy;
+    });
+    target.append(...nodes);
+    return () => {
+      target.replaceChildren();
+      remember(cache, page, { signature, nodes });
+    };
+  }, [blocks, cache, page]);
   return <div ref={holder} className="notebook-page-text"/>;
 }
 
 // Only retain inert copies, never editor components or live strokes. Resolved shape
 // identities survive edits on other pages (overlay-canvas/view-cache).
 function DrawingLayers({ view, page, cache, top }: {
-  view: ResolvedOverlayView; page: number; cache: PictureCache; top: number;
+  view: ResolvedOverlayView; page: number; cache: PictureCache["drawings"]; top: number;
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const range = useMemo(() => ({ start: page, end: page, overscan: 0 }), [page]);
@@ -68,8 +87,7 @@ function DrawingLayers({ view, page, cache, top }: {
       const node = cached ?? host.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
       cached?.remove();
       if (!node) return;
-      cache.set(page, { shapes, assets: view.assets, node });
-      if (cache.size > 24) cache.delete(cache.keys().next().value!);
+      remember(cache, page, { shapes, assets: view.assets, node });
     };
   }, [cache, page, shapes, cached, view]);
   return <div ref={holder} style={{ position: "absolute", inset: 0, top: -top }}>
@@ -95,15 +113,17 @@ const Picture = memo(function Picture({ doc, page, metrics, background, view, ca
       {layout && (["header", "footer"] as const).map(kind => layout[kind]?.enabled && <RunningRegionPageView key={kind}
         region={layout[kind]} kind={kind} layout={layout} metrics={getPageMetrics(layout)}
         title={doc.metadata.title} pageNumber={page+1} totalPages={blocks.length}/> )}
-      <TextLayer blocks={blocks[page]}/>
-      {view && <DrawingLayers page={page} top={page * stride} cache={cache} view={view}/>}
+      <TextLayer blocks={blocks[page]} page={page} cache={cache.text}/>
+      {view && <DrawingLayers page={page} top={page * stride} cache={cache.drawings} view={view}/>}
     </span>
   </span>;
 });
 
-export function PageOverview({ canvas, doc, count, current, go, close, cache, actions }: {
+export type OverviewEdit = { id: string; kind: "move"; to: string } | { id: string; kind: "insert" | "remove" | "duplicate" };
+
+export function PageOverview({ canvas, doc, count, current, go, close, cache, edit, omitTape }: {
   canvas: HTMLElement; doc: SigmaDocument; count: number; current: number;
-  go(page: number): void; close(): void; cache: PictureCache; actions: ReactNode;
+  go(page: number): void; close(): void; cache: PictureCache; edit(action: OverviewEdit): void; omitTape: boolean;
 }) {
   const t = useT("editor");
   const list = useRef<HTMLDivElement>(null);
@@ -116,6 +136,12 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ac
     [canvas, count, view?.revision, doc.content]);
   const sections = locateSheets(canvas, doc.pageLayout?.sections ?? []);
   const editable = sections.length === count && sections.every((s, i) => s.page === i);
+  const [choice, choose] = useState<string>();
+  const [output, exportPage] = useState<PaperOutput>();
+  const [failed, fail] = useState(false);
+  const selecting = editable && choice !== undefined;
+  const selected = selecting && sections.find(s => s.id === choice);
+  usePageDrag(list, editable && !output, (id, to) => edit({ kind: "move", id, to }));
   const size = large ? 228 : 144;
   useLayoutEffect(() => {
     const root = list.current!;
@@ -147,18 +173,38 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ac
       <Button tone="ghost" iconOnly aria-label={t("aria.closePageList")} onClick={close}><X size={18}/></Button>
       <strong>{t("notebook.panel")}</strong>
       <span className="notebook-spacer"/>
+      {editable && <Button tone="ghost" onClick={() => { choose(selecting ? undefined : ""); fail(false); }}>
+        {t(selecting ? "notebook.finish" : "notebook.selectPage")}
+      </Button>}
       <Button tone="ghost" iconOnly aria-label={t("notebook.smaller")} aria-pressed={!large} onClick={() => enlarge(false)}><Grid3X3 size={18}/></Button>
       <Button tone="ghost" iconOnly aria-label={t("notebook.larger")} aria-pressed={large} onClick={() => enlarge(true)}><Grid2X2 size={18}/></Button>
     </header>
-    <div className="notebook-thumbs" ref={list} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${size + 8}px), 1fr))` }}>
+    <div className="notebook-thumbs" ref={list} inert={!!output} onContextMenu={event => event.preventDefault()} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${size + 8}px), 1fr))` }}>
       {metrics.blocks.map((_, i) => <Button tone="ghost" key={i} data-index={i} aria-current={i + 1 === current ? "page" : undefined}
-        aria-label={t("notebook.page", { value: i + 1 })} onClick={() => go(i + 1)}>
+        data-sheet={editable ? sections[i].id : undefined}
+        aria-pressed={selecting ? choice === sections[i].id : undefined}
+        aria-label={t("notebook.page", { value: i + 1 })} onClick={() => selecting ? choose(choice === sections[i].id ? "" : sections[i].id) : go(i + 1)}>
         {visible.has(i) ? <Picture doc={doc} metrics={metrics} size={size} page={i} view={view} cache={cache}
           background={sections.findLast(s => s.page !== undefined && s.page <= i)?.background ?? doc.pageLayout?.background}/>
           : <span style={{ height: size * metrics.height / metrics.width }}/>}
         <span>{i + 1}</span>
+        {selecting && <span className="notebook-page-tick">{choice === sections[i].id && <Check size={16}/>}</span>}
       </Button>)}
     </div>
-    {editable && actions}
+    {selected && selected.page !== undefined && <footer inert={!!output}>
+      <Button tone="ghost" onClick={() => edit({ id:selected.id, kind:"duplicate" })}><Copy size={18}/>{t("notebook.duplicate")}</Button>
+      <Button tone="ghost" onClick={() => edit({ id:selected.id, kind:"insert" })}><Plus size={18}/>{t("notebook.insertAfter")}</Button>
+      {notebookHost() && (["png", "pdf"] as const).map(format =>
+        <Button key={format} tone="ghost" onClick={() => { fail(false); exportPage({ doc, count, page:selected.page!, format }); }}>
+          {format === "png" ? <ImageIcon size={18}/> : <FileText size={18}/>}
+          {format === "png" ? t("notebook.pageImage") : "PDF"}
+        </Button>)}
+      <Button tone="danger" onClick={() => edit({ id:selected.id, kind:"remove" })}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
+    </footer>}
+    {failed && <div role="alert">{t("notebook.pageOutputFailed")}</div>}
+    {output && <>
+      <progress/>
+      <PageOutput output={output} omitTape={omitTape} done={error => { exportPage(undefined); fail(error); }}/>
+    </>}
   </ModalFrame>;
 }
