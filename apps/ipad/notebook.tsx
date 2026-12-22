@@ -4,6 +4,8 @@ import { NoteTabs, type Tab } from "./NoteTabs";
 import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
 import { NameDialog, Workspace, type Listing } from "./Workspace";
+import { NotebookPreferences } from "@/components/editor/notebook/NotebookPreferences";
+import { Settings } from "./Settings";
 import { NotebookDialogs } from "./NotebookDialogs";
 import { createRoot } from "react-dom/client";
 import "../../packages/editor/src/styles.css";
@@ -222,5 +224,5 @@ function App() {
 
 setAppLocale("ja");
 createRoot(document.getElementById("root")!).render(
-  <CommentAgentMentionsEnabled.Provider value={false}><App/></CommentAgentMentionsEnabled.Provider>
+  <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><App/></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

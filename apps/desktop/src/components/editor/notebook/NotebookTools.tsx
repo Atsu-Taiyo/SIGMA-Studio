@@ -6,7 +6,7 @@ import { createPortal, flushSync } from "react-dom";
 import {
   ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Pencil, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
-  Type, Undo2, Video, X, type LucideIcon,
+  Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
@@ -49,6 +49,7 @@ import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } fr
 import { useInputMode } from "./use-input-mode";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { PullMark } from "./PullMark";
+import { NotebookPreferences } from "./NotebookPreferences";
 import { NotebookSettings } from "./NotebookSettings";
 import { clearRecords, exportRecords, recordUndo } from "./ink-record";
 import { NoteCover, type CoverSize } from "./NoteCover";
@@ -161,6 +162,8 @@ function canvasIn(root: HTMLElement | null) {
 export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
+  const renderSettings = useContext(NotebookPreferences);
+  const [settingsOpen, showSettings] = useState(false);
   const [preferences, setPreferences] = useInkPreferences();
   const { finger, paperOnly } = preferences;
   const store = toolStore();
@@ -1069,6 +1072,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       </div>
     </>,
     more: () => <>
+      {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
       <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
@@ -1113,13 +1117,17 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       setRename(false);
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
-  const sheetButton = toolButton(t("notebook.sheet"),EyeOff,()=>setSheet(on=>!on),{active:sheet});
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
   const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined;
 
+  const settingsSheet = settingsOpen && !board ? activeSection() : undefined;
+  const nextSheet = settingsSheet && sections[sections.findIndex(s => s.id === settingsSheet.id) + 1];
+  const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
+    {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
+      paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
         <div className="notebook-above" data-slot="tabs">{barWidth !== "wide" && tabs?.("row")}</div>
@@ -1144,7 +1152,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
-          {sheetButton}{pagesButton}{addButton}{moreButton}
+          {endButtons.sheet}{pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),X,close)}
         </div>
         <div className="notebook-pens">

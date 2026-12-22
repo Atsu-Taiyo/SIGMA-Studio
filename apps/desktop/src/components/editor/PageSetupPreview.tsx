@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { ColumnRule, PageLayout } from "@/features/document";
+import { MM_TO_PX, type ColumnRule, type PageLayout, type PageBackground } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { ColumnRuleDialog } from "./ColumnRuleDialog";
 
+import { paperPictureStyle } from "./notebook/PaperPicture";
 import styles from "./PageSettingsDialog.module.css";
 
 /** プレビューで強調する部分。ダイアログで触っている欄に対応する。 */
@@ -30,10 +31,12 @@ const LINE_THICKNESS_MM = 2.2;
  */
 export function PageSetupPreview({
   layout,
+  background,
   highlight,
   onColumnRuleChange,
 }: {
   layout: PageLayout;
+  background?: PageBackground;
   highlight: PageSetupPreviewPart | null;
   onColumnRuleChange?: (rule: ColumnRule | undefined) => void;
 }) {
@@ -42,6 +45,9 @@ export function PageSetupPreview({
   const widthMm = Math.max(1, layout.pageSize.widthMm);
   const heightMm = Math.max(1, layout.pageSize.heightMm);
   const scale = Math.min(PREVIEW_MAX_WIDTH_PX / widthMm, PREVIEW_MAX_HEIGHT_PX / heightMm);
+  const pattern = background && paperPictureStyle(background, widthMm * scale, {
+    width: widthMm * MM_TO_PX, height: heightMm * MM_TO_PX,
+  });
   const px = (value: number) => value / scale;
   const { top, right, bottom, left } = layout.marginsMm;
   const bodyWidthMm = Math.max(0, widthMm - left - right);
@@ -71,6 +77,8 @@ export function PageSetupPreview({
     <svg
       className={styles.previewSvg}
       data-testid="page-setup-preview"
+      style={pattern}
+      data-pattern={pattern ? background : undefined}
       data-highlight={highlight ?? undefined}
       width={widthMm * scale}
       height={heightMm * scale}
