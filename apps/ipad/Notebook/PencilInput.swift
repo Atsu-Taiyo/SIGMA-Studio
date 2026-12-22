@@ -44,6 +44,12 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     /// The view goes from page to page: the end of the last one can be pulled to add a page.
     private var pages = false
     private weak var pullPan: UIPanGestureRecognizer?
+    /// Points of the screen per second.
+    private static let flick: CGFloat = 800
+    /// When the finger moved last.
+    private var moved: TimeInterval = 0
+    /// The next look for the scroll view of the page.
+    private var looking: DispatchWorkItem?
     /// This touch of the finger has pulled the end of the page into view.
     private var pulling = false
     /// The page shows a pull now.
@@ -135,10 +141,21 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
         }
         look(web.scrollView)
         scroller = found
+        if let found { prepare(found) }
         return found
     }
-    private func guide() {
-        guard let scroll = pageScroller() else { return }
+    /// WebKit puts the scroll view of the page in a little after the page has said where it is, so it is looked for
+    /// until it is there. Without it the end of the page has nothing to be pulled by.
+    private func guide(tries: Int = 50) {
+        looking?.cancel()
+        looking = nil
+        if let scroll = pageScroller() { prepare(scroll); return }
+        guard tries > 0, !page.isEmpty else { return }
+        let again = DispatchWorkItem { [weak self] in self?.guide(tries: tries - 1) }
+        looking = again
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: again)
+    }
+    private func prepare(_ scroll: UIScrollView) {
         let pan = scroll.panGestureRecognizer
         pan.allowedTouchTypes = [UITouch.TouchType.direct, .indirectPointer].map { NSNumber(value: $0.rawValue) }
         pan.minimumNumberOfTouches = finger ? 2 : 1
@@ -154,13 +171,18 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
         let inset = scroll.adjustedContentInset
         let end = max(scroll.contentSize.height + inset.bottom, scroll.bounds.height - inset.top)
         let over = scroll.contentOffset.y + scroll.bounds.height - end
+        // On a short note most of a flick is past the end. A finger that still flies is scrolling, not pulling.
+        // The speed is that of the last movement, also when the finger has rested since.
+        let now = ProcessInfo.processInfo.systemUptime, rested = now - moved > 0.1
+        if pan.state == .began || pan.state == .changed { moved = now }
+        let fast = -pan.velocity(in: scroll).y > Self.flick && !(pan.state == .ended && rested)
         switch pan.state {
         case .began, .changed:
             if over > 0 {
                 if !pulling { bump.prepare() }
                 pulling = true
                 shown = true
-                send("sigma-pull", ["phase":"changed", "distance":over])
+                send("sigma-pull", ["phase":"changed", "distance":over, "fast":fast])
             } else if shown {
                 shown = false
                 send("sigma-pull", ["phase":"changed", "distance":0])
@@ -171,7 +193,7 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
             shown = false
             waiting = nil
             // Where the finger let go decides. One taken away by the pencil or a second finger adds nothing.
-            owner.dispatch("sigma-pull", ["phase":"changed", "distance":pan.state == .ended ? max(0, over) : 0])
+            owner.dispatch("sigma-pull", ["phase":"changed", "distance":pan.state == .ended ? max(0, over) : 0, "fast":fast])
             owner.dispatch("sigma-pull", ["phase":"ended"])
         default: break
         }

@@ -113,6 +113,21 @@ test("決めた長さに届かずに離すと何も起きず、戻してから�
   expect(await pages(page)).toBe("1/1");
 });
 
+test("速く送った指が下の端を大きく越えても増えず、遅くなってから離すと増える", async ({ page }) => {
+  await open(page, note());
+  await end(page);
+  await listen(page);
+  for (const distance of [40, 130, 190]) await emit(page, "sigma-pull", { phase: "changed", distance, fast: true });
+  await emit(page, "sigma-pull", { phase: "ended" });
+  await page.waitForTimeout(400);
+  expect(await pages(page)).toBe("1/1");
+  expect(await told(page, "pull")).toEqual([]);
+  await emit(page, "sigma-pull", { phase: "changed", distance: 150, fast: true });
+  await emit(page, "sigma-pull", { phase: "changed", distance: 170, fast: false });
+  await emit(page, "sigma-pull", { phase: "ended" });
+  await expect.poll(() => pages(page)).toBe("2/2");
+});
+
 test("引いて決めた長さを越えたときと戻したときに、アプリへ知らせる", async ({ page }) => {
   await open(page, note());
   await listen(page);
