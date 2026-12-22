@@ -121,7 +121,6 @@ export const editor = {
     pencilPrevious: "Switch to last tool",
     pencilOptions: "Show colors and widths",
     pencilNothing: "Do nothing",
-    nextSheet: "Next page",
     paper: "Paper",
     papers: { none: "Blank", lines: "Ruled", grid: "Grid", dots: "Dots", cornell: "Cornell", halves: "Two columns", checklist: "To-do list", staff: "Music staff" },
     fitWidth: "Fit to width",

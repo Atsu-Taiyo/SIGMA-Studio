@@ -53,6 +53,14 @@ class UXMeasure: XCTestCase {
     func drag(_ x: CGFloat, _ y: CGFloat, _ ex: CGFloat, _ ey: CGFloat, hold: TimeInterval = 0.02) {
         point(x, y).press(forDuration: 0.08, thenDragTo: point(ex, ey), withVelocity: 500, thenHoldForDuration: hold)
     }
+    /// Quick pushes bring the end of the last page into view and add nothing. A finger which then holds the end, pulls it
+    /// up past the mark and lets go adds the next page.
+    func pullNextPage() {
+        app.swipeUp(velocity: .fast)
+        app.swipeUp(velocity: .fast)
+        sleep(2)
+        drag(420, 1000, 420, 560, hold: 0.4)
+    }
     /// WebKit exposes a button with aria-pressed as a switch or toggle.
     static let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .popUpButton, .menuButton, .checkBox, .radioButton]
     func control(_ name: String) -> XCUIElement {
@@ -160,9 +168,9 @@ final class UXTaskTests: UXMeasure {
         tap("その他")
 
         begin()
-        tap("ページを追加")
+        pullNextPage()
         sleep(2)
-        record("次のページを足す（ボタン）", taps)
+        record("次のページを足す（下へ引く）", taps)
         XCTAssertTrue(app.staticTexts["2 / 2"].exists || control("ページ一覧").exists)
         shot("t-04-added")
 

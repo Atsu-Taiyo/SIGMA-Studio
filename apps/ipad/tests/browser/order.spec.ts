@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chance, scribble, written } from "../../../desktop/tests/fixtures/scribbles";
-import { button, givePen, line, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
+import { addPage, button, givePen, line, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
 
 /**
  * Strokes stay on the page for a moment before they become part of the note. Whatever comes right after them
@@ -106,7 +106,7 @@ test("書いた直後に途中へページを足しても、次のページの�
     Number(el.dataset.pageStride) * el.getBoundingClientRect().width / el.offsetWidth);
   expect(await dash(page, three)).toBe(1);
   await expect(page.locator(".notebook-live")).toHaveCount(3, { timeout: 100 });
-  await button(page, "ページを追加").click();
+  await addPage(page);
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
   await page.waitForTimeout(600);
   expect(await strokes(page)).toHaveLength(4);

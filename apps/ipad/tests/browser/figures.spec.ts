@@ -277,24 +277,6 @@ test("本文だけを囲むと、質問とコメントだけが出る", async ({
   expect(await actions(page).getByRole("button").evaluateAll(all => all.map(b => b.textContent))).toEqual(["SIGMA AI に質問", "その他"]);
 });
 
-test("最後のページの下に図形を引くと、ページが増えてそこに残る", async ({ page }) => {
-  await open(page, note());
-  await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 900; });
-  await page.waitForTimeout(300);
-  const next = (await page.locator(".notebook-next-sheet").boundingBox())!;
-  await tool(page, "四角形");
-  await stylus(page, line(300, next.y + 200, 460, next.y + 300));
-  await expect(page.locator(".editor-canvas .page-canvas")).toHaveAttribute("data-page-count", "2");
-  await page.waitForTimeout(700);
-  const [{ id }] = await kept(page);
-  const place = () => page.evaluate(name => { const c = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!, el = c.querySelector(`[data-overlay-shape-id="${name}"]`)!;
-    return Math.round(el.getBoundingClientRect().top - c.getBoundingClientRect().top); }, id);
-  const at = await place();
-  expect(at).toBeGreaterThan(1147);
-  await reopen(page);
-  expect(Math.abs(await place() - at)).toBeLessThan(3);
-});
-
 test("ホワイトボードでも、図形を引いて動かせる", async ({ page }) => {
   await openInApp(page, board());
   await tool(page, "四角形");

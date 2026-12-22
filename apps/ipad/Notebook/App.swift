@@ -172,6 +172,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
+        case "pull": input.pulled(body["armed"] as? Bool == true)
         case "pdf": Task { await savePDF() }
         case "questionAction":
             guard let id = body["id"] as? String, id == selectionID, let image = selectionImage else { return }

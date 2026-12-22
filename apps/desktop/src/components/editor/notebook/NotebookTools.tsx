@@ -17,7 +17,7 @@ import { SearchField } from "@/components/ui/SearchField";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
-import { removeShapes, type InkPin, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
+import { removeShapes, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, type InkPoint, type InkStroke } from "@/features/drawing";
@@ -37,7 +37,7 @@ import { figureSize, useInkPreferences, type InkPreferences, type PencilAction, 
 import { inputMode, isDrawingTool, NOTEBOOK_TOOLS, toolStore, type NotebookTool, type ToolEvent } from "./tool-state";
 import { useInputMode } from "./use-input-mode";
 import { clipSelection } from "./lasso";
-import { NextSheet } from "./NextSheet";
+import { PullMark } from "./PullMark";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
@@ -54,6 +54,7 @@ import { EraserChoices, FigureChoices, QuickChoices, ToolOptions } from "./ToolO
 import { useBoardView, type Board } from "./use-board-view";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
+import { usePullPage } from "./use-pull-page";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
@@ -216,11 +217,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const { area, region } = selection;
   const scale = zoom / 100;
   const sketch = useRef<SketchView>(null);
-  /** A figure drawn below the last page takes a new page with it. */
-  const addFigure = (shape: OverlayShape) => {
-    const beyond = !board && tablet && canvas && Math.floor(getShapeBounds(shape).y / canvasSpace(canvas).stride) >= (Number(canvas.dataset.pageCount) || pageCount);
-    commit(d => { const on = beyond ? appendSheet(d) : d; return withInkShapes(on, [...inkShapes(on), shape]); });
-  };
+  const addFigure = (shape: OverlayShape) => commit(d => withInkShapes(d, [...inkShapes(d), shape]));
   const figure = useFigureTool({ view: sketch, command: preferences.shape.command, scale, add: addFigure,
     style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, TOUCH_PX / scale) });
 
@@ -285,8 +282,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   function activeSection() {
     return canvas ? locateSheets(canvas, sections).reverse().find(s => s.page !== undefined && s.page < currentPage) : undefined;
   }
-  /** The page after the last one, once something was written there. The layout may not show it yet. */
-  const newest = useRef<{ id: string; page: number }>(undefined);
   function addPage(atEnd = false) {
     const section = atEnd ? sections.at(-1) : activeSection();
     const next = section && sections[sections.findIndex(s => s.id === section.id)+1];
@@ -296,7 +291,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     setMenu(null);
     setTimeout(() => go((nextPage ?? pageCount)+1), 220);
   }
+  /** Pulling the end of the last page up past a set length adds the next page (`use-pull-page.ts`). */
+  const pull = usePullPage(tablet && !board, () => addPage(true));
   function actOnPage(action: PageAction) {
+    if (action === "add") { addPage(); return; }
     const section = activeSection();
     if (!canvas || !section) return;
     if (section.page === undefined) return;
@@ -356,10 +354,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const start = request.points[0], tap = isDot(request.points);
     const covered = tap && tapeAt(start);
     if (covered) { flip(covered.id); return; }
-    if (!board && tap && tablet && Math.floor(start.y/canvasSpace(canvas).stride) >= (Number(canvas.dataset.pageCount) || pageCount)) {
-      addPage(true);
-      return;
-    }
     // A marker which has not gone anywhere leaves nothing behind.
     if (!inkParts(drawn.props.ink, drawn.props.points).length) return;
     pending().add(drawn, live);
@@ -386,23 +380,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   }
   function place(drawn: InkStroke, at: number, drawnInk: ReturnType<typeof inkOnScreen>, placed: InkStroke[]): InkStroke | undefined {
     if (board || !canvas) return commitNow(d => withInkShapes(d, [...inkShapes(d), drawn])) ? drawn : undefined;
-    const { stride } = canvasSpace(canvas);
-    const coords = drawn.props.points.map(p => inkPoint(drawn,p)), page = Math.floor(coords[0].y/stride);
-    const beyond = tablet && page >= (Number(canvas.dataset.pageCount) || pageCount);
+    const coords = drawn.props.points.map(p => inkPoint(drawn,p));
     const { ink } = drawn.props, marker = isMarker(ink.brush);
-    const pin = beyond ? undefined : anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker, beside:marker ? undefined : sameLetter(last.current,coords,at),
+    const pin = anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker, beside:marker ? undefined : sameLetter(last.current,coords,at),
       around:paperOnly ? [] : strokesAround(canvas,coords,inkShapes(doc),sections,{ drawn:drawnInk, fresh:placed }) });
-    let shape = pin ? {...drawn,props:{...drawn.props,ink:{...ink,pin}}} : drawn;
-    const taken = beyond ? commitNow(d => {
-      const known = newest.current?.page === page ? newest.current.id : undefined;
-      const added = known && notebookSections(d).some(s=>s.id===known) ? d : appendSheet(d);
-      const sectionId = added === d ? known! : notebookSections(added).at(-1)!.id;
-      newest.current = { id: sectionId, page };
-      const pin: InkPin = { type:"sheet", sectionId, leaf:0, dx:drawn.x, dy:drawn.y-page*stride };
-      shape = {...drawn,props:{...drawn.props,ink:{...drawn.props.ink,pin}}};
-      return withInkShapes(added,[...inkShapes(added),shape]);
-    }) : commitNow(d => withInkShapes(d, [...inkShapes(d), shape]));
-    if (!taken) return;
+    const shape = pin ? {...drawn,props:{...drawn.props,ink:{...ink,pin}}} : drawn;
+    if (!commitNow(d => withInkShapes(d, [...inkShapes(d), shape]))) return;
     last.current = justWritten(shape, at);
     return shape;
   }
@@ -589,14 +572,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     if (!view || !tablet) return;
     const send = () => {
       const { x, y, width, height } = view.getBoundingClientRect();
-      sendToTablet({ action:"tool", finger, scribble: mode.scribble, rect:{ x, y, width, height } });
+      sendToTablet({ action:"tool", finger, scribble: mode.scribble, pages: !board, rect:{ x, y, width, height } });
     };
     send();
     const observer = new ResizeObserver(send);
     observer.observe(view);
     window.addEventListener("resize",send);
     return () => { observer.disconnect(); window.removeEventListener("resize",send); };
-  }, [canvas, finger, tablet, mode.scribble]);
+  }, [canvas, finger, tablet, mode.scribble, board]);
   useEffect(() => () => sendToTablet({action:"tool"}), []);
 
   async function query() {
@@ -666,6 +649,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
+      {tablet && !board && item(t("notebook.add"),Plus,()=>addPage())}
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
@@ -703,7 +687,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
-  const page = getPageMetrics(doc.pageLayout).page;
 
   return <>
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
@@ -719,7 +702,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
             aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
             <MessageSquare size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
           </Button>}
-          {!board && <>{pagesButton}{addButton}</>}{moreButton}
+          {!board && pagesButton}{moreButton}
         </div>
         <FloatingPalette hidden={!quick || menu === "options"}>
           {quick}
@@ -737,6 +720,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         </div>
       </>}
     </div>
+    {canvas && pull > 0 && <PullMark canvas={canvas} progress={pull}/>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
@@ -766,7 +750,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       </section> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
-      {tablet && !board && <NextSheet doc={doc} page={pageCount} width={page.widthPx} height={page.heightPx} stride={Number(canvas.dataset.pageStride)} add={()=>addPage(true)}/>}
       <svg className="notebook-loop"><path ref={loop}/></svg>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>

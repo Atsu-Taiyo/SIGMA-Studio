@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { addPage, button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -55,59 +55,82 @@ test("指の書き始めの点が2度届いても、線は1度だけ引かれる
 const emit = (page: Page, name: string, detail: unknown) =>
   page.evaluate(([type, value]) => { window.dispatchEvent(new CustomEvent(type as string, { detail: value })); }, [name, detail]);
 
-test("最後の紙の下にそのまま書くと、次のページになって残る", async ({ page }) => {
+/** What the iPad app sends while a finger pulls the end of the last page up, then lets go. */
+async function pull(page: Page, distances: number[], { lift = true } = {}) {
+  for (const distance of distances) { await emit(page, "sigma-pull", { phase: "changed", distance }); await page.waitForTimeout(16); }
+  if (lift) await emit(page, "sigma-pull", { phase: "ended" });
+  await page.waitForTimeout(lift ? 400 : 60);
+}
+/** What the page tells the iPad app, from the moment this is called. */
+const listen = (page: Page) => page.evaluate(() => {
+  const told: unknown[] = [];
+  Object.assign(window, { told, webkit: { messageHandlers: { notebook: { postMessage: (m: unknown) => told.push(m) } } } });
+});
+const told = (page: Page, action: string) =>
+  page.evaluate(name => (window as unknown as { told: { action: string }[] }).told.filter(m => m.action === name), action);
+
+test("最後のページの下を決めた長さより引いて離すと、同じ紙のページが1枚だけ増えてそこへ移る", async ({ page }) => {
   await open(page, note());
   await button(page, "その他").click();
   await page.getByRole("radio", { name: "横罫" }).click();
   await button(page, "その他").click();
   await end(page);
-  await page.waitForTimeout(200);
-  expect(await pages(page)).toBe("1/1");
-  await pencil(page, line(150, 500, 330, 520));
+  await pull(page, [10, 40, 70], { lift: false });
+  const mark = page.locator(".notebook-pull");
+  await expect(mark).toBeVisible();
+  await expect(mark).not.toHaveAttribute("data-armed");
+  // Far past the length it is still one page.
+  await pull(page, [85, 160, 240, 200], { lift: false });
+  await expect(mark).toHaveAttribute("data-armed", "");
+  await pull(page, []);
+  await expect(mark).toHaveCount(0);
   await expect.poll(() => pages(page)).toBe("2/2");
-  // The second stroke must land on the same new page even when the layout has only just changed.
-  await pencil(page, line(150, 560, 330, 580));
-  const first = await strokes(page);
-  const drawn = await shape(page, first[0].id);
-  expect(Math.abs(drawn.x + drawn.width / 2 - 240)).toBeLessThan(2);
-  expect(Math.abs(drawn.y + drawn.height / 2 - 510)).toBeLessThan(2);
+  await page.waitForTimeout(600);
+  expect(await pages(page)).toBe("2/2");
   const doc = await saved(page);
   expect(doc.pageLayout.sections).toHaveLength(2);
   expect(doc.pageLayout.sections[1].background).toBe("lines");
-  expect(first.map((s: { props: { ink: { pin: { sectionId: string } } } }) => s.props.ink.pin.sectionId))
-    .toEqual([doc.pageLayout.sections[1].id, doc.pageLayout.sections[1].id]);
+  // One step of undo takes it away again.
+  await button(page, "取り消す").click();
+  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("1");
+  await button(page, "やり直す").click();
+  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("2");
   await reopen(page);
   expect(await pages(page)).toBe("2/2");
-  expect(Math.abs((await shape(page, first[0].id)).y - drawn.y)).toBeLessThan(1);
 });
 
-test("続けて素早く書いても、次のページは1枚だけ増える", async ({ page }) => {
+test("決めた長さに届かずに離すと何も起きず、戻してから離しても増えない", async ({ page }) => {
   await open(page, note());
   await end(page);
-  await page.waitForTimeout(200);
-  await givePen(page);
-  await page.evaluate(() => {
-    for (let i = 0; i < 6; i++) {
-      window.pen("pointerdown", [200, 500 + i * 9]);
-      window.pen("pointermove", [260, 504 + i * 9]);
-      window.pen("pointerup", [260, 504 + i * 9]);
-    }
-  });
-  await expect.poll(async () => (await strokes(page)).length).toBe(6);
-  expect((await saved(page)).pageLayout.sections).toHaveLength(2);
-});
-
-test("下まで送るだけでは白紙のページは増えず、＋は1回で増える", async ({ page }) => {
-  await open(page, note());
-  await end(page);
+  await pull(page, [20, 50, 79]);
+  await pull(page, [60, 100, 120, 70, 30]);
   await page.waitForTimeout(300);
+  expect(await pages(page)).toBe("1/1");
   expect((await saved(page)).pageLayout?.sections ?? []).toHaveLength(0);
-  await button(page, "ページを追加").click();
-  await expect.poll(() => pages(page)).toBe("2/2");
+  // Sending the page down to its end makes no page either.
   await end(page);
   await page.waitForTimeout(300);
-  await button(page, "次のページ").click();
-  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
+  expect(await pages(page)).toBe("1/1");
+});
+
+test("引いて決めた長さを越えたときと戻したときに、アプリへ知らせる", async ({ page }) => {
+  await open(page, note());
+  await listen(page);
+  await pull(page, [30, 90, 120, 40]);
+  expect(await told(page, "pull")).toEqual([{ action: "pull", armed: true }, { action: "pull", armed: false }]);
+  // The app lets the end of the pages bounce, and pulls it.
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  expect((await told(page, "tool")).at(-1)).toMatchObject({ pages: true });
+});
+
+test("ページを足すボタンは上のバーに無く、その他とページ一覧にある", async ({ page }) => {
+  await open(page, note());
+  await expect(page.locator(".notebook-tools > .notebook-file").getByRole("button", { name: "ページを追加" })).toHaveCount(0);
+  await addPage(page);
+  await expect.poll(() => pages(page)).toBe("2/2");
+  await button(page, "ページ一覧").click();
+  await button(page, "ページを追加").click();
+  await expect.poll(() => pages(page)).toBe("3/3");
 });
 
 test("指1本では書かず、道具を選んだまま紙が動く", async ({ page }) => {
@@ -324,7 +347,7 @@ test("つまんだ所を中心に拡大し、続きから書ける", async ({ pa
 
 test("開き直すと、前に見ていたページの位置に戻る", async ({ page }) => {
   await open(page, note());
-  await button(page, "ページを追加").click();
+  await addPage(page);
   await expect.poll(() => pages(page)).toBe("2/2");
   await page.waitForTimeout(900);
   const top = await tablet(page).evaluate(el => el.scrollTop);
@@ -337,7 +360,7 @@ test("開き直すと、前に見ていたページの位置に戻る", async ({
 test("ページ一覧の絵を押すとそのページへ移り、削除は取り消しで戻る", async ({ page }) => {
   await open(page, note());
   await pencil(page, line(200, 500, 320, 500));
-  await button(page, "ページを追加").click();
+  await addPage(page);
   await expect.poll(() => pages(page)).toBe("2/2");
   await button(page, "ページ一覧").click();
   await expect(page.locator(".notebook-thumb [data-ink-brush]")).toHaveCount(1);

@@ -38,6 +38,14 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     private weak var scroller: UIScrollView?
     private var web: WKWebView? { owner?.web }
     private var haptic: UICanvasFeedbackGenerator?
+    private let bump = UIImpactFeedbackGenerator(style: .medium)
+    /// The view goes from page to page: the end of the last one can be pulled to add a page.
+    private var pages = false
+    private weak var pullPan: UIPanGestureRecognizer?
+    /// This touch of the finger has pulled the end of the page into view.
+    private var pulling = false
+    /// The page shows a pull now.
+    private var shown = false
 
     func attach(to owner: NotebookController) {
         self.owner = owner
@@ -69,6 +77,7 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
 
     func use(_ body: [String:Any], rect: CGRect?) {
         finger = body["finger"] as? Bool ?? false
+        pages = body["pages"] as? Bool ?? false
         page = rect ?? .zero
         guide()
         scribble(body["scribble"] as? Bool ?? true)
@@ -127,9 +136,47 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
         return found
     }
     private func guide() {
-        guard let pan = pageScroller()?.panGestureRecognizer else { return }
+        guard let scroll = pageScroller() else { return }
+        let pan = scroll.panGestureRecognizer
         pan.allowedTouchTypes = [UITouch.TouchType.direct, .indirectPointer].map { NSNumber(value: $0.rawValue) }
         pan.minimumNumberOfTouches = finger ? 2 : 1
+        // A short note can be pulled as well. A whiteboard has no end.
+        scroll.alwaysBounceVertical = pages
+        if pullPan !== pan { pan.addTarget(self, action: #selector(pull)); pullPan = pan }
+    }
+
+    /// How far the end of the page has come up from the bottom of the view, while a finger holds it. The page says when
+    /// that is far enough, and adds a page when the finger lets go there. The glide and the bounce after it do not count.
+    @objc private func pull(_ pan: UIPanGestureRecognizer) {
+        guard let owner, let scroll = pan.view as? UIScrollView, pages else { return }
+        let inset = scroll.adjustedContentInset
+        let end = max(scroll.contentSize.height + inset.bottom, scroll.bounds.height - inset.top)
+        let over = scroll.contentOffset.y + scroll.bounds.height - end
+        switch pan.state {
+        case .began, .changed:
+            if over > 0 {
+                if !pulling { bump.prepare() }
+                pulling = true
+                shown = true
+                send("sigma-pull", ["phase":"changed", "distance":over])
+            } else if shown {
+                shown = false
+                send("sigma-pull", ["phase":"changed", "distance":0])
+            }
+        case .ended, .cancelled, .failed:
+            guard pulling else { return }
+            pulling = false
+            shown = false
+            waiting = nil
+            // Where the finger let go decides. One taken away by the pencil or a second finger adds nothing.
+            owner.dispatch("sigma-pull", ["phase":"changed", "distance":pan.state == .ended ? max(0, over) : 0])
+            owner.dispatch("sigma-pull", ["phase":"ended"])
+        default: break
+        }
+    }
+    /// The pull has gone far enough, and letting go adds a page.
+    func pulled(_ armed: Bool) {
+        if armed { bump.impactOccurred() }
     }
     /// Disabling a recognizer also stops the movement a palm has already begun.
     private func fingers(_ work: Bool) {
