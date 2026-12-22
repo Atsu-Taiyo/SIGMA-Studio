@@ -13,6 +13,8 @@ export type NotebookMessage = {
   json?: string;
   report?: string;
   session?: string;
+  /** The original file cannot hold this. It stays as it is, and the note goes on in a file of its own. */
+  separate?: boolean;
   brush?: string;
   finger?: boolean;
   width?: number;

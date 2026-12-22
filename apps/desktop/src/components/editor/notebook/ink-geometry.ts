@@ -1,8 +1,9 @@
-import type { InkPin, OverlayPoint, OverlayShape, PageSection } from "@/features/document";
+import type { InkPin, OverlayPoint, OverlayShape, PageSection, SigmaDocument } from "@/features/document";
 import { distanceToInk, isInk, resolveInk, strokeBounds, type InkGeometry, type InkStroke } from "@/features/drawing";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
+import { notebookSections, type SheetPlaces } from "@/lib/notebook";
 
 export type CanvasSpace = ReturnType<typeof canvasSpace>;
 export function canvasSpace(canvas: HTMLElement) {
@@ -21,6 +22,20 @@ export function locateSheets(canvas: HTMLElement, sections: PageSection[], space
     const y = head && space.box(head.getBoundingClientRect()).y;
     return { ...section, page: !index ? 0 : y == null ? undefined : Math.max(0, Math.floor(y/space.stride)) };
   });
+}
+
+/** Where the sheets lie now. Nothing is known about a sheet whose first block is not drawn. */
+export function sheetPlaces(canvas: HTMLElement, doc: SigmaDocument, count = Number(canvas.dataset.pageCount) || 1): SheetPlaces {
+  const space = canvasSpace(canvas);
+  return { count, stride: space.stride, pages: new Map(locateSheets(canvas, notebookSections(doc), space)
+    .flatMap(({ id, page }) => page === undefined ? [] : [[id, page] as const])) };
+}
+/** The number of pages each sheet takes. */
+export function sheetLengths(root: ParentNode | null, doc: SigmaDocument): ReadonlyMap<string, number> {
+  const canvas = root?.querySelector<HTMLElement>(".editor-canvas .page-canvas");
+  if (!canvas) return new Map();
+  const { pages, count } = sheetPlaces(canvas, doc), starts = Array.from(pages);
+  return new Map(starts.map(([id, page], i) => [id, Math.max(1, (starts[i + 1]?.[1] ?? count) - page)]));
 }
 
 /** Where a glyph is drawn, also when its paragraph continues on the next page (`shownClientRects`). */

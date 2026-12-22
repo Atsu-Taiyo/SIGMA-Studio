@@ -20,13 +20,13 @@ import { Button } from "@/components/ui/Button";
 import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
-import { getShapeBounds, hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
+import { hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, removeSheet, splitSheet } from "@/lib/notebook";
+import { insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
-import { anchorInk, canvasSpace, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
+import { anchorInk, canvasSpace, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { useInkPreferences, type DrawingTool, type NotebookTool } from "./ink-preferences";
 import { clipSelection, lassoHits } from "./lasso";
 import { NextSheet } from "./NextSheet";
@@ -43,6 +43,7 @@ import { useNotebookView } from "./use-notebook-view";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
+import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument) => unknown;
@@ -57,6 +58,8 @@ interface Props {
   pageCount: number;
   selectedId: string | null;
   tablet: boolean;
+  /** The file the document is kept in, where the host has one. */
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "contents">;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   discussion: CommentDockProps["panel"];
@@ -98,7 +101,7 @@ async function painted(canvas: HTMLElement, id: string) {
   await frame();
 }
 
-export function NotebookTools({ root, doc, commit, tablet, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ root, doc, commit, tablet, file, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, prefer] = useInkPreferences();
@@ -248,7 +251,7 @@ export function NotebookTools({ root, doc, commit, tablet, board, discussion, se
   }
   async function exportDocument() {
     setMenu(null);
-    const json=JSON.stringify(doc);
+    const json=file?.contents?.(doc) ?? JSON.stringify(doc);
     if (notebookHost()) sendToTablet({action:"export",json});
     else {
       try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
@@ -265,35 +268,33 @@ export function NotebookTools({ root, doc, commit, tablet, board, discussion, se
     const section = atEnd ? sections.at(-1) : activeSection();
     const next = section && sections[sections.findIndex(s => s.id === section.id)+1];
     const nextPage = canvas && next && locateSheets(canvas,sections).find(s => s.id === next.id)?.page;
-    commit(d => appendSheet(d,section?.id));
+    const places = canvas && sheetPlaces(canvas,doc,pageCount);
+    commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(d,places),section?.id),d,places) : appendSheet(d,section?.id));
     setMenu(null);
     setTimeout(() => go((nextPage ?? pageCount)+1), 220);
   }
   function actOnPage(action: PageAction) {
     const section = activeSection();
     if (!canvas || !section) return;
+    if (section.page === undefined) return;
+    const places = sheetPlaces(canvas,doc,pageCount);
+    const at = sections.findIndex(s=>s.id===section.id);
+    const end = places.pages.get(sections[at+1]?.id) ?? pageCount;
+    // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
+    const there = new Set(Array.from(figuresOnPaper(doc,places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
+    const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) =>
+      commit(d => carryFigures(next(ownSheetInk(d,places)),d,places,options));
     if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
-    else if (action === "duplicate") commit(d=>duplicateSheet(d,section.id));
-    else if (action === "earlier" || action === "later") commit(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
-    else {
-      const sheets = locateSheets(canvas,sections);
-      const at = sheets.findIndex(s=>s.id===section.id);
-      if (section.page === undefined) return;
-      if (action === "merge") {
-        const previous = sheets[at-1]?.page;
-        if (previous === undefined) return;
-        commit(d=>mergeSheet(d,section.id,section.page!-previous));
-      } else {
-        const { stride } = canvasSpace(canvas);
-        const top = section.page*stride, bottom = (sheets[at+1]?.page ?? pageCount)*stride;
-        const there = new Set(resolved().filter(s=>{
-          const y = getShapeBounds(s).y;
-          return !s.anchor && !(isInk(s) && s.props.ink.pin) && y >= top && y < bottom;
-        }).map(s=>s.id));
-        commit(d=>removeSheet(d,section.id,there));
-        clear();
-        setStatus(t("notebook.pageRemoved"));
-      }
+    else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
+    else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
+    else if (action === "merge") {
+      const previous = places.pages.get(sections[at-1]?.id);
+      if (previous === undefined) return;
+      change(d=>mergeSheet(d,section.id,section.page!-previous),{joined:section.id});
+    } else {
+      change(d=>removeSheet(d,section.id,there));
+      clear();
+      setStatus(t("notebook.pageRemoved"));
     }
     setMenu(null);
   }
@@ -532,16 +533,20 @@ export function NotebookTools({ root, doc, commit, tablet, board, discussion, se
     return Array.from({length:pageCount},(_,i)=>
       sheets.findLast(s=>s.page!==undefined && s.page<=i)?.background ?? doc.pageLayout?.background);
   }
-  const title = rename ? <input autoFocus defaultValue={doc.metadata.title} aria-label={t("notebook.title")} onKeyDown={e => {
+  const name = file?.name ?? doc.metadata.title;
+  const title = rename ? <input autoFocus defaultValue={name} aria-label={t("notebook.title")} onKeyDown={e => {
       if (e.nativeEvent.isComposing) return;
       if (e.key === "Enter") e.currentTarget.blur();
       if (e.key === "Escape") setRename(false);
     }}
     onBlur={e => {
       const value = e.currentTarget.value.trim();
-      if (value) commit(d => ({...d, metadata:{...d.metadata,title:value}}));
+      if (value && value !== name) {
+        commit(d => ({...d, metadata:{...d.metadata,title:value}}));
+        file?.rename?.(value);
+      }
       setRename(false);
-    }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{doc.metadata.title}</span></Button>;
+    }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;

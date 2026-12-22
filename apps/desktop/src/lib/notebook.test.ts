@@ -6,7 +6,8 @@ import { createInkStroke, eraseInk, forTapeExport, withInkShapes } from "@/lib/n
 import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 import { tiptapNodesToInlineNodes } from "./tiptap-adapter";
-import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, removeSheet, settleNotebookEdit, splitSheet } from "./notebook";
+import { ensurePageLayout } from "@/features/document";
+import { insertInk, appendSheet, carryFigures, duplicateSheet, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, settleNotebookEdit, splitSheet } from "./notebook";
 
 const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
 const note = () => parseSigmaDocument({
@@ -163,5 +164,95 @@ describe("ink as independent figures",()=>{
     expect(inserted.content[2]).toEqual(d.content[1]);
     expect(inserted.content[1].spaceAfterPx).toBeGreaterThan(20);
     expect(inkShapes(inserted)[0].anchor).toMatchObject({type:"block",blockId:inserted.content[1].id});
+  });
+});
+
+describe("the break at the start of a sheet", () => {
+  const sheet = (sectionId: string, leaf = 0) => createInkStroke(path, "pen", "#111111", 2, { type: "sheet", sectionId, leaf, dx: 19, dy: 60 });
+  const pins = (doc: ReturnType<typeof note>) => inkShapes(doc).map(s => isInk(s) ? s.props.ink.pin : undefined);
+
+  it("joins the two sheets when it is taken away in the text, and keeps what is written on them", () => {
+    const split = splitSheet(note(), "b"), [a, b] = notebookSections(split);
+    const doc = withInkShapes(split, [sheet(a.id), sheet(b.id, 1)]);
+    const edited = { ...doc, content: doc.content.map(block => block.id === "b" ? { ...block, pagination: undefined } : block) };
+    // Three pages before the break: the second page after it is the fourth page of the joined sheet.
+    const joined = reopen(settleNotebookEdit(edited, doc, () => new Map([[a.id, 3], [b.id, 2]])));
+    expect(notebookSections(joined).map(s => s.id)).toEqual([a.id]);
+    expect(joined.content[1].pagination?.break).toBeUndefined();
+    expect(pins(joined)).toMatchObject([{ sectionId: a.id, leaf: 0 }, { sectionId: a.id, leaf: 3 }]);
+  });
+  it("moves on to the text which was put in front and took the break over", () => {
+    const doc = splitSheet(note(), "b"), [, b] = notebookSections(doc);
+    const content = [doc.content[0], { type: "paragraph" as const, id: "pasted", children: [], pagination: { break: true } }, { ...doc.content[1], pagination: undefined }];
+    const settled = settleNotebookEdit({ ...doc, content }, doc);
+    expect(notebookSections(settled)[1]).toEqual({ ...b, startBlockId: "pasted" });
+    expect(settled.content.map(block => !!block.pagination?.break)).toEqual([false, true, false]);
+  });
+  it("comes back when another kind of block takes the place of the first one", () => {
+    const doc = splitSheet(note(), "b");
+    const content = [doc.content[0], { type: "heading" as const, id: "b", level: 2 as const, children: [] }];
+    const settled = settleNotebookEdit({ ...doc, content }, doc);
+    expect(notebookSections(settled)).toHaveLength(2);
+    expect(settled.content[1].pagination?.break).toBe(true);
+  });
+});
+
+describe("what is fixed to the paper", () => {
+  const figure = (id: string, y: number, more: object = {}) => ({ id, type: "geo", x: 100, y, props: { w: 20, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" }, ...more });
+  const STRIDE = 1000;
+  /** Three sheets of one, two and one pages, each with a figure of its own, and one figure tied to the text. */
+  const three = () => {
+    const base = note();
+    const long = { ...base, content: [...base.content, { type: "paragraph" as const, id: "c", children: [{ type: "text" as const, text: "三枚目" }] }] };
+    const doc = splitSheet(splitSheet(long, "b"), "c"), [a, b, c] = notebookSections(doc);
+    const shapes = [figure("on-a", 10), figure("on-b", 2 * STRIDE + 20), figure("on-c", 3 * STRIDE + 30, { anchor: { type: "page" } }), figure("tied", 40, { anchor: { type: "block", blockId: "c", dy: 0 } })];
+    return { doc: parseSigmaDocument(withInkShapes(doc, shapes as never)), a, b, c, places: { pages: new Map([[a.id, 0], [b.id, 1], [c.id, 3]]), count: 4, stride: STRIDE } };
+  };
+  const at = (doc: ReturnType<typeof note>) => Object.fromEntries(inkShapes(doc).map(s => [s.id, s.y]));
+
+  it("goes with its sheet when the sheets change places", () => {
+    const { doc, c, places } = three();
+    expect(at(carryFigures(moveSheet(doc, c.id, -1), doc, places))).toEqual({ "on-a": 10, "on-b": 3 * STRIDE + 20, "on-c": STRIDE + 30, tied: 40 });
+  });
+  it("makes room for a sheet which is added between", () => {
+    const { doc, a, places } = three();
+    expect(at(carryFigures(appendSheet(doc, a.id), doc, places))).toMatchObject({ "on-a": 10, "on-b": 3 * STRIDE + 20, "on-c": 4 * STRIDE + 30 });
+    expect(at(carryFigures(appendSheet(doc), doc, places))).toEqual(at(doc));
+  });
+  it("closes the gap of a removed sheet", () => {
+    const { doc, b, places } = three();
+    expect(at(carryFigures(removeSheet(doc, b.id, new Set(["on-b"])), doc, places))).toEqual({ "on-a": 10, "on-c": STRIDE + 30, tied: 40 });
+  });
+  it("stays on the last page of the sheet before when two sheets are joined", () => {
+    const { doc, a, b, places } = three();
+    expect(at(carryFigures(mergeSheet(doc, b.id, 1), doc, places, { joined: b.id }))).toMatchObject({ "on-a": 10, "on-b": STRIDE + 20, "on-c": 2 * STRIDE + 30 });
+    expect(at(carryFigures(mergeSheet(doc, a.id, 1), doc, places, { joined: a.id }))).toEqual(at(doc));
+  });
+  it("is copied with its sheet", () => {
+    const { doc, b, places } = three();
+    const copied = carryFigures(duplicateSheet(doc, b.id, new Set(["on-b"]), 2 * STRIDE), doc, places, { added: 2 });
+    expect(at(copied)).toMatchObject({ "on-b": 2 * STRIDE + 20, "on-c": 5 * STRIDE + 30 });
+    expect(inkShapes(copied).map(s => s.y)).toContain(4 * STRIDE + 20);
+  });
+  it("gives ink to the sheet it lies on before the sheets change", () => {
+    const { doc, a, b, c, places } = three();
+    const ink = (sectionId: string, leaf: number) => createInkStroke(path, "pen", "#111111", 2, { type: "sheet", sectionId, leaf, dx: 19, dy: 60 });
+    const written = withInkShapes(doc, [ink(a.id, 0), ink(a.id, 2), ink(a.id, 3), ink(b.id, 1)]);
+    expect(inkShapes(ownSheetInk(written, places)).map(s => isInk(s) && s.props.ink.pin)).toMatchObject([
+      { sectionId: a.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }, { sectionId: c.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }]);
+    expect(ownSheetInk(doc, places)).toBe(doc);
+  });
+});
+
+describe("a material of version 2.0", () => {
+  it("stays 2.0 without sections when it is read, laid out, edited and saved", () => {
+    const [first, second] = note().content;
+    const material = reopen({ ...note(), content: [first, { ...second, pagination: { break: true } }] });
+    const open = ensurePageLayout(material);
+    const edited = settleNotebookEdit({ ...open, content: open.content.slice(0, 1) }, open);
+    for (const doc of [material, open, edited, reopen(edited)]) {
+      expect(doc.version).toBe("2.0");
+      expect(doc.pageLayout ?? {}).not.toHaveProperty("sections");
+    }
   });
 });

@@ -338,6 +338,7 @@ import { notebookHost, sendToTablet } from "./notebook/host";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { NotebookTools } from "./notebook/NotebookTools";
+import { sheetLengths } from "./notebook/ink-geometry";
 import { Button as NotebookButton } from "@/components/ui/Button";
 import { PenLine as NotebookPen } from "lucide-react";
 import { availableDocumentTitle } from "@/lib/library-ledger";
@@ -2325,7 +2326,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       DOCUMENT_BLOCK_OPERATION_PORTS,
     )).document;
 
-    next = settleNotebookEdit(next, current);
+    next = settleNotebookEdit(next, current, () => sheetLengths(appShellRef.current, current));
     if (next === current) {
       // The reducer took nothing from the surface (its target is gone, or nothing changed).
       documentWriteReport.markUnsettled();
@@ -5315,7 +5316,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools root={appShellRef} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={{query:searchQuery, change:setSearchQuery, next:findNext, previous:findPrevious, matches:searchMatchCount}}
-          tablet={!!embeddedHost?.notebook} board={isWhiteboardDocument ? notebookBoard : undefined} undo={undoDocumentChange} redo={redoDocumentChange}
+          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} undo={undoDocumentChange} redo={redoDocumentChange}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}

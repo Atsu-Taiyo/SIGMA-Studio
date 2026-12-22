@@ -2,7 +2,7 @@ import { createId } from "./id";
 import type { PageSection, SigmaBlock, SigmaDocument, OverlayShape, InkPin } from "@/features/document";
 import { getDefaultPageLayout } from "@/features/document/application/page-layout";
 import { followIdReferences, settleAnchorHolders } from "@/features/document/model/id-references";
-import { inkShapes, isInk, scaleInk, strokeBounds } from "@/features/drawing";
+import { getShapeBounds, inkShapes, isInk, moveShape, scaleInk, strokeBounds } from "@/features/drawing";
 import { withInkShapes } from "@/lib/notebook-ink";
 import { followText } from "@/lib/text-positions";
 
@@ -133,8 +133,11 @@ export function removeSheet(doc: SigmaDocument, sectionId: string, drawnThere: R
   return withInkShapes(next, inkShapes(doc).filter(shape => !gone.has(shape.id)));
 }
 
-/** Renumber only copied entities, and only references internal to that selection. Assets remain shared. */
-export function duplicateSheet(doc: SigmaDocument, sectionId: string): SigmaDocument {
+/**
+ * Renumber only copied entities, and only references internal to that selection. Assets remain shared.
+ * `drawnThere` names figures without an owner. Their copies lie `below` them, on the new sheet.
+ */
+export function duplicateSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set(), below = 0): SigmaDocument {
   const chunks = chunksOf(doc);
   const index = chunks.findIndex(c => c.section.id === sectionId);
   if (index < 0) return doc;
@@ -159,6 +162,12 @@ export function duplicateSheet(doc: SigmaDocument, sectionId: string): SigmaDocu
   const originals = inkShapes(doc);
   const copies = new Map<string, OverlayShape>();
   const pending = shapesByOwner(originals);
+  for (const shape of originals) {
+    if (!drawnThere.has(shape.id)) continue;
+    const next = structuredClone(moveShape(shape, 0, below));
+    mint(next);
+    copies.set(shape.id, next);
+  }
   for (const id of ids.keys()) {
     for (const shape of pending.get(id) ?? []) {
       if (copies.has(shape.id)) continue;
@@ -176,9 +185,94 @@ export function duplicateSheet(doc: SigmaDocument, sectionId: string): SigmaDocu
   })]);
 }
 
-/** Resolve changes to the start of a section after a text edit or a block deletion. */
-export function settleNotebookEdit(next: SigmaDocument, before: SigmaDocument): SigmaDocument {
+/** Where the sheets are drawn: the first page of each section, the number of pages, and the height from one page to the next. */
+export interface SheetPlaces { pages: ReadonlyMap<string, number>; count: number; stride: number }
+
+/** Ink pinned beyond the end of its own sheet belongs to the sheet it is seen on. */
+export function ownSheetInk(doc: SigmaDocument, { pages }: SheetPlaces): SigmaDocument {
+  const starts = notebookSections(doc).flatMap(({ id }) => pages.has(id) ? [{ id, page: pages.get(id)! }] : []);
+  let changed = false;
+  const shapes = inkShapes(doc).map(shape => {
+    const pin = isInk(shape) ? shape.props.ink.pin : undefined;
+    if (!isInk(shape) || pin?.type !== "sheet" || !pages.has(pin.sectionId)) return shape;
+    const page = pages.get(pin.sectionId)! + pin.leaf;
+    const owner = starts.findLast(s => s.page <= page);
+    if (!owner || owner.id === pin.sectionId) return shape;
+    changed = true;
+    return { ...shape, props: { ...shape.props, ink: { ...shape.props.ink, pin: { ...pin, sectionId: owner.id, leaf: page - owner.page } } } };
+  });
+  return changed ? withInkShapes(doc, shapes) : doc;
+}
+
+/** Figures and strokes which hang on no text, figure or section, with the page each lies on. A group goes as one. */
+export function figuresOnPaper(doc: SigmaDocument, { count, stride }: Pick<SheetPlaces, "count" | "stride">): Map<string, number> {
+  const shapes = inkShapes(doc), byId = new Map(shapes.map(s => [s.id, s]));
+  const pages = new Map<string, number>();
+  for (const shape of shapes) {
+    let root = shape;
+    for (let up = byId.get(root.parentId ?? ""); up && up !== shape; up = byId.get(root.parentId ?? "")) root = up;
+    if ((root.anchor && root.anchor.type !== "page") || (isInk(root) && root.props.ink.pin)) continue;
+    pages.set(shape.id, Math.min(count - 1, Math.max(0, Math.floor(getShapeBounds(root).y / stride))));
+  }
+  return pages;
+}
+
+/** Figures fixed to the paper go with their sheet when sheets are added, removed, joined or moved. */
+export function carryFigures(
+  next: SigmaDocument, before: SigmaDocument, places: SheetPlaces, { added = 1, joined }: { /** Pages of a new sheet. */ added?: number; joined?: string } = {},
+): SigmaDocument {
+  const old = notebookSections(before).map(({ id }) => ({ id, page: places.pages.get(id) }));
+  if (next === before || old.some(s => s.page === undefined)) return next;
+  const figures = figuresOnPaper(before, places);
+  if (!figures.size) return next;
+  const lengths = new Map(old.map((s, i) => [s.id, (old[i + 1]?.page ?? places.count) - s.page!]));
+  const at = old.findIndex(s => s.id === joined);
+  if (at > 0) lengths.set(old[at - 1].id, lengths.get(old[at - 1].id)! + lengths.get(joined!)! - 1);
+  const starts = new Map<string, number>();
+  let page = 0;
+  for (const { id } of notebookSections(next)) {
+    starts.set(id, page);
+    page += lengths.get(id) ?? added;
+  }
+  if (at > 0) starts.set(joined!, starts.get(old[at - 1].id)! + old[at].page! - old[at - 1].page! - 1);
+  let changed = false;
+  const shapes = inkShapes(next).map(shape => {
+    const from = figures.get(shape.id);
+    const owner = from === undefined ? undefined : old.findLast(s => s.page! <= from);
+    const by = owner && starts.has(owner.id) ? starts.get(owner.id)! - owner.page! : 0;
+    if (!by) return shape;
+    changed = true;
+    return moveShape(shape, 0, by * places.stride);
+  });
+  return changed ? withInkShapes(next, shapes) : next;
+}
+
+/** The break before a sheet was taken away in the text. Text put in front of it may have taken it over. */
+function settleBreaks(next: SigmaDocument, before: SigmaDocument, lengths?: () => ReadonlyMap<string, number>): SigmaDocument {
+  const known = new Map(before.content.map(b => [b.id, b]));
+  for (const section of (next.pageLayout?.sections ?? []).slice(1).reverse()) {
+    const at = next.content.findIndex(b => b.id === section.startBlockId);
+    const block = next.content[at], original = known.get(section.startBlockId);
+    // Another kind of block in its place has not been asked about the break. It keeps it (below).
+    if (!block || block.pagination?.break || !original?.pagination?.break || original.type !== block.type) continue;
+    let start = at - 1;
+    while (start > 0 && !known.has(next.content[start].id) && !next.content[start].pagination?.break) start--;
+    const taken = next.content[start];
+    if (taken && taken.pagination?.break && !known.has(taken.id)) {
+      next = { ...next, pageLayout: { ...next.pageLayout!, sections: next.pageLayout!.sections!.map(s => s.id === section.id ? { ...s, startBlockId: taken.id } : s) } };
+      continue;
+    }
+    const all = notebookSections(next), previous = all[all.findIndex(s => s.id === section.id) - 1];
+    next = mergeSheet(next, section.id, lengths?.().get(previous.id) ?? 1);
+  }
+  return next;
+}
+
+/** Resolve changes to the start of a section after a text edit or a block deletion. `lengths` counts the pages of each section. */
+export function settleNotebookEdit(next: SigmaDocument, before: SigmaDocument, lengths?: () => ReadonlyMap<string, number>): SigmaDocument {
   if (next === before) return next;
+  // The same sections before and after: the text was edited, and not the sheets.
+  if (next.content !== before.content && next.pageLayout?.sections === before.pageLayout?.sections) next = settleBreaks(next, before, lengths);
   const sections = next.pageLayout?.sections;
   if (sections?.length && next.content !== before.content && next.content.length) {
     const surviving = new Map(next.content.map((b,i) => [b.id, i]));
