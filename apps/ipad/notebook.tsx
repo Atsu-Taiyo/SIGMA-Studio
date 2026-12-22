@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
 import { NameDialog, Workspace, type Listing } from "./Workspace";
 import { NotebookPreferences } from "@/components/editor/notebook/NotebookPreferences";
+import { AiAccount } from "./ai/AiSettings";
 import { Settings } from "./Settings";
 import { NotebookDialogs } from "./NotebookDialogs";
 import { createRoot } from "react-dom/client";
@@ -192,7 +193,7 @@ function App() {
     const shown = tabs.filter(tab => !tab.actor || tab.actor === actor);
     return shown.length > 1 ? (placement: "row" | "bar") => <NoteTabs tabs={shown} front={front} placement={placement}/> : undefined;
   }, [tabs, front, actor]);
-  return <BarTabs.Provider value={barTabs}>
+  return <AiAccount.Provider value={sigma.account}><BarTabs.Provider value={barTabs}>
     {error && !library && <div className="tablet-empty" role="alert">{error}
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
       <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
@@ -219,7 +220,7 @@ function App() {
     {renaming !== undefined && <NameDialog title="名前を変える" name={renaming} confirm="変更" close={()=>setRenaming(undefined)}
       submit={name=>window.dispatchEvent(new CustomEvent("sigma-rename-note",{detail:name.trim()}))}/>}
     <NotebookDialogs account={sigma.account}/>
-  </BarTabs.Provider>;
+  </BarTabs.Provider></AiAccount.Provider>;
 }
 
 setAppLocale("ja");

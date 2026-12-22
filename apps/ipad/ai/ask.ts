@@ -1,3 +1,4 @@
+import { sigmaUsageFromGateway, type AiAccountUsage } from "@/lib/ai/ai-usage";
 import { callNative, sharedChannel } from "../shared/native";
 import type { ToolCall, ToolDefinition, ToolResult } from "./insert";
 
@@ -19,6 +20,8 @@ export interface Turn {
   status?: "streaming" | "done" | "interrupted" | "stopped";
   /** The answer is making a part for the note (a tool call is arriving). */
   building?: boolean;
+  /** Permission at the time the question was sent. Never taken from the response. */
+  autoInsert?: boolean;
   /** The tools the answer called, whole, and what came of each (sent back with the next question). */
   calls?: ToolCall[];
   results?: ToolResult[];
@@ -46,15 +49,17 @@ function blocked(refusal: Refusal): Access {
 const codeOf = (error: unknown) => error instanceof Error ? error.message : undefined;
 
 /** Whether this person can ask now: signed in, on a plan with an allowance, and not used up (`GET /v1/usage`). */
-export async function readAccess(account: { ai?: boolean; user: { actorId: string } | null }, channel: Channel | undefined = sharedChannel()): Promise<Access> {
+export async function readAccess(account: { ai?: boolean; user: { actorId: string } | null }, channel: Channel | undefined = sharedChannel(), observe?: (usage: AiAccountUsage) => void): Promise<Access> {
   if (!account.ai || !channel) return { state: "blocked", problem: "unavailable" };
   if (!account.user) return { state: "blocked", problem: "signedOut" };
   try {
     const reply = await callNative<{ status: number; body?: string } & Refusal>("aiUsage", { actorId: account.user.actorId }, channel);
     if (reply.status < 200 || reply.status > 299) return blocked(reply);
-    const usage = JSON.parse(reply.body ?? "{}") as { included?: boolean; weekly?: { reached?: boolean; resetsAt?: string | null } | null };
-    if (usage.included !== true) return { state: "blocked", problem: "proRequired" };
-    if (usage.weekly?.reached) return blocked({ code: "USAGE_LIMIT_REACHED", resetsAt: usage.weekly.resetsAt ?? undefined });
+    const usage = sigmaUsageFromGateway(JSON.parse(reply.body ?? "{}"), Date.now());
+    if (!usage) return { state: "blocked", problem: "unavailable" };
+    observe?.(usage);
+    if (usage.state === "notIncluded") return { state: "blocked", problem: "proRequired" };
+    if (usage.limitReached) return { state: "blocked", problem: "limit", resetsAt: usage.windows[0]?.resetsAt ?? undefined };
     return { state: "ready" };
   } catch (error) {
     return blocked({ code: codeOf(error) });
@@ -76,7 +81,8 @@ export class Conversation {
 
   constructor(private readonly options: { actorId: string; selection: string; system: string; changed(): void; channel?: Channel;
     /** The tools the answer may call; none, where nothing can be added (a whiteboard). */
-    tools?: ToolDefinition[] }) {
+    tools?: ToolDefinition[];
+    settings?: () => { system: string; history: boolean; insert: "never" | "confirm" | "auto" } }) {
     window.addEventListener("sigma-ai", this.receive);
   }
   get busy() { return this.request !== undefined; }
@@ -85,17 +91,18 @@ export class Conversation {
     const question = text.trim();
     if (!question || this.busy) return;
     this.problem = undefined;
+    const settings = this.options.settings?.();
     const history = this.turns.filter((turn, index, all) => turn.role === "user"
       ? all[index + 1]?.role === "assistant" && said(all[index + 1]) : said(turn));
-    this.turns = [...history, { role: "user", text: question }, { role: "assistant", text: "", status: "streaming" }];
+    this.turns = [...history, { role: "user", text: question }, { role: "assistant", text: "", status: "streaming", ...(settings?.insert === "auto" && { autoInsert: true }) }];
     const request = crypto.randomUUID();
     this.request = request;
     this.options.changed();
     try {
-      await callNative("aiAsk", { actorId: this.options.actorId, selection: this.options.selection, request, system: this.options.system,
-        turns: [...history, { role: "user", text: question } as Turn].map(({ role, text, calls, results }) =>
+      await callNative("aiAsk", { actorId: this.options.actorId, selection: this.options.selection, request, system: settings?.system ?? this.options.system,
+        turns: [...(settings?.history === false ? [] : history.slice(-22)), { role: "user", text: question } as Turn].map(({ role, text, calls, results }) =>
           ({ role, text, ...(calls?.length && { calls, results: results ?? [] }) })),
-        ...(this.options.tools?.length && { tools: this.options.tools }) },
+        ...(settings?.insert !== "never" && this.options.tools?.length && { tools: this.options.tools }) },
       this.options.channel ?? sharedChannel());
     } catch (error) {
       if (this.request === request) this.finish({ request, end: "refused" }, { code: codeOf(error) });
