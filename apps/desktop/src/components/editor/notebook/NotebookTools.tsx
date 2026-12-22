@@ -879,7 +879,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}
     {editing && canvas && editingType === "graph3dShape" && <NotebookGraph3DSettings key={editing} doc={doc} shapeId={editing} canvas={canvas}
-      commit={commit} drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)} undo={undoNow} redo={redoNow}
+      commit={commit} drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)} undo={undoNow} redo={redoNow} touch={tablet}
       chosen={id => { setEditing(undefined); placed.current = id; }}/>}
   </>;
 }

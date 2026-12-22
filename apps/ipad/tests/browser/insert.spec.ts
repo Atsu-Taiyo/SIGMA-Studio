@@ -149,6 +149,8 @@ test("3D教材はパソコンと同じ形と大きさで紙の中央に置かれ
   await expect(page.locator(".notebook-selection")).toBeVisible();
   // The live view of the Mac is over the figure while the settings are open.
   await expect(page.getByTestId("notebook-graph3d-live").locator("canvas")).toBeVisible();
+  // Its help speaks of fingers; the Mac keeps its words of the mouse.
+  await expect(page.getByTestId("notebook-graph3d-live").locator(".graph3d-preview-help")).toHaveText("指1本: 視点を回す · 2本指: 拡大・移動 · 立体をタップ: 操作軸");
   // Its picture is written to the figure, for the paper, the PDF and the Mac.
   await expect.poll(async () => (await figures(page))[0].props.previewAssetId, { timeout: 15_000 }).toBeTruthy();
   // The panel of the Mac, each part as large as a finger needs; a video cannot be saved here yet.

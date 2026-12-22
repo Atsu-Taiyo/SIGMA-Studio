@@ -64,9 +64,12 @@ export function Graph3DInteractivePreview({
   onObjectTransformChange,
   onPreviewReady,
   isPictureWanted,
+  touch,
 }: {
   shape: OverlayGraph3DShape;
   interactive: boolean;
+  /** Turned with fingers (`Graph3DPreview`). */
+  touch?: boolean;
   onCameraChange: OverlayShapeEditorHandlers["onGraph3DCameraChange"];
   onObjectRotationChange: OverlayShapeEditorHandlers["onGraph3DObjectRotationChange"];
   onObjectTransformChange: OverlayShapeEditorHandlers["onGraph3DObjectTransformChange"];
@@ -106,6 +109,7 @@ export function Graph3DInteractivePreview({
     <Graph3DPreview
       spec={shape.props.spec}
       interactive={interactive}
+      touch={touch}
       parameterOverrides={activeAnimationPreview?.overrides}
       animationPlaying={activeAnimationPreview?.playing === true}
       deferAnimationCapture={settingsOpen}

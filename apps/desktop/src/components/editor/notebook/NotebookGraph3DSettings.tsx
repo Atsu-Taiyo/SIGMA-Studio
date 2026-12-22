@@ -35,7 +35,7 @@ const snapshotOf = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnaps
  * see; its picture is written to the figure as the editor of the material writes it, and once the panel is closed
  * the view stays, not to be touched, until the figure has its picture.
  */
-export function NotebookGraph3DSettings({ doc, shapeId, drawn, canvas, commit, close, chosen, undo, redo }: {
+export function NotebookGraph3DSettings({ doc, shapeId, drawn, canvas, commit, close, chosen, undo, redo, touch }: {
   doc: SigmaDocument; shapeId: string;
   /** The figure where it is drawn now. A figure hung on the text is drawn away from its own place. */
   drawn(): OverlayShape | undefined;
@@ -43,6 +43,8 @@ export function NotebookGraph3DSettings({ doc, shapeId, drawn, canvas, commit, c
   /** Something was put beside the figure, to be chosen instead of it. */
   chosen(id: string): void;
   undo(): void; redo(): void;
+  /** On the iPad: the help under the figure speaks of fingers. */
+  touch: boolean;
 }) {
   const tShape = useT("shape");
   const [closing, setClosing] = useState(false);
@@ -120,7 +122,7 @@ export function NotebookGraph3DSettings({ doc, shapeId, drawn, canvas, commit, c
       <div className="notebook-graph3d-live graph3d-shape overlay-graph3d-shape" data-notebook-control="" data-closing={closing || undefined}
         style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
         <div className="overlay-graph3d-live-window" data-testid="notebook-graph3d-live">
-          <Graph3DInteractivePreview shape={live} interactive={!closing}
+          <Graph3DInteractivePreview shape={live} interactive={!closing} touch={touch}
             onCameraChange={(_, camera) => change(s => setGraph3DCamera(s, shapeId, camera))}
             onObjectRotationChange={(_, objectId, rotation) => change(s => setGraph3DObjectTransform(s, shapeId, objectId, { rotation }))}
             onObjectTransformChange={(_, objectId, transform) => change(s => setGraph3DObjectTransform(s, shapeId, objectId, transform))}

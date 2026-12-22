@@ -851,6 +851,8 @@ export const shape = {
     previewAria: "3D教材のプレビュー",
     interactiveAria: "3D教材。立体をクリックすると操作軸が表示されます。円弧で回転、軸線のどこを掴んでも移動、軸端の◆で拡大縮小できます。Shiftを押しながら回転すると15度刻みになります。",
     interactionHelp: "立体をクリック: 操作軸 · 円弧: 回転（Shiftで15°） · 軸線: 移動 · ◆: 拡縮 · 余白: 視点",
+    touchInteractiveAria: "3D教材。指1本で視点を回し、2本指で拡大と移動ができます。立体をタップすると操作軸が表示され、円弧で回転、軸線で移動、軸端の◆で拡大縮小できます。",
+    touchInteractionHelp: "指1本: 視点を回す · 2本指: 拡大・移動 · 立体をタップ: 操作軸",
     webglFailed: "WebGLを初期化できませんでした", noAnimatableParameters: "動かせるパラメータがありません",
     videoFrameFailed: "動画のフレームを描画できませんでした", videoUnavailable: "この環境では動画を書き出せません",
     videoTrackFailed: "録画用の映像トラックを作成できませんでした", recordingFailed: "録画に失敗しました",
