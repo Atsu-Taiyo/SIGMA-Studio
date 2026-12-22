@@ -3043,6 +3043,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       zoom: 100,
       panX: 0,
       panY: 0,
+      sheet: { width: pageWidthPx, height: pageHeightPx },
     });
     if (!pattern) {
       return null;

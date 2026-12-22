@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_ZOOM, MIN_ZOOM } from "@/components/editor/editor-shell/constants";
 import {
-  getScrollForZoomAnchor,
   normalizeWheelDelta,
   panCamera,
   resetCamera,
@@ -217,45 +216,5 @@ describe("resolveWheelIntent", () => {
       { deltaX: 40, deltaY: 0, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: true },
       SCALE,
     )).toEqual({ kind: "pan", dx: -40, dy: 0 });
-  });
-});
-
-describe("getScrollForZoomAnchor", () => {
-  it("reproduces the paper-mode scroll anchor formula", () => {
-    const input = {
-      scrollLeft: 120,
-      scrollTop: 640,
-      offsetX: 300,
-      offsetY: 210,
-      currentZoom: 100,
-      nextZoom: 130,
-    };
-
-    // 抽出元 (EditorShell.applyZoom) と同じ式を、テスト側にもう一度書いて突き合わせる。
-    const unzoomedX = (input.scrollLeft + input.offsetX) / (input.currentZoom / 100);
-    const unzoomedY = (input.scrollTop + input.offsetY) / (input.currentZoom / 100);
-    const nextFactor = input.nextZoom / 100;
-
-    expect(getScrollForZoomAnchor(input)).toEqual({
-      scrollLeft: unzoomedX * nextFactor - input.offsetX,
-      scrollTop: unzoomedY * nextFactor - input.offsetY,
-    });
-  });
-
-  it("keeps the anchored content point still across the zoom change", () => {
-    const currentZoom = 150;
-    const nextZoom = 90;
-    const scrollLeft = 400;
-    const scrollTop = 900;
-    const offsetX = 250;
-    const offsetY = 180;
-
-    const next = getScrollForZoomAnchor({
-      scrollLeft, scrollTop, offsetX, offsetY, currentZoom, nextZoom,
-    });
-
-    const contentBefore = (scrollTop + offsetY) / (currentZoom / 100);
-    const contentAfter = (next.scrollTop + offsetY) / (nextZoom / 100);
-    expect(contentAfter).toBeCloseTo(contentBefore, 6);
   });
 });

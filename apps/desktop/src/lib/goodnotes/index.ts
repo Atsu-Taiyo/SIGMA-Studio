@@ -22,6 +22,9 @@ export interface ImportResult {
   document: SigmaDocument;
   warnings: string[];
 }
+/** A PDF fills its pages, or leaves ruled room to write below or beside it. */
+export interface ImportOptions {room?:"none"|"below"|"beside"}
+const ROOM_BELOW=.5, ROOM_BESIDE=.6;
 export interface ImportProblem {path:string[];error:string}
 
 function safePath(path:string):string[] {
@@ -32,7 +35,7 @@ function safePath(path:string):string[] {
   return parts;
 }
 
-async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget, render?:Rasterize,rtf?:TextDecoderRTF):Promise<ImportResult> {
+async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget, render?:Rasterize,rtf?:TextDecoderRTF,{room="none"}:ImportOptions={}):Promise<ImportResult> {
   const name = path[path.length-1];
   const isPdf = /\.pdf$/i.test(name);
   const zip = !isPdf ? await archive(bytes,budget) : undefined;
@@ -88,16 +91,19 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
     }
     const w=paper ? paper.width*132/72 : 1091.35;
     const h=paper ? paper.height*132/72 : 1543.5;
+    const sheetW=isPdf && room==="beside" ? w*(1+ROOM_BESIDE) : w, sheetH=isPdf && room==="below" ? h*(1+ROOM_BELOW) : h;
     if (!i && paper) {
+      // The PDF keeps its own size. The room to write makes the paper larger.
       const factor = 210/Math.min(w,h);
       document.pageLayout.preset="custom";
-      document.pageLayout.pageSize={widthMm:w*factor,heightMm:h*factor};
-      document.pageLayout.orientation=w>h?"landscape":"portrait";
+      document.pageLayout.pageSize={widthMm:sheetW*factor,heightMm:sheetH*factor};
+      document.pageLayout.orientation=sheetW>sheetH?"landscape":"portrait";
+      if (isPdf && room!=="none") document.pageLayout.background="lines";
     }
     const size = getPageMetrics({...document.pageLayout,sections:undefined}).page;
-    const scale=Math.min(size.widthPx/w,size.heightPx/h);
+    const scale=Math.min(size.widthPx/sheetW,size.heightPx/sheetH);
     const sheet:Sheet={id,block,scale,shapes,assets,attachment,rtf,render,legacyText:[],top:i*(size.heightPx+PAGE_GAP_PX),
-      x:(size.widthPx-w*scale)/2,y:(size.heightPx-h*scale)/2};
+      x:(size.widthPx-sheetW*scale)/2,y:(size.heightPx-sheetH*scale)/2};
     if (paper?.src) image(sheet,paper.src,name,sheet.x,sheet.y,Math.floor(w*scale),Math.floor(h*scale)-1,true);
     if (!zip) continue;
     for (const {tag,value} of contents(await zip.read(page.path))) {
@@ -127,10 +133,10 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
 }
 
 /** Process the backup serially. A failed member cannot erase the other documents. */
-export async function* importNotebooks(name:string, data:Uint8Array, render?:Rasterize,rtf?:TextDecoderRTF):AsyncGenerator<ImportResult|ImportProblem> {
+export async function* importNotebooks(name:string, data:Uint8Array, render?:Rasterize,rtf?:TextDecoderRTF,options:ImportOptions={}):AsyncGenerator<ImportResult|ImportProblem> {
   const budget=archiveBudget();
   if (!/\.zip$/i.test(name)) {
-    yield await convert(safePath(name),data,budget,render,rtf);
+    yield await convert(safePath(name),data,budget,render,rtf,options);
     return;
   }
   const zip=await archive(data,budget);

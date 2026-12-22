@@ -13,7 +13,13 @@ export type PageOrientation = "portrait" | "landscape";
  * 投影するため。**用紙プリセットでも保持されなければならないフィールド**であって、
  * ホワイトボード専用ではない。
  */
-export type PageBackground = "grid" | "dots" | "lines" | "none";
+export type PageBackground = "grid" | "dots" | "lines" | "none" | PageTemplate;
+
+/** 用紙の大きさに合わせて 1 枚ごとに引く紙面。端の無いホワイトボードには敷けない。 */
+export type PageTemplate = "cornell" | "halves" | "checklist" | "staff";
+
+/** 保存形式で使える下地のすべて。スキーマと正規化はここだけを見る。 */
+export const PAGE_BACKGROUNDS = ["none", "lines", "grid", "dots", "cornell", "halves", "checklist", "staff"] as const satisfies readonly PageBackground[];
 
 /**
  * 下地 1 マスのワールド座標での大きさ。

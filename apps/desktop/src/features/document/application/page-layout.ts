@@ -1,4 +1,5 @@
 import { normalizeColumnRule, type ColumnRule } from "../model/column-rule";
+import { PAGE_BACKGROUNDS } from "../model/page-layout";
 import type {
   BoxBlockChildBlock,
   InlineNode,
@@ -184,8 +185,6 @@ export function getPageSizeForPreset(
     heightMm: Math.max(base.widthMm, base.heightMm),
   };
 }
-
-const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "lines", "none"];
 
 function normalizePageBackground(value: unknown): PageBackground | undefined {
   return PAGE_BACKGROUNDS.includes(value as PageBackground) ? value as PageBackground : undefined;

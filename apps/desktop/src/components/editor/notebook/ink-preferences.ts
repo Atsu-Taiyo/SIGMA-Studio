@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
-import type { InkStyle, PageBackground } from "@/features/document";
+import type { InkStyle } from "@/features/document";
 
 export type DrawingTool = "pen" | "highlighter" | "tape";
-export type NotebookTool = DrawingTool | "eraser" | "lasso" | "text" | "hand";
+export type NotebookTool = DrawingTool | "eraser" | "lasso" | "text";
 export type PenKind = Extract<InkStyle["brush"], "pen" | "fountain" | "pencil">;
 export type EraserMode = "partial" | "stroke" | "highlight";
 
@@ -24,8 +24,6 @@ export interface InkPreferences {
   /** Without Apple Pencil: one finger writes and two fingers move the page. */
   finger: boolean;
   paperOnly: boolean;
-  /** The pattern of the next new note. */
-  paper: PageBackground;
 }
 
 export const INK_COLORS: Record<DrawingTool, readonly string[]> = {
@@ -47,7 +45,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   pen: choices("pen", [2, 3.5, 6]),
   highlighter: choices("highlighter", [13, 21, 30]),
   tape: choices("tape", [13, 21, 30]),
-  eraser: "stroke", rectangle: false, finger: false, paperOnly: false, paper: "none",
+  eraser: "stroke", rectangle: false, finger: false, paperOnly: false,
 };
 
 const STORAGE_KEY = "sigma-notebook-tools";
@@ -78,7 +76,6 @@ export function readInkPreferences(json: string | null): InkPreferences {
     tape: readChoices(stored.tape, "tape"),
     eraser: one(stored.eraser, ["partial", "stroke", "highlight"], base.eraser),
     rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
-    paper: one(stored.paper, ["none", "lines", "grid", "dots"], base.paper),
   };
 }
 

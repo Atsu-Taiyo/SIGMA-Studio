@@ -159,38 +159,3 @@ export function resolveWheelIntent(event: WheelIntentInput, scale: WheelDeltaSca
 
   return { kind: "pan", dx: invertDelta(dx), dy: invertDelta(dy) };
 }
-
-export interface ZoomAnchorScrollInput {
-  scrollLeft: number;
-  scrollTop: number;
-  /** 錨のスクローラ矩形内オフセット(px)。 */
-  offsetX: number;
-  offsetY: number;
-  currentZoom: number;
-  nextZoom: number;
-}
-
-/**
- * 紙モードのズーム錨。カーソル下のコンテンツ座標が動かないスクロール位置を返す。
- *
- * ホワイトボードは transform、紙はスクロールと手段が違うだけで「錨を固定する」意図は同じ。
- * 分岐は `applyZoom` の 1 箇所に閉じ、式はどちらもここに置く。
- */
-export function getScrollForZoomAnchor({
-  scrollLeft,
-  scrollTop,
-  offsetX,
-  offsetY,
-  currentZoom,
-  nextZoom,
-}: ZoomAnchorScrollInput): { scrollLeft: number; scrollTop: number } {
-  const currentFactor = currentZoom / 100;
-  const nextFactor = nextZoom / 100;
-  const unzoomedX = (scrollLeft + offsetX) / currentFactor;
-  const unzoomedY = (scrollTop + offsetY) / currentFactor;
-
-  return {
-    scrollLeft: unzoomedX * nextFactor - offsetX,
-    scrollTop: unzoomedY * nextFactor - offsetY,
-  };
-}

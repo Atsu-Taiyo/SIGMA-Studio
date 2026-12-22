@@ -431,8 +431,9 @@ type BlockStyleCommandValue
 } from "@/components/editor/editor-shell/toolbar-formatting";
 import { useRequestedCommentThread } from "@/components/editor/editor-shell/use-requested-comment-thread";
 import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/use-requested-document-location";
+import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
+import type { Board } from "@/components/editor/notebook/use-board-view";
 import {
-getScrollForZoomAnchor,
 panCamera,
 resetCamera,
 resolveNextZoom,
@@ -2054,10 +2055,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
    *
    * ホワイトボードは transform のカメラ、紙はスクロール位置で錨を取る。「どちらの錨か」の分岐は
    * この 1 箇所だけに置く。入口ごとに実装を持つと、片方だけ左上原点で拡大する破綻に戻る。
+   * 錨を渡さない入口では、どちらも見えている範囲の中央が動かない。
    */
+  const heldPaperRef = useRef<Required<ZoomAnchor> | null>(null);
   const applyZoom = useCallback((
     nextZoomInput: number | ((current: number) => number),
-    anchor?: { clientX: number; clientY: number },
+    anchor?: ZoomAnchor,
   ) => {
     // ホイールは再レンダーより速く連続するので、render 時の値を読むと 1 発ぶん古い。
     // ストアから直接引く (set は同期反映なので、連打でも常に最新)。
@@ -2093,26 +2096,16 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return;
     }
 
+    // 紙の位置は、新しい倍率が画面に出た同じ描画の中で合わせる (下の useLayoutEffect)。
     const scroller = editorCanvasRef.current;
-    if (scroller && anchor) {
-      const rect = scroller.getBoundingClientRect();
-      const nextScroll = getScrollForZoomAnchor({
-        scrollLeft: scroller.scrollLeft,
-        scrollTop: scroller.scrollTop,
-        offsetX: anchor.clientX - rect.left,
-        offsetY: anchor.clientY - rect.top,
-        currentZoom,
-        nextZoom,
-      });
-
-      window.requestAnimationFrame(() => {
-        scroller.scrollLeft = nextScroll.scrollLeft;
-        scroller.scrollTop = nextScroll.scrollTop;
-      });
-    }
-
+    heldPaperRef.current = scroller && holdPaper(scroller, anchor);
     store.setZoom(nextZoom);
   }, [editorStore, isWhiteboardDocument]);
+  useLayoutEffect(() => {
+    const held = heldPaperRef.current, scroller = editorCanvasRef.current;
+    heldPaperRef.current = null;
+    if (held && scroller) releasePaper(scroller, held);
+  }, [zoom]);
 
   /** ⌘0 / 右下「リセット」。ホワイトボードでは倍率だけでなくパンも原点へ戻す。 */
   const resetZoom = useCallback(() => {
@@ -3640,6 +3633,21 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       ...request,
     } as OverlayActionRequest);
   }, []);
+  /** 手書きツールからホワイトボードを動かし、文字を置く窓口。動かしている間の絵は `useBoardView` が持つ。 */
+  const notebookBoard = useMemo((): Board => ({
+    camera: () => {
+      const { zoom, whiteboardPan } = editorStore.getState();
+      return { zoom, ...whiteboardPan };
+    },
+    place: ({ zoom, panX, panY }) => editorStore.getState().setWhiteboardCamera(zoom, { panX, panY }),
+    busy: () => overlaySelectionRef.current.selectedCount > 0
+      || !!whiteboardViewportRef.current?.contains(window.document.activeElement?.closest("[contenteditable=true]") ?? null),
+    release: () => {
+      (window.document.activeElement as HTMLElement | null)?.blur();
+      requestOverlayAction({ type: "selectShapesForBlocks", blockIds: [] });
+    },
+    write: (point) => requestOverlayAction({ type: "insertTextAtPoint", point }),
+  }), [editorStore, requestOverlayAction]);
   // ポケットの項目を紙面へ置く窓口。ホワイトボードは本文が無いので、本文のコピーも文章の図形として置く。
   usePocketPageHost({
     ownsInput: ownsWorkspaceInput,
@@ -4577,7 +4585,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // ページ編集面が実際に描かれる条件。ステータスバーのページ数もこれを見る
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
-  const notebookActive = writing && !isWhiteboardDocument && !documentWriteBlocked && !versionHistoryPreviewActive;
+  const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && !documentWriteBlocked && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,
@@ -5307,14 +5315,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools root={appShellRef} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={{query:searchQuery, change:setSearchQuery, next:findNext, previous:findPrevious, matches:searchMatchCount}}
-          tablet={!!embeddedHost?.notebook} undo={undoDocumentChange} redo={redoDocumentChange}
+          tablet={!!embeddedHost?.notebook} board={isWhiteboardDocument ? notebookBoard : undefined} undo={undoDocumentChange} redo={redoDocumentChange}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
           close={() => setWriting(false)} />
         : <EditorChromeSlot chrome={chrome} />)}
-      {paneFocused && pageEditorMounted && !notebookActive && !isWhiteboardDocument && !documentWriteBlocked
-        && (!isEmbedded || embeddedHost?.notebook) &&
+      {paneFocused && pageEditorMounted && !notebookActive && !documentWriteBlocked
+        && (embeddedHost?.notebook || (!isEmbedded && !isWhiteboardDocument)) &&
         <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}
           onClick={() => setWriting(true)}><NotebookPen size={18}/></NotebookButton>}
 
@@ -5473,7 +5481,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
               </div>
             </div>
           )}
-          {!versionHistoryPreviewActive && workspaceReady && isWhiteboardDocument && !commentsInRail && (
+          {!versionHistoryPreviewActive && workspaceReady && isWhiteboardDocument && !commentsInRail && !notebookActive && (
             <CommentDock
               document={document}
               open={commentsPanelOpen}

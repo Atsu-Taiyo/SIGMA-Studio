@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowDownToLine, ChevronLeft, ChevronRight, Copy, Eraser, FilePlus2, FileText, FolderOpen, Hand, Highlighter, Lasso, LayoutGrid,
+  ArrowDownToLine, ChevronLeft, ChevronRight, Copy, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Move, PenLine, Pin, Plus, Redo2, Save, ScanLine, Search, Share,
   Sparkles, Trash2, Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
@@ -18,6 +18,7 @@ import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
+import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
@@ -29,12 +30,17 @@ import { anchorInk, canvasSpace, coversMarks, isMarker, justWritten, locateSheet
 import { useInkPreferences, type DrawingTool, type NotebookTool } from "./ink-preferences";
 import { clipSelection, lassoHits } from "./lasso";
 import { NextSheet } from "./NextSheet";
+import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
+import { PaperChoice } from "./PaperPicture";
+import { SelectionBar } from "./SelectionBar";
 import { canStraighten, straightLine } from "./straight-stroke";
 import { QuickChoices, ToolOptions } from "./ToolOptions";
+import { useBoardView, type Board } from "./use-board-view";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
-import { fitZoom, useNotebookView } from "./use-notebook-view";
+import { useNotebookView } from "./use-notebook-view";
+import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 
@@ -51,11 +57,13 @@ interface Props {
   pageCount: number;
   selectedId: string | null;
   tablet: boolean;
+  /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
+  board?: Board;
   discussion: CommentDockProps["panel"];
   search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
   zoom: number;
   go(page: number): void;
-  magnify(zoom: number): void;
+  magnify(zoom: number, at?: ZoomAnchor): void;
   undo(): void;
   redo(): void;
   close(): void;
@@ -64,6 +72,7 @@ interface Props {
 }
 
 const HINT_KEY = "sigma-notebook-pencil-hint";
+const DOUBLE_TAP_MS = 350;
 const isDrawingTool = (tool: NotebookTool): tool is DrawingTool => tool === "pen" || tool === "highlighter" || tool === "tape";
 
 interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean }
@@ -77,7 +86,7 @@ const toolButton = (label: string, icon: LucideIcon, action: () => void, options
   <ToolButton key={label} label={label} icon={icon} action={action} {...options}/>;
 
 function canvasIn(root: HTMLElement | null) {
-  return root?.querySelector<HTMLElement>(".editor-canvas .page-canvas") ?? null;
+  return root?.querySelector<HTMLElement>(".editor-canvas .whiteboard-canvas") ?? root?.querySelector<HTMLElement>(".editor-canvas .page-canvas") ?? null;
 }
 
 /** Resolves once the stroke is on the page, or after a moment when it is out of sight. */
@@ -89,7 +98,7 @@ async function painted(canvas: HTMLElement, id: string) {
   await frame();
 }
 
-export function NotebookTools({ root, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ root, doc, commit, tablet, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, prefer] = useInkPreferences();
@@ -98,7 +107,6 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const tools: [NotebookTool, string, LucideIcon][] = [
-    ...(tablet ? [] : [["hand", t("notebook.hand"), Hand] as [NotebookTool, string, LucideIcon]]),
     ["pen", t("notebook.pen"), PenLine], ["highlighter", t("notebook.highlighter"), Highlighter], ["tape", t("notebook.tape"), ScanLine],
     ["eraser", t("notebook.eraser"), Eraser], ["lasso", t("notebook.lasso"), Lasso], ["text", t("notebook.text"), Type],
   ];
@@ -115,6 +123,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   const [hint, setHint] = useState(false);
   const [omitTape, setOmitTape] = useState(false);
   const [rename, setRename] = useState(false);
+  const [cover, setCover] = useState<(size: CoverSize) => void>();
   const preview = useRef<SVGPathElement>(null);
   const leftovers = useRef<SVGGElement>(null);
   const sections = notebookSections(doc);
@@ -130,7 +139,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   const clear = () => { select([]); setRegion(undefined); };
   const [previousTool, setPreviousTool] = useState<NotebookTool>("pen");
   const choose = (next: NotebookTool) => {
-    if (next === tool) { if (tool !== "hand" && tool !== "text") toggle("options"); return; }
+    if (next === tool) { if (tool !== "text") toggle("options"); return; }
     setPreviousTool(tool);
     clear(); prefer({ tool: next }); setMenu(null); setStatus("");
     // Leaving the text puts the keyboard away.
@@ -141,7 +150,18 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
     if (menu === "search") return ()=>changeQuery("");
   },[menu, changeQuery]);
 
-  useNotebookView({ canvas, docId: doc.docId, zoom, magnify, enabled: tablet });
+  const showHint = () => {
+    if (!tablet || finger || !drawing) return;
+    try {
+      if (localStorage.getItem(HINT_KEY)) return;
+      localStorage.setItem(HINT_KEY,"shown");
+    } catch { return; }
+    setHint(true);
+  };
+  const pageView = useNotebookView({ canvas, docId: doc.docId, zoom, magnify, enabled: tablet && !board });
+  const boardView = useBoardView({ board, canvas, docId: doc.docId, background: doc.pageLayout?.background, shapes: () => inkShapes(doc), tool, finger, moved: showHint });
+  const view = board ? boardView : pageView;
+  const lastTap = useRef<ScreenPoint & { time: number }>(undefined);
 
   /** The strokes at the place where the editor draws them now. */
   const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(doc),sections) : inkShapes(doc);
@@ -191,6 +211,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
 
   /** Give strokes the owner of the place where they are now. The parts of one drawing get the same one. */
   function reposition(strokes:readonly InkStroke[],fixed=paperOnly):InkStroke[] {
+    if (board) return strokes.slice();
     const others = inkShapes(doc).filter(s=>!selectionSet.has(s.id));
     const placed:InkStroke[] = [];
     for (const s of strokes) {
@@ -278,7 +299,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   }
   function setPaper(background: PageBackground) {
     const section=activeSection()?.id ?? sections[0]?.id;
-    prefer({ paper: background });
+    if (board) { commit(d=>({...d,pageLayout:{...d.pageLayout!,background}})); return; }
     commit(d=>({...d,version:"2.1",pageLayout:{...(d.pageLayout ?? getDefaultPageLayout()),
       sections:notebookSections(d).map(s=>s.id===section ? {...s,background} : s)}}));
   }
@@ -290,11 +311,16 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
     const tap = points.every(p => Math.hypot(p.x-start.x,p.y-start.y) < 4);
     const covered = tap && tapeAt(start);
     if (covered) { flip(covered.id); return; }
+    const coords = tap ? [start,{...start,x:start.x+.2}] : straight ? straightLine(points) : points;
+    if (board) {
+      const shape = createInkStroke(coords,brush,color,width);
+      update(all => [...all,shape]);
+      return painted(canvas,shape.id);
+    }
     const { stride } = canvasSpace(canvas);
     const page = Math.floor(start.y/stride);
     const beyond = tablet && page >= (Number(canvas.dataset.pageCount) || pageCount);
     if (beyond && tap) { addPage(true); return; }
-    const coords = tap ? [start,{...start,x:start.x+.2}] : straight ? straightLine(points) : points;
     const shape = createInkStroke(coords, brush, color, width,
       beyond ? undefined : anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker:isMarker(brush), beside:brush && !isMarker(brush) ? sameLetter(last.current,coords) : undefined,
         around:paperOnly ? [] : strokesAround(canvas,coords,inkShapes(doc),sections) }));
@@ -330,19 +356,18 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
       setRegion(undefined);
       changeSelected(s => ({ ...s, x:s.x+dx, y:s.y+dy }));
     },
-    tap: (point, element) => {
+    tap: (point, element, at, byFinger) => {
+      const before = lastTap.current;
+      lastTap.current = undefined;
       if (selection.length || region) { if (!element.closest(".notebook-selection")) clear(); return; }
       const tape = tapeAt(point);
-      if (tape) flip(tape.id);
+      if (tape) { flip(tape.id); return; }
+      // Where a finger writes, two taps are two dots.
+      if (!byFinger || finger) return;
+      if (before && at.time - before.time < DOUBLE_TAP_MS && Math.hypot(at.x - before.x, at.y - before.y) < 40) view?.zoomIn(at);
+      else lastTap.current = at;
     },
-    fingerMoved: () => {
-      if (!tablet || finger || !drawing) return;
-      try {
-        if (localStorage.getItem(HINT_KEY)) return;
-        localStorage.setItem(HINT_KEY,"shown");
-      } catch { return; }
-      setHint(true);
-    },
+    fingerMoved: showHint,
   });
 
   const events = useRef<Record<string, (detail: unknown) => void>>({});
@@ -355,6 +380,10 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
         if (action === "options") { if (tool === "text") choose(previousTool); else toggle("options"); return; }
         choose(action === "previous" || tool === "eraser" ? previousTool : "eraser");
       },
+      "sigma-cover": detail => {
+        (detail as { done?: Promise<CoverSize> }).done = new Promise(resolve => setCover(() => resolve));
+      },
+      "sigma-cover-done": () => setCover(undefined),
       "sigma-pencil": detail => {
         if (!canvas) return;
         const stroke = detail as NativeStroke;
@@ -379,7 +408,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
     };
   });
   useEffect(()=>{
-    const names = ["sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-pencil","sigma-line"];
+    const names = ["sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done","sigma-pencil","sigma-line"];
     const receive = (e:Event) => events.current[e.type]?.((e as CustomEvent).detail);
     for (const name of names) window.addEventListener(name,receive);
     return ()=>{ for (const name of names) window.removeEventListener(name,receive); };
@@ -453,12 +482,15 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
   const ribbon = tool === "text" && <Button tone="ghost" onClick={close}>{t("notebook.ribbon")}</Button>;
   const item = (label:string, Icon:LucideIcon, action:()=>void) =>
     <Button tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon size={18}/>{label}</Button>;
-  const paper = activeSection()?.background ?? doc.pageLayout?.background ?? "none";
+  const paper = (board ? undefined : activeSection()?.background) ?? doc.pageLayout?.background ?? "none";
   const menuTitle = menu==="options" ? tools.find(([id])=>id===tool)![1] : menu==="pages" ? t("notebook.pages")
     : menu==="comments" ? t("comment.dockPanel") : menu==="search" ? chrome("search.find") : t("notebook.more");
 
+  const zoomTo = view?.zoomTo ?? magnify;
+  const fitLabel = board ? t("notebook.fitBoard") : t("notebook.fitWidth");
+
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
-    options: () => tool !== "hand" && tool !== "text" &&
+    options: () => tool !== "text" &&
       <ToolOptions tool={tool} preferences={preferences} change={prefer} tapes={tool==="tape" ? tapeSwitch : undefined}/>,
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
@@ -476,14 +508,11 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
       </div>
     </>,
     more: () => <>
-      <div className="notebook-papers" role="group" aria-label={t("notebook.paper")}>
-        {(["none","lines","grid","dots"] as const).map(value=><Button key={value} tone="ghost" data-paper={value}
-          aria-pressed={value===paper} onClick={()=>setPaper(value)}><i/>{t(`notebook.papers.${value}`)}</Button>)}
-      </div>
+      <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <SwitchField label={t("notebook.finger")} checked={finger} onCheckedChange={value=>prefer({finger:value})}/>
-      <SwitchField label={t("notebook.pinAlways")} checked={paperOnly} onCheckedChange={value=>prefer({paperOnly:value})}/>
+      {!board && <SwitchField label={t("notebook.pinAlways")} checked={paperOnly} onCheckedChange={value=>prefer({paperOnly:value})}/>}
       <hr/>
-      {tablet && item(t("notebook.create"),FilePlus2,()=>sendToTablet({action:"new"}))}
+      {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       <hr/>
@@ -493,9 +522,9 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
       {item(t("notebook.save"),Save,()=>void exportDocument())}
       {tablet && item(t("notebook.open"),FolderOpen,()=>sendToTablet({action:"open"}))}
       {tablet && item(t("notebook.location"),FolderOpen,()=>sendToTablet({action:"folder"}))}
-      <div className="notebook-file">{toolButton(t("notebook.zoomOut"),Minus,()=>magnify(zoom-10))}
-        <Button tone="ghost" aria-label={t("notebook.fitWidth")} title={t("notebook.fitWidth")} onClick={()=>canvas && magnify(fitZoom(canvas))}>{zoom}%</Button>
-        {toolButton(t("notebook.zoomIn"),Plus,()=>magnify(zoom+10))}</div>
+      <div className="notebook-file">{toolButton(t("notebook.zoomOut"),Minus,()=>zoomTo(zoom-10))}
+        <Button tone="ghost" aria-label={fitLabel} title={fitLabel} onClick={()=>view ? view.fit() : magnify(100)}>{Math.round(zoom)}%</Button>
+        {toolButton(t("notebook.zoomIn"),Plus,()=>zoomTo(zoom+10))}</div>
     </>,
   };
   function pageBackgrounds(on: HTMLElement) {
@@ -532,7 +561,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
             aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
             <MessageSquare size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
           </Button>}
-          {pagesButton}{addButton}{moreButton}
+          {!board && <>{pagesButton}{addButton}</>}{moreButton}
         </div>
         <FloatingPalette hidden={!(drawing || ribbon) || menu === "options"}>
           {drawing && <QuickChoices tool={drawing} preferences={preferences} change={prefer}/>}{ribbon}
@@ -553,6 +582,8 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
+    {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
+      background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : moreAnchor} onClose={event=>{
         if (menu==="comments" && event?.target instanceof Element && event.target.closest("[data-comment-popover]")) return;
         setMenu(null);
@@ -576,9 +607,9 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
       </section> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
-      {tablet && <NextSheet doc={doc} page={pageCount} height={page.heightPx} stride={Number(canvas.dataset.pageStride)} add={()=>addPage(true)}/>}
+      {tablet && !board && <NextSheet doc={doc} page={pageCount} width={page.widthPx} height={page.heightPx} stride={Number(canvas.dataset.pageStride)} add={()=>addPage(true)}/>}
       {area && <div className="notebook-selection" style={{left:area.left-4,top:area.top-4,width:area.width+8,height:area.height+8}}/>}
-      <svg className="notebook-preview" width="100%" height="100%">
+      <svg className="notebook-preview" width={board ? 1 : "100%"} height={board ? 1 : "100%"}>
         <g ref={leftovers}/>
         <path ref={preview} stroke={tool==="lasso" ? "var(--accent)" : tool==="eraser" ? "var(--text-muted)" : color}
           strokeOpacity={tool==="highlighter" ? .37 : 1} strokeWidth={tool==="lasso" ? 1.8 : tool==="eraser" ? 1 : width}
@@ -587,14 +618,14 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
           strokeWidth="1.5" strokeDasharray="5 3" fill="var(--primary-surface)" fillRule="evenodd" fillOpacity=".2"/> : area && <rect x={area.left-4} y={area.top-4} width={area.width+8} height={area.height+8} stroke="var(--accent)"
           strokeWidth="1.5" strokeDasharray="5 3" fill="var(--primary-surface)" fillOpacity=".2"/>}
       </svg>
-      {area && <div className="notebook-actions" data-notebook-control="" style={{left:Math.max(8,Math.min(area.left,page.widthPx-448)),top:Math.max(4,area.top-60)}}>
+      {area && <SelectionBar key={`${area.left} ${area.top}`} canvas={canvas} area={area} scale={zoom/100}>
         {selected.length>0 && <>
           {toolButton(t("notebook.duplicate"),Copy,()=>{ const clone=reposition(chosen().map(s=>({...s,id:createId("stroke"),x:s.x+24,y:s.y+24}))); update(all=>[...all,...clone]); setRegion(undefined); select(clone.map(s=>s.id)); })}
           {toolButton(t("notebook.smaller"),Minus,()=>resize(.85))}
           {toolButton(t("notebook.larger"),Plus,()=>resize(1/.85))}
-          {pinned ? toolButton(t("notebook.follow"),Move,()=>{changeSelected(s=>s,false);clear();})
-            : toolButton(t("notebook.pin"),Pin,()=>{changeSelected(s=>s,true);clear();})}
-          {toolButton(t("notebook.insert"),ArrowDownToLine,insert)}
+          {!board && (pinned ? toolButton(t("notebook.follow"),Move,()=>{changeSelected(s=>s,false);clear();})
+            : toolButton(t("notebook.pin"),Pin,()=>{changeSelected(s=>s,true);clear();}))}
+          {!board && toolButton(t("notebook.insert"),ArrowDownToLine,insert)}
           {toolButton(t("notebook.delete"),Trash2,()=>{update(all=>all.filter(s=>!selectionSet.has(s.id)));clear();})}
         </>}
         {tablet && toolButton(t("notebook.discussRegion"),MessageSquarePlus,()=>{
@@ -603,7 +634,7 @@ export function NotebookTools({ root, doc, commit, tablet, discussion, search, g
         },{disabled:!!discussion.pendingAnchor})}
         <Button tone="ghost" onClick={()=>void query()}><Sparkles size={16}/>{t("notebook.ask")}</Button>
         {toolButton(t("notebook.clear"),X,clear)}
-      </div>}
+      </SelectionBar>}
     </>,canvas)}
   </>;
 }

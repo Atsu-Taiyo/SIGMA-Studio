@@ -4,6 +4,7 @@ import type { InkStyle } from "@/features/document";
 import { eraseInk } from "@/lib/notebook-ink";
 import { canvasSpace } from "./ink-geometry";
 import type { EraserMode, NotebookTool } from "./ink-preferences";
+import type { ScreenPoint } from "./views";
 import { canStraighten, HOLD_MOVE_PX, HOLD_MS, straightLine } from "./straight-stroke";
 
 /** A hand resting on the page after the pencil has left it does nothing for this long. */
@@ -35,7 +36,7 @@ export function useInkGestures(options: {
   erase(rest: ReadonlyMap<string, InkStroke[]>): void;
   lasso(points: InkPoint[]): void;
   moveSelection(dx: number, dy: number): void;
-  tap(point: InkPoint, element: Element): void;
+  tap(point: InkPoint, element: Element, screen: ScreenPoint & { time: number }, finger: boolean): void;
   fingerMoved(): void;
 }) {
   const { canvas, tool } = options;
@@ -44,11 +45,13 @@ export function useInkGestures(options: {
   const penDown = useRef(false);
 
   useEffect(() => {
-    if (!canvas || tool === "text" || tool === "hand") return;
+    if (!canvas || tool === "text") return;
+    // A board goes on beyond the box which holds its figures.
+    const surface = canvas.closest<HTMLElement>(".page-canvas") ?? canvas;
     let gesture: Gesture | undefined;
     let penAt = -Infinity, workedAt = -Infinity;
     const fingersDown = new Set<number>();
-    let together = false;
+    let together = false, lastType = "";
     const position = (e: PointerEvent): InkPoint => ({ ...canvasSpace(canvas).point(e.clientX, e.clientY),
       pressure: e.pressure || .5, time: e.timeStamp });
     const draw = (d?: string) => {
@@ -56,7 +59,7 @@ export function useInkGestures(options: {
       if (d) line?.setAttribute("d", d); else line?.removeAttribute("d");
     };
     const onPage = (target: EventTarget | null): target is Element =>
-      target instanceof Element && canvas.contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
+      target instanceof Element && surface.contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
     const shift = (dx?: number, dy = 0) => {
       const region = canvas.querySelector<HTMLElement>(".notebook-selection");
       for (const el of [region, ...latest.current.selection.map(id => shapeElement(canvas, id))]) {
@@ -121,6 +124,7 @@ export function useInkGestures(options: {
       e.stopImmediatePropagation();
       const { finger, selection, begin } = latest.current;
       const touch = e.pointerType === "touch";
+      lastType = e.pointerType;
       if (touch) {
         fingersDown.add(e.pointerId);
         together = fingersDown.size > 1;
@@ -132,7 +136,7 @@ export function useInkGestures(options: {
       const held = !!selection.length && !!e.target.closest(".notebook-selection");
       if (touch && !finger && !held) return;
       e.preventDefault();
-      canvas.setPointerCapture(e.pointerId);
+      surface.setPointerCapture(e.pointerId);
       gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", points: [position(e)], straight: false, timer: 0 };
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
     };
@@ -187,7 +191,7 @@ export function useInkGestures(options: {
       e.preventDefault(); e.stopImmediatePropagation();
       // Two fingers which zoom or undo end with a click as well.
       if (e.type === "click" && !together && performance.now() - workedAt > PALM_MS && !penDown.current && performance.now() - penAt > PALM_MS) {
-        latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target);
+        latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target, { x: e.clientX, y: e.clientY, time: performance.now() }, lastType === "touch");
       }
     };
     const pointer = [["pointerdown", start], ["pointermove", move], ["pointerup", end], ["pointercancel", end]] as const;

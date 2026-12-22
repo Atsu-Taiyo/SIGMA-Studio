@@ -1,4 +1,5 @@
 import { WHITEBOARD_BASE_CELL_PX, type PageBackground } from "@/features/document";
+import { isPageTemplate, paperTemplateUrl, RULED_SPACING_PX, type TemplateSheet } from "./paper-templates";
 
 export { WHITEBOARD_BASE_CELL_PX };
 
@@ -27,8 +28,6 @@ export const WHITEBOARD_PATTERN_FADE_SPACING_PX = 15;
 const DOT_ALPHA = 0.22;
 const GRID_LINE_ALPHA = 0.16;
 const RULED_LINE_ALPHA = 0.24;
-/** 横罫の間隔 (約8.5mm)。マス目より広く、手書きの1行に合わせる。 */
-const RULED_SPACING_PX = 32;
 
 /** フェードは要素の opacity ではなくパターンのアルファに載せる (理由は下の patternImage)。 */
 function ink(alpha: number, fade: number): string {
@@ -42,6 +41,8 @@ export interface WhiteboardBackgroundInput {
   /** パン (画面px)。 */
   panX: number;
   panY: number;
+  /** 用紙 1 枚の大きさ。用紙ごとに引く紙面 (コーネルなど) に要る。ホワイトボードには無い。 */
+  sheet?: TemplateSheet;
 }
 
 export interface WhiteboardBackgroundStyle {
@@ -53,16 +54,12 @@ export interface WhiteboardBackgroundStyle {
 /**
  * 点も線も **画面 px 固定** で描く。ワールド単位で描くと、拡大するほど点が太って
  * 「下地」ではなく「模様」になる。間隔だけが倍率に連動する。
- */
-/**
- * 点も線も **画面 px 固定** で描く。ワールド単位で描くと、拡大するほど点が太って
- * 「下地」ではなく「模様」になる。間隔だけが倍率に連動する。
  *
  * しきい値付近のフェードは要素の `opacity` ではなくここのアルファに載せる。
  * `.whiteboard-background` は下地色 (`background-color`) の唯一の出典でもあるので、
  * 要素ごと薄くすると**下地の色まで一緒に消えて**キャンバスの地が透ける。
  */
-function patternImage(background: Exclude<PageBackground, "none">, fade: number): string {
+function patternImage(background: "grid" | "dots" | "lines", fade: number): string {
   if (background === "grid") {
     const line = ink(GRID_LINE_ALPHA, fade);
     return [
@@ -83,7 +80,12 @@ export function getWhiteboardBackgroundStyle({
   zoom,
   panX,
   panY,
+  sheet,
 }: WhiteboardBackgroundInput): WhiteboardBackgroundStyle | null {
+  if (isPageTemplate(background)) {
+    return sheet ? { backgroundImage: paperTemplateUrl(background, sheet), backgroundSize: "100% 100%", backgroundPosition: "0 0" } : null;
+  }
+
   if (background !== "grid" && background !== "dots" && background !== "lines") {
     return null;
   }

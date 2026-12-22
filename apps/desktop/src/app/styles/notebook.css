@@ -101,13 +101,11 @@
 .notebook-swatches[data-count="6"] { grid-template-columns:repeat(6,44px); }
 .notebook-pop .notebook-swatches button[data-icon-only=true] { width:44px; height:44px; }
 .notebook-pop[data-menu=options] button.notebook-color[aria-pressed=true] { background:transparent; }
-.notebook-papers { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--space-xs); }
-.notebook-papers button { flex-direction:column; height:auto; padding:var(--space-sm) 0; gap:var(--space-xs); font-size:12px; }
-.notebook-papers i { width:44px; height:34px; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
-.notebook-papers [data-paper=lines] i { background-image:repeating-linear-gradient(to bottom,transparent 0 8px,var(--border-strong) 8px 9px); }
-.notebook-papers [data-paper=grid] i { background-image:repeating-linear-gradient(to bottom,transparent 0 8px,var(--border) 8px 9px),repeating-linear-gradient(to right,transparent 0 8px,var(--border) 8px 9px); }
-.notebook-papers [data-paper=dots] i { background-image:radial-gradient(circle,var(--border-strong) 1px,transparent 1.5px); background-size:9px 9px; }
+.notebook-paper { display:block; flex:none; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
+[aria-checked=true] > .notebook-paper { outline:2px solid var(--accent); outline-offset:1px; }
 .notebook-pop[data-menu=pages] { width:min(420px,calc(100vw - 16px)); padding:var(--space-md); overflow:hidden; }
+.notebook-cover { position:fixed; left:0; top:0; z-index:var(--z-tooltip); background:var(--background); pointer-events:none; }
+.notebook-cover .notebook-thumb { outline:0; }
 .notebook-thumbs { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-sm); overflow-y:auto; min-height:0; }
 .notebook-thumbs button { flex-direction:column; height:auto; padding:var(--space-sm) 0; gap:var(--space-xs); font-size:12px; font-variant-numeric:tabular-nums; }
 .notebook-thumb { position:relative; display:block; overflow:hidden; background:var(--background); outline:1px solid var(--border); }
@@ -151,7 +149,9 @@
 .app-shell[data-notebook] .page-break-marker, .app-shell[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
 .app-shell[data-notebook] .editor-canvas .is-editor-empty::before { display: none; }
 .notebook-actions button[data-icon-only=true] { min-width: 36px; height: 36px; }
-.notebook-actions { max-width: calc(100vw - 80px); overflow-x: auto; white-space: nowrap; }
+.notebook-actions { max-width: calc(100vw - 80px); overflow-x: auto; white-space: nowrap; transform-origin: 0 0; }
+/* The tools above the board already choose its pattern and its zoom. */
+.app-shell[data-notebook] .whiteboard-canvas-controls { display: none; }
 .notebook-file span[role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notebook-file .notebook-title { flex-shrink: 1; }
 

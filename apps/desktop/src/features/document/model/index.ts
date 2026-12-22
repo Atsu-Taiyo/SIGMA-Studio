@@ -8,7 +8,7 @@ export type * from "./graph-parameter";
 export type * from "./graph3d";
 export type * from "./metadata";
 export type * from "./page-layout";
-export { WHITEBOARD_BASE_CELL_PX } from "./page-layout";
+export { PAGE_BACKGROUNDS, WHITEBOARD_BASE_CELL_PX } from "./page-layout";
 export type * from "./rich-text";
 export type * from "./table-formula";
 export type * from "./table-grid";

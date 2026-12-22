@@ -6,27 +6,29 @@ import type { OverlayShape, PageBackground, SigmaDocument } from "@/features/doc
 import { getShapeBounds } from "@/features/drawing";
 import { sanitizePagedClone } from "@/components/print/paged-render/page-windows";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
-import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import { canvasSpace } from "./ink-geometry";
+import { paperPictureStyle } from "./PaperPicture";
 import { useT } from "@/lib/i18n/react";
 
 const THUMB_WIDTH = 116;
 
 /** A small picture of one page, made from what the editor shows. */
-function PagePicture({ canvas, page, background, shapes, assets }: {
-  canvas: HTMLElement; page: number; background?: PageBackground; shapes: OverlayShape[]; assets: Record<string, OverlayAsset>;
+export function PagePicture({ canvas, page, width: shownWidth = THUMB_WIDTH, background, shapes, assets, eager = false }: {
+  canvas: HTMLElement; page: number; width?: number; background?: PageBackground; shapes: OverlayShape[]; assets: Record<string, OverlayAsset>;
+  /** Draw at once instead of when it scrolls into view. */ eager?: boolean;
 }) {
   const holder = useRef<HTMLSpanElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const [shown, show] = useState(false);
+  const [shown, show] = useState(eager);
   const width = parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth;
   const height = Number(canvas.dataset.pageHeight) || width * 1.414;
-  const scale = THUMB_WIDTH / width;
+  const scale = shownWidth / width;
   useEffect(() => {
+    if (eager) return;
     const observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) show(true); }, { rootMargin: "300px" });
     observer.observe(holder.current!);
     return () => observer.disconnect();
-  }, []);
+  }, [eager]);
   useLayoutEffect(() => {
     const target = body.current;
     if (!shown || !target) return;
@@ -43,9 +45,8 @@ function PagePicture({ canvas, page, background, shapes, assets }: {
     }
     return () => target.replaceChildren();
   }, [canvas, page, height, shown]);
-  // The real spacing would be too fine to see here. Three times wider still tells the papers apart.
-  return <span ref={holder} className="notebook-thumb" style={{ width: THUMB_WIDTH, height: height * scale,
-    ...getWhiteboardBackgroundStyle({ background, zoom: 300 * scale, panX: 0, panY: 0 }) }}>
+  return <span ref={holder} className="notebook-thumb" style={{ width: shownWidth, height: height * scale,
+    ...paperPictureStyle(background, shownWidth, { width, height }) }}>
     {shown && <span className="notebook-thumb-page" inert style={{ width, height, transform: `scale(${scale})` }}>
       <div ref={body}/>
       <span style={{ position: "absolute", left: 0, top: -page * canvasSpace(canvas).stride }}>
