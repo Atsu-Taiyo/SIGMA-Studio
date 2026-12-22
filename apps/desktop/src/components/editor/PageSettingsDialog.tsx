@@ -59,6 +59,9 @@ import { useSettingsEntryFocus } from "./settings-entry-focus";
 import { formatSigmaValidationCode } from "@/lib/validation-text";
 
 interface PageSettingsDialogProps {
+  /** Embed the same controls in a settings surface that commits valid edits immediately. */
+  inline?: "paper" | "regions" | "defaults";
+  extraFields?: ReactNode;
   layout?: PageLayout;
   headingNumbering?: HeadingNumberingConfig;
   hasContent?: boolean;
@@ -102,21 +105,31 @@ export function PageSettingsDialog({
   onChange,
   focusEntryId,
   hasContent,
+  inline,
+  extraFields,
 }: PageSettingsDialogProps) {
   const t = useT("settings");
   const tShape = useT("shape");
   const tCommon = useT("common");
   useSettingsEntryFocus(focusEntryId);
   const normalizedLayout = useMemo(() => normalizePageLayout(layout), [layout]);
-  const [draft, setDraft] = useState<PageLayout>(normalizedLayout);
-  const [numbering, setNumbering] = useState<Required<HeadingNumberingConfig>>(() => ({
+  const [localDraft, setDraft] = useState<PageLayout>(normalizedLayout);
+  const [invalid, setInvalid] = useState<{ base: PageLayout; draft: PageLayout }>();
+  const draft = inline ? (invalid?.base === normalizedLayout ? invalid.draft : normalizedLayout) : localDraft;
+  const initialNumbering = (): Required<HeadingNumberingConfig> => ({
     enabled: headingNumbering?.enabled ?? false,
     style: headingNumbering?.style ?? "decimal",
     depth: headingNumbering?.depth ?? 3,
-  }));
+  });
+  const [localNumbers, setLocalNumbers] = useState(initialNumbering);
+  const numbering = inline ? initialNumbering() : localNumbers;
+  const setNumbering = (change: (value: typeof numbering) => typeof numbering) => {
+    if (inline) onChange(normalizedLayout, change(numbering));
+    else setLocalNumbers(change);
+  };
   const [highlight, setHighlight] = useState<PageSetupPreviewPart | null>(null);
   const [showWhiteboardConfirm, setShowWhiteboardConfirm] = useState(false);
-  const presetOptions = isWhiteboardPageLayout(normalizedLayout)
+  const presetOptions = inline ? PAGE_PRESET_OPTIONS.filter(option => option.value !== "whiteboard") : isWhiteboardPageLayout(normalizedLayout)
     ? PAGE_PRESET_OPTIONS.filter((option) => option.value === "whiteboard")
     : PAGE_PRESET_OPTIONS;
 
@@ -129,7 +142,13 @@ export function PageSettingsDialog({
   const isWhiteboard = draft.preset === "whiteboard";
   const activeMarginPreset = getActivePageMarginPreset(draft);
 
-  const update = (change: (current: PageLayout) => PageLayout) => setDraft((current) => change(current));
+  const update = (change: (current: PageLayout) => PageLayout) => {
+    if (!inline) return setDraft(change);
+    const next = expandMarginsForRunningRegions(normalizePageLayout(change(draft)));
+    if (getPageLayoutIssues(next).length) return setInvalid({ base: normalizedLayout, draft: next });
+    setInvalid(undefined);
+    submit(next);
+  };
   const focusProps = (part: PageSetupPreviewPart) => ({
     onFocus: () => setHighlight(part),
     onMouseEnter: () => setHighlight(part),
@@ -153,7 +172,9 @@ export function PageSettingsDialog({
     update((current) => ({
       ...current,
       orientation,
-      pageSize: getPageSizeForPreset(current.preset, orientation, current.pageSize),
+      pageSize: inline && current.preset === "custom" && current.orientation !== orientation
+        ? { widthMm: current.pageSize.heightMm, heightMm: current.pageSize.widthMm }
+        : getPageSizeForPreset(current.preset, orientation, current.pageSize),
     }));
   };
 
@@ -163,12 +184,15 @@ export function PageSettingsDialog({
     onClose();
   };
 
+  const submit = (next: PageLayout) => {
+    const adjusted = keepRunningFiguresOnPage(normalizedLayout, next, "header");
+    onChange(keepRunningFiguresOnPage(normalizedLayout, adjusted, "footer"), numbering);
+  };
   const apply = () => {
     if (!canApply) {
       return;
     }
-    const adjusted = keepRunningFiguresOnPage(normalizedLayout, nextLayout, "header");
-    onChange(keepRunningFiguresOnPage(normalizedLayout, adjusted, "footer"), numbering);
+    submit(nextLayout);
     onClose();
   };
 
@@ -179,27 +203,13 @@ export function PageSettingsDialog({
     height: formatMm(nextLayout.pageSize.heightMm),
   });
 
-  return (
-    <ModalFrame
-      open
-      onDismiss={onClose}
-      size="lg"
-      className="page-settings-backdrop"
-      surfaceClassName={`page-settings-dialog ${styles.dialog}`}
-      ariaLabel={t("page.title")}
-    >
-      <ModalHeader
-        title={t("page.title")}
-        onClose={onClose}
-      />
-
-      <ModalBody padding="none" scroll="hidden" className={styles.body}>
-        <div className={styles.workbench} data-whiteboard={isWhiteboard || undefined}>
+  const controls = (
+        <div className={styles.workbench} data-inline={inline} data-whiteboard={isWhiteboard || undefined}>
           {!isWhiteboard ? (
             <aside className={styles.previewPane} aria-label={t("page.preview")}>
               <div className={styles.previewStage}>
                 <PageSetupPreview layout={nextLayout} highlight={highlight}
-                  onColumnRuleChange={columnRule => update(current => ({
+                  onColumnRuleChange={inline ? undefined : columnRule => update(current => ({
                     ...current, flow: { ...current.flow, columnRule, pageColumnRules: undefined },
                   }))} />
               </div>
@@ -209,6 +219,8 @@ export function PageSettingsDialog({
 
           <div className={styles.form} onMouseLeave={() => setHighlight(null)}>
             <Stack gap="xl">
+              {inline === "defaults" && extraFields}
+              {inline !== "regions" && <>
               <FormSection id="page-settings-paper" title={t("page.paper")} {...focusProps("paper")}>
                 <div className={styles.paperRow}>
                   <SettingsField label={t("page.paperSize")} htmlFor="page-size-preset">
@@ -238,6 +250,7 @@ export function PageSettingsDialog({
                     </SettingsField>
                   ) : null}
                 </div>
+                {inline === "paper" && extraFields}
                 {draft.preset === "custom" ? (
                   <div className={styles.fieldGrid} data-columns="2">
                     <MmField
@@ -338,6 +351,11 @@ export function PageSettingsDialog({
                     ) : null}
                   </FormSection>
 
+                </>
+              ) : null}
+              </>}
+              {inline !== "paper" && <>
+              {!isWhiteboard && <>
                   <RunningRegionSection
                     sectionId="page-settings-header"
                     kind="header"
@@ -358,7 +376,7 @@ export function PageSettingsDialog({
                     focusProps={focusProps("footer")}
                   />
 
-                  <FormSection id="page-settings-numbering" title={t("page.pageNumbering")}>
+                  {inline !== "defaults" && <FormSection id="page-settings-numbering" title={t("page.pageNumbering")}>
                     <div className={styles.fieldGrid} data-columns="2">
                       <SettingsNumberField
                         id="page-number-start"
@@ -371,9 +389,8 @@ export function PageSettingsDialog({
                       />
                     </div>
                     <p className={styles.hint}>{t("page.pageNumberStartHint")}</p>
-                  </FormSection>
-                </>
-              ) : null}
+                  </FormSection>}
+              </>}
 
               <SettingsSection
                 id="page-settings-heading-numbering"
@@ -422,6 +439,7 @@ export function PageSettingsDialog({
                 ) : null}
               </SettingsSection>
 
+              </>}
               {issues.length > 0 && (
                 <div className={styles.errors} role="alert">
                   {/* `getPageLayoutIssues` はコードを返す。文言は `shape` 辞書が持つ
@@ -434,6 +452,25 @@ export function PageSettingsDialog({
             </Stack>
           </div>
         </div>
+  );
+  if (inline) return controls;
+
+  return (
+    <ModalFrame
+      open
+      onDismiss={onClose}
+      size="lg"
+      className="page-settings-backdrop"
+      surfaceClassName={`page-settings-dialog ${styles.dialog}`}
+      ariaLabel={t("page.title")}
+    >
+      <ModalHeader
+        title={t("page.title")}
+        onClose={onClose}
+      />
+
+      <ModalBody padding="none" scroll="hidden" className={styles.body}>
+        {controls}
       </ModalBody>
 
       <footer className={styles.footer}>

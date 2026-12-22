@@ -1,12 +1,12 @@
 "use client";
 
 import { useT } from "@/lib/i18n/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
   ChevronLeft, ChevronRight, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
-  Type, Undo2, X, type LucideIcon,
+  Settings, Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
@@ -44,6 +44,7 @@ import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } fr
 import { useInputMode } from "./use-input-mode";
 import { clipSelection } from "./lasso";
 import { NextSheet } from "./NextSheet";
+import { NotebookPreferences } from "./NotebookPreferences";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
@@ -121,6 +122,8 @@ function canvasIn(root: HTMLElement | null) {
 export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
+  const renderSettings = useContext(NotebookPreferences);
+  const [settingsOpen, showSettings] = useState(false);
   const [preferences, setPreferences] = useInkPreferences();
   const { finger, paperOnly } = preferences;
   const store = toolStore();
@@ -741,6 +744,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       </div>
     </>,
     more: () => <>
+      {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
       <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet}/>
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
@@ -785,7 +789,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const page = getPageMetrics(doc.pageLayout).page;
 
+  const sheet = settingsOpen && !board ? activeSection() : undefined;
+  const nextSheet = sheet && sections[sections.findIndex(s => s.id === sheet.id) + 1];
+  const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
+    {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
+      paper, setPaper, firstPage: (sheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
         <div className="notebook-above" data-slot="tabs"/>

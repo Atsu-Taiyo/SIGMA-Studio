@@ -1,0 +1,122 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
+import { ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { SearchField } from "@/components/ui/SearchField";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Select";
+import { SettingsRow, SettingsSection } from "@/components/ui/settings";
+import { Segmented } from "@/components/ui/Segmented";
+import { PageSettingsDialog } from "@/components/editor/PageSettingsDialog";
+import { ensureOverlayAnchorOffsets } from "@/components/editor/editor-shell/overlay-helpers";
+import type { NotebookPreferencesProps } from "@/components/editor/notebook/NotebookPreferences";
+import { PaperChoice } from "@/components/editor/notebook/PaperPicture";
+import { normalizePageLayout, type PageBackground } from "@/features/document";
+import { LINE_HEIGHT_PRESETS } from "@/features/document/application/line-height";
+import { newDocument, storedChoices, storeChoices } from "./new-note";
+import "./settings.css";
+
+interface Category {
+  wholeNote?: boolean;
+  label: string;
+  icon: LucideIcon;
+  keywords: string;
+  content: ReactNode;
+}
+
+function Background({ doc, commit, paper, setPaper, firstPage, lastPage }: NotebookPreferencesProps) {
+  const board = doc.pageLayout?.preset === "whiteboard";
+  const [all, setAll] = useState(board || !doc.pageLayout?.sections?.length && doc.version === "2.0");
+  const mixed = doc.pageLayout?.sections?.some(s => s.background && s.background !== (doc.pageLayout?.background ?? "none"));
+  const change = (background: PageBackground) => {
+    if (!all || board) return setPaper(background);
+    commit(current => {
+      const layout = normalizePageLayout(current.pageLayout);
+      const sections = layout.sections?.map(({ id, startBlockId }) => ({ id, startBlockId }));
+      return { ...current, version: current.version === "2.0" && ["none", "grid", "dots"].includes(background) ? "2.0" : "2.1",
+        pageLayout: { ...layout, background, sections } };
+    });
+  };
+  return <SettingsSection title="背景の模様">
+    {!board && <Segmented role="group" aria-label="変更する範囲">
+      <Button tone="ghost" aria-pressed={!all} onClick={() => setAll(false)}>
+        {firstPage === lastPage ? `このページ（${firstPage}）` : `${firstPage}〜${lastPage} ページ`}
+      </Button>
+      <Button tone="ghost" aria-pressed={all} onClick={() => setAll(true)}>ノート全体</Button>
+    </Segmented>}
+    {all && mixed && <span>ページごとに異なる背景</span>}
+    <PaperChoice label="背景" board={board} value={all ? doc.pageLayout?.background ?? "none" : paper} change={change}/>
+  </SettingsSection>;
+}
+
+function LineSpacing({ doc, commit }: NotebookPreferencesProps) {
+  const values = new Set(doc.content.flatMap(b => b.type === "paragraph" || b.type === "heading" || b.type === "section" ? [b.lineHeight ?? "auto"] : []));
+  if (!values.size) return null;
+  const options = [...new Set(["auto", ...LINE_HEIGHT_PRESETS, ...values])];
+  return <SettingsRow label="本文の行間" control={<Select variant="field" aria-label="本文の行間"
+    value={values.size === 1 ? [...values][0] : ""} placeholder="混在"
+    options={options.map(value => ({ value, label: value === "auto" ? "自動" : value + " 行" }))}
+    onChange={value => commit(d => ({ ...d, content: d.content.map(b =>
+      b.type === "paragraph" || b.type === "heading" || b.type === "section"
+        ? { ...b, lineHeight: value === "auto" ? undefined : value } : b) }))}/>}/>;
+}
+
+function Defaults() {
+  const [choices, set] = useState(storedChoices);
+  const note = useMemo(() => newDocument("", { ...choices, kind: "note" }), [choices]);
+  const change = (next: typeof choices) => { storeChoices(next); set(next); };
+  return <PageSettingsDialog inline="defaults" layout={note.pageLayout} headingNumbering={note.metadata.headingNumbering}
+    extraFields={<SettingsSection title="新しいノートの背景"><PaperChoice label="背景" value={choices.paper}
+      change={paper => change({ ...choices, paper })}/></SettingsSection>}
+    onClose={() => {}} onChange={(layout, headingNumbering) => {
+      if (layout.preset === "whiteboard") return;
+      change({ ...choices, size: layout.preset, orientation: layout.orientation,
+        setup: { pageLayout: { ...layout, sections: undefined }, headingNumbering } });
+    }}/>;
+}
+
+export function Settings(props: NotebookPreferencesProps) {
+  const { doc, commit, close } = props;
+  const [query, search] = useState("");
+  const [selected, select] = useState(0);
+  const [detail, show] = useState(false);
+  const layout = (inline: "paper" | "regions") => <PageSettingsDialog inline={inline}
+    layout={doc.pageLayout} headingNumbering={doc.metadata.headingNumbering}
+    extraFields={inline === "paper" ? <LineSpacing {...props}/> : undefined}
+    onClose={close} onChange={(next, headingNumbering) => commit(current => {
+      const latest = ensureOverlayAnchorOffsets(current);
+      return { ...latest, pageLayout: { ...next, overlay: latest.pageLayout?.overlay, sections: latest.pageLayout?.sections },
+        metadata: { ...latest.metadata, headingNumbering } };
+    })}/>;
+  const categories: Category[] = [
+    ...(doc.pageLayout?.preset === "whiteboard" ? [] : [
+      { wholeNote: true, label: "用紙と余白", icon: FileText, keywords: "大きさ サイズ A3 A4 B4 B5 幅 高さ 向き 縦 横 カスタム 段組み 列 段数 間隔 区切り線 本文 行間", content: layout("paper") },
+      { wholeNote: true, label: "ヘッダーと番号", icon: LayoutTemplate, keywords: "フッター 見出し ページ番号 開始 先頭", content: layout("regions") },
+    ]),
+    { label: "背景の模様", icon: PaintBucket, keywords: "用紙 無地 横罫 罫線 方眼 ドット 点 コーネル 五線 チェック やること 左右2分割 二分割", content: <Background {...props}/> },
+    { label: "新規ノート", icon: FilePlus2, keywords: "既定 デフォルト 新しく作る 用紙 背景 余白 向き 段組み ヘッダー フッター", content: <Defaults/> },
+  ];
+  const term = query.normalize("NFKC").trim().toLowerCase();
+  const matches = categories.filter(c => (c.label + " " + c.keywords).toLowerCase().includes(term));
+  const current = matches.includes(categories[selected]) ? categories[selected] : matches[0];
+  return <ModalFrame open onDismiss={close} size="xl" surfaceClassName="note-settings">
+    <ModalHeader title="設定" onClose={close}/>
+    <div className="note-settings-layout" data-detail={detail}>
+      <nav aria-label="設定の分類">
+        <SearchField size="lg" aria-label="設定を検索" placeholder="設定を検索" value={query} onChange={search}/>
+        {matches.map(({ label, icon: Icon }, i) => <Button tone="ghost" key={label} aria-current={matches[i] === current}
+          onClick={() => { select(categories.indexOf(matches[i])); show(true); }}>
+          <Icon size={19}/>{label}<ChevronRight size={16}/>
+        </Button>)}
+        {!matches.length && <span role="status">該当する設定はありません</span>}
+      </nav>
+      {current && <div className="note-settings-detail" key={current.label}>
+        <div className="note-settings-title">
+          <Button tone="ghost" onClick={() => show(false)}><ChevronLeft size={18}/>一覧</Button>
+          <strong>{current.label}</strong>
+          {current.wholeNote && <span>ノート全体</span>}
+        </div>
+        {current.content}
+      </div>}
+    </div>
+  </ModalFrame>;
+}
