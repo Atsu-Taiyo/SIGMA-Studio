@@ -59,6 +59,23 @@ enum PDFPicture {
     }
 }
 
+/// A photo or a scan becomes a PDF of one page, and goes the same way as any other PDF. Its short side is that of A4.
+enum PhotoPage {
+    static func pdf(_ photo: Data) throws -> Data {
+        // Turned upright, and no larger than the pages are drawn in the end.
+        guard let source = CGImageSourceCreateWithData(photo as CFData, nil),
+              let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2400] as CFDictionary),
+              let jpeg = UIImage(cgImage: picture).jpegData(compressionQuality: 0.9), let image = UIImage(data: jpeg) else { throw CocoaError(.fileReadCorruptFile) }
+        let scale = 595.28/min(image.size.width, image.size.height)
+        let page = CGRect(x: 0, y: 0, width: image.size.width*scale, height: image.size.height*scale)
+        return UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            context.beginPage()
+            image.draw(in: page)
+        }
+    }
+}
+
 /// A single conversion runs at a time. Only a selected file can start one.
 final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var owner: NotebookController?

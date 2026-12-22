@@ -5,7 +5,8 @@ extension NotebookController {
     /// Exercise PencilKit serialization, coordinate conversion, WK messaging and persistence.
     /// Only run on the simulator with a separate, explicitly supplied test document.
     func replayTestStroke() {
-        guard ProcessInfo.processInfo.environment["SIGMA_UI_FIXTURE"] != nil,
+        let given = ProcessInfo.processInfo.environment
+        guard given["SIGMA_UI_FIXTURE"] ?? given["SIGMA_UI_OPEN"] != nil,
               !pencil.isHidden, pencil.bounds.width > 400 else { return }
         let samples = (0..<9).map { index -> PKStrokePoint in
             let t = CGFloat(index)

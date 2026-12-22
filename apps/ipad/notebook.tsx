@@ -150,7 +150,7 @@ function App() {
     </div>}
     {library && <Workspace data={library} create={kind=>create({kind})} note={error ? undefined : doc} back={doc && !error ? ()=>{setLibrary(undefined);setStatus("");} : undefined}/>}
     {/* It stays until it is read: later saves clear the other messages. */}
-    {apart && <Toast kind="info" onClose={()=>setApart(undefined)}>「{apart.from}」はパソコンでも開けるように元のまま残し、書き込みは「{apart.to}」に保存しています。</Toast>}
+    {apart && <Toast kind="warning" onClose={()=>setApart(undefined)}>元の「{apart.from}」は変えずに残しています。書き込みは「{apart.to}」に保存しています。</Toast>}
     {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
     <NotebookDialogs/>

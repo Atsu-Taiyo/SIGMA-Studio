@@ -35,6 +35,11 @@ const paperAt = (page: Page, x: number, y: number) => page.evaluate(([x, y]) => 
   const r = canvas.getBoundingClientRect(), scale = r.width / parseFloat(getComputedStyle(canvas).width);
   return { x: (x - r.left) / scale, y: (y - r.top) / scale, scale };
 }, [x, y] as const);
+/** The page has come to rest, also on a busy machine. */
+const settled = async (page: Page) => {
+  await page.waitForTimeout(400);
+  await page.waitForFunction(() => !document.querySelector(".editor-canvas .page-stack")!.getAnimations().length);
+};
 const near = (a: { x: number; y: number }, b: { x: number; y: number }, within = 3) => {
   expect(Math.abs(a.x - b.x)).toBeLessThan(within);
   expect(Math.abs(a.y - b.y)).toBeLessThan(within);
@@ -73,14 +78,14 @@ test.describe("a page grows where the fingers are", () => {
     const at = { x: 620, y: 700 }, before = await paperAt(page, at.x, at.y);
     await page.touchscreen.tap(at.x, at.y);
     await page.touchscreen.tap(at.x, at.y);
-    await page.waitForTimeout(400);
+    await settled(page);
     const closer = await paperAt(page, at.x, at.y);
     near(closer, before);
     expect(closer.scale / before.scale).toBeCloseTo(2, 1);
     await page.waitForTimeout(400);
     await page.touchscreen.tap(at.x, at.y);
     await page.touchscreen.tap(at.x, at.y);
-    await page.waitForTimeout(400);
+    await settled(page);
     expect((await paperAt(page, at.x, at.y)).scale).toBeCloseTo(before.scale, 2);
     expect((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).toHaveLength(0);
   });

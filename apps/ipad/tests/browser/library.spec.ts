@@ -68,9 +68,9 @@ test("a PDF is chosen with room to write", async ({ page }) => {
 });
 
 /** Two pages, each a picture. The app draws them; here a small picture stands in. */
-async function pdf(page: Page, room: string, detail: object = {}) {
-  await page.evaluate(() => { (window as unknown as { convert: unknown }).convert = (message: { pdf?: string }) =>
-    message.pdf ? { src: "data:image/png;base64,iVBORw0KGgo=", width: 595, height: 842, count: 2 } : true; });
+async function pdf(page: Page, room: string, detail: object = {}, size = { width: 595, height: 842, count: 2 }) {
+  await page.evaluate(size => { (window as unknown as { convert: unknown }).convert = (message: { pdf?: string }) =>
+    message.pdf ? { src: "data:image/png;base64,iVBORw0KGgo=", ...size } : true; }, size);
   await page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-import", { detail })), { name: "第3章.pdf", base64: Buffer.from("%PDF-1.4").toString("base64"), room, ...detail });
   await expect.poll(async () => (await sent(page, "imported")).length).toBe(1);
   return page.evaluate(() => JSON.parse((window as unknown as { sent: { json?: string }[] }).sent.find(m => m.json)!.json!));
@@ -90,6 +90,37 @@ for (const [room, width, height] of [["none", 210, 297.2], ["below", 210, 445.8]
     expect(shapes[0].props.w / shapes[0].props.h).toBeCloseTo(595 / 842, 1);
     expect(await sent(page, "imported")).toEqual([{ action: "imported", report: "" }]);
     await expect(page.getByText("読み込んでいます")).toHaveCount(0);
+  });
+}
+
+for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 515.91, 728.5, 1], ["a slide", 960, 540, 1], ["A4 of three pages", 595.28, 841.89, 3]] as const) {
+  test(`a PDF lies exactly on its paper and adds no page (${name})`, async ({ page }) => {
+    await library(page);
+    const doc = await pdf(page, "none", {}, { width, height, count });
+    await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "資料" } })), JSON.stringify(doc));
+    const canvas = page.locator(".editor-canvas .page-canvas"), pictures = canvas.locator("[data-overlay-shape-id]");
+    const off = () => canvas.evaluate(root => {
+      const scale = root.getBoundingClientRect().width / root.offsetWidth;
+      const sheets = Array.from(root.querySelectorAll(".a4-page-sheet"), el => el.getBoundingClientRect());
+      return Array.from(root.querySelectorAll("[data-overlay-shape-id]"), (el, i) => {
+        const at = el.getBoundingClientRect(), paper = sheets[i];
+        return Math.max(...[at.left - paper.left, at.top - paper.top, at.right - paper.right, at.bottom - paper.bottom].map(Math.abs)) / scale;
+      });
+    });
+    await expect(pictures).toHaveCount(count);
+    await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);
+    await expect(canvas).toHaveAttribute("data-page-count", String(count));
+    // The colours lie above the first page, not on it, however wide the page is.
+    expect((await canvas.boundingBox())!.y).toBeCloseTo(102, 0);
+    if (count < 2) return;
+    // The next page takes the place of the first one, and nothing is left behind.
+    await button(page, "ページ一覧").click();
+    await button(page, "1 ページ").click();
+    await button(page, "ページ一覧").click();
+    await button(page, "削除").click();
+    await expect(pictures).toHaveCount(count - 1);
+    await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);
+    await expect(canvas).toHaveAttribute("data-page-count", String(count - 1));
   });
 }
 

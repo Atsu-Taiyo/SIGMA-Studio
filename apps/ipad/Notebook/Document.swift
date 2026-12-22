@@ -51,9 +51,8 @@ extension NotebookController: UIDocumentPickerDelegate {
             library.handle(["operation":"local"],in:self)
             return
         }
-        if ProcessInfo.processInfo.environment["SIGMA_UI_BATCH"] == "yes" {
-            let url=local.appendingPathComponent("QA Import.zip")
-            requestOpen(url)
+        if let name = ProcessInfo.processInfo.environment["SIGMA_UI_OPEN"] {
+            requestOpen(local.appendingPathComponent(name))
             return
         }
         if let sample = ProcessInfo.processInfo.environment["SIGMA_UI_IMPORT"], let data = Data(base64Encoded:sample) {
@@ -118,7 +117,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         if url == document?.fileURL { dispatch("sigma-return",true); return }
         let scope = url.startAccessingSecurityScopedResource() ? url : nil
         let ext = url.pathExtension.lowercased()
-        if ["zip","goodnotes","pdf"].contains(ext) {
+        if ["zip","goodnotes","pdf"].contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true {
             importNotebook(url, scope: scope)
             return
         }
@@ -281,7 +280,7 @@ extension NotebookController: UIDocumentPickerDelegate {
     func pick(pdf room: String? = nil) {
         choosingDirectory=false
         self.room = room
-        let types: [UTType] = room != nil ? [.pdf] : [.json,.zip,.pdf] + ["sigma","goodnotes"].compactMap { UTType(filenameExtension: $0) }
+        let types: [UTType] = room != nil ? [.pdf] : [.json,.zip,.pdf,.image] + ["sigma","goodnotes"].compactMap { UTType(filenameExtension: $0) }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         picker.delegate = self
         present(picker, animated: true)
@@ -329,6 +328,7 @@ extension NotebookController: UIDocumentPickerDelegate {
     func importNotebook(_ url: URL, scope: URL?) {
         guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); return }
         let layout = room ?? "none"
+        let isPhoto = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
         dispatch("sigma-import-progress", ["name":url.deletingPathExtension().lastPathComponent, "done":0, "total":0] as [String:Any])
         Task {
             defer { scope?.stopAccessingSecurityScopedResource() }
@@ -343,11 +343,11 @@ extension NotebookController: UIDocumentPickerDelegate {
                         }
                     }
                     if let refused { throw refused }
-                    return try result.get()
+                    return isPhoto ? try PhotoPage.pdf(result.get()) : try result.get()
                 }.value
                 let name = NotebookLibrary.clean(url.deletingPathExtension().lastPathComponent)
                 try importer.begin(url.lastPathComponent)
-                dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+url.pathExtension, "base64":data.base64EncodedString(), "room":layout])
+                dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+(isPhoto ? "pdf" : url.pathExtension), "base64":data.base64EncodedString(), "room":layout])
             } catch {
                 dispatch("sigma-import-progress", ["name":""])
                 notice("読み込めませんでした", (error as? CocoaError)?.code == .fileReadTooLarge ? "256MBまでのファイルを読み込めます。" : "ファイルを確かめて、もう一度お試しください。")
