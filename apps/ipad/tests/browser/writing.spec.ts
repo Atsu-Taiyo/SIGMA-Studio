@@ -272,7 +272,7 @@ test("ペンのダブルタップで消しゴムと行き来し、設定を開�
   await expect(button(page, "消しゴム")).toHaveAttribute("aria-pressed", "true");
   await emit(page, "sigma-pencil-action", { gesture: "tap", system: "eraser" });
   await expect(button(page, "ペン")).toHaveAttribute("aria-pressed", "true");
-  await emit(page, "sigma-pencil-action", { gesture: "squeeze", system: "options" });
+  await emit(page, "sigma-pencil-action", { gesture: "tap", system: "options" });
   await expect(button(page, "ボールペン")).toBeVisible();
 });
 

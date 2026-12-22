@@ -9,6 +9,8 @@ import {
   Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
+import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
+import type { SqueezePhase } from "./pencil-palette";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
 import { discussionCounts, hasMention, type NotebookDiscussion } from "./comments";
@@ -34,7 +36,7 @@ import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheet
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
-import { figureSize, useInkPreferences, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
+import { figureSize, pencilAction, useInkPreferences, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { inputMode, isDrawingTool, NOTEBOOK_TOOLS, toolStore, type NotebookTool, type ToolEvent } from "./tool-state";
 import { useInputMode } from "./use-input-mode";
 import { clipSelection } from "./lasso";
@@ -170,6 +172,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const before = store.get();
     const effect = store.dispatch(event);
     if (effect === "options") { toggle("options"); return; }
+    if (effect === "palette") return effect;
     if (store.get().tool === before.tool) return;
     figure.finish(); pending().flush(); clear(); setMenu(null); setStatus("");
     if (event.type === "pencil") setSwitched(n => n+1); else setSwitched(0);
@@ -194,6 +197,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const pageView = useNotebookView({ canvas, docId: doc.docId, zoom, magnify, enabled: tablet && !board });
   const boardView = useBoardView({ board, canvas, docId: doc.docId, background: doc.pageLayout?.background, shapes: () => inkShapes(doc), tool, finger, moved: showHint });
   const view = board ? boardView : pageView;
+  const arc = useRef<PencilPaletteControl>(null);
   const lastTap = useRef<ScreenPoint & { time: number }>(undefined);
 
   /** The strokes at the place where the editor draws them now. */
@@ -611,8 +615,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       "sigma-undo": undoNow,
       "sigma-redo": redoNow,
       "sigma-pencil-action": detail => {
-        const { gesture, system } = detail as { gesture: PencilGesture; system: PencilAction };
-        act({ type: "pencil", action: preferences[gesture] === "system" ? system : preferences[gesture] });
+        const { gesture, system, phase, ...pose } = detail as { gesture: PencilGesture; system: PencilAction; phase?: SqueezePhase } & PencilPose;
+        const action = pencilAction(preferences[gesture], system, gesture);
+        // The arc opens as the squeeze begins. Everything else happens once, when it ends.
+        if (action !== "palette" && phase && phase !== "ended") return;
+        if (act({ type: "pencil", action }) === "palette") arc.current?.gesture(phase, pose);
       },
       "sigma-cover": detail => {
         pending().flush();
@@ -782,6 +789,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         </div>
       </>}
     </div>
+    {tablet && <PencilPalette control={arc} tool={tool} preferences={preferences} change={prefer} choose={choose}
+      undo={undoNow} redo={redoNow} looks={looks}/>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}

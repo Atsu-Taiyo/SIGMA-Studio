@@ -115,6 +115,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         input.attach(to: self)
         #if DEBUG && targetEnvironment(simulator)
         SimulatorStylus.shared.listen(to: web, file: { [weak self] in self?.document?.fileURL })
+        SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
         #endif
         launch.start(in: self)
         NotificationCenter.default.addObserver(self, selector: #selector(resign),

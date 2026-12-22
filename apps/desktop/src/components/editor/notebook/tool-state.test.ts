@@ -7,14 +7,14 @@ import {
 const tools = NOTEBOOK_TOOLS.map(t => t.id);
 const pencilTools = tools.filter(isPencilTool);
 const states: ToolState[] = tools.flatMap(tool => pencilTools.filter(p => p !== tool).map(previous => ({ tool, previous })));
-const actions: PencilAction[] = ["eraser", "previous", "options", "nothing"];
+const actions: PencilAction[] = ["eraser", "previous", "options", "palette", "nothing"];
 const events: ToolEvent[] = [...tools.map(tool => ({ type: "choose", tool }) as const), ...actions.map(action => ({ type: "pencil", action }) as const), { type: "resume" }];
 const name = ({ tool, previous }: ToolState) => `${tool}(${previous})`;
 const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "pencil" ? "pencil " + e.action : "resume";
 
 const withOptions: NotebookTool[] = ["pen", "highlighter", "tape", "shape", "lasso"];
 /** The table: for each state and event, the next state and what is shown. */
-function expected(state: ToolState, event: ToolEvent): { tool: NotebookTool; options?: boolean } {
+function expected(state: ToolState, event: ToolEvent): { tool: NotebookTool; options?: boolean; palette?: boolean } {
   const { tool, previous } = state;
   const text = tool === "text";
   switch (event.type) {
@@ -22,6 +22,7 @@ function expected(state: ToolState, event: ToolEvent): { tool: NotebookTool; opt
     case "resume": return { tool: text ? previous : tool };
     case "pencil":
       if (event.action === "nothing") return { tool };
+      if (event.action === "palette") return { tool, palette: true };
       if (event.action === "options") return text ? { tool: previous } : { tool, options: withOptions.includes(tool) };
       if (event.action === "previous") return { tool: previous };
       return { tool: tool === "eraser" ? previous : "eraser" };
@@ -35,6 +36,7 @@ describe("the tool in hand", () => {
       const want = expected(state, event);
       expect(next.tool).toBe(want.tool);
       expect(effect === "options").toBe(!!want.options);
+      expect(effect === "palette").toBe(!!want.palette);
       // The tool to go back to is a tool of the pencil and never the one in hand.
       expect(isPencilTool(next.previous)).toBe(true);
       expect(next.previous).not.toBe(next.tool);
