@@ -121,5 +121,12 @@ describe("a marker", () => {
       expect(recognizeShape(round(6), "pen", zoom), "6 mm at " + zoom).toBeUndefined();
     }
   });
-});
 
+  it("leaves a short stroke of a letter which rests as it is, at any zoom", () => {
+    const bar = (mm: number, zoom: number) => Array.from({ length: 30 }, (_, i) => ({ x: 10 + i / 29 * mm / (25.4 / 132) / zoom, y: 40 + (i % 2) * .2, time: i * 8 }));
+    for (const zoom of [.8, 1, 2]) {
+      expect(recognizeShape(bar(5, zoom), "pen", zoom), "5 mm at " + zoom).toBeUndefined();
+      expect(recognizeShape(bar(20, zoom), "pen", zoom)?.kind, "20 mm at " + zoom).toBe("line");
+    }
+  });
+});
