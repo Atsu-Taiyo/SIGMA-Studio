@@ -89,7 +89,8 @@ class UXMeasure: XCTestCase {
         return names
     }
     /// How many of the pixels in a part of the screen carry ink.
-    func ink(_ rect: CGRect) -> Int {
+    func ink(_ rect: CGRect) -> Int { dark(rect, below: 190) }
+    func dark(_ rect: CGRect, below light: UInt8) -> Int {
         guard let image = XCUIScreen.main.screenshot().image.cgImage else { return -1 }
         let scale = CGFloat(image.width)/app.frame.width
         let part = CGRect(x: rect.minX*scale, y: rect.minY*scale, width: rect.width*scale, height: rect.height*scale)
@@ -98,7 +99,7 @@ class UXMeasure: XCTestCase {
         let context = CGContext(data: &pixels, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width*4,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         context?.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
-        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + (min(pixels[$1], pixels[$1+1], pixels[$1+2]) < 190 ? 1 : 0) }
+        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + (min(pixels[$1], pixels[$1+1], pixels[$1+2]) < light ? 1 : 0) }
     }
     /// The app plays what stands in this file as touches of an Apple Pencil (`SimulatorPencil.swift`).
     static let script = URL(filePath: "/tmp/sigma-note-pencil-\(ProcessInfo.processInfo.processIdentifier).json")

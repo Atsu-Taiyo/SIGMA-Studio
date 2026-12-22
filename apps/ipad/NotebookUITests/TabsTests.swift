@@ -13,12 +13,12 @@ final class TabsTests: UXMeasure {
         app.launchEnvironment["SIGMA_UI_WORKSPACE_FRESH"] = "yes"
         start()
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
-        tap("新しく作る"); tap("作成", timeout: 10)
+        tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         // One note: no row of tabs.
         XCTAssertFalse(control("ノートをタブで開く").exists)
         tap("ワークスペース", timeout: 10)
-        tap("新しく作る"); tap("作成", timeout: 10)
+        tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
         XCTAssertTrue(control("無題のノート 2を閉じる").waitForExistence(timeout: 20))
         XCTAssertTrue(control("無題のノートを閉じる").exists)
         shot("t-00-two-tabs")
@@ -51,7 +51,7 @@ final class TabsTests: UXMeasure {
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         for _ in 0..<2 {
             if !control("新しく作る").exists { tap("ワークスペース", timeout: 10) }
-            tap("新しく作る", timeout: 10); tap("作成", timeout: 10)
+            tap("新しく作る", timeout: 10); choose("ノート"); tap("作成", timeout: 10)
             XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
             sleep(2)
         }

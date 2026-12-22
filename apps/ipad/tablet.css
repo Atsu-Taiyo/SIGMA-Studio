@@ -23,8 +23,8 @@
   padding-top:calc(var(--space-lg) / var(--editor-zoom,1));
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
-/* The grey light of a touched button would still be there when the first page is photographed in the same corner. */
-.notebook-tools[data-tablet] .notebook-file > button:first-child { -webkit-tap-highlight-color:transparent; }
+/* The grey light of a touched button, tab or link would still be there when the first page is photographed as the note leaves. */
+.tablet-editor, .tablet-create form { -webkit-tap-highlight-color:transparent; }
 .notebook-tools[data-tablet] .notebook-discussions { position:relative; }
 .notebook-discussions > span {
   position:absolute; top:0; right:0; padding:2px 3px; min-width:16px;
@@ -361,6 +361,7 @@
    An outline which is not seen makes that area larger. */
 .page-canvas .overlay-vector-svg { outline:2px solid transparent; }
 
+.tablet-extensions p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
 .tablet-extensions button:not([role=switch]), .tablet-font-switch {
   min-width:44px; min-height:44px; touch-action:manipulation;
 }

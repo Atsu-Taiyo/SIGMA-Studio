@@ -148,6 +148,9 @@ test("ページを足すボタンは上のバーに無く、その他とペー�
   await button(page, "選ぶ").click();
   await button(page, "1 ページ").click();
   await button(page, "次に追加").click();
+  // The overview stays open and shows the new page.
+  await expect(button(page, "3 ページ")).toBeVisible();
+  await button(page, "ページ一覧を閉じる").click();
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
 });
 
@@ -390,7 +393,7 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
   await button(page, "選ぶ").click();
   await button(page, "1 ページ").click();
   await button(page, "削除").click();
-  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("1");
+  await expect(button(page, "2 ページ")).toHaveCount(0);
   expect(await strokes(page)).toHaveLength(0);
   await button(page, "取り消す").click();
   await expect.poll(async () => (await strokes(page)).length).toBe(1);

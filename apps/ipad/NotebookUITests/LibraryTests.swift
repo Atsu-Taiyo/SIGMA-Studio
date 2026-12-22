@@ -35,6 +35,13 @@ final class LibraryTests: UXMeasure {
         XCTAssertTrue(app.staticTexts["無題のノート 2"].waitForExistence(timeout: 20) || control("無題のノート 2").waitForExistence(timeout: 5))
         tap("ワークスペース")
         sleep(2); shot("l-00-library")
+        // The touch of a button may not be in the picture of the first page: both sides of the empty sheet look the same.
+        for name in ["無題のノート", "無題のノート 2"] {
+            let cards = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.map(\.frame)
+            guard let card = cards.first(where: { $0.height > 120 }) else { XCTFail("no cover of \(name)"); continue }
+            let half = { (x: CGFloat) in self.dark(CGRect(x: x, y: card.minY + 8, width: card.width*0.22, height: card.height*0.5), below: 246) }
+            XCTAssertEqual(Double(half(card.midX - card.width*0.22)), Double(half(card.midX)), accuracy: 120, name)
+        }
         pick("名前を変える", of: "無題のノート")
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))

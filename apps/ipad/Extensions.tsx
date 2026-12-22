@@ -170,5 +170,6 @@ export function ExtensionsPanel() {
         </Inline>
       </div>;
     })}
+    <p>ファイルを教材に変換する拡張機能は、PC の SIGMA Studio で使えます。変換した教材は iPad で開けます。</p>
   </Stack>;
 }

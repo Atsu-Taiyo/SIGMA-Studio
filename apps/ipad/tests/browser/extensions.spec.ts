@@ -15,6 +15,7 @@ async function show(page: Page) {
   await button(page, "設定").click();
   await button(page, "拡張機能").click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByText("ファイルを教材に変換する拡張機能は、PC の SIGMA Studio で使えます。変換した教材は iPad で開けます。")).toBeVisible();
 }
 
 test("追加・更新・有効無効・削除と、PCで選んだ書体の復元", async ({ page }) => {
