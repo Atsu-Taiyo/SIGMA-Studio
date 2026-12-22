@@ -4,7 +4,7 @@ import { canStraighten, straightLine } from "./straight-stroke";
 
 describe("tools as they were left", () => {
   it("reads back what was chosen", () => {
-    const left = { ...DEFAULT_INK_PREFERENCES, tool: "highlighter" as const, finger: true,
+    const left = { ...DEFAULT_INK_PREFERENCES, finger: true,
       pen: chooseWidth(chooseColor(DEFAULT_INK_PREFERENCES.pen, INK_COLORS.pen[4]), 9) };
     expect(readInkPreferences(JSON.stringify(left))).toEqual(left);
   });

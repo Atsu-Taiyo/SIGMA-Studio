@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { hitsInk, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
+import { hitsInk, readScratchOut, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
 import { eraseInk, scratchInk } from "@/lib/notebook-ink";
 import { canvasSpace, coversMarks } from "./ink-geometry";
@@ -67,8 +67,8 @@ export function useInkGestures(options: {
   begin(): void;
   /** The stroke these points become. It is asked for on each move as well as at the end. */
   stroke(request: StrokeRequest): InkStroke | undefined;
-  /** Returns the ID the stroke will have on the page. */
-  write(request: StrokeRequest): string | undefined;
+  /** Returns the ID the stroke will have on the page. `live` is its picture, which is then looked after there. */
+  write(request: StrokeRequest, live?: LiveInk): string | undefined;
   straightened(): void;
   erase(rest: ReadonlyMap<string, InkStroke[]>): void;
   lasso(points: InkPoint[]): void;
@@ -166,7 +166,11 @@ export function useInkGestures(options: {
     const scratched = (g: Gesture) => {
       const { brush, scratchOut, strokes } = latest.current;
       if (!scratchOut || g.straight || !brush || brush === "highlighter" || brush === "tape") return;
-      return scratchInk(g.points, strokes(), { scale: canvasSpace(canvas).scale, brush });
+      const options = { scale: canvasSpace(canvas).scale, brush };
+      // Most strokes are no scribble by their form alone. Only a scribble asks for the strokes under it,
+      // which takes the strokes just written into the material.
+      if (readScratchOut(g.points, [], options).no !== "blank") return;
+      return scratchInk(g.points, strokes(), options);
     };
     const rest = (g: Gesture) => {
       window.clearTimeout(g.timer);
@@ -251,8 +255,8 @@ export function useInkGestures(options: {
       else {
         const left = scratched(g);
         if (left) { latest.current.erase(left); g.live?.remove(); return; }
-        const id = latest.current.write(g);
-        if (id) g.live?.handOver(id); else g.live?.remove();
+        // The stroke stays on the page as it is, until the page draws it from the material.
+        if (!latest.current.write(g, g.live)) g.live?.remove();
       }
     };
     // Mouse events follow a tap. They would select the body or a figure and bring up the keyboard.

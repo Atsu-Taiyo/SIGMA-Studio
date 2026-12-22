@@ -27,7 +27,12 @@ export async function reopen(page: Page) {
   await page.reload();
   await ready(page);
 }
-export const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("sigma-ipad")!));
+/** What is in the file. Strokes still waiting to be taken in go in first, as when the app is left. */
+export const saved = (page: Page) => page.evaluate(async () => {
+  window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true }));
+  for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r));
+  return JSON.parse(localStorage.getItem("sigma-ipad")!);
+});
 
 /** Client position of a character in the body, found by its text. */
 export function glyph(page: Page, value: string, at = 0) {

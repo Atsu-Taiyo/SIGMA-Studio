@@ -14,6 +14,16 @@ interface EmbeddedDocumentPorts {
   currentDocument: () => SigmaDocument;
   acceptDocument: (document: SigmaDocument) => void;
 }
+const historyKeys = new WeakMap<SigmaDocument, string>();
+function cachedHistoryKey(document: SigmaDocument) {
+  let key = historyKeys.get(document);
+  if (key === undefined) {
+    key = documentHistoryKey(document);
+    historyKeys.set(document, key);
+  }
+  return key;
+}
+
 export function useEmbeddedDocumentSync({ embeddedHost, document, initialDocument, currentDocument, acceptDocument }: EmbeddedDocumentPorts) {
   const lastEmbeddedInputRef = useRef(embeddedHost?.document);
   const lastEmittedEmbeddedDocumentRef = useRef(document);
@@ -21,25 +31,30 @@ export function useEmbeddedDocumentSync({ embeddedHost, document, initialDocumen
   // ことがある。それを外部更新と誤認してresetEditorDocumentを呼ぶと、再度dirty化
   // →自動保存→再エコー…と自走するループになる(スピナーが止まらない/入力が
   // フリッカーする不具合の原因)。ここではエディタ自身がembeddedHost.onChangeへ
-  // 渡した文書のdocumentHistoryKeyを直近MAX_EMBEDDED_ECHO_KEYS件だけ覚えておき、
-  // 同じdocId内でそのキーが戻ってきたらエコーとして無視する。docIdが変わる本物の
+  // 渡した文書を直近MAX_EMBEDDED_ECHO_KEYS件だけ覚えておき、同じdocId内で同じ内容
+  // (documentHistoryKeyが等しいもの)が戻ってきたらエコーとして無視する。キーは
+  // 戻ってきた文書が渡した文書そのものでないときにだけ作る。手書きの1画ごとに大きな
+  // 文書全体を文字列にすると、続けて書く手が待たされる。docIdが変わる本物の
   // ドキュメント切替はこの記録に関わらず常に受け入れる。
   const MAX_EMBEDDED_ECHO_KEYS = 50;
-  const emittedEchoKeysRef = useRef<Set<string>>(
-    new Set(embeddedHost ? [documentHistoryKey(initialDocument)] : []),
-  );
-  const rememberEmittedEchoKey = useCallback((key: string) => {
-    const seen = emittedEchoKeysRef.current;
-    if (seen.has(key)) {
+  const emittedDocumentsRef = useRef<SigmaDocument[]>(embeddedHost ? [initialDocument] : []);
+  const rememberEmittedDocument = useCallback((emitted: SigmaDocument) => {
+    const seen = emittedDocumentsRef.current;
+    if (seen.includes(emitted)) {
       return;
     }
-    seen.add(key);
-    if (seen.size > MAX_EMBEDDED_ECHO_KEYS) {
-      const oldest = seen.values().next().value;
-      if (oldest !== undefined) {
-        seen.delete(oldest);
-      }
+    seen.push(emitted);
+    if (seen.length > MAX_EMBEDDED_ECHO_KEYS) {
+      seen.shift();
     }
+  }, []);
+  const isEcho = useCallback((input: SigmaDocument) => {
+    const seen = emittedDocumentsRef.current;
+    if (seen.includes(input)) {
+      return true;
+    }
+    const key = cachedHistoryKey(input);
+    return seen.some((emitted) => cachedHistoryKey(emitted) === key);
   }, []);
 
   useEffect(() => {
@@ -60,21 +75,21 @@ export function useEmbeddedDocumentSync({ embeddedHost, document, initialDocumen
     }
 
     const isGenuineDocumentSwitch = nextInput.docId !== currentDocument().docId;
-    if (!isGenuineDocumentSwitch && emittedEchoKeysRef.current.has(documentHistoryKey(nextInput))) {
+    if (!isGenuineDocumentSwitch && isEcho(nextInput)) {
       return;
     }
 
     lastEmittedEmbeddedDocumentRef.current = nextInput;
     acceptDocument(nextDocument);
-  }, [embeddedHost?.document, currentDocument, acceptDocument]);
+  }, [embeddedHost?.document, currentDocument, acceptDocument, isEcho]);
 
   useEffect(() => {
     if (!embeddedHost || document === lastEmittedEmbeddedDocumentRef.current) {
       return;
     }
     lastEmittedEmbeddedDocumentRef.current = document;
-    rememberEmittedEchoKey(documentHistoryKey(document));
+    rememberEmittedDocument(document);
     embeddedHost.onChange(document);
-  }, [document, embeddedHost, rememberEmittedEchoKey]);
+  }, [document, embeddedHost, rememberEmittedDocument]);
 
  }

@@ -5,7 +5,7 @@ import { getVisibleOverlayShapes,type OverlayPreviewStackLayer,type PageArrangem
 import { getCommentThreadsForOverlayShape } from "@/lib/comments";
 import { countPerformanceEvent } from "@/lib/performance";
 import type { MouseEvent as ReactMouseEvent,PointerEvent as ReactPointerEvent } from "react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { OverlayShapeDecoration } from "../overlay-canvas/editor-extension";
 import { OverlayPageShift } from "../overlay-canvas/page-shift";
 import type { OverlayAsset,OverlayShape } from "../overlay-canvas/types";
@@ -110,25 +110,24 @@ export function OverlayPreview({
         </OverlayPageShift>
       ))}
       {renderShapes && visibleShapes.map((shape) => (
-        <OverlayPageShift key={shape.id} arrangement={arrangement} y={getShapeBounds(shape).y}>
-          <OverlayShapeReadOnlyView
-            shape={shape}
-            assets={resolvedView.assets}
-            chartSourceTable={chartSourceTables.get(shape.id) ?? null}
-            diffClassName={diffShapeClassNames?.get(shape.id)}
-            decoration={shapeDecorations?.get(shape.id) ?? null}
-          />
-        </OverlayPageShift>
+        <PreviewShape
+          key={shape.id}
+          shape={shape}
+          arrangement={arrangement}
+          assets={resolvedView.assets}
+          chartSourceTable={chartSourceTables.get(shape.id) ?? null}
+          diffClassName={diffShapeClassNames?.get(shape.id)}
+          decoration={shapeDecorations?.get(shape.id) ?? null}
+        />
       ))}
-      {visibleShapes.map((shape) => (
-        <OverlayPageShift key={`comment-${shape.id}`} arrangement={arrangement} y={getShapeBounds(shape).y}>
-          <OverlayCommentMarker
-            shape={shape}
-            threads={getCommentThreadsForOverlayShape(commentThreads, shape.id)}
-            activeThreadId={highlightedCommentThreadId}
-          />
-        </OverlayPageShift>
-      ))}
+      {commentThreads.length > 0 && visibleShapes.map((shape) => {
+        const threads = getCommentThreadsForOverlayShape(commentThreads, shape.id);
+        return threads.length > 0 && (
+          <OverlayPageShift key={`comment-${shape.id}`} arrangement={arrangement} y={getShapeBounds(shape).y}>
+            <OverlayCommentMarker shape={shape} threads={threads} activeThreadId={highlightedCommentThreadId}/>
+          </OverlayPageShift>
+        );
+      })}
       {visibleGhostShapes.map(({ key, shape, assets, className }) => (
         <OverlayPageShift key={key} arrangement={arrangement} y={getShapeBounds(shape).y}>
           <OverlayShapeReadOnlyView
@@ -142,6 +141,31 @@ export function OverlayPreview({
     </div>
   );
 }
+
+/**
+ * One shape of the reading view. A page full of handwriting changes one stroke at a time: the others keep their
+ * props (the view cache keeps unchanged shapes as they were) and are neither measured nor drawn again.
+ */
+const PreviewShape = memo(function PreviewShape({ shape, arrangement, assets, chartSourceTable, diffClassName, decoration }: {
+  shape: OverlayShape;
+  arrangement: PageArrangement | null | undefined;
+  assets: Record<string, OverlayAsset>;
+  chartSourceTable: SigmaTableSpec | null;
+  diffClassName: string | undefined;
+  decoration: OverlayShapeDecoration | null;
+}) {
+  return (
+    <OverlayPageShift arrangement={arrangement} y={arrangement && arrangement.columns !== 1 ? getShapeBounds(shape).y : 0}>
+      <OverlayShapeReadOnlyView
+        shape={shape}
+        assets={assets}
+        chartSourceTable={chartSourceTable}
+        diffClassName={diffClassName}
+        decoration={decoration}
+      />
+    </OverlayPageShift>
+  );
+});
 
 export function OverlayCommentMarker({
   shape,

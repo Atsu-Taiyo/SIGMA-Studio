@@ -1,0 +1,56 @@
+import type { Page } from "@playwright/test";
+import { ready, sample, text } from "./notebook";
+
+/** A4 at 96 dpi, and the gap between pages of the editor. */
+const PAGE = { width: 794, height: 1123, gap: 24 };
+
+/** One stroke of a letter, the way the app keeps it: 20 points with pressure, tilt and time. */
+function stroke(id: string, x: number, y: number, sectionId: string) {
+  const points = Array.from({ length: 20 }, (_, i) => ({ x: i * 1.4, y: Math.sin(i / 3) * 4 }));
+  const samples = points.flatMap((_, i) => [.5, 1.1, .8, i * 8]);
+  return {
+    type: "line", id, x, y, stackLayer: "foreground",
+    props: { kind: "freehand", closed: false, color: "#1e263b", dash: "solid", size: "xl", strokeScale: .4, strokeOpacity: 1, points,
+      ink: { brush: "pen", width: 2, samples, pin: { type: "sheet", sectionId, leaf: 0, dx: x, dy: y } } },
+  };
+}
+
+/** A note with `pages` pages of `perPage` strokes each. Without strokes it is a blank note. */
+export function filledNote(pages: number, perPage: number) {
+  const content = Array.from({ length: pages }, (_, i) => ({ ...text("p_" + i, ""), ...(i ? { pagination: { break: true } } : {}) }));
+  const doc = sample(content, [], "2.1") as ReturnType<typeof sample> & { pageLayout?: Record<string, unknown> };
+  const sections = content.map((block, i) => ({ id: "section_" + i, startBlockId: block.id }));
+  const shapes = Array.from({ length: pages * perPage }, (_, n) => {
+    const page = Math.floor(n / perPage), i = n % perPage, columns = Math.max(1, Math.round(Math.sqrt(perPage / 1.4)));
+    const dx = 40 + (i % columns) * ((PAGE.width - 80) / columns), dy = 60 + Math.floor(i / columns) * ((PAGE.height - 120) / Math.ceil(perPage / columns));
+    return stroke("stroke_fixture_" + n, dx, page * (PAGE.height + PAGE.gap) + dy, "section_" + page);
+  });
+  return { ...doc, pageLayout: {
+    preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 }, marginsMm: { top: 18, right: 17, bottom: 18, left: 17 },
+    flow: { type: "columns", columnCount: 1, columnGapMm: 8 }, background: "none", sections,
+    overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } },
+  } };
+}
+
+declare global { interface Window { tablet: { saved?: string; saves: number; sent: Record<string, unknown>[] } } }
+/**
+ * Opens the note the way the app does: through the message handler of WKWebView, which takes the saves.
+ * A large note does not fit into the storage of a browser.
+ */
+export async function openInApp(page: Page, doc: object) {
+  await page.addInitScript((json) => {
+    window.tablet = { saves: 0, sent: [] };
+    const notebook = { postMessage(message: { action: string; json?: string }) {
+      if (message.action === "save") { window.tablet.saved = message.json; window.tablet.saves++; }
+      else window.tablet.sent.push({ ...message, json: undefined });
+      if (message.action === "ready") setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "app", name: "速さ" } })));
+    } };
+    Object.defineProperty(window, "webkit", { value: { messageHandlers: { notebook } } });
+  }, JSON.stringify(doc));
+  await page.goto("/");
+  await ready(page);
+}
+export const savedInApp = (page: Page) => page.evaluate(() => window.tablet.saved && JSON.parse(window.tablet.saved));
+export async function inkInApp(page: Page): Promise<{ id: string }[]> {
+  return (await savedInApp(page))?.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+}
