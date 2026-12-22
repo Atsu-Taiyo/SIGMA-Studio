@@ -15,6 +15,8 @@ export type NotebookMessage = {
   /** The original file cannot hold this. It stays as it is, and the note goes on in a file of its own. */
   separate?: boolean;
   finger?: boolean;
+  /** Scribble may turn the pencil into text. Only the text tool allows it. */
+  scribble?: boolean;
   polygon?: { x: number; y: number }[];
   rect?: { x: number; y: number; width: number; height: number };
 };

@@ -142,26 +142,40 @@ function nearestLine(canvas: HTMLElement, p: OverlayPoint, space: CanvasSpace) {
 /** Lines which touch are one drawing. Labels and further parts of it lie a little apart. */
 const TOUCHING_PX = 6, DRAWING_PX = 28;
 
-/** The strokes around a new one, where the editor draws them now. */
-export function strokesAround(canvas: HTMLElement, points: readonly OverlayPoint[], shapes: OverlayShape[], sections: PageSection[]) {
+/** Where the strokes on the page are drawn, on the screen. Measured once for strokes taken in together. */
+export function inkOnScreen(canvas: HTMLElement) {
+  return Array.from(canvas.querySelectorAll<HTMLElement>("[data-ink-brush]"), el => ({ id: el.dataset.overlayShapeId!, rect: el.getBoundingClientRect() }));
+}
+
+/**
+ * The strokes around a new one, where the editor draws them now. `drawn` are the strokes on the page, and
+ * `fresh` the ones taken in a moment ago, which the page does not draw yet.
+ */
+export function strokesAround(canvas: HTMLElement, points: readonly OverlayPoint[], shapes: OverlayShape[], sections: PageSection[],
+  { drawn = inkOnScreen(canvas), fresh = [] }: { drawn?: ReturnType<typeof inkOnScreen>; fresh?: readonly InkStroke[] } = {}) {
   const { screen, scale } = canvasSpace(canvas);
   const xs = points.map(p => p.x), ys = points.map(p => p.y);
   const a = screen({ x: Math.min(...xs), y: Math.min(...ys) }), b = screen({ x: Math.max(...xs), y: Math.max(...ys) });
   const reach = DRAWING_PX*scale;
   const near = new Set<string>();
-  for (const el of canvas.querySelectorAll<HTMLElement>("[data-ink-brush]")) {
-    const r = el.getBoundingClientRect();
-    if (r.left-reach <= b.x && a.x <= r.right+reach && r.top-reach <= b.y && a.y <= r.bottom+reach) near.add(el.dataset.overlayShapeId!);
+  for (const { id, rect: r } of drawn) {
+    if (r.left-reach <= b.x && a.x <= r.right+reach && r.top-reach <= b.y && a.y <= r.bottom+reach) near.add(id);
   }
-  return near.size ? resolveCanvasInk(canvas, shapes.filter(s => near.has(s.id)), sections).filter(isInk) : [];
+  const around = near.size ? resolveCanvasInk(canvas, shapes.filter(s => near.has(s.id)), sections).filter(isInk) : [];
+  const left = Math.min(...xs)-DRAWING_PX, right = Math.max(...xs)+DRAWING_PX, top = Math.min(...ys)-DRAWING_PX, bottom = Math.max(...ys)+DRAWING_PX;
+  for (const stroke of fresh) {
+    const box = strokeBounds([stroke]);
+    if (box.left <= right && left <= box.left+box.width && box.top <= bottom && top <= box.top+box.height) around.push(stroke);
+  }
+  return around;
 }
 
 export interface WrittenStroke { stroke: InkStroke; at: number }
-export const justWritten = (stroke: InkStroke): WrittenStroke => ({ stroke, at: performance.now() });
+export const justWritten = (stroke: InkStroke, at = performance.now()): WrittenStroke => ({ stroke, at });
 
-/** The part of a letter written a moment ago, when the new part is close enough to belong to it. */
-export function sameLetter(before: WrittenStroke | undefined, points: readonly OverlayPoint[]) {
-  if (!before || isMarker(before.stroke.props.ink.brush) || performance.now()-before.at > 1500) return;
+/** The part of a letter written a moment ago, when the new part is close enough to belong to it. `now` is when it was written. */
+export function sameLetter(before: WrittenStroke | undefined, points: readonly OverlayPoint[], now = performance.now()) {
+  if (!before || isMarker(before.stroke.props.ink.brush) || now-before.at > 1500) return;
   const a = strokeBounds([before.stroke]);
   const xs = points.map(p => p.x), ys = points.map(p => p.y);
   const b = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };

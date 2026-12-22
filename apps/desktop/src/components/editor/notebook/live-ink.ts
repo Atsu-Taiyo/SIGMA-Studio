@@ -33,8 +33,8 @@ export class LiveInk {
   handOver(id: string) {
     const done = () => { observer.disconnect(); clearTimeout(timer); this.remove(); };
     const observer = new MutationObserver(() => { if (element(this.canvas, id)) done(); });
-    // A stroke which is out of sight by now never appears.
-    const timer = setTimeout(done, 600);
+    // A stroke which is out of sight by now never appears. A page full of strokes may take a while to draw it.
+    const timer = setTimeout(done, 2000);
     observer.observe(this.canvas, { childList: true, subtree: true });
     if (element(this.canvas, id)) done();
   }

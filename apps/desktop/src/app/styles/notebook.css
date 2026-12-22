@@ -142,7 +142,7 @@
   z-index: calc(var(--z-page-floating) - 1);
 }
 /* A finger writes, and a selection moves under it. Everywhere else a finger moves the page. */
-.app-shell[data-notebook-finger]:is([data-notebook-tool=pen],[data-notebook-tool=highlighter],[data-notebook-tool=tape],[data-notebook-tool=eraser],[data-notebook-tool=lasso]) .page-canvas { touch-action: none; }
+.app-shell[data-notebook-finger] .page-canvas { touch-action: none; }
 /* Both have a surface of their own: taken away from the page they would leave traces of their edges on it. */
 .notebook-loop, .notebook-ring {
   position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform;

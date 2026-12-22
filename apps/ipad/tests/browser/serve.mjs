@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
-const root = resolve(import.meta.dirname, "../../Web");
+// `SIGMA_NOTE_WEB` serves another build, such as the one before a change, to the same tests.
+const root = resolve(process.env.SIGMA_NOTE_WEB ?? resolve(import.meta.dirname, "../../Web"));
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 createServer(async (request, response) => {
   const path = resolve(root, "." + decodeURIComponent(new URL(request.url, "http://localhost").pathname));

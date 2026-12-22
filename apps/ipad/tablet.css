@@ -194,3 +194,12 @@
 .tablet-shared strong { font-size:15px; font-weight:600; color:var(--text-primary); }
 .tablet-shared small { font-size:12px; color:var(--text-muted); }
 .tablet-shared em { flex:none; font-size:12px; font-style:normal; color:var(--text-secondary); }
+/* The tool in hand shows the color and width it leaves. When the pencil changes the tool, the new one lights up once. */
+.notebook-primary-tools button { position:relative; }
+.notebook-tool-ink { position:absolute; left:11px; right:11px; bottom:5px; border-radius:var(--radius-round); }
+.notebook-primary-tools button[data-switched] { animation:notebook-switched 360ms ease-out; }
+@keyframes notebook-switched {
+  from { box-shadow:0 0 0 5px color-mix(in srgb,var(--background) 70%,transparent); }
+  to { box-shadow:0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .notebook-primary-tools button[data-switched] { animation:none; } }
