@@ -32,6 +32,7 @@ import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-gr
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { PendingInk, type PendingStroke } from "./pending-ink";
+import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
 import { figureSize, useInkPreferences, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { inputMode, isDrawingTool, NOTEBOOK_TOOLS, toolStore, type NotebookTool, type ToolEvent } from "./tool-state";
@@ -72,7 +73,7 @@ interface Props {
   selectedId: string | null;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "contents">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "contents" | "inkSession">;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   discussion: CommentDockProps["panel"];
@@ -202,10 +203,20 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     commit(d => withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d))));
   /** Strokes taken in a moment ago, which the page does not draw yet. */
   const fresh = useRef<InkStroke[]>([]);
+  /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
+  const taken = useRef(new Set<string>());
+  /** This screen of the note: what it sends keeps going to its note while the note is read again. */
+  const [journal] = useState(() => journalFor(file?.inkSession ?? ""));
   useLayoutEffect(() => {
+    // The material changes at once, so this render has every stroke taken in before it. One which is not in it was
+    // undone or erased already, even in the same moment as it was taken in.
+    fresh.current = [];
     const known = new Set(inkShapes(doc).map(s => s.id));
-    fresh.current = fresh.current.filter(s => !known.has(s.id));
-  }, [doc]);
+    // Gone before the file had them: they must not come back after a crash.
+    const gone = [...taken.current].filter(id => !known.has(id));
+    for (const id of gone) taken.current.delete(id);
+    journal.dropped(gone);
+  }, [doc, journal]);
   /** All the ink there is, the strokes just written included, where it is drawn now. */
   const allInk = (): InkStroke[] => {
     pending().flush();
@@ -339,15 +350,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** Shapes which strokes in waiting become, by the ID of the stroke as the hand drew it. */
   const formedRef = useRef(new Map<string, InkStroke>());
   /** The pencil left the glass. The stroke stays on the page as it was drawn and is taken into the material later. */
-  function write(request: StrokeRequest, live?: LiveInk): string | undefined {
+  function write(request: StrokeRequest, live?: LiveInk, formed?: InkStroke): string | undefined {
     const { held } = request;
-    if (held) {
-      // The hand-drawn stroke goes in first and then becomes the shape: undoing once brings the hand-drawn one back.
-      const id = write({ ...request, held: undefined, points: request.points.slice(0, held.drawn) }, live);
-      const formed = strokeOf(request);
-      if (id && formed) formedRef.current.set(id, formed);
-      return id;
-    }
+    // The hand-drawn stroke goes in first and then becomes the shape: undoing once brings the hand-drawn one back.
+    if (held) return write({ ...request, held: undefined, points: request.points.slice(0, held.drawn) }, live, strokeOf(request));
     if (request.pen) try { localStorage.setItem(HINT_KEY,"shown"); } catch { /* The hint may show once more. */ }
     const drawn = strokeOf(request);
     if (!canvas || !drawn) return;
@@ -356,27 +362,35 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     if (covered) { flip(covered.id); return; }
     // A marker which has not gone anywhere leaves nothing behind.
     if (!inkParts(drawn.props.ink, drawn.props.points).length) return;
+    if (formed) formedRef.current.set(drawn.id, formed);
+    // After a crash it comes back as it was on the page: as the shape, when it had become one.
+    journal.stroke(formed ? { ...formed, id: drawn.id } : drawn);
     pending().add(drawn, live);
     return drawn.id;
   }
   /** Strokes written one after another become part of the material together: one step of undo each, in order. */
   function takeIn(written: PendingStroke[]) {
     const drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
+    // A stroke kept by the app may be in the file already, when the app ended between saving and letting it go.
+    const known = new Set([...inkShapes(doc), ...fresh.current].map(s => s.id));
     const placed: InkStroke[] = [];
     for (const { stroke, at, live } of written) {
+      if (known.has(stroke.id)) { live?.remove(); continue; }
       const shape = place(stroke, at, drawnInk, placed);
       const formed = formedRef.current.get(stroke.id);
       formedRef.current.delete(stroke.id);
       // A document which cannot take it does not show it either.
-      if (!shape) { live?.remove(); continue; }
+      if (!shape) { live?.remove(); journal.dropped([stroke.id]); continue; }
       const form = (s: InkStroke): InkStroke => !formed ? s : { ...s, props: { ...s.props,
         points: formed.props.points.map(p => ({ x: p.x + formed.x - stroke.x, y: p.y + formed.y - stroke.y })),
         ink: { ...s.props.ink, samples: formed.props.ink.samples } } };
       if (formed) commitNow(d => withInkShapes(d, inkShapes(d).map(s => s.id === shape.id && isInk(s) ? form(s) : s)));
       placed.push(form(shape));
       fresh.current.push(form(shape));
+      taken.current.add(shape.id);
       live?.handOver(shape.id);
     }
+    journal.taken(placed.map(s => s.id));
   }
   function place(drawn: InkStroke, at: number, drawnInk: ReturnType<typeof inkOnScreen>, placed: InkStroke[]): InkStroke | undefined {
     if (board || !canvas) return commitNow(d => withInkShapes(d, [...inkShapes(d), drawn])) ? drawn : undefined;
@@ -403,13 +417,17 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       if (!(e.target instanceof Element) || !e.target.closest(".editor-canvas") || e.target.closest("[data-notebook-control]")) leave();
     };
     window.addEventListener("pointerdown", press, true);
+    // A saved file has these: the app has let them go.
+    const kept = (e: Event) => { for (const id of (e as CustomEvent<string[]>).detail ?? []) taken.current.delete(id); };
     window.addEventListener("sigma-writing", writing);
+    window.addEventListener("sigma-ink-kept", kept);
     window.addEventListener("sigma-flush", gone);
     window.addEventListener("pagehide", gone);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("sigma-writing", writing);
+      window.removeEventListener("sigma-ink-kept", kept);
       window.removeEventListener("sigma-flush", gone);
       window.removeEventListener("pagehide", gone);
       document.removeEventListener("visibilitychange", hidden);
@@ -417,11 +435,38 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     };
   }, []);
 
+  // Strokes the app kept go back where they were written, in order, once the pages are laid out: those kept through a
+  // crash, and those which left the screen before this one while the note was read again.
+  const late = useRef<{ take(strokes: InkStroke[]): void; drop(ids: string[]): void }>({ take: () => {}, drop: () => {} });
+  // Undone on the screen before, perhaps before this one has taken them in.
+  const undone = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    late.current = {
+      take: strokes => {
+        const waiting = new Set(pending().strokes.map(s => s.id));
+        for (const stroke of strokes) if (!waiting.has(stroke.id) && !undone.current.has(stroke.id)) pending().add(stroke);
+        pending().flush();
+      },
+      drop: ids => {
+        const gone = new Set(ids);
+        for (const id of ids) undone.current.add(id);
+        if (inkShapes(doc).some(s => gone.has(s.id))) update(all => all.filter(s => !gone.has(s.id)));
+      },
+    };
+  });
+  useEffect(() => {
+    if (!canvas) return;
+    return receiveKept(journal.session,
+      strokes => requestAnimationFrame(() => requestAnimationFrame(() => late.current.take(strokes))),
+      ids => late.current.drop(ids));
+  }, [canvas, journal]);
+
   /** With these tools a tap takes a figure, with the pencil as well as with a finger. */
   const takesFigures = tool === "shape" || tool === "lasso";
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection: selection.moving,
     scratchOut: preferences.scratchOut,
+    note: doc.docId,
     strokes: allInk,
     figures: () => selection.figures().filter(figureLines),
     begin: () => { if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },

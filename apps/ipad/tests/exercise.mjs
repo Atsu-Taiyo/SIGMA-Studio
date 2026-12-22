@@ -173,8 +173,9 @@ async function run() {
   await tap("選択範囲を縮小",700);
   await tap("選択範囲を拡大",700);
   await tap("選択解除");
-  // Writing on the paper after the last page makes it a page of the note.
-  document.querySelector(".notebook-next-sheet").scrollIntoView({behavior:"smooth"});
+  // A new page, from the menu (pulling past the last page needs the app's scroll view).
+  await tap("その他");
+  await tap("ページを追加");
   await sleep(1500);
   sheet = 1;
   await tap("ペン");

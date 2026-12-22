@@ -33,6 +33,8 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     private var page = CGRect.zero
     private var finger = false
     private var release: DispatchWorkItem?
+    /// The pencil is on the glass.
+    private(set) var writing = false
     private var busy = false
     private var waiting: (String, [String:Any])?
     private weak var scroller: UIScrollView?
@@ -186,7 +188,9 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
 
     private func pencil(_ down: Bool) {
         release?.cancel()
+        writing = down
         owner?.dispatch("sigma-writing", down)
+        if !down { owner?.lifted() }
         if down { fingers(false); return }
         let work = DispatchWorkItem { [weak self] in self?.fingers(true) }
         release = work

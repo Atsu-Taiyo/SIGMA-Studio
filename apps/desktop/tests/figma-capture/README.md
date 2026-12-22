@@ -64,3 +64,34 @@ pnpm --filter @sigma-studio/desktop run figma:record --grep 'settings$'   # グ�
 3. `pnpm --filter @sigma-studio/desktop exec vitest run tests/figma-capture.test.ts` で、一覧と場面が食い違っていないかを確かめる。
 
 `foundations.ts` は基礎の見本帳（色・文字・余白・角丸・影・アイコン）。`:root` の値、`DESIGN.md` の文字の表、CSS に書かれた値、使っているアイコンを読んで描くので、値が変わったら記録し直すだけでよい。
+
+## 変数と部品
+
+Figma の「1 基礎」「2 部品」のページに、コードの値とつないだ変数、文字スタイル、影のスタイル、部品がある。値の正はいつもコードで、Figma を先に変えない。
+
+- 「CSS の変数」: 名前の最後の部分が CSS の変数名と同じ（`面/surface-muted` は `var(--surface-muted)`）。ほかの変数を指すだけの変数（`--accent` など）は、Figma でも別名にしてある。
+- 「部品に書かれた値」: CSS の変数が無く、部品の CSS や `DESIGN.md` に直に書かれた値。触れたときの色、高さ、アイコンの大きさ。
+- 「文字」: `DESIGN.md` の文字の大きさと太さ。
+
+アプリの UI は OS の書体で出るので、Figma では Inter で代えている。
+
+### ずれを確かめる
+
+`controls.css`、`palette.css`、`DESIGN.md`、`components/ui/` のどれかで値を変えたら、次の順に確かめる。
+
+1. Figma の値を書き出す。次の命令が出すスクリプトを Figma の MCP の `use_figma` で実行し（読むだけで何も変えない）、返った JSON をファイルに置く。
+
+   ```sh
+   cd apps/desktop
+   node tests/figma-capture/tokens.mjs read-script
+   ```
+
+2. コードと比べる。違いを1行ずつ出し、違いがあれば終了コードが 1 になる。
+
+   ```sh
+   node tests/figma-capture/tokens.mjs compare <書き出した JSON>
+   ```
+
+3. 「値が違う」は、Figma の変数をコードの値に直す。部品は変数につないであるので、一緒に変わる。変数を足したり名前を変えたりしたときは、先に `tokens.mjs` の `CSS` か `WRITTEN` に書く。`WRITTEN` の文がコードから消えると、比べる前に止まって場所を知らせる。
+
+見るのは、変数の値・別名・CSS の名前・使える場面、文字スタイル、影。部品の形や余白の割り当ては見ないので、部品の CSS を変えたときは Figma の部品と見比べる。
