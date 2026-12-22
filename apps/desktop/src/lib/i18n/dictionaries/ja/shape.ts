@@ -578,7 +578,7 @@ export const shape = {
     fillTooltip: "曲線と軸で囲まれた領域をクリックして塗る",
     trim: "表示領域をトリミング",
     trimTooltip: "ドラッグした範囲までグラフを切り詰める",
-    trimUnavailable: "この画面ではまだ使えません。パソコン版で切り詰められます",
+    trimUnavailable: "この画面ではまだ使えません。パソコン版で切り詰められます。",
     addIntersection: "交点を追加",
     axesAndRange: "座標軸と範囲",
     rangeGroup: "範囲",
