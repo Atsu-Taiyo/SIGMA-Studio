@@ -28,3 +28,8 @@
   .note-settings-title { padding:0 var(--space-sm); }
   .note-settings-layout nav > button[aria-current] { background:transparent; }
 }
+.note-ai { display:grid; gap:var(--space-xl); }
+.note-ai textarea { width:100%; font-size:16px; }
+.note-ai-usage { display:flex; align-items:center; gap:var(--space-md); }
+.note-ai-usage progress { flex:1; height:8px; }
+.note-ai [role=radio] > span { white-space:normal; }

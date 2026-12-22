@@ -15,6 +15,7 @@ import { Conversation, readAccess, type Access, type Problem, type Turn } from "
 import { choicesFor } from "./choices";
 import { buildInsertion, toolDefinitions, type Built } from "./insert";
 import { PartPicture } from "./PartPicture";
+import { preferences, useAiPreferences } from "./preferences";
 import { askSystem } from "./prompt";
 
 export interface Selection { id: string; image: string; available: boolean }
@@ -23,6 +24,12 @@ const NOTICE_KEY = "sigma-ai-picture-notice";
 /** これより小さい絵 (長い辺の画素数) は出さない。 */
 const PICTURE_MIN = 24;
 const INSERTED = "Added to the note by the person.";
+
+function currentNote() {
+  const note: { doc?: SigmaDocument } = {};
+  window.dispatchEvent(new CustomEvent("sigma-notebook-document", { detail: note }));
+  return note.doc;
+}
 
 /**
  * Asking SIGMA AI about a lasso selection, beside the page: a panel on the right in landscape, a sheet from the
@@ -43,11 +50,19 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const body = useRef<HTMLDivElement>(null);
   /** A whiteboard has no body text to paste into. */
   const [board] = useState(() => !!document.querySelector(".editor-canvas .whiteboard-canvas"));
-  const [system] = useState(() => askSystem(locale, !board));
+  const [settings] = useAiPreferences(actorId);
+  const canInsert = !board && settings.insert !== "never";
+  const [origin] = useState(() => currentNote()?.docId);
   const [tools] = useState(() => board ? [] : toolDefinitions());
   const conversation = useMemo(() => actorId
-    ? new Conversation({ actorId, selection: selection.id, system, tools, changed: render })
-    : undefined, [actorId, selection.id, system, tools]);
+    ? new Conversation({ actorId, selection: selection.id, system: askSystem(locale), tools, changed: render,
+      settings: () => {
+        const value = preferences(actorId);
+        const insert = board ? "never" : value.insert;
+        const system = [askSystem(locale, insert !== "never"), value.instructions.trim()].filter(Boolean).join("\n\n");
+        return { system, insert, history: value.history };
+      } })
+    : undefined, [actorId, selection.id, locale, board, tools]);
   /** What the selection seems to hold (read on the iPad): which requests to offer. */
   const [read, setRead] = useState<string>();
   useEffect(() => {
@@ -61,7 +76,11 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   /** The parts each answer made with the tools, made on a copy of the note once the answer is complete. */
   const [built, setBuilt] = useState<Map<Turn, Built | "building">>(new Map());
   const [inserted, setInserted] = useState<Set<Turn>>(new Set());
-  useEffect(() => () => conversation?.close(), [conversation]);
+  const live = useRef<Conversation | undefined>(undefined);
+  useEffect(() => {
+    live.current = conversation;
+    return () => { live.current = undefined; conversation?.close(); };
+  }, [conversation]);
   useEffect(() => {
     let live = true;
     setAccess({ state: "checking" });
@@ -81,22 +100,26 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   useEffect(() => {
     for (const turn of turns) {
       if (turn.role !== "assistant" || !turn.calls?.length || turn.status === "streaming" || built.has(turn)) continue;
-      const note: { doc?: SigmaDocument } = {};
-      window.dispatchEvent(new CustomEvent("sigma-notebook-document", { detail: note }));
-      if (!note.doc) continue;
+      const note = currentNote();
+      if (!canInsert || !note || note.docId !== origin) continue;
       setBuilt(map => new Map(map).set(turn, "building"));
-      void buildInsertion(note.doc, turn.calls).then(result => {
+      void buildInsertion(note, turn.calls).then(result => {
+        if (!conversation || live.current !== conversation) return;
         // The next question tells the model what came of each call.
         turn.results = result.results;
+        if (turn.autoInsert && turn.status === "done" && conversation.turns.at(-1) === turn &&
+            result.insertion && result.results.every(item => !item.text.startsWith("Not made")) &&
+            preferences(actorId).insert === "auto" && currentNote() === note) insert(turn, result, true);
         setBuilt(map => new Map(map).set(turn, result));
       });
     }
   });
-  const insert = (turn: Turn, made: Built) => {
+  const insert = (turn: Turn, made: Built, automatic = false) => {
+    if (!canInsert || currentNote()?.docId !== origin || inserted.has(turn)) return;
     const part = { blocks: made.insertion!.blocks, shapes: made.insertion!.shapes, assets: made.insertion!.assets, inserted: false };
     window.dispatchEvent(new CustomEvent("sigma-notebook-insert", { detail: part }));
     if (!part.inserted) return;
-    turn.results = turn.results?.map(result => result.text.startsWith("Not made") ? result : { ...result, text: INSERTED });
+    turn.results = turn.results?.map(result => result.text.startsWith("Not made") ? result : { ...result, text: automatic ? "Added to the note automatically." : INSERTED });
     setInserted(done => new Set(done).add(turn));
   };
   useEffect(() => {
@@ -157,7 +180,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
           {(turn.building || built.get(turn) === "building") && <p role="status" className="tablet-ask-muted">{t("ipadAi.building")}</p>}
           {(() => {
             const made = built.get(turn);
-            if (!made || made === "building") return null;
+            if (!canInsert || !made || made === "building") return null;
             if (!made.insertion) return <p role="status" className="tablet-ask-muted">{t("ipadAi.notMade")}</p>;
             const done = inserted.has(turn);
             return <figure className="tablet-ask-part" aria-label={t("ipadAi.part")}>
@@ -174,7 +197,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
           })()}
           {turn.status === "interrupted" && <p role="status" className="tablet-ask-muted">{t("ipadAi.interrupted")}</p>}
           {turn.status !== "streaming" && turn.text.trim() && <div className="tablet-ask-actions">
-            {!board && !turn.calls?.length && <Button tone="secondary" size="sm" onClick={() => {
+            {canInsert && !turn.calls?.length && <Button tone="secondary" size="sm" onClick={() => {
               window.dispatchEvent(new CustomEvent("sigma-notebook-answer", { detail: { markdown: turn.text } }));
               setPasted(index);
             }}>{pasted === index ? <Check size={16}/> : <ArrowDownToLine size={16}/>}{t(pasted === index ? "ipadAi.pasted" : "ipadAi.paste")}</Button>}
@@ -198,7 +221,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
     {access.state !== "blocked" || !lasting.includes(access.problem) ? <footer className="tablet-ask-compose">
       {notice && turns.length === 0 && <p className="tablet-ask-muted">{t("ipadAi.notice")}</p>}
       {turns.length === 0 && <div className="tablet-ask-prompts">
-        {choicesFor(read, { insert: !board }).map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
+        {choicesFor(read, { insert: canInsert }).map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
       </div>}
       <div className="tablet-ask-input">
         <AiChatTextInput autoGrow rows={1} aria-label={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}

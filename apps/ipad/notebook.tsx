@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
 import { Workspace, type Listing } from "./Workspace";
 import { NotebookPreferences } from "@/components/editor/notebook/NotebookPreferences";
+import { AiAccount } from "./ai/AiSettings";
 import { Settings } from "./Settings";
 import { NotebookDialogs } from "./NotebookDialogs";
 import { createRoot } from "react-dom/client";
@@ -170,7 +171,7 @@ function App() {
     if (notebookHost()) sendToTablet({ action: "save", session, json, ...(separate && { separate }) });
     else localStorage.setItem("sigma-ipad", json);
   }
-  return <>
+  return <AiAccount.Provider value={sigma.account}>
     {error && !library && <div className="tablet-empty" role="alert">{error}
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
       <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
@@ -212,7 +213,7 @@ function App() {
     {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
     <NotebookDialogs account={sigma.account}/>
-  </>;
+  </AiAccount.Provider>;
 }
 
 setAppLocale("ja");
