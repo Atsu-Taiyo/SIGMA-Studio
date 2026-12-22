@@ -357,6 +357,21 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
   INK_LAYER_DUPLICATE: notSent("手書きのまとめた書き込み"),
   INK_STROKE_ID_TAKEN: notSent("手書きのまとめた書き込み"),
   INK_UNPLACE_MISMATCH: notSent("手書きのまとめた書き込み"),
+  OVERLAY_CONTAINER_CHANGED: {
+    message: "2.1 の共有教材では、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) を作る・置き換える・消す編集は受け付けられません。何も保存されていません。",
+    retryable: false,
+    nextAction: "図形の一覧の中だけを変える編集にするか、利用者に伝えてください。",
+  },
+  MISSING_OVERLAY_SHAPE_LIST: {
+    message: "2.1 の共有教材の最初の状態に、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) がありません。",
+    retryable: false,
+    nextAction: "アプリを新しくしてから、共有をやり直してください。",
+  },
+  EARLIER_UPDATE_MISSING: {
+    message: "この更新より前の更新が、まだサーバーに届いていません。何も保存されていません。",
+    retryable: true,
+    nextAction: "教材を読み直してから、同じ編集をもう一度送ってください。",
+  },
   INK_SET_INCOMPLETE: notSent("版の復元と 2.1 への移行"),
   ALREADY_UPGRADED: notSent("2.1 への移行"),
   UPGRADE_CHANGES_CONTENT: notSent("2.1 への移行"),

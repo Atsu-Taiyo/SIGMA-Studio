@@ -106,7 +106,22 @@ export function matchesInkSet(document: Pick<SigmaDocument, "ink">, set: InkSet 
 }
 
 /**
- * 教材を、共有の本文 (`ink` 無し) とまとまりに分ける。`positions` を渡すと、`text` の置き場所に本文の
+ * 本文の図形の入れ物 (`pageLayout.overlay.overlaySnapshot.shapes`) を必ず持つ教材。2.1 の共有の教材には、最初の状態
+ * (共有の開始・2.1 への移行。どちらも端末が作る) から入れ物がある。サーバーは、入れ物の無い 2.1 の最初の状態と、
+ * 入れ物を作る・置き換える・消す更新を断る (`SharedDocument.changesOverlayContainer`)。2 台が同時に最初の図形を足しても
+ * 入れ物の取り合い (MISS.md R34) にならず、手書きの層の並ぶ一覧が失われない。
+ */
+export function withOverlayContainer<T extends Pick<SigmaDocument, "pageLayout">>(document: T): T {
+  const overlay = document.pageLayout?.overlay;
+  if (Array.isArray(overlay?.overlaySnapshot?.shapes)) return document;
+  return {
+    ...document,
+    pageLayout: { ...document.pageLayout!, overlay: { ...overlay, overlaySnapshot: { version: 1, assets: {}, ...overlay?.overlaySnapshot, shapes: [] } } },
+  };
+}
+
+/**
+ * 教材を、共有の本文 (`ink` 無し、図形の入れ物あり: `withOverlayContainer`) とまとまりに分ける。`positions` を渡すと、`text` の置き場所に本文の
  * 相対位置 (`at`) を付ける。`previous` (前に共有に書いたまとまり) の `at` が今も同じ文字を指すなら、それを使い直す
  * (同じ文字を指す相対位置を書き直さないので、同時に文字の前へ入力した二人の書き込みが食い違わない)。
  */
@@ -115,7 +130,8 @@ export function splitInkForSharing(
   positions?: InkTextPositions,
   previous: readonly SharedInkChunk[] = [],
 ): { document: SigmaDocument; units: SharedInkChunk[] } {
-  const { ink, ...body } = document;
+  const { ink, ...rest } = document;
+  const body = withOverlayContainer(rest);
   const before = new Map(previous.flatMap((chunk) => chunk.strokes.map((stroke) => [stroke.id, stroke.pin] as const)));
   const units = (ink?.chunks ?? []).map((chunk) => ({
     id: chunk.id,

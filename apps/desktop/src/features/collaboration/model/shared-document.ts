@@ -29,6 +29,7 @@ const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
 const OVERLAY_REGIONS = ["body", "header", "footer"] as const;
 const SHAPE_LISTS = OVERLAY_REGIONS.map(region =>
   `document/pageLayout/${region === "body" ? "" : region + "/"}overlay/overlaySnapshot/shapes`);
+const OVERLAY_CONTAINER_PATH = ["pageLayout", "overlay", "overlaySnapshot", "shapes"] as const;
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
 type StackItem = Y.UndoManager["undoStack"][number];
@@ -155,6 +156,45 @@ export class SharedDocument {
     )
       throw new Error("PROTOCOL_ERROR");
     return { sharedDocumentId, epoch, protocol };
+  }
+
+  /**
+   * 本文の図形の入れ物 (`pageLayout.overlay.overlaySnapshot.shapes` の一覧) があるか。2.1 の共有の教材には必ずある
+   * (`withOverlayContainer`)。サーバーは、無い 2.1 の最初の状態 (initialize・upgrade) を断る。
+   */
+  hasOverlayContainer(): boolean {
+    return this.listAt(SHAPE_LISTS[0]) !== undefined;
+  }
+
+  /**
+   * `transaction` (この文書に更新を当てたもの) が、本文の図形の入れ物への道 (`pageLayout` → `overlay` →
+   * `overlaySnapshot` → `shapes`) のどれかの値を作った・置き換えた・消したか。同時の書き込みで負けた値 (当てるとすぐ
+   * 消える) も含む。2.1 の教材では、サーバーはこれを断る (`OVERLAY_CONTAINER_CHANGED`)。ほかの鍵 (用紙の大きさ、
+   * 一覧の中の図形など) の変更は含まない。当てた transaction の中か、その `afterTransaction` で呼ぶ。
+   */
+  changesOverlayContainerIn(transaction: Y.Transaction): boolean {
+    let parent: Y.Map<Stored> = this.root;
+    for (const [index, key] of OVERLAY_CONTAINER_PATH.entries()) {
+      if (transaction.changed.get(parent as unknown as Y.AbstractType<Y.YEvent<Y.Map<Stored>>>)?.has(key)) return true;
+      const next = parent.get(key);
+      if (index === OVERLAY_CONTAINER_PATH.length - 1 || !(next instanceof Y.Map)) return false;
+      parent = next;
+    }
+    return false;
+  }
+
+  /** `update` を当てると `changesOverlayContainerIn` になるか。この文書は変えない (写しに当てる)。 */
+  changesOverlayContainer(update: Uint8Array): boolean {
+    const copy = new SharedDocument(this.snapshot());
+    let changed = false;
+    const check = (transaction: Y.Transaction) => { changed ||= copy.changesOverlayContainerIn(transaction); };
+    copy.doc.on("afterTransaction", check);
+    try {
+      copy.applyUpdate(update);
+      return changed;
+    } finally {
+      copy.destroy();
+    }
   }
 
   snapshot(): Uint8Array {
