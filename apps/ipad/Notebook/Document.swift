@@ -272,6 +272,10 @@ extension NotebookController: UIDocumentPickerDelegate {
             else { self.status("保存に失敗しました") }
         }
     }
+    /// Strokes the page has drawn but not yet taken into the note are taken in first, then the file is written.
+    @objc func resign() {
+        dispatch("sigma-flush", true) { self.flush() }
+    }
     /// Leaves time for a stroke which is still between the page and the file.
     @objc func finishInBackground() {
         var task = UIBackgroundTaskIdentifier.invalid

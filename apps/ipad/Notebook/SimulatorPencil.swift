@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import UIKit
+import WebKit
 
 /// Real pencil touches in the simulator, which has no pencil of its own. They reach the page the way those of an
 /// Apple Pencil do, with pressure, tilt and direction. A test names a file on the Mac; each new content is played once.
@@ -31,8 +32,30 @@ import UIKit
         unsafeBitCast(dlsym(library, name)!, to: type)
     }
 
-    func listen() {
+    /// What the page received, written next to the file after each script: each pointer event with the time it was
+    /// handled and the frame which showed it, and the time each step was sent from here (both in ms since 1970).
+    private weak var web: WKWebView?
+    private var sent: [Double] = []
+    private static let recorder = """
+    (() => {
+      const trace = window.sigmaTrace = { events: [], frames: [] };
+      const now = () => performance.timeOrigin + performance.now();
+      let waiting = [];
+      const frame = () => { const t = now(); for (const e of waiting) e.shown = t; waiting = []; requestAnimationFrame(frame); };
+      requestAnimationFrame(frame);
+      for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(type, e => {
+        if (e.pointerType !== "pen") return;
+        const entry = { type, id: e.pointerId, at: now(), x: e.clientX, y: e.clientY, n: e.getCoalescedEvents?.().length ?? 1 };
+        trace.events.push(entry); waiting.push(entry);
+      }, true);
+      window.addEventListener("sigma-writing", e => trace.events.push({ type: e.detail ? "writing" : "lifted", at: now() }), true);
+    })();
+    """
+
+    func listen(to web: WKWebView) {
         guard let file, timer == nil else { return }
+        self.web = web
+        web.configuration.userContentController.addUserScript(WKUserScript(source: Self.recorder, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let data = FileManager.default.contents(atPath: file),
@@ -43,9 +66,22 @@ import UIKit
         }
     }
     private func play(_ script: Script) async {
+        sent = []
+        _ = try? await web?.evaluateJavaScript("window.sigmaTrace && (sigmaTrace.events = [], true)")
+        // Each step is due at its own time from the start, however late the one before was sent.
+        let start = ContinuousClock.now
+        var due = Duration.zero
         for step in script.steps {
+            try? await Task.sleep(until: start + due, clock: .continuous)
             send(step)
-            try? await Task.sleep(for: .milliseconds(step.wait ?? 8))
+            sent.append(Date().timeIntervalSince1970 * 1000)
+            due += .microseconds(Int((step.wait ?? 8) * 1000))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        if let trace = try? await web?.evaluateJavaScript("JSON.stringify(window.sigmaTrace ?? null)") as? String,
+           let sentJSON = try? JSONSerialization.data(withJSONObject: sent) {
+            try? Data(("{\"sent\":" + String(decoding: sentJSON, as: UTF8.self) + ",\"page\":" + trace + "}").utf8)
+                .write(to: URL(filePath: file! + ".trace"))
         }
         try? Data("\(script.id)".utf8).write(to: URL(filePath: file! + ".done"))
     }

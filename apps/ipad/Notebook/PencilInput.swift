@@ -71,6 +71,30 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
         finger = body["finger"] as? Bool ?? false
         page = rect ?? .zero
         guide()
+        scribble(body["scribble"] as? Bool ?? true)
+    }
+
+    /// Scribble turns the pencil into text wherever the page could be edited. With a tool which draws, the page
+    /// says so and the web view loses it until the text tool comes back.
+    private var takenScribble: [(view: UIView, interaction: UIInteraction)] = []
+    private func scribble(_ allowed: Bool) {
+        guard let web else { return }
+        if allowed {
+            for (view, interaction) in takenScribble where view.window != nil { view.addInteraction(interaction) }
+            takenScribble = []
+            return
+        }
+        guard takenScribble.isEmpty else { return }
+        func look(_ view: UIView) {
+            // WebKit adds an indirect one of its own; its type is generic, so it is known by its name.
+            for interaction in view.interactions where interaction is UIScribbleInteraction
+                || NSStringFromClass(type(of: interaction)).contains("ScribbleInteraction") {
+                view.removeInteraction(interaction)
+                takenScribble.append((view, interaction))
+            }
+            view.subviews.forEach(look)
+        }
+        look(web)
     }
     /// The stroke has become a straight line under the pencil.
     func straightened() {

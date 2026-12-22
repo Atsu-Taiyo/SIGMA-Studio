@@ -101,10 +101,10 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         ])
         input.attach(to: self)
         #if DEBUG && targetEnvironment(simulator)
-        SimulatorStylus.shared.listen()
+        SimulatorStylus.shared.listen(to: web)
         #endif
         launch.start(in: self)
-        NotificationCenter.default.addObserver(self, selector: #selector(flush),
+        NotificationCenter.default.addObserver(self, selector: #selector(resign),
               name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(finishInBackground),
               name: UIApplication.didEnterBackgroundNotification, object: nil)

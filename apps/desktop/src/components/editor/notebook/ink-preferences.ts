@@ -1,12 +1,13 @@
 import { useCallback, useState } from "react";
 import type { InkStyle } from "@/features/document";
 
-export type DrawingTool = "pen" | "highlighter" | "tape";
-export type NotebookTool = DrawingTool | "eraser" | "lasso" | "text";
+import type { DrawingTool, PencilAction } from "./tool-state";
+
+/** The tool in hand is kept by `tool-state.ts`. */
+export type { DrawingTool, NotebookTool, PencilAction } from "./tool-state";
 export type PenKind = Extract<InkStyle["brush"], "pen" | "fountain" | "pencil">;
 export type EraserMode = "partial" | "stroke" | "highlight";
 /** What the side of an Apple Pencil does. `system` is the choice made in the settings of the iPad. */
-export type PencilAction = "eraser" | "previous" | "options" | "nothing";
 export type PencilChoice = "system" | PencilAction;
 export type PencilGesture = "tap" | "squeeze";
 
@@ -18,7 +19,6 @@ export interface InkChoices {
   width: number;
 }
 export interface InkPreferences {
-  tool: NotebookTool;
   kind: PenKind;
   pen: InkChoices;
   highlighter: InkChoices;
@@ -50,7 +50,7 @@ const choices = (tool: DrawingTool, widths: number[]): InkChoices =>
   ({ colors: INK_COLORS[tool].slice(0, 3), color: 0, widths, width: 1 });
 
 export const DEFAULT_INK_PREFERENCES: InkPreferences = {
-  tool: "pen", kind: "pen",
+  kind: "pen",
   pen: choices("pen", [2, 3.5, 6]),
   highlighter: choices("highlighter", [13, 21, 30]),
   tape: choices("tape", [13, 21, 30]),
@@ -78,7 +78,6 @@ export function readInkPreferences(json: string | null): InkPreferences {
   const base = DEFAULT_INK_PREFERENCES;
   const one = <T,>(value: unknown, allowed: readonly T[], other: T) => allowed.includes(value as T) ? value as T : other;
   return {
-    tool: one(stored.tool, ["pen", "highlighter", "tape", "eraser", "lasso", "text"], base.tool),
     kind: one(stored.kind, ["pen", "fountain", "pencil"], base.kind),
     pen: readChoices(stored.pen, "pen"),
     highlighter: readChoices(stored.highlighter, "highlighter"),
