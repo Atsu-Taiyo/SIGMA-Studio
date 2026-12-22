@@ -811,7 +811,7 @@ export declare function getCommentAnchorKey(anchor: SigmaCommentAnchor | null | 
  */
 export declare function getCommentAnchorCandidateKey(anchor: SigmaCommentAnchor | null | undefined): string;
 
-export type SigmaDocVersion = "2.0";
+export type SigmaDocVersion = "2.0" | "2.1";
 
 export type OutputProfileName = "student" | "teacher" | "answerBook";
 
@@ -1431,7 +1431,15 @@ export type PageBackground = "grid" | "dots" | "lines" | "none";
  */
 export declare const WHITEBOARD_BASE_CELL_PX = 24;
 
+/** An explicit sheet starts a new flow. Subsequent automatic leaves share its identity. */
+export interface PageSection {
+    id: string;
+    startBlockId: string;
+    background?: PageBackground;
+}
+
 export interface PageLayout {
+    sections?: PageSection[];
     preset: PageSizePreset;
     orientation: PageOrientation;
     pageSize: {
@@ -2045,7 +2053,45 @@ export type OverlayArrowShape = OverlayBaseShape<"arrow", {
     label?: string;
 }>;
 
+/** Coordinates are independent of the text. Pins only translate the finished path. */
+export type InkPin = {
+    type: "sheet";
+    sectionId: string;
+    leaf: number;
+    dx: number;
+    dy: number;
+}
+/** With `edge`, `dx` is the place across the paper: a note beside a line only moves up and down with it. */
+ | {
+    type: "text";
+    blockId: string;
+    offset: number;
+    dx: number;
+    dy: number;
+    edge?: true;
+} | {
+    type: "formula";
+    blockId: string;
+    mathInlineId: string;
+    rx: number;
+    ry: number;
+} | {
+    type: "figure";
+    shapeId: string;
+    rx: number;
+    ry: number;
+};
+
+export interface InkStyle {
+    brush: "pen" | "pencil" | "fountain" | "highlighter" | "tape";
+    width: number;
+    /** Compact per-point tuples of pressure, altitude, azimuth and elapsed milliseconds. */
+    samples?: number[];
+    pin?: InkPin;
+}
+
 export type OverlayLineShape = OverlayBaseShape<"line", {
+    ink?: InkStyle;
     roughness?: 0 | 1;
     startConnection?: OverlayConnection;
     endConnection?: OverlayConnection;
