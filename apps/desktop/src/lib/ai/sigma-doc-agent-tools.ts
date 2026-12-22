@@ -27,7 +27,7 @@ import {
   TEXT_SHAPE_LINE_HEIGHT,
 } from "@/features/drawing";
 import { createGraphLabelLayoutPort, measureTexBoxEm } from "@/features/rendering/adapters";
-import { fitTableColumnsToContent, tableMinimumWidth } from "@/lib/table-content-fit";
+import { fitTableColumnsToContent, fitTableRowsToContent, tableMinimumHeight, tableMinimumWidth } from "@/lib/table-content-fit";
 import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
@@ -1823,7 +1823,10 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
   // A variation table made here shows each cell whole, such as `f'(x)` in its label column; widths the caller gave
   // are kept as they are (a variation table made from its values takes none). Other tables keep their widths.
   const fitsColumns = isSemanticVariationTable || (!args.table && args.kind === "variation" && !args.columns);
-  const table = fitsColumns ? fitTableColumnsToContent(built) : built;
+  // Its rows likewise hold a fraction or a root whole, unless the caller gave row heights.
+  const fitsRows = (isSemanticVariationTable || (!args.table && args.kind === "variation")) && !args.rows?.some((row) => row.height !== undefined);
+  const widened = fitsColumns ? fitTableColumnsToContent(built) : built;
+  const table = fitsRows ? fitTableRowsToContent(widened) : widened;
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
@@ -1842,7 +1845,7 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
     anchor: placed.anchor,
     props: {
       w: args.w ?? Math.max(getDefaultAiTableShapeWidth(table), Math.ceil(tableMinimumWidth(table))),
-      h: args.h ?? getDefaultAiTableShapeHeight(table),
+      h: args.h ?? Math.max(getDefaultAiTableShapeHeight(table), Math.ceil(tableMinimumHeight(table))),
       table,
     },
   });
