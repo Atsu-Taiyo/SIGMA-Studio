@@ -51,6 +51,18 @@ function App() {
   const sigmaRef = useRef(sigma);
   sigmaRef.current = sigma;
   const [sharedView, showShared] = useState(false);
+  /** A move or an import in the library, which one press takes back. */
+  const [undoable, setUndoable] = useState<{ message: string; token: string }>();
+  useEffect(() => {
+    const done = (event: Event) => setUndoable((event as CustomEvent<{ message: string; token: string }>).detail);
+    window.addEventListener("sigma-undoable", done);
+    return () => window.removeEventListener("sigma-undoable", done);
+  }, []);
+  useEffect(() => {
+    if (!undoable) return;
+    const timer = window.setTimeout(() => setUndoable(undefined), 8000);
+    return () => window.clearTimeout(timer);
+  }, [undoable]);
   const t = useT("workspace");
   const visible = !!(library || doc || error);
   useEffect(() => {
@@ -207,6 +219,9 @@ function App() {
       action={notice.draft && <Button size="sm" onClick={() => { const id = notice.draft!; setNotice(undefined); void sigma.openDraft(id); }}>{t("ipadShared.openDraft")}</Button>}>{notice.message}</Toast>}
     {/* It stays until it is read: later saves clear the other messages. */}
     {apart && <Toast kind="warning" onClose={()=>setApart(undefined)}>元の「{apart.from}」は変えずに残しています。書き込みは「{apart.to}」に保存しています。</Toast>}
+    {undoable && library && !status && <Toast kind="success" onClose={() => setUndoable(undefined)}
+      action={<Button size="sm" onClick={() => { sendToTablet({ action: "workspace", operation: "undo", token: undoable.token }); setUndoable(undefined); }}>取り消す</Button>}>
+      {undoable.message}</Toast>}
     {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
     <NotebookDialogs account={sigma.account}/>
