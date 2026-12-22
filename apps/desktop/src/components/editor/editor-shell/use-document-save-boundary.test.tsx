@@ -287,6 +287,50 @@ describe("ordinary autosave without a document session or embedded host", () => 
     expect(ports.setSaveState).toHaveBeenLastCalledWith("saved");
   });
 
+  describe("the status line after an autosave", () => {
+    type SaveResult = Awaited<ReturnType<typeof storage.saveDocumentRecord>>;
+    function withStatusLine() {
+      const fixture = setup(documentWithBody("本文A"), documentWithBody("保存済み"), ports => {
+        ports.setStatusMessage = vi.fn((update: string | ((current: string) => string)) => {
+          status.current = typeof update === "function" ? update(status.current) : update;
+        });
+      });
+      const status = { current: "準備完了" };
+      const save = Promise.withResolvers<SaveResult>();
+      vi.mocked(storage.saveDocumentRecord).mockImplementationOnce(() => save.promise);
+      return { fixture, status, save };
+    }
+
+    it("keeps the result of a file export made while the autosave was writing", async () => {
+      const { fixture, status, save } = withStatusLine();
+      await advanceTime(450);
+      expect(storage.saveDocumentRecord).toHaveBeenCalledTimes(1);
+      // The export's own save dialog and write finish first and report where the file went.
+      fixture.ports.setStatusMessage("保存しました: /tmp/構造式の編集.sigma");
+      await act(async () => { save.resolve({ ok: true, revision: 2 }); });
+
+      expect(fixture.ports.setSaveState).toHaveBeenLastCalledWith("saved");
+      expect(status.current).toBe("保存しました: /tmp/構造式の編集.sigma");
+    });
+
+    it("says the material was autosaved when nothing else was reported meanwhile", async () => {
+      const { status, save } = withStatusLine();
+      await advanceTime(450);
+      await act(async () => { save.resolve({ ok: true, revision: 2 }); });
+
+      expect(status.current).toBe("このPCに自動保存済み");
+    });
+
+    it("still reports a failed autosave over the export result", async () => {
+      const { fixture, status, save } = withStatusLine();
+      await advanceTime(450);
+      fixture.ports.setStatusMessage("保存しました: /tmp/構造式の編集.sigma");
+      await act(async () => { save.resolve({ ok: false, error: "ディスクに空きがありません" } as SaveResult); });
+
+      expect(status.current).toBe("ディスクに空きがありません");
+    });
+  });
+
   it("waits for a replacement in-flight save before taking the autosave snapshot", async () => {
     const bodyA = documentWithBody("本文A");
     const bodyB = documentWithBody("本文B");
