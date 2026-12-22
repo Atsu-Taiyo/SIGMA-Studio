@@ -87,6 +87,22 @@ export interface ParagraphNode extends BaseNode {
   children: InlineNode[];
   align?: TextAlign;
   lineHeight?: LineHeight;
+  /**
+   * 固定行。1 行目の基準線を、`page` ページ・`column` 段の本文上端から `baselinePx` (CSS px、
+   * ズーム非依存) の位置に置く。中身 (背の高い数式など) は位置を押し下げない。未指定は従来どおり
+   * 自然な流れで組む。計算済みの紙面をそのとおりに置くための指定で、編集した段落とその後ろの
+   * 段落 (同じ問題の中) からは外れる (`releaseEditedFixedLines`)。
+   */
+  fixedLine?: FixedLine;
+}
+
+export interface FixedLine {
+  /** 0 始まりのページ。 */
+  page: number;
+  /** 0 始まりの段。1 段組では省く。 */
+  column?: number;
+  /** 段の本文上端から 1 行目の基準線までの距離 (CSS px)。 */
+  baselinePx: number;
 }
 
 /**

@@ -291,6 +291,7 @@ interface ParagraphNode extends BaseNode {
   children: InlineNode[];
   align?: "left" | "center" | "right" | "justify";
   lineHeight?: string; // 0.8〜3 の単位なし倍率
+  fixedLine?: { page: number; column?: number; baselinePx: number }; // 試作 (下記)
 }
 ```
 
@@ -314,6 +315,18 @@ interface ParagraphNode extends BaseNode {
   ]
 }
 ```
+
+#### 固定行 (`fixedLine`、試作)
+
+行の位置を計算済みの紙面を、測って合わせる処理なしで計算どおりの位置に置くための指定です。段落の 1 行目の基準線を、`page` ページ (0 始まり)・`column` 段 (0 始まり、1 段組では省く) の本文上端から `baselinePx` (CSS px、ズーム非依存、1/64px に丸める) の位置に置きます。
+
+- 位置はページ割りのエンジン (`features/rendering/core/pagination` の `placeFlow`) が決めます。中身 (背の高い数式など) は位置を押し下げず、収まるかも見ません。指定のページ・段を前の行がもう過ぎていたら、普通の行として流します。
+- 固定行の後ろの、固定の無い段落は直前の行の後ろへ自然な流れで続きます。
+- 編集すると、同じ問題の中で最初に変わった行から下の固定が外れます (`releaseEditedFixedLines`)。前の行とほかの問題の行は動きません。元に戻すと固定も戻ります。
+- 壊れた値は読み込み時に落とし、普通の段落に戻します。
+- `fixedLine` を持たない教材の表示と保存は変わりません。
+
+この欄は試作です (main には入れていません)。配布済みの版はこの欄を知らず、読み込み時に落とします。入れるときの形と順番は試作の PR を参照してください。
 
 ### List
 

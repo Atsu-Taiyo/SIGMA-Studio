@@ -56,6 +56,11 @@ export interface ProbeNode {
   /** このブロックの前で手動改ページ (改段) する。 */
   breakBefore: boolean;
   /**
+   * 固定行 (`ParagraphNode.fixedLine`)。指定 (ページ・段・段の本文上端からの基準線) と、
+   * 自然配置での 1 行目の基準線 (自然座標) を持つ。配置はこの差で行を置く。
+   */
+  fixed?: ProbeFixedLine;
+  /**
    * ブロックの内側 (引用・箱などの子) にある手動改ページ。その位置でブロックを分割して次の
    * ページ (段) から続ける。最初の行より前にある区切りはブロック自身の前の区切りとして扱う。
    */
@@ -112,4 +117,13 @@ export interface ProbeUnit {
 
 export interface ProbeTree {
   units: readonly ProbeUnit[];
+}
+
+export interface ProbeFixedLine {
+  page: number;
+  column: number;
+  /** 段の本文上端から基準線まで (指定値)。 */
+  baselinePx: number;
+  /** 自然配置での 1 行目の基準線 (自然座標)。 */
+  naturalBaseline: number;
 }
