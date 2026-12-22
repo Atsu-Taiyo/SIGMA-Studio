@@ -22,10 +22,10 @@ const seen = (page: Page) => page.evaluate(() => {
   return { x: (Math.max(paper.left, 0) + Math.min(paper.right, innerWidth)) / 2, y: (top + bottom) / 2 };
 });
 
-test("「挿入」の一覧に、パソコンの挿入メニューと同じ名前と順でグラフと3D教材がある", async ({ page }) => {
+test("「挿入」の一覧に、写真、パソコンの挿入メニューと同じ名前と順の部品、動画がこの順にある", async ({ page }) => {
   await open(page, note());
   await button(page, "挿入").click();
-  await expect(page.locator(".notebook-pop[data-menu=insert]").getByRole("button")).toHaveText(["数式", "グラフ", "3D教材", "表", "増減表", "図形"]);
+  await expect(page.locator(".notebook-pop[data-menu=insert]").getByRole("button")).toHaveText(["写真から選ぶ", "写真を撮る", "書類をスキャン", "数式", "グラフ", "3D教材", "表", "増減表", "図形", "動画"]);
   await page.keyboard.press("Escape");
 });
 

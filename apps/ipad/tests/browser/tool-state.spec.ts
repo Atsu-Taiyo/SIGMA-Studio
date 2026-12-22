@@ -41,7 +41,8 @@ async function writesInk(page: Page) {
 test("書式・数式ツールからペンのボタンで戻ると、ペンで書ける", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.getByRole("button", { name: "書式・数式ツール" }).click();
+  await button(page, "ほかの書式").click();
+  await button(page, "書式・数式ツール").click();
   await page.locator(".notebook-activate").click();
   expect(await pressed(page)).toEqual(["書く"]);
   await writesInk(page);

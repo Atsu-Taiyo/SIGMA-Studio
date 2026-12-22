@@ -77,6 +77,8 @@ test("数式の箱はPCとノートの双方で書き直せる", async ({ page }
   await button(page, "数式").tap();
   await expect(input).toBeFocused();
   await page.keyboard.type("y+2");
+  // The field takes the keys in a moment later than they are pressed.
+  await expect.poll(() => input.evaluate(el => (el as HTMLInputElement).value)).toContain("2");
   // The host may request a snapshot before the user closes the formula.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true })));
   await expect.poll(async () => JSON.stringify(await savedInApp(page))).toContain("y+2");

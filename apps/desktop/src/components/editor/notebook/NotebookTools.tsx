@@ -52,7 +52,7 @@ import { PullMark } from "./PullMark";
 import { NotebookSettings } from "./NotebookSettings";
 import { clearRecords, exportRecords, recordUndo } from "./ink-record";
 import { NoteCover, type CoverSize } from "./NoteCover";
-import { notebookHost, sendToTablet, type NotebookMessage } from "./host";
+import { notebookHost, sendToTablet } from "./host";
 import { PageOverview, type PictureCache, type OverviewEdit } from "./PageOverview";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";

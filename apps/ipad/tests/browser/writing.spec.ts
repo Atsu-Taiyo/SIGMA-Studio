@@ -143,9 +143,12 @@ test("ページを足すボタンは上のバーに無く、その他とペー�
   await expect(page.locator(".notebook-tools > .notebook-file").getByRole("button", { name: "ページを追加" })).toHaveCount(0);
   await addPage(page);
   await expect.poll(() => pages(page)).toBe("2/2");
+  // In the overview it goes in after the page chosen there.
   await button(page, "ページ一覧").click();
-  await button(page, "ページを追加").click();
-  await expect.poll(() => pages(page)).toBe("3/3");
+  await button(page, "選ぶ").click();
+  await button(page, "1 ページ").click();
+  await button(page, "次に追加").click();
+  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
 });
 
 test("指1本では書かず、道具を選んだまま紙が動く", async ({ page }) => {

@@ -110,6 +110,7 @@ test("数式のボタンで、打っている箱に数式を入れる", async ({
   await page.touchscreen.tap(200, 700);
   await page.waitForTimeout(400);
   await page.keyboard.type("a ");
+  await button(page, "ほかの書式").click();
   await button(page, "数式").click();
   await page.waitForTimeout(400);
   await page.keyboard.type("x^2");
