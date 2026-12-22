@@ -42,9 +42,23 @@ test("グラフは見えている紙の中央に、本文に入れずに置か�
   expect(Math.abs(box.y + box.height / 2 - middle.y)).toBeLessThan(40);
   await expect(page.locator(".notebook-selection")).toBeVisible();
   // The parts of the panel of the Mac, each as large as a finger needs.
-  const small = await page.locator("[data-graph-settings-panel] button:visible").evaluateAll(list =>
+  const small = await page.locator("[data-graph-settings-panel] button:visible:not([role=switch])").evaluateAll(list =>
     list.map(b => b.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
   expect(small).toBe(0);
+  // A switch looks as on the Mac, and is pressed 44pt around.
+  const switches = await page.locator("[data-graph-settings-panel] [role=switch]:visible").evaluateAll(list =>
+    list.map(b => {
+      b.scrollIntoView({ block: "center" });
+      const r = b.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      // Its own name beside it turns it too.
+      const own = b.closest("label") ?? b;
+      const hit = (dx: number, dy: number) => own.contains(document.elementFromPoint(x + dx, y + dy));
+      return { width: Math.round(r.width), height: Math.round(r.height), hit: hit(0, -21.5) && hit(0, 21.5) && hit(-21.5, 0) && hit(21.5, 0) };
+    }));
+  expect(switches.length).toBeGreaterThan(0);
+  for (const s of switches) expect(s).toEqual({ width: 34, height: 20, hit: true });
 });
 
 test("設定で足した関数は紙と保存に入る。取り消し1回で設定の分が戻り、もう1回でグラフが消え、やり直すと開き直しても残る", async ({ page }) => {
