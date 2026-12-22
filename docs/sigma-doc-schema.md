@@ -14,6 +14,8 @@
 
 - `version` は `"2.0"` と `"2.1"` を受け付けます。
 - `1.x` は受け付けません。読み込み時の移行処理は持ちません。
+- 版は `features/document/model/version.ts` の `requiredSigmaDocVersion` だけで決めます。区間 (`pageLayout.sections`)・手書き (`props.ink`)・横罫 (`background: "lines"`) のどれかを使うと 2.1 にし、2.1 は 2.0 に戻しません。2.0 の教材は、開いて保存しても 2.0 のままです。新しく作る教材は 2.0 です。
+- この版より新しい版 (`2.2` など) は壊れた教材として扱わず、「新しい版の Sigma Studio で保存されています」と表示して開きません。ファイルは書き換えません。共有教材の版は 2.0 から 2.1 へ進む一歩だけを受け付けます (`SharedDocument`)。
 - 本文ブロック、文中要素、コメント、overlay shape/assetは個別検証し、読めない1件だけを除外して残りを開きます。
 - `version`、`docId`、`metadata`、`content`配列、`outputProfiles` などの必須構造が壊れている場合は復旧せず、文書全体の読み込みを中止します。
 - 局所復旧が発生したローカル教材は、自動保存前に原文JSONを `data/recovery/` へ保護します。
