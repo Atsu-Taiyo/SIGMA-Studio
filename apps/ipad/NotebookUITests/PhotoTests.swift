@@ -13,11 +13,11 @@ final class PhotoTests: UXMeasure {
         XCTAssertTrue(tap("写真"))
         choose("写真から選ぶ")
         // The picker runs in its own process; its photos are seen through the app.
-        let photo = app.scrollViews.images.firstMatch
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 20), "the picker shows the library")
         shot("photo-picker")
         photo.tap()
-        let add = app.buttons.matching(NSPredicate(format: "label IN %@", ["追加", "Add"])).firstMatch
+        let add = app.buttons.matching(NSPredicate(format: "label IN %@", ["完了", "追加", "Done", "Add"])).firstMatch
         if add.waitForExistence(timeout: 3) { add.tap() }
         // Made ready and laid on the page.
         let shown = expectation(for: NSPredicate { _, _ in self.app.webViews.images.count > before }, evaluatedWith: nil)
