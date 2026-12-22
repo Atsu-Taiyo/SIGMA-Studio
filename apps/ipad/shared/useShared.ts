@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import type { CatalogNode } from "@/features/collaboration/model/catalog";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
@@ -23,22 +23,33 @@ const code = (error: unknown) => error instanceof Error && /^[A-Z][A-Z0-9_]*$/.t
 export function useShared({ notice }: { notice(message: string, draft?: string): void }) {
   const t = useT("workspace");
   const [account, setAccount] = useState<AccountState>({ configured: false, user: null });
-  const [client, setClient] = useState<BrowserSharedClient | null>(null);
-  const [nodes, setNodes] = useState<CatalogNode[]>();
+  const [connection, setClient] = useState<BrowserSharedClient | null>(null);
+  const client = connection?.user.actorId === account.user?.actorId ? connection : null;
+  const [catalog, setCatalog] = useState<{ client: BrowserSharedClient; nodes: CatalogNode[] }>();
+  const nodes = catalog && catalog.client === client ? catalog.nodes : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [opened, setOpened] = useState<OpenedShared>();
-  const openedRef = useRef(opened);
-  openedRef.current = opened;
+  const [active, setOpened] = useState<(OpenedShared & { client: BrowserSharedClient })>();
+  const opened = active && active.client === client ? active : undefined;
+  const openedRef = useRef(active);
+  const currentClient = useRef(client);
+  useLayoutEffect(() => {
+    currentClient.current = client;
+    openedRef.current = active;
+  }, [client, active]);
   /** Sending what earlier visits left unsent. Opening a material waits for it, so that one journal has one writer. */
   const sending = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (!sharedChannel()) return;
-    const changed = (event: Event) => setAccount((event as CustomEvent<AccountState>).detail);
+    let initial = true;
+    const changed = (event: Event) => {
+      initial = false;
+      setAccount((event as CustomEvent<AccountState>).detail);
+    };
     window.addEventListener("sigma-account", changed);
-    void callNative<AccountState>("account").then(setAccount, () => {});
-    return () => window.removeEventListener("sigma-account", changed);
+    void callNative<AccountState>("account").then(value => { if (initial) setAccount(value); }, () => {});
+    return () => { initial = false; window.removeEventListener("sigma-account", changed); };
   }, []);
 
   const actor = account.user?.actorId;
@@ -47,7 +58,7 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
     if (!user) return;
     const next = new BrowserSharedClient(user, nativeStore(), nativeRequest(user.actorId), nativeLinks(user.actorId));
     setClient(next);
-    setNodes(undefined);
+    setCatalog(undefined);
     const sendPending = async () => {
       // Edits made before, offline or by this account before a sign-out, go out now without opening anything.
       const ids = await callNative<string[]>("journalList", { actorId: user.actorId }).catch(() => []);
@@ -69,7 +80,7 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
       window.removeEventListener("online", run);
       // Another account, or none: what was open closes. Its unsent edits stay in this account's journal.
       const current = openedRef.current;
-      setOpened(undefined); setClient(null); setNodes(undefined);
+      setOpened(undefined); setClient(null); setCatalog(undefined);
       void (async () => {
         try { await current?.renderer.flush(); } catch { /* It is in the journal or it is gone with the account. */ }
         current?.renderer.destroy();
@@ -91,7 +102,11 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
     } finally { setBusy(false); }
   }, [t]);
 
-  const refresh = useCallback(() => run(async () => { if (client) setNodes(await client.catalog()); }, "webShared.loadFailed"), [client, run]);
+  const refresh = useCallback(() => run(async () => {
+    if (!client) return;
+    const nodes = await client.catalog();
+    if (currentClient.current === client) setCatalog({ client, nodes });
+  }, "webShared.loadFailed"), [client, run]);
   const signIn = useCallback(() => run(async () => { setAccount(await callNative<AccountState>("signIn")); }, "ipadShared.signInFailed", notice), [notice, run]);
   const close = useCallback(async () => {
     const current = openedRef.current;
@@ -118,8 +133,10 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
   const open = useCallback((node: CatalogNode) => run(async () => {
     if (!client || !node.sharedDocumentId || !actor) return;
     await sending.current;
+    if (client !== currentClient.current) return;
     await close();
     const info = await client.open(node.sharedDocumentId);
+    if (client !== currentClient.current) return;
     const renderer = new RendererDocumentSession(info, client.bridge);
     const draftId = node.sharedDocumentId;
     const draftName = t("ipadShared.draftTitle", { title: node.name });
@@ -133,7 +150,8 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
       await keeper.keep(before, after);
       notice(t("ipadShared.inkRefused"), draftId);
     } }, () => t("ipadShared.inkRefused"));
-    setOpened({ info, name: node.name, session, renderer });
+    setOpened({ info, name: node.name, session, renderer, client });
+    void callNative("sharedVisit", { actorId: actor, id: node.sharedDocumentId }).catch(() => {});
   }), [actor, client, close, notice, run, t]);
   const openDraft = useCallback((id: string) => run(async () => {
     if (!actor) return;

@@ -246,6 +246,7 @@ extension NotebookController: UIDocumentPickerDelegate {
             self.library.follow(doc.fileURL, in: self)
             self.watch(doc)
             self.remember(doc.fileURL)
+            if let key = self.library.key(doc.fileURL, in: self) { RecentNotes.opened(key) }
             self.display(doc)
         }
         guard let document, !document.documentState.contains(.closed) else { activate(true); return }

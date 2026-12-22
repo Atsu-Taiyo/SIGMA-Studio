@@ -8,6 +8,8 @@ final class NotebookLibrary {
     private var root: URL?
     private var handles = [String: URL]()
     private var generation = UUID()
+    // Search results can be opened but must never be accepted as handles for a move or a deletion.
+    private var lookups = [String: URL]()
     private var localOnly = false
     private var bookmarks: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: "notebook-bookmarks") ?? []) }
@@ -153,9 +155,9 @@ final class NotebookLibrary {
         let taskID = UUID()
         generation = taskID
         Task { [weak owner] in
-            let rows: [Entry]
+            let rows: [LibraryIndex.Entry]
             do {
-                rows = try await Task.detached(priority:.userInitiated) { try Self.list(folder) }.value
+                rows = try await Task.detached(priority:.userInitiated) { try LibraryIndex.list(folder) }.value
             } catch {
                 guard taskID == generation else { return }
                 current = nil
@@ -166,6 +168,7 @@ final class NotebookLibrary {
                 return
             }
             guard let owner, taskID == generation else { return }
+            lookups.removeAll()
             handles.removeAll(keepingCapacity:true)
             var path: [[String:String]] = []
             var parent = folder
@@ -173,13 +176,13 @@ final class NotebookLibrary {
                 path.insert(["id": token(parent), "name":parent.shownName(folder: true)],at:0)
                 parent.deleteLastPathComponent()
             }
-            let stars = bookmarks
+            let stars = bookmarks, visits = RecentNotes.read()
             let items: [[String:Any]] = rows.map { entry in
                 let opened = entry.url.path == owner.document?.fileURL.standardizedFileURL.path
                 let key = bookmarkKey(entry.url,local:owner.local)
                 return ["id":token(entry.url), "name":entry.name, "folder":entry.folder, "modified":entry.modified,
                         "cover":entry.folder ? "" : Covers.address(for: key) ?? "",
-                        "starred":stars.contains(key), "active":opened, "cloudOnly":entry.cloudOnly]
+                        "opened":visits[key] ?? 0, "starred":stars.contains(key), "active":opened, "cloudOnly":entry.cloudOnly]
             }
             let chosen = owner.notebookDirectory
             let isCloud = chosen.map { FileManager.default.isUbiquitousItem(at:$0) } ?? false
@@ -189,6 +192,42 @@ final class NotebookLibrary {
                 "path":path, "items":items,
             ] as [String:Any])
         }
+    }
+
+    /// A lookup is valid for just this listing and these two roots. Never accept a path from the page.
+    func lookup(rootID: String, search: Bool, in owner: NotebookController) async -> [[String: Any]] {
+        guard let root, handles[rootID] == root, let shown else { return [] }
+        let ticket = generation, local = owner.local, chosen = owner.notesFolder
+        let visits = RecentNotes.read()
+        let rows = await Task.detached(priority: .utility) {
+            LibraryIndex.lookup(local: local, chosen: chosen, recent: visits, search: search, excluding: shown)
+        }.value
+        guard ticket == generation, handles[rootID] == root, chosen == owner.notesFolder else { return [] }
+        var results = [[String: Any]]()
+        var ids = Dictionary(uniqueKeysWithValues: lookups.map { ($0.value, $0.key) })
+        for row in rows {
+            let item = row.entry
+            let id = ids[item.url] ?? UUID().uuidString
+            ids[item.url] = id
+            lookups[id] = item.url
+            let key = bookmarkKey(item.url, local: local)
+            results.append(["id": id, "name": item.name, "location": row.location, "folder": item.folder,
+                            "modified": item.modified, "opened": visits[key] ?? 0, "cloudOnly": item.cloudOnly,
+                            "cover": item.folder ? "" : Covers.address(for: key) ?? ""])
+        }
+        return results
+    }
+
+    func openLookup(_ id: String, in owner: NotebookController) {
+        guard let url = lookups[id], key(url, in: owner) != nil, let entry = LibraryIndex.entry(url) else {
+            owner.status("見つかりません。もう一度読み込んでください")
+            return
+        }
+        if entry.folder {
+            follow(url, in: owner)
+            current = url
+            handle([:], in: owner)
+        } else { owner.requestOpen(url) }
     }
 
     /// The file behind a handle of the listing which is shown.
@@ -273,6 +312,7 @@ final class NotebookLibrary {
         }.value
         let old = bookmarkKey(item, local: owner.local), new = bookmarkKey(next.standardizedFileURL, local: owner.local)
         Covers.move(old, to: new)
+        RecentNotes.move(old, to: new)
         owner.inkMoved(old, to: new)
         bookmarks = Set(bookmarks.map { $0 == old ? new : $0.hasPrefix(old+"/") ? new+$0.dropFirst(old.count) : $0 })
         owner.moved(from: item, to: next)
@@ -288,14 +328,14 @@ final class NotebookLibrary {
         }.value
         let key = bookmarkKey(item, local: owner.local)
         Covers.remove(key)
+        RecentNotes.move(key, to: nil)
         InkJournal.forget(key)
         bookmarks = bookmarks.filter { $0 != key && !$0.hasPrefix(key+"/") }
     }
 
     // The sandbox container's UUID can change after an application update.
     private func bookmarkKey(_ url:URL, local:URL) -> String {
-        let prefix = local.standardizedFileURL.path + "/"
-        return url.path.hasPrefix(prefix) ? "local:" + url.path.dropFirst(prefix.count) : url.path
+        LibraryIndex.key(url, local: local)
     }
     private func contains(_ url:URL, in root:URL) -> Bool {
         let folder = root.resolvingSymlinksInPath().standardizedFileURL.path
@@ -306,34 +346,5 @@ final class NotebookLibrary {
         let key = UUID().uuidString
         handles[key] = url
         return key
-    }
-    private struct Entry: Sendable {
-        let url:URL
-        let name:String
-        let folder:Bool
-        let modified:Double
-        let cloudOnly:Bool
-    }
-    private nonisolated static func list(_ folder:URL) throws -> [Entry] {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey,
-                                          .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]
-        let urls = try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles])
-        return urls.compactMap { url in
-            guard let meta = try? url.resourceValues(forKeys:keys), meta.isSymbolicLink != true, meta.isPackage != true else { return nil }
-            let directory = meta.isDirectory == true
-            guard directory || (meta.isRegularFile == true && ["sigma","sigmadoc"].contains(url.pathExtension.lowercased())) else { return nil }
-            let name = url.shownName(folder: directory)
-            return Entry(url:url.standardizedFileURL,name:name,folder:directory,
-                         modified:(meta.contentModificationDate?.timeIntervalSince1970 ?? 0)*1000,
-                         cloudOnly:meta.ubiquitousItemDownloadingStatus == .notDownloaded)
-        }
-    }
-}
-
-extension URL {
-    /// The name of a note as it is typed. The file system hands out voiced kana as two characters.
-    var shownName: String { shownName(folder: false) }
-    func shownName(folder: Bool) -> String {
-        (folder ? lastPathComponent : deletingPathExtension().lastPathComponent).precomposedStringWithCanonicalMapping
     }
 }

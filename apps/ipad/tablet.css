@@ -85,6 +85,7 @@
 .tablet-notes article > button:first-child:active { transform:scale(.98); background:transparent; }
 .tablet-cover { display:grid; place-items:center; width:100%; aspect-ratio:3/4; padding:var(--space-md); border-radius:var(--radius-control); background:var(--surface-muted); }
 .tablet-cover > :is(img,.notebook-paper) { display:block; max-width:100%; max-height:100%; min-height:0; border:0; border-radius:2px; box-shadow:0 1px 3px color-mix(in srgb,var(--text-primary) 18%,transparent); }
+.tablet-cover > img { object-fit:contain; }
 .tablet-cover > .notebook-paper { display:grid; place-items:center; width:82%; aspect-ratio:1/1.414; color:var(--border-strong); }
 [data-active=true] > button > .tablet-cover { outline:2px solid var(--accent); outline-offset:-2px; }
 .tablet-note-name { display:flex; align-items:center; gap:var(--space-xs); width:calc(100% - 40px); min-height:22px; margin-top:var(--space-sm); font-size:14px; font-weight:600; line-height:1.4; color:var(--text-primary);
@@ -183,16 +184,16 @@
 @media (prefers-reduced-motion:reduce) { .tablet-library, .tablet-notes article > button:first-child { transition:none; } }
 
 /* The shared materials of the SIGMA account (shared/SharedWorkspace.tsx). */
-.tablet-shared-help { margin:0 0 var(--space-md); font-size:13px; line-height:1.6; color:var(--text-secondary); }
 .tablet-shared-error { margin:0 0 var(--space-md); font-size:13px; color:var(--danger); }
 .tablet-shared { display:flex; flex-direction:column; gap:var(--space-xs); margin:0; padding:0; list-style:none; }
-.tablet-shared button { width:100%; justify-content:flex-start; gap:var(--space-md); min-height:60px; padding:0 var(--space-md); border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--surface); text-align:left; }
+.tablet-shared button { width:100%; justify-content:flex-start; gap:var(--space-md); min-height:60px; padding:var(--space-xs) var(--space-md); border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--surface); text-align:left; }
 .tablet-shared button[aria-current=true] { border-color:var(--border-strong); }
+.tablet-shared button > img { width:34px; height:48px; flex:none; object-fit:contain; }
 .tablet-shared button > svg { flex:none; color:var(--text-muted); }
 .tablet-shared button > span { display:flex; flex:1; flex-direction:column; min-width:0; }
 .tablet-shared strong, .tablet-shared small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tablet-shared strong { font-size:15px; font-weight:600; color:var(--text-primary); }
-.tablet-shared small { font-size:12px; color:var(--text-muted); }
+.tablet-shared small { font-size:12px; color:var(--text-secondary); }
 .tablet-shared em { flex:none; font-size:12px; font-style:normal; color:var(--text-secondary); }
 /* The tool in hand shows the color and width it leaves. When the pencil changes the tool, the new one lights up once. */
 .notebook-primary-tools button { position:relative; }

@@ -1,25 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { FileText, LogIn, LogOut, RefreshCw, Trash2, UserRound, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { FileText, Folder, LogIn, LogOut, RefreshCw, Trash2, UserRound, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { SearchField } from "@/components/ui/SearchField";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/Menu";
 import { AccountDeletionDialog } from "@/features/collaboration/renderer/AccountDeletionDialog";
-import type { CatalogNode } from "@/features/collaboration/model/catalog";
+import { formatDateTime } from "@/components/workspace/workspace-format";
+import type { Item } from "../workspace-data";
 import { useT } from "@/lib/i18n/react";
 import type { Shared } from "./useShared";
-
-/** Where a material is: the names of the workspace and folders above it. */
-export function locationName(node: CatalogNode, nodes: CatalogNode[]): string {
-  const result: string[] = [], seen = new Set([node.id]);
-  let parent = node.parentId;
-  while (parent && !seen.has(parent)) {
-    seen.add(parent);
-    const item = nodes.find(item => item.id === parent);
-    if (!item) break;
-    result.unshift(item.name); parent = item.parentId;
-  }
-  return result.join(" / ");
-}
 
 /**
  * The account's place in the left column of the library. Nothing of it shows elsewhere: signing in is a choice,
@@ -35,11 +23,11 @@ export function SharedSources({ shared, active, show }: { shared: Shared; active
     <hr/>
     <h2>{t("ipadShared.section")}</h2>
     {!user
-      ? <Button tone="ghost" onClick={() => void shared.signIn()} disabled={shared.busy}><LogIn size={19}/><span>{t(shared.busy ? "ipadShared.signingIn" : "ipadShared.signIn")}</span></Button>
+      ? <Button tone="ghost" onClick={() => void shared.signIn()} disabled={shared.busy}><LogIn size={18}/><span>{t(shared.busy ? "ipadShared.signingIn" : "ipadShared.signIn")}</span></Button>
       : <>
-        <Button tone="ghost" aria-pressed={active} onClick={show}><Users size={19}/><span>{t("ipadShared.materials")}</span></Button>
+        <Button tone="ghost" aria-pressed={active} onClick={show}><Users size={18}/><span>{t("ipadShared.materials")}</span></Button>
         <Menu>
-          <MenuTrigger asChild><Button tone="ghost" aria-label={t("ipadShared.account", { name })}><UserRound size={19}/><span>{name}</span></Button></MenuTrigger>
+          <MenuTrigger asChild><Button tone="ghost" aria-label={t("ipadShared.account", { name })}><UserRound size={18}/><span>{name}</span></Button></MenuTrigger>
           <MenuContent align="start" className="tablet-menu">
             <MenuItem icon={<LogOut size={16}/>} onSelect={() => void shared.signOut()}>{t("ipadShared.signOut")}</MenuItem>
             <MenuSeparator/>
@@ -52,41 +40,53 @@ export function SharedSources({ shared, active, show }: { shared: Shared; active
   </>;
 }
 
-/** The shared materials of the account, in the main part of the library. */
-export function SharedList({ shared, toggle, trailing }: { shared: Shared; toggle: ReactNode; trailing?: ReactNode }) {
+export function Thumbnail({ cover, paper }: { cover?: string; paper?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  // The native cache can evict a cover between receiving the listing and painting the row.
+  if (cover && !failed) return <img alt="" src={cover} draggable={false} onError={()=>setFailed(true)}/>;
+  return paper ? <i className="notebook-paper"><FileText size={18}/></i> : <FileText size={18} aria-hidden/>;
+}
+
+export function LibraryRows({ files, shared, open }: { files: Item[]; shared?: Shared; open(item: Item): void }) {
   const t = useT("workspace");
-  const [query, setQuery] = useState("");
-  const { nodes, refresh, client } = shared;
-  // The list is fetched when it is shown, and again after another sign-in.
-  useEffect(() => { if (client && !nodes) void refresh(); }, [client, nodes, refresh]);
-  const needle = query.trim().toLocaleLowerCase();
-  const files = (nodes ?? []).filter(node => node.kind === "document" && node.sharedDocumentId
-    && `${node.name} ${locationName(node, nodes ?? [])}`.toLocaleLowerCase().includes(needle))
-    .sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
+  return <ul className="tablet-shared">
+    {files.map(item => {
+      const { node, cover, name, modified, location } = item;
+      return <li key={(node ? "shared:" : "local:") + item.id}>
+        <Button tone="ghost" onClick={()=>open(item)} disabled={!!node && shared?.busy}
+          aria-current={!!node && shared?.opened?.info.binding.sharedDocumentId === node.sharedDocumentId}>
+          {item.folder ? <Folder size={18}/> : <Thumbnail key={cover} cover={cover}/>}
+          <span><strong>{name}</strong><small>{[location, modified && formatDateTime(new Date(modified).toISOString(),"ja")].filter(Boolean).join("　")}</small></span>
+          {node && <Users size={16} aria-label={t("ipadShared.materials")}/>}
+          {node && (node.role === "viewer" || !node.capabilities.editDocument) && <em>{t("webShared.viewer")}</em>}
+        </Button>
+      </li>;
+    })}
+  </ul>;
+}
+
+export function SharedList({ shared, toggle, trailing, files, open, query, search, sort, menu }: {
+  shared: Shared; toggle: ReactNode; trailing?: ReactNode; files: Item[]; open(item: Item): void;
+  query: string; search(value: string): void; sort: ReactNode; menu: ReactNode;
+}) {
+  const t = useT("workspace");
   return <>
     <header>
       {toggle}
       <nav aria-label={t("ipadShared.materials")}><h1>{t("ipadShared.materials")}</h1></nav>
       {trailing}
-      <Button tone="ghost" onClick={() => void refresh()} disabled={shared.busy}><RefreshCw size={17}/>{t("webShared.refresh")}</Button>
+      <Button tone="ghost" onClick={() => void shared.refresh()} disabled={shared.busy}><RefreshCw size={16}/>{t("webShared.refresh")}</Button>
+      {menu}
     </header>
     <div className="tablet-find">
-      <SearchField size="lg" aria-label={t("webShared.search")} placeholder={t("webShared.search")} value={query} onChange={setQuery}/>
+      <SearchField size="lg" aria-label="すべてを検索" placeholder="すべてを検索" value={query} onChange={search}/>
+      {sort}
     </div>
     <div className="tablet-items">
-      <p className="tablet-shared-help">{t("ipadShared.help")}</p>
       {shared.error && <p role="alert" className="tablet-shared-error">{shared.error}</p>}
-      {!nodes ? !shared.error && <div className="tablet-empty" role="status">{t("webShared.loading")}</div>
-        : files.length ? <ul className="tablet-shared">
-          {files.map(node => <li key={node.id}>
-            <Button tone="ghost" onClick={() => void shared.open(node)} disabled={shared.busy} aria-current={shared.opened?.info.binding.sharedDocumentId === node.sharedDocumentId}>
-              <FileText size={20} aria-hidden/>
-              <span><strong>{node.name}</strong><small>{locationName(node, nodes)}</small></span>
-              <em>{t(node.role === "viewer" ? "webShared.viewer" : "webShared.editor")}</em>
-            </Button>
-          </li>)}
-        </ul>
-        : <div className="tablet-empty"><strong>{t("webShared.empty")}</strong></div>}
+      {files.length ? <LibraryRows files={files} shared={shared} open={open}/>
+        : !shared.nodes ? !shared.error && <div className="tablet-empty" role="status">{t("webShared.loading")}</div>
+        : <div className="tablet-empty"><strong>{query.trim() ? "見つかりません" : t("webShared.empty")}</strong></div>}
     </div>
   </>;
 }

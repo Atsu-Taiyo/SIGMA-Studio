@@ -7,6 +7,8 @@ enum Covers {
     private static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Covers", isDirectory: true)
 
+    static func sharedKey(actor: String, id: String) -> String { "shared:" + actor + ":" + id }
+
     static func file(for key: String) -> URL {
         folder.appendingPathComponent(SHA256.hash(data: Data(key.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined() + ".jpg")
     }
@@ -39,28 +41,41 @@ enum Covers {
 extension NotebookController {
     /// Photographs the first page before the library or another note opens. A still picture of the screen hides the page while that happens.
     func takeCover(leaving: Bool = false) async {
-        guard let document, !document.bytes.isEmpty, leaving || !switching, covered != document.bytes, let key = library.key(document.fileURL, in: self),
-              let still = web.snapshotView(afterScreenUpdates: false) else { return }
-        let bytes = document.bytes
+        // A shared editor may be shown over a local document. Never photograph one into the other's cache.
+        guard leaving || !switching, let still = web.snapshotView(afterScreenUpdates: false) else { return }
+        let account = AccountStore.shared, generation = account.generation
+        let local = document, bytes = local?.bytes
+        let localKey = local.flatMap { library.key($0.fileURL, in: self) }
+        let needLocal = localKey != nil && bytes?.isEmpty == false && covered != bytes
+        guard needLocal || account.user != nil else { return }
         still.frame = web.frame
         stage.addSubview(still)
         defer { still.removeFromSuperview() }
         let ask = """
             // The list of notes lies over the page: there is nothing to photograph.
-            if (document.querySelector(".tablet-editor[inert]")) return null;
+            const editor = document.querySelector(".tablet-editor:not([inert])");
+            if (!editor) return null;
+            const {sharedDocument: id, sharedActor: actor} = editor.dataset;
+            if (!id && !needLocal) return null;
             const detail = {};
             window.dispatchEvent(new CustomEvent("sigma-cover", { detail }));
             if (!detail.done) return null;
             const size = await Promise.race([detail.done, new Promise(done => setTimeout(done, 1500))]);
-            return size ? [size.width, size.height] : null;
+            if (!size || !editor.isConnected || editor.inert) return null;
+            return {width: size.width, height: size.height, id: id || "", actor: actor || ""};
             """
-        let size = try? await web.callAsyncJavaScript(ask, arguments: [:], in: nil, contentWorld: .page) as? [CGFloat]
-        if let size, size.count == 2, size[0] > 0, size[1] > 0 {
+        let page = try? await web.callAsyncJavaScript(ask, arguments: ["needLocal": needLocal], in: nil, contentWorld: .page) as? [String: Any]
+        if let page, let width = page["width"] as? CGFloat, let height = page["height"] as? CGFloat,
+           width > 0, height > 0, let id = page["id"] as? String, let actor = page["actor"] as? String {
             let config = WKSnapshotConfiguration()
-            config.rect = CGRect(x: 0, y: 0, width: size[0], height: size[1])
-            if let image = try? await web.takeSnapshot(configuration: config) {
-                Covers.store(image, for: key)
-                covered = bytes
+            config.rect = CGRect(x: 0, y: 0, width: width, height: height)
+            if let image = try? await web.takeSnapshot(configuration: config), generation == account.generation {
+                if id.isEmpty, actor.isEmpty, let localKey, local === document {
+                    Covers.store(image, for: localKey)
+                    covered = bytes
+                } else if actor == account.user?.id, SharedRoutes.safeName(id) {
+                    Covers.store(image, for: Covers.sharedKey(actor: actor, id: id))
+                }
             }
         }
         _ = try? await web.callAsyncJavaScript("""

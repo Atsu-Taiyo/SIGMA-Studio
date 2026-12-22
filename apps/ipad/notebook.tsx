@@ -185,7 +185,8 @@ function App() {
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
       <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
     </div>}
-    {openedShared && sharedHost && sharedDocument && user && <div inert={!!library} className="tablet-editor">
+    {openedShared && sharedHost && sharedDocument && user && <div inert={!!library} className="tablet-editor"
+      data-shared-actor={user.actorId} data-shared-document={openedShared.info.binding.sharedDocumentId}>
       <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
         <EditorShell key={openedShared.info.binding.sharedDocumentId} sessionHost={sharedHost} loadCommentMentionCandidates={sigma.mentionCandidates}
           commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}

@@ -56,6 +56,7 @@ async function run() {
   // The note of the last run opens again by itself: its strokes are where this run writes them.
   if (!canvas()) {
     await tap("新しく作る", 1200);
+    press(await until(() => document.querySelector('[role="menuitem"]')));
     await tap("作成", 2500);
   }
   await until(() => document.querySelector(".editor-canvas .page-canvas"));

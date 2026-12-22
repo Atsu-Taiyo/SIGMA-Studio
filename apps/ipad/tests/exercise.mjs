@@ -55,7 +55,9 @@ async function library() {
   if (!button("定積分の計算")) throw Error("Missing nested note");
   document.querySelector(".tablet-library nav button").click();
   await sleep(900);
-  await tap("新しいフォルダ");
+  button("新しく作る").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+  await sleep(430);
+  [...document.querySelectorAll('[role="menuitem"]')].find(b=>b.textContent.trim()==="新しいフォルダ").click();
   await sleep(1600);
   await tap("キャンセル",900);
   await tap(note);

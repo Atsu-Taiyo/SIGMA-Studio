@@ -130,7 +130,7 @@ class UXMeasure: XCTestCase {
     func makeNote() {
         if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
         XCTAssertTrue(tap("新しく作る", timeout: 20))
-        sleep(1); choose("ノート"); taps -= 1
+        sleep(1); choose("ノート")
         XCTAssertTrue(tap("作成", timeout: 10))
     }
 }
@@ -144,7 +144,7 @@ final class UXTaskTests: UXMeasure {
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         shot("t-01-first-launch")
         begin()
-        tap("新しく作る"); sleep(1); shot("t-01-create"); tap("作成")
+        tap("新しく作る"); choose("ノート"); sleep(1); shot("t-01-create"); tap("作成")
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
         record("起動して書き始める（初回）", taps)

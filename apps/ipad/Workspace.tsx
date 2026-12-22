@@ -1,27 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import {
-  ArrowDownWideNarrow, AtSign, Check, Circle, CircleCheck, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Cloud, CloudDownload, Copy, FileDown, FileText, Folder,
-  FolderInput, FolderPlus, FolderSync, MessageSquare, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Tablet, Trash2, X,
+  AtSign, Check, Circle, CircleCheck, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Cloud, CloudDownload, Copy, Folder,
+  FolderInput, MessageSquare, MoreHorizontal, PanelLeft, Pencil, PenLine, Tablet, Trash2, X,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { SearchField } from "@/components/ui/SearchField";
-import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
 import { Inline, Stack } from "@/components/ui/layout";
 import { NoteMark } from "./NoteMark";
 import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmDialog";
-import { useWorkspaceViewPreference, type WorkspaceSortKey } from "@/lib/workspace-view-preferences";
+import { useWorkspaceViewPreference } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
 import type { SigmaDocument } from "@/features/document";
 import { discussionCounts, type NotebookDiscussion } from "@/components/editor/notebook/comments";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { KINDS } from "./CreateDialog";
 import type { NewKind } from "./new-note";
-import { SharedList, SharedSources } from "./shared/SharedWorkspace";
+import { LibraryRows, SharedList, SharedSources, Thumbnail } from "./shared/SharedWorkspace";
 import type { Shared } from "./shared/useShared";
+import { callNative } from "./shared/native";
+import { sorted, useWorkspaceData, type Item } from "./workspace-data";
+import { CreateMenu, SortMenu } from "./WorkspaceMenus";
 
-interface Entry { id:string; name:string; folder:boolean; modified:number; active:boolean; starred:boolean; cloudOnly:boolean; cover?:string }
+interface Entry { id:string; name:string; folder:boolean; modified:number; opened?:number; active:boolean; starred:boolean; cloudOnly:boolean; cover?:string }
 export interface Listing {
   local:boolean;
   chosen:string;
@@ -33,7 +36,6 @@ export interface Listing {
 type Asked = { kind:"folder" } | { kind:"rename" | "remove"; item:Entry };
 const send = (operation:"enter"|"default"|"local"|"bookmark"|"duplicate"|"remove"|"move"|"rename", more:{id?:string; ids?:string[]; to?:string; name?:string} = {}) =>
   sendToTablet({action:"workspace",operation,...more});
-const lower = (value:string)=>value.normalize("NFKC").toLocaleLowerCase("ja");
 
 const box = (rect:DOMRect) => ({x:rect.x,y:rect.y,width:rect.width,height:rect.height});
 /**
@@ -131,11 +133,11 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const rootName = data.local ? localName : data.cloud ? "iCloud Drive" : data.chosen;
   const path = [{id:data.root,name:rootName},...data.path];
   const place = path[path.length-1];
-  const needle = lower(query.trim());
-  const shown = data.items.filter(item=>(!bookmarks || item.starred) && lower(item.name).includes(needle)).sort((a,b)=>{
-    const byName = a.name.localeCompare(b.name,"ja",{numeric:true});
-    return view.sortKey==="name" ? byName : b.modified-a.modified || byName;
-  });
+  const needle = query.trim();
+  const library = useWorkspaceData(data,shared,query,view.sortKey);
+  const otherHits = needle && !selecting ? library.matches.filter(item=>item.lookup || item.node) : [];
+  const hits = new Set(library.matches.filter(item=>!item.lookup && !item.node).map(item=>item.id));
+  const shown = sorted(data.items.filter(item=>(!bookmarks || item.starred) && (!needle || hits.has(item.id))),view.sortKey);
   const folders = shown.filter(item=>item.folder), notes = shown.filter(item=>!item.folder);
   // A folder which was opened starts with everything in it.
   useEffect(()=>{ search(""); setBookmarks(false); setSelecting(false); },[place.name,data.local]);
@@ -156,8 +158,16 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
 
   // The bookmarks are a view of the same folder. Its place shows everything in it again.
   const source = (name:string, Icon:typeof Folder, onClick:()=>void, active=false) =>
-    <Button tone="ghost" aria-pressed={active} onClick={()=>{ setBookmarks(false); onClick(); }}><Icon size={19}/><span>{name}</span></Button>;
+    <Button tone="ghost" aria-pressed={active} onClick={()=>{ setBookmarks(false); search(""); onClick(); }}><Icon size={19}/><span>{name}</span></Button>;
   const open = (item:Entry) => selecting ? choose(item) : item.active && back ? back() : send("enter",{id:item.id});
+  const openResult = (item:Item) => {
+    if (item.node) { void shared?.open(item.node); return; }
+    if (item.folder) { search(""); showShared?.(false); }
+    if (item.lookup) void callNative("libraryOpen",{id:item.id}).catch(()=>{});
+    else send("enter",{id:item.id});
+  };
+  const menu = <CreateMenu destination={sharedView ? path.map(f=>f.name).join(" / ") : undefined} create={create} folder={()=>ask({kind:"folder"})}/>;
+  const sort = <SortMenu value={view.sortKey} change={sortKey=>setView({sortKey})}/>;
   const targets = [
     ...path.slice(0,-1).reverse().map(folder=>({id:folder.id,name:folder.name})),
     ...data.items.filter(item=>item.folder).sort((a,b)=>a.name.localeCompare(b.name,"ja",{numeric:true})),
@@ -194,10 +204,9 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
       <div className="tablet-brand"><NoteMark size={28}/><strong>sigma note</strong></div>
       {source(localName,Tablet,()=>{ showShared?.(false); send("local"); },data.local && !bookmarks && !sharedView)}
       {data.chosen && source(data.cloud ? "iCloud Drive" : data.chosen,data.cloud ? Cloud : Folder,()=>{ showShared?.(false); send("default"); },!data.local && !bookmarks && !sharedView)}
-      {source("保存先を選ぶ",FolderSync,()=>sendToTablet({action:"folder"}))}
       <hr/>
       {source("ブックマーク",Bookmark,()=>{ showShared?.(false); search(""); setBookmarks(!bookmarks || sharedView); },bookmarks && !sharedView)}
-      {shared && <SharedSources shared={shared} active={sharedView} show={()=>showShared?.(true)}/>}
+      {shared && <SharedSources shared={shared} active={sharedView} show={()=>{search("");showShared?.(true);}}/>}
       {back && counts.all>0 && <>
         <hr/>
         <h2>編集中のノート</h2>
@@ -205,7 +214,8 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         {counts.mentions>0 && source("メンション "+counts.mentions,AtSign,()=>openDiscussion("mentions"))}
       </>}
     </aside>
-    {sharedView && shared?.account.user ? <main><SharedList shared={shared} toggle={toggle}
+    {sharedView && shared?.account.user ? <main><SharedList shared={shared} toggle={toggle} menu={menu} sort={sort}
+      files={needle ? library.matches : library.files} open={openResult} query={query} search={search}
       trailing={back && <Button tone="ghost" className="tablet-back" onClick={back}><PenLine size={17}/>編集に戻る</Button>}/></main> : <main>
       <header>
         {toggle}
@@ -217,8 +227,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           <h1>{bookmarks ? "ブックマーク" : place.name}</h1>
         </nav>
         {back && <Button tone="ghost" className="tablet-back" onClick={back}><PenLine size={17}/>編集に戻る</Button>}
-        <Button tone="secondary" onClick={()=>sendToTablet({action:"open"})}><FileDown size={17}/>読み込む</Button>
-        <Button tone="primary" onClick={()=>create()}><Plus size={18}/>新しく作る</Button>
+        {menu}
       </header>
       {selecting ? <div className="tablet-find tablet-selecting">
         <strong>{chosen.length ? chosen.length+"件を選択" : "動かすものを選んでください"}</strong>
@@ -229,19 +238,10 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           </MenuContent>
         </Menu>
         <Button tone="primary" onClick={()=>setSelecting(false)}><Check size={17}/>完了</Button>
-      </div> : data.items.length>0 && <div className="tablet-find">
-        <SearchField size="lg" aria-label="ノートを検索" placeholder="このフォルダを検索" value={query} onChange={value=>{ search(value); setBookmarks(false); }}/>
-        <Menu>
-          <MenuTrigger asChild><Button tone="ghost"><ArrowDownWideNarrow size={17}/>{view.sortKey==="name" ? "名前順" : "新しい順"}</Button></MenuTrigger>
-          <MenuContent align="end" className="tablet-menu">
-            <MenuRadioGroup value={view.sortKey} onValueChange={key=>setView({sortKey:key as WorkspaceSortKey})}>
-              <MenuRadioItem value="updatedAt">新しい順</MenuRadioItem>
-              <MenuRadioItem value="name">名前順</MenuRadioItem>
-            </MenuRadioGroup>
-          </MenuContent>
-        </Menu>
-        <IconButton label="新しいフォルダ" tone="ghost" onClick={()=>ask({kind:"folder"})}><FolderPlus size={19}/></IconButton>
-        <Button tone="ghost" onClick={()=>setSelecting(true)}>選択</Button>
+      </div> : <div className="tablet-find">
+        <SearchField size="lg" aria-label="すべてを検索" placeholder="すべてを検索" value={query} onChange={value=>{ search(value); setBookmarks(false); }}/>
+        {sort}
+        {shown.length>0 && <Button tone="ghost" onClick={()=>setSelecting(true)}>選択</Button>}
       </div>}
       <div className="tablet-items" data-drop={target!=="" && target===place.id || undefined} {...taps}>
         {folders.length>0 && <div className="tablet-folders">
@@ -256,14 +256,15 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           {notes.map(item=><article key={item.id} data-active={item.active} data-drag-id={item.id} data-drag-kind="note" data-drag-name={item.name}
             data-drag-cover={item.cover} data-lifted={lifted.includes(item.id) || undefined}>
             <Button tone="ghost" aria-label={item.name} aria-pressed={selecting ? selected.has(item.id) : undefined} onClick={()=>open(item)}>
-              <span className="tablet-cover">{item.cover ? <img key={item.cover} src={item.cover} alt="" draggable={false}/> : <i className="notebook-paper"><FileText size={30} strokeWidth={1.3}/></i>}</span>
+              <span className="tablet-cover"><Thumbnail key={item.cover} cover={item.cover} paper/></span>
               <span className="tablet-note-name">{item.starred && <Bookmark size={14} fill="currentColor"/>}{item.name}{item.cloudOnly && <CloudDownload size={15}/>}</span>
               <time>{item.active ? "編集中" : formatDateTime(new Date(item.modified).toISOString(),"ja")}</time>
             </Button>
             {selecting ? mark(item) : actions(item)}
           </article>)}
         </div>}
-        {!shown.length && (needle || bookmarks
+        {otherHits.length>0 && <LibraryRows files={otherHits} shared={shared} open={openResult}/>}
+        {!shown.length && !otherHits.length && (needle || bookmarks
           ? <div className="tablet-empty">
               <strong>{needle ? "「"+query.trim()+"」は見つかりません" : "このフォルダにブックマークはありません"}</strong>
               <Button tone="secondary" onClick={()=>{search("");setBookmarks(false);}}><X size={16}/>すべて表示</Button>
@@ -276,7 +277,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
       </div>
     </main>}
     {asked?.kind==="folder" && <NameDialog title="新しいフォルダ" name="新しいフォルダ" confirm="作成" close={()=>ask(undefined)}
-      submit={name=>sendToTablet({action:"workspace",operation:"create",folder:true,name})}/>}
+      submit={name=>{search(""); setBookmarks(false); showShared?.(false); sendToTablet({action:"workspace",operation:"create",folder:true,name});}}/>}
     {asked?.kind==="rename" && <NameDialog title="名前を変える" name={asked.item.name} confirm="変更" close={()=>ask(undefined)}
       submit={name=>send("rename",{id:asked.item.id,name})}/>}
     {asked?.kind==="remove" && <WorkspaceConfirmDialog title={asked.item.folder ? "フォルダを削除" : "ノートを削除"} itemLabel={asked.item.name} saving={false}

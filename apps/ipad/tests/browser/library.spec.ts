@@ -34,8 +34,9 @@ test("a new note starts on the chosen paper, and the choice is kept", async ({ p
   expect(first.doc).toMatchObject({ metadata: { title: "英語" }, pageLayout: { preset: "B5", orientation: "landscape", background: "cornell" } });
   expect(first.doc.pageLayout.pageSize.widthMm).toBeGreaterThan(first.doc.pageLayout.pageSize.heightMm);
   expect(first.doc.content).toHaveLength(1);
-  // The next one is two taps: open the dialog, make it.
+  // The creation menu keeps the chosen paper.
   await button(page, "新しく作る").click();
+  await page.getByRole("menuitem", { name: "ノート", exact: true }).click();
   await button(page, "作成").click();
   const second = await made(page);
   expect(second.name).toBe("無題のノート");
@@ -145,9 +146,9 @@ test("notes are found, sorted, renamed, copied, moved and deleted", async ({ pag
   await button(page, "新しい順").click();
   await page.getByRole("menuitemradio", { name: "名前順" }).click();
   expect(await names()).toEqual([...["英語", "数列", "力学"]].sort((a, b) => a.localeCompare(b, "ja")));
-  await page.getByRole("searchbox", { name: "ノートを検索" }).fill("数");
+  await page.getByRole("searchbox", { name: "すべてを検索" }).fill("数");
   expect(await names()).toEqual(["数列"]);
-  await page.getByRole("searchbox", { name: "ノートを検索" }).fill("");
+  await page.getByRole("searchbox", { name: "すべてを検索" }).fill("");
   const pick = async (item: string) => { await button(page, "力学の操作").click(); await page.getByRole("menuitem", { name: item }).click(); };
   await pick("名前を変える");
   await page.getByRole("textbox", { name: "名前" }).fill("運動量");
@@ -186,4 +187,17 @@ test("the note and its file have one name, and it hands over a picture of its fi
   await button(page, "その他").click();
   await button(page, "新しく作る").click();
   await expect(page.getByRole("radio", { name: "ホワイトボード" })).toBeVisible();
+});
+
+test("新しく作るにまとめた操作は空のフォルダからも使える", async ({page}) => {
+  await library(page);
+  for (const [name, action] of [["保存先を選ぶ","folder"],["読み込む","open"],["新しいフォルダ","workspace"]]) {
+    await button(page,"新しく作る").click();
+    await page.getByRole("menuitem", { name, exact:true }).click();
+    if (action === "workspace") {
+      await page.getByRole("textbox",{name:"名前"}).fill("演習");
+      await button(page,"作成").click();
+      expect(await sent(page,action)).toEqual([{ action, operation:"create", folder:true, name:"演習" }]);
+    } else expect(await sent(page,action)).toEqual([{action}]);
+  }
 });

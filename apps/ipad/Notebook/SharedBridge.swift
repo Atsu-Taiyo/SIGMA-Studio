@@ -29,6 +29,29 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     private func handle(_ method: String, _ body: [String: Any]) async throws -> Any {
         let actor = body["actorId"] as? String ?? ""
         switch method {
+        // Local metadata only. Never send the index, visits or thumbnails over the network.
+        case "libraryIndex":
+            guard let owner, let root = body["root"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            return await owner.library.lookup(rootID: root, search: body["search"] as? Bool == true, in: owner)
+        case "libraryOpen":
+            guard let owner, let id = body["id"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            owner.library.openLookup(id, in: owner)
+            return NSNull()
+        case "sharedVisit":
+            _ = try current(actor)
+            guard let id = body["id"] as? String, SharedRoutes.safeName(id) else { throw SharedFailure("INVALID_REQUEST") }
+            RecentNotes.opened(id, actor: actor)
+            return NSNull()
+        case "sharedPreviews":
+            _ = try current(actor)
+            guard let ids = body["ids"] as? [String] else { throw SharedFailure("INVALID_REQUEST") }
+            let visits = RecentNotes.read(actor: actor)
+            var previews = [String: [String: Any]]()
+            for id in ids where SharedRoutes.safeName(id) {
+                let cover = Covers.address(for: Covers.sharedKey(actor: actor, id: id))
+                if cover != nil || visits[id] != nil { previews[id] = ["cover": cover ?? "", "opened": visits[id] ?? 0] }
+            }
+            return previews
         case "account": return account.page
         case "signIn":
             _ = try await account.signIn(from: owner?.view.window)
