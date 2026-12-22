@@ -53,6 +53,11 @@ interface EditorClipboardPorts {
   bodyless?: boolean;
   /** 本文を持たない紙面で、貼った文章の図形の中心にする場所 (見えている範囲の中央)。 */
   getBodylessPasteCenter?: () => { x: number; y: number } | null;
+  /**
+   * iPad のノートのページ。文章は本文ではなく文字の箱に書くので、貼った文章も箱にする。
+   * 箱を置く点 (client 座標) を返す。本文にある文章の中へ貼るとき・ノートでないときは null。
+   */
+  getTextBoxPastePoint?: (target: EventTarget | null) => { x: number; y: number } | null;
   setCanPasteProblem: (canPaste: boolean) => void;
   setStatusMessage: (message: string) => void;
   translate: Translate<"editor">;
@@ -117,14 +122,22 @@ export function registerEditorClipboardEvents(ports: EditorClipboardPorts): () =
   const pasteBodyTextAsShape = (event: ClipboardEvent): boolean => {
     const data = event.clipboardData;
     if (
-      !ports.bodyless || !data || ports.isMaterialEditing()
-      || isNativeClipboardTarget(event.target) || isPlainTextClipboardTarget(event.target)
+      !data || ports.isMaterialEditing() || isPlainTextClipboardTarget(event.target)
       || (event.target instanceof Element && event.target.closest('[role="dialog"]'))
     ) {
       return false;
     }
+    const boxAt = ports.bodyless ? null : ports.getTextBoxPastePoint?.(event.target) ?? null;
+    if (!ports.bodyless && !boxAt) {
+      return false;
+    }
+    if (!boxAt && isNativeClipboardTarget(event.target)) {
+      return false;
+    }
     const payload = readEditorClipboardPayload(data);
-    if (payload?.kind !== "textFlowBlocks" && payload?.kind !== "documentBlocks" && payload?.kind !== "inlineMath") {
+    // ノートの箱には、ほかのアプリからの普通の文章も入れる。
+    const plain = boxAt !== null && (payload === null || payload.kind === "textAndShapes");
+    if (!plain && payload?.kind !== "textFlowBlocks" && payload?.kind !== "documentBlocks" && payload?.kind !== "inlineMath") {
       return false;
     }
     const overlayPayload = createOverlayPayloadFromClipboard({
@@ -136,9 +149,14 @@ export function registerEditorClipboardEvents(ports: EditorClipboardPorts): () =
     if (!overlayPayload) {
       return false;
     }
-    const centerAt = ports.getBodylessPasteCenter?.() ?? undefined;
     event.preventDefault();
     event.stopPropagation();
+    if (boxAt) {
+      ports.pasteShapes(overlayPayload, { pointerClient: boxAt });
+      setStatusMessage(t("status.pastedAsTextBox"));
+      return true;
+    }
+    const centerAt = ports.getBodylessPasteCenter?.() ?? undefined;
     // ホワイトボードは、パンで原点より左上も見えるので、見えている中央へ置くときは紙の範囲へ押し戻さない。
     ports.pasteShapes(overlayPayload, centerAt ? { centerAt, unbounded: true } : undefined);
     setStatusMessage(t("status.bodyPastedAsTextShape"));

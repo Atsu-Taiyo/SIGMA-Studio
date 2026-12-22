@@ -434,7 +434,7 @@ import { useRequestedCommentThread } from "@/components/editor/editor-shell/use-
 import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/use-requested-document-location";
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
 import type { Board } from "@/components/editor/notebook/use-board-view";
-import { fitTextBox, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
+import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import {
 panCamera,
 resetCamera,
@@ -2866,6 +2866,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     getPointerPastePoint: getPointerPasteClientPoint,
     bodyless: isWhiteboardDocument,
     getBodylessPasteCenter: getWhiteboardViewportCenter,
+    // iPad のノートのページでは、貼った文章も文字の箱にする (本文の文章の中へ貼るときを除く)。
+    getTextBoxPastePoint: target => embeddedHostRef.current?.notebook && !isWhiteboardDocument
+      ? textBoxPastePoint(editorCanvasRef.current, target) : null,
     setCanPasteProblem,
     setStatusMessage,
     translate: tEditor,

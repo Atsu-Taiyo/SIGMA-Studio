@@ -157,6 +157,36 @@ function createTextShape(blocks: OverlayTextBlock[], x: number, y: number): Over
   };
 }
 
+/** The number of letters written in a part of a block, math included. */
+function writtenLength(node: unknown): number {
+  if (Array.isArray(node)) return node.reduce((sum: number, child) => sum + writtenLength(child), 0);
+  if (typeof node !== "object" || node === null) return 0;
+  const { text, tex } = node as { text?: unknown; tex?: unknown };
+  return (typeof text === "string" ? text.length : 0) + (typeof tex === "string" ? tex.length : 0)
+    + Object.values(node).reduce((sum: number, child) => sum + (typeof child === "object" ? writtenLength(child) : 0), 0);
+}
+
+/**
+ * 本文のブロック (AI の答えなど) を、文章の図形 1 つにする。幅は `width`。
+ * 図形に入れる文章が無ければ null。位置は呼び出し側が決める。
+ */
+export function createTextShapeFromBlocks(blocks: readonly SigmaBlock[], width: number): OverlayTextShape | null {
+  const text = blocks.flatMap(toOverlayTextBlocks);
+  if (text.length === 0) {
+    return null;
+  }
+  const shape = createTextShape(text, 0, 0);
+  // 高さは描かれたあとで測り直される。それまでは、折り返す行も数えて見積もる (1 文字はおよそ 0.6 行の高さの幅)。
+  const line = getTextShapeLineHeightPx("m");
+  const lines = text.reduce((sum, block) => {
+    const chars = writtenLength(block);
+    return sum + Math.max(1, Math.ceil((chars * line * 0.6) / Math.max(line, width)));
+  }, 0);
+  shape.props.w = width;
+  shape.props.h = line * lines;
+  return shape;
+}
+
 /**
  * ポケットの項目 (コピーが書いたクリップボード) を、紙面の図形として置くための payload にする。
  *

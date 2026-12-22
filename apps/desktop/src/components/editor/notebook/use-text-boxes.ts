@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import type { Editor } from "@tiptap/core";
+import { createId } from "@/lib/id";
 import { inlineNodesToPlainText, removeShapes, type OverlayShape, type PageLayout, type SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
 import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
@@ -60,6 +62,36 @@ export function fitTextBox(shape: TextShape, naturalWidth: number, layout: PageL
 }
 
 /**
+ * Where pasted text goes on a page of a note, as a box (client space). Text pasted into a box, or into the text
+ * which is already in the body, stays there (null). Otherwise the box is put at the caret, or in the middle of
+ * what is seen of the paper.
+ */
+export function textBoxPastePoint(canvas: HTMLElement | null, target: EventTarget | null): { x: number; y: number } | null {
+  if (!canvas) return null;
+  if (target instanceof Element && (target.closest("[data-overlay-shape-id]") || !canvas.contains(target) && target !== document.body)) return null;
+  const selection = window.getSelection();
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  const at = range?.startContainer instanceof Element ? range.startContainer : range?.startContainer.parentElement;
+  if (at && canvas.contains(at)) {
+    const block = at.closest(".page-canvas .ProseMirror :is(p, h1, h2, h3, h4, h5, h6, li, td, th)");
+    if (block?.closest("[data-overlay-shape-id]") || block?.textContent?.trim()) return null;
+    const rect = range!.getBoundingClientRect();
+    if (rect.width || rect.height || rect.left || rect.top) return { x: rect.left, y: rect.top };
+  }
+  const seen = canvas.getBoundingClientRect();
+  const left = Math.max(seen.left, 0), right = Math.min(seen.right, window.innerWidth);
+  const top = Math.max(seen.top, 0), bottom = Math.min(seen.bottom, window.innerHeight);
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+}
+
+const boxEditor = () => (document.activeElement?.closest(".page-canvas [data-overlay-shape-id] .ProseMirror") as (Element & { editor?: Editor }) | null)?.editor;
+/** A formula at the caret of the box being written in, open to be written. */
+export function insertFormula() {
+  const editor = boxEditor();
+  if (editor && !editor.isDestroyed) editor.commands.insertMathInline({ id: createId("m_inline"), startEditing: true, tex: "" });
+}
+
+/**
  * The text tool on the pages of a note. A tap on free paper begins a box there and the keyboard comes up; a tap
  * in a box writes in it; a tap on the text of the body edits the body as before. A box begun here grows to the
  * right while it is written in, and breaks its lines before the edge of the paper. Left empty, it is taken away.
@@ -76,6 +108,8 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
   const known = useRef<Set<string> | undefined>(undefined);
   /** Looks at the boxes again: the keyboard went somewhere else. */
   const [, look] = useReducer((n: number) => n + 1, 0);
+  /** A box is being written in. */
+  const [writing, setWriting] = useState(false);
 
   useEffect(() => {
     if (!active || !canvas || !boxes) return;
@@ -109,11 +143,12 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
     const focused = (e: FocusEvent) => {
       const id = (e.target as Element | null)?.closest?.("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       if (id && begun.current.has(id)) seen.current.add(id);
+      if (id) setWriting(true);
     };
     const events = [["pointerdown", down], ["pointerup", up], ["pointercancel", up]] as const;
     for (const [type, handler] of events) window.addEventListener(type, handler, true);
     let timer = 0;
-    const left = () => { window.clearTimeout(timer); timer = window.setTimeout(look); };
+    const left = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { look(); setWriting(!!boxEditor()); }); };
     canvas.addEventListener("focusin", focused);
     canvas.addEventListener("focusout", left);
     return () => {
@@ -121,6 +156,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
       canvas.removeEventListener("focusin", focused);
       canvas.removeEventListener("focusout", left);
       window.clearTimeout(timer);
+      setWriting(false);
     };
   }, [active, canvas, boxes]);
 
@@ -145,4 +181,5 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
       if (blank(shape)) commit(d => withShapes(d, all => removeShapes(all, [shape.id])), { coalesce: true });
     }
   });
+  return writing;
 }

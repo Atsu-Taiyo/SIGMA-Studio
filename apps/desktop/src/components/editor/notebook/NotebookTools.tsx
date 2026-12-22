@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { createPortal, flushSync } from "react-dom";
 import {
   ChevronLeft, ChevronRight, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
-  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
+  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share, Sigma,
   Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
@@ -24,11 +24,10 @@ import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, 
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { findRoom, insertAnswer, insertFigures, isRuledAt, padBlocks, ruledSpacing, type DrawnBlock, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
+import { findRoom, insertFigures, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
-import { normalizeLineHeight } from "@/features/document/application/line-height";
-import { RULED_SPACING_PX } from "../page-canvas/paper-templates";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
+import { createTextShapeFromBlocks } from "../overlay-canvas/clipboard-overlay-payload";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { PendingInk, type PendingStroke } from "./pending-ink";
@@ -55,7 +54,7 @@ import { EraserChoices, FigureChoices, QuickChoices, ToolOptions } from "./ToolO
 import { useBoardView, type Board } from "./use-board-view";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
-import { useTextBoxes, type TextBoxes } from "./use-text-boxes";
+import { insertFormula, useTextBoxes, type TextBoxes } from "./use-text-boxes";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
@@ -94,6 +93,8 @@ const HINT_KEY = "sigma-notebook-pencil-hint";
 const DOUBLE_TAP_MS = 350;
 /** A figure is taken by a tap this close to its lines, on the screen. */
 const TOUCH_PX = 14;
+/** An answer is never put in a box narrower than this, even under a narrow area. */
+const ANSWER_MIN_WIDTH = 240;
 
 interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean }
 /** The color and width the tool in hand leaves, under its icon. `switched` is set when the pencil chose it. */
@@ -226,7 +227,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
 
-  useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit });
+  const writingBox = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit });
   const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk });
   const { area, region } = selection;
   const scale = zoom / 100;
@@ -526,52 +527,18 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** The area last asked about (canvas space), where its answer is pasted. */
   const asked = useRef<PaperBox>(undefined);
   /**
-   * Body blocks from an answer, under the area asked about. On ruled paper every line is one rule high, and starts
-   * on a rule: the empty line above takes up the difference, and a block with a taller line (a fraction) is made two
-   * rules high. That needs the answer drawn, so it is a second change, in the same step of undo (`group`).
+   * Text from an answer, as one box under the area asked about: as wide as the area, or to the margin when the area
+   * is narrow, where nothing is written or drawn yet. The body is left as it is.
    */
   const pasteBlocks = (blocks: SigmaDocument["content"], group = createOverlayDragHistoryGroup()): boolean => {
     const place = asked.current;
     if (!blocks.length || !place || !canvas || board) return false;
-    const space = canvasSpace(canvas);
-    const placed = doc.content.flatMap(b => {
-      const el = findBlockElement(canvas, b.id);
-      const box = el && space.box(el.getBoundingClientRect());
-      return box ? [{ id: b.id, top: box.y, bottom: box.y + box.h }] : [];
-    });
-    const foot = place.y + place.h;
-    // After the last block that starts above the selection's foot; a page keeps its first block first.
-    const above = placed.filter(b => b.top <= foot).at(-1) ?? placed[0];
-    // An empty line of the spacer is about one line high: the answer starts a little under the selection.
-    const gap = Math.max(0, foot + 12 - (above?.bottom ?? 0) - 24);
-    if (!isRuledAt(doc, above?.id)) return !!commit(d => insertAnswer(d, above?.id, blocks, gap), { historyGroup: group });
-    // A line is a rule less the space between paragraphs, so that a paragraph of one line is one rule high.
-    const style = getComputedStyle(canvas.querySelector(".ProseMirror p") ?? canvas);
-    const margin = Math.max(parseFloat(style.marginTop) || 0, parseFloat(style.marginBottom) || 0);
-    const lineHeight = normalizeLineHeight((RULED_SPACING_PX - margin) / (parseFloat(style.fontSize) || 16));
-    const ruled = blocks.map(b => lineHeight && b.type === "paragraph" ? { ...b, lineHeight } : b);
-    const spacerId = createId("p");
-    const ids = [spacerId, ...ruled.map(b => b.id)];
-    // What follows the answer: where it starts tells how high the answer's last block is.
-    const next = doc.content[above ? doc.content.findIndex(b => b.id === above.id) + 1 : 0]?.id;
-    if (!commit(d => insertAnswer(d, above?.id, ruled, gap, { spacer: true, spacerId }), { historyGroup: group })) return false;
-    void waitForNextPaint().then(() => waitForNextPaint()).then(() => {
-      const space = canvasSpace(canvas);
-      const drawn = (id: string) => {
-        const el = findBlockElement(canvas, id);
-        if (!el) return undefined;
-        const box = space.box(el.getBoundingClientRect());
-        const tallest = Array.from(el.querySelectorAll(".ML__latex"), part => space.box(part.getBoundingClientRect()))
-          .reduce<ReturnType<typeof space.box> | undefined>((most, part) => !most || part.h > most.h ? part : most, undefined);
-        return { top: box.y, bottom: box.y + box.h, ...(tallest && { math: { top: tallest.y, bottom: tallest.y + tallest.h } }) };
-      };
-      const blocks = ids.map(drawn);
-      if (blocks.some(b => !b)) return;
-      const end = (next ? drawn(next)?.top : undefined) ?? blocks.at(-1)!.bottom;
-      const extra = ruledSpacing(blocks as DrawnBlock[], end, space.stride, RULED_SPACING_PX);
-      commit(d => padBlocks(d, new Map(ids.map((id, i) => [id, extra[i]]))), { historyGroup: group });
-    });
-    return true;
+    const { page, margins } = getPageMetrics(doc.pageLayout);
+    const left = Math.max(margins.leftPx, Math.min(place.x, page.widthPx - margins.rightPx - ANSWER_MIN_WIDTH));
+    const width = Math.max(ANSWER_MIN_WIDTH, page.widthPx - margins.rightPx - left);
+    const box = createTextShapeFromBlocks(blocks, width);
+    if (!box) return false;
+    return placeFigures([{ ...box, x: left, y: place.y + place.h }], {}, group);
   };
   /** Figures from an answer, near the area asked about, where nothing is written or drawn yet. */
   const placeFigures = (shapes: OverlayShape[], assets: Record<string, unknown>, group: string): boolean => {
@@ -679,7 +646,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     ink={tablet && id===tool && (drawing || tool === "shape") ? { color, width } : undefined} switched={id===tool ? switched : undefined}/>);
   const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={t("notebook.panel")} title={t("notebook.panel")}
     aria-expanded={menu==="pages"} aria-pressed={menu==="pages"} onClick={()=>toggle("pages")}>{Math.min(currentPage,pageCount)} / {pageCount}</Button>;
-  const ribbon = tool === "text" && <Button tone="ghost" onClick={close}>{t("notebook.ribbon")}</Button>;
+  // The formula goes where the caret is: pressing it keeps the keyboard in the box.
+  const ribbon = tool === "text" && <>
+    {writingBox && <Button tone="ghost" onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}
+      onClick={insertFormula}><Sigma size={18}/>{t("notebook.formula")}</Button>}
+    <Button tone="ghost" onClick={close}>{t("notebook.ribbon")}</Button>
+  </>;
   const quick = drawing ? <QuickChoices tool={drawing} preferences={preferences} change={prefer}/>
     : tool === "shape" ? <FigureChoices preferences={preferences} change={prefer} more={() => toggle("options")}/>
     : tool === "eraser" ? <EraserChoices preferences={preferences} change={prefer}/> : ribbon;
