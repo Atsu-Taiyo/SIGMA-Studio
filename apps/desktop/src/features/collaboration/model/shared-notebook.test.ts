@@ -12,7 +12,7 @@ import type { InkLine } from "@/features/drawing/ink";
 import { moveSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit, splitSheet } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
-  INK_CHUNK_SWITCH_BYTES, InkChunkSizes, inkSetOf, joinInkFromSharing, placedChunkIds, planInkWrites, sharedInkChoice, sharedTextPositions, splitInkForSharing, type SharedInkChunk } from "./ink-units";
+  INK_CHUNK_SWITCH_BYTES, InkChunkSizes, inkSetOf, joinInkFromSharing, placedChunkIds, planInkWrites, sharedInkChoice, sharedTextPositions, splitInkForSharing, withOverlayContainer, type SharedInkChunk } from "./ink-units";
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import { SharedNotebookHistory } from "./notebook-history";
 import { SharedDocument } from "./shared-document";
@@ -742,7 +742,9 @@ describe("upgrading a shared 2.0 material to 2.1", () => {
     // 同じ要求から開けば、何度でもバイト列まで同じ状態 (作り直さない)。
     expect(openUpgraded(request).body.snapshot()).toEqual(openUpgraded(request).body.snapshot());
     const upgraded = read(openUpgraded(request));
-    expect(upgraded).toEqual(reload({ ...before, version: "2.1" }));
+    // 2.1 の共有の教材には、図形の入れ物を必ず入れる (withOverlayContainer)。中身は変わらない。
+    expect(upgraded).toEqual(reload(withOverlayContainer({ ...before, version: "2.1" })));
+    expect(openUpgraded(request).body.hasOverlayContainer()).toBe(true);
     expect(upgraded.docId).toBe("doc_upgrade");
   });
 

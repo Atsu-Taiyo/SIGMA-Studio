@@ -43,6 +43,7 @@
   - 2.0 の共有教材に 2.1 の内容を書く変更を `VERSION_UPGRADE_REQUIRED` で断ります。
   - 新しい最上位のブロックの区間を、Yjs の `placedIn` の表に書きます。取り消しの対象外で、古い版は読みません。
 - `ink-units.ts` (新しいファイル): 組の `hash` の作り方 (`inkChunkHash`) と、`text` の相対位置の解き方があります。組を作るサーバーも、この写しを使います。
+- 図形の入れ物 (下の「2.1 の図形の入れ物」): `shared-document.ts` の `hasOverlayContainer()`・`changesOverlayContainerIn(transaction)`・`changesOverlayContainer(update)` と、`ink-units.ts` の `withOverlayContainer` です。
 
 確認の手順:
 
@@ -105,6 +106,21 @@
 - まとまりの上限を超えたときの分割 (`settleInk`)
 - 紙の移動・複製 (`lib/notebook.ts` の `addInkStrokes` に `chunkId` を渡す所)
 - 手書きの挿入 (`insertInk`)、ノートの道具の確定 (`NotebookTools`)、GoodNotes の取り込み
+
+### 2.1 の図形の入れ物
+
+2.1 の共有の教材には、本文の図形の入れ物 (`pageLayout.overlay.overlaySnapshot.shapes` の一覧) が必ずあります。入れ物の無い教材に 2 台が同時に最初の図形を足すと、入れ物の取り合いになります (MISS.md R34)。2.1 では、負けた一覧に手書きの層が並んでいると、層が外れたように見えます。この決まりで、取り合いを起こさないようにします。
+
+- 最初の状態は端末が作り、入れ物を必ず入れます。共有の開始も 2.1 への移行も、端末が作ってから送ります (`splitInkForSharing` が `withOverlayContainer` を通す)。端末は、送る前からその状態の上で編集を続けます (オフラインでも)。そのため、サーバーがあとから入れ物を書き足すと、端末の編集と取り合いになります。サーバー自身は教材に入れ物を書きません。
+- サーバーは、入れ物の無い 2.1 の initialize と upgrade を断ります: 400 `{"error":"INVALID_REQUEST","reason":"MISSING_OVERLAY_SHAPE_LIST"}`。見分けには `SharedDocument.hasOverlayContainer()` を使います。
+- サーバーは、2.1 の教材で入れ物までの道 (`pageLayout` → `overlay` → `overlaySnapshot` → `shapes`) のどれかの値を作る・置き換える・消す更新を断ります。同時の書き込みで負ける値も含みます。対象は /updates、まとめた書き込みの本文、AI と CLI の経路です。応答は 400 `{"error":"INVALID_REQUEST","reason":"OVERLAY_CONTAINER_CHANGED","operationId":…}` で、何も保存せず、受け取りの記録も残しません。見分けには、更新を当てた transaction の中か `afterTransaction` で `changesOverlayContainerIn(transaction)` を呼ぶか、当てる前に `changesOverlayContainer(update)` (写しに当てて調べる) を呼びます。一覧の中の図形、用紙など、ほかの鍵の変更は含みません。
+- ヘッダーとフッターの入れ物は調べません (手書きの層は置かれない。今の R34 のまま)。2.0 の教材も今のままです (サーバーは入れ物を作らず、取り合いは R34 の置き直しで直す)。
+- 端末がこの応答を受けるのは、不具合か古い版のときだけです。断られた編集 (R21) として、編集を捨てずに残して知らせます。
+- 試験: `overlay-container.test.ts`。2 台が同時に最初の図形を足す場合、片方がオフラインで何度も書いた場合、図形と最初の手書きの層を同時に足した場合に、どれも置き直しを待たずに残ること、入れ物を作る・置き換える・消す更新だけを見分けることを確かめています。
+
+### 前の差分が届いていない更新
+
+前の更新がまだ届いていない更新 (当てても Yjs の `pendingStructs` か `pendingDs` が残る) は、409 `EARLIER_UPDATE_MISSING` で丸ごと断ります。何も保存せず、受け取りの記録も残しません。対象は /updates、`/chunks/<id>/updates`、ink/commit、2.1 の AI と CLI の経路です。端末は受け付けられた状態からだけ差分を作り、順に送って受け取りを待つので、今の端末には返りません。返った場合は、断られた編集 (R21) として残します。まとめた書き込みの本文を受け付けられた状態だけから作ることは、`ink-commit.test.ts` が確かめています (#1022)。
 
 ## 4. 確定した組を公開する
 
@@ -180,6 +196,7 @@
 - `REFUSAL_PATH_FIELDS` (端末の `refusal-reason.ts`) に、2.1 の項目 `ink`・`chunks`・`strokes`・`brush`・`data`・`pin`・`dx`・`dy`・`edge`・`leaf`・`rx`・`ry` を足しました (#1013)。
 - 端末の `REASON_CODES` と CLI の説明 (`cli/server-failure.ts`) に足した理由: `VERSION_UPGRADE_REQUIRED` (共有のモデル `shared-document.ts` が投げる)、`ALREADY_UPGRADED`、`CATALOG_COPY_UNSUPPORTED`、`INK_CHUNK_LIMIT`、`INK_CHUNK_REQUIRED`、`INK_PIN_INVALID`、`INK_SET_GONE`、`INK_SET_INCOMPLETE`、`INK_SET_PENDING`、`UPGRADE_CHANGES_CONTENT`。
 - まとめた書き込みの理由 `INK_CHUNK_CHANGED`・`INK_CHUNK_UNPLACED`・`INK_COMMIT_LIMIT`・`INK_LAYER_DUPLICATE`・`INK_LAYER_HAS_STROKES`・`INK_STROKE_ID_TAKEN`・`INK_UNPLACE_MISMATCH` も足しました。CLI は `INK_LAYER_HAS_STROKES` を利用者に見せます (CLI から手書きのあるページは消せない)。`INK_SET_PENDING` は、サーバーが pending を無くしたら外します。
+- 図形の入れ物と送る順の理由 `OVERLAY_CONTAINER_CHANGED`・`MISSING_OVERLAY_SHAPE_LIST`・`EARLIER_UPDATE_MISSING` も足しました。
 - 端末は、知らない理由をコードだけで出します (`refusal-reason.ts`)。
 
 ## 7. 順番
