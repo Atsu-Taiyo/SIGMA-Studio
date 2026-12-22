@@ -206,8 +206,10 @@ test("offline: draw, erase, add and remove a page before reconnecting", async ({
   await expect.poll(() => observed(a.page)).toEqual(kept);
   await button(a.page, "ページを追加").click();
   await expect(count(a)).toHaveText("2 / 3");
+  // Deleting the inserted sheet must preserve the first sheet and its ink.
   await removePage(a);
   await expect(count(a)).toHaveText(/\/ 2$/);
+  await expect(a.page.locator('.page-canvas [data-page-section-id="first"]')).toHaveCount(1);
   await expect.poll(() => a.pending()).toBe(3);
   expect(ids(room.document())).toEqual(original);
   room.offline.delete(0);

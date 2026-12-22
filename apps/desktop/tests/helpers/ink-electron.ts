@@ -14,6 +14,7 @@ import { settleMergedNotebook } from "@/lib/notebook";
 import { SharedDocumentJournal } from "../../electron/collaboration/journal";
 import { CatalogCache } from "../../electron/collaboration/catalog-cache";
 import { handleSessionPrompts } from "../electron/session-prompts";
+import { openMaterial } from "../electron/open-material";
 // Playwright transpiles tests to require(). Resolve the same DOM-free MathLive
 // entry that the desktop main bundle selects through the node/import conditions.
 const hook = registerHooks({
@@ -217,9 +218,11 @@ export class NotebookPeer {
       await window.desktopAPI!.settings!.setUiLocale!("ja");
       const api = window.desktopAPI!.storage;
       const { file } = await api.createFileFromDocument({ document });
-      await api.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
       return { fileId: file.fileId, workspaceId: file.workspaceId, document: (await api.loadDocument(file.fileId))! };
     }, input);
+    // Let the renderer record the seeded tab before stopping. Its startup write
+    // can otherwise replace a direct saveWorkspace with the untitled material.
+    await openMaterial(this.page, seeded.fileId);
     this.file = seeded.fileId;
     this.workspaceId = seeded.workspaceId;
     const actorId = actors[this.index];
