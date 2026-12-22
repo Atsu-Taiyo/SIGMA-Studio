@@ -6,12 +6,13 @@
  */
 
 /** What the pencil does on the paper. Only `text` lets the body be edited. */
-export type ToolKind = "ink" | "erase" | "select" | "text";
+export type ToolKind = "ink" | "shape" | "erase" | "select" | "text";
 
 export const NOTEBOOK_TOOLS = [
   { id: "pen", kind: "ink", options: true },
   { id: "highlighter", kind: "ink", options: true },
   { id: "tape", kind: "ink", options: true },
+  { id: "shape", kind: "shape", options: true },
   // The choices of the eraser are always in sight.
   { id: "eraser", kind: "erase", options: false },
   { id: "lasso", kind: "select", options: true },

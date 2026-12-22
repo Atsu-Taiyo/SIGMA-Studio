@@ -12,16 +12,17 @@ const events: ToolEvent[] = [...tools.map(tool => ({ type: "choose", tool }) as 
 const name = ({ tool, previous }: ToolState) => `${tool}(${previous})`;
 const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "pencil" ? "pencil " + e.action : "resume";
 
+const withOptions: NotebookTool[] = ["pen", "highlighter", "tape", "shape", "lasso"];
 /** The table: for each state and event, the next state and what is shown. */
 function expected(state: ToolState, event: ToolEvent): { tool: NotebookTool; options?: boolean } {
   const { tool, previous } = state;
   const text = tool === "text";
   switch (event.type) {
-    case "choose": return event.tool === tool ? { tool, options: ["pen", "highlighter", "tape", "lasso"].includes(tool) } : { tool: event.tool };
+    case "choose": return event.tool === tool ? { tool, options: withOptions.includes(tool) } : { tool: event.tool };
     case "resume": return { tool: text ? previous : tool };
     case "pencil":
       if (event.action === "nothing") return { tool };
-      if (event.action === "options") return text ? { tool: previous } : { tool, options: ["pen", "highlighter", "tape", "lasso"].includes(tool) };
+      if (event.action === "options") return text ? { tool: previous } : { tool, options: withOptions.includes(tool) };
       if (event.action === "previous") return { tool: previous };
       return { tool: tool === "eraser" ? previous : "eraser" };
   }

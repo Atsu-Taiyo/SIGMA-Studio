@@ -29,7 +29,7 @@
   z-index: calc(var(--z-page-floating) - 2);
   user-select: none;
 }
-.notebook-file, .notebook-pens, .notebook-actions {
+.notebook-file, .notebook-pens {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -48,9 +48,12 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
+.notebook-figures > span { display: block; padding: var(--space-xs) 0; font-size: 12px; color: var(--text-secondary); }
+.notebook-figures > div { display: grid; grid-template-columns: repeat(7, 40px); }
+.notebook-pop[data-menu=options] hr { margin: 0; }
 .notebook-palette[hidden] { display: none; }
 .notebook-pens > i { flex: 0 0 1px; height: 22px; background: var(--border); margin: 0 var(--space-xs); }
-.notebook-tools button, .notebook-pop button, .notebook-actions button {
+.notebook-tools button, .notebook-pop button {
   touch-action: manipulation;
   color: var(--text-secondary);
   flex-shrink: 0;
@@ -79,7 +82,7 @@
 /* The rim keeps white and pale inks apart from the ground. */
 .notebook-color > span { width: 20px; height: 20px; border: 1px solid color-mix(in srgb, var(--text-primary) 16%, transparent); }
 .notebook-size > span { width: 22px; }
-.notebook-pop, .notebook-actions {
+.notebook-pop {
   position: absolute;
   background: var(--background);
   border: 1px solid var(--border-subtle);
@@ -154,6 +157,17 @@
 }
 .notebook-ring { border: 1px solid var(--text-muted); border-radius: var(--radius-round); }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
+.notebook-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.notebook-outline > * { fill: var(--primary-surface); fill-opacity: .2; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.notebook-grip-point {
+  position: absolute; width: 12px; height: 12px; border: 1.5px solid var(--accent); border-radius: var(--radius-round);
+  background: var(--background);
+}
+.notebook-grip-point[data-kind=side] { width: 9px; height: 9px; }
+.notebook-selection .notebook-grip-point { touch-action: none; }
+/* The dot is small to leave the figure in sight. It is taken hold of from as far as a finger needs. */
+.notebook-selection .notebook-grip-point::after { content: ""; position: absolute; inset: -14px; border-radius: var(--radius-round); }
+.notebook-reshaped { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 3); }
 .app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
   user-select: none;
   -webkit-user-select: none;
@@ -176,8 +190,28 @@
 
 .app-shell[data-notebook] .page-break-marker, .app-shell[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
 .app-shell[data-notebook] .editor-canvas .is-editor-empty::before { display: none; }
-.notebook-actions button[data-icon-only=true] { min-width: 36px; height: 36px; }
-.notebook-actions { max-width: calc(100vw - 80px); overflow-x: auto; white-space: nowrap; transform-origin: 0 0; }
+/* The actions for what is chosen. A press shows at once; the row never covers what it is about (`bar-place.ts`). */
+.notebook-actions {
+  position: absolute; z-index: var(--z-page-floating); transform-origin: 0 0; white-space: nowrap; user-select: none;
+  padding: var(--space-xs); background: var(--background); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control); box-shadow: var(--shadow-floating);
+}
+.notebook-action-row { display: flex; align-items: stretch; max-width: calc(100vw - 32px); overflow-x: auto; scrollbar-width: none; }
+.notebook-action-row > i { flex: 0 0 1px; margin: var(--space-sm) var(--space-xs); background: var(--border-subtle); }
+.notebook-actions button { touch-action: manipulation; color: var(--text-primary); }
+.notebook-actions button.notebook-action {
+  flex-direction: column; justify-content: center; gap: var(--space-xs); min-width: 56px; height: 50px; padding: 0 var(--space-sm);
+  font-size: 11px; line-height: 1.2;
+}
+.notebook-actions button.notebook-action:not(:disabled):active { background: var(--surface-muted); }
+.notebook-actions button.notebook-action:is([aria-pressed=true],[aria-expanded=true]) { color: var(--accent); background: var(--primary-surface-selected); }
+.notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }
+.notebook-action-style > div { display: flex; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 32px); }
+.notebook-action-style button[data-icon-only=true] { position: relative; width: 38px; height: 40px; }
+.notebook-action-style button[aria-pressed=true] { background: transparent; border-color: transparent; }
+[data-notebook-moving] .notebook-actions, .notebook-selection[data-changing] ~ .notebook-actions { visibility: hidden; }
+.notebook-menu { min-width: 210px; }
+.notebook-menu [role^=menuitem] { min-height: 44px; font-size: 14px; }
 /* The tools above the board already choose its pattern and its zoom. */
 .app-shell[data-notebook] .whiteboard-canvas-controls { display: none; }
 .notebook-file span[role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

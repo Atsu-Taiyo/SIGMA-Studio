@@ -70,6 +70,9 @@ export function gripsOf(chosen: readonly OverlayShape[], area: Area, scale: numb
   }), ...points];
 }
 
-/** Everything chosen after the drag. */
-export const applyReshaping = (chosen: readonly OverlayShape[], change: Reshaping): OverlayShape[] =>
-  "shape" in change ? [change.shape] : chosen.map(s => scaleFigure(s, change.factor, change.origin));
+/** A shape after the drag. A label which hangs on a figure of the same drag keeps its place beside it, `ids` being all of them. */
+export function applyReshaping(shape: OverlayShape, change: Reshaping, ids: ReadonlySet<string>): OverlayShape {
+  if ("shape" in change) return change.shape.id === shape.id ? change.shape : shape;
+  const { factor, origin } = change, next = scaleFigure(shape, factor, origin), { anchor } = shape;
+  return anchor?.type === "shape" && ids.has(anchor.shapeId) ? { ...next, anchor: { ...anchor, dx: anchor.dx * factor, dy: anchor.dy * factor } } : next;
+}

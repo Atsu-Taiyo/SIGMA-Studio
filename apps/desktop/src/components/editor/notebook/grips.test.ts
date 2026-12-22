@@ -11,7 +11,7 @@ const draw = (command: Parameters<typeof drawFigure>[0]) => drawFigure(command, 
 const grips = (shapes: OverlayShape[], scale = 1) => gripsOf(shapes, joinAreas(shapes.map(figureArea))!, scale);
 const pull = (shape: OverlayShape, id: string, x: number, y: number) => {
   const grip = grips([shape]).find(g => g.id === id)!;
-  return applyReshaping([shape], grip.drag({ x: grip.at.x + x, y: grip.at.y + y }))[0];
+  return applyReshaping(shape, grip.drag({ x: grip.at.x + x, y: grip.at.y + y }), new Set([shape.id]));
 };
 
 describe("the grips of what is chosen", () => {
@@ -31,7 +31,8 @@ describe("the grips of what is chosen", () => {
   it("makes writing and figures larger together from a corner, in proportion", () => {
     const pen = createInkStroke([{ x: 120, y: 120 }, { x: 220, y: 180 }], "pen", "#000000", 2), all = [pen, draw("rectangle")];
     const grip = grips(all).find(g => g.id === "se")!, area = joinAreas(all.map(figureArea))!;
-    const [ink, box] = applyReshaping(all, grip.drag({ x: area.left + area.width * 2, y: area.top + area.height * 2 }));
+    const change = grip.drag({ x: area.left + area.width * 2, y: area.top + area.height * 2 });
+    const [ink, box] = all.map(s => applyReshaping(s, change, new Set(all.map(one => one.id))));
     expect(getShapeBounds(box).w).toBeCloseTo(400, 0);
     expect(ink.props).toMatchObject({ ink: { width: 4 } });
     expect(ink.x - area.left).toBeCloseTo((120 - area.left) * 2, 5);

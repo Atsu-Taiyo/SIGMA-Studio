@@ -4,9 +4,9 @@ import { useT } from "@/lib/i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ArrowDownToLine, ChevronLeft, ChevronRight, Copy, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
-  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Move, PenLine, Pin, Plus, Redo2, Save, ScanLine, Search, Share,
-  Sparkles, Trash2, Type, Undo2, X, type LucideIcon,
+  ChevronLeft, ChevronRight, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
+  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
+  Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
@@ -17,10 +17,10 @@ import { SearchField } from "@/components/ui/SearchField";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
-import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
+import { removeShapes, type InkPin, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
-import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, type InkStroke } from "@/features/drawing";
+import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, type InkPoint, type InkStroke } from "@/features/drawing";
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
@@ -30,22 +30,27 @@ import { normalizeLineHeight } from "@/features/document/application/line-height
 import { RULED_SPACING_PX } from "../page-canvas/paper-templates";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
-import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
+import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import type { LiveInk } from "./live-ink";
-import { useInkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
+import { figureSize, useInkPreferences, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { inputMode, isDrawingTool, NOTEBOOK_TOOLS, toolStore, type NotebookTool, type ToolEvent } from "./tool-state";
 import { useInputMode } from "./use-input-mode";
-import { clipSelection, lassoHits } from "./lasso";
+import { clipSelection } from "./lasso";
 import { NextSheet } from "./NextSheet";
 import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
-import { SelectionBar } from "./SelectionBar";
+import { FigureSketch } from "./FigureSketch";
+import { figureLines } from "./figures";
+import { PasteAction, SelectionActions } from "./SelectionActions";
+import { SelectionFrame } from "./SelectionFrame";
+import { useFigureTool, type SketchView } from "./use-figure-tool";
+import { hasCopied, useSelection } from "./use-selection";
 import { shapePoints } from "./held-shape";
-import { EraserChoices, QuickChoices, ToolOptions } from "./ToolOptions";
+import { EraserChoices, FigureChoices, QuickChoices, ToolOptions } from "./ToolOptions";
 import { useBoardView, type Board } from "./use-board-view";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
@@ -83,6 +88,8 @@ interface Props {
 
 const HINT_KEY = "sigma-notebook-pencil-hint";
 const DOUBLE_TAP_MS = 350;
+/** A figure is taken by a tap this close to its lines, on the screen. */
+const TOUCH_PX = 14;
 
 interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean }
 /** The color and width the tool in hand leaves, under its icon. `switched` is set when the pencil chose it. */
@@ -107,7 +114,7 @@ function canvasIn(root: HTMLElement | null) {
 export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
-  const [preferences, prefer] = useInkPreferences();
+  const [preferences, setPreferences] = useInkPreferences();
   const { finger, paperOnly } = preferences;
   const store = toolStore();
   const { tool } = useSyncExternalStore(store.subscribe, store.get, store.get);
@@ -119,7 +126,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const looks: Record<NotebookTool, [string, LucideIcon]> = {
     pen: [t("notebook.pen"), PenLine], highlighter: [t("notebook.highlighter"), Highlighter], tape: [t("notebook.tape"), ScanLine],
-    eraser: [t("notebook.eraser"), Eraser], lasso: [t("notebook.lasso"), Lasso], text: [t("notebook.text"), Type],
+    shape: [t("notebook.shape"), Shapes], eraser: [t("notebook.eraser"), Eraser], lasso: [t("notebook.lasso"), Lasso], text: [t("notebook.text"), Type],
   };
   const tools = NOTEBOOK_TOOLS.map(({ id }) => [id, ...looks[id]] as const);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -128,8 +135,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const filteredThreads = useMemo(()=>filter==="all" ? discussion.threads :
     discussion.threads.filter(thread=>hasMention(thread,discussion.currentUserId)),[filter,discussion.threads,discussion.currentUserId]);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
-  const [selection, select] = useState<string[]>([]);
-  const [region, setRegion] = useState<ReturnType<typeof strokeBounds> & { polygon?: InkPoint[] }>();
+  /** Where the lasso tapped on free paper: what was copied can be put there. */
+  const [pasteAt, setPasteAt] = useState<OverlayPoint>();
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
   const [hint, setHint] = useState(false);
@@ -140,11 +147,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const sections = notebookSections(doc);
   const drawing = isDrawingTool(tool) ? tool : undefined;
   const brush = drawing === "pen" ? preferences.kind : drawing;
-  const { colors, color: colorAt, widths, width: widthAt } = preferences[drawing ?? "pen"];
+  const { colors, color: colorAt, widths, width: widthAt } = preferences[tool === "shape" ? "shape" : drawing ?? "pen"];
   const color = colors[colorAt], width = widths[widthAt];
-  const selectionSet = useMemo(()=>new Set(selection),[selection]);
-  const selected = useMemo(()=>selection.length ? inkShapes(doc).filter((s): s is InkStroke => isInk(s) && selectionSet.has(s.id)) : [],[doc,selectionSet,selection]);
-  const area = region ?? (selected.length ? strokeBounds(selected) : undefined);
   const tapes = useMemo(()=>inkShapes(doc).filter(isTape),[doc]);
   /** Strokes on the page which are not in the material yet (`pending-ink.ts`). */
   const pendingRef = useRef<PendingInk>(null);
@@ -153,17 +157,20 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const pending = () => pendingRef.current ??= new PendingInk(strokes => takeInRef.current(strokes));
   /** Every change of the material from here comes after the strokes written before it. */
   const commit: Change = (change, options) => { pending().flush(); return commitNow(change, options); };
-  const undoNow = () => { pending().flush(); undo(); };
-  const redoNow = () => { pending().flush(); redo(); };
+  /** Points of a figure which are being placed go back one by one. */
+  const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); undo(); };
+  const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = () => { select([]); setRegion(undefined); };
+  const clear = () => { selection.clear(); setPasteAt(undefined); };
+  /** A figure whose points are being placed ends as it is before the tool draws another one. */
+  const prefer = (next: Partial<InkPreferences>) => { if (next.shape) figure.finish(); setPreferences(next); };
   /** Every change of the tool goes through the table of `tool-state.ts`. */
   const act = (event: ToolEvent) => {
     const before = store.get();
     const effect = store.dispatch(event);
     if (effect === "options") { toggle("options"); return; }
     if (store.get().tool === before.tool) return;
-    pending().flush(); clear(); setMenu(null); setStatus("");
+    figure.finish(); pending().flush(); clear(); setMenu(null); setStatus("");
     if (event.type === "pencil") setSwitched(n => n+1); else setSwitched(0);
   };
   const choose = (next: NotebookTool) => act({ type: "choose", tool: next });
@@ -190,7 +197,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
 
   /** The strokes at the place where the editor draws them now. */
   const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(doc),sections) : inkShapes(doc);
-  const chosen = () => resolved().filter((s): s is InkStroke => isInk(s) && selectionSet.has(s.id));
   const update = (change: (all: OverlayShape[]) => OverlayShape[], { place = false } = {}) =>
     commit(d => withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d))));
   /** Strokes taken in a moment ago, which the page does not draw yet. */
@@ -205,6 +211,18 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const ink = resolved().filter(isInk), known = new Set(ink.map(s => s.id));
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
+
+  const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk });
+  const { area, region } = selection;
+  const scale = zoom / 100;
+  const sketch = useRef<SketchView>(null);
+  /** A figure drawn below the last page takes a new page with it. */
+  const addFigure = (shape: OverlayShape) => {
+    const beyond = !board && tablet && canvas && Math.floor(getShapeBounds(shape).y / canvasSpace(canvas).stride) >= (Number(canvas.dataset.pageCount) || pageCount);
+    commit(d => { const on = beyond ? appendSheet(d) : d; return withInkShapes(on, [...inkShapes(on), shape]); });
+  };
+  const figure = useFigureTool({ view: sketch, command: preferences.shape.command, scale, add: addFigure,
+    style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, TOUCH_PX / scale) });
 
   useEffect(() => {
     const shell = root.current;
@@ -241,32 +259,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   });
   const tapeAt = (p: InkPoint) => tapes.length ? resolved().findLast(s => isInk(s) && isTape(s) && hitsInk(s,p)) : undefined;
 
-  /** Give strokes the owner of the place where they are now. The parts of one drawing get the same one. */
-  function reposition(strokes:readonly InkStroke[],fixed=paperOnly):InkStroke[] {
-    if (board) return strokes.slice();
-    const others = inkShapes(doc).filter(s=>!selectionSet.has(s.id));
-    const placed:InkStroke[] = [];
-    for (const s of strokes) {
-      const points = s.props.points.map(p=>inkPoint(s,p));
-      const pin = canvas ? anchorInk(canvas,points,sections,{ fixed, marker:isMarker(s.props.ink.brush),
-        around:fixed ? [] : [...placed,...strokesAround(canvas,points,others,sections)] }) : undefined;
-      placed.push({...s,anchor:undefined,props:{...s.props,ink:{...s.props.ink,pin}}});
-    }
-    return placed;
-  }
-  /** Change the selected strokes together and give them the owner of their new place. */
-  function changeSelected(change:(s:InkStroke)=>InkStroke,fixed?:boolean) {
-    update(all=>{
-      const changed = new Map(reposition(all.filter((s): s is InkStroke => isInk(s) && selectionSet.has(s.id)).map(change),fixed).map(s=>[s.id,s]));
-      return all.map(s=>changed.get(s.id) ?? s);
-    }, { place: true });
-  }
-  function resize(factor:number) {
-    if (!area) return;
-    setRegion(undefined);
-    changeSelected(s=>scaleInk(s,factor,{x:area.left,y:area.top}));
-  }
   function insert() {
+    const { area, chosenIds } = selection;
     if (!area || !canvas) return;
     const space=canvasSpace(canvas);
     const target=doc.content.filter(b=>{
@@ -274,7 +268,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       return el && space.box(el.getBoundingClientRect()).y <= area.top+5;
     }).at(-1) ?? doc.content[0];
     if (!target) return;
-    commit(d=>insertInk(d,selectionSet,target.id,getPageMetrics(d.pageLayout).flow.columnWidthPx));
+    commit(d=>insertInk(d,chosenIds,target.id,getPageMetrics(d.pageLayout).flow.columnWidthPx));
     clear();
     setStatus(t("notebook.inserted"));
   }
@@ -412,56 +406,63 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     last.current = justWritten(shape, at);
     return shape;
   }
-  useLayoutEffect(() => { takeInRef.current = takeIn; });
+  const finishRef = useRef<() => void>(() => {});
+  useLayoutEffect(() => { takeInRef.current = takeIn; finishRef.current = figure.finish; });
   // The pencil on the glass holds the strokes back. When the tools go away, what was written is taken in.
   useEffect(() => {
     const writing = (e: Event) => pending().writing((e as CustomEvent<boolean>).detail);
     // The app is going away: what was written goes into the material and out to the file before this returns.
     const leave = () => { if (pending().size) flushSync(() => pending().flush()); };
-    const hidden = () => { if (document.visibilityState === "hidden") leave(); };
+    const gone = () => { flushSync(() => { finishRef.current(); }); leave(); };
+    const hidden = () => { if (document.visibilityState === "hidden") gone(); };
     // A button acts on the note and on the page as they are drawn. By the time it is pressed they have every stroke.
     const press = (e: PointerEvent) => {
       if (!(e.target instanceof Element) || !e.target.closest(".editor-canvas") || e.target.closest("[data-notebook-control]")) leave();
     };
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("sigma-writing", writing);
-    window.addEventListener("sigma-flush", leave);
-    window.addEventListener("pagehide", leave);
+    window.addEventListener("sigma-flush", gone);
+    window.addEventListener("pagehide", gone);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("sigma-writing", writing);
-      window.removeEventListener("sigma-flush", leave);
-      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("sigma-flush", gone);
+      window.removeEventListener("pagehide", gone);
       document.removeEventListener("visibilitychange", hidden);
       pending().flush();
     };
   }, []);
 
+  /** With these tools a tap takes a figure, with the pencil as well as with a finger. */
+  const takesFigures = tool === "shape" || tool === "lasso";
   useInkGestures({
-    canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
+    canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection: selection.moving,
     scratchOut: preferences.scratchOut,
     strokes: allInk,
-    begin: () => { if (menu) setMenu(null); if (mode.kind !== "ink") pending().flush(); },
+    figures: () => selection.figures().filter(figureLines),
+    begin: () => { if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },
     stroke: strokeOf,
     write,
     straightened: () => sendToTablet({ action:"straight" }),
-    erase: rest => update(all => all.flatMap(s => rest.get(s.id) ?? [s]), { place: true }),
-    lasso: points => {
+    erase: (rest, gone) => update(all => removeShapes(all.flatMap(s => rest.get(s.id) ?? [s]), Array.from(gone)), { place: true }),
+    sketch: (points, state, tapped) => {
+      if (area && !tapped) clear();
+      figure.sketch(points, state, tapped);
+    },
+    lasso: (points, tapped) => {
       const start = points[0], end = points[points.length-1];
-      const polygon = preferences.rectangle ? [start,{x:end.x,y:start.y},end,{x:start.x,y:end.y}] : points;
-      if (points.length < 3) { clear(); return; }
-      select(allInk().filter(s => lassoHits(polygon,s)).map(s => s.id));
-      setRegion({...strokeBounds([createInkStroke(polygon,"pen",color,1)]),polygon:preferences.rectangle ? undefined : polygon});
+      if (tapped) { if (!selection.tap(start, TOUCH_PX / scale) && hasCopied()) setPasteAt(start); return; }
+      if (preferences.rectangle) selection.lasso([start,{x:end.x,y:start.y},end,{x:start.x,y:end.y}]);
+      else selection.lasso(points, points);
     },
-    moveSelection: (dx, dy) => {
-      setRegion(undefined);
-      changeSelected(s => ({ ...s, x:s.x+dx, y:s.y+dy }));
-    },
+    moveSelection: selection.move,
     tap: (point, element, at, byFinger) => {
       const before = lastTap.current;
       lastTap.current = undefined;
-      if (selection.length || region) { if (!element.closest(".notebook-selection")) clear(); return; }
+      if (area) { if (!element.closest(".notebook-selection") && !(takesFigures && selection.tap(point, TOUCH_PX / scale))) clear(); return; }
+      if (pasteAt) { setPasteAt(undefined); return; }
+      if (takesFigures && selection.tap(point, TOUCH_PX / scale)) return;
       const tape = tapeAt(point);
       if (tape) { flip(tape.id); return; }
       // Where a finger writes, two taps are two dots.
@@ -562,8 +563,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       // The note as it is now, for the tools to make their parts from. Read only.
       "sigma-notebook-document": detail => Object.assign(detail as object, { doc, board: !!board }),
       "sigma-notebook-comments": detail => { setFilter(detail as NotebookDiscussion); setMenu("comments"); },
-      "sigma-undo": () => { clear(); undoNow(); },
-      "sigma-redo": () => { clear(); redoNow(); },
+      "sigma-undo": undoNow,
+      "sigma-redo": redoNow,
       "sigma-pencil-action": detail => {
         const { gesture, system } = detail as { gesture: PencilGesture; system: PencilAction };
         act({ type: "pencil", action: preferences[gesture] === "system" ? system : preferences[gesture] });
@@ -618,7 +619,6 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     reader.readAsDataURL(image.blob);
   }
 
-  const pinned = selected.length > 0 && selected.every(s=>s.props.ink.pin?.type === "sheet");
   const tapeSwitch = tapes.length ? { open: revealed.size > 0,
     toggle: () => setRevealed(revealed.size ? new Set() : new Set(tapes.map(s=>s.id))) } : undefined;
   const historyButtons = <>
@@ -627,11 +627,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   </>;
   const toolButtons = tools.map(([id,label,icon])=><ToolButton key={id} label={label} icon={icon} action={()=>choose(id)}
     active={id===tool} expanded={id===tool && menu==="options"} ref={id===tool ? optionsAnchor : undefined}
-    ink={tablet && id===tool && drawing ? { color, width } : undefined} switched={id===tool ? switched : undefined}/>);
+    ink={tablet && id===tool && (drawing || tool === "shape") ? { color, width } : undefined} switched={id===tool ? switched : undefined}/>);
   const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={t("notebook.panel")} title={t("notebook.panel")}
     aria-expanded={menu==="pages"} aria-pressed={menu==="pages"} onClick={()=>toggle("pages")}>{Math.min(currentPage,pageCount)} / {pageCount}</Button>;
   const ribbon = tool === "text" && <Button tone="ghost" onClick={close}>{t("notebook.ribbon")}</Button>;
   const quick = drawing ? <QuickChoices tool={drawing} preferences={preferences} change={prefer}/>
+    : tool === "shape" ? <FigureChoices preferences={preferences} change={prefer} more={() => toggle("options")}/>
     : tool === "eraser" ? <EraserChoices preferences={preferences} change={prefer}/> : ribbon;
   const item = (label:string, Icon:LucideIcon, action:()=>void) =>
     <Button tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon size={18}/>{label}</Button>;
@@ -766,31 +767,18 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     </ToolbarPopover>}
     {canvas && createPortal(<>
       {tablet && !board && <NextSheet doc={doc} page={pageCount} width={page.widthPx} height={page.heightPx} stride={Number(canvas.dataset.pageStride)} add={()=>addPage(true)}/>}
-      {area && <div className="notebook-selection" style={{left:area.left-4,top:area.top-4,width:area.width+8,height:area.height+8}}/>}
       <svg className="notebook-loop"><path ref={loop}/></svg>
       <div ref={ring} className="notebook-ring" hidden/>
-      <svg className="notebook-preview" width={board ? 1 : "100%"} height={board ? 1 : "100%"}>
-        {region?.polygon ? <polygon points={region.polygon.map(p=>p.x+","+p.y).join(" ")} stroke="var(--accent)"
-          strokeWidth="1.5" strokeDasharray="5 3" fill="var(--primary-surface)" fillRule="evenodd" fillOpacity=".2"/> : area && <rect x={area.left-4} y={area.top-4} width={area.width+8} height={area.height+8} stroke="var(--accent)"
-          strokeWidth="1.5" strokeDasharray="5 3" fill="var(--primary-surface)" fillOpacity=".2"/>}
-      </svg>
-      {area && <SelectionBar key={`${area.left} ${area.top}`} canvas={canvas} area={area} scale={zoom/100}>
-        {selected.length>0 && <>
-          {toolButton(t("notebook.duplicate"),Copy,()=>{ const clone=reposition(chosen().map(s=>({...s,id:createId("stroke"),x:s.x+24,y:s.y+24}))); update(all=>[...all,...clone]); setRegion(undefined); select(clone.map(s=>s.id)); })}
-          {toolButton(t("notebook.smaller"),Minus,()=>resize(.85))}
-          {toolButton(t("notebook.larger"),Plus,()=>resize(1/.85))}
-          {!board && (pinned ? toolButton(t("notebook.follow"),Move,()=>{changeSelected(s=>s,false);clear();})
-            : toolButton(t("notebook.pin"),Pin,()=>{changeSelected(s=>s,true);clear();}))}
-          {!board && toolButton(t("notebook.insert"),ArrowDownToLine,insert)}
-          {toolButton(t("notebook.delete"),Trash2,()=>{update(all=>all.filter(s=>!selectionSet.has(s.id)));clear();})}
-        </>}
-        {tablet && toolButton(t("notebook.discussRegion"),MessageSquarePlus,()=>{
+      <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
+      {area && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
+        polygon={region?.polygon} scale={scale} reshape={selection.reshape}/>}
+      {area && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board}
+        ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
+        comment={tablet && !discussion.pendingAnchor ? () => {
           discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});
           clear(); setFilter("all"); setMenu("comments");
-        },{disabled:!!discussion.pendingAnchor})}
-        <Button tone="ghost" onClick={()=>void query()}><Sparkles size={16}/>{t("notebook.ask")}</Button>
-        {toolButton(t("notebook.clear"),X,clear)}
-      </SelectionBar>}
+        } : undefined}/>}
+      {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
   </>;
 }

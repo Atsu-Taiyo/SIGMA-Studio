@@ -1,0 +1,79 @@
+import { useRef, type RefObject } from "react";
+import type { OverlayPoint, OverlayShape } from "@/features/document";
+import type { OverlayInsertCommand } from "@/features/drawing";
+import { drawFigure, isPlaced, tidyEnd, type FigureStyle } from "./figure-tools";
+
+/** What is shown while a figure is drawn: the figure so far, and its points when they are placed one by one. */
+export interface SketchView { show(shape?: OverlayShape, points?: readonly OverlayPoint[]): void }
+/** A tap this close to the first or the last point on the screen ends a line which is placed point by point. */
+const END_PX = 16;
+/** The figure on its way is not in the note, and has no name anyone could find. */
+const SKETCH_ID = "figure-sketch";
+
+/**
+ * A figure is drawn with one line of the pencil, as in the editor of the material: from corner to corner, and a circle
+ * from its middle. A polyline, a curve and an arc through three points go on from tap to tap (or line to line), until
+ * the last point is tapped again, or the first one to close it.
+ */
+export function useFigureTool({ view, command, style, scale, add, tap }: {
+  view: RefObject<SketchView | null>; command: OverlayInsertCommand; style: FigureStyle; scale: number;
+  add(shape: OverlayShape): void;
+  /** A tap where nothing is being drawn. Tells whether it was for something else. */
+  tap(point: OverlayPoint): boolean;
+}) {
+  const placed = useRef<OverlayPoint[]>([]);
+  const byPoints = isPlaced(command);
+  const through = (points: readonly OverlayPoint[], closed: boolean, id?: string) => {
+    if (points.length < 2) return;
+    // An arc needs three points. With two of them it is a line.
+    const line = command === "threePointArc" && points.length < 3;
+    return drawFigure(line ? "line" : command, points[0], points[points.length - 1], style, { ...(!line && { points: points.slice() }), closed, id });
+  };
+  const preview = (points: readonly OverlayPoint[], closed = false) => view.current?.show(through(points, closed, SKETCH_ID), points);
+  const near = (a: OverlayPoint | undefined, b: OverlayPoint) => !!a && Math.hypot(a.x - b.x, a.y - b.y) * scale < END_PX;
+  /** Take what was placed so far. One point alone is nothing. */
+  const finish = (closed = false): boolean => {
+    const points = placed.current;
+    placed.current = [];
+    view.current?.show();
+    const shape = through(points, closed);
+    if (shape) add(shape);
+    return !!shape;
+  };
+  const place = (points: readonly OverlayPoint[], state: "drawn" | "lifted" | "off", tapped: boolean) => {
+    const before = placed.current, tip = points[points.length - 1];
+    if (state === "off") { preview(before); return; }
+    const start = before.length ? before : tapped ? [] : [points[0]], last = start[start.length - 1];
+    const next = last && !tapped ? tidyEnd("line", last, tip) : tip;
+    const closes = command !== "threePointArc" && start.length > 2 && near(start[0], tip);
+    if (state === "drawn") { preview(closes ? start : [...start, next], closes); return; }
+    if (!before.length && tapped && tap(tip)) return;
+    if (closes || (before.length > 1 && near(last, tip))) { finish(closes); return; }
+    if (before.length === 1 && near(last, tip)) return;
+    placed.current = [...start, next];
+    if (command === "threePointArc" && placed.current.length === 3) finish(); else preview(placed.current);
+  };
+  return {
+    /** The line of the pencil so far. */
+    sketch(points: readonly OverlayPoint[], state: "drawn" | "lifted" | "off", tapped: boolean) {
+      if (byPoints) { place(points, state, tapped); return; }
+      const start = points[0], end = points[points.length - 1];
+      if (state === "drawn") { view.current?.show(tapped ? undefined : drawFigure(command, start, end, style, { id: SKETCH_ID })); return; }
+      view.current?.show();
+      if (state === "off") return;
+      if (tapped) { tap(end); return; }
+      const shape = drawFigure(command, start, end, style);
+      if (shape) add(shape);
+    },
+    finish,
+    busy: () => placed.current.length > 0,
+    /** One step back while points are placed. Tells whether there was one. */
+    back(): boolean {
+      if (!placed.current.length) return false;
+      placed.current = placed.current.slice(0, -1);
+      preview(placed.current);
+      return true;
+    },
+  };
+}
+export type FigureTool = ReturnType<typeof useFigureTool>;

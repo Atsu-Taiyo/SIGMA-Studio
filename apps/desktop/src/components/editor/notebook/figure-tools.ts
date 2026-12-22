@@ -2,16 +2,29 @@ import type { OverlayDash, OverlayPoint, OverlayShape } from "@/features/documen
 import { constrainPointToAspectFromStart, type OverlayInsertCommand } from "@/features/drawing";
 import type { Translate } from "@/lib/i18n";
 import { createId } from "@/lib/id";
+import { createLucideIcon } from "lucide-react";
 import { buildLineToolItems, buildShapeGallerySections, type ShapeGalleryItem } from "../overlay-canvas/shape-gallery";
 import { buildInsertShape, getRegularInsertAspect } from "../overlay-canvas/shapes/create-shape";
 import type { FigureSize } from "./figures";
 
 /** The figures a notebook of mathematics needs most. They stay in sight while the tool is in hand. `graph` is a pair of axes. */
 export const FIRST_FIGURES = ["line", "arrow", "rectangle", "circle", "triangle", "graph"] as const satisfies readonly OverlayInsertCommand[];
+const AxesIcon = createLucideIcon("axes", [
+  ["path", { d: "M3 15h18M8 21V3", key: "axes-lines" }],
+  ["path", { d: "m18 12 3 3-3 3M5 6l3-3 3 3", key: "axes-heads" }],
+]);
 /** Drawn by the pen itself, or edited with a keyboard. */
 const ELSEWHERE = new Set<OverlayInsertCommand>(["freehand", "text", "callout", "table"]);
 
 export interface FigureChoice { command: OverlayInsertCommand; label: string; icon: ShapeGalleryItem["icon"] }
+export function firstFigures(t: Translate<"shape">, axes: string): FigureChoice[] {
+  const all = [...buildLineToolItems(t), ...buildShapeGallerySections(t).flatMap(group => group.items)];
+  return FIRST_FIGURES.flatMap((command): FigureChoice[] => {
+    if (command === "graph") return [{ command, label: axes, icon: AxesIcon }];
+    const found = all.find(item => item.command === command);
+    return found ? [{ command, label: found.label, icon: found.icon }] : [];
+  });
+}
 /** The rest, in the groups of the editor of the material. */
 export function moreFigures(t: Translate<"shape">): { id: string; label: string; items: FigureChoice[] }[] {
   const lines = { id: "lines", label: t("gallery.lines"), items: buildLineToolItems(t).map(item => ({ action: "command" as const, ...item })) };
@@ -20,6 +33,12 @@ export function moreFigures(t: Translate<"shape">): { id: string; label: string;
       command && command !== "select" && !ELSEWHERE.has(command) && !FIRST_FIGURES.some(first => first === command) ? [{ command, label, icon }] : []);
     return left.length ? [{ id, label, items: left }] : [];
   });
+}
+let offered: ReadonlySet<unknown> | undefined;
+/** Whether the tool has this figure. What was kept from another version of the app may not be one of them. */
+export function isFigureCommand(value: unknown): value is OverlayInsertCommand {
+  offered ??= new Set([...FIRST_FIGURES, ...moreFigures((key => key) as Translate<"shape">).flatMap(group => group.items.map(item => item.command))]);
+  return offered.has(value);
 }
 /** Placed point by point. All others are drawn with one line of the pencil. */
 export const isPlaced = (command: OverlayInsertCommand) => ["polyline", "curve", "threePointArc"].includes(command);

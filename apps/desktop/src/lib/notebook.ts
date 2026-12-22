@@ -467,7 +467,11 @@ export function insertFigures(doc: SigmaDocument, shapes: readonly OverlayShape[
   });
   const existing = inkShapes(doc);
   if (placed.some(s => existing.some(e => e.id === s.id))) return doc;
-  const next = withInkShapes(doc, [...existing, ...placed]);
+  return addShapes(doc, placed, assets);
+}
+/** Shapes put on top of those which are there, with their pictures. */
+export function addShapes(doc: SigmaDocument, shapes: readonly OverlayShape[], assets: Readonly<Record<string, unknown>>): SigmaDocument {
+  const next = withInkShapes(doc, [...inkShapes(doc), ...shapes]);
   const overlay = next.pageLayout!.overlay!, snapshot = overlay.overlaySnapshot!;
   const added = Object.entries(assets).filter(([id]) => !(id in snapshot.assets));
   if (!added.length) return next;

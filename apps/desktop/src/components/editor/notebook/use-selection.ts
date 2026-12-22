@@ -1,0 +1,157 @@
+import { useMemo, useState } from "react";
+import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
+import { inkPoint, inkShapes, isInk, strokeBounds, type InkStroke } from "@/features/drawing";
+import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
+import { addShapes, notebookSections } from "@/lib/notebook";
+import { withInkShapes } from "@/lib/notebook-ink";
+import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
+import { applyReshaping, type Reshaping } from "./grips";
+import { anchorInk, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
+
+type Commit = (change: (doc: SigmaDocument) => SigmaDocument) => boolean;
+type Asset = Parameters<typeof createOverlayClipboardPayload>[1][string];
+
+/** What was copied in this app. It stays for the next note as well. */
+let copied: { payload: ReturnType<typeof createOverlayClipboardPayload>; area: Area } | undefined;
+export const hasCopied = () => !!copied;
+
+interface Chosen {
+  ids: readonly string[];
+  /** What the lasso went around, until something in it is changed. */
+  region?: Area & { polygon?: readonly OverlayPoint[] };
+  /** Where the figures were drawn when they were chosen. */
+  places: ReadonlyMap<string, OverlayPoint>;
+}
+const NOTHING: Chosen = { ids: [], places: new Map() };
+const DUPLICATE_PX = 24;
+
+export const shapesArea = (shapes: readonly OverlayShape[]) => {
+  const ink = shapes.filter(isInk);
+  return joinAreas([...(ink.length ? [strokeBounds(ink)] : []), ...shapes.filter(s => !isInk(s) && s.type !== "group").map(figureArea)]);
+};
+/** The editor hangs a figure without an anchor on the text next to it, as when it is dragged there. */
+function free<T extends OverlayShape>(shape: T): T {
+  if (!shape.anchor || shape.anchor.type === "shape" || isInk(shape)) return shape;
+  const next = { ...shape };
+  delete next.anchor;
+  return next;
+}
+
+/** Ink and figures which were chosen together, and all that is done with them. Each is one step of undo. */
+export function useSelection({ canvas, doc, board, paperOnly, commit, allInk }: {
+  canvas: HTMLElement | null; doc: SigmaDocument; board: boolean;
+  /** Ink is fixed to the paper, and not to the text next to it. */
+  paperOnly: boolean;
+  commit: Commit;
+  /** The ink on the page, that written a moment ago included. */
+  allInk(): InkStroke[];
+}) {
+  const [{ ids, region, places }, set] = useState<Chosen>(NOTHING);
+  const chosenIds = useMemo(() => new Set(ids), [ids]);
+  const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, Asset>;
+  const chosen = useMemo(() => ids.length ? inkShapes(doc).filter(s => chosenIds.has(s.id)).map(s => {
+    const at = places.get(s.id);
+    return at && (at.x !== s.x || at.y !== s.y) ? { ...s, ...at } : s;
+  }) : [], [doc, ids.length, chosenIds, places]);
+  const area = useMemo(() => region ?? shapesArea(chosen), [region, chosen]);
+  /** What goes along on the page while it is dragged: labels and ink which hang on a figure. */
+  const moving = useMemo(() => {
+    if (!ids.length) return [];
+    const all = inkShapes(doc), goes = new Set(ids);
+    for (let before = 0; before !== goes.size;) {
+      before = goes.size;
+      for (const s of all) {
+        const pin = isInk(s) ? s.props.ink.pin : undefined;
+        if ((s.anchor?.type === "shape" && goes.has(s.anchor.shapeId)) || (pin?.type === "figure" && goes.has(pin.shapeId))) goes.add(s.id);
+      }
+    }
+    return Array.from(goes);
+  }, [doc, ids]);
+
+  /** Where shapes are drawn now. */
+  const drawn = (d: SigmaDocument, shapes: OverlayShape[], of: ReadonlySet<string>) => canvas
+    ? resolveCanvasFigures(canvas, resolveCanvasInk(canvas, shapes, notebookSections(d)), of) : shapes;
+  /** All figures where they are drawn now. */
+  const figures = (): Figure[] => {
+    const own = inkShapes(doc).filter(isFigure);
+    return drawn(doc, own, new Set(own.map(s => s.id))).filter(isFigure);
+  };
+  const choose = (next: Iterable<string>, around?: Chosen["region"]) => {
+    const taken = withGroups(inkShapes(doc), next), of = new Set(taken);
+    const places = drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of);
+    set({ ids: taken, region: around, places: new Map(places.map(s => [s.id, { x: s.x, y: s.y }])) });
+  };
+  const clear = () => set(now => now === NOTHING ? now : NOTHING);
+
+  /** Give ink the owner of the place where it is now. The parts of one drawing get the same one. */
+  const reposition = (strokes: readonly InkStroke[], others: OverlayShape[], fixed = paperOnly): InkStroke[] => {
+    if (board || !canvas) return strokes.slice();
+    const sections = notebookSections(doc), placed: InkStroke[] = [];
+    for (const s of strokes) {
+      const points = s.props.points.map(p => inkPoint(s, p));
+      const pin = anchorInk(canvas, points, sections, { fixed, marker: isMarker(s.props.ink.brush),
+        around: fixed ? [] : [...placed, ...strokesAround(canvas, points, others, sections)] });
+      placed.push({ ...s, anchor: undefined, props: { ...s.props, ink: { ...s.props.ink, pin } } });
+    }
+    return placed;
+  };
+  /** Ink which hangs on a figure of the same change goes on hanging on it. All else belongs to what is next to it now. */
+  const settle = (shapes: readonly OverlayShape[], others: OverlayShape[], fixed?: boolean): OverlayShape[] => {
+    const own = new Set(shapes.map(s => s.id));
+    const loose = shapes.filter(isInk).filter(({ props: { ink: { pin } } }) => fixed !== undefined || pin?.type !== "figure" || !own.has(pin.shapeId));
+    const placed = new Map(reposition(loose, others, fixed).map(s => [s.id, s]));
+    return shapes.map(s => placed.get(s.id) ?? free(s));
+  };
+  /** Change all that is chosen at once. `move`: it is in another place or has another size afterwards. */
+  const change = (by: (shape: OverlayShape) => OverlayShape, { move = false, fixed }: { move?: boolean; fixed?: boolean } = {}) => {
+    set(now => ({ ids: now.ids, places: new Map(), region: move ? undefined : now.region }));
+    commit(d => {
+      const all = drawn(d, inkShapes(d), chosenIds), next = all.filter(s => chosenIds.has(s.id)).map(by);
+      const changed = new Map((move || fixed !== undefined ? settle(next, all.filter(s => !chosenIds.has(s.id)), fixed) : next).map(s => [s.id, s]));
+      return withInkShapes(d, all.map(s => changed.get(s.id) ?? s));
+    });
+  };
+  /** Copies of shapes, with everything which belongs together among them. */
+  const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint) => {
+    const copy = cloneOverlayShapesForPaste(payload, offset, { dropBlockAnchors: payload.sourceDocId !== doc.docId });
+    const renamed = new Map(payload.shapes.map((s, i) => [s.id, copy.shapes[i].id]));
+    const shapes = copy.shapes.map(s => {
+      const pin = isInk(s) ? s.props.ink.pin : undefined;
+      if (!isInk(s) || pin?.type !== "figure") return s;
+      return { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: renamed.has(pin.shapeId) ? { ...pin, shapeId: renamed.get(pin.shapeId)! } : undefined } } };
+    });
+    // On a board nothing hangs on text, and what is written there has no owner.
+    const placed = board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
+    commit(d => addShapes(d, placed, copy.assets));
+    set({ ids: placed.map(s => s.id), places: new Map() });
+  };
+  const payload = () => createOverlayClipboardPayload(chosen, assets, doc.docId);
+
+  return {
+    chosen, chosenIds, moving, area, region, assets, figures, choose, clear, change,
+    /** What the line of the lasso takes. `polygon` is left out for a rectangle, which needs no picture of its own. */
+    lasso(line: readonly OverlayPoint[], polygon?: readonly OverlayPoint[]) {
+      const left = Math.min(...line.map(p => p.x)), top = Math.min(...line.map(p => p.y));
+      const taken = [...allInk(), ...figures()].filter(s => lassoTakes(line, s)).map(s => s.id);
+      choose(taken, { left, top, width: Math.max(...line.map(p => p.x)) - left, height: Math.max(...line.map(p => p.y)) - top, polygon });
+    },
+    /** A tap takes the figure under the tip. Anywhere else it lets go of what is chosen. */
+    tap(point: OverlayPoint, margin: number): boolean {
+      const hit = figureAt(figures(), point, margin);
+      if (hit) choose([hit.id]); else if (area) clear(); else return false;
+      return true;
+    },
+    move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
+    reshape: (by: Reshaping) => change(s => applyReshaping(s, by, chosenIds), { move: true }),
+    remove() { commit(d => withoutShapes(d, ids)); clear(); },
+    duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }),
+    copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from }; },
+    /** What was copied, with its middle at the point. */
+    paste(at: OverlayPoint) {
+      if (!copied) return;
+      const { left, top, width, height } = copied.area;
+      add(copied.payload, { x: Math.max(0, at.x - width / 2) - left, y: Math.max(0, at.y - height / 2) - top });
+    },
+  };
+}
+export type Selection = ReturnType<typeof useSelection>;

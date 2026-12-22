@@ -1,5 +1,5 @@
 import type { InkPin, OverlayPoint, OverlayShape, PageSection, SigmaDocument } from "@/features/document";
-import { distanceToInk, isInk, resolveInk, strokeBounds, type InkGeometry, type InkStroke } from "@/features/drawing";
+import { distanceToInk, getShapeBounds, isInk, resolveInk, strokeBounds, type InkGeometry, type InkStroke } from "@/features/drawing";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
@@ -350,3 +350,22 @@ export function resolveCanvasInk(canvas: HTMLElement, shapes: OverlayShape[], se
 }
 
 export { strokeBounds } from "@/features/drawing";
+
+/**
+ * How far from its own coordinates the editor draws a figure now. One which hangs on text keeps the coordinates it had
+ * when it was last moved, and is drawn where that text is.
+ */
+function drift(canvas: HTMLElement, shape: OverlayShape): OverlayPoint | undefined {
+  const el = findOverlayShapeElement(canvas, shape.id), left = parseFloat(el?.style.left ?? ""), top = parseFloat(el?.style.top ?? "");
+  if (Number.isNaN(left) || Number.isNaN(top)) return;
+  const { x, y } = getShapeBounds(shape);
+  return { x: left - x, y: top - y };
+}
+/** The figures of `ids` at the place where they are drawn. A group is drawn as its members. */
+export function resolveCanvasFigures(canvas: HTMLElement, shapes: OverlayShape[], ids: ReadonlySet<string>): OverlayShape[] {
+  return shapes.map(shape => {
+    if (!ids.has(shape.id) || isInk(shape)) return shape;
+    const by = drift(canvas, shape) ?? shapes.filter(s => s.parentId === shape.id).map(s => drift(canvas, s)).find(Boolean);
+    return !by || Math.hypot(by.x, by.y) < .01 ? shape : { ...shape, x: shape.x + by.x, y: shape.y + by.y };
+  });
+}

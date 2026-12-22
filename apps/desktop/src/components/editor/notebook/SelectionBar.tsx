@@ -1,23 +1,59 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { Button, type ButtonProps } from "@/components/ui/Button";
+import type { Area } from "./figures";
+import { INK_COLORS, INK_WIDTHS, type DrawingTool } from "./ink-preferences";
+import { placeBar } from "./bar-place";
+import { ColorButton, WidthButton } from "./ToolOptions";
 
-const GAP_PX = 12, EDGE_PX = 8;
+/** After the page was moved under the actions, they are put right this much later. */
+const SETTLED_MS = 120;
 
-/** The actions for a selection. They keep their size at any zoom, and stay on the visible part of the paper. */
-export function SelectionBar({ canvas, area, scale, children }: {
-  canvas: HTMLElement; area: { left: number; top: number; width: number; height: number }; scale: number; children: ReactNode;
+/**
+ * The actions for a selection. They keep their size at any zoom, and lie close to it on the visible part of the paper
+ * without covering it. `panel` is a second row, such as the colors.
+ */
+export function SelectionBar({ canvas, area, scale, label, panel, children }: {
+  canvas: HTMLElement; area: Area; scale: number; label: string; panel?: ReactNode; children: ReactNode;
 }) {
   const bar = useRef<HTMLDivElement>(null);
-  const { left, top, height } = area;
+  const { left, top, width, height } = area, open = !!panel;
   useLayoutEffect(() => {
-    const el = bar.current!, seen = canvas.closest(".editor-canvas")?.getBoundingClientRect();
-    if (!seen) return;
-    const paper = canvas.getBoundingClientRect(), size = { width: el.offsetWidth, height: el.offsetHeight };
-    const x = Math.max(seen.left + EDGE_PX, Math.min(seen.right - size.width - EDGE_PX, paper.left + left * scale));
-    const above = paper.top + top * scale - GAP_PX - size.height, below = paper.top + (top + height) * scale + GAP_PX;
-    // Below the selection when the bar at the top of the screen would cover the actions.
-    const y = above >= seen.top + EDGE_PX ? above : Math.min(below, seen.bottom - size.height - EDGE_PX);
-    el.style.left = (x - paper.left) / scale + "px";
-    el.style.top = (y - paper.top) / scale + "px";
-  }, [canvas, left, top, height, scale]);
-  return <div ref={bar} className="notebook-actions" data-notebook-control="" style={{ transform: `scale(${1 / scale})` }}>{children}</div>;
+    const el = bar.current!, view = canvas.closest<HTMLElement>(".editor-canvas");
+    if (!view) return;
+    const place = () => {
+      const paper = canvas.getBoundingClientRect();
+      const taken = Array.from(document.querySelectorAll(".notebook-palette:not([hidden])"), other => other.getBoundingClientRect());
+      const at = placeBar({ left: paper.left + left * scale, top: paper.top + top * scale, width: width * scale, height: height * scale },
+        { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken);
+      el.style.left = (at.left - paper.left) / scale + "px";
+      el.style.top = (at.top - paper.top) / scale + "px";
+    };
+    place();
+    let timer = 0;
+    const scrolled = () => { window.clearTimeout(timer); timer = window.setTimeout(place, SETTLED_MS); };
+    view.addEventListener("scroll", scrolled, { passive: true });
+    window.addEventListener("resize", scrolled);
+    return () => { window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
+  }, [canvas, left, top, width, height, scale, open]);
+  return <div ref={bar} className="notebook-actions" data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
+    <div className="notebook-action-row">{children}</div>
+    {panel}
+  </div>;
+}
+
+/** A picture with a short word below it. */
+export function BarButton({ label, icon, act, pressed, ref, ...rest }: Omit<ButtonProps, "children" | "tone" | "className" | "onClick"> & {
+  label: string; icon: ReactNode; act(): void; pressed?: boolean; ref?: Ref<HTMLButtonElement>;
+}) {
+  return <Button {...rest} ref={ref} tone="ghost" className="notebook-action" aria-pressed={pressed} onClick={act}>{icon}<span>{label}</span></Button>;
+}
+
+/** The colors and the widths for what is chosen, the same ones as for the tool it was made with. */
+export function SelectionStyle({ palette, color, step, widths, setColor, setWidth }: {
+  palette: DrawingTool; color?: string; step?: number; widths: boolean; setColor(value: string): void; setWidth(step: number): void;
+}) {
+  return <div className="notebook-action-style">
+    <div>{INK_COLORS[palette].map((value, i) => <ColorButton key={value} value={value} index={i} selected={value === color} choose={() => setColor(value)}/>)}</div>
+    {widths && <div>{INK_WIDTHS[palette].map((value, i) => <WidthButton key={value} tool={palette} value={value} selected={i === step} choose={() => setWidth(i)}/>)}</div>}
+  </div>;
 }

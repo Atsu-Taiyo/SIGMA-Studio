@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
-import type { InkStyle } from "@/features/document";
+import type { InkStyle, OverlayDash } from "@/features/document";
+import type { OverlayInsertCommand } from "@/features/drawing";
+import { isFigureCommand } from "./figure-tools";
+import { FIGURE_SIZES, type FigureSize } from "./figures";
 
 import type { DrawingTool, PencilAction } from "./tool-state";
 
@@ -18,11 +21,14 @@ export interface InkChoices {
   widths: number[];
   width: number;
 }
+/** Figures take the colors of the pen, and a width at the same place in their own list (`figureSize`). */
+export interface ShapeChoices extends InkChoices { command: OverlayInsertCommand; dash: Extract<OverlayDash, "solid" | "dashed"> }
 export interface InkPreferences {
   kind: PenKind;
   pen: InkChoices;
   highlighter: InkChoices;
   tape: InkChoices;
+  shape: ShapeChoices;
   eraser: EraserMode;
   rectangle: boolean;
   /** Without Apple Pencil: one finger writes and two fingers move the page. */
@@ -46,6 +52,8 @@ export const INK_WIDTHS: Record<DrawingTool, readonly number[]> = {
   tape: [13, 21, 30, 42, 60],
 };
 
+export const figureSize = ({ widths, width }: InkChoices): FigureSize => FIGURE_SIZES[INK_WIDTHS.pen.indexOf(widths[width])];
+
 const choices = (tool: DrawingTool, widths: number[]): InkChoices =>
   ({ colors: INK_COLORS[tool].slice(0, 3), color: 0, widths, width: 1 });
 
@@ -54,13 +62,13 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   pen: choices("pen", [2, 3.5, 6]),
   highlighter: choices("highlighter", [13, 21, 30]),
   tape: choices("tape", [13, 21, 30]),
+  shape: { ...choices("pen", [2, 3.5, 6]), command: "line", dash: "solid" },
   eraser: "stroke", rectangle: false, finger: false, scratchOut: true, paperOnly: false, tap: "system", squeeze: "system",
 };
 
 const STORAGE_KEY = "sigma-notebook-tools";
 
-function readChoices(value: unknown, tool: DrawingTool): InkChoices {
-  const fallback = DEFAULT_INK_PREFERENCES[tool];
+function readChoices(value: unknown, tool: DrawingTool, fallback: InkChoices = DEFAULT_INK_PREFERENCES[tool]): InkChoices {
   const stored = value as Partial<InkChoices> | undefined;
   const list = <T,>(items: unknown, allowed: readonly T[], other: T[]) =>
     Array.isArray(items) && items.length === 3 && items.every(item => allowed.includes(item)) ? items as T[] : other;
@@ -82,6 +90,8 @@ export function readInkPreferences(json: string | null): InkPreferences {
     pen: readChoices(stored.pen, "pen"),
     highlighter: readChoices(stored.highlighter, "highlighter"),
     tape: readChoices(stored.tape, "tape"),
+    shape: { ...readChoices(stored.shape, "pen", base.shape), dash: one(stored.shape?.dash, ["solid", "dashed"], base.shape.dash),
+      command: isFigureCommand(stored.shape?.command) ? stored.shape.command : base.shape.command },
     eraser: one(stored.eraser, ["partial", "stroke", "highlight"], base.eraser),
     rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
     scratchOut: stored.scratchOut !== false,
