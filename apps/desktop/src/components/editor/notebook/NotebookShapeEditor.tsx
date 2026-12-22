@@ -105,18 +105,24 @@ export function NotebookShapeEditor({ shape, canvas, commit, close }: {
     const next = by(current);
     return next === current ? doc : withInkShapes(doc, shapes.map(s => s === current ? next : s));
   }, measured ? { coalesce: true } : { historyGroup });
+  const block = shape.type === "text" && shape.props.blocks.length === 1 ? shape.props.blocks[0] : undefined;
+  const only = block?.type === "paragraph" && block.children.length === 1 ? block.children[0] : undefined;
+  const formula = only?.type === "mathInline" ? only : undefined;
   const focus = (editor: Editor) => {
     active.current = editor;
     if (opened.current || shape.type !== "text") return;
     opened.current = true;
-    const block = shape.props.blocks[0];
-    const only = shape.props.blocks.length === 1 && block?.type === "paragraph" && block.children.length === 1 && block.children[0];
-    if (only && only.type === "mathInline") requestInlineMathEdit(editor, only.id);
+    if (formula) requestInlineMathEdit(editor, formula.id);
   };
-  const finish = () => { if (!composing.current) close(); };
+  const finish = () => {
+    if (composing.current) return;
+    const selection = window.getSelection();
+    if (selection && layer.current?.contains(selection.anchorNode)) selection.removeAllRanges();
+    close();
+  };
   const box = getShapeBounds(shape), pivot = getShapeRotationPivot(shape);
   return createPortal(
-    <div className="notebook-shape-editor" data-notebook-control="" ref={layer}
+    <div className="notebook-shape-editor" data-shape={formula ? "formula" : shape.type} data-notebook-control="" ref={layer}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h,
         transform: composeShapeTransform(getShapeRotation(shape), null, shape.flipX, shape.flipY),
         transformOrigin: `${pivot.x - box.x}px ${pivot.y - box.y}px` }}
@@ -131,7 +137,8 @@ export function NotebookShapeEditor({ shape, canvas, commit, close }: {
             props: { ...s.props, w, h, table },
           }) : s)}/>
       ) : <>
-        <OverlayTextShapeEditor shape={shape} editing externalRevision={0} onFocus={focus} onCancel={finish}
+        <svg className="notebook-outline" aria-hidden="true"><rect width="100%" height="100%"/></svg>
+        <OverlayTextShapeEditor shape={shape} editing showSpaceHandle={false} externalRevision={0} onFocus={focus} onCancel={finish}
           onChange={(_, blocks) => change(s => s.type === "text" ? { ...s, props: { ...s.props, blocks } } : s)}
           onMeasuredHeight={(_, h, options) => {
             if (!options?.preview) change(s => s.type === "text" && s.props.h !== h ? { ...s, props: { ...s.props, h } } : s, true);

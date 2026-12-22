@@ -280,5 +280,12 @@
 .notebook-shape-editor {
   position:absolute; z-index:var(--z-page-floating); touch-action:none;
   user-select:text; -webkit-user-select:text;
-  outline:1px solid var(--accent);
 }
+.notebook-shape-editor[data-shape=tableShape] { outline:1px solid var(--accent); }
+.notebook-shape-editor > .notebook-outline {
+  inset: calc(-1 * var(--space-xs));
+  width: calc(100% + 2 * var(--space-xs));
+  height: calc(100% + 2 * var(--space-xs));
+}
+/* A formula in its own box already has the dashed frame. */
+.notebook-shape-editor[data-shape=formula] .inline-math-node.editing { outline: none; }

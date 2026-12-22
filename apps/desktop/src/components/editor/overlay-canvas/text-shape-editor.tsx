@@ -48,6 +48,7 @@ export function OverlayTextShapeEditor({
   shape,
   externalRevision,
   editing,
+  showSpaceHandle = true,
   onFocus,
   onCancel,
   onMeasuredHeight,
@@ -56,6 +57,7 @@ export function OverlayTextShapeEditor({
   shape: Extract<OverlayShape, { type: "text" | "callout" }>;
   externalRevision: number;
   editing: boolean;
+  showSpaceHandle?: boolean;
   onFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   onCancel: (shapeId: OverlayShapeId) => void;
   /**
@@ -218,7 +220,7 @@ export function OverlayTextShapeEditor({
   const lineHeightPx = getTextShapeRenderedLineHeightPx(shape);
   const rotation = getShapeRotation(shape);
   // 図形を選んだだけでは出さない (編集中のみ)。裏返した図形は縦軸の向きが逆になるので出さない。
-  const showsSpaceHandle = editing && !shape.flipX && !shape.flipY;
+  const showsSpaceHandle = editing && showSpaceHandle && !shape.flipX && !shape.flipY;
   const measuredShapeRef = useRef(shape);
   useLayoutEffect(() => {
     measuredShapeRef.current = shape;

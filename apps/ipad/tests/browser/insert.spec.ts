@@ -277,6 +277,25 @@ test("増減表の数式と空欄は編集でき、ペンで触っても線に�
   await expect(page.locator(".editor-canvas td").nth(1)).toContainText("区間");
 });
 
+test("数式の箱には段落のつまみが出ず、完了後は文字の選択が外れてすべての選択操作を押せる", async ({ page }) => {
+  await open(page, sample([text("p_a", "増減表の読み方")], [], "2.1"));
+  await insertPart(page, "数式");
+  const field = live(page).locator("math-field, textarea.inline-math-tex-field");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("y=2x+1");
+  await expect.soft(live(page).getByTestId("overlay-text-space-handle")).toBeHidden();
+  await expect(live(page).locator(".inline-math-node.editing")).toHaveCSS("outline-style", "none");
+  await finish(page);
+  const actions = page.locator(".notebook-action-row").getByRole("button");
+  await expect(actions).toHaveText(["SIGMA AI に質問", "編集", "色", "コピー", "複製", "削除", "その他"]);
+  expect(await page.evaluate(() => window.getSelection()?.rangeCount)).toBe(0);
+  await expect(page.locator(".editor-canvas .inline-math-node.text-selected")).toHaveCount(0);
+  await expect(page.locator(".selection-action-popover")).toBeHidden();
+  for (const action of await actions.all()) await action.tap({ trial: true });
+  await actions.filter({ hasText: "編集" }).tap();
+  await expect(field).toBeFocused();
+});
+
 test("数式は本文に入らず、文字の箱に保存される", async ({ page }) => {
   await open(page, note());
   await insertPart(page, "数式");
