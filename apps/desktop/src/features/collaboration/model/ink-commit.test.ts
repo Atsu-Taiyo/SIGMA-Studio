@@ -6,21 +6,17 @@ import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/
 import { appendSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
-  acceptInkCommit, afterInkCommit, emptiedInkChunks, prepareInkCommit, readSharedNotebook, reapplyInkCommit,
-  type InkCommitAccepted, type InkCommitRequest, type InkCommitResponse, type SharedNotebook,
+  acceptInkCommit, afterInkCommit, applyInkIntent, applyInkIntents, emptiedInkChunks, inkIntentBase, inkIntentOf, inverseInkIntent, isEmptyInkIntent, parseInkIntent, seenInkRevisions, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit, splitInkEdit,
+  type InkCommitRequest, type InkIntent, type PendingInkCommit, type InkCommitResponse, type SharedNotebook,
 } from "./ink-commit";
-import { inkChunkSharedId, placedChunkIds, splitInkForSharing, type SharedInkChunk } from "./ink-units";
+import { placedChunkIds, splitInkForSharing } from "./ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "./protocol";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
+import { InkServer, MISSING_EARLIER } from "../../../../tests/helpers/ink-server-role";
 
-/**
- * まとめた書き込み (ink/commit) を、サーバー役と端末で確かめる。サーバー役は、共有サーバーの決まり (#107) を
- * 端末の試験に要る分だけ持つ: 本文とまとまりを 1 度に確定するか何も書かない、新しいまとまりは層を足す本文と一緒、
- * 層を外すのは `unplace` の revision が最新のときだけ、線の ID は作られたまとまりから動かない、再送には同じ答え。
- */
+/** まとめた書き込み (ink/commit) を、サーバー役 (`tests/helpers/ink-server-role.ts`、#107 の決まり) と端末で確かめる。 */
 
-const json = <T>(value: T): ObjectValue => JSON.parse(JSON.stringify(value)) as ObjectValue;
 const p = (id: string, text = id) => ({ type: "paragraph", id, children: [{ type: "text", text }] });
 const S = (id: string) => ({ type: "pageSection", id });
 const note = (content: unknown[]): SigmaDocument =>
@@ -29,139 +25,8 @@ const at = (id: string, section: string, dx: number): InkStroke => ({
   ...createInkStroke(Array.from({ length: 8 }, (_, k) => ({ x: k * 2, y: k, pressure: 0.5, time: k * 8 })), "pen", "#222222", 2,
     { type: "sheet", sectionId: section, leaf: 0, dx, dy: 40 }), id,
 });
+const json = (value: unknown): ObjectValue => JSON.parse(JSON.stringify(value)) as ObjectValue;
 const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) => stroke.id).sort();
-
-type Refusal = { error: string; chunkIds?: string[] };
-
-/** サーバー役。受理した線と、消された理由を記録して、不変条件 (a) を確かめる。 */
-class InkServer {
-  readonly id = "shared";
-  epoch = 1;
-  body = new SharedDocument();
-  bodySeq = 0;
-  units = new Map<string, { doc: SharedDocument; seq: number }>();
-  owner = new Map<string, string>();
-  receipts = new Map<string, { request: string; response: InkCommitResponse }>();
-  /** 受理した線: どのまとまりの、どの seq で入ったか。 */
-  accepted = new Map<string, { chunk: string; seq: number }>();
-  /** はっきり消された線 (その線を見た端末が消した)。 */
-  erased = new Set<string>();
-  bodyUpdates: string[] = [];
-
-  constructor(document: SigmaDocument) {
-    this.body.initialize(json(splitInkForSharing(document).document), { sharedDocumentId: this.id, epoch: this.epoch });
-    // 層の無い本文で始め、まとまりはまとめた書き込みで足す (共有の開始)。
-    const { units } = splitInkForSharing(document);
-    if (units.length) throw new Error("start without ink");
-  }
-
-  fetch(): SharedNotebook {
-    return {
-      sharedDocumentId: this.id, epoch: this.epoch, body: new SharedDocument(this.body.snapshot()),
-      units: new Map([...this.units].map(([id, unit]) => [id, new SharedDocument(unit.doc.snapshot())])),
-      revisions: new Map([...this.units].map(([id, unit]) => [id, unit.seq])),
-    };
-  }
-
-  placed(): string[] {
-    return placedChunkIds(this.body.project() as unknown as SigmaDocument);
-  }
-
-  /** `POST updates` (本文だけ): 層を足せない。線のあるまとまりの層は外せない。 */
-  updates(update: Uint8Array): Refusal | undefined {
-    const candidate = new SharedDocument(this.body.snapshot());
-    candidate.applyUpdate(update);
-    const before = new Set(this.placed());
-    const after = placedChunkIds(candidate.project() as unknown as SigmaDocument);
-    if (after.some((id) => !before.has(id))) return { error: "INK_CHUNK_REQUIRED" };
-    const gone = [...before].filter((id) => !after.includes(id) && this.strokesOf(id).length > 0);
-    if (gone.length) return { error: "INK_LAYER_HAS_STROKES" };
-    this.body.applyUpdate(update);
-    this.bodySeq++;
-    return undefined;
-  }
-
-  commit(request: InkCommitRequest): InkCommitResponse {
-    const text = JSON.stringify(request);
-    const receipt = this.receipts.get(request.operationId);
-    if (receipt) {
-      if (receipt.request !== text) return { status: "refused", error: "OPERATION_REUSED" };
-      return receipt.response.status === "ok" ? { status: "ok", accepted: { ...receipt.response.accepted, replayed: true } } : receipt.response;
-    }
-    const response = this.decide(request);
-    this.receipts.set(request.operationId, { request: text, response });
-    return response;
-  }
-
-  strokesOf(id: string): string[] {
-    const unit = this.units.get(id);
-    return unit ? (unit.doc.project() as unknown as SharedInkChunk).strokes.map((stroke) => stroke.id) : [];
-  }
-
-  private decide(request: InkCommitRequest): InkCommitResponse {
-    const refuse = (error: string, chunkIds?: string[]): InkCommitResponse => ({ status: "refused", error, chunkIds });
-    if (request.epoch !== this.epoch) return refuse("EPOCH_CHANGED");
-    if (request.chunks.length > 64) return refuse("INK_COMMIT_LIMIT");
-    const body = new SharedDocument(this.body.snapshot());
-    if (request.body) body.applyUpdate(fromBase64(request.body, MAX_DOCUMENT_BYTES));
-    const before = new Set(this.placed());
-    const after = placedChunkIds(body.project() as unknown as SigmaDocument);
-    if (new Set(after).size !== after.length) return refuse("INK_LAYER_DUPLICATE");
-    const removed = [...before].filter((id) => !after.includes(id));
-    const unplace = request.unplace ?? [];
-    if (removed.length !== unplace.length || removed.some((id) => !unplace.some((entry) => entry.id === id))) return refuse("INK_UNPLACE_MISMATCH");
-    const changed = unplace.filter((entry) => (this.units.get(entry.id)?.seq ?? 0) > entry.revision).map((entry) => entry.id);
-    if (changed.length) return refuse("INK_CHUNK_CHANGED", changed);
-    const touched = new Map<string, SharedDocument>();
-    for (const chunk of request.chunks) {
-      const old = this.units.get(chunk.id);
-      if (!after.includes(chunk.id) && !removed.includes(chunk.id)) return refuse("INK_CHUNK_UNPLACED", [chunk.id]);
-      const doc = old ? new SharedDocument(old.doc.snapshot()) : new SharedDocument();
-      doc.applyUpdate(fromBase64(chunk.update, MAX_DOCUMENT_BYTES));
-      if (!old && doc.identity().sharedDocumentId !== inkChunkSharedId(this.id, chunk.id)) return refuse("INVALID_REQUEST");
-      if (doc.snapshot().byteLength > 4 * 1024 * 1024) return refuse("INK_CHUNK_LIMIT", [chunk.id]);
-      touched.set(chunk.id, doc);
-    }
-    for (const id of after) if (!this.units.has(id) && !touched.has(id)) return refuse("INK_CHUNK_REQUIRED", [id]);
-    for (const [id, doc] of touched) {
-      for (const stroke of (doc.project() as unknown as SharedInkChunk).strokes) {
-        const owner = this.owner.get(stroke.id);
-        if (owner && owner !== id) return refuse("INK_STROKE_ID_TAKEN", [id, owner]);
-      }
-    }
-    // 確定する。
-    const accepted: InkCommitAccepted = { chunks: [] };
-    if (request.body) {
-      this.body = body;
-      accepted.body = ++this.bodySeq;
-    }
-    for (const [id, doc] of touched) {
-      const previous = this.units.get(id)?.seq ?? 0;
-      const had = new Set(this.strokesOf(id));
-      const seq = previous + 1;
-      this.units.set(id, { doc, seq });
-      const now = new Set(this.strokesOf(id));
-      for (const stroke of now) if (!had.has(stroke)) {
-        this.owner.set(stroke, id);
-        this.accepted.set(stroke, { chunk: id, seq });
-      }
-      for (const stroke of had) if (!now.has(stroke)) this.erased.add(stroke);
-      accepted.chunks.push({ id, seq, previous });
-    }
-    // 外したまとまりの線は、外した端末が見ていたもの (revision で確かめた)。
-    for (const entry of unplace) for (const stroke of this.strokesOf(entry.id)) this.erased.add(stroke);
-    return { status: "ok", accepted };
-  }
-
-  /** 不変条件 (a): 受理した線は今の教材にあるか、その線を見た端末がはっきり消した。(b): 線の ID は 1 回だけ。 */
-  check(): SigmaDocument {
-    const document = readSharedNotebook(this.fetch());
-    const present = allInkStrokes(document).map((stroke) => stroke.id);
-    expect(new Set(present).size).toBe(present.length);
-    for (const id of this.accepted.keys()) expect(present.includes(id) || this.erased.has(id), `受理した線 ${id}`).toBe(true);
-    return document;
-  }
-}
 
 /** 端末。最後に取った共有の状態に書き、断られたら決まりどおりやり直す。 */
 class Device {
@@ -209,7 +74,7 @@ class Device {
         return response;
       }
       this.pull();
-      const again = reapplyInkCommit(this.shared, { read, next, request: prepared.request, unplace });
+      const again = reapplyInkCommit(this.shared, { request: prepared.request, intent: inkIntentOf(read, next, unplace) });
       this.stash.push(...again.stash);
       ({ read, next, unplace } = again);
       prepared = prepareInkCommit(this.shared, read, next, { unplace, bodyFrom: again.bodyFrom });
@@ -219,10 +84,31 @@ class Device {
   write(change: (document: SigmaDocument) => SigmaDocument, options: { explicit?: boolean } = {}): InkCommitResponse {
     return this.send(this.edit(change, options));
   }
+
+  /** 送信待ちの手書きの変更を、送る直前に受け付けられた状態から要求にして送る。 */
+  sendIntent(intent: InkIntent): InkCommitResponse {
+    const base = inkIntentBase(this.shared);
+    const applied = applyInkIntent(base, intent);
+    const read = settleInk(base.document);
+    const next = settleNotebookEdit(applied.document, read);
+    const prepared = prepareInkCommit(this.shared, read, next, { unplace: applied.unplace, seen: seenInkRevisions(intent) });
+    return this.send({ read, next, unplace: applied.unplace, prepared });
+  }
+
+  /** 画面: 受け付けられた状態に送信待ちを重ねたもの。 */
+  shown(intents: readonly InkIntent[]): SigmaDocument {
+    return settleInk(applyInkIntents(inkIntentBase(this.shared), intents).document);
+  }
 }
 
 const start = () => note([S("s0"), p("a"), S("s1"), p("b")]);
 const draw = (...strokes: InkStroke[]) => (document: SigmaDocument) => addInkStrokes(document, strokes);
+const dropLayer = (chunkId: string) => (document: SigmaDocument): SigmaDocument => {
+  const overlay = document.pageLayout!.overlay!;
+  const shapes = overlay.overlaySnapshot!.shapes.filter((shape) => shape.type !== "inkLayer" || (shape.props as { chunkId: string }).chunkId !== chunkId);
+  const chunks = (document.ink?.chunks ?? []).filter((chunk) => chunk.id !== chunkId);
+  return { ...document, pageLayout: { ...document.pageLayout!, overlay: { ...overlay, overlaySnapshot: { ...overlay.overlaySnapshot!, shapes } } }, ink: { chunks } };
+};
 const erase = (...gone: string[]) => (document: SigmaDocument) => mapInkStrokes(document, (stroke) => (gone.includes(stroke.id) ? null : stroke));
 
 describe("the combined ink write (ink/commit)", () => {
@@ -255,6 +141,33 @@ describe("the combined ink write (ink/commit)", () => {
     expect(again).toEqual(first.status === "ok" ? { status: "ok", accepted: { ...first.accepted, replayed: true } } : first);
     expect(server.units.size).toBe(1);
     expect(server.commit({ ...saved, chunks: [] })).toMatchObject({ status: "refused", error: "OPERATION_REUSED" });
+  });
+
+  it("sends a write kept on the device again with the same operation ID after a restart, and reapplies it from what it kept", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s1", 0)));
+    // 送る前に残した書き込み (応答の前にアプリが閉じた)。
+    const pending = a.edit(draw(at("a1", "s1", 10)));
+    const kept = JSON.stringify({ version: 1, request: pending.prepared.request, intent: inkIntentOf(pending.read, pending.next) } satisfies PendingInkCommit);
+    const first = server.commit(pending.prepared.request);
+    expect(first.status).toBe("ok");
+    // 起動し直して、残した要求をそのまま送る。受け付け済みなので同じ答え。
+    const restored = JSON.parse(kept) as PendingInkCommit;
+    expect(server.commit(restored.request)).toMatchObject({ status: "ok", accepted: { replayed: true } });
+    expect(ids(server.check())).toEqual(["a1", "k1"]);
+
+    // 届く前に、ほかの端末がページごと消した場合: 残した変更を最新に当て直し、ページの無い線は控えに残す。
+    const b = new Device(server);
+    const later = a.edit(draw(at("a2", "s1", 20), at("a3", "s0", 0)));
+    const saved = JSON.parse(JSON.stringify({ version: 1, request: later.prepared.request, intent: inkIntentOf(later.read, later.next) })) as PendingInkCommit;
+    b.write((document) => removeSheet(document, "s1"), { explicit: true });
+    expect(afterInkCommit(server.commit(saved.request))).toBe("reapply");
+    const fresh = new Device(server);
+    const again = reapplyInkCommit(fresh.shared, saved);
+    expect(again.stash.map((stroke) => stroke.id)).toEqual(["a2"]);
+    expect(server.commit(prepareInkCommit(fresh.shared, again.read, again.next, { bodyFrom: again.bodyFrom }).request).status).toBe("ok");
+    expect(ids(server.check())).toEqual(["a3"]);
   });
 
   it("moves its revision forward only when nobody wrote between (previous)", () => {
@@ -349,7 +262,7 @@ describe("the combined ink write (ink/commit)", () => {
     expect(afterInkCommit(refused)).toBe("reapply");
     // 当て直すと、元を消して新しい ID で足す。
     a.pull();
-    const again = reapplyInkCommit(a.shared, { read, next: wrong, request });
+    const again = reapplyInkCommit(a.shared, { request, intent: inkIntentOf(read, wrong) });
     const response = server.commit(prepareInkCommit(a.shared, again.read, again.next, { bodyFrom: again.bodyFrom }).request);
     expect(response.status).toBe("ok");
     const strokes = allInkStrokes(server.check());
@@ -372,6 +285,231 @@ describe("the combined ink write (ink/commit)", () => {
     const response = server.commit(prepared.request);
     expect(response.status).toBe("ok");
     expect(ids(server.check())).toEqual(["k1"]);
+  });
+
+  it("builds the body of a combined write only from accepted state, so unsent typing before and after it still goes through", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    // 手元の本文 (画面のもと): 送っていない入力が載る。受け付けられた状態 (a.shared) とは別の文書。
+    const local = new SharedDocument(a.shared.body.snapshot());
+    const sent = local.vector();
+    const typed = (text: string, shape?: unknown) => {
+      const value = local.project() as unknown as SigmaDocument;
+      const overlay = value.pageLayout!.overlay!;
+      const snapshot = overlay.overlaySnapshot!;
+      local.change(local.project(), json({
+        ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)),
+        pageLayout: { ...value.pageLayout!, overlay: { ...overlay, overlaySnapshot: { ...snapshot, shapes: [...snapshot.shapes, ...(shape ? [shape] : [])] } } },
+      }));
+    };
+    // 送っていない編集で図形を足し、その上に手書きの層を置く (層の位置が送っていない図形に依る)。
+    typed("a 1", { id: "square", type: "geo", x: 10, y: 10, rotation: 0, props: { w: 40, h: 20, geo: "rectangle", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "s" } });
+    const first = local.difference(sent);
+    const read = settleInk(readSharedNotebook({ ...a.shared, body: local }));
+    const drawn = inkIntentOf(read, draw(at("k1", "s0", 0))(read));
+    expect(drawn.placed.map(({ below }) => below)).toEqual(["square"]);
+    const between = local.vector();
+    typed("a 1 2");
+    const second = local.difference(between);
+    // 対照: 送っていない入力の載った本文から作ると、前の差分が届いていないので断られる。
+    const fromLocal = { ...a.shared, body: local };
+    const wrong = prepareInkCommit(fromLocal, read, settleNotebookEdit(applyInkIntent(inkIntentBase(fromLocal), drawn).document, read));
+    expect(server.commit(wrong.request)).toMatchObject({ status: "refused", error: MISSING_EARLIER });
+    // 送信を止めていた後で再開: まとめた書き込みを先に送っても、本文の更新はあとから届いて残らず当たる。
+    expect(a.sendIntent(drawn).status).toBe("ok");
+    expect(server.updates(first)).toBeUndefined();
+    expect(server.updates(second)).toBeUndefined();
+    expect(server.body.doc.store.pendingStructs).toBeNull();
+    const document = server.check();
+    expect(ids(document)).toEqual(["k1"]);
+    expect(document.content.find((block) => block.id === "a")).toMatchObject({ children: [{ text: "a 1 2" }] });
+    expect(document.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.type).sort()).toEqual(["geo", "inkLayer"]);
+  });
+
+  it("takes the layer off before the page goes, and puts it back with its strokes when the page removal is refused", () => {
+    for (const refused of [false, true]) {
+      const server = new InkServer(start());
+      const a = new Device(server);
+      a.write(draw(at("k1", "s1", 0), at("k2", "s0", 0)));
+      a.write((document) => addInkStrokes(document, [at("k3", "s1", 20)], { choice: { full: new Set(placedChunkIds(document)) } }));
+      const order = server.placed();
+      const read = a.read();
+      const next = settleNotebookEdit(removeSheet(read, "s1"), read);
+      const unplace = emptiedInkChunks(read, next);
+      expect(unplace).toEqual([order[1]]);
+      const { intent, body } = splitInkEdit(read, next, { unplace, revisions: a.shared.revisions });
+      // 本文の側は層と線に触れない。ページだけが消える。
+      expect(placedChunkIds(body)).toEqual(order);
+      expect(body.content.some((block) => block.id === "s1")).toBe(false);
+      const local = new SharedDocument(a.shared.body.snapshot());
+      const sent = local.vector();
+      local.change(local.project(), json(splitInkForSharing(body).document));
+      const pageRemoval = local.difference(sent);
+      // 層を外すのを先に受け付けてもらう。
+      expect(a.sendIntent(intent).status).toBe("ok");
+      expect(server.placed()).toEqual([order[0]]);
+      server.refuseUpdates = refused ? "SHARED_DOCUMENT_INVALID" : undefined;
+      const answer = server.updates(pageRemoval);
+      if (!refused) {
+        expect(answer).toBeUndefined();
+        const document = server.check();
+        expect(document.content.some((block) => block.id === "s1")).toBe(false);
+        expect(ids(document)).toEqual(["k2"]);
+        continue;
+      }
+      // 本文が断られた: ページは残るので、線を隠したままにせず、層を元の位置に戻す (まとまりはサーバーに残してある)。
+      expect(answer).toEqual({ error: "SHARED_DOCUMENT_INVALID" });
+      a.pull();
+      const undo = inverseInkIntent(intent);
+      expect(a.sendIntent(undo).status).toBe("ok");
+      expect(server.placed()).toEqual(order);
+      const document = server.check();
+      expect(document.content.some((block) => block.id === "s1")).toBe(true);
+      // 消した線を同じまとまりに戻すと、共有の文書は消した ID を使い直さないので新しい ID になる (中身と置き場所は同じ)。
+      const strokes = allInkStrokes(document);
+      expect(strokes).toHaveLength(3);
+      const restored = strokes.find((stroke) => stroke.id.startsWith("k1"))!;
+      expect({ ...restored, id: "k1" }).toEqual(allInkStrokes(read).find((stroke) => stroke.id === "k1"));
+      expect(ids(a.read())).toEqual(ids(document));
+    }
+  });
+
+  it("checks an intent a window sends before main takes it", () => {
+    const read = start();
+    const intent = inkIntentOf(read, draw(at("k1", "s0", 0))(read));
+    expect(parseInkIntent(JSON.parse(JSON.stringify(intent)))).toEqual(intent);
+    for (const broken of [
+      null, {}, { ...intent, added: "k1" },
+      { ...intent, added: [{ chunkId: "x y", stroke: intent.added[0].stroke }] },
+      { ...intent, added: [{ chunkId: "ink_chunk_a", stroke: { ...intent.added[0].stroke, data: 3 } }] },
+      { ...intent, placed: [{ ...intent.placed[0], layer: { ...intent.placed[0].layer, type: "geo" } }] },
+    ]) expect(() => parseInkIntent(broken)).toThrow("INVALID_INK_INTENT");
+  });
+
+  it("shows pending ink over the accepted state, and an undo while pending leaves nothing to send", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s0", 0)));
+    const read = a.read();
+    const drawn = inkIntentOf(read, draw(at("k2", "s0", 20))(read));
+    const erased = inkIntentOf(read, erase("k1")(read));
+    expect(ids(a.shown([drawn]))).toEqual(["k1", "k2"]);
+    expect(ids(a.shown([drawn, erased]))).toEqual(["k2"]);
+    // 取り消し・やり直し: 逆の変更を重ねる。受け付けられた状態 (a.shared) は送るまで変わらない。
+    expect(ids(a.shown([drawn, erased, inverseInkIntent(erased)]))).toEqual(["k1", "k2"]);
+    expect(ids(a.shown([drawn, erased, inverseInkIntent(erased), inverseInkIntent(drawn)]))).toEqual(["k1"]);
+    expect(ids(a.read())).toEqual(["k1"]);
+    // 送るときも同じ順に当てる: 取り消した変更は、合わせると何も無い。
+    const base = inkIntentBase(a.shared);
+    const net = applyInkIntents(base, [drawn, inverseInkIntent(drawn)]).document;
+    expect(isEmptyInkIntent(inkIntentOf(base.document, net))).toBe(true);
+    // やり直した線は、受け付けられると画面と同じになる。
+    const shown = a.shown([drawn, inverseInkIntent(drawn), inverseInkIntent(inverseInkIntent(drawn))]);
+    expect(a.sendIntent(drawn).status).toBe("ok");
+    expect(ids(server.check())).toEqual(ids(shown));
+  });
+
+  it("keeps the screen and the accepted state the same when someone else took off the layer a pending write uses", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s0", 0), at("k2", "s0", 20)));
+    const [x] = server.placed();
+    const read = a.read();
+    // a は X の k1 を消し、X に a1 を足す (送信待ち)。その間に b が層 X を外す。
+    const pending = inkIntentOf(read, draw(at("a1", "s0", 40))(erase("k1")(read)));
+    expect(pending.added.map(({ chunkId }) => chunkId)).toEqual([x]);
+    const b = new Device(server);
+    b.write(dropLayer(x), { explicit: true });
+    expect(server.placed()).toEqual([]);
+    a.pull();
+    const shown = a.shown([pending]);
+    expect(ids(shown)).toEqual(["a1"]);
+    expect(a.sendIntent(pending).status).toBe("ok");
+    expect(server.placed()).not.toContain(x);
+    expect(ids(server.check())).toEqual(ids(shown));
+    expect(ids(a.read())).toEqual(ids(shown));
+  });
+
+  it("does not send a layer removal when someone else already took the same layer off", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s0", 0)));
+    const [x] = server.placed();
+    const read = a.read();
+    const pending = inkIntentOf(read, dropLayer(x)(read), { unplace: [x], revisions: new Map([[x, a.shared.revisions.get(x)!]]) });
+    expect(pending.unplace.map(({ chunkId, revision }) => [chunkId, revision])).toEqual([[x, 1]]);
+    const b = new Device(server);
+    b.write(dropLayer(x), { explicit: true });
+    a.pull();
+    expect(ids(a.shown([pending]))).toEqual([]);
+    const response = a.sendIntent(pending);
+    expect(response.status).toBe("ok");
+    expect(a.log.at(-1)).toBe("accepted");
+    expect(server.placed()).toEqual([]);
+  });
+
+  it("puts a layer back where it was when the removal is undone", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s0", 0)));
+    a.write((document) => addInkStrokes(document, [at("k2", "s0", 20)], { choice: { full: new Set(placedChunkIds(document)) } }));
+    a.write((document) => addInkStrokes(document, [at("k3", "s0", 40)], { choice: { full: new Set(placedChunkIds(document)) } }));
+    const order = server.placed();
+    expect(order).toHaveLength(3);
+    const middle = order[1];
+    const read = a.read();
+    const removal = inkIntentOf(read, dropLayer(middle)(read), { unplace: [middle], revisions: a.shared.revisions });
+    expect(removal.unplace[0].below).not.toBeNull();
+    expect(a.sendIntent(removal).status).toBe("ok");
+    expect(server.placed()).toEqual([order[0], order[2]]);
+    // 取り消し: 外した層を同じ位置に戻す。まとまりはサーバーに残してあるので線ごと戻る。
+    const undo = inverseInkIntent(removal);
+    expect(placedChunkIds(a.shown([undo]))).toEqual(order);
+    expect(a.sendIntent(undo).status).toBe("ok");
+    expect(server.placed()).toEqual(order);
+    expect(ids(server.check())).toEqual(["k1", "k2", "k3"]);
+  });
+
+  it("sends the layer removal with the revision the user saw, and again with the new one when someone wrote there", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s0", 0)));
+    const [x] = server.placed();
+    const read = a.read();
+    const removal = inkIntentOf(read, dropLayer(x)(read), { unplace: [x], revisions: a.shared.revisions });
+    const b = new Device(server);
+    b.write(draw(at("b1", "s0", 30)));
+    // a は b1 を取り込んでから送るが、外すのは見ていた revision (1) で。サーバーは変わったと断り、取り直して送り直す。
+    a.pull();
+    expect(a.shared.revisions.get(x)).toBe(2);
+    expect(a.sendIntent(removal).status).toBe("ok");
+    expect(a.log).toEqual(["accepted", "INK_CHUNK_CHANGED", "accepted"]);
+    expect(server.placed()).toEqual([]);
+  });
+
+  it("starts sharing with a body without layers, then adds the chunks in requests within the limits", { timeout: 60_000 }, () => {
+    const pages = Array.from({ length: 30 }, (_, i) => [S(`s${i}`), p(`a${i}`)]).flat();
+    let material = note(pages);
+    // ページごとに 5 つのまとまり (150 個)。
+    for (let i = 0; i < 30; i++)
+      for (let k = 0; k < 5; k++)
+        material = addInkStrokes(material, [at(`p${i}_${k}`, `s${i}`, k * 20)], { choice: { full: new Set(placedChunkIds(material)) } });
+    expect(material.ink!.chunks).toHaveLength(150);
+    const server = new InkServer(note(pages));
+    const device = new Device(server);
+    const sizes: number[] = [];
+    for (let prepared = nextStartInkCommit(device.shared, material); prepared; prepared = nextStartInkCommit(device.shared, material)) {
+      sizes.push(prepared.request.chunks.length);
+      expect(prepared.request.chunks.length).toBeLessThanOrEqual(INK_COMMIT_MAX_CHUNKS);
+      const response = server.commit(prepared.request);
+      expect(response.status).toBe("ok");
+      if (response.status === "ok") device.shared = acceptInkCommit(device.shared, prepared, response.accepted);
+    }
+    expect(sizes).toEqual([64, 64, 22]);
+    // 全部送り終えると、共有の教材は元の教材と同じ線を同じ重なりの順で持つ。
+    const shared = server.check();
+    expect(placedChunkIds(shared)).toEqual(placedChunkIds(material));
+    expect(allInkStrokes(shared)).toEqual(allInkStrokes(material));
   });
 
   it("maps every refusal to the step the rules name", () => {
