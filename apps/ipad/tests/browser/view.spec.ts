@@ -3,6 +3,8 @@ import { button, open, pencil, ready, reopen, sample, saved, text } from "./note
 
 /** Fingers on the glass, each given by its path. The browser has no pinch of its own to offer. */
 async function fingers(page: Page, paths: [number, number][][], { steps = 12, rest = true } = {}) {
+  // The hand beside a pencil which has just written does nothing for half a second.
+  await page.waitForTimeout(520);
   await page.evaluate(async ([paths, steps, rest]) => {
     const at = (path: number[][], part: number) => {
       const place = part * (path.length - 1), i = Math.min(path.length - 2, Math.floor(place)), share = place - i;

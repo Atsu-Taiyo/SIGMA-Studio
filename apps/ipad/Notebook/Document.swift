@@ -144,7 +144,6 @@ extension NotebookController: UIDocumentPickerDelegate {
         guard !switching else { return }
         switching = true
         web.isUserInteractionEnabled = false
-        pencil.isHidden = true
         let activate: (Bool) -> Void = { success in
             self.switching = false
             self.web.isUserInteractionEnabled = true

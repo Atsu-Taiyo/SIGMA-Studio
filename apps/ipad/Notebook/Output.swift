@@ -32,7 +32,6 @@ extension NotebookController {
     func savePDF() async {
         guard !switching, web.isUserInteractionEnabled else { return }
         web.isUserInteractionEnabled = false
-        pencil.isHidden = true
         defer { web.isUserInteractionEnabled = true }
         do {
             let url = try copyURL("pdf")

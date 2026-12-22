@@ -84,7 +84,40 @@ class UXMeasure: XCTestCase {
         context?.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
         return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + (min(pixels[$1], pixels[$1+1], pixels[$1+2]) < 190 ? 1 : 0) }
     }
+    /// The app plays what stands in this file as touches of an Apple Pencil (`SimulatorPencil.swift`).
+    static let script = URL(filePath: "/tmp/sigma-note-pencil-\(ProcessInfo.processInfo.processIdentifier).json")
+    private static var played = 0
+    /// Write one line after another with the pencil. `rest` keeps it still at the end before it lifts.
+    func pencil(_ lines: [[CGPoint]], rest: TimeInterval = 0, altitude: Double = 1, azimuth: Double = 0.7, pressure: Double = 0.4) {
+        var steps = [[String:Any]](), time = 0.0
+        func step(_ phase: String, _ p: CGPoint, wait: Double = 8) {
+            steps.append(["phase":phase, "x":p.x, "y":p.y, "pressure":pressure, "altitude":altitude, "azimuth":azimuth, "wait":wait])
+            time += max(wait, 10)/1000
+        }
+        for points in lines {
+            step("down", points[0])
+            for (last, p) in zip(points, points.dropFirst()) {
+                let parts = max(1, Int(hypot(p.x-last.x, p.y-last.y)/5))
+                for part in 1...parts {
+                    let t = CGFloat(part)/CGFloat(parts)
+                    step("move", CGPoint(x: last.x+(p.x-last.x)*t, y: last.y+(p.y-last.y)*t))
+                }
+            }
+            if rest > 0 { step("move", points.last!, wait: rest*1000) }
+            step("up", points.last!, wait: 60)
+        }
+        Self.played += 1
+        try? JSONSerialization.data(withJSONObject: ["id":Self.played, "steps":steps]).write(to: Self.script, options: .atomic)
+        let until = Date(timeIntervalSinceNow: time*2+5), done = URL(filePath: Self.script.path+".done")
+        while (try? String(contentsOf: done, encoding: .utf8)) != "\(Self.played)" {
+            guard until > .now else { XCTFail("the pencil has not finished"); return }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+    }
     func start() {
+        // What was written before a restart is not written again.
+        try? FileManager.default.removeItem(at: Self.script)
+        app.launchEnvironment["SIGMA_PENCIL_FILE"] = Self.script.path
         app.launch()
         taps = 0
     }

@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
 const pages = async (page: Page) => (await button(page, "ページ一覧").innerText()).replaceAll(" ", "");
 const end = (page: Page) => tablet(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
 
-/** What WebKit sends for a finger, a palm, a mouse or a pencil outside PencilKit. */
+/** What WebKit sends for a finger, a palm, a mouse or a pencil. */
 async function touch(page: Page, type: "touch" | "pen", points: [number, number][], { id = 11, first = true, last = "pointerup", hold = 0 } = {}) {
   await page.evaluate(async ([kind, list, pointerId, begins, finalEvent, wait]) => {
     const target = document.elementFromPoint(...list[0])!;
@@ -85,8 +85,13 @@ test("続けて素早く書いても、次のページは1枚だけ増える", a
   await open(page, note());
   await end(page);
   await page.waitForTimeout(200);
+  await givePen(page);
   await page.evaluate(() => {
-    for (let i = 0; i < 6; i++) window.dispatchEvent(new CustomEvent("sigma-pencil", { detail: { points: [{ x: 200, y: 500 + i * 9 }, { x: 260, y: 504 + i * 9 }] } }));
+    for (let i = 0; i < 6; i++) {
+      window.pen("pointerdown", [200, 500 + i * 9]);
+      window.pen("pointermove", [260, 504 + i * 9]);
+      window.pen("pointerup", [260, 504 + i * 9]);
+    }
   });
   await expect.poll(async () => (await strokes(page)).length).toBe(6);
   expect((await saved(page)).pageLayout.sections).toHaveLength(2);
@@ -180,7 +185,7 @@ test("蛍光ペンとテープは曲がった線のまま引け、終わりで�
     await pencil(page, wave.map(([x, y]) => [x, y + 120]), { held: true });
     expect((await strokes(page)).at(-1).props.points).toHaveLength(2);
   }
-  // Without PencilKit (a mouse or a finger) resting does the same.
+  // Almost level becomes level.
   await button(page, "蛍光ペン").click();
   await touch(page, "pen", line(150, 700, 380, 706), { hold: 600 });
   const line2 = (await strokes(page)).at(-1);

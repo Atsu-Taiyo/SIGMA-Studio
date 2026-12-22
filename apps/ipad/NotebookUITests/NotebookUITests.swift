@@ -7,11 +7,9 @@ final class NotebookUITests: UXMeasure {
     """#
 
     /// A page of study: marker along the text, handwriting, the next page, undo, zoom, and a restart.
-    /// One finger stands in for the pencil. Two and three fingers are fingers.
     func testStudyOnePage() throws {
         // A new identifier, as the app remembers where each note was left.
         app.launchEnvironment["SIGMA_UI_FIXTURE"] = fixture.replacingOccurrences(of: "doc_sample_calculus", with: "doc_ui_\(Int(Date().timeIntervalSince1970))")
-        app.launchEnvironment["SIGMA_UI_FINGER_PENCIL"] = "yes"
         start()
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
@@ -19,17 +17,17 @@ final class NotebookUITests: UXMeasure {
         tap("消しゴム")
         tap("蛍光ペン")
         tap("色 1")
-        try Fingers.write([(0...40).map { CGPoint(x: 324+CGFloat($0)*8.2, y: 341+4*sin(CGFloat($0)/4)) }])
-        try Fingers.write([(0...30).map { CGPoint(x: 80+CGFloat($0)*14, y: 535+3*sin(CGFloat($0)/3)) }], rest: 0.9)
+        pencil([(0...40).map { CGPoint(x: 324+CGFloat($0)*8.2, y: 341+4*sin(CGFloat($0)/4)) }])
+        pencil([(0...30).map { CGPoint(x: 80+CGFloat($0)*14, y: 535+3*sin(CGFloat($0)/3)) }], rest: 0.9)
         sleep(1)
         shot("s-1-marker")
         tap("ペン")
         tap("色 2")
-        try Fingers.write(Self.formula.map { $0.map { CGPoint(x: $0.x+40, y: $0.y+610) } })
+        pencil(Self.formula.map { $0.map { CGPoint(x: $0.x+40, y: $0.y+610) } })
         sleep(1)
         shot("s-2-written")
         app.launchEnvironment["SIGMA_UI_FIXTURE"] = nil
-        reopen(pencil: false)
+        reopen()
         // The hand moves the paper with the same tool. The writing is where it was.
         shot("s-3-reopened")
         drag(420, 1000, 420, 330)
@@ -46,20 +44,18 @@ final class NotebookUITests: UXMeasure {
         XCTAssertTrue(control("1 ページ").waitForExistence(timeout: 5))
         XCTAssertFalse(control("2 ページ").exists)
         tap("ページ一覧")
-        reopen(pencil: true)
-        try Fingers.write(Self.formula.map { $0.map { CGPoint(x: $0.x, y: $0.y+200) } })
+        pencil(Self.formula.map { $0.map { CGPoint(x: $0.x, y: $0.y+200) } })
         sleep(2)
         shot("s-6-next-page")
-        reopen(pencil: false)
+        reopen()
         tap("ページ一覧")
         XCTAssertTrue(control("2 ページ").waitForExistence(timeout: 5), "the page made by writing is still there")
         sleep(1)
         shot("s-7-pages")
     }
     /// Quit and start again. The note opens by itself at the same place.
-    func reopen(pencil: Bool) {
+    func reopen() {
         app.terminate()
-        app.launchEnvironment["SIGMA_UI_FINGER_PENCIL"] = pencil ? "yes" : nil
         start()
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)

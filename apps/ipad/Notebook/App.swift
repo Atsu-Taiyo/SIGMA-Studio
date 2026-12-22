@@ -1,6 +1,5 @@
 import SwiftUI
 import WebKit
-import PencilKit
 import FoundationModels
 
 @main
@@ -60,7 +59,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var selectionID: String?
     var answerTask: Task<Void,Never>?
     let input = PencilInput()
-    var pencil: PencilLayer { input.layer }
     var document: NotebookDocument?
     /// The note which is being made for writing the open material cannot hold.
     var separating: NotebookDocument?
@@ -69,9 +67,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let launch = NotebookLaunch()
     var choosingDirectory = false
     var notebookDirectory: URL?
-    #if DEBUG && targetEnvironment(simulator)
-    private var injectedStroke = false
-    #endif
     var switching = false
     var scoped: URL?
     var session = UUID().uuidString
@@ -105,6 +100,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             web.trailingAnchor.constraint(equalTo: stage.trailingAnchor)
         ])
         input.attach(to: self)
+        #if DEBUG && targetEnvironment(simulator)
+        SimulatorStylus.shared.listen()
+        #endif
         launch.start(in: self)
         NotificationCenter.default.addObserver(self, selector: #selector(flush),
               name: UIApplication.willResignActiveNotification, object: nil)
@@ -162,14 +160,8 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "pick": pick(pdf: body["room"] as? String ?? "none")
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
-        case "tool":
-            input.use(body, rect: rect)
-            #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.environment["SIGMA_UI_PENCIL"] == "yes" && !injectedStroke, !pencil.isHidden {
-                injectedStroke = true
-                DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.replayTestStroke() }
-            }
-            #endif
+        case "tool": input.use(body, rect: rect)
+        case "straight": input.straightened()
         case "pdf": Task { await savePDF() }
         case "questionAction":
             guard let id = body["id"] as? String, id == selectionID, let image = selectionImage else { return }

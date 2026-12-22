@@ -1,25 +1,73 @@
 #if DEBUG && targetEnvironment(simulator)
-import PencilKit
+import UIKit
 
-extension NotebookController {
-    /// Exercise PencilKit serialization, coordinate conversion, WK messaging and persistence.
-    /// Only run on the simulator with a separate, explicitly supplied test document.
-    func replayTestStroke() {
-        let given = ProcessInfo.processInfo.environment
-        guard given["SIGMA_UI_FIXTURE"] ?? given["SIGMA_UI_OPEN"] != nil,
-              !pencil.isHidden, pencil.bounds.width > 400 else { return }
-        let samples = (0..<9).map { index -> PKStrokePoint in
-            let t = CGFloat(index)
-            let location = CGPoint(x: 150 + 26*t, y: 790 + 40*sin(t/2))
-            return PKStrokePoint(location: location, timeOffset: Double(index)/60,
-                size: CGSize(width: 3, height: 3), opacity: 1, force: 0.2 + t/16,
-                azimuth: 1.4, altitude: 1.1)
+/// Real pencil touches in the simulator, which has no pencil of its own. They reach the page the way those of an
+/// Apple Pencil do, with pressure, tilt and direction. A test names a file on the Mac; each new content is played once.
+/// {"id":1,"steps":[{"phase":"down","x":200,"y":300,"pressure":0.5,"altitude":1,"azimuth":0.6,"wait":16}, …]}
+@MainActor final class SimulatorStylus {
+    struct Step: Decodable {
+        var phase: String
+        var x, y: Double
+        var pressure, altitude, azimuth, wait: Double?
+    }
+    struct Script: Decodable { var id: Int; var steps: [Step] }
+
+    private typealias Event = Unmanaged<CFTypeRef>
+    private typealias Digitizer = @convention(c) (CFAllocator?, UInt64, UInt32, UInt32, UInt32, UInt32, UInt32,
+        Double, Double, Double, Double, Double, DarwinBoolean, DarwinBoolean, UInt32) -> Event
+    private typealias Stylus = @convention(c) (CFAllocator?, UInt64, UInt32, UInt32, UInt32, UInt32,
+        Double, Double, Double, Double, Double, Double, Double, Double, DarwinBoolean, DarwinBoolean, UInt32) -> Event
+    private typealias SetInteger = @convention(c) (CFTypeRef, UInt32, Int) -> Void
+    private typealias Append = @convention(c) (CFTypeRef, CFTypeRef, UInt32) -> Void
+    private typealias Address = @convention(c) (CFTypeRef, UInt32, Bool, Bool, CFString?, Double, Float) -> Void
+
+    static let shared = SimulatorStylus()
+    private let file = ProcessInfo.processInfo.environment["SIGMA_PENCIL_FILE"]
+    private var played = 0
+    private var timer: Timer?
+    private lazy var kit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW)
+    private lazy var board = dlopen("/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices", RTLD_NOW)
+    private func function<T>(_ name: String, in library: UnsafeMutableRawPointer?, as type: T.Type) -> T {
+        unsafeBitCast(dlsym(library, name)!, to: type)
+    }
+
+    func listen() {
+        guard let file, timer == nil else { return }
+        timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let data = FileManager.default.contents(atPath: file),
+                      let script = try? JSONDecoder().decode(Script.self, from: data), script.id != self.played else { return }
+                self.played = script.id
+                Task { await self.play(script) }
+            }
         }
-        let stroke = PKStroke(ink: PKInk(.pen, color: .blue),
-            path: PKStrokePath(controlPoints: samples, creationDate: Date()))
-        pencil.drawing = PKDrawing(strokes: [stroke])
-        // Programmatic drawing assignment need not notify the delegate on every OS release.
-        if !pencil.drawing.strokes.isEmpty { input.canvasViewDrawingDidChange(pencil) }
+    }
+    private func play(_ script: Script) async {
+        for step in script.steps {
+            send(step)
+            try? await Task.sleep(for: .milliseconds(step.wait ?? 8))
+        }
+        try? Data("\(script.id)".utf8).write(to: URL(filePath: file! + ".done"))
+    }
+    private func send(_ step: Step) {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+              let context = window.value(forKey: "_contextId") as? UInt32 else { return }
+        // A hovering tip is in range without a touch.
+        let touch = step.phase == "down" || step.phase == "move", near = step.phase == "hover", now = mach_absolute_time()
+        // Range, touch, position and the values which are still estimates when the tip lands.
+        let hand: UInt32 = step.phase == "move" ? 1<<2 | 1<<6 : 1<<1 | 1<<5
+        let pen: UInt32 = near ? 1<<0 | 1<<2 : step.phase == "move" ? 1<<2 : step.phase == "down" ? 1<<1 | 1<<5 | 7<<28 : 1<<1 | 1<<5
+        let outer = function("IOHIDEventCreateDigitizerEvent", in: kit, as: Digitizer.self)(
+            nil, now, 3, 0, 0, hand, 0, 0, 0, 0, 0, 0, false, DarwinBoolean(touch), 0).takeRetainedValue()
+        let set = function("IOHIDEventSetIntegerValue", in: kit, as: SetInteger.self)
+        set(outer, 0xB0019, 1)
+        // The system counts the force up to 500, turns the other way and leans from the vertical.
+        let inner = function("IOHIDEventCreateDigitizerStylusEventWithPolarOrientation", in: kit, as: Stylus.self)(
+            nil, now, 2, 2, pen, 0, step.x, step.y, near ? 0.2 : 0, touch ? (step.pressure ?? 0.4)*500 : 0, 0, 0,
+            .pi/2 - (step.altitude ?? 1), .pi*2 - (step.azimuth ?? 0.6), DarwinBoolean(touch || near), false, touch ? 1<<17 : 0).takeRetainedValue()
+        function("IOHIDEventAppendEvent", in: kit, as: Append.self)(outer, inner, 0)
+        function("BKSHIDEventSetDigitizerInfo", in: board, as: Address.self)(outer, context, false, false, nil, 0, 0)
+        UIApplication.shared.perform(NSSelectorFromString("_enqueueHIDEvent:"), with: outer)
     }
 }
 #endif

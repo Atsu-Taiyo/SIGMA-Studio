@@ -55,14 +55,58 @@ export async function shape(page: Page, id: string) {
 }
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first();
 
-/** The same event the native PencilKit layer sends when a stroke ends. */
+type Tip = { altitude?: number; azimuth?: number; pressure?: number };
+declare global { interface Window { pen(name: string, point: readonly [number, number], tip?: Tip, time?: number): void } }
+/** `pen` in the page sends what WebKit makes of an Apple Pencil. It is gone after a reload. */
+export const givePen = (page: Page) => page.evaluate(() => {
+  // A made-up pointer cannot be captured.
+  Element.prototype.setPointerCapture = () => {};
+  window.pen = (name, [clientX, clientY], { altitude = 1.1, azimuth = .8, pressure = .4 } = {}, time) => {
+    const event = new PointerEvent(name, { pointerId: 21, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true,
+      isPrimary: true, button: 0, buttons: 1, pressure });
+    // The browser of the tests does not take these from its options.
+    Object.defineProperties(event, { altitudeAngle: { value: altitude }, azimuthAngle: { value: azimuth }, ...(time !== undefined && { timeStamp: { value: time } }) });
+    (document.elementFromPoint(clientX, clientY) ?? document.body).dispatchEvent(event);
+  };
+});
+
+/** One stroke of the pencil at once. `held` rests at its end before it lifts. */
 export async function pencil(page: Page, points: [number, number][], options: { step?: number; held?: boolean } = {}) {
-  await page.evaluate(([list, step, held]) => {
-    const samples = list.map(([x, y], i) => ({ x, y, time: i * step, pressure: .56, altitude: 1.24, azimuth: 1.9 }));
-    window.dispatchEvent(new CustomEvent("sigma-pencil", { detail: { points: samples, held } }));
+  await givePen(page);
+  await page.evaluate(async ([list, step, held]) => {
+    const tip = { pressure: .56, altitude: 1.24, azimuth: 1.9 };
+    window.pen("pointerdown", list[0], tip, 0);
+    list.slice(1).forEach((p, i) => window.pen("pointermove", p, tip, (i + 1) * step));
+    if (held) await new Promise(r => setTimeout(r, 600));
+    window.pen("pointerup", list[list.length - 1], tip);
   }, [points, options.step ?? 12, options.held ?? false] as const);
   await page.waitForTimeout(120);
 }
 export const line = (a: number, b: number, c: number, d: number, n = 12) =>
   Array.from({ length: n + 1 }, (_, i): [number, number] => [a + (c - a) * i / n, b + (d - b) * i / n]);
 export const strokes = async (page: Page) => (await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+
+/**
+ * The pencil at the speed of a hand: the app says that it writes, then the page receives the same pointer events as on an iPad.
+ * With `lift: false` the pencil stays on the glass, so that the picture under it can be looked at.
+ */
+export async function stylus(page: Page, points: [number, number][], { lift = true, down = true, hold = 0, ...tip }: Tip & { lift?: boolean; down?: boolean; hold?: number } = {}) {
+  await givePen(page);
+  await page.evaluate(async ([list, held, begins, ends, rest]) => {
+    const app = (writes: boolean) => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: writes }));
+    if (begins) { app(true); window.pen("pointerdown", list[0], held); }
+    for (const p of list.slice(1)) { window.pen("pointermove", p, held); await new Promise(r => setTimeout(r, 4)); }
+    if (rest) await new Promise(r => setTimeout(r, rest));
+    if (ends) { app(false); window.pen("pointerup", list[list.length - 1], held); }
+  }, [points, tip as Tip, down, lift, hold] as const);
+  await page.waitForTimeout(lift ? 200 : 60);
+}
+/** The tip lands on a control. The app speaks before WebKit has made a click of it. */
+export async function stylusTap(page: Page, name: string) {
+  const { x, y, width, height } = (await button(page, name).boundingBox())!;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: true })));
+  await page.waitForTimeout(60);
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false })));
+  await page.waitForTimeout(60);
+}

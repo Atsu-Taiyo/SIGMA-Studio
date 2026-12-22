@@ -1,25 +1,26 @@
 import XCTest
 
-/// The path from the glass through PencilKit to the saved note. One finger stands in for the
-/// pencil where the test says so; the simulator has no pencil. Use a simulator without other notes.
+/// The path from the glass to the saved note. The app itself makes the touches of the pencil, as the simulator has none.
+/// Use a simulator without other notes.
 @MainActor
 final class WritingTests: UXMeasure {
-    func newNote(pencil: Bool) {
-        if pencil { app.launchEnvironment["SIGMA_UI_FINGER_PENCIL"] = "yes" }
+    func newNote() {
         start()
         makeNote()
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
+        // The tool of the note before is still in the hand.
+        if control("ペン").value as? String != "1" { tap("ペン") }
     }
     func testPencilWritesAndNothingIsLost() {
-        newNote(pencil: true)
+        newNote()
         let area = CGRect(x: 120, y: 380, width: 460, height: 80)
         XCTAssertEqual(ink(area), 0)
-        drag(150, 400, 520, 430)
+        pencil([line(150, 400, 520, 430)])
         XCTAssertGreaterThan(ink(area), 400, "the stroke is on the page")
         shot("n3-written")
         // Quit at once after the stroke, as when the app is swiped away.
-        drag(150, 420, 520, 450)
+        pencil([line(150, 420, 520, 450)])
         XCUIDevice.shared.press(.home)
         app.terminate()
         start()
@@ -30,20 +31,58 @@ final class WritingTests: UXMeasure {
     }
 
     func testRestMakesMarkerStraight() {
-        newNote(pencil: true)
+        newNote()
         tap("蛍光ペン")
-        drag(150, 500, 520, 512)
-        drag(150, 600, 520, 612, hold: 1.0)
+        pencil([line(150, 500, 520, 512)])
+        pencil([line(150, 600, 520, 612)], rest: 0.8)
         sleep(1)
         shot("n3-marker")
         tap("ペン")
-        drag(150, 700, 520, 712, hold: 1.0)
+        pencil([line(150, 700, 520, 712)], rest: 0.8)
         sleep(1)
-        // A level line covers few rows of the screen, the free one follows the finger down.
+        // A level line covers few rows of the screen, the free one follows the pencil down.
         XCTAssertGreaterThan(ink(CGRect(x: 160, y: 696, width: 350, height: 8)), 600)
         XCTAssertEqual(ink(CGRect(x: 160, y: 706, width: 350, height: 12)), 0)
         shot("n3-straight")
     }
+
+    func pencilTap(_ name: String) {
+        let item = control(name)
+        XCTAssertTrue(item.waitForExistence(timeout: 5), name)
+        pencil([[CGPoint(x: item.frame.midX, y: item.frame.midY)]])
+        usleep(400_000)
+    }
+    /// The pencil taps the choice and erases with it, without a finger or a switch of tools in between.
+    func testEraserDoesWhatIsChosenWithThePencil() {
+        newNote()
+        pencil([line(150, 400, 520, 400), line(150, 460, 520, 460)])
+        pencilTap("消しゴム")
+        XCTAssertTrue(control("線ごと消す").exists, "what the eraser takes is in sight before anything is erased")
+        pencilTap("なぞった所だけ消す")
+        pencil([line(330, 380, 330, 420)])
+        sleep(1)
+        shot("n4-partial")
+        XCTAssertEqual(ink(CGRect(x: 326, y: 394, width: 8, height: 12)), 0)
+        XCTAssertGreaterThan(ink(CGRect(x: 160, y: 394, width: 140, height: 12)), 400)
+        XCTAssertGreaterThan(ink(CGRect(x: 360, y: 394, width: 140, height: 12)), 400)
+        pencilTap("線ごと消す")
+        pencil([line(330, 440, 330, 480)])
+        sleep(1)
+        XCTAssertEqual(ink(CGRect(x: 140, y: 450, width: 400, height: 20)), 0)
+        shot("n4-whole")
+    }
+    /// Lying down, the pencil leaves a broad and pale strip. The nib of the fountain pen is broad one way and narrow the other.
+    func testTiltShowsOnThePage() {
+        newNote()
+        pencilTap("ペン"); pencilTap("鉛筆"); pencilTap("ペン")
+        pencil([line(150, 400, 520, 400)], altitude: 1.2, azimuth: 1.57)
+        pencil([line(150, 480, 520, 480)], altitude: 0.42, azimuth: 1.57)
+        sleep(1)
+        let thin = ink(CGRect(x: 160, y: 370, width: 350, height: 60)), broad = ink(CGRect(x: 160, y: 450, width: 350, height: 60))
+        XCTAssertGreaterThan(broad, thin*2)
+        shot("n4-tilt")
+    }
+    func line(_ x: CGFloat, _ y: CGFloat, _ ex: CGFloat, _ ey: CGFloat) -> [CGPoint] { [CGPoint(x: x, y: y), CGPoint(x: ex, y: ey)] }
 
     func writeWithFinger(_ on: Bool) {
         tap("その他")
@@ -54,7 +93,7 @@ final class WritingTests: UXMeasure {
     }
 
     func testFingersMoveAndNeverWrite() throws {
-        newNote(pencil: false)
+        newNote()
         let before = app.screenshot().pngRepresentation
         drag(420, 800, 420, 420)
         sleep(1)

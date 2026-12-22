@@ -1,5 +1,5 @@
-// Run in the simulator QA bundle only. Sends recorded points through the same
-// event as PencilKit and operates the controls of the mounted editor.
+// Run in the simulator QA bundle only. Sends recorded points as the pointer events
+// of a pencil and operates the controls of the mounted editor.
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const button = name => document.querySelector('button[aria-label="'+name+'"]') ??
   [...document.querySelectorAll('button')].find(b=>b.textContent.trim() === name);
@@ -17,18 +17,19 @@ function place([x,y]) {
   const scale = width/canvas().offsetWidth;
   return { x:left+(x-ORIGIN.x)*scale, y:top+(y-ORIGIN.y+sheet*Number(canvas().dataset.pageStride))*scale };
 }
-function stroke(points) {
-  window.dispatchEvent(new CustomEvent("sigma-pencil", {detail:{points:points.map((p,i)=>({
-    ...place(p), time:i*12, pressure:.56, altitude:1.24, azimuth:1.9,
-  }))}}));
-}
-/** The lasso takes the pencil in the page itself. A made up pointer cannot be captured. */
-async function lasso(from, to) {
+/** A made up pointer cannot be captured. */
+function send(type, point) {
+  const { x, y } = place(point);
   canvas().setPointerCapture = () => {};
-  const send = (type, point) => {
-    const { x, y } = place(point);
-    canvas().dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:31,pointerType:"pen",isPrimary:true,button:0,clientX:x,clientY:y}));
-  };
+  canvas().dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:31,pointerType:"pen",isPrimary:true,button:0,
+    clientX:x,clientY:y,pressure:.56,altitudeAngle:1.24,azimuthAngle:1.9}));
+}
+function stroke(points) {
+  send("pointerdown",points[0]);
+  for (const p of points.slice(1)) send("pointermove",p);
+  send("pointerup",points[points.length-1]);
+}
+async function lasso(from, to) {
   send("pointerdown",from);
   for (const p of line(...from,...to)) { send("pointermove",p); await sleep(16); }
   send("pointerup",to);

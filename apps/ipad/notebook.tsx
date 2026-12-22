@@ -78,7 +78,7 @@ function App() {
       setName(names.to);
     };
     const touch = ()=>{ touched.current = true; };
-    const touches = ["pointerdown","keydown","beforeinput","paste","drop","sigma-pencil","sigma-undo","sigma-redo"];
+    const touches = ["pointerdown","keydown","beforeinput","paste","drop","sigma-undo","sigma-redo"];
     for (const name of touches) window.addEventListener(name,touch,true);
     window.addEventListener("sigma-separated",separated);
     window.addEventListener("sigma-create",start);

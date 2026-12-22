@@ -64,7 +64,6 @@ final class NotebookLaunch {
         owner.ready = false
         usingFile = file
         showProgress()
-        owner.pencil.isHidden = true
         navigation = nil
         owner.web.stopLoading()
         let assets = WebResources.bundled
