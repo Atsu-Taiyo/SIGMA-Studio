@@ -83,6 +83,10 @@ export function Settings(props: NotebookPreferencesProps) {
   const [detail, show] = useState(false);
   const layout = (inline: "paper" | "regions") => <PageSettingsDialog inline={inline}
     layout={doc.pageLayout} previewBackground={props.paper} headingNumbering={doc.metadata.headingNumbering}
+    regionActions={inline === "regions" ? {
+      header: <Button tone="secondary" onClick={() => props.editRegion("header")}>ヘッダーを編集</Button>,
+      footer: <Button tone="secondary" onClick={() => props.editRegion("footer")}>フッターを編集</Button>,
+    } : undefined}
     extraFields={inline === "paper" ? <LineSpacing {...props}/> : undefined}
     onClose={close} onChange={(next, headingNumbering) => commit(current => {
       const latest = ensureOverlayAnchorOffsets(current);
@@ -92,7 +96,7 @@ export function Settings(props: NotebookPreferencesProps) {
   const categories: Category[] = [
     ...(doc.pageLayout?.preset === "whiteboard" ? [] : [
       { wholeNote: true, label: "用紙と余白", icon: FileText, keywords: "大きさ サイズ A3 A4 B4 B5 幅 高さ 向き 縦 横 カスタム 段組み 列 段数 間隔 区切り線 本文 行間", content: layout("paper") },
-      { wholeNote: true, label: "ヘッダーと番号", icon: LayoutTemplate, keywords: "フッター 見出し ページ番号 開始 先頭", content: layout("regions") },
+      { wholeNote: true, label: "ヘッダーと番号", icon: LayoutTemplate, keywords: "フッター 見出し ページ番号 開始 先頭 題名 編集", content: layout("regions") },
     ]),
     { label: "背景の模様", icon: PaintBucket, keywords: "用紙 無地 横罫 罫線 方眼 ドット 点 コーネル 五線 チェック やること 左右2分割 二分割", content: <Background {...props}/> },
     { label: "新規ノート", icon: FilePlus2, keywords: "既定 デフォルト 新しく作る 用紙 背景 余白 向き 段組み ヘッダー フッター", content: <Defaults/> },

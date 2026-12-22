@@ -63,6 +63,7 @@ interface PageSettingsDialogProps {
   /** Embed the same controls in a settings surface that commits valid edits immediately. */
   inline?: "paper" | "regions" | "defaults";
   extraFields?: ReactNode;
+  regionActions?: Record<"header" | "footer", ReactNode>;
   /** Current sheet, which may override the whole document background. */
   previewBackground?: PageBackground;
   layout?: PageLayout;
@@ -110,6 +111,7 @@ export function PageSettingsDialog({
   hasContent,
   inline,
   extraFields,
+  regionActions,
   previewBackground,
 }: PageSettingsDialogProps) {
   const t = useT("settings");
@@ -363,6 +365,7 @@ export function PageSettingsDialog({
                   <RunningRegionSection
                     sectionId="page-settings-header"
                     kind="header"
+                    editAction={regionActions?.header}
                     region={draft.header}
                     onEnabledChange={(enabled) => update((current) => setRunningRegionEnabled(current, "header", enabled))}
                     onGeometryChange={(patch) => update((current) => setRunningRegionGeometryMm(current, "header", patch))}
@@ -373,6 +376,7 @@ export function PageSettingsDialog({
                   <RunningRegionSection
                     sectionId="page-settings-footer"
                     kind="footer"
+                    editAction={regionActions?.footer}
                     region={draft.footer}
                     onEnabledChange={(enabled) => update((current) => setRunningRegionEnabled(current, "footer", enabled))}
                     onGeometryChange={(patch) => update((current) => setRunningRegionGeometryMm(current, "footer", patch))}
@@ -560,6 +564,7 @@ function FormSection({
  * ヘッダーは用紙の上端から、フッターは下端から測る。
  */
 function RunningRegionSection({
+  editAction,
   sectionId,
   kind,
   region,
@@ -570,6 +575,7 @@ function RunningRegionSection({
 }: {
   /** 設定パレットのスクロール先 (`settings-catalog.ts` の anchorId)。 */
   sectionId: string;
+  editAction?: ReactNode;
   kind: "header" | "footer";
   region: PageRunningRegion | undefined;
   onEnabledChange: (enabled: boolean) => void;
@@ -594,6 +600,7 @@ function RunningRegionSection({
       )}
       {...focusProps}
     >
+      {editAction}
       {enabled && region ? (
         <>
           <div className={styles.fieldGrid} data-columns="2">

@@ -49,6 +49,7 @@ import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } fr
 import { useInputMode } from "./use-input-mode";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { PullMark } from "./PullMark";
+import { requestNotebookRegion } from "./use-notebook-regions";
 import { NotebookPreferences } from "./NotebookPreferences";
 import { NotebookSettings } from "./NotebookSettings";
 import { clearRecords, exportRecords, recordUndo } from "./ink-record";
@@ -1127,6 +1128,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
     {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
+      editRegion: kind => {
+        if (!canvas) return;
+        choose("text");
+        showSettings(false);
+        requestNotebookRegion(canvas, kind, currentPage);
+      },
       exportRecord: () => void exportRecord(),
       preferences, change: prefer, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
       paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
