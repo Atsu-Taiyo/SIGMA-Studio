@@ -325,6 +325,12 @@ function fillFlow(
         }
       }
     }
+    // 描くときの変位は 1/64px にそろう (`plan-render.ts`)。そろえる向きを指定の側にして、整数 px に
+    // 寄せた基準線が指定から 0.5px を超えて離れないようにする (印刷で寄る整数 px は変わらない)。
+    const exact = y - planned + pageContentTop(g, fixed.page) + fixed.baselinePx - (fixed.naturalBaseline - line.top);
+    const lower = Math.floor((y - line.top) * 64) / 64;
+    const upper = Math.ceil((y - line.top) * 64) / 64;
+    y = line.top + (Math.abs(line.top + lower - exact) <= Math.abs(line.top + upper - exact) ? lower : upper);
     const region = cursor.region;
     const dy = y - line.top;
     sink.lines.set(line.key, { key: line.key, regionIndex: region.index, y, dx: region.dx, dy });

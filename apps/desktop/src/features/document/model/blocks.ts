@@ -102,20 +102,33 @@ export interface ParagraphNode extends BaseNode {
   align?: TextAlign;
   lineHeight?: LineHeight;
   /**
-   * 固定行。1 行目の基準線を、`page` ページ・`column` 段の本文上端から `baselinePx` (CSS px、
-   * ズーム非依存) の位置に置く。中身 (背の高い数式など) は位置を押し下げない。未指定は従来どおり
-   * 自然な流れで組む。計算済みの紙面をそのとおりに置くための指定で、編集した段落とその後ろの
-   * 段落 (同じ問題の中) からは外れる (`releaseEditedFixedLines`)。
+   * 固定行。行ごとに、どの文字から始まり、基準線をどこに置くかを持つ (`FixedLine`)。固定している間は
+   * `lines[i].start` の位置で改行し、各行の基準線を `page` ページ・`column` 段の本文上端から
+   * `baselinePx` (CSS px、ズーム非依存) の位置に置く。中身 (背の高い数式など) は位置を押し下げない。
+   * 未指定は従来どおり自然な流れで組む。計算済みの紙面をそのとおりに置くための指定で、編集した段落と
+   * その後ろの段落 (同じ問題の中) からは外れ、普通に折り返す (`releaseEditedFixedLines`)。
    */
   fixedLine?: FixedLine;
 }
 
 export interface FixedLine {
+  /**
+   * 固定したときの段落の中身の長さ (`fixedLineContentLength`: 文字は 1 字 (コードポイント) で 1、
+   * 数式は 1 つで 1)。中身と合わなければ、固定は読み込みで外れる (固定を保ったまま本文が変わった)。
+   */
+  length: number;
+  /** 行。1 行目の `start` は 0、`start` は増えていく。 */
+  lines: FixedLineEntry[];
+}
+
+export interface FixedLineEntry {
+  /** 行の最初の文字の位置 (`length` と同じ数え方)。 */
+  start: number;
   /** 0 始まりのページ。 */
   page: number;
   /** 0 始まりの段。1 段組では省く。 */
   column?: number;
-  /** 段の本文上端から 1 行目の基準線までの距離 (CSS px)。 */
+  /** 段の本文上端から行の基準線までの距離 (CSS px)。 */
   baselinePx: number;
 }
 

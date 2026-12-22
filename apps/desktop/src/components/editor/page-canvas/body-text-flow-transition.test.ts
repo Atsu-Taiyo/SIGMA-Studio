@@ -413,14 +413,14 @@ describe("fragment structural edits", () => {
     expect(result.layout).toEqual(section.layout);
   });
 
-  describe("fixed lines (prototype)", () => {
+  describe("fixed lines", () => {
     const text = (value: string) => ({ type: "text" as const, text: value });
     const rows = (): TextFlowBlock[] => Array.from({ length: 4 }, (_, index) => ({
       type: "paragraph",
       id: `r${index}`,
       // 編集面は数式の semanticRole を書き足す。触っていない行を「編集した」と見ないこと。
       children: index === 2 ? [text("a "), { type: "mathInline", id: "m", tex: "x^2", display: "inline" }] : [text(`row ${index}`)],
-      fixedLine: { page: 0, baselinePx: 40 + index * 30 },
+      fixedLine: { length: index === 2 ? 3 : 5, lines: [{ start: 0, page: 0, baselinePx: 40 + index * 30 }] },
     }) as TextFlowBlock);
     const problem = (): ProblemNode => ({ type: "problem", id: "q", tags: [], lead: [], hints: [], solution: [], prompt: rows() } as unknown as ProblemNode);
     const edit = (nextBlocks: TextFlowBlock[]) => {
@@ -429,7 +429,7 @@ describe("fragment structural edits", () => {
         scope: "problemArea", targetId: "q", area: "prompt", previousIds: target.prompt.map((block) => block.id), nextBlocks,
       }).reduce(target);
       if (result.type !== "problem") throw new Error("expected problem");
-      return result.prompt.map((block) => [block.id, block.type === "paragraph" ? block.fixedLine?.baselinePx ?? null : null]);
+      return result.prompt.map((block) => [block.id, block.type === "paragraph" ? block.fixedLine?.lines[0].baselinePx ?? null : null]);
     };
     // 編集面から戻ったブロック: 固定行は同じ id の段落へ載せ直される (`tiptapToTextFlow`)。
     const roundTripped = () => rows().map((block) => {

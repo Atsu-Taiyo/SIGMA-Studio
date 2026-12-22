@@ -1,4 +1,4 @@
-import type { SigmaBlock } from "@/features/document";
+import { fixedLineMatchesContent, type FixedLine, type InlineNode, type SigmaBlock } from "@/features/document";
 import type { MeasuredBlock } from "@/features/drawing";
 
 import type { FlowFixedLine } from "./flow-probe";
@@ -11,7 +11,7 @@ export interface FixedLineAnchorGeometry {
 }
 
 /**
- * 固定行の段落に固定した図形は、段落の上端ではなく **固定した基準線** から吊る
+ * 固定行の段落に固定した図形は、段落の上端ではなく **固定した 1 行目の基準線** から吊る
  * (`MeasuredBlock.anchorTop`)。段落の上端は書体・行の高さ・行頭の数式で変わるが、固定した基準線は
  * 文書の指定だけで決まる。図形を基準線からの dy で置けば、計算済みの紙面の座標をそのまま再現できる。
  *
@@ -26,9 +26,9 @@ export function withFixedLineAnchorTops<T extends MeasuredBlock, M extends Reado
 ): M {
   if (fixedLines.size === 0 || geometry.stride <= 0) return rects;
   let next: Map<string, T> | null = null;
-  for (const [id, fixed] of fixedLines) {
+  for (const [id, { lines: [fixed] }] of fixedLines) {
     const rect = rects.get(id);
-    if (!rect) continue;
+    if (!rect || !fixed) continue;
     if (Math.floor(rect.top / geometry.stride) !== fixed.page) continue;
     const anchorTop = fixed.page * geometry.stride + geometry.contentTop + fixed.baselinePx;
     if (rect.anchorTop === anchorTop) continue;
@@ -40,7 +40,8 @@ export function withFixedLineAnchorTops<T extends MeasuredBlock, M extends Reado
 
 /**
  * 文書の固定行 (`ParagraphNode.fixedLine`) を段落 id で引けるようにする。問題の中の段落は、その問題の
- * id をまとめて動かす単位 (`group`) に持つ。問題の外の段落は自身の id。
+ * id をまとめて動かす単位 (`group`) に持つ。問題の外の段落は自身の id。中身と合わない固定 (本文が
+ * 変わった直後で、まだ外れていない) は読まない。
  */
 export function collectFixedLines(content: readonly SigmaBlock[]): Map<string, FlowFixedLine> {
   const lines = new Map<string, FlowFixedLine>();
@@ -50,11 +51,13 @@ export function collectFixedLines(content: readonly SigmaBlock[]): Map<string, F
       for (const item of value) visit(item, group);
       return;
     }
-    const block = value as { type?: unknown; id?: unknown; fixedLine?: FlowFixedLine };
+    const block = value as { type?: unknown; id?: unknown; fixedLine?: FixedLine; children?: InlineNode[] };
     const id = typeof block.id === "string" ? block.id : undefined;
     const owner = block.type === "problem" && id ? id : group;
-    if (block.type === "paragraph" && id && block.fixedLine) {
-      lines.set(id, { ...block.fixedLine, group: owner ?? id });
+    if (block.type === "paragraph") {
+      if (id && block.fixedLine && fixedLineMatchesContent(block.fixedLine, block.children ?? [])) {
+        lines.set(id, { lines: block.fixedLine.lines, group: owner ?? id });
+      }
       return;
     }
     for (const [key, child] of Object.entries(value)) {

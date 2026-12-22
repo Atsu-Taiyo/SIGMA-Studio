@@ -54,6 +54,17 @@ describe("placeFlow fixed lines", () => {
     expect(baselineOf(result, b)).toBeCloseTo(stride + 10 + 19.6, 6);
   });
 
+  it("rounds the drawn 1/64px displacement toward the fixed value, so a near-tie stays within 0.5px", () => {
+    // 10 + 13.4995 = 23.4995 → 23. From a natural top of 9.995 the displacement is 1.005: rounded to the
+    // nearest 1/64 (1.0) the baseline is 22.995, 0.5045 off; rounded toward the fixed value, 23.0106.
+    const a = line("a", 9.995, 16, { fixed: { page: 0, column: 0, baselinePx: 13.4995, naturalBaseline: 21.995 } });
+    const result = placeFlow(model([a]), GEOMETRY);
+    const placed = result.lines.get("a")!;
+    expect(placed.dy * 64).toBe(Math.round(placed.dy * 64));
+    expect(Math.abs(placed.y + 12 - (10 + 13.4995))).toBeLessThanOrEqual(0.5);
+    expect(Math.round(placed.y + 12)).toBe(23);
+  });
+
   it("does not let a tall line push the next fixed line", () => {
     // `a` holds a 60px formula; natural flow would put `b` at 70.
     const a = fixed("a", 10, 60, 0, 13);

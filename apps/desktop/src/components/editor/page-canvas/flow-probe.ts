@@ -2,6 +2,7 @@ import { measuredText, shiftProbe } from "./measured-text";
 import type {
   ProbeChromeBox,
   ProbeColumn,
+  ProbeFixedLine,
   ProbeInk,
   ProbeInnerBreak,
   ProbeNode,
@@ -14,12 +15,17 @@ import { isUndrawnElement } from "./undrawn-blocks";
 
 /** 固定行の指定。文書から渡す (`collectFixedLines`)。 */
 export interface FlowFixedLine {
-  page: number;
-  column?: number;
-  baselinePx: number;
+  /** 段落の行ごとの置き場所。2 行目以降は、描く側が入れた改行 (`FIXED_LINE_BREAK_ATTRIBUTE`) の後の行。 */
+  lines: readonly { page: number; column?: number; baselinePx: number }[];
   /** まとめて動かす単位 (`collectFixedLines` が問題の id を入れる)。 */
   group?: string;
 }
+
+/**
+ * 固定行の段落で、描く側 (編集面の装飾・静的な紙面) が行の始まりの前に入れる改行 (`<br>`) の印。
+ * 本文の文字ではない。計測は i 個目の印の後を i + 1 行目として基準線を測る。
+ */
+export const FIXED_LINE_BREAK_ATTRIBUTE = "data-fixed-line-break";
 
 /**
  * 本文フローの**自然配置**を読む。
@@ -117,8 +123,8 @@ interface NodeCacheEntry {
   /** ブロック上端からの相対値。 */
   ink: ProbeInk[];
   chrome: ProbeChromeBox[];
-  /** 1 行目の基準線 (ブロック上端からの相対値)。固定行のときだけ測る。 */
-  baseline?: number | null;
+  /** 固定した行ごとの基準線 (ブロック上端からの相対値)。固定行のときだけ測る。 */
+  baselines?: readonly (number | null)[];
 }
 
 export interface FlowProbeCache {
@@ -214,7 +220,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     const cached = cache?.nodes.get(id);
     let inkRelative: ProbeInk[];
     let chromeRelative: ProbeChromeBox[];
-    let baselineRelative: number | null | undefined;
+    let baselinesRelative: readonly (number | null)[] | undefined;
     if (
       cached
       && cached.element === element
@@ -224,7 +230,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     ) {
       inkRelative = cached.ink;
       chromeRelative = cached.chrome;
-      baselineRelative = cached.baseline;
+      baselinesRelative = cached.baselines;
     } else {
       const measured = measureNodeContent(
         range,
@@ -240,20 +246,25 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
     const group = options.fixedLines && options.fixedLines.size > 0
       ? element.closest("[data-problem-id]")?.getAttribute("data-problem-id") ?? undefined
       : undefined;
-    if (fixedSpec && baselineRelative === undefined) {
-      baselineRelative = measureFirstBaseline(range, element, (clientY) => toY(clientY, acc) - rect.top);
+    if (fixedSpec && baselinesRelative?.length !== fixedSpec.lines.length) {
+      baselinesRelative = measureLineBaselines(range, element, fixedSpec.lines.length, (clientY) => toY(clientY, acc) - rect.top);
       const entry = cache?.nodes.get(id);
-      if (entry?.element === element) entry.baseline = baselineRelative;
+      if (entry?.element === element) entry.baselines = baselinesRelative;
     }
-    const fixed = fixedSpec && typeof baselineRelative === "number"
-      ? {
-        page: fixedSpec.page,
-        column: fixedSpec.column ?? 0,
-        baselinePx: fixedSpec.baselinePx,
-        naturalBaseline: rect.top + baselineRelative,
-        ...(fixedSpec.group === undefined ? {} : { group: fixedSpec.group }),
-      }
-      : undefined;
+    const fixed: ProbeFixedLine[] = [];
+    if (fixedSpec && baselinesRelative) {
+      fixedSpec.lines.forEach((line, index) => {
+        const baseline = baselinesRelative[index];
+        if (typeof baseline !== "number") return;
+        fixed.push({
+          page: line.page,
+          column: line.column ?? 0,
+          baselinePx: line.baselinePx,
+          naturalBaseline: rect.top + baseline,
+          ...(fixedSpec.group === undefined ? {} : { group: fixedSpec.group }),
+        });
+      });
+    }
     const innerBreaks = isExtension
       || TEXT_LEAF_TAGS.has(element.tagName.toUpperCase())
       || (options.breakHostIds !== undefined && !options.breakHostIds.has(id))
@@ -267,7 +278,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       chrome: chromeRelative.map((box) => ({ ...box, top: box.top + rect.top, bottom: box.bottom + rect.top })),
       breakBefore: !isExtension && options.breakIds.has(id),
       ...(innerBreaks.length > 0 ? { innerBreaks } : {}),
-      ...(fixed ? { fixed } : {}),
+      ...(fixed.length > 0 ? { fixed } : {}),
       ...(group ? { group } : {}),
     };
   };
@@ -541,9 +552,35 @@ function fontMetrics(style: CSSStyleDeclaration, sample: string): { ascent: numb
  * - 空白だけなら、その空白の内容領域の上端 + ascent。
  * - 空の段落なら、行末の改行 (`<br>`) の箱の上端 + ascent。それも無ければ行の高さの中で書体を中央に置いたときの基準線。
  */
-function measureFirstBaseline(range: Range, element: HTMLElement, toY: (clientY: number) => number): number | null {
+/**
+ * 固定した行ごとの基準線。1 行目は段落の先頭から、i + 1 行目は i 個目の改行の印
+ * (`FIXED_LINE_BREAK_ATTRIBUTE`) の後から、次の印の前までで測る。印が足りない行は測れない (null)。
+ */
+function measureLineBaselines(
+  range: Range,
+  element: HTMLElement,
+  count: number,
+  toY: (clientY: number) => number,
+): (number | null)[] {
+  const markers = count > 1 ? Array.from(element.querySelectorAll(`[${FIXED_LINE_BREAK_ATTRIBUTE}]`)) : [];
+  return Array.from({ length: count }, (_, index) => index === 0
+    ? measureLineBaseline(range, element, toY, null, markers[0] ?? null)
+    : markers[index - 1]
+      ? measureLineBaseline(range, element, toY, markers[index - 1], markers[index] ?? null)
+      : null);
+}
+
+function measureLineBaseline(
+  range: Range,
+  element: HTMLElement,
+  toY: (clientY: number) => number,
+  after: Element | null,
+  before: Element | null,
+): number | null {
   const view = element.ownerDocument.defaultView;
   if (!view) return null;
+  const inLine = (node: Node) => (!after || (after.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+    && (!before || (before.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0);
   const textBaseline = (node: Node, offset: number, first: string): number | null => {
     range.setStart(node, offset);
     range.setEnd(node, offset + first.length);
@@ -554,6 +591,10 @@ function measureFirstBaseline(range: Range, element: HTMLElement, toY: (clientY:
   let blank: Text | null = null;
   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!inLine(node)) {
+      if (before && !(before.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING)) break;
+      continue;
+    }
     const text = node.textContent ?? "";
     const parent = node.parentElement;
     if (!text || !parent || parent.closest(".inline-math-node") || parent.closest(EDITOR_ONLY_SELECTOR)) continue;
@@ -567,7 +608,8 @@ function measureFirstBaseline(range: Range, element: HTMLElement, toY: (clientY:
   }
   // 数式の strut: MathLive の `ML__strut` (高さ = ascent、基準線に載る) と KaTeX の `strut`
   // (vertical-align: -depth で基準線の下へ出る)。どちらも「下端 + vertical-align」が基準線。
-  const strut = element.querySelector<HTMLElement>(".inline-math-node .ML__strut, .inline-math-node .katex-html .strut");
+  const strut = Array.from(element.querySelectorAll<HTMLElement>(".inline-math-node .ML__strut, .inline-math-node .katex-html .strut"))
+    .find(inLine);
   if (strut) {
     const rect = strut.getBoundingClientRect();
     const verticalAlign = parseFloat(view.getComputedStyle(strut).verticalAlign);
@@ -578,6 +620,8 @@ function measureFirstBaseline(range: Range, element: HTMLElement, toY: (clientY:
     const baseline = textBaseline(blank, 0, [...(blank.textContent ?? " ")][0]);
     if (baseline !== null) return baseline;
   }
+  // 2 行目以降は印の後に中身があるはず。測れなければその行は固定しない。
+  if (after) return null;
   // 空の段落は行末の改行 (`<br>`) の箱で測る。改行も文字と同じく内容領域の上端 = 基準線 − ascent。
   const lineBreak = element.querySelector("br");
   if (lineBreak) {

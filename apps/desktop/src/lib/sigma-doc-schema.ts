@@ -22,6 +22,7 @@ import {
   type SigmaDocument,
   normalizeBlockSpaceAfterPx,
   normalizeFixedLine,
+  settleFixedLines,
   normalizeCodeBlockTheme,
   normalizeCodeLanguage,
   normalizeLineHeight,
@@ -254,8 +255,11 @@ const HeadingNodeSchema = BaseNodeSchema.extend({
   lineHeight: LineHeightSchema,
 });
 
-/** 固定行。壊れた値は落として普通の段落に戻す (`normalizeFixedLine`)。 */
-const FixedLineSchema = z.unknown().transform((value) => normalizeFixedLine(value)).optional();
+/** 固定行。壊れた値は落として普通の段落に戻す (`normalizeFixedLine`、中身との突き合わせは `settleFixedLines`)。 */
+const FixedLineSchema = z.object({
+  length: z.number(),
+  lines: z.array(z.object({ start: z.number(), page: z.number(), column: z.number().optional(), baselinePx: z.number() })),
+}).transform((value) => normalizeFixedLine(value)).optional().catch(undefined);
 
 const ParagraphNodeSchema = BaseNodeSchema.extend({
   type: z.literal("paragraph"),
@@ -839,6 +843,10 @@ export const SigmaDocumentSchema: z.ZodType<SigmaDocument> = SigmaDocumentInputS
   ...input,
   pageLayout: input.pageLayout ?? (input.ink ? getDefaultPageLayout() : undefined),
 } as SigmaDocument)).transform((document) => ({
+  ...document,
+  // 中身と合わない固定行は外す (固定を保ったまま本文だけが変わった。docs/sigma-doc-schema.md「固定行」)。
+  content: settleFixedLines(document.content),
+})).transform((document) => ({
   ...document,
   version: requiredSigmaDocVersion(document),
   metadata: {

@@ -75,6 +75,17 @@ const OVERLAP_TOLERANCE_PX = 1;
  */
 const SAME_LINE_OVERLAP_RATIO = 0.5;
 
+/** 基準線を含む帯。どの帯にも入らなければ、上端が基準線より上にある最後の帯。 */
+function bandIndexOfBaseline(bands: readonly Band[], baseline: number): number {
+  const inside = bands.findIndex((band) => band.top <= baseline && baseline <= band.bottom);
+  if (inside >= 0) return inside;
+  let index = -1;
+  bands.forEach((band, bandIndex) => {
+    if (band.top <= baseline) index = bandIndex;
+  });
+  return index;
+}
+
 export function groupInkIntoBands(ink: readonly Pick<ProbeInk, "top" | "bottom">[]): Band[] {
   const sorted = ink
     .filter((item) => Number.isFinite(item.top) && Number.isFinite(item.bottom) && item.bottom - item.top > 0.25)
@@ -156,9 +167,15 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
       };
     });
     nodeLines.forEach((line, index) => inkTopOf.set(line, bands[index].top));
-    if (node.fixed && nodeLines[0]) {
-      const { page, column, baselinePx, naturalBaseline, group } = node.fixed;
-      nodeLines[0].fixed = { page, column, baselinePx, naturalBaseline, ...(group === undefined ? {} : { group }) };
+    // 固定した行は、その基準線を含む行 (描画の帯) に付ける。背の高い数式で 2 行の帯が 1 つに
+    // つながったときは、後の行は前の行と一緒に動く (同じ帯に 2 つの位置は置けない)。
+    let lastFixed = -1;
+    for (const fixed of node.fixed ?? []) {
+      const index = bandIndexOfBaseline(bands, fixed.naturalBaseline);
+      if (index <= lastFixed) continue;
+      lastFixed = index;
+      const { page, column, baselinePx, naturalBaseline, group } = fixed;
+      nodeLines[index].fixed = { page, column, baselinePx, naturalBaseline, ...(group === undefined ? {} : { group }) };
     }
     // 見える縁の接着。入れ子の箱も外側から順に同じ規則で。拡張ノードは中身を知らない部品
     // (操作の帯・枠・余白) を持つので、自分の矩形全体を縁として扱い、中身の最初と最後の行に付ける。
