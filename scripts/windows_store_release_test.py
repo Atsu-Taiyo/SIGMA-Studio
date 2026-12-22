@@ -88,12 +88,14 @@ class ReleaseTests(unittest.TestCase):
 
     def test_workflow_outputs_only_build_or_submit_when_safe(self):
         for mode, state, expected in [
-            ("false", "ready", ("true", "true")),
-            ("false", "current", ("false", "false")),
-            ("false", "deferred", ("false", "false")),
-            ("true", "ready", ("true", "false")),
-            ("true", "current", ("true", "false")),
-            ("true", "deferred", ("true", "false")),
+            ("false", "ready", ("true", "true", "false")),
+            ("false", "current", ("false", "false", "false")),
+            ("false", "deferred", ("false", "false", "false")),
+            ("false", "recover", ("false", "false", "true")),
+            ("true", "ready", ("true", "false", "false")),
+            ("true", "current", ("true", "false", "false")),
+            ("true", "deferred", ("true", "false", "false")),
+            ("true", "recover", ("true", "false", "false")),
         ]:
             with self.subTest(mode=mode, state=state), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "outputs"
@@ -101,7 +103,7 @@ class ReleaseTests(unittest.TestCase):
                         patch.object(cd, "published_release", return_value="v1.2.3"), \
                         patch.object(store, "StoreClient"), patch.object(cd, "plan", return_value=state):
                     cd.main()
-                self.assertEqual(path.read_text(), f"release_tag=v1.2.3\nbuild={expected[0]}\nsubmit={expected[1]}\n")
+                self.assertEqual(path.read_text(), f"release_tag=v1.2.3\nbuild={expected[0]}\nsubmit={expected[1]}\nrecover={expected[2]}\n")
 
     def test_only_main_dispatch_and_schedule_can_plan(self):
         for change in [{"GITHUB_REF": "refs/tags/v1.2.3"}, {"GITHUB_REF": "refs/heads/feature"},
