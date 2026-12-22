@@ -265,3 +265,29 @@
   .notebook-tools[data-tablet] .notebook-title { display:none; }
   .notebook-tools[data-tablet] > .notebook-file { overflow:auto; scrollbar-width:none; }
 }
+
+/* Videos: a button over each frame. The frame and its label are drawn by the paper; nothing here hides them. */
+.notebook-video {
+  position: absolute; z-index: var(--z-page-floating); pointer-events: none;
+  display: grid; justify-items: center; align-content: start;
+}
+.notebook-video > * { pointer-events: auto; touch-action: manipulation; }
+/* A link is one line: its button at the end, beside the address. */
+.notebook-video[data-link] { justify-items: end; align-content: center; }
+.editor-canvas .notebook-video[data-link] > button.notebook-video-play[data-icon-only=true][data-size] {
+  width: 36px; height: 36px; margin-right: var(--space-xs); transform-origin: 100% 50%; box-shadow: none;
+}
+.editor-canvas button.notebook-video-play[data-icon-only=true][data-size] {
+  width: 48px; height: 48px; border-radius: var(--radius-round); color: var(--text-primary); background: var(--background);
+  border: 1px solid var(--border-subtle); box-shadow: var(--shadow-floating);
+}
+.editor-canvas button.notebook-video-stop[data-icon-only=true][data-size] {
+  /* Above the corner of the frame: the player covers the frame itself. */
+  position: absolute; bottom: 100%; right: 0; margin-bottom: var(--space-xs); transform-origin: 100% 100%; border-radius: var(--radius-round);
+  color: var(--text-secondary); background: var(--background); border: 1px solid var(--border-subtle);
+}
+.notebook-video-failed {
+  display: grid; justify-items: center; gap: var(--space-xs); padding: var(--space-sm) var(--space-md);
+  color: var(--text-secondary); font-size: 13px; background: var(--background); border: 1px solid var(--border-subtle); border-radius: var(--radius-control);
+}
+@media print { .notebook-video { display: none; } }

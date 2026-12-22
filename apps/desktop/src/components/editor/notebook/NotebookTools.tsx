@@ -6,7 +6,7 @@ import { createPortal, flushSync } from "react-dom";
 import {
   ChevronLeft, ChevronRight, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
-  Type, Undo2, X, type LucideIcon,
+  Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
@@ -26,6 +26,7 @@ import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { findRoom, insertAnswer, insertFigures, isRuledAt, padBlocks, ruledSpacing, type DrawnBlock, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
+import { addVideo, embedUrl, parseVideoUrl, videoFrame, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { normalizeLineHeight } from "@/features/document/application/line-height";
 import { RULED_SPACING_PX } from "../page-canvas/paper-templates";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
@@ -48,6 +49,7 @@ import { FigureSketch } from "./FigureSketch";
 import { figureLines } from "./figures";
 import { PasteAction, SelectionActions } from "./SelectionActions";
 import { SelectionFrame } from "./SelectionFrame";
+import { siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
 import { shapePoints } from "./held-shape";
@@ -144,6 +146,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const [omitTape, setOmitTape] = useState(false);
   const [rename, setRename] = useState(false);
   const [cover, setCover] = useState<(size: CoverSize) => void>();
+  /** The address of a video is being asked for. */
+  const [askVideo, setAskVideo] = useState(false);
+  const [video, setVideo] = useState<VideoPlaying>();
   const loop = useRef<SVGPathElement>(null), ring = useRef<HTMLDivElement>(null);
   const sections = notebookSections(doc);
   const drawing = isDrawingTool(tool) ? tool : undefined;
@@ -285,7 +290,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   }
   async function exportDocument() {
     setMenu(null);
-    const json=file?.contents?.(doc) ?? JSON.stringify(doc);
+    const json=file?.contents?.(withoutLostVideos(doc)) ?? JSON.stringify(withoutLostVideos(doc));
     if (notebookHost()) sendToTablet({action:"export",json});
     else {
       try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
@@ -306,6 +311,47 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(d,places),section?.id),d,places) : appendSheet(d,section?.id));
     setMenu(null);
     setTimeout(() => go((nextPage ?? pageCount)+1), 220);
+  }
+  /** A frame for the video, in the middle of what is seen of the page: one step of undo. */
+  function insertVideo(source: VideoSource) {
+    if (!canvas) return;
+    const space = canvasSpace(canvas), rect = canvas.getBoundingClientRect();
+    const bar = root.current?.querySelector(".notebook-tools")?.getBoundingClientRect().bottom ?? 0;
+    const view = canvas.closest(".editor-canvas")?.getBoundingClientRect() ?? rect;
+    const a = space.point(Math.max(rect.left, view.left), Math.max(rect.top, view.top, bar));
+    const b = space.point(Math.min(rect.right, view.right, innerWidth), Math.min(rect.bottom, view.bottom, innerHeight));
+    const size = source.provider === "link" ? LINK_FRAME : VIDEO_FRAME;
+    let x = (a.x + b.x) / 2 - size.width / 2, y = (a.y + b.y) / 2 - size.height / 2;
+    if (!board) {
+      // On the paper of the page whose middle is seen, inside its edges.
+      const { page: paper, margins } = getPageMetrics(doc.pageLayout), page = Math.max(0, Math.floor((a.y + b.y) / 2 / space.stride));
+      const clamp = (v: number, low: number, high: number) => high < low ? low : Math.min(high, Math.max(low, v));
+      x = clamp(x, margins.leftPx, paper.widthPx - margins.rightPx - size.width);
+      y = clamp(y, page * space.stride + margins.topPx, page * space.stride + paper.heightPx - margins.bottomPx - size.height);
+    }
+    const frame = videoFrame(source, { x, y }, createId("overlay_shape"), siteName(source));
+    clear(); setMenu(null); setAskVideo(false);
+    commit(d => addVideo(d, frame, source));
+  }
+  /** Plays over its frame, in a player of the app of its own; in a browser, on the site. */
+  function playVideo(id: string, source: VideoSource, rect: ScreenRect) {
+    const url = embedUrl(source);
+    if (!url) { openVideo(source); return; }
+    if (!notebookHost()) { openVideo(source); return; }
+    pending().flush();
+    setVideo({ id, state: "playing" });
+    sendToTablet({ action: "video", operation: "play", id, url, link: watchUrl(source), rect });
+  }
+  function stopVideo() {
+    setVideo(undefined);
+    sendToTablet({ action: "video", operation: "stop" });
+  }
+  function openVideo(source: VideoSource) {
+    const link = watchUrl(source);
+    // What could not be played is offered again once it was opened on its site.
+    setVideo(now => now?.state === "failed" ? undefined : now);
+    if (notebookHost()) sendToTablet({ action: "video", operation: "open", link });
+    else window.open(link, "_blank", "noopener,noreferrer");
   }
   function actOnPage(action: PageAction) {
     const section = activeSection();
@@ -619,14 +665,49 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         (detail as { done?: Promise<CoverSize> }).done = new Promise(resolve => setCover(() => resolve));
       },
       "sigma-cover-done": () => setCover(undefined),
+      // The player of the app (`VideoPlayer.swift`) plays, stopped or could not play.
+      "sigma-video": detail => {
+        const { id, state, reason } = detail as { id?: string; state?: string; reason?: string };
+        setVideo(now => {
+          if (!id || now?.id !== id) return now;
+          if (state === "failed") return { id, state, reason: reason === "offline" || reason === "blocked" ? reason : "error" };
+          return state === "stopped" ? undefined : now;
+        });
+      },
+      // An address of a video for the note: with it, the frame goes in; without, it is asked for.
+      "sigma-insert-video": detail => {
+        const source = parseVideoUrl((detail as { url?: string } | null)?.url ?? "");
+        if (source) insertVideo(source); else { setMenu(null); setAskVideo(true); }
+      },
     };
   });
   useEffect(()=>{
-    const names = ["sigma-notebook-answer","sigma-notebook-insert","sigma-notebook-document","sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done"];
+    const names = ["sigma-notebook-answer","sigma-notebook-insert","sigma-notebook-document","sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done","sigma-video","sigma-insert-video"];
     const receive = (e:Event) => events.current[e.type]?.((e as CustomEvent).detail);
     for (const name of names) window.addEventListener(name,receive);
     return ()=>{ for (const name of names) window.removeEventListener(name,receive); };
   },[]);
+
+  // An address pasted on the paper, not into text, becomes a frame: a video of a known site, or a link.
+  const pasteRef = useRef<(text: string) => boolean>(() => false);
+  useLayoutEffect(() => {
+    pasteRef.current = text => {
+      const source = parseVideoUrl(text);
+      if (!source || !canvas) return false;
+      insertVideo(source);
+      return true;
+    };
+  });
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, [contenteditable=true], [contenteditable=''], .ProseMirror, [role=dialog]")) return;
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      if (text && pasteRef.current(text)) event.preventDefault();
+    };
+    window.addEventListener("paste", paste);
+    return () => { window.removeEventListener("paste", paste); sendToTablet({ action: "video", operation: "stop" }); };
+  }, []);
 
   // The app moves and zooms the page with fingers, and has to know where the page is.
   useEffect(() => {
@@ -712,10 +793,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
+      {item(t("notebook.video"),Video,()=>setAskVideo(true))}
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(doc)}))}
+      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(withoutLostVideos(doc))}))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
       {item(t("notebook.save"),Save,()=>void exportDocument())}
@@ -785,6 +867,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
+    {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : moreAnchor} onClose={event=>{
@@ -815,6 +898,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <svg className="notebook-loop"><path ref={loop}/></svg>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
+      <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
+        playing={video} play={playVideo} stop={stopVideo} open={openVideo}
+        follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       {area && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape}/>}
       {area && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board}

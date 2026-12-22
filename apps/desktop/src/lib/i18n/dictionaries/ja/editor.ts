@@ -7,6 +7,16 @@
  */
 export const editor = {
   notebook: {
+    video: "動画",
+    videoUrl: "動画やページの URL",
+    videoPaste: "コピーしたリンクを貼る",
+    videoInsert: "入れる",
+    videoPlay: "再生",
+    videoStop: "止める",
+    videoOpen: "{{site}} で開く",
+    videoOffline: "オフラインのため再生できません",
+    videoBlocked: "この動画はここでは再生できません",
+    videoError: "再生できませんでした",
     mentions: "メンション",
     noMentions: "このノートにメンションはありません",
     fileDiscussion: "コメントはノートに保存されます。相手への通知は送られません。",

@@ -9,6 +9,16 @@ import type { TranslationsOf } from "../types";
  */
 export const editor = {
   notebook: {
+    video: "Video",
+    videoUrl: "Video or page URL",
+    videoPaste: "Paste copied link",
+    videoInsert: "Insert",
+    videoPlay: "Play",
+    videoStop: "Stop",
+    videoOpen: "Open in {{site}}",
+    videoOffline: "Can't play while offline",
+    videoBlocked: "This video can't be played here",
+    videoError: "Couldn't play the video",
     mentions: "Mentions",
     noMentions: "No mentions in this notebook",
     fileDiscussion: "Comments are saved in the notebook. No notifications are sent.",
