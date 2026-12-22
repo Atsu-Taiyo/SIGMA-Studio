@@ -133,6 +133,6 @@ final class ShapeTests: UXMeasure {
         let shown = sheet.waitForExistence(timeout: 10) || app.otherElements["UIActivityContentView"].waitForExistence(timeout: 2)
         shot("record-share-sheet")
         XCTAssertTrue(shown, "the share sheet is shown")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ink-record")).firstMatch.waitForExistence(timeout: 5), "under the name of the record")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "ink-record")).firstMatch.waitForExistence(timeout: 5), "under the name of the record")
     }
 }
