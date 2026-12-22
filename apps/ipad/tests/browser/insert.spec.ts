@@ -25,7 +25,7 @@ const seen = (page: Page) => page.evaluate(() => {
 test("「挿入」の一覧に、パソコンの挿入メニューと同じ名前と順でグラフと3D教材がある", async ({ page }) => {
   await open(page, note());
   await button(page, "挿入").click();
-  await expect(page.locator(".notebook-pop[data-menu=insert]").getByRole("button")).toHaveText(["グラフ", "3D教材"]);
+  await expect(page.locator(".notebook-pop[data-menu=insert]").getByRole("button")).toHaveText(["数式", "グラフ", "3D教材", "表", "増減表", "図形"]);
   await page.keyboard.press("Escape");
 });
 
@@ -194,4 +194,144 @@ test("置いた3D教材は、もう一度押すか「編集」で設定が開く
   await expect(page.getByTestId("notebook-graph3d-live")).toHaveCount(0);
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   await expect(panel3D(page)).toBeVisible();
+});
+
+const live = (page: Page) => page.locator(".notebook-shape-editor");
+const finish = (page: Page) => page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "完了" }).tap();
+async function insertPart(page: Page, name: string) {
+  await button(page, "挿入").tap();
+  await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name, exact: true }).tap();
+}
+async function cellMenu(page: Page, name: string) {
+  await button(page, "行と列の操作").tap();
+  await page.getByRole("menuitem", { name, exact: true }).tap();
+}
+
+test("表を中央に置き、セルに書き、行と列を増減し、開き直しても残る", async ({ page }) => {
+  await open(page, note());
+  const middle = await seen(page);
+  await insertPart(page, "表");
+  const cells = live(page).locator("td");
+  await expect(cells).toHaveCount(4);
+  const box = (await live(page).boundingBox())!;
+  expect(box.x + box.width / 2).toBeCloseTo(middle.x, 0);
+  expect(box.y + box.height / 2).toBeCloseTo(middle.y, 0);
+  await cells.last().tap();
+  await expect(cells.last().locator("[contenteditable=true]")).toBeFocused();
+  await page.keyboard.insertText("極大");
+  await expect(cells.last()).toContainText("極大");
+  await cellMenu(page, "下に行を追加");
+  await expect(cells).toHaveCount(6);
+  await cells.first().tap();
+  await cellMenu(page, "右に列を追加");
+  await expect(cells).toHaveCount(9);
+  await cells.first().tap();
+  await cellMenu(page, "選択範囲の行を削除");
+  await expect(cells).toHaveCount(6);
+  await cells.first().tap();
+  await cellMenu(page, "選択範囲の列を削除");
+  await expect(cells).toHaveCount(4);
+  await finish(page);
+  await expect(live(page)).toHaveCount(0);
+  await page.touchscreen.tap(box.x + 20, box.y + 10);
+  await expect(cells.nth(1)).toContainText("極大");
+  await finish(page);
+  await reopen(page);
+  await expect(page.locator(".editor-canvas td").nth(1)).toContainText("極大");
+  expect((await saved(page)).content.map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
+});
+
+test("増減表の数式と空欄は編集でき、ペンで触っても線にならない", async ({ page }) => {
+  await open(page, note());
+  await insertPart(page, "増減表");
+  const cells = live(page).locator("td");
+  await expect(cells).toHaveCount(12);
+  const label = cells.nth(4);
+  await expect.poll(() => label.evaluate(td => {
+    const formula = td.querySelector(".ML__latex");
+    if (!formula) return false;
+    const rect = formula.getBoundingClientRect(), cell = td.getBoundingClientRect();
+    return rect.width > 0 && rect.left >= cell.left && rect.right <= cell.right;
+  })).toBe(true);
+  const box = (await cells.nth(1).boundingBox())!;
+  await stylus(page, [[box.x + 12, box.y + 15], [box.x + 24, box.y + 16]]);
+  await cells.nth(1).tap();
+  await expect(cells.nth(1).locator("[contenteditable=true]")).toBeFocused();
+  await page.keyboard.insertText("区間");
+  await cells.nth(2).tap();
+  await cells.nth(2).locator(".inline-math-node").tap();
+  await expect(live(page).locator("math-field, textarea.inline-math-tex-field")).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type("+1");
+  await finish(page);
+  await reopen(page);
+  const parts = await strokes(page);
+  expect(parts).toHaveLength(1);
+  expect(parts[0].props.table.cells[2].content[0].children[0].tex).toBe("a+1");
+  await expect(page.locator(".editor-canvas td").nth(1)).toContainText("区間");
+});
+
+test("数式は本文に入らず、文字の箱に保存される", async ({ page }) => {
+  await open(page, note());
+  await insertPart(page, "数式");
+  const field = live(page).locator("math-field, textarea.inline-math-tex-field");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("x+2");
+  await expect(page.locator(".selection-action-popover")).not.toBeVisible();
+  await finish(page);
+  await reopen(page);
+  const [box] = await strokes(page);
+  expect(box.type).toBe("text");
+  expect(box.props.blocks[0].children).toMatchObject([{ type: "mathInline", tex: "x+2" }]);
+  expect((await saved(page)).content.map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
+});
+
+test("拡大した紙でセルがずれず、キーボードの上で変換を続けられる", async ({ page }) => {
+  await open(page, note());
+  await insertPart(page, "表");
+  const cell = live(page).locator("td").last();
+  await cell.tap();
+  const editor = cell.locator("[contenteditable=true]");
+  await expect(editor).toBeFocused();
+  const [{ id }] = await strokes(page);
+  const before = await shape(page, id);
+  await editor.dispatchEvent("compositionstart", { data: "" });
+  await page.keyboard.insertText("へんかん");
+  await editor.dispatchEvent("keydown", { key: "ArrowUp", isComposing: true });
+  for (const phase of ["began", "changed", "ended"]) {
+    await page.evaluate(phase => window.dispatchEvent(new CustomEvent("sigma-pinch", {
+      detail: { phase, scale: phase === "began" ? 1 : 1.6, x: 420, y: 480 },
+    })), phase);
+  }
+  await expect.poll(async () => (await shape(page, id)).width / before.width).toBeCloseTo(1.6, 1);
+  // WebKit in the test has no software keyboard. Shorten only the visible viewport as the keyboard does.
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport!, "height", { value: 380, configurable: true });
+    visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(async () => (await cell.evaluate(el => el.getBoundingClientRect().bottom))).toBeLessThan(380);
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText("へんかん");
+  const paper = await shape(page, id), edit = (await live(page).boundingBox())!;
+  expect(edit.x).toBeCloseTo(paper.x, 0);
+  expect(edit.y).toBeCloseTo(paper.y, 0);
+  expect(edit.width).toBeCloseTo(paper.width, 0);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("変換");
+  await editor.dispatchEvent("compositionend", { data: "変換" });
+  await finish(page);
+  await button(page, "取り消す").tap();
+  await expect(page.locator(".editor-canvas td").last()).toHaveText("");
+  await button(page, "やり直す").tap();
+  await reopen(page);
+  await expect(page.locator(".editor-canvas td").last()).toHaveText("変換");
+});
+
+test("挿入の図形から図形の一覧を開ける", async ({ page }) => {
+  await open(page, note());
+  await insertPart(page, "図形");
+  await expect(button(page, "図形")).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".notebook-pop").getByRole("button", { name: "折れ線", exact: true }).tap();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "折れ線")).toHaveAttribute("aria-pressed", "true");
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
 import { inkShapes } from "@/features/drawing";
+import { createTranslator } from "@/lib/i18n";
 import { createBlankDocument } from "@/lib/blank-document";
 import { addShapes } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -10,12 +11,28 @@ import { graph3DCopyShape, placeBesideGraph3D, setGraph3DCamera, setGraph3DObjec
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { createGraphShapeProps } from "../overlay-canvas/shapes/graph";
 import type { OverlayGraphShape } from "../overlay-canvas/types";
-import { GRAPH3D_SIZE, INSERT_ITEMS, newGraph, newGraph3D } from "./insert-items";
+import { GRAPH3D_SIZE, INSERT_ITEMS, newGraph, newGraph3D, newTable, newFormula } from "./insert-items";
 
 describe("the list of 挿入 on the iPad", () => {
   it("names its entries with the words of the menu 挿入 of the editor of the material", () => {
-    const words: Record<string, string> = { "appMenu.insert.graph": "グラフ", "appMenu.insert.graph3d": "3D教材" };
-    expect(INSERT_ITEMS.map(item => item.label(key => words[key] ?? key))).toEqual(["グラフ", "3D教材"]);
+    const t = createTranslator("ja", "chrome");
+    expect(INSERT_ITEMS.map(item => item.label(t as (key: string) => string))).toEqual(["数式", "グラフ", "3D教材", "表", "増減表", "図形"]);
+  });
+  it("starts with the desktop click grid and the desktop variation template", () => {
+    const origin = { x: 0, y: 0 };
+    const pc = buildInsertShape({ kind: "insert", command: "table", tableCellSize: { w: 64, h: 36 } }, origin, origin, "table");
+    const plain = newTable(false, "table"), variation = newTable(true);
+    // Row, column and paragraph IDs belong to one insertion only.
+    const grid = (s: unknown) => JSON.parse(JSON.stringify(s, (k, v) => ["id", "rowId", "columnId"].includes(k) ? undefined : v));
+    expect(grid(plain)).toEqual(grid(pc));
+    expect(plain.props).toMatchObject({ w: 128, h: 72 });
+    expect(plain.props.table.cells).toHaveLength(4);
+    expect(variation.props).toMatchObject({ w: 260, h: 124, table: { kind: "variation" } });
+    expect(variation.props.table.cells).toHaveLength(12);
+    expect(variation.props.table.cells[9].content[0]).toMatchObject({ children: [{ type: "mathInline", tex: "\\nearrow" }] });
+    const parts = [plain, variation, newFormula()];
+    const read = parseSigmaDocument(JSON.parse(JSON.stringify(addShapes(createBlankDocument(), parts, {}))));
+    expect(inkShapes(read)).toEqual(parts);
   });
   it("makes a graph as the editor of the material makes one, which a note keeps and the Mac reads", () => {
     const graph = newGraph("graph_a") as OverlayGraphShape;

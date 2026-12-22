@@ -61,6 +61,7 @@ export const editor = {
     smaller: "小さくする",
     larger: "大きくする",
     shape: "図形",
+    tableActions: "行と列の操作",
     moreActions: "その他の操作",
     moreFigures: "ほかの図形",
     axes: "座標軸",

@@ -644,6 +644,7 @@ export const chrome = {
       label: "構造式",
       title: "化学構造式を挿入",
     },
+    variationTable: "増減表",
     table: {
       label: "表",
       tooltip: "表を挿入",

@@ -63,6 +63,7 @@ export const editor = {
     smaller: "Make smaller",
     larger: "Make larger",
     shape: "Shapes",
+    tableActions: "Row and column actions",
     moreActions: "More actions",
     moreFigures: "More shapes",
     axes: "Axes",

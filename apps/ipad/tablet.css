@@ -211,3 +211,8 @@
 [data-graph-settings-panel] [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 [data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
 [data-graph-settings-panel] input[type=checkbox] { width:20px; height:20px; }
+
+.overlay-table-floating-toolbar :is(button, input), .overlay-table-context-menu [role=menuitem] {
+  min-height:44px; min-width:44px; touch-action:manipulation;
+}
+.overlay-table-floating-toolbar { max-width:calc(100vw - 16px); overflow-x:auto; }

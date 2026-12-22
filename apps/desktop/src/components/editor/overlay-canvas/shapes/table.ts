@@ -34,6 +34,7 @@ export const DEFAULT_TABLE_WIDTH = 260;
 export const DEFAULT_TABLE_HEIGHT = 124;
 export const DEFAULT_TABLE_COLUMN_WIDTH = 64;
 export const DEFAULT_TABLE_ROW_HEIGHT = 32;
+export const TABLE_CLICK_CELL = { w: DEFAULT_TABLE_COLUMN_WIDTH, h: Math.max(36, DEFAULT_TABLE_ROW_HEIGHT) };
 export const MIN_TABLE_COLUMN_WIDTH = 1;
 export const MIN_TABLE_ROW_HEIGHT = 1;
 
@@ -117,6 +118,10 @@ export function createVariationTableSpec(): SigmaTableSpec {
   ];
   const [labelColumn, leftColumn, pointColumn, rightColumn] = columns;
   const [xRow, derivativeRow, variationRow] = rows;
+  // Leave room for the entire f′(x) in the narrow label column, including in the static rendering.
+  const label = (row: SigmaTableRow, tex: string) => ({
+    ...createCell(row.id, labelColumn.id, mathContent(tex)), style: { paddingX: 1 },
+  });
 
   return {
     version: 1,
@@ -124,15 +129,15 @@ export function createVariationTableSpec(): SigmaTableSpec {
     columns,
     rows,
     cells: [
-      createCell(xRow.id, labelColumn.id, mathContent("x")),
+      label(xRow, "x"),
       createCell(xRow.id, leftColumn.id),
       createCell(xRow.id, pointColumn.id, mathContent("a")),
       createCell(xRow.id, rightColumn.id),
-      createCell(derivativeRow.id, labelColumn.id, mathContent("f'(x)")),
+      label(derivativeRow, "f'(x)"),
       createCell(derivativeRow.id, leftColumn.id, mathContent("+")),
       createCell(derivativeRow.id, pointColumn.id, mathContent("0")),
       createCell(derivativeRow.id, rightColumn.id, mathContent("-")),
-      createCell(variationRow.id, labelColumn.id, mathContent("f(x)")),
+      label(variationRow, "f(x)"),
       createCell(variationRow.id, leftColumn.id, mathContent("\\nearrow")),
       createCell(variationRow.id, pointColumn.id),
       createCell(variationRow.id, rightColumn.id, mathContent("\\searrow")),

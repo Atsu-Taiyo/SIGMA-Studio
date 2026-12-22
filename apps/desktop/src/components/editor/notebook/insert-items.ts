@@ -1,15 +1,19 @@
-import { ChartSpline, Cuboid, type LucideIcon } from "lucide-react";
+import { ChartSpline, Cuboid, Rows3, Shapes, Sigma, TableProperties, type LucideIcon } from "lucide-react";
 import type { OverlayShape } from "@/features/document";
 import { createGraph3DSpecPreset } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { createId } from "@/lib/id";
+import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
+import { createTableShapeProps, TABLE_CLICK_CELL } from "../overlay-canvas/shapes/table";
 import { createGraphShapeFromPlotBounds, createGraphShapeProps } from "../overlay-canvas/shapes/graph";
 
 /** What an entry of "挿入" can reach when it is chosen. Add to it when a new entry needs more of the note. */
 export interface InsertContext {
   /** The note is a whiteboard rather than pages. */
   board: boolean;
+  /** Opens the same shape picker as the tool on the bar. */
+  chooseShape(): void;
   /**
    * Puts parts on the paper as things of their own, never into the text: their middle at the middle of the paper in
    * sight, one step of undo. The first is chosen afterwards and its settings are opened, as the editor of the
@@ -43,12 +47,37 @@ export function newGraph3D(id = createId("overlay_shape")): OverlayShape {
   return { id, type: "graph3dShape", x: 0, y: 0, rotation: 0, props: { ...GRAPH3D_SIZE, spec } };
 }
 
+/** A click of the table tool, or the existing variation template with its own size. */
+export function newTable(variation: boolean, id = createId("overlay_shape")) {
+  const origin = { x: 0, y: 0 };
+  const template = variation ? createTableShapeProps("variation") : undefined;
+  const shape = buildInsertShape({ kind: "insert", command: "table", ...(template
+    ? { table: template.table, tableSize: { w: template.w, h: template.h } } : { tableCellSize: TABLE_CLICK_CELL }) }, origin, origin, id);
+  if (shape?.type !== "tableShape") throw new Error("Expected a table");
+  return shape;
+}
+
+/** The desktop text tool's box with a single inline formula, outside the body. */
+export function newFormula(id = createId("overlay_shape")) {
+  const origin = { x: 0, y: 0 };
+  const shape = buildInsertShape({ kind: "insert", command: "text" }, origin, origin, id);
+  if (shape?.type !== "text") throw new Error("Expected a text box");
+  shape.props.blocks = [{ type: "paragraph", id: createId("p"), children: [
+    { type: "mathInline", id: createId("m_inline"), display: "inline", semanticRole: "expression", tex: "" },
+  ] }];
+  return shape;
+}
+
 /**
  * The entries of "挿入", in the order on the screen: photos and files first, then those of the menu "挿入" of the
  * editor of the material in its order (graphs, 3D, tables), then videos. The button is on the bar only while this
  * list has entries.
  */
 export const INSERT_ITEMS: InsertItem[] = [
+  { id: "math", label: t => t("appMenu.insert.math"), icon: Sigma, run: context => context.place([newFormula()]) },
   { id: "graph", label: t => t("appMenu.insert.graph"), icon: ChartSpline, run: context => context.place([newGraph()]) },
   { id: "graph3d", label: t => t("appMenu.insert.graph3d"), icon: Cuboid, run: context => context.place([newGraph3D()]) },
+  { id: "table", label: t => t("insert.table.label"), icon: Rows3, run: context => context.place([newTable(false)]) },
+  { id: "variation", label: t => t("insert.variationTable"), icon: TableProperties, run: context => context.place([newTable(true)]) },
+  { id: "shape", label: t => t("appMenu.insert.shape"), icon: Shapes, run: context => context.chooseShape() },
 ];
