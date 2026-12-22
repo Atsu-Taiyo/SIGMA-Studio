@@ -334,16 +334,66 @@ export function insertInk(doc: SigmaDocument, ids: Set<string>, after: string, w
 /**
  * An answer pasted under the lasso it was asked about: editable text and math in the body, after `after`.
  * `gap` (px) is the paper left empty above it, so that the answer starts under the selection, not under the
- * text before it.
+ * text before it. With `spacer`, the empty line is there even without a gap, so that the answer can be moved
+ * onto the rules of the paper afterwards (`settleOnRules`).
  */
-export function insertAnswer(doc: SigmaDocument, after: string | undefined, blocks: SigmaDocument["content"], gap = 0): SigmaDocument {
+export function insertAnswer(doc: SigmaDocument, after: string | undefined, blocks: SigmaDocument["content"], gap = 0,
+  { spacer: always = false, spacerId = createId("p") }: { spacer?: boolean; spacerId?: string } = {}): SigmaDocument {
   if (!blocks.length) return doc;
   const at = after === undefined ? -1 : doc.content.findIndex(b=>b.id===after);
   if (after !== undefined && at < 0) return doc;
-  const spacer = gap >= 1 ? [{id:createId("p"),type:"paragraph" as const,children:[],spaceAfterPx:Math.round(gap)}] : [];
+  const spacer = gap >= 1 || always ? [{id:spacerId,type:"paragraph" as const,children:[],spaceAfterPx:Math.max(0,Math.round(gap))}] : [];
   const content = doc.content.slice();
   content.splice(at+1,0,...spacer,...blocks);
   return {...doc,content};
+}
+
+/** Whether the sheet that holds `blockId` is ruled: a sheet's own paper, else the notebook's. */
+export function isRuledAt(doc: SigmaDocument, blockId: string | undefined): boolean {
+  const order = new Map(doc.content.map((b, i) => [b.id, i]));
+  const at = blockId === undefined ? 0 : order.get(blockId) ?? 0;
+  const section = notebookSections(doc).filter(s => (order.get(s.startBlockId) ?? 0) <= at).at(-1);
+  return (section?.background ?? doc.pageLayout?.background) === "lines";
+}
+
+/** A block as it is drawn: where it starts, and where its tallest math is. */
+export interface DrawnBlock { top: number; math?: { top: number; bottom: number } }
+
+/**
+ * The space (px) to add under each block so that every block starts on a rule; `end` is where what follows the
+ * last one starts. Rules lie every `spacing` px from the top of each sheet, and sheets every `stride` px. A block a
+ * little off its rule (up to 2px) is left there. Math taller than three quarters of a rule, such as a fraction,
+ * would touch the rules: its block is given two rules (or more), and is set in the middle of them, the space above
+ * it going under the block before.
+ */
+export function ruledSpacing(blocks: readonly DrawnBlock[], end: number, stride: number, spacing: number): number[] {
+  const extra = blocks.map(() => 0);
+  let shift = 0;
+  blocks.forEach((block, i) => {
+    const height = block.math ? block.math.bottom - block.math.top : 0;
+    if (i > 0 && height > spacing * .75) {
+      const rows = Math.ceil(height / (spacing * .75));
+      const middle = (block.math!.top + block.math!.bottom) / 2 - block.top;
+      const lead = Math.max(0, Math.round(rows * spacing / 2 - middle));
+      extra[i - 1] += lead;
+      shift += lead;
+    }
+    const next = (blocks[i + 1]?.top ?? end) + shift;
+    const into = (next - Math.floor(next / stride) * stride) % spacing;
+    const add = into <= 2 ? 0 : Math.round(spacing - into);
+    extra[i] += add;
+    shift += add;
+  });
+  return extra;
+}
+
+/** Adds `extra` px under the blocks it names (`spaceAfterPx`); a block it does not name is kept as it is. */
+export function padBlocks(doc: SigmaDocument, extra: ReadonlyMap<string, number>): SigmaDocument {
+  if (![...extra.values()].some(Boolean)) return doc;
+  return {...doc, content: doc.content.map(b => {
+    const add = extra.get(b.id);
+    return add ? {...b, spaceAfterPx: Math.min(400, (b.spaceAfterPx ?? 0) + add)} : b;
+  })};
 }
 
 /** Keep the marks on their characters while the body around them is edited, split or joined (`followText`). */

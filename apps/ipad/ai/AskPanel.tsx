@@ -16,6 +16,8 @@ import { askSystem } from "./prompt";
 export interface Selection { id: string; image: string; available: boolean }
 /** Shown once on this iPad: what is sent, before the first question. */
 const NOTICE_KEY = "sigma-ai-picture-notice";
+/** これより小さい絵 (長い辺の画素数) は出さない。 */
+const PICTURE_MIN = 24;
 const PROMPTS = ["solve", "hint", "mistakes"] as const;
 
 /**
@@ -31,6 +33,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const [text, setText] = useState("");
   const [pasted, setPasted] = useState<number>();
   const [copied, setCopied] = useState<number>();
+  const [picture, setPicture] = useState(true);
   const [device, setDevice] = useState<{ pending: boolean; answer?: string }>();
   const [notice] = useState(() => { try { return !localStorage.getItem(NOTICE_KEY); } catch { return true; } });
   const body = useRef<HTMLDivElement>(null);
@@ -92,7 +95,11 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
       <IconButton tone="ghost" label={t("ipadAi.close")} onClick={close}><X size={18}/></IconButton>
     </header>
     <div className="tablet-ask-body" ref={body}>
-      <img className="tablet-ask-selection" src={selection.image} alt={t("ipadAi.selection")}/>
+      {picture && <img className="tablet-ask-selection" src={selection.image} alt={t("ipadAi.selection")} onLoad={event => {
+        // 囲んだ範囲が点ほどしかないときは、絵を出しても読めないので出さない。
+        const image = event.currentTarget;
+        if (Math.max(image.naturalWidth, image.naturalHeight) < PICTURE_MIN) setPicture(false);
+      }}/>}
       {turns.map((turn, index) => turn.role === "user"
         ? <p key={index} className="tablet-ask-question">{turn.text}</p>
         : <section key={index} className="tablet-ask-answer" aria-label={t("ipadAi.answer")} aria-busy={turn.status === "streaming"}>

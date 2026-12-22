@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
-import { insertAnswer } from "@/lib/notebook";
+import { insertAnswer, isRuledAt, padBlocks, ruledSpacing } from "@/lib/notebook";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import { Conversation, problemOf, readAccess } from "../../ai/ask";
 
@@ -132,5 +132,45 @@ describe("pasting an answer into the note", () => {
     expect(insertAnswer(doc, first, blocks).content).toHaveLength(doc.content.length + blocks.length);
     expect(insertAnswer(doc, "missing", blocks)).toBe(doc);
     expect(insertAnswer(doc, first, [])).toBe(doc);
+  });
+
+  it("keeps an empty line above the answer on ruled paper, to move it onto the rules", () => {
+    const doc = createBlankDocument("note");
+    const next = insertAnswer(doc, doc.content[0].id, [{ id: "p_answer", type: "paragraph", children: [] }], 0, { spacer: true, spacerId: "p_space" });
+    expect(next.content.slice(1).map(b => b.id)).toEqual(["p_space", "p_answer"]);
+    expect(next.content[1]).toMatchObject({ spaceAfterPx: 0 });
+  });
+
+  it("knows ruled paper, sheet by sheet", () => {
+    const doc = createBlankDocument("note");
+    const first = doc.content[0].id;
+    const ruled = { ...doc, pageLayout: { ...doc.pageLayout!, background: "lines" as const } };
+    expect(isRuledAt(doc, first)).toBe(false);
+    expect(isRuledAt(ruled, first)).toBe(true);
+    const content = [...doc.content, { id: "p_two", type: "paragraph" as const, children: [] }];
+    const mixed = { ...ruled, content, pageLayout: { ...ruled.pageLayout, sections: [
+      { id: "s1", startBlockId: first }, { id: "s2", startBlockId: "p_two", background: "grid" as const }] } };
+    expect(isRuledAt(mixed, first)).toBe(true);
+    expect(isRuledAt(mixed, "p_two")).toBe(false);
+  });
+
+  it("starts every block on a rule, and gives a fraction two rules with itself in their middle", () => {
+    // Rules every 32px; sheets every 1000px. An empty line from 300, then two lines of one rule each.
+    expect(ruledSpacing([{ top: 300 }, { top: 330 }, { top: 362 }], 394, 1000, 32)).toEqual([22, 0, 0]);
+    // Off by a pixel or two is left as it is.
+    expect(ruledSpacing([{ top: 0 }, { top: 33 }], 66, 1000, 32)).toEqual([0, 0]);
+    // A fraction (28px of math in a 32px line): two rules, the space above going under the block before.
+    const extra = ruledSpacing([{ top: 0 }, { top: 32, math: { top: 34, bottom: 62 } }], 64, 1000, 32);
+    expect(extra).toEqual([16, 16]);
+    // The next sheet starts its rules again from its own top.
+    expect(ruledSpacing([{ top: 980 }], 1010, 1000, 32)).toEqual([22]);
+  });
+
+  it("pads only the blocks it names", () => {
+    const doc = createBlankDocument("note");
+    const id = doc.content[0].id;
+    expect(padBlocks(doc, new Map([[id, 0]]))).toBe(doc);
+    expect(padBlocks(doc, new Map([[id, 12]])).content[0]).toMatchObject({ spaceAfterPx: 12 });
+    expect(padBlocks(doc, new Map([[id, 999]])).content[0]).toMatchObject({ spaceAfterPx: 400 });
   });
 });

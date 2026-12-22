@@ -24,8 +24,11 @@ import { hitsInk, inkPoint, inkShapes, isInk, isTape, scaleInk, type InkPoint, t
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { insertAnswer, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
+import { insertAnswer, isRuledAt, padBlocks, ruledSpacing, type DrawnBlock, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
+import { normalizeLineHeight } from "@/features/document/application/line-height";
+import { RULED_SPACING_PX } from "../page-canvas/paper-templates";
+import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import { anchorInk, canvasSpace, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { useInkPreferences, type DrawingTool, type NotebookTool } from "./ink-preferences";
@@ -47,7 +50,7 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
-type Change = (change: (doc: SigmaDocument) => SigmaDocument) => unknown;
+type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => unknown;
 /** What the iPad app sends when the pencil leaves the glass. `painted` tells it when to take away its own picture of the stroke. */
 interface NativeStroke { points: InkPoint[]; held?: boolean; painted?: Promise<void> }
 
@@ -391,9 +394,42 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
         // After the last block that starts above the selection's foot; a page keeps its first block first.
         const above = placed.filter(b => b.top <= place.bottom).at(-1) ?? placed[0];
         // An empty line of the spacer is about one line high: the answer starts a little under the selection.
-        const gap = place.bottom + 12 - (above?.bottom ?? 0) - 24;
-        commit(d => insertAnswer(d, above?.id, blocks, Math.max(0, gap)));
+        const gap = Math.max(0, place.bottom + 12 - (above?.bottom ?? 0) - 24);
+        if (!isRuledAt(doc, above?.id)) {
+          commit(d => insertAnswer(d, above?.id, blocks, gap));
+          setStatus(t("notebook.inserted"));
+          return;
+        }
+        // On ruled paper every line is one rule high, and starts on a rule: the empty line above takes up the
+        // difference, and a block with a taller line (a fraction) is made two rules high. That needs the answer
+        // drawn, so it is a second change, in the same step of undo.
+        // A line is a rule less the space between paragraphs, so that a paragraph of one line is one rule high.
+        const style = getComputedStyle(canvas.querySelector(".ProseMirror p") ?? canvas);
+        const margin = Math.max(parseFloat(style.marginTop) || 0, parseFloat(style.marginBottom) || 0);
+        const lineHeight = normalizeLineHeight((RULED_SPACING_PX - margin) / (parseFloat(style.fontSize) || 16));
+        const ruled = blocks.map(b => lineHeight && b.type === "paragraph" ? { ...b, lineHeight } : b);
+        const spacerId = createId("p"), group = createOverlayDragHistoryGroup();
+        const ids = [spacerId, ...ruled.map(b => b.id)];
+        // What follows the answer: where it starts tells how high the answer's last block is.
+        const next = doc.content[above ? doc.content.findIndex(b => b.id === above.id) + 1 : 0]?.id;
+        if (!commit(d => insertAnswer(d, above?.id, ruled, gap, { spacer: true, spacerId }), { historyGroup: group })) return;
         setStatus(t("notebook.inserted"));
+        void waitForNextPaint().then(() => waitForNextPaint()).then(() => {
+          const space = canvasSpace(canvas);
+          const drawn = (id: string) => {
+            const el = findBlockElement(canvas, id);
+            if (!el) return undefined;
+            const box = space.box(el.getBoundingClientRect());
+            const tallest = Array.from(el.querySelectorAll(".ML__latex"), part => space.box(part.getBoundingClientRect()))
+              .reduce<ReturnType<typeof space.box> | undefined>((most, part) => !most || part.h > most.h ? part : most, undefined);
+            return { top: box.y, bottom: box.y + box.h, ...(tallest && { math: { top: tallest.y, bottom: tallest.y + tallest.h } }) };
+          };
+          const blocks = ids.map(drawn);
+          if (blocks.some(b => !b)) return;
+          const end = (next ? drawn(next)?.top : undefined) ?? blocks.at(-1)!.bottom;
+          const extra = ruledSpacing(blocks as DrawnBlock[], end, space.stride, RULED_SPACING_PX);
+          commit(d => padBlocks(d, new Map(ids.map((id, i) => [id, extra[i]]))), { historyGroup: group });
+        });
       },
       "sigma-notebook-comments": detail => { setFilter(detail as NotebookDiscussion); setMenu("comments"); },
       "sigma-undo": () => { clear(); undo(); },
