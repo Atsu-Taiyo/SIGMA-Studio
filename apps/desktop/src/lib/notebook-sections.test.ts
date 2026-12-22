@@ -5,7 +5,8 @@ import { mergeEntity3 } from "@/features/document/application/three-way-merge";
 import type { SigmaBlock, SigmaDocument } from "@/features/document";
 import { sectionsOf, type PageSectionBlock } from "@/features/document/model/page-section";
 import { createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
-import { createInkStroke } from "@/lib/notebook-ink";
+import { decodeInkData } from "@/features/drawing/ink-data";
+import { createInkStroke, moveOverlaySelection } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import {
   appendSheet, convertToSections, duplicateSheet, moveSheet, removeSheet, settleNotebookEdit, splitSheet,
@@ -254,15 +255,30 @@ describe("where ink belongs and draws (layers, groups, pins)", () => {
     expect(opened.pageLayout?.overlay?.overlaySnapshot?.shapes[3]).toMatchObject({ stackLayer: "background" });
   });
 
-  it("groups ink with figures through its layer, and refuses grouped ink that is not pinned to the group", () => {
+  it("groups ink with figures without changing what each stroke is pinned to, and refuses a group or layer as a pin", () => {
     const group = { id: "group", type: "group", x: 0, y: 0, anchor: { type: "page" }, props: { w: 40, h: 20 } };
-    const pinned = pen({ type: "figure", shapeId: "group", rx: 0.5, ry: 1.5 });
-    const ok = withOverlay([group, geo("member", { parentId: "group" }), layer("layer_g", "grouped", { parentId: "group" })],
-      [{ id: "grouped", strokes: [pinned] }]);
-    expect(reload(parseSigmaDocument(ok)).ink?.chunks[0].strokes).toEqual([pinned]);
-    const loose = withOverlay([group, geo("member", { parentId: "group" }), layer("layer_g", "grouped", { parentId: "group" })],
-      [{ id: "grouped", strokes: [pen({ type: "sheet", sectionId: "s0", leaf: 0, dx: 0, dy: 0 })] }]);
-    expect(() => parseSigmaDocument(loose)).toThrow();
+    const shapes = [group, geo("member", { parentId: "group" }), layer("layer_g", "grouped", { parentId: "group" })];
+    const onFigure = pen({ type: "figure", shapeId: "member", rx: 0.5, ry: 1.5 });
+    const onAnswer = pen({ type: "text", blockId: "a", offset: 0, dx: 10, dy: 20 });
+    const loose = pen({ type: "free" });
+    const grouped = reload(parseSigmaDocument(withOverlay(shapes, [{ id: "grouped", strokes: [onFigure, onAnswer, loose] }])));
+    expect(grouped.ink?.chunks[0].strokes).toEqual([onFigure, onAnswer, loose]);
+    for (const shapeId of ["group", "layer_g"]) {
+      const pinned = withOverlay(shapes, [{ id: "grouped", strokes: [pen({ type: "figure", shapeId, rx: 0, ry: 0 })] }]);
+      expect(() => parseSigmaDocument(pinned)).toThrow();
+    }
+
+    // グループを動かすと、中の線は 1 回だけ動く。図形に固定した線は図形と一緒に動くので書き換えない。
+    const moved = reload(moveOverlaySelection(grouped, ["group"], 30, 40));
+    const member = moved.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === "member");
+    expect(member).toMatchObject({ x: 30, y: 40 });
+    const [figureAfter, answerAfter, looseAfter] = moved.ink!.chunks[0].strokes;
+    expect(figureAfter).toEqual(onFigure);
+    expect(answerAfter.pin).toEqual({ type: "text", blockId: "a", offset: 0, dx: 40, dy: 60 });
+    expect(looseAfter.pin).toEqual({ type: "free" });
+    const decoded = decodeInkData(looseAfter.data);
+    if (!decoded.ok) throw new Error(decoded.reason);
+    expect(decoded.points.map(({ x, y }) => [x, y])).toEqual([[30, 40], [35, 45]]);
   });
 
   it("adds a missing layer on top and drops a layer without ink, and reports both", () => {
