@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import type { SigmaDocument } from "../../src/features/document";
 import { readSharedNotebook, type InkCommitAccepted, type InkCommitRequest, type InkCommitResponse, type SharedNotebook } from "../../src/features/collaboration/model/ink-commit";
 import { inkChunkSharedId, placedChunkIds, splitInkForSharing, type SharedInkChunk } from "../../src/features/collaboration/model/ink-units";
-import { fromBase64, MAX_DOCUMENT_BYTES } from "../../src/features/collaboration/model/protocol";
+import { fromBase64, MAX_DOCUMENT_BYTES, toBase64 } from "../../src/features/collaboration/model/protocol";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import type { ObjectValue } from "../../src/features/collaboration/model/value";
 import { allInkStrokes } from "../../src/lib/notebook-ink";
@@ -45,6 +45,32 @@ export class InkServer {
       sharedDocumentId: this.id, epoch: this.epoch, body: new SharedDocument(this.body.snapshot()),
       units: new Map([...this.units].map(([id, unit]) => [id, new SharedDocument(unit.doc.snapshot())])),
       revisions: new Map([...this.units].map(([id, unit]) => [id, unit.seq])),
+    };
+  }
+
+  /**
+   * `POST chunks` の組の形 ({ set: "latest", body: true, after, maxBytes })。置かれたまとまりを ID の順に、`maxBytes` ずつ。
+   * 本文の状態は最初のページだけに付く。
+   */
+  chunks(input: { set: "latest"; body?: boolean; after?: string; maxBytes?: number }) {
+    const placed = this.placed().sort();
+    const from = input.after ? placed.findIndex((id) => id > input.after!) : 0;
+    const page: { id: string; revision: number; strokes: number; state: string }[] = [];
+    let size = 0;
+    let index = from < 0 ? placed.length : from;
+    for (; index < placed.length; index++) {
+      const unit = this.units.get(placed[index])!;
+      const state = toBase64(unit.doc.snapshot());
+      if (page.length && size + state.length > (input.maxBytes ?? 8 * 1024 * 1024)) break;
+      size += state.length;
+      page.push({ id: placed[index], revision: unit.seq, strokes: this.strokesOf(placed[index]).length, state });
+    }
+    return {
+      protocol: 1, epoch: this.epoch, role: "editor",
+      set: { revision: this.bodySeq, body: { revision: this.bodySeq }, chunks: placed.map((id) => ({ id, revision: this.units.get(id)!.seq })) },
+      ...(input.body && !input.after ? { body: toBase64(this.body.snapshot()) } : {}),
+      chunks: page,
+      ...(index < placed.length ? { next: page.at(-1)!.id } : {}),
     };
   }
 
