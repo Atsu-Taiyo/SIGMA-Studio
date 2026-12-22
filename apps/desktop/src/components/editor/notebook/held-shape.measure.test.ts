@@ -75,10 +75,10 @@ function uji(r: () => number, millimetres: [number, number]): Drawn[] {
 }
 
 interface Row { group: string; name: string; right: number; all: number; lines: number; ms: number[] }
-function measure(group: string, all: Drawn[], rows: Row[], keyOf = (d: Drawn) => d.name) {
+function measure(group: string, all: Drawn[], rows: Row[], keyOf = (d: Drawn) => d.name, brush: "pen" | "highlighter" = "pen") {
   const found: { drawn: Drawn; shape?: HeldShape }[] = [];
   for (const drawn of all) {
-    const start = performance.now(), shape = recognizeShape(drawn.points, "pen"), ms = performance.now() - start;
+    const start = performance.now(), shape = recognizeShape(drawn.points, brush), ms = performance.now() - start;
     let row = rows.find(r => r.group === group && r.name === keyOf(drawn));
     if (!row) rows.push(row = { group, name: keyOf(drawn), right: 0, all: 0, lines: 0, ms: [] });
     row.all++;
@@ -112,6 +112,7 @@ describe.skipIf(!data || !out)("measured recognition of held shapes", () => {
   it("writes the table and pictures", () => {
     const r = random(2026), rows: Row[] = [];
     const drawn = measure("合成の図形", shapes(11, 200), rows, d => d.expected);
+    measure("合成の図形（マーカー）", shapes(12, 100), rows, d => d.expected, "highlighter");
     const people = measure("Quick, Draw! の図形", quickDraw(r), rows);
     const small = measure("合成の文字 4〜12mm", letters(5, 30, [4, 12]), rows, () => "21種");
     const written = measure("UJI の文字 4〜12mm", uji(r, [4, 12]), rows, () => "全文字");

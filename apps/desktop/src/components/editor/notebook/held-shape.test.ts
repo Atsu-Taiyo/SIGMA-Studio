@@ -95,6 +95,6 @@ describe("a marker", () => {
   it("becomes a line when it wavers along text, as before", () => {
     const wave = Array.from({ length: 30 }, (_, i) => ({ x: 150 + i * 8, y: 420 + Math.sin(i / 4) * 24, pressure: .5 }));
     expect(recognizeShape(wave, "highlighter")?.kind).toBe("line");
-    expect(recognizeShape(wave, "pen")?.kind).not.toBe("line");
+    expect(recognizeShape(wave, "pen")).toBeUndefined();
   });
 });

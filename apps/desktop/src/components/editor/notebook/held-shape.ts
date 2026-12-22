@@ -284,6 +284,17 @@ function straightSides(points: readonly Point[], at: number[], corners: readonly
   return true;
 }
 
+/**
+ * A hand rounds a corner a little. Where the way passes the corner further off than a round of a quarter of the
+ * shorter side would, it was a curve.
+ */
+function sharp(way: readonly Point[], a: Point, corner: Point, b: Point) {
+  let near = Infinity;
+  for (const p of way) near = Math.min(near, distance(p, corner));
+  const inside = Math.PI - turn(a, corner, b), round = .25 * Math.min(distance(a, corner), distance(corner, b));
+  return near <= 2.5 + round * (1 / Math.sin(inside / 2) - 1);
+}
+
 /** The two ends of a closed way, cut where it meets itself: a gap is closed, and the part drawn past the start is dropped. */
 function closing(points: readonly Point[], size: number): Point[] | undefined {
   const n = points.length, step = pathLength(points) / (n - 1);
@@ -342,11 +353,7 @@ export function recognizeShape(points: readonly InkPoint[], brush: InkStyle["bru
     const corners = asLine(kept, grip, brush);
     return corners && { kind: "line", corners, grip, pen };
   };
-  // A marker is drawn along a line of text, and wavers more than a pen: when it can be a line, it is one.
-  if (brush === "tape" || brush === "highlighter" || kept.length < 3) {
-    const straight = line();
-    if (straight || brush === "tape" || kept.length < 3) return straight;
-  }
+  if (brush === "tape" || kept.length < 3) return line();
   const { width, height } = bounds(kept), size = Math.max(width, height);
   if (size < MIN_SHAPE_PX) return line();
   const way = resample(kept, SAMPLES);
@@ -368,8 +375,10 @@ function openShape(way: Point[], size: number, grip: Point, pen: HeldShape["pen"
   }
   corners.push(along(sides[sides.length - 1], way[way.length - 1]));
   if (!straightSides(way, at, corners, false, size)) return;
-  // Each corner must really turn, and the way must not be a scribble which goes back and forth.
-  for (let k = 1; k < corners.length - 1; k++) if (turn(corners[k - 1], corners[k], corners[k + 1]) < 25 * DEGREE) return;
+  // Each corner must really turn, and be a corner: a wave bends as much, but round.
+  for (let k = 1; k < corners.length - 1; k++) {
+    if (turn(corners[k - 1], corners[k], corners[k + 1]) < 25 * DEGREE || !sharp(way, corners[k - 1], corners[k], corners[k + 1])) return;
+  }
   const error = polylineError(way, corners, false);
   if (error.mean > size * .035 || error.most > size * .12) return;
   return { kind: "polyline", corners, grip, pen };
