@@ -145,10 +145,13 @@ for (const [name, tool, kind] of [["ボールペン", "ペン", "ボールペン
     const body = { x: 60, y: first.y, width: 500, height: 520 };
     // Over the letters and over the free paper, upright and lying.
     for (const [points, tip] of [[wave(120, 195, 300), { altitude: 1.2 }], [wave(150, 520, 320, 16), { altitude: .5, azimuth: 1.2 }]] as const) {
+      // A slow picture leaves the pen at rest long enough to become a straight line. No time passes for it here.
+      await page.evaluate(() => { const now = performance.now(); performance.now = () => now; });
       await stylus(page, points, { ...tip, lift: false });
       expect(await page.locator(".notebook-live path").count()).toBeGreaterThan(0);
       const during = await page.screenshot({ clip: body });
       await stylus(page, points.slice(-1), { ...tip, down: false });
+      await page.evaluate(() => { delete (performance as { now?: unknown }).now; });
       await page.waitForTimeout(500);
       const after = await page.screenshot({ clip: body });
       await test.info().attach(`${name}-during`, { body: during, contentType: "image/png" });
