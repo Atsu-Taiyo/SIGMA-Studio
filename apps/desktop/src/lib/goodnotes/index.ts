@@ -5,7 +5,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
 import { archive, archiveBudget, contents, sources, type ArchiveBudget } from "./archive";
 import { Message } from "./binary";
-import { element, image, type Sheet } from "./elements";
+import { element, image, stackTexts, type Sheet } from "./elements";
 
 const t=createCurrentLocaleTranslator("editor");
 
@@ -25,6 +25,8 @@ export interface ImportResult {
 /** A PDF fills its pages, or leaves ruled room to write below or beside it. */
 export interface ImportOptions {room?:"none"|"below"|"beside"}
 const ROOM_BELOW=.5, ROOM_BESIDE=.6;
+/** Text without a place of its own starts this far inside the top left of its page. */
+const LEGACY_INSET_PX=24;
 /** Files which are not read are named one by one, up to this many. */
 const LISTED=30;
 /** Goodnotes counts 132 units to the inch, a PDF 72. */
@@ -132,6 +134,7 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
       x:centered(size.widthPx,sheetW*scale),y:centered(size.heightPx,sheetH*scale)};
     if (paper?.src) image(sheet,paper.src,name,sheet.x,sheet.y,inside(w*scale),inside(h*scale),true);
     if (!zip) continue;
+    const before=shapes.length;
     for (const {tag,value} of contents(await zip.read(page.path))) {
       if (shapes.length>=250_000) throw new Error(t("notebook.tooManyShapes"));
       try {
@@ -142,13 +145,10 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
         unsupported.set(tag,(unsupported.get(tag)??0)+1);
       }
     }
+    if (sheet.legacyText.length || shapes.slice(before).some(s=>s.type==="text")) warnings.push(t("notebook.oldText",{value:i+1}));
     if (sheet.legacyText.length) {
-      warnings.push(t("notebook.oldText",{value:i+1}));
-      const firstBlock=document.content[document.content.length-1];
-      if (firstBlock.type==="paragraph") firstBlock.children=[{type:"text",text:sheet.legacyText[0]}];
-      for (const text of sheet.legacyText.slice(1)) {
-        document.content.push({type:"paragraph",id:createId("p"),children:[{type:"text",text}]});
-      }
+      warnings.push(t("notebook.oldTextStacked",{value:i+1}));
+      stackTexts(sheet,sheet.legacyText,sheet.x+LEGACY_INSET_PX,sheet.y+LEGACY_INSET_PX,Math.max(LEGACY_INSET_PX,sheetW*scale-2*LEGACY_INSET_PX));
     }
   }
   for (const [tag,count] of unsupported) warnings.push(t("notebook.unsupported",{tag,total:count}));

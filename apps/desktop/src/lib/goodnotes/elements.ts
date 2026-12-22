@@ -2,6 +2,7 @@ import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type { OverlayAsset, OverlayPoint, OverlayShape } from "@/features/document";
 import { TEXT_INSET_PX } from "@/lib/notebook";
 import { createInkStroke } from "@/lib/notebook-ink";
+import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
 import { createId } from "@/lib/id";
 import { bytesToBase64 } from "@/lib/powerpoint-import/xml-source";
 import { Message, strokeGeometry, unpack } from "./binary";
@@ -88,6 +89,34 @@ function anchor(sheet:Sheet, x:number, y:number) {
     dy:y-(sheet.top ? 0 : TEXT_INSET_PX),dx:x-TEXT_INSET_PX,reserveSpace:false}};
 }
 
+/** Text as a box of the note, without its formatting: a paragraph for each line. `x`, `y` are from the top of the sheet. */
+export function textBox(sheet:Sheet, text:string, x:number, y:number, w:number, h:number): OverlayShape {
+  const blocks=text.split(/\r\n?|\n/).map(line=>({type:"paragraph" as const,id:createId("p"),children:line ? [{type:"text" as const,text:line}] : []}));
+  return {type:"text",id:createId("overlay_shape"),...anchor(sheet,x,y),rotation:0,props:{w,h,blocks,color:"black",size:"m"}};
+}
+
+/**
+ * Text that has no place on the page it can be read from: boxes from the top left of the page (`left`, `top`,
+ * from the top of the sheet), one under another, `width` wide, clear of the boxes which are there.
+ */
+export function stackTexts(sheet:Sheet, texts:readonly string[], left:number, top:number, width:number) {
+  const line=getTextShapeLineHeightPx("m"), gap=8;
+  const boxes=sheet.shapes.flatMap(s=>s.type==="text" && s.anchor?.type==="block" && s.anchor.blockId===sheet.block ? [{x:s.x,y:s.y-sheet.top,w:s.props.w,h:s.props.h}] : []);
+  let y=top;
+  for (const text of texts) {
+    // Its height is measured again where it is drawn. Until then the lines it breaks into are counted.
+    const lines=text.split(/\r\n?|\n/).reduce((sum,part)=>sum+Math.max(1,Math.ceil(part.length*line*.6/Math.max(line,width))),0);
+    const h=lines*line;
+    for (let moved=true; moved;) {
+      moved=false;
+      for (const b of boxes) if (left<b.x+b.w+gap && b.x<left+width+gap && y<b.y+b.h+gap && b.y<y+h+gap) { y=b.y+b.h+gap; moved=true; }
+    }
+    sheet.shapes.push(textBox(sheet,text,left,y,width,h));
+    boxes.push({x:left,y,w:width,h});
+    y+=h+gap;
+  }
+}
+
 export function image(sheet:Sheet, src:string, name:string, x:number, y:number, w:number, h:number, locked=false) {
   if (!(w>0 && h>0 && w<100_000 && h<100_000)) throw new Error(t("notebook.imageSize"));
   const assetId = createId("asset");
@@ -107,8 +136,11 @@ export async function element(sheet:Sheet,tag:number,value:Message) {
   const x = sheet.x+bounds.x*sheet.scale, y=sheet.y+bounds.y*sheet.scale;
   const w = bounds.w*sheet.scale, h=bounds.h*sheet.scale;
   if (tag===12 && sheet.rtf && value.blob(3)) {
-    const text = await sheet.rtf(value.blob(3)!);
-    if (text.trim()) sheet.legacyText.push(text.trim());
+    const text = (await sheet.rtf(value.blob(3)!)).trim();
+    if (!text) return;
+    // A box where it was, as wide as it was. Text without a place it can be read from is put on the page later.
+    if (w>=1 && h>=1 && w<100_000 && h<100_000) sheet.shapes.push(textBox(sheet,text,x,y,w,h));
+    else sheet.legacyText.push(text);
     return;
   }
   if (tag===9 && value.blob(7) && w>0 && h>0) {

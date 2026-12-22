@@ -212,11 +212,12 @@ describe("overlay shape renderer dependency boundary", () => {
    * gets an allow-list of function *names*: the rule is not "this file may measure" but "these two
    * functions may", so a `useEffect` that starts reading rects next to them still fails.
    */
-  it("keeps the text height measurement in two named functions", () => {
+  it("keeps the text measurement in three named functions", () => {
     expect(layoutReadSites(readSiblingSource("./shape-renderer.tsx"), [])).toEqual([]);
     expect(layoutReadSites(readSiblingSource("./text-shape-measure.ts"), [
       "measureOverlayTextContentHeight",
       "useOverlayTextContentHeight",
+      "measureOverlayTextNaturalWidth",
     ])).toEqual([]);
   });
 

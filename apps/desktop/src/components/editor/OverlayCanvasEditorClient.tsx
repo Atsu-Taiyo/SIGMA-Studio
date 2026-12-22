@@ -260,6 +260,11 @@ interface OverlayCanvasEditorClientProps {
   pageArrangement?: PageArrangement | null;
   /** Whether selected shapes expose draggable page/body anchor handles. */
   showAnchorHandles?: boolean;
+  /**
+   * Lets a text box follow its text while it is written in: given the width of the text on one line, the
+   * width the box takes, or `undefined` to keep it. Without it every box keeps the width it was given.
+   */
+  textWidth?: (shape: Extract<OverlayShape, { type: "text" }>, naturalWidth: number) => number | undefined;
   /** ホワイトボードなど、DOM scroll 以外で viewport を流す場合の差し替え口。 */
   autoScrollPanBy?: DragAutoScrollPanBy;
   /** `autoScrollPanBy` と組で使う client 座標上の可視域。 */
@@ -333,6 +338,7 @@ export default function OverlayCanvasEditorClient({
   pageGapPx = 0,
   pageArrangement = null,
   showAnchorHandles = true,
+  textWidth,
   autoScrollPanBy,
   autoScrollViewportElement = null,
   verticalSnapGuides = [],
@@ -1792,6 +1798,7 @@ export default function OverlayCanvasEditorClient({
     handleTableFirstCellReady,
     handleTableResize,
     handleTextMeasuredHeight,
+    handleTextNaturalWidth,
     handleTextChange,
     handleTextEditorCancel,
     handleTextEditorFocus,
@@ -1804,7 +1811,8 @@ export default function OverlayCanvasEditorClient({
     shapesRef,
     updateShape,
     updateGraphShapeSpec,
-    insertedTableFocusRef
+    insertedTableFocusRef,
+    textWidth,
   });
 
   // 2 ページ並びで描くページを決める y (ドラッグ中は動かした先)。ずらしは描く箱だけに掛かる。
@@ -1825,6 +1833,7 @@ export default function OverlayCanvasEditorClient({
     onTableFirstCellReady: handleTableFirstCellReady,
     onTableResize: handleTableResize,
     onTextMeasuredHeight: handleTextMeasuredHeight,
+    onTextNaturalWidth: handleTextNaturalWidth,
     onTextChange: handleTextChange,
     onTextEditorCancel: handleTextEditorCancel,
     onTextEditorFocus: handleTextEditorFocus,

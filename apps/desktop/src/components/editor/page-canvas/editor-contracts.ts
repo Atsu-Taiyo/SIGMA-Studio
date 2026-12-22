@@ -11,6 +11,7 @@ import {
 import {
   type OverlayAsset,
   type OverlayGraph3DShape,
+  type OverlayShape,
   type PageLayout,
   type OverlaySnapshot,
   type PageOverlay,
@@ -168,6 +169,8 @@ export interface PageCanvasEditorProps {
   overlayCommandRequest: OverlayCommandRequest | null;
   overlayImageRequest: OverlayImageRequest | null;
   overlayActionRequest: OverlayActionRequest | null;
+  /** Text boxes of the body overlay follow their text while written in (`OverlayCanvasEditorClient` `textWidth`). */
+  overlayTextWidth?: (shape: Extract<OverlayShape, { type: "text" }>, naturalWidth: number) => number | undefined;
   overlayArrangeShortcutLabels?: Partial<Record<OverlayArrangeAction, string>>;
   onOverlayEditingChange?: (editing: boolean) => void;
   onOverlayCommandHandled: (requestId: number) => void;

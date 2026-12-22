@@ -7,6 +7,7 @@ import { inkShapes } from "@/features/drawing";
 import {parseSigmaDocument} from "@/lib/sigma-doc-schema";
 import {createBlankDocument} from "@/lib/blank-document";
 import {Message,unpack} from "./binary";
+import {stackTexts,textBox,type Sheet} from "./elements";
 
 function record(field:number,str:string) {
   const b = new TextEncoder().encode(str);
@@ -96,4 +97,23 @@ describe("Goodnotes",()=>{
       console.info(file,doc.pageLayout?.sections?.length,inkShapes(doc).length,result.warnings.filter(w=>!w.includes("背景")));
     });
   }
+  describe("old text",()=>{
+    const sheet=():Sheet=>({id:"s",block:"p_first",top:1000,scale:1,x:0,y:0,assets:{},shapes:[],legacyText:[],attachment:async()=>undefined});
+    it("becomes a box where it was, as wide as it was, a paragraph for each line",()=>{
+      const box=textBox(sheet(),"一行目\n二行目",120,80,300,40);
+      expect(box).toMatchObject({type:"text",x:120,y:1080,props:{w:300,h:40}});
+      if (box.type!=="text") throw Error();
+      expect(box.props.blocks.map(b=>"children" in b ? b.children : [])).toEqual([[{type:"text",text:"一行目"}],[{type:"text",text:"二行目"}]]);
+    });
+    it("without a place, goes in boxes from the top left, one under another, clear of the other boxes",()=>{
+      const s=sheet();
+      s.shapes.push(textBox(s,"ある",24,24,200,60));
+      stackTexts(s,["一","二\n三"],24,24,400);
+      const placed=s.shapes.slice(1).map(b=>b.type==="text" ? {x:b.x,y:b.y-s.top,h:b.props.h,w:b.props.w} : null);
+      expect(placed[0]).toMatchObject({x:24,w:400});
+      expect(placed[0]!.y).toBeGreaterThanOrEqual(24+60);
+      expect(placed[1]!.y).toBeGreaterThanOrEqual(placed[0]!.y+placed[0]!.h);
+      expect(placed[1]!.h).toBeGreaterThan(placed[0]!.h);
+    });
+  });
 });
