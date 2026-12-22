@@ -9,6 +9,7 @@ import type { TranslationsOf } from "../types";
  */
 export const editor = {
   notebook: {
+    selectedPages: "{{value}} selected",
     selectPage: "Select",
     insertAfter: "Insert after",
     pageImage: "Image",

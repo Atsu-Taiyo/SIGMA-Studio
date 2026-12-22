@@ -7,6 +7,7 @@
  */
 export const editor = {
   notebook: {
+    selectedPages: "{{value}}枚選択中",
     selectPage: "選ぶ",
     insertAfter: "次に追加",
     pageImage: "画像",

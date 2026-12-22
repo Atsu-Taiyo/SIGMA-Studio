@@ -219,11 +219,12 @@
 .notebook-overview > header button { min-width:44px; min-height:44px; color:var(--text-secondary); }
 .notebook-overview > header button[aria-pressed=true] { background:var(--surface-muted); border-color:transparent; color:var(--text-primary); }
 .notebook-overview .notebook-thumbs {
-  flex:1; grid-auto-rows:max-content; align-content:start; gap:var(--space-lg) var(--space-sm); padding:var(--space-lg);
+  --page-gap:var(--space-sm);
+  flex:1; grid-auto-rows:max-content; align-content:start; gap:var(--space-lg) var(--page-gap); padding:var(--space-lg);
   overflow-x:hidden; overscroll-behavior:contain; background:var(--surface-muted);
 }
 .notebook-overview .notebook-thumbs > button {
-  min-width:0; gap:var(--space-md); color:var(--text-secondary); font-size:14px; font-weight:500;
+  position:relative; min-width:0; gap:var(--space-md); color:var(--text-secondary); font-size:14px; font-weight:500;
   -webkit-touch-callout:none; user-select:none;
 }
 .notebook-overview .notebook-thumbs [aria-current=page] { color:var(--text-primary); font-weight:700; }
@@ -239,7 +240,6 @@
 .notebook-overview > footer button {
   flex:1; max-width:110px; min-width:44px; min-height:54px; flex-direction:column; padding:var(--space-xs);
 }
-.notebook-overview .notebook-thumbs > button { position:relative; }
 .notebook-overview .notebook-thumbs > button[aria-pressed] { border-color:transparent; background:transparent; }
 .notebook-page-tick {
   position:absolute; bottom:var(--space-sm); right:var(--space-sm); display:grid; place-items:center;
@@ -250,7 +250,14 @@
 .notebook-overview .notebook-thumbs [aria-current=page][aria-pressed=false] > span:nth-child(2) { text-decoration:underline; text-underline-offset:3px; }
 .notebook-overview .notebook-thumbs [aria-pressed=true] .notebook-thumb { outline:3px solid var(--text-primary); }
 .notebook-overview [data-lifted] { opacity:.25; }
-.notebook-overview [data-destination] { background:var(--surface-strong); box-shadow:inset 0 0 0 2px var(--text-secondary); }
+.notebook-overview > footer button[data-tone=danger] { border-color:transparent; }
+.notebook-overview > header strong { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.notebook-overview [data-destination]::after {
+  content:""; position:absolute; top:var(--space-sm); bottom:calc(var(--space-sm) + var(--space-md) + 14px);
+  width:3px; background:var(--text-primary); pointer-events:none; z-index:3;
+}
+.notebook-overview [data-destination=before]::after { left:calc(var(--page-gap) / -2 - 2px); }
+.notebook-overview [data-destination=after]::after { right:calc(var(--page-gap) / -2 - 2px); }
 .notebook-overview .notebook-lift {
   position:fixed; top:0; left:0; z-index:2; box-shadow:var(--shadow-floating); pointer-events:none; opacity:.9;
 }

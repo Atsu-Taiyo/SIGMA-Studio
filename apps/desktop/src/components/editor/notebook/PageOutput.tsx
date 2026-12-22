@@ -5,7 +5,7 @@ import { forTapeExport } from "@/lib/notebook-ink";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { sendToTablet } from "./host";
 
-export type PaperOutput = { format: "png" | "pdf"; page: number; count: number; doc: SigmaDocument };
+export type PaperOutput = { format: "png" | "pdf"; pages: number[]; count: number; doc: SigmaDocument };
 
 /** Paginate the original note so page numbers, references and protected tape match Print. */
 export function PageOutput({ output, omitTape, done }: {
@@ -23,7 +23,7 @@ export function PageOutput({ output, omitTape, done }: {
     const timer = window.setTimeout(() => {
       if (pageCount !== output.count) { finish(true); return; }
       sent.current = true;
-      sendToTablet({ action: "pageOutput", output: { page: output.page, format: output.format, surface: surfaceId, revision } });
+      sendToTablet({ action: "pageOutput", output: { pages: output.pages, format: output.format, surface: surfaceId, revision } });
     }, 350);
     return () => window.clearTimeout(timer);
   }, [finish, output, render]);

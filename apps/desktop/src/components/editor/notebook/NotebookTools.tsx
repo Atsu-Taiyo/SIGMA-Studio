@@ -26,7 +26,7 @@ import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, 
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { findRoom, insertAnswer, insertFigures, isRuledAt, padBlocks, ruledSpacing, type DrawnBlock, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
+import { findRoom, insertAnswer, insertFigures, isRuledAt, padBlocks, ruledSpacing, type DrawnBlock, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
 import { normalizeLineHeight } from "@/features/document/application/line-height";
 import { RULED_SPACING_PX } from "../page-canvas/paper-templates";
@@ -330,9 +330,18 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const live = edit && locateSheets(canvas, sections);
     // Recheck against the current layout, including after a remote edit during a long press.
     if (live && (!doc.pageLayout?.sections?.length || live.length !== pageCount || live.some((s, i) => s.page !== i))) return;
+    const places = sheetPlaces(canvas,doc,pageCount);
+    if (edit && "ids" in edit) {
+      const changed = commit(d => editSelectedPages(d, places, edit.ids, edit.kind));
+      if (changed && edit.kind === "remove") {
+        clear();
+        setStatus(t("notebook.pageRemoved"));
+      }
+      setMenu(null);
+      return;
+    }
     const section = edit ? live?.find(s => s.id === edit.id) : activeSection();
     if (!section || section.page === undefined) return;
-    const places = sheetPlaces(canvas,doc,pageCount);
     const at = sections.findIndex(s=>s.id===section.id);
     const end = places.pages.get(sections[at+1]?.id) ?? pageCount;
     // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
@@ -342,16 +351,19 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     if (edit?.kind === "move") {
       const to = sections.findIndex(s => s.id === edit.to);
       if (to < 0 || to === at) return;
-      change(d => moveSheet(d, section.id, to - at));
+      const gap = to + (edit.after ? 1 : 0);
+      const delta = gap - (at < gap ? 1 : 0) - at;
+      if (delta) change(d => moveSheet(d, section.id, delta));
+      else return;
     } else if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
     else if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
-    else if (action === "duplicate" || edit?.kind === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
+    else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
     else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
     else if (action === "merge") {
       const previous = places.pages.get(sections[at-1]?.id);
       if (previous === undefined) return;
       change(d=>mergeSheet(d,section.id,section.page!-previous),{joined:section.id});
-    } else if (action === "remove" || edit?.kind === "remove") {
+    } else if (action === "remove") {
       change(d=>removeSheet(d,section.id,there));
       clear();
       setStatus(t("notebook.pageRemoved"));

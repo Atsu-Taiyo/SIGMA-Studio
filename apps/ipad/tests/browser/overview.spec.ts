@@ -146,11 +146,11 @@ test("長押しで1枚目を4枚目へ移動し、図と線が同じ紙に残る
   const first = button(page, "1 ページ"), last = button(page, "4 ページ");
   await expect(first.locator("[data-overlay-shape-id=figure]")).toHaveCount(1);
   const a = (await first.boundingBox())!, b = (await last.boundingBox())!;
-  await page.mouse.move(a.x + a.width/2, a.y + a.height/2);
+  await page.mouse.move(a.x + a.width*.82, a.y + a.height/2);
   await page.mouse.down();
   await expect(page.locator(".notebook-lift")).toBeVisible();
-  await page.mouse.move(b.x + b.width/3, b.y + b.height*.7, { steps:8 });
-  await expect(last).toHaveAttribute("data-destination","true");
+  await page.mouse.move(b.x + b.width*.58, b.y + b.height*.7, { steps:8 });
+  await expect(last).toHaveAttribute("data-destination","after");
   await shot(page, "drag");
   await page.mouse.up();
   await expect(page.getByRole("dialog", { name:"ページ一覧" })).toHaveCount(0);
@@ -168,6 +168,34 @@ test("長押しで1枚目を4枚目へ移動し、図と線が同じ紙に残る
   await button(page, "ページ一覧").click();
   await expect(first.locator("[data-overlay-shape-id=figure]")).toHaveCount(1);
   await expect(first.locator("[data-ink-brush]")).toHaveCount(2);
+});
+
+test("行末の右と次の行頭の左は同じ挿入位置になる", async ({ page }) => {
+  await page.setViewportSize({ width:834, height:1194 });
+  await open(page, pages(9, 1));
+  await button(page, "ページ一覧").click();
+  const cells = page.locator(".notebook-thumbs > button");
+  const row = await cells.evaluateAll(nodes => nodes.filter(n => n.getBoundingClientRect().top === nodes[0].getBoundingClientRect().top).length);
+  expect(row).toBeGreaterThan(1);
+  expect(row).toBeLessThan(8);
+  await cells.last().hover();
+  await page.mouse.down();
+  await expect(page.locator(".notebook-lift")).toBeVisible();
+  for (const [index, side] of [[row-1,"after"], [row,"before"]] as const) {
+    const cell = cells.nth(index);
+    const box = (await cell.boundingBox())!;
+    await page.mouse.move(box.x + box.width * (side === "after" ? .85 : .15), box.y + box.height/2);
+    await expect(cell).toHaveAttribute("data-destination",side);
+    await expect(page.locator("[data-destination]")).toHaveCount(1);
+    expect(await cell.evaluate((node, side) => {
+      const line = getComputedStyle(node, "::after");
+      return parseFloat(line[side === "after" ? "right" : "left"]) < 0 && parseFloat(line.height) > 100 && parseFloat(line.width) <= 4;
+    }, side)).toBe(true);
+  }
+  await page.mouse.up();
+  const order = Array.from({length:8}, (_, i) => "p_"+i);
+  order.splice(row, 0, "p_8");
+  await expect.poll(async () => (await saved(page)).content.map((b:{id:string}) => b.id)).toEqual(order);
 });
 
 test("複製の参照先、途中への追加と削除、取り消し、保存と再読込", async ({ page }) => {
@@ -199,19 +227,73 @@ test("複製の参照先、途中への追加と削除、取り消し、保存�
   await expect(button(page, "4 ページ").locator("[data-overlay-shape-id=stroke_fixture_2]")).toHaveCount(1);
 });
 
-test("選んだ紙の画像とPDFは印刷面が整ってからアプリへ渡す", async ({ page }) => {
-  await openInApp(page, pages(3, 2));
-  await select(page, 2);
+test("離れたページをまとめて複製・削除し、全削除も各1回で取り消せる", async ({ page }) => {
+  await open(page, illustrated());
+  const checkCount = (n:number) => expect(page.locator(".notebook-count")).toHaveText(new RegExp("/ " + n + "$"));
+  const original = await saved(page);
+  const selectPair = async () => {
+    await select(page, 3);
+    await button(page, "1 ページ").tap();
+  };
+  const undo = async () => {
+    await button(page, "取り消す").click();
+    await checkCount(6);
+    const restored = await saved(page);
+    expect(restored.content).toEqual(original.content);
+    expect(restored.pageLayout.overlay).toEqual(original.pageLayout.overlay);
+  };
+  await selectPair();
+  await button(page, "複製").click();
+  await checkCount(8);
+  const copy = await saved(page);
+  expect(copy.content.slice(3,5).map((b:{ children:unknown }) => b.children)).toEqual([original.content[0].children,original.content[2].children]);
+  await button(page, "ページ一覧").click();
+  for (const n of [1,3,4,5]) await expect(button(page,n+" ページ").locator("[data-ink-brush]")).toHaveCount(2);
+  await expect(button(page, "6 ページ").locator("[data-overlay-shape-id=stroke_fixture_6]")).toHaveCount(1);
+  await button(page, "ページ一覧を閉じる").click();
+  await undo();
+  await selectPair();
+  await button(page, "削除").click();
+  await checkCount(4);
+  const reduced = await saved(page);
+  expect(reduced.content.map((b:{ id:string }) => b.id)).toEqual(["p_1","p_3","p_4","p_5"]);
+  expect(reduced.pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(8);
+  await undo();
+  await select(page, 1);
+  for (let n=2; n<=6; n++) await button(page,n+" ページ").click();
+  await button(page, "削除").click();
+  await checkCount(1);
+  const blank = await saved(page);
+  expect(blank.content).toMatchObject([{ type:"paragraph",children:[] }]);
+  expect(blank.pageLayout.overlay?.overlaySnapshot?.shapes ?? []).toHaveLength(0);
+  await undo();
+  await reopen(page);
+  await checkCount(6);
+});
+
+test("選んだ紙の画像とPDFは印刷面が整ってからページ順でアプリへ渡す", async ({ page }) => {
+  await openInApp(page, illustrated());
+  await select(page, 3);
+  await expect(button(page, "次に追加")).toBeEnabled();
+  await button(page,"1 ページ").tap();
+  await expect(button(page, "次に追加")).toBeDisabled();
+  await button(page,"1 ページ").tap();
+  await expect(button(page, "次に追加")).toBeEnabled();
+  await button(page,"1 ページ").tap();
+  await expect(page.getByText("2枚選択中")).toBeVisible();
+  await expect(button(page,"削除")).toHaveCSS("border-top-color","rgba(0, 0, 0, 0)");
   await shot(page, "selected");
   for (const [label, format] of [["画像","png"],["PDF","pdf"]]) {
     await button(page,label).click();
-    const message = () => page.evaluate(format => window.tablet.sent.find(m => m.action === "pageOutput" && (m.output as {format:string}).format === format)?.output as { surface:string; page:number; revision:number }, format);
-    await expect.poll(message, {timeout:15000}).toMatchObject({ page:1, format });
+    const message = () => page.evaluate(format => window.tablet.sent.find(m => m.action === "pageOutput" && (m.output as {format:string}).format === format)?.output as { surface:string; pages:number[]; revision:number }, format);
+    await expect.poll(message, {timeout:15000}).toMatchObject({ pages:[0,2], format });
     const { surface, revision } = await message();
     const rendered = page.locator(`[data-paged-surface-id="${surface}"]`);
     await expect(rendered).toHaveAttribute("data-paged-surface-state","ready");
     await expect(rendered).toHaveAttribute("data-paged-surface-revision",String(revision));
-    await expect(rendered.locator(".paged-surface-pages .paged-surface-page").nth(1).locator("[data-overlay-shape-id=stroke_fixture_2]")).toHaveCount(1);
+    for (const i of [0,2]) {
+      await expect(rendered.locator(".paged-surface-pages .paged-surface-page").nth(i).locator(`[data-overlay-shape-id=stroke_fixture_${i*2}]`)).toHaveCount(1);
+    }
     await page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-page-output",{detail})), surface);
     await expect(rendered).toHaveCount(0);
   }

@@ -119,7 +119,10 @@ const Picture = memo(function Picture({ doc, page, metrics, background, view, ca
   </span>;
 });
 
-export type OverviewEdit = { id: string; kind: "move"; to: string } | { id: string; kind: "insert" | "remove" | "duplicate" };
+export type OverviewEdit =
+  | { kind: "move"; id: string; to: string; after: boolean }
+  | { kind: "insert"; id: string }
+  | { kind: "duplicate" | "remove"; ids: ReadonlySet<string> };
 
 export function PageOverview({ canvas, doc, count, current, go, close, cache, edit, omitTape }: {
   canvas: HTMLElement; doc: SigmaDocument; count: number; current: number;
@@ -136,12 +139,21 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ed
     [canvas, count, view?.revision, doc.content]);
   const sections = locateSheets(canvas, doc.pageLayout?.sections ?? []);
   const editable = sections.length === count && sections.every((s, i) => s.page === i);
-  const [choice, choose] = useState<string>();
+  const [choice, choose] = useState<Set<string>>();
   const [output, exportPage] = useState<PaperOutput>();
   const [failed, fail] = useState(false);
   const selecting = editable && choice !== undefined;
-  const selected = selecting && sections.find(s => s.id === choice);
-  usePageDrag(list, editable && !output, (id, to) => edit({ kind: "move", id, to }));
+  // Section IDs survive reordering. Derive export order and count from the current paper.
+  const pages = selecting ? sections.flatMap((s, i) => choice.has(s.id) ? [i] : []) : [];
+  const ids = new Set(pages.map(i => sections[i].id));
+  function pick(i: number) {
+    if (!selecting) return go(i + 1);
+    const id = sections[i].id;
+    const next = new Set(ids);
+    if (!next.delete(id)) next.add(id);
+    choose(next);
+  }
+  usePageDrag(list, editable && !output, (id, to, after) => edit({ kind: "move", id, to, after }));
   const size = large ? 228 : 144;
   useLayoutEffect(() => {
     const root = list.current!;
@@ -171,9 +183,9 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ed
   return <ModalFrame open size="fullscreen" ariaLabel={t("notebook.panel")} onDismiss={close} surfaceClassName="notebook-overview">
     <header>
       <Button tone="ghost" iconOnly aria-label={t("aria.closePageList")} onClick={close}><X size={18}/></Button>
-      <strong>{t("notebook.panel")}</strong>
+      <strong aria-live="polite">{selecting ? t("notebook.selectedPages", { value: pages.length }) : t("notebook.panel")}</strong>
       <span className="notebook-spacer"/>
-      {editable && <Button tone="ghost" onClick={() => { choose(selecting ? undefined : ""); fail(false); }}>
+      {editable && <Button tone="ghost" onClick={() => { choose(selecting ? undefined : new Set()); fail(false); }}>
         {t(selecting ? "notebook.finish" : "notebook.selectPage")}
       </Button>}
       <Button tone="ghost" iconOnly aria-label={t("notebook.smaller")} aria-pressed={!large} onClick={() => enlarge(false)}><Grid3X3 size={18}/></Button>
@@ -182,24 +194,24 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ed
     <div className="notebook-thumbs" ref={list} inert={!!output} onContextMenu={event => event.preventDefault()} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${size + 8}px), 1fr))` }}>
       {metrics.blocks.map((_, i) => <Button tone="ghost" key={i} data-index={i} aria-current={i + 1 === current ? "page" : undefined}
         data-sheet={editable ? sections[i].id : undefined}
-        aria-pressed={selecting ? choice === sections[i].id : undefined}
-        aria-label={t("notebook.page", { value: i + 1 })} onClick={() => selecting ? choose(choice === sections[i].id ? "" : sections[i].id) : go(i + 1)}>
+        aria-pressed={selecting ? ids.has(sections[i].id) : undefined}
+        aria-label={t("notebook.page", { value: i + 1 })} onClick={() => pick(i)}>
         {visible.has(i) ? <Picture doc={doc} metrics={metrics} size={size} page={i} view={view} cache={cache}
           background={sections.findLast(s => s.page !== undefined && s.page <= i)?.background ?? doc.pageLayout?.background}/>
           : <span style={{ height: size * metrics.height / metrics.width }}/>}
         <span>{i + 1}</span>
-        {selecting && <span className="notebook-page-tick">{choice === sections[i].id && <Check size={16}/>}</span>}
+        {selecting && <span className="notebook-page-tick">{ids.has(sections[i].id) && <Check size={16}/>}</span>}
       </Button>)}
     </div>
-    {selected && selected.page !== undefined && <footer inert={!!output}>
-      <Button tone="ghost" onClick={() => edit({ id:selected.id, kind:"duplicate" })}><Copy size={18}/>{t("notebook.duplicate")}</Button>
-      <Button tone="ghost" onClick={() => edit({ id:selected.id, kind:"insert" })}><Plus size={18}/>{t("notebook.insertAfter")}</Button>
+    {pages.length > 0 && <footer inert={!!output}>
+      <Button tone="ghost" onClick={() => edit({ ids, kind:"duplicate" })}><Copy size={18}/>{t("notebook.duplicate")}</Button>
+      <Button tone="ghost" disabled={pages.length !== 1} onClick={() => edit({ id:sections[pages[0]].id, kind:"insert" })}><Plus size={18}/>{t("notebook.insertAfter")}</Button>
       {notebookHost() && (["png", "pdf"] as const).map(format =>
-        <Button key={format} tone="ghost" onClick={() => { fail(false); exportPage({ doc, count, page:selected.page!, format }); }}>
+        <Button key={format} tone="ghost" onClick={() => { fail(false); exportPage({ doc, count, pages, format }); }}>
           {format === "png" ? <ImageIcon size={18}/> : <FileText size={18}/>}
           {format === "png" ? t("notebook.pageImage") : "PDF"}
         </Button>)}
-      <Button tone="danger" onClick={() => edit({ id:selected.id, kind:"remove" })}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
+      <Button tone="danger" onClick={() => edit({ ids, kind:"remove" })}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
     </footer>}
     {failed && <div role="alert">{t("notebook.pageOutputFailed")}</div>}
     {output && <>

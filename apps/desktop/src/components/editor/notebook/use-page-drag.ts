@@ -2,7 +2,7 @@ import { useLayoutEffect, type RefObject } from "react";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 
 /** A short swipe still scrolls the native list. Only take it over after a stationary hold. */
-export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boolean, drop: (from: string, to: string) => void) {
+export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boolean, drop: (from: string, to: string, after: boolean) => void) {
   const move = useStableCallback(drop);
   useLayoutEffect(() => {
     const root = list.current;
@@ -21,17 +21,37 @@ export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boo
       ghost = source = start = undefined;
       target = null;
     }
+    // A gap may have two visual positions at a line break. Keep the side of the
+    // actual cell under the pointer for both the marker and the eventual drop.
+    function destination(px: number, py: number) {
+      if (!root || !source) return;
+      const bounds = root.getBoundingClientRect();
+      if (px < bounds.left || px > bounds.right || py < bounds.top || py > bounds.bottom) return;
+      const hit = (at: number) => document.elementFromPoint(at, py)?.closest<HTMLElement>("[data-sheet]");
+      const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+      const cell = hit(px) ?? hit(px - gap) ?? hit(px + gap);
+      if (!cell || !root.contains(cell)) return;
+      const box = cell.getBoundingClientRect();
+      const after = px >= box.left + box.width / 2;
+      const slot = Number(cell.dataset.index) + Number(after);
+      const from = Number(source.dataset.index);
+      if (slot === from || slot === from + 1) return;
+      return { cell, after };
+    }
     function track() {
       if (!ghost || !root) return;
       const bounds = root.getBoundingClientRect();
       const dy = y < bounds.top + 52 ? -12 : y > bounds.bottom - 52 ? 12 : 0;
       if (dy) root.scrollTop += dy;
       ghost.style.transform = `translate(${x-left}px, ${y-top}px) rotate(-3deg)`;
-      const next = document.elementFromPoint(x,y)?.closest<HTMLElement>("[data-sheet]") ?? null;
-      if (target !== next) {
+      const next = destination(x, y);
+      if (target !== next?.cell) {
         delete target?.dataset.destination;
-        target = next && root.contains(next) ? next : null;
-        if (target && target !== source) target.dataset.destination = "true";
+        target = next?.cell ?? null;
+      }
+      if (target) {
+        const side = next?.after ? "after" : "before";
+        if (target.dataset.destination !== side) target.dataset.destination = side;
       }
       frame = requestAnimationFrame(track);
     }
@@ -70,11 +90,12 @@ export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boo
     function up(event: PointerEvent) {
       if (!start || event.pointerId !== start.pointerId) return;
       const from = source?.dataset.sheet;
-      const to = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-sheet]")?.dataset.sheet;
+      const end = destination(event.clientX, event.clientY);
+      const to = end?.cell.dataset.sheet;
       reset();
-      if (from && to && from !== to) {
+      if (from && end && to && from !== to) {
         event.preventDefault();
-        move(from, to);
+        move(from, to, end.after);
       }
     }
     function touch(event: TouchEvent) { if (ghost && event.cancelable) event.preventDefault(); }

@@ -1,6 +1,6 @@
 export type NotebookMessage = {
   action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink";
-  output?: { format: "png" | "pdf"; page: number; surface: string; revision: number };
+  output?: { format: "png" | "pdf"; pages: number[]; surface: string; revision: number };
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop";
   id?: string;
   /** The folder a note moves to. */
