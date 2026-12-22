@@ -69,15 +69,35 @@
 - 線の ID は作られたまとまりから動かない。別のまとまりに同じ ID が届くと `INK_STROKE_ID_TAKEN`。
 - まとまり 1 つの状態は 4 MiB まで。超える書き込みは `INK_CHUNK_LIMIT`。
 
-端末の決めごと (段階 3 の PR、`shared-notebook.test.ts` で固定):
+端末の決めごと (段階 3 の PR、`shared-notebook.test.ts` と `ink-commit.test.ts` で固定):
 
-- **層を外さない**: 共有の本文にある層は、線が無くなっても外しません (`planInkWrites`)。空のまとまりは組に並びますが、端末は表示も保存もしません。次に新しいまとまりが要るとき、まずこの空のまとまりを使います (`sharedInkChoice`)。層を外さないので、同時に「全部消す」と「一部を消す」が来ても層とまとまりが食い違いません。
-- **1 MiB で切り替える**: まとまりの共有の状態が 1 MiB (`INK_CHUNK_SWITCH_BYTES`) を超えたら、新しい線 (消しゴムで分けた残りも) はそのまとまりに入れず、直上の新しいまとまりに入れます。大きさは受け取った更新のバイト数の合計で数えるので、実際の状態より大きめに出ます。上に続く線も一緒に移り、重なりの順は変わりません。消すだけの書き込みは、状態の大きいまとまりにも書きます (900 本を消しても状態の増え方は 64 KB 未満)。同じ場所で書いて消すを 2 万回くり返しても、線を失わず、どのまとまりも 4 MiB を超えません。
+- **層は、はっきり消したときだけ外す**: 共有の本文にある層は、線が無くなっても、ほかの編集のついでには外しません (`planInkWrites`)。空のまとまりは端末には見えませんが、次に新しいまとまりが要るとき、まずこれを使います (`sharedInkChoice`)。層を外すのは、利用者がページや層を消したとき、またはその追加を取り消したときだけです。そのときは `ink/commit` の `unplace` に、外すまとまりごとに端末が見た revision を付けます (`prepareInkCommit`、`emptiedInkChunks`)。
+- **見た revision**: 受け取ったまとまりの revision です。自分の書き込みの答えの `seq` は、`previous` が手元の revision と同じときだけ使います (`acceptInkCommit`)。
+- **断られたら当て直す** (`afterInkCommit`・`reapplyInkCommit`): `INK_CHUNK_CHANGED`・`INK_CHUNK_REQUIRED`・`INK_CHUNK_UNPLACED`・`INK_STROKE_ID_TAKEN`・`INK_PIN_INVALID`・`INK_UNPLACE_MISMATCH`・`INK_LAYER_DUPLICATE` のときは、最新を取り直します。送った本文の Yjs の更新を最新の本文に当て、自分が足した線・変えた線・消した線を当て直します。
+  - ほかの人が層を外したまとまりに足した線は、新しいまとまりに入れます。置き場所 (ページなど) が無くなった線は控えに残し、利用者に知らせます。
+  - はっきり消したページ・層は、最新でも置かれていれば新しい revision で外し直します。その間に書かれた線も一緒に消えます。
+  - ほかのまとまりにある ID の線と、別のまとまりへ移した線は、新しい ID で足します。
+- **再送**: 要求は JSON のまま保存し、応答が届かなければ同じ `operationId` で送り直します。
+- **1 MiB で切り替える**: まとまりの共有の状態が 1 MiB (`INK_CHUNK_SWITCH_BYTES`) を超えたら、新しい線 (消しゴムで分けた残りも) はそのまとまりに入れず、直上の新しいまとまりに入れます。大きさは受け取った更新のバイト数の合計で数えるので、実際の状態より大きめに出ます。
+  - 上に続く線も一緒に移り、重なりの順は変わりません。
+  - 消すだけの書き込みは、状態の大きいまとまりにも書きます (900 本を消しても、状態の増え方は 64 KB 未満)。
+  - 切り替えの大きさを超えた空のまとまりは使い回しません。
+  - 同じ場所で書いて消すをくり返しても線を失わず、どのまとまりも上限を超えません。CI では切り替えの大きさを 64 KiB にして 1,000 回で確かめます。1 MiB・2 万回の測定は `SIGMA_INK_MEASURE=1` のときだけ動かします。
 - **移す線は新しい ID**: 別のまとまりへ移る線は、新しい ID で足し、元の ID を消します (`withInkShapes` の `renewMoved`)。
 - **`INK_CHUNK_LIMIT` で線を捨てない**: 断られた書き込みで足した線を、直上の新しいまとまりへ移して送り直します (`rehomeRefusedStrokes`)。受理済みの線はそのままです。
 - **読むときは置かれたまとまりだけ**: 組か本文の層にあるまとまりだけを結び、層の無いまとまりは読みません (`joinInkFromSharing`)。
 
-まだ端末に無いもの (サーバーの要求の形が決まってから作る): まとめた書き込みの送信と記録・再送、`INK_CHUNK_REQUIRED`・`INK_CHUNK_UNPLACED`・`INK_STROKE_ID_TAKEN`・`INK_PIN_INVALID` の後の当て直し、当て直せない分の控え。
+`ink-commit.test.ts` のサーバー役は、#107 の決まりを端末の試験に要る分だけ持ちます。2 台の端末が、線の追加・消去・ページの追加と削除を決まった順にくり返す試験で、毎回次を確かめます。
+
+- 受理した線は今の教材にあるか、その線を見た端末がはっきり消した。
+- 線の ID は今の教材に 1 回だけ。
+- どの書き込みも、断られても当て直して受け付けられた。
+
+まだ端末に無いもの:
+
+- アプリの共有の接続 (`electron/collaboration/sessions.ts`) から `ink/commit` を送ること。今は 2.1 の共有を始めないので、つながっていません。
+- 控えを利用者に見せること。
+- 共有の開始で、まとまりを上限 (1 回に 64 個・8 MiB) ごとに分けて送ること。
 
 線を別のまとまりへ移す所 (まとめた書き込み 1 回で送る対象):
 
@@ -159,7 +179,7 @@
 
 - `REFUSAL_PATH_FIELDS` (端末の `refusal-reason.ts`) に、2.1 の項目 `ink`・`chunks`・`strokes`・`brush`・`data`・`pin`・`dx`・`dy`・`edge`・`leaf`・`rx`・`ry` を足しました (#1013)。
 - 端末の `REASON_CODES` と CLI の説明 (`cli/server-failure.ts`) に足した理由: `VERSION_UPGRADE_REQUIRED` (共有のモデル `shared-document.ts` が投げる)、`ALREADY_UPGRADED`、`CATALOG_COPY_UNSUPPORTED`、`INK_CHUNK_LIMIT`、`INK_CHUNK_REQUIRED`、`INK_PIN_INVALID`、`INK_SET_GONE`、`INK_SET_INCOMPLETE`、`INK_SET_PENDING`、`UPGRADE_CHANGES_CONTENT`。
-- 改訂した設計の `INK_CHUNK_UNPLACED`・`INK_STROKE_ID_TAKEN` は、まとめた書き込みを作るときに足します。`INK_SET_PENDING` は pending が無くなったので、そのとき外します。
+- まとめた書き込みの理由 `INK_CHUNK_CHANGED`・`INK_CHUNK_UNPLACED`・`INK_COMMIT_LIMIT`・`INK_LAYER_DUPLICATE`・`INK_LAYER_HAS_STROKES`・`INK_STROKE_ID_TAKEN`・`INK_UNPLACE_MISMATCH` も足しました。CLI は `INK_LAYER_HAS_STROKES` を利用者に見せます (CLI から手書きのあるページは消せない)。`INK_SET_PENDING` は、サーバーが pending を無くしたら外します。
 - 端末は、知らない理由をコードだけで出します (`refusal-reason.ts`)。
 
 ## 7. 順番
