@@ -87,6 +87,18 @@ test("本文の文字と図形は、ぐちゃぐちゃに書いても消えな�
   expect(all.some((s: { id: string }) => s.id === "box")).toBe(true);
 });
 
+test("消しゴムの「何を消すか」でペンを切っても、ぐちゃぐちゃに書けば消える", async ({ page }) => {
+  await open(page, note());
+  await write(page, "73+2");
+  const before = await strokes(page);
+  await pick(page, "消しゴム");
+  await button(page, "ペンを消す").click();
+  await expect(button(page, "ペンを消す")).toHaveAttribute("aria-pressed", "false");
+  await pick(page, "ボールペン");
+  await over(page, X, Y, 54);
+  expect(await strokes(page)).toEqual(before.slice(2));
+});
+
 test("白い所のぐちゃぐちゃ、マーカーとテープ、設定を切ったときは、線のまま残る", async ({ page }) => {
   await open(page, note());
   const total = await write(page, "73");

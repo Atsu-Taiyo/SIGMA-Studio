@@ -155,7 +155,11 @@
   width: 1px; height: 1px; overflow: visible;
   fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round;
 }
-.notebook-ring { border: 1px solid var(--text-muted); border-radius: var(--radius-round); }
+/* The eraser at the tip, as large as it is chosen: what lies under it goes. */
+.notebook-ring {
+  border: 1px solid color-mix(in srgb, var(--text-muted) 70%, transparent); border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+}
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
 .notebook-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .notebook-outline > * { fill: var(--primary-surface); fill-opacity: .2; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
@@ -267,12 +271,22 @@
 .notebook-row[data-row=write][data-width=wide] { width:898px; }
 .notebook-row[data-row=write][data-width=medium] { width:678px; }
 .notebook-tools .notebook-row button[data-icon-only=true] { width:44px; height:44px; }
+.notebook-pop button.notebook-kind-icon[aria-pressed=true],
 .notebook-tools .notebook-row button.notebook-kind-icon[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; border-radius:var(--radius-control); }
 .notebook-tools .notebook-row button.notebook-kind { min-height:44px; padding:0 var(--space-md); }
 .notebook-tools .notebook-row button.notebook-kind[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; }
 .notebook-tools .notebook-row button:not([aria-pressed=true]) { color:var(--text-secondary); }
 .notebook-tools .notebook-row button:is(.notebook-color,.notebook-size) { color:var(--text-primary); }
 .notebook-tools .notebook-row .notebook-color > span { width:22px; height:22px; }
+/* The three sizes of the eraser, drawn as large as they are. */
+.notebook-tools .notebook-row button.notebook-eraser-size { width:44px; height:44px; color:var(--text-secondary); }
+.notebook-eraser-size > span { display:block; border:1.5px solid currentColor; border-radius:var(--radius-round); }
+.notebook-tools .notebook-row button.notebook-eraser-size[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; border-radius:var(--radius-control); }
+.notebook-erases { display:flex; align-items:center; }
+/* Several of them are on at once: on is a plain dark picture, off a faint one, so a row of them is not a row of boxes. */
+.notebook-tools .notebook-erases button.notebook-kind-icon[aria-pressed=true], .notebook-pop .notebook-erases button.notebook-kind-icon[aria-pressed=true] { background:transparent; color:var(--text-primary); }
+.notebook-erases button.notebook-kind-icon[aria-pressed=false] { color:var(--text-muted); opacity:.4; }
+.notebook-text-size { min-width:32px; text-align:center; font-size:14px; font-variant-numeric:tabular-nums; color:var(--text-primary); }
 .notebook-pop[data-menu=inks] { width:max-content; gap:var(--space-sm); padding:var(--space-sm); }
 
 /* A narrow window: three rows. The tools spread over the second, and the row below shows only what fits. */

@@ -91,8 +91,8 @@ test("「なぞった所だけ」は、道具を替えても、開き直して�
   await cut(620, 8);
 });
 
-for (const [tool, width] of [["ボールペン", 3.5], ["蛍光ペン", 21], ["マスキングテープ", 21]] as const) {
-  test(`「なぞった所だけ」で消えるのは、${tool}でも消しゴムの円の幅だけ`, async ({ page }) => {
+for (const [tool, width, size] of [["ボールペン", 3.5, 4], ["ボールペン", 3.5, 16], ["蛍光ペン", 21, 8], ["マスキングテープ", 21, 8]] as const) {
+  test(`「なぞった所だけ」で消えるのは、${tool}でも消しゴムの円の幅だけ（大きさ ${size}）`, async ({ page }) => {
     await open(page, note());
     await choose(page, tool);
     // A line which has been straightened has two points only.
@@ -100,18 +100,49 @@ for (const [tool, width] of [["ボールペン", 3.5], ["蛍光ペン", 21], ["�
     await stylus(page, wave(200, 640, 240));
     expect((await strokes(page))[0].props.points).toHaveLength(2);
     expect((await strokes(page))[0].props.ink.width).toBe(width);
-    await button(page, "消しゴム").click();
-    if (!await button(page, partial).isVisible()) await button(page, "消しゴム").click();
+    await choose(page, "消しゴム");
     await button(page, partial).click();
+    await button(page, `消しゴムの大きさ ${size}`).click();
     await stylus(page, line(320, 530, 320, 670));
     const all = await strokes(page);
     expect(all).toHaveLength(4);
     const scale = await page.evaluate(() => { const el = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!; return el.getBoundingClientRect().width / el.offsetWidth; });
     const [left, right] = all.slice(0, 2).map((s: { x: number; props: { points: { x: number }[] } }) => s.props.points.map(p => s.x + p.x));
     const gap = Math.min(...right) - Math.max(...left) - (tool === "ボールペン" ? width : 0);
-    // The circle is ten wide on the paper. The way through it is not longer because the line is wide.
-    expect(gap).toBeGreaterThan(8.5);
-    expect(gap).toBeLessThan(12.5 * Math.max(1, scale));
+    // The circle is twice the size wide on the paper. The way through it is not longer because the line is wide.
+    expect(gap).toBeGreaterThan(size * 2 - 1.5);
+    expect(gap).toBeLessThan((size * 2 + 2.5) * Math.max(1, scale));
+  });
+}
+
+for (const mode of [whole, partial]) {
+  test(`${mode}でも、消しゴムの大きさと「何を消すか」が効き、当てている間は選んだ大きさの丸が出る`, async ({ page }) => {
+    await open(page, note());
+    await choose(page, "ボールペン");
+    await stylus(page, line(200, 560, 440, 560));
+    await choose(page, "蛍光ペン");
+    await stylus(page, line(200, 620, 440, 620));
+    await choose(page, "消しゴム");
+    await button(page, mode).click();
+    await button(page, "消しゴムの大きさ 16").click();
+    await button(page, "ペンを消す").click();
+    // Close by, but not on the lines: only a broad eraser reaches them.
+    await stylus(page, line(320, 540, 320, 545), { lift: false });
+    const ring = page.locator(".notebook-ring");
+    await expect(ring).toBeVisible();
+    const scale = await page.evaluate(() => { const el = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!; return el.getBoundingClientRect().width / el.offsetWidth; });
+    expect((await ring.boundingBox())!.width).toBeCloseTo(32 * scale, 0);
+    await stylus(page, line(320, 545, 320, 575), { down: false });
+    await expect(ring).toBeHidden();
+    // The pen is left alone, and the highlighter lies beyond the reach of the eraser.
+    expect((await strokes(page)).map((s: { props: { ink: { brush: string } } }) => s.props.ink.brush)).toEqual(["pen", "highlighter"]);
+    await stylus(page, line(320, 600, 320, 640));
+    const brushes = (await strokes(page)).map((s: { props: { ink: { brush: string } } }) => s.props.ink.brush);
+    expect(brushes).toEqual(mode === whole ? ["pen"] : ["pen", "highlighter", "highlighter"]);
+    // With the pen on again, the eraser takes it.
+    await button(page, "ペンを消す").click();
+    await stylus(page, line(320, 545, 320, 575));
+    expect((await strokes(page)).filter((s: { props: { ink: { brush: string } } }) => s.props.ink.brush === "pen")).toHaveLength(mode === whole ? 0 : 2);
   });
 }
 

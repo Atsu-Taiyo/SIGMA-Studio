@@ -18,6 +18,15 @@ describe("tools as they were left", () => {
     const damaged = readInkPreferences(JSON.stringify({ finger: "yes", ballpoint: { colors: ["red"], color: 2, width: 7 } }));
     expect(damaged).toEqual({ ...DEFAULT_INK_PREFERENCES, ballpoint: { ...DEFAULT_INK_PREFERENCES.ballpoint, color: 2 } });
   });
+  it("the eraser keeps its size and what it takes; “only the highlighter” becomes that choice", () => {
+    expect(DEFAULT_INK_PREFERENCES).toMatchObject({ eraser: "stroke", eraserSize: 8,
+      erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true } });
+    const left = { ...DEFAULT_INK_PREFERENCES, eraser: "partial", eraserSize: 16, erases: { ...DEFAULT_INK_PREFERENCES.erases, tape: false } };
+    expect(readInkPreferences(JSON.stringify(left))).toMatchObject({ eraser: "partial", eraserSize: 16, erases: { pen: true, tape: false } });
+    expect(readInkPreferences(JSON.stringify({ eraser: "highlight" }))).toMatchObject({ eraser: "stroke",
+      erases: { pen: false, pencil: false, highlighter: true, tape: false, shape: false } });
+    expect(readInkPreferences(JSON.stringify({ eraserSize: 5, erases: "all" }))).toMatchObject({ eraserSize: 8, erases: DEFAULT_INK_PREFERENCES.erases });
+  });
   it("a color in sight is chosen; one from “more” takes the place of the current one", () => {
     const pen = { ...DEFAULT_INK_PREFERENCES.ballpoint, color: 1 };
     expect(chooseColor(pen, pen.colors[3], 6)).toEqual({ ...pen, color: 3 });

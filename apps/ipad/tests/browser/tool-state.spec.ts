@@ -182,10 +182,35 @@ test("帯と下の段の見本（SIGMA_BAR_SHOTS を付けたときだけ）", a
   for (const [name, size] of [["landscape", { width: 1194, height: 834 }], ["portrait", { width: 834, height: 1194 }], ["narrow", { width: 375, height: 834 }]] as const) {
     await page.setViewportSize(size);
     await open(page, note());
-    for (const tool of ["書く", "消しゴム"]) {
+    for (const tool of ["書く", "消しゴム", "テキスト・数式"]) {
       await pick(page, tool);
       await page.waitForTimeout(300);
-      await page.screenshot({ path: `${barShots}/${name}-${tool === "書く" ? "write" : "eraser"}.png`, clip: { x: 0, y: 0, width: size.width, height: 260 } });
+      await page.screenshot({ path: `${barShots}/${name}-${tool === "書く" ? "write" : tool === "消しゴム" ? "eraser" : "text"}.png`, clip: { x: 0, y: 0, width: size.width, height: 260 } });
     }
   }
+});
+
+test("テキストの下の段で、選んだ文字の色・大きさ・太字を変えられ、書式・数式ツールも開ける", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  const row = page.locator('.notebook-row[data-row="text"]');
+  await expect(row).toBeVisible();
+  // The first words of the first paragraph.
+  await page.evaluate(() => {
+    const node = document.querySelector('.editor-canvas [data-sigma-doc-id="p_a"]')!;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOWTEXT ?? 4);
+    const text = walker.nextNode()!;
+    (node.closest("[contenteditable]") as HTMLElement | null)?.focus();
+    const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, 4);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
+  });
+  await row.getByRole("button", { name: "色 3", exact: true }).click();
+  await row.getByRole("button", { name: "文字を大きく" }).click();
+  await row.getByRole("button", { name: "ほかの書式" }).click();
+  await page.getByRole("button", { name: "太字", exact: true }).click();
+  await expect.poll(async () => JSON.stringify((await saved(page)).content[0])).toContain("#ce4751");
+  const first = JSON.stringify((await saved(page)).content[0]);
+  expect(first).toMatch(/bold/);
+  expect(first).toMatch(/fontSize/);
+  expect(JSON.stringify((await saved(page)).content[1])).not.toContain("#ce4751");
 });

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, CircleDashed, Highlighter, Lasso, Pencil, PenLine, PenTool, ScanLine, Slash, SquareDashed, type LucideIcon } from "lucide-react";
+import { AArrowDown, AArrowUp, Bold, ChevronDown, CircleDashed, Highlighter, Italic, Lasso, Pencil, PenLine, PenTool, PanelTop, ScanLine, Shapes, Sigma, Slash, SquareDashed, Underline, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { barWidth, IN_SIGHT, widthsInSight, type BarWidth } from "./bar-items";
-import { chooseColor, currentColor, INK_WIDTHS, paletteOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
+import { chooseColor, currentColor, ERASABLE, ERASER_SIZES, INK_COLORS, INK_WIDTHS, paletteOf, type Erasable, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { FigureChoices } from "./ToolOptions";
 import { WRITE_KINDS, type Hand, type WriteKind } from "./tool-state";
 
@@ -90,7 +90,7 @@ function Kinds<T>({ items, value, choose, compact }: { items: readonly (readonly
  */
 export function ToolRow({ hand, preferences, change, takeHand, moreFigures, width, text, extra }: {
   hand: Hand; preferences: InkPreferences; change: Change; takeHand(hand: Hand): void; moreFigures(): void;
-  width: BarWidth; text: ReactNode;
+  width: BarWidth; text?: NotebookText;
   /** After the colors, for the kind in hand (the tape shows or hides all tapes). */
   extra?: ReactNode;
 }) {
@@ -106,8 +106,14 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, widt
     </div>;
   }
   if (hand === "eraser") return <div className="notebook-row" data-row="eraser">
-    <Kinds compact={width === "narrow"} items={[["stroke", t("notebook.stroke"), Slash], ["partial", t("notebook.partial"), CircleDashed],
-      ["highlight", t("notebook.lightOnly"), Highlighter]] as const} value={preferences.eraser} choose={eraser => change({ eraser })}/>
+    <Kinds compact={width === "narrow"} items={[["stroke", t("notebook.stroke"), Slash], ["partial", t("notebook.partial"), CircleDashed]] as const}
+      value={preferences.eraser} choose={eraser => change({ eraser })}/>
+    <i/>
+    {ERASER_SIZES.map(size => <Button key={size} tone="ghost" iconOnly className="notebook-eraser-size" aria-label={t("notebook.eraserSize", { value: size })}
+      title={t("notebook.eraserSize", { value: size })} aria-pressed={size === preferences.eraserSize} onClick={() => change({ eraserSize: size })}>
+      <span style={{ width: 4 + size * .75, height: 4 + size * .75 }}/></Button>)}
+    <i/>
+    <Erases preferences={preferences} change={change} folded={width === "narrow"}/>
   </div>;
   if (hand === "lasso") return <div className="notebook-row" data-row="lasso">
     <Kinds compact={width === "narrow"} items={[[false, t("notebook.freehand"), Lasso], [true, t("notebook.rectangle"), SquareDashed]] as const}
@@ -117,5 +123,72 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, widt
     <FigureChoices preferences={preferences} change={change} more={moreFigures}/>
     <Inks inkKey="shape" preferences={preferences} change={change} width={width}/>
   </div>;
-  return text ? <div className="notebook-row" data-row="text">{text}</div> : null;
+  return text ? <TextRow text={text} width={width}/> : null;
+}
+
+const ERASABLE_ICONS: Record<Erasable, LucideIcon> = { pen: PenLine, pencil: Pencil, highlighter: Highlighter, tape: ScanLine, shape: Shapes };
+/** What the eraser takes, each on or off. In a narrow window they are under one button. */
+function Erases({ preferences, change, folded }: { preferences: InkPreferences; change: Change; folded: boolean }) {
+  const t = useT("editor"), labels = useKindLabels();
+  const names: Record<Erasable, string> = { pen: t("notebook.pen"), pencil: labels.pencil, highlighter: labels.highlighter, tape: labels.tape, shape: t("notebook.shape") };
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const toggles = <div className="notebook-erases" role="group" aria-label={t("notebook.whatToErase")}>
+    {ERASABLE.map(k => { const Icon = ERASABLE_ICONS[k], label = t("notebook.erases", { name: names[k] });
+      return <Button key={k} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={label} title={label} aria-pressed={preferences.erases[k]}
+        onClick={() => change({ erases: { ...preferences.erases, [k]: !preferences.erases[k] } })}><Icon size={18}/></Button>; })}
+  </div>;
+  if (!folded) return toggles;
+  return <>
+    <Button tone="ghost" iconOnly ref={anchor} aria-label={t("notebook.whatToErase")} title={t("notebook.whatToErase")} aria-expanded={open}
+      onClick={() => setOpen(!open)}><ChevronDown size={18}/></Button>
+    {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} align="right" ariaLabel={t("notebook.whatToErase")} zIndex={250}>
+      <div className="notebook-pop" data-menu="erases" data-notebook-control="">{toggles}</div>
+    </ToolbarPopover>}
+  </>;
+}
+
+/** What the row of the text tool reaches of the editor: the size and color of the text, and its other formats. */
+export interface NotebookText {
+  size: number | null;
+  color: string;
+  step(direction: 1 | -1): void;
+  setColor(color: string): void;
+  bold: boolean; italic: boolean; underline: boolean;
+  format(command: "bold" | "italic" | "underline"): void;
+  math(): void;
+  /** The whole ribbon of the editor, for everything else. */
+  ribbon(): void;
+}
+/** Size and color in sight; bold, italic, underline, math and the ribbon under "more". The text keeps its selection. */
+function TextRow({ text, width }: { text: NotebookText; width: BarWidth }) {
+  const t = useT("editor");
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const colors = INK_COLORS.pen.slice(0, width === "narrow" ? 1 : IN_SIGHT[width].colors === Infinity ? INK_COLORS.pen.length : 6);
+  const shown = width === "narrow" ? [text.color] : colors;
+  const color = (value: string) => <ColorButton key={value} value={value} label={t("notebook.color", { value: INK_COLORS.pen.indexOf(value) + 1 })}
+    selected={value.toLowerCase() === text.color.toLowerCase()} choose={() => text.setColor(value)}/>;
+  const keep = (e: { preventDefault(): void }) => e.preventDefault();
+  return <div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>
+    <Button tone="ghost" iconOnly aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.step(-1)}><AArrowDown size={18}/></Button>
+    <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{text.size ?? "–"}</span>
+    <Button tone="ghost" iconOnly aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.step(1)}><AArrowUp size={18}/></Button>
+    <i/>
+    {shown.map(color)}
+    <Button tone="ghost" iconOnly ref={anchor} aria-label={t("notebook.moreText")} title={t("notebook.moreText")} aria-expanded={open}
+      onClick={() => setOpen(!open)}><ChevronDown size={18}/></Button>
+    {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} align="right" ariaLabel={t("notebook.moreText")} zIndex={250}>
+      <div className="notebook-pop" data-menu="text" data-notebook-control="" onPointerDown={keep} onMouseDown={keep}>
+        <div className="notebook-swatches">
+          {([["bold", Bold, text.bold], ["italic", Italic, text.italic], ["underline", Underline, text.underline]] as const).map(([command, Icon, on]) =>
+            <Button key={command} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={t(`notebook.${command}`)} title={t(`notebook.${command}`)}
+              aria-pressed={on} onClick={() => text.format(command)}><Icon size={18}/></Button>)}
+        </div>
+        {width === "narrow" && <div className="notebook-swatches" data-count={colors.length}>{INK_COLORS.pen.map(color)}</div>}
+        <Button tone="ghost" onClick={() => { setOpen(false); text.math(); }}><Sigma size={18}/>{t("notebook.math")}</Button>
+        <Button tone="ghost" onClick={() => { setOpen(false); text.ribbon(); }}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>
+      </div>
+    </ToolbarPopover>}
+  </div>;
 }

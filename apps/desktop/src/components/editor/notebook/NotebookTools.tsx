@@ -40,7 +40,7 @@ import { currentColor, figureSize, pencilAction, useInkPreferences, type InkKey,
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
 import { BAR_END, type BarEnd } from "./bar-items";
 import { INSERT_ITEMS } from "./insert-items";
-import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels } from "./ToolRow";
+import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
 import { useInputMode } from "./use-input-mode";
 import { clipSelection } from "./lasso";
 import { NextSheet } from "./NextSheet";
@@ -88,6 +88,8 @@ interface Props {
   undo(): void;
   redo(): void;
   close(): void;
+  /** The size, color and other formats of the text, for the row of the text tool. */
+  textTools?: Omit<NotebookText, "ribbon">;
   print(mode:"cover"|"omit"): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
@@ -116,7 +118,7 @@ function canvasIn(root: HTMLElement | null) {
   return root?.querySelector<HTMLElement>(".editor-canvas .whiteboard-canvas") ?? root?.querySelector<HTMLElement>(".editor-canvas .page-canvas") ?? null;
 }
 
-export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, setPreferences] = useInkPreferences();
@@ -496,7 +498,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** With these tools a tap takes a figure, with the pencil as well as with a finger. */
   const takesFigures = tool === "shape" || tool === "lasso";
   useInkGestures({
-    canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection: selection.moving,
+    canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
     scratchOut: preferences.scratchOut,
     note: doc.docId,
     strokes: allInk,
@@ -695,11 +697,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     ink={id === "write" ? writeInk : undefined} switched={id === barOf(hand) ? switched : undefined}/>);
   const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={t("notebook.panel")} title={t("notebook.panel")}
     aria-expanded={menu==="pages"} aria-pressed={menu==="pages"} onClick={()=>toggle("pages")}>{Math.min(currentPage,pageCount)} / {pageCount}</Button>;
-  const ribbon = tool === "text" && <Button tone="ghost" onClick={close}>{t("notebook.ribbon")}</Button>;
   const tapeButton = hand === "tape" && tapeSwitch &&
     <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeSwitch.open ? t("notebook.cover") : t("notebook.reveal")}</Button>;
   const row = <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
-    width={tablet ? barWidth : "wide"} text={ribbon} extra={tapeButton}/>;
+    width={tablet ? barWidth : "wide"} text={tool === "text" && textTools ? { ...textTools, ribbon: close } : undefined} extra={tapeButton}/>;
   /** The buttons at the right end of the bar, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.({ board: !!board }) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {

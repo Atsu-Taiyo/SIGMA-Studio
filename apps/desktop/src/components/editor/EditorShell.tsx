@@ -5320,7 +5320,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => setWriting(false)} />
+          close={() => setWriting(false)}
+          textTools={{ size: activeTextFontSize, color: textColor, step: direction => applyInlineFormat("fontSizeStep", String(direction)),
+            setColor: color => { setTextColor(color); applyInlineFormat("color", color); },
+            bold: boldActive, italic: italicActive, underline: underlineActive, format: runEditCommand,
+            math: () => insertInlineMath("", getActiveTextTarget()) }} />
         : <EditorChromeSlot chrome={chrome} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !documentWriteBlocked
         && (embeddedHost?.notebook || (!isEmbedded && !isWhiteboardDocument)) &&
