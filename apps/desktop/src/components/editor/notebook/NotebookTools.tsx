@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ChevronLeft, ChevronRight, Eraser, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
+  Camera, ChevronLeft, ChevronRight, Eraser, FilePlus2, ImagePlus, Images, ScanText, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
   Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
@@ -24,7 +24,7 @@ import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, 
 import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { findRoom, insertAnswer, insertFigures, isRuledAt, padBlocks, ruledSpacing, type DrawnBlock, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
+import { addShapes, findRoom, insertAnswer, insertFigures, isRuledAt, padBlocks, ruledSpacing, type DrawnBlock, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
 import { normalizeLineHeight } from "@/features/document/application/line-height";
 import { RULED_SPACING_PX } from "../page-canvas/paper-templates";
@@ -44,8 +44,15 @@ import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
-import { figureLines } from "./figures";
-import { PasteAction, SelectionActions } from "./SelectionActions";
+import { figureArea, figureAt, figureLines } from "./figures";
+import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
+import { preparePhoto } from "./prepare-photo";
+import { cropped, isPhoto, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture, type Photo } from "./photos";
+import { reorderShapes } from "../overlay-canvas/reorder-shapes";
+import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { Inline, Stack } from "@/components/ui/layout";
+import type { Area } from "./figures";
 import { SelectionFrame } from "./SelectionFrame";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
@@ -59,7 +66,7 @@ import { captureRegionImage, waitForNextPaint } from "../region-capture/region-c
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
-type Menu = "options" | "pages" | "more" | "search" | "comments";
+type Menu = "options" | "pages" | "more" | "search" | "comments" | "photo";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => boolean;
 
 interface Props {
@@ -124,6 +131,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const optionsAnchor = useRef<HTMLButtonElement>(null);
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
+  const photoAnchor = useRef<HTMLButtonElement>(null);
+  /** Scanned pages which wait for the choice where they go. */
+  const [scans, setScans] = useState<Photo[]>();
+  /** The photo whose frame is being cropped. */
+  const [cropping, setCropping] = useState<string>();
   const looks: Record<NotebookTool, [string, LucideIcon]> = {
     pen: [t("notebook.pen"), PenLine], highlighter: [t("notebook.highlighter"), Highlighter], tape: [t("notebook.tape"), ScanLine],
     shape: [t("notebook.shape"), Shapes], eraser: [t("notebook.eraser"), Eraser], lasso: [t("notebook.lasso"), Lasso], text: [t("notebook.text"), Type],
@@ -161,7 +173,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = () => { selection.clear(); setPasteAt(undefined); };
+  const clear = () => { selection.clear(); setPasteAt(undefined); setCropping(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
   const prefer = (next: Partial<InkPreferences>) => { if (next.shape) figure.finish(); setPreferences(next); };
   /** Every change of the tool goes through the table of `tool-state.ts`. */
@@ -212,7 +224,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
 
-  const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk });
+  const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
   const scale = zoom / 100;
   const sketch = useRef<SketchView>(null);
@@ -296,6 +308,71 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     setMenu(null);
     setTimeout(() => go((nextPage ?? pageCount)+1), 220);
   }
+  /** What is seen of the page now, and the paper of that page: where photos go. */
+  function photoPlace(): { seen: Area; paper: Area; page: number } | undefined {
+    if (!canvas) return;
+    const space = canvasSpace(canvas), rect = canvas.getBoundingClientRect();
+    const bar = root.current?.querySelector(".notebook-tools")?.getBoundingClientRect().bottom ?? 0;
+    const a = space.point(Math.max(rect.left, 0), Math.max(rect.top, bar)), b = space.point(Math.min(rect.right, innerWidth), Math.min(rect.bottom, innerHeight));
+    const seen = { left: a.x, top: a.y, width: Math.max(1, b.x - a.x), height: Math.max(1, b.y - a.y) };
+    if (board) return { seen, paper: seen, page: 0 };
+    const count = Number(canvas.dataset.pageCount) || pageCount;
+    const page = Math.min(count - 1, Math.max(0, Math.floor((seen.top + seen.height / 2) / space.stride)));
+    const paper = paperOf(page, space.stride);
+    // What is seen of that page alone.
+    const top = Math.max(seen.top, page * space.stride), bottom = Math.min(seen.top + seen.height, page * space.stride + getPageMetrics(doc.pageLayout).page.heightPx);
+    return { seen: { ...seen, top, height: Math.max(1, bottom - top) }, paper, page };
+  }
+  function paperOf(page: number, stride: number): Area {
+    const { page: size, margins } = getPageMetrics(doc.pageLayout);
+    return { left: margins.leftPx, top: page * stride + margins.topPx,
+      width: size.widthPx - margins.leftPx - margins.rightPx, height: size.heightPx - margins.topPx - margins.bottomPx };
+  }
+  /** Photos on the page seen now, around its middle: one step of undo. */
+  function insertPhotos(photos: readonly Photo[]) {
+    const place = photoPlace();
+    if (!place || !photos.length) return;
+    const { shapes, assets } = photoShapes(photos, placePhotos(photos, place));
+    clear(); setMenu(null);
+    commit(d => addShapes(d, shapes, assets));
+  }
+  /** Scanned pages, each on a new page of its own after the one seen now. */
+  function photoPages(photos: readonly Photo[]) {
+    if (!canvas || board) { insertPhotos(photos); return; }
+    const section = activeSection(), places = sheetPlaces(canvas, doc, pageCount), stride = places.stride;
+    let first: number | undefined;
+    clear();
+    commit(d => {
+      if (d !== doc) return d;
+      let next = ownSheetInk(d, places), after = section?.id;
+      const added: string[] = [];
+      for (let i = 0; i < photos.length; i++) {
+        const before = new Set(notebookSections(next).map(s => s.id));
+        next = appendSheet(next, after);
+        const fresh = notebookSections(next).find(s => !before.has(s.id));
+        if (!fresh) return d;
+        added.push(after = fresh.id);
+      }
+      next = carryFigures(next, d, places);
+      const starts = sheetStarts(notebookSections(next), places);
+      const pages = added.map(id => starts.get(id)!);
+      first = pages[0];
+      const placed = photos.map((photo, i) => { const paper = paperOf(pages[i], stride); return photoShapes([photo], placePhotos([photo], { seen: paper, paper })); });
+      return addShapes(next, placed.flatMap(p => p.shapes), Object.assign({}, ...placed.map(p => p.assets)));
+    });
+    if (first !== undefined) { const page = first; setTimeout(() => go(page + 1), 220); }
+  }
+  const photoActions: PhotoActions = {
+    // Only the photo stays chosen while it is cropped.
+    crop: id => { selection.choose([id]); setCropping(id); },
+    // The lines chosen with one photo turn with it, about its middle.
+    turn: () => {
+      const photos = selection.chosen.filter(isPhoto), one = photos.length === 1 ? photos[0] : undefined;
+      const middle = one && { x: one.x + one.props.w / 2, y: one.y + one.props.h / 2 };
+      selection.change(s => isPhoto(s) ? turned(s) : middle && isInk(s) ? turnedInk(s, middle) : s, { move: true });
+    },
+    arrange: to => { const ids = selection.chosen.filter(s => !isInk(s)).map(s => s.id); commit(d => withInkShapes(d, reorderShapes(inkShapes(d), ids, to))); },
+  };
   function actOnPage(action: PageAction) {
     const section = activeSection();
     if (!canvas || !section) return;
@@ -471,6 +548,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       else lastTap.current = at;
     },
     fingerMoved: showHint,
+    photoAt: point => figureAt(selection.figures().filter(isPhoto), point, 0)?.id,
+    heldPhoto: tablet ? id => { setCropping(undefined); selection.choose([id]); } : undefined,
   });
 
   const events = useRef<Record<string, (detail: unknown) => void>>({});
@@ -574,10 +653,23 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         (detail as { done?: Promise<CoverSize> }).done = new Promise(resolve => setCover(() => resolve));
       },
       "sigma-cover-done": () => setCover(undefined),
+      // Photos made ready by the app (`Photos.swift`), or dropped or pasted on the page: all come in here.
+      "sigma-photos": detail => {
+        const { photos = [], scan = false } = detail as { photos?: Photo[]; scan?: boolean };
+        if (scan && photos.length > 1 && !board) setScans(photos); else insertPhotos(photos);
+      },
+      // Pictures dropped on the page or pasted there, as files. They are made ready as the app makes its photos.
+      "sigma-photo-files": detail => {
+        const files = detail as readonly File[];
+        void Promise.all(files.map(file => preparePhoto(file, file.name || undefined))).then(photos => {
+          const ready = photos.filter(photo => photo !== undefined);
+          if (ready.length) insertPhotos(ready);
+        });
+      },
     };
   });
   useEffect(()=>{
-    const names = ["sigma-notebook-answer","sigma-notebook-insert","sigma-notebook-document","sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done"];
+    const names = ["sigma-notebook-answer","sigma-notebook-insert","sigma-notebook-document","sigma-notebook-comments","sigma-undo","sigma-redo","sigma-pencil-action","sigma-cover","sigma-cover-done","sigma-photos","sigma-photo-files"];
     const receive = (e:Event) => events.current[e.type]?.((e as CustomEvent).detail);
     for (const name of names) window.addEventListener(name,receive);
     return ()=>{ for (const name of names) window.removeEventListener(name,receive); };
@@ -638,7 +730,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     <Button tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon size={18}/>{label}</Button>;
   const paper = (board ? undefined : activeSection()?.background) ?? doc.pageLayout?.background ?? "none";
   const menuTitle = menu==="options" ? tools.find(([id])=>id===tool)![1] : menu==="pages" ? t("notebook.pages")
-    : menu==="comments" ? t("comment.dockPanel") : menu==="search" ? chrome("search.find") : t("notebook.more");
+    : menu==="comments" ? t("comment.dockPanel") : menu==="search" ? chrome("search.find") : menu==="photo" ? t("notebook.photo") : t("notebook.more");
 
   const zoomTo = view?.zoomTo ?? magnify;
   const fitLabel = board ? t("notebook.fitBoard") : t("notebook.fitWidth");
@@ -660,6 +752,11 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         {toolButton(chrome("search.previous"),ChevronLeft,search.previous,{disabled:!search.matches})}
         {toolButton(chrome("search.next"),ChevronRight,search.next,{disabled:!search.matches})}
       </div>
+    </>,
+    photo: () => <>
+      {item(t("notebook.photoLibrary"),Images,()=>takePhoto("library"))}
+      {item(t("notebook.photoCamera"),Camera,()=>takePhoto("camera"))}
+      {item(t("notebook.photoScan"),ScanText,()=>takePhoto("scan"))}
     </>,
     more: () => <>
       <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet}/>
@@ -701,9 +798,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       setRename(false);
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
+  const photoButton = <ToolButton label={t("notebook.photo")} icon={ImagePlus} action={()=>toggle("photo")}
+    expanded={menu==="photo"} ref={photoAnchor}/>;
+  const takePhoto = (source: "library" | "camera" | "scan") => sendToTablet({ action:"photo", source });
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const page = getPageMetrics(doc.pageLayout).page;
+  const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
+  const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined;
 
   return <>
     <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
@@ -719,9 +821,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
             aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
             <MessageSquare size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
           </Button>}
-          {!board && <>{pagesButton}{addButton}</>}{moreButton}
+          {photoButton}{!board && <>{pagesButton}{addButton}</>}{moreButton}
         </div>
-        <FloatingPalette hidden={!quick || menu === "options"}>
+        <FloatingPalette hidden={!quick || menu === "options" || menu === "photo"}>
           {quick}
         </FloatingPalette>
       </> : <>
@@ -737,12 +839,19 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         </div>
       </>}
     </div>
+    {scans && <ModalFrame open size="sm" onDismiss={()=>setScans(undefined)}>
+      <ModalHeader title={t("notebook.scanned",{count:scans.length})} onClose={()=>setScans(undefined)}/>
+      <ModalBody><Stack gap="lg"><Inline justify="end">
+        <Button tone="secondary" onClick={()=>{ const s=scans; setScans(undefined); insertPhotos(s); }}>{t("notebook.onPage")}</Button>
+        <Button tone="primary" onClick={()=>{ const s=scans; setScans(undefined); photoPages(s); }}>{t("notebook.asPages")}</Button>
+      </Inline></Stack></ModalBody>
+    </ModalFrame>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : moreAnchor} onClose={event=>{
+    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="photo" ? photoAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
@@ -770,9 +879,21 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <svg className="notebook-loop"><path ref={loop}/></svg>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
-      {area && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
-        polygon={region?.polygon} scale={scale} reshape={selection.reshape}/>}
-      {area && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board}
+      {photo && (() => {
+        const asset = selection.assets[photo.props.assetId] as Parameters<typeof wholePicture>[1];
+        // As a move: the photo is taken where it is drawn, and hangs on what is beside it afterwards.
+        const crop = (frame: OverlayShape) => selection.change(s => isPhoto(s) ? cropped(s, asset, frame) : s, { move: true });
+        return <>
+          <div className="notebook-reshaped notebook-crop-whole"><OverlayShapeReadOnlyView shape={{ ...uncropped(photo, asset), id: "crop-whole" }} assets={selection.assets}/></div>
+          <SelectionFrame key="crop" canvas={canvas} chosen={[photo]} assets={selection.assets} area={figureArea(photo)} scale={scale} free edges
+            shown={frame => cropped(photo, asset, frame)} reshape={change => { if ("shape" in change) crop(change.shape); }}/>
+          <CropActions canvas={canvas} scale={scale} area={figureArea(photo)} done={() => setCropping(undefined)}
+            whole={() => selection.change(s => isPhoto(s) ? uncropped(s, asset) : s, { move: true })} cropped={!!photo.props.crop}/>
+        </>;
+      })()}
+      {area && !photo && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
+        polygon={region?.polygon} scale={scale} reshape={selection.reshape} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
+      {area && !photo && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} photos={tablet ? photoActions : undefined}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         comment={tablet && !discussion.pendingAnchor ? () => {
           discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});

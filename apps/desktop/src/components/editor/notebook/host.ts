@@ -1,11 +1,13 @@
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "photo";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy";
   id?: string;
   /** The folder a note moves to. */
   to?: string;
   /** Where an imported PDF leaves room to write. */
   room?: "none" | "below" | "beside";
+  /** Where photos come from: the library, the camera, or the scanner of documents. */
+  source?: "library" | "camera" | "scan";
   question?: string;
   name?: string;
   folder?: boolean;

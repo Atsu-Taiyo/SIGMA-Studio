@@ -7,6 +7,18 @@
  */
 export const editor = {
   notebook: {
+    photo: "写真",
+    photoLibrary: "写真から選ぶ",
+    photoCamera: "写真を撮る",
+    photoScan: "書類をスキャン",
+    crop: "切り抜く",
+    wholePhoto: "元の大きさ",
+    turn: "回す",
+    front: "前面へ",
+    back: "背面へ",
+    scanned: "スキャンした{{count}}枚",
+    asPages: "ページとして追加",
+    onPage: "このページに置く",
     mentions: "メンション",
     noMentions: "このノートにメンションはありません",
     fileDiscussion: "コメントはノートに保存されます。相手への通知は送られません。",

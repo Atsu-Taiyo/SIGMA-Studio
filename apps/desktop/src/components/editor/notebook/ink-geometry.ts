@@ -266,6 +266,8 @@ function touched(canvas: HTMLElement, space: CanvasSpace, at: OverlayPoint, p: O
   const client = space.screen(at);
   for (const el of document.elementsFromPoint(client.x, client.y).filter(el => canvas.contains(el))) {
     const shape = el.closest<HTMLElement>("[data-overlay-shape-id]");
+    // A line on a photo stays where it was written when the photo is moved: it belongs to what is under the photo.
+    if (shape?.matches(".overlay-shape-image:not(.locked)")) continue;
     if (shape && !shape.dataset.inkBrush && shape.dataset.overlayShapeId) {
       const b = space.box(shape.getBoundingClientRect());
       if (b.w && b.h) return { type: "figure", shapeId: shape.dataset.overlayShapeId, rx: (p.x-b.x)/b.w, ry: (p.y-b.y)/b.h };

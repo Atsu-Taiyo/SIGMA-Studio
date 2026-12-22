@@ -41,8 +41,34 @@ function pointsOf(shape: OverlayShape): { handle: PointHandle; at: OverlayPoint 
 }
 const isLine = (shape: OverlayShape) => shape.type === "arrow" || (shape.type === "line" && !isInk(shape));
 
-export function gripsOf(chosen: readonly OverlayShape[], area: Area, scale: number): Grip[] {
+/**
+ * The edges of one figure, each moved by itself in the figure's own direction, also when it is turned: the frame of a
+ * photo being cropped.
+ */
+function edgesOf(shape: OverlayShape, scale: number): Grip[] {
+  const box = getShapeSelectionBounds(shape), angle = getShapeRotation(shape);
+  const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  const turn = (p: OverlayPoint, by: number) => {
+    const dx = p.x - middle.x, dy = p.y - middle.y;
+    return { x: middle.x + dx * Math.cos(by) - dy * Math.sin(by), y: middle.y + dx * Math.sin(by) + dy * Math.cos(by) };
+  };
+  const own = { left: box.x, top: box.y, width: box.w, height: box.h };
+  const short = Math.min(box.w, box.h) * scale;
+  return [...CORNER_RESIZE_HANDLES, ...(short >= SIDES_FROM_PX / 2 ? EDGE_RESIZE_HANDLES : [])].map((handle): Grip => {
+    const local = place(handle, own);
+    return { id: handle, at: turn(local, angle), kind: isCornerResizeHandle(handle) ? "corner" : "side", drag: to => {
+      const p = turn(to, -angle), next = resizeBounds(box, handle, p.x - local.x, p.y - local.y, { preserveAspect: false });
+      // The new frame keeps its turn about its own middle, where that lies after the turn of the old one.
+      const at = turn({ x: next.x + next.w / 2, y: next.y + next.h / 2 }, angle);
+      const sized = resizeShapesToBounds([{ ...shape, rotation: 0 }], box, next)[0];
+      return { shape: { ...sized, rotation: shape.rotation, x: sized.x + at.x - (next.x + next.w / 2), y: sized.y + at.y - (next.y + next.h / 2) } };
+    } };
+  });
+}
+
+export function gripsOf(chosen: readonly OverlayShape[], area: Area, scale: number, { free = false } = {}): Grip[] {
   const only = chosen.length === 1 && !isInk(chosen[0]) ? chosen[0] : undefined;
+  if (only && free) return edgesOf(only, scale);
   const points = only ? pointsOf(only).map(({ handle, at }, i): Grip => ({ id: "point-" + i, at, kind: "point",
     drag: to => ({ shape: reshaped(only, updateShapePoint(only, handle, to)) }) })) : [];
   if (only && isLine(only) && points.length) return points;
