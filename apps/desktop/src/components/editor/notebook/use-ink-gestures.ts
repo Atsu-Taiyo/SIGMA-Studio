@@ -8,6 +8,7 @@ import { canvasSpace, coversMarks } from "./ink-geometry";
 import type { EraserMode, NotebookTool } from "./ink-preferences";
 import { Fading, LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
+import { recordStroke } from "./ink-record";
 import { HOLD_MS, holdFor, recognizeShape, resizeShape, Stillness, STILL_MM, type HeldShape } from "./held-shape";
 import { notebookHost } from "./host";
 
@@ -102,6 +103,8 @@ export function useInkGestures(options: {
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
   /** Scribbling over handwriting takes it away. */
   scratchOut: boolean;
+  /** Keep what became of each stroke (`ink-record.ts`). */
+  record?: boolean;
   /** What moves when the selection is dragged. */
   selection: readonly string[];
   /** The note on the screen. A stroke goes on in the next screen of the same note. */
@@ -253,6 +256,11 @@ export function useInkGestures(options: {
       g.timer = window.setTimeout(look, Math.max(0, HOLD_MS - (performance.now() - since)));
     };
 
+    const remember = (g: Gesture, brush: InkStyle["brush"], erased?: ReadonlyMap<string, InkStroke[]>) => {
+      const held = g.held, first = g.points[0]?.time;
+      const heldAt = held && first !== undefined ? (g.points[held.drawn - 1]?.time ?? first) - first : undefined;
+      recordStroke({ points: g.points, brush, scale: canvasSpace(canvas).scale, held: held?.shape, heldAt }, latest.current.strokes, erased);
+    };
     const start = (e: PointerEvent) => {
       if (!onPage(e.target) || e.button !== 0) return;
       // The body under the paper is not being edited with this tool.
@@ -335,6 +343,8 @@ export function useInkGestures(options: {
       else {
         g.fading?.clear();
         const left = scratched(g);
+        const { record, brush } = latest.current;
+        if (record && brush) remember(g, brush, left);
         if (left) { latest.current.erase(left, new Set()); g.live?.remove(); return; }
         // The stroke stays on the page as it is, until the page draws it from the material.
         if (!latest.current.write(g, g.live)) g.live?.remove();

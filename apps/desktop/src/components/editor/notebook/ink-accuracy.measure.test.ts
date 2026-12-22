@@ -6,6 +6,7 @@ import { scratchOut } from "@/features/drawing/scratch-out";
 import { heldShapes, scratches, writing, page, type PenCase } from "../../../../tests/fixtures/pen-cases";
 import { between, frames, hands, penStream, stops, type Spot } from "../../../../tests/fixtures/pen-motion";
 import { chance } from "../../../../tests/fixtures/scribbles";
+import { recordedCases } from "./ink-record";
 import { holdFor, HOLD_MS, recognizeShape, Stillness, STILL_MM, type HeldShape } from "./held-shape";
 
 /**
@@ -170,5 +171,34 @@ describe.skipIf(!process.env.INK_MEASURE)("measured accuracy of ink gestures", (
     const text = `規則: ${rule}、組: ${set}\n\n` + lines.join("\n") + "\n";
     console.log(text);
     if (out) { mkdirSync(out, { recursive: true }); writeFileSync(join(out, `table-${rule}-${set}.md`), text); }
+  });
+});
+
+/**
+ * Strokes recorded on an iPad (「書いた線の記録」, `ink-record.ts`) judged again by the rules of this checkout:
+ *   INK_RECORD=<ink-record.json> [INK_OUT=<folder>] vitest run ink-accuracy.measure
+ * A stroke counts as right when the rules make what it was meant to make: what happened on the iPad, unless it was
+ * undone at once, or what `expect` says when it was filled in by hand. The file is not kept in the repository.
+ */
+describe.skipIf(!process.env.INK_RECORD)("recorded strokes", () => {
+  it("are judged again", () => {
+    const cases = recordedCases(readFileSync(process.env.INK_RECORD!, "utf8"));
+    const lines = ["| # | 画 | iPad で | 取り消し | 期待 | いま | 止めた所の揺れ mm |", "|---:|---|---|---|---|---|---:|"];
+    let right = 0;
+    const jitter: number[] = [];
+    for (const { index, record, points, under, expected } of cases) {
+      const shape = hold(points, record.scale, "new");
+      const rest = shape.kind === "none" && under.length ? scratchOut(points, under, () => "rest-" + ids++, { scale: record.scale, brush: record.brush }) : undefined;
+      const now = shape.kind !== "none" ? "shape" : rest?.size ? "scratch" : "none";
+      if (now === expected) right++;
+      // How far the tip wanders on the glass in the last 300 ms, while it is held still.
+      const last = points[points.length - 1], tail = points.filter(p => last.time! - p.time! <= 300);
+      const spread = Math.max(...tail.map(p => Math.hypot(p.x - last.x, p.y - last.y))) * record.scale * 25.4 / 132;
+      if (record.made === "shape") jitter.push(spread);
+      lines.push(`| ${index} | ${record.brush} | ${record.made}${record.shape ? " " + record.shape : ""} | ${record.undone ? "○" : ""} | ${expected} | ${now === "shape" ? "shape " + shape.kind : now} | ${spread.toFixed(2)} |`);
+    }
+    const text = `記録 ${cases.length} 画、期待どおり ${percent(right, cases.length)}、図形になった画の止めた所の揺れ 中央値 ${quantile(jitter, .5)?.toFixed(2)} mm・90% ${quantile(jitter, .9)?.toFixed(2)} mm\n\n` + lines.join("\n") + "\n";
+    console.log(text);
+    if (out) { mkdirSync(out, { recursive: true }); writeFileSync(join(out, "recorded.md"), text); }
   });
 });
