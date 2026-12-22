@@ -99,10 +99,12 @@ describe("full-width input reaching a real MathLive field", () => {
 });
 
 describe("the keyboard on the screen of a tablet", () => {
-  it("may come up for a math field: the field of MathLive itself keeps it down", () => {
+  it("may come up for a math field: the field of MathLive itself keeps it down", async () => {
     const { field, sink } = createField();
     expect(sink.getAttribute("inputmode")).toBe("none");
     configureInlineMathLiveField(field as unknown as InlineMathLiveFieldElement, DEFAULT_MATH_RENDER_ENVIRONMENT);
     expect(sink.getAttribute("inputmode")).toBe("text");
+    // MathLive looks at the field once more in the next frame. It must still be there.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   });
 });
