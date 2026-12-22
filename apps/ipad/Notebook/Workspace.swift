@@ -273,6 +273,7 @@ final class NotebookLibrary {
         }.value
         let old = bookmarkKey(item, local: owner.local), new = bookmarkKey(next.standardizedFileURL, local: owner.local)
         Covers.move(old, to: new)
+        owner.inkMoved(old, to: new)
         bookmarks = Set(bookmarks.map { $0 == old ? new : $0.hasPrefix(old+"/") ? new+$0.dropFirst(old.count) : $0 })
         owner.moved(from: item, to: next)
     }
@@ -287,6 +288,7 @@ final class NotebookLibrary {
         }.value
         let key = bookmarkKey(item, local: owner.local)
         Covers.remove(key)
+        InkJournal.forget(key)
         bookmarks = bookmarks.filter { $0 != key && !$0.hasPrefix(key+"/") }
     }
 
