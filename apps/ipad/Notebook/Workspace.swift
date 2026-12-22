@@ -133,7 +133,7 @@ final class NotebookLibrary {
                         // What was written last may not be in the file yet.
                         let written = item == owner.document?.fileURL.standardizedFileURL ? owner.document?.bytes : nil
                         try await Task.detached { try Self.copy(written ?? Data(contentsOf: item)).write(to: next, options: .withoutOverwriting) }.value
-                        if let old = key(item, in: owner), let new = key(next, in: owner) { Covers.move(old, to: new, copy: true) }
+                        if let old = key(item, in: owner), let new = key(next, in: owner) { CoverCache.device.move(old, to: new, copy: true) }
                     case "move":
                         guard let place else { return }
                         await relocate([item], into: place, in: owner)
@@ -181,7 +181,7 @@ final class NotebookLibrary {
                 let opened = entry.url.path == owner.document?.fileURL.standardizedFileURL.path
                 let key = bookmarkKey(entry.url,local:owner.local)
                 return ["id":token(entry.url), "name":entry.name, "folder":entry.folder, "modified":entry.modified,
-                        "cover":entry.folder ? "" : Covers.address(for: key) ?? "",
+                        "cover":entry.folder ? "" : CoverCache.device.address(for: key, modified: entry.modified) ?? "",
                         "opened":visits[key] ?? 0, "starred":stars.contains(key), "active":opened, "cloudOnly":entry.cloudOnly]
             }
             let chosen = owner.notebookDirectory
@@ -213,7 +213,7 @@ final class NotebookLibrary {
             let key = bookmarkKey(item.url, local: local)
             results.append(["id": id, "name": item.name, "location": row.location, "folder": item.folder,
                             "modified": item.modified, "opened": visits[key] ?? 0, "cloudOnly": item.cloudOnly,
-                            "cover": item.folder ? "" : Covers.address(for: key) ?? ""])
+                            "cover": item.folder ? "" : CoverCache.device.address(for: key, modified: item.modified) ?? ""])
         }
         return results
     }
@@ -232,6 +232,7 @@ final class NotebookLibrary {
 
     /// The file behind a handle of the listing which is shown.
     func url(for id: String) -> URL? { handles[id] }
+    func previewURL(_ id: String) -> URL? { handles[id] ?? lookups[id] }
     /// The folder the listing shows.
     var shown: URL? { current ?? root }
     /// Whether a file lies in the place of the library which is shown, at any depth.
@@ -311,7 +312,7 @@ final class NotebookLibrary {
             if let error = refused ?? failed { throw error }
         }.value
         let old = bookmarkKey(item, local: owner.local), new = bookmarkKey(next.standardizedFileURL, local: owner.local)
-        Covers.move(old, to: new)
+        CoverCache.device.move(old, to: new)
         RecentNotes.move(old, to: new)
         owner.inkMoved(old, to: new)
         bookmarks = Set(bookmarks.map { $0 == old ? new : $0.hasPrefix(old+"/") ? new+$0.dropFirst(old.count) : $0 })
@@ -327,7 +328,7 @@ final class NotebookLibrary {
             if let error = refused ?? failed { throw error }
         }.value
         let key = bookmarkKey(item, local: owner.local)
-        Covers.remove(key)
+        CoverCache.device.remove(key)
         RecentNotes.move(key, to: nil)
         InkJournal.forget(key)
         bookmarks = bookmarks.filter { $0 != key && !$0.hasPrefix(key+"/") }

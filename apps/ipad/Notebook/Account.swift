@@ -75,12 +75,20 @@ enum SigmaAIService {
 @MainActor
 final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = AccountStore()
+    static let changed = Notification.Name("NotebookAccountChanged")
     /// A sign-in needs the page, so an installation which has one has the data of a web view. The app asks for this
     /// before it makes the first one (`SigmaStudio.init`).
     static let ownsSignIn = Installation.owns(.standard, usedBefore: FileManager.default.fileExists(
         atPath: URL.libraryDirectory.appending(path: "WebKit").path), forget: { try AccountKeychain.write(nil) })
     let config = SigmaService.config
-    private(set) var user: AccountUser?
+    private(set) var user: AccountUser? {
+        didSet {
+            if oldValue?.id != user?.id {
+                CoverCache.device.retainShared(actor: user?.id)
+                NotificationCenter.default.post(name: Self.changed, object: self)
+            }
+        }
+    }
     private var signingIn: ASWebAuthenticationSession?
     private weak var anchor: UIWindow?
     /// Bumped whenever the account changes, so that late answers for the previous one are dropped.
@@ -120,6 +128,7 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
         })
         user = stored?.user
         super.init()
+        CoverCache.device.retainShared(actor: user?.id)
     }
 
     var page: [String: Any] {

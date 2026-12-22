@@ -29,11 +29,11 @@ final class SharedTests: UXMeasure {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", value, value)).firstMatch
     }
     func library() {
-        if !control("共有の教材").waitForExistence(timeout: 6) { tap("ワークスペース", timeout: 20) }
+        if !control("共有アイテム").waitForExistence(timeout: 6) { tap("ワークスペース", timeout: 20) }
     }
     func openMaterial() {
         library()
-        XCTAssertTrue(tap("共有の教材", timeout: 20))
+        XCTAssertTrue(tap("共有アイテム", timeout: 20))
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "iPad 共有テスト")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the shared material is listed")
         row.tap()
@@ -75,7 +75,7 @@ final class SharedTests: UXMeasure {
         // Back online, the desktop app edits the same paragraph. Starting the app sends what waited.
         wait(for: "online")
         launch()
-        XCTAssertTrue(control("共有の教材").waitForExistence(timeout: 30), "still signed in after a restart")
+        XCTAssertTrue(control("共有アイテム").waitForExistence(timeout: 30), "still signed in after a restart")
         sleep(8)
         shot("s-04-relaunched")
         flag("relaunched")
@@ -96,7 +96,7 @@ final class SharedTests: UXMeasure {
         wait(for: "offline2")
         type("（ログアウト前）")
         library()
-        tap("共有の教材")
+        tap("共有アイテム")
         let account = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "のアカウント")).firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 10))
         account.tap()
@@ -108,7 +108,7 @@ final class SharedTests: UXMeasure {
         app.terminate()
         launch(session: "bob")
         library()
-        XCTAssertTrue(tap("共有の教材", timeout: 20))
+        XCTAssertTrue(tap("共有アイテム", timeout: 20))
         sleep(5)
         XCTAssertFalse(text("iPad 共有テスト").exists, "another account sees none of the first one's materials")
         shot("s-07-other-account")
@@ -135,7 +135,7 @@ final class SharedTests: UXMeasure {
         // Back to the first account: its unsent edit goes out.
         app.terminate()
         launch(session: "alice")
-        XCTAssertTrue(control("共有の教材").waitForExistence(timeout: 30))
+        XCTAssertTrue(control("共有アイテム").waitForExistence(timeout: 30))
         sleep(8)
         flag("alice-again")
     }

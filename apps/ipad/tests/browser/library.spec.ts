@@ -5,7 +5,8 @@ import { button, sample, text } from "./notebook";
 async function library(page: Page, items: object[] = [], more: object = {}) {
   await page.addInitScript(() => {
     const sent: object[] = [];
-    Object.assign(window, { sent, webkit: { messageHandlers: { notebook: { postMessage: (message: object) => sent.push(message) },
+    const host = window as unknown as {preview?(message:object):Promise<unknown>};
+    Object.assign(window, { sent, webkit: { messageHandlers: { sigmaShared: host.preview && { postMessage: (m: object)=>host.preview?.(m) }, notebook: { postMessage: (message: object) => sent.push(message) },
       convert: { postMessage: async (message: object) => { sent.push(message); return (window as unknown as { convert(message: object): unknown }).convert(message); } } } } });
   });
   await page.goto("/");
@@ -200,4 +201,70 @@ test("新しく作るにまとめた操作は空のフォルダからも使え�
       expect(await sent(page,action)).toEqual([{ action, operation:"create", folder:true, name:"演習" }]);
     } else expect(await sent(page,action)).toEqual([{action}]);
   }
+});
+
+test("2ページ目だけを変えても同じ表紙を使い、1ページ目の修正で更新する", async ({page}) => {
+  await library(page);
+  async function firstPage(first: string, second: string) {
+    const json = JSON.stringify(sample([text("a",first),{...text("b",second),pagination:{break:true}}]));
+    await page.evaluate(detail=>window.dispatchEvent(new CustomEvent("sigma-open",{detail})), {session: first+second, json});
+    await expect(page.locator(".editor-canvas .notebook-preview")).toBeAttached();
+    await expect(page.locator(".editor-canvas .page-flow").first()).toContainText(second);
+    await page.waitForTimeout(500);
+    const result = await page.evaluate(async()=>{
+      const detail: { done?: Promise<{page:string}> } = {};
+      window.dispatchEvent(new CustomEvent("sigma-cover",{detail}));
+      return (await detail.done)?.page;
+    });
+    await expect(page.locator(".notebook-cover")).toContainText(first);
+    await expect(page.locator(".notebook-cover")).not.toContainText(second);
+    await page.evaluate(()=>window.dispatchEvent(new CustomEvent("sigma-cover-done")));
+    await expect(page.locator(".notebook-cover")).toHaveCount(0);
+    return result;
+  }
+  const before = await firstPage("数列","後のページ");
+  expect(before).toBeTruthy();
+  expect(await firstPage("数列","後ろだけ変更")).toBe(before);
+  expect(await firstPage("微分","後ろだけ変更")).not.toBe(before);
+});
+
+test("狭い幅でも最近の3件とフォルダを行き来して、同じ表紙をリストとブックマークで見られる", async ({page}) => {
+  await page.setViewportSize({width:390,height:834});
+  const cover = "data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="80"><rect width="140" height="80" fill="gray"/></svg>');
+  await library(page,[note("数学",{folder:true}), ...[1,2,3,4].map(i=>note("演習"+i,{opened:i,cover,starred:i===3}))]);
+  const mini = page.locator(".tablet-mini");
+  await expect(mini.locator("strong")).toHaveText(["演習4","演習3","演習2"]);
+  await expect(page.locator(".tablet-notes img").first()).toHaveAttribute("src",cover);
+  expect((await button(page,"数学").boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  await button(page,"サイドバーを開く").click();
+  await button(page,"ブックマーク").click();
+  await button(page,"リスト表示").click();
+  await expect(page.locator(".tablet-notes strong")).toHaveText(["演習3"]);
+  await expect(page.locator(".tablet-notes img")).toHaveAttribute("src",cover);
+  await button(page,"サイドバーを開く").click();
+  await button(page,"最近").click();
+  await expect(page.locator(".tablet-notes strong")).toHaveText(["演習4","演習3","演習2","演習1"]);
+});
+
+test("画面に入る端末の表紙だけを一つずつ作る",async({page})=>{
+  const requested:string[] = [];
+  let active=0, peak=0;
+  await page.exposeFunction("preview",async({method,id}:{method:string;id:string})=>{
+    if(method==="account")return {configured:false,user:null};
+    if(method==="libraryIndex")return [];
+    if(method!=="libraryCover")return null;
+    requested.push(id);
+    peak=Math.max(peak,++active);
+    await new Promise(done=>setTimeout(done,100));
+    active--;
+    return "data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="80"/>');
+  });
+  await library(page,[note("クラウド",{cloudOnly:true,modified:Date.now()}),...Array.from({length:60},(_,i)=>note("演習"+i))]);
+  await expect.poll(()=>requested.length).toBeGreaterThanOrEqual(2);
+  expect(requested).not.toContain("クラウド");
+  expect(requested).not.toContain("演習59");
+  await page.locator(".tablet-notes article").last().scrollIntoViewIfNeeded();
+  await expect.poll(()=>requested).toContain("演習59");
+  expect(peak).toBe(1);
+  expect(requested.length).toBeLessThan(30);
 });

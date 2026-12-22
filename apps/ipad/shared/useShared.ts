@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import type { CatalogNode } from "@/features/collaboration/model/catalog";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
@@ -45,11 +46,17 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
     let initial = true;
     const changed = (event: Event) => {
       initial = false;
-      setAccount((event as CustomEvent<AccountState>).detail);
+      flushSync(() => setAccount((event as CustomEvent<AccountState>).detail));
     };
+    const revoked = (event: Event) => {
+      const {actorId, id} = (event as CustomEvent<{actorId:string; id:string}>).detail;
+      setCatalog(old => old?.client.user.actorId === actorId && old
+        ? { ...old, nodes: old.nodes.filter(node => node.sharedDocumentId !== id) } : old);
+    };
+    window.addEventListener("sigma-revoked", revoked);
     window.addEventListener("sigma-account", changed);
     void callNative<AccountState>("account").then(value => { if (initial) setAccount(value); }, () => {});
-    return () => { initial = false; window.removeEventListener("sigma-account", changed); };
+    return () => { initial = false; window.removeEventListener("sigma-account", changed); window.removeEventListener("sigma-revoked", revoked); };
   }, []);
 
   const actor = account.user?.actorId;

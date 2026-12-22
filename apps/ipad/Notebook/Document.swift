@@ -242,7 +242,6 @@ extension NotebookController: UIDocumentPickerDelegate {
             self.scoped?.stopAccessingSecurityScopedResource()
             self.scoped = scope
             self.document = doc
-            self.covered = nil
             self.library.follow(doc.fileURL, in: self)
             self.watch(doc)
             self.remember(doc.fileURL)
@@ -321,7 +320,6 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.scoped = nil
         // Text edited before the first stroke still belongs to the material.
         original.close { _ in scope?.stopAccessingSecurityScopedResource() }
-        self.covered = nil
         self.library.follow(next.fileURL, in: self)
         self.watch(next)
         self.remember(next.fileURL)

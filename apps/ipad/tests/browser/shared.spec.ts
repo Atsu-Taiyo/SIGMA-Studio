@@ -70,7 +70,7 @@ test("共有の一覧を読めなかったことは一覧に出し、ほかの�
     if (method === "journalList") return [];
     if (method === "request") throw new Error("NETWORK_UNAVAILABLE");
   });
-  await button(page, "共有の教材").click();
+  await button(page, "共有アイテム").click();
   await expect(page.getByRole("alert")).toContainText("共有教材を取得できませんでした");
   await expect(page.getByText("読み込み中…")).toHaveCount(0);
   await button(page, "このiPad内").click();
@@ -110,7 +110,7 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
   await ready(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-workspace", { detail:
     { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }], items: [] } })));
-  await button(page, "共有の教材").click();
+  await button(page, "共有アイテム").click();
   await page.getByRole("button", { name: /^極限/ }).click();
   await ready(page);
   // The bar carries the mark of this app, as over a note of the iPad.
@@ -167,8 +167,8 @@ test("端末と共有を横断して探し、閲覧権限・表紙・更新順�
   await expect(page.getByRole("button",{name:/^演習/})).toHaveCount(3);
   await page.getByRole("button",{name:/^演習3/}).click();
   await expect.poll(()=>opened).toBe("nested");
-  await button(page,"共有の教材").click();
-  const rows = page.locator(".tablet-shared li");
+  await button(page,"共有アイテム").click();
+  const rows = page.locator(".tablet-notes article");
   await expect(rows.locator("strong")).toHaveText(["演習10","演習2"]);
   await expect(rows.first()).toContainText("閲覧のみ");
   await expect(rows.first()).toContainText("11/15");
@@ -184,10 +184,21 @@ test("端末と共有を横断して探し、閲覧権限・表紙・更新順�
   await expect(rows).toHaveCount(2);
   offline=false;
   secondAccount=true;
-  await page.evaluate(actorId=>window.dispatchEvent(new CustomEvent("sigma-account",{detail:{configured:true,user:{actorId,displayName:"bob",email:"bob@example.test"}}})),bob);
+  // Check synchronously and again on the first animation frame, before the next catalog resolves.
+  const leak = await page.evaluate(async actorId=>{
+    const stale = ()=>!!document.querySelector(".tablet-library img") || document.body.innerText.includes("演習2");
+    window.dispatchEvent(new CustomEvent("sigma-account",{detail:{configured:true,user:{actorId,displayName:"bob",email:"bob@example.test"}}}));
+    const immediate = stale();
+    await new Promise(requestAnimationFrame);
+    return immediate || stale();
+  },bob);
+  expect(leak).toBe(false);
   await expect(rows.locator("strong")).toHaveText(["別の教材"]);
   await expect(rows.locator("img")).toHaveCount(0);
-  await page.evaluate(()=>window.dispatchEvent(new CustomEvent("sigma-account",{detail:{configured:true,user:null}})));
+  expect(await page.evaluate(()=>{
+    window.dispatchEvent(new CustomEvent("sigma-account",{detail:{configured:true,user:null}}));
+    return document.body.innerText.includes("別の教材") || !!document.querySelector(".tablet-library img");
+  })).toBe(false);
   await expect(button(page,"SIGMAにログイン")).toBeVisible();
   await expect(page.getByText("演習2")).toHaveCount(0);
   await expect(page.locator("img")).toHaveCount(0);

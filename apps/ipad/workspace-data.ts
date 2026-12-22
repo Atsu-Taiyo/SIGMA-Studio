@@ -11,7 +11,10 @@ export interface Item extends Preview {
   name: string;
   modified: number;
   folder: boolean;
-  location: string;
+  location?: string;
+  active?: boolean;
+  starred?: boolean;
+  cloudOnly?: boolean;
   node?: CatalogNode;
   /** Open-only handles outside the displayed folder are never used for drag or file changes. */
   lookup?: boolean;
@@ -47,7 +50,7 @@ export function sharedItems(nodes: CatalogNode[], previews: Record<string, Previ
 export function libraryItems(items: Item[], query: string, sortKey: WorkspaceSortKey) {
   const terms = normalize(query.trim()).split(/\s+/);
   const matches = items.filter(item => {
-    const text = normalize(item.name + " " + item.location);
+    const text = normalize(item.name + " " + (item.location ?? ""));
     return terms.every(term => text.includes(term));
   });
   const recent = items.filter(item => !item.folder && item.opened).sort((a,b) => b.opened! - a.opened!);
@@ -70,17 +73,17 @@ export function useWorkspaceData(data: Listing, shared: Shared | undefined, quer
     return () => { current = false; };
   }, [root, search, complete]);
   useEffect(() => {
-    if (client && !nodes) void refresh?.();
-  }, [client, nodes, refresh]);
+    if (client) void refresh?.();
+  }, [client, refresh]);
   useEffect(() => {
     if (!client || !nodes) return;
-    const ids = nodes.flatMap(node => node.sharedDocumentId ? [node.sharedDocumentId] : []);
+    const ids = nodes.flatMap(node => node.state === "active" && node.capabilities.read && node.sharedDocumentId ? [node.sharedDocumentId] : []);
     let current = true;
     void callNative<Record<string, Preview>>("sharedPreviews", { actorId: client.user.actorId, ids }).then(previews => {
       if (current) setCache({ client, previews: previews ?? {} });
     }, () => {});
     return () => { current = false; };
-  }, [client, nodes]);
+  }, [client, nodes, root]);
   const files = useMemo(() => sharedItems(nodes ?? [], cache && cache.client === client ? cache.previews : {}), [client, nodes, cache]);
   return useMemo(() => {
     const here = [data.local ? "このiPad内" : data.chosen, ...data.path.map(f => f.name)].join(" / ");

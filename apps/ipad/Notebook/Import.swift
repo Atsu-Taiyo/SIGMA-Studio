@@ -84,7 +84,6 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var first: URL?
     private var pdf: PDFDocument?
     private var pdfKey: String?
-    private var cover: UIImage?
     private var drawn = 0
     private var saved = 0
     /// What came in stays in the library instead of being opened. It is told what was made.
@@ -106,7 +105,6 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
         folder = made.first ?? place
         self.landed = landed
         first = nil
-        cover = nil
         drawn = 0
         saved = 0
     }
@@ -119,7 +117,6 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
         self.folder = nil
         pdf = nil
         pdfKey = nil
-        cover = nil
         if let landed {
             self.landed = nil
             landed(saved == 0 ? [] : made)
@@ -159,9 +156,6 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
                     let picture = await Task.detached(priority: .userInitiated) { PDFPicture.draw(source, longSide: side) }.value
                     guard let picture else { replyHandler(nil, CocoaError(.fileReadCorruptFile).localizedDescription); return }
                     self.drawn += picture.data.count
-                    if self.cover == nil, !self.batch, let image = UIImage(data: picture.data) {
-                        self.cover = await image.byPreparingThumbnail(ofSize: CGSize(width: 560, height: 560*size.height/size.width))
-                    }
                     replyHandler(["src":"data:\(picture.type);base64,"+picture.data.base64EncodedString(),
                                   "width":size.width,"height":size.height,"count":count],nil)
                 }
@@ -175,10 +169,7 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
             let url = owner.library.free((file as NSString).deletingPathExtension, folder: false, in: directory)
             try Data(json.utf8).write(to:url,options:.withoutOverwriting)
             if !batch { made.append(url) }
-            if first == nil {
-                first = url
-                if let cover, let key = owner.library.key(url, in: owner) { Covers.store(cover, for: key) }
-            }
+            if first == nil { first = url }
             saved += 1
             replyHandler(true,nil)
         } catch { replyHandler(nil,error.localizedDescription) }

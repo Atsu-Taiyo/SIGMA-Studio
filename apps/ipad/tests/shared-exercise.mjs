@@ -23,8 +23,8 @@ function report(text) {
   document.body.append(box);
 }
 async function openMaterial() {
-  await tap("共有の教材", 1500);
-  const row = await until(() => [...document.querySelectorAll(".tablet-shared button")].find(b => b.textContent.includes("iPad 共有テスト")));
+  await tap("共有アイテム", 1500);
+  const row = await until(() => [...document.querySelectorAll(".tablet-notes article > button:first-child")].find(b => b.textContent.includes("iPad 共有テスト")));
   press(row);
   await until(() => [...document.querySelectorAll(".ProseMirror p")].find(p => p.textContent.includes("最初の段落")));
   await sleep(2500);
@@ -41,14 +41,14 @@ async function type(text) {
   await sleep(2500);
 }
 async function account(item) {
-  if (!find("共有の教材")) await tap("ワークスペース", 1500);
+  if (!find("共有アイテム")) await tap("ワークスペース", 1500);
   press(await until(() => [...document.querySelectorAll("aside button")].find(b => b.getAttribute("aria-label")?.endsWith("のアカウント"))));
   await sleep(600);
   await tap(item, 1500);
 }
 async function run() {
   const step = window.SIGMA_STEP, text = window.SIGMA_TEXT ?? "";
-  await until(() => find("新しく作る") || find("共有の教材") || find("SIGMAにログイン"), 40000);
+  await until(() => find("新しく作る") || find("共有アイテム") || find("SIGMAにログイン"), 40000);
   await sleep(4000);
   if (step === "edit") { await openMaterial(); await type(text); report("typed"); }
   // The runner stops the backend while this waits, as flight mode would.
@@ -69,7 +69,7 @@ async function run() {
     report("signed out");
   }
   if (step === "list") {
-    await tap("共有の教材", 6000);
+    await tap("共有アイテム", 6000);
     report(document.body.textContent.includes("iPad 共有テスト") ? "lists iPad 共有テスト" : "does not list iPad 共有テスト");
   }
   if (step === "delete") {
