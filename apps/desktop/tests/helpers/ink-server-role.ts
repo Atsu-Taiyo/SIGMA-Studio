@@ -86,6 +86,7 @@ export class InkServer {
     const candidate = new SharedDocument(this.body.snapshot());
     candidate.applyUpdate(update);
     if (missesEarlier(candidate)) return { error: MISSING_EARLIER };
+    if (this.body.changesOverlayContainer(update)) return { error: "OVERLAY_CONTAINER_CHANGED" };
     const before = new Set(this.placed());
     const after = placedChunkIds(candidate.project() as unknown as SigmaDocument);
     if (after.some((id) => !before.has(id))) return { error: "INK_CHUNK_REQUIRED" };
@@ -120,6 +121,7 @@ export class InkServer {
     const body = new SharedDocument(this.body.snapshot());
     if (request.body) body.applyUpdate(fromBase64(request.body, MAX_DOCUMENT_BYTES));
     if (missesEarlier(body)) return refuse(MISSING_EARLIER);
+    if (request.body && this.body.changesOverlayContainer(fromBase64(request.body, MAX_DOCUMENT_BYTES))) return refuse("OVERLAY_CONTAINER_CHANGED");
     const before = new Set(this.placed());
     const after = placedChunkIds(body.project() as unknown as SigmaDocument);
     if (new Set(after).size !== after.length) return refuse("INK_LAYER_DUPLICATE");

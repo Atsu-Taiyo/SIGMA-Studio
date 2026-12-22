@@ -288,21 +288,18 @@ describe("the combined ink write (ink/commit)", () => {
   });
 
   it("builds the body of a combined write only from accepted state, so unsent typing before and after it still goes through", () => {
-    // 図形の入れ物 (overlaySnapshot) は最初からある教材で確かめる。入れ物の無い教材で 2 台が同時に最初の図形を足すと、
-    // 片方の図形が残らない (2.0 の共有でも同じ。この書き込みとは別の問題として報告済み)。
-    const material = start();
-    const server = new InkServer({ ...material, pageLayout: { ...material.pageLayout!, overlay: { ...material.pageLayout?.overlay, overlaySnapshot: { version: 1, assets: {}, shapes: [] } } } } as SigmaDocument);
+    const server = new InkServer(start());
     const a = new Device(server);
     // 手元の本文 (画面のもと): 送っていない入力が載る。受け付けられた状態 (a.shared) とは別の文書。
     const local = new SharedDocument(a.shared.body.snapshot());
     const sent = local.vector();
     const typed = (text: string, shape?: unknown) => {
       const value = local.project() as unknown as SigmaDocument;
-      const overlay = value.pageLayout?.overlay ?? {};
-      const snapshot = overlay.overlaySnapshot ?? { version: 1, assets: {}, shapes: [] };
+      const overlay = value.pageLayout!.overlay!;
+      const snapshot = overlay.overlaySnapshot!;
       local.change(local.project(), json({
         ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)),
-        pageLayout: { ...value.pageLayout, overlay: { ...overlay, overlaySnapshot: { ...snapshot, shapes: [...snapshot.shapes, ...(shape ? [shape] : [])] } } },
+        pageLayout: { ...value.pageLayout!, overlay: { ...overlay, overlaySnapshot: { ...snapshot, shapes: [...snapshot.shapes, ...(shape ? [shape] : [])] } } },
       }));
     };
     // 送っていない編集で図形を足し、その上に手書きの層を置く (層の位置が送っていない図形に依る)。
