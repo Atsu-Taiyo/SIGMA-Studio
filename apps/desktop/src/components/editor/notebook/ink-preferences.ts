@@ -46,6 +46,8 @@ export interface InkPreferences extends Record<WriteKind, InkChoices> {
   /** A pen which scribbles over handwriting takes it away. */
   scratchOut: boolean;
   shapeDelay: keyof typeof SHAPE_DELAY;
+  /** Keep the last strokes and what was made of them on this device, to check the judgments (`ink-record.ts`). */
+  recordInk: boolean;
   paperOnly: boolean;
   tap: PencilChoice;
   squeeze: PencilChoice;
@@ -86,7 +88,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   ballpoint: choices("ballpoint", 3.5), fountain: choices("fountain", 3.5), pencil: choices("pencil", 3.5),
   highlighter: choices("highlighter", 21), tape: choices("tape", 21),
   shape: { ...choices("shape", 3.5), command: "line", dash: "solid" },
-  eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, paperOnly: false, tap: "system", squeeze: "palette",
+  eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
 };
 
 const STORAGE_KEY = "sigma-notebook-inks";
@@ -120,7 +122,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
       : Object.fromEntries(ERASABLE.map(k => [k, (stored.erases as Partial<Record<Erasable, unknown>> | undefined)?.[k] !== false])) as Record<Erasable, boolean>,
     rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
     shapeDelay: one(stored.shapeDelay, Object.keys(SHAPE_DELAY) as (keyof typeof SHAPE_DELAY)[], base.shapeDelay),
-    scratchOut: stored.scratchOut !== false,
+    scratchOut: stored.scratchOut !== false, recordInk: stored.recordInk === true,
     tap: one(stored.tap, PENCIL_CHOICES, base.tap), squeeze: one(stored.squeeze, PENCIL_CHOICES, base.squeeze),
   };
 }

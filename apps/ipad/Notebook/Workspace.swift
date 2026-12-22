@@ -36,7 +36,7 @@ final class NotebookLibrary {
         return bookmarkKey(url, local: owner.local)
     }
 
-    static func clean(_ name: String) -> String {
+    nonisolated static func clean(_ name: String) -> String {
         let parts = name.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters).union(.newlines))
         let line = parts.joined(separator: "-").trimmingCharacters(in: .whitespaces)
         return String(line.drop { $0 == "." }.prefix(60)).trimmingCharacters(in: .whitespaces)
@@ -99,6 +99,15 @@ final class NotebookLibrary {
                 owner.status("この場所には作成できませんでした")
                 return
             }
+        case "move" where message["ids"] != nil:
+            let items = (message["ids"] as? [String] ?? []).compactMap { handles[$0] }
+            guard let place = handles[message["to"] as? String ?? ""] else { return }
+            Task { await relocate(items, into: place, in: owner) }
+            return
+        case "undo":
+            guard let token = message["token"] as? String, let undo = undos.removeValue(forKey: token) else { return }
+            Task { await undo(); handle([:], in: owner) }
+            return
         case "rename", "duplicate", "remove", "move":
             // The name of the open note is changed from its own page, without a listing.
             let here = message["id"] == nil && operation == "rename"
@@ -124,10 +133,9 @@ final class NotebookLibrary {
                         try await Task.detached { try Self.copy(written ?? Data(contentsOf: item)).write(to: next, options: .withoutOverwriting) }.value
                         if let old = key(item, in: owner), let new = key(next, in: owner) { Covers.move(old, to: new, copy: true) }
                     case "move":
-                        guard let place, contains(place, in: base), !contains(place, in: item) else { return }
-                        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-                        let name = isFolder ? item.lastPathComponent : item.shownName
-                        try await move(item, to: free(name, folder: isFolder, in: place), in: owner)
+                        guard let place else { return }
+                        await relocate([item], into: place, in: owner)
+                        return
                     default: try await remove(item, in: owner)
                     }
                 } catch {
@@ -181,6 +189,62 @@ final class NotebookLibrary {
                 "path":path, "items":items,
             ] as [String:Any])
         }
+    }
+
+    /// The file behind a handle of the listing which is shown.
+    func url(for id: String) -> URL? { handles[id] }
+    /// The folder the listing shows.
+    var shown: URL? { current ?? root }
+    /// Whether a file lies in the place of the library which is shown, at any depth.
+    func holds(_ url: URL) -> Bool { root.map { contains(url, in: $0) } ?? false }
+    func isInside(_ url: URL, _ folder: URL) -> Bool { contains(url, in: folder) }
+
+    private var undos = [String: () async -> Void]()
+    /// What was just done can be taken back from the message which says so. Only the last one is kept.
+    func undoable(_ message: String, in owner: NotebookController, _ undo: @escaping () async -> Void) {
+        let token = UUID().uuidString
+        undos = [token: undo]
+        owner.dispatch("sigma-undoable", ["message": message, "token": token])
+    }
+
+    /// Notes and folders go into another folder by the same way as a new name, so that an open note, a note in iCloud
+    /// and the strokes waiting for it follow. A name which is taken there gets a number. Nothing goes into itself.
+    @discardableResult
+    func relocate(_ items: [URL], into place: URL, in owner: NotebookController, takesBack: Bool = true) async -> [(from: URL, to: URL)] {
+        guard let root, contains(place, in: root) else { return [] }
+        var done: [(from: URL, to: URL)] = [], failed = false
+        for item in items where contains(item, in: root) && !contains(place, in: item)
+            && item.deletingLastPathComponent().standardizedFileURL.path != place.standardizedFileURL.path {
+            let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            let next = free(isFolder ? item.lastPathComponent : item.shownName, folder: isFolder, in: place)
+            do {
+                try await move(item, to: next, in: owner)
+                done.append((item, next))
+            } catch { failed = true }
+        }
+        if failed { owner.status("動かせないものがありました") }
+        if takesBack, !done.isEmpty {
+            let name = done.count == 1 ? "「\(done[0].to.shownName(folder: done[0].to.hasDirectoryPath))」を" : "\(done.count)件を"
+            let where_ = place.standardizedFileURL.path == root.standardizedFileURL.path
+                ? (localOnly ? "このiPad内" : owner.notebookDirectory?.lastPathComponent ?? "") : place.shownName(folder: true)
+            undoable(name + "「\(where_)」に移動しました", in: owner) { [weak self, weak owner] in
+                guard let self, let owner else { return }
+                for (from, to) in done.reversed() {
+                    await relocateBack(to, as: from, in: owner)
+                }
+            }
+        }
+        handle([:], in: owner)
+        return done
+    }
+    private func relocateBack(_ item: URL, as old: URL, in owner: NotebookController) async {
+        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        let back = free(isFolder ? old.lastPathComponent : old.shownName, folder: isFolder, in: old.deletingLastPathComponent())
+        try? await move(item, to: back, in: owner)
+    }
+    /// Files which were brought in, taken out again into the trash.
+    func discard(_ items: [URL], in owner: NotebookController) async {
+        for item in items { try? await remove(item, in: owner) }
     }
 
     /// A copy is a note of its own, with its own place and its own identifier.

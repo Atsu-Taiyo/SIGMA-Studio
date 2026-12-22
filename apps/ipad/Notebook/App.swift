@@ -5,6 +5,7 @@ import FoundationModels
 @main
 struct SigmaStudio: App {
     @State private var requested: URL?
+    init() { _ = AccountStore.ownsSignIn }
     var body: some Scene {
         WindowGroup {
             NotebookView(requested: $requested)
@@ -60,6 +61,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var selectionID: String?
     var answerTask: Task<Void,Never>?
     let input = PencilInput()
+    let drag = LibraryDrag()
     var document: NotebookDocument?
     /// The note which is being made for writing the open material cannot hold.
     var separating: NotebookDocument?
@@ -112,6 +114,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             web.trailingAnchor.constraint(equalTo: stage.trailingAnchor)
         ])
         input.attach(to: self)
+        drag.attach(to: self)
         #if DEBUG && targetEnvironment(simulator)
         SimulatorStylus.shared.listen(to: web, file: { [weak self] in self?.document?.fileURL })
         SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
@@ -134,6 +137,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         shared.reset()
+        drag.update([:])
         launch.terminated(in: self)
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -177,12 +181,14 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "workspace":
             if body["operation"] == nil { Task { await takeCover(); library.handle(body, in:self) } }
             else { library.handle(body, in:self) }
+        case "dragmap": drag.update(body)
         case "folder": chooseDirectory()
         case "open": pick()
         case "pick": pick(pdf: body["room"] as? String ?? "none")
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "ink": ink(body)
+        case "inkLog": if let json = body["json"] as? String { shareInkRecord(json) }
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
         case "pdf": Task { await savePDF() }
