@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Bot, Eye, PenLine, ChevronLeft, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
+import { Bot, Eye, PenLine, Puzzle, ChevronLeft, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
 import { ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,7 @@ import { normalizePageLayout, type PageBackground } from "@/features/document";
 import { LINE_HEIGHT_PRESETS } from "@/features/document/application/line-height";
 import { newDocument, storedChoices, storeChoices } from "./new-note";
 import { AiSettings } from "./ai/AiSettings";
+import { ExtensionsPanel } from "./Extensions";
 import { Reading, Writing } from "./Writing";
 import "./settings.css";
 
@@ -103,6 +104,7 @@ export function Settings(props: NotebookPreferencesProps) {
     { label: "SIGMA AI", icon: Bot, keywords: "モデル 思考 挿入 自動 確認 回答 指示文 書き方 読ませる範囲 質問 履歴 会話 使用量 利用枠 リセット", content: <AiSettings/> },
     { label: "書く", icon: PenLine, keywords: "ペン 鉛筆 指 Apple Pencil ダブルタップ 握る スクイーズ 消しゴム 大きさ 記録 書き出す ぐちゃぐちゃ 紙面 固定 図形 感度 長押し 何を消すか", content: <Writing {...props}/> },
     { label: "見る", icon: Eye, keywords: "表示 倍率 ズーム 拡大 縮小 幅 言葉 言語 日本語 英語 English", content: <Reading {...props}/> },
+    { label: "拡張機能", icon: Puzzle, keywords: "フォント 書体 追加 配布 更新", content: <section><ExtensionsPanel/></section> },
   ];
   const term = query.normalize("NFKC").trim().toLowerCase();
   const matches = categories.filter(c => (c.label + " " + c.keywords).toLowerCase().includes(term));

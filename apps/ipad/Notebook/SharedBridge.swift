@@ -29,6 +29,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     private func handle(_ method: String, _ body: [String: Any]) async throws -> Any {
         let actor = body["actorId"] as? String ?? ""
         switch method {
+        case "fonts": return try await FontBridge.shared.handle(body, owner: owner)
         case "account": return account.page
         case "signIn":
             _ = try await account.signIn(from: owner?.view.window)

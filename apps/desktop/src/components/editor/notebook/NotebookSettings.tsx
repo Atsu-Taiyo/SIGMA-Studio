@@ -15,7 +15,7 @@ export function NotebookSettings({ preferences, change, board, pencil, exportRec
   /** The app reports the gestures on the side of an Apple Pencil. */
   pencil: boolean;
   /** The notebook settings page groups these same controls under separate headings. */
-  group?: "quick" | "writing" | "pencil" | "eraser" | "record";
+  group?: "writing" | "pencil" | "eraser" | "record";
 }) {
   const t = useT("editor");
   const id = useId();
@@ -37,7 +37,6 @@ export function NotebookSettings({ preferences, change, board, pencil, exportRec
     {toggle("recordInk", t("notebook.recordInk"), t("notebook.recordInkHint", { count: RECORD_SIZE }))}
     {preferences.recordInk && <SettingsRow label="" control={<Button size="sm" onClick={exportRecord}>{t("notebook.recordInkExport")}</Button>}/>}
   </>;
-  if (group === "quick") return toggle("finger", t("notebook.finger"));
   if (group === "record") return recording;
   if (group === "eraser") return eraserMode;
   if (group === "pencil") return pencilActions;

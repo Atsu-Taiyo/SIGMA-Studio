@@ -20,7 +20,7 @@ async function tapAt(page: Page, target: ReturnType<Page["locator"]>) {
 
 test("「…」の設定は、ペンシルで押しても効く", async ({ page }) => {
   await open(page, note());
-  await tapAt(page, dialog.getByRole("button", { name: "閉じる" }));
+  await stylusTap(page, "その他");
   await expect(page.getByRole("switch")).toHaveCount(1);
   await stylusTap(page, "設定");
   const dialog = page.getByRole("dialog", { name: "設定" });

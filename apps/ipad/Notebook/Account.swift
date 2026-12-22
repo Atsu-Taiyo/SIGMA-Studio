@@ -80,7 +80,7 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
     static let ownsSignIn = Installation.owns(.standard, usedBefore: FileManager.default.fileExists(
         atPath: URL.libraryDirectory.appending(path: "WebKit").path), forget: { try AccountKeychain.write(nil) })
     let config = SigmaService.config
-    private(set) var user: AccountUser?
+    private(set) var user: AccountUser? { didSet { if user?.id != oldValue?.id { FontBridge.shared.accountChanged() } } }
     private var signingIn: ASWebAuthenticationSession?
     private weak var anchor: UIWindow?
     /// Bumped whenever the account changes, so that late answers for the previous one are dropped.

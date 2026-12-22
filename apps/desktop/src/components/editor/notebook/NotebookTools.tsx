@@ -1074,7 +1074,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     </>,
     more: () => <>
       {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
-      <NotebookSettings group={renderSettings ? "quick" : undefined} preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>
+      {renderSettings
+        ? <SwitchField label={t("notebook.finger")} checked={preferences.finger} onCheckedChange={finger => prefer({ finger })}/>
+        : <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>}
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
