@@ -159,8 +159,9 @@
 /* A rectangle is drawn whole as it is pulled: its edges solid and its corners marked, the paper inside it tinted. */
 .notebook-loop[data-rectangle] { stroke-dasharray: none; fill: var(--primary-surface); fill-opacity: .2; }
 .notebook-loop-corner { fill: var(--background); fill-opacity: 1; stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; }
-/* While the app takes a picture of what the lasso went around, only the page is seen. */
-[data-notebook-picture] :is([data-notebook-control], .notebook-selection, .notebook-loop, .notebook-ring, .notebook-menu) {
+/* While the app takes a picture of what the lasso went around, only the page is seen: the colored sheet is not part of
+   the note, and each of its layers has `data-color-sheet`. */
+[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-loop, .notebook-ring, .notebook-menu) {
   visibility: hidden !important;
 }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }

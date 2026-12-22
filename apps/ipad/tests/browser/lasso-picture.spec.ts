@@ -90,8 +90,11 @@ for (const kind of ["自由に囲む", "四角で囲む"] as const) {
   });
 }
 
-test("何も選ばれない余白を囲んでも、画像にできる", async ({ page }) => {
+test("何も選ばれない余白を囲んでも画像にでき、赤シートは画像にもSIGMA AIへの切り取りにも写らない", async ({ page }) => {
   await openInApp(page, note());
+  // The layers of the colored sheet lie over the page, each with this mark.
+  await page.evaluate(() => { for (let i = 0; i < 2; i++) document.body.append(Object.assign(document.createElement("i"), { className: "sheet", style: "position:fixed;inset:200px;display:block" }));
+    for (const layer of document.querySelectorAll("i.sheet")) layer.setAttribute("data-color-sheet", ""); });
   await lassoKind(page, "自由に囲む");
   await stylus(page, around([40, 900, 300, 1000]));
   await expect(action(page, "SIGMA AI に質問")).toBeVisible();
@@ -99,4 +102,15 @@ test("何も選ばれない余白を囲んでも、画像にできる", async ({
   await action(page, "その他の操作").click();
   await page.getByRole("menuitem", { name: "画像にする" }).click();
   await expect.poll(async () => (await sent(page, "picture")).length).toBe(1);
+  await expect(page.locator("i.sheet").last()).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-picture-taken", { detail: {} })));
+  await expect(page.locator("i.sheet").last()).toBeVisible();
+
+  await action(page, "SIGMA AI に質問").click();
+  await expect.poll(async () => (await sent(page, "question")).length).toBe(1);
+  await expect(page.locator("i.sheet").last()).toBeHidden();
+  await expect(page.locator(".notebook-tools")).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-picture-taken", { detail: {} })));
+  await expect(page.locator("i.sheet").last()).toBeVisible();
+  await expect(page.locator(".notebook-tools")).toBeVisible();
 });

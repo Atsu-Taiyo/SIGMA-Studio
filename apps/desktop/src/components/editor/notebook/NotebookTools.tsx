@@ -644,6 +644,20 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   }, [canvas, finger, tablet, mode.scribble]);
   useEffect(() => () => sendToTablet({action:"tool"}), []);
 
+  /**
+   * While the app takes a picture of the page, only the page is seen: the marks of the selection, the bars, the menus
+   * and the colored sheet, which is not part of the note, are out of sight until it says it has taken it.
+   */
+  async function onlyThePage() {
+    const root = document.documentElement;
+    root.setAttribute("data-notebook-picture", "");
+    const shown = () => { root.removeAttribute("data-notebook-picture"); window.removeEventListener("sigma-picture-taken", shown); };
+    window.addEventListener("sigma-picture-taken", shown);
+    window.setTimeout(shown, 5000);
+    await waitForNextPaint();
+    await waitForNextPaint();
+  }
+
   async function query() {
     if (!area || !canvas) return;
     const { screen, scale } = canvasSpace(canvas);
@@ -654,8 +668,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     setRevealed(new Set());
     clear();
     if (tablet) window.dispatchEvent(new Event("sigma-dock-palette"));
+    if (notebookHost()) {
+      await onlyThePage();
+      sendToTablet({action:"question", rect, ...(polygon && {polygon})});
+      return;
+    }
     await waitForNextPaint();
-    if (notebookHost()) { sendToTablet({action:"question", rect, ...(polygon && {polygon})}); return; }
     const captured = await captureRegionImage({ left: p.x, top:p.y, width:rect.width, height:rect.height });
     const image = captured && polygon ? await clipSelection(captured, rect, polygon).catch(()=>null) : captured;
     if (!image) { setStatus(t("notebook.captureError")); return; }
@@ -666,7 +684,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
 
   /**
    * Shares a picture of all that is seen in the lasso, at 300 dpi of paper. The app takes it the way it takes the part
-   * asked about; the marks of the selection, the bars and the colored sheet are out of sight while it does.
+   * asked about.
    */
   async function picture() {
     if (!area || !canvas) return;
@@ -674,13 +692,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const p = screen({ x:area.left, y:area.top });
     const rect = { x:p.x, y:p.y, width:area.width*scale, height:area.height*scale };
     const polygon = region?.polygon?.map(screen);
-    const root = document.documentElement;
-    root.setAttribute("data-notebook-picture", "");
-    const shown = () => { root.removeAttribute("data-notebook-picture"); window.removeEventListener("sigma-picture-taken", shown); };
-    window.addEventListener("sigma-picture-taken", shown);
-    window.setTimeout(shown, 5000);
-    await waitForNextPaint();
-    await waitForNextPaint();
+    await onlyThePage();
     sendToTablet({ action:"picture", rect, ...(polygon && {polygon}), width:pictureWidth(area),
       pages:pagesUnder(area, Number(canvas.dataset.pageStride)) });
   }

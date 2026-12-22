@@ -232,9 +232,14 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
 
     /**
      * What is seen in a part of the page, as the lasso went around it: outside a freehand line it is white. `width` is
-     * how many pixels wide it is made; without it, as on the screen.
+     * how many pixels wide it is made; without it, as on the screen. The page waits for "sigma-picture-taken".
      */
-    func capture(_ rect: CGRect, polygon: [[String: CGFloat]]?, width: CGFloat? = nil, done: @escaping (UIImage?) -> Void) {
+    func capture(_ rect: CGRect, polygon: [[String: CGFloat]]?, width: CGFloat? = nil, done taken: @escaping (UIImage?) -> Void) {
+        // The page hid the marks, the bars and the colored sheet for it, and shows them again.
+        let done: (UIImage?) -> Void = { [weak self] image in
+            self?.dispatch("sigma-picture-taken", [:] as [String: Any])
+            taken(image)
+        }
         let region = rect.intersection(web.bounds)
         guard !region.isNull, !region.isEmpty else { done(nil); return }
         let config = WKSnapshotConfiguration()
@@ -271,7 +276,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     func picture(_ rect: CGRect, polygon: [[String: CGFloat]]?, width: CGFloat?, pages: String) {
         capture(rect, polygon: polygon, width: width) { [weak self] image in
             guard let self else { return }
-            self.dispatch("sigma-picture-taken", [:] as [String: Any])
             guard let image, let data = image.pngData() else { self.status("画像にできませんでした"); return }
             let note = self.document.map { NotebookLibrary.clean($0.fileURL.deletingPathExtension().lastPathComponent) } ?? "ノート"
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Pictures", isDirectory: true)
