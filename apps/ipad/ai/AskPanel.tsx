@@ -99,7 +99,18 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
     turn.results = turn.results?.map(result => result.text.startsWith("Not made") ? result : { ...result, text: INSERTED });
     setInserted(done => new Set(done).add(turn));
   };
-  useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight }); }, [last?.text, turns.length, device]);
+  useEffect(() => {
+    const element = body.current;
+    if (!element) return;
+    // A part's picture and formulas take their height only once they are in the page: the end stays in sight until
+    // the panel is touched.
+    const observer = new ResizeObserver(() => element.scrollTo({ top: element.scrollHeight }));
+    const stop = () => observer.disconnect();
+    for (const shown of [element, ...element.children]) observer.observe(shown);
+    element.addEventListener("pointerdown", stop, { once: true });
+    element.addEventListener("wheel", stop, { once: true, passive: true });
+    return () => { stop(); element.removeEventListener("pointerdown", stop); element.removeEventListener("wheel", stop); };
+  }, [last?.text, turns.length, device, built]);
 
   const busy = conversation?.busy ?? false;
   const problem: (Access & { state: "blocked" }) | undefined = conversation?.problem ?? (access.state === "blocked" ? access : undefined);

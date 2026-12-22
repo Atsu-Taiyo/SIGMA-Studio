@@ -76,7 +76,7 @@ export function SharedList({ shared, toggle, trailing }: { shared: Shared; toggl
     <div className="tablet-items">
       <p className="tablet-shared-help">{t("ipadShared.help")}</p>
       {shared.error && <p role="alert" className="tablet-shared-error">{shared.error}</p>}
-      {!nodes ? <div className="tablet-empty" role="status">{t("webShared.loading")}</div>
+      {!nodes ? !shared.error && <div className="tablet-empty" role="status">{t("webShared.loading")}</div>
         : files.length ? <ul className="tablet-shared">
           {files.map(node => <li key={node.id}>
             <Button tone="ghost" onClick={() => void shared.open(node)} disabled={shared.busy} aria-current={shared.opened?.info.binding.sharedDocumentId === node.sharedDocumentId}>

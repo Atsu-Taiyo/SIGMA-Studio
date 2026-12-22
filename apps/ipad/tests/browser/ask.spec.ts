@@ -58,6 +58,19 @@ for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 
   });
 }
 
+test("in portrait, the button that puts the part into the note is in sight once the part is made", async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await open(page, PRO, { tool: "graph" });
+  const panel = await ask(page);
+  await panel.getByRole("button", { name: "解き方を教えて" }).click();
+  const insert = panel.getByRole("button", { name: "ノートに入れる" });
+  await expect(insert).toBeVisible();
+  await expect.poll(() => insert.evaluate(el => {
+    const box = el.getBoundingClientRect(), body = el.closest(".tablet-ask-body")!.getBoundingClientRect();
+    return box.top >= body.top && box.bottom <= body.bottom + 1;
+  })).toBe(true);
+});
+
 test("on ruled paper, each pasted line lies between two rules, and a fraction takes two", async ({ page }) => {
   await page.setViewportSize({ width: 1194, height: 834 });
   await open(page, PRO, { ruled: true });

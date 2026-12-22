@@ -148,6 +148,59 @@ final class PencilControlTests: UXMeasure {
         XCTAssertGreaterThan(ink(paper), 60)
     }
 
+    /// Signing in, the shared materials and the account, with a service that does not answer. Nobody signs in here.
+    func testTheAccountOfSIGMA() throws {
+        app.launchEnvironment["SIGMA_COLLABORATION_URL"] = "http://127.0.0.1:9"
+        app.launchEnvironment["SIGMA_SUPABASE_URL"] = "http://127.0.0.1:9"
+        app.launchEnvironment["SIGMA_SUPABASE_ANON_KEY"] = "sb_publishable_test"
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        press("SIGMAにログイン")
+        let asked = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(asked.waitForExistence(timeout: 10), "the system asks before it opens the sign-in"); shot("k-sign-in")
+        asked.buttons.element(boundBy: 0).tap(); sleep(1)
+        expect("SIGMAにログイン", after: "not signing in")
+        app.terminate()
+        try signedIn(); app.launch()
+        XCTAssertNotNil(shown("共有の教材", within: 30))
+        press("共有の教材"); expect("更新", after: "共有の教材"); press("更新"); shot("k-shared")
+        press("このiPad内"); expect("新しく作る", after: "このiPad内")
+        press("花子のアカウント"); shot("k-account"); pick("アカウントを削除"); expect("キャンセル", after: "アカウントを削除"); shot("k-delete-account")
+        press("キャンセル"); gone("キャンセル", after: "キャンセル")
+        press("花子のアカウント"); pick("ログアウト"); expect("SIGMAにログイン", after: "ログアウト")
+    }
+    /// A session of nobody, taken only by a Debug build whose service is on this Mac.
+    private func signedIn() throws {
+        let session = URL(filePath: "/tmp/sigma-note-session-\(ProcessInfo.processInfo.processIdentifier).json")
+        try JSONSerialization.data(withJSONObject: ["access_token": String(repeating: "a", count: 24), "refresh_token": "b", "expires_in": 3600,
+            "user": ["id": "00000000-0000-4000-8000-0000000000a1", "email": "hanako@example.test", "user_metadata": ["full_name": "花子"]]]).write(to: session)
+        app.launchEnvironment["SIGMA_UI_SESSION"] = session.path
+    }
+
+    /// From the lasso to a graph in the note. `SIGMA_AI_MOCK`: the address of `tests/ai-gateway-mock.mjs`, which answers with a graph.
+    func testAskingAboutTheLasso() throws {
+        guard let gateway = ProcessInfo.processInfo.environment["SIGMA_AI_MOCK"] else { throw XCTSkip("Needs the stand-in for the gateway") }
+        app.launchEnvironment["SIGMA_COLLABORATION_URL"] = "http://127.0.0.1:9"
+        app.launchEnvironment["SIGMA_SUPABASE_URL"] = "http://127.0.0.1:9"
+        app.launchEnvironment["SIGMA_SUPABASE_ANON_KEY"] = "sb_publishable_test"
+        app.launchEnvironment["SIGMA_AI_GATEWAY_URL"] = gateway
+        try signedIn()
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        pencil([(0...40).map { CGPoint(x: 200+CGFloat($0)*6, y: 300+30*sin(CGFloat($0)/3)) }])
+        press("なげなわ")
+        if !isOn("自由に囲む") { press("なげなわ"); press("自由に囲む"); press("なげなわ") }
+        pencil([[CGPoint(x: 170, y: 240), CGPoint(x: 480, y: 240), CGPoint(x: 480, y: 360), CGPoint(x: 170, y: 360), CGPoint(x: 170, y: 240)]]); sleep(1)
+        press("AIに質問"); expect("解き方を教えて", after: "AIに質問"); shot("k-ask-1")
+        press("そのほかの方法"); expect("ほかのAIアプリに渡す", after: "そのほかの方法"); press(at: CGPoint(x: 60, y: 700)); sleep(1)
+        press("解き方を教えて")
+        XCTAssertNotNil(shown("ノートに入れる", within: 20), "the answer has made a part"); shot("k-ask-2")
+        press("ノートに入れる"); expect("ノートに入れました", after: "ノートに入れる")
+        press("閉じる"); gone("解き方を教えて", after: "閉じる"); sleep(1); shot("k-ask-3")
+        press("取り消す"); sleep(1); shot("k-ask-4")
+    }
+
     func testWhatLiesOnThePaper() {
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
@@ -161,8 +214,8 @@ final class PencilControlTests: UXMeasure {
         pencil([around]); sleep(1)
         press("複製"); shot("k-lasso"); press("削除"); sleep(1)
         pencil([around]); sleep(1)
-        press("AIに質問"); expect("ヒントだけほしい", after: "AIに質問"); press("ヒントだけほしい"); shot("k-question")
-        press("閉じる"); gone("ヒントだけほしい", after: "閉じる")
+        press("AIに質問"); expect("そのほかの方法", after: "AIに質問"); shot("k-question")
+        press("閉じる"); gone("そのほかの方法", after: "閉じる")
         press("ペン")
         XCTAssertEqual(Double(ink(paper)), Double(written), accuracy: 40, "the stroke is as it was")
     }

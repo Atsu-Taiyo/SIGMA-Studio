@@ -179,7 +179,8 @@ function App() {
     {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : doc}
       back={openedShared || (doc && !error) ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
       shared={sigma} sharedView={sharedView} showShared={showShared}/>}
-    {notice && <Toast kind="warning" onClose={()=>setNotice(undefined)}
+    {/* What was drawn is kept: nothing went wrong, but what to do next is one press away. */}
+    {notice && <Toast kind={notice.draft ? "info" : "error"} onClose={()=>setNotice(undefined)}
       action={notice.draft && <Button size="sm" onClick={() => { const id = notice.draft!; setNotice(undefined); void sigma.openDraft(id); }}>{t("ipadShared.openDraft")}</Button>}>{notice.message}</Toast>}
     {/* It stays until it is read: later saves clear the other messages. */}
     {apart && <Toast kind="warning" onClose={()=>setApart(undefined)}>元の「{apart.from}」は変えずに残しています。書き込みは「{apart.to}」に保存しています。</Toast>}

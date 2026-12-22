@@ -73,7 +73,7 @@
 - ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは Web の中継（`apps/web/worker.mjs`）と同じものとアカウントの削除に限ります。
 - 共有のしくみは Web と同じ `BrowserSharedClient` です。送っていない編集は アカウントごとに `Application Support/Shared/<アカウント>/<教材>.json` に残り、ログアウトしても消えません。別の人がログインしても見えず、同じ人が入り直すと送ります。
 - 共有の教材（2.0）はまだ手書きを持てません。ペンで書いた線は共有に送らず、`Application Support/Drafts/<アカウント>/<教材>.sigma`（2.1、別の docId）に残し、「下書きを開く」で開けます。
-- 接続先はビルド設定 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` から Info.plist に入ります。ソースには書きません。どれかが無いビルドにはログインが出ません。値はデスクトップ版と同じ参照ファイルから `envrun -f <参照ファイル> -- xcodebuild …` で渡します。公開鍵だけを受け付け、Release は https だけです。Debug は `127.0.0.1` のローカルバックエンドにもつなげます。
+- 接続先はビルド設定 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` から Info.plist に入ります。ソースには書きません。どれかが無いビルドにはログインが出ません。値はデスクトップ版と同じ参照ファイルから渡します（Release は「TestFlight 向けの準備」の `release.mjs`、Debug は `envrun -f <参照ファイル> -- xcodebuild …`）。公開鍵だけを受け付け、Release は https だけです。Debug は `127.0.0.1` のローカルバックエンドにもつなげます。
 - 本番の認証サーバーの Redirect URLs に戻り先を足す必要があります。
 
 ## なげなわから SIGMA AI に質問する
@@ -121,7 +121,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 
 ホーム画面とアプリ内の表示名は `sigma note` です。iPad 版の Bundle ID は `com.chocoschools.sigma.note` です。開発時の別 ID で作成したノートは、旧アプリを削除する前に「ファイル」から iCloud Drive などにコピーし、新しいアプリで開きます。PC と共通の SigmaDoc のファイル形式とタイプ識別子は変わりません。Xcode のスキーム名は `SigmaNotebook` です。`Notebook/PrivacyInfo.xcprivacy` は端末内で使う設定、更新日時の表示とユーザーが許可したファイルの情報取得を申告しています。
 
-配信用の Release アーカイブは通常の Web バンドルから作成します。シミュレータの自動操作コードや試験用文書を含めません。App Store Connect のアプリ名・Bundle ID・チーム・既存のビルド番号を照合し、署名後に検証してアップロードします。処理完了後、テスト内容の日本語欄に [確認項目](TestFlight.ja.txt) を使います。
+配信用の Release アーカイブは通常の Web バンドルから作成します。シミュレータの自動操作コードや試験用文書を含めません。共有サービスと SIGMA AI の中継の設定は、`envrun -f <参照ファイル> -- node apps/ipad/release.mjs -destination 'generic/platform=iOS' -archivePath <出力先> archive` で渡します。設定が空のとき、公開鍵でないとき、アーカイブに届いていないときは失敗します。App Store Connect のアプリ名・Bundle ID・チーム・既存のビルド番号を照合し、署名後に検証してアップロードします。処理完了後、テスト内容の日本語欄に [確認項目](TestFlight.ja.txt) を使います。
 
 ## 検証
 

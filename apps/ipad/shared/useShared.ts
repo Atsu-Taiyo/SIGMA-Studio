@@ -79,19 +79,20 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
     // eslint-disable-next-line react-hooks/exhaustive-deps -- A new client for another account only, not for a new name.
   }, [actor]);
 
-  const run = useCallback(async (action: () => Promise<void>, failed = "webShared.actionFailed") => {
+  /** `tell`: the list of shared materials shows its own errors. What starts elsewhere says so where the person is. */
+  const run = useCallback(async (action: () => Promise<void>, failed = "webShared.actionFailed", tell: (message: string) => void = setError) => {
     setBusy(true); setError("");
     try { await action(); }
     catch (error) {
       const reason = code(error);
       if (reason === "AUTH_CANCELLED") return;
       console.error("Shared request failed", reason);
-      setError(t(reason === "DOCUMENT_ALREADY_OPEN" ? "ipadShared.alreadyOpen" : /EPOCH/.test(reason) ? "webShared.epochChanged" : failed as "webShared.actionFailed"));
+      tell(t(reason === "DOCUMENT_ALREADY_OPEN" ? "ipadShared.alreadyOpen" : /EPOCH/.test(reason) ? "webShared.epochChanged" : failed as "webShared.actionFailed"));
     } finally { setBusy(false); }
   }, [t]);
 
   const refresh = useCallback(() => run(async () => { if (client) setNodes(await client.catalog()); }, "webShared.loadFailed"), [client, run]);
-  const signIn = useCallback(() => run(async () => { setAccount(await callNative<AccountState>("signIn")); }, "ipadShared.signInFailed"), [run]);
+  const signIn = useCallback(() => run(async () => { setAccount(await callNative<AccountState>("signIn")); }, "ipadShared.signInFailed", notice), [notice, run]);
   const close = useCallback(async () => {
     const current = openedRef.current;
     if (!current || !client) return;
@@ -109,7 +110,7 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
       await client.flush(current.info.binding.localFileId, true).catch(() => {});
     }
     setAccount(await callNative<AccountState>("signOut"));
-  }), [client, run]);
+  }, undefined, notice), [client, notice, run]);
   const accountDeleted = useCallback(async () => {
     setAccount(await callNative<AccountState>("account").catch(() => ({ configured: true, user: null })));
   }, []);
@@ -130,15 +131,15 @@ export function useShared({ notice }: { notice(message: string, draft?: string):
     );
     const session = guardSharedSession(renderer, { keep: async (before, after) => {
       await keeper.keep(before, after);
-      notice(t("ipadShared.inkRefused", { name: draftName }), draftId);
-    } }, () => t("ipadShared.inkRefused", { name: draftName }));
+      notice(t("ipadShared.inkRefused"), draftId);
+    } }, () => t("ipadShared.inkRefused"));
     setOpened({ info, name: node.name, session, renderer });
   }), [actor, client, close, notice, run, t]);
   const openDraft = useCallback((id: string) => run(async () => {
     if (!actor) return;
     await close();
     await callNative("draftOpen", { actorId: actor, id });
-  }), [actor, close, run]);
+  }, undefined, notice), [actor, close, notice, run]);
 
   // Remote edits, the socket while the material is on screen, and the journal before the app goes away.
   useEffect(() => {
