@@ -148,7 +148,6 @@ export const editor = {
     arc: "Tools by the pencil",
     arcColor: "Color",
     arcWidth: "Width",
-    nextSheet: "Next page",
     paper: "Paper",
     papers: { none: "Blank", lines: "Ruled", grid: "Grid", dots: "Dots", cornell: "Cornell", halves: "Two columns", checklist: "To-do list", staff: "Music staff" },
     fitWidth: "Fit to width",

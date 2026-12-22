@@ -194,6 +194,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "photo": photos.take(body["source"] as? String ?? "library")
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()
+        case "pull": input.pulled(body["armed"] as? Bool == true)
         case "pdf": Task { await savePDF() }
         case "questionAction":
             guard let id = body["id"] as? String, id == selectionID, let image = selectionImage else { return }

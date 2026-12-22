@@ -90,7 +90,7 @@ final class PencilControlTests: UXMeasure {
         press("拡大"); press("縮小")
         press("検索"); expect("次を検索", after: "検索")
         press("その他"); press("コメント"); expect("コメントを追加", after: "コメント"); press("コメントを閉じる")
-        press("ページを追加"); sleep(1)
+        press("その他"); press("ページを追加"); sleep(1)
         press("その他"); press("PDFにする"); expect("PDF保存", after: "PDFにする"); sleep(2); shot("k-pdf")
         let above = XCUIScreen.main.screenshot().pngRepresentation
         pencil([[CGPoint(x: 420, y: 900), CGPoint(x: 420, y: 400)]]); sleep(1)

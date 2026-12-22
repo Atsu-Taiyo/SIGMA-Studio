@@ -146,7 +146,6 @@ export const editor = {
     arc: "ペンのそばの道具",
     arcColor: "色",
     arcWidth: "太さ",
-    nextSheet: "次のページ",
     paper: "用紙",
     papers: { none: "無地", lines: "横罫", grid: "方眼", dots: "ドット", cornell: "コーネル", halves: "左右2分割", checklist: "やること", staff: "五線譜" },
     fitWidth: "画面の幅に合わせる",
