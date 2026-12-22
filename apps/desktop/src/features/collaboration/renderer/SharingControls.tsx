@@ -51,7 +51,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const target = useMemo(() => ({ source: "local" as const, local: { kind: "document" as const, fileId: context.fileId } }), [context.fileId]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"collaboration.error" | "collaboration.newerFormatNotShareable" | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
   const [inviteHash, setInviteHash] = useState("");
@@ -88,12 +88,14 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   );
   const run = async (action: () => Promise<unknown>): Promise<void> => {
     setBusy(true);
-    setError(false);
+    setError(null);
     try {
       await action();
       await refresh();
     } catch (cause) {
-      if (!(cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) setError(true);
+      if (cause instanceof Error && cause.message.includes("AUTH_CANCELLED")) return;
+      // 2.1 (区間の開始・手書き) の教材は段階 3 まで共有しない。その理由を出す。
+      setError(cause instanceof Error && cause.message.includes("NEWER_FORMAT_NOT_SHAREABLE") ? "collaboration.newerFormatNotShareable" : "collaboration.error");
     } finally {
       setBusy(false);
     }
@@ -107,7 +109,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       void bridge
         .members(context.fileId)
         .then(setMembers)
-        .catch(() => setError(true));
+        .catch(() => setError("collaboration.error"));
   }, [open, session, context.fileId, bridge]);
   if (!bridge) return null;
   const roleOptions = [
@@ -564,7 +566,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             {busy && <Shimmer>{t("collaboration.working")}</Shimmer>}
             {error && (
               <p role="alert" className={styles.error}>
-                {t("collaboration.error")}
+                {t(error)}
               </p>
             )}
           </Stack>

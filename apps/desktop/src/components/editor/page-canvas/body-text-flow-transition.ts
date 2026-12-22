@@ -3,16 +3,20 @@ import {
   getLayoutSectionColumnWidths,
   isTextFlowBlock,
   setLayoutSectionColumns,
+  releaseEditedFixedLines,
   replaceTopLevelTextFlowBlocks,
   type TextFlowBlock,
 } from "@/features/text-editing";
-import { PROBLEM_AREA_ORDER } from "@/features/document";
+import { type SigmaBodyBlock, PROBLEM_AREA_ORDER } from "@/features/document";
 import type {
   ProblemAreaBlock,
   ProblemAreaKind,
   SigmaBlock,
 } from "@/features/document";
 
+import { areStructurallyEqual } from "@/lib/structural-equality";
+
+import { textFlowToTiptap, tiptapToTextFlow } from "../text-flow/tiptap-document-adapter";
 import {
   replaceLayoutSectionChildren,
   replaceProblemAreaRichBlocks,
@@ -66,7 +70,7 @@ export function resolveBodyTextFlowTransition(
           return target;
         }
 
-        return {
+        const next = {
           ...target,
           [request.area]: replaceProblemAreaRichBlocks(
             target[request.area],
@@ -75,6 +79,23 @@ export function resolveBodyTextFlowTransition(
             reservedIds,
           ),
         };
+        if (!hasFixedLine(target)) return next;
+        // 固定行は編集した行から下だけ、同じ問題の中で外す (ほかの問題は動かない)。編集面は
+        // 既定値を書き足す (数式の semanticRole など) ので、比べる前の側も同じ変換を通す。
+        // 通さないと、触っていない行を「編集した」と見て、そこから下の固定を外してしまう。
+        const previousBlocks = target[request.area].filter(
+          (block) => request.previousIds.includes(block.id) && isTextFlowBlock(block),
+        ) as TextFlowBlock[];
+        const baseline = {
+          ...target,
+          [request.area]: replaceProblemAreaRichBlocks(
+            target[request.area],
+            request.previousIds,
+            tiptapToTextFlow(textFlowToTiptap(previousBlocks), previousBlocks),
+            reservedIds,
+          ),
+        };
+        return releaseEditedFixedLines(baseline, next, areStructurallyEqual);
       },
     };
   }
@@ -83,7 +104,7 @@ export function resolveBodyTextFlowTransition(
     return {
       targetId: request.targetId,
       reduce: (target) => target.type === "boxBlock"
-        ? { ...target, blocks: replaceTopLevelTextFlowBlocks(target.blocks, request.previousIds, request.nextBlocks) }
+        ? { ...target, blocks: replaceTopLevelTextFlowBlocks(target.blocks, request.previousIds, request.nextBlocks) as SigmaBodyBlock[] }
         : target,
     };
   }
@@ -297,4 +318,8 @@ function addTextFlowBlockIds(
     ids.add(item.id);
     item.nested?.forEach((nested) => addTextFlowBlockIds(ids, nested));
   }
+}
+
+function hasFixedLine(problem: Extract<SigmaBlock, { type: "problem" }>): boolean {
+  return PROBLEM_AREA_ORDER.some((area) => problem[area].some((block) => block.type === "paragraph" && block.fixedLine));
 }

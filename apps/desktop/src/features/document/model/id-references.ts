@@ -59,6 +59,8 @@ export const FIGURE_ANCHOR_FIELDS: { readonly [Kind in OverlayAnchor["type"]]: A
  */
 export const VALUE_REFERENCE_FIELDS: { readonly at: readonly string[]; readonly own: readonly string[] } = {
   at: [
+    "sectionId",
+    "chunkId",
     "parentId",
     "groupId",
     "assetId",
@@ -147,11 +149,22 @@ function itemHolders(value: unknown, holder?: string): [item: string, holder: st
 }
 
 /** What holds each item an anchor can name the holder of, in reading order, by the field that names it. */
-function anchorHolders(document: SigmaDocument): Record<AnchorHolderField, [item: string, holder: string][]> {
+function indexHolders(entries: [string, string][]): Map<string, string[]> {
+  const result = new Map<string, string[]>();
+  for (const [id, parent] of entries) {
+    const seen = result.get(id);
+    if (seen) seen.push(parent);
+    else result.set(id, [parent]);
+  }
+  return result;
+}
+
+function anchorHolders(document: SigmaDocument): Record<AnchorHolderField, Map<string, string[]>> {
   return {
     // The body only: a comment on a formula of the body names a block of the body.
-    blockId: itemHolders(document.content),
-    shapeId: (document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => itemHolders(shape.props, shape.id)),
+    blockId: indexHolders(itemHolders(document.content)),
+    shapeId: indexHolders((document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
+      .flatMap((shape) => itemHolders(shape.props, shape.id))),
   };
 }
 
@@ -173,7 +186,7 @@ export function settleAnchorHolders<T extends SigmaDocument>(document: T, before
   let now: ReturnType<typeof anchorHolders> | undefined;
   let then: ReturnType<typeof anchorHolders> | undefined;
   const holding = (holders: ReturnType<typeof anchorHolders>, field: AnchorHolderField, item: string): string[] => (
-    holders[field].filter(([held]) => held === item).map(([, holder]) => holder)
+    holders[field].get(item) ?? []
   );
   const settle = <Anchor extends { type: string }>(anchor: Anchor, fields: AnchorFields): Anchor => {
     let next = anchor;

@@ -1,6 +1,9 @@
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import * as Y from "yjs";
 import type { SigmaDocument } from "@/features/document";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type {
   DocumentSession,
   DocumentSessionVersionEntry,
@@ -277,6 +280,9 @@ export class RendererDocumentSession implements DocumentSession {
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
   change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup }: { derived?: boolean; historyGroup?: string } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
+    // 2.1 の共有は、共有サーバーが受け付けるまで (docs/sigmadoc-21-server-changes.md) 使わない。手書きや区間で 2.1 になる変更は、
+    // 2.0 として書いて落とさず、理由を言って断る (共有の文書も VERSION_UPGRADE_REQUIRED で書かない)。
+    if (after.version !== before.version || requiredSigmaDocVersion(after) !== before.version) throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.newerFormatInSharedMaterial"));
     const { selection } = this;
     const addedAssetIds: string[] = [];
     try {

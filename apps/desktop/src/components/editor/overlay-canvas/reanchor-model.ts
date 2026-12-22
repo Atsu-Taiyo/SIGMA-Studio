@@ -9,9 +9,11 @@ import {
   type OverlayBlockGapMap,
 } from "./anchor";
 import {
+  isInk,
   getRotatedShapeVisualBounds,
   getShapeVisualBounds,
   getShapesVisualBounds,
+  lineTop,
 } from "@/features/drawing";
 import { isPickableAnchorBlock } from "../page-canvas/undrawn-blocks";
 import { isShapeEditPolicyLockedInTree } from "./grouping";
@@ -150,17 +152,15 @@ function getInheritedMemberAnchor(
     ? Math.max(0, Number.isFinite(reserveSpaceGaps[groupAnchor.blockId]) ? reserveSpaceGaps[groupAnchor.blockId] : 0)
     : 0;
   const lineIndex = groupAnchor.line?.index;
-  const lineTop = lineIndex === undefined
-    ? undefined
-    : block.lines?.find((line) => line.index === lineIndex)?.top;
+  const line = lineIndex === undefined ? undefined : block.lines?.find((item) => item.index === lineIndex);
 
   return {
     type: "block",
     blockId: groupAnchor.blockId,
     dy: member.y - (block.top - gap),
-    ...(groupAnchor.dx !== undefined && block.left !== undefined ? { dx: member.x - block.left } : {}),
-    ...(lineIndex !== undefined && lineTop !== undefined
-      ? { line: { index: lineIndex, dy: member.y - (lineTop - gap) } }
+    ...(groupAnchor.dx !== undefined && block.left !== undefined ? { dx: member.x - block.left - (line?.drawn?.dx ?? 0) } : {}),
+    ...(line !== undefined
+      ? { line: { index: line.index, dy: member.y - (lineTop(line) - gap) } }
       : {}),
     ...(groupAnchor.reserveSpace !== undefined ? { reserveSpace: groupAnchor.reserveSpace } : {}),
   };
@@ -285,7 +285,7 @@ export function reanchorShapesAgainstMeasuredBlocks(
   const groupIds = getGroupIds(shapes);
   let changed = false;
   const blockAnchored = shapes.map((shape) => {
-    if (shape.anchor?.type === "page" || shape.anchor?.type === "shape") {
+    if (isInk(shape) || shape.anchor?.type === "page" || shape.anchor?.type === "shape") {
       return shape;
     }
 
@@ -354,7 +354,7 @@ export function attachUnanchoredShapesToMeasuredBlocks(
   preservedShapeIds?: ReadonlySet<OverlayShapeId>,
 ): OverlayShape[] {
   const unanchoredShapeCount = shapes.reduce(
-    (count, shape) => count + (shape.anchor === undefined ? 1 : 0),
+    (count, shape) => count + (!isInk(shape) && shape.anchor === undefined ? 1 : 0),
     0,
   );
   if (
@@ -372,7 +372,7 @@ export function attachUnanchoredShapesToMeasuredBlocks(
   const groupIds = getGroupIds(shapes);
   let changed = false;
   const next = shapes.map((shape) => {
-    if (shape.anchor !== undefined || isGroupMember(shape, groupIds)) {
+    if (isInk(shape) || shape.anchor !== undefined || isGroupMember(shape, groupIds)) {
       return shape;
     }
 
@@ -420,7 +420,7 @@ export function reanchorShapesByPosition(
   const targetIds = withAncestorGroupIds(shapes, shapeIds);
   let changed = false;
   const next = shapes.map((shape) => {
-    if (!targetIds.has(shape.id) || shape.anchor?.type === "page") {
+    if (isInk(shape) || !targetIds.has(shape.id) || shape.anchor?.type === "page") {
       return shape;
     }
 

@@ -54,7 +54,7 @@ import {
   type RichBlock,
   type TextAlign,
 } from "@/features/document";
-import { settleAnchorHolders } from "@/features/document/model/id-references";
+import { settleNotebookEdit } from "@/lib/notebook";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 
 import {
@@ -401,8 +401,31 @@ export function primarySigmaDocMutationOpTargetId(op: SigmaDocMutationOp | Recor
  * `parseSigmaDocument`/math validation on the result the same way the existing AiEditDraft
  * pipeline does.
  */
+function touchesInkLayer(document: SigmaDocument, op: SigmaDocMutationOp): boolean {
+  const layers = new Set(
+    (document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => (shape.type === "inkLayer" ? [shape.id] : [])),
+  );
+  const isLayer = (shape: unknown) => isRecord(shape) && shape.type === "inkLayer";
+  switch (op.operation) {
+    case "replaceOverlayShape": return layers.has(op.shapeId) || op.shapes.some(isLayer);
+    case "updateOverlayShape": return layers.has(op.shapeId);
+    case "alignOverlayShapes":
+    case "deleteOverlayShapes": return op.shapeIds.some((id) => layers.has(id));
+    default: return false;
+  }
+}
+
 export function applySigmaDocMutationOp(document: SigmaDocument, input: unknown): SigmaDocMutationResult {
   const op = parseSigmaDocMutationOp(input);
+  // 区間の開始は本文要素ではない (docs/sigma-doc-schema.md「区間の操作」)。ID を指定して消す・動かすことはできない。
+  if (op.operation === "deleteBlocks" || op.operation === "moveBlocks") {
+    const starts = new Set(document.content.flatMap((block) => (block.type === "pageSection" ? [block.id] : [])));
+    const targets = [...op.blockIds, ...(op.operation === "moveBlocks" ? [op.targetId] : [])];
+    if (targets.some((id) => starts.has(id))) throw new Error(tv("schema.pageSectionNotEditable"));
+  }
+  // 手書きの層 (inkLayer) は線のまとまりの置き場で、図形として消す・動かす・置き換えることはできない (docs/sigma-doc-schema.md「手書き」)。
+  // 消しても整えると層が戻る。黙って起こさず、断る。新しい図形としては AI の図形の形が受け付けない。
+  if (touchesInkLayer(document, op)) throw new Error(tv("schema.inkLayerNotEditable"));
 
   if (op.operation === "unwrapBoxBlock") {
     const result = unwrapBoxBlock(document, op.boxId);
@@ -991,7 +1014,7 @@ export function createAiEditSessionDocumentDraft(
     // What holds the item each anchor points at, followed once the whole draft is in, where the draft
     // says where the item went (MISS R29). The session, a preview and an approval all apply a draft
     // here, so all follow it alike.
-    nextDocument: parseSigmaDocument(settleAnchorHolders(nextDocument, document)),
+    nextDocument: parseSigmaDocument(settleNotebookEdit(nextDocument, document)),
     operationResults,
   };
 }

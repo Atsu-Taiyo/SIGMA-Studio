@@ -1131,6 +1131,7 @@ function textFlowBlockToPlainText(block: ClipboardTextFlowBlock): string {
 }
 
 function documentBlockToPlainText(block: ClipboardDocumentBlock): string {
+  if (block.type === "pageSection") return "";
   if (block.type !== "problem") {
     return textFlowBlockToPlainText(block);
   }

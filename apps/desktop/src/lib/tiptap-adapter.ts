@@ -262,7 +262,7 @@ export function tiptapNodesToInlineNodes(nodes: TiptapNode[]): InlineNode[] {
       const boxedRoundness = isBoxed ? storedBoxedRoundness(boxedVariant, getBoxedTextRoundness(node)) : undefined;
       result.push({
         type: "mathInline",
-        id: String(node.attrs?.id ?? `m_inline_${result.length}`),
+        id: typeof node.attrs?.id === "string" && node.attrs.id.trim() ? node.attrs.id : createId("m_inline"),
         tex: writeMathTextFormat(String(node.attrs?.tex ?? ""), node.marks),
         display: "inline",
         ...(marks ? { marks } : {}),

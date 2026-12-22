@@ -5,6 +5,7 @@ import {
   type MeasuredBlock,
   type MeasuredLine,
 } from "./anchor";
+import { isInk, lineTop } from "@/features/drawing";
 import { isPickableAnchorBlock } from "../page-canvas/undrawn-blocks";
 import { isShapeEditPolicyLockedInTree } from "./grouping";
 import {
@@ -73,7 +74,7 @@ export function connectUnanchoredShapesToBody(
   }
   const groupById = new Map(shapes.filter((shape) => shape.type === "group").map((shape) => [shape.id, shape]));
   const isTopLevel = (shape: OverlayShape) => !shape.parentId || !groupById.has(shape.parentId);
-  const isUnconnected = (shape: OverlayShape) => shape.anchor === undefined || shape.anchor.type === "page";
+  const isUnconnected = (shape: OverlayShape) => !isInk(shape) && (shape.anchor === undefined || shape.anchor.type === "page");
   // 繋ぐ候補が無い (ほとんどの教材) ならここで降りる。グループのメンバーは、本文へ繋がったグループの中で
   // 繋がっていないものだけが候補 (グループの繋ぎ先を継ぐ)。
   const hasUnconnectedShape = shapes.some((shape) => isUnconnected(shape) && (
@@ -189,8 +190,8 @@ function buildBlockAnchor(shape: OverlayShape, target: BlockTarget): OverlayAnch
     type: "block",
     blockId: block.id,
     dy: shape.y - block.top,
-    ...(block.left === undefined ? {} : { dx: shape.x - block.left }),
-    ...(line === undefined ? {} : { line: { index: line.index, dy: shape.y - line.top } }),
+    ...(block.left === undefined ? {} : { dx: shape.x - block.left - (line?.drawn?.dx ?? 0) }),
+    ...(line === undefined ? {} : { line: { index: line.index, dy: shape.y - lineTop(line) } }),
   };
 }
 
@@ -330,10 +331,10 @@ function restrictBlocksToProbeLane(
 
 /** `probe` の高さにある行 (それより上なら最初の行)。紙面で図形を本文へ繋ぐとき (`pickBlockAnchor`) と同じ規則。 */
 function getLineAt(block: MeasuredBlock, probe: number): MeasuredLine | undefined {
-  const lines = [...(block.lines ?? [])].sort((a, b) => a.top - b.top);
+  const lines = [...(block.lines ?? [])].sort((a, b) => lineTop(a) - lineTop(b));
   let chosen = lines[0];
   for (const line of lines) {
-    if (line.top <= probe + EDGE_EPSILON_PX) {
+    if (lineTop(line) <= probe + EDGE_EPSILON_PX) {
       chosen = line;
     } else {
       break;
@@ -345,7 +346,7 @@ function getLineAt(block: MeasuredBlock, probe: number): MeasuredLine | undefine
 /** `probe` の高さにある行 (行が無ければブロック) の下端。 */
 function getSlotBottomAt(block: MeasuredBlock, probe: number): number {
   const line = getLineAt(block, probe);
-  return line ? line.top + line.height : block.top + (block.height ?? 0);
+  return line ? lineTop(line) + line.height : block.top + (block.height ?? 0);
 }
 
 /**

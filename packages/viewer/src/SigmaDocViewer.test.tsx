@@ -122,6 +122,18 @@ describe("SigmaDocViewer", () => {
     });
   });
 
+  it("draws a 2.1 note (sections and ink layers) without reporting it or changing it", async () => {
+    const source = JSON.parse(readFileSync(path.join(__dirname, "../../../apps/desktop/tests/fixtures/sigmadoc-2.1/ipad-note.sigma"), "utf8")) as SigmaDocument;
+    const before = structuredClone(source);
+    const onError = vi.fn<(error: SigmaDocViewerError) => void>();
+    const { container } = await renderViewer(<SigmaDocViewer document={source} onError={onError} />);
+    expect(onError).not.toHaveBeenCalled();
+    const strokes = new Set(Array.from(container.querySelectorAll("path[stroke]"), (stroke) => stroke.getAttribute("stroke")));
+    // Every stroke color of the note's ink is drawn (the tape and the highlighter too).
+    for (const color of ["#222c40", "#ffdd00", "#47a098", "#444444", "#18293e", "#c03030"]) expect(strokes).toContain(color);
+    expect(source).toEqual(before);
+  });
+
   it("draws a chemical structure from the saved overlay without mutating it", async () => {
     const document = createDocument({ bodyText: "CHEMISTRY" });
     document.pageLayout = {

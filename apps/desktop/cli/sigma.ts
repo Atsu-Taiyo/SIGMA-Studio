@@ -30,6 +30,7 @@ import { installChromium } from "./chromium";
 import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
 import { endProcessAfterInterruptedRuns } from "./interruption";
 import { localHelp, runLocal } from "./local";
+import { reviewNotebook } from "./notebook-review";
 import { assertCreationAllowed, createShared, registerCreationTools } from "./create-shared";
 import { registerRecoveryTools } from "./recovery-tools";
 import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
@@ -53,6 +54,7 @@ import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, read
 
 const BATCH_SYNTAX = "batch plan <input.json> <dir> | batch apply|resume|undo|status <manifest.json> [--document <fileId>] [--yes]";
 
+const NOTEBOOK_REVIEW = "notebook-review <base.sigma> <current.sigma> <fileId|returned.sigma> <new.sigma>";
 const commands = [
   "create <title> [--parent <nodeId>] [--from <file.sigma>] [--operation-id <uuid>]",
   "create-folder <title> --parent <nodeId> [--operation-id <uuid>]",
@@ -83,6 +85,7 @@ const commands = [
   "preview <draft.json|fileId> [--review <dir>] [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]",
   "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--confirm-revision <confirmation>]",
   "mcp [--yes]",
+  NOTEBOOK_REVIEW,
 ];
 
 interface CommandHelpEntry {
@@ -92,6 +95,12 @@ interface CommandHelpEntry {
 }
 
 const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
+  "notebook-review": {
+    usage: NOTEBOOK_REVIEW,
+    summary: "共有した時点のコピー・現在のノート・dotsなどの編集結果を照合し、新しい確認用ファイルに保存します。元ファイルは変更しません。",
+    examples: ["node sigma.cjs notebook-review base.sigma current.sigma <fileId> review.sigma",
+      "node sigma.cjs notebook-review base.sigma current.sigma returned.sigma review.sigma"],
+  },
   create: {
     usage: commands[0],
     summary: "新規作成を許可したトークンで共有教材を作ります。同じ引数で再開できます。同名の別の教材には新しい --operation-id を指定してください。",
@@ -803,7 +812,15 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace", "batch"].includes(command)) {
+  if (command === "notebook-review") {
+    if (positionals.length !== 5 || optionNames.some(name=>!["state-dir","profile","json"].includes(name))) {
+      return usage(NOTEBOOK_REVIEW,"notebook-review");
+    }
+    if (/\.sigma$/i.test(positionals[3])) {
+      return ok({data:await reviewNotebook(argument,detail,positionals[3],positionals[4])});
+    }
+  }
+  if (!["notebook-review", "login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace", "batch"].includes(command)) {
     return usage("--help");
   }
 
@@ -838,6 +855,9 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
   const library = new SharedLibrary(userDataDir, agent);
+  if (command === "notebook-review") {
+    return ok({data:await reviewNotebook(argument,detail,positionals[3],positionals[4],library)});
+  }
   if (command === "batch") {
     if (argument === "plan") {
       const inputFile = positionals[2];

@@ -1,4 +1,4 @@
-import type { BlockExtent, MeasuredBlock } from "../overlay-canvas/anchor";
+import type { BlockExtent, MeasuredBlock, MeasuredLine } from "../overlay-canvas/anchor";
 import type { TextFlowBoxFragmentSourceLayout, TextFlowColumnBlockLayout } from "../text-flow/types";
 import type { SigmaDocument } from "@/features/document";
 import { pageIndexForModelY, pageShift, type FlowDisplacement, type FlowColumnRulePiece, type FlowUnitPiece, type PageArrangement } from "@/features/rendering/core";
@@ -53,7 +53,7 @@ export interface PageLayoutSnapshot {
 }
 
 export type FragmentGeometrySnapshot = Pick<PageLayoutSnapshot,
-  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts" | "unitPieces">;
+  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts" | "unitPieces"> & Partial<Pick<PageLayoutSnapshot, "blockRects">>;
 
 const snapshots = new WeakMap<HTMLElement, FragmentGeometrySnapshot>();
 
@@ -181,6 +181,45 @@ export function shownBlockRects(
     });
   }
   return shown;
+}
+
+/**
+ * The same measurement with the shift of every line of a split block that is drawn on a later page or in a
+ * later column (`MeasuredLine.drawn`), for the figures that hang from those lines. `layouts` are in model coordinates.
+ */
+export function withDrawnLines(
+  blockRects: ReadonlyMap<string, MeasuredBlock>,
+  layouts: SplitBlockLayouts,
+): Map<string, MeasuredBlock> {
+  const changed = new Map<string, MeasuredBlock>();
+  if (Object.keys(layouts.boxBlockFragmentLayouts).length === 0) return changed;
+  for (const [id, block] of blockRects) {
+    const source = splitOwner(blockRects, layouts, block);
+    const origin = source && layouts.boxFragmentSourceLayouts[source.id]?.origin;
+    if (!source || !origin || !block.lines?.length) continue;
+    const lines = block.lines.map((line) => {
+      const x = (line.left ?? block.left ?? 0) - (source.left ?? 0);
+      const y = line.top - source.top;
+      const band = cutIntoBands(layouts, source.id, { x, y, width: line.width ?? 0, height: line.height })?.[0];
+      if (!band) return line;
+      // Relative to the first piece, which stays where the block's own top is.
+      const drawn = { dx: band.x - x - origin.x, dy: band.y - y - origin.y };
+      return Math.abs(drawn.dx) < 0.5 && Math.abs(drawn.dy) < 0.5 ? line : { ...line, drawn };
+    });
+    if (lines.some((line, index) => line !== block.lines![index])) changed.set(id, { ...block, lines });
+  }
+  return changed;
+}
+
+/** A DOM measurement of a block's lines with the shifts that the published layout gave them. */
+export function withPublishedShifts(element: Element, blockId: string, lines: MeasuredLine[]): MeasuredLine[] {
+  const canvas = element.closest<HTMLElement>(".page-canvas");
+  const known = canvas && snapshots.get(canvas)?.blockRects?.get(blockId)?.lines;
+  if (!known?.some((line) => line.drawn)) return lines;
+  return lines.map((line) => {
+    const drawn = known.find((item) => item.index === line.index)?.drawn;
+    return drawn ? { ...line, drawn } : line;
+  });
 }
 
 /** The block that was split: itself, or the container it sits in. */

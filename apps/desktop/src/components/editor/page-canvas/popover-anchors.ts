@@ -620,7 +620,7 @@ function findBoxBlockChildForComment(blocks: readonly BoxBlockChildBlock[], bloc
       return block;
     }
     if (block.type === "layoutSection") {
-      const found = findLayoutSectionChildForComment(block.children, blockId);
+      const found = findLayoutSectionChildForComment(block.children, blockId) as BoxBlockChildBlock | ListItemNode | null;
       if (found) {
         return found;
       }
@@ -685,6 +685,8 @@ function getBlockCommentQuote(block: SigmaBlock | ProblemAreaBlock | ListItemNod
         ? ""
       : block.type === "quote"
         ? block.blocks.map(getLayoutSectionChildCommentQuote).join(" ")
+      : block.type === "pageSection"
+        ? ""
         : inlineNodesToShortText(block.children);
   const normalized = text.replace(/\s+/g, " ").trim();
   if (!normalized) {

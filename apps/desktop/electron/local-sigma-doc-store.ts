@@ -733,6 +733,8 @@ export class LocalSigmaDocStore {
     const result = await this.loadDocumentWithRecovery(fileId);
     if (!result.ok) return null;
     if (result.readOnlyReason) throw new Error(te("unsupportedFigures"));
+    // 2.1 (区間の開始・手書き) の共有はまだ無い (段階 3)。2.0 として書いて落とさず、共有を始める前に断る。
+    if (result.document.version !== "2.0") throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
     return result.document;
   }
 
