@@ -18,7 +18,7 @@ extension NotebookController {
             path: PKStrokePath(controlPoints: samples, creationDate: Date()))
         pencil.drawing = PKDrawing(strokes: [stroke])
         // Programmatic drawing assignment need not notify the delegate on every OS release.
-        if !pencil.drawing.strokes.isEmpty { canvasViewDrawingDidChange(pencil) }
+        if !pencil.drawing.strokes.isEmpty { input.canvasViewDrawingDidChange(pencil) }
     }
 }
 #endif

@@ -59,7 +59,7 @@ export const button = (page: Page, name: string) => page.getByRole("button", { n
 export async function pencil(page: Page, points: [number, number][], options: { step?: number; held?: boolean } = {}) {
   await page.evaluate(([list, step, held]) => {
     const samples = list.map(([x, y], i) => ({ x, y, time: i * step, pressure: .56, altitude: 1.24, azimuth: 1.9 }));
-    window.dispatchEvent(new CustomEvent("sigma-pencil", { detail: held ? { points: samples, held } : samples }));
+    window.dispatchEvent(new CustomEvent("sigma-pencil", { detail: { points: samples, held } }));
   }, [points, options.step ?? 12, options.held ?? false] as const);
   await page.waitForTimeout(120);
 }

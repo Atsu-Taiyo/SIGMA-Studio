@@ -1,18 +1,17 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowDown, ArrowUp, Bookmark, ChevronRight, Cloud, CloudDownload, FilePlus2, FileText,
+  ArrowDown, ArrowUp, Bookmark, ChevronRight, Cloud, CloudDownload, FileText,
   AtSign, MessageSquare, Folder, FolderOpen, FolderPlus, FolderSync, PanelLeft, PenLine, Plus, RefreshCw, Tablet, X,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { SearchField } from "@/components/ui/SearchField";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
 import { SigmaMark } from "@/components/branding/SigmaMark";
 import { WorkspaceBookmarkButton } from "@/components/workspace/WorkspaceBookmarkButton";
 import { WorkspaceOpenInEditorBadge } from "@/components/workspace/WorkspaceOpenInEditorBadge";
 import { WorkspaceCreateDialog, type WorkspaceCreateDialogState } from "@/components/workspace/WorkspaceCreateDialog";
 import { useWorkspaceViewPreference, type WorkspaceSortKey } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
-import { createBlankDocument } from "@/lib/blank-document";
+import { NEW_NOTE, newNote } from "./new-note";
 import type { SigmaDocument } from "@/features/document";
 import { discussionCounts, type NotebookDiscussion } from "@/components/editor/notebook/comments";
 import { sendToTablet } from "@/components/editor/notebook/host";
@@ -75,12 +74,19 @@ export function Workspace({ data, back, note }: {data:Listing; back?:()=>void; n
     search("");
     sendToTablet({action:"workspace",operation,...(id && {id})});
   };
-  const create = (kind:"folder"|"document") => {
-    const base = kind==="folder" ? "新しいフォルダ" : "無題のノート";
+  const unused = (base:string) => {
     let name=base, n=2;
     while(data.items.some(i=>i.name===name)) name=base+" "+n++;
-    setDialog({kind,name,folderId:null});
+    return name;
   };
+  /** One tap to a blank page. The name can wait until there is something to name. */
+  const write = () => {
+    const name = unused(NEW_NOTE);
+    search("");
+    setBookmarks(false);
+    sendToTablet({action:"workspace",operation:"create",folder:false,name,open:true,json:JSON.stringify(newNote(name))});
+  };
+  const createFolder = () => setDialog({kind:"folder",name:unused("新しいフォルダ"),folderId:null});
   const collapsed = view.sidebarCollapsed;
   const place = (name:string, Icon:typeof Folder, onClick:()=>void, active=false) =>
     <Button tone="ghost" aria-label={name} title={name} aria-pressed={active} onClick={onClick}>
@@ -100,13 +106,7 @@ export function Workspace({ data, back, note }: {data:Listing; back?:()=>void; n
       <div className="tablet-new">
         <IconButton label={collapsed ? "サイドバーを開く" : "サイドバーを閉じる"} tone="ghost"
           onClick={()=>setView({sidebarCollapsed:!collapsed})}><PanelLeft size={20}/></IconButton>
-        <Menu>
-          <MenuTrigger asChild><Button tone="primary" aria-label="新規"><Plus size={18}/><span>新規</span></Button></MenuTrigger>
-          <MenuContent align="start" className="tablet-new-menu">
-            <MenuItem icon={<FilePlus2 size={17}/>} onSelect={()=>create("document")}>新規ノート</MenuItem>
-            <MenuItem icon={<FolderPlus size={17}/>} onSelect={()=>create("folder")}>新規フォルダ</MenuItem>
-          </MenuContent>
-        </Menu>
+        <Button tone="primary" aria-label="新しいノート" onClick={write}><Plus size={18}/><span>新しいノート</span></Button>
       </div>
       {place("ブックマーク",Bookmark,()=>{search("");setBookmarks(!bookmarks);},bookmarks)}
       <hr/>
@@ -125,8 +125,8 @@ export function Workspace({ data, back, note }: {data:Listing; back?:()=>void; n
       <div className="tablet-tree">
         {data.items.filter(i=>i.folder).sort((a,b)=>a.name.localeCompare(b.name,"ja")).map(dir=>
           <div key={dir.id}>{place(dir.name,Folder,()=>navigate("enter",dir.id))}</div>)}
-        {!data.items.some(i=>i.folder) && <small>フォルダはありません</small>}
       </div>
+      {place("新しいフォルダ",FolderPlus,createFolder)}
     </aside>
     <main>
       <nav aria-label="現在のフォルダ">
@@ -154,12 +154,12 @@ export function Workspace({ data, back, note }: {data:Listing; back?:()=>void; n
           <strong>{needle ? "一致する項目はありません" : bookmarks ? "このフォルダにブックマークはありません" : "まだノートがありません"}</strong>
           {needle || bookmarks
             ? <Button tone="secondary" onClick={()=>{search("");setBookmarks(false);}}><X size={16}/>一覧に戻る</Button>
-            : <Button tone="primary" onClick={()=>create("document")}><Plus size={16}/>ノートを作成</Button>}
+            : <Button tone="primary" onClick={write}><Plus size={16}/>書き始める</Button>}
         </div>}
       </div>
       <footer>{rows.length} 項目</footer>
     </main>
-    {dialog && <WorkspaceCreateDialog dialog={dialog} targetLabel={current.name} documentTitle="新しいノート" folders={[]} saving={saving}
+    {dialog && <WorkspaceCreateDialog dialog={dialog} targetLabel={current.name} documentTitle={NEW_NOTE} folders={[]} saving={saving}
       onClose={()=>setDialog(undefined)} onNameChange={name=>setDialog({...dialog,name})}
       onSubmit={(event,open)=>{
         event.preventDefault();
@@ -168,8 +168,7 @@ export function Workspace({ data, back, note }: {data:Listing; back?:()=>void; n
         setSaving(true);
         search("");
         setBookmarks(false);
-        sendToTablet({action:"workspace", operation:"create",folder:dialog.kind==="folder",name,open,
-          ...(dialog.kind==="document" && {json:JSON.stringify(createBlankDocument(name))})});
+        sendToTablet({action:"workspace",operation:"create",folder:true,name,open});
       }}/>}
   </div>;
 }

@@ -34,7 +34,7 @@ await writeFile(script, standalone.code);
 await writeFile(resolve(outdir, "index.html"), `<!doctype html>
 <html lang="ja"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' sigma-app:; style-src 'self' sigma-app: 'unsafe-inline'; font-src 'self' sigma-app: data:; img-src 'self' sigma-app: data: blob:; worker-src 'self' sigma-app: blob:; connect-src 'self' sigma-app: blob: data:">
 <title>sigma note</title><link rel="stylesheet" href="notebook.css">
 </head><body><div id="root"></div><script defer src="notebook.js"></script></body></html>`);

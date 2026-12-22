@@ -11,6 +11,7 @@ export type NotebookMessage = {
   report?: string;
   session?: string;
   brush?: string;
+  finger?: boolean;
   width?: number;
   color?: string;
   polygon?: { x: number; y: number }[];

@@ -2952,6 +2952,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     document.content.length,
     document.pageLayout,
     editorCanvasElement,
+    // A page added below the view changes which one is in the middle, without a scroll.
+    editorPageCount,
     updateActivePageFromScroll,
     workspaceReady,
   ]);

@@ -10,6 +10,14 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
+/* The page takes the whole width below one bar, and room for the page after the last one. */
+.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:50px; }
+.tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
+.tablet-editor .app-shell[data-notebook] .page-stack {
+  min-width:calc(100% / var(--editor-zoom,1));
+  padding-top:calc(52px / var(--editor-zoom,1));
+  padding-bottom:calc(var(--page-height) + 72px);
+}
 .notebook-tools[data-tablet] .notebook-discussions { position:relative; }
 .notebook-discussions > span {
   position:absolute; top:0; right:0; padding:2px 3px; min-width:16px;
@@ -29,7 +37,6 @@
 .notebook-comments .comment-composer-send { min-width:36px; min-height:36px; }
 .notebook-comments .comment-thread-card .comment-reply-composer { min-width:0; }
 .notebook-tools[data-tablet] .notebook-file button.notebook-discussions[aria-pressed=true] { color:var(--text-primary); }
-@media (max-width:850px) { .notebook-tools[data-tablet] .notebook-saved {display:none;} }
 .tablet-editor { position:relative; isolation:isolate; width:100%; height:100dvh; }
 .tablet-library {
   --library-side:212px;

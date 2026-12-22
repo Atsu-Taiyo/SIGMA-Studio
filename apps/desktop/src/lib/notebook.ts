@@ -42,7 +42,9 @@ export function appendSheet(doc: SigmaDocument, after?: string): SigmaDocument {
   if (at < 0) return doc;
   const startBlockId = createId("p");
   content.splice(at, 0, { type: "paragraph", id: startBlockId, children: [] });
-  sections.splice(index, 0, { id: createId("page_section"), startBlockId });
+  // The next sheet of a ruled notebook is ruled as well.
+  const background = sections[index-1]?.background;
+  sections.splice(index, 0, { id: createId("page_section"), startBlockId, ...(background && { background }) });
   return writeSections(doc, content, sections);
 }
 
@@ -92,6 +94,45 @@ function owner(pin?: InkPin) {
   return pin?.type === "figure" ? pin.shapeId : pin?.type === "sheet" ? pin.sectionId : pin?.blockId;
 }
 
+/** What each figure and stroke belongs to. Shape chains need not be stored in parent-first order. */
+function shapesByOwner(shapes: OverlayShape[]) {
+  const owned = new Map<string, OverlayShape[]>();
+  for (const shape of shapes) {
+    const linked = (isInk(shape) ? owner(shape.props.ink.pin) : undefined)
+      ?? (shape.anchor?.type === "block" ? shape.anchor.blockId : shape.anchor?.type === "shape" ? shape.anchor.shapeId : shape.parentId);
+    if (linked) {
+      if (!owned.has(linked)) owned.set(linked, []);
+      owned.get(linked)!.push(shape);
+    }
+  }
+  return owned;
+}
+
+/** Remove a sheet with everything on it. `drawnThere` names figures without an owner. The last sheet becomes blank. */
+export function removeSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set()): SigmaDocument {
+  const chunks = chunksOf(doc);
+  const index = chunks.findIndex(c => c.section.id === sectionId);
+  if (index < 0) return doc;
+  const [removed] = chunks.splice(index, 1);
+  const gone = new Set<string>([sectionId, ...drawnThere]);
+  const collect = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const { id } = node as { id?: unknown };
+    if (typeof id === "string") gone.add(id);
+    for (const [key, value] of Object.entries(node)) if (key !== "reference" && key !== "extensions") collect(value);
+  };
+  collect(removed.blocks);
+  const owned = shapesByOwner(inkShapes(doc));
+  for (const id of gone) for (const shape of owned.get(id) ?? []) gone.add(shape.id);
+  if (!chunks.length) {
+    const startBlockId = createId("p");
+    chunks.push({ section: { ...removed.section, id: createId("page_section"), startBlockId },
+      blocks: [{ type: "paragraph", id: startBlockId, children: [] }] });
+  }
+  const next = writeSections(doc, chunks.flatMap(c => c.blocks), chunks.map(c => c.section));
+  return withInkShapes(next, inkShapes(doc).filter(shape => !gone.has(shape.id)));
+}
+
 /** Renumber only copied entities, and only references internal to that selection. Assets remain shared. */
 export function duplicateSheet(doc: SigmaDocument, sectionId: string): SigmaDocument {
   const chunks = chunksOf(doc);
@@ -117,16 +158,7 @@ export function duplicateSheet(doc: SigmaDocument, sectionId: string): SigmaDocu
   ids.set(sectionId, copy.section.id);
   const originals = inkShapes(doc);
   const copies = new Map<string, OverlayShape>();
-  // Shape chains need not be stored in parent-first order.
-  const pending = new Map<string, OverlayShape[]>();
-  for (const shape of originals) {
-    const linked = (isInk(shape) ? owner(shape.props.ink.pin) : undefined)
-      ?? (shape.anchor?.type === "block" ? shape.anchor.blockId : shape.anchor?.type === "shape" ? shape.anchor.shapeId : shape.parentId);
-    if (linked) {
-      if (!pending.has(linked)) pending.set(linked, []);
-      pending.get(linked)!.push(shape);
-    }
-  }
+  const pending = shapesByOwner(originals);
   for (const id of ids.keys()) {
     for (const shape of pending.get(id) ?? []) {
       if (copies.has(shape.id)) continue;

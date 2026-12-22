@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { createBlankDocument } from "@/lib/blank-document";
+import { newNote } from "./new-note";
 import { setAppLocale } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
 import { peopleInNotebook } from "@/components/editor/notebook/comments";
@@ -39,12 +39,13 @@ function App() {
       try {
         const {json, session} = (event as CustomEvent<{json:string;session:string}>).detail;
         setSession(session);
-        const next = json ? parseSigmaDocument(JSON.parse(json)) : createBlankDocument("無題のノート");
+        const next = json ? parseSigmaDocument(JSON.parse(json)) : newNote();
         setDoc(next);
         setError("");
         if (!json) sendToTablet({ action: "save", session, json: JSON.stringify(next) });
       } catch {
-        setError("ノートを開けませんでした。元のファイルは保持されています。");
+        // An older or damaged file is neither changed nor deleted.
+        setError("このノートは、この版では開けません。元のファイルはそのまま残っています。");
       }
     };
     const list = (e:Event)=>setLibrary((e as CustomEvent<Listing>).detail);
@@ -85,7 +86,7 @@ function App() {
   }
   return <>
     {error && !library && <div className="tablet-empty" role="alert">{error}
-      <Button onClick={()=>sendToTablet({action:"workspace"})}>ワークスペースへ</Button>
+      <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
       <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
     </div>}
     {doc && !error && <div inert={!!library} className="tablet-editor">

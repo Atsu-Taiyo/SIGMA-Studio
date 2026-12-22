@@ -664,7 +664,7 @@ const PageLayoutSchema = z
     sections: z.array(z.object({
       id: z.string().min(1),
       startBlockId: z.string().min(1),
-      background: z.enum(["grid", "dots", "none"]).optional(),
+      background: z.enum(["grid", "dots", "lines", "none"]).optional(),
     })).optional(),
     preset: z.enum(["A4", "A3", "B5", "B4", "custom", "whiteboard"]).optional(),
     orientation: z.enum(["portrait", "landscape"]).optional(),
@@ -687,7 +687,7 @@ const PageLayoutSchema = z
     footer: PageRunningRegionSchema.optional(),
     overlay: PageOverlaySchema.optional(),
     // zod の既定は unknown key を strip する。ここに足さないと保存 → 読み直しで背景が消える。
-    background: z.enum(["grid", "dots", "none"]).optional(),
+    background: z.enum(["grid", "dots", "lines", "none"]).optional(),
     // 範囲外・小数・文字は、教材を開けなくするより既定 (1) へ戻す。既定は `normalizePageLayout` が持たない。
     pageNumberStart: z.unknown().transform(normalizePageNumberStart).optional(),
   })

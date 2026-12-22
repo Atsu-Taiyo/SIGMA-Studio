@@ -39,10 +39,19 @@ export function distanceToSegment(p: OverlayPoint, a: OverlayPoint, b: OverlayPo
   return Math.hypot(p.x - a.x - t*dx, p.y - a.y - t*dy);
 }
 
-export function hitsInk(shape: InkStroke, point: OverlayPoint, radius = 0): boolean {
+/** How far a point is from the edge of a stroke. On the stroke it is zero. */
+export function distanceToInk(shape: InkStroke, point: OverlayPoint): number {
   const local = { x: point.x - shape.x, y: point.y - shape.y };
-  return shape.props.points.some((p, i, list) =>
-    distanceToSegment(local, list[i-1] ?? p, p) <= radius + shape.props.ink.width / 2);
+  let nearest = Infinity;
+  for (let i = 0; i < shape.props.points.length; i++) {
+    const p = shape.props.points[i];
+    nearest = Math.min(nearest, distanceToSegment(local, shape.props.points[i-1] ?? p, p));
+  }
+  return Math.max(0, nearest - shape.props.ink.width / 2);
+}
+
+export function hitsInk(shape: InkStroke, point: OverlayPoint, radius = 0): boolean {
+  return distanceToInk(shape, point) <= radius;
 }
 
 /** Clip each segment against an eraser disk, including sparse two-point lines. */

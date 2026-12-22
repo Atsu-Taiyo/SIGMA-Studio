@@ -6,7 +6,7 @@ import { createInkStroke, eraseInk, forTapeExport, withInkShapes } from "@/lib/n
 import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 import { tiptapNodesToInlineNodes } from "./tiptap-adapter";
-import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, settleNotebookEdit, splitSheet } from "./notebook";
+import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, removeSheet, settleNotebookEdit, splitSheet } from "./notebook";
 
 const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
 const note = () => parseSigmaDocument({
@@ -67,6 +67,33 @@ describe("SigmaDoc notebook", () => {
     const moved = moveSheet(copy, s2.id, -1);
     expect(moved.content[2].id).toBe("b");
     expect(reopen(mergeSheet(moved, s2.id, 1)).content[2].pagination?.break).toBeUndefined();
+  });
+  it("gives a new sheet the paper of the sheet before it, and keeps it through saving", () => {
+    const first = appendSheet(note());
+    expect(notebookSections(first)[1]).not.toHaveProperty("background");
+    const [s1, s2] = notebookSections(first);
+    const ruled = { ...first, pageLayout: { ...first.pageLayout!, sections: [s1, { ...s2, background: "lines" as const }] } };
+    expect(notebookSections(reopen(appendSheet(ruled))).map(s => s.background)).toEqual([undefined, "lines", "lines"]);
+    expect(notebookSections(appendSheet(ruled, s1.id)).map(s => s.background)).toEqual([undefined, undefined, "lines"]);
+  });
+  it("removes a sheet with what is on it and leaves the others alone", () => {
+    const split = splitSheet(note(), "b");
+    const [s1, s2] = notebookSections(split);
+    const line = (pin?: Parameters<typeof createInkStroke>[4]) => createInkStroke(path, "pen", "#111111", 2, pin);
+    const onFirst = [tape(), line({ type: "sheet", sectionId: s1.id, leaf: 0, dx: 0, dy: 0 })];
+    const onSecond = [line({ type: "text", blockId: "b", offset: 1, dx: 0, dy: 0 }), line({ type: "sheet", sectionId: s2.id, leaf: 0, dx: 0, dy: 0 })];
+    const loose = line();
+    const doc = withInkShapes(split, [...onFirst, ...onSecond, loose]);
+    const rest = reopen(removeSheet(doc, s1.id));
+    expect(rest.content.map(b => b.id)).toEqual(["b"]);
+    expect(rest.content[0].pagination?.break).toBeUndefined();
+    expect(inkShapes(rest)).toEqual([...onSecond, loose]);
+    expect(inkShapes(removeSheet(doc, s2.id, new Set([loose.id])))).toEqual(onFirst);
+    // A note never becomes a file without a page.
+    const blank = reopen(removeSheet(rest, s2.id));
+    expect(blank.content).toMatchObject([{ type: "paragraph", children: [] }]);
+    expect(notebookSections(blank)).toHaveLength(1);
+    expect(inkShapes(blank)).toEqual([loose]);
   });
   it("does not reuse the index of a missing formula ID in two different paragraphs", () => {
     const formula = () => tiptapNodesToInlineNodes([{ type: "mathInline", attrs: { tex: "a" } }])[0];

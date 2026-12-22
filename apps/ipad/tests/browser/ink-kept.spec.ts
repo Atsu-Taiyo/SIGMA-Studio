@@ -14,7 +14,7 @@ test("開いた直後から書き続けても、線は1本も消えない", asyn
   await page.evaluate(async () => {
     for (let i=0; i<60; i++) {
       const y = 520 + i*6;
-      window.dispatchEvent(new CustomEvent("sigma-pencil", { detail: [{ x: 200, y, pressure: .5, time: 0 }, { x: 240, y: y+2, pressure: .5, time: 30 }] }));
+      window.dispatchEvent(new CustomEvent("sigma-pencil", { detail: { points: [{ x: 200, y, pressure: .5, time: 0 }, { x: 240, y: y+2, pressure: .5, time: 30 }] } }));
       await new Promise(resolve => setTimeout(resolve, 40));
     }
   });

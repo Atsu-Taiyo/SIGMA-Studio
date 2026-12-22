@@ -4,9 +4,12 @@ import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 
 export const paletteMoved = "sigma-toolbar-moved";
+/** Dropped this close to the bar, the palette returns to its place below the bar. */
+const DOCKED_PX = 72;
 
 // Keep the position out of the document and avoid re-rendering the page on each move.
-export function FloatingPalette({ children }: { children: ReactNode }) {
+// A tool without choices hides the palette. It comes back where it was left.
+export function FloatingPalette({ children, hidden }: { children: ReactNode; hidden: boolean }) {
   const t = useT("editor");
   const palette = useRef<HTMLDivElement>(null);
   const drag = useRef<{id:number; dx:number; dy:number; x:number; y:number} | undefined>(undefined);
@@ -15,6 +18,7 @@ export function FloatingPalette({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const panel = palette.current!;
     function fit() {
+      if (panel.hidden) return;
       if (panel.style.left) position(panel.offsetLeft, panel.offsetTop);
       else window.dispatchEvent(new Event(paletteMoved));
     }
@@ -32,14 +36,14 @@ export function FloatingPalette({ children }: { children: ReactNode }) {
 
   function position(left?:number, top?:number) {
     const panel = palette.current!;
-    const floating = left !== undefined && top !== undefined && top > 78;
+    const floating = left !== undefined && top !== undefined && top > DOCKED_PX;
     panel.style.left = floating ? Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8,left)) + "px" : "";
-    panel.style.top = floating ? Math.min(innerHeight - panel.offsetHeight - 12, Math.max(108,top)) + "px" : "";
+    panel.style.top = floating ? Math.min(innerHeight - panel.offsetHeight - 12, Math.max(DOCKED_PX,top)) + "px" : "";
     panel.toggleAttribute("data-moved", floating);
     window.dispatchEvent(new Event(paletteMoved));
   }
 
-  return <div ref={palette} className="notebook-pens notebook-palette" data-notebook-control=""
+  return <div ref={palette} hidden={hidden} className="notebook-pens notebook-palette" data-notebook-control=""
     role="group" aria-label={t("notebook.palette")}>
     <Button iconOnly tone="ghost" className="notebook-grip" aria-label={t("notebook.movePalette")}
       onPointerDown={e=>{

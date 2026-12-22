@@ -10,6 +10,8 @@ struct SigmaStudio: App {
         WindowGroup {
             NotebookView(requested: $requested)
                 .onOpenURL { requested = $0 }
+                // The paper reaches the lower edge. The keyboard still makes room for itself.
+                .ignoresSafeArea(.container)
         }
     }
 }
@@ -44,29 +46,21 @@ final class NotebookAssets: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 }
 
-final class PencilLayer: PKCanvasView {
-    var controls = [CGRect]()
-    // PencilKit previews the active stroke. Fingers keep scrolling the editor.
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard event?.allTouches?.contains(where: { $0.type == .pencil }) == true else { return nil }
-        let local = convert(point, to:superview)
-        if controls.contains(where: { $0.contains(local) }) { return nil }
-        return super.hitTest(point, with: event)
-    }
-}
-
-final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, PKCanvasViewDelegate {
+final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
     let web = WKWebView(frame: .zero, configuration: {
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(NotebookAssets(), forURLScheme: "sigma-app")
         return configuration
     }())
+    /// The page and the pencil share these coordinates. The paper reaches the lower edge of the screen.
+    let stage = UIView()
     let library = NotebookLibrary()
     let importer = ImportBridge()
     var selectionImage: UIImage?
     var selectionID: String?
     var answerTask: Task<Void,Never>?
-    let pencil = PencilLayer()
+    let input = PencilInput()
+    var pencil: PencilLayer { input.layer }
     var document: NotebookDocument?
     var requestedURL: URL?
     var ready = false
@@ -76,7 +70,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     #if DEBUG && targetEnvironment(simulator)
     private var injectedStroke = false
     #endif
-    private var zoomStart: CGFloat = 1
     var switching = false
     var scoped: URL?
     var session = UUID().uuidString
@@ -91,29 +84,32 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.allowsLinkPreview = false
-        web.addGestureRecognizer(UIPinchGestureRecognizer(target:self,action:#selector(pinch(_:))))
-        view.addInteraction(UIPencilInteraction(delegate:self))
         web.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(web)
+        stage.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stage)
+        stage.addSubview(web)
         NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: view.topAnchor),
-            web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+            stage.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            stage.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stage.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            web.topAnchor.constraint(equalTo: stage.topAnchor),
+            web.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: stage.trailingAnchor)
         ])
-        pencil.isOpaque = false
-        pencil.backgroundColor = .clear
-        pencil.drawingPolicy = .pencilOnly
-        pencil.isScrollEnabled = false
-        pencil.isHidden = true
-        pencil.delegate = self
-        view.addSubview(pencil)
+        input.attach(to: self)
         launch.start(in: self)
         NotificationCenter.default.addObserver(self, selector: #selector(flush),
               name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(finishInBackground),
+              name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(documentStateChanged(_:)),
               name: UIDocument.stateChangedNotification, object: nil)
     }
+
+    // Three fingers redo here. The text editing gestures of the system would open their own bar.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -159,30 +155,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "tool":
-            guard let brush = body["brush"] as? String, brush != "off", let rect,
-                  let hex = body["color"] as? String, let rgb = UInt32(hex.dropFirst(), radix: 16),
-                  let width = body["width"] as? CGFloat else { pencil.isHidden = true; return }
-            pencil.frame = rect.intersection(view.bounds)
-            pencil.controls = (body["controls"] as? [[String:CGFloat]] ?? []).map {
-                CGRect(x:$0["x"] ?? 0, y:$0["y"] ?? 0, width:$0["width"] ?? 0, height:$0["height"] ?? 0)
-            }
-            let color = UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
-                                blue: CGFloat(rgb & 255) / 255, alpha: 1)
-            let type: PKInkingTool.InkType = switch brush {
-            case "pencil": .pencil
-            case "fountain": .fountainPen
-            case "highlighter", "tape": .marker
-            default: .pen
-            }
-            if let previous = pencil.tool as? PKInkingTool,
-               previous.inkType == type, previous.color == color, previous.width == width {
-                // Moving the palette only changes hit testing.
-            } else {
-                pencil.tool = PKInkingTool(type, color: color, width: width)
-            }
-            pencil.isHidden = false
+            input.use(body, rect: rect)
             #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.environment["SIGMA_UI_PENCIL"] == "yes" && !injectedStroke {
+            if ProcessInfo.processInfo.environment["SIGMA_UI_PENCIL"] == "yes" && !injectedStroke, !pencil.isHidden {
                 injectedStroke = true
                 DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.replayTestStroke() }
             }
@@ -215,31 +190,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "question":
             if let rect { ask(rect, polygon: body["polygon"] as? [[String: CGFloat]]) }
         default: break
-        }
-    }
-
-    @objc func pinch(_ recognizer: UIPinchGestureRecognizer) {
-        if recognizer.state == .began { zoomStart = 1 }
-        if recognizer.state == .changed || recognizer.state == .ended {
-            if abs(recognizer.scale-zoomStart) > 0.025 {
-                dispatch("sigma-zoom",recognizer.scale/zoomStart)
-                zoomStart=recognizer.scale
-            }
-        }
-    }
-
-    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-        let strokes = canvasView.drawing.strokes
-        guard !strokes.isEmpty else { return }
-        canvasView.drawing = PKDrawing()
-        for stroke in strokes {
-            let points: [[String:CGFloat]] = stroke.path.map { sample in
-                let p = sample.location.applying(stroke.transform)
-                return ["x": p.x + canvasView.frame.minX, "y": p.y + canvasView.frame.minY,
-                        "pressure": min(1, max(0, sample.force)), "altitude": sample.altitude,
-                        "azimuth": sample.azimuth, "time": sample.timeOffset * 1000]
-            }
-            dispatch("sigma-pencil", points)
         }
     }
 
@@ -291,17 +241,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             if #available(iOS 26.0, *) { available = SystemLanguageModel.default.isAvailable }
             self.dispatch("sigma-question", ["id":id, "image":"data:image/png;base64," + data.base64EncodedString(),
                                              "available":available] as [String:Any])
-        }
-    }
-}
-
-extension NotebookController: UIPencilInteractionDelegate {
-    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
-        switch UIPencilInteraction.preferredTapAction {
-        case .switchEraser: dispatch("sigma-pencil-toggle","eraser")
-        case .switchPrevious: dispatch("sigma-pencil-toggle","previous")
-        case .showColorPalette: dispatch("sigma-pencil-toggle","palette")
-        default: break
         }
     }
 }

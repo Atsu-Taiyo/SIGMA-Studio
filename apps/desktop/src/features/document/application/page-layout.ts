@@ -185,7 +185,7 @@ export function getPageSizeForPreset(
   };
 }
 
-const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "none"];
+const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "lines", "none"];
 
 function normalizePageBackground(value: unknown): PageBackground | undefined {
   return PAGE_BACKGROUNDS.includes(value as PageBackground) ? value as PageBackground : undefined;

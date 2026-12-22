@@ -9,10 +9,35 @@ async function tap(name, ms=430) {
   await sleep(ms);
 }
 const canvas = () => document.querySelector(".editor-canvas .page-canvas");
+/** Points on the first page as it lay on the screen at 100%. The page now fills the width of the screen. */
+const ORIGIN = { x:32.5, y:138.5 };
+let sheet = 0;
+function place([x,y]) {
+  const { left, top, width } = canvas().getBoundingClientRect();
+  const scale = width/canvas().offsetWidth;
+  return { x:left+(x-ORIGIN.x)*scale, y:top+(y-ORIGIN.y+sheet*Number(canvas().dataset.pageStride))*scale };
+}
 function stroke(points) {
-  window.dispatchEvent(new CustomEvent("sigma-pencil", {detail:points.map(([x,y],i)=>({
-    x, y, time:i*12, pressure:.56, altitude:1.24, azimuth:1.9,
-  }))}));
+  window.dispatchEvent(new CustomEvent("sigma-pencil", {detail:{points:points.map((p,i)=>({
+    ...place(p), time:i*12, pressure:.56, altitude:1.24, azimuth:1.9,
+  }))}}));
+}
+/** The lasso takes the pencil in the page itself. A made up pointer cannot be captured. */
+async function lasso(from, to) {
+  canvas().setPointerCapture = () => {};
+  const send = (type, point) => {
+    const { x, y } = place(point);
+    canvas().dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:31,pointerType:"pen",isPrimary:true,button:0,clientX:x,clientY:y}));
+  };
+  send("pointerdown",from);
+  for (const p of line(...from,...to)) { send("pointermove",p); await sleep(16); }
+  send("pointerup",to);
+}
+/** Tapping the selected tool again shows everything about it. */
+async function option(tool, name, ms) {
+  await tap(tool,700);
+  await tap(name,ms);
+  if (document.querySelector('.notebook-pop')) await tap(tool);
 }
 function line(a,b,c,d,n=16) {
   return Array.from({length:n+1},(_,i)=>[a+(c-a)*i/n,b+(d-b)*i/n]);
@@ -29,17 +54,15 @@ async function library() {
   if (!button("定積分の計算")) throw Error("Missing nested note");
   document.querySelector(".tablet-library nav button").click();
   await sleep(900);
-  button("新規").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,pointerType:"mouse",isPrimary:true}));
-  await sleep(1100);
-  const folder = [...document.querySelectorAll('[role="menuitem"]')].find(item=>item.textContent.includes("新規フォルダ"));
-  if (!folder) throw Error("Missing folder command");
-  folder.click();
+  await tap("新しいフォルダ");
   await sleep(1600);
   await tap("キャンセル",900);
   await tap(note);
 }
 
 async function movePalette() {
+  // The tools reopen as they were left, and the lasso has no palette.
+  if (document.querySelector(".notebook-palette").hidden) await tap("ペン");
   const grip=document.querySelector(".notebook-grip");
   const panel=grip.parentElement;
   const {x,y}=grip.getBoundingClientRect();
@@ -89,14 +112,15 @@ async function run() {
   for (let i=0;i<160 && (!button("ペン") || !canvas());i++) await sleep(100);
   await sleep(1450);
   if (showWorkspace) {
+    await tap("その他",900);
     await tap("検索");
     const query=document.querySelector('.notebook-pop input');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(query,"面積");
     query.dispatchEvent(new Event("input",{bubbles:true}));
     await sleep(1500);
     if(!document.querySelector(".search-match-highlight")) throw Error("Missing search matches");
-    document.querySelector('.notebook-pop button[aria-label="閉じる"]').click();
-    await sleep(750);
+    await tap("その他");
+    await tap("その他",750);
     await movePalette();
   }
   await tap("蛍光ペン");
@@ -106,8 +130,8 @@ async function run() {
   await tap("太さ 30");
   stroke(line(541,690,541,753));
   await sleep(780);
-  await tap("すべて開く",1000);
-  await tap("すべて隠す",650);
+  await option("マスキングテープ","テープをすべて開く",1000);
+  await option("マスキングテープ","テープをすべて隠す",650);
   await tap("ペン");
   await tap("太さ 3.5");
   const parabola = Array.from({length:90},(_,i)=> {
@@ -142,16 +166,16 @@ async function run() {
   ]) { stroke(path); await sleep(160); }
   await sleep(2500);
   await tap("なげなわ");
-  await tap("矩形で選択");
-  stroke([[145,815],[616,1067]]);
+  await option("なげなわ","四角で囲む");
+  await lasso([145,815],[616,1067]);
   await sleep(2300);
   await tap("選択範囲を縮小",700);
   await tap("選択範囲を拡大",700);
   await tap("選択解除");
-  await tap("ページ一覧",1800);
-  document.querySelector('.notebook-pop button:last-child')?.scrollIntoView({block:'nearest'});
-  document.querySelector('.notebook-pop')?.querySelectorAll("button").forEach(b=>{ if(b.textContent==="ページを追加") b.click(); });
-  await sleep(1250);
+  // Writing on the paper after the last page makes it a page of the note.
+  document.querySelector(".notebook-next-sheet").scrollIntoView({behavior:"smooth"});
+  await sleep(1500);
+  sheet = 1;
   await tap("ペン");
   await tap("色 2");
   await tap("太さ 3.5");
@@ -165,11 +189,13 @@ async function run() {
     [[442,311],[462,337]],[[464,312],[442,339]],
   ]) { stroke(path); await sleep(220); }
   await sleep(900);
-  await tap("前のページ",1500);
+  sheet = 0;
+  await tap("ページ一覧",1800);
+  await tap("1 ページ",1500);
   await import("./reflow.js");
   await sleep(2400);
   await tap("なげなわ");
-  stroke([[86,694],[611,799]]);
+  await lasso([86,694],[611,799]);
   await sleep(1500);
   await tap("AIに質問",1750);
   if (showWorkspace) {

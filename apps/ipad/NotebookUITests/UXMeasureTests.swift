@@ -71,87 +71,104 @@ class UXMeasure: XCTestCase {
     func begin() { taps = 0 }
 }
 
-final class UXMeasureBuild2: UXMeasure {
-    func testBuild2() throws {
+/// The everyday tasks, counted in taps. Uninstall the app first: the first launch is one of them.
+final class UXTaskTests: UXMeasure {
+    func picture() -> Data { app.screenshot().pngRepresentation }
+
+    func testEverydayTasks() {
         start()
-        // 1. Launch on a fresh install and start writing.
-        XCTAssertTrue(app.buttons["ノートを作成"].waitForExistence(timeout: 30))
-        shot("b2-01-first-launch")
+        XCTAssertTrue(control("書き始める").waitForExistence(timeout: 30))
+        shot("t-01-first-launch")
         begin()
-        tap("ノートを作成")
-        tap("作成して開く")
-        XCTAssertTrue(control("ペン").waitForExistence(timeout: 15))
+        tap("書き始める")
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
-        shot("b2-02-editor")
+        record("起動して書き始める（初回）", taps)
+        shot("t-02-editor")
         let controls = visibleControls()
-        record("起動して書き始める（初回）", taps, "ワークスペースから新規作成")
         record("常に見えている部品", controls.count, controls.joined(separator: "、"))
+        XCTAssertLessThanOrEqual(controls.count, 20)
 
-        // 4. Finger drawing needs a setting in build 2. Without a pencil the simulator cannot draw otherwise.
         begin()
-        tap("ペンの設定"); tap("指でも描く"); tap("閉じる")
-        record("指で書く設定を入れる", taps)
-        drag(180, 420, 520, 440)
-        drag(200, 470, 480, 500)
-        sleep(1)
-        shot("b2-03-written")
+        tap("その他"); shot("t-03-more"); tap("横罫")
+        record("用紙を変える", taps)
+        tap("その他")
 
-        // 5. Highlighter, free curve.
-        begin()
-        tap("蛍光ペン")
-        record("マーカーに替える", taps)
-        point(180, 560).press(forDuration: 0.08, thenDragTo: point(330, 610), withVelocity: 400, thenHoldForDuration: 0)
-        drag(330, 610, 520, 560)
-        sleep(1)
-        shot("b2-04-marker")
-
-        // 6. Color and width.
-        begin()
-        tap("ペン"); tap("色 3"); tap("太さ 6")
-        record("ペンの色と太さを変える", taps - 1, "道具を選んだ後")
-
-        // 7. Undo.
-        begin()
-        tap("取り消す")
-        record("取り消す（ボタン）", taps)
-
-        // 3. Add the next page.
         begin()
         tap("ページを追加")
         sleep(2)
-        shot("b2-05-added")
-        record("次のページを足す", taps)
+        record("次のページを足す（ボタン）", taps)
+        XCTAssertTrue(app.staticTexts["2 / 2"].exists || control("ページ一覧").exists)
+        shot("t-04-added")
 
-        // 4. Move with one finger.
-        tap("ペンの設定"); tap("指でも描く"); tap("閉じる")
-        let pre = app.screenshot().pngRepresentation
-        drag(420, 500, 420, 800)
+        var before = picture()
+        drag(420, 500, 420, 900)
         sleep(1)
-        record("指1本で動かす", 0, app.screenshot().pngRepresentation == pre ? "動かない" : "動く")
+        record("指1本で動かす", 0, picture() == before ? "動かない" : "動く")
+        XCTAssertNotEqual(before, picture())
+        if control("閉じる").exists { tap("閉じる") }
 
-        // 9. Find a page.
         begin()
-        tap("ページ一覧"); tap("1 ページ")
+        tap("ページ一覧"); sleep(1); shot("t-05-pages"); tap("1 ページ")
         record("ページを探す（一覧から1ページへ）", taps)
-        // 10. Change paper.
-        begin()
-        tap("ページ一覧"); tap("方眼")
         sleep(1)
-        shot("b2-07-paper")
-        tap("閉じる")
-        record("用紙を変える", taps)
 
-        // 8. Lasso and move.
+        begin()
+        tap("蛍光ペン")
+        record("マーカーに替える", taps)
+        begin()
+        tap("色 3")
+        record("色を替える（よく使う3色）", taps)
+        begin()
+        tap("蛍光ペン"); sleep(1); shot("t-06-options"); tap("太さ 42")
+        record("ほかの色・太さを選ぶ", taps, "選んでいる道具をもう一度押して、その場で選ぶ")
+        tap("蛍光ペン")
+
+        begin()
+        tap("その他"); tap("指で書く")
+        record("指で書く設定を入れる", taps)
+        tap("その他")
+        tap("ペン")
+        drag(160, 500, 560, 540)
+        sleep(1)
+        before = picture()
+        try? Fingers.tap(2, near: CGPoint(x: 300, y: 700))
+        sleep(1)
+        record("取り消す", 1, picture() == before ? "動かない" : "2本指で1回たたく。上のボタンでも1回")
+        XCTAssertNotEqual(before, picture())
         begin()
         tap("なげなわ")
-        record("囲んで動かす（道具を選ぶ）", taps, "指では動かせない設定、ペンかを指で書く設定が必要")
+        record("囲んで動かす（道具を選ぶ）", taps)
+        tap("その他"); tap("指で書く"); tap("その他")
+        tap("ペン")
 
-        // 2. New note while editing.
         begin()
-        tap("保存・書き出し"); tap("新規ノート")
-        sleep(2)
+        tap("ワークスペース"); tap("新しいノート", timeout: 10)
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         record("新しいノートを作る（編集中）", taps)
-        shot("b2-08-new-note")
+        sleep(2)
+        shot("t-07-new-note")
+        tap("ワークスペース"); sleep(2); shot("t-08-library")
         for row in rows { print(row) }
+    }
+
+    /// The paper after the last page, reached with one finger, in both orientations.
+    func testPaperAfterTheLastPage() {
+        start()
+        if !control("ペン").waitForExistence(timeout: 15), !tap("書き始める") { tap("新しいノート") }
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        sleep(2)
+        drag(420, 1000, 420, 200); drag(420, 1000, 420, 200)
+        sleep(1)
+        shot("t-09-next-sheet")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("t-10-landscape")
+        tap("その他"); sleep(1); shot("t-11-landscape-more"); tap("その他")
+        XCTAssertTrue(control("ペン").isHittable)
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        shot("t-12-portrait")
+        XCTAssertTrue(control("ペン").isHittable)
     }
 }

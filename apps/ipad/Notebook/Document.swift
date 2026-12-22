@@ -189,7 +189,9 @@ extension NotebookController: UIDocumentPickerDelegate {
         } else {
             document.updateChangeCount(.done)
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(flush), object: nil)
-            perform(#selector(flush), with: nil, afterDelay: 0.55)
+            // The last stroke can arrive when the app is already on its way out.
+            if UIApplication.shared.applicationState == .active { perform(#selector(flush), with: nil, afterDelay: 0.3) }
+            else { flush() }
         }
     }
 
@@ -207,6 +209,18 @@ extension NotebookController: UIDocumentPickerDelegate {
             if success { self.didSave(document) }
             else { self.status("保存に失敗しました") }
         }
+    }
+    /// Leaves time for a stroke which is still between the page and the file.
+    @objc func finishInBackground() {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "Save note", expirationHandler: end)
+        flush()
+        DispatchQueue.main.asyncAfter(deadline: .now()+2, execute: end)
     }
     @objc func documentStateChanged(_ notification: Notification) {
         guard let doc = notification.object as? NotebookDocument, document === doc else { return }
