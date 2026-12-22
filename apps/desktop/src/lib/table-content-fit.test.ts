@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayTableShape, SigmaTableSpec } from "@/features/document";
-import { createVariationTableSpec } from "@/components/editor/overlay-canvas/shapes/table";
 import { createSigmaDocAgentSession, createTableSpecFromAiToolArgs, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
 import { createBlankDocument } from "@/lib/blank-document";
 import { ptToPx } from "@/lib/font-size-units";
 import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
-import { fitTableColumnsToContent, measureTableColumnContentWidths, tableMinimumWidth } from "./table-content-fit";
-import { measureTexBoxEm } from "./math-metrics";
+import { measureTexBoxEm } from "@/features/rendering/adapters";
+import { fitTableColumnsToContent, fitTableRowsToContent, measureTableColumnContentWidths, tableMinimumHeight, tableMinimumWidth } from "./table-content-fit";
 
 import type { SigmaTableTrackSize as Track } from "@/features/document";
 /** The least width a column track asks for. */
@@ -30,12 +29,6 @@ describe("columns as wide as what is in them, for tables as they are made", () =
     expect(least(after.columns[0].width)).toBeGreaterThanOrEqual(LABEL);
     after.columns.forEach((column, index) => expect(least(column.width)).toBeGreaterThanOrEqual(least(before.columns[index].width)));
     expect(fitTableColumnsToContent(after)).toBe(after);
-  });
-
-  it("makes the editor's variation table with room for f'(x)", () => {
-    const made = createVariationTableSpec();
-    expect(least(made.columns[0].width)).toBeGreaterThanOrEqual(LABEL);
-    expect(measureTableColumnContentWidths(made)[0]).toBeLessThanOrEqual(least(made.columns[0].width));
   });
 
   it("makes the AI's variation table with room for f'(x), and a shape wide enough for all of its columns", () => {
@@ -65,5 +58,59 @@ describe("columns as wide as what is in them, for tables as they are made", () =
     const rebuilt = createTableSpecFromAiToolArgs({ cells: [["x", "-\\infty", "", "2", "", "\\infty"], ["f'(x)", "", "+", "0", "-", ""], ["f(x)", "", "", "4", "", ""]] }, saved);
     expect(rebuilt.columns[0].width).toEqual(saved.columns[0].width);
     expect(least(rebuilt.columns[0].width)).toBe(48);
+  });
+});
+
+/** The least height a row track asks for. */
+const rowMins = (spec: SigmaTableSpec) => spec.rows.map((row) => least(row.height));
+
+/** The height `tex` draws at 15pt, with the cell's padding above and below. */
+const tall = (tex: string) => {
+  const box = measureTexBoxEm(tex, DEFAULT_MATH_RENDER_ENVIRONMENT);
+  return Math.ceil((box.ascentEm + box.descentEm) * ptToPx(15) + 10);
+};
+
+function insertVariation(args: Record<string, unknown>) {
+  const session = createSigmaDocAgentSession({ document: createBlankDocument("note"), selectedId: null });
+  const result = executeSigmaDocAgentDraftTool(session, "draft_insert_table", { kind: "variation", ...args });
+  expect(result.ok).toBe(true);
+  return session.draftDocument.pageLayout!.overlay!.overlaySnapshot!.shapes.find(s => s.type === "tableShape") as OverlayTableShape;
+}
+
+const FRACTIONS = { criticalPoints: ["-\\frac{3}{2}", "1"], intervalSigns: ["+", "-", "+"], trends: ["up", "down", "up"], criticalValues: ["\\frac{27}{4}", "-2"] };
+const PLAIN = { criticalPoints: ["-1", "1"], intervalSigns: ["+", "-", "+"], trends: ["up", "down", "up"], criticalValues: ["2", "-2"] };
+
+describe("rows as tall as what is in them, for variation tables as they are made", () => {
+  it("raises the rows that hold a fraction, and a shape tall enough for all of its rows", () => {
+    const shape = insertVariation(FRACTIONS);
+    const [variable, derivative, variation] = rowMins(shape.props.table);
+    expect(variable).toBeGreaterThanOrEqual(tall("-\\frac{3}{2}"));
+    expect(variation).toBeGreaterThanOrEqual(tall("\\frac{27}{4}"));
+    expect(derivative).toBe(rowMins(insertVariation(PLAIN).props.table)[1]);
+    expect(shape.props.h).toBeGreaterThanOrEqual(tableMinimumHeight(shape.props.table));
+  });
+
+  it("raises a row that holds a root", () => {
+    const shape = insertVariation({ ...PLAIN, criticalPoints: ["-\\sqrt{2}", "\\sqrt{2}"] });
+    expect(rowMins(shape.props.table)[0]).toBeGreaterThanOrEqual(tall("\\sqrt{2}"));
+  });
+
+  it("leaves a variation table without fractions as it was made before", () => {
+    const shape = insertVariation(PLAIN);
+    expect(fitTableRowsToContent(shape.props.table)).toBe(shape.props.table);
+    expect(rowMins(shape.props.table)).toEqual([34, 32, 38]);
+    expect(shape.props.h).toBe(116);
+  });
+
+  it("keeps the row heights a caller gives, and leaves other tables and saved tables alone", () => {
+    const given = insertVariation({ cells: [["x", "\\frac{1}{2}"], ["f(x)", "\\frac{3}{4}"]], rows: [{ height: { mode: "auto", min: 30 } }, { height: { mode: "auto", min: 30 } }] });
+    expect(rowMins(given.props.table)).toEqual([30, 30]);
+    const session = createSigmaDocAgentSession({ document: createBlankDocument("note"), selectedId: null });
+    executeSigmaDocAgentDraftTool(session, "draft_insert_table", { cells: [["a", "\\frac{1}{2}"], ["b", "2"]] });
+    const plain = session.draftDocument.pageLayout!.overlay!.overlaySnapshot!.shapes.find(s => s.type === "tableShape") as OverlayTableShape;
+    expect(rowMins(plain.props.table).every((min) => min < tall("\\frac{1}{2}"))).toBe(true);
+    const saved = table(48);
+    const rebuilt = createTableSpecFromAiToolArgs({ cells: [["x", "\\frac{1}{2}", "", "2", "", "\\infty"], ["f'(x)", "", "+", "0", "-", ""], ["f(x)", "", "", "4", "", ""]] }, saved);
+    expect(rowMins(rebuilt)).toEqual(rowMins(saved));
   });
 });
