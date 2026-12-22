@@ -10,15 +10,20 @@ import { setAppLocale, useAppLocale, useT } from "@/lib/i18n/react";
 
 export function Writing({ doc, preferences, change }: NotebookPreferencesProps) {
   const t = useT("editor");
+  const controls = { preferences, change, pencil: true, board: doc.pageLayout?.preset === "whiteboard" };
   return <div className="note-writing">
-    <NotebookSettings preferences={preferences} change={change} pencil board={doc.pageLayout?.preset === "whiteboard"}/>
+    <NotebookSettings {...controls} group="writing"/>
     <SettingsSection title="図形にするまでの時間">
-      <Segmented role="group" aria-label="図形にするまでの時間">
+      <Segmented fill role="group" aria-label="図形にするまでの時間">
         {([["quick", "短い"], ["normal", "標準"], ["slow", "長い"], ["off", "オフ"]] as const).map(([shapeDelay, label]) =>
           <Button key={shapeDelay} tone="ghost" aria-pressed={preferences.shapeDelay === shapeDelay} onClick={() => change({ shapeDelay })}>{label}</Button>)}
       </Segmented>
     </SettingsSection>
+    <SettingsSection title="Apple Pencil">
+      <NotebookSettings {...controls} group="pencil"/>
+    </SettingsSection>
     <SettingsSection title={t("notebook.eraser")}>
+      <NotebookSettings {...controls} group="eraser"/>
       <SettingsRow label="大きさ" control={<EraserSizes preferences={preferences} change={change}/>}/>
       <SettingsRow label={t("notebook.whatToErase")} control={<Erases preferences={preferences} change={change} folded={false}/>}/>
     </SettingsSection>
@@ -35,7 +40,7 @@ export function Reading({ doc, zoom, zoomTo, fit }: NotebookPreferencesProps) {
       <Button tone="secondary" onClick={fit}>{t(doc.pageLayout?.preset === "whiteboard" ? "notebook.fitBoard" : "notebook.fitWidth")}</Button>
     </SettingsSection>
     <SettingsSection title="エディタの言語">
-      <Segmented role="group" aria-label="エディタの言語">
+      <Segmented fill role="group" aria-label="エディタの言語">
         <Button tone="ghost" aria-pressed={locale === "ja"} onClick={() => setAppLocale("ja")}>日本語</Button>
         <Button tone="ghost" aria-pressed={locale === "en"} onClick={() => setAppLocale("en")}>English</Button>
       </Segmented>

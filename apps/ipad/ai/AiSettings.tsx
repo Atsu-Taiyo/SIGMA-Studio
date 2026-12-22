@@ -4,7 +4,7 @@ import { ChoiceGroup } from "@/components/ui/ChoiceGroup";
 import { SettingsRow, SettingsSection } from "@/components/ui/settings";
 import { TextArea } from "@/components/ui/TextField";
 import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
-import { SIGMA_AI_EDIT_MODEL } from "@/lib/ai/ai-providers";
+import { AI_PROVIDER_LABELS } from "@/lib/ai/ai-providers";
 import type { AiAccountUsage } from "@/lib/ai/ai-usage";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import type { AccountState } from "../shared/native";
@@ -41,7 +41,7 @@ function AccountSettings({ account }: { account: AccountState }) {
         <strong>{Math.round(week.usedRatio * 100)}%</strong></div>}
       {access.state === "blocked" && <span role="status">{t("ipadAi.limitNoReset")}</span>}
       {week?.resetsAt && <SettingsRow label="リセット" control={formatUsageResetTime(week.resetsAt, locale)}/>}
-      <SettingsRow label="モデル" control={SIGMA_AI_EDIT_MODEL.split("/").at(-1)}/>
+      <SettingsRow label="モデル" control={AI_PROVIDER_LABELS.sigma}/>
     </SettingsSection>
     <SettingsSection title="図・表・数式の挿入">
       <ChoiceGroup<AiPreferences["insert"]> aria-label="挿入方法" columns={3} value={value.insert} onChange={insert => change({ insert })}

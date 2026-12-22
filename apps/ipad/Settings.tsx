@@ -39,7 +39,7 @@ function Background({ doc, commit, paper, setPaper, firstPage, lastPage }: Noteb
     });
   };
   return <SettingsSection>
-    {!board && <Segmented role="group" aria-label="変更する範囲">
+    {!board && <Segmented fill role="group" aria-label="変更する範囲">
       <Button tone="ghost" aria-pressed={!all} onClick={() => setAll(false)}>
         {firstPage === lastPage ? `このページ（${firstPage}）` : `${firstPage}〜${lastPage} ページ`}
       </Button>
@@ -66,7 +66,7 @@ function Defaults() {
   const [choices, set] = useState(storedChoices);
   const note = useMemo(() => newDocument("", { ...choices, kind: "note" }), [choices]);
   const change = (next: typeof choices) => { storeChoices(next); set(next); };
-  return <PageSettingsDialog inline="defaults" layout={note.pageLayout} headingNumbering={note.metadata.headingNumbering}
+  return <PageSettingsDialog inline="defaults" previewBackground={choices.paper} layout={note.pageLayout} headingNumbering={note.metadata.headingNumbering}
     extraFields={<SettingsSection title="新しいノートの背景"><PaperChoice label="背景" value={choices.paper}
       change={paper => change({ ...choices, paper })}/></SettingsSection>}
     onClose={() => {}} onChange={(layout, headingNumbering) => {
@@ -82,7 +82,7 @@ export function Settings(props: NotebookPreferencesProps) {
   const [selected, select] = useState(0);
   const [detail, show] = useState(false);
   const layout = (inline: "paper" | "regions") => <PageSettingsDialog inline={inline}
-    layout={doc.pageLayout} headingNumbering={doc.metadata.headingNumbering}
+    layout={doc.pageLayout} previewBackground={props.paper} headingNumbering={doc.metadata.headingNumbering}
     extraFields={inline === "paper" ? <LineSpacing {...props}/> : undefined}
     onClose={close} onChange={(next, headingNumbering) => commit(current => {
       const latest = ensureOverlayAnchorOffsets(current);

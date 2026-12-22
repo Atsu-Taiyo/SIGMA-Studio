@@ -53,3 +53,17 @@ test("表示の倍率と言語を変えて開き直す", async ({ page }) => {
   await reopen(page);
   await expect(button(page, "More")).toBeVisible();
 });
+
+test("狭い幅でもPencilと消しゴムを項目名の隣で選べる", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, note());
+  const dialog = await settings(page, "書く");
+  for (const label of ["指で書く", "ダブルタップ", "握る", "消し方"]) {
+    const control = dialog.getByRole(label === "指で書く" ? "switch" : "combobox", { name: label });
+    const row = await dialog.getByText(label, { exact: true }).boundingBox();
+    const box = await control.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(row!.x + row!.width);
+    expect(Math.abs((box!.y + box!.height / 2) - (row!.y + row!.height / 2))).toBeLessThan(2);
+  }
+  await expect(dialog.getByRole("combobox", { name: "ダブルタップ" })).toHaveText("iPadの設定に合わせる");
+});
