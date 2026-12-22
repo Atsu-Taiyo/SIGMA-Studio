@@ -1,12 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
- * 本文モードから図形を掴む唯一の明示操作。
- *
- * 未選択の図形は本文を透過するので、素のクリックはオーバーレイに入らず本文へ届く
- * (`body-pointer-passthrough.spec.ts` が両方向を固定している)。Ctrl/Cmd-click はオーバーレイ編集を
- * 立ち上げるところまでを担い、図形そのものの選択はその後の素のクリックが行う ——
- * `PageCanvasEditor` の Ctrl/Cmd 経路は marquee 起点なので、押した点の図形を直接は選ばない。
+ * 本文モードから Ctrl/Cmd-click で図形を選ぶ。図形に当たれば、その押下だけで選択される。
+ * 選択済みの文字や表をもう一度クリックすると、その中の編集に入る。
  *
  * **必ず座標で押す。** プレビュー面の図形は `pointer-events: none` なので、locator の click は
  * 「`.page-canvas` が pointer events を横取りしている」と判定されて永久にリトライする。座標は
@@ -26,11 +22,10 @@ export async function grabShapeFromBody(page: Page, target: Locator | { x: numbe
     await page.keyboard.up("ControlOrMeta");
     // オーバーレイ編集は状態が先、DOM (動的 import) は後。状態で待ってから実体を待つ。
     await expect(page.locator('[data-overlay-editing="true"]')).toHaveCount(1);
-    await expect(page.locator(".overlay-canvas-editor")).toBeVisible();
+    // 編集面のマウント後に選択が反映される。途中で未選択と判断して追加のクリックを送らない。
+    await expect(page.locator(".overlay-canvas-editor .overlay-shape.selected").first()).toBeVisible();
+    return;
   }
-  // Ctrl/Cmd クリックはその場で図形を掴む。掴めていれば追加の押下は要らない — 選択済みの
-  // 図形への素のクリックはテキスト/表の編集に入ってしまい、呼び出し側の「掴んでから
-  // ダブルクリックで編集」が 1 手ずれる。
   if (await page.locator(".overlay-shape.selected").count() > 0) {
     return;
   }
