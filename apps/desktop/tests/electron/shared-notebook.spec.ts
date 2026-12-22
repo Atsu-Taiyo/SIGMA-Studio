@@ -149,12 +149,19 @@ test("same layer: retain a live stroke and the caret between keystrokes", async 
   const { a, b, room } = editing;
   const initial = ids(room.document());
   const endA = await begin(a, 265);
+  const preview = a.page.locator(".notebook-preview path[d]").first();
+  await expect(preview).toBeVisible();
+  const before = (await preview.boundingBox())!;
   const endB = await begin(b, 325);
   await endB();
   await expect.poll(() => ids(room.document()).length).toBe(2);
   // Main has received the other stroke but the drawing surface is still tracking our pointer.
   await expect.poll(async () => ids((await a.saved())!).length).toBe(2);
-  await expect(a.page.locator(".notebook-preview path[d]").first()).toBeAttached();
+  await expect(preview).toBeVisible();
+  const after = (await preview.boundingBox())!;
+  for (const key of ["x", "y", "width", "height"] as const) {
+    expect(Math.abs(after[key] - before[key])).toBeLessThan(3);
+  }
   await endA();
   await expect.poll(() => ids(room.document()).length).toBe(3);
   expect(room.document().ink!.chunks).toHaveLength(1);
