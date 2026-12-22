@@ -62,6 +62,42 @@ export function hitsInk(shape: InkStroke, point: OverlayPoint, radius = 0): bool
   return distanceToInk(shape, point) <= radius;
 }
 
+type Gap = [from: number, to: number];
+/**
+ * Leave out parts of a stroke. `gaps` tells which parts of the way from one point to the next go, from 0 to 1 and in order.
+ * The pieces keep the old local origin and pin, so that they move together after a text edit.
+ */
+function leaveOut(shape: InkStroke, newId: () => string, gaps: (a: OverlayPoint, b: OverlayPoint, i: number, length: number) => Gap[]): InkStroke[] {
+  const { points, ink } = shape.props, pieces: InkStroke[] = [];
+  let run: OverlayPoint[] = [], samples: number[] = [];
+  const end = () => {
+    if (run.length > 1) pieces.push({ ...shape, id: pieces.length ? newId() : shape.id,
+      props: { ...shape.props, points: run, ink: { ...ink, ...(ink.samples ? { samples } : {}) } } });
+    run = [];
+    samples = [];
+  };
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i-1], b = points[i], dx = b.x-a.x, dy = b.y-a.y, length = Math.hypot(dx, dy);
+    if (length === 0) continue;
+    const append = (u: number) => {
+      run.push({ x: a.x + u*dx, y: a.y + u*dy });
+      if (ink.samples) for (let c=0; c<4; c++) {
+        const k = 4*(i-1)+c;
+        samples.push(ink.samples[k]*(1-u) + ink.samples[k+4]*u);
+      }
+    };
+    let at = 0;
+    for (const [from, to] of [...gaps(a, b, i, length), [1, 1] as Gap]) {
+      const stop = Math.min(1, from);
+      if (stop > at) { if (!run.length) append(at); append(stop); }
+      if (to > from) end();
+      at = Math.max(at, to);
+    }
+  }
+  end();
+  return pieces;
+}
+
 /**
  * Cut the way of an eraser disk out of a stroke, including sparse two-point lines.
  * What disappears is as long as the disk is wide where it crosses the stroke, however wide the stroke itself is.
@@ -72,43 +108,28 @@ export function clipInk(shape: InkStroke, point: OverlayPoint, radius: number, w
   const { points, ink } = shape.props, widths = inkWidths(ink, points);
   const cx = point.x - shape.x, cy = point.y - shape.y;
   const round = ink.brush !== "highlighter" && ink.brush !== "tape";
-  const pieces: InkStroke[] = [];
-  let run: OverlayPoint[] = [], samples: number[] = [];
-  function end() {
-    if (run.length > 1) {
-      // Keep the old local origin and pin. Both fragments translate together after a text edit.
-      pieces.push({ ...shape, id: pieces.length ? newId() : shape.id,
-        props: { ...shape.props, points: run, ink: { ...ink, ...(ink.samples ? { samples } : {}) } } });
-    }
-    run = [];
-    samples = [];
-  }
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i-1], b = points[i], dx = b.x-a.x, dy = b.y-a.y;
-    const length = Math.hypot(dx, dy);
-    if (length === 0) continue;
-    const t = ((cx-a.x)*dx + (cy-a.y)*dy) / (length*length);
+  return leaveOut(shape, newId, (a, b, i, length) => {
+    const dx = b.x-a.x, dy = b.y-a.y, t = ((cx-a.x)*dx + (cy-a.y)*dy) / (length*length);
     const half = Math.max(widths[i-1], widths[i]) / 2;
     // How far the disk stays outside the edge of the stroke. Beside it only a part of the disk touches.
     const outside = Math.max(0, Math.abs((cx-a.x)*dy - (cy-a.y)*dx) / length - half);
     const reach = outside >= radius ? 0 : (Math.sqrt(radius*radius - outside*outside) + (round ? half : 0)) / length;
-    const cuts = reach ? [0, t-reach, t+reach, 1].filter(v => v >= 0 && v <= 1) : [0, 1];
-    const append = (u: number) => {
-      run.push({ x: a.x + u*dx, y: a.y + u*dy });
-      if (ink.samples) for (let c=0; c<4; c++) {
-        const k = 4*(i-1)+c;
-        samples.push(ink.samples[k]*(1-u) + ink.samples[k+4]*u);
-      }
-    };
-    for (let j=1; j<cuts.length; j++) {
-      const left = cuts[j-1], right = cuts[j];
-      if (left === right) continue;
-      if (Math.abs((left+right)/2 - t) < reach) end();
-      else { if (!run.length) append(left); append(right); }
+    return reach && t+reach > 0 && t-reach < 1 ? [[Math.max(0, t-reach), Math.min(1, t+reach)]] : [];
+  });
+}
+
+/** Cut what is hidden out of a stroke, looking at places `step` apart. */
+export function cutInk(shape: InkStroke, hides: (p: OverlayPoint) => boolean, step: number, newId: () => string): InkStroke[] {
+  return leaveOut(shape, newId, (a, b, _i, length) => {
+    const parts = Math.max(1, Math.ceil(length / step)), gaps: Gap[] = [];
+    for (let k = 0; k < parts; k++) {
+      const t = (k + .5) / parts;
+      if (!hides(inkPoint(shape, { x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t }))) continue;
+      const last = gaps[gaps.length - 1];
+      if (last && last[1] === k / parts) last[1] = (k + 1) / parts; else gaps.push([k / parts, (k + 1) / parts]);
     }
-  }
-  end();
-  return pieces;
+    return gaps;
+  });
 }
 
 export interface InkGeometry {

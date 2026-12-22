@@ -1,7 +1,10 @@
+import type { ReactNode } from "react";
 import type { SigmaDocument } from "@/features/document";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
 export interface EmbeddedEditorHost {
   notebook?: boolean;
+  /** The mark of the app around the editor, in place of the one of SIGMA Studio. */
+  mark?: ReactNode;
   document: SigmaDocument;
   /** The name of its file, where that is another than the title the document prints. */
   name?: string;

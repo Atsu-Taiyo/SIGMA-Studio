@@ -27,9 +27,10 @@ import { findBlockElement } from "../page-canvas/comment-geometry";
 import { insertInk, appendSheet, carryFigures, duplicateSheet, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
 import { createId } from "@/lib/id";
 import { anchorInk, canvasSpace, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
-import { useInkPreferences, type DrawingTool, type NotebookTool } from "./ink-preferences";
+import { useInkPreferences, type DrawingTool, type NotebookTool, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { clipSelection, lassoHits } from "./lasso";
 import { NextSheet } from "./NextSheet";
+import { NotebookSettings } from "./NotebookSettings";
 import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
@@ -339,6 +340,7 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
 
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
+    scratchOut: preferences.scratchOut,
     strokes: () => resolved().filter(isInk),
     begin: () => { if (menu) setMenu(null); },
     stroke: strokeOf,
@@ -376,7 +378,10 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
       "sigma-notebook-comments": detail => { setFilter(detail as NotebookDiscussion); setMenu("comments"); },
       "sigma-undo": () => { clear(); undo(); },
       "sigma-redo": () => { clear(); redo(); },
-      "sigma-pencil-action": action => {
+      "sigma-pencil-action": detail => {
+        const { gesture, system } = detail as { gesture: PencilGesture; system: PencilAction };
+        const action = preferences[gesture] === "system" ? system : preferences[gesture];
+        if (action === "nothing") return;
         if (action === "options") { if (tool === "text") choose(previousTool); else showOptions(); return; }
         choose(action === "previous" || tool === "eraser" ? previousTool : "eraser");
       },
@@ -470,9 +475,9 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
       </div>
     </>,
     more: () => <>
+      <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet}/>
+      <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
-      <SwitchField label={t("notebook.finger")} checked={finger} onCheckedChange={value=>prefer({finger:value})}/>
-      {!board && <SwitchField label={t("notebook.pinAlways")} checked={paperOnly} onCheckedChange={value=>prefer({paperOnly:value})}/>}
       <hr/>
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
@@ -551,7 +556,8 @@ export function NotebookTools({ root, doc, commit, tablet, file, board, discussi
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : moreAnchor} onClose={event=>{
-        if (menu==="comments" && event?.target instanceof Element && event.target.closest("[data-comment-popover]")) return;
+        // A list which was opened from here lies outside of it.
+        if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
       }}
       align={menu==="options" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>

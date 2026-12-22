@@ -5050,7 +5050,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       rightDockToggle: rightDockAvailable && !rightDock.open ? <RightDockToggle onOpen={openRightDockSurface} /> : undefined,
       hasDocumentSession: Boolean(documentSession),
       activeMenu, aiDocumentWriteInProgress: documentWriteBlocked, colorStylePanel, document, getActiveTextTarget,
-      imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, runEditCommand, runOverlayCommand,
+      imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, hostMark: embeddedHost?.mark, runEditCommand, runOverlayCommand,
       openChemicalStructure: chemicalInsertionEnabled ? () => setChemicalFileId(activeFileId) : undefined,
       // `saveState` / `statusMessage` は渡さない。打鍵のたびに動く値なので、
       // 購読は葉 (`SaveStatusIndicators`) に閉じ込めてある。

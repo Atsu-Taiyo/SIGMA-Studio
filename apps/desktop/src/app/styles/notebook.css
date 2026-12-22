@@ -90,12 +90,18 @@
   max-height: calc(100dvh - 90px);
   overflow-y: auto;
 }
+.notebook-pop[data-menu=more] { width:min(352px,calc(100vw - 16px)); }
 .notebook-pop[data-menu=search] { gap:var(--space-sm); padding:var(--space-md); }
 .notebook-pop .notebook-file { border:0; }
 .notebook-pop > button { min-height:40px; }
 .notebook-pop hr { width:100%; border:0; border-top:1px solid var(--border-subtle); margin:var(--space-xs) 0; }
 .notebook-pop label { min-height:40px; padding:0 var(--space-md); }
 .notebook-pop[data-menu=options] { width:max-content; max-width:calc(100vw - 16px); gap:var(--space-sm); padding:var(--space-md); }
+.notebook-pop .notebook-settings { flex:none; gap:0; padding:var(--space-sm) var(--space-md) var(--space-xs); }
+.notebook-settings > div { min-height:44px; }
+.notebook-settings label { flex:1; padding:0; display:flex; align-items:center; }
+.notebook-settings [role=switch]::after { content:""; position:absolute; inset:-11px -12px; }
+.notebook-settings .ui-select { width:auto; max-width:180px; }
 .notebook-kinds { display:flex; gap:var(--space-xs); }
 .notebook-kinds button { min-height:40px; }
 .notebook-swatches { display:grid; grid-template-columns:repeat(5,44px); }
@@ -140,7 +146,7 @@
   width: 1px; height: 1px; overflow: visible;
   fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round;
 }
-.notebook-ring { border: 1px solid var(--text-muted); border-radius: 50%; }
+.notebook-ring { border: 1px solid var(--text-muted); border-radius: var(--radius-round); }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
 .app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
   user-select: none;

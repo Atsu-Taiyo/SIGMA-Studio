@@ -1,0 +1,252 @@
+import type { InkStyle, OverlayPoint } from "@/features/document";
+import { cutInk, inkPoint, strokeBounds, type InkPoint, type InkStroke } from "./ink";
+
+/**
+ * Scribbling back and forth over handwriting with a pen takes away what lies under it. In doubt nothing is taken away:
+ * a mathematical note is full of shading, springs, waves and letters written over others.
+ *
+ * All limits stand here. Lengths are points of the screen, so that they do not depend on the zoom.
+ */
+export const SCRATCH_OUT = {
+  /** How often the pencil goes across at least. Long strokes across a word are counted from `longPass`. */
+  passes: 7,
+  longPasses: 5,
+  longPass: 55,
+  /** The usual length of a way across, and the smaller side of what is scribbled over. A dot or a thickened line is less. */
+  pass: 11,
+  side: 9,
+  /** The longer side has to be at least this. A filled dot on a graph stays. */
+  reach: 20,
+  /** From one way across to the next: at most this far, and at most this part of the way across. */
+  gap: 13,
+  gapPart: .42,
+  /** Letters like m and w go up and down as well, and end where the letters below do. In their size more is asked for. */
+  letter: { pass: 18, upTo: 26, gapPart: .2, ends: .45 },
+  /** How much all of it goes along one direction, 0 for a circle and 1 for straight lines. */
+  straight: .35,
+  /** Ways across in a second, or how fast the pencil goes. Drawing with care is slower. */
+  rate: 5,
+  speed: 450,
+  /** From this part on a stroke is hidden and goes as a whole, also when no more than `rest` is left of it. */
+  hidden: .75,
+  rest: 6,
+  /** The part of the ways across which meet hidden strokes with their middle. Shading meets lines with its ends. */
+  crossed: .5,
+  /** A long line of which only a part is hidden, and nothing else, asks for more: an axis runs through shading too. */
+  part: { passes: 9, gap: 4.5, gapPart: .18, crossed: .75, length: 52, pass: 60, ends: .4 },
+  /** The side of a pencil shades from this angle on. */
+  lying: 43 * Math.PI / 180,
+  /** Lines which are shading themselves are being shaded again. This many parallel ones are shading. */
+  parallel: 4,
+} as const;
+
+interface Way { from: number; to: number; length: number }
+interface Trace { points: (OverlayPoint & { time?: number })[]; ways: Way[]; axis: OverlayPoint; straight: number }
+
+const distance = (a: OverlayPoint, b: OverlayPoint) => Math.hypot(b.x - a.x, b.y - a.y);
+const median = (values: readonly number[]) => values.length ? [...values].sort((a, b) => a - b)[values.length >> 1] : 0;
+
+/** Points at even distances, so that a slow start does not weigh more than a quick middle. */
+function evenly(points: readonly InkPoint[], scale: number, step: number) {
+  const result: Trace["points"] = [];
+  let last: Trace["points"][number] | undefined;
+  for (const p of points) {
+    const at = { x: p.x * scale, y: p.y * scale, time: p.time };
+    if (!last) { result.push(last = at); continue; }
+    const length = distance(last, at), parts = Math.floor(length / step), from = last;
+    for (let i = 1; i <= parts; i++) {
+      const t = i * step / length;
+      result.push(last = { x: from.x + (at.x - from.x) * t, y: from.y + (at.y - from.y) * t,
+        time: from.time === undefined || at.time === undefined ? undefined : from.time + (at.time - from.time) * t });
+    }
+  }
+  return result;
+}
+
+/** Where the pencil turns back on its main direction. */
+function waysAcross(values: readonly number[], tremor: number): Way[] {
+  const turns = [0];
+  let top = 0, way = 0;
+  for (let i = 1; i < values.length; i++) {
+    const beyond = (values[i] - values[top]) * (way || Math.sign(values[i] - values[0]));
+    if (!way) { if (Math.abs(values[i] - values[0]) > tremor) { way = Math.sign(values[i] - values[0]); top = i; } continue; }
+    if (beyond >= 0) top = i;
+    else if (-beyond > tremor) { turns.push(top); way = -way; top = i; }
+  }
+  turns.push(top > turns[turns.length - 1] ? top : values.length - 1);
+  return turns.slice(1).map((to, i) => ({ from: turns[i], to, length: Math.abs(values[to] - values[turns[i]]) }));
+}
+
+function trace(points: readonly InkPoint[], scale: number): Trace | undefined {
+  const even = evenly(points, scale, 2);
+  if (even.length < 20) return;
+  let c = 0, s = 0, count = 0;
+  for (let i = 3; i < even.length; i++) {
+    const angle = 2 * Math.atan2(even[i].y - even[i - 3].y, even[i].x - even[i - 3].x);
+    c += Math.cos(angle); s += Math.sin(angle); count++;
+  }
+  const angle = Math.atan2(s, c) / 2, axis = { x: Math.cos(angle), y: Math.sin(angle) };
+  const along = even.map(p => p.x * axis.x + p.y * axis.y);
+  const usual = median(waysAcross(along, 5).map(w => w.length));
+  return { points: even, axis, straight: Math.hypot(c, s) / count, ways: waysAcross(along, Math.max(5, usual * .3)) };
+}
+
+/** What lies between two ways across which follow each other, and between every other two, which run side by side. */
+interface Patch { corners: OverlayPoint[]; left: number; right: number; top: number; bottom: number; }
+function patches({ points, ways }: Trace): Patch[] {
+  const some = ({ from, to }: Way) => Array.from({ length: 7 }, (_, i) => points[Math.round(from + (to - from) * i / 6)]);
+  const patch = (first: Way, second: Way, beside: boolean): Patch => {
+    const corners = [...some(first), ...(beside ? some(second).reverse() : some(second))];
+    const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+    return { corners, left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+  return [...ways.slice(1).map((way, i) => patch(ways[i], way, false)), ...ways.slice(2).map((way, i) => patch(ways[i], way, true))];
+}
+function within(p: OverlayPoint, { corners }: Patch) {
+  let inside = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+    const a = corners[i], b = corners[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+const CELL = 2;
+const cell = (x: number, y: number) => Math.round(x / CELL) * 65536 + Math.round(y / CELL);
+/** The places of some strokes, to be asked quickly whether one of them is near. */
+function places(samples: readonly OverlayPoint[]) {
+  const known = new Set(samples.map(p => cell(p.x, p.y)));
+  return (p: OverlayPoint) => {
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (known.has(cell(p.x + dx * CELL, p.y + dy * CELL))) return true;
+    return false;
+  };
+}
+
+export interface ScratchOptions {
+  /** How many points of the screen one of the page takes. */
+  scale?: number;
+  brush?: InkStyle["brush"];
+}
+export interface ScratchReading {
+  passes: number; pass: number; gap: number; straight: number; rate: number; speed: number; sides: [number, number];
+  whole: InkStroke[]; partly: InkStroke[]; crossed: number; ends: number;
+  /** Why it stays handwriting. */
+  no?: string;
+}
+
+/** What is measured on a stroke of the pen, and what it hides. Without `no` it takes that away. */
+export function readScratchOut(points: readonly InkPoint[], strokes: readonly InkStroke[], { scale = 1, brush = "pen" }: ScratchOptions = {}): ScratchReading {
+  const L = SCRATCH_OUT;
+  const reading: ScratchReading = { passes: 0, pass: 0, gap: 0, straight: 0, rate: 0, speed: 0, sides: [0, 0], whole: [], partly: [], crossed: 0, ends: 0 };
+  const no = (why: string) => ({ ...reading, no: why });
+  const path = trace(points, scale);
+  if (!path) return no("short");
+  // Nobody lays a pencil down to cross something out.
+  if (brush === "pencil" && median(points.map(p => p.altitude ?? Infinity)) < L.lying) return no("shading");
+  const usual = median(path.ways.map(w => w.length));
+  const ways = path.ways.filter(w => w.length >= usual * .35);
+  const large = Math.min(1, Math.max(0, (usual - L.letter.pass) / (L.letter.upTo - L.letter.pass)));
+  reading.passes = ways.length;
+  reading.pass = usual;
+  reading.straight = path.straight;
+  const all = patches({ ...path, ways });
+  const across = path.points.map(p => p.x * -path.axis.y + p.y * path.axis.x);
+  // Every other way across runs the same way, also when the scribble is made of loops.
+  const middles = ways.map(({ from, to }) => across[(from + to) >> 1]);
+  reading.gap = median(middles.slice(2).map((at, i) => Math.abs(at - middles[i]) / 2));
+  reading.sides = [Math.max(...across) - Math.min(...across), usual];
+  const begin = path.points[ways[0].from]?.time, end = path.points[ways[ways.length - 1].to]?.time;
+  const seconds = begin === undefined || end === undefined ? 0 : (end - begin) / 1000;
+  reading.rate = seconds > 0 ? ways.length / seconds : Infinity;
+  reading.speed = seconds > 0 ? path.points.length * 2 / seconds : Infinity;
+
+  if (ways.length < (usual >= L.longPass ? L.longPasses : L.passes)) return no("passes");
+  if (path.straight < L.straight) return no("round");
+  if (usual < L.pass || Math.min(...reading.sides) < L.side || Math.max(...reading.sides) < L.reach) return no("small");
+  if (reading.gap > L.gap || reading.gap > usual * (L.letter.gapPart + (L.gapPart - L.letter.gapPart) * large)) return no("loose");
+  if (reading.rate < L.rate && reading.speed < L.speed) return no("slow");
+
+  const box = { left: Math.min(...all.map(p => p.left)), right: Math.max(...all.map(p => p.right)), top: Math.min(...all.map(p => p.top)), bottom: Math.max(...all.map(p => p.bottom)) };
+  const hides = (p: OverlayPoint) => all.some(patch => p.x >= patch.left && p.x <= patch.right && p.y >= patch.top && p.y <= patch.bottom && within(p, patch));
+  // A scribble rarely ends exactly where the writing ends.
+  const close = places(path.points);
+  const hidden = new Map<InkStroke, { samples: OverlayPoint[]; whole: boolean }>();
+  for (const stroke of strokes) {
+    const b = strokeBounds([stroke]);
+    if (b.left * scale > box.right || (b.left + b.width) * scale < box.left || b.top * scale > box.bottom || (b.top + b.height) * scale < box.top) continue;
+    const outline = stroke.props.points.map(p => inkPoint(stroke, p));
+    const samples = [{ x: outline[0].x * scale, y: outline[0].y * scale }, ...evenly(outline, scale, 2)];
+    const under = samples.filter(hides);
+    if (!under.length) continue;
+    const near = under.length < samples.length ? samples.filter(p => hides(p) || close(p)) : under;
+    const whole = under.length >= samples.length * .5 && near.length >= samples.length * L.hidden || (samples.length - near.length) * 2 <= L.rest;
+    hidden.set(stroke, { samples: under, whole });
+  }
+  /** The part of the ways across which meet these strokes between their ends. */
+  const meets = (samples: readonly OverlayPoint[], over: readonly Way[]) => {
+    const near = places(samples);
+    return over.filter(({ from, to }) => {
+      for (let i = Math.ceil(from + (to - from) * .2); i <= from + (to - from) * .8; i++) if (near(path.points[i])) return true;
+      return false;
+    }).length / Math.max(1, over.length);
+  };
+  const found = [...hidden];
+  const whole = found.filter(([, h]) => h.whole);
+  reading.crossed = meets(whole.flatMap(([, h]) => h.samples), ways);
+  const nearWhole = places(whole.flatMap(([, h]) => h.samples));
+  reading.ends = ways.filter(({ to }) => nearWhole(path.points[to])).length / ways.length;
+  if (large < 1 && reading.ends > L.letter.ends) return no("letters");
+  const taken = whole.length > 0 && reading.crossed >= L.crossed && !isShading(whole.map(([stroke, h]) => ({ stroke, length: h.samples.length })), scale);
+
+  // A long line: only the ways across which reach it count.
+  const partly = found.filter(([, h]) => {
+    if (h.whole) return false;
+    const near = places(h.samples);
+    const over = ways.filter(({ from, to }) => { for (let i = from; i <= to; i++) if (near(path.points[i])) return true; return false; });
+    if (over.length < 3 || meets(h.samples, over) < L.part.crossed) return false;
+    if (taken) return true;
+    const ends = over.filter(({ to }) => near(path.points[to])).length / over.length;
+    return h.samples.length * 2 >= L.part.length && over.length >= L.part.passes && reading.gap <= L.part.gap && reading.gap <= usual * L.part.gapPart
+      && usual <= L.part.pass && over.length >= ways.length * L.part.crossed && ends <= L.part.ends;
+  });
+  reading.whole = taken ? whole.map(([stroke]) => stroke) : [];
+  reading.partly = partly.map(([stroke]) => stroke);
+  return reading.whole.length || partly.length ? reading : no(whole.length ? taken ? "" : "shading" : found.length ? "beside" : "blank");
+}
+
+/** Many lines side by side, or one which goes back and forth itself, and nothing else worth mentioning. */
+function isShading(strokes: { stroke: InkStroke; length: number }[], scale: number) {
+  const total = strokes.reduce((sum, s) => sum + s.length, 0);
+  let zigzag = 0;
+  const angles: { angle: number; length: number }[] = [];
+  for (const { stroke, length } of strokes) {
+    const { points } = stroke.props, a = points[0], b = points[points.length - 1];
+    if (distance(a, b) * scale > length * 2 * .9 && distance(a, b) * scale > 14) angles.push({ angle: 2 * Math.atan2(b.y - a.y, b.x - a.x), length });
+    const path = trace(points, scale);
+    if (path && path.straight >= SCRATCH_OUT.straight && path.ways.length >= SCRATCH_OUT.passes && median(path.ways.map(w => w.length)) >= SCRATCH_OUT.pass) zigzag += length;
+  }
+  const parallel = Math.max(0, ...angles.map(({ angle }) => {
+    const same = angles.filter(other => Math.cos(other.angle - angle) > .9);
+    return same.length >= SCRATCH_OUT.parallel ? same.reduce((sum, s) => sum + s.length, 0) : 0;
+  }));
+  return Math.max(zigzag, parallel) > total * .85;
+}
+
+/**
+ * What is left of the strokes under a scribble, by their IDs, or nothing when it is no scribble but handwriting.
+ * A stroke which is hidden for the most part is gone. Of a long one only the hidden part is.
+ */
+export function scratchOut(points: readonly InkPoint[], strokes: readonly InkStroke[], newId: () => string, options: ScratchOptions = {}): Map<string, InkStroke[]> | undefined {
+  const { no, whole, partly } = readScratchOut(points, strokes, options), { scale = 1 } = options;
+  if (no !== undefined) return;
+  const rest = new Map<string, InkStroke[]>(whole.map(stroke => [stroke.id, []]));
+  if (partly.length) {
+    const path = trace(points, scale)!, all = patches(path);
+    const hides = (p: OverlayPoint) => {
+      const at = { x: p.x * scale, y: p.y * scale };
+      return all.some(patch => at.x >= patch.left && at.x <= patch.right && at.y >= patch.top && at.y <= patch.bottom && within(at, patch));
+    };
+    for (const stroke of partly) rest.set(stroke.id, cutInk(stroke, hides, 1 / scale, newId));
+  }
+  return rest;
+}

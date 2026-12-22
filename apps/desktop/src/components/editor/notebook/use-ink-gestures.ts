@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { hitsInk, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
-import { eraseInk } from "@/lib/notebook-ink";
+import { eraseInk, scratchInk } from "@/lib/notebook-ink";
 import { canvasSpace, coversMarks } from "./ink-geometry";
 import type { EraserMode, NotebookTool } from "./ink-preferences";
 import { LiveInk, Rubbed } from "./live-ink";
@@ -59,6 +59,8 @@ export function useInkGestures(options: {
   /** The line of the lasso, and the size of the eraser at the tip. */
   loop: RefObject<SVGPathElement | null>; ring: RefObject<HTMLElement | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
+  /** Scribbling over handwriting takes it away. */
+  scratchOut: boolean;
   selection: readonly string[];
   /** Current strokes at the place where they are drawn. */
   strokes(): InkStroke[];
@@ -160,6 +162,12 @@ export function useInkGestures(options: {
       g.live?.remove();
       g.erased?.shown.restore();
     };
+    /** What is left under a scribble. A marker and a tape go back and forth to cover, and a straightened line is meant to stay. */
+    const scratched = (g: Gesture) => {
+      const { brush, scratchOut, strokes } = latest.current;
+      if (!scratchOut || g.straight || !brush || brush === "highlighter" || brush === "tape") return;
+      return scratchInk(g.points, strokes(), { scale: canvasSpace(canvas).scale, brush });
+    };
     const rest = (g: Gesture) => {
       window.clearTimeout(g.timer);
       const { brush } = latest.current;
@@ -241,6 +249,8 @@ export function useInkGestures(options: {
         if (g.erased.rest.size) latest.current.erase(g.erased.rest);
       } else if (tool === "lasso") latest.current.lasso(g.points);
       else {
+        const left = scratched(g);
+        if (left) { latest.current.erase(left); g.live?.remove(); return; }
         const id = latest.current.write(g);
         if (id) g.live?.handOver(id); else g.live?.remove();
       }

@@ -104,6 +104,7 @@ export interface EditorChromeShared {
   insertInlineMath: (tex: string, target?: "document" | "overlay" | "comment", edit?: boolean) => void;
   isDesktopApp: boolean;
   isEmbedded: boolean;
+  hostMark?: ReactNode;
   versionHistoryPreviewActive: boolean;
   runEditCommand: (command: "bold" | "italic" | "underline" | "boxed" | "undo" | "redo") => void;
   runOverlayCommand: (command: OverlayCommand, graphPreset?: Graph2DPreset) => void;

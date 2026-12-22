@@ -1,10 +1,15 @@
 import type { InkPin, InkStyle, OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout } from "@/features/document/application/page-layout";
-import { clipInk, inkShapes, isTape, type InkPoint, type InkStroke } from "@/features/drawing";
+import { clipInk, inkShapes, isTape, scratchOut, type InkPoint, type InkStroke, type ScratchOptions } from "@/features/drawing";
 import { createId } from "@/lib/id";
 
 export function eraseInk(shape: InkStroke, point: OverlayPoint, radius: number, whole: boolean) {
   return clipInk(shape, point, radius, whole, () => createId("stroke"));
+}
+
+/** What a scribble of the pen leaves of the strokes under it. Nothing comes back when it was handwriting. */
+export function scratchInk(points: readonly InkPoint[], strokes: readonly InkStroke[], options: ScratchOptions) {
+  return scratchOut(points, strokes, () => createId("stroke"), options);
 }
 
 /** One logical stroke is one editable freehand figure. No text marks or block metrics are changed. */

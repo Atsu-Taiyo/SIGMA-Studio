@@ -5,6 +5,10 @@ export type DrawingTool = "pen" | "highlighter" | "tape";
 export type NotebookTool = DrawingTool | "eraser" | "lasso" | "text";
 export type PenKind = Extract<InkStyle["brush"], "pen" | "fountain" | "pencil">;
 export type EraserMode = "partial" | "stroke" | "highlight";
+/** What the side of an Apple Pencil does. `system` is the choice made in the settings of the iPad. */
+export type PencilAction = "eraser" | "previous" | "options" | "nothing";
+export type PencilChoice = "system" | PencilAction;
+export type PencilGesture = "tap" | "squeeze";
 
 /** Three colors and three widths stay one tap away. Choosing another one replaces the current place. */
 export interface InkChoices {
@@ -23,8 +27,13 @@ export interface InkPreferences {
   rectangle: boolean;
   /** Without Apple Pencil: one finger writes and two fingers move the page. */
   finger: boolean;
+  /** A pen which scribbles over handwriting takes it away. */
+  scratchOut: boolean;
   paperOnly: boolean;
+  tap: PencilChoice;
+  squeeze: PencilChoice;
 }
+const PENCIL_CHOICES = ["system", "eraser", "previous", "options", "nothing"] as const;
 
 export const INK_COLORS: Record<DrawingTool, readonly string[]> = {
   pen: ["#1e263b", "#255fd7", "#ce4751", "#22836c", "#8a55bc", "#d97b1f", "#8a5a3c", "#7b8190", "#2a9bc4", "#d6569b"],
@@ -45,7 +54,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   pen: choices("pen", [2, 3.5, 6]),
   highlighter: choices("highlighter", [13, 21, 30]),
   tape: choices("tape", [13, 21, 30]),
-  eraser: "stroke", rectangle: false, finger: false, paperOnly: false,
+  eraser: "stroke", rectangle: false, finger: false, scratchOut: true, paperOnly: false, tap: "system", squeeze: "system",
 };
 
 const STORAGE_KEY = "sigma-notebook-tools";
@@ -76,6 +85,8 @@ export function readInkPreferences(json: string | null): InkPreferences {
     tape: readChoices(stored.tape, "tape"),
     eraser: one(stored.eraser, ["partial", "stroke", "highlight"], base.eraser),
     rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
+    scratchOut: stored.scratchOut !== false,
+    tap: one(stored.tap, PENCIL_CHOICES, base.tap), squeeze: one(stored.squeeze, PENCIL_CHOICES, base.squeeze),
   };
 }
 
