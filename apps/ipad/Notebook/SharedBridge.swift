@@ -1,0 +1,275 @@
+import Foundation
+import WebKit
+import UIKit
+
+/// The page's only way to the shared service. It names a route and the account it acts for; this side adds the
+/// sign-in, so no token, refresh token or service address ever reaches the page (`window`, messages or logs).
+@MainActor
+final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
+    weak var owner: NotebookController? { didSet { ai.owner = owner } }
+    let ai = SigmaAIRelay()
+    private let account = AccountStore.shared
+    private var sockets = [String: SharedSocket]()
+    /// Journals this window is writing. One window writes a material's journal, as one browser tab does on the web.
+    private static var held = [String: ObjectIdentifier]()
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, owner?.launch.isEntry(message.frameInfo.request.url) == true,
+              let body = message.body as? [String: Any], let method = body["method"] as? String else {
+            replyHandler(nil, "INVALID_REQUEST"); return
+        }
+        Task { @MainActor in
+            do { replyHandler(try await self.handle(method, body), nil) }
+            catch let failure as SharedFailure { replyHandler(nil, failure.code) }
+            catch { replyHandler(nil, "SHARED_REQUEST_FAILED") }
+        }
+    }
+
+    private func handle(_ method: String, _ body: [String: Any]) async throws -> Any {
+        let actor = body["actorId"] as? String ?? ""
+        switch method {
+        case "account": return account.page
+        case "signIn":
+            _ = try await account.signIn(from: owner?.view.window)
+            announce()
+            return account.page
+        case "cancelSignIn": account.cancelSignIn(); return NSNull()
+        case "signOut":
+            await account.signOut()
+            closeSockets()
+            ai.reset()
+            announce()
+            return account.page
+        case "request":
+            return try await request(body["route"] as? String ?? "", method: body["httpMethod"] as? String ?? "GET",
+                                     text: body["body"] as? String, data: nil, type: nil, actor: actor)
+        case "asset":
+            let data = try (body["data"] as? String).map { value -> Data in
+                guard let bytes = Data(base64Encoded: value) else { throw SharedFailure("INVALID_ASSET") }
+                return bytes
+            }
+            return try await request(body["route"] as? String ?? "", method: data == nil ? "GET" : "PUT", text: nil, data: data,
+                                     type: body["type"] as? String, actor: actor)
+        case "socketOpen": return try await openSocket(body["sharedDocumentId"] as? String ?? "", actor: actor)
+        case "socketSend":
+            try await sockets[body["id"] as? String ?? ""]?.send(body["data"] as? String ?? "")
+            return NSNull()
+        case "socketClose":
+            if let id = body["id"] as? String, let socket = sockets.removeValue(forKey: id) { socket.close(code: body["code"] as? Int) }
+            return NSNull()
+        case "journalGet", "draftGet":
+            let file = try place(method == "draftGet" ? "Drafts" : "Shared", actor: actor, id: body["id"] as? String, ext: method == "draftGet" ? "sigma" : "json")
+            return (try? String(contentsOf: file, encoding: .utf8)) ?? NSNull()
+        case "journalPut", "draftPut":
+            let file = try place(method == "draftPut" ? "Drafts" : "Shared", actor: actor, id: body["id"] as? String, ext: method == "draftPut" ? "sigma" : "json")
+            guard let text = body["json"] as? String, text.utf8.count <= 64 * 1024 * 1024 else { throw SharedFailure("INVALID_REQUEST") }
+            try write(Data(text.utf8), to: file)
+            return NSNull()
+        case "draftOpen":
+            let file = try place("Drafts", actor: actor, id: body["id"] as? String, ext: "sigma")
+            guard FileManager.default.fileExists(atPath: file.path) else { throw SharedFailure("NOT_FOUND") }
+            owner?.requestOpen(file)
+            return NSNull()
+        case "journalList":
+            // The materials this account has journals of. Another account's are not listed.
+            let folder = try place("Shared", actor: actor, id: "list", ext: "json").deletingLastPathComponent()
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            return names.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.filter { SharedRoutes.socket($0) != nil }
+        case "journalAcquire":
+            let key = try journalKey(actor, body["id"] as? String)
+            if let holder = Self.held[key], holder != ObjectIdentifier(self) { throw SharedFailure("DOCUMENT_ALREADY_OPEN") }
+            Self.held[key] = ObjectIdentifier(self)
+            return NSNull()
+        case "journalRelease":
+            let key = try journalKey(actor, body["id"] as? String)
+            if Self.held[key] == ObjectIdentifier(self) { Self.held[key] = nil }
+            return NSNull()
+        case "aiUsage", "aiAsk", "aiStop": return try await ai.handle(method, body)
+        default: throw SharedFailure("INVALID_REQUEST")
+        }
+    }
+
+    /// The page learns who is signed in now. Work for the previous account stops on its side as well.
+    func announce() { owner?.dispatch("sigma-account", account.page) }
+
+    /// A new page has none of the journals or sockets of the old one.
+    func reset() {
+        closeSockets()
+        ai.reset()
+        let me = ObjectIdentifier(self)
+        Self.held = Self.held.filter { $0.value != me }
+    }
+    private func closeSockets() {
+        sockets.values.forEach { $0.close(code: nil) }
+        sockets.removeAll()
+    }
+
+    private func current(_ actor: String) throws -> (SigmaServiceConfig, Int) {
+        guard let config = account.config else { throw SharedFailure("COLLABORATION_NOT_CONFIGURED") }
+        guard let user = account.user else { throw SharedFailure("AUTH_REQUIRED") }
+        guard user.id == actor else { throw SharedFailure("ACCOUNT_CHANGED") }
+        return (config, account.generation)
+    }
+
+    private func request(_ route: String, method: String, text: String?, data: Data?, type: String?, actor: String) async throws -> [String: Any] {
+        let (config, generation) = try current(actor)
+        guard SharedRoutes.permitted(route, method: method) else { throw SharedFailure("ROUTE_NOT_PERMITTED") }
+        let payload = data ?? text.map { Data($0.utf8) }
+        guard (payload?.count ?? 0) <= SharedRoutes.maxBody(route, method: method) else { throw SharedFailure("PAYLOAD_LIMIT") }
+        let authorization = try await account.keeper.authorization(for: actor)
+        guard generation == account.generation, account.user?.id == actor else { throw SharedFailure("ACCOUNT_CHANGED") }
+        var request = URLRequest(url: URL(string: config.apiURL.absoluteString + route)!)
+        request.httpMethod = method
+        request.timeoutInterval = data != nil || route.hasPrefix("/account/") ? 60 : 20
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        if let payload {
+            request.httpBody = payload
+            let contentType = data == nil ? "application/json" : (type ?? "application/octet-stream")
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+        let (bytes, response): (Data, URLResponse)
+        do { (bytes, response) = try await account.network.data(for: request) }
+        catch { throw SharedFailure(generation == account.generation ? "NETWORK_UNAVAILABLE" : "ACCOUNT_CHANGED") }
+        guard generation == account.generation, account.user?.id == actor else { throw SharedFailure("ACCOUNT_CHANGED") }
+        guard let http = response as? HTTPURLResponse, bytes.count <= SharedRoutes.maxResponse else { throw SharedFailure("RESPONSE_LIMIT") }
+        let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+        // The server has deleted the account: its sign-in here is gone as well.
+        if route == "/account/delete", (200...299).contains(http.statusCode),
+           (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["deleted"] as? Bool == true {
+            await account.signOut()
+            closeSockets()
+            ai.reset()
+            announce()
+        }
+        var result: [String: Any] = ["status": http.statusCode, "type": contentType]
+        if let retry = http.value(forHTTPHeaderField: "Retry-After") { result["retryAfter"] = retry }
+        if method == "GET" && route.contains("/assets/") && (200...299).contains(http.statusCode) {
+            result["data"] = bytes.base64EncodedString()
+        } else {
+            result["body"] = String(data: bytes, encoding: .utf8) ?? ""
+        }
+        return result
+    }
+
+    private func openSocket(_ sharedDocumentId: String, actor: String) async throws -> String {
+        let (config, generation) = try current(actor)
+        guard let route = SharedRoutes.socket(sharedDocumentId) else { throw SharedFailure("INVALID_DOCUMENT_ID") }
+        let authorization = try await account.keeper.authorization(for: actor)
+        guard generation == account.generation else { throw SharedFailure("ACCOUNT_CHANGED") }
+        var parts = URLComponents(url: config.apiURL, resolvingAgainstBaseURL: false)!
+        parts.scheme = parts.scheme == "https" ? "wss" : "ws"
+        parts.path += route
+        var request = URLRequest(url: parts.url!)
+        // A WebSocket of the page cannot carry this header. That is why the socket lives here.
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 10
+        let id = UUID().uuidString
+        let socket = SharedSocket(request: request) { [weak self] event in
+            guard let self else { return }
+            if event["event"] as? String == "close" { self.sockets[id] = nil }
+            guard generation == self.account.generation else { return }
+            var detail = event
+            detail["id"] = id
+            self.owner?.dispatch("sigma-shared-socket", detail)
+        }
+        sockets[id] = socket
+        socket.start()
+        return id
+    }
+
+    private func journalKey(_ actor: String, _ id: String?) throws -> String {
+        _ = try current(actor)
+        guard let id, SharedRoutes.safeName(id), SharedRoutes.safeName(actor) else { throw SharedFailure("INVALID_REQUEST") }
+        return actor + "/" + id
+    }
+    /// `Application Support/<kind>/<account>/<material>`: outside iCloud Drive, and only for the account signed in now.
+    private func place(_ kind: String, actor: String, id: String?, ext: String) throws -> URL {
+        _ = try current(actor)
+        guard let id, SharedRoutes.safeName(id), SharedRoutes.safeName(actor) else { throw SharedFailure("INVALID_REQUEST") }
+        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let folder = base.appendingPathComponent(kind, isDirectory: true).appendingPathComponent(actor, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        return folder.appendingPathComponent(id).appendingPathExtension(ext)
+    }
+    /// Written to a new file which then takes the old one's place: a crash leaves the old or the new, never half.
+    private func write(_ data: Data, to file: URL) throws {
+        do { try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        catch { throw SharedFailure("JOURNAL_UNAVAILABLE") }
+    }
+}
+
+/// One WebSocket of a shared material, with this device's sign-in on its opening request.
+@MainActor
+final class SharedSocket: NSObject, URLSessionWebSocketDelegate {
+    private var task: URLSessionWebSocketTask?
+    private var session: URLSession?
+    private let request: URLRequest
+    private let emit: @MainActor ([String: Any]) -> Void
+    private var closed = false
+
+    init(request: URLRequest, emit: @escaping @MainActor ([String: Any]) -> Void) {
+        self.request = request
+        self.emit = emit
+    }
+    func start() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
+        let task = session.webSocketTask(with: request)
+        // A whole document of 16 MiB in base64, as the desktop app accepts.
+        task.maximumMessageSize = Int(Double(16 * 1024 * 1024) * 1.4)
+        self.session = session
+        self.task = task
+        task.resume()
+        receive()
+    }
+    func send(_ text: String) async throws {
+        guard let task, !closed else { return }
+        try await task.send(.string(text))
+    }
+    func close(code: Int?) {
+        guard !closed else { return }
+        closed = true
+        task?.cancel(with: URLSessionWebSocketTask.CloseCode(rawValue: code ?? 1000) ?? .normalClosure, reason: nil)
+        session?.invalidateAndCancel()
+    }
+    private func receive() {
+        task?.receive { [weak self] result in
+            Task { @MainActor in
+                guard let self, !self.closed else { return }
+                switch result {
+                case .success(.string(let text)):
+                    self.emit(["event": "message", "data": text])
+                    self.receive()
+                case .success:
+                    // The service sends text frames only.
+                    self.finish(1003)
+                case .failure:
+                    let code = self.task?.closeCode ?? .invalid
+                    self.finish(code == .invalid ? 1006 : code.rawValue)
+                }
+            }
+        }
+    }
+    private func finish(_ code: Int) {
+        guard !closed else { return }
+        closed = true
+        emit(["event": "close", "code": code])
+        task?.cancel()
+        session?.invalidateAndCancel()
+    }
+    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        MainActor.assumeIsolated { if !closed { emit(["event": "open"]) } }
+    }
+    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                                didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        MainActor.assumeIsolated { finish(closeCode.rawValue) }
+    }
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        // A refused upgrade never opened: the page sees an ordinary close and tries again later, as in a browser.
+        MainActor.assumeIsolated { finish(1006) }
+    }
+}

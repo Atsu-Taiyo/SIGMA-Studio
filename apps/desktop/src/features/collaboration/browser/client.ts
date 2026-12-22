@@ -16,9 +16,34 @@ export async function webRequest<T>(path: string, body?: unknown, actorId?: stri
   if (actorId && response.headers.get("x-sigma-actor") !== actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
   return readResponseJson<T>(response, 24 * 1024 * 1024);
 }
+/** The part of a WebSocket the client uses. The iPad relays one that its native side opened. */
+export interface SharedSocketLike {
+  readonly readyState: number;
+  send(data: string): void;
+  close(code?: number): void;
+  onopen: (() => void) | null;
+  onmessage: ((message: { data: unknown }) => void) | null;
+  onclose: ((event: { code: number }) => void) | null;
+  onerror: (() => void) | null;
+}
+const SOCKET_OPEN = 1;
+/**
+ * How the client reaches the service besides JSON requests: the live socket, images and the account. The web
+ * site goes through its own server (`webLinks`). Another host, such as the iPad app, supplies its own.
+ */
+export interface SharedLinks {
+  socket(sharedDocumentId: string): SharedSocketLike | undefined;
+  /** The image as a data URL. */
+  getAsset(sharedDocumentId: string, id: string): Promise<string>;
+  /** Sends the image of a data URL. Resolves once the server has it. */
+  putAsset(sharedDocumentId: string, id: string, source: string): Promise<void>;
+  /** An address the page can load the image from by itself. Without one, the client fetches it and says when it is ready. */
+  assetUrl?(sharedDocumentId: string, id: string): string | undefined;
+  account(actorId: string): AccountDeletionTransport;
+}
 type Entry = {
   shared: SharedDocument; record: BrowserSharedRecord; info: SessionInfo;
-  tail: Promise<unknown>; syncing?: Promise<void>; socket?: WebSocket;
+  tail: Promise<unknown>; syncing?: Promise<void>; socket?: SharedSocketLike;
   visible: boolean; retry?: ReturnType<typeof setTimeout>; failures: number;
   stopped?: "epoch-error" | "permission-error";
 };
@@ -36,6 +61,41 @@ const accountTransport = (actorId: string): AccountDeletionTransport => async ({
     body: body === undefined ? undefined : JSON.stringify(body),
   }));
 
+/** The web site's own server forwards these with this browser's session. */
+export function webLinks(actorId: string): SharedLinks {
+  const base = (shared: string) => `/api/collaboration/documents/${shared}`;
+  const checked = async (response: Response) => {
+    if (!response.ok) throw await responseError(response);
+    if (response.headers.get("x-sigma-actor") !== actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
+    return response;
+  };
+  return {
+    socket(shared) {
+      if (typeof location === "undefined") return undefined;
+      const url = new URL(`${base(shared)}/socket`, location.origin);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      url.searchParams.set("actor", actorId);
+      // A browser WebSocket has these members; its handlers only take more arguments than the client passes.
+      return new WebSocket(url) as unknown as SharedSocketLike;
+    },
+    async getAsset(shared, id) {
+      const response = await checked(await fetch(`${base(shared)}/assets/${id}`, { headers: { "X-Sigma-Actor": actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) }));
+      const bytes = await readResponseBytes(response, 20 * 1024 * 1024);
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject;
+        reader.readAsDataURL(new Blob([bytes as BlobPart], { type: response.headers.get("content-type") ?? "application/octet-stream" }));
+      });
+    },
+    async putAsset(shared, id, source) {
+      const bytes = await (await fetch(source)).blob();
+      const response = await checked(await fetch(`${base(shared)}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) }));
+      await response.body?.cancel();
+    },
+    assetUrl: (shared, id) => `${base(shared)}/assets/${id}?actor=${encodeURIComponent(actorId)}`,
+    account: accountTransport,
+  };
+}
+
 export class BrowserSharedClient {
   readonly bridge: CollaborationBridge;
   private entries = new Map<string, Entry>();
@@ -44,7 +104,8 @@ export class BrowserSharedClient {
   private leases = new Map<string, () => void>();
   private request: <T>(route: string, body?: unknown) => Promise<T>;
   constructor(readonly user: CollaborationProfile, private readonly store: SharedBrowserStore = createSharedBrowserStore(),
-    request = <T>(route: string, body?: unknown) => webRequest<T>(`/api/collaboration${route}`, body, user.actorId)) {
+    request = <T>(route: string, body?: unknown) => webRequest<T>(`/api/collaboration${route}`, body, user.actorId),
+    private readonly links: SharedLinks = webLinks(user.actorId)) {
     this.request = request;
     this.bridge = {
       info: async () => ({ configured: true, user, sessions: [...this.entries.values()].map(entry => entry.info), restrictedFileIds: [...this.entries.keys()] }),
@@ -63,15 +124,21 @@ export class BrowserSharedClient {
       view: async file => this.visible(file), visibleFiles: async files => this.visible(files[0] ?? null),
       presence: async (file, state) => {
         const entry = this.entry(file);
-        if (entry.socket?.readyState === WebSocket.OPEN) entry.socket.send(JSON.stringify({ type: "awareness", state }));
+        if (entry.socket?.readyState === SOCKET_OPEN) entry.socket.send(JSON.stringify({ type: "awareness", state }));
       },
       end: async () => unavailable(), copy: async () => unavailable(),
       asset: (file, id, source) => this.asset(file, id, source),
-      assetUrl: (file, id) => this.entry(file).record.assets[id]?.source ?? `/api/collaboration/documents/${this.entry(file).record.sharedDocumentId}/assets/${id}?actor=${encodeURIComponent(this.user.actorId)}`,
+      assetUrl: (file, id) => {
+        const entry = this.entry(file);
+        const source = entry.record.assets[id]?.source ?? this.links.assetUrl?.(entry.record.sharedDocumentId, id);
+        if (source) return source;
+        this.fetchAsset(file, id);
+        return "";
+      },
       onEvent: listener => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; },
       accountDeletion: {
-        preview: actor => previewAccountDeletion(accountTransport(actor)),
-        delete: (actor, consent) => deleteAccount(accountTransport(actor), consent),
+        preview: actor => previewAccountDeletion(this.links.account(actor)),
+        delete: (actor, consent) => deleteAccount(this.links.account(actor), consent),
       },
     };
   }
@@ -222,13 +289,8 @@ export class BrowserSharedClient {
       const round = entry.record;
       for (const [id, asset] of Object.entries(round.assets)) {
         if (!asset.pending) continue;
-        const source = await fetch(asset.source);
-        const bytes = await source.blob();
         requireCurrentRecord(entry);
-        const response = await fetch(`/api/collaboration${prefix}/assets/${id}`, { method: "PUT", body: bytes, headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
-        if (!response.ok) throw await responseError(response);
-        if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
-        await response.body?.cancel();
+        await this.links.putAsset(entry.record.sharedDocumentId, id, asset.source);
         await this.acceptResponse(entry, async () => {
           const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { ...asset, pending: false } } };
           await this.store.put(next); entry.record = next;
@@ -252,11 +314,9 @@ export class BrowserSharedClient {
   }
   private connect(file: string) {
     const entry = this.entry(file);
-    if (!entry.visible || entry.stopped || entry.socket || typeof location === "undefined") return;
-    const url = new URL(`/api/collaboration/documents/${entry.record.sharedDocumentId}/socket`, location.origin);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    url.searchParams.set("actor", this.user.actorId);
-    const socket = new WebSocket(url);
+    if (!entry.visible || entry.stopped || entry.socket) return;
+    const socket = this.links.socket(entry.record.sharedDocumentId);
+    if (!socket) return;
     entry.socket = socket;
     const current = () => !this.closed && entry.visible && entry.socket === socket && this.entries.get(file) === entry;
     socket.onopen = async () => {
@@ -311,6 +371,17 @@ export class BrowserSharedClient {
       } else void this.flush(id).catch(() => {});
     }
   }
+  /** Images being fetched, and when one last failed: an image is fetched once at a time, and not again at once. */
+  private fetching = new Map<string, number>();
+  private fetchAsset(file: string, id: string) {
+    const key = `${file}/${id}`, failed = this.fetching.get(key);
+    if (failed !== undefined && (failed === 0 || Date.now() - failed < 30_000)) return;
+    this.fetching.set(key, 0);
+    void this.asset(file, id).then(() => {
+      this.fetching.delete(key);
+      this.emit({ type: "asset-ready", fileId: file, assetId: id });
+    }, () => { this.fetching.set(key, Date.now()); });
+  }
   private async asset(file: string, id: string, source?: string): Promise<string> {
     if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error("INVALID_ASSET_ID");
     const entry = this.entry(file);
@@ -325,14 +396,7 @@ export class BrowserSharedClient {
     }
     const cached = entry.record.assets[id];
     if (cached) return cached.source;
-    const response = await fetch(`/api/collaboration/documents/${entry.record.sharedDocumentId}/assets/${id}`, { headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw await responseError(response);
-    if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
-    const bytes = await readResponseBytes(response, 20 * 1024 * 1024);
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject;
-      reader.readAsDataURL(new Blob([bytes as BlobPart], { type: response.headers.get("content-type") ?? "application/octet-stream" }));
-    });
+    const data = await this.links.getAsset(entry.record.sharedDocumentId, id);
     await this.serial(entry, async () => { const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { source: data, pending: false } } }; await this.store.put(next); entry.record = next; });
     return data;
   }

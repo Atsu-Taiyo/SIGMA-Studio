@@ -55,6 +55,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let stage = UIView()
     let library = NotebookLibrary()
     let importer = ImportBridge()
+    let shared = SharedBridge()
     var selectionImage: UIImage?
     var selectionID: String?
     var answerTask: Task<Void,Never>?
@@ -80,6 +81,13 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         web.configuration.userContentController.add(self, name: "notebook")
         importer.owner = self
         web.configuration.userContentController.addScriptMessageHandler(importer, contentWorld: .page, name: "convert")
+        shared.owner = self
+        web.configuration.userContentController.addScriptMessageHandler(shared, contentWorld: .page, name: "sigmaShared")
+        #if DEBUG && targetEnvironment(simulator)
+        if let path = ProcessInfo.processInfo.environment["SIGMA_UI_SESSION"] {
+            Task { await AccountStore.shared.adoptTestSession(path); shared.announce() }
+        }
+        #endif
         web.navigationDelegate = self
         web.scrollView.bounces = false
         web.scrollView.isScrollEnabled = false
@@ -120,6 +128,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         decisionHandler(launch.isEntry(action.request.url) ? .allow : .cancel)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        shared.reset()
         launch.terminated(in: self)
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -145,6 +154,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "ready":
             guard !ready else { return }
             ready = true
+            shared.reset()
             if let url = requestedURL { requestOpen(url) }
             else if let document { display(document) }
             else { resume() }
@@ -198,6 +208,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     }
 
     func clearQuestion() {
+        shared.ai.reset()
         answerTask?.cancel()
         answerTask = nil
         selectionID = nil
@@ -241,6 +252,13 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             if #available(iOS 26.0, *) { available = SystemLanguageModel.default.isAvailable }
             self.dispatch("sigma-question", ["id":id, "image":"data:image/png;base64," + data.base64EncodedString(),
                                              "available":available] as [String:Any])
+            // What the selection seems to hold, read on this iPad, so the panel offers the requests that fit it
+            // (a graph for a function, a figure for a triangle). It stays on the page: SIGMA AI gets the picture.
+            Task { [weak self] in
+                let text = (try? await Task.detached(priority: .utility) { try Self.recognize(data) }.value) ?? ""
+                guard let self, self.selectionID == id else { return }
+                self.dispatch("sigma-question-text", ["id": id, "text": String(text.prefix(500))] as [String: Any])
+            }
         }
     }
 }

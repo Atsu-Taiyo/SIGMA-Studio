@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
 import { Workspace, type Listing } from "./Workspace";
@@ -16,6 +16,8 @@ import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionM
 import { peopleInNotebook } from "@/components/editor/notebook/comments";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
 import type { SigmaDocument } from "@/features/document";
+import { useT } from "@/lib/i18n/react";
+import { useShared } from "./shared/useShared";
 
 // Loading the library does not need the editor or the Goodnotes converter.
 const EditorShell = lazy(async () => ({ default: (await import("@/components/editor/EditorShell")).EditorShell }));
@@ -38,6 +40,12 @@ function App() {
   const touched = useRef(false);
   /** Something in it was changed by hand. Opening a note alone never writes to its file. */
   const edited = useRef(false);
+  const [notice, setNotice] = useState<{ message: string; draft?: string }>();
+  const sigma = useShared({ notice: useCallback((message: string, draft?: string) => setNotice({ message, draft }), []) });
+  const sigmaRef = useRef(sigma);
+  sigmaRef.current = sigma;
+  const [sharedView, showShared] = useState(false);
+  const t = useT("workspace");
   const visible = !!(library || doc || error);
   useEffect(() => {
     if (visible) sendToTablet({ action: "visible" });
@@ -45,6 +53,8 @@ function App() {
   const loadMembers = useCallback(async ()=>peopleInNotebook(doc?.comments),[doc?.comments]);
   useEffect(() => {
     const load = (event: Event) => {
+      // A note of this iPad takes the place of an open shared material, which keeps what was written.
+      void sigmaRef.current.close();
       setLibrary(undefined);
       setStatus("");
       try {
@@ -66,7 +76,8 @@ function App() {
       }
     };
     const list = (e:Event)=>setLibrary((e as CustomEvent<Listing>).detail);
-    const back = ()=>setLibrary(undefined);
+    // The note asked for is the one open under the shared material.
+    const back = ()=>{ void sigmaRef.current.close(); setLibrary(undefined); };
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
     const clear = ()=>setStatus("");
     const start = ()=>create({});
@@ -110,6 +121,15 @@ function App() {
     window.addEventListener("sigma-location",changed);
     return ()=>window.removeEventListener("sigma-location",changed);
   },[library]);
+  // A shared material which was opened from the list is shown at once.
+  const openedShared = sigma.opened;
+  useEffect(()=>{ if (openedShared) setLibrary(undefined); },[openedShared]);
+  const sharedHost = useMemo(() => openedShared && {
+    get: (file: string) => openedShared.info.binding.localFileId === file ? openedShared.session : undefined,
+    isReadOnly: (file: string) => openedShared.info.binding.localFileId !== file,
+  }, [openedShared]);
+  const sharedDocument = useMemo(() => openedShared?.renderer.project(), [openedShared]);
+  const user = sigma.account.user;
   useEffect(()=>{
     if (!status) return;
     const timer = window.setTimeout(()=>setStatus(""),6000);
@@ -130,7 +150,14 @@ function App() {
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
       <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
     </div>}
-    {doc && !error && <div inert={!!library} className="tablet-editor">
+    {openedShared && sharedHost && sharedDocument && user && <div inert={!!library} className="tablet-editor">
+      <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
+        <EditorShell key={openedShared.info.binding.sharedDocumentId} sessionHost={sharedHost} loadCommentMentionCandidates={sigma.mentionCandidates}
+          commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}
+          embeddedHost={{ notebook:true, mark:<NoteMark size={32}/>, document:sharedDocument, name:openedShared.name, onChange:()=>{}, onSave:()=>openedShared.renderer.flush() }}/>
+      </Suspense>
+    </div>}
+    {doc && !error && !openedShared && <div inert={!!library} className="tablet-editor">
       <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
         <EditorShell key={session + doc.docId} loadCommentMentionCandidates={loadMembers} embeddedHost={{
           notebook:true, mark:<NoteMark size={32}/>, document:doc, name,
@@ -149,12 +176,16 @@ function App() {
         }}/>
       </Suspense>
     </div>}
-    {library && <Workspace data={library} create={kind=>create({kind})} note={error ? undefined : doc} back={doc && !error ? ()=>{setLibrary(undefined);setStatus("");} : undefined}/>}
+    {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : doc}
+      back={openedShared || (doc && !error) ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
+      shared={sigma} sharedView={sharedView} showShared={showShared}/>}
+    {notice && <Toast kind="warning" onClose={()=>setNotice(undefined)}
+      action={notice.draft && <Button size="sm" onClick={() => { const id = notice.draft!; setNotice(undefined); void sigma.openDraft(id); }}>{t("ipadShared.openDraft")}</Button>}>{notice.message}</Toast>}
     {/* It stays until it is read: later saves clear the other messages. */}
     {apart && <Toast kind="warning" onClose={()=>setApart(undefined)}>元の「{apart.from}」は変えずに残しています。書き込みは「{apart.to}」に保存しています。</Toast>}
     {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
-    <NotebookDialogs/>
+    <NotebookDialogs account={sigma.account}/>
   </>;
 }
 

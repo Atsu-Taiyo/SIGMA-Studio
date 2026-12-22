@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowDownToLine, ArrowUp, Check, Copy, Cpu, Ellipsis, RotateCcw, Share, Square, X } from "lucide-react";
+import type { SigmaDocument } from "@/features/document";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
+import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
+import { SigmaAiMark } from "@/components/branding/provider-logos";
+import { AiStreamRenderer } from "@/features/ai-edit/view/AiStreamRenderer";
+import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
+import { sendToTablet } from "@/components/editor/notebook/host";
+import { useAppLocale, useT } from "@/lib/i18n/react";
+import type { AccountState } from "../shared/native";
+import { Conversation, readAccess, type Access, type Problem, type Turn } from "./ask";
+import { choicesFor } from "./choices";
+import { buildInsertion, toolDefinitions, type Built } from "./insert";
+import { PartPicture } from "./PartPicture";
+import { askSystem } from "./prompt";
+
+export interface Selection { id: string; image: string; available: boolean }
+/** Shown once on this iPad: what is sent, before the first question. */
+const NOTICE_KEY = "sigma-ai-picture-notice";
+/** これより小さい絵 (長い辺の画素数) は出さない。 */
+const PICTURE_MIN = 24;
+const INSERTED = "Added to the note by the person.";
+
+/**
+ * Asking SIGMA AI about a lasso selection, beside the page: a panel on the right in landscape, a sheet from the
+ * bottom in portrait, so the selected area stays in view. It never blocks the page and closes without a trace.
+ */
+export function AskPanel({ selection, account, close }: { selection: Selection; account: AccountState; close(): void }) {
+  const t = useT("workspace");
+  const locale = useAppLocale();
+  const actorId = account.user?.actorId;
+  const [access, setAccess] = useState<Access>({ state: "checking" });
+  const [, render] = useReducer((n: number) => n + 1, 0);
+  const [text, setText] = useState("");
+  const [pasted, setPasted] = useState<number>();
+  const [copied, setCopied] = useState<number>();
+  const [picture, setPicture] = useState(true);
+  const [device, setDevice] = useState<{ pending: boolean; answer?: string }>();
+  const [notice] = useState(() => { try { return !localStorage.getItem(NOTICE_KEY); } catch { return true; } });
+  const body = useRef<HTMLDivElement>(null);
+  /** A whiteboard has no body text to paste into. */
+  const [board] = useState(() => !!document.querySelector(".editor-canvas .whiteboard-canvas"));
+  const [system] = useState(() => askSystem(locale, !board));
+  const [tools] = useState(() => board ? [] : toolDefinitions());
+  const conversation = useMemo(() => actorId
+    ? new Conversation({ actorId, selection: selection.id, system, tools, changed: render })
+    : undefined, [actorId, selection.id, system, tools]);
+  /** What the selection seems to hold (read on the iPad): which requests to offer. */
+  const [read, setRead] = useState<string>();
+  useEffect(() => {
+    const heard = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; text: string }>).detail;
+      if (detail?.id === selection.id) setRead(detail.text);
+    };
+    window.addEventListener("sigma-question-text", heard);
+    return () => window.removeEventListener("sigma-question-text", heard);
+  }, [selection.id]);
+  /** The parts each answer made with the tools, made on a copy of the note once the answer is complete. */
+  const [built, setBuilt] = useState<Map<Turn, Built | "building">>(new Map());
+  const [inserted, setInserted] = useState<Set<Turn>>(new Set());
+  useEffect(() => () => conversation?.close(), [conversation]);
+  useEffect(() => {
+    let live = true;
+    setAccess({ state: "checking" });
+    void readAccess(account).then(next => { if (live) setAccess(next); });
+    return () => { live = false; };
+  }, [account]);
+  useEffect(() => {
+    const answered = (event: Event) => {
+      const result = (event as CustomEvent<{ id: string; answer: string }>).detail;
+      if (result.id === selection.id) setDevice({ pending: false, answer: result.answer });
+    };
+    window.addEventListener("sigma-answer", answered);
+    return () => window.removeEventListener("sigma-answer", answered);
+  }, [selection.id]);
+  const turns = conversation?.turns ?? [];
+  const last = turns.at(-1);
+  useEffect(() => {
+    for (const turn of turns) {
+      if (turn.role !== "assistant" || !turn.calls?.length || turn.status === "streaming" || built.has(turn)) continue;
+      const note: { doc?: SigmaDocument } = {};
+      window.dispatchEvent(new CustomEvent("sigma-notebook-document", { detail: note }));
+      if (!note.doc) continue;
+      setBuilt(map => new Map(map).set(turn, "building"));
+      void buildInsertion(note.doc, turn.calls).then(result => {
+        // The next question tells the model what came of each call.
+        turn.results = result.results;
+        setBuilt(map => new Map(map).set(turn, result));
+      });
+    }
+  });
+  const insert = (turn: Turn, made: Built) => {
+    const part = { blocks: made.insertion!.blocks, shapes: made.insertion!.shapes, assets: made.insertion!.assets, inserted: false };
+    window.dispatchEvent(new CustomEvent("sigma-notebook-insert", { detail: part }));
+    if (!part.inserted) return;
+    turn.results = turn.results?.map(result => result.text.startsWith("Not made") ? result : { ...result, text: INSERTED });
+    setInserted(done => new Set(done).add(turn));
+  };
+  useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight }); }, [last?.text, turns.length, device]);
+
+  const busy = conversation?.busy ?? false;
+  const problem: (Access & { state: "blocked" }) | undefined = conversation?.problem ?? (access.state === "blocked" ? access : undefined);
+  const lasting: Problem[] = ["signedOut", "proRequired", "unavailable", "limit"];
+  const canAsk = access.state === "ready" && !!conversation && !(problem && lasting.includes(problem.problem));
+  const send = (question: string) => {
+    if (!canAsk || busy || !question.trim()) return;
+    try { localStorage.setItem(NOTICE_KEY, "shown"); } catch { /* It shows once more. */ }
+    setText("");
+    void conversation!.ask(question);
+  };
+  const native = (operation: "share" | "copy" | "answer", question: string) =>
+    sendToTablet({ action: "questionAction", operation, id: selection.id, question });
+  const line = (blocked: Access & { state: "blocked" }) => blocked.problem === "limit"
+    ? blocked.resetsAt ? t("ipadAi.limit", { replace: { when: formatUsageResetTime(blocked.resetsAt, locale) } }) : t("ipadAi.limitNoReset")
+    : t(`ipadAi.${blocked.problem}`);
+
+  return createPortal(<aside className="tablet-ask" role="dialog" aria-modal="false" aria-labelledby="tablet-ask-title">
+    <header className="tablet-ask-head">
+      <SigmaAiMark size={20}/>
+      <h2 id="tablet-ask-title">{t("ipadAi.title")}</h2>
+      <Menu>
+        <MenuTrigger asChild><IconButton tone="ghost" label={t("ipadAi.more")}><Ellipsis size={18}/></IconButton></MenuTrigger>
+        <MenuContent align="end" className="tablet-menu">
+          {selection.available && <MenuItem icon={<Cpu size={16}/>} onSelect={() => {
+            setDevice({ pending: true });
+            native("answer", text.trim() || turns.findLast(turn => turn.role === "user")?.text || t("ipadAi.solve"));
+          }}>{t("ipadAi.device")}</MenuItem>}
+          <MenuItem icon={<Share size={16}/>} onSelect={() => native("share", text.trim() || t("ipadAi.solve"))}>{t("ipadAi.share")}</MenuItem>
+        </MenuContent>
+      </Menu>
+      <IconButton tone="ghost" label={t("ipadAi.close")} onClick={close}><X size={18}/></IconButton>
+    </header>
+    <div className="tablet-ask-body" ref={body}>
+      {picture && <img className="tablet-ask-selection" src={selection.image} alt={t("ipadAi.selection")} onLoad={event => {
+        // 囲んだ範囲が点ほどしかないときは、絵を出しても読めないので出さない。
+        const image = event.currentTarget;
+        if (Math.max(image.naturalWidth, image.naturalHeight) < PICTURE_MIN) setPicture(false);
+      }}/>}
+      {turns.map((turn, index) => turn.role === "user"
+        ? <p key={index} className="tablet-ask-question">{turn.text}</p>
+        : <section key={index} className="tablet-ask-answer" aria-label={t("ipadAi.answer")} aria-busy={turn.status === "streaming"}>
+          {turn.text ? <AiStreamRenderer text={turn.text}/> : !turn.calls?.length && <p role="status" className="tablet-ask-muted">{t("ipadAi.thinking")}</p>}
+          {(turn.building || built.get(turn) === "building") && <p role="status" className="tablet-ask-muted">{t("ipadAi.building")}</p>}
+          {(() => {
+            const made = built.get(turn);
+            if (!made || made === "building") return null;
+            if (!made.insertion) return <p role="status" className="tablet-ask-muted">{t("ipadAi.notMade")}</p>;
+            const done = inserted.has(turn);
+            return <figure className="tablet-ask-part" aria-label={t("ipadAi.part")}>
+              {made.insertion.readings.length > 0 && <figcaption>
+                <span>{t("ipadAi.read")}</span>
+                {made.insertion.readings.map(reading => <span key={reading} className="tablet-ask-part-reading"><AiStreamRenderer text={`$${reading}$`}/></span>)}
+              </figcaption>}
+              {made.insertion.shapes.length > 0 && <PartPicture shapes={made.insertion.shapes} assets={made.insertion.assets} label={t("ipadAi.partPicture")}/>}
+              {made.insertion.markdown.map((markdown, at) => <div key={at} className="tablet-ask-part-text"><AiStreamRenderer text={markdown}/></div>)}
+              <Button tone={done ? "secondary" : "primary"} size="sm" disabled={done} onClick={() => insert(turn, made)}>
+                {done ? <Check size={16}/> : <ArrowDownToLine size={16}/>}{t(done ? "ipadAi.inserted" : "ipadAi.insert")}
+              </Button>
+            </figure>;
+          })()}
+          {turn.status === "interrupted" && <p role="status" className="tablet-ask-muted">{t("ipadAi.interrupted")}</p>}
+          {turn.status !== "streaming" && turn.text.trim() && <div className="tablet-ask-actions">
+            {!board && !turn.calls?.length && <Button tone="secondary" size="sm" onClick={() => {
+              window.dispatchEvent(new CustomEvent("sigma-notebook-answer", { detail: { markdown: turn.text } }));
+              setPasted(index);
+            }}>{pasted === index ? <Check size={16}/> : <ArrowDownToLine size={16}/>}{t(pasted === index ? "ipadAi.pasted" : "ipadAi.paste")}</Button>}
+            <Button tone="ghost" size="sm" onClick={() => { native("copy", turn.text); setCopied(index); }}>
+              {copied === index ? <Check size={16}/> : <Copy size={16}/>}{t(copied === index ? "ipadAi.copied" : "ipadAi.copy")}
+            </Button>
+            {turn.status === "interrupted" && index === turns.length - 1 && <Button tone="ghost" size="sm" onClick={() => conversation?.retry()}>
+              <RotateCcw size={16}/>{t("ipadAi.retry")}</Button>}
+          </div>}
+        </section>)}
+      {device && <section className="tablet-ask-answer" aria-label={t("ipadAi.deviceAnswer")}>
+        <h3>{t("ipadAi.deviceAnswer")}</h3>
+        {device.pending ? <p role="status" className="tablet-ask-muted">{t("ipadAi.thinking")}</p> : <p className="tablet-ask-plain">{device.answer}</p>}
+      </section>}
+      {problem && <div className="tablet-ask-problem" role="status" data-problem={problem.problem}>
+        <p>{line(problem)}</p>
+        {last?.role === "user" && !busy && !lasting.includes(problem.problem) && problem.problem !== "selectionGone" &&
+          <Button tone="secondary" size="sm" onClick={() => conversation?.retry()}><RotateCcw size={16}/>{t("ipadAi.retry")}</Button>}
+      </div>}
+    </div>
+    {access.state !== "blocked" || !lasting.includes(access.problem) ? <footer className="tablet-ask-compose">
+      {notice && turns.length === 0 && <p className="tablet-ask-muted">{t("ipadAi.notice")}</p>}
+      {turns.length === 0 && <div className="tablet-ask-prompts">
+        {choicesFor(read, { insert: !board }).map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
+      </div>}
+      <div className="tablet-ask-input">
+        <AiChatTextInput autoGrow rows={1} aria-label={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}
+          placeholder={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")} value={text}
+          onChange={event => setText(event.currentTarget.value)}
+          onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(text); } }}/>
+        {busy
+          ? <IconButton tone="secondary" label={t("ipadAi.stop")} onClick={() => conversation?.stop()}><Square size={14}/></IconButton>
+          : <IconButton tone="primary" label={t("ipadAi.send")} disabled={!canAsk || !text.trim()} onClick={() => send(text)}><ArrowUp size={18}/></IconButton>}
+      </div>
+    </footer> : null}
+  </aside>, document.body);
+}

@@ -81,9 +81,13 @@ describe("workspace namespace resolution", () => {
 describe("every workspace key referenced from source exists", () => {
   const desktopRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 
+  // The iPad app's screens (`apps/ipad`) use the same dictionary. Its bundle and packages are not read.
+  const IPAD = ["", "ai", "shared"].flatMap((dir) => readdirSync(path.join(desktopRoot, "../ipad", dir), { encoding: "utf8" })
+    .map((entry) => path.join("../ipad", dir, entry)));
   const FILES = ["src", "electron", "mcp"]
     .flatMap((dir) => readdirSync(path.join(desktopRoot, dir), { recursive: true, encoding: "utf8" })
       .map((entry) => path.join(dir, entry)))
+    .concat(IPAD)
     .filter((file) => (file.endsWith(".ts") || file.endsWith(".tsx"))
       && !file.endsWith(".test.ts") && !file.endsWith(".test.tsx"))
     // 翻訳器を**引数で受け取るだけ**のファイル (`Translate<"workspace">`) も対象。

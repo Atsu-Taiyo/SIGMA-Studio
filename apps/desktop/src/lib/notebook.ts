@@ -331,6 +331,71 @@ export function insertInk(doc: SigmaDocument, ids: Set<string>, after: string, w
   return withInkShapes({...doc,content},next);
 }
 
+/**
+ * An answer pasted under the lasso it was asked about: editable text and math in the body, after `after`.
+ * `gap` (px) is the paper left empty above it, so that the answer starts under the selection, not under the
+ * text before it. With `spacer`, the empty line is there even without a gap, so that the answer can be moved
+ * onto the rules of the paper afterwards (`settleOnRules`).
+ */
+export function insertAnswer(doc: SigmaDocument, after: string | undefined, blocks: SigmaDocument["content"], gap = 0,
+  { spacer: always = false, spacerId = createId("p") }: { spacer?: boolean; spacerId?: string } = {}): SigmaDocument {
+  if (!blocks.length) return doc;
+  const at = after === undefined ? -1 : doc.content.findIndex(b=>b.id===after);
+  if (after !== undefined && at < 0) return doc;
+  const spacer = gap >= 1 || always ? [{id:spacerId,type:"paragraph" as const,children:[],spaceAfterPx:Math.max(0,Math.round(gap))}] : [];
+  const content = doc.content.slice();
+  content.splice(at+1,0,...spacer,...blocks);
+  return {...doc,content};
+}
+
+/** Whether the sheet that holds `blockId` is ruled: a sheet's own paper, else the notebook's. */
+export function isRuledAt(doc: SigmaDocument, blockId: string | undefined): boolean {
+  const order = new Map(doc.content.map((b, i) => [b.id, i]));
+  const at = blockId === undefined ? 0 : order.get(blockId) ?? 0;
+  const section = notebookSections(doc).filter(s => (order.get(s.startBlockId) ?? 0) <= at).at(-1);
+  return (section?.background ?? doc.pageLayout?.background) === "lines";
+}
+
+/** A block as it is drawn: where it starts, and where its tallest math is. */
+export interface DrawnBlock { top: number; math?: { top: number; bottom: number } }
+
+/**
+ * The space (px) to add under each block so that every block starts on a rule; `end` is where what follows the
+ * last one starts. Rules lie every `spacing` px from the top of each sheet, and sheets every `stride` px. A block a
+ * little off its rule (up to 2px) is left there. Math taller than three quarters of a rule, such as a fraction,
+ * would touch the rules: its block is given two rules (or more), and is set in the middle of them, the space above
+ * it going under the block before.
+ */
+export function ruledSpacing(blocks: readonly DrawnBlock[], end: number, stride: number, spacing: number): number[] {
+  const extra = blocks.map(() => 0);
+  let shift = 0;
+  blocks.forEach((block, i) => {
+    const height = block.math ? block.math.bottom - block.math.top : 0;
+    if (i > 0 && height > spacing * .75) {
+      const rows = Math.ceil(height / (spacing * .75));
+      const middle = (block.math!.top + block.math!.bottom) / 2 - block.top;
+      const lead = Math.max(0, Math.round(rows * spacing / 2 - middle));
+      extra[i - 1] += lead;
+      shift += lead;
+    }
+    const next = (blocks[i + 1]?.top ?? end) + shift;
+    const into = (next - Math.floor(next / stride) * stride) % spacing;
+    const add = into <= 2 ? 0 : Math.round(spacing - into);
+    extra[i] += add;
+    shift += add;
+  });
+  return extra;
+}
+
+/** Adds `extra` px under the blocks it names (`spaceAfterPx`); a block it does not name is kept as it is. */
+export function padBlocks(doc: SigmaDocument, extra: ReadonlyMap<string, number>): SigmaDocument {
+  if (![...extra.values()].some(Boolean)) return doc;
+  return {...doc, content: doc.content.map(b => {
+    const add = extra.get(b.id);
+    return add ? {...b, spaceAfterPx: Math.min(400, (b.spaceAfterPx ?? 0) + add)} : b;
+  })};
+}
+
 /** Keep the marks on their characters while the body around them is edited, split or joined (`followText`). */
 export function moveTextPins(next: SigmaDocument, before: SigmaDocument) {
   const shapes=inkShapes(next);
@@ -352,4 +417,60 @@ export function moveTextPins(next: SigmaDocument, before: SigmaDocument) {
     return {...s,props:{...s.props,ink:{...s.props.ink,pin:moved}}};
   });
   return changed ? withInkShapes(next,result) : next;
+}
+
+/** A box on the paper, in the notebook's own px (the overlay's coordinates). */
+export interface PaperBox { x: number; y: number; w: number; h: number }
+
+const overlaps = (a: PaperBox, b: PaperBox, gap: number) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+/**
+ * Where a figure of `size` can go near `near` (the lasso) without lying on anything in `taken` (strokes, text,
+ * other figures): under it, beside it on the right, then further down. It stays inside the margins of one sheet.
+ * When there is no room nearby, it goes under the lasso all the same.
+ */
+export function findRoom(size: { w: number; h: number }, near: PaperBox, taken: readonly PaperBox[],
+  sheet: { width: number; height: number; stride: number; margin: { top: number; right: number; bottom: number; left: number } }, gap = 16): PaperBox {
+  const page = Math.max(0, Math.floor(near.y / sheet.stride)), top = page * sheet.stride;
+  const left = sheet.margin.left, right = sheet.width - sheet.margin.right - size.w;
+  const bottom = top + sheet.height - sheet.margin.bottom - size.h;
+  const x0 = Math.min(Math.max(near.x, left), Math.max(left, right));
+  const fits = (box: PaperBox) => box.x >= left - .5 && box.x <= right + .5 && box.y >= top + sheet.margin.top - .5 && box.y <= bottom + .5
+    && !taken.some(other => overlaps(box, other, gap / 2));
+  const candidates: PaperBox[] = [
+    { x: x0, y: near.y + near.h + gap, ...size },
+    { x: near.x + near.w + gap, y: near.y, ...size },
+  ];
+  for (let y = near.y + near.h + gap; y <= bottom; y += gap) {
+    candidates.push({ x: x0, y, ...size });
+    for (let x = left; x <= right; x += gap * 4) candidates.push({ x, y, ...size });
+  }
+  return candidates.find(fits) ?? candidates[0];
+}
+
+/**
+ * Figures that an answer made, put on the paper with their top left at `at`: the figures and what belongs to them
+ * (labels fixed to a figure) are moved together, and stay where they are put (fixed to the paper, not to the text).
+ * Nothing that was on the paper before is changed; their pictures are added to the ones there.
+ */
+export function insertFigures(doc: SigmaDocument, shapes: readonly OverlayShape[], assets: Readonly<Record<string, unknown>>, at: { x: number; y: number }): SigmaDocument {
+  if (!shapes.length) return doc;
+  const ids = new Set(shapes.map(s => s.id));
+  const roots = shapes.filter(s => !(s.anchor?.type === "shape" && ids.has(s.anchor.shapeId)));
+  const bounds = roots.map(s => getShapeBounds(s));
+  const dx = at.x - Math.min(...bounds.map(b => b.x)), dy = at.y - Math.min(...bounds.map(b => b.y));
+  const placed = shapes.map(shape => {
+    const moved = moveShape(shape, dx, dy);
+    if (roots.includes(shape)) { const free = { ...moved }; delete free.anchor; return free as OverlayShape; }
+    return moved;
+  });
+  const existing = inkShapes(doc);
+  if (placed.some(s => existing.some(e => e.id === s.id))) return doc;
+  const next = withInkShapes(doc, [...existing, ...placed]);
+  const overlay = next.pageLayout!.overlay!, snapshot = overlay.overlaySnapshot!;
+  const added = Object.entries(assets).filter(([id]) => !(id in snapshot.assets));
+  if (!added.length) return next;
+  return { ...next, pageLayout: { ...next.pageLayout!, overlay: { ...overlay,
+    overlaySnapshot: { ...snapshot, assets: { ...snapshot.assets, ...Object.fromEntries(added) } as typeof snapshot.assets } } } };
 }

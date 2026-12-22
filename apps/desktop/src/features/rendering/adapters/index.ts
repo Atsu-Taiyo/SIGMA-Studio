@@ -14,3 +14,4 @@ export * from "./rich-text-html";
 export * from "./text-block-typography-dom";
 
 export { createColumnRuleStyle } from "./column-rule-style";
+export * from "./table-content-fit";

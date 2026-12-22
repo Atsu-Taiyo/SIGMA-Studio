@@ -282,6 +282,8 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
         task = UIApplication.shared.beginBackgroundTask(withName: "Save note", expirationHandler: end)
         flush()
+        // An open shared material writes what is still on its way into its journal.
+        dispatch("sigma-background", true)
         DispatchQueue.main.asyncAfter(deadline: .now()+2, execute: end)
     }
     @objc func documentStateChanged(_ notification: Notification) {

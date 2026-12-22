@@ -14,6 +14,7 @@ import {
   type SigmaTableGridLineKey,
   type SigmaTableResolvedBorderStyle,
 } from "@/features/rendering/core";
+import { fitTableColumnsToContent } from "@/features/rendering/adapters";
 
 import type {
   SigmaTableCell,
@@ -103,7 +104,12 @@ export function createPlainTableSpec(rowCount = 3, columnCount = 3): SigmaTableS
   };
 }
 
+/** A new variation table, its columns as wide as what is in them (`f'(x)` is wider than the label column's least). */
 export function createVariationTableSpec(): SigmaTableSpec {
+  return fitTableColumnsToContent(createBareVariationTableSpec());
+}
+
+function createBareVariationTableSpec(): SigmaTableSpec {
   const rows = [
     { id: createId("table_row"), height: { mode: "auto", min: 32 } satisfies SigmaTableTrackSize, role: "variable" as const },
     { id: createId("table_row"), height: { mode: "auto", min: 32 } satisfies SigmaTableTrackSize, role: "derivative" as const },

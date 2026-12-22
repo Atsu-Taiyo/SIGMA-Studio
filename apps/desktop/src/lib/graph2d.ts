@@ -694,21 +694,28 @@ export function getGraphIssues(spec: Graph2DSpec, nodeId: string): GraphIssue[] 
         continue;
       }
 
-      try {
-        const midpoint = (samplingRange.min + samplingRange.max) / 2;
-        if (mode === "parametric") {
-          evaluateExpression(curve.expr, midpoint, "t");
-          evaluateExpression(yExpr, midpoint, "t");
-        } else if (mode === "implicit") {
-          evaluateImplicitExpression(
-            curve.expr,
-            (graphRange.xMin + graphRange.xMax) / 2,
-            (graphRange.yMin + graphRange.yMax) / 2,
-          );
-        } else {
-          evaluateExpression(curve.expr, midpoint, samplingRange.variableName);
+      // The middle of the range first; a curve with a gap there (1/x on -4..4) is tried a little to either side.
+      const evaluatesAt = (share: number) => {
+        try {
+          const at = samplingRange.min + (samplingRange.max - samplingRange.min) * share;
+          if (mode === "parametric") {
+            evaluateExpression(curve.expr, at, "t");
+            evaluateExpression(yExpr, at, "t");
+          } else if (mode === "implicit") {
+            evaluateImplicitExpression(
+              curve.expr,
+              graphRange.xMin + (graphRange.xMax - graphRange.xMin) * share,
+              (graphRange.yMin + graphRange.yMax) / 2,
+            );
+          } else {
+            evaluateExpression(curve.expr, at, samplingRange.variableName);
+          }
+          return true;
+        } catch {
+          return false;
         }
-      } catch {
+      };
+      if (![0.5, 0.37, 0.63].some(evaluatesAt)) {
         issues.push({ code: "curveEvaluate", nodeId, targetId: curve.id });
       }
     }

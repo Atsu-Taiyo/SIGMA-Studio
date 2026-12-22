@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export const text = (id: string, value: string) => ({ type: "paragraph", id, children: [{ type: "text", text: value }] });
 export const LONG = "数列の極限を調べるときは、まず単調性と有界性を確かめる。次に収束する値を式から求め、最後に元の条件へ戻して正しいかを確かめる。";
@@ -102,8 +102,8 @@ export async function stylus(page: Page, points: [number, number][], { lift = tr
   await page.waitForTimeout(lift ? 200 : 60);
 }
 /** The tip lands on a control. The app speaks before WebKit has made a click of it. */
-export async function stylusTap(page: Page, name: string) {
-  const { x, y, width, height } = (await button(page, name).boundingBox())!;
+export async function stylusTap(page: Page, control: string | Locator) {
+  const { x, y, width, height } = (await (typeof control === "string" ? button(page, control) : control).boundingBox())!;
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: true })));
   await page.waitForTimeout(60);
   await page.touchscreen.tap(x + width / 2, y + height / 2);

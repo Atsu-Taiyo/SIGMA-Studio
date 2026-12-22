@@ -66,6 +66,30 @@
 - 返信・メンション先の ID・解決状態は同じ `.sigma` に保存します。テープや蛍光線と同様、コメントの操作で本文の文字や式は変わりません。
 - ローカルファイルでは本人を特定しないため、宛先を問わずノート内のメンションを表示します。共有サーバーへの自動送信、宛先へのプッシュ通知、コメントからのエージェント起動はありません。ファイルを共有するときは、コメントの内容と参加者情報も含まれることを確認してください。
 
+## SIGMA の共有教材
+
+ログインは任意です。しなくても今までどおり使えます。一覧の左の欄の「SIGMAにログイン」から Google のアカウントで入ると、「共有の教材」に PC や Web で共有している教材が出ます。開くと文字・数式・コメントを直せ、直した分はすぐ共有に届きます。オフラインで直した分はこの iPad に残り、つながったとき（アプリを次に開いたときを含む）に送ります。左の欄のアカウント名から、ログアウトとアカウントの削除ができます。iPad では購入の画面も外の決済へのリンクも出しません。
+
+- ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは Web の中継（`apps/web/worker.mjs`）と同じものとアカウントの削除に限ります。
+- 共有のしくみは Web と同じ `BrowserSharedClient` です。送っていない編集は アカウントごとに `Application Support/Shared/<アカウント>/<教材>.json` に残り、ログアウトしても消えません。別の人がログインしても見えず、同じ人が入り直すと送ります。
+- 共有の教材（2.0）はまだ手書きを持てません。ペンで書いた線は共有に送らず、`Application Support/Drafts/<アカウント>/<教材>.sigma`（2.1、別の docId）に残し、「下書きを開く」で開けます。
+- 接続先はビルド設定 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` から Info.plist に入ります。ソースには書きません。どれかが無いビルドにはログインが出ません。値はデスクトップ版と同じ参照ファイルから `envrun -f <参照ファイル> -- xcodebuild …` で渡します。公開鍵だけを受け付け、Release は https だけです。Debug は `127.0.0.1` のローカルバックエンドにもつなげます。
+- 本番の認証サーバーの Redirect URLs に戻り先を足す必要があります。
+
+## なげなわから SIGMA AI に質問する
+
+- なげなわで囲んで「AIに質問」を押すと、横向きは右のパネル、縦向きは下からのシートが開きます。囲んだ所は見えたままで、ページは閉じずに使えます。パネルのボタンはペンでも押せます。ペンが線を引くのは、開いている間も紙の上だけです。
+- 質問は SIGMA AI の中継（`docs/sigma-ai.md` の「中継」）の `POST /v1/chat/completions` に、`GET /v1/usage` で使えるか確かめてから送ります。どちらも Swift が送り（`Notebook/SigmaAIRelay.swift`）、サインイン・モデル・囲んだ範囲の画像は Swift が足します。ページが渡すのは会話の文字だけで、答えは届いた順に `sigma-ai` イベントで戻ります。
+- 送るのは囲んだ範囲の画像だけです（閉じたテープの下は写しません。長い辺は 1280px まで）。初めて開いたときに一度だけ、そのことを知らせます。会話は閉じると消えます。
+- 使えるのは利用枠のあるプランの人だけです。ログインしていない人・枠の無いプランの人・使い切った人には、その一行だけを出します（購入の画面や外へのリンクは出しません）。「…」から、この iPad の AI で答える・ほかの AI アプリに渡す、はいつでも選べます。
+- 「ノートに貼る」は、答えを書き直せる文字と数式として、囲んだ所のすぐ下の本文に入れます（ホワイトボードには出しません）。
+- 「グラフにする」「図にする」「きれいな数式にする」など、囲んだ所に合う依頼（端末の文字認識で選び、4つまで）を押すと、AI はデスクトップ版と同じ道具（`insert_content`・`insert_graph`・`insert_shape`・`insert_table`）で SIGMA の部品を作ります。道具の入力の形と検査は `apps/desktop/mcp/sigma-doc-mcp-insert-schemas.ts`、部品の組み立てはデスクトップ版の WebMCP の実装を、ページの中でそのまま使います（`ai/insert.ts`）。
+- 図形には、問題に書かれた頂点の名前・辺の長さ・角（円・扇形は中心・半径・中心角）を同じ呼び出しで渡します（`vertexLabels` など、`ai/figure-notes.ts`）。デスクトップ版の `insert_shape` には欄が無いので、iPad の側でそれぞれを編集できる文字・直角の印・角の弧として作り、線とほかの文字に重ならない所に置きます。
+- グラフは、表示範囲だけが渡されたときも軸をその範囲に合わせ、原点 O と、値がちょうど決まる切片・頂点（頂点は軸への破線つき）を足します（`ai/graph-points.ts`）。値が近いだけのものは書きません。
+- 作った部品は、パネルに実物と同じ描き方の見本と「読み取った内容」（グラフの式と範囲、図の長さと角を、答えと同じ数式の組み方で）を出すだけです。「ノートに入れる」を押したときだけ、囲んだ所の近くの手書きや本文に重ならない空いた所に足し、1回の取り消しで全部戻ります。AI が既にある手書き・本文・図を変えたり消したりする道はありません。読み取れないときは、推測せずに読み取った式を示して確かめます。
+- 罫線の用紙では、貼った答えの行を罫線に合わせ、分数など背の高い行は罫線2本分にします。
+- 中継の場所はビルド設定 `SIGMA_AI_GATEWAY_URL`（`/v1` で終わる）から Info.plist に入ります。無いビルドでは「この版では SIGMA AI を使えません」と出ます。Debug は同じ名前の環境変数と `127.0.0.1` の中継のまね（`tests/ai-gateway-mock.mjs`）にもつなげます。
+
 ## Goodnotes から移す
 
 「PDF・写真・ファイルを読み込む」から `.goodnotes` か、それを含むバックアップ ZIP を選びます。1冊だけならノートとして開き、ZIP は中の階層を保ったフォルダになります。1冊ずつ別の `.sigma` に変換し、同名のデータには番号を付けます。ZIP の中の PDF と `.sigma` も入ります。対応していない形式のファイルは、名前を挙げて「読み込んでいない」と示します。原本は読み取り専用で扱います。
@@ -103,10 +127,16 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 
 - `SIGMA_GOODNOTES_SAMPLES` に [公開の10冊](https://github.com/franzthiemann/goodparse/tree/9aa333ee8146d8ed055d456f0d3feb5f53235e09/samples) を配置したディレクトリの絶対パスを指定すると変換テストに加わります。PDFKit と RTF の処理は iPad 側でも確認します。大きな文書のモデル検証には `SIGMA_NOTEBOOK_VOLUME=1` を設定します。
 - `tests/exercise.mjs` と `tests/reflow.mjs` はシミュレータでの画面収録用です。配布用の Web バンドルに含めません。専用のテストコピーでエディタのボタンを操作し、画面のイベントに座標列を渡します。
-- `tests/browser/` は、同梱する Web の画面を Playwright の WebKit で動かす検査です。ペン・指・手のひらの扱い、曲がったマーカー、書いている間と離した後の見た目、ぐちゃぐちゃに書いて消す動き、ページの追加、改行後に線が付いていく先、保存を確かめます。`build-web.mjs` のあと `mise exec -- pnpm --dir apps/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts` で実行します。
+- `tests/browser/` は、同梱する Web の画面を Playwright の WebKit で動かす検査です。ペン・指・手のひらの扱い、曲がったマーカー、書いている間と離した後の見た目、ぐちゃぐちゃに書いて消す動き、ページの追加、改行後に線が付いていく先、保存を確かめます。`build-web.mjs` のあと `mise exec -- pnpm --dir apps/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts` で実行します。ほかの作業ツリーが同じポート（既定 4188）で検査用のサーバーを動かしていると、そちらの画面を使ってしまうので、`SIGMA_NOTE_TEST_PORT` で別のポートにします。`build-web.mjs` は、QA 用の台本（`tests/*exercise.mjs`・`reflow.mjs`）とその表示がバンドルに入っていたら失敗します。
 - `NotebookUITests` は、ペンの線が画面から保存まで届くこと、指で動かすときに書かれないこと、書いた直後に終了しても残ることをシミュレータで確かめます。シミュレータにはペンがないので、Debug ビルドの `SimulatorPencil.swift` が、`SIGMA_PENCIL_FILE` で渡したファイルの座標・筆圧・傾きを本物のペンの入力として流します（配布版には入りません）。`PencilControlTests` は、一覧・ダイアログ・メニュー・道具の帯をペンだけで押します。`UXTaskTests` は日常の操作のタップ数を数えます。個人のノートが入っていない専用のシミュレータで実行してください。
+- `tests/AccountTest.swift` は、PKCE・戻り先の検査・トークンの更新を1本にまとめること・キーチェーンに書く前に使わないこと・許可するルートの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/tests/AccountTest.swift -o tmp/ipad/account-test && tmp/ipad/account-test` で実行します。
+- `tests/unit/shared.test.ts` は、ネイティブ側の口を模して `BrowserSharedClient` を動かし、オフラインの編集・再起動・アカウントの切り替え・画像・ソケット・手書きの下書きを確かめます。
+- `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。
+- `tests/shared-exercise.mjs` は同じ流れを画面の中から1段ずつ動かします。シミュレータで UI テストの実行役が使えないときに、QA 用に複製したバンドルの `Web/` へ置き、`step.js` で段（`edit`・`edit-offline`・`ink`・`offline-logout`・`list`・`delete`）を選んで起動します。製品のバンドルには入れません。
+- SIGMA AI: `xcrun swiftc -parse-as-library Notebook/AccountCore.swift Notebook/SigmaAICore.swift tests/SigmaAITest.swift` で要求の形・断られたときの読み方・ストリームの読み方を、`tests/unit/ask.test.ts` で会話の状態と貼り付けを、`tests/browser/ask.spec.ts` で横向き・縦向きのパネル、Pencil で押せること、答え・続けての質問・ノートに貼る・閉じる、枠の無いプランを確かめます。シミュレータでは `tests/ai-gateway-mock.mjs`（ふつうの答え・遅い答え・途中で切れる・枠切れ・Pro 以外・ログイン切れ・グラフ・図・表・数式・読み取れない）と `tests/ask-exercise.mjs` で、なげなわから答えまでを通します。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
-- `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad` で実行します。
+- `tests/unit/insert-corpus.ts` は高校の例36個（グラフ・図形・表・数式）です。正しい道具の呼び出しから、狙った部品と読み取った内容ができるか、問題の値（名前・長さ・角・O・切片・頂点・表の値）が部品に出ているか、図の文字が線やほかの文字に重ならないか、グラフの点が描く範囲に入っているかを `insert-corpus.test.ts` で確かめます。`SIGMA_CORPUS_SHOTS=<フォルダ>` を付けて `tests/browser/corpus.spec.ts` を流すと、36個の見本を1枚ずつ撮ります。モデルが正しく呼ぶかは、開発用の中継の設定がある所でしか測れません。
+- `tests/unit/` は `mise exec -- pnpm --dir apps/desktop exec vitest run --root ../ipad --config ../desktop/vitest.config.ts tests/unit` で実行します。
 - 2.0 の教材を 2.1 の区間（`pageLayout.sections`）に変換する処理は `sections.ts` にあります。配布する版には入れていません。`SIGMA_SECTIONS=yes` を付けて `build-web.mjs` を実行した版だけで動き、`tests/browser/sections.spec.ts` も同じ変数を付けて実行します。
 - シミュレータの Debug ビルドで `SIGMA_UI_OPEN` にアプリの Documents 内のファイル名を指定すると、そのファイルを開くか取り込みます。
 - シミュレータの Debug ビルドで `SIGMA_UI_FIXTURE` にテスト用 JSON を渡すと、それを新しいノートとして開きます。実機での筆圧・遅延・手のひらの誤検知や、iCloud の複数端末同期は別の検証が必要です。

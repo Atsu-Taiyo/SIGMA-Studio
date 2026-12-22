@@ -47,7 +47,7 @@
   color:var(--text-primary); background:var(--background); user-select:none; font-size:14px;
 }
 .tablet-library[data-collapsed=true] { grid-template-columns:0 minmax(0,1fr); }
-.tablet-library button, .tablet-question button { touch-action:manipulation; min-height:44px; }
+.tablet-library button, .tablet-ask button { touch-action:manipulation; min-height:44px; }
 .tablet-library > aside {
   display:flex; flex-direction:column; gap:var(--space-xs); min-width:0; min-height:0; overflow:hidden auto;
   padding:0 var(--space-md) var(--space-lg); background:var(--surface); border-right:1px solid var(--border-subtle);
@@ -120,21 +120,59 @@
 .tablet-room[data-room=beside] { width:166px; background-image:var(--ruled); }
 .tablet-room[data-room=beside] > i { right:62px; }
 .tablet-progress { width:100%; height:6px; }
-.tablet-question img {
-  display:block; width:100%; max-height:min(28dvh,220px); object-fit:contain;
+.tablet-report { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; user-select:text; }
+/* SIGMA AI beside the page: a panel on the right in landscape, a sheet from the bottom in portrait. The selected
+   area stays in view, and the page stays usable. */
+.tablet-ask {
+  position:fixed; z-index:var(--z-page-floating); display:flex; flex-direction:column; overflow:hidden;
+  top:calc(var(--editor-chrome-height,50px) + var(--space-sm)); right:var(--space-sm);
+  bottom:calc(var(--space-sm) + env(safe-area-inset-bottom)); width:min(400px,42vw);
+  background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-floating);
+}
+@media (orientation:portrait) {
+  .tablet-ask { top:auto; left:var(--space-sm); width:auto; max-height:min(56dvh,560px); border-radius:var(--radius-dialog); }
+}
+.tablet-ask button { touch-action:manipulation; }
+.tablet-ask-head { display:flex; align-items:center; gap:var(--space-sm); padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg); border-bottom:1px solid var(--border-subtle); }
+.tablet-ask-head h2 { flex:1; margin:0; font-size:15px; font-weight:600; }
+.tablet-ask-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-md); padding:var(--space-lg); }
+.tablet-ask-selection {
+  align-self:flex-start; max-width:100%; min-height:48px; max-height:96px; object-fit:contain;
   background:var(--background); border:1px solid var(--border-subtle); border-radius:var(--radius-control);
 }
-.tablet-composer { border:1px solid var(--border); border-radius:var(--radius-panel); padding:var(--space-md); }
-.tablet-composer:focus-within { border-color:var(--primary); }
-.tablet-composer textarea.ai-chat-input {
-  display:block; width:100%; min-height:72px; max-height:145px; padding:var(--space-xs);
-  background:transparent; border:0; outline:none; font-size:16px; line-height:1.55; resize:none;
+.tablet-ask-question {
+  align-self:flex-end; max-width:85%; margin:0; padding:var(--space-sm) var(--space-md); border-radius:var(--radius-panel);
+  background:var(--surface-muted); font-size:15px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere;
 }
-.tablet-prompts { display:flex; gap:var(--space-sm); overflow-x:auto; }
-.tablet-prompts button { flex:none; font-size:12px; border-radius:var(--radius-round); min-height:34px; }
-.tablet-prompts button[aria-pressed=true] { color:var(--primary); background:var(--primary-50); border-color:var(--primary-200); }
-.tablet-answer p,.tablet-report { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; user-select:text; }
-.tablet-question small { color:var(--text-secondary); font-size:13px; }
+.tablet-ask-answer { display:flex; flex-direction:column; gap:var(--space-sm); font-size:15px; line-height:1.75; user-select:text; }
+.tablet-ask-answer h3 { margin:0; font-size:12px; font-weight:600; color:var(--text-secondary); }
+.tablet-ask-plain { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.tablet-ask-muted { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
+.tablet-ask-actions { display:flex; flex-wrap:wrap; gap:var(--space-xs); }
+.tablet-ask-actions button { min-height:36px; }
+/* What an answer made for the note: as it will look on the paper, what it was read as, and the button that adds it. */
+.tablet-ask-part {
+  display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-sm); margin:0; padding:var(--space-md);
+  border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--background);
+}
+.tablet-ask-part figcaption { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--space-xs); font-size:13px; line-height:1.6; color:var(--text-secondary); }
+.tablet-ask-part-reading { padding:0 var(--space-xs); border-radius:var(--radius-control); background:var(--surface-muted); color:var(--text-primary); font-size:15px; }
+.tablet-ask-part-reading > *, .tablet-ask-part-reading p { display:inline; margin:0; }
+.tablet-ask-part-picture { position:relative; align-self:stretch; overflow:hidden; }
+.tablet-ask-part-figures { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; }
+.tablet-ask-part-text { align-self:stretch; font-size:15px; line-height:1.75; }
+.tablet-ask-part button { min-height:36px; }
+.tablet-ask-problem { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-sm); padding:var(--space-md); border-radius:var(--radius-control); background:var(--surface-soft); font-size:14px; line-height:1.6; }
+.tablet-ask-problem p { margin:0; }
+.tablet-ask-compose { display:flex; flex-direction:column; gap:var(--space-sm); padding:var(--space-md) var(--space-lg) var(--space-lg); border-top:1px solid var(--border-subtle); }
+.tablet-ask-prompts { display:flex; gap:var(--space-sm); overflow-x:auto; }
+.tablet-ask-prompts button { flex:none; min-height:36px; border-radius:var(--radius-round); }
+.tablet-ask-input { display:flex; align-items:flex-end; gap:var(--space-sm); padding:var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border:1px solid var(--border); border-radius:var(--radius-panel); }
+.tablet-ask-input:focus-within { border-color:var(--border-strong); }
+.tablet-ask-input textarea.ai-chat-input {
+  flex:1; min-height:40px; max-height:120px; padding:var(--space-sm) 0; background:transparent; border:0; outline:none;
+  font-size:16px; line-height:1.5; resize:none;
+}
 @media (max-width:700px) {
   .tablet-library { --library-side:0px; }
   .tablet-library > aside { padding-inline:0; border:0; }
@@ -143,3 +181,16 @@
   .tablet-start > div { grid-template-columns:minmax(0,1fr); width:100%; }
 }
 @media (prefers-reduced-motion:reduce) { .tablet-library, .tablet-notes article > button:first-child { transition:none; } }
+
+/* The shared materials of the SIGMA account (shared/SharedWorkspace.tsx). */
+.tablet-shared-help { margin:0 0 var(--space-md); font-size:13px; line-height:1.6; color:var(--text-secondary); }
+.tablet-shared-error { margin:0 0 var(--space-md); font-size:13px; color:var(--danger); }
+.tablet-shared { display:flex; flex-direction:column; gap:var(--space-xs); margin:0; padding:0; list-style:none; }
+.tablet-shared button { width:100%; justify-content:flex-start; gap:var(--space-md); min-height:60px; padding:0 var(--space-md); border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--surface); text-align:left; }
+.tablet-shared button[aria-current=true] { border-color:var(--border-strong); }
+.tablet-shared button > svg { flex:none; color:var(--text-muted); }
+.tablet-shared button > span { display:flex; flex:1; flex-direction:column; min-width:0; }
+.tablet-shared strong, .tablet-shared small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tablet-shared strong { font-size:15px; font-weight:600; color:var(--text-primary); }
+.tablet-shared small { font-size:12px; color:var(--text-muted); }
+.tablet-shared em { flex:none; font-size:12px; font-style:normal; color:var(--text-secondary); }

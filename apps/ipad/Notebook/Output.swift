@@ -3,19 +3,21 @@ import Vision
 import FoundationModels
 
 extension NotebookController {
+    /// The words in a picture, read on this iPad (Vision), line by line.
+    nonisolated static func recognize(_ data: Data) throws -> String {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["ja-JP", "en-US"]
+        try VNImageRequestHandler(data: data).perform([request])
+        return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n") ?? ""
+    }
+
     @available(iOS 26.0, *)
     func answer(_ image: UIImage, question: String) async -> String {
         let message: String
         do {
             guard let data = image.pngData() else { throw CocoaError(.fileReadCorruptFile) }
-            let text = try await Task.detached(priority: .userInitiated) {
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.recognitionLanguages = ["ja-JP", "en-US"]
-                let reader = VNImageRequestHandler(data:data)
-                try reader.perform([request])
-                return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator:"\n") ?? ""
-            }.value
+            let text = try await Task.detached(priority: .userInitiated) { try Self.recognize(data) }.value
             if text.isEmpty {
                 message = "文字を読み取れませんでした。図や手書きの質問には、画像を共有できるAIアプリを選んでください。"
             } else {
