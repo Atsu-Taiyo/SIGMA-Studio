@@ -17,6 +17,8 @@ export interface FlowFixedLine {
   page: number;
   column?: number;
   baselinePx: number;
+  /** まとめて動かす単位 (`collectFixedLines` が問題の id を入れる)。 */
+  group?: string;
 }
 
 /**
@@ -233,13 +235,22 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       cache?.nodes.set(id, { element, revision, width: rect.width, height, ink: inkRelative, chrome: chromeRelative });
     }
     const fixedSpec = isExtension ? undefined : options.fixedLines?.get(id);
+    const group = options.fixedLines && options.fixedLines.size > 0
+      ? element.closest("[data-problem-id]")?.getAttribute("data-problem-id") ?? undefined
+      : undefined;
     if (fixedSpec && baselineRelative === undefined) {
       baselineRelative = measureFirstBaseline(range, element, (clientY) => toY(clientY, acc) - rect.top);
       const entry = cache?.nodes.get(id);
       if (entry?.element === element) entry.baseline = baselineRelative;
     }
     const fixed = fixedSpec && typeof baselineRelative === "number"
-      ? { page: fixedSpec.page, column: fixedSpec.column ?? 0, baselinePx: fixedSpec.baselinePx, naturalBaseline: rect.top + baselineRelative }
+      ? {
+        page: fixedSpec.page,
+        column: fixedSpec.column ?? 0,
+        baselinePx: fixedSpec.baselinePx,
+        naturalBaseline: rect.top + baselineRelative,
+        ...(fixedSpec.group === undefined ? {} : { group: fixedSpec.group }),
+      }
       : undefined;
     const innerBreaks = isExtension
       || TEXT_LEAF_TAGS.has(element.tagName.toUpperCase())
@@ -255,6 +266,7 @@ export function probeFlow(flow: HTMLElement, options: FlowProbeOptions): ProbeTr
       breakBefore: !isExtension && options.breakIds.has(id),
       ...(innerBreaks.length > 0 ? { innerBreaks } : {}),
       ...(fixed ? { fixed } : {}),
+      ...(group ? { group } : {}),
     };
   };
 

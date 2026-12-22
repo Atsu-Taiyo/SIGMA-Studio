@@ -1,5 +1,6 @@
 import {
   ANCHOR_PAGE_STRIDE_PX,
+  anchorReferenceTop,
   getShapeBounds,
 } from "@/features/drawing";
 import type {
@@ -177,7 +178,7 @@ export function pickBlockAnchor(
   return {
     type: "block",
     blockId: chosen.id,
-    dy: shapeY - chosen.top,
+    dy: shapeY - anchorReferenceTop(chosen),
     ...(dx === undefined ? {} : { dx }),
     ...(line === undefined ? {} : { line }),
   };
@@ -304,7 +305,7 @@ export function buildBlockAnchorAtBoundary(
   return {
     type: "block",
     blockId: block.id,
-    dy: shapeY - block.top,
+    dy: shapeY - anchorReferenceTop(block),
     ...(dx === undefined ? {} : { dx }),
     ...(line === undefined ? {} : { line: { index: line.index, dy: shapeY - line.top } }),
   };

@@ -233,6 +233,25 @@ function fillFlow(
     return cursor.y + (cursor.forced ? leadingSpace : 0);
   };
 
+  /** 固定行の単位を下へ送っている間の、その単位と送る量。 */
+  let push: { group: string; dy: number } | null = null;
+  /**
+   * 元の位置にない中身 (普通に流れた行・送った固定行) の下端を、問題ごとに持つ。次の固定行がほかの問題の
+   * これより上にあれば送る。自分の問題の行 (問題番号・空の欄) には押されない。
+   */
+  /** 段組では段ごとに y が上から始まるので、同じ領域 (ページ・段) の中身だけを比べる。 */
+  let displaced: { group: string | undefined; regionIndex: number; bottom: number }[] = [];
+  const displacedBottomFor = (group: string | undefined, regionIndex: number): number => {
+    let bottom = -Infinity;
+    for (const entry of displaced) {
+      if (entry.regionIndex === regionIndex && (entry.group === undefined || entry.group !== group)) bottom = Math.max(bottom, entry.bottom);
+    }
+    return bottom;
+  };
+  const noteDisplaced = (group: string | undefined, regionIndex: number, bottom: number) => {
+    displaced.push({ group, regionIndex, bottom });
+  };
+
   const pushSegment = (item: { top: number; bottom: number }, region: Region, dy: number) => {
     const last = findLastSegment(sink.segments, flowKey);
     if (last && last.regionIndex === region.index && Math.abs(last.dy - dy) < 0.01) {
@@ -254,26 +273,60 @@ function fillFlow(
 
   /**
    * 固定行: 指定のページ・段まで領域を進め、基準線が指定の位置に来るように置く。収まるかは見ない
-   * (紙面の計算がページ割りを決めている)。中身の背が高くても位置は動かない。
-   * 指定のページ・段をもう過ぎていたら (前の行が編集で伸びたなど) 置けないので、普通の行として流す。
+   * (紙面の計算がページ割りを決めている)。中身の背が高くても位置は動かない。元の紙面どうしの
+   * 重なりもそのまま残す。
+   *
+   * 編集で固定が外れた行 (普通に流した行) や、下へ送った固定行が、次の固定行に届いたら、その固定行の
+   * 単位 (`fixed.group`、問題) を中の並びを保ったまま同じ量だけ下へ送る。送った先がページ (段) から
+   * はみ出す行は次のページ (段) の頭へ送り、その単位の残りも同じだけ送る。
+   *
+   * 指定のページ・段をもう過ぎていたら置けないので、普通の行として流す。
    * 戻り値: 置いたら true、置けなかったら null (普通の行として流す)、領域が尽きたら false。
    */
   const placeFixedLine = (line: FlowLine): boolean | null => {
     const fixed = line.fixed!;
-    const behind = () => cursor.region.page < fixed.page
-      || (cursor.region.page === fixed.page && cursor.region.column >= 0 && cursor.region.column < fixed.column);
-    for (let guard = 0; guard < 10_000 && behind(); guard += 1) {
-      if (!advance(cursor.region.page < fixed.page)) return false;
-    }
-    const region = cursor.region;
-    if (region.page !== fixed.page || (region.column >= 0 && region.column !== fixed.column)) {
-      context.unplacedFixedLines.push(line.key);
-      return null;
+    const pushing = push !== null && fixed.group !== undefined && push.group === fixed.group;
+    if (!pushing) {
+      const behind = () => cursor.region.page < fixed.page
+        || (cursor.region.page === fixed.page && cursor.region.column >= 0 && cursor.region.column < fixed.column);
+      for (let guard = 0; guard < 10_000 && behind(); guard += 1) {
+        if (!advance(cursor.region.page < fixed.page)) return false;
+      }
+      const region = cursor.region;
+      if (region.page !== fixed.page || (region.column >= 0 && region.column !== fixed.column)) {
+        context.unplacedFixedLines.push(line.key);
+        return null;
+      }
     }
     cursor.clearY = null;
-    const y = pageContentTop(g, region.page) + fixed.baselinePx - (fixed.naturalBaseline - line.top);
-    const dy = y - line.top;
     const height = Math.max(line.fitBottom, line.bottom) - line.top;
+    const fitHeight = Math.max(0, line.fitBottom - line.top);
+    const planned = pageContentTop(g, fixed.page) + snapFixedBaseline(g, fixed.page, fixed.baselinePx) - (fixed.naturalBaseline - line.top);
+    let shift = pushing ? push!.dy : 0;
+    if (!pushing) {
+      push = null;
+      const displacedBottom = displacedBottomFor(fixed.group, cursor.region.index);
+      if (displacedBottom > planned + FLOW_EPS && fixed.group !== undefined) {
+        // 自然な流れと同じ行間を空けて、直前の中身の後ろへ。
+        const after = cursor.prevBottom !== null ? startY(line.top, line.leadingSpace) : displacedBottom;
+        shift = Math.max(displacedBottom, after) - planned;
+        push = { group: fixed.group, dy: shift };
+      }
+    }
+    let y = planned + shift;
+    if (push !== null && push.group === fixed.group) {
+      // 送った行は、その位置を含む領域へ。はみ出すなら次の領域の頭へ送り、残りも同じだけ送る。
+      for (let guard = 0; guard < 10_000; guard += 1) {
+        if (y < cursor.region.bottom - FLOW_EPS && (y + fitHeight <= cursor.region.bottom + FLOW_EPS || y <= cursor.region.top + FLOW_EPS)) break;
+        if (!advance(false)) return false;
+        if (y < cursor.region.top) {
+          push.dy += cursor.region.top - y;
+          y = cursor.region.top;
+        }
+      }
+    }
+    const region = cursor.region;
+    const dy = y - line.top;
     sink.lines.set(line.key, { key: line.key, regionIndex: region.index, y, dx: region.dx, dy });
     pushSegment(line, region, dy);
     cursor.y = Math.max(cursor.y, y + (line.bottom - line.top));
@@ -282,6 +335,9 @@ function fillFlow(
     cursor.forced = false;
     cursor.documentStart = false;
     noteBottom(region, y + height);
+    // 元の位置に置いた固定行の後ろは、改めて流れた中身だけが次の単位を押す。
+    if (push !== null && push.group === fixed.group) noteDisplaced(fixed.group, region.index, y + height);
+    else displaced = [];
     return true;
   };
 
@@ -309,6 +365,8 @@ function fillFlow(
     const dy = y - line.top;
     sink.lines.set(line.key, { key: line.key, regionIndex: region.index, y, dx: region.dx, dy });
     pushSegment(line, region, dy);
+    // 固定行の後ろに普通に流れた行は、次の固定行の単位を押しうる (編集で固定が外れた行など)。
+    noteDisplaced(line.group, region.index, y + Math.max(fitHeight, line.bottom - line.top));
     cursor.y = y + (line.bottom - line.top);
     cursor.prevBottom = line.bottom;
     cursor.placedInRegion = true;
@@ -563,4 +621,18 @@ function balanceTail(
     page: endPage,
     pageBottomUsed: finalTrial.end.pageBottomUsedByPage.get(endPage) ?? finalTrial.end.pageBottomUsed,
   };
+}
+
+/**
+ * 固定行の基準線を、印刷で文字が載る位置にそろえる (本文上端からの値で返す)。
+ *
+ * Chromium の印刷 (PDF) は、ページを隙間なく積んだ座標で各行の基準線を整数 px に寄せる。
+ * 編集画面だけ指定どおりに置くと、PDF では最大 0.5px ずれる。そこで編集画面も同じ整数 px に
+ * 置き、両方を同じ位置にする (指定からのずれは 0.5px 以内)。ページの高さが整数でないとき
+ * (A4 = 1122.52px)、寄せる量はページごとに違う。
+ */
+export function snapFixedBaseline(geometry: NormalizedPageGeometry, page: number, baselinePx: number): number {
+  const pageTop = page * geometry.pageHeight;
+  const printed = pageTop + geometry.contentTop + baselinePx;
+  return Math.round(printed) - pageTop - geometry.contentTop;
 }

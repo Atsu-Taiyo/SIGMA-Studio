@@ -79,6 +79,15 @@ async function open(file: string | undefined, profile: string) {
   return { app, page };
 }
 
+/** q1 の最後の行の下端と q2 の最初の行の上端 (画面の px)。正なら重なっている。 */
+async function rowGap(page: Page) {
+  return page.evaluate(() => {
+    const row = document.querySelector('.editor-canvas .page-flow p[data-sigma-doc-id="q1_r4"]')!.getBoundingClientRect();
+    const next = document.querySelector('.editor-canvas .page-flow p[data-sigma-doc-id="q2_r0"]')!.getBoundingClientRect();
+    return { q1r4Bottom: row.bottom, q2r0Top: next.top, overlapPx: row.bottom - next.top };
+  });
+}
+
 /** 保存はアプリの保管庫へ入る (開いた元のファイルは書き換えない)。 */
 async function saved(page: Page): Promise<SigmaDocument | null> {
   return page.evaluate(async () => {
@@ -209,18 +218,37 @@ test("editing a fixed line reflows only that problem from the edited row", async
     await undo(page);
     expectFixed(await baselines(page), "q1", [0, 1, 2, 3, 4]);
 
-    // 長く書き足して問題の範囲を越えさせる: ほかの問題は動かない (重なりは困りごととして記録する)。
+    // 短く書き足す (次の問題に届かない): 次の問題は動かない。元に戻すと固定も戻る。
+    await caretIn(page, "q1_r4", "end");
+    await page.keyboard.type("短い追記");
+    const shortAdded = await baselines(page);
+    log.shortAdded = shortAdded;
+    expectFixed(shortAdded, "q1", [0, 1, 2, 3]);
+    expectFixed(shortAdded, "q2", [0, 1, 2, 3, 4]);
+    await undo(page);
+    expectFixed(await baselines(page), "q1", [0, 1, 2, 3, 4]);
+
+    // 長く書き足して次の問題に届かせる: 次の問題は中の並びを保ったまま、まとめて下へ送られる。
     await caretIn(page, "q1_r4", "end");
     await page.keyboard.type("長い追記です。".repeat(60));
     const overflow = await baselines(page);
     log.overflow = overflow;
-    expectFixed(overflow, "q2", [0, 1, 2, 3, 4]);
-    log.overflowBottom = await page.evaluate(() => {
-      const row = document.querySelector('.editor-canvas .page-flow p[data-sigma-doc-id="q1_r4"]')!.getBoundingClientRect();
-      const next = document.querySelector('.editor-canvas .page-flow p[data-sigma-doc-id="q2_r0"]')!.getBoundingClientRect();
-      return { q1r4Bottom: row.bottom, q2r0Top: next.top, overlapPx: row.bottom - next.top };
-    });
+    log.overflowBottom = await rowGap(page);
+    const pushed = (value: Record<string, number>) => [0, 1, 2, 3, 4].map((index) => value[`q2_r${index}`] - target("q2", index));
+    log.overflowPushed = pushed(overflow);
+    expect(pushed(overflow)[0], "q2 pushed down").toBeGreaterThan(5);
+    for (const shift of pushed(overflow)) expect(Math.abs(shift - pushed(overflow)[0]), "q2 keeps its spacing").toBeLessThanOrEqual(0.5);
+    expect((log.overflowBottom as { overlapPx: number }).overlapPx, "q2 no longer overlaps q1").toBeLessThanOrEqual(0.5);
     await page.screenshot({ path: testInfo.outputPath("overflow.png") });
+
+    // 一部を消す: 送る量が減り、並びは保たれる。
+    for (let index = 0; index < 120; index += 1) await page.keyboard.press("Backspace");
+    const trimmed = await baselines(page);
+    log.trimmed = trimmed;
+    log.trimmedPushed = pushed(trimmed);
+    for (const shift of pushed(trimmed)) expect(Math.abs(shift - pushed(trimmed)[0]), "q2 keeps its spacing after delete").toBeLessThanOrEqual(0.5);
+    expect(pushed(trimmed)[0], "q2 moves back up as text is deleted").toBeLessThan(pushed(overflow)[0] - 5);
+    expect(((await rowGap(page)) as { overlapPx: number }).overlapPx).toBeLessThanOrEqual(0.5);
 
     // 保存して読み直す: 外れた固定は保存にも残らず、残った固定は保存される。
     await page.keyboard.press("Escape");
@@ -235,7 +263,10 @@ test("editing a fixed line reflows only that problem from the edited row", async
     const reloaded = await baselines((await app.windows())[0]);
     log.reloaded = reloaded;
     expectFixed(reloaded, "q1", [0, 1, 2, 3]);
-    expectFixed(reloaded, "q2", [0, 1, 2, 3, 4]);
+    // 送った問題は、読み直しても同じ位置 (送る量は保存せず、そのつど組んで決まる)。
+    for (const index of [0, 1, 2, 3, 4]) {
+      expect(Math.abs(reloaded[`q2_r${index}`] - trimmed[`q2_r${index}`]), `q2_r${index} after reload`).toBeLessThanOrEqual(0.5);
+    }
   } finally {
     writeFileSync(testInfo.outputPath("fixed-line-editing.json"), JSON.stringify(log, null, 1));
     await app?.close().catch(() => undefined);
