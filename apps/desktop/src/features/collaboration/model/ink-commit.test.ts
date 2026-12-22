@@ -7,20 +7,14 @@ import { appendSheet, removeSheet, settleMergedNotebook as settleInk, settleNote
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
   acceptInkCommit, afterInkCommit, emptiedInkChunks, inkIntentOf, INK_COMMIT_MAX_CHUNKS, nextStartInkCommit, prepareInkCommit, readSharedNotebook, reapplyInkCommit,
-  type InkCommitAccepted, type InkCommitRequest, type PendingInkCommit, type InkCommitResponse, type SharedNotebook,
+  type InkCommitRequest, type PendingInkCommit, type InkCommitResponse, type SharedNotebook,
 } from "./ink-commit";
-import { inkChunkSharedId, placedChunkIds, splitInkForSharing, type SharedInkChunk } from "./ink-units";
+import { placedChunkIds } from "./ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "./protocol";
-import { SharedDocument } from "./shared-document";
-import type { ObjectValue } from "./value";
+import { InkServer } from "../../../../tests/helpers/ink-server-role";
 
-/**
- * まとめた書き込み (ink/commit) を、サーバー役と端末で確かめる。サーバー役は、共有サーバーの決まり (#107) を
- * 端末の試験に要る分だけ持つ: 本文とまとまりを 1 度に確定するか何も書かない、新しいまとまりは層を足す本文と一緒、
- * 層を外すのは `unplace` の revision が最新のときだけ、線の ID は作られたまとまりから動かない、再送には同じ答え。
- */
+/** まとめた書き込み (ink/commit) を、サーバー役 (`tests/helpers/ink-server-role.ts`、#107 の決まり) と端末で確かめる。 */
 
-const json = <T>(value: T): ObjectValue => JSON.parse(JSON.stringify(value)) as ObjectValue;
 const p = (id: string, text = id) => ({ type: "paragraph", id, children: [{ type: "text", text }] });
 const S = (id: string) => ({ type: "pageSection", id });
 const note = (content: unknown[]): SigmaDocument =>
@@ -30,138 +24,6 @@ const at = (id: string, section: string, dx: number): InkStroke => ({
     { type: "sheet", sectionId: section, leaf: 0, dx, dy: 40 }), id,
 });
 const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) => stroke.id).sort();
-
-type Refusal = { error: string; chunkIds?: string[] };
-
-/** サーバー役。受理した線と、消された理由を記録して、不変条件 (a) を確かめる。 */
-class InkServer {
-  readonly id = "shared";
-  epoch = 1;
-  body = new SharedDocument();
-  bodySeq = 0;
-  units = new Map<string, { doc: SharedDocument; seq: number }>();
-  owner = new Map<string, string>();
-  receipts = new Map<string, { request: string; response: InkCommitResponse }>();
-  /** 受理した線: どのまとまりの、どの seq で入ったか。 */
-  accepted = new Map<string, { chunk: string; seq: number }>();
-  /** はっきり消された線 (その線を見た端末が消した)。 */
-  erased = new Set<string>();
-  bodyUpdates: string[] = [];
-
-  constructor(document: SigmaDocument) {
-    this.body.initialize(json(splitInkForSharing(document).document), { sharedDocumentId: this.id, epoch: this.epoch });
-    // 層の無い本文で始め、まとまりはまとめた書き込みで足す (共有の開始)。
-    const { units } = splitInkForSharing(document);
-    if (units.length) throw new Error("start without ink");
-  }
-
-  fetch(): SharedNotebook {
-    return {
-      sharedDocumentId: this.id, epoch: this.epoch, body: new SharedDocument(this.body.snapshot()),
-      units: new Map([...this.units].map(([id, unit]) => [id, new SharedDocument(unit.doc.snapshot())])),
-      revisions: new Map([...this.units].map(([id, unit]) => [id, unit.seq])),
-    };
-  }
-
-  placed(): string[] {
-    return placedChunkIds(this.body.project() as unknown as SigmaDocument);
-  }
-
-  /** `POST updates` (本文だけ): 層を足せない。線のあるまとまりの層は外せない。 */
-  updates(update: Uint8Array): Refusal | undefined {
-    const candidate = new SharedDocument(this.body.snapshot());
-    candidate.applyUpdate(update);
-    const before = new Set(this.placed());
-    const after = placedChunkIds(candidate.project() as unknown as SigmaDocument);
-    if (after.some((id) => !before.has(id))) return { error: "INK_CHUNK_REQUIRED" };
-    const gone = [...before].filter((id) => !after.includes(id) && this.strokesOf(id).length > 0);
-    if (gone.length) return { error: "INK_LAYER_HAS_STROKES" };
-    this.body.applyUpdate(update);
-    this.bodySeq++;
-    return undefined;
-  }
-
-  commit(request: InkCommitRequest): InkCommitResponse {
-    const text = JSON.stringify(request);
-    const receipt = this.receipts.get(request.operationId);
-    if (receipt) {
-      if (receipt.request !== text) return { status: "refused", error: "OPERATION_REUSED" };
-      return receipt.response.status === "ok" ? { status: "ok", accepted: { ...receipt.response.accepted, replayed: true } } : receipt.response;
-    }
-    const response = this.decide(request);
-    this.receipts.set(request.operationId, { request: text, response });
-    return response;
-  }
-
-  strokesOf(id: string): string[] {
-    const unit = this.units.get(id);
-    return unit ? (unit.doc.project() as unknown as SharedInkChunk).strokes.map((stroke) => stroke.id) : [];
-  }
-
-  private decide(request: InkCommitRequest): InkCommitResponse {
-    const refuse = (error: string, chunkIds?: string[]): InkCommitResponse => ({ status: "refused", error, chunkIds });
-    if (request.epoch !== this.epoch) return refuse("EPOCH_CHANGED");
-    if (request.chunks.length > 64) return refuse("INK_COMMIT_LIMIT");
-    const body = new SharedDocument(this.body.snapshot());
-    if (request.body) body.applyUpdate(fromBase64(request.body, MAX_DOCUMENT_BYTES));
-    const before = new Set(this.placed());
-    const after = placedChunkIds(body.project() as unknown as SigmaDocument);
-    if (new Set(after).size !== after.length) return refuse("INK_LAYER_DUPLICATE");
-    const removed = [...before].filter((id) => !after.includes(id));
-    const unplace = request.unplace ?? [];
-    if (removed.length !== unplace.length || removed.some((id) => !unplace.some((entry) => entry.id === id))) return refuse("INK_UNPLACE_MISMATCH");
-    const changed = unplace.filter((entry) => (this.units.get(entry.id)?.seq ?? 0) > entry.revision).map((entry) => entry.id);
-    if (changed.length) return refuse("INK_CHUNK_CHANGED", changed);
-    const touched = new Map<string, SharedDocument>();
-    for (const chunk of request.chunks) {
-      const old = this.units.get(chunk.id);
-      if (!after.includes(chunk.id) && !removed.includes(chunk.id)) return refuse("INK_CHUNK_UNPLACED", [chunk.id]);
-      const doc = old ? new SharedDocument(old.doc.snapshot()) : new SharedDocument();
-      doc.applyUpdate(fromBase64(chunk.update, MAX_DOCUMENT_BYTES));
-      if (!old && doc.identity().sharedDocumentId !== inkChunkSharedId(this.id, chunk.id)) return refuse("INVALID_REQUEST");
-      if (doc.snapshot().byteLength > 4 * 1024 * 1024) return refuse("INK_CHUNK_LIMIT", [chunk.id]);
-      touched.set(chunk.id, doc);
-    }
-    for (const id of after) if (!this.units.has(id) && !touched.has(id)) return refuse("INK_CHUNK_REQUIRED", [id]);
-    for (const [id, doc] of touched) {
-      for (const stroke of (doc.project() as unknown as SharedInkChunk).strokes) {
-        const owner = this.owner.get(stroke.id);
-        if (owner && owner !== id) return refuse("INK_STROKE_ID_TAKEN", [id, owner]);
-      }
-    }
-    // 確定する。
-    const accepted: InkCommitAccepted = { chunks: [] };
-    if (request.body) {
-      this.body = body;
-      accepted.body = ++this.bodySeq;
-    }
-    for (const [id, doc] of touched) {
-      const previous = this.units.get(id)?.seq ?? 0;
-      const had = new Set(this.strokesOf(id));
-      const seq = previous + 1;
-      this.units.set(id, { doc, seq });
-      const now = new Set(this.strokesOf(id));
-      for (const stroke of now) if (!had.has(stroke)) {
-        this.owner.set(stroke, id);
-        this.accepted.set(stroke, { chunk: id, seq });
-      }
-      for (const stroke of had) if (!now.has(stroke)) this.erased.add(stroke);
-      accepted.chunks.push({ id, seq, previous });
-    }
-    // 外したまとまりの線は、外した端末が見ていたもの (revision で確かめた)。
-    for (const entry of unplace) for (const stroke of this.strokesOf(entry.id)) this.erased.add(stroke);
-    return { status: "ok", accepted };
-  }
-
-  /** 不変条件 (a): 受理した線は今の教材にあるか、その線を見た端末がはっきり消した。(b): 線の ID は 1 回だけ。 */
-  check(): SigmaDocument {
-    const document = readSharedNotebook(this.fetch());
-    const present = allInkStrokes(document).map((stroke) => stroke.id);
-    expect(new Set(present).size).toBe(present.length);
-    for (const id of this.accepted.keys()) expect(present.includes(id) || this.erased.has(id), `受理した線 ${id}`).toBe(true);
-    return document;
-  }
-}
 
 /** 端末。最後に取った共有の状態に書き、断られたら決まりどおりやり直す。 */
 class Device {
