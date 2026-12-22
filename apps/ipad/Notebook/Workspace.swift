@@ -126,7 +126,7 @@ final class NotebookLibrary {
                     case "move":
                         guard let place, contains(place, in: base), !contains(place, in: item) else { return }
                         let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-                        let name = isFolder ? item.lastPathComponent : item.deletingPathExtension().lastPathComponent
+                        let name = isFolder ? item.lastPathComponent : item.shownName
                         try await move(item, to: free(name, folder: isFolder, in: place), in: owner)
                     default: try await remove(item, in: owner)
                     }
@@ -162,7 +162,7 @@ final class NotebookLibrary {
             var path: [[String:String]] = []
             var parent = folder
             while parent.path != base.path && parent.pathComponents.count > base.pathComponents.count {
-                path.insert(["id": token(parent), "name":parent.lastPathComponent],at:0)
+                path.insert(["id": token(parent), "name":parent.shownName(folder: true)],at:0)
                 parent.deleteLastPathComponent()
             }
             let stars = bookmarks
@@ -256,10 +256,18 @@ final class NotebookLibrary {
             guard let meta = try? url.resourceValues(forKeys:keys), meta.isSymbolicLink != true, meta.isPackage != true else { return nil }
             let directory = meta.isDirectory == true
             guard directory || (meta.isRegularFile == true && ["sigma","sigmadoc"].contains(url.pathExtension.lowercased())) else { return nil }
-            let name = directory ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+            let name = url.shownName(folder: directory)
             return Entry(url:url.standardizedFileURL,name:name,folder:directory,
                          modified:(meta.contentModificationDate?.timeIntervalSince1970 ?? 0)*1000,
                          cloudOnly:meta.ubiquitousItemDownloadingStatus == .notDownloaded)
         }
+    }
+}
+
+extension URL {
+    /// The name of a note as it is typed. The file system hands out voiced kana as two characters.
+    var shownName: String { shownName(folder: false) }
+    func shownName(folder: Bool) -> String {
+        (folder ? lastPathComponent : deletingPathExtension().lastPathComponent).precomposedStringWithCanonicalMapping
     }
 }

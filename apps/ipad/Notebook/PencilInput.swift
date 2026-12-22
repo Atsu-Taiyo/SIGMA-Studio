@@ -67,7 +67,7 @@ final class PencilInput: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDele
     let layer = PencilLayer()
     private let watch = PencilWatch()
     private let pinch = UIPinchGestureRecognizer()
-    private let undo = UITapGestureRecognizer(), redo = UITapGestureRecognizer()
+    private let undo = StillTap(), redo = StillTap()
     private let page = CGRectBox()
     private var brush = "off"
     private var finger = false
@@ -308,5 +308,26 @@ final class PencilInput: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDele
     }
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
         if squeeze.phase == .ended { perform(UIPencilInteraction.preferredSqueezeAction) }
+    }
+}
+
+/// A tap of several fingers. UIKit follows only the point between them, and that one stays in place while they pinch.
+private final class StillTap: UITapGestureRecognizer {
+    private var starts: [UITouch: CGPoint] = [:]
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        for touch in touches { starts[touch] = touch.location(in: view) }
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        for touch in touches {
+            guard let start = starts[touch] else { continue }
+            let now = touch.location(in: view)
+            if hypot(now.x-start.x, now.y-start.y) > 12 { state = .failed }
+        }
+    }
+    override func reset() {
+        super.reset()
+        starts = [:]
     }
 }

@@ -11,19 +11,6 @@ final class WritingTests: UXMeasure {
         XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
         sleep(2)
     }
-    /// How many of the pixels in a part of the screen carry ink.
-    func ink(_ rect: CGRect) -> Int {
-        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return -1 }
-        let scale = CGFloat(image.width)/app.frame.width
-        let part = CGRect(x: rect.minX*scale, y: rect.minY*scale, width: rect.width*scale, height: rect.height*scale)
-        guard let cut = image.cropping(to: part) else { return -1 }
-        var pixels = [UInt8](repeating: 255, count: cut.width*cut.height*4)
-        let context = CGContext(data: &pixels, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width*4,
-                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        context?.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
-        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + (min(pixels[$1], pixels[$1+1], pixels[$1+2]) < 190 ? 1 : 0) }
-    }
-
     func testPencilWritesAndNothingIsLost() {
         newNote(pencil: true)
         let area = CGRect(x: 120, y: 380, width: 460, height: 80)

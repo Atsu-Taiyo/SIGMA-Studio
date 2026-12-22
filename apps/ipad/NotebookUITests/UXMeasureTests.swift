@@ -39,6 +39,14 @@ class UXMeasure: XCTestCase {
         taps += 1
         return true
     }
+    /// A picture to choose from. WebKit gives a radio button inside a page no kind of its own.
+    func choose(_ name: String) {
+        let items = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name))
+        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 6), name)
+        guard let item = items.allElementsBoundByIndex.last(where: \.isHittable) else { XCTFail(name); return }
+        item.tap()
+        taps += 1
+    }
     func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
@@ -64,6 +72,18 @@ class UXMeasure: XCTestCase {
         if let root = try? app.snapshot() { walk(root) }
         return names
     }
+    /// How many of the pixels in a part of the screen carry ink.
+    func ink(_ rect: CGRect) -> Int {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return -1 }
+        let scale = CGFloat(image.width)/app.frame.width
+        let part = CGRect(x: rect.minX*scale, y: rect.minY*scale, width: rect.width*scale, height: rect.height*scale)
+        guard let cut = image.cropping(to: part) else { return -1 }
+        var pixels = [UInt8](repeating: 255, count: cut.width*cut.height*4)
+        let context = CGContext(data: &pixels, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width*4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
+        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { $0 + (min(pixels[$1], pixels[$1+1], pixels[$1+2]) < 190 ? 1 : 0) }
+    }
     func start() {
         app.launch()
         taps = 0
@@ -73,6 +93,7 @@ class UXMeasure: XCTestCase {
     func makeNote() {
         if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
         XCTAssertTrue(tap("新しく作る", timeout: 20))
+        sleep(1); choose("ノート"); taps -= 1
         XCTAssertTrue(tap("作成", timeout: 10))
     }
 }
@@ -96,8 +117,9 @@ final class UXTaskTests: UXMeasure {
         XCTAssertLessThanOrEqual(controls.count, 20)
 
         begin()
-        tap("その他"); shot("t-03-more"); tap("横罫")
+        tap("その他"); shot("t-03-more"); choose("方眼")
         record("用紙を変える", taps)
+        shot("t-03-paper")
         tap("その他")
 
         begin()

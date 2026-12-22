@@ -1,0 +1,133 @@
+import XCTest
+
+/// The list of notes, the board and two fingers, in the app itself. Use a simulator without other notes.
+@MainActor
+final class LibraryTests: UXMeasure {
+    func note(_ name: String) -> XCUIElement { control(name) }
+    func pick(_ item: String, of name: String) {
+        choose(name + "の操作")
+        choose(item)
+    }
+
+    /// Two fingers around one point, so far from it at first and at the end.
+    func fingers(at p: CGPoint, from: CGFloat, to: CGFloat) throws {
+        try Fingers.slide([-1, 1].map { side in
+            (from: CGPoint(x: p.x+side*from/2, y: p.y+side*from/2), to: CGPoint(x: p.x+side*to/2, y: p.y+side*to/2))
+        })
+    }
+
+    /// The point between the fingers stays in place, as in a tap of two fingers, which takes a stroke back.
+    func nothingWasUndone() {
+        let area = CGRect(x: 40, y: 160, width: 740, height: 940), before = ink(area)
+        XCTAssertGreaterThan(before, 0)
+        tap("やり直す")
+        sleep(1)
+        XCTAssertEqual(ink(area), before)
+    }
+
+    func testNotesAreRenamedCopiedAndDeleted() {
+        start()
+        makeNote()
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        sleep(2)
+        // A note made from within another one leaves a picture of the first behind.
+        tap("その他"); tap("新しく作る"); tap("作成")
+        XCTAssertTrue(app.staticTexts["無題のノート 2"].waitForExistence(timeout: 20) || control("無題のノート 2").waitForExistence(timeout: 5))
+        tap("ワークスペース")
+        sleep(2); shot("l-00-library")
+        pick("名前を変える", of: "無題のノート")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("Physics")
+        tap("変更")
+        XCTAssertTrue(note("Physics").waitForExistence(timeout: 8))
+        XCTAssertFalse(note("無題のノート").exists)
+        pick("複製", of: "Physics")
+        XCTAssertTrue(note("Physics のコピー").waitForExistence(timeout: 8))
+        shot("l-01-copied")
+        pick("削除", of: "Physics")
+        sleep(1); shot("l-02-delete")
+        tap("削除する")
+        XCTAssertTrue(note("Physics").waitForNonExistence(timeout: 8))
+        XCTAssertTrue(note("Physics のコピー").exists)
+        shot("l-03-deleted")
+        // The message says where the note went. See for yourself in the pictures.
+        let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        files.launch()
+        sleep(3); shot("l-04-files")
+        let side = files.buttons["サイドバーを表示"].exists ? files.buttons["サイドバーを表示"] : files.buttons.matching(NSPredicate(format: "label CONTAINS %@", "サイドバー")).firstMatch
+        let deleted = files.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "最近削除した項目")).firstMatch
+        if !deleted.waitForExistence(timeout: 2) || !deleted.isHittable, side.exists { side.tap(); sleep(1) }
+        if deleted.waitForExistence(timeout: 3), deleted.isHittable { deleted.tap() }
+        sleep(2); shot("l-05-recently-deleted")
+        files.terminate()
+    }
+
+    /// The file waits in the temporary folder of the app while the system asks where to put it.
+    func testPDFHasThePaperAndTheInk() {
+        start()
+        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
+        for (kind, paper) in [("ノート", "コーネル"), ("ホワイトボード", "ドット")] {
+            tap("新しく作る", timeout: 20)
+            sleep(1); choose(kind); choose(paper)
+            tap("作成")
+            XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+            sleep(2)
+            tap("その他"); tap("指で書く"); tap("その他")
+            drag(400, 500, 700, 700)
+            tap("蛍光ペン")
+            drag(400, 800, 700, 820)
+            tap("ペン")
+            tap("その他"); tap("指で書く"); tap("その他")
+            tap("その他"); choose("PDFにする")
+            let save = control("PDF保存")
+            XCTAssertTrue(save.waitForExistence(timeout: 15))
+            sleep(2); shot("p-\(kind)-preview")
+            save.tap()
+            sleep(4); shot("p-\(kind)-place")
+            app.terminate()
+            app.launch()
+            tap("ワークスペース", timeout: 20)
+        }
+    }
+
+    func testBoardGrowsAndZooms() throws {
+        start()
+        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
+        tap("新しく作る", timeout: 20)
+        choose("ホワイトボード")
+        sleep(1); shot("l-06-board-dialog")
+        tap("作成")
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        sleep(2)
+        tap("その他"); tap("指で書く"); tap("その他")
+        drag(200, 500, 600, 700); drag(200, 700, 600, 500)
+        tap("その他"); tap("指で書く"); tap("その他")
+        sleep(1); shot("l-07-board")
+        try fingers(at: CGPoint(x: 400, y: 600), from: 300, to: 150)
+        sleep(1); shot("l-08-board-small")
+        nothingWasUndone()
+        tap("その他"); sleep(1); shot("l-09-board-more")
+        choose("全体を表示")
+        sleep(1); shot("l-10-board-all")
+    }
+
+    func testTwoFingersZoomWhereTheyAre() throws {
+        start()
+        makeNote()
+        XCTAssertTrue(control("ペン").waitForExistence(timeout: 20))
+        sleep(2)
+        tap("その他"); tap("指で書く"); tap("その他")
+        drag(500, 800, 700, 1000)
+        tap("その他"); tap("指で書く"); tap("その他")
+        shot("l-11-before-zoom")
+        try fingers(at: CGPoint(x: 600, y: 900), from: 100, to: 200)
+        sleep(1); shot("l-12-zoomed")
+        nothingWasUndone()
+        try fingers(at: CGPoint(x: 600, y: 900), from: 200, to: 100)
+        sleep(1); shot("l-13-back")
+        try fingers(at: CGPoint(x: 400, y: 600), from: 300, to: 130)
+        sleep(1); shot("l-14-small")
+        XCTAssertTrue(control("ペン").isHittable)
+    }
+}

@@ -87,7 +87,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         clearQuestion()
         session = UUID().uuidString
         // The file and the note have one name. A file from elsewhere keeps the title it came with.
-        let name = library.key(doc.fileURL, in: self) == nil ? "" : doc.fileURL.deletingPathExtension().lastPathComponent
+        let name = library.key(doc.fileURL, in: self) == nil ? "" : doc.fileURL.shownName
         dispatch("sigma-open", ["session":session, "json":String(data: doc.bytes, encoding: .utf8) ?? "", "name":name])
     }
 
@@ -162,9 +162,11 @@ extension NotebookController: UIDocumentPickerDelegate {
             self.remember(doc.fileURL)
             self.display(doc)
         }
-        if let document, !document.documentState.contains(.closed) {
+        guard let document, !document.documentState.contains(.closed) else { activate(true); return }
+        Task {
+            await takeCover(leaving: true)
             document.close(completionHandler: activate)
-        } else { activate(true) }
+        }
     }
 
     private func watch(_ doc: NotebookDocument) {
@@ -214,7 +216,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         self.library.follow(next.fileURL, in: self)
         self.watch(next)
         self.remember(next.fileURL)
-        self.dispatch("sigma-separated", ["from": original.fileURL.deletingPathExtension().lastPathComponent, "to": next.fileURL.deletingPathExtension().lastPathComponent])
+        self.dispatch("sigma-separated", ["from": original.fileURL.shownName, "to": next.fileURL.shownName])
         flush()
     }
 
@@ -285,13 +287,15 @@ extension NotebookController: UIDocumentPickerDelegate {
         picker.delegate = self
         present(picker, animated: true)
     }
+    /// Where a copy lies before it is handed over. It goes under the name of the note.
+    func copyURL(_ ext: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(document?.fileURL.shownName ?? "ノート").appendingPathExtension(ext)
+    }
     func export(_ json: String, share:Bool) {
         do {
-            let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
-            let meta = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["metadata"] as? [String:Any]
-            let name = unique(meta?["title"] as? String ?? "ノート").lastPathComponent
-            let url = temp.appendingPathComponent(name)
+            let url = try copyURL("sigma")
             try Data(json.utf8).write(to: url, options: .atomic)
             if share {
                 let sheet=UIActivityViewController(activityItems:[url],applicationActivities:nil)

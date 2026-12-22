@@ -34,8 +34,8 @@ extension NotebookController {
         web.isUserInteractionEnabled = false
         pencil.isHidden = true
         defer { web.isUserInteractionEnabled = true }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
         do {
+            let url = try copyURL("pdf")
             let setup = """
                 const pages = [...document.querySelectorAll('.preview-drawer .paged-surface-pages .paged-surface-page')];
                 const p = pages[0];

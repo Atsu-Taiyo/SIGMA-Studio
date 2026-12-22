@@ -37,9 +37,9 @@ enum Covers {
 }
 
 extension NotebookController {
-    /// Photographs the first page before the library opens. A still picture of the screen hides the page while that happens.
-    func takeCover() async {
-        guard let document, !document.bytes.isEmpty, !switching, covered != document.bytes, let key = library.key(document.fileURL, in: self),
+    /// Photographs the first page before the library or another note opens. A still picture of the screen hides the page while that happens.
+    func takeCover(leaving: Bool = false) async {
+        guard let document, !document.bytes.isEmpty, leaving || !switching, covered != document.bytes, let key = library.key(document.fileURL, in: self),
               let still = web.snapshotView(afterScreenUpdates: false) else { return }
         let bytes = document.bytes
         still.frame = web.frame
