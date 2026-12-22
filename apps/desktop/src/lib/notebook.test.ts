@@ -10,7 +10,7 @@ import {
 import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 import { tiptapNodesToInlineNodes } from "./tiptap-adapter";
-import { insertInk, settleNotebookEdit } from "./notebook";
+import { insertInk, placeStrokesOnNewSheet, settleNotebookEdit } from "./notebook";
 
 /*
  * 編集面の線 (InkLine) と保存される手書き (`ink` のまとまりと `inkLayer` 図形) の行き来。
@@ -229,5 +229,27 @@ describe("ink as independent figures", () => {
     expect(line.anchor).toMatchObject({ type: "block", blockId: inserted.content[1].id });
     expect(isInk(line)).toBe(false);
     expect(inserted.ink).toBeUndefined();
+  });
+});
+
+describe("strokes kept aside when their page was removed", () => {
+  it("go onto a new last page, keeping their offset, and are saved and reopened there", () => {
+    const material = parseSigmaDocument({
+      ...createBlankDocument("ノート"), version: "2.1",
+      content: [{ type: "pageSection", id: "s0" }, { type: "paragraph", id: "a", children: [{ type: "text", text: "一" }] }],
+    });
+    const kept = [
+      { ...createInkStroke(path, "pen", "#111111", 2, { type: "sheet", sectionId: "gone", leaf: 0, dx: 30, dy: 50 }), id: "k1" },
+      { ...createInkStroke(path, "pen", "#111111", 2, { type: "figure", shapeId: "gone_shape", rx: 0.5, ry: 0.5 }), id: "k2" },
+    ];
+    const placed = reopen(placeStrokesOnNewSheet(material, kept));
+    const sections = placed.content.filter((block) => block.type === "pageSection").map((block) => block.id);
+    expect(sections).toHaveLength(2);
+    expect(sections[0]).toBe("s0");
+    expect(allInkStrokes(placed).map((stroke) => [stroke.id, stroke.pin])).toEqual([
+      ["k1", { type: "sheet", sectionId: sections[1], leaf: 0, dx: 30, dy: 50 }],
+      ["k2", { type: "sheet", sectionId: sections[1], leaf: 0, dx: 0, dy: 0 }],
+    ]);
+    expect(placeStrokesOnNewSheet(material, [])).toBe(material);
   });
 });
