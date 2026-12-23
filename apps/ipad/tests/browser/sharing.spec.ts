@@ -166,10 +166,12 @@ test("無料の人の上限では、PC と同じ理由を伝えて始めず、�
 
 test("ログインしていなければ、PC と同じくその場でログインし、続けて共有を始められる", async ({ page }) => {
   const { tablet, service } = await app(page, [note("極限", ["a"])], { user: null });
-  let cancel = true;
-  tablet.before = method => { if (method === "signIn" && cancel) throw new Error("AUTH_CANCELLED"); };
+  let cancel = true, asked = 0;
+  tablet.before = method => { if (method === "signIn" && ++asked && cancel) throw new Error("AUTH_CANCELLED"); };
   await share(page, "極限");
   const dialog = sharing(page, "極限");
+  // It asks by itself first, as on the PC. The person turned that away.
+  await expect.poll(() => asked).toBe(1);
   await expect(dialog.getByRole("button", { name: "Googleでログイン" })).toBeEnabled();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await shot(page, "sharing-sign-in");
