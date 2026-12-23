@@ -91,24 +91,32 @@ describe("placeFlow", () => {
     expect(result.pageCount).toBe(3);
   });
 
+  /** The start of a section is a part of its own between the text before and after it, as the editor lays it out. */
+  const paper = (id: string, top: number): FlowModel["sections"][number] => ({ key: id, span: "full", items: [
+    { kind: "break", key: `${id}#break`, ownerId: id, target: "page", sectionStart: true },
+    { kind: "blank", key: `${id}#section`, ownerId: id, top, height: 0, virtual: false, sectionStart: true },
+  ] });
+
   it("keeps text at the top of its paper when the manual break of 2.0 stays at the start of a section", () => {
-    const converted = (sections: boolean): FlowItem[] => {
-      const start = (id: string, top: number): FlowItem[] => sections ? [
-        { kind: "break", key: `${id}#break`, ownerId: id, target: "page", sectionStart: true },
-        { kind: "blank", key: `${id}#section`, ownerId: id, top, height: 0, virtual: false, sectionStart: true },
-      ] : [];
-      return [
-        ...start("s0", 12),
-        // The mark of a break stands above its text, 42px high, also on the first paper.
-        { kind: "break", key: "a#break", ownerId: "a", target: "page" }, line("a", 54, 20),
-        ...start("s1", 74),
-        { kind: "break", key: "b#break", ownerId: "b", target: "page" }, line("b", 116, 20, { leadingSpace: 8 }), line("c", 140, 20),
-      ];
-    };
-    const [before, after] = [false, true].map((sections) => placeFlow(model(converted(sections)), GEOMETRY));
+    // The mark of a break stands above its text, 42px high, also on the first paper.
+    const first: FlowItem[] = [{ kind: "break", key: "a#break", ownerId: "a", target: "page" }, line("a", 54, 20)];
+    const second: FlowItem[] = [{ kind: "break", key: "b#break", ownerId: "b", target: "page" }, line("b", 116, 20, { leadingSpace: 8 }), line("c", 140, 20)];
+    const before = placeFlow(model([...first, ...second]), GEOMETRY);
+    const after = placeFlow({ containers: [], sections: [paper("s0", 10), { key: "t0", span: "column", items: first }, paper("s1", 74), { key: "t1", span: "column", items: second }] }, GEOMETRY);
     for (const key of ["a", "b", "c"]) expect(placedY(after, key)).toBe(placedY(before, key));
     expect(placedY(after, "b")).toBe(174);
     expect(after.pageCount).toBe(before.pageCount);
+  });
+
+  it("lays the columns of a paper out as those of a document, and does not even them out before the next paper", () => {
+    const geometry = { ...GEOMETRY, columnCount: 2, columnWidth: 90, columnGap: 20 };
+    const items = lines(6, 20, 12);
+    const before = placeFlow(model(items), geometry);
+    const after = placeFlow({ containers: [], sections: [paper("s0", 10), { key: "t0", span: "column", items }, paper("s1", 140), paper("s2", 140)] }, geometry);
+    for (const { key } of items) expect(placedY(after, key)).toBe(placedY(before, key));
+    expect([placedY(after, "l0"), placedY(after, "l4")]).toEqual([12, 10]);
+    expect(after.diagnostics.balanced).toEqual([]);
+    expect(after.pageCount).toBe(3);
   });
 
   it("splits blank space across pages and continues after it", () => {

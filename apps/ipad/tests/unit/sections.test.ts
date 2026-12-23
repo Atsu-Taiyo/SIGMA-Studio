@@ -116,5 +116,8 @@ describe("2.0 の元のファイルへの保存", () => {
     expect(anchoredOnly(shapes(s => ({ ...s, x: 4 })), doc)).toBe(false);
     expect(anchoredOnly({ ...doc, content: [...doc.content] }, doc)).toBe(false);
     expect(anchoredOnly({ ...doc, metadata: { ...doc.metadata, title: "別" } }, doc)).toBe(false);
+    const written = withInkShapes(doc, [...inkShapes(doc), pen(notebookSections(doc)[0].id)]), [chunk] = written.ink!.chunks;
+    expect(anchoredOnly({ ...written, ink: { chunks: [chunk] } }, written)).toBe(true);
+    expect(anchoredOnly({ ...written, ink: { chunks: [{ ...chunk, strokes: [] }] } }, written)).toBe(false);
   });
 });

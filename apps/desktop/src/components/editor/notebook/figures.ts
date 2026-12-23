@@ -1,7 +1,7 @@
 import { removeShapes, type OverlayPoint, type OverlayShape, type OverlayTextSize, type SigmaDocument } from "@/features/document";
 import { containsPoint, expandShapeIdsWithGroupMembers, getArcRadii, getLocalGeoPolygonPoints, getRotatedShapeVisualBounds, getShapeSelectionBounds, getSolidPoints, getSolidTopology, hitTestShape, isInk, isSolidShape, moveShape, normalizeLineKind, resizeShapesToBounds, scaleInk, setSolidSize, shapePointTransform, type InkLine } from "@/features/drawing";
 import { intersectSegments } from "@/lib/graph-fill";
-import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { foldInkOverlay, inkShapes, withBodyShapes, withInkShapes } from "@/lib/notebook-ink";
 import { lassoHits } from "./lasso";
 
 /** Whatever lies on the paper besides the ink: a shape, a graph, a table, a picture. */
@@ -152,3 +152,14 @@ export function lined(shape: OverlayShape, size: FigureSize): OverlayShape {
 /** Labels which hang on a figure go with it. */
 export const withoutShapes = (doc: SigmaDocument, ids: Iterable<string>): SigmaDocument =>
   withInkShapes(doc, removeShapes(inkShapes(doc), Array.from(ids)));
+
+/**
+ * What the figure layer wrote over `before`, with the handwriting back in its chunks. The layer returns lines without
+ * the layers they came from. Folded alone, every edit of a figure would cut all the ink into new chunks, and a shared
+ * note would send each stroke again as a new one.
+ */
+export function foldFigureLayer(written: SigmaDocument, before: SigmaDocument): SigmaDocument {
+  const shapesOf = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [], shapes = shapesOf(written);
+  if (!written.ink || shapes.some(shape => shape.type === "inkLayer")) return foldInkOverlay(written);
+  return withInkShapes(withBodyShapes(written, shapesOf(before)), shapes);
+}
