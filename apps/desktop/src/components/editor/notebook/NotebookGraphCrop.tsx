@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { sameValue } from "@/features/collaboration/model/value";
 import type { OverlayShape } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
+import { areStructurallyEqual } from "@/lib/structural-equality";
 import { noopShapeDoubleClick, noopShapePointerDown, OverlayShapeView } from "../overlay-canvas/shape-renderer";
 import type { OverlayGraphShape } from "../overlay-canvas/types";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
@@ -33,7 +33,7 @@ export function NotebookGraphCrop({ graph, canvas, scale, drawn, crop, close }: 
   const [pulling, setPulling] = useState(false);
   /** What the graph was while the frame is open. Anything else came from elsewhere, and the frame does not fit it. */
   const known = useRef([spec]);
-  useEffect(() => { if (!known.current.some(one => sameValue(one, spec))) close(); });
+  useEffect(() => { if (!known.current.some(one => areStructurallyEqual(one, spec))) close(); });
 
   useLayoutEffect(() => {
     const paper = findOverlayShapeElement(canvas, id);
