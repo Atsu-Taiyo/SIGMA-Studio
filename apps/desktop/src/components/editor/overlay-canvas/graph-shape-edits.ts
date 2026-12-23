@@ -389,13 +389,20 @@ export function fillPickSpec(shape: OverlayGraphShape, svgPoint: OverlayPoint): 
   return nextSpec === spec ? undefined : nextSpec;
 }
 
-/** A spec put on the graph as it is, with its size and the places of its own labels following it. */
-export function setGraphSpec(current: OverlayShape[], shapeId: OverlayShapeId, spec: Graph2DSpec): OverlayShape[] {
+/**
+ * A spec put on the graph as it is, with its size and the places of its own labels following it. `patch` is where the
+ * graph goes when it was cropped (`getGraphCropPositionPatch`), and `anchored` hangs it on what is there. With
+ * `keepLabels` the labels stay where they are on the page, and those of what was cut away are hidden.
+ */
+export function setGraphSpec(current: OverlayShape[], shapeId: OverlayShapeId, spec: Graph2DSpec, { patch, keepLabels = false, anchored = (graph) => graph }: {
+  patch?: Partial<Pick<OverlayGraphShape, "x" | "y">>; keepLabels?: boolean;
+  anchored?(graph: OverlayGraphShape, before: OverlayGraphShape): OverlayGraphShape;
+} = {}): OverlayShape[] {
   const graphShape = current.find((shape): shape is OverlayGraphShape => shape.id === shapeId && shape.type === "graph2dShape");
   if (!graphShape) {
     return current;
   }
   const size = getGraphShapeSizeForSpec(graphShape, spec);
-  const nextGraph: OverlayGraphShape = { ...graphShape, props: { ...graphShape.props, spec, boundsMode: "plot", w: size.w, h: size.h } };
-  return syncGraphOwnedLabelTextShapePositions(current.map((shape) => (shape.id === shapeId ? nextGraph : shape)), nextGraph);
+  const nextGraph = anchored({ ...graphShape, ...patch, props: { ...graphShape.props, spec, boundsMode: "plot", w: size.w, h: size.h } }, graphShape);
+  return syncGraphOwnedLabelTextShapePositions(current.map((shape) => (shape.id === shapeId ? nextGraph : shape)), nextGraph, { preserveExistingPositions: keepLabels });
 }

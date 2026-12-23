@@ -290,6 +290,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   onDoubleClick,
   onGraphSpecChange,
   onGraphCropEnd,
+  graphCropTouchRadius,
   diffClassName,
   decoration,
   editorRenderers,
@@ -329,6 +330,8 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   onDoubleClick: (event: ReactMouseEvent<HTMLDivElement>, shape: OverlayShape) => void;
   onGraphSpecChange: (shapeId: OverlayShapeId, spec: Graph2DSpec, meta?: GraphSpecChangeMeta) => void;
   onGraphCropEnd: () => void;
+  /** A graph is cropped with the finger and the pencil (`cropTouchRadius` of `Graph2DPreview`): so far around a handle it is taken hold of. */
+  graphCropTouchRadius?: number;
 }) {
   countPerformanceEvent("OverlayShapeView.render");
   const imagePreview = useContext(OverlayImagePreviewContext);
@@ -406,6 +409,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         originPickPreview={originPickPreview}
         onGraphSpecChange={onGraphSpecChange}
         onGraphCropEnd={onGraphCropEnd}
+        graphCropTouchRadius={graphCropTouchRadius}
         editorRenderers={editorRenderers}
         onTextMeasuredHeight={onTextMeasuredHeight}
       />
@@ -517,6 +521,7 @@ export function ShapeBody({
   originPickPreview,
   onGraphSpecChange,
   onGraphCropEnd,
+  graphCropTouchRadius,
   editorRenderers,
   onTextMeasuredHeight: measureTextHeight,
 }: {
@@ -538,6 +543,7 @@ export function ShapeBody({
   originPickPreview: OriginPickPreview | null;
   onGraphSpecChange: (shapeId: OverlayShapeId, spec: Graph2DSpec, meta?: GraphSpecChangeMeta) => void;
   onGraphCropEnd: () => void;
+  graphCropTouchRadius?: number;
 }) {
   if (shape.type === "geo") {
     const strokeWidth = overlayStrokeWidth(shape.props.size, shape.props.strokeScale);
@@ -831,6 +837,7 @@ export function ShapeBody({
           disableCropInteraction={disableGraphCrop}
           onSpecChange={(nextSpec, meta) => onGraphSpecChange(shape.id, nextSpec, meta)}
           onCropEnd={onGraphCropEnd}
+          cropTouchRadius={graphCropTouchRadius && graphCropTouchRadius / Math.min(layout.scaleX, layout.scaleY)}
         />
         {originPickPreview && (
           <div

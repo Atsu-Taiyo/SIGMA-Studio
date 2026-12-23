@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
 import { moveShape } from "@/features/drawing";
 import { createTranslator } from "@/lib/i18n";
+import { cropGraphSpecToSvgBox } from "@/lib/graph2d";
 import { createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { setGraphAxisLabelVisible } from "../overlay-canvas/graph-shape-edits";
+import { createGraphShapeFromPlotBounds, getGraphRenderLayout } from "../overlay-canvas/shapes/graph";
+import type { OverlayGraphShape } from "../overlay-canvas/types";
 import { drawFigure } from "./figure-tools";
+import { cropGraph } from "./graph-crop";
 import { stepBetween, stepName, stepOfInk, type Step } from "./next-step";
 
 const t = createTranslator("ja", "editor");
@@ -52,6 +57,15 @@ describe("the names of the arrows of undo and redo", () => {
     ["nothing it knows", paper, { ...paper, title: "名前" } as SigmaDocument, "直前の操作を戻す", "戻した操作をやり直す"],
   ])("says what comes back after %s", (_what, before, after, undo, redo) => expect(said(before, after)).toEqual([undo, redo]));
 
+  it("names a graph alone when the names of its axes and the writing on it go with it", () => {
+    const graph = setGraphAxisLabelVisible([createGraphShapeFromPlotBounds("g", { x: 0, y: 0, w: 320, h: 240 }, "sine")], "g", "y", true);
+    const written = { ...stroke("a"), props: { ...stroke("a").props, ink: { ...stroke("a").props.ink, pin: { type: "figure" as const, shapeId: "g", rx: .5, ry: .5 } } } };
+    const before = put(paper, ...graph, written), { spec, plotBox } = getGraphRenderLayout(graph[0] as OverlayGraphShape);
+    const box = { left: plotBox.left, top: plotBox.top, width: 160, height: 240 };
+    const after = withInkShapes(before, cropGraph(inkShapes(before), { id: "g", start: inkShapes(before), box, spec: cropGraphSpecToSvgBox(spec, box, { resizeToCrop: true })! }));
+    expect(said(before, after)).toEqual(["グラフの大きさを戻す", "グラフの大きさの変更をやり直す"]);
+    expect(said(paper, put(paper, ...graph))[0]).toBe("足したグラフを戻す");
+  });
   it("names a photo, a table and a graph as what they are, and several kinds as figures", () => {
     const added = (...types: string[]) => said(full, put(full, ...types.map((type, i) => ({ ...box(`n${i}`), type }) as OverlayShape)))[0];
     expect([added("image"), added("tableShape", "tableShape"), added("graph3dShape"), added("chartShape"), added("image", "tableShape")])

@@ -1,10 +1,10 @@
 import { normalizeFillOpacity } from "@/lib/fill-opacity";
 
 import { applyShapeOpacity } from "./render-attrs";
-import { isSolidShape, setSolidDash, setSolidSize } from "@/features/drawing";
+import { isSolidShape, setSolidDash, setSolidEdgeDash, setSolidEdgeSize, setSolidSize } from "@/features/drawing";
 import type { OverlayArrowhead, OverlayShape } from "./types";
 import { isClosedPolyline } from "./shapes/line";
-import type { OverlaySelectionStylePatch } from "../page-overlay-types";
+import type { OverlaySelectionStylePatch, OverlaySolidEdgeSelection } from "../page-overlay-types";
 
 export function canShapeStyleStroke(shape: OverlayShape): boolean {
   return shape.type === "text" || shape.type === "geo" || shape.type === "arrow" || shape.type === "line" || shape.type === "arc";
@@ -108,6 +108,15 @@ export function canSketch(shape: OverlayShape) {
 
 export function canRound(shape: OverlayShape) {
   return shape.type === "geo" && (shape.props.geo === "rectangle" || shape.props.geo === "diamond");
+}
+
+/** 選んでいる図形へ書式をかける。立体の辺を選んでいる間の線種・線の太さは、その辺だけに効く。ほかの項目 (色など) は図形全体のまま。 */
+export function applyStylePatchToSelected(shape: OverlayShape, style: OverlaySelectionStylePatch, edge?: OverlaySolidEdgeSelection | null): OverlayShape {
+  if (!edge || (style.dash === undefined && style.size === undefined)) return applyStylePatchToShape(shape, style);
+  const styled = applyStylePatchToShape(shape, { ...style, dash: undefined, size: undefined });
+  if (edge.shapeId !== shape.id || !isSolidShape(styled)) return styled;
+  const dashed = style.dash === undefined ? styled : setSolidEdgeDash(styled, edge.index, style.dash);
+  return style.size === undefined ? dashed : setSolidEdgeSize(dashed, edge.index, style.size);
 }
 
 export function applyStylePatchToShape(shape: OverlayShape, style: OverlaySelectionStylePatch): OverlayShape {

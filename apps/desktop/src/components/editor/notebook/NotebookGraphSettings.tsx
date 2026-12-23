@@ -11,13 +11,11 @@ import {
   setGraphFormulaLabelVisible, setGraphSpec,
 } from "../overlay-canvas/graph-shape-edits";
 import { graphSvgPointFromClient } from "../overlay-canvas/interaction-geometry";
-import type { OverlayGraphShape } from "../overlay-canvas/types";
+import { isGraph } from "./graph-crop";
 import { canvasSpace } from "./ink-geometry";
 
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => boolean;
 type Pick = "origin" | "fill";
-
-const isGraph = (shape: OverlayShape | undefined): shape is OverlayGraphShape => shape?.type === "graph2dShape";
 
 /**
  * The settings of a graph on the paper: the panel of the editor of the material, the same parts and the same
