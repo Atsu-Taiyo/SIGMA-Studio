@@ -1,7 +1,8 @@
-import type { CollaborationProfile } from "@/features/collaboration/model/bridge";
+import type { CollaborationProfile, CollaborationProfileRecord } from "@/features/collaboration/model/bridge";
 import { readAccountDeletionFetchResponse } from "@/features/collaboration/model/account-deletion";
+import { profileLookupIds } from "@/features/collaboration/model/profile-avatar";
 import { readResponseJson, responseError } from "@/features/collaboration/client/transport";
-import type { SharedLinks, SharedSocketLike } from "@/features/collaboration/browser/client";
+import type { SharedLinks, SharedPeople, SharedSocketLike } from "@/features/collaboration/browser/client";
 import type { BrowserSharedRecord, SharedBrowserStore } from "@/features/collaboration/browser/journal";
 import type { StartedShare } from "@/features/collaboration/browser/start";
 
@@ -35,10 +36,9 @@ export function replyResponse(reply: NativeReply): Response {
 }
 
 export function nativeRequest(actorId: string, channel = sharedChannel()) {
-  return async <T>(route: string, body?: unknown): Promise<T> => {
-    const reply = await callNative<NativeReply>("request", { route, actorId, httpMethod: body === undefined ? "GET" : "POST",
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, channel);
-    const response = replyResponse(reply);
+  return async <T>(route: string, body?: unknown, httpMethod = body === undefined ? "GET" : "POST"): Promise<T> => {
+    const response = replyResponse(await callNative<NativeReply>("request",
+      { route, actorId, httpMethod, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, channel));
     if (!response.ok) throw await responseError(response);
     // Several parts of a written page come in one answer (`SharedRoutes.maxResponse`).
     return readResponseJson<T>(response, (route.endsWith("/chunks") ? 32 : 24) * 1024 * 1024);
@@ -145,6 +145,27 @@ export class NativeSocket implements SharedSocketLike {
   }
 }
 
+const base64 = (bytes: Uint8Array) => { let text = ""; for (const byte of bytes) text += String.fromCharCode(byte); return btoa(text); };
+
+/** Names and pictures. The page gets the address of no photo: the app keeps the pictures and gives them out (`People.swift`). */
+function nativePeople(actorId: string, channel = sharedChannel()): SharedPeople {
+  const request = nativeRequest(actorId, channel);
+  return {
+    profile: () => request<CollaborationProfileRecord>("/profile"),
+    updateProfile: change => request<CollaborationProfileRecord>("/profile", change, "PATCH"),
+    async setAvatar(bytes, type) {
+      const response = replyResponse(await callNative<NativeReply>("asset", { route: "/profile/avatar", actorId, data: base64(bytes), type }, channel));
+      if (!response.ok) throw await responseError(response);
+      return readResponseJson<CollaborationProfileRecord>(response, 64 * 1024);
+    },
+    clearAvatar: () => request<CollaborationProfileRecord>("/profile/avatar", undefined, "DELETE"),
+    profiles: async ids => {
+      const userIds = profileLookupIds(ids);
+      return userIds.length ? request<CollaborationProfileRecord[]>("/profiles/lookup", { userIds }) : [];
+    },
+  };
+}
+
 const IMAGE = /^data:(image\/(?:png|jpeg|webp|gif|svg\+xml))(;base64)?,([\s\S]*)$/i;
 export function nativeLinks(actorId: string, channel = sharedChannel()): SharedLinks {
   const route = (shared: string, id: string) => `/documents/${shared}/assets/${id}`;
@@ -161,11 +182,11 @@ export function nativeLinks(actorId: string, channel = sharedChannel()): SharedL
       const match = IMAGE.exec(source);
       if (!match) throw new Error("INVALID_ASSET");
       // An SVG may come as text. Its bytes go as they are.
-      let data = match[3];
-      if (!match[2]) { data = ""; for (const byte of new TextEncoder().encode(decodeURIComponent(match[3]))) data += String.fromCharCode(byte); data = btoa(data); }
+      const data = match[2] ? match[3] : base64(new TextEncoder().encode(decodeURIComponent(match[3])));
       const reply = await callNative<NativeReply>("asset", { route: route(shared, id), actorId, data, type: match[1] }, channel);
       if (reply.status < 200 || reply.status > 299) throw await responseError(replyResponse(reply));
     },
+    people: nativePeople(actorId, channel),
     // No `assetUrl`: the page cannot load the service's images by address, so the client fetches them here.
     account: actor => async ({ method, route, body }) => readAccountDeletionFetchResponse(replyResponse(
       await callNative<NativeReply>("request", { route, actorId: actor, httpMethod: method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, channel))),

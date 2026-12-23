@@ -97,6 +97,12 @@ enum PeopleTest {
         precondition(told == 3 && people.page.isEmpty)
         await people.take(try! JSONSerialization.data(withJSONObject: ["userId": bob, "displayName": "bob", "avatarVersion": 0]))
         precondition(told == 3 && people.page.isEmpty, "not about the person signed in")
+        // An answer which was asked for before the change here comes after it.
+        world.profile = ["displayName": "before", "avatarVersion": 0]
+        world.hold = { await people.take(try! JSONSerialization.data(withJSONObject: ["userId": alice, "displayName": "after", "avatarVersion": 0])) }
+        people.refresh()
+        try? await Task.sleep(for: .milliseconds(50))
+        precondition(told == 4 && people.page["displayName"] as? String == "after")
 
         // The people of a shared material: names for the photos, and the rest as it was.
         let message = #"{"type":"roster","ownClientId":"c","participants":[{"actorId":"\#(bob)","state":{"x":0.1,"on":true,"none":null},"profile":{"actorId":"\#(bob)","email":"bob@example.test","avatarUrl":"https://lh3.googleusercontent.com/a/bob","avatarVersion":2}},{"actorId":"x","profile":{"avatarUrl":"https://example.com/a.png"}}]}"#

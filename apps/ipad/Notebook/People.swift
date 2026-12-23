@@ -133,12 +133,17 @@ final class People {
     func refresh() {
         guard let account, refreshing == nil else { return }
         refreshing = Task {
-            if let answer = try? await fetch(.service("/profile"), account), !Task.isCancelled { await take(answer) }
+            if let answer = try? await fetch(.service("/profile"), account), !Task.isCancelled { await learn(answer) }
             if !Task.isCancelled { refreshing = nil }
         }
     }
-    /// The service's answer about the person signed in, also after they changed it here.
+    /// The service's answer to what the page asked or changed. What was asked before it is older.
     func take(_ answer: Data) async {
+        refreshing?.cancel()
+        refreshing = nil
+        await learn(answer)
+    }
+    private func learn(_ answer: Data) async {
         guard let account, let value = try? JSONSerialization.jsonObject(with: answer), let row = named(value) as? [String: Any],
               (row["userId"] as? String)?.lowercased() == account.lowercased() else { return }
         func text(_ key: String, _ length: Int) -> String? {

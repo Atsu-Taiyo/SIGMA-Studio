@@ -23,6 +23,10 @@
   font-size: 12px;
   font-weight: 650;
 }
+.avatar [data-initials="2"] {
+  font-size: 11px;
+  letter-spacing: -0.02em;
+}
 .avatar img,
 .avatar svg {
   width: 100%;

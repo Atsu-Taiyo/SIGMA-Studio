@@ -2,6 +2,7 @@
 
 import { UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { getAuthorInitials } from "@/lib/author-initials";
 import type { CollaborationProfile } from "../model/bridge";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import styles from "./sharing.module.css";
@@ -26,7 +27,8 @@ export function CollaborationProfileAvatar({
 }) {
   const source = collaborationAvatarSource(profile);
   const accessibleLabel = label ?? collaborationProfileLabel(profile);
-  const initial = initials ? <span aria-hidden="true">{[...collaborationProfileLabel(profile).trim()][0]?.toLocaleUpperCase()}</span> : undefined;
+  const letters = initials ? getAuthorInitials(collaborationProfileLabel(profile)) : "";
+  const initial = letters ? <span aria-hidden="true" data-initials={letters.length}>{letters}</span> : undefined;
   return (
     <span className={`${styles.avatar} ${styles[`avatar_${size}`]}`} title={accessibleLabel} aria-label={accessibleLabel}>
       {source ? <ProfileImage key={source} source={source} initial={initial} /> : initial ?? <UserRound aria-hidden="true" />}
