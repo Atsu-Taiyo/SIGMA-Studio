@@ -10,6 +10,8 @@ export interface HiddenDocumentTargets {
   shapeIds: ReadonlySet<string>;
 }
 export type DocumentChangeOptions = {
+  /** addStroke has already settled the new stroke and sections. */
+  appendedStroke?: boolean;
   coalesce?: boolean;
   deferRender?: boolean;
   historyGroup?: string;

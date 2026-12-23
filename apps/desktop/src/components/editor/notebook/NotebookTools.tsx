@@ -22,6 +22,7 @@ import { paperTemplateUrl } from "../page-canvas/paper-templates";
 import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { hitsInk, inkPoint, isInk, isTape, scaleInk, type InkPoint, type InkLine } from "@/features/drawing";
+import { addStroke } from "../overlay-canvas/ink-overlay";
 import { createInkLine, inkOpacity, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
@@ -41,7 +42,7 @@ import { captureRegionImage, waitForNextPaint } from "../region-capture/region-c
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
-type Change = (change: (doc: SigmaDocument) => SigmaDocument) => unknown;
+type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { appendedStroke?: boolean }) => unknown;
 /** What the iPad app sends when the pencil leaves the glass. `painted` tells it when to take away its own picture of the stroke. */
 interface NativeStroke { points: InkPoint[]; held?: boolean; painted?: Promise<void> }
 
@@ -307,9 +308,9 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
       const sectionId = added === d ? known! : notebookSections(added).at(-1)!.id;
       newest.current = { id: sectionId, page };
       const pin: InkPin = { type:"sheet", sectionId, leaf:0, dx:shape.x, dy:shape.y-page*stride };
-      return withInkShapes(added,[...inkShapes(added),{...shape,props:{...shape.props,ink:{...shape.props.ink,pin}}}]);
+      return addStroke(added, {...shape,props:{...shape.props,ink:{...shape.props.ink,pin}}});
     });
-    else update(all => [...all,shape]);
+    else commit(d => addStroke(d, shape), { appendedStroke: true });
     last.current = justWritten(shape);
     return painted(canvas, shape.id);
   }
