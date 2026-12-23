@@ -3,10 +3,7 @@ import {
   SELECT_OVERLAY_CHART_EVENT,
   type SelectedOverlayChart
 } from "@/components/editor/EditorSettings";
-import {
-  resolveChartData,
-  type SigmaChartSpec
-} from "@/features/document";
+import type { SigmaChartSpec } from "@/features/document";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback,
@@ -15,6 +12,7 @@ import {
 import {
   type OverlayChangeOptions
 } from "../page-overlay-types";
+import { chartSettingsView, setChartSpec } from "./chart-shape-edits";
 import {
   type OverlayInteractionAction
 } from "./interaction-mode";
@@ -90,11 +88,7 @@ export function useOverlayGraphLabelController({
    */
   const handleChartSpecChange = useCallback((shapeId: OverlayShapeId, spec: SigmaChartSpec) => {
     setShapes((current) => {
-      const next = current.map((shape) => (
-        shape.id === shapeId && shape.type === "chartShape"
-          ? { ...shape, props: { ...shape.props, spec } }
-          : shape
-      ));
+      const next = setChartSpec(current, shapeId, spec);
       shapesRef.current = next;
       return next;
     });
@@ -109,16 +103,9 @@ export function useOverlayGraphLabelController({
       window.dispatchEvent(new CustomEvent<SelectedOverlayChart | null>(SELECT_OVERLAY_CHART_EVENT, { detail: null }));
       return;
     }
-    const sourceTable = selected.props.sourceTableShapeId
-      ? shapes.find((shape) => shape.id === selected.props.sourceTableShapeId)
-      : undefined;
-    const table = sourceTable?.type === "tableShape" ? sourceTable.props.table : null;
     window.dispatchEvent(new CustomEvent<SelectedOverlayChart | null>(SELECT_OVERLAY_CHART_EVENT, {
       detail: {
-        shapeId: selected.id,
-        spec: selected.props.spec,
-        data: resolveChartData(selected.props, table),
-        linked: table !== null,
+        ...chartSettingsView(selected, shapes),
         onSpecChange: (spec) => handleChartSpecChange(selected.id, spec),
       },
     }));

@@ -4,7 +4,7 @@ import { createPortal, flushSync } from "react-dom";
 import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
 import { Button } from "@/components/ui/Button";
-import type { OverlayShape, SigmaDocument } from "@/features/document";
+import { syncChartDataSnapshots, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
@@ -33,8 +33,10 @@ function writtenBox(shape: Part) {
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options: { historyGroup: string } | { coalesce: true }) => boolean;
 
 /** The paper and the live editor share the canvas transform. Only the editor receives touches. */
-export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
+export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, chart }: {
   shape: Part; canvas: HTMLElement; commit: Change; close(): void;
+  /** Makes a chart of the table instead of writing in it. */
+  chart(): void;
   /** What the toolbar of the editor knows of the text at the caret, which it hears of from here as well. */
   toolbar?: TextFormat;
 }) {
@@ -121,7 +123,10 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
     const current = shapes.find(s => s.id === id);
     if (!isWritten(current)) return doc;
     const next = by(current);
-    return next === current ? doc : withInkShapes(doc, shapes.map(s => s === current ? next : s));
+    if (next === current) return doc;
+    const changed = shapes.map(s => s === current ? next : s);
+    // A chart keeps the data of its table, for the time when the table is gone.
+    return withInkShapes(doc, next.type === "tableShape" ? syncChartDataSnapshots(changed) : changed);
   }, measured ? { coalesce: true } : { historyGroup });
   const block = shape.type === "text" && shape.props.blocks.length === 1 ? shape.props.blocks[0] : undefined;
   const only = block?.type === "paragraph" && block.children.length === 1 ? block.children[0] : undefined;
@@ -152,7 +157,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
       onCompositionStartCapture={() => { composing.current = true; }}
       onCompositionEndCapture={() => { composing.current = false; }}>
       {shape.type === "tableShape" ? (
-        <OverlayTableShapeEditor shape={shape} editing onFocus={focus}
+        <OverlayTableShapeEditor shape={shape} editing onFocus={focus} onCreateChart={chart}
           touchControls={{ finish: t("notebook.finish"), menu: t("notebook.tableActions"), close: finish, format: { label: t("notebook.format"), open: () => setPage("all") } }}
           onChange={(_, table) => change(s => s.type === "tableShape" ? { ...s, props: { ...s.props, table } } : s)}
           onResize={(_, { x, y, w, h, table }) => change(s => s.type === "tableShape" ? reshaped(s, {

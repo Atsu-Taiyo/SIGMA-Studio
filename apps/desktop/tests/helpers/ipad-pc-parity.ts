@@ -83,7 +83,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "グラフの原点・塗る所を選ぶ", pc: ["menu:graphOriginPick", "menu:graphFillPick"], change: "yes", at: ["<NotebookGraphSettings"] },
     { name: "グラフの範囲を切り抜く", pc: ["menu:graphCrop"], change: "no" },
     { name: "3D教材を入れる・設定", pc: ["command:overlay.graph3d", "insert:graph3d", "app:insert.graph3d", "menu:graph3dSettings"], change: "yes", at: ["<Graph3DSettingsPanel"], note: "PC と同じ設定の画面" },
-    { name: "表からグラフを作る・そのグラフの設定", pc: ["menu:chartFromTable", "menu:chartSettings", "table:createChart"], change: "no" },
+    { name: "表からグラフを作る・そのグラフの設定", pc: ["menu:chartFromTable", "menu:chartSettings", "table:createChart"], change: "yes", at: ["chartFromTable: true", "<ChartSettingsPanel"], note: "表を直すとグラフも変わる" },
     { name: "化学構造式", pc: ["insert:chemistry", "menu:editChemistry"], change: "no" },
     { name: "実験装置", pc: ["insert:apparatus"], change: "no", note: "PC では素材の検索から入れる" },
     { name: "画像の切り抜き・元に戻す", pc: ["menu:imageCrop", "menu:imageResetCrop"], change: "yes", at: ["notebook.crop", "notebook.wholePhoto"] },

@@ -13,6 +13,7 @@ import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./Pen
 import type { SqueezePhase } from "./pencil-palette";
 import { ColorSheet } from "./ColorSheet";
 import { INSERT_ITEMS, type InsertContext } from "./insert-items";
+import { NotebookChartSettings } from "./NotebookChartSettings";
 import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
 import { isWritten, NotebookShapeEditor } from "./NotebookShapeEditor";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
@@ -105,7 +106,7 @@ type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
-const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "tableShape", "text", "callout"]);
+const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "chartShape", "tableShape", "text", "callout"]);
 
 interface Props {
   /**
@@ -1358,10 +1359,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
     {canvas && inline &&
-      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} commit={commit} toolbar={textTools}
+      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}
+    {editing && editingType === "chartShape" && <NotebookChartSettings key={editing} doc={doc} shapeId={editing} commit={commit} close={() => setEditing(undefined)}/>}
     {editing && canvas && editingType === "graph3dShape" && <NotebookGraph3DSettings key={editing} doc={doc} shapeId={editing} canvas={canvas}
       commit={commit} drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)} undo={undoNow} redo={redoNow} touch={tablet}
       chosen={id => { setEditing(undefined); placed.current = id; }}/>}

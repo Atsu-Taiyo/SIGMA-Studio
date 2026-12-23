@@ -27,10 +27,13 @@ export function ChartSettingsPanel({
   chart,
   onSpecChange,
   onClose,
+  fitVisibleViewport,
 }: {
   chart: SelectedOverlayChart;
   onSpecChange: (shapeId: string, spec: SigmaChartSpec) => void;
   onClose: () => void;
+  /** `GraphSettingsPanelFrame` と同じ (タブレット)。 */
+  fitVisibleViewport?: boolean;
 }) {
   const tShape = useT("shape");
   const kindLabelId = useId();
@@ -59,6 +62,7 @@ export function ChartSettingsPanel({
   return (
     <GraphSettingsPanelFrame
       ariaLabel={tShape("chartPanel.title")}
+      fitVisibleViewport={fitVisibleViewport}
       onClose={onClose}
       shapeId={chart.shapeId}
       title={tShape("chartPanel.title")}

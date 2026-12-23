@@ -270,6 +270,9 @@
 :is([data-graph-settings-panel], .body-settings-backdrop) [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 :is([data-graph-settings-panel], .body-settings-backdrop) label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
 :is([data-graph-settings-panel], .body-settings-backdrop) input[type=checkbox] { width:20px; height:20px; }
+/* The colors they open: more than half as wide again as with a mouse. */
+.color-palette { width:min(344px, calc(100vw - 24px)); }
+.color-palette-section-action { width:44px; height:44px; }
 /* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */
 :is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel) [role^=menuitem] { min-height:44px; font-size:14px; }
 .overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }

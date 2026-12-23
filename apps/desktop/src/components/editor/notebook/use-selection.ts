@@ -3,14 +3,17 @@ import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/docum
 import { getPageMetrics } from "@/features/document/application/page-layout";
 import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
+import { createId } from "@/lib/id";
 import { notebookSections } from "@/lib/notebook";
 import { addShapes } from "@/lib/notebook-pages";
 import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/object-references";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
+import { chartInsertForTable } from "../overlay-canvas/chart-shape-edits";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
 import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
+import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { measuredShapeHeight, overlayTextBoxHeightForContent } from "../overlay-canvas/text-shape-measure";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
@@ -211,6 +214,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
 
   return {
     chosen, chosenIds, locked, moving, area, region, assets, figures, figureUnder, choose, clear, change, act, remake,
+    /** A chart of the table which is chosen, as the editor of the material makes it. It is chosen instead of the table. */
+    chart() {
+      const [table] = chosen;
+      if (chosen.length !== 1 || table.type !== "tableShape" || !canvas) return;
+      const { tool, start, end } = chartInsertForTable(table, { width: canvas.offsetWidth, height: canvas.offsetHeight });
+      const made = buildInsertShape(tool, start, end, createId("overlay_shape"));
+      if (made && commit(d => addShapes(d, [made], {}))) set({ ids: [made.id], places: placesOf([made]) });
+    },
     /** Everything on the page, where it is drawn now. */
     onPage: () => drawn(doc, inkShapes(doc), new Set(inkShapes(doc).map(s => s.id))),
     /** The sheet these figures lie on, from whose edges numbers are measured. A board has none. */

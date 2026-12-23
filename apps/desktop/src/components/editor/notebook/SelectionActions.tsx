@@ -113,6 +113,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     else if (id === "exportSvg") files.svg();
     else if (id === "exportPdf") files.pdf();
     else if (id === "placement") format!("arrange", "numbers");
+    else if (id === "chartFromTable") selection.chart();
     else if (isFigureRequest(action)) selection.act(action);
   };
   const paper = canvas.getBoundingClientRect(), edges = { left: paper.left + area.left * scale, right: paper.left + (area.left + area.width) * scale, top: Math.max(0, paper.top + area.top * scale) };
