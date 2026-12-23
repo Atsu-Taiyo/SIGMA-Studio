@@ -48,6 +48,7 @@ import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolS
 import { BAR_END, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
 import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
+import { useFingerText } from "./use-finger-text";
 import { useInputMode } from "./use-input-mode";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { PullMark } from "./PullMark";
@@ -174,7 +175,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const [preferences, setPreferences] = useInkPreferences();
   const { finger, paperOnly } = preferences;
   const store = toolStore();
-  const { tool, hand, kind } = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const { tool, hand, kind, visit } = useSyncExternalStore(store.subscribe, store.get, store.get);
   const barWidth = useBarWidth();
   const tabs = useContext(BarTabs);
   const kindLabels = useKindLabels();
@@ -321,7 +322,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
 
-  const writingBox = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit });
+  const editText = useFingerText({ canvas, doc, enabled: tablet && !board, act });
+  const writingBox = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
+    leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
   const scale = zoom / 100;
@@ -827,13 +830,17 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     tap: (point, element, at, byFinger) => {
       const before = lastTap.current;
       lastTap.current = undefined;
-      if (area) { if (!element.closest(".notebook-selection") && !(takesFigures && selection.tap(point, TOUCH_PX / scale))) clear(); return; }
+      const edits = byFinger && !finger;
+      if (area) {
+        if (!element.closest(".notebook-selection") && !(takesFigures && selection.tap(point, TOUCH_PX / scale)) && !(edits && !region && editText(element, at))) clear();
+        return;
+      }
       if (pasteAt) { setPasteAt(undefined); return; }
       if (takesFigures && selection.tap(point, TOUCH_PX / scale)) return;
       const tape = tapeAt(point);
       if (tape) { flip(tape.id); return; }
       // Where a finger writes, two taps are two dots.
-      if (!byFinger || finger) return;
+      if (!edits || editText(element, at)) return;
       if (before && at.time - before.time < DOUBLE_TAP_MS && Math.hypot(at.x - before.x, at.y - before.y) < 40) view?.zoomIn(at);
       else lastTap.current = at;
     },
@@ -973,14 +980,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     if (!view || !tablet) return;
     const send = () => {
       const { x, y, width, height } = view.getBoundingClientRect();
-      sendToTablet({ action:"tool", finger, scribble: mode.scribble, pages: !board, rect:{ x, y, width, height } });
+      sendToTablet({ action:"tool", finger, scribble: mode.scribble && !visit, pages: !board, rect:{ x, y, width, height } });
     };
     send();
     const observer = new ResizeObserver(send);
     observer.observe(view);
     window.addEventListener("resize",send);
     return () => { observer.disconnect(); window.removeEventListener("resize",send); };
-  }, [canvas, finger, tablet, mode.scribble, board]);
+  }, [canvas, finger, tablet, mode.scribble, visit, board]);
   useEffect(() => () => sendToTablet({action:"tool"}), []);
 
   /**
