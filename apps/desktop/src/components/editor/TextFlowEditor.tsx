@@ -1768,6 +1768,9 @@ function TextFlowEditorImpl({
     onUpdate: ({ editor: activeEditor, transaction }) => measurePerformance("TextFlowEditor.onUpdate", () => {
       // この入力が新しい書き込みになる。前の書き込みの結果に従う状態は、ここで終わる。
       followsDocumentRef.current = false;
+      // 最後に教材から入れた中身は、もう面に無い。印を残すと、教材が同じ中身へ戻ったときに「入れてある」とみなし、
+      // 打った文字が画面にだけ残る。
+      syncedContentKeyRef.current = null;
       // このエディタ自身の編集が始まった時点で、未消化の跨ぎ置換マークは古い (置換がこの
       // ユニットの内容を変えなかったときだけ残る)。放置すると、この編集の blocksSyncKey
       // 変化でタイピング途中の setContent + 古い選択復元が走り、キャレットが飛ぶ。

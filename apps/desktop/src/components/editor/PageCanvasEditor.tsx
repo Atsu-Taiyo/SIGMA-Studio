@@ -4282,6 +4282,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     ? activeBodyContextMenu.selectionBlockIds
                     : [activeBodyContextMenu.blockId],
                 );
+                // 最後の段落は、同じ id の空の段落に替わることがある。選択を残すと、その段落が選ばれたままになる。
+                setBlockSelection(EMPTY_BLOCK_SELECTION);
                 setBodyContextMenu(null);
               }}
             >
