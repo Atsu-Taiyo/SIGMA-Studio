@@ -81,7 +81,7 @@ jobs:
       - run: node apps/ipad/build-web.mjs
       # Nothing to do, unless Playwright is newer than the image.
       - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
-      # A test tagged @picture compares two pictures, with bounds measured on a Mac. Linux draws edges another way.
+      # A test tagged @picture looks at single points of a picture, as measured on a Mac. Linux draws lines and their edges another way.
       - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3
       - uses: actions/upload-artifact@v7
         if: failure()
