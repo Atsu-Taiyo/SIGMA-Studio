@@ -14,10 +14,12 @@ const events: ToolEvent[] = [
   ...BAR_TOOLS.map(tool => ({ type: "choose", tool }) as const),
   ...hands.map(hand => ({ type: "hand", hand }) as const),
   ...actions.map(action => ({ type: "pencil", action }) as const),
+  { type: "edit" },
+  { type: "edited" },
   { type: "resume" },
 ];
 const name = ({ hand, previous, kind }: ToolState) => `${hand}(${previous},${kind})`;
-const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "hand" ? "hand " + e.hand : e.type === "pencil" ? "pencil " + e.action : "resume";
+const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "hand" ? "hand " + e.hand : e.type === "pencil" ? "pencil " + e.action : e.type;
 
 /** The table: for each state and event, what is in hand next and whether the arc opens. */
 function expected(state: ToolState, event: ToolEvent): { hand: Hand; palette?: boolean } {
@@ -26,6 +28,9 @@ function expected(state: ToolState, event: ToolEvent): { hand: Hand; palette?: b
   switch (event.type) {
     case "choose": return { hand: event.tool === "write" ? (isWriteKind(hand) ? hand : kind) : event.tool };
     case "hand": return { hand: event.hand };
+    case "edit": return { hand: "text" };
+    // Only an editing which a tap began ends by itself (below).
+    case "edited": return { hand };
     case "resume": return { hand: text ? previous : hand };
     case "pencil":
       if (event.action === "nothing") return { hand };
@@ -54,6 +59,29 @@ describe("the tool in hand", () => {
       if (next.hand === state.hand) expect(next).toBe(state);
     });
   }
+
+  describe("while the body is edited which a finger tapped", () => {
+    const visits = states.filter(s => s.hand !== "text").map(state => ({ before: state, visit: nextToolState(state, { type: "edit" }).state }));
+    it("keeps the tool of the pencil, and gives it back when the editing ends", () => {
+      for (const { before, visit } of visits) {
+        expect(visit).toMatchObject({ hand: "text", tool: "text", previous: before.hand, visit: true });
+        expect(nextToolState(visit, { type: "edit" }).state).toBe(visit);
+        const { state: after } = nextToolState(visit, { type: "edited" });
+        expect(after).toMatchObject({ hand: before.hand, tool: before.tool, kind: before.kind });
+        expect(after.visit).toBeUndefined();
+      }
+    });
+    it("a tool which is chosen meanwhile stays, the text as well", () => {
+      for (const { visit } of visits) for (const event of [{ type: "choose", tool: "text" }, { type: "hand", hand: "text" }, { type: "choose", tool: "lasso" }, { type: "pencil", action: "eraser" }] as const) {
+        const { state: next } = nextToolState(visit, event);
+        expect(next.visit).toBeUndefined();
+        expect(nextToolState(next, { type: "edited" }).state).toBe(next);
+      }
+    });
+    it("opening the tools again starts with the tool of the pencil", () => {
+      for (const { before, visit } of visits) expect(nextToolState(visit, { type: "resume" }).state.hand).toBe(before.hand);
+    });
+  });
 
   it("never goes to the text from the side of the pencil", () => {
     for (const state of states) for (const action of actions) {
