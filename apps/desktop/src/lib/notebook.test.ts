@@ -11,7 +11,8 @@ import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 import { tiptapNodesToInlineNodes } from "./tiptap-adapter";
 import { placeStrokesOnNewSheet } from "./ink-stash";
-import { insertInk, settleNotebookEdit } from "./notebook";
+import { addStroke } from "@/components/editor/overlay-canvas/ink-overlay";
+import { convertToSections, insertInk, settleNotebookEdit } from "./notebook";
 
 /*
  * 編集面の線 (InkLine) と保存される手書き (`ink` のまとまりと `inkLayer` 図形) の行き来。
@@ -253,4 +254,35 @@ describe("strokes kept aside when their page was removed", () => {
     ]);
     expect(placeStrokesOnNewSheet(material, [])).toBe(material);
   });
+});
+
+describe("a stroke on top of the others", () => {
+  const pen = (pin?: Parameters<typeof createInkLine>[4]) => createInkLine(path, "pen", "#111111", 2, pin);
+  const box = figure("box");
+  /** Without the names of new chunks, which are different each time. */
+  const named = (doc: SigmaDocument, before: SigmaDocument) => {
+    const known = new Set(before.ink?.chunks.map(c => c.id)), names = (doc.ink?.chunks ?? []).filter(c => !known.has(c.id)).map(c => c.id);
+    return names.reduce((json, id, i) => json.replaceAll(id.replace("ink_chunk", ""), `_new_${i}`), JSON.stringify(doc));
+  };
+  const many = (count: number) => Array.from({ length: count }, () => createInkLine(path.slice(0, 1), "pen", "#111111", 2));
+  const notes = {
+    "an empty note": note(),
+    "a note with strokes": withInkShapes(convertToSections(note()), [pen(), tape()]),
+    "a note with a figure on top": withInkShapes(convertToSections(note()), [pen(), box]),
+    "a full layer": withInkShapes(convertToSections(note()), many(1_000)),
+    "a layer of another kind on top": withInkShapes(convertToSections(note()), [pen(), { ...pen(), locked: true }]),
+  };
+  const lines = {
+    "a stroke": pen({ type: "text", blockId: "a", offset: 1, dx: 2, dy: 3 }),
+    "a locked stroke": { ...pen(), locked: true },
+    "a stroke behind": { ...pen(), stackLayer: "background" as const },
+    "a piece left by the eraser": eraseInkLine(pen({ type: "text", blockId: "a", offset: 1, dx: 2, dy: 3 }), { x: 119, y: 63 }, 12, false)[1],
+  };
+  for (const [where, doc] of Object.entries(notes)) for (const [what, line] of Object.entries(lines)) {
+    it(`lies where the last one of all lies: ${what}, ${where}`, () => {
+      const next = settleNotebookEdit(withInkShapes(doc, [...inkShapes(doc), line]), doc), added = addStroke(doc, line);
+      expect(named(added, doc)).toBe(named(next, doc));
+      expect(settleNotebookEdit(added, doc)).toBe(added);
+    });
+  }
 });
