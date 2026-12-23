@@ -219,8 +219,8 @@ actor SessionKeeper {
     }
 }
 
-/// The routes of the shared service the page may reach: those the web site forwards (`apps/web/worker.mjs`), the handwriting of
-/// materials of version 2.1, and deleting the account. No sharing, inviting, billing or uploads of local notes.
+/// The routes of the shared service the page may reach: reading and changing shared materials, sharing a note, inviting to it and
+/// ending that, and deleting the account. No billing.
 enum SharedRoutes {
     static let id = "[a-fA-F0-9-]{36}"
     /// An image which was in a note before it was shared has its content's name (SHA-256) and not a UUID.
