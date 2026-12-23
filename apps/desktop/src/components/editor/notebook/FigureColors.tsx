@@ -8,6 +8,7 @@ import { readSharedStrokeColor, readSharedStrokeOpacity, strokeColorPatch } from
 import { getSharedOverlayLineSize } from "../editor-shell/overlay-helpers";
 import { FIGURE_SIZES } from "./figures";
 import { INK_WIDTHS } from "./ink-preferences";
+import styles from "./FormatPanel.module.css";
 import { ColorButton, WidthButton } from "./ToolRow";
 
 const SIMPLE: readonly string[] = DEFAULT_SIMPLE_COLORS;
@@ -22,6 +23,13 @@ export function RecentColors({ colors, current, choose }: { colors: readonly str
   if (!shown.length) return null;
   return <div role="group" aria-label={t("notebook.recentColors")}>{shown.map((value, i) =>
     <ColorButton key={value} value={value} label={`${t("notebook.recentColors")} ${i + 1}`} selected={value === current?.toLowerCase()} choose={() => choose(value)}/>)}</div>;
+}
+
+/** The same in a panel, under their name. */
+export function Recent(props: Parameters<typeof RecentColors>[0]) {
+  const t = useT("editor");
+  if (!props.colors.length) return null;
+  return <div className={styles.recent}><span>{t("notebook.recentColors")}</span><RecentColors {...props}/></div>;
 }
 
 /** The colors for the inside or for the lines of the figures, one press away. All the others are in the panel (`more`). */

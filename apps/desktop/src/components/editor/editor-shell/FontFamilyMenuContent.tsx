@@ -41,17 +41,23 @@ export interface FontFamilyMenuModel {
 export function FontFamilyMenuContent({
   font,
   onClose,
+  tablet = false,
 }: {
   font: FontFamilyMenuModel;
   onClose: () => void;
+  /**
+   * タブレットでは、検索欄へ焦点を移さない (画面のキーボードが出て一覧が隠れ、書いている所から離れる)。
+   * 「このPCの書体」の案内も出さない (読み込む手段が無い)。
+   */
+  tablet?: boolean;
 }) {
   const t = useT("chrome");
   const rootRef = useRef<HTMLDivElement>(null);
   // マウスで開いても検索欄へ焦点を移す。ボタンは本文の選択を保つために焦点を取らないので、
   // 移さないと打った文字が選んでいる本文を置き換えてしまう。本文の選択は焦点が外れても保たれる。
   useEffect(() => {
-    rootRef.current?.querySelector<HTMLElement>("[data-popover-initial-focus]")?.focus({ preventScroll: true });
-  }, []);
+    if (!tablet) rootRef.current?.querySelector<HTMLElement>("[data-popover-initial-focus]")?.focus({ preventScroll: true });
+  }, [tablet]);
   const renderOption = (item: FontFamilyOption, key: string, withShortcut: boolean) => {
     const checked = font.value === item.value;
     return (
@@ -87,7 +93,7 @@ export function FontFamilyMenuContent({
         data-popover-initial-focus=""
         onChange={font.setQuery}
       />
-      {font.browserFontAccess && font.browserFontAccess !== "granted" && (
+      {!tablet && font.browserFontAccess && font.browserFontAccess !== "granted" && (
         <div className="font-family-local-access">
           {font.browserFontAccess !== "unsupported" && (
             <button

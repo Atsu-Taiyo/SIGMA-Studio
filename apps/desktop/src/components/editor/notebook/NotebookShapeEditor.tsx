@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
@@ -12,16 +12,22 @@ import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { FloatingEditorToolbar } from "../overlay-canvas/floating-editor-toolbar";
 import { composeShapeTransform } from "../overlay-canvas/shape-renderer";
 import { OverlayTableShapeEditor } from "../overlay-canvas/table-shape-editor";
+import { formatTextEditor } from "../overlay-canvas/text-format";
 import { OverlayTextShapeEditor } from "../overlay-canvas/text-shape-editor";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { reshaped } from "./figures";
+import { TextFormatPanel } from "./TextFormatPanel";
+import type { TextPage } from "./TextFormatRows";
+import type { TextFormat } from "./text-format";
 
 type Part = Extract<OverlayShape, { type: "tableShape" | "text" }>;
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options: { historyGroup: string } | { coalesce: true }) => boolean;
 
 /** The paper and the live editor share the canvas transform. Only the editor receives touches. */
-export function NotebookShapeEditor({ shape, canvas, commit, close }: {
+export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
   shape: Part; canvas: HTMLElement; commit: Change; close(): void;
+  /** What the toolbar of the editor knows of the text at the caret, which it hears of from here as well. */
+  toolbar?: TextFormat;
 }) {
   const t = useT("editor");
   const historyGroup = useMemo(() => createId("note_edit"), []);
@@ -125,8 +131,11 @@ export function NotebookShapeEditor({ shape, canvas, commit, close }: {
     if (selection && layer.current?.contains(selection.anchorNode)) selection.removeAllRanges();
     close();
   };
+  const [page, setPage] = useState<TextPage>();
   const box = getShapeBounds(shape), pivot = getShapeRotationPivot(shape);
-  return createPortal(
+  return <>{toolbar && page && <TextFormatPanel canvas={canvas} toolbar={toolbar} cell={shape.type !== "text"} page={page} open={setPage} close={() => setPage(undefined)}
+      send={(command, value) => { if (active.current && !active.current.isDestroyed) formatTextEditor(active.current, command, value); }}/>}
+    {createPortal(
     <div className="notebook-shape-editor" data-shape={formula ? "formula" : shape.type} data-notebook-control="" ref={layer}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h,
         transform: composeShapeTransform(getShapeRotation(shape), null, shape.flipX, shape.flipY),
@@ -135,7 +144,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, close }: {
       onCompositionEndCapture={() => { composing.current = false; }}>
       {shape.type === "tableShape" ? (
         <OverlayTableShapeEditor shape={shape} editing onFocus={focus}
-          touchControls={{ finish: t("notebook.finish"), menu: t("notebook.tableActions"), close: finish }}
+          touchControls={{ finish: t("notebook.finish"), menu: t("notebook.tableActions"), close: finish, format: { label: t("notebook.format"), open: () => setPage("all") } }}
           onChange={(_, table) => change(s => s.type === "tableShape" ? { ...s, props: { ...s.props, table } } : s)}
           onResize={(_, { x, y, w, h, table }) => change(s => s.type === "tableShape" ? reshaped(s, {
             ...s, x: x === undefined ? s.x : s.x + x - shape.x, y: y === undefined ? s.y : s.y + y - shape.y,
@@ -149,8 +158,9 @@ export function NotebookShapeEditor({ shape, canvas, commit, close }: {
             if (!options?.preview) change(s => s.type === "text" && s.props.h !== h ? { ...s, props: { ...s.props, h } } : s, true);
           }}/>
         <FloatingEditorToolbar className="overlay-table-floating-toolbar" anchorRef={layer} aboveAnchor position={{ x: 0, y: 0 }}>
+          {!formula && <Button tone="ghost" onMouseDown={e => e.preventDefault()} onClick={() => setPage("all")}>{t("notebook.format")}</Button>}
           <Button tone="ghost" onClick={finish}>{t("notebook.finish")}</Button>
         </FloatingEditorToolbar>
       </>}
-    </div>, canvas);
+    </div>, canvas)}</>;
 }

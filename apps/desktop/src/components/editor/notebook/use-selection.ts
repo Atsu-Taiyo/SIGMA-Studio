@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
-import { inkPoint, isInk, strokeBounds, type InkLine } from "@/features/drawing";
+import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { notebookSections } from "@/lib/notebook";
 import { addShapes } from "@/lib/notebook-pages";
@@ -10,13 +10,16 @@ import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
+import { measuredShapeHeight, overlayTextBoxHeightForContent } from "../overlay-canvas/text-shape-measure";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
+import { followsItsText } from "./text-format";
+import { textBoxRoom } from "./use-text-boxes";
 
-type Commit = (change: (doc: SigmaDocument) => SigmaDocument) => boolean;
+type Commit = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coalesce: true }) => boolean;
 type Asset = Parameters<typeof createOverlayClipboardPayload>[1][string];
 
 /** What was copied in this app. It stays for the next note as well. */
@@ -153,6 +156,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
+    const [box] = chosen, follow = request.type === "text" && canvas && isOverlayRichTextShape(box) ? followsItsText(canvas, box) : undefined;
     let result: ReturnType<typeof actOnFigures> = { shapes: [] };
     const done = commit(d => {
       const all = drawn(d, inkShapes(d), chosenIds);
@@ -163,7 +167,16 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
     });
     if (!done) return;
-    const { shapes, ids: units } = result, stays = request.type === "style" || request.type === "arrange";
+    // In the same step of undo.
+    follow?.(size => commit(d => {
+      const now = inkShapes(d).find(s => s.id === box.id);
+      if (!now || !isOverlayRichTextShape(now)) return d;
+      const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
+      const h = size.height ? measuredShapeHeight(now, overlayTextBoxHeightForContent(now, size.height)) : now.props.h;
+      return w === now.props.w && h === now.props.h ? d
+        : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
+    }, { coalesce: true }));
+    const { shapes, ids: units } = result, stays = request.type === "text" || request.type === "style" || request.type === "arrange";
     const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
     set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined }));
   };

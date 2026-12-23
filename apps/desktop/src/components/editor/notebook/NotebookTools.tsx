@@ -51,6 +51,7 @@ import { BarTabs } from "./bar-tabs";
 import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
 import { useFingerText } from "./use-finger-text";
 import { useInputMode } from "./use-input-mode";
+import { TextFormatPanel } from "./TextFormatPanel";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { PullMark } from "./PullMark";
 import { requestNotebookRegion } from "./use-notebook-regions";
@@ -130,7 +131,7 @@ interface Props {
   redo(): void;
   close(): void;
   /** The size, color and other formats of the text, for the row of the text tool. */
-  textTools?: Omit<NotebookText, "ribbon">;
+  textTools?: Omit<NotebookText, "ribbon" | "panel">;
   print(mode:"cover"|"omit"): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
@@ -347,7 +348,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   };
 
   const editText = useFingerText({ canvas, doc, enabled: tablet && !board, act });
-  const writingBox = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
+  const writing = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
     leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
@@ -1110,8 +1111,12 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     aria-expanded={pagesOpen} aria-pressed={pagesOpen} onClick={()=>tablet ? togglePages() : toggle("pages")}>{Math.min(currentPage,pageCount)} / {pageCount}</Button>;
   const tapeButton = hand === "tape" && tapeSwitch &&
     <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeSwitch.open ? t("notebook.cover") : t("notebook.reveal")}</Button>;
+  // With nothing written on a page there is nothing to set, though the toolbar would go on with the first paragraph.
+  const textNow = textTools && tablet && !board && !writing
+    ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
   const row = <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
-    width={tablet ? barWidth : "wide"} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(writingBox && { math: insertFormula }) } : undefined} extra={tapeButton}/>;
+    width={tablet ? barWidth : "wide"} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && {
+      panel: (page, open) => <TextFormatPanel canvas={canvas} toolbar={textNow} page={page} open={open} close={() => open()} ribbon={close}/> }) } : undefined} extra={tapeButton}/>;
   /** The buttons at the right end of the bar, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
@@ -1328,7 +1333,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
-      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} photos={tablet ? photoActions : undefined} references={referenceActions}
+      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
@@ -1340,7 +1345,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
     {canvas && (inline?.type === "tableShape" || inline?.type === "text") &&
-      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} commit={commit}
+      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} commit={commit} toolbar={textTools}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}

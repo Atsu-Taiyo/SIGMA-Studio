@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AArrowDown, AArrowUp, Bold, ChevronDown, CircleDashed, Highlighter, Italic, Lasso, Pencil, PenLine, PenTool, PanelTop, ScanLine, Shapes, Sigma, Slash, SquareDashed, Underline, type LucideIcon } from "lucide-react";
+import { AArrowDown, AArrowUp, Bold, ChevronDown, CircleDashed, Highlighter, Italic, Lasso, Pencil, PenLine, PenTool, PanelTop, Palette, ScanLine, Shapes, Sigma, Slash, SlidersHorizontal, SquareDashed, Underline, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
+import { formatFontSize } from "../editor-shell/toolbar-formatting";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { barWidth, IN_SIGHT, widthsInSight, type BarWidth } from "./bar-items";
 import { chooseColor, currentColor, ERASABLE, ERASER_SIZES, INK_COLORS, INK_WIDTHS, paletteOf, type Erasable, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { FigureChoices } from "./ToolOptions";
+import type { TextFormat } from "./text-format";
+import type { TextPage } from "./TextFormatRows";
 import { WRITE_KINDS, type Hand, type WriteKind } from "./tool-state";
 
 type Change = (next: Partial<InkPreferences>) => void;
@@ -31,8 +34,8 @@ export function useBarWidth(): BarWidth {
   return width;
 }
 
-export function ColorButton({ value, label, selected, choose }: { value: string; label: string; selected: boolean; choose(): void }) {
-  return <Button tone="ghost" iconOnly className="notebook-color" aria-label={label} title={label}
+export function ColorButton({ value, label, selected, disabled, choose }: { value: string; label: string; selected: boolean; disabled?: boolean; choose(): void }) {
+  return <Button tone="ghost" iconOnly className="notebook-color" disabled={disabled} aria-label={label} title={label}
     aria-pressed={selected} onClick={choose}><span style={{ background: value }}/></Button>;
 }
 export function WidthButton({ palette, value, selected, choose }: { palette: "pen" | "highlighter" | "tape"; value: number; selected: boolean; choose(): void }) {
@@ -155,47 +158,56 @@ export function Erases({ preferences, change, folded }: { preferences: InkPrefer
   </>;
 }
 
-/** What the row of the text tool reaches of the editor: the size and color of the text, and its other formats. */
-export interface NotebookText {
-  size: number | null;
-  color: string;
-  step(direction: 1 | -1): void;
-  setColor(color: string): void;
-  bold: boolean; italic: boolean; underline: boolean;
-  format(command: "bold" | "italic" | "underline"): void;
+/** What the row of the text tool reaches of the editor: the format of the text being written, a formula in it, and the ribbon. */
+export interface NotebookText extends TextFormat {
   math(): void;
   /** The whole ribbon of the editor, for everything else. */
   ribbon(): void;
+  /** All settings, in a panel beside the text (on the tablet). Without it the other formats are under "more". */
+  panel?(page: TextPage, open: (page?: TextPage) => void): ReactNode;
 }
-/** Size and color in sight; bold, italic, underline, math and the ribbon under "more". The text keeps its selection. */
-function TextRow({ text, width }: { text: NotebookText; width: BarWidth }) {
+/**
+ * Size and color in sight; bold, italic, underline and math as well on the tablet, where all the rest is in the panel.
+ * The text keeps its selection.
+ */
+function TextRow({ text: { text, math, ribbon, panel }, width }: { text: NotebookText; width: BarWidth }) {
   const t = useT("editor");
   const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [page, setPage] = useState<TextPage>();
   const colors = INK_COLORS.pen.slice(0, width === "narrow" ? 1 : IN_SIGHT[width].colors === Infinity ? INK_COLORS.pen.length : 6);
-  const shown = width === "narrow" ? [text.color] : colors;
+  const shown = width === "narrow" ? [text.textColor] : colors, off = !!panel && !text.enabled;
+  const size = text.fontSize === null ? "–" : formatFontSize(text.fontSize);
   const color = (value: string) => <ColorButton key={value} value={value} label={t("notebook.color", { value: INK_COLORS.pen.indexOf(value) + 1 })}
-    selected={value.toLowerCase() === text.color.toLowerCase()} choose={() => text.setColor(value)}/>;
+    selected={!off && value.toLowerCase() === text.textColor.toLowerCase()} disabled={off} choose={() => text.setTextColor(value)}/>;
+  const marks = ([["bold", Bold], ["italic", Italic], ["underline", Underline]] as const).map(([mark, Icon]) =>
+    <Button key={mark} tone="ghost" iconOnly className="notebook-kind-icon" disabled={off} aria-label={t(`notebook.${mark}`)} title={t(`notebook.${mark}`)}
+      aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon size={18}/></Button>);
   const keep = (e: { preventDefault(): void }) => e.preventDefault();
   return <div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>
-    <Button tone="ghost" iconOnly aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.step(-1)}><AArrowDown size={18}/></Button>
-    <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{text.size ?? "–"}</span>
-    <Button tone="ghost" iconOnly aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.step(1)}><AArrowUp size={18}/></Button>
+    <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.stepFontSize(-1)}><AArrowDown size={18}/></Button>
+    {panel ? <Button tone="ghost" iconOnly className="notebook-text-size" disabled={off} aria-label={`${t("notebook.textSize")} ${size}`} title={t("notebook.textSize")} onClick={() => setPage("size")}>{size}</Button>
+      : <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{size}</span>}
+    <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.stepFontSize(1)}><AArrowUp size={18}/></Button>
     <i/>
     {shown.map(color)}
-    <Button tone="ghost" iconOnly ref={anchor} aria-label={t("notebook.moreText")} title={t("notebook.moreText")} aria-expanded={open}
-      onClick={() => setOpen(!open)}><ChevronDown size={18}/></Button>
-    {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} align="right" ariaLabel={t("notebook.moreText")} zIndex={250}>
-      <div className="notebook-pop" data-menu="text" data-notebook-control="" onPointerDown={keep} onMouseDown={keep}>
-        <div className="notebook-swatches">
-          {([["bold", Bold, text.bold], ["italic", Italic, text.italic], ["underline", Underline, text.underline]] as const).map(([command, Icon, on]) =>
-            <Button key={command} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={t(`notebook.${command}`)} title={t(`notebook.${command}`)}
-              aria-pressed={on} onClick={() => text.format(command)}><Icon size={18}/></Button>)}
+    {panel ? <>
+      <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={() => setPage("color")}><Palette size={18}/></Button>
+      <i/>
+      {width !== "narrow" && marks}
+      <Button tone="ghost" iconOnly aria-label={t("notebook.math")} title={t("notebook.math")} onClick={math}><Sigma size={18}/></Button>
+      <Button tone="ghost" className="notebook-kind" aria-pressed={!!page} onClick={() => setPage(page ? undefined : "all")}><SlidersHorizontal size={18}/>{t("notebook.format")}</Button>
+      {page && panel(page, setPage)}
+    </> : <>
+      <Button tone="ghost" iconOnly ref={anchor} aria-label={t("notebook.moreText")} title={t("notebook.moreText")} aria-expanded={open}
+        onClick={() => setOpen(!open)}><ChevronDown size={18}/></Button>
+      {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} align="right" ariaLabel={t("notebook.moreText")} zIndex={250}>
+        <div className="notebook-pop" data-menu="text" data-notebook-control="" onPointerDown={keep} onMouseDown={keep}>
+          <div className="notebook-swatches">{marks}</div>
+          {width === "narrow" && <div className="notebook-swatches" data-count={colors.length}>{INK_COLORS.pen.map(color)}</div>}
+          <Button tone="ghost" onClick={() => { setOpen(false); math(); }}><Sigma size={18}/>{t("notebook.math")}</Button>
+          <Button tone="ghost" onClick={() => { setOpen(false); ribbon(); }}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>
         </div>
-        {width === "narrow" && <div className="notebook-swatches" data-count={colors.length}>{INK_COLORS.pen.map(color)}</div>}
-        <Button tone="ghost" onClick={() => { setOpen(false); text.math(); }}><Sigma size={18}/>{t("notebook.math")}</Button>
-        <Button tone="ghost" onClick={() => { setOpen(false); text.ribbon(); }}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>
-      </div>
-    </ToolbarPopover>}
+      </ToolbarPopover>}
+    </>}
   </div>;
 }

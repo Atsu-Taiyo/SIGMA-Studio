@@ -273,7 +273,7 @@ export function OverlayTableShapeEditor({
   onChange: (shapeId: OverlayShapeId, table: SigmaTableSpec) => void;
   onResize: (shapeId: OverlayShapeId, patch: TableShapeResizePatch) => void;
   /** A way to reach the same cell menu without a secondary click. */
-  touchControls?: { menu: string; finish: string; close(): void };
+  touchControls?: { menu: string; finish: string; close(): void; /** The format of the text in the cell. */ format?: { label: string; open(): void } };
   /** Called only once its first paragraph editor can receive focus. */
   onFirstCellReady?: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   /** Absent on surfaces that cannot insert shapes; the menu item is then hidden. */
@@ -1167,6 +1167,7 @@ export function OverlayTableShapeEditor({
                   />
                 </>
               ))}
+              {touchControls?.format && activeCellRange && <Button tone="ghost" onMouseDown={event => event.preventDefault()} onClick={touchControls.format.open}>{touchControls.format.label}</Button>}
               {touchControls && <Button tone="ghost" onClick={touchControls.close}>{touchControls.finish}</Button>}
             </FloatingEditorToolbar>
           )}
