@@ -104,7 +104,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "文字揃え", pc: ["text:applyTextAlign", "command:format.align.*"], change: "yes", at: ["text.applyTextAlign("] },
     { name: "選んだ段落の行間", pc: ["command:format.lineHeight.*"], change: "yes", at: ["LINE_HEIGHT_OPTIONS.map("], note: "表のセルには PC にも無い" },
     { name: "箇条書き・番号・引用・コード・区切り線", pc: ["text:applyBlockStructure", "command:format.block.bulletList", "command:format.block.orderedList", "command:format.block.quote", "command:format.block.code"], change: "yes", at: ["textBlockItems("], note: "文字を書いている間だけ。表のセルには PC にも無い" },
-    { name: "囲み文字", pc: ["text:toggleBoxed", "text:selectBoxedVariant", "text:setBoxedPaddingY", "text:setBoxedRoundness", "command:edit.boxedText"], change: "yes", at: ["text.toggleBoxed", "<BoxedTextOptions"] },
+    { name: "囲み文字", pc: ["text:toggleBoxed", "text:selectBoxedVariant", "text:setBoxedPaddingY", "text:setBoxedRoundness", "command:edit.boxedText"], change: "yes", at: ["text.toggleBoxed", "<BoxedTextStyles"] },
     { name: "数式", pc: ["command:insert.inlineMath", "insert:math", "app:insert.math"], change: "yes", at: ["notebook.math"] },
   ],
   "本文とページ": [
