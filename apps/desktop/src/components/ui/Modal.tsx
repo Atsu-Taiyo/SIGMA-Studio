@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { HTMLAttributes, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -564,6 +564,8 @@ function OpenModalFrame({
 interface ModalHeaderProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
   title: ReactNode;
   description?: ReactNode;
+  /** 同じダイアログの中で1つ前の面へ戻る操作。見出しの左に置く (閉じる × は右)。 */
+  back?: { label: string; onClick: () => void };
   onClose: () => void;
   hideCloseButton?: boolean;
   actions?: ReactNode;
@@ -577,6 +579,7 @@ interface ModalHeaderProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
 export function ModalHeader({
   title,
   description,
+  back,
   onClose,
   hideCloseButton = false,
   actions,
@@ -589,6 +592,11 @@ export function ModalHeader({
   const generatedTitleId = useId();
   return (
     <header {...props} className={[styles.header, className].filter(Boolean).join(" ")}>
+      {back ? (
+        <IconButton className={styles.back} label={back.label} tone="ghost" size="sm" onClick={back.onClick}>
+          <ChevronLeft size={18} aria-hidden="true" />
+        </IconButton>
+      ) : null}
       <div className={styles.heading}>
         <h2 className={styles.title} id={titleId ?? contextTitleId ?? generatedTitleId}>{title}</h2>
         {description ? <p className={styles.description}>{description}</p> : null}

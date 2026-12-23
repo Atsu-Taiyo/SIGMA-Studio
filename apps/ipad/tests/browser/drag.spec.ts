@@ -99,9 +99,9 @@ test("several notes are chosen and moved together, by drag or from the menu", as
 
 test("a move or an import is taken back from its message", async ({ page }) => {
   await library(page);
-  await emit(page, "sigma-undoable", { message: "「微分」を「演習」に移動しました", token: "t-1" });
+  await emit(page, "sigma-undoable", { message: "「微分」を「演習」に移動しました", undo: "元のフォルダに戻す", token: "t-1" });
   await expect(page.getByText("「微分」を「演習」に移動しました")).toBeVisible();
-  await button(page, "取り消す").click();
+  await button(page, "元のフォルダに戻す").click();
   expect(await sent(page, "undo")).toEqual([{ action: "workspace", operation: "undo", token: "t-1" }]);
   await expect(page.getByText("「微分」を「演習」に移動しました")).toHaveCount(0);
 });

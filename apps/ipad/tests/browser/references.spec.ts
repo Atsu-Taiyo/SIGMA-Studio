@@ -81,12 +81,27 @@ test("参照先を付けると印が出て、押すと名前と場所が出て�
   await expect.poll(() => scroller(page).evaluate(el => el.scrollTop)).toBeGreaterThan(before + PAGE);
   // The figure it went to is chosen.
   await expect(actions(page)).toBeVisible();
-  await button(page, "戻る").click();
+  await button(page, "元の場所に戻る").click();
   await expect.poll(() => scroller(page).evaluate((el, top) => Math.abs(el.scrollTop - top), before)).toBeLessThan(4);
-  await expect(button(page, "戻る")).toHaveCount(0);
+  await expect(button(page, "元の場所に戻る")).toHaveCount(0);
 
   await reopen(page);
   await expect(page.locator('[data-reference-owner="shape:box_a"]')).toBeVisible();
+});
+
+test("参照先は、欄に打ったまま閉じても付く。リンクでないものは付かない", async ({ page }) => {
+  await open(page, note());
+  const dialog = page.getByRole("dialog"), close = async () => { await dialog.getByRole("button", { name: "閉じる" }).click(); await expect(dialog).toHaveCount(0); };
+  await choose(page, "box_a");
+  await more(page, "参照先");
+  await dialog.getByRole("textbox", { name: "URL" }).fill("https://example.com/limits");
+  await dialog.getByRole("textbox", { name: "書名・資料名" }).fill("基礎の問題集");
+  await close();
+  expect(Object.values(await rows(page)).map(row => row.url ?? row.title).sort()).toEqual(["https://example.com/limits", "基礎の問題集"]);
+  await more(page, "参照先");
+  await dialog.getByRole("textbox", { name: "URL" }).fill("javascript:alert(1)");
+  await close();
+  expect(Object.values(await rows(page))).toHaveLength(2);
 });
 
 test("複製に参照先が付いて行き、相手を消すと「見つかりません」になり、元に戻すと戻る", async ({ page }) => {
