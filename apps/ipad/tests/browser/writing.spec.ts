@@ -402,7 +402,7 @@ test("開き直すと、前に見ていたページの位置に戻る", async ({
   expect(top).toBeGreaterThan(600);
   await reopen(page);
   await expect.poll(async () => Math.abs(await tablet(page).evaluate(el => el.scrollTop) - top)).toBeLessThan(3);
-  expect(await pages(page)).toBe("2/2");
+  await expect.poll(() => pages(page)).toBe("2/2");
 });
 
 test("ページ一覧の絵を押すとそのページへ移り、削除は取り消しで戻る", async ({ page }) => {
