@@ -40,13 +40,15 @@ import {
 import { buildSelectedMaterialContent } from "./material-selection";
 import type { DocumentChange } from "./types";
 
+interface MaterialFigures {
+  selectedShapes: OverlayShape[];
+  selectedAssets: Record<string, OverlayAsset>;
+}
+
 export interface MaterialLibraryControllerOptions {
   documentRef: RefObject<SigmaDocument>;
   selectedIdRef: RefObject<string | null>;
-  overlaySelectionRef: RefObject<{
-    selectedShapes: OverlayShape[];
-    selectedAssets: Record<string, OverlayAsset>;
-  }>;
+  overlaySelectionRef: RefObject<MaterialFigures>;
   materialBlockSelectionRef: RefObject<string | null>;
   commitDocumentChange: (change: DocumentChange) => boolean;
   setSelectedId: (id: string | null) => void;
@@ -209,11 +211,12 @@ export function useMaterialLibraryController({
   const getSelectedMaterialContent = useCallback((
     targetBlockId?: string | null,
     targetBlockIds?: readonly string[],
+    figures?: MaterialFigures,
   ): MaterialContent | null => {
     const currentDocument = documentRef.current;
     // `overlaySelection` の state はグラフの spec 差し替えでは進めない (シェルの再レンダーを
     // 避けるため)。素材にはその瞬間の spec が要るので、必ず ref 側を読む。
-    const currentSelection = overlaySelectionRef.current;
+    const currentSelection = figures ?? overlaySelectionRef.current;
     const selectedBlockId = targetBlockId === undefined
       ? currentSelection.selectedShapes.length > 0
         ? materialBlockSelectionRef.current
@@ -264,8 +267,9 @@ export function useMaterialLibraryController({
   const openMaterialAddDialog = useCallback((
     targetBlockId?: string | null,
     targetBlockIds?: readonly string[],
+    figures?: MaterialFigures,
   ) => {
-    const content = getSelectedMaterialContent(targetBlockId, targetBlockIds);
+    const content = getSelectedMaterialContent(targetBlockId, targetBlockIds, figures);
     if (!content || (content.blocks.length === 0 && content.overlaySnapshot.shapes.length === 0)) {
       const message = tEditor("status.selectMaterialSource");
       setMaterialError(message);
@@ -291,15 +295,17 @@ export function useMaterialLibraryController({
     setMaterialAddDraft(createEmptyMaterialMetadataDraft());
   }, []);
 
+  /** 追加できたら true。 */
   const confirmMaterialAddDialog = useCallback(async () => {
     if (!materialAddContent) {
-      return;
+      return false;
     }
 
     const material = await createMaterialFromContent(materialAddContent, materialAddName, materialAddDraft);
     if (material) {
       closeMaterialAddDialog();
     }
+    return !!material;
   }, [closeMaterialAddDialog, createMaterialFromContent, materialAddContent, materialAddDraft, materialAddName]);
 
   const insertContentAt = useCallback((

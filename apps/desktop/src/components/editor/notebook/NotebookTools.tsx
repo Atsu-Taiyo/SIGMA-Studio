@@ -22,6 +22,7 @@ import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
 import { isWritten, NotebookShapeEditor } from "./NotebookShapeEditor";
 import { NotebookGraphCrop } from "./NotebookGraphCrop";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
+import { figuresForMaterial, NotebookMaterials } from "./NotebookMaterials";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
 import { discussionCounts, hasMention, type NotebookDiscussion } from "./comments";
@@ -29,7 +30,7 @@ import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
-import type { OverlayPoint, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
+import { insertTopLevelDocumentBlocks, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
 import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
@@ -43,6 +44,8 @@ import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, 
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
 import type { OutlineNavigationItem } from "@/lib/outline-navigation";
+import { cloneMaterialContentForInsert } from "@/lib/materials";
+import type { MaterialContent } from "@/types/material";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { createTextShapeFromBlocks } from "../overlay-canvas/clipboard-overlay-payload";
@@ -112,6 +115,8 @@ import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
+import { DOCUMENT_BLOCK_OPERATION_PORTS } from "../editor-shell/document-operation-ports";
+import type { MaterialLibraryController } from "../editor-shell/use-material-library-controller";
 
 const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
 
@@ -161,6 +166,8 @@ interface Props {
   parts?: ShownParts;
   /** The size, color and other formats of the text, for the row of the text tool. */
   textTools?: Omit<NotebookText, "ribbon" | "panel">;
+  /** The shelf of materials, whose dialogs are shown here (`NotebookMaterials`). */
+  materials?: MaterialLibraryController;
   print(mode:"cover"|"omit"): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
@@ -207,7 +214,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, nextStep }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -536,6 +543,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     photo: source => sendToTablet({ action: "photo", source }),
     video: () => setAskVideo(true),
     chemistry() { clear(); setStructures(true); },
+    materials(part) {
+      if (!materials) return;
+      setMenu(null);
+      // Another note may have put something on the shelf since this one was opened.
+      void materials.refreshMaterials();
+      materials.setMaterialSearch("");
+      if (part) { clear(); materials.setApparatusCategory(chrome("insert.apparatus")); } else materials.setMaterialLibraryOpen(true);
+    },
     chooseShape() { choose("shape"); setMenu("options"); },
     place(shapes) {
       const middle = seenMiddle(), first = shapes[0];
@@ -565,8 +580,28 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   function put(payload: Parameters<typeof lay>[0]) {
     const made = lay(payload);
     clear();
-    if (made && commit(d => addShapes(d, made.shapes, made.assets))) placed.current = made.selectedIds;
+    if (made && selection.insert(made)) placed.current = made.selectedIds;
   }
+  /** The last block of the body which begins above `y`, in the space of the canvas. */
+  const blockAbove = (canvas: HTMLElement, y: number) => {
+    const space = canvasSpace(canvas);
+    return doc.content.filter(b => {
+      const el = findBlockElement(canvas, b.id);
+      return el && space.box(el.getBoundingClientRect()).y <= y;
+    }).at(-1) ?? doc.content[0];
+  };
+  /** Text goes into the body with its figures: below what is being written there, or in the middle of what is seen. One step of undo. */
+  function putText(content: MaterialContent) {
+    const middle = seenMiddle();
+    if (!canvas || !middle) return;
+    const below = (tool === "text" ? selectedId : undefined) ?? blockAbove(canvas, middle.y)?.id ?? null;
+    const made = cloneMaterialContentForInsert(content, { origin: middle });
+    clear();
+    commit(d => addShapes(insertTopLevelDocumentBlocks(d, below, made.blocks, DOCUMENT_BLOCK_OPERATION_PORTS), made.overlaySnapshot.shapes, made.overlaySnapshot.assets));
+  }
+  /** What is chosen goes on the shelf of materials. The frame of a video is only a box there. */
+  const keepable = materials && selection.chosen.length && !selection.chosen.some(s => videoOf(doc, s.id))
+    ? () => materials.openMaterialAddDialog(null, undefined, { selectedShapes: figuresForMaterial(selection.chosen), selectedAssets: selection.assets }) : undefined;
   /** The settings of what is chosen, as a double click opens them in the editor of the material. */
   const editable = !selection.locked && selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
   const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
@@ -576,11 +611,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   function insert() {
     const { area, chosenIds } = selection;
     if (!area || !canvas) return;
-    const space=canvasSpace(canvas);
-    const target=doc.content.filter(b=>{
-      const el=findBlockElement(canvas,b.id);
-      return el && space.box(el.getBoundingClientRect()).y <= area.top+5;
-    }).at(-1) ?? doc.content[0];
+    const target=blockAbove(canvas,area.top+5);
     if (!target) return;
     commit(d=>insertInk(d,chosenIds,target.id,getPageMetrics(d.pageLayout).flow.columnWidthPx));
     clear();
@@ -1463,6 +1494,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
         picture={notebookHost() ? () => void picture() : undefined}
+        keep={keepable}
         comment={tablet && !discussion.pendingAnchor ? () => {
           discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});
           clear(); setFilter("all"); setMenu("comments");
@@ -1482,5 +1514,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       <NotebookChemistry key={editing} doc={doc} shapeId={editing} commit={commit} lay={lay} put={put}
         close={id => { setEditing(undefined); setStructures(false); if (id) placed.current = [id]; }}/>
     </Suspense>}
+    {materials && <NotebookMaterials library={materials} board={!!board} keep={keepable} put={put} putText={putText} saved={() => setStatus(t("status.materialSaved"))}/>}
   </>;
 }

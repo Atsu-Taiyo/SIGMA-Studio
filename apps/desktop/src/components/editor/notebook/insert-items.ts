@@ -1,4 +1,4 @@
-import { Camera, ChartSpline, Cuboid, FlaskConical, Images, Rows3, ScanText, Shapes, Sigma, TableProperties, Video, type LucideIcon } from "lucide-react";
+import { Beaker, Camera, ChartSpline, Cuboid, FlaskConical, Images, Library, Rows3, ScanText, Shapes, Sigma, TableProperties, Video, type LucideIcon } from "lucide-react";
 import type { OverlayShape } from "@/features/document";
 import { createGraph3DSpecPreset } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
@@ -26,6 +26,8 @@ export interface InsertContext {
   video(): void;
   /** Opens the templates of structural formulas, where one is drawn as well. */
   chemistry(): void;
+  /** Opens the shelf of materials, or on it only the `apparatus` for experiments. */
+  materials(part?: "apparatus"): void;
 }
 /** One entry of the "挿入" list at the right of the bar. The label is the same text as the same entry on the Mac. */
 export interface InsertItem {
@@ -76,8 +78,8 @@ export function newFormula(id = createId("overlay_shape")) {
 
 /**
  * The entries of "挿入", in the order on the screen: photos and files first, then those of the menu "挿入" of the
- * editor of the material in its order (graphs, 3D, structures, tables), then videos. The button is on the bar only while this
- * list has entries.
+ * editor of the material in its order (graphs, 3D, apparatus, structures, tables), then the shelf of materials and videos. The
+ * button is on the bar only while this list has entries.
  */
 export const INSERT_ITEMS: InsertItem[] = [
   { id: "photo", label: (_, own) => own("notebook.photoLibrary"), icon: Images, run: context => context.photo("library") },
@@ -86,9 +88,11 @@ export const INSERT_ITEMS: InsertItem[] = [
   { id: "math", label: t => t("appMenu.insert.math"), icon: Sigma, run: context => context.place([newFormula()]) },
   { id: "graph", label: t => t("appMenu.insert.graph"), icon: ChartSpline, run: context => context.place([newGraph()]) },
   { id: "graph3d", label: t => t("appMenu.insert.graph3d"), icon: Cuboid, run: context => context.place([newGraph3D()]) },
+  { id: "apparatus", label: t => t("insert.apparatus"), icon: Beaker, run: context => context.materials("apparatus") },
   { id: "chemistry", label: t => t("insert.chemistry.label"), icon: FlaskConical, run: context => context.chemistry() },
   { id: "table", label: t => t("insert.table.label"), icon: Rows3, run: context => context.place([newTable(false)]) },
   { id: "variation", label: t => t("insert.variationTable"), icon: TableProperties, run: context => context.place([newTable(true)]) },
   { id: "shape", label: t => t("appMenu.insert.shape"), icon: Shapes, run: context => context.chooseShape() },
+  { id: "material", label: t => t("actions.materials"), icon: Library, run: context => context.materials() },
   { id: "video", label: (_, own) => own("notebook.video"), icon: Video, run: context => context.video() },
 ];

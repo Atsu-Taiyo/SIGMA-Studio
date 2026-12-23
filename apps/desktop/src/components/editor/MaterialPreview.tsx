@@ -1,4 +1,6 @@
-import { getShapesSelectionBounds } from "@/features/drawing";
+import type { CSSProperties } from "react";
+
+import { getShapesSelectionBounds, moveShapes } from "@/features/drawing";
 import {
   inlineNodesToPlainText,
   type BoxBlockChildBlock,
@@ -12,13 +14,17 @@ import type { MaterialContent, MaterialItem } from "@/types/material";
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
 
+/** 図のまわりの空き (px)。線の太さと文字のはみ出しのぶん。 */
+const FIGURE_PADDING_PX = 8;
+
 export function MaterialPreview({ material }: { material: MaterialItem }) {
   return <MaterialContentPreview content={material.content} title={material.name} box={isOfficialMaterial(material)} />;
 }
 
 export function MaterialContentPreview({ content, title, box = false }: { content: MaterialContent; title: string; box?: boolean }) {
   const t = useT("workspace");
-  const svg = getMaterialPreviewSvg(content);
+  const figure = getMaterialPreviewFigure(content);
+  const svg = figure && getMaterialPreviewSvg(figure);
   const rows = getMaterialPreviewRows(content.blocks, t);
   const text = rows.map((row) => row.text).join(" / ").slice(0, 64);
   const boxComposite = box && Boolean(svg) && rows.length > 0;
@@ -41,7 +47,14 @@ export function MaterialContentPreview({ content, title, box = false }: { conten
             </div>
           )}
           {svg ? (
-            <div className="material-library-preview-svg" dangerouslySetInnerHTML={{ __html: svg }} />
+            <div
+              className="material-library-preview-svg"
+              style={{
+                "--material-preview-figure-width": `${figure.width}px`,
+                "--material-preview-figure-height": `${figure.height}px`,
+              } as CSSProperties}
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
           ) : rows.length === 0 ? (
             <span className="material-preview-empty-label">{t("asset.emptyLabel")}</span>
           ) : null}
@@ -51,20 +64,24 @@ export function MaterialContentPreview({ content, title, box = false }: { conten
   );
 }
 
-function getMaterialPreviewSvg(content: MaterialContent): string | undefined {
-  const snapshot = content.overlaySnapshot;
-  const bounds = getShapesSelectionBounds(snapshot.shapes);
-  if (!bounds) {
-    return undefined;
-  }
+/**
+ * 見本に描く図形と、紙面での大きさ。図の左上が (0, 0) になるように図形のほうを動かす。WebKit (Safari・iPad) は
+ * `<foreignObject>` の中の層 (文字・数式・グラフ) に viewBox のずらしも縮小も当てないので、SVG の中ではずらさず、
+ * 縮めるのも外の CSS (`.material-library-preview-svg`) で行う (理由は docs/architecture.md の流す形の図)。
+ */
+function getMaterialPreviewFigure(content: MaterialContent) {
+  const { shapes, assets } = content.overlaySnapshot;
+  const bounds = getShapesSelectionBounds(shapes);
+  return bounds && {
+    shapes: moveShapes(shapes, FIGURE_PADDING_PX - bounds.x, FIGURE_PADDING_PX - bounds.y),
+    assets,
+    width: Math.max(1, bounds.w + FIGURE_PADDING_PX * 2),
+    height: Math.max(1, bounds.h + FIGURE_PADDING_PX * 2),
+  };
+}
 
-  const padding = 8;
-  return exportOverlaySvg(snapshot.shapes, snapshot.assets, {
-    width: Math.max(1, bounds.w + padding * 2),
-    height: Math.max(1, bounds.h + padding * 2),
-    offsetX: bounds.x - padding,
-    offsetY: bounds.y - padding,
-  });
+function getMaterialPreviewSvg(figure: NonNullable<ReturnType<typeof getMaterialPreviewFigure>>): string | undefined {
+  return exportOverlaySvg(figure.shapes, figure.assets, { width: figure.width, height: figure.height });
 }
 
 type MaterialPreviewRowVariant = "section" | "heading" | "paragraph" | "list" | "problem";

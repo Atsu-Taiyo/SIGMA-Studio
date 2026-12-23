@@ -136,15 +136,17 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             let folder = try place("Shared", actor: actor, id: "list", ext: "json").deletingLastPathComponent()
             let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
             return names.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.filter { SharedRoutes.socket($0) != nil }
-        // The handwriting of a material of version 2.1, one file for each text the page names (`InkStore`).
-        case "inkNames", "inkRead", "inkWrite", "inkRemove":
-            let files = try inkFiles(actor, id: body["id"] as? String, epoch: body["epoch"] as? Int)
+        // The handwriting of a material of version 2.1, one file for each text the page names (`InkStore`), and the shelf of
+        // materials to put in (`materials.ts`), which belongs to this iPad and not to an account.
+        case "inkNames", "inkRead", "inkWrite", "inkRemove", "shelfNames", "shelfRead", "shelfWrite", "shelfRemove":
+            let shelf = method.hasPrefix("shelf"), step = method.dropFirst(shelf ? 5 : 3)
+            let files = shelf ? try shelfFiles() : try inkFiles(actor, id: body["id"] as? String, epoch: body["epoch"] as? Int)
             do {
-                if method == "inkNames" { return try await files.names() }
+                if step == "Names" { return try await files.names() }
                 guard let name = body["name"] as? String else { throw SharedFailure("INVALID_REQUEST") }
-                switch method {
-                case "inkRead": return try await files.read(name) as Any? ?? NSNull()
-                case "inkRemove": try await files.remove(name)
+                switch step {
+                case "Read": return try await files.read(name) as Any? ?? NSNull()
+                case "Remove": try await files.remove(name)
                 default:
                     guard let text = body["text"] as? String, text.utf8.count <= 64 * 1024 * 1024 else { throw SharedFailure("INVALID_REQUEST") }
                     try await files.write(text, as: name)
@@ -284,6 +286,11 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     private func inkFiles(_ actor: String, id: String?, epoch: Int?) throws -> SharedInkFiles {
         guard let epoch, epoch >= 0 else { throw SharedFailure("INVALID_REQUEST") }
         return SharedInkFiles(folder: try place("Shared", actor: actor, id: id, ext: "ink").appendingPathComponent(String(epoch), isDirectory: true))
+    }
+    /// `Application Support/Shelf`: one file for each material of the shelf, outside iCloud Drive.
+    private func shelfFiles() throws -> SharedInkFiles {
+        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return SharedInkFiles(folder: base.appendingPathComponent("Shelf", isDirectory: true))
     }
     /// Written to a new file which then takes the old one's place: a crash leaves the old or the new, never half.
     private func write(_ data: Data, to file: URL) throws {

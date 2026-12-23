@@ -669,7 +669,7 @@ export function cloneOverlayShapesForPaste(
   payload: Extract<EditorClipboardPayload, { kind: "overlayShapes" }>,
   offset: OverlayPoint = { x: 20, y: 20 },
   options: CloneOverlayShapesOptions = {},
-): { shapes: OverlayShape[]; assets: Record<string, OverlayAsset> } {
+): { shapes: OverlayShape[]; assets: Record<string, OverlayAsset>; shapeIds: ReadonlyMap<string, string> } {
   const normalizedPayload = payload.shapes.some(
     (shape) => shape.type === "graph2dShape" && shape.props.boundsMode !== "plot",
   )
@@ -710,7 +710,7 @@ export function cloneOverlayShapesForPaste(
       remapChartForPaste(shape.props, shapeIdMap, tableTrackIdMaps, Boolean(options.dropBlockAnchors));
     }
   }
-  return { shapes, assets };
+  return { shapes, assets, shapeIds: shapeIdMap };
 }
 
 function cloneOverlayShapeForPaste(

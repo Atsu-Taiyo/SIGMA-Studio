@@ -181,6 +181,41 @@
   max-height: 100%;
 }
 
+/*
+ * 図は紙面での大きさのまま置き、SVG の外から縮めて枠に収める。SVG の中で縮めると、WebKit (Safari・iPad) は
+ * foreignObject の中の文字とグラフを縮めずに描く。比の作り方は document-surface.css の .sigma-doc-flow-figure と同じ。
+ */
+@property --material-preview-box-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --material-preview-box-height {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (transform: scale(calc(tan(atan2(1cqw, 1px)) * 1))) {
+  .material-library-preview-svg {
+    container-type: size;
+  }
+
+  .material-library-preview-svg > svg {
+    --material-preview-box-width: 100cqw;
+    --material-preview-box-height: 100cqh;
+    flex: none;
+    max-width: none;
+    max-height: none;
+    transform: scale(min(
+      1,
+      calc(tan(atan2(var(--material-preview-box-width), var(--material-preview-figure-width))) * 1),
+      calc(tan(atan2(var(--material-preview-box-height), var(--material-preview-figure-height))) * 1)
+    ));
+  }
+}
+
 .material-library-preview.mixed .material-library-preview-svg {
   inset: 50px 12px 10px;
 }
@@ -291,6 +326,17 @@
 .material-library-item:focus-within .material-library-item-actions,
 .material-library-item-actions:has([aria-expanded="true"]) {
   opacity: 1;
+}
+
+/* 指で使う画面には「乗せる」が無いので、いつも見せる。公式素材のメニューは「挿入」だけで、カードを押すのと同じなので出さない。 */
+@media (hover: none) {
+  .material-library-item-actions {
+    opacity: 1;
+  }
+
+  .material-library-item:has(.material-library-official-badge) .material-library-item-actions {
+    display: none;
+  }
 }
 
 /* 素材の「…」のメニュー (共通の ContextMenu)。controller が「…」の右端に揃えて左上の位置を決めるので、幅をその計算と揃える。 */

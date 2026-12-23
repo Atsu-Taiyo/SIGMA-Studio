@@ -6,6 +6,7 @@ import { closeJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { NoteMark } from "./NoteMark";
+import { materials } from "./materials";
 import { newDocument, NEW_NOTE } from "./new-note";
 import { anchoredOnly, for20, opened as openedNote, printsTitle } from "./sections";
 import { fromTrial } from "./trial-notes";
@@ -153,6 +154,7 @@ export function OpenNote({ opened, front, covered, events }: { opened: Opened; f
         },
         onSave: save,
         contents,
+        materials: materials(),
       }}/>
     </Suspense>
   </div>;

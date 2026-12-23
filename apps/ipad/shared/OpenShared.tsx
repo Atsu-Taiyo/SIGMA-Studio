@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import type { CommentMentionCandidate } from "@/components/editor/comment-mentions";
 import type { CollaborationProfile } from "@/features/collaboration/model/bridge";
+import { materials } from "../materials";
 import { NoteMark } from "../NoteMark";
 import type { SharedMaterial } from "./material";
 
@@ -24,7 +25,7 @@ export function OpenShared({ material, front, covered, user, mentions }: { mater
       <EditorShell key={material.id} sessionHost={host} loadCommentMentionCandidates={mentions}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}
         embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,
-          background: !front, onChange: () => {}, onSave: () => renderer.flush() }}/>
+          background: !front, onChange: () => {}, onSave: () => renderer.flush(), materials: materials() }}/>
     </Suspense>
   </div>;
 }
