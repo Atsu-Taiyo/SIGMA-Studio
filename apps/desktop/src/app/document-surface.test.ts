@@ -52,6 +52,8 @@ const GLOBALS_EXCEPTIONS: Record<string, string> = {
     + "所有クラス扱いになるが、単独の `.ProseMirror` は文書面ではなく編集面のもの",
   ".print-a4-page .page-running-region":
     "エディタ側 .a4-page-sheet と同一ルールの双子指定。viewer は自前の既定色を持つ (styles-sync.test.ts の INTENTIONAL_OVERRIDES)",
+  "[data-notebook-editing=callout] .overlay-callout-text-frame":
+    "手書きの画面で吹き出しの文字を書いている間だけ、重ねた編集面の下にある紙の字を隠す。紙の見た目は変えない",
 };
 
 /**
