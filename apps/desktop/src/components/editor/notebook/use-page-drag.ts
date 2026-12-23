@@ -129,7 +129,8 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
       const id = event.target instanceof Element && event.target.closest<HTMLElement>("[data-sheet]")?.dataset.sheet;
       if (id && enabled() && !start) menu(id, event.clientX, event.clientY);
     }
-    const hold = (event: TouchEvent) => { if (ghost && event.cancelable) event.preventDefault(); };
+    /** The list does not scroll with a page which is pulled, nor under a hand beside the pencil. */
+    const hold = (event: TouchEvent) => { if ((ghost || swallow) && event.cancelable) event.preventDefault(); };
     root.addEventListener("pointerdown", down);
     root.addEventListener("click", click, true);
     root.addEventListener("contextmenu", context);

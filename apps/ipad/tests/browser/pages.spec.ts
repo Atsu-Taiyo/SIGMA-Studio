@@ -532,6 +532,30 @@ test("指で長押しして離すとメニューが出て、そのまま引く�
   expect(bodyOf(await saved(page)).map(b => b.id)).toEqual(["p_0", "p_1", "p_2", "p_4", "p_5"]);
 });
 
+test("ペンで書いている手が一覧に載っても、押したことにも、一覧を動かしたことにもならない", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await open(page, written(6, 1));
+  await show(page);
+  const rest = () => page.evaluate(async () => {
+    const cell = document.querySelector('[data-index="3"]')!, box = cell.getBoundingClientRect();
+    const touch = { pointerId: 5, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, button: 0, detail: 1, clientX: box.x + 60, clientY: box.y + 80 };
+    cell.dispatchEvent(new PointerEvent("pointerdown", touch));
+    const scrolls = cell.dispatchEvent(new Event("touchmove", { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const lifted = !!document.querySelector(".notebook-lift");
+    cell.dispatchEvent(new PointerEvent("pointerup", touch));
+    cell.dispatchEvent(new MouseEvent("click", touch));
+    return { scrolls, lifted };
+  });
+  const writing = (down: boolean) => page.evaluate(down => { window.dispatchEvent(new CustomEvent("sigma-writing", { detail: down })); }, down);
+  await writing(true);
+  expect(await rest()).toEqual({ scrolls: false, lifted: false });
+  await writing(false);
+  await page.waitForTimeout(600);
+  await expect(count(page)).toHaveText("1 / 6");
+  expect(await rest()).toEqual({ scrolls: true, lifted: true });
+});
+
 test("前のページが増えても減っても、見ている紙は動かず、一覧は直した所に留まる", async ({ page }) => {
   await page.setViewportSize(LANDSCAPE);
   await open(page, written(30, 2));
