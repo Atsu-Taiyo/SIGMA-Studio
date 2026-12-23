@@ -6,6 +6,7 @@ import { distanceToInk, getShapeBounds, isInk, resolveInk, strokeBounds, type In
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
+import { PROBLEM_DISPLAY_HIDDEN_SHAPE_CLASS } from "../editor-shell/use-problem-display-editing";
 import type { SheetPlaces } from "@/lib/notebook-pages";
 
 export type CanvasSpace = ReturnType<typeof canvasSpace>;
@@ -154,9 +155,9 @@ function nearestLine(canvas: HTMLElement, p: OverlayPoint, space: CanvasSpace) {
 /** Lines which touch are one drawing. Labels and further parts of it lie a little apart. */
 const TOUCHING_PX = 6, DRAWING_PX = 28;
 
-/** Where the strokes on the page are drawn, on the screen. Measured once for strokes taken in together. */
+/** Where the strokes on the page are drawn, on the screen. Measured once for strokes taken in together. Those hidden with parts of the problems are not seen. */
 export function inkOnScreen(canvas: HTMLElement) {
-  return Array.from(canvas.querySelectorAll<HTMLElement>("[data-ink-brush]"), el => ({ id: el.dataset.overlayShapeId!, rect: el.getBoundingClientRect() }));
+  return Array.from(canvas.querySelectorAll<HTMLElement>(`[data-ink-brush]:not(.${PROBLEM_DISPLAY_HIDDEN_SHAPE_CLASS})`), el => ({ id: el.dataset.overlayShapeId!, rect: el.getBoundingClientRect() }));
 }
 
 /**

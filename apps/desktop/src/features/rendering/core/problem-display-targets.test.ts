@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { OverlayShape, SigmaBlock } from "@/features/document";
+import type { OverlayShape, SigmaBlock, SigmaInk } from "@/features/document";
 
 import { FULL_PROBLEM_DISPLAY, type ProblemDisplayFilter } from "./problem-display-filter";
-import { collectProblemDisplayHiddenBlockIds, collectProblemDisplayHiddenShapeIds } from "./problem-display-targets";
+import {
+  collectProblemDisplayHiddenBlockIds,
+  collectProblemDisplayHiddenInkIds,
+  collectProblemDisplayHiddenShapeIds,
+  collectProblemDisplayParts,
+} from "./problem-display-targets";
 
 function paragraph(id: string) {
   return { type: "paragraph" as const, id, children: [{ type: "text" as const, text: id }] };
@@ -142,5 +147,43 @@ describe("collectProblemDisplayHiddenShapeIds", () => {
 
   it("hides nothing while every part is shown", () => {
     expect(collectProblemDisplayHiddenShapeIds(content, shapes, FULL_PROBLEM_DISPLAY).size).toBe(0);
+  });
+});
+
+describe("collectProblemDisplayHiddenInkIds", () => {
+  const ink = { chunks: [{ id: "chunk", strokes: [
+    { id: "on_prompt", pin: { type: "text", blockId: "q1_prompt" } },
+    { id: "on_solution", pin: { type: "text", blockId: "q1_solution_item" } },
+    { id: "on_problem", pin: { type: "text", blockId: "q1" } },
+    { id: "on_formula", pin: { type: "formula", mathInlineId: "q1_solution_list" } },
+    { id: "on_figure", pin: { type: "figure", shapeId: "figure" } },
+    { id: "on_sheet", pin: { type: "sheet", sectionId: "s" } },
+    { id: "free", pin: { type: "free" } },
+  ] }] } as unknown as SigmaInk;
+  const hiddenInk = (display: ProblemDisplayFilter, hiddenShapes: string[] = []) => [...collectProblemDisplayHiddenInkIds(
+    content, ink, display, collectProblemDisplayHiddenBlockIds(content, display), new Set(hiddenShapes),
+  )].sort();
+
+  it("hides strokes with the text, the formula and the figure they were written on", () => {
+    expect(hiddenInk(ONLY_PROBLEM, ["figure"])).toEqual(["on_figure", "on_formula", "on_solution"]);
+    expect(hiddenInk(ONLY_PROBLEM)).toEqual(["on_formula", "on_solution"]);
+  });
+
+  it("hides strokes on the problem itself once 問題 is hidden, and never those on the paper", () => {
+    expect(hiddenInk(ONLY_SOLUTION)).toEqual(["on_problem", "on_prompt"]);
+  });
+
+  it("hides nothing while every part is shown, or without ink", () => {
+    expect(hiddenInk(FULL_PROBLEM_DISPLAY, ["figure"])).toEqual([]);
+    expect(collectProblemDisplayHiddenInkIds(content, undefined, ONLY_PROBLEM, new Set(), new Set()).size).toBe(0);
+  });
+});
+
+describe("collectProblemDisplayParts", () => {
+  it("lists the parts which the problems have, those in a box included", () => {
+    expect([...collectProblemDisplayParts(content)].sort()).toEqual(["hints", "problem", "solution"]);
+    expect([...collectProblemDisplayParts(content.slice(2, 3))]).toEqual(["problem"]);
+    expect([...collectProblemDisplayParts(content.slice(3))].sort()).toEqual(["problem", "solution"]);
+    expect(collectProblemDisplayParts([content[0]]).size).toBe(0);
   });
 });

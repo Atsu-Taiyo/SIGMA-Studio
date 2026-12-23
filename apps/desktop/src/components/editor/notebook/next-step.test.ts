@@ -54,8 +54,8 @@ describe("the names of the arrows of undo and redo", () => {
 
   it("names a photo, a table and a graph as what they are, and several kinds as figures", () => {
     const added = (...types: string[]) => said(full, put(full, ...types.map((type, i) => ({ ...box(`n${i}`), type }) as OverlayShape)))[0];
-    expect([added("image"), added("tableShape", "tableShape"), added("graph3dShape"), added("image", "tableShape")])
-      .toEqual(["足した写真を戻す", "足した表を戻す", "足したグラフを戻す", "足した図形を戻す"]);
+    expect([added("image"), added("tableShape", "tableShape"), added("graph3dShape"), added("chartShape"), added("image", "tableShape")])
+      .toEqual(["足した写真を戻す", "足した表を戻す", "足したグラフを戻す", "足したグラフを戻す", "足した図形を戻す"]);
   });
   it("calls typing in a text box typing", () => {
     const written = put(full, { ...box("n"), type: "text", props: { w: 80, h: 20, blocks: [letters("t", "あ")] } } as unknown as OverlayShape);

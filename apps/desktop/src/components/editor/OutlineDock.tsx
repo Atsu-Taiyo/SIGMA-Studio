@@ -1,92 +1,19 @@
 "use client";
 
 import { X } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type RefObject,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useT } from "@/lib/i18n/react";
 import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 
 import styles from "./OutlineDock.module.css";
+import { OutlineList, useReadingItemId } from "./OutlineList";
 
 /** ポインタが外れてから畳むまでの猶予。ボタンとカードの隙間を渡る間に閉じないため。 */
 const CLOSE_DELAY_MS = 100;
 
 /** 開く要求のあと、カードの行が描かれるのを待つ最大のフレーム数。 */
 const FOCUS_RETRY_FRAMES = 30;
-
-/** 本文の表示域の上からこの割合までに頭が入った最後の項目を「いま読んでいる所」とする。 */
-const READING_LINE_RATIO = 0.3;
-
-function findScrollParent(element: HTMLElement | null): HTMLElement | null {
-  let current = element?.parentElement ?? null;
-  while (current) {
-    const overflowY = window.getComputedStyle(current).overflowY;
-    if ((overflowY === "auto" || overflowY === "scroll") && current.scrollHeight > current.clientHeight) {
-      return current;
-    }
-    current = current.parentElement;
-  }
-  return null;
-}
-
-/**
- * 本文のスクロール位置から、いま読んでいる項目の id を返す (Notion の目次と同じ考え方)。
- * 表示域の上 3 割の線より上に頭がある最後の項目。どれも線より下なら先頭。
- */
-function useReadingItemId(items: readonly OutlineNavigationItem[], anchorRef: RefObject<HTMLElement | null>) {
-  const [readingId, setReadingId] = useState<string | null>(items[0]?.id ?? null);
-
-  useEffect(() => {
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      const scroller = findScrollParent(anchorRef.current);
-      const viewTop = scroller ? scroller.getBoundingClientRect().top : 0;
-      const viewHeight = scroller ? scroller.clientHeight : window.innerHeight;
-      const line = viewTop + viewHeight * READING_LINE_RATIO;
-      let next: string | null = items[0]?.id ?? null;
-      for (const item of items) {
-        const element = window.document.getElementById(item.id);
-        if (!element) {
-          continue;
-        }
-        if (element.getBoundingClientRect().top <= line) {
-          next = item.id;
-        } else {
-          break;
-        }
-      }
-      setReadingId((current) => (current === next ? current : next));
-    };
-    const schedule = () => {
-      if (!frame) {
-        frame = window.requestAnimationFrame(measure);
-      }
-    };
-    measure();
-    // 本文のスクロール要素は描画のたびに替わり得るので、capture で全スクロールを拾う。
-    window.document.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule);
-    return () => {
-      window.document.removeEventListener("scroll", schedule, { capture: true });
-      window.removeEventListener("resize", schedule);
-      if (frame) {
-        window.cancelAnimationFrame(frame);
-      }
-    };
-  }, [anchorRef, items]);
-
-  return readingId;
-}
 
 interface OutlineDockProps {
   items: readonly OutlineNavigationItem[];
@@ -237,25 +164,6 @@ export function OutlineDock({ items, selectedId, onSelectItem, openRequest = 0 }
     }
   }, [panelMounted]);
 
-  const moveFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
-    const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
-    if (!keys.includes(event.key)) {
-      return;
-    }
-    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
-    if (buttons.length === 0) {
-      return;
-    }
-    const index = buttons.indexOf(window.document.activeElement as HTMLButtonElement);
-    const next = event.key === "Home"
-      ? 0
-      : event.key === "End"
-        ? buttons.length - 1
-        : Math.min(buttons.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)));
-    event.preventDefault();
-    buttons[next]?.focus();
-  };
-
   const toggleLabel = t("outline.titleWithCount", { replace: { items: items.length } });
 
   return (
@@ -321,31 +229,17 @@ export function OutlineDock({ items, selectedId, onSelectItem, openRequest = 0 }
                 <X size={14} aria-hidden="true" />
               </button>
             </header>
-            <nav className={styles.list} ref={listRef} aria-label={t("outline.title")} onKeyDown={moveFocus}>
-              {items.map((item) => {
-                const selected = selectedId === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`${styles.item}${selected ? ` ${styles.itemSelected}` : ""}`}
-                    data-kind={item.kind}
-                    data-depth={item.depth}
-                    data-reading={item.id === readingId ? "" : undefined}
-                    style={{ "--outline-depth": item.depth } as CSSProperties}
-                    aria-current={selected ? "location" : undefined}
-                    title={item.number ? `${item.number} ${item.title}` : item.title}
-                    onClick={() => {
-                      onSelectItem(item.id);
-                      closePanel();
-                    }}
-                  >
-                    {item.number ? <span className={styles.number}>{item.number}</span> : null}
-                    <span className={styles.label}>{item.title}</span>
-                  </button>
-                );
-              })}
-            </nav>
+            <OutlineList
+              items={items}
+              selectedId={selectedId}
+              readingId={readingId}
+              onSelectItem={(blockId) => {
+                onSelectItem(blockId);
+                closePanel();
+              }}
+              label={t("outline.title")}
+              ref={listRef}
+            />
           </div>
         </div>
       )}

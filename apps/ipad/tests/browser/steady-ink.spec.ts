@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, pencil, sample, shape, stylus, stylusTap, text } from "./notebook";
+import { button, glyph, line, LONG, pencil, sample, shape, stylus, stylusTap, text } from "./notebook";
 import { inkInApp, openInApp } from "./fixtures";
 
 /**
@@ -68,4 +68,42 @@ test("動かした手書きは、離した時も、色を変えた時も、次�
   await pencil(page, line(260, 700, 380, 720));
   await expect.poll(async () => (await inkInApp(page)).length).toBe(3);
   expect(await places(page)).toEqual([to]);
+});
+
+test("上に行を足した後で文字の箱を書いても、線は書いた文の所にとどまる", async ({ page }) => {
+  await openInApp(page, sample([text("p_a", "はじめに"), text("p_b", LONG), text("p_c", "ここに線を引く")], [], "2.1"));
+  const at = await glyph(page, "ここに線");
+  await pencil(page, line(at.x, at.y + at.height + 2, at.x + 60, at.y + at.height + 2));
+  await expect.poll(async () => (await inkInApp(page)).length).toBe(1);
+  const [stroke] = await inkInApp(page);
+  const below = async () => Math.round((await shape(page, stroke.id)).y - (await glyph(page, "ここに線")).y), distance = await below();
+
+  await button(page, "テキスト・数式").click();
+  const top = await glyph(page, "はじめに");
+  await page.touchscreen.tap(top.x + top.width - 2, top.y + top.height / 2);
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("one");
+  await expect.poll(async () => (await glyph(page, "ここに線")).y - at.y).toBeGreaterThan(15);
+  await expect.poll(below).toBe(distance);
+  // The layer of the figures is open while a box is written in, and draws the strokes too.
+  await page.touchscreen.tap(300, 1000);
+  await page.waitForTimeout(400);
+  await page.keyboard.type("memo");
+  await expect(page.locator(".editor-canvas .overlay-canvas-editor")).toBeAttached();
+  expect(await below()).toBe(distance);
+  await expect.poll(async () => (await inkInApp(page)).length).toBe(2);
+  // What is kept of the stroke is as it was written.
+  expect((await inkInApp(page)).find((s: { id: string }) => s.id === stroke.id)).toEqual(stroke);
+  expect(await below()).toBe(distance);
+  // From then on the layer stays open. The strokes go on following the text.
+  const now = await glyph(page, "ここに線"), first = await glyph(page, "one", 2);
+  await page.touchscreen.tap(300, 700);
+  await page.waitForTimeout(400);
+  await page.touchscreen.tap(first.x + first.width - 1, first.y + first.height / 2);
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("two");
+  await expect.poll(async () => (await glyph(page, "ここに線")).y - now.y).toBeGreaterThan(15);
+  await expect.poll(below).toBe(distance);
 });

@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import type { SigmaDocument } from "@/features/document";
 import {
   collectProblemDisplayHiddenBlockIds,
+  collectProblemDisplayHiddenInkIds,
   collectProblemDisplayHiddenShapeIds,
   isProblemDisplayFiltered,
   type ProblemDisplayFilter,
@@ -21,6 +22,8 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
 export interface ProblemDisplayEditing {
   /** 編集面に描かれていないブロック。検索は探さず数えず、置換もしない。 */
   hiddenBlockIds: ReadonlySet<string>;
+  /** 編集面で見せない図形と手書きの線。ノートの道具は、これに触れない。 */
+  hiddenShapeIds: ReadonlySet<string>;
   /** 編集面に足す図形の編集方針。絞っていなければ undefined。 */
   editorExtensions: EditorExtensionContextValue | undefined;
 }
@@ -42,9 +45,13 @@ export function useProblemDisplayEditing(
   const active = display !== undefined && isProblemDisplayFiltered(display);
   const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes;
   const hiddenBlockIds = active ? collectProblemDisplayHiddenBlockIds(document.content, display) : EMPTY_IDS;
-  const hiddenShapeIds = active && shapes
+  const bodyShapeIds = active && shapes
     ? collectProblemDisplayHiddenShapeIds(document.content, shapes, display, hiddenBlockIds)
     : EMPTY_IDS;
+  const hiddenInkIds = active
+    ? collectProblemDisplayHiddenInkIds(document.content, document.ink, display, hiddenBlockIds, bodyShapeIds)
+    : EMPTY_IDS;
+  const hiddenShapeIds = hiddenInkIds.size > 0 ? new Set([...bodyShapeIds, ...hiddenInkIds]) : bodyShapeIds;
   const unanchoredShapeIds = active && shapes
     ? shapes.filter((shape) => shape.anchor === undefined && !hiddenShapeIds.has(shape.id)).map((shape) => shape.id)
     : [];
@@ -56,11 +63,15 @@ export function useProblemDisplayEditing(
     () => new Set(splitKey(hiddenBlockKey)) as ReadonlySet<string>,
     [hiddenBlockKey],
   );
+  const stableHiddenShapeIds = useMemo(
+    () => new Set(splitKey(hiddenShapeKey)) as ReadonlySet<string>,
+    [hiddenShapeKey],
+  );
   const editorExtensions = useMemo(
     () => active ? buildProblemDisplayEditorExtensions(splitKey(hiddenShapeKey), splitKey(unanchoredShapeKey)) : undefined,
     [active, hiddenShapeKey, unanchoredShapeKey],
   );
-  return { hiddenBlockIds: stableHiddenBlockIds, editorExtensions };
+  return { hiddenBlockIds: stableHiddenBlockIds, hiddenShapeIds: stableHiddenShapeIds, editorExtensions };
 }
 
 export function buildProblemDisplayEditorExtensions(
