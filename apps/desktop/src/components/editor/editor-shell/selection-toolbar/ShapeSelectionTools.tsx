@@ -21,13 +21,11 @@ import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { LineEndpointMenuButton } from "@/components/editor/editor-shell/formatting-icons";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import type { FormatControl } from "../../overlay-canvas/shape-action-menu";
-import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { useT } from "@/lib/i18n/react";
 
 import { getSharedOverlayLineDash, getSharedOverlayLineSize } from "../overlay-helpers";
 import type { SelectionToolbarShapeBinding, SelectionToolbarTextBinding } from "./binding";
 import {
-  ColorPalette,
   ToolColorMenu,
   ToolDivider,
   ToolIconButton,
@@ -36,15 +34,8 @@ import {
   TOOLBAR_ICON_SIZE,
   useToolbarMenus,
 } from "./controls";
-import {
-  fillPreviewPatch,
-  planShapeTools,
-  readSharedOpacity,
-  readSharedStrokeColor,
-  readSharedStrokeOpacity,
-  strokeColorPatch,
-  strokePreviewPatch,
-} from "./model";
+import { planShapeTools, readSharedOpacity, readSharedStrokeColor } from "./model";
+import { FillPalette, StrokePalette } from "./StyleRows";
 import { TextSelectionTools } from "./TextSelectionTools";
 import { Slider } from "@/components/ui/Slider";
 
@@ -91,7 +82,6 @@ export function ShapeSelectionTools({
   const run = shape.request;
   const opacity = readSharedOpacity(selection.selectedShapes);
   const strokeColor = readSharedStrokeColor(selection.selectedShapes);
-  const strokeOpacity = readSharedStrokeOpacity(selection.selectedShapes);
 
   // 図中の文字を編集している最中は、本文と同じ文字書式を出す。
   if (!format && selection.textEditing) {
@@ -169,26 +159,7 @@ export function ShapeSelectionTools({
           swatch={strokeColor}
           disabled={!canEdit}
           palette={({ close }) => (
-            <ColorPalette
-              value={strokeColor}
-              opacity={strokeOpacity ?? 1}
-              // 色か不透明度のどちらかが図形ごとに違うときは、1 つの値を見せない。
-              mixed={strokeColor === null || strokeOpacity === null}
-              allowTransparent
-              transparentLabel={t("shapeStyle.stroke.transparent")}
-              onPreview={(preview) => dispatchOverlayStylePreview(preview === null ? null : strokePreviewPatch(preview))}
-              onOpacityChange={(nextOpacity) => shape.applyStyle({ strokeOpacity: nextOpacity })}
-              onChange={(color, nextOpacity) => {
-                if (color === null) {
-                  shape.applyStyle({ strokeOpacity: 0 });
-                } else {
-                  shape.applyStyle(nextOpacity === undefined
-                    ? strokeColorPatch(color, strokeOpacity)
-                    : { color, strokeOpacity: nextOpacity });
-                }
-                close();
-              }}
-            />
+            <StrokePalette shape={shape} done={close} />
           )}
         />
       )}
@@ -205,26 +176,7 @@ export function ShapeSelectionTools({
           swatch={shape.fillColor}
           disabled={!canEdit}
           palette={({ close }) => (
-            <ColorPalette
-              value={shape.fillColor}
-              opacity={shape.fillOpacity}
-              mixed={selection.fill.kind === "mixed"}
-              allowTransparent
-              transparentLabel={t("shapeStyle.fill.transparent")}
-              onPreview={(preview) => dispatchOverlayStylePreview(preview === null ? null : fillPreviewPatch(preview))}
-              onOpacityChange={(nextOpacity) => shape.applyStyle({ fillOpacity: nextOpacity })}
-              onChange={(color, nextOpacity) => {
-                // 「塗りなし」と「完全に透明な色」は別の文書なので、null は不透明度より先に見る。
-                if (color === null) {
-                  shape.applyStyle({ fill: "none" });
-                } else {
-                  shape.applyStyle(nextOpacity === undefined
-                    ? shape.fillColorPatch(color)
-                    : { fill: "solid", fillColor: color, fillOpacity: nextOpacity });
-                }
-                close();
-              }}
-            />
+            <FillPalette shape={shape} done={close} />
           )}
         />
       )}

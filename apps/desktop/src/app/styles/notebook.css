@@ -169,7 +169,7 @@
 .notebook-loop-corner { fill: var(--background); fill-opacity: 1; stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; }
 /* While the app takes a picture of what the lasso went around, only the page is seen: the colored sheet is not part of
    the note, and each of its layers has `data-color-sheet`. */
-[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-loop, .notebook-ring, .notebook-menu, .notebook-video, .notebook-reference-mark) {
+[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-loop, .notebook-ring, .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
   visibility: hidden !important;
 }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
@@ -181,6 +181,7 @@
   background: var(--background);
 }
 .notebook-grip-point[data-kind=side] { width: 9px; height: 9px; }
+.notebook-selection[data-locked] { cursor: default; }
 .notebook-selection .notebook-grip-point { touch-action: none; }
 /* The dot is small to leave the figure in sight. It is taken hold of from as far as a finger needs: 44pt. */
 .notebook-selection .notebook-grip-point::after {
@@ -229,10 +230,14 @@
 .notebook-actions button.notebook-action:not(:disabled):active { background: var(--surface-muted); }
 .notebook-actions button.notebook-action:is([aria-pressed=true],[aria-expanded=true]) { color: var(--accent); background: var(--primary-surface-selected); }
 .notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }
-.notebook-action-style > div { display: flex; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 32px); }
-.notebook-action-style button[data-icon-only=true] { position: relative; width: 38px; height: 40px; }
+.notebook-action-style > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-lg); max-width: calc(100vw - 32px); }
+.notebook-action-style > div:has(> button) { gap: 0; }
+.notebook-action-style > div > div { display: flex; }
+.notebook-action-style button[data-icon-only=true] { position: relative; width: 44px; height: 44px; }
 .notebook-action-style button[aria-pressed=true] { background: transparent; border-color: transparent; }
 [data-notebook-moving] .notebook-actions, .notebook-selection[data-changing] ~ .notebook-actions { visibility: hidden; }
+/* What only a note has is listed in the menu of the figures as its other items are. */
+.overlay-menu-format:has(> [role=menuitem]) { display: grid; gap: 0; }
 .notebook-menu { min-width: 210px; }
 .notebook-menu [role^=menuitem] { min-height: 44px; font-size: 14px; }
 /* The tools above the board already choose its pattern and its zoom. */

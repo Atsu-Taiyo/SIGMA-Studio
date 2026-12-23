@@ -65,7 +65,6 @@ import { figureArea, figureAt, figureLines } from "./figures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
 import { preparePhoto } from "./prepare-photo";
 import { cropped, isPhoto, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture, type Photo } from "./photos";
-import { reorderShapes } from "../overlay-canvas/reorder-shapes";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -80,6 +79,7 @@ import { hasCopied, useSelection } from "./use-selection";
 import { shapePoints } from "./held-shape";
 import { FigureOptions } from "./ToolOptions";
 import { useBoardView, type Board } from "./use-board-view";
+import { useHeldMenu } from "./use-held-menu";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
 import { usePullPage } from "./use-pull-page";
@@ -192,6 +192,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const insertAnchor = useRef<HTMLButtonElement>(null);
   /** The part whose settings are open. */
   const [editing, setEditing] = useState<string>();
+  /** Where on the screen the menu of what is chosen was opened. */
+  const [menuAt, setMenuAt] = useState<OverlayPoint>();
   /** What was just put on the paper, to be chosen once it is in the note. */
   const placed = useRef<string>(undefined);
   const looks: Record<NotebookTool, [string, LucideIcon]> = {
@@ -246,7 +248,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); recordUndo(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = () => { selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); };
+  const clear = () => { selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setMenuAt(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
   const prefer = (next: Partial<InkPreferences>) => {
     if (next.shape) figure.finish();
@@ -464,7 +466,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     selection.choose([id]);
   }, [doc, selection]);
   /** The settings of what is chosen, as a double click opens them in the editor of the material. */
-  const editable = selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
+  const editable = !selection.locked && selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
   const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
 
   const inline = editing && (editingType === "tableShape" || editingType === "text")
@@ -569,7 +571,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       const middle = one && { x: one.x + one.props.w / 2, y: one.y + one.props.h / 2 };
       selection.change(s => isPhoto(s) ? turned(s) : middle && isInk(s) ? turnedInk(s, middle) : s, { move: true });
     },
-    arrange: to => { const ids = selection.chosen.filter(s => !isInk(s)).map(s => s.id); commit(d => withInkShapes(d, reorderShapes(inkShapes(d), ids, to))); },
+    whole: id => selection.change(s => s.id === id && isPhoto(s) ? uncropped(s, selection.assets[s.props.assetId] as Parameters<typeof uncropped>[1]) : s, { move: true }),
   };
   /** Pulling the end of the last page up past a set length adds the next page (`use-pull-page.ts`). */
   const pull = usePullPage(tablet && !board, () => addPage(true));
@@ -801,6 +803,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   /** With these tools a tap takes a figure, with the pencil as well as with a finger. */
   const takesFigures = tool === "shape" || tool === "lasso";
+  useHeldMenu(tablet ? canvas : null, tool, {
+    take: (point, element, pencil) => {
+      if (area && element.closest(".notebook-selection")) return true;
+      // The pencil draws with the other tool, also when it rests first.
+      const held = tool === "lasso" || (tool === "shape" && !pencil) ? selection.under(point, TOUCH_PX / scale) : undefined;
+      if (held) { setCropping(undefined); selection.choose([held.id]); }
+      return !!held;
+    },
+    open: setMenuAt,
+  });
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
@@ -1261,13 +1273,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         </>;
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
-        polygon={region?.polygon} scale={scale} reshape={selection.reshape} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
+        polygon={region?.polygon} scale={scale} reshape={selection.reshape} locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
       <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
       {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} photos={tablet ? photoActions : undefined} references={referenceActions}
+        menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
         picture={notebookHost() ? () => void picture() : undefined}

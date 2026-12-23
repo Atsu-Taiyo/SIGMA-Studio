@@ -87,7 +87,7 @@ test("図形をタップすると、つまみとメニューが出て、動か�
   await stylus(page, line(300, 420, 500, 560));
   const id = (await kept(page))[0].id, first = await shape(page, id);
   await stylus(page, [[300, 480]]);
-  await expect(action(page, "色")).toBeVisible();
+  await expect(action(page, "線")).toBeVisible();
   await expect(action(page, "SIGMA AI に質問")).toBeVisible();
   await stylus(page, line(400, 490, 460, 600));
   const moved = await shape(page, id);
@@ -95,10 +95,10 @@ test("図形をタップすると、つまみとメニューが出て、動か�
   await drag(page, "se", [50, 30]);
   const wide = await shape(page, id);
   expect(wide.width - moved.width).toBeCloseTo(50, 0); expect(wide.height - moved.height).toBeCloseTo(30, 0);
-  await stylusTap(page, action(page, "色"));
-  await actions(page).getByRole("button", { name: "色 3" }).click();
+  await stylusTap(page, action(page, "線"));
+  await actions(page).getByRole("button", { name: "色 6" }).click();
   await actions(page).getByRole("button", { name: /^太さ 9/ }).click();
-  expect((await kept(page))[0].props).toMatchObject({ color: "#ce4751", size: "xl" });
+  expect((await kept(page))[0].props).toMatchObject({ color: "#3b6ef7", size: "xl" });
   // Each of these was one change.
   for (let i = 0; i < 4; i++) await button(page, "取り消す").click();
   await expect.poll(async () => (await shape(page, id)).x).toBeCloseTo(first.x, 0);
@@ -206,7 +206,8 @@ test("コピーした線と図形を、タップした所に貼れる", async ({
   await pencil(page, line(260, 470, 360, 500));
   await tool(page, "四角形"); await stylus(page, line(240, 440, 420, 540));
   await lasso(page, [220, 420, 440, 560]);
-  await action(page, "コピー").click();
+  await action(page, "その他の操作").click();
+  await page.getByRole("menuitem", { name: "コピー", exact: true }).click();
   await stylus(page, [[700, 420]]);
   await expect(actions(page)).toHaveCount(0);
   await stylus(page, [[600, 800]]);
@@ -254,7 +255,7 @@ test("なげなわの後は1列だけで、残りは「…」に入っている"
   await lasso(page, [220, 312, 440, 380]);
   expect(await actions(page).getByRole("button").evaluateAll(all => all.map(b => b.textContent))).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他"]);
   await action(page, "その他の操作").click();
-  expect(await page.getByRole("menuitem").evaluateAll(all => all.map(b => b.textContent))).toEqual(["小さくする", "大きくする", "紙面に固定", "本文に挿入", "参照先", "この場所をコピー", "選択範囲にコメント"]);
+  expect(await page.getByRole("menuitem").evaluateAll(all => all.map(b => b.textContent))).toEqual(["SIGMA AI に質問", "色", "コピー", "小さくする", "大きくする", "紙面に固定", "本文に挿入", "参照先", "この場所をコピー", "選択範囲にコメント", "複製", "削除"]);
   await page.getByRole("menuitem", { name: "大きくする" }).click();
   const [ink] = await kept(page);
   expect((ink.props.ink as { width: number }).width).toBeCloseTo(3.5 / .85, 1);
@@ -262,13 +263,13 @@ test("なげなわの後は1列だけで、残りは「…」に入っている"
   expect(((await kept(page))[0].props.ink as { pin: { type: string } }).pin.type).toBe("sheet");
 });
 
-test("「その他」は、囲んだものと反対の側に開く", async ({ page }) => {
+test("「その他」は、囲んだものに重ならずに開く", async ({ page }) => {
   await open(page, note());
   await pencil(page, line(260, 700, 360, 720));
   await lasso(page, [220, 660, 440, 760]);
   await action(page, "その他の操作").click();
-  const list = (await page.getByRole("menu").boundingBox())!;
-  expect(list.y + list.height).toBeLessThan((await page.locator(".notebook-outline > *").boundingBox())!.y);
+  const list = (await page.getByRole("menu").boundingBox())!, chosen = (await page.locator(".notebook-outline > *").boundingBox())!;
+  expect(list.x).toBeGreaterThan(chosen.x + chosen.width);
 });
 
 test("本文だけを囲むと、質問とコメントだけが出る", async ({ page }) => {
