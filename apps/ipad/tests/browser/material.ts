@@ -5,7 +5,7 @@ import { buildInsertShape } from "../../../desktop/src/components/editor/overlay
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { openAgain, openInApp, savedInApp } from "./fixtures";
-import { button, shape, shapesOf, stylus } from "./notebook";
+import { button, settled, shape, shapesOf, stylus } from "./notebook";
 
 /** A material made and read with the code of the desktop app, and what is pressed to change what it shows. */
 export type Kept = { id: string; type: string; x: number; y: number; rotation?: number; flipX?: boolean; opacity?: number; locked?: boolean; parentId?: string; stackLayer?: string; props: Record<string, unknown> };
@@ -64,6 +64,8 @@ export const looks = (page: Page) => page.evaluate(() => {
 });
 export const kept = async (page: Page): Promise<Kept[]> => shapesOf(await note(page));
 export const note = async (page: Page): Promise<SigmaDocument> => {
+  // What was pressed or typed just before has reached the note.
+  await settled(page);
   await page.evaluate(async () => {
     window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true }));
     for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r));
@@ -75,7 +77,7 @@ export const actions = (page: Page) => page.locator(".notebook-actions");
 export const action = (page: Page, name: string) => actions(page).getByRole("button", { name, exact: true });
 export const panel = (page: Page) => page.getByRole("dialog", { name: "書式" });
 /** The panel finds its place once more when the part which is open has another height. */
-export const tab = async (page: Page, name: string) => { await panel(page).getByRole("group", { name: "書式" }).getByRole("button", { name, exact: true }).tap(); await page.waitForTimeout(200); };
+export const tab = async (page: Page, name: string) => { await panel(page).getByRole("group", { name: "書式" }).getByRole("button", { name, exact: true }).tap(); await settled(page); };
 export const row = (page: Page, name: string) => panel(page).getByRole("group", { name, exact: true });
 export const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
 /** A finger right after the pencil is the hand which writes. */

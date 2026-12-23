@@ -15,7 +15,11 @@ async function fingers(page: Page, paths: [number, number][][], { steps = 12, re
       { pointerId: 60 + i, pointerType: "touch", isPrimary: !i, bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1 }));
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
     paths.forEach((path, i) => send("pointerdown", i, path[0]));
-    for (let step = 1; step <= steps; step++) { paths.forEach((path, i) => send("pointermove", i, at(path, step / steps))); await frame(); }
+    for (let step = 1; step <= steps; step++) {
+      paths.forEach((path, i) => send("pointermove", i, at(path, step / steps)));
+      // A quick push leaves the glass with its last move. A slow frame between them would be a rest.
+      if (step < steps || rest) await frame();
+    }
     if (rest) await new Promise(resolve => setTimeout(resolve, 120));
     paths.forEach((path, i) => send("pointerup", i, path[path.length - 1]));
   }, [paths, steps, rest] as const);
@@ -156,9 +160,7 @@ test.describe("a whiteboard", () => {
     const start = await paperAt(page, 400, 500);
     await fingers(page, [[[400, 800], [400, 500]]], { steps: 6, rest: false });
     const early = await paperAt(page, 400, 500);
-    await page.waitForTimeout(250);
-    const later = await paperAt(page, 400, 500);
-    expect(later.y - early.y).toBeGreaterThan(20);
+    await expect.poll(async () => (await paperAt(page, 400, 500)).y - early.y).toBeGreaterThan(20);
     expect(early.y - start.y).toBeGreaterThan(250);
     await fingers(page, [[[400, 800], [400, 800]]], { steps: 1 });
     const stopped = await paperAt(page, 400, 500);

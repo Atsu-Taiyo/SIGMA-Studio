@@ -16,6 +16,11 @@ const types = async (page: Page) => bodyOf(await note(page)).map(block => block.
 const press = async (page: Page, value: string) => { const { x, y } = await glyph(page, value); await hold(page, [x, y], "touch"); };
 /** The keyboard is put away. While text is written, a finger which rests there has the menu of the iPad. */
 const written = async (page: Page) => { await page.evaluate(() => (document.activeElement as HTMLElement).blur()); await page.waitForTimeout(450); };
+/** The part just added has the caret, and the words it begins with are chosen. */
+const begun = (page: Page, words: string) => expect.poll(() => page.evaluate(() => {
+  const chosen = getSelection()!;
+  return [chosen.anchorNode?.textContent, String(chosen)];
+})).toEqual([words, words]);
 const rows = (page: Page) => page.getByRole("menuitem").allTextContents();
 /** The things in a dialog which are lower than a finger needs. A switch is pressed around it, too. */
 const small = (page: Page) => page.getByRole("dialog").last().locator("button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]")
@@ -97,21 +102,21 @@ test("押した所の下に本文・見出し・問題を足して、そのま�
   const lib = await library(page, info, [], undefined, content());
   await press(page, "単調に");
   await item(page, "下に追加").tap(); await item(page, "見出し").tap();
-  await page.waitForTimeout(500);
   // The words it begins with are written over.
+  await begun(page, "新しい見出し");
   await page.keyboard.type("収束の条件");
   await expect.poll(async () => bodyOf(await note(page)).slice(0, 3).map(block => [block.type, block.children?.[0]?.text])).toEqual([["heading", "数列の復習"], ["paragraph", "単調に増える数列"], ["heading", "収束の条件"]]);
   await written(page);
   await press(page, "収束の条件");
   await item(page, "下に追加").tap(); await item(page, "問題").tap();
-  await page.waitForTimeout(500);
+  await begun(page, "問題文を入力");
   await page.keyboard.type("極限を求めよ。");
   const added = async () => bodyOf(await note(page))[3];
   await expect.poll(async () => { const { type, prompt } = await added(); return [type, prompt?.map((b: { children: { text: string }[] }) => b.children[0].text)]; }).toEqual(["problem", ["極限を求めよ。"]]);
   await written(page);
   await press(page, "単調に");
   await item(page, "下に追加").tap(); await item(page, "本文").tap();
-  await page.waitForTimeout(500);
+  await begun(page, "");
   await page.keyboard.type("上に有界でもある。");
   await expect.poll(async () => bodyOf(await note(page)).slice(1, 4).map(block => [block.type, block.children?.[0]?.text])).toEqual([["paragraph", "単調に増える数列"], ["paragraph", "上に有界でもある。"], ["heading", "収束の条件"]]);
   await lib.roundTrip();

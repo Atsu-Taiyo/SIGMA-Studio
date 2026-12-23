@@ -149,9 +149,10 @@ test("offers the requests that fit what was written, and puts a graph near it, w
   await page.mouse.down();
   await page.mouse.move(start.x + 60, start.y + 40, { steps: 8 });
   await page.mouse.up();
-  const moved = (await page.locator(".editor-canvas .overlay-shape-graph2dShape").last().boundingBox())!;
-  expect(moved.x - box.x).toBeCloseTo(60, -1);
-  expect(moved.y - box.y).toBeCloseTo(40, -1);
+  await expect.poll(async () => {
+    const moved = (await page.locator(".editor-canvas .overlay-shape-graph2dShape").last().boundingBox())!;
+    return [moved.x - box.x, moved.y - box.y];
+  }).toEqual([expect.closeTo(60, -1), expect.closeTo(40, -1)]);
 });
 
 for (const tool of ["figure", "table", "formula"] as const) test(`makes a ${tool} as an editable part, shown before it is added`, async ({ page }) => {
