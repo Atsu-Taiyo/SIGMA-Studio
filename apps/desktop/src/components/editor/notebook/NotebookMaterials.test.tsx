@@ -123,7 +123,8 @@ it("keeps what was changed when the × is pressed", async () => {
   expect(title()).not.toContain("素材を編集");
   const [kept] = (await shelf.listMaterials()).filter(item => item.name === "ビーカー");
   expect(kept.content.overlaySnapshot.shapes).toMatchObject([{ x: 12 }]);
-  expect(cards()).toEqual(["ビーカー", "例題"]);
+  // Which of the two was made first depends on the clock, which counts in milliseconds.
+  expect(cards().sort()).toEqual(["ビーカー", "例題"]);
 });
 
 it("keeps the name when the field was left empty, and writes nothing when nothing was changed", async () => {
