@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { createContext, useContext, useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { HTMLAttributes, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -597,7 +597,7 @@ export function ModalHeader({
         <div className={styles.actions}>
           {actions}
           {!hideCloseButton ? (
-            <IconButton label={t("actions.close")} tone="ghost" size="sm" onClick={onClose}>
+            <IconButton className={styles.close} label={t("actions.close")} tone="ghost" size="sm" onClick={onClose}>
               <X size={16} aria-hidden="true" />
             </IconButton>
           ) : null}
@@ -615,14 +615,22 @@ export function ModalBody({
   className,
   padding = "xl",
   scroll = "auto",
+  onScroll,
   ...props
 }: HTMLAttributes<HTMLDivElement> & { padding?: "none" | "lg" | "xl"; scroll?: "auto" | "hidden" | "visible" }) {
+  // 見出しの下の線は、本文を送っている間だけ出す。
+  const [scrolled, setScrolled] = useState(false);
   return (
     <div
       {...props}
+      onScroll={(event) => {
+        setScrolled(event.currentTarget.scrollTop > 0);
+        onScroll?.(event);
+      }}
       className={[styles.body, className].filter(Boolean).join(" ")}
       data-padding={padding}
       data-scroll={scroll}
+      data-scrolled={scrolled || undefined}
     />
   );
 }
