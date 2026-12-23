@@ -1,0 +1,83 @@
+name: Browser
+
+on:
+  pull_request:
+  # What was merged one after another is tried together.
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The tests drive the renderer's static export. Unit tests, Electron tests and documents do not reach it.
+  scope:
+    name: Browser scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.files.outputs.run }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          run=true
+          if [ -n "$PR_NUMBER" ]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+            grep -E '^(apps/desktop/|packages/|patches/|scripts/patch-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.github/workflows/browser\.yml$)' files.txt \
+              | grep -vE '^apps/desktop/tests/electron/|\.test\.(ts|tsx|mjs)$|\.md$' || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  e2e:
+    name: Browser e2e (${{ matrix.shard }}/4)
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
+      - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --fully-parallel --shard=${{ matrix.shard }}/4 --workers=3
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-e2e-${{ matrix.shard }}
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # One result for all of it, also when nothing the tests reach has changed. This is the check to make required.
+  browser-tests:
+    name: Browser tests
+    if: ${{ always() }}
+    needs: [scope, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          RUN: ${{ needs.scope.outputs.run }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "scope: $SCOPE, needed: $RUN, e2e: $E2E"
+          test "$SCOPE" = success
+          test "$RUN" = false || test "$E2E" = success
