@@ -5,7 +5,7 @@ import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-co
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
 import { Button } from "@/components/ui/Button";
 import type { OverlayShape, SigmaDocument } from "@/features/document";
-import { getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
+import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
@@ -14,13 +14,22 @@ import { composeShapeTransform } from "../overlay-canvas/shape-renderer";
 import { OverlayTableShapeEditor } from "../overlay-canvas/table-shape-editor";
 import { formatTextEditor } from "../overlay-canvas/text-format";
 import { OverlayTextShapeEditor } from "../overlay-canvas/text-shape-editor";
+import { measuredShapeHeight } from "../overlay-canvas/text-shape-measure";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { reshaped } from "./figures";
 import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
 import type { TextFormat } from "./text-format";
 
-type Part = Extract<OverlayShape, { type: "tableShape" | "text" }>;
+type Part = Extract<OverlayShape, { type: "tableShape" | "text" | "callout" }>;
+/** A figure with text to be written. */
+export const isWritten = (shape?: OverlayShape): shape is Part => !!shape && ["tableShape", "text", "callout"].includes(shape.type);
+/** Where the text lies. The bubble around it stays on the paper, and grows there with what is written. */
+function writtenBox(shape: Part) {
+  if (shape.type !== "callout") return getShapeBounds(shape);
+  const { x, y, w, h } = getCalloutTextRect(shape);
+  return { x: shape.x + x, y: shape.y + y, w, h };
+}
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options: { historyGroup: string } | { coalesce: true }) => boolean;
 
 /** The paper and the live editor share the canvas transform. Only the editor receives touches. */
@@ -35,13 +44,13 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
   const active = useRef<Editor | undefined>(undefined);
   const opened = useRef(false);
   const composing = useRef(false);
-  const id = shape.id;
+  const { id, type } = shape;
 
   useLayoutEffect(() => {
     const paper = findOverlayShapeElement(canvas, id);
-    paper?.setAttribute("data-notebook-editing", "");
+    paper?.setAttribute("data-notebook-editing", type);
     return () => paper?.removeAttribute("data-notebook-editing");
-  }, [canvas, id]);
+  }, [canvas, id, type]);
 
   useLayoutEffect(() => {
     const root = layer.current;
@@ -110,7 +119,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
   const change = (by: (current: Part) => Part, measured = false) => commit(doc => {
     const shapes = inkShapes(doc);
     const current = shapes.find(s => s.id === id);
-    if (current?.type !== "tableShape" && current?.type !== "text") return doc;
+    if (!isWritten(current)) return doc;
     const next = by(current);
     return next === current ? doc : withInkShapes(doc, shapes.map(s => s === current ? next : s));
   }, measured ? { coalesce: true } : { historyGroup });
@@ -132,8 +141,8 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
     close();
   };
   const [page, setPage] = useState<TextPage>();
-  const box = getShapeBounds(shape), pivot = getShapeRotationPivot(shape);
-  return <>{toolbar && page && <TextFormatPanel canvas={canvas} toolbar={toolbar} cell={shape.type !== "text"} page={page} open={setPage} close={() => setPage(undefined)}
+  const box = writtenBox(shape), pivot = getShapeRotationPivot(shape);
+  return <>{toolbar && page && <TextFormatPanel canvas={canvas} toolbar={toolbar} cell={shape.type === "tableShape"} page={page} open={setPage} close={() => setPage(undefined)}
       send={(command, value) => { if (active.current && !active.current.isDestroyed) formatTextEditor(active.current, command, value); }}/>}
     {createPortal(
     <div className="notebook-shape-editor" data-shape={formula ? "formula" : shape.type} data-notebook-control="" ref={layer}
@@ -151,11 +160,14 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
             props: { ...s.props, w, h, table },
           }) : s)}/>
       ) : <>
-        <svg className="notebook-outline" aria-hidden="true"><rect width="100%" height="100%"/></svg>
+        {shape.type === "text" && <svg className="notebook-outline" aria-hidden="true"><rect width="100%" height="100%"/></svg>}
         <OverlayTextShapeEditor shape={shape} editing showSpaceHandle={false} externalRevision={0} onFocus={focus} onCancel={finish}
-          onChange={(_, blocks) => change(s => s.type === "text" ? { ...s, props: { ...s.props, blocks } } : s)}
-          onMeasuredHeight={(_, h, options) => {
-            if (!options?.preview) change(s => s.type === "text" && s.props.h !== h ? { ...s, props: { ...s.props, h } } : s, true);
+          onChange={(_, blocks) => change(s => s.type === "tableShape" ? s : { ...s, props: { ...s.props, blocks } } as Part)}
+          onMeasuredHeight={(_, height, options) => {
+            if (!options?.preview) change(s => {
+              const h = s.type === "tableShape" ? s.props.h : s.type === "text" ? height : measuredShapeHeight(s, height);
+              return h === s.props.h ? s : { ...s, props: { ...s.props, h } } as Part;
+            }, true);
           }}/>
         <FloatingEditorToolbar className="overlay-table-floating-toolbar" anchorRef={layer} aboveAnchor position={{ x: 0, y: 0 }}>
           {!formula && <Button tone="ghost" onMouseDown={e => e.preventDefault()} onClick={() => setPage("all")}>{t("notebook.format")}</Button>}

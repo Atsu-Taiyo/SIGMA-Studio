@@ -77,6 +77,29 @@ describe("shared notebook in the editor", () => {
     expect(ids(session.project())).toEqual(["a1", "p", "local"]);
   });
 
+  it("keeps the last whole view while the ink of a new layer is on its way, and shows what is edited here meanwhile", async () => {
+    const { session, state, refresh, server, update } = await open(true);
+    const read = session.project();
+    const theirs = server.fetch();
+    const made = prepareInkCommit(theirs, read, addInkStrokes(read, [line("b1")], { choice: { full: new Set([state.chunks[0].id]) } }));
+    expect(server.commit(made.request).status).toBe("ok");
+    session.receive({ type: "update", fileId: "f", epoch: 1, update: made.request.body!, identity: { operationId: "peer", actorId: "peer", kind: "manual" } });
+    expect(session.project()).toBe(read);
+    // An edit of this window is seen at once, with the ink that is here.
+    const drawn = session.change(read, addInkStrokes(read, [line("local")]));
+    expect(ids(drawn)).toEqual(["a1", "local"]);
+    const typed = structuredClone(drawn);
+    Object.assign(typed.content[1], { children: [{ type: "text", text: "typed" }] });
+    expect(session.change(drawn, typed).content[1]).toMatchObject({ children: [{ text: "typed" }] });
+    expect(await session.writesSaved()).toBe(true);
+    expect(update).toHaveBeenCalledOnce();
+    expect(ids(session.project())).toEqual(["a1", "local"]);
+    state.chunks = [...server.units].map(([id, unit]) => ({ id, state: toBase64(unit.doc.snapshot()), revision: unit.seq }));
+    await refresh();
+    expect(ids(session.project()).sort()).toEqual(["a1", "b1", "local"]);
+    expect(session.project().content[1]).toMatchObject({ children: [{ text: "typed" }] });
+  });
+
   it("defers ink while composing or drawing and retains the caret and typed text", async () => {
     const { session, state, refresh } = await open();
     const read = session.project();

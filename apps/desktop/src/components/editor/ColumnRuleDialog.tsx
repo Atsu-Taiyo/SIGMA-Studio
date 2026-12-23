@@ -15,7 +15,7 @@ export function ColumnRuleDialog({ section, value, columnCount, pageNumber, docu
   onApply: (rule: ColumnRule | undefined) => void;
 }) {
   const t = useT("settings");
-  return <ModalFrame open onDismiss={onClose} size="sm" ariaLabel={t("columnRule.title")}>
+  return <ModalFrame open onDismiss={onClose} size="sm" ariaLabel={t("columnRule.title")} className="body-settings-backdrop">
     <ModalHeader title={t("columnRule.title")} onClose={onClose} />
     <ModalBody>
       <p className="field-label">{pageNumber ? t("columnRule.singlePageScope", { page: pageNumber }) : t(documentScope ? "columnRule.pageScope" : "columnRule.localScope")}</p>

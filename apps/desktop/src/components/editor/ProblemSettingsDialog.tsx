@@ -75,6 +75,7 @@ export function ProblemSettingsDialog({ problem, onChange, onClose }: ProblemSet
       onDismiss={onClose}
       size="lg"
       ariaLabel={t("problem.title")}
+      className="body-settings-backdrop"
       surfaceClassName={styles.dialog}
     >
       <ModalHeader

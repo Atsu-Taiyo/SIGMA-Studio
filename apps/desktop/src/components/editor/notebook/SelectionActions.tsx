@@ -3,8 +3,8 @@ import { ArrowDownToLine, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, I
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
-import { figureArea, type Area } from "./figures";
-import { FRAME_ROOM, frameOf, gripRoom, gripsOf, layGrips, type LaidGrip } from "./grips";
+import { figureArea, joinAreas, type Area } from "./figures";
+import { FRAME_ROOM, frameOf, gripRoom, laidGrips, type LaidGrips } from "./grips";
 import { isInk } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { shapeMenuItemAction, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
@@ -12,7 +12,7 @@ import { isFigureRequest } from "./figure-actions";
 import { figureFormat, tabletMenu } from "./figure-format";
 import { FigureColors } from "./FigureColors";
 import { FigureMenu, menuPlace } from "./FigureMenu";
-import { FormatPanel, formatTabs, type FormatTab } from "./FormatPanel";
+import { FormatPanel, formatTabs, type FormatPage, type FormatTab } from "./FormatPanel";
 import { useRecentColors } from "./recent-colors";
 import { hasStyle, hasWidths, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
@@ -28,8 +28,8 @@ const SMALLER = .85;
 /** The bar stays this far from the frame, which is seen, and from the rooms of the grips, which are not. */
 const BESIDE_FRAME_PX = 8, BESIDE_GRIPS_PX = 2;
 /** What the bar goes beside (`BESIDE_GRIPS_PX`): the frame of what is chosen and the rooms of its grips. */
-const kept = (grips: readonly LaidGrip[], area: Area, scale: number) =>
-  gripRoom(grips, frameOf(area, scale, FRAME_ROOM + (BESIDE_FRAME_PX - BESIDE_GRIPS_PX) / scale), scale);
+const kept = ({ grips, frame, lies }: LaidGrips, area: Area, scale: number) =>
+  joinAreas([area, gripRoom(grips, frameOf(frame, scale, FRAME_ROOM + (BESIDE_FRAME_PX - BESIDE_GRIPS_PX) / scale), scale, lies)])!;
 
 /**
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the menu behind
@@ -55,7 +55,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
 }) {
   const t = useT("editor");
   const [row, setRow] = useState<"color" | "fill" | "stroke">();
-  const [tab, setTab] = useState<FormatTab>(), [colors, setColors] = useState(false);
+  const [tab, setTab] = useState<FormatTab>(), [page, setPage] = useState<FormatPage>("all");
   const [recent, colorUsed] = useRecentColors();
   const dots = useRef<HTMLButtonElement>(null);
   const { chosen, area, locked } = selection;
@@ -64,7 +64,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const pictures = photos ? chosen.filter(isPhoto) : [];
   /** One photo, maybe with lines on it: its color is not offered, and it is turned from the row. */
   const photo = photos ? onePhoto(chosen) : undefined;
-  const figures = tablet ? figureFormat(selection, colorUsed) : undefined;
+  const figures = tablet ? figureFormat(selection, colorUsed, { board }) : undefined;
   const has = (control: "fill" | "stroke" | "lineStyle") => free && !!figures?.controls.has(control);
   /** The letters of a text, and writing together with figures, take a color as before. A figure has one inside and one for its lines. */
   const letters = chosen.length === 1 && chosen[0].type === "text";
@@ -74,7 +74,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const resize = (factor: number) => selection.reshape({ factor, origin: { x: area.left, y: area.top } });
   const flip = (name: typeof row) => setRow(row === name ? undefined : name);
   /** All settings, beginning with these. */
-  const format = figures && ((name: FormatTab = formatTabs(figures)[0], more = false) => { setRow(undefined); setTab(name); setColors(more); });
+  const format = figures && ((name: FormatTab = formatTabs(figures)[0], start: FormatPage = "all") => { setRow(undefined); setTab(name); setPage(start); });
   const copy = () => { selection.copy(); copied(); };
   const askLabel = tablet ? t("notebook.askSigma") : t("notebook.ask");
 
@@ -108,17 +108,19 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     else if (action.type === "delete") selection.remove();
     else if (id === "imageCrop") photos?.crop(pictures[0].id);
     else if (id === "imageResetCrop") photos?.whole(pictures[0].id);
+    else if (id === "placement") format!("arrange", "numbers");
     else if (isFigureRequest(action)) selection.act(action);
   };
-  const grips = locked ? [] : layGrips(gripsOf(chosen, area, scale), area, scale);
+  const laid = laidGrips(chosen, area, scale, { all: tablet });
+  if (locked) laid.grips = [];
   const paper = canvas.getBoundingClientRect(), edges = { left: paper.left + area.left * scale, right: paper.left + (area.left + area.width) * scale, top: Math.max(0, paper.top + area.top * scale) };
   return <>
     {figures && <StylePreview canvas={canvas} shapes={figures.shape.selection.selectedShapes} assets={selection.assets}/>}
-    {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} setTab={setTab} colors={colors} recent={recent} toolbar={toolbar} close={() => setTab(undefined)}/>
-      : <SelectionBar canvas={canvas} area={kept(grips, area, scale)} gap={BESIDE_GRIPS_PX} scale={scale} label={t("notebook.selection")} panel={
-        row === "color" && palette ? <SelectionStyle palette={palette} {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)} more={figures?.box && (() => format!("text", true))}
+    {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} page={page} show={format!} sheetOf={selection.sheetOf} recent={recent} toolbar={toolbar} close={() => setTab(undefined)}/>
+      : <SelectionBar canvas={canvas} area={kept(laid, area, scale)} gap={BESIDE_GRIPS_PX} scale={scale} label={t("notebook.selection")} panel={
+        row === "color" && palette ? <SelectionStyle palette={palette} {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)} more={figures?.box && (() => format!("text", "color"))}
           setColor={value => selection.change(s => withColor(s, palette, value))} setWidth={step => selection.change(s => withWidth(s, palette, step))}/>
-          : (row === "fill" && inside) || (row === "stroke" && lines) ? <FigureColors key={row} kind={row} shape={figures!.shape} recent={recent} more={() => format!(row, true)}/> : undefined}>
+          : (row === "fill" && inside) || (row === "stroke" && lines) ? <FigureColors key={row} kind={row} shape={figures!.shape} recent={recent} more={() => format!(row, "color")}/> : undefined}>
         <BarButton label={askLabel} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
         {some && <i/>}
         {locked && <BarButton label={t("selectionToolbar.unlock")} icon={<LockOpen size={18}/>} act={() => selection.act({ type: "toggleLock" })}/>}
@@ -136,7 +138,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
           act={() => { setRow(undefined); const { left, bottom } = dots.current!.getBoundingClientRect(); openMenu({ x: left, y: bottom }); }}/>
       </SelectionBar>}
     {menuAt && <FigureMenu at={menuPlace(edges, window.innerWidth, menuAt)} entries={figures ? tabletMenu(figures.entries) : []} before={before}
-      after={after.length > 0 && <><MenuSeparator/>{after}</>} select={select} close={() => openMenu()}/>}
+      after={after.length > 0 && <><MenuSeparator/>{after}</>} select={select} changeKind={command => selection.act({ type: "kind", command })} close={() => openMenu()}/>}
   </>;
 }
 
@@ -147,7 +149,7 @@ export function CropActions({ canvas, scale, photo, done, whole, cropped }: {
   cropped: boolean;
 }) {
   const t = useT("editor"), area = figureArea(photo);
-  return <SelectionBar canvas={canvas} area={kept(layGrips(gripsOf([photo], area, scale, { free: true }), area, scale, { fixed: true }), area, scale)} gap={BESIDE_GRIPS_PX}
+  return <SelectionBar canvas={canvas} area={kept(laidGrips([photo], area, scale, { free: true }), area, scale)} gap={BESIDE_GRIPS_PX}
     scale={scale} label={t("notebook.crop")}>
     <BarButton label={t("notebook.wholePhoto")} icon={<Expand size={18}/>} act={whole} disabled={!cropped}/>
     <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={done}/>

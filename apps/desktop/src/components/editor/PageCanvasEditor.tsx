@@ -226,6 +226,7 @@ import {
   getSelectionScopedBlockIds,
   hitTestTopLevelBlock,
 } from "./page-canvas/pointer-targets";
+import { usePageMenuRequest, type PageMenuPress } from "./page-canvas/page-menu-request";
 import { getClosestBlockId,getContextMenuPosition } from "./page-canvas/popover-anchors";
 import {
   getHiddenOptionalProblemAreas,
@@ -2650,7 +2651,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     problemAreaColumnLayouts,
   ]);
 
-  const handlePageContextMenu = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+  const handlePageContextMenu = useCallback((event: ReactMouseEvent<HTMLElement> | PageMenuPress) => {
     if (isOverlayEditing) {
       return;
     }
@@ -2658,7 +2659,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".page-column-rule-control")) return;
     const canvas = canvasRef.current;
-    const hit = pickBodyShape(event);
+    // Asked for by the notebook (`requestPageMenu`), it is the menu of the body. No figure takes its place.
+    const hit = "nativeEvent" in event ? pickBodyShape(event) : undefined;
     const contextShape = hit?.route === "overlayShape" ? hit.shape : undefined;
     if (canvas && contextShape) {
       event.preventDefault();
@@ -2779,6 +2781,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     selectedId,
     zoom,
   ]);
+
+  const pageMenuExtras = usePageMenuRequest(canvasRef, handlePageContextMenu);
 
   /**
    * The handle is the pointer-driven twin of right-clicking the block: it selects, then opens
@@ -4138,6 +4142,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           onClose={() => setProblemContextMenu(null)}
         >
           {!pageOverlayEditing && selectionMenuExtras}
+          {pageMenuExtras}
           {contextMenuProblemNode && (
             <ContextMenuItem
               icon={<Settings2 size={16} />}
@@ -4294,6 +4299,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           onClose={() => setBodyContextMenu(null)}
         >
           {!pageOverlayEditing && selectionMenuExtras}
+          {pageMenuExtras}
           <BlockContextMenuItems
             targetBlockId={activeBodyContextMenu.blockId}
             selectionBlockIds={activeBodyContextMenu.selectionBlockIds}

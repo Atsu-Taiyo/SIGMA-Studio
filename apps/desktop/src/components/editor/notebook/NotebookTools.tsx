@@ -14,7 +14,7 @@ import type { SqueezePhase } from "./pencil-palette";
 import { ColorSheet } from "./ColorSheet";
 import { INSERT_ITEMS, type InsertContext } from "./insert-items";
 import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
-import { NotebookShapeEditor } from "./NotebookShapeEditor";
+import { isWritten, NotebookShapeEditor } from "./NotebookShapeEditor";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
@@ -49,9 +49,11 @@ import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolS
 import { BAR_END, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
 import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
+import { useBodyMenu, type BodyBlock } from "./use-body-menu";
 import { useFingerText } from "./use-finger-text";
 import { useInputMode } from "./use-input-mode";
 import { TextFormatPanel } from "./TextFormatPanel";
+import type { TextPage } from "./TextFormatRows";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { PullMark } from "./PullMark";
 import { requestNotebookRegion } from "./use-notebook-regions";
@@ -66,7 +68,7 @@ import { holdSheet } from "./hold-sheet";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
-import { figureArea, surrounds } from "./figures";
+import { coversText, figureArea, surrounds } from "./figures";
 import { fingerTap } from "./finger-tap";
 import { mainPiece, withPieces, type FigureRest } from "./cut-figure";
 import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
@@ -103,7 +105,7 @@ type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
-const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "tableShape", "text"]);
+const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "tableShape", "text", "callout"]);
 
 interface Props {
   /**
@@ -131,6 +133,8 @@ interface Props {
   undo(): void;
   redo(): void;
   close(): void;
+  /** Puts a block into the body, below the one which is selected. `writeOver`: its first words are selected, to be written over. */
+  addBlock?(block: BodyBlock, options: { writeOver: boolean }): void;
   /** The size, color and other formats of the text, for the row of the text tool. */
   textTools?: Omit<NotebookText, "ribbon" | "panel">;
   print(mode:"cover"|"omit"): void;
@@ -176,7 +180,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, textTools }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -204,6 +208,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const [editing, setEditing] = useState<string>();
   /** Where on the screen the menu of what is chosen was opened. */
   const [menuAt, setMenuAt] = useState<OverlayPoint>();
+  /** What is open of the settings of the text being written. */
+  const [textPage, setTextPage] = useState<TextPage>();
   /** What was just put on the paper, to be chosen once it is in the note. */
   const placed = useRef<string>(undefined);
   const looks: Record<NotebookTool, [string, LucideIcon]> = {
@@ -255,10 +261,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** Every change of the material from here comes after the strokes written before it. */
   const commit: Change = (change, options) => { pending().flush(); return commitNow(change, options); };
   /** Points of a figure which are being placed go back one by one. */
-  const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); recordUndo(); undo(); };
-  const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
+  const undoNow = () => { if (figure.back()) return; pending().flush(); clear({ stay: tablet && selection.stay() }); recordUndo(); undo(); };
+  const redoNow = () => { figure.finish(); pending().flush(); clear({ stay: tablet && selection.stay() }); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = () => { selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setMenuAt(undefined); };
+  const clear = ({ stay = false } = {}) => { if (!stay) selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setMenuAt(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
   const prefer = (next: Partial<InkPreferences>) => {
     if (next.shape) figure.finish();
@@ -278,7 +284,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const effect = store.dispatch(event);
     if (effect === "palette") return effect;
     if (store.get().hand === before.hand) return;
-    figure.finish(); pending().flush(); clear(); setMenu(null); setStatus("");
+    figure.finish(); pending().flush(); clear(); setMenu(null); setTextPage(undefined); setStatus("");
     if (event.type === "pencil") setSwitched(n => n+1); else setSwitched(0);
   };
   const choose = (next: BarTool) => act({ type: "choose", tool: next });
@@ -492,8 +498,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const editable = !selection.locked && selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
   const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
 
-  const inline = editing && (editingType === "tableShape" || editingType === "text")
-    ? selection.figures().find(s => s.id === editing) : undefined;
+  const inline = editing ? selection.figures().filter(isWritten).find(s => s.id === editing) : undefined;
 
   function insert() {
     const { area, chosenIds } = selection;
@@ -855,16 +860,27 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const hit = fixed ? undefined : selection.at(point, byFinger ? "touch" : "pen");
     if (hit && !selection.chosenIds.has(hit.id)) selection.choose([hit.id]); else if (editable) setEditing(editable);
   };
-  useHeldMenu(tablet ? canvas : null, tool, {
-    take: (point, element, pencil) => {
-      // A photo which is being cropped shows no menu.
-      if (area && element.closest(".notebook-selection")) return !cropping;
+  const openBodyMenu = useBodyMenu(tablet && !board ? canvas : null, {
+    format: at => { fingerText.edit(at); setTextPage("all"); },
+    add: (block, at) => { fingerText.edit(at, false); addBlock?.(block, { writeOver: true }); },
+  });
+  useHeldMenu(tablet ? canvas : null, tool, ({ point, element, pencil, at }) => {
+    // A photo which is being cropped shows no menu.
+    if (area && element.closest(".notebook-selection")) { if (cropping) return false; }
+    else {
+      const under = selection.at(point, pencil ? "pen" : "touch");
       // What draws with the other tool rests first at times. With a pen a hand rests there, and only a tap chooses.
-      const held = tool === "lasso" || (tool === "shape" && !pencil && !finger) ? selection.at(point, pencil ? "pen" : "touch") : undefined;
-      if (held) { setCropping(undefined); selection.choose([held.id], undefined, !pencil); }
-      return !!held;
-    },
-    open: setMenuAt,
+      const held = tool === "lasso" || (tool === "shape" && !pencil && !finger) ? under : undefined;
+      if (!held) {
+        // The body lies under the figures. While it is being written in, a long press is one of the iPad.
+        const body = (pencil ? tool === "lasso" : !finger) && !writing && !(under && coversText(under, point)) && openBodyMenu(at);
+        if (body) clear();
+        return body;
+      }
+      setCropping(undefined); selection.choose([held.id], undefined, !pencil);
+    }
+    setMenuAt(at);
+    return true;
   });
   const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
   const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
@@ -1130,8 +1146,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const textNow = textTools && tablet && !board && !writing
     ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
   const row = <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
-    width={tablet ? barWidth : "wide"} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && {
-      panel: (page, open) => <TextFormatPanel canvas={canvas} toolbar={textNow} page={page} open={open} close={() => open()} ribbon={close}/> }) } : undefined} extra={tapeButton}/>;
+    width={tablet ? barWidth : "wide"} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
+      view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} extra={tapeButton}/>;
   /** The buttons at the right end of the bar, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
@@ -1343,7 +1359,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
-        locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
+        locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet}/>}
       <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
@@ -1360,7 +1376,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         } : undefined}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
-    {canvas && (inline?.type === "tableShape" || inline?.type === "text") &&
+    {canvas && inline &&
       <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} commit={commit} toolbar={textTools}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
