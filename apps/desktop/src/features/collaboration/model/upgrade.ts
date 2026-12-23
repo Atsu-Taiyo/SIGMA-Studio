@@ -1,11 +1,12 @@
 import type { SigmaDocument } from "@/features/document";
+import { isVersionUpgrade, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { inkChunkSharedId, sharedTextPositions, splitInkForSharing } from "./ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, toBase64 } from "./protocol";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
 /**
- * 共有の 2.0 の教材を 2.1 にする移行 (docs/sigma-doc-schema.md「共有」、
+ * 共有教材を 2.1 または 2.2 にする移行 (docs/sigma-doc-schema.md「共有」、
  * docs/sigmadoc-21-server-changes.md「2.1 への移行 (新しい epoch)」)。
  *
  * 移行を始める端末が、新しい epoch の本文とまとまりの Yjs の状態を 1 度だけ作って送る (共有の開始と同じ考え方)。
@@ -30,23 +31,27 @@ export interface UpgradeRequest {
   chunks: { id: string; state: string }[];
 }
 
-/** 移行を始めてよいかを確かめ、送る状態を 1 度だけ作る。`document` は今の 2.0 の内容。 */
+/** 移行を始めてよいかを確かめ、送る状態を 1 度だけ作る。`document` は移行前の内容（新しい用紙は移行後に選ぶ）。 */
 export function prepareUpgrade(input: {
   /** サーバーの `GET /contract` の `sigmaDocVersions`。無い (古いサーバー) なら 2.0 だけ。 */
   sigmaDocVersions?: readonly string[];
   /** 送信待ちの編集の数。すべて送り終えてから移す。 */
   pending: number;
+  /** 既存の 2.0 → 2.1 に加え、2.0 と 2.1 のどちらからでも 2.2 を選べる。 */
+  targetVersion?: "2.1" | "2.2";
   revision: number;
   epoch: number;
   sharedDocumentId: string;
   document: SigmaDocument;
   operationId?: string;
 }): UpgradeRequest {
-  if (input.document.version !== "2.0") throw new Error("ALREADY_UPGRADED");
+  const target = input.targetVersion ?? "2.1";
+  if (!isVersionUpgrade(input.document.version, target)) throw new Error("ALREADY_UPGRADED");
   if (input.pending > 0) throw new Error("PENDING_EDITS");
-  if (!input.sigmaDocVersions?.includes("2.1")) throw new Error("SERVER_UPGRADE_REQUIRED");
+  if (!Array.isArray(input.sigmaDocVersions) || !input.sigmaDocVersions.includes(target)) throw new Error("SERVER_UPGRADE_REQUIRED");
   const epoch = input.epoch + 1;
-  const upgraded: SigmaDocument = { ...input.document, version: "2.1" };
+  const upgraded: SigmaDocument = { ...input.document, version: target };
+  if (requiredSigmaDocVersion(upgraded) !== target) throw new Error("VERSION_UPGRADE_REQUIRED");
   const { document: content } = splitInkForSharing(upgraded);
   const body = new SharedDocument();
   const rooms: SharedDocument[] = [body];

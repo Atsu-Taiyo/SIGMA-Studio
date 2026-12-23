@@ -12,6 +12,7 @@ import type { CollaborationBridge, CollaborationEvent } from "@/features/collabo
 import {
   emptiedInkChunks, inkIntentOf, prepareInkCommit, readSharedNotebook, splitInkEdit, type InkCommitRequest,
 } from "@/features/collaboration/model/ink-commit";
+import { openUpgraded, type UpgradeRequest } from "@/features/collaboration/model/upgrade";
 import { splitInkForSharing } from "@/features/collaboration/model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
@@ -53,7 +54,7 @@ const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) =>
 /** `InkServer` を HTTP でつなぐ。`log` は届いた順の要求 (本文の更新の operationId と、まとめた書き込み)。 */
 async function listen(server: InkServer) {
   const log: string[] = [];
-  const state = { bytes: { body: 0, ink: 0 }, down: false, viewer: false, refuseOnce: false, versions: ["2.0", "2.1"], dropFirstCommit: false };
+  const state = { bytes: { body: 0, ink: 0 }, down: false, viewer: false, refuseOnce: false, versions: ["2.0", "2.1"], dropFirstCommit: false, dropUpgradeReply: false };
   const http = createServer(async (request, response) => {
     const reply = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     const parts: Buffer[] = [];
@@ -64,6 +65,22 @@ async function listen(server: InkServer) {
     if (!request.url?.startsWith(prefix)) return reply({ error: "NOT_FOUND" }, 404);
     const action = request.url.slice(prefix.length);
     const body = parts.length ? JSON.parse(Buffer.concat(parts).toString()) as Record<string, unknown> : {};
+    if (action === "snapshot") return reply({
+      epoch: server.epoch, revision: server.bodySeq, state: Buffer.from(server.body.snapshot()).toString("base64"), role: "editor",
+    });
+    if (action === "upgrade") {
+      const request = body as unknown as UpgradeRequest;
+      log.push("upgrade " + request.operationId);
+      if (request.epoch === server.epoch) return reply({ epoch: server.epoch, revision: 0 });
+      if (request.fromRevision !== server.bodySeq || request.epoch !== server.epoch + 1) return reply({ error: "REVISION_MISMATCH" }, 409);
+      const { body: next, units } = openUpgraded(request);
+      server.body = next;
+      server.units = new Map([...units].map(([id, doc]) => [id, { doc, seq: 0 }]));
+      server.epoch = request.epoch;
+      server.bodySeq = 0;
+      if (state.dropUpgradeReply) return reply({ error: "UNAVAILABLE" }, 503);
+      return reply({ epoch: server.epoch, revision: 0 });
+    }
     if (action === "initialize") {
       if (!server.units.size) {
         server.body = new SharedDocument(fromBase64(String(body.state), MAX_DOCUMENT_BYTES));
@@ -159,6 +176,50 @@ async function shown(app: Awaited<ReturnType<typeof start>>) {
 const typed = (text: string) => (value: SigmaDocument): SigmaDocument => ({ ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)) as SigmaDocument["content"] });
 
 describe("the ink of a shared 2.1 material in the sessions", () => {
+  it.each(["2.0", "2.1"] as const)("upgrades %s to a 2.2 epoch only when advertised, and opens the accepted ink", async version => {
+    const initial = version === "2.0" ? createBlankDocument() : material();
+    const server = new InkServer(initial);
+    if (version === "2.1") {
+      const added = addInkStrokes(initial, [at("original", "s0", 20)]);
+      expect(server.commit(prepareInkCommit(server.fetch(), initial, added).request).status).toBe("ok");
+    }
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    await expect(app.sessions.upgradePaper("file")).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+    expect(app.log).toEqual([]);
+    expect(server.epoch).toBe(1);
+    app.state.versions.push("2.2");
+    await app.sessions.upgradePaper("file");
+    expect(app.log).toEqual([expect.stringMatching(/^upgrade /)]);
+    expect(server.body.project().version).toBe("2.2");
+    expect(app.journal().binding.epoch).toBe(2);
+    const note = await shown(app);
+    expect(ids(note)).toEqual(version === "2.1" ? ["original"] : []);
+    const view = new RendererDocumentSession(app.sessions.describe("file"), app.sessions as unknown as CollaborationBridge);
+    cleanups.push(() => view.destroy());
+    await vi.waitFor(() => expect(ids(view.project())).toEqual(ids(note)));
+    const before = view.project();
+    view.change(before, { ...before, pageLayout: { ...before.pageLayout!, background: "staff" } });
+    expect(await view.writesSaved()).toBe(true);
+    await app.sessions.flush("file", true);
+    expect(server.body.project().pageLayout).toMatchObject({ background: "staff" });
+    expect(ids(await shown(app))).toEqual(ids(note));
+  }, 30_000);
+
+  it("reuses the saved 2.2 upgrade after a lost acknowledgement", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    app.state.versions.push("2.2");
+    app.state.dropUpgradeReply = true;
+    await expect(app.sessions.upgradePaper("file")).rejects.toThrow();
+    expect(server.epoch).toBe(2);
+    expect(app.journal().binding.epoch).toBe(1);
+    await app.sessions.upgradePaper("file");
+    expect(app.log).toEqual([expect.stringMatching(/^upgrade /), app.log[0]]);
+    expect(app.journal().binding.epoch).toBe(2);
+    expect((await shown(app)).version).toBe("2.2");
+  });
+
   it("moves and undoes one figure without sending ink or disturbing a concurrent stroke", async () => {
     const box = { id: "box", type: "geo", x: 10, y: 20, props: { geo: "rectangle", w: 40, h: 30, fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" } } as OverlayShape;
     const initial = withBodyShapes(material(), [box]);
@@ -231,6 +292,9 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     await expect(initialize()).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
     expect(sessions.has("file")).toBe(false);
     state.versions = ["2.0", "2.1"];
+    await expect(sessions.initializeCatalogDocument("file", server.id, randomUUID(), { ...target, version: "2.2" }, true))
+      .rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+    expect(sessions.has("file")).toBe(false);
     await initialize();
     state.dropFirstCommit = true;
     await expect(sessions.flush("file", true)).rejects.toThrow();

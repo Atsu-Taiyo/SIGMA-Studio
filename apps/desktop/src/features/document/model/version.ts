@@ -2,17 +2,31 @@ import type { SigmaDocVersion, SigmaDocument } from "./document";
 import { isPageTemplate, type PageOverlay } from "./page-layout";
 
 /** The newest SigmaDoc version this app reads. A later one needs a newer app. */
-export const NEWEST_SIGMA_DOC_VERSION: SigmaDocVersion = "2.1";
+export const NEWEST_SIGMA_DOC_VERSION: SigmaDocVersion = "2.2";
 
-const KNOWN_VERSIONS: readonly string[] = ["2.0", "2.1"];
+export const KNOWN_VERSIONS = ["2.0", "2.1", "2.2"] as const satisfies readonly SigmaDocVersion[];
 
-/** `2.2` のように、この版の後に出た版。壊れた教材ではなく、新しい版の Sigma Studio が要る。 */
+export function isSigmaDocVersion(version: unknown): version is SigmaDocVersion {
+  return KNOWN_VERSIONS.some(known => known === version);
+}
+
+/** 区間と独立した筆跡のまとまりを扱える版。未知の版には書き込まない。 */
+export function isNotebookVersion(version: unknown): version is Exclude<SigmaDocVersion, "2.0"> {
+  return isSigmaDocVersion(version) && version !== "2.0";
+}
+
+export function isVersionUpgrade(from: SigmaDocVersion, to: SigmaDocVersion): boolean {
+  return KNOWN_VERSIONS.indexOf(to) > KNOWN_VERSIONS.indexOf(from);
+}
+
+/** `2.3` のように、この版の後に出た版。壊れた教材ではなく、新しい版の Sigma Studio が要る。 */
 export function isNewerSigmaDocVersion(version: unknown): boolean {
-  if (typeof version !== "string" || KNOWN_VERSIONS.includes(version)) return false;
+  if (typeof version !== "string" || isSigmaDocVersion(version)) return false;
   const match = /^(\d+)\.(\d+)$/.exec(version);
   if (!match) return false;
   const [major, minor] = [Number(match[1]), Number(match[2])];
-  return major > 2 || (major === 2 && minor > 1);
+  const [latestMajor, latestMinor] = NEWEST_SIGMA_DOC_VERSION.split(".").map(Number);
+  return major > latestMajor || (major === latestMajor && minor > latestMinor);
 }
 
 function followsText(overlay: PageOverlay | undefined): boolean {
@@ -34,19 +48,25 @@ function hasFixedLine(value: unknown): boolean {
 }
 
 /**
- * 保存する版 (docs/sigma-doc-schema.md「版の決め方」)。2.0 しか読めない版が開くと、拒否するか黙って意味を落とす
- * 内容があるときだけ 2.1。表に無い教材は入力の版を保ち、2.1 から 2.0 へは自動で戻さない。
+ * 保存する版 (docs/sigma-doc-schema.md「版の決め方」)。用紙テンプレートには 2.2、区間・筆跡などには
+ * 2.1 以上が必要。機能を使わなくなっても、ファイルの版を自動で下げない。
  * 新しい内容を足すときは、ここに 1 行足す。すべての保存の入口がこの関数を通る。
  */
 export function requiredSigmaDocVersion(
   document: Pick<SigmaDocument, "version" | "pageLayout"> & Partial<Pick<SigmaDocument, "content" | "ink">>,
 ): SigmaDocVersion {
-  if (document.version === "2.1") return "2.1";
   const layout = document.pageLayout;
-  const usesNewerFeatures = document.content?.some(block => block.type === "pageSection")
+  if (document.version === "2.2" || isPageTemplate(layout?.background)) return "2.2";
+  let hasSections = false;
+  for (const block of document.content ?? []) {
+    if (block.type !== "pageSection") continue;
+    if (isPageTemplate(block.background)) return "2.2";
+    hasSections = true;
+  }
+  const usesNewerFeatures = document.version === "2.1" || hasSections
     || document.ink !== undefined
     || hasInkLayer(layout?.overlay)
-    || layout?.background === "lines" || isPageTemplate(layout?.background)
+    || layout?.background === "lines"
     || followsText(layout?.overlay) || followsText(layout?.header?.overlay) || followsText(layout?.footer?.overlay)
     || hasFixedLine(document.content);
   return usesNewerFeatures ? "2.1" : "2.0";

@@ -853,7 +853,7 @@ export declare function getCommentAnchorKey(anchor: SigmaCommentAnchor | null | 
  */
 export declare function getCommentAnchorCandidateKey(anchor: SigmaCommentAnchor | null | undefined): string;
 
-export type SigmaDocVersion = "2.0" | "2.1";
+export type SigmaDocVersion = "2.0" | "2.1" | "2.2";
 
 export type OutputProfileName = "student" | "teacher" | "answerBook";
 

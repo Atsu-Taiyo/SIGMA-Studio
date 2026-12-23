@@ -98,6 +98,7 @@ const desktopAPI = {
     backups: (fileId: string) => ipcRenderer.invoke("collaboration:backups", fileId),
     version: (fileId: string, backupId: string) => ipcRenderer.invoke("collaboration:version", fileId, backupId),
     backup: (fileId: string) => ipcRenderer.invoke("collaboration:backup", fileId),
+    upgradePaper: (fileId: string) => ipcRenderer.invoke("collaboration:upgrade-paper", fileId),
     restore: (fileId: string, backupId: string) => ipcRenderer.invoke("collaboration:restore", fileId, backupId),
     reload: (fileId: string) => ipcRenderer.invoke("collaboration:reload", fileId),
     visibleFiles: (fileIds: string[]) => ipcRenderer.invoke("collaboration:visible-files", fileIds),

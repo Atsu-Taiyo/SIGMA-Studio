@@ -43,19 +43,33 @@ describe("the version of a shared material", () => {
     expect(() => reader.prepareUpdate(writer.difference(vector), () => undefined)).toThrow("DOCUMENT_IDENTITY_CHANGED");
   });
 
-  it.each(["cornell", "halves", "checklist", "staff"])("requires a new epoch for %s in 2.0 and accepts it in 2.1", background => {
+  it.each(["cornell", "halves", "checklist", "staff"])("requires a new epoch for %s in 2.0 and 2.1 and accepts it in 2.2", background => {
     const change = (value: ObjectValue) => { (value.pageLayout as ObjectValue).background = background; };
     const old = shared();
     expect(() => write(old, change)).toThrow("VERSION_UPGRADE_REQUIRED");
     expect(old.project().pageLayout).toEqual({});
-    const current = shared("2.1");
+    const previous = shared("2.1");
+    const state = previous.snapshot();
+    expect(() => write(previous, change)).toThrow("VERSION_UPGRADE_REQUIRED");
+    expect(() => write(previous, value => {
+      (value.content as ObjectValue[]).unshift({ type: "pageSection", id: "page", background });
+    })).toThrow("VERSION_UPGRADE_REQUIRED");
+    expect(previous.snapshot()).toEqual(state);
+    // A writer that only changes a field in the existing layout, bypassing change().
+    const writer = new SharedDocument(state);
+    const layout = writer.doc.getMap("document").get("pageLayout") as { set(key: string, value: string): void };
+    writer.doc.transact(() => layout.set("background", background));
+    expect(() => previous.prepareUpdate(writer.difference(previous.vector()), () => {})).toThrow("VERSION_UPGRADE_REQUIRED");
+    expect(previous.snapshot()).toEqual(state);
+    writer.destroy();
+    const current = shared("2.2");
     write(current, change);
     expect(new SharedDocument(current.snapshot()).project().pageLayout).toEqual({ background });
   });
 
   it("refuses to lower a 2.1 material, or to move to an unknown version", () => {
     expect(() => write(shared("2.1"), (value) => { value.version = "2.0"; })).toThrow("DOCUMENT_IDENTITY_CHANGED");
-    expect(() => write(shared(), (value) => { value.version = "2.2"; })).toThrow("DOCUMENT_IDENTITY_CHANGED");
+    expect(() => write(shared(), (value) => { value.version = "2.3"; })).toThrow("DOCUMENT_IDENTITY_CHANGED");
 
     const writer = shared("2.1");
     const reader = new SharedDocument(writer.snapshot());

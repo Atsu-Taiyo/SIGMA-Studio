@@ -39,7 +39,7 @@ describe("SigmaDocViewer", () => {
       { type: "pageSection", id: "s3", background: "staff" },
       { type: "pageSection", id: "s4" },
     ];
-    const note = parseSigmaDocument({ ...doc, version: "2.1", content, pageLayout: { ...doc.pageLayout, background: "cornell" } });
+    const note = parseSigmaDocument({ ...doc, version: "2.2", content, pageLayout: { ...doc.pageLayout, background: "cornell" } });
     const { container } = await renderViewer(<SigmaDocViewer document={note} />);
     const pages = Array.from(container.querySelectorAll<HTMLElement>(".print-a4-page"), page => page.style.backgroundImage);
     expect(pages).toHaveLength(5);

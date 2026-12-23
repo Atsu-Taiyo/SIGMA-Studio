@@ -46,13 +46,23 @@ describe("SigmaDoc version", () => {
     expect(reopen(used).version).toBe("2.1");
   });
 
-  it.each(["cornell", "halves", "checklist", "staff"] as const)("keeps %s only in 2.1, for the default and for one section", background => {
+  it.each(["cornell", "halves", "checklist", "staff"] as const)("keeps %s only in 2.2, for the default and for one section", background => {
     const original = base();
     const used = { ...original, pageLayout: { ...original.pageLayout!, background } };
-    expect(ensurePageLayout(used).version).toBe("2.1");
-    expect(reopen(used)).toMatchObject({ version: "2.1", pageLayout: { background } });
+    expect(ensurePageLayout(used).version).toBe("2.2");
+    expect(reopen(used)).toMatchObject({ version: "2.2", pageLayout: { background } });
     const content = [{ type: "pageSection" as const, id: "s", background }, ...original.content];
-    expect(reopen({ ...original, content })).toMatchObject({ version: "2.1", content });
+    expect(reopen({ ...original, content })).toMatchObject({ version: "2.2", content });
+    for (const input of [used, { ...original, content: [{ type: "pageSection" as const, id: "first" }, ...content] }]) {
+      const oldNote = { ...input, version: "2.1" as const };
+      const saved = ensurePageLayout(reopen(oldNote));
+      expect(saved.version).toBe("2.2");
+      expect(saved.content).toEqual(input.content);
+      expect(saved.pageLayout?.background).toBe(input.pageLayout?.background);
+      const plain = { ...saved, pageLayout: original.pageLayout, content: original.content };
+      expect(reopen(plain).version).toBe("2.2");
+      expect(ensurePageLayout(plain).version).toBe("2.2");
+    }
     expect(original.version).toBe("2.0");
     expect(() => reopen({ ...original, pageLayout: { ...original.pageLayout, background: background + "?" } })).toThrow();
   });
@@ -89,7 +99,7 @@ describe("a document from a newer app", () => {
   });
 
   it("says a newer version of the app is needed, instead of a broken structure", () => {
-    const result = recoverSigmaDocument({ ...base(), version: "2.2" });
+    const result = recoverSigmaDocument({ ...base(), version: "2.3" });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toContain("新しい版");

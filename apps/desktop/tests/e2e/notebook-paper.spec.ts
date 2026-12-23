@@ -13,7 +13,7 @@ const seed = (): SigmaDocument => ({
   outputProfiles: { student: {}, teacher: {}, answerBook: {} },
 });
 
-test("choosing a notebook paper in Page setup saves a 2.1 material", async ({ page }) => {
+test("choosing a notebook paper in Page setup saves a 2.2 material", async ({ page }) => {
   await installDesktopRuntimeMock(page, seed());
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
@@ -23,7 +23,7 @@ test("choosing a notebook paper in Page setup saves a 2.1 material", async ({ pa
   await page.getByRole("button", { name: "適用", exact: true }).click();
   await expect(page.locator(".page-backdrop .a4-page-sheet").first()).toHaveCSS("background-image", /data:image\/svg/);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("sigma-studio:e2e-document")!)))
-    .toMatchObject({ version: "2.1", pageLayout: { background: "staff" } });
+    .toMatchObject({ version: "2.2", pageLayout: { background: "staff" } });
   await page.locator(".notebook-activate").click();
   await page.locator(".notebook-tools").getByRole("button", { name: "その他", exact: true }).click();
   await page.locator('[data-paper="halves"]').click();
@@ -31,7 +31,7 @@ test("choosing a notebook paper in Page setup saves a 2.1 material", async ({ pa
   const download = page.waitForEvent("download", { timeout: 10_000 });
   await page.getByRole("button", { name: "SigmaDocのファイルに保存" }).click();
   expect(JSON.parse(await readFile(await (await download).path(), "utf8")))
-    .toMatchObject({ version: "2.1", pageLayout: { background: "halves" } });
+    .toMatchObject({ version: "2.2", pageLayout: { background: "halves" } });
 });
 
 test("the notebook menu only changes the current section", async ({ page }, info) => {

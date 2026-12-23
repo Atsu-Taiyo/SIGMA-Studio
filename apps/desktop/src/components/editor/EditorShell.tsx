@@ -2286,7 +2286,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       // The shared body comparison intentionally has no chunk data.
       const current = documentRef.current;
       if (areSigmaDocumentsEquivalent(current, next)
-        && (next.version !== "2.1" || areStructurallyEqual(current.ink, next.ink))) return;
+        && (next.version === "2.0" || areStructurallyEqual(current.ink, next.ink))) return;
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
       lastSyncedDocumentRef.current = next;
@@ -2349,7 +2349,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
     // A paper chosen from either Page setup or the notebook menu is already part of
     // the document when exported, even before autosave. Keep the previous version on undo.
-    if (next.version === "2.0" && next.pageLayout?.background !== current.pageLayout?.background) {
+    if (next.version !== "2.2" && next.pageLayout?.background !== current.pageLayout?.background) {
       next = { ...next, version: requiredSigmaDocVersion(next) };
     }
 

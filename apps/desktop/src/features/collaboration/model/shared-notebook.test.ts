@@ -734,6 +734,17 @@ describe("upgrading a shared 2.0 material to 2.1", () => {
     expect(() => prepareUpgrade({ ...base, document: { ...material(), version: "2.1" }, pending: 0, sigmaDocVersions: ["2.1"] })).toThrow("ALREADY_UPGRADED");
   });
 
+  it.each(["2.0", "2.1"] as const)("moves %s directly to 2.2 only with server support, preserving text pins", version => {
+    const document = version === "2.0" ? material() : addInkStrokes(material(), [pinned(1)]);
+    const input = { ...ready, revision: 17, epoch: 4, document, targetVersion: "2.2" as const };
+    expect(() => prepareUpgrade(input)).toThrow("SERVER_UPGRADE_REQUIRED");
+    const request = prepareUpgrade({ ...input, sigmaDocVersions: ["2.0", "2.1", "2.2"] });
+    expect(request).toMatchObject({ epoch: 5, fromRevision: 17, protocol: 1 });
+    const next = read(openUpgraded(request));
+    expect(next).toEqual(reload(withOverlayContainer({ ...document, version: "2.2" })));
+    expect(addInkStrokes(next, [pinned(2)]).version).toBe("2.2");
+  });
+
   it("sends the Yjs state it built once, in the server's form, and keeps the material and its ID", () => {
     const before = material();
     const request = prepareUpgrade({ ...ready, revision: 7, epoch: 1, document: before, operationId: "op_1" });

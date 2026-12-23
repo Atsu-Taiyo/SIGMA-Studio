@@ -11,6 +11,7 @@ import { repairIdsForSharing } from "../model/shareable-ids";
 import { fromBase64, toBase64 } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
 import type { CollaborationBridge, SessionInfo } from "../model/bridge";
+import { RendererDocumentSession } from "./session";
 import { SharingControls } from "./SharingControls";
 
 let desktop: { collaboration: CollaborationBridge; sharedCatalog?: { start: () => Promise<void> } };
@@ -74,5 +75,45 @@ it.each([
     await act(async () => root.unmount());
     container.remove();
     server.destroy();
+  }
+});
+
+it("requires confirmation before upgrading and explains an older server", async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  setAppLocale("ja");
+  const seed = { ...createBlankDocument(), version: "2.1" as const };
+  const server = new SharedDocument();
+  server.initialize(JSON.parse(JSON.stringify(seed)), { sharedDocumentId: "shared", epoch: 1 });
+  const upgradePaper = vi.fn(async () => { throw new Error("NEWER_FORMAT_NOT_SHAREABLE"); });
+  desktop = { collaboration: {
+    upgradePaper, members: async () => [], cancelSignIn: async () => {}, presence: async () => {},
+  } as unknown as CollaborationBridge };
+  const session = new RendererDocumentSession({
+    binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: seed.docId, localFileId: "file" },
+    state: toBase64(server.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {},
+  }, desktop.collaboration);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const press = (label: string) => act(async () => {
+    [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<SharingControls
+      context={{ fileId: "file", document: seed, getDocument: () => seed, flush: async () => ({ ok: true }) }}
+      session={session} info={{ configured: true, user: { id: "self", email: "self@example.com" } } as never}
+      refresh={async () => {}} />));
+    await press("共有");
+    await press("用紙4種を使うために2.2に更新");
+    expect(upgradePaper).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("古いアプリでは開けなくなります");
+    await press("用紙4種を使うために2.2に更新");
+    expect(upgradePaper).toHaveBeenCalledWith("file");
+    expect(document.body.textContent).toContain("この教材の形式にまだ対応していません");
+  } finally {
+    await act(async () => root.unmount());
+    session.destroy();
+    server.destroy();
+    container.remove();
   }
 });

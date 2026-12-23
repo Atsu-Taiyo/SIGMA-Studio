@@ -64,8 +64,10 @@ import {
 import type { DeviceProtocolAction, DeviceProtocolMove } from "@/features/collaboration/model/sync-protocol";
 import type { InkStroke } from "@/features/document";
 import type { SharedInkState } from "@/features/collaboration/model/bridge";
-import { notebookSharingEnabled } from "./notebook-start";
-import { acceptInkCommit, initialNotebookBody, nextStartInkCommit, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
+import { isNotebookVersion, isSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
+import { prepareUpgrade, type UpgradeRequest } from "@/features/collaboration/model/upgrade";
+import { notebookSharingEnabled, serverVersions } from "./notebook-start";
+import { acceptInkCommit, readSharedNotebook, initialNotebookBody, nextStartInkCommit, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
 import { InkSession, inkChoiceOf } from "./ink-session";
 import { readLatestNotebook, type InkChunksPage } from "./ink-sync";
 import {
@@ -1519,8 +1521,9 @@ export class CollaborationSessions {
     }
   }
   private async checkNotebookStart(document: SigmaDocument) {
-    if (document.version === "2.0") return;
-    if (document.version === "2.1" && notebookSharingEnabled(await this.request("/contract"))) return;
+    if (!isSigmaDocVersion(document.version)) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+    const version = requiredSigmaDocVersion(document);
+    if (version === "2.0" || notebookSharingEnabled(await this.request("/contract"), version)) return;
     throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
   }
   private async initialValue(directory: string, document: SigmaDocument): Promise<ObjectValue> {
@@ -2112,6 +2115,76 @@ export class CollaborationSessions {
     }
     session.versionAssets = assets;
     return version;
+  }
+  /** 移行だけを行う。用紙は移行後に新しい epoch で選び直す。 */
+  async upgradePaper(fileId: string): Promise<void> {
+    const session = await this.session(fileId);
+    if (session.role === "viewer") throw new Error("READ_ONLY");
+    if (session.ink?.stash().length) throw new Error("DOCUMENT_BUSY");
+    const versions = serverVersions(await this.request("/contract"));
+    if (!versions.includes("2.2")) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+    const resume = await this.pauseInput(fileId, session);
+    try {
+      const { journal } = session;
+      const { epoch, sharedDocumentId } = journal.binding;
+      const intent = path.join(journal.directory, "upgrade-2.2.json");
+      // 応答が届かなかった要求は同じ ID と同じ状態で再送。受理済みなら再移行しない。
+      let request: UpgradeRequest | undefined;
+      try {
+        request = JSON.parse(await fs.readFile(intent, "utf8")) as UpgradeRequest;
+        if (request.epoch !== epoch + 1) throw new Error("EPOCH_CHANGED");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      if (!request) {
+        await this.flush(fileId, true);
+        const snapshot = await this.action<{ state: string; revision: number; epoch: number; role: MemberRole }>(fileId, "snapshot");
+        validateSnapshot(snapshot, sharedDocumentId);
+        if (snapshot.epoch !== epoch) throw new Error("EPOCH_CHANGED");
+        if (snapshot.role === "viewer") throw new Error("READ_ONLY");
+        if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) throw new Error("INVALID_SNAPSHOT_RESPONSE");
+        const body = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
+        try {
+          const value = body.project();
+          if (value.docId !== journal.binding.docId || value.version !== journal.document.project().version)
+            throw new Error("DOCUMENT_IDENTITY_CHANGED");
+          let document: SigmaDocument;
+          if (isNotebookVersion(value.version)) {
+            // 2.1 の筆跡は snapshot 本文に無い。本文と同じ組だけを使い、文字の相対位置を解き直す。
+            const latest = await readLatestNotebook(sharedDocumentId, epoch, (query) => this.action<InkChunksPage>(fileId, "chunks", query));
+            try {
+              if (!sameValue(latest.body.project(), value)) throw new Error("REVISION_MISMATCH");
+              document = readSharedNotebook(latest);
+            } finally {
+              latest.body.destroy();
+              for (const unit of latest.units.values()) unit.destroy();
+            }
+          } else {
+            if (value.version !== "2.0") throw new Error("DOCUMENT_IDENTITY_CHANGED");
+            document = value as unknown as SigmaDocument;
+          }
+          request = prepareUpgrade({
+            document, sharedDocumentId, epoch, revision: snapshot.revision, targetVersion: "2.2", sigmaDocVersions: versions,
+            pending: journal.pendingCount() + (session.ink?.pending().length ?? 0),
+          });
+        } finally { body.destroy(); }
+        await durableWrite(intent, JSON.stringify(request));
+      }
+      if (this.require(fileId) !== session || session.stopped || session.failed || journal.pendingCount()
+        || session.ink?.pending().length || session.ink?.stash().length) throw new Error("DOCUMENT_BUSY");
+      try {
+        const answer = await this.action<{ epoch: number }>(fileId, "upgrade", request);
+        if (answer.epoch !== request.epoch) throw new Error("INVALID_UPGRADE_RESPONSE");
+      } catch (error) {
+        if (!(error instanceof CollaborationHttpError) || error.status >= 500) throw error;
+        if (error.message !== "ALREADY_UPGRADED" && error.message !== "EPOCH_CHANGED") {
+          if (error.status === 400 || error.status === 413 || error.message === "REVISION_MISMATCH") await fs.unlink(intent);
+          throw error;
+        }
+      }
+      // 同時移行と再送でも、サーバーが採用した Yjs の状態だけを開く。旧 journal は残る。
+      await this.reload(fileId);
+    } finally { resume(); }
   }
   async restore(fileId: string, backupId: string): Promise<void> {
     const session = await this.session(fileId);
@@ -3452,7 +3525,7 @@ export class CollaborationSessions {
 /** The document two writers made together, with the references it repeats told apart in `shared`. */
 /** A shared 2.1 material: its ink is synchronized apart from the body (`InkSession`). */
 function isSharedNotebook(shared: SharedDocument): boolean {
-  return (shared.project() as { version?: unknown }).version === "2.1";
+  return isNotebookVersion(shared.project().version);
 }
 function parseMergedDocument(shared: SharedDocument): SigmaDocument {
   try {
