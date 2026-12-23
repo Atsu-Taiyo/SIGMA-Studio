@@ -110,6 +110,7 @@ export function webLinks(actorId: string): SharedLinks {
   };
 }
 
+const isUnsent = ({ record, ink }: Entry) => record.outbox.length > 0 || Boolean(ink?.list().length);
 /** The edits which may go now. Those made after handwriting that is still here wait for it (`InkSession.bodyLimit`). */
 function sendable(outbox: BrowserSharedRecord["outbox"], ink?: InkSession) {
   const limit = ink?.bodyLimit();
@@ -379,8 +380,12 @@ export class BrowserSharedClient {
       // The tab may have hidden and come back while that sync was still in flight.
       this.connect(file);
     }
-    if (online) await entry.syncing;
-    else await entry.syncing.catch(() => {});
+    const sent = await entry.syncing.then(() => true, error => {
+      if (online) throw error;
+      return false;
+    });
+    // An edit made in the moment the sync ended is in the journal only. Nothing else would send it.
+    if (sent && isUnsent(entry) && this.entries.get(file) === entry) await this.flush(file, online);
   }
   private async synchronize(file: string): Promise<void> {
     const entry = this.entry(file);
@@ -397,7 +402,7 @@ export class BrowserSharedClient {
     });
     await this.receive(file, result.update, { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
     if (entry.ink) await this.catchUpInk(file, entry.ink);
-    if (entry.record.role === "viewer" && (entry.record.outbox.length || entry.ink?.list().length)) throw new Error("READ_ONLY");
+    if (entry.record.role === "viewer" && isUnsent(entry)) throw new Error("READ_ONLY");
     // An edit can be journaled during any PUT or POST below. Only publish the
     // edits from the same journal snapshot as the images just uploaded.
     do {
@@ -428,11 +433,11 @@ export class BrowserSharedClient {
           await entry.ink?.bodyAccepted(operationId);
         });
       }
-    } while (entry.record.outbox.length || entry.ink?.list().length);
+    } while (isUnsent(entry));
     requireCurrentRecord(entry);
     this.keepInk(entry);
     entry.failures = 0;
-    this.status(file, entry.record.outbox.length || entry.ink?.list().length ? "local-saved" : "saved");
+    this.status(file, isUnsent(entry) ? "local-saved" : "saved");
   }
   /** Reads what others wrote since this device last heard of it. While one socket stays open, every stroke comes through it. */
   private async catchUpInk(file: string, ink: InkSession) {

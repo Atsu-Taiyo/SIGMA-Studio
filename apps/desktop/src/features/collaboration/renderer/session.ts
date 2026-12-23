@@ -370,8 +370,7 @@ export class RendererDocumentSession implements DocumentSession {
       const before = this.project();
       const ready = ink.ready;
       this.announceUpdate();
-      ink.replace(state);
-      this.projectionVersion++;
+      if (ink.replace(state)) this.projectionVersion++;
       if (!ready || this.project() !== before) this.notifyDocument();
       this.notifyStatus();
     } catch {

@@ -20,7 +20,8 @@ export class InkView {
   stashCount = 0;
   ready = false;
 
-  replace(state: SharedInkState) {
+  /** False when the handwriting it shows is the same as before. */
+  replace(state: SharedInkState): boolean {
     const pending = state.pending.map(parseInkIntent);
     const units = new Map<string, SharedDocument>();
     const leave = (some: Map<string, SharedDocument>, others: Map<string, SharedDocument>) => {
@@ -36,6 +37,8 @@ export class InkView {
       leave(units, this.units);
       throw error;
     }
+    const shown = [...this.pending, ...this.saving];
+    const same = units.size === this.units.size && [...units].every(([id, unit]) => this.units.get(id) === unit);
     leave(this.units, units);
     this.units = units;
     this.states = new Map(state.chunks.map(chunk => [chunk.id, chunk.state]));
@@ -44,7 +47,9 @@ export class InkView {
     this.saving.splice(0, this.saved);
     this.saved = 0;
     this.stashCount = state.stash.length;
+    const changed = !this.ready || !same || JSON.stringify(shown) !== JSON.stringify([...pending, ...this.saving]);
     this.ready = true;
+    return changed;
   }
 
   /** Undefined while a chunk that the body places is not here. `partial` shows the others. */

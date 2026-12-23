@@ -70,7 +70,7 @@ export function emptiedInkChunks(read: SigmaDocument, next: SigmaDocument): stri
 }
 
 /** まとまりの中身。1 本書くたびに全部のまとまりを読み直さない。 */
-const chunkOf = untilChanged((unit) => unit.project() as unknown as SharedInkChunk);
+export const sharedChunkOf = untilChanged((unit) => unit.project() as unknown as SharedInkChunk);
 /** 本文の文字の位置。同じ文字に固定した線は多いので、本文が変わるまで答えを覚える。 */
 const positionsIn = untilChanged((body) => {
   const { at, resolve } = sharedTextPositions(body);
@@ -83,7 +83,19 @@ const positionsIn = untilChanged((body) => {
 
 /** 共有の手書きを教材にする (置かれた、線のあるまとまりだけを層の順に結ぶ)。 */
 export function readSharedNotebook(shared: Pick<SharedNotebook, "body" | "units">): SigmaDocument {
-  return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, [...shared.units.values()].map(chunkOf), undefined, positionsIn(shared.body));
+  return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, [...shared.units.values()].map(sharedChunkOf), undefined, positionsIn(shared.body));
+}
+
+/** どの線もそのままのまとまりは、両方で 1 本だけにする (変わったまとまりを探すのに、全部の線を比べない)。 */
+function withoutSameStrokes(read: SigmaDocument, next: SigmaDocument): [SigmaDocument, SigmaDocument] {
+  const before = new Map((read.ink?.chunks ?? []).map((chunk) => [chunk.id, chunk.strokes]));
+  const same = new Set((next.ink?.chunks ?? []).filter(({ id, strokes }) => {
+    const old = before.get(id);
+    return old?.length === strokes.length && strokes.every((stroke, index) => stroke === old[index]);
+  }).map(({ id }) => id));
+  const brief = (document: SigmaDocument) => document.ink ? { ...document, ink: { chunks: document.ink.chunks.map((chunk) =>
+    same.has(chunk.id) ? { ...chunk, strokes: chunk.strokes.slice(0, 1) } : chunk) } } : document;
+  return [brief(read), brief(next)];
 }
 
 /**
@@ -103,7 +115,7 @@ export function prepareInkCommit(shared: SharedNotebook, read: SigmaDocument, ne
   const placed = new Set(placedChunkIds(sharedBody));
   const unplace = [...new Set(options.unplace ?? [])];
   for (const id of unplace) if (!placed.has(id)) throw new Error("INK_UNPLACE_MISMATCH");
-  const plan = planInkWrites(read, next, sharedBody);
+  const plan = planInkWrites(...withoutSameStrokes(read, next), sharedBody);
   const bodyValue = withoutLayers(plan.body, new Set(unplace));
   const body = new SharedDocument((options.bodyFrom ?? shared.body).snapshot());
   const units = new Map<string, SharedDocument>();
@@ -111,7 +123,7 @@ export function prepareInkCommit(shared: SharedNotebook, read: SigmaDocument, ne
     body.change(body.project(), json(bodyValue));
     const touched = [...plan.chunks, ...plan.emptied.filter((id) => !unplace.includes(id))];
     const written = { ...next, ink: { chunks: (next.ink?.chunks ?? []).filter((chunk) => touched.includes(chunk.id)) } };
-    const { units: values } = splitInkForSharing(written, sharedTextPositions(body), [...shared.units.values()].map(chunkOf));
+    const { units: values } = splitInkForSharing(written, sharedTextPositions(body), [...shared.units.values()].map(sharedChunkOf));
     const byId = new Map(values.map((unit) => [unit.id, unit]));
     const after = new Set(placedChunkIds(body.project() as unknown as SigmaDocument));
     const chunks: InkCommitRequest["chunks"] = [];
@@ -317,7 +329,8 @@ export function inkIntentOf(read: SigmaDocument, next: SigmaDocument, options: r
       chunkId: nextChunkOf.get(stroke.id)!,
       stroke: moved.has(stroke.id) ? { ...stroke, id: createId(prefixOf(stroke.id)) } : stroke,
     })),
-    changed: after.filter((stroke) => before.has(stroke.id) && !moved.has(stroke.id) && JSON.stringify(stroke) !== JSON.stringify(before.get(stroke.id)))
+    changed: after.filter((stroke) => before.has(stroke.id) && stroke !== before.get(stroke.id) && !moved.has(stroke.id)
+      && JSON.stringify(stroke) !== JSON.stringify(before.get(stroke.id)))
       .map((stroke) => ({ before: before.get(stroke.id)!, after: stroke })),
     removed: [...before.values()].filter((stroke) => !afterIds.has(stroke.id) || moved.has(stroke.id)).map((stroke) => ({ chunkId: readChunkOf.get(stroke.id)!, stroke })),
     placed: [...nextLayers.values()].filter((placement) => !readLayers.has(placement.chunkId)),
@@ -398,7 +411,7 @@ export function inkIntentBase(shared: Pick<SharedNotebook, "body" | "units">): I
   const body = shared.body.project() as unknown as SigmaDocument;
   const placed = new Set(placedChunkIds(body));
   const kept = new Map([...shared.units].filter(([id]) => !placed.has(id))
-    .map(([id, unit]) => [id, chunkOf(unit).strokes.map(({ pin, ...rest }) => ({ ...rest, pin: plainPinOf(pin) }))] as const));
+    .map(([id, unit]) => [id, sharedChunkOf(unit).strokes.map(({ pin, ...rest }) => ({ ...rest, pin: plainPinOf(pin) }))] as const));
   return { document: readSharedNotebook(shared), placed, layers: layerPlacements(body), kept };
 }
 

@@ -77,6 +77,23 @@ export class InkServer {
     };
   }
 
+  /** `POST chunks` の、持っているまとまりとの差の形 ({ have })。層の無いものも含む、今のすべてのまとまり。 */
+  changes({ have, after = "", maxBytes = 8 * 1024 * 1024 }: { have: { id: string; vector?: string }[]; after?: string; maxBytes?: number }) {
+    const held = new Map(have.map(({ id, vector }) => [id, vector]));
+    const chunks: { id: string; revision: number; strokes: number; state?: string; update?: string }[] = [];
+    let size = 0;
+    let next: string | undefined;
+    for (const [id, { doc, seq }] of [...this.units].sort(([a], [b]) => a < b ? -1 : 1)) {
+      if (id <= after) continue;
+      if (size >= maxBytes && chunks.length) { next = chunks.at(-1)!.id; break; }
+      const vector = held.get(id);
+      const data = toBase64(vector ? doc.difference(fromBase64(vector)) : doc.snapshot());
+      size += data.length;
+      chunks.push({ id, revision: seq, strokes: this.strokesOf(id).length, [vector ? "update" : "state"]: data });
+    }
+    return { protocol: 1, epoch: this.epoch, revision: this.bodySeq, chunks, unchanged: [], ...(next ? { next } : {}) };
+  }
+
   placed(): string[] {
     return placedChunkIds(this.body.project() as unknown as SigmaDocument);
   }

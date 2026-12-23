@@ -1,9 +1,10 @@
 import type { InkStroke, SigmaDocument } from "@/features/document";
 import {
-  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
+  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions, sharedChunkOf,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
 } from "../model/ink-commit";
 import { MAX_UPDATE_BYTES, fromBase64 } from "../model/protocol";
+import { untilChanged } from "../model/read-cache";
 import type { SharedDocument } from "../model/shared-document";
 import { settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
 import type { InkChunkChoice } from "@/lib/notebook-ink";
@@ -234,9 +235,10 @@ export function bodyUpdateBytes(update: string): Uint8Array {
  * 最新に新しい線を入れるときのまとまりの選び方: 状態が切り替えの大きさを超えたまとまりには入れず、層のある空の
  * まとまりは使い直す (`sharedInkChoice` と同じ決まりを、今の状態の大きさで)。
  */
-export function inkChoiceOf(shared: SharedNotebook): InkChunkChoice {
-  const placed = placedChunkIds(shared.body.project() as unknown as SigmaDocument);
-  const full = new Set([...shared.units].filter(([, unit]) => unit.snapshot().byteLength > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
-  const reuse = placed.filter((id) => !full.has(id) && (shared.units.get(id)?.project() as { strokes?: unknown[] } | undefined)?.strokes?.length === 0);
+export function inkChoiceOf({ body, units }: SharedNotebook): InkChunkChoice {
+  const placed = placedChunkIds(body.project() as unknown as SigmaDocument);
+  const full = new Set([...units].filter(([, unit]) => stateBytes(unit) > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
+  const reuse = placed.filter((id) => !full.has(id) && units.has(id) && sharedChunkOf(units.get(id)!).strokes.length === 0);
   return { full, reuse, renewMoved: true };
 }
+const stateBytes = untilChanged((unit) => unit.snapshot().byteLength);
