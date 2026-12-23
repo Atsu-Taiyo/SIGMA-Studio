@@ -112,10 +112,10 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   await button(page, "取り消す").tap();
   await original();
 
-  // Another way back is offered for some seconds, and only until something else is written: it is taken at once.
+  // Another way back is offered until something else is written. On a slow machine that is the new size of the boxes, a moment later: it is taken before it has come to rest.
   await search(page, "関数");
   await replaceAll("とても長い名前の関数");
-  await page.getByRole("button", { name: "置き換える前に戻す" }).tap();
+  await page.getByRole("button", { name: "置き換える前に戻す" }).tap({ force: true });
   await expect.poll(() => words(page, "wide")).toEqual(["関数", "と関数と関数"]);
   expect(await body(page)).toEqual(text);
   await expect(page.getByText("8件を置き換えました")).toHaveCount(0);
