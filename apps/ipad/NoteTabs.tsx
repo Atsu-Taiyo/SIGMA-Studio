@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { Pencil, Users, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { sendToTablet } from "@/components/editor/notebook/host";
+import { CollaborationRoster } from "@/features/collaboration/renderer/CollaborationRoster";
+import type { SharedMaterial } from "./shared/material";
 
 /**
  * A note or a shared material which is open in a tab. `session` is its screen, while it has one. A shared material
@@ -13,6 +15,12 @@ export interface Tab { id: string; name: string; session?: string; shared?: stri
 const send = (operation: "switch" | "close" | "others" | "order", more: { id?: string; ids?: string[] } = {}) =>
   sendToTablet({ action: "tabs", operation, ...more });
 
+/** Who else has the shared material open, in place of its mark. */
+function Others({ material }: { material: SharedMaterial }) {
+  const renderer = useSyncExternalStore(material.subscribe, () => material.view.renderer);
+  return <CollaborationRoster session={renderer} initials><Users size={14} aria-hidden/></CollaborationRoster>;
+}
+
 /**
  * The notes and shared materials which are open, one tab each. A single one looks like one of many, and closing it leads
  * back to the library. A tab switches by a press, closes by its ×, moves along the row when it is pulled sideways, and
@@ -20,7 +28,7 @@ const send = (operation: "switch" | "close" | "others" | "order", more: { id?: s
  * row scrolls, and the one in front is scrolled into view. The bar places the row (`bar-tabs.ts`). Another note opens
  * from the library, in a tab of its own.
  */
-export function NoteTabs({ tabs, front }: { tabs: Tab[]; front: string }) {
+export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: string; materials: SharedMaterial[] }) {
   const row = useRef<HTMLDivElement>(null);
   /** The tab being pulled, how far, and where it would go. */
   const [pulled, setPulled] = useState<{ id: string; dx: number; to: number }>();
@@ -80,13 +88,14 @@ export function NoteTabs({ tabs, front }: { tabs: Tab[]; front: string }) {
   return <div ref={row} className="note-tabs" role="tablist" aria-label="開いているノートと教材" data-notebook-control="">
     {tabs.map(tab => {
       const shown = !!tab.session && tab.session === front;
+      const material = tab.shared && materials.find(({ id, actorId }) => id === tab.shared && actorId === tab.actor);
       return <div key={tab.id} className="note-tab" data-tab-id={tab.id} data-front={shown || undefined}
         data-pulled={pulled?.id === tab.id || undefined} style={pulled?.id === tab.id ? { transform: `translateX(${pulled.dx}px)` } : undefined}>
         <Button tone="ghost" role="tab" aria-selected={shown} title={tab.name}
           onPointerDown={event => down(tab, event)} onPointerMove={move} onPointerUp={event => up(tab, event)} onPointerCancel={cancel}
           onContextMenu={event => { event.preventDefault(); setMenu({ id: tab.id, x: event.clientX, y: event.clientY }); }}
           onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !shown) { event.preventDefault(); send("switch", { id: tab.id }); } }}>
-          {tab.shared && <Users size={14} aria-hidden/>}
+          {material ? <Others material={material}/> : tab.shared && <Users size={14} aria-hidden/>}
           <span>{tab.name}</span>
         </Button>
         <IconButton tone="tab-close" size="sm" label={tab.name + "を閉じる"} onClick={() => send("close", { id: tab.id })}><X size={16}/></IconButton>

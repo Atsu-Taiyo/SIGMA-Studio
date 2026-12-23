@@ -3,7 +3,6 @@ import { flushSync } from "react-dom";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import type { CatalogNode, SharedTargetRef } from "@/features/collaboration/model/catalog";
 import type { SigmaDocument } from "@/features/document";
-import type { CommentMentionCandidate } from "@/components/editor/comment-mentions";
 import { useT } from "@/lib/i18n/react";
 import { callNative, nativeLinks, nativeRequest, nativeStore, sharedChannel, type AccountState } from "./native";
 import { ownNote } from "./draft";
@@ -38,8 +37,6 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   materialsRef.current = materials;
   // Never one of the account which was signed in before.
   const opened = client ? materials.find(material => material.id === front && material.actorId === client.user.actorId) : undefined;
-  const openedRef = useRef(opened);
-  openedRef.current = opened;
   const app = useRef({ shown, ended });
   app.current = { shown, ended };
   const currentClient = useRef(client);
@@ -64,10 +61,16 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
       setCatalog(old => old?.client.user.actorId === actorId && old
         ? { ...old, nodes: old.nodes.filter(node => node.sharedDocumentId !== id) } : old);
     };
+    // The app looks whether the name or the picture has changed each time it is asked, and tells of it (`changed`).
+    const ask = () => { void callNative<AccountState>("account").then(value => { if (initial) setAccount(value); }, () => {}); };
     window.addEventListener("sigma-revoked", revoked);
     window.addEventListener("sigma-account", changed);
-    void callNative<AccountState>("account").then(value => { if (initial) setAccount(value); }, () => {});
-    return () => { initial = false; window.removeEventListener("sigma-account", changed); window.removeEventListener("sigma-revoked", revoked); };
+    window.addEventListener("online", ask);
+    ask();
+    return () => {
+      initial = false;
+      window.removeEventListener("sigma-account", changed); window.removeEventListener("sigma-revoked", revoked); window.removeEventListener("online", ask);
+    };
   }, []);
 
   const actor = account.user?.actorId;
@@ -248,16 +251,8 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   // The one which goes behind sends what was written on it, and is not connected until it is in front again.
   useEffect(() => opened?.front(), [opened]);
 
-  const mentionCandidates = useCallback(async (): Promise<CommentMentionCandidate[]> => {
-    const current = openedRef.current;
-    if (!client || !current) return [];
-    const members = await client.bridge.members(current.view.info.binding.localFileId);
-    return members.filter(member => member.user_id !== actor)
-      .map(member => ({ userId: member.user_id, name: member.email || member.user_id, ...(member.email ? { email: member.email } : {}) }));
-  }, [actor, client]);
-
   return useMemo(() => ({ account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft,
-    start, settle, end, mentionCandidates, clearError: () => setError("") }),
-  [account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft, start, settle, end, mentionCandidates]);
+    start, settle, end, clearError: () => setError("") }),
+  [account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft, start, settle, end]);
 }
 export type Shared = ReturnType<typeof useShared>;

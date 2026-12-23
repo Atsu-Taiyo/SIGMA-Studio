@@ -30,6 +30,12 @@ const KEY_MOVE = 0.04;
 const KEY_MOVE_LARGE = 0.2;
 const ZOOM_EPSILON = 1e-6;
 
+/** 押しているポインタの真ん中と、2 本のときの間の広がり。 */
+function grip(held: ReadonlyMap<number, { x: number; y: number }>): { x: number; y: number; spread: number } {
+  const [a, b = a] = held.values();
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+}
+
 /**
  * 選んだ画像のどこをアイコンにするかを決める。ドラッグ・矢印キーで位置を、スライダー・ホイール・
  * ピンチ・+/- キーで大きさを変える。枠の丸はアイコンの見え方で、外側は暗くして画像の続きを見せる。
@@ -51,7 +57,10 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
   const [applying, setApplying] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointerId: number; x: number; y: number; start: AvatarCrop } | null>(null);
+  /** 押しているポインタの今の位置。指なら 2 本まで。 */
+  const held = useRef(new Map<number, { x: number; y: number }>());
+  /** 押しているポインタが増減した時点の範囲と、そのときの置き方。 */
+  const drag = useRef<ReturnType<typeof grip> & { start: AvatarCrop } | null>(null);
 
   const range = avatarZoomRange(image);
   const zoom = avatarCropZoom(image, crop);
@@ -85,10 +94,12 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
   const zoomBy = (factor: number) => setCrop((current) => zoomAvatarCrop(image, current, avatarCropZoom(image, current) * factor));
   const moveBy = (dx: number, dy: number) => setCrop((current) => dragAvatarCrop(image, current, dx, dy));
 
+  const hold = () => {
+    drag.current = held.current.size ? { ...grip(held.current), start: crop } : null;
+    setDragging(drag.current !== null);
+  };
   const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (drag.current?.pointerId !== event.pointerId) return;
-    drag.current = null;
-    setDragging(false);
+    if (held.current.delete(event.pointerId)) hold();
   };
 
   const onStageKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -138,18 +149,23 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
             data-modal-initial-focus
             onKeyDown={onStageKeyDown}
             onPointerDown={(event) => {
-              if (event.button !== 0 || applying) return;
+              if (event.button !== 0 || applying || held.current.size > 1) return;
               event.preventDefault();
               event.currentTarget.focus({ preventScroll: true });
               event.currentTarget.setPointerCapture?.(event.pointerId);
-              drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start: crop };
-              setDragging(true);
+              held.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+              hold();
             }}
             onPointerMove={(event) => {
-              const current = drag.current;
+              const from = drag.current;
               const rect = frameRef.current?.getBoundingClientRect();
-              if (!current || current.pointerId !== event.pointerId || !rect || rect.width <= 0) return;
-              setCrop(dragAvatarCrop(image, current.start, (event.clientX - current.x) / rect.width, (event.clientY - current.y) / rect.height));
+              if (!from || !held.current.has(event.pointerId) || !rect || rect.width <= 0) return;
+              held.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+              const to = grip(held.current);
+              // 2 本の指は、間の広がりで大きさを、真ん中の動きで位置を変える。はじめに指の間にあった所が、指の間に残る。
+              const zoomed = from.spread > 0 ? zoomAvatarCrop(image, from.start, avatarCropZoom(image, from.start) * (to.spread / from.spread),
+                { x: (from.x - rect.left) / rect.width, y: (from.y - rect.top) / rect.height }) : from.start;
+              setCrop(dragAvatarCrop(image, zoomed, (to.x - from.x) / rect.width, (to.y - from.y) / rect.height));
             }}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
@@ -173,6 +189,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
               <ZoomOut size={16} aria-hidden="true" />
             </IconButton>
             <Slider
+              className={styles.zoom}
               min={0}
               max={1}
               // 矢印キーで 1 目盛り (約 1.02 倍)、PageUp/PageDown で 10 目盛り動く。
@@ -196,7 +213,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
               <ZoomIn size={16} aria-hidden="true" />
             </IconButton>
           </Inline>
-          <Inline gap="lg" align="center" justify="between">
+          <Inline gap="lg" align="center" justify="between" wrap>
             {/* 表示する大きさ (このダイアログ・ヘッダー) の見本。 */}
             <Inline gap="md" align="end" aria-hidden="true" data-testid="avatar-crop-previews">
               <span className={`${styles.preview} ${styles.preview_lg}`}>
@@ -208,7 +225,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
                 <img src={source.url} alt="" draggable={false} style={imageStyle} />
               </span>
             </Inline>
-            <Inline gap="sm" justify="end">
+            <Inline gap="sm" className={styles.actions}>
               <Button tone="secondary" disabled={applying} onClick={onCancel}>{t("collaboration.profile.cancel")}</Button>
               <Button tone="primary" disabled={applying} onClick={() => void apply()}>{t("collaboration.profile.crop.apply")}</Button>
             </Inline>
