@@ -219,6 +219,44 @@ describe("the combined ink write (ink/commit)", () => {
     expect(document.content.some((block) => block.id === "s1")).toBe(false);
   });
 
+  it("leaves the layer of a removed page when someone wrote on a page that stays meanwhile, and sets aside what the remover did not see", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s1", 0)));
+    const [x] = server.placed();
+    const b = new Device(server);
+    b.write(draw(at("b1", "s0", 30)));
+    b.write(draw(at("b2", "s1", 30)));
+    expect(server.strokesOf(x)).toEqual(["k1", "b1", "b2"]);
+    // a は b1 も b2 も見ずにページ s1 を消す。残るページの b1 は残り、消したページの b2 は a の控えに入る。
+    const response = a.write((document) => removeSheet(document, "s1"), { explicit: true });
+    expect(a.log).toEqual(["accepted", "INK_CHUNK_CHANGED", "accepted"]);
+    expect(response.status).toBe("ok");
+    expect(server.placed()).toEqual([x]);
+    const document = server.check();
+    expect(ids(document)).toEqual(["b1"]);
+    expect(document.content.some((block) => block.id === "s1")).toBe(false);
+    expect(a.stash.map(({ id }) => id)).toEqual(["b2"]);
+  });
+
+  it("leaves a stroke on a page whose body has not come yet when the layer's page is removed", () => {
+    const server = new InkServer(start());
+    const a = new Device(server);
+    a.write(draw(at("k1", "s1", 0)));
+    const [x] = server.placed();
+    const read = a.read();
+    const removal = inkIntentOf(read, settleNotebookEdit(removeSheet(read, "s1"), read), { unplace: [x], revisions: a.shared.revisions });
+    const b = new Device(server);
+    const added = appendSheet(b.read()).content.at(-1)!.id;
+    b.write((document) => ({ ...document, content: [...document.content, S(added) as SigmaDocument["content"][number]] }));
+    b.write(draw(at("b1", added, 30)));
+    // 線のまとまりだけが、足したページの本文より先に a に届いた。
+    const latest = server.fetch();
+    const applied = applyInkIntent(inkIntentBase({ body: a.shared.body, units: latest.units }), removal);
+    expect(ids(applied.document)).toEqual(["b1"]);
+    expect([applied.unplace, applied.stash]).toEqual([[], []]);
+  });
+
   it("does not take a layer off as a side effect of another edit, even when the edit empties it", () => {
     const server = new InkServer(start());
     const a = new Device(server);
