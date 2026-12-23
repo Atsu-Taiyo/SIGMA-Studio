@@ -151,9 +151,9 @@ for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 51
     await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);
     await expect(canvas).toHaveAttribute("data-page-count", String(count));
     // The colours lie above the first page, not on it, however wide the page is.
-    // The paper starts a little below the bar and its row below.
-    const bar = (await page.locator(".notebook-tools").boundingBox())!;
-    expect((await canvas.boundingBox())!.y).toBeCloseTo(bar.y + bar.height + 16, 0);
+    // The paper starts a little below the islands, which cover nothing of a page without a blank edge.
+    const island = (await page.locator(".notebook-island").first().boundingBox())!, top = (await canvas.boundingBox())!.y;
+    expect(top).toBeGreaterThanOrEqual(island.y + island.height); expect(top).toBeLessThan(island.y + island.height + 16);
     if (count < 2) return;
     // The next page takes the place of the first one, and nothing is left behind.
     await button(page, "ページ一覧").click();

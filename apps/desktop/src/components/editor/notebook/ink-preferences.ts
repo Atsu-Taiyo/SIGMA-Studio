@@ -91,7 +91,12 @@ export const paletteOf = (key: InkKey): DrawingTool => key === "highlighter" || 
 export const widthOf = ({ widths, at }: InkChoices): number => widths[at];
 export const figureSize = (shape: InkChoices): FigureSize => FIGURE_SIZES[Math.max(0, INK_WIDTHS.pen.indexOf(widthOf(shape)))];
 
-const choices = (key: InkKey): InkChoices => ({ color: INK_COLORS[paletteOf(key)][0], widths: INK_WIDTHS[paletteOf(key)].slice(1, 4), at: 1 });
+/** The width each kind begins with, between the two next to it. */
+const FIRST_WIDTH: Record<DrawingTool, number> = { pen: 3.5, highlighter: 21, tape: 21 };
+const choices = (key: InkKey): InkChoices => {
+  const palette = paletteOf(key), first = INK_WIDTHS[palette].indexOf(FIRST_WIDTH[palette]);
+  return { color: INK_COLORS[palette][0], widths: INK_WIDTHS[palette].slice(first - 1, first + 2), at: 1 };
+};
 
 export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   ballpoint: choices("ballpoint"), fountain: choices("fountain"), pencil: choices("pencil"),

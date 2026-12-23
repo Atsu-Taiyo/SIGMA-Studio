@@ -104,6 +104,8 @@ test("書いた直後にほかのページへ移っても、線は書いた所�
 test("書いた直後に途中へページを足しても、次のページの図は自分の紙と一緒に動く", async ({ page }) => {
   // It lies on the second sheet and is fixed to the paper, as the pages of a PDF are.
   await open(page, sheets([{ ...box("figure", 300, 1147 + 700), anchor: { type: "page" }, locked: true }]));
+  // A note begins with its blank edge under the islands. The place is measured from the very top.
+  await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 0; });
   const before = (await shape(page, "figure")).y;
   const sheet = await page.locator(".editor-canvas .page-canvas").evaluate((el: HTMLElement) =>
     Number(el.dataset.pageStride) * el.getBoundingClientRect().width / el.offsetWidth);

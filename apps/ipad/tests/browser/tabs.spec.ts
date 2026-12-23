@@ -106,11 +106,12 @@ test("the list of pages is open or closed for all tabs, and shows the note in fr
   await twoNotes(page);
   const front = (session: string) => tabs(page, [{ id: "A", name: "数学", session: "a1" }, { id: "B", name: "英語", session: "b1" }], session);
   const list = shown(page).locator(".notebook-side");
-  /** Where the paper lies once it has come to rest. */
+  /** Where the paper lies once it has come to rest. How much of its blank edge is under the islands follows from its size. */
   const paper = async () => {
     await expect.poll(() => shown(page).locator(".page-stack").evaluate(el => el.style.transform + el.getAnimations().length)).toBe("0");
     await page.waitForTimeout(80);
-    return (await shown(page).locator(".page-canvas").boundingBox())!;
+    const { x, width } = (await shown(page).locator(".page-canvas").boundingBox())!;
+    return { x, width };
   };
   const wide = await paper();
   await shown(page).locator(".notebook-count").click();
