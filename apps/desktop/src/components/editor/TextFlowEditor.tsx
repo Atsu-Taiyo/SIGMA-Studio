@@ -1381,7 +1381,9 @@ function TextFlowEditorImpl({
         // 紙面を動かすのではなく、見せている面へ配り直す。PM の更新中なので次のフレームで。
         // その間に次の打鍵で動いていることがあるので、位置は配るときに読む。
         window.requestAnimationFrame(() => {
-          if (view.isDestroyed) return;
+          // 続きの面で段落の末尾の Enter を押すと、カーソルは次のフレームまでに新しい段落の面へ移っている。
+          // この面に残る選択は元の段落の末尾なので、配り直すとカーソルを引き戻す。
+          if (view.isDestroyed || !view.hasFocus()) return;
           const { doc, selection } = view.state;
           const head = getTextFlowCaretAddress(doc, selection.head, DEFAULT_CARET_AFFINITY);
           if (!head) return;
