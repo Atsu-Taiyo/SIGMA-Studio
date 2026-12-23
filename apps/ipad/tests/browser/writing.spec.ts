@@ -411,7 +411,6 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
   await expect(page.locator(".notebook-thumb [data-ink-brush]")).toHaveCount(1);
   await button(page, "1 ページ").click();
   await expect.poll(() => pages(page)).toBe("1/2");
-  await button(page, "ページ一覧").click();
   await button(page, "選ぶ").click();
   await button(page, "1 ページ").click();
   await button(page, "削除").click();

@@ -4,7 +4,7 @@
  */
 .tablet-editor { --pages-side:min(280px,calc(100vw - 44px)); }
 .notebook-side {
-  --between:calc(var(--pages-side) - 2 * 116px - 2 * var(--space-lg));
+  --between:calc(var(--pages-side) - 1px - 2 * 116px - 2 * var(--space-lg));
   position:absolute; z-index:calc(var(--z-page-floating) - 3); top:var(--editor-chrome-height); bottom:0; left:0; width:var(--pages-side);
   display:flex; flex-direction:column; contain:strict; user-select:none;
   color:var(--text-primary); background:var(--surface); border-right:1px solid var(--border-subtle);

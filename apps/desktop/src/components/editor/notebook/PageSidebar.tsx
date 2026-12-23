@@ -64,7 +64,7 @@ export const PageSidebar = memo(function PageSidebar({ panel, close, ...pages }:
   }, [panel]);
   useEffect(() => open && form === "over" ? onPaperPress(canvas, close) : undefined, [open, form, canvas, close]);
   const shell = canvas.closest(".app-shell");
-  return shell && createPortal(<aside ref={side} className="notebook-side" data-form={form} data-open={open || undefined} aria-label={t("notebook.panel")} data-notebook-control=""
+  return shell && createPortal(<aside ref={side} className="notebook-side" data-form={form} data-open={open || undefined} inert={!open} aria-label={t("notebook.panel")} data-notebook-control=""
     onKeyDown={e => { if (e.key === "Escape" && form === "over" && e.currentTarget.contains(e.target as Node)) close(); }}>
     {used && <PageGrid {...pages} open={open}/>}
   </aside>, shell);
