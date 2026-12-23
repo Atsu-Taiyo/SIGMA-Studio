@@ -2,9 +2,9 @@ name: iPad
 
 on:
   pull_request:
-  # TEMPORARY: try the workflow on this branch without starting all of Checks.
+  # What was merged one after another is tried together.
   push:
-    branches: [Atsu-Taiyo/ipad-page-sidebar]
+    branches: [Atsu-Taiyo/ipad, Atsu-Taiyo/ipad-page-sidebar] # TEMPORARY: the second one tries every test four times.
 
 permissions:
   contents: read
@@ -14,8 +14,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The iPad app shows its pages with most of apps/desktop/src, so a change there counts as well.
+  scope:
+    name: iPad scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.files.outputs.run }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          run=true
+          if [ -n "$PR_NUMBER" ]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+            grep -E '^(apps/ipad/|apps/desktop/src/|apps/desktop/electron/local-sigma-doc-store|apps/desktop/tests/(helpers|fixtures)/|packages/editor/|pnpm-lock\.yaml$|\.github/workflows/ipad\.yml$)' files.txt \
+              | grep -vE '^apps/desktop/src/.*\.test\.tsx?$|\.(swift|md)$' || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
   unit:
     name: iPad unit tests
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -34,8 +57,10 @@ jobs:
 
   webkit:
     name: iPad WebKit (${{ matrix.shard }}/4)
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -52,10 +77,29 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node apps/ipad/build-web.mjs
       - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
-      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --shard=${{ matrix.shard }}/4 --workers=3
+      # A test tagged @picture compares two pictures, with bounds measured on a Mac. Linux draws edges another way.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3 ${{ github.ref_name == 'Atsu-Taiyo/ipad-page-sidebar' && '--repeat-each=4' || '' }}
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: failure()
         with:
           name: ipad-webkit-${{ matrix.shard }}
           path: test-results/ipad-browser/
-          retention-days: 3
+          retention-days: 7
+
+  # One result for all of it, also when nothing of the iPad app changed. This is the check to make required.
+  ipad-tests:
+    name: iPad tests
+    if: ${{ always() }}
+    needs: [scope, unit, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          RUN: ${{ needs.scope.outputs.run }}
+          UNIT: ${{ needs.unit.result }}
+          WEBKIT: ${{ needs.webkit.result }}
+        run: |
+          echo "scope: $SCOPE, needed: $RUN, unit: $UNIT, webkit: $WEBKIT"
+          test "$SCOPE" = success
+          test "$RUN" = false || { test "$UNIT" = success && test "$WEBKIT" = success; }
