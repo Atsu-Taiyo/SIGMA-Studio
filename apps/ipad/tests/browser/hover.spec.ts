@@ -215,13 +215,14 @@ test.describe("紙の上の印", () => {
 
   test("なげなわと図形の道具では、押すと選ばれる図形に印が付き、押すとそれが選ばれる", async ({ page }) => {
     await open(page, note([box("under", 200, 420), box("front", 300, 480, "solid")]));
-    const marked = () => page.locator(".editor-canvas [data-shape-hover]").evaluateAll(els => els.map(el => el.getAttribute("data-overlay-shape-id")));
+    const marked = () => page.locator(".editor-canvas [data-notebook-takes]").evaluateAll(els => els.map(el => el.getAttribute("data-overlay-shape-id")));
     const under = await shape(page, "under"), front = await shape(page, "front");
     const at = [front.x + 20, front.y + 20] as const;
-    // A pen writes over a figure and takes none.
+    // A pen writes over a figure and takes none, so that nothing marks it.
     await hover(page, ...at);
     await page.waitForTimeout(100);
     expect(await marked()).toEqual([]);
+    await expect(page.locator('.editor-canvas [data-overlay-shape-id="front"]')).toHaveCSS("outline-style", "none");
     for (const name of ["なげなわ", "図形"]) {
       await pick(page, name);
       await hover(page, ...at);

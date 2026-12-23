@@ -13,7 +13,7 @@ export interface OverlayPreviewProgress {
 /** Owns the native pointer lifecycle while a static preview becomes an editable overlay. */
 export function useOverlayPreviewHandoff(
   onComplete: (bounds: DOMRect, start: ClientPoint, end: ClientPoint, targetShapeId?: string) => void,
-  onActivate: () => void,
+  onActivate: (bounds: DOMRect, start: ClientPoint, targetShapeId?: string) => void,
   onProgress?: (progress: OverlayPreviewProgress | null) => void,
 ) {
   const cleanupRef = useRef<(() => void) | null>(null);
@@ -43,7 +43,7 @@ export function useOverlayPreviewHandoff(
     function up(native: PointerEvent) {
       if (!matches(native)) return;
       try {
-        onComplete(bounds, start, { x: native.clientX, y: native.clientY }, targetShapeId);
+        if (native.type === "pointerup") onComplete(bounds, start, { x: native.clientX, y: native.clientY }, targetShapeId);
         native.preventDefault();
         native.stopPropagation();
       } finally {
@@ -55,6 +55,6 @@ export function useOverlayPreviewHandoff(
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
     onProgress?.({ bounds, start, current: start });
-    flushSync(onActivate);
+    flushSync(() => onActivate(bounds, start, targetShapeId));
   }, [onActivate, onComplete, onProgress]);
 }
