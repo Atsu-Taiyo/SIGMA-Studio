@@ -135,7 +135,10 @@ final class PencilControlTests: UXMeasure {
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
-        press("テキスト・数式"); press("ほかの書式"); press("書式・数式ツール"); sleep(2); shot("k-tools")
+        press("テキスト・数式"); press("書式"); sleep(1)
+        // The end of the panel is below its edge: a finger brings it up.
+        for _ in 0..<4 where shown("書式・数式ツール", within: 1) == nil { drag(400, 900, 400, 700) }
+        press("書式・数式ツール"); sleep(2); shot("k-tools")
         press("挿入"); shot("k-insert"); press("画像")
         XCTAssertNotNil(shown("写真ライブラリ"), "画像"); shot("k-picture")
         press(at: CGPoint(x: 400, y: 1000)); sleep(1)
@@ -230,7 +233,7 @@ final class PencilControlTests: UXMeasure {
         pencil([[at(520, 390), at(560, 430)]]); sleep(1)
         XCTAssertGreaterThan(ink(CGRect(x: 455, y: 400, width: 10, height: 20)), 0, "it was moved")
         XCTAssertEqual(ink(CGRect(x: 416, y: 435, width: 8, height: 20)), 0, "and is not at the old place")
-        press("線"); press("色 3"); shot("k-figure-color"); press("線")
+        press("線"); press("色 5"); shot("k-figure-color"); press("線")
         // Down here nothing is written or drawn, and the first tap lets go of the figure.
         press(at: at(700, 1000)); gone("複製", after: "a tap beside it")
         press("書く"); pencil([(0...30).map { at(150+CGFloat($0)*5, 520+12*sin(CGFloat($0)/3)) }])
