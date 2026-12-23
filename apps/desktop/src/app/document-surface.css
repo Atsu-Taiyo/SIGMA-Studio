@@ -198,12 +198,6 @@
   line-height: 1;
 }
 
-/* ProseMirror は行頭の数式の前に幅0の画像を置く。上の flex の中ではそれが最初の項目になり、包みの基準線が
-   画像の位置へ下がる。数式だけ低く測られ、後ろに文字が続く囲みの枠が高くなるので、計測中は外す。 */
-.boxed-run-measuring .boxed-text > .ProseMirror-separator {
-  display: none !important;
-}
-
 /* 計測中もsegment自身のboxを残し、編集面と静的出力で同じ自然高を得る。 */
 
 .boxed-run-measuring .boxed-text[data-boxed-run-height-target="true"],
