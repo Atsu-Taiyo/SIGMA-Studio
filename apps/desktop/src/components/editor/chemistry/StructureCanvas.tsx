@@ -6,9 +6,14 @@ import { useT } from "@/lib/i18n/react";
 import { orientedGroup } from "@/features/chemistry/group-orientation";
 import { endpoint, nearSegment, paint, type Pen, type Point } from "./structure-tools";
 import { additionPoint, type ElectronSide } from "./structure-edits";
+import { useTouchCanvas } from "./use-touch-canvas";
 import styles from "./StructureEditor.module.css";
 
+/** So far from its middle a finger takes a small mark, where nothing else is as near. */
+const MARK_REACH = 16, DOT_REACH = 10;
+
 interface Props {
+  touch: boolean;
   spec: ChemicalStructureSpec;
   atom?: ChemicalNode;
   selected: string | null;
@@ -39,7 +44,7 @@ function target(label: string, activate: () => void) {
   };
 }
 
-export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group, electrons, zoom, menu, onDraw, onMove, extending, onSelect, onBond, onDots }: Props) {
+export function StructureCanvas({ touch, spec, atom, selected, keys, moving, pen, group, electrons, zoom, menu, onDraw, onMove, extending, onSelect, onBond, onDots }: Props) {
   const t = useT("chrome");
   const [x, y, width, height] = chemicalStructureLayout(spec).viewBox.split(" ").map(Number);
   const byKey = new Map(spec.nodes.map(n => [n.key, n]));
@@ -57,6 +62,7 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group
     bonds: [paint({ key: "preview", from: "start", to: "end", order: 1 }, pen)],
   });
   const [skip, setSkip] = useState(false);
+  const surface = useTouchCanvas(touch);
   function point(e: PointerEvent<SVGRectElement>) {
     return new DOMPoint(e.clientX, e.clientY).matrixTransform(e.currentTarget.ownerSVGElement!.getScreenCTM()!.inverse());
   }
@@ -87,7 +93,7 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group
     ["left", t("chemistryEditor.left")],
   ] as const;
   return (
-    <svg className={styles.canvas} style={{ width: zoom + "%", height: zoom + "%" }} viewBox={[x - padX, y - padY, width + padX * 2, height + padY * 2].join(" ")}>
+    <svg ref={surface} className={styles.canvas} style={{ width: zoom + "%", height: zoom + "%" }} viewBox={[x - padX, y - padY, width + padX * 2, height + padY * 2].join(" ")}>
       <g transform={`translate(${x} ${y})`} pointerEvents="none" aria-hidden="true">
         <ChemicalStructureView spec={spec} width={width} height={height} />
       </g>
@@ -167,16 +173,19 @@ export function StructureCanvas({ spec, atom, selected, keys, moving, pen, group
           const other = a === atom ? z : z === atom ? a : undefined;
           return nearSegment(p, a, z, 18) || (other && nearSegment(other, atom, p, 18));
         })) return null;
-        return <circle className={styles.guide} opacity={hover ? (hover.x === p.x && hover.y === p.y ? 0 : 0.25) : 1} key={i} cx={p.x} cy={p.y} r={i % 3 ? 5 : 8}
-          onPointerEnter={() => setHover(p)} onPointerLeave={() => setHover(undefined)}
-          {...target(t("chemistryEditor.direction", { angle: i * 30 }), () => { setHover(undefined); onDraw(atom, p); })} />;
+        const press = {
+          onPointerEnter: () => setHover(p), onPointerLeave: () => setHover(undefined),
+          ...target(t("chemistryEditor.direction", { angle: i * 30 }), () => { setHover(undefined); onDraw(atom, p); }),
+        };
+        const mark = <circle className={styles.guide} opacity={hover ? (hover.x === p.x && hover.y === p.y ? 0 : 0.25) : 1} key={i} cx={p.x} cy={p.y} r={i % 3 ? 5 : 8}
+          {...(!touch && press)} />;
+        return touch ? <g key={i} {...press}><circle cx={p.x} cy={p.y} r={MARK_REACH} fill="transparent" />{mark}</g> : mark;
       })}
       {electrons && atom && box && dotTargets.map(([side, label]) => {
         const { x, y } = electronPosition(atom, box, side);
-        return (
-          <circle key={side} className={styles.dot} cx={x} cy={y} r={atom.label ? 6 : 4}
-            {...target(label, () => onDots(side))} />
-        );
+        const press = target(label, () => onDots(side));
+        const mark = <circle key={side} className={styles.dot} cx={x} cy={y} r={atom.label ? 6 : 4} {...(!touch && press)} />;
+        return touch ? <g key={side} {...press}><circle cx={x} cy={y} r={DOT_REACH} fill="transparent" />{mark}</g> : mark;
       })}
     </svg>
   );

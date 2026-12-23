@@ -14,6 +14,7 @@ import { chartInsertForTable } from "../overlay-canvas/chart-shape-edits";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
 import { pickOnSurface } from "../overlay-canvas/pick-shape-at-point";
 import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
+import type { PreparedOverlayPaste } from "../overlay-canvas/paste-shapes";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
@@ -185,19 +186,16 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     });
     if (done) set(now => ({ ...now, places: placesOf(next), region: move ? undefined : now.region }));
   };
+  /** Copies which are new on the paper, each hanging on what it lies next to. On a board nothing hangs on text, and what is written there has no owner. */
+  const settleCopies = (copies: readonly OverlayShape[]): OverlayShape[] => board
+    ? copies.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s))
+    : settle(copies, inkShapes(doc));
   /** Copies of shapes, with everything which belongs together among them. */
   const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, { references, videos }: { references?: CopiedReferences; videos: Readonly<Record<string, VideoRow>> }) => {
-    const copy = cloneOverlayShapesForPaste(payload, offset, { dropBlockAnchors: payload.sourceDocId !== doc.docId });
-    const renamed = new Map(payload.shapes.map((s, i) => [s.id, copy.shapes[i].id]));
-    const shapes = copy.shapes.map(s => {
-      const pin = isInk(s) ? s.props.ink.pin : undefined;
-      if (!isInk(s) || pin?.type !== "figure") return s;
-      return { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: renamed.has(pin.shapeId) ? { ...pin, shapeId: renamed.get(pin.shapeId)! } : undefined } } };
-    });
-    // On a board nothing hangs on text, and what is written there has no owner.
-    const placed = board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
+    const { shapes, assets, shapeIds } = cloneOverlayShapesForPaste(payload, offset, { dropBlockAnchors: payload.sourceDocId !== doc.docId });
+    const placed = settleCopies(shapes);
     // The copies have the references and the videos of what they were copied from.
-    commit(d => copyVideos(copyReferences(addShapes(d, placed, copy.assets), references, renamed), videos, renamed));
+    commit(d => copyVideos(copyReferences(addShapes(d, placed, assets), references, shapeIds), videos, shapeIds));
     set(now => ({ ids: placed.map(s => s.id), places: placesOf(placed), byFinger: now.byFinger }));
   };
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
@@ -289,6 +287,11 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     remove() { if (locked) return; commit(d => withoutShapes(d, ids)); clear(); },
     duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }, { references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }),
     copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from, references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }; },
+    /** What was laid out as a paste of the editor of the material: new figures, and writing among them. */
+    insert({ shapes, assets }: PreparedOverlayPaste): boolean {
+      const placed = settleCopies(shapes);
+      return !!commit(d => addShapes(d, placed, assets));
+    },
     /** What was copied, with its middle at the point. */
     paste(at: OverlayPoint) {
       if (!copied) return;

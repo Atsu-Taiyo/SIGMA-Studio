@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, RotateCw, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PackagePlus, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, RotateCw, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
@@ -41,7 +41,7 @@ const kept = ({ grips, frame, lies }: LaidGrips, area: Area, scale: number) =>
  * the dots, which a long press opens as well, has everything, and all settings are in the panel. Without anything
  * chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, insert, comment, copied, photos, files, references, edit, picture, toolbar, menuAt, openMenu }: {
+export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, insert, comment, copied, photos, files, references, edit, picture, keep, toolbar, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   /** The inks of the iPad, whose colors and widths are offered. */
   inks?: OwnInks;
@@ -52,6 +52,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   edit?: () => void;
   /** Makes a picture of all that is seen in the lasso, chosen or not, to keep or send. */
   picture?: () => void;
+  /** Puts what is chosen on the shelf of materials. */
+  keep?: () => void;
   /** Left out where comments have no place. */
   comment?: () => void;
   /** Left out where nothing chosen can have references. `paste` is there while a place is copied. */
@@ -61,7 +63,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   /** Where on the screen the menu was asked for. */
   menuAt?: OverlayPoint; openMenu(at?: OverlayPoint): void;
 }) {
-  const t = useT("editor");
+  const t = useT("editor"), shape = useT("shape");
   const [row, setRow] = useState<"color" | "fill" | "stroke">();
   const [tab, setTab] = useState<FormatTab>(), [page, setPage] = useState<FormatPage>("all");
   const [recent, colorUsed] = useRecentColors();
@@ -72,7 +74,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   const pictures = photos ? chosen.filter(isPhoto) : [];
   /** One photo, maybe with lines on it: its color is not offered, and it is turned from the row. */
   const photo = photos ? onePhoto(chosen) : undefined;
-  const figures = tablet ? figureFormat(selection, colorUsed, { board, app: !!picture }) : undefined;
+  const figures = tablet ? figureFormat(selection, colorUsed, { board, app: !!picture, shelf: !!keep }) : undefined;
   const has = (control: "fill" | "stroke" | "lineStyle") => free && !!figures?.controls.has(control);
   /** The letters of a text, and writing together with figures, take a color as before. A figure has one inside and one for its lines. */
   const letters = chosen.length === 1 && chosen[0].type === "text";
@@ -109,6 +111,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     references?.paste && <MenuItem key="paste-place" icon={<MapPinned size={16}/>} onSelect={references.paste}>{t("notebook.pastePlace")}</MenuItem>,
     comment && <MenuItem key="comment" icon={<MessageSquarePlus size={16}/>} onSelect={comment}>{t("notebook.discussRegion")}</MenuItem>,
     // With figures these stand in the menu of the editor of the material.
+    some && !figures && keep && <MenuItem key="keep" icon={<PackagePlus size={16}/>} onSelect={keep}>{shape("menu.saveAsMaterial")}</MenuItem>,
     some && !figures && <MenuItem key="duplicate" icon={<CopyPlus size={16}/>} onSelect={selection.duplicate}>{t("notebook.duplicate")}</MenuItem>,
     some && !figures && <MenuItem key="delete" icon={<Trash2 size={16}/>} danger onSelect={selection.remove}>{t("notebook.delete")}</MenuItem>,
   ].filter(Boolean);
@@ -126,6 +129,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     else if (id === "exportPdf") files.pdf();
     else if (id === "placement") format!("arrange", "numbers");
     else if (id === "chartFromTable") selection.chart();
+    else if (id === "saveAsMaterial") keep!();
     else if (isFigureRequest(action)) selection.act(action);
   };
   const laid = laidGrips(chosen, area, scale);

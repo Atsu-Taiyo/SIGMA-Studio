@@ -9,3 +9,7 @@ export function chemicalPayload(spec: ChemicalStructureSpec) {
   };
   return createOverlayClipboardPayload([shape], {});
 }
+
+/** The figure with another structure. Its box stays: the structure is drawn into it. */
+export const withStructure = (shape: OverlayChemicalStructureShape, spec: ChemicalStructureSpec): OverlayChemicalStructureShape =>
+  ({ ...shape, props: { ...shape.props, spec } });

@@ -6,11 +6,15 @@ import {
   inferDefaultMaterialPorts,
   materialMatchesConcepts,
   materialMatchesQuery,
+  mergeMaterialOverlayIntoDocument,
   normalizeMaterialOverlayToOrigin,
   parseMaterialContent,
   replaceMaterialTriggerWithBlocks,
 } from "@/lib/materials";
+import { createBlankDocument } from "@/lib/blank-document";
 import { BUILTIN_BOX_STYLES, createBoxBlock } from "@/lib/box-blocks";
+import { createInkLine, inkShapes } from "@/lib/notebook-ink";
+import { recoverSigmaDocument } from "@/lib/sigma-doc-schema";
 import {
   OFFICIAL_TEX_BOX_MATERIALS,
   isOfficialMaterial,
@@ -433,6 +437,25 @@ describe("materials", () => {
       y: 80,
       parentId: group?.id,
     });
+  });
+
+  it("keeps handwriting of a material where the document can be opened again", () => {
+    const flask: OverlayShape = { id: "flask", type: "geo", x: 100, y: 100, props: { geo: "rectangle", w: 80, h: 40, color: "#111111", labelColor: "#111111", fill: "none", dash: "solid", size: "m" } };
+    const points = [{ x: 110, y: 104 }, { x: 140, y: 120 }, { x: 160, y: 110 }];
+    const onFlask = createInkLine(points, "pen", "#111111", 2, { type: "figure", shapeId: "flask", rx: 0.125, ry: 0.1 });
+    const onText = createInkLine([{ x: 100, y: 160 }, { x: 150, y: 170 }], "highlighter", "#ffcc00", 12, { type: "text", blockId: "elsewhere", offset: 3, dx: 1, dy: 2 });
+    const content = parseMaterialContent({ blocks: [], overlaySnapshot: { version: 1, shapes: [flask, onFlask, onText], assets: {} } })!;
+    const inserted = cloneMaterialContentForInsert(content, { origin: { x: 300, y: 500 } }).overlaySnapshot;
+    const merged = mergeMaterialOverlayIntoDocument(createBlankDocument(), inserted);
+
+    const opened = recoverSigmaDocument(JSON.parse(JSON.stringify(merged)));
+    expect(opened).toMatchObject({ ok: true, issues: [] });
+    const [copy, first, second] = inkShapes(opened.ok ? opened.document : merged) as [OverlayShape, OverlayShape, OverlayShape];
+    // The line on the flask hangs on its copy. The other one hung on text which the material does not have.
+    expect(copy.id).not.toBe("flask");
+    expect(first).toMatchObject({ x: copy.x + 10, y: copy.y + 4, props: { points: [{ x: 0, y: 0 }, { x: 30, y: 16 }, { x: 50, y: 6 }], ink: { brush: "pen", width: 2, pin: { type: "figure", shapeId: copy.id, rx: 0.125, ry: 0.1 } } } });
+    expect(second).toMatchObject({ x: copy.x, y: copy.y + 60, props: { ink: { brush: "highlighter", width: 12 } } });
+    expect(second).not.toHaveProperty("props.ink.pin");
   });
 
   it("replaces the trigger block with material blocks", () => {

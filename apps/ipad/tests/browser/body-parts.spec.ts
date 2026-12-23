@@ -25,8 +25,7 @@ test("本文を指で長押しすると、PC の右クリックと同じメニ�
   const lib = await library(page, info, [], undefined, content());
   await press(page, "単調に");
   await expect(menu(page, "本文操作")).toBeVisible();
-  // There is no shelf of materials here.
-  expect(await rows(page)).toEqual(["書式", "下に追加", "ここを段組にする", "改ページを挿入", "この段落を削除"]);
+  expect(await rows(page)).toEqual(["書式", "下に追加", "ここを段組にする", "素材に追加", "改ページを挿入", "この段落を削除"]);
   for (const { height } of await page.getByRole("menuitem").evaluateAll(items => items.map(i => i.getBoundingClientRect().toJSON()))) expect(height).toBeGreaterThanOrEqual(44);
   // What it is of stays in sight.
   expect(apart((await menu(page, "本文操作").boundingBox())!, await glyph(page, "単調に"))).toBe(true);

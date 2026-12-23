@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SigmaDocument } from "@/features/document";
+import type { MaterialRepository } from "@/lib/runtime/types";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
 export interface EmbeddedEditorHost {
   notebook?: boolean;
@@ -27,6 +28,8 @@ export interface EmbeddedEditorHost {
   background?: boolean;
   /** What a file handed to someone else contains. Without it, the document as it is. */
   contents?: (document: SigmaDocument) => string;
+  /** Where the app keeps the materials of its shelf. Without it they are in the store of the browser. */
+  materials?: MaterialRepository;
 }
 export type DocumentStorageChangeEvent = Extract<
   DesktopStorageChangeEvent,

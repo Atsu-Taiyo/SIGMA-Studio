@@ -36,10 +36,11 @@ export type InkMessage = { operation: "add" | "taken" | "drop"; session: string;
 declare global { interface Window { tablet: { session: string; saved?: string; saves: number; sent: Record<string, unknown>[]; ink: InkMessage[] } } }
 /**
  * Opens the note the way the app does: through the message handler of WKWebView, which takes the saves.
- * A large note does not fit into the storage of a browser.
+ * A large note does not fit into the storage of a browser. `asked` answers what the page asks the app for (`sigmaShared`).
  */
-export async function openInApp(page: Page, doc: object, ink: string[] = []) {
-  await page.addInitScript(([json, ink]) => {
+export async function openInApp(page: Page, doc: object, ink: string[] = [], asked?: (message: Record<string, unknown>) => unknown) {
+  if (asked) await page.exposeFunction("askedInApp", asked);
+  await page.addInitScript(([json, ink, asked]) => {
     window.tablet = { session: "app", saves: 0, sent: [], ink: [] };
     const notebook = { postMessage(message: { action: string; json?: string; session?: string }) {
       // Like the app, it takes a save only from the screen of the note as it was opened last.
@@ -48,8 +49,9 @@ export async function openInApp(page: Page, doc: object, ink: string[] = []) {
       else window.tablet.sent.push({ ...message, json: undefined });
       if (message.action === "ready") setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "app", name: "速さ", ink } })));
     } };
-    Object.defineProperty(window, "webkit", { value: { messageHandlers: { notebook } } });
-  }, [JSON.stringify(stored(doc)), ink] as const);
+    const sigmaShared = asked && { postMessage: (message: object) => (window as unknown as { askedInApp(message: object): Promise<unknown> }).askedInApp(message) };
+    Object.defineProperty(window, "webkit", { value: { messageHandlers: { notebook, ...(sigmaShared && { sigmaShared }) } } });
+  }, [JSON.stringify(stored(doc)), ink, !!asked] as const);
   await page.goto("/");
   await ready(page);
 }

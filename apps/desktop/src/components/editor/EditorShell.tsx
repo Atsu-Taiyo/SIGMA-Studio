@@ -2438,7 +2438,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return true;
   }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
 
+  const hostMaterials = embeddedHost?.materials;
   const materialLibrary = useMaterialLibraryController({
+    getRepository: useMemo(() => hostMaterials && (() => hostMaterials), [hostMaterials]),
     documentRef,
     selectedIdRef,
     overlaySelectionRef,
@@ -5371,7 +5373,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => setWriting(false)} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined}
+          close={() => setWriting(false)} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined} materials={embeddedHost?.notebook ? materialLibrary : undefined}
           parts={problemDisplayAvailable ? { filter: problemDisplay, toggle: toggleProblemDisplay, hidden: problemDisplayEditing.hiddenShapeIds, blocks: measuredBlocksNow } : undefined}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
             written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,
@@ -5639,9 +5641,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onOverlayImagesRequest={requestOverlayImages}
             materials={materials}
             onMaterialInsert={handleCanvasMaterialInsert}
-            // The tablet has no shelf of materials.
-            onMaterialSaveRequest={embeddedHost?.notebook ? undefined : openMaterialAddDialog}
-            onSelectionMaterialSaveRequest={embeddedHost?.notebook ? undefined : handleSelectionMaterialSaveRequest}
+            onMaterialSaveRequest={openMaterialAddDialog}
+            onSelectionMaterialSaveRequest={handleSelectionMaterialSaveRequest}
             onSelectionPdfExport={exportSelectionPdf}
             onProblemCommand={handleCanvasProblemCommand}
             onBodyBlockCommand={handleCanvasBodyBlockCommand}
@@ -5898,7 +5899,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {overlayChartSettingsDialog}
       {overlayGraph3DSettingsDialog}
 
-      <MaterialLibraryDialogs controller={{
+      {!(paneFocused && notebookActive && embeddedHost?.notebook) && <MaterialLibraryDialogs controller={{
         ...materialLibrary,
         insertMaterialFromDialog: material => {
           if (!isApparatusMaterial(material)) return materialLibrary.insertMaterialFromDialog(material);
@@ -5908,7 +5909,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           const snapshot = material.content.overlaySnapshot;
           pasteFigure(createOverlayClipboardPayload(snapshot.shapes, snapshot.assets));
         },
-      }} />
+      }} />}
 
       <TemplateGallery
         open={templateGalleryMode !== null}

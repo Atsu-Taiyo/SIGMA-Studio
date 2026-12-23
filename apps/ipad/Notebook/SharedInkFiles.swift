@@ -2,6 +2,7 @@ import Foundation
 
 /// The handwriting of one shared material on this iPad: what the server has not taken yet, and a copy of what it has for the time
 /// without a connection. The page names each text and reads it back (`InkStore` of the page); each is a file of `folder`.
+/// The shelf of materials (`shelfFiles`) is kept in the same way.
 @MainActor
 struct SharedInkFiles {
     let folder: URL
