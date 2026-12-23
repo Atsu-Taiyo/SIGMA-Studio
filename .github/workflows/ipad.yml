@@ -105,8 +105,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node apps/ipad/build-web.mjs
       - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
-      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep 'linux diag. (photo|free)' --repeat-each=2 --workers=3 --reporter=line
-      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep 'linux diag. (grip|tabs)' --repeat-each=40 --workers=4 --reporter=line
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep 'linux diag key' --repeat-each=20 --workers=3 --reporter=line
+      - if: ${{ always() }}
+        run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep '線の端のつまみ|glides on after|offers the requests that fit|押した所の下に本文|塗り・線・太さはバーから|数値で決められ|the cutting changes nothing|落とした画像と貼り付けた|tabs close by their|開いた中身の端|数式は本文に入らず|数式の箱には|打ちかけの数式|増減表の数式と空欄|選んだ何枚かは|本文の数式を押すと|数式のボタンで|PCの表をノートで直し|挿入の図形から図形の一覧|書いた300画|開き直すと、前に見ていた' --repeat-each=10 --workers=3 --reporter=line
 
   # One result for all of it, also when nothing of the iPad app changed. This is the check to make required.
   ipad-tests:
