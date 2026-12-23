@@ -160,7 +160,10 @@ enum AccountTest {
                                 ("GET", "/catalog/capabilities"), ("POST", "/documents"), ("POST", "/documents/\(id)/initialize"),
                                 ("GET", "/catalog/nodes/\(id)/members"), ("POST", "/catalog/nodes/\(id)/members"),
                                 ("POST", "/catalog/nodes/\(id)/invitations"), ("POST", "/catalog/invitations/revoke"),
-                                ("POST", "/catalog/nodes/\(id)/leave"), ("POST", "/catalog/nodes/\(id)/stop")] {
+                                ("POST", "/catalog/nodes/\(id)/leave"), ("POST", "/catalog/nodes/\(id)/stop"),
+                                // The name and the picture of the person, and the names of those they share with.
+                                ("GET", "/profile"), ("PATCH", "/profile"), ("PUT", "/profile/avatar"), ("DELETE", "/profile/avatar"),
+                                ("POST", "/profiles/lookup")] {
             precondition(SharedRoutes.permitted(route, method: method), "\(method) \(route)")
         }
         for (method, route) in [("POST", "/documents/\(id)/members"), ("POST", "/billing/checkout"), ("POST", "/billing/portal"),
@@ -170,7 +173,9 @@ enum AccountTest {
                                 ("DELETE", "/documents/\(id)/assets/\(id)"), ("GET", "/documents/\(id)/assets/a.b"),
                                 ("GET", "/documents/\(id)/assets/\(String(repeating: "a", count: 181))"), ("POST", "/agent-tokens"), ("GET", "//evil.example.com/documents"),
                                 ("POST", "/documents/\(id)/restore"), ("POST", "/catalog/invitations/accept"),
-                                ("GET", "/documents/\(id)/chunks"), ("POST", "/contract"), ("POST", "/documents/\(id)/ink/other")] {
+                                ("GET", "/documents/\(id)/chunks"), ("POST", "/contract"), ("POST", "/documents/\(id)/ink/other"),
+                                // A picture comes to the page as an image (`PeopleBridge`).
+                                ("GET", "/profiles/\(id)/avatar"), ("DELETE", "/profile"), ("PATCH", "/documents/\(id)")] {
             precondition(!SharedRoutes.permitted(route, method: method), "refused \(method) \(route)")
         }
         // 8 MiB of handwriting and a whole material fit, in base64. A plain request stays small and short.

@@ -1,13 +1,14 @@
 "use client";
 
 import  {
-  getLineInsertHandlePoints,
+  getMirroredShapePoint,
   getShapeBounds,
-  getShapeSelectionBounds,
-  getSolidPoints,
+  getShapeInsertHandles,
+  getShapePointHandles,
   getSolidStrokes,
   isEditableLineKind,
   isSolidShape,
+  type ShapePointHandle,
 } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
@@ -19,12 +20,8 @@ import  {
   type MeasuredBlock,
 } from "./anchor";
 import { type PointHandle } from "./interaction-mode";
-import { clamp, shapePointToSelectionLocal, shouldShowPointHandles } from "./math";
+import { clamp, shapePointToSelectionLocal } from "./math";
 import { getAnchorProbeBounds } from "./reanchor-model";
-import { getArcEndpoint } from "./render-attrs";
-import { getBlockArrowHeadHandlePoint, getBlockArrowShaftHandlePoint } from "./shapes/block-arrow";
-import { getCalloutCornerRadiusHandlePoint, getCalloutGeometry } from "./shapes/callout";
-import { normalizeLineKind } from "./shapes/line";
 import type { OverlayAnchor, OverlayBounds, OverlayPoint, OverlayShape } from "./types";
 
 
@@ -90,19 +87,7 @@ export interface AnchorLeader {
 }
 
 
-export function hasPointOnlySelection(shape: OverlayShape): boolean {
-  return shape.type === "line" || shape.type === "arrow";
-}
-
-
-/**
- * 選択枠が小さくても点ハンドルを隠さない図形。line/arrow は点ハンドルが唯一の編集手段。
- * callout も口の麓・頂点・角丸ハンドルが本体リサイズとは別の必須の編集手段なので同様に扱う
- * (でないと本文矩形を縮めていくと麓ハンドルごと消え、口の形を一切調整できなくなる)。
- */
-export function alwaysShowsPointHandles(shape: OverlayShape): boolean {
-  return hasPointOnlySelection(shape) || shape.type === "callout";
-}
+export { hasPointOnlySelection } from "@/features/drawing";
 
 
 export function getAdaptiveSelectionHandleStyle(bounds: OverlayBounds, pointOnly: boolean): CSSProperties {
@@ -124,14 +109,36 @@ export function getAdaptiveSelectionHandleStyle(bounds: OverlayBounds, pointOnly
 }
 
 
+/** The name of each handle in the stylesheet. The yellow diamonds change a proportion of the figure, the round ones move a point. */
+function pointHandleClassName(handle: ShapePointHandle["handle"]): string {
+  switch (handle.type) {
+    case "line": return "overlay-point-handle overlay-line-point-handle";
+    case "arrow": return `overlay-point-handle overlay-arrow-point-handle ${handle.endpoint}`;
+    case "solidVertex": return "overlay-point-handle overlay-solid-vertex-handle";
+    case "arc": return `overlay-point-handle overlay-adjust-handle overlay-arc-point-handle ${handle.endpoint}`;
+    case "triangleApex": return "overlay-point-handle overlay-adjust-handle overlay-triangle-apex-handle";
+    case "blockArrowHead": return "overlay-point-handle overlay-adjust-handle overlay-block-arrow-head-handle";
+    case "blockArrowShaft": return "overlay-point-handle overlay-adjust-handle overlay-block-arrow-shaft-handle";
+    case "calloutTailTip": return "overlay-point-handle overlay-adjust-handle overlay-callout-tail-tip-handle";
+    case "calloutTailBase": return `overlay-point-handle overlay-adjust-handle overlay-callout-tail-base-handle ${handle.endpoint}`;
+    case "calloutCornerRadius": return "overlay-point-handle overlay-adjust-handle overlay-callout-corner-radius-handle";
+  }
+}
+
+
 export function PointHandles({
   shape,
   bounds,
+  scale = 1,
+  mirrored = false,
   onPointPointerDown,
   onLineInsertPointerDown,
 }: {
   shape: OverlayShape;
   bounds: OverlayBounds;
+  /** As in `SelectionBox`. */
+  scale?: number;
+  mirrored?: boolean;
   onPointPointerDown: (event: ReactPointerEvent<HTMLDivElement>, shape: OverlayShape, handle: PointHandle) => void;
   onLineInsertPointerDown: (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -140,195 +147,42 @@ export function PointHandles({
     point: OverlayPoint,
   ) => void;
 }) {
-  // 早期 return より前で引く (この下に「小さい図形では出さない」分岐がある)。
   const tShape = useT("shape");
-  // 図形が小さいとリサイズハンドルと重なって掴めないため、一定より小さい間は点ハンドル自体を出さない。
-  // ただし alwaysShowsPointHandles な図形(line/arrow/callout)は点ハンドルが唯一の編集手段なので対象外。
-  //
-  // 判定に使うのは選択枠ではなく図形の基準箱。選択枠は「実際に描かれている範囲」に縮んだので、
-  // 弧を閉じ気味にすると枠が数 px になり、角度ハンドルが消えて二度と開けなくなる。
-  if (!alwaysShowsPointHandles(shape) && !shouldShowPointHandles(getShapeSelectionBounds(shape))) {
-    return null;
-  }
-
-  if (shape.type === "arc") {
-    return (
-      <>
-        {([
-          ["start", getArcEndpoint(shape, "start")],
-          ["end", getArcEndpoint(shape, "end")],
-        ] as const).map(([endpoint, point]) => {
-          const position = shapePointToSelectionLocal(shape, bounds, point);
-          return (
-            <AdjustmentHandle
-              key={endpoint}
-              className={`overlay-arc-point-handle ${endpoint}`}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "arc", endpoint })}
-            />
-          );
-        })}
-      </>
-    );
-  }
-
-  if (shape.type === "geo" && isSolidShape(shape)) {
-    // 球には頂点が無い。角錐・角柱は頂点ごとに、線の頂点と同じ丸いハンドルを出す。
-    if (shape.props.geo === "sphere") {
-      return null;
-    }
-    return (
-      <>
-        {getSolidPoints(shape).map((point, index) => {
-          const position = solidPointToSelectionLocal(shape, bounds, point);
-          return (
-            <div
-              key={index}
-              className="overlay-point-handle overlay-solid-vertex-handle"
-              title={tShape("point.moveVertex")}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "solidVertex", index })}
-            />
-          );
-        })}
-      </>
-    );
-  }
-
-  if (shape.type === "geo" && shape.props.geo === "triangle") {
-    const position = shapePointToSelectionLocal(shape, bounds, {
-      x: getTriangleApexX(shape),
-      y: 0,
-    });
-    return (
-      <AdjustmentHandle
-        className="overlay-triangle-apex-handle"
-        style={{ left: position.x, top: position.y }}
-        onPointerDown={(event) => onPointPointerDown(event, shape, { type: "triangleApex" })}
-      />
-    );
-  }
-
-  if (shape.type === "geo" && shape.props.geo === "blockArrow") {
-    const headPosition = shapePointToSelectionLocal(shape, bounds, getBlockArrowHeadHandlePoint(shape));
-    const shaftPosition = shapePointToSelectionLocal(shape, bounds, getBlockArrowShaftHandlePoint(shape));
-    return (
-      <>
-        <AdjustmentHandle
-          className="overlay-block-arrow-head-handle"
-          style={{ left: headPosition.x, top: headPosition.y }}
-          onPointerDown={(event) => onPointPointerDown(event, shape, { type: "blockArrowHead" })}
-        />
-        <AdjustmentHandle
-          className="overlay-block-arrow-shaft-handle"
-          style={{ left: shaftPosition.x, top: shaftPosition.y }}
-          onPointerDown={(event) => onPointPointerDown(event, shape, { type: "blockArrowShaft" })}
-        />
-      </>
-    );
-  }
-
-  if (shape.type === "arrow") {
-    return (
-      <>
-        {([
-          ["start", shape.props.start],
-          ["end", shape.props.end],
-        ] as const).map(([endpoint, point]) => {
-          const position = shapePointToSelectionLocal(shape, bounds, point);
-          return (
-            <div
-              key={endpoint}
-              className={`overlay-point-handle overlay-arrow-point-handle ${endpoint}`}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "arrow", endpoint })}
-            />
-          );
-        })}
-      </>
-    );
-  }
-
-  if (shape.type === "callout") {
-    const geometry = getCalloutGeometry(shape);
-    const tipPosition = shapePointToSelectionLocal(shape, bounds, geometry.tip);
-    const cornerRadiusPosition = shapePointToSelectionLocal(shape, bounds, getCalloutCornerRadiusHandlePoint(shape));
-    return (
-      <>
-        <AdjustmentHandle
-          className="overlay-callout-corner-radius-handle"
-          style={{ left: cornerRadiusPosition.x, top: cornerRadiusPosition.y }}
-          onPointerDown={(event) => onPointPointerDown(event, shape, { type: "calloutCornerRadius" })}
-        />
-        <AdjustmentHandle
-          className="overlay-callout-tail-tip-handle"
-          style={{ left: tipPosition.x, top: tipPosition.y }}
-          onPointerDown={(event) => onPointPointerDown(event, shape, { type: "calloutTailTip" })}
-        />
-        {([
-          ["start", geometry.baseStart],
-          ["end", geometry.baseEnd],
-        ] as const).map(([endpoint, point]) => {
-          const position = shapePointToSelectionLocal(shape, bounds, point);
-          return (
-            <AdjustmentHandle
-              key={endpoint}
-              className={`overlay-callout-tail-base-handle ${endpoint}`}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "calloutTailBase", endpoint })}
-            />
-          );
-        })}
-      </>
-    );
-  }
-
-  if (shape.type !== "line") {
-    return null;
-  }
-
-  const kind = normalizeLineKind(shape.props.kind);
-  const pointHandles = kind === "freehand" && shape.props.points.length > 1
-    ? [
-        [0, shape.props.points[0]],
-        [shape.props.points.length - 1, shape.props.points[shape.props.points.length - 1]],
-      ] as const
-    : shape.props.points.map((point, index) => [index, point] as const);
-
-  // Its own class, never the vertex handle's: the midpoint handle adds a point rather than moving
-  // one, it reads a step quieter, and several tests count vertex handles by that class name.
-  //
-  // Not gated on the selection box: that box is the ink, and a horizontal line's ink is a few
-  // pixels tall, so any size test against it would hide these handles on the most ordinary line
-  // there is. `INSERT_HANDLE_MIN_SEGMENT` is what keeps them from crowding the vertices.
-  const insertHandles = getLineInsertHandlePoints(shape.props.points, kind, shape.props.closed === true);
+  const place = (point: OverlayPoint): CSSProperties => {
+    const position = isSolidShape(shape)
+      ? solidPointToSelectionLocal(shape, bounds, point)
+      : shapePointToSelectionLocal(shape, bounds, mirrored ? getMirroredShapePoint(shape, point) : point);
+    return { left: position.x * scale, top: position.y * scale };
+  };
+  const title = (handle: PointHandle): string | undefined => {
+    if (handle.type === "solidVertex") return tShape("point.moveVertex");
+    return handle.type === "line" && handle.index > 0 && shape.type === "line" && isEditableLineKind(shape.props.kind)
+      ? tShape("point.move")
+      : undefined;
+  };
 
   return (
     <>
-      {insertHandles.map(({ index, point }) => {
-        const position = shapePointToSelectionLocal(shape, bounds, point);
-        return (
-          <div
-            key={`insert-${index}`}
-            className="overlay-line-insert-handle"
-            title={tShape("point.add")}
-            style={{ left: position.x, top: position.y }}
-            onPointerDown={(event) => onLineInsertPointerDown(event, shape, index, point)}
-          />
-        );
-      })}
-      {pointHandles.map(([index, point]) => {
-        const position = shapePointToSelectionLocal(shape, bounds, point);
-        return (
-          <div
-            key={index}
-            className="overlay-point-handle overlay-line-point-handle"
-            title={index === 0 || !isEditableLineKind(kind) ? undefined : tShape("point.move")}
-            style={{ left: position.x, top: position.y }}
-            onPointerDown={(event) => onPointPointerDown(event, shape, { type: "line", index })}
-          />
-        );
-      })}
+      {/* Its own class, never the vertex handle's: the midpoint handle adds a point rather than moving
+          one, it reads a step quieter, and several tests count vertex handles by that class name. */}
+      {shape.type === "line" && getShapeInsertHandles(shape, scale).map(({ index, point }) => (
+        <div
+          key={`insert-${index}`}
+          className="overlay-line-insert-handle"
+          title={tShape("point.add")}
+          style={place(point)}
+          onPointerDown={(event) => onLineInsertPointerDown(event, shape, index, point)}
+        />
+      ))}
+      {getShapePointHandles(shape, scale).map(({ handle, point }, index) => (
+        <div
+          key={index}
+          className={pointHandleClassName(handle)}
+          title={title(handle)}
+          style={place(point)}
+          onPointerDown={(event) => onPointPointerDown(event, shape, handle)}
+        />
+      ))}
     </>
   );
 }
@@ -353,11 +207,14 @@ function solidPointToSelectionLocal(
 export function SolidEdgeHighlight({
   shape,
   bounds,
+  scale = 1,
   edge,
   hover = false,
 }: {
   shape: Extract<OverlayShape, { type: "geo" }>;
   bounds: OverlayBounds;
+  /** As in `SelectionBox`. */
+  scale?: number;
   edge: number;
   /** 選んではいないが、押せばこの辺が選ばれる (ポインタが乗っている)。 */
   hover?: boolean;
@@ -368,13 +225,13 @@ export function SolidEdgeHighlight({
   }
   const points = stroke.points
     .map((point) => solidPointToSelectionLocal(shape, bounds, point))
-    .map((point) => `${point.x},${point.y}`)
+    .map((point) => `${point.x * scale},${point.y * scale}`)
     .join(" ");
   return (
     <svg
       className={hover ? "overlay-solid-edge-highlight hover" : "overlay-solid-edge-highlight"}
-      width={bounds.w}
-      height={bounds.h}
+      width={bounds.w * scale}
+      height={bounds.h * scale}
       aria-hidden="true"
       data-solid-edge-highlight={hover ? undefined : edge}
       data-solid-edge-hover={hover ? edge : undefined}
@@ -382,25 +239,6 @@ export function SolidEdgeHighlight({
       <polyline className="halo" points={points} />
       <polyline className="core" points={points} />
     </svg>
-  );
-}
-
-
-export function AdjustmentHandle({
-  className,
-  style,
-  onPointerDown,
-}: {
-  className: string;
-  style: CSSProperties;
-  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
-}) {
-  return (
-    <div
-      className={`overlay-point-handle overlay-adjust-handle ${className}`}
-      style={style}
-      onPointerDown={onPointerDown}
-    />
   );
 }
 
@@ -626,7 +464,3 @@ export function clampAnchorRule(
   };
 }
 
-
-export function getTriangleApexX(shape: Extract<OverlayShape, { type: "geo" }>): number {
-  return clamp(shape.props.apexX ?? shape.props.w / 2, 0, shape.props.w);
-}

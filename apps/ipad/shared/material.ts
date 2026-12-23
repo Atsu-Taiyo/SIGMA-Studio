@@ -3,6 +3,7 @@ import { SETTLE_MS } from "@/components/editor/notebook/pending-ink";
 import type { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import { hasAllOf } from "@/features/collaboration/client/has-all-of";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
+import { commentMembers, commentPeople } from "@/features/collaboration/renderer/comment-people";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
 import type { SigmaDocVersion } from "@/features/document";
 import { isNotebookVersion, isVersionUpgrade, NEWEST_SIGMA_DOC_VERSION, requiredSigmaDocVersion } from "@/features/document/model/version";
@@ -100,6 +101,9 @@ export class SharedMaterial {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
+  /** The names and pictures of people in its comments, and who can be named there. */
+  readonly people = (ids: string[]) => commentPeople(this.client.bridge, ids);
+  readonly members = () => commentMembers(this.client.bridge, this.file, this.actorId);
   private set(change: Partial<MaterialView>) {
     this.current = { ...this.current, ...change };
     this.listeners.forEach(listener => listener());
@@ -284,7 +288,11 @@ export class SharedMaterial {
   }
 
   // ---- The tab
-  private visible() { this.client.visible(document.visibilityState === "hidden" ? null : this.file); }
+  /** On the screen it is connected, and hears who else is there. They see what is selected here. */
+  private visible(on = document.visibilityState !== "hidden") {
+    this.current.renderer.setActive(on);
+    this.client.visible(on ? this.file : null);
+  }
   /**
    * Its tab is in front: it is connected, and hears of the hand and the keyboard. What ends it sends what was written, and leaves
    * the material without a connection until it is in front again.
@@ -293,7 +301,7 @@ export class SharedMaterial {
     this.inFront = true;
     const visible = () => this.visible();
     const online = () => { visible(); this.heard(); void this.offerDraft(); };
-    const away = () => { void this.current.renderer.flush().catch(() => {}); this.client.visible(null); };
+    const away = () => { void this.current.renderer.flush().catch(() => {}); this.visible(false); };
     const composing = (event: Event) => this.current.renderer.composition(event.type === "compositionstart");
     // Others' strokes wait while the pencil writes, and until what it wrote is taken in (`PendingInk`).
     let rest: ReturnType<typeof setTimeout> | undefined;
@@ -314,7 +322,7 @@ export class SharedMaterial {
       for (const [target, name, listener, capture] of heard) target.removeEventListener(name, listener, capture);
       const { renderer } = this.current;
       renderer.drawing(false);
-      this.client.visible(null);
+      this.visible(false);
       void renderer.flush().then(() => this.client.flush(this.file)).catch(() => {});
     };
   }

@@ -35,6 +35,7 @@ export * from "./math";
 export * from "./math-expression";
 export type * from "./overlay-tool";
 export * from "./point-edit";
+export * from "./point-handles";
 export * from "./regular-polygon-geometry";
 export * from "./resize";
 export * from "./resize-frame";

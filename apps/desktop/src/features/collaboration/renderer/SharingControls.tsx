@@ -31,9 +31,8 @@ import type { MemberRole, SaveState } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
 import type { RendererDocumentSession } from "./session";
 import styles from "./sharing.module.css";
-import { CollaborationProfileAvatar, collaborationProfileLabel } from "./CollaborationProfileAvatar";
-
-const EMPTY_ROSTER: ReturnType<RendererDocumentSession["roster"]> = [];
+import { collaborationProfileLabel } from "./CollaborationProfileAvatar";
+import { CollaborationRoster } from "./CollaborationRoster";
 
 interface Props {
   context: Parameters<
@@ -88,11 +87,6 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     () => session?.syncDetail,
     () => undefined,
   );
-  const roster = useSyncExternalStore(
-    (listener) => session?.subscribePresence(listener) ?? (() => {}),
-    () => session?.roster() ?? EMPTY_ROSTER,
-    () => EMPTY_ROSTER,
-  );
   const run = async (action: () => Promise<unknown>): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -138,20 +132,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
         onPlace={() => void session.resolveStash(true)}
         onDiscard={() => void session.resolveStash(false)} />}
       <Inline gap="sm">
-        {roster.length > 0 && (
-          <span className={styles.roster} role="group" aria-label={t("collaboration.viewers", { count: roster.length })}>
-            {roster.slice(0, 3).map((participant) => {
-              const name = collaborationProfileLabel(participant.profile, t("collaboration.googleAccount"));
-              const label = t("collaboration.clientLabel", { name, client: participant.clientId.slice(0, 6) });
-              return <CollaborationProfileAvatar key={participant.clientId} profile={participant.profile} label={label} size="sm" />;
-            })}
-            {roster.length > 3 && (
-              <span className={`${styles.avatar} ${styles.avatar_sm} ${styles.rosterMore}`} title={t("collaboration.moreViewers", { count: roster.length - 3 })} aria-label={t("collaboration.moreViewers", { count: roster.length - 3 })}>
-                +{roster.length - 3}
-              </span>
-            )}
-          </span>
-        )}
+        <CollaborationRoster session={session} />
         {session && (() => {
           const indicator = (
             <span
