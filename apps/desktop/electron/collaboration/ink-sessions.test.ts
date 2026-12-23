@@ -13,7 +13,7 @@ import {
   emptiedInkChunks, inkIntentOf, prepareInkCommit, readSharedNotebook, splitInkEdit, type InkCommitRequest,
 } from "@/features/collaboration/model/ink-commit";
 import { openUpgraded, type UpgradeRequest } from "@/features/collaboration/model/upgrade";
-import { splitInkForSharing } from "@/features/collaboration/model/ink-units";
+import { sharedTextPositions, splitInkForSharing } from "@/features/collaboration/model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
@@ -52,9 +52,12 @@ const json = (value: unknown): ObjectValue => JSON.parse(JSON.stringify(value)) 
 const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) => stroke.id).sort();
 
 /** `InkServer` を HTTP でつなぐ。`log` は届いた順の要求 (本文の更新の operationId と、まとめた書き込み)。 */
+const upgradeReceipts = new WeakMap<InkServer, Map<string, number>>();
 async function listen(server: InkServer) {
   const log: string[] = [];
-  const state = { bytes: { body: 0, ink: 0 }, down: false, viewer: false, refuseOnce: false, versions: ["2.0", "2.1"], dropFirstCommit: false, dropUpgradeReply: false };
+  const upgrades = upgradeReceipts.get(server) ?? new Map<string, number>();
+  upgradeReceipts.set(server, upgrades);
+  const state = { upgradeFault: "", requests: [] as UpgradeRequest[], bytes: { body: 0, ink: 0 }, down: false, viewer: false, refuseOnce: false, versions: ["2.0", "2.1"], dropFirstCommit: false, dropUpgradeReply: false };
   const http = createServer(async (request, response) => {
     const reply = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     const parts: Buffer[] = [];
@@ -71,14 +74,43 @@ async function listen(server: InkServer) {
     if (action === "upgrade") {
       const request = body as unknown as UpgradeRequest;
       log.push("upgrade " + request.operationId);
-      if (request.epoch === server.epoch) return reply({ epoch: server.epoch, revision: 0 });
-      if (request.fromRevision !== server.bodySeq || request.epoch !== server.epoch + 1) return reply({ error: "REVISION_MISMATCH" }, 409);
-      const { body: next, units } = openUpgraded(request);
-      server.body = next;
-      server.units = new Map([...units].map(([id, doc]) => [id, { doc, seq: 0 }]));
+      state.requests.push(request);
+      const accepted = upgrades.get(request.operationId);
+      if (accepted) return reply({ epoch: accepted, revision: 0 });
+      if (request.epoch !== server.epoch + 1) return reply({ error: "EPOCH_CHANGED" }, 409);
+      if (request.fromRevision !== server.bodySeq) return reply({ error: "REVISION_MISMATCH" }, 409);
+      const fault = state.upgradeFault;
+      state.upgradeFault = "";
+      if (fault === "INVALID_REQUEST") return reply({ error: fault }, 400);
+      if (fault === "REVISION_MISMATCH") {
+        server.bodySeq++;
+        return reply({ error: fault }, 409);
+      }
+      if (server.body.project().version === "2.1") {
+        if (!("version" in request) || request.version !== "2.2" || "state" in request || "chunks" in request)
+          return reply({ error: "INVALID_REQUEST" }, 400);
+        // The server alone owns this conversion. Keep the accepted strokes in their original chunks.
+        const note = { ...readSharedNotebook(server.fetch()), version: "2.2" as const };
+        const next = new SharedDocument();
+        next.initialize(json(splitInkForSharing(note).document), { sharedDocumentId: server.id, epoch: request.epoch });
+        const { units } = splitInkForSharing(note, sharedTextPositions(next));
+        server.body = next;
+        server.units = new Map(units.map(unit => {
+          const doc = new SharedDocument();
+          doc.initialize(json(unit), { sharedDocumentId: server.id + ":" + unit.id, epoch: request.epoch });
+          return [unit.id, { doc, seq: 0 }];
+        }));
+      } else {
+        if ("version" in request) return reply({ error: "INVALID_REQUEST" }, 400);
+        const { body: next, units } = openUpgraded(request);
+        server.body = next;
+        server.units = new Map([...units].map(([id, doc]) => [id, { doc, seq: 0 }]));
+      }
       server.epoch = request.epoch;
       server.bodySeq = 0;
-      if (state.dropUpgradeReply) return reply({ error: "UNAVAILABLE" }, 503);
+      if (fault === "ALREADY_UPGRADED" || fault === "EPOCH_CHANGED") return reply({ error: fault }, 409);
+      upgrades.set(request.operationId, server.epoch);
+      if (state.dropUpgradeReply) return response.destroy();
       return reply({ epoch: server.epoch, revision: 0 });
     }
     if (action === "initialize") {
@@ -206,19 +238,77 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     expect(ids(await shown(app))).toEqual(ids(note));
   }, 30_000);
 
-  it("reuses the saved 2.2 upgrade after a lost acknowledgement", async () => {
+  it("keeps unsent ink when going offline during flush and only upgrades once it is accepted", async () => {
     const server = new InkServer(material());
     const app = await start(server);
     app.state.versions.push("2.2");
+    await app.sessions.flush("file", true);
+    const before = await shown(app);
+    app.state.down = true;
+    await app.sessions.queueInk("file", inkIntentOf(before, addInkStrokes(before, [at("offline", "s0", 40)])));
+    await expect(app.sessions.upgradePaper("file")).rejects.toThrow();
+    expect(app.state.requests).toEqual([]);
+    expect(ids(app.sessions.project("file")!)).toEqual(["offline"]);
+    expect(app.journal().binding.epoch).toBe(1);
+    await app.sessions.close();
+    const again = await start(server, app.directory);
+    again.state.versions.push("2.2");
+    await again.sessions.upgradePaper("file");
+    expect(ids(await shown(again))).toEqual(["offline"]);
+    expect(again.journal().binding.epoch).toBe(2);
+  }, 30_000);
+
+  it("drains text and ink, then retries the same 2.2 request after a lost reply and a restart", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    app.state.versions.push("2.2");
+    const operation = await app.write(typed("未送信"));
+    const read = await shown(app);
+    await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("mine", "s0", 30)])));
+    expect((await app.sessions.inkState("file"))!.pending).toHaveLength(1);
     app.state.dropUpgradeReply = true;
     await expect(app.sessions.upgradePaper("file")).rejects.toThrow();
+    expect(app.log).toEqual([`updates ${operation}`, expect.stringMatching(/^commit /), expect.stringMatching(/^upgrade /)]);
     expect(server.epoch).toBe(2);
     expect(app.journal().binding.epoch).toBe(1);
-    await app.sessions.upgradePaper("file");
-    expect(app.log).toEqual([expect.stringMatching(/^upgrade /), app.log[0]]);
-    expect(app.journal().binding.epoch).toBe(2);
-    expect((await shown(app)).version).toBe("2.2");
-  });
+    const check = (doc: SigmaDocument) => {
+      expect(ids(doc)).toEqual(["mine"]);
+      expect(doc.content.find(block => block.id === "a")).toMatchObject({ children: [{ text: "未送信" }] });
+    };
+    check(app.sessions.project("file")!);
+    check(readSharedNotebook(server.fetch()));
+    await app.sessions.close();
+    const again = await start(server, app.directory);
+    again.state.versions.push("2.2");
+    await again.sessions.upgradePaper("file");
+    expect(again.state.requests).toEqual(app.state.requests);
+    expect(again.journal().binding.epoch).toBe(2);
+    check(await shown(again));
+  }, 30_000);
+
+  it.each(["ALREADY_UPGRADED", "EPOCH_CHANGED", "REVISION_MISMATCH", "INVALID_REQUEST"])("handles %s during 2.2 migration", async error => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    app.state.versions.push("2.2");
+    app.state.upgradeFault = error;
+    if (error === "INVALID_REQUEST") {
+      await expect(app.sessions.upgradePaper("file")).rejects.toThrow(error);
+      expect(app.journal().binding.epoch).toBe(1);
+      expect(server.body.project().version).toBe("2.1");
+      expect(app.sessions.describe("file").inputPaused).toBeFalsy();
+    } else {
+      await app.sessions.upgradePaper("file");
+      expect(app.journal().binding.epoch).toBe(2);
+      expect((await shown(app)).version).toBe("2.2");
+    }
+    const requests = app.state.requests;
+    expect(requests).toHaveLength(error === "REVISION_MISMATCH" ? 2 : 1);
+    if (error === "REVISION_MISMATCH") {
+      expect(requests[1].fromRevision).toBe(requests[0].fromRevision + 1);
+      expect(requests[1].operationId).not.toBe(requests[0].operationId);
+    }
+  }, 30_000);
 
   it("moves and undoes one figure without sending ink or disturbing a concurrent stroke", async () => {
     const box = { id: "box", type: "geo", x: 10, y: 20, props: { geo: "rectangle", w: 40, h: 30, fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" } } as OverlayShape;
