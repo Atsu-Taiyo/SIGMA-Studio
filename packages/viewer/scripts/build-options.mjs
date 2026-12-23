@@ -9,11 +9,17 @@ const packageNames = [
   ...Object.keys(packageJson.dependencies ?? {}),
   ...Object.keys(packageJson.peerDependencies ?? {}),
 ];
-// MathLive goes into the bundle: this repository fixes it in place (scripts/patch-mathlive.mjs), and a
-// consumer's own install would draw left scripts such as `{}_nC_r` with the unfixed spacing. The DOM-free
-// build has everything the viewer calls, and `server` runs without a DOM.
-const mathLive = fileURLToPath(import.meta.resolve("mathlive/ssr"));
-const external = packageNames.flatMap((packageName) => [packageName, `${packageName}/*`]);
+/**
+ * The package ships its own MathLive (`#mathlive` in package.json) instead of importing the consumer's: this
+ * repository fixes it in place (scripts/patch-mathlive.mjs), and an unfixed copy would draw left scripts such
+ * as `{}_nC_r` with the wrong spacing. Both builds are needed, chosen as MathLive's own `exports` does: the
+ * viewer reads the default macros from a mounted `<math-field>`, and `server` runs without a DOM.
+ */
+export const mathLiveFiles = {
+  "mathlive.js": fileURLToPath(new URL("./mathlive.min.mjs", import.meta.resolve("mathlive/ssr"))),
+  "mathlive-ssr.js": fileURLToPath(import.meta.resolve("mathlive/ssr")),
+};
+const external = ["#mathlive", ...packageNames.flatMap((packageName) => [packageName, `${packageName}/*`])];
 const desktopSource = resolve(import.meta.dirname, "../../../apps/desktop/src");
 export const runtimeAliases = {
   "@/lib/i18n/react": resolve(import.meta.dirname, "../src/i18n-react.ts"),
@@ -44,7 +50,7 @@ export function createBuildOptions() {
       server: resolve(import.meta.dirname, "../src/server.ts"),
     },
     outdir: resolve(import.meta.dirname, "../dist"),
-    alias: { ...runtimeAliases, mathlive: mathLive },
+    alias: { ...runtimeAliases, mathlive: "#mathlive" },
     bundle: true,
     define: browserDefines,
     entryNames: "[name]",

@@ -1,10 +1,11 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { build } from "esbuild";
 import ts from "typescript-compiler-api";
 import { describe, expect, it } from "vitest";
 
-import { createBuildOptions } from "../scripts/build-options.mjs";
+import { createBuildOptions, mathLiveFiles } from "../scripts/build-options.mjs";
 
 const FORBIDDEN_BUNDLE_INPUTS = [
   { label: "Tiptap", pattern: /(?:^|\/)node_modules\/@tiptap\//u },
@@ -15,8 +16,8 @@ const FORBIDDEN_BUNDLE_INPUTS = [
   { label: "AI implementation", pattern: /(?:^|\/)apps\/desktop\/src\/(?:lib\/ai|components\/ai)(?:\/|$)/u },
 ];
 
-// Chemical structures use "electrons" for the dots around an atom, and MathLive's \ce parser has an "electron dot".
-const FORBIDDEN_BUNDLE_TEXT = /apps\/desktop|desktopAPI|contenteditable=["']?true|@tiptap|prosemirror|\belectron(?!s\b| dot\b)|modelcontextprotocol|process\.env/u;
+// Chemical structures use "electrons" for the dots around an atom.
+const FORBIDDEN_BUNDLE_TEXT = /apps\/desktop|desktopAPI|contenteditable=["']?true|@tiptap|prosemirror|\belectron(?!s\b)|modelcontextprotocol|process\.env/u;
 
 describe("viewer package boundary", () => {
   it("distinguishes Electron runtime references from the electrons field in Unicode mode", () => {
@@ -24,7 +25,7 @@ describe("viewer package boundary", () => {
     for (const text of ["electron", "electron/main", "window.electronAPI"]) {
       expect(text).toMatch(FORBIDDEN_BUNDLE_TEXT);
     }
-    for (const text of ["e.electrons", "electrons:{top:2}", 'case"electron dot":']) {
+    for (const text of ["e.electrons", "electrons:{top:2}"]) {
       expect(text).not.toMatch(FORBIDDEN_BUNDLE_TEXT);
     }
   });
@@ -49,11 +50,17 @@ describe("viewer package boundary", () => {
   });
 
   it("ships MathLive with this repository's fixes instead of importing the consumer's copy", async () => {
-    const result = await build({ ...createBuildOptions(), logLevel: "silent", write: false });
-    const javascript = result.outputFiles.filter((output) => output.path.endsWith(".js")).map((output) => output.text).join("\n");
-    // Named in scripts/patch-mathlive.mjs.
-    expect(javascript).toContain("sigmaIsPrescript");
-    expect(javascript).not.toMatch(/from\s*["']mathlive/u);
+    const result = await build({ ...createBuildOptions(), logLevel: "silent", metafile: true, write: false });
+    const imported = Object.values(result.metafile.outputs).flatMap(({ imports }) => imports.map(({ path: name }) => name));
+    expect(imported).toContain("#mathlive");
+    expect(imported.filter((name) => /^mathlive/u.test(name))).toEqual([]);
+
+    const { imports } = JSON.parse(await readFile(path.resolve(import.meta.dirname, "../package.json"), "utf8"));
+    expect(new Set(Object.values(imports["#mathlive"]))).toEqual(new Set(Object.keys(mathLiveFiles).map((name) => `./dist/${name}`)));
+    for (const source of Object.values(mathLiveFiles)) {
+      // Named in scripts/patch-mathlive.mjs.
+      expect(await readFile(source, "utf8")).toContain("sigmaIsPrescript");
+    }
   });
 
   it("ships the browser viewer and the DOM-free HTML renderer as two entries over one shared chunk", async () => {
