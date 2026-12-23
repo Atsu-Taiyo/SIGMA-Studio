@@ -23,6 +23,14 @@
   padding-top:calc(var(--space-lg) / var(--editor-zoom,1));
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
+/* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. */
+.tablet-editor .app-shell[data-problem-display=filtered] { --bottom-room:calc(var(--safe-bottom) + var(--space-xl) + 44px + var(--space-sm)); }
+.tablet-editor .problem-display-chip-root { position:fixed; inset:auto 0 calc(var(--safe-bottom) + var(--space-xl)); z-index:var(--z-page-floating); height:44px; pointer-events:none; }
+.tablet-editor .problem-display-chip { top:0; height:44px; gap:var(--space-sm); padding:0 0 0 var(--space-md); font-size:14px; pointer-events:auto; }
+.tablet-editor .problem-display-chip-action {
+  height:44px; padding:0 var(--space-md); background:var(--surface-muted) content-box; background-clip:padding-box;
+  border:4px solid transparent; color:var(--text-primary); font-weight:650; touch-action:manipulation;
+}
 /* The grey light of a touched button, tab or link would still be there when the first page is photographed as the note leaves. */
 .tablet-editor, .tablet-create form { -webkit-tap-highlight-color:transparent; }
 .notebook-tools[data-tablet] .notebook-discussions { position:relative; }

@@ -43,8 +43,10 @@ function placeMarks(canvas: HTMLElement, doc: SigmaDocument): Mark[] {
  * A small mark beside everything that has references, which does not cover the paper. Pressing it lists them;
  * pressing one of them goes there. While the pencil writes, the mark is not in its way.
  */
-export function ReferenceMarks({ canvas, doc, scale, writing, go }: {
+export function ReferenceMarks({ canvas, doc, seen, scale, writing, go }: {
   canvas: HTMLElement; doc: SigmaDocument; scale: number;
+  /** What of the note is seen now (`shown-parts.ts`). Only that has marks. */
+  seen: SigmaDocument;
   /** The pencil writes: a mark lets it write over it. */
   writing: boolean;
   go(reference: Reference): void;
@@ -53,12 +55,12 @@ export function ReferenceMarks({ canvas, doc, scale, writing, go }: {
   const [marks, setMarks] = useState<Mark[]>([]);
   const [open, setOpen] = useState<string>();
   useLayoutEffect(() => {
-    let frame = requestAnimationFrame(() => setMarks(placeMarks(canvas, doc)));
-    const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setMarks(placeMarks(canvas, doc))); };
+    let frame = requestAnimationFrame(() => setMarks(placeMarks(canvas, seen)));
+    const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setMarks(placeMarks(canvas, seen))); };
     const observer = new ResizeObserver(again);
     observer.observe(canvas);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); };
-  }, [canvas, doc, scale]);
+  }, [canvas, seen, scale]);
   return <>{marks.map(mark => <ReferenceMark key={mark.name} mark={mark} doc={doc} scale={scale} writing={writing}
     open={open === mark.name} setOpen={value => setOpen(value ? mark.name : undefined)} go={go} label={t("notebook.referenceMark", { count: mark.references.length })}/>)}</>;
 }

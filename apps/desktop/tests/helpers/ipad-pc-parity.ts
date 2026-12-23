@@ -134,7 +134,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "拡大・縮小", pc: ["command:view.zoomIn", "command:view.zoomOut", "command:view.zoomReset"], change: "yes", at: ["notebook.zoomIn", "notebook.zoomOut"] },
     { name: "見出しの一覧", pc: ["command:view.toggleOutline", "command:view.outlineDialog"], change: "yes", at: ["<NotebookOutline"], note: "ページの一覧と同じ場所で切り替える" },
     { name: "AI に質問する・範囲を画像にして聞く", pc: ["command:ai.chat", "app:ai.openChat", "command:view.regionCapture"], change: "yes", at: ["notebook.askSigma"] },
-    { name: "問題・解答の表示の切り替え", pc: ["app:settings.display", "app:settings.displayProblem", "app:settings.displaySolution", "app:settings.displayHints", "app:problems"], change: "no" },
+    { name: "問題・解答の表示の切り替え", pc: ["app:settings.display", "app:settings.displayProblem", "app:settings.displaySolution", "app:settings.displayHints", "app:problems"], change: "yes", at: ["<ProblemParts"], note: "「…」の「問題と解答の表示」" },
     { name: "拡張機能", pc: ["app:extensions.manage", "app:settings.extensions"], change: "yes", at: ["<ExtensionsPanel"] },
     { name: "コマンドパレット・ショートカット", pc: ["command:view.commandPalette", "command:settings.commands", "app:settings.shortcuts"], change: "no", unneeded: KEYBOARD },
     { name: "AI のアカウントと参考資料・TeX の環境・アプリ設定", pc: ["command:settings.aiAccount", "command:ai.resources", "app:ai.settings", "app:settings.texReference", "app:settings.texEnvironment", "app:settings.appSettings"], change: "no", unneeded: APP },

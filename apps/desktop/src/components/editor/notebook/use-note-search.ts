@@ -19,11 +19,13 @@ const element = (canvas: HTMLElement, id: string) =>
  * gone through as it lies on the paper, from the top. A box found is selected and shown; a block of the body is
  * shown as the body's search shows it. Elsewhere (on a PC) the search stays that of the body.
  */
-export function useNoteSearch({ enabled, doc, canvas, body, showBlock, showBox }: {
+export function useNoteSearch({ enabled, doc, canvas, body, hidden, showBlock, showBox }: {
   enabled: boolean;
   doc: SigmaDocument;
   canvas: HTMLElement | null;
   body: BodySearch;
+  /** What is not on the paper now, with parts of the problems hidden. It is not looked through. */
+  hidden: { blocks: ReadonlySet<string>; shapes: ReadonlySet<string> };
   showBlock(id: string): void;
   showBox(id: string): void;
 }): BodySearch {
@@ -32,16 +34,16 @@ export function useNoteSearch({ enabled, doc, canvas, body, showBlock, showBox }
   const boxes = useMemo(() => {
     if (!enabled || !query) return [];
     return (doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap(shape => {
-      if (shape.type !== "text") return [];
+      if (shape.type !== "text" || hidden.shapes.has(shape.id)) return [];
       const count = countTextMatches(shape.props.blocks as SigmaBlock[], query);
       return count ? [{ id: shape.id, count }] : [];
     });
-  }, [enabled, doc.pageLayout?.overlay?.overlaySnapshot?.shapes, query]);
+  }, [enabled, doc.pageLayout?.overlay?.overlaySnapshot?.shapes, query, hidden.shapes]);
   if (!enabled || !boxes.length || !canvas) return body;
 
   /** What is found, from the top of the paper. */
   const found = () => [
-    ...doc.content.filter(block => countTextMatches([block], query) > 0).map(block => ({ id: block.id, box: false })),
+    ...doc.content.filter(block => countTextMatches([block], query, hidden.blocks) > 0).map(block => ({ id: block.id, box: false })),
     ...boxes.map(({ id }) => ({ id, box: true })),
   ].flatMap(hit => {
     const rect = element(canvas, hit.id)?.getBoundingClientRect();

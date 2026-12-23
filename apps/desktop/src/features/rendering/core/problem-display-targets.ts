@@ -1,7 +1,27 @@
-import { PROBLEM_AREA_ORDER, type OverlayShape, type ProblemNode, type SigmaBlock } from "@/features/document";
+import { PROBLEM_AREA_ORDER, type OverlayShape, type ProblemNode, type SigmaBlock, type SigmaInk } from "@/features/document";
 
 import { shouldShowProblemArea } from "./problem-area-visibility";
-import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "./problem-display-filter";
+import {
+  FULL_PROBLEM_DISPLAY,
+  isProblemDisplayFiltered,
+  problemDisplayPartOf,
+  type ProblemDisplayFilter,
+  type ProblemDisplayPart,
+} from "./problem-display-filter";
+
+/** この教材の問題が持っている部分。無い部分は切り替えても何も変わらない。 */
+export function collectProblemDisplayParts(content: readonly SigmaBlock[]): ReadonlySet<ProblemDisplayPart> {
+  const parts = new Set<ProblemDisplayPart>();
+  forEachDrawnProblem(content, (problem) => {
+    for (const area of PROBLEM_AREA_ORDER) {
+      if (shouldShowProblemArea(problem, area, FULL_PROBLEM_DISPLAY)) {
+        parts.add(problemDisplayPartOf(area));
+      }
+    }
+    return true;
+  }, FULL_PROBLEM_DISPLAY);
+  return parts;
+}
 
 /**
  * 設定 > 表示 で絞っている間、編集面に描かれないブロック。隠した領域の中のすべてのブロック (入れ子も) と、
@@ -53,14 +73,7 @@ export function collectProblemDisplayHiddenShapeIds(
   if (!isProblemDisplayFiltered(display) || shapes.length === 0) {
     return hidden;
   }
-  // 問題の id は先頭に描かれた領域が持つ。「問題」を隠すと、それは導入文ではなく解答などになる。
-  const lostProblemIds = new Set<string>();
-  if (!display.problem) {
-    forEachDrawnProblem(content, (problem) => {
-      lostProblemIds.add(problem.id);
-      return true;
-    }, display);
-  }
+  const lostProblemIds = collectLostProblemIds(content, display);
   const shapeById = new Map(shapes.map((shape) => [shape.id, shape]));
   const verdicts = new Map<string, boolean>();
 
@@ -90,6 +103,49 @@ export function collectProblemDisplayHiddenShapeIds(
     }
   }
   return hidden;
+}
+
+/**
+ * 絞り込みで紙面から外す手書きの線: 置き場所 (段落・数式・図形) が描かれていないもの。用紙に固定した線と、
+ * 置き場所の無い線は残す。書き出し (`getPrintableDocument`) が外す線と同じ。
+ */
+export function collectProblemDisplayHiddenInkIds(
+  content: readonly SigmaBlock[],
+  ink: SigmaInk | undefined,
+  display: ProblemDisplayFilter,
+  hiddenBlockIds: ReadonlySet<string>,
+  hiddenShapeIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const hidden = new Set<string>();
+  if (!isProblemDisplayFiltered(display) || !ink) {
+    return hidden;
+  }
+  const lostProblemIds = collectLostProblemIds(content, display);
+  for (const { strokes } of ink.chunks) {
+    for (const { id, pin } of strokes) {
+      const lost = pin.type === "text"
+        ? hiddenBlockIds.has(pin.blockId) || lostProblemIds.has(pin.blockId)
+        : pin.type === "formula"
+          ? hiddenBlockIds.has(pin.mathInlineId)
+          : pin.type === "figure" && hiddenShapeIds.has(pin.shapeId);
+      if (lost) {
+        hidden.add(id);
+      }
+    }
+  }
+  return hidden;
+}
+
+/** 問題の id は先頭に描かれた領域が持つ。「問題」を隠すと、それは導入文ではなく解答などになる。 */
+function collectLostProblemIds(content: readonly SigmaBlock[], display: ProblemDisplayFilter): ReadonlySet<string> {
+  const lost = new Set<string>();
+  if (!display.problem) {
+    forEachDrawnProblem(content, (problem) => {
+      lost.add(problem.id);
+      return true;
+    }, display);
+  }
+  return lost;
 }
 
 /**

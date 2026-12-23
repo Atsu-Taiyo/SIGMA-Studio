@@ -970,6 +970,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const captureMeasuredBodyBlockRects = useCallback((blockRects: ReadonlyMap<string, MeasuredBlock>) => {
     measuredBodyBlockRectsRef.current = blockRects;
   }, []);
+  const measuredBlocksNow = useCallback(() => [...measuredBodyBlockRectsRef.current.values()], []);
   const { aiInlineRunAnchor, setAiInlineRunAnchor, aiInlineRunAnchorCanvas, setAiInlineRunAnchorCanvas, aiInlineRunPortal, aiInlineRunAnchorRef, handleInlineRunAnchorChange, handleInlineRunPortalReady } = useAiInlineGeometry(zoom, AI_INLINE_ANCHOR_OFFSET_Y);
   const metadataByFileId = useMemo(() => {
     return new Map(documentMetadatas.map((metadata) => [metadata.fileId, metadata]));
@@ -3952,6 +3953,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     doc: document,
     canvas: editorCanvasElement,
     body: { query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount },
+    hidden: { blocks: problemDisplayEditing.hiddenBlockIds, shapes: problemDisplayEditing.hiddenShapeIds },
     showBlock: id => { setSelectedId(id); scrollToMatch(id, searchQuery); },
     showBox: id => {
       requestOverlayAction({ type: "selectShapes", ids: [id] });
@@ -5366,6 +5368,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
           close={() => setWriting(false)} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined}
+          parts={problemDisplayAvailable ? { filter: problemDisplay, toggle: toggleProblemDisplay, hidden: problemDisplayEditing.hiddenShapeIds, blocks: measuredBlocksNow } : undefined}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
             written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,
             math: () => insertInlineMath("", getActiveTextTarget()) }} />
@@ -5513,7 +5516,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           {problemDisplayActive && pageEditorMounted && (
             // 高さを持たない sticky の台に、紙面の上部中央へ重ねる小さなチップを載せる (紙面を押し下げない。
             // ポケットの畳んだチップと同じ見た目)。隠している領域があることを、ホバーを待たず常に示す。
-            <div className="problem-display-chip-root" data-problem-display-chip="true">
+            <div className="problem-display-chip-root" data-problem-display-chip="true" data-notebook-control="">
               <div className="problem-display-chip">
                 <Eye size={14} aria-hidden="true" />
                 <span className="problem-display-chip-text" role="status">{t("problemDisplay.viewing", {

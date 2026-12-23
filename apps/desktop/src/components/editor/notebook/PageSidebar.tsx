@@ -40,6 +40,9 @@ interface Pages {
   go(page: number, behavior?: ScrollBehavior): void;
   /** Its headings and problems. A note without any has only pages to list. */
   outline?: readonly OutlineNavigationItem[];
+  /** Of the problems only some parts are on the paper, and `hidden` with the others. The pages can then be seen, and not changed. */
+  partial?: boolean;
+  hidden?: ReadonlySet<string>;
   /** A heading was pressed, and the paper is there. */
   went(): void;
   /** A new page after the one seen now. */
@@ -96,16 +99,16 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, look, pa
 /** The sheets of these pages, each once. */
 const sheetsOf = (pages: readonly PageEntry[]) => [...new Set(pages.flatMap(({ id }) => id ? [id] : []))];
 
-function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, outline, went, add, spent, edit, undo }: Pages & { open: boolean }) {
+function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, omitTape, go, outline, went, add, spent, edit, undo }: Pages & { open: boolean }) {
   const t = useT("editor");
   const list = useRef<HTMLDivElement>(null);
-  const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count }));
-  if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count }));
+  const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count, partial, hidden }));
+  if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count, partial, hidden }));
   useEffect(() => pictures.watch(), [pictures]);
   const [headings, showHeadings] = useState(false);
   const listing = headings && !!outline?.length, seesPages = open && !listing;
   useEffect(() => seesPages ? pictures.start() : undefined, [seesPages, pictures]);
-  useLayoutEffect(() => pictures.update({ doc, paged, count }, current - 1), [pictures, doc, paged, count, current]);
+  useLayoutEffect(() => pictures.update({ doc, paged, count, partial, hidden }, current - 1), [pictures, doc, paged, count, partial, hidden, current]);
   const { pages, editable, looks, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);
 
   const [choice, choose] = useState<ReadonlySet<string>>();

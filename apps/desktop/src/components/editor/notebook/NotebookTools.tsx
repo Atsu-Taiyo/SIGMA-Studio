@@ -4,11 +4,14 @@ import { useT } from "@/lib/i18n/react";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
+  ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Pencil, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
 import { FloatingPalette } from "./FloatingPalette";
+import { ProblemParts } from "./ProblemParts";
+import { hangPlaced, seenNote, type ShownParts } from "./shown-parts";
+import { collectProblemDisplayParts, isProblemDisplayFiltered } from "@/features/rendering/core";
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
 import type { SqueezePhase } from "./pencil-palette";
 import { ColorSheet } from "./ColorSheet";
@@ -83,7 +86,7 @@ import { Inline, Stack } from "@/components/ui/layout";
 import type { Area } from "./figures";
 import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
-import { addReference, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
+import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
 import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
@@ -103,7 +106,7 @@ import { captureRegionImage, waitForNextPaint } from "../region-capture/region-c
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
-type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
+type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert" | "parts";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
@@ -139,6 +142,8 @@ interface Props {
   addBlock?(block: BodyBlock, options: { writeOver: boolean }): void;
   /** Its headings and problems, for the list at the left of the paper. */
   outline?: readonly OutlineNavigationItem[];
+  /** Which parts of its problems are shown. */
+  parts?: ShownParts;
   /** The size, color and other formats of the text, for the row of the text tool. */
   textTools?: Omit<NotebookText, "ribbon" | "panel">;
   print(mode:"cover"|"omit"): void;
@@ -186,7 +191,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, textTools }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -258,14 +263,21 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const inkKey: InkKey = isWriteKind(hand) ? hand : tool === "shape" ? "shape" : kind;
   const color = currentColor(preferences[inkKey]), width = preferences[inkKey].width;
   const writeInk = { color: currentColor(preferences[kind]), width: preferences[kind].width };
-  const tapes = useMemo(()=>inkShapes(doc).filter(isTape),[doc]);
+  /** The note without what is hidden with some parts of its problems. The tools neither see nor take that. */
+  const seen = useMemo(() => seenNote(doc, parts?.hidden), [doc, parts?.hidden]);
+  /** The paper has only a part of the note. Where its pages begin and end is then not known. */
+  const partial = !board && !!parts && isProblemDisplayFiltered(parts.filter);
+  const tapes = useMemo(()=>inkShapes(seen).filter(isTape),[seen]);
   /** Strokes on the page which are not in the material yet (`pending-ink.ts`). */
   const pendingRef = useRef<PendingInk>(null);
   const takeInRef = useRef<(strokes: PendingStroke[]) => void>(() => {});
   /** Only read in handlers and effects. */
   const pending = () => pendingRef.current ??= new PendingInk(strokes => takeInRef.current(strokes));
   /** Every change of the material from here comes after the strokes written before it. */
-  const commit: Change = (change, options) => { pending().flush(); return commitNow(change, options); };
+  const commit: Change = (change, options) => {
+    pending().flush();
+    return commitNow(canvas && partial ? d => hangPlaced(d, change(d), parts!, canvasSpace(canvas).stride) : change, options);
+  };
   /** Points of a figure which are being placed go back one by one. */
   const undoNow = () => { if (figure.back()) return; pending().flush(); clear({ stay: tablet && selection.stay() }); recordUndo(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear({ stay: tablet && selection.stay() }); redo(); };
@@ -326,7 +338,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const putAway = useRef(-Infinity);
 
   /** The strokes at the place where the editor draws them now. */
-  const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(doc),sections) : inkShapes(doc);
+  const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(seen),sections) : inkShapes(seen);
   const update = (change: (all: OverlayShape[]) => OverlayShape[], { place = false, then = (d: SigmaDocument) => d } = {}) =>
     commit(d => then(withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d)),
       canvas ? pinFrames(canvas) : undefined)));
@@ -361,7 +373,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const fingerText = useFingerText({ canvas, doc, enabled: tablet && !board, act });
   const writing = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
     leave: visit && (() => act({ type: "edited" })) });
-  const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk, photos: tablet });
+  const selection = useSelection({ canvas, doc: seen, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
   const scale = zoom / 100;
   const sketch = useRef<SketchView>(null);
@@ -404,8 +416,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   };
   /** Show a place of this note: it comes to the middle of the screen and is chosen. */
   const show = (place: ReferencePlace, from?: BackPoint) => {
-    const found = canvas && areaOfPlace(canvas, doc, place);
-    if (!canvas || !found) { setStatus(t("notebook.referenceMissing")); return; }
+    const found = canvas && areaOfPlace(canvas, seen, place);
+    if (!canvas || !found) { setStatus(t(partial && findPlace(doc, place) === "found" ? "notebook.referenceHidden" : "notebook.referenceMissing")); return; }
     if (from) setBack(from);
     scrollToArea(canvas, found.area);
     if (found.shapeIds.length) selection.choose(found.shapeIds); else clear();
@@ -572,7 +584,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   }
   /** Scanned pages, each on a new page of its own after the one seen now. */
   function photoPages(photos: readonly Photo[]) {
-    if (!canvas || board) { insertPhotos(photos); return; }
+    if (!canvas || board || partial) { insertPhotos(photos); return; }
     const section = activeSection(), places = sheetPlaces(canvas, paged, pageCount), stride = places.stride;
     let first: number | undefined;
     clear();
@@ -610,7 +622,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const paperSize = paperOf(0, 0);
   const { element: fileParts, ...files } = useFigureFiles({ doc, selection, room: board ? { w: Infinity, h: Infinity } : { w: paperSize.width, h: paperSize.height }, say: setStatus });
   /** Pulling the end of the last page up past a set length adds the next page (`use-pull-page.ts`). */
-  const pull = usePullPage(tablet && !board, () => addPage(true));
+  const pull = usePullPage(tablet && !board && !partial, () => addPage(true));
   /** A frame for the video, in the middle of what is seen of the page: one step of undo. */
   function insertVideo(source: VideoSource) {
     if (!canvas) return;
@@ -1149,9 +1161,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const paper = (board ? undefined : activeSection()?.background) ?? doc.pageLayout?.background ?? "none";
   const menuTitle = menu==="options" ? t("notebook.moreFigures") : menu==="pages" ? t("notebook.pages")
     : menu==="comments" ? t("comment.dockPanel") : menu==="search" ? chrome("search.find")
-    : menu==="insert" ? chrome("appMenu.insert.label") : t("notebook.more");
+    : menu==="insert" ? chrome("appMenu.insert.label") : menu==="parts" ? t("notebook.problemParts") : t("notebook.more");
 
   const zoomTo = view?.zoomTo ?? magnify;
+  const problemParts = () => collectProblemDisplayParts(doc.content);
   const fitLabel = board ? t("notebook.fitBoard") : t("notebook.fitWidth");
 
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
@@ -1173,6 +1186,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         {toolButton(chrome("search.next"),ChevronRight,search.next,{disabled:!search.matches})}
       </div>
     </>,
+    parts: () => parts && <ProblemParts filter={parts.filter} parts={problemParts()} toggle={part => { pending().flush(); clear(); parts.toggle(part); }}/>,
     more: () => <>
       {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
       {renderSettings
@@ -1182,12 +1196,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
       {tablet && !board && barWidth === "narrow" && item(t("notebook.panel"),LayoutGrid,togglePages)}
-      {tablet && !board && item(t("notebook.add"),Plus,()=>addPage())}
+      {tablet && !board && !partial && item(t("notebook.add"),Plus,()=>addPage())}
       {tablet && (tabs || barWidth === "narrow") && item(t("notebook.rename"),Pencil,()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {!tablet && item(t("notebook.video"),Video,()=>setAskVideo(true))}
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
+      {tablet && parts && problemParts().size > 1 && item(t("notebook.problemParts"),Eye,()=>setMenu("parts"))}
       <hr/>
       {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(withoutLostVideos(withoutLostReferences(doc)))}))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
@@ -1298,7 +1313,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {tablet && !board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={doc} paged={paged} count={pageCount}
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
-      go={(page,behavior)=>{ go(page,behavior); if (barWidth === "narrow") showPages(false); }} outline={outline} went={()=>{ if (barWidth === "narrow") showPages(false); }}/>}
+      go={(page,behavior)=>{ go(page,behavior); if (barWidth === "narrow") showPages(false); }} outline={outline} went={()=>{ if (barWidth === "narrow") showPages(false); }}
+      hidden={parts?.hidden} partial={partial}/>}
     {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
@@ -1345,10 +1361,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet}/>}
-      <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
+      <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
-      <ReferenceMarks canvas={canvas} doc={doc} scale={scale} go={goTo}
+      <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
       {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
