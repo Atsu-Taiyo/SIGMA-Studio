@@ -257,6 +257,19 @@ export function getOverlaySelectionControlsCanvasRect(
   };
 }
 
+/** 選んだ図形の上に出る回転ハンドルの場所 (紙面の座標)。範囲の選択には回転ハンドルが無い。 */
+export function getOverlayRotateHandleCanvasRect(
+  selection: OverlaySelectionSummary,
+  zoom: number,
+): { x: number; y: number; w: number; h: number } | null {
+  const anchor = getOverlaySelectionPopoverAnchor(selection);
+  if (!anchor || selection.region) {
+    return null;
+  }
+  const size = OVERLAY_ROTATE_HANDLE_CLEARANCE / Math.max(0.01, zoom / 100);
+  return { x: anchor.bounds.x + anchor.bounds.w / 2 - size / 2, y: anchor.bounds.y - size, w: size, h: size };
+}
+
 export function sameSelectionActionPopoverPosition(
   a: SelectionActionPopoverPosition | null,
   b: SelectionActionPopoverPosition | null,

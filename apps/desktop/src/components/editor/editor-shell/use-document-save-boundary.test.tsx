@@ -331,6 +331,136 @@ describe("ordinary autosave without a document session or embedded host", () => 
     });
   });
 
+  describe("the save mark when the edit was rendered only after its save had begun", () => {
+    type SaveResult = Awaited<ReturnType<typeof storage.saveDocumentRecord>>;
+    const bodyA = documentWithBody("本文A");
+    const bodyB = documentWithBody("本文B");
+
+    /**
+     * The autosave of A comes due when B is in the refs already but not on screen yet
+     * (`commitDocumentChange` renders in a transition), so the one write holds B.
+     */
+    async function writeAheadOfRender(configure?: (ports: Ports) => void) {
+      const mark = { current: "saved" as string };
+      const status = { current: "準備完了" };
+      const fixture = setup(bodyA, documentWithBody("保存済み"), ports => {
+        ports.setSaveState = vi.fn((update: string | ((current: string) => string)) => {
+          mark.current = typeof update === "function" ? update(mark.current) : update;
+        }) as Ports["setSaveState"];
+        ports.setStatusMessage = vi.fn((update: string | ((current: string) => string)) => {
+          status.current = typeof update === "function" ? update(status.current) : update;
+        });
+        configure?.(ports);
+      });
+      const save = Promise.withResolvers<SaveResult>();
+      vi.mocked(storage.saveDocumentRecord).mockImplementationOnce(() => save.promise);
+      await advanceTime(300);
+      fixture.commit(bodyB);
+      await advanceTime(150);
+      expect(storage.saveDocumentRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        document: expect.objectContaining({ content: bodyB.content }),
+      }));
+      const renderB = () => {
+        fixture.ports.autosave.document = bodyB;
+        fixture.rerender();
+      };
+      const finishSave = () => act(async () => { save.resolve({ ok: true, revision: 2 }); });
+      return { fixture, mark, status, renderB, finishSave };
+    }
+
+    it("turns to saved when the render comes while the write is running", async () => {
+      const { fixture, mark, status, renderB, finishSave } = await writeAheadOfRender();
+      renderB();
+      await advanceTime(10);
+      expect(mark.current).toBe("saving");
+      await finishSave();
+
+      expect(fixture.isCurrentDocumentDirty()).toBe(false);
+      expect(mark.current).toBe("saved");
+      expect(status.current).toBe("このPCに自動保存済み");
+      await advanceTime(1000);
+      expect(storage.saveDocumentRecord).toHaveBeenCalledTimes(1);
+      expect(mark.current).toBe("saved");
+    });
+
+    it("stays saved when the write ends before the new render's autosave has marked anything", async () => {
+      const { mark, renderB, finishSave } = await writeAheadOfRender();
+      renderB();
+      await finishSave();
+      await advanceTime(1000);
+
+      expect(mark.current).toBe("saved");
+      expect(storage.saveDocumentRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it("turns to saved when the render comes while the library list is brought up to date", async () => {
+      const list = Promise.withResolvers<undefined>();
+      const { mark, renderB, finishSave } = await writeAheadOfRender((ports) => {
+        ports.autosave.refreshDocumentMetadatas = vi.fn(() => list.promise);
+      });
+      await finishSave();
+      renderB();
+      await act(async () => { list.resolve(undefined); });
+      await advanceTime(1000);
+
+      expect(mark.current).toBe("saved");
+    });
+
+    it("leaves the mark to the next autosave while a newer edit is unsaved", async () => {
+      const { fixture, mark, status, finishSave } = await writeAheadOfRender();
+      const bodyC = documentWithBody("本文C");
+      fixture.commit(bodyC);
+      fixture.ports.autosave.document = bodyC;
+      fixture.rerender();
+      await advanceTime(10);
+      await finishSave();
+      expect(mark.current).toBe("saving");
+      expect(status.current).toBe("準備完了");
+
+      await advanceTime(450);
+      expect(storage.saveDocumentRecord).toHaveBeenCalledTimes(2);
+      expect(mark.current).toBe("saved");
+    });
+
+    it("does not put a tab back that was closed while its last write was running", async () => {
+      const { fixture, renderB, finishSave } = await writeAheadOfRender((ports) => {
+        ports.autosave.openFileIds = ["file_other"];
+      });
+      renderB();
+      boundary.cancelPendingAutosaveRef.current();
+      await finishSave();
+
+      expect(fixture.ports.autosave.setOpenFileIds).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    { when: "before the autosave came due", laterEdit: false },
+    { when: "together with an edit not rendered yet", laterEdit: true },
+  ])("turns the mark to saved when another save wrote the edit $when", async ({ laterEdit }) => {
+    const mark = { current: "saved" as string };
+    const fixture = setup(documentWithBody("本文A"), documentWithBody("保存済み"), ports => {
+      ports.setSaveState = vi.fn((update: string | ((current: string) => string)) => {
+        mark.current = typeof update === "function" ? update(mark.current) : update;
+      }) as Ports["setSaveState"];
+    });
+    await advanceTime(100);
+    expect(mark.current).toBe("saving");
+    const bodyB = documentWithBody("本文B");
+    if (laterEdit) fixture.commit(bodyB);
+    // The list of materials saves what is open before it reads the library.
+    await act(async () => { await boundary.saveCurrentDocumentRecord(); });
+    if (laterEdit) {
+      fixture.ports.autosave.document = bodyB;
+      fixture.rerender();
+    }
+    expect(fixture.isCurrentDocumentDirty()).toBe(false);
+    await advanceTime(450);
+
+    expect(storage.saveDocumentRecord).toHaveBeenCalledTimes(1);
+    expect(mark.current).toBe("saved");
+  });
+
   it("waits for a replacement in-flight save before taking the autosave snapshot", async () => {
     const bodyA = documentWithBody("本文A");
     const bodyB = documentWithBody("本文B");

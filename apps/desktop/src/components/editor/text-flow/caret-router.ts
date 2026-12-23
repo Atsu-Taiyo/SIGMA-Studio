@@ -116,7 +116,7 @@ interface CaretKeeperState {
   checkFrameId: number | null;
   closeFrameIds: number[];
   generation: number;
-  reanchorFrameId: number | null;
+  reanchorQueued: boolean;
   redeliveries: number;
   redelivering: boolean;
   targetEditor: Editor | null;
@@ -212,7 +212,7 @@ export function startCaretKeeperWindow(): void {
     checkFrameId: null,
     closeFrameIds: [],
     generation: nextCaretKeeperGeneration,
-    reanchorFrameId: null,
+    reanchorQueued: false,
     redeliveries: 0,
     redelivering: false,
     targetEditor: null,
@@ -248,15 +248,18 @@ export function cancelCaretKeeperWindow(): void {
 
 /**
  * hydrate / pagination の DOM commit 後に、配送済みのキャレットを再び可視域へ入れる。
- * 同じ frame の複数の実測は 1 回に畳み、手動ナビゲーションで keeper が閉じた後は何もしない。
+ * 描かれる前に済ませる。次の frame へ送ると、段階的な hydrate の間ずっと 1 段前の位置が描かれ、
+ * 最終行が可視域の外へ出て見える。同じ commit の複数の実測は 1 回に畳み、手動ナビゲーションで
+ * keeper が閉じた後は何もしない。
  */
 export function requestCaretKeeperReanchor(): void {
   const keeper = caretKeeper;
-  if (!keeper?.targetEditor || keeper.reanchorFrameId !== null || typeof window === "undefined") {
+  if (!keeper?.targetEditor || keeper.reanchorQueued) {
     return;
   }
-  keeper.reanchorFrameId = window.requestAnimationFrame(() => {
-    keeper.reanchorFrameId = null;
+  keeper.reanchorQueued = true;
+  queueMicrotask(() => {
+    keeper.reanchorQueued = false;
     if (caretKeeper !== keeper || !document.hasFocus()) {
       return;
     }
@@ -389,9 +392,6 @@ function closeCaretKeeperWindow(): void {
   }
   if (typeof window !== "undefined" && keeper.checkFrameId !== null) {
     window.cancelAnimationFrame(keeper.checkFrameId);
-  }
-  if (typeof window !== "undefined" && keeper.reanchorFrameId !== null) {
-    window.cancelAnimationFrame(keeper.reanchorFrameId);
   }
   cancelKeeperCloseFrames(keeper);
   // keeper の寿命を越えて遅延 mount が起きても focus を奪い返さない。同じ slot にある

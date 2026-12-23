@@ -78,4 +78,16 @@ describe("body-level grid placement", () => {
     workspace.disposeFrame();
     shell.remove();
   });
+  it("stays hidden while nothing in the chrome holds its place", () => {
+    const { workspace, shell, slot, grid } = placedGrid();
+    workspace.placeGrid(slot);
+    expect(grid.style.display).toBe("");
+    // 索引の復旧画面のように、本文の置き場所ごと別の面へ差し替わった間。残すと、見えないまま面のボタンを塞ぐ。
+    workspace.hideGrid();
+    expect(grid.style.display).toBe("none");
+    workspace.placeGrid(slot);
+    expect(grid.style.display).toBe("");
+    workspace.disposeFrame();
+    shell.remove();
+  });
 });

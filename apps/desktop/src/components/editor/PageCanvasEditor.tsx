@@ -1009,7 +1009,7 @@ const {
     markerDisplacements,
   } = layoutViewState;
   // 図形の選択ポップオーバーの描いた幅 (中身で変わる)。紙面に浮かべる部品が避ける矩形に使う。
-  const { overlaySelectionKey, selectionActionPopover, selectionControlsRect, onOverlayCardBoundsChange } = usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision: layoutViewState.revision, blockHandleSelected: selectedId !== null && blockSelection.ids.includes(selectedId) });
+  const { overlaySelectionKey, selectionActionPopover, selectionControlsRects, onOverlayCardBoundsChange } = usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision: layoutViewState.revision, blockHandleSelected: selectedId !== null && blockSelection.ids.includes(selectedId) });
   const showSelectionCard = !overlaySelection.shapeContextMenuOpen && !activeBodyContextMenu && !problemContextMenu;
   const selectionMenuExtras = selectionActionPopover && (
     <SelectionMenuExtras popover={selectionActionPopover} overlay={pageOverlayEditing}
@@ -1225,10 +1225,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       contentWidthPx: metrics.content.widthPx,
       pageWidthPx,
       pageHeightPx: overlayPageHeightPx,
-      selectionControlsRect,
+      selectionControlsRects,
       pageArrangement: arrangement.columns > 1 ? arrangement : null,
     }),
-    [arrangement, blockRects, metrics.content.widthPx, overlay.overlaySnapshot?.assets, overlay.overlaySnapshot?.shapes, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, resolveOverlayPresentation, selectionControlsRect],
+    [arrangement, blockRects, metrics.content.widthPx, overlay.overlaySnapshot?.assets, overlay.overlaySnapshot?.shapes, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, resolveOverlayPresentation, selectionControlsRects],
   );
   const pinnedOverlayShapeIds = overlaySelection.selectedShapeIds;
   const visibleBodyHitShapes = useMemo(
@@ -4277,6 +4277,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     ? activeBodyContextMenu.selectionBlockIds
                     : [activeBodyContextMenu.blockId],
                 );
+                // 最後の段落は、同じ id の空の段落に替わることがある。選択を残すと、その段落が選ばれたままになる。
+                setBlockSelection(EMPTY_BLOCK_SELECTION);
                 setBodyContextMenu(null);
               }}
             >

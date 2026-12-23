@@ -58,19 +58,36 @@ const FOCUSABLE_SELECTOR = [
   "input:not([disabled])",
   "select:not([disabled])",
   "textarea:not([disabled])",
+  "summary",
   "[tabindex]",
 ].join(", ");
 
+/** 中の部品ごと焦点を受けない所。最後の1つは、閉じた `<details>` の見出しより下。 */
+const UNREACHABLE_SELECTOR = '[hidden], [inert], [aria-hidden="true"], details:not([open]) > :not(summary)';
+
+/**
+ * いま焦点を受けられる部品か。受けられない部品を面の端と数えると、Tab がそこで折り返せずに面の外へ抜ける。
+ * `visibility: hidden` の部品 (PDFプレビューの紙面のつまみなど) と閉じた `<details>` の中は、見えなくても
+ * 大きさを持ったままなので、`getClientRects` だけでは見分けられない。
+ */
 function isAvailableFocusTarget(element: HTMLElement): boolean {
-  if (!element.isConnected || element.closest('[hidden], [inert], [aria-hidden="true"]')) {
+  if (!element.isConnected || element.matches(":disabled") || element.closest(UNREACHABLE_SELECTOR)) {
     return false;
   }
-  return element.getClientRects().length > 0;
+  return element.getClientRects().length > 0 && !["hidden", "collapse"].includes(getComputedStyle(element).visibility);
 }
 
+/** ラジオの群で Tab が止まるのは選んである1つだけで、ほかへは矢印キーで移る。 */
+function isSkippedRadio(element: HTMLElement): boolean {
+  return element instanceof HTMLInputElement && element.type === "radio" && !element.checked && element.name !== ""
+    && Array.from(document.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked'))
+      .some((chosen) => chosen.name === element.name && chosen.form === element.form);
+}
+
+/** Tab で止まる部品を、DOM の順に返す。 */
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-    .filter((element) => element.tabIndex >= 0 && isAvailableFocusTarget(element));
+    .filter((element) => element.tabIndex >= 0 && isAvailableFocusTarget(element) && !isSkippedRadio(element));
 }
 
 /**
@@ -450,18 +467,19 @@ function OpenModalFrame({
       const first = focusable[0];
       const last = focusable.at(-1);
       const activeElement = document.activeElement;
+      // 送る向きに部品が残っていなければ折り返す。いまの焦点が一覧に無いとき (スクロールする面、
+      // `tabindex="-1"` の部品) もあるので、端の部品と同じかどうかではなく DOM の前後で見る。
+      const ahead = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
       if (!first || !last) {
         event.preventDefault();
         focusElement(surface);
-      } else if (!backdrop.contains(activeElement)) {
+      } else if (
+        !activeElement
+        || !backdrop.contains(activeElement)
+        || !focusable.some((element) => (activeElement.compareDocumentPosition(element) & ahead) !== 0)
+      ) {
         event.preventDefault();
         focusElement(event.shiftKey ? last : first);
-      } else if (event.shiftKey && (activeElement === first || activeElement === surface)) {
-        event.preventDefault();
-        focusElement(last);
-      } else if (!event.shiftKey && activeElement === last) {
-        event.preventDefault();
-        focusElement(first);
       }
     };
     const onDocumentFocusIn = (event: FocusEvent) => {
