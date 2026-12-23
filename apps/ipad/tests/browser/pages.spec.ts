@@ -47,6 +47,10 @@ async function fromMenu(page: Page, number: number, name: string) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 const undo = (page: Page) => button(page, "取り消す").click();
+/** What the app says while two fingers pinch: the phase, the scale, and how far from the left they are. */
+const pinch = (page: Page, steps: ["began" | "changed" | "ended", number, number][]) => page.evaluate(steps => {
+  for (const [phase, scale, x] of steps) window.dispatchEvent(new CustomEvent("sigma-pinch", { detail: { phase, scale, x, y: 500 } }));
+}, steps);
 
 test("紙の左に2列で開き、開いたまま書ける。書いた線は少しして小さい絵に出る。もう一度押すと閉じ、開いているかを覚える", async ({ page }) => {
   await page.setViewportSize(LANDSCAPE);
@@ -128,7 +132,11 @@ test("縦向きは紙を縮めずに上に重なり、外を押すと閉じる�
   await expect(side(page)).toBeVisible();
   await page.touchscreen.tap(600, 700);
   await expect(side(page)).toHaveCount(0);
+  // Fingers which pinch the list do not pinch the paper under it, also when they slide off it.
   await show(page);
+  await pinch(page, [["began", 1, 120], ["changed", 1.6, 120], ["changed", 1.8, 500], ["ended", 1.8, 500]]);
+  await settled(page);
+  expect((await boxOf(page, ".page-canvas")).width).toBe(paper.width);
   await stylus(page, line(400, 500, 600, 560));
   await expect(side(page)).toHaveCount(0);
   await expect.poll(async () => shapesOf(await saved(page)).length).toBe(1);
@@ -184,9 +192,7 @@ test("視差効果を減らす設定では、一覧も紙も動かさずに切�
 test("拡大した紙は、一覧を開いて閉じても見ている所に留まる", async ({ page }) => {
   await page.setViewportSize(LANDSCAPE);
   await open(page, written(4, 4));
-  await page.evaluate(() => {
-    for (const [phase, scale] of [["began", 1], ["changed", 1.8], ["ended", 1.8]]) window.dispatchEvent(new CustomEvent("sigma-pinch", { detail: { phase, scale, x: 700, y: 500 } }));
-  });
+  await pinch(page, [["began", 1, 700], ["changed", 1.8, 700], ["ended", 1.8, 700]]);
   await settled(page);
   const seen = () => boxOf(page, "[data-overlay-shape-id=stroke_fixture_1]"), before = await seen();
   await show(page);

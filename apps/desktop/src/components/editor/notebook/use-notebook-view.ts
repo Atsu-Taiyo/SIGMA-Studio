@@ -175,11 +175,12 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
     let basis: Place & { scale: number; x: number; y: number } | undefined;
     let now: Place & { x: number; y: number } | undefined;
     let origin = { left: 0, top: 0 }, frameAt = origin;
-    let free = () => {};
+    let free = () => {}, elsewhere = false;
     const move = (e: Event) => {
-      // A native pinch still reaches window while the overview isolates the paper.
-      if (!now && canvas.closest("[inert]")) return;
       const detail = (e as CustomEvent<PinchDetail>).detail;
+      // A native pinch reaches window from anywhere: also while something covers the note, and on a page list over the paper.
+      if (!now && detail.phase === "began") elsewhere = !!document.elementFromPoint(detail.x, detail.y)?.closest(".notebook-side");
+      if (!now && (elsewhere || canvas.closest("[inert]"))) return;
       if (detail.phase === "ended") {
         if (!now) return;
         const { x, y, left, top, zoom } = now, fitted = fitZoom(canvas), wanted = clampZoom(zoom);
@@ -209,7 +210,7 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
       stack.style.transform = `translate(${now.left - frameAt.left - origin.left * zoom / 100}px, ${now.top - frameAt.top - origin.top * zoom / 100}px) scale(${zoom / 100})`;
     };
     window.addEventListener("sigma-pinch", move);
-    return () => { free(); window.removeEventListener("sigma-pinch", move); };
+    return () => { free(); gliding.current = undefined; window.removeEventListener("sigma-pinch", move); };
   }, [canvas, view]);
   return view;
 }
