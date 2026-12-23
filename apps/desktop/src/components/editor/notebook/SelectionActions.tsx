@@ -13,10 +13,12 @@ import { FigureColors } from "./FigureColors";
 import { FigureMenu, menuPlace } from "./FigureMenu";
 import { FormatPanel, formatTabs, type FormatTab } from "./FormatPanel";
 import { useRecentColors } from "./recent-colors";
-import { hasStyle, hasWidths, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
+import { hasStyle, hasWidths, keyOf, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
+import { ChosenInks, type OwnInks } from "./ChosenInks";
 import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
 import type { TextFormat } from "./text-format";
 import type { Selection } from "./use-selection";
+import type { DrawingTool } from "./ink-preferences";
 import { isPhoto, onePhoto } from "./photos";
 import { StylePreview } from "./StylePreview";
 
@@ -26,12 +28,14 @@ export interface PhotoActions { crop(id: string): void; turn(): void; whole(id: 
 const SMALLER = .85;
 
 /**
- * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the menu behind
+ * What can be done with what is chosen. The row has what is needed most, each a picture (with a word on the PC); the menu behind
  * the dots, which a long press opens as well, has everything, and all settings are in the panel. Without anything
  * chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references, edit, picture, toolbar, menuAt, openMenu }: {
+export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, insert, comment, copied, photos, references, edit, picture, toolbar, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
+  /** The inks of the iPad, whose colors and widths are offered. */
+  inks?: OwnInks;
   ask(): void; insert(): void; copied(): void;
   photos?: PhotoActions;
   /** Opens the settings of the one part chosen, as a double click does in the editor of the material. */
@@ -70,6 +74,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   /** All settings, beginning with these. */
   const format = figures && ((name: FormatTab = formatTabs(figures)[0], more = false) => { setRow(undefined); setTab(name); setColors(more); });
   const copy = () => { selection.copy(); copied(); };
+  const style = (palette: DrawingTool) => ({ ...sharedStyle(chosen, palette), widths: hasWidths(chosen),
+    setColor: (value: string) => selection.change(s => withColor(s, palette, value)), setWidth: (width: number) => selection.change(s => withWidth(s, palette, width)) });
   const askLabel = tablet ? t("notebook.askSigma") : t("notebook.ask");
 
   const before = <>
@@ -108,11 +114,10 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   return <>
     {figures && <StylePreview canvas={canvas} shapes={figures.shape.selection.selectedShapes} assets={selection.assets}/>}
     {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} setTab={setTab} colors={colors} recent={recent} toolbar={toolbar} close={() => setTab(undefined)}/>
-      : <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.selection")} panel={
-        row === "color" && palette ? <SelectionStyle palette={palette} {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)} more={figures?.box && (() => format!("text", true))}
-          setColor={value => selection.change(s => withColor(s, palette, value))} setWidth={step => selection.change(s => withWidth(s, palette, step))}/>
+      : <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.selection")} bare={tablet} panel={
+        row === "color" && palette ? (inks ? <ChosenInks {...inks} inkKey={keyOf(chosen, palette)} more={figures?.box && (() => format!("text", true))} {...style(palette)}/> : <SelectionStyle palette={palette} {...style(palette)}/>)
           : (row === "fill" && inside) || (row === "stroke" && lines) ? <FigureColors key={row} kind={row} shape={figures!.shape} recent={recent} more={() => format!(row, true)}/> : undefined}>
-        <BarButton label={askLabel} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
+        <BarButton round label={askLabel} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
         {some && <i/>}
         {locked && <BarButton label={t("selectionToolbar.unlock")} icon={<LockOpen size={18}/>} act={() => selection.act({ type: "toggleLock" })}/>}
         {edit && <BarButton label={t("notebook.edit")} icon={<Pencil size={18}/>} act={edit}/>}
@@ -140,13 +145,13 @@ export function CropActions({ canvas, scale, area, done, whole, cropped }: {
   cropped: boolean;
 }) {
   const t = useT("editor");
-  return <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.crop")}>
+  return <SelectionBar bare canvas={canvas} area={area} scale={scale} label={t("notebook.crop")}>
     <BarButton label={t("notebook.wholePhoto")} icon={<Expand size={18}/>} act={whole} disabled={!cropped}/>
     <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={done}/>
   </SelectionBar>;
 }
 
-/** Offered where the lasso has tapped on free paper. */
+/** Offered where the lasso has tapped on free paper. It stands alone there, so it keeps its word. */
 export function PasteAction({ canvas, scale, at, paste }: { canvas: HTMLElement; scale: number; at: OverlayPoint; paste(): void }) {
   const t = useT("editor");
   return <SelectionBar canvas={canvas} area={{ left: at.x, top: at.y, width: 0, height: 0 }} scale={scale} label={t("notebook.paste")}>

@@ -1,6 +1,5 @@
 import { useT } from "@/lib/i18n/react";
-import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
-import { Palette } from "lucide-react";
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
 import type { Area } from "./figures";
 import { INK_COLORS, INK_WIDTHS, type DrawingTool } from "./ink-preferences";
@@ -9,13 +8,16 @@ import { ColorButton, WidthButton } from "./InkButtons";
 
 /** After the page was moved under the actions, they are put right this much later. */
 const SETTLED_MS = 120;
+/** Whether the buttons are pictures alone. */
+const Bare = createContext(false);
 
 /**
  * The actions for a selection. They keep their size at any zoom, and lie close to it on the visible part of the paper
- * without covering it. `panel` is a second row, such as the colors.
+ * without covering it. `panel` is a second row, such as the colors. `bare`: on the iPad the pictures have no words below
+ * them; they are read aloud, and the hints show them (`ToolHints`).
  */
-export function SelectionBar({ canvas, area, scale, label, panel, children }: {
-  canvas: HTMLElement; area: Area; scale: number; label: string; panel?: ReactNode; children: ReactNode;
+export function SelectionBar({ canvas, area, scale, label, bare = false, panel, children }: {
+  canvas: HTMLElement; area: Area; scale: number; label: string; bare?: boolean; panel?: ReactNode; children: ReactNode;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const { left, top, width, height } = area;
@@ -40,29 +42,28 @@ export function SelectionBar({ canvas, area, scale, label, panel, children }: {
     sized.observe(el);
     return () => { sized.disconnect(); window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
   }, [canvas, left, top, width, height, scale]);
-  return <div ref={bar} className="notebook-actions" data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
-    <div className="notebook-action-row">{children}</div>
+  return <div ref={bar} className="notebook-actions" data-bare={bare || undefined} data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
+    <Bare value={bare}><div className="notebook-action-row">{children}</div></Bare>
     {panel}
   </div>;
 }
 
-/** A picture with a short word below it. */
-export function BarButton({ label, icon, act, pressed, ref, ...rest }: Omit<ButtonProps, "children" | "tone" | "className" | "onClick"> & {
-  label: string; icon: ReactNode; act(): void; pressed?: boolean; ref?: Ref<HTMLButtonElement>;
+/** A picture with a short word below it, or alone. `round`: with a circle around it. */
+export function BarButton({ label, icon, act, pressed, round, ref, ...rest }: Omit<ButtonProps, "children" | "tone" | "className" | "onClick"> & {
+  label: string; icon: ReactNode; act(): void; pressed?: boolean; round?: boolean; ref?: Ref<HTMLButtonElement>;
 }) {
-  return <Button {...rest} ref={ref} tone="ghost" className="notebook-action" aria-pressed={pressed} onClick={act}>{icon}<span>{label}</span></Button>;
+  const bare = useContext(Bare), name = rest["aria-label"] ?? label;
+  return <Button {...rest} ref={ref} tone="ghost" className="notebook-action" aria-pressed={pressed} onClick={act}
+    {...(bare && { iconOnly: true, "aria-label": name, title: name, "data-round": round || undefined })}>{icon}{!bare && <span>{label}</span>}</Button>;
 }
 
-/** The colors and the widths for what is chosen, the same ones as for the tool it was made with. */
-export function SelectionStyle({ palette, color, step, widths, setColor, setWidth, more }: {
-  palette: DrawingTool; color?: string; step?: number; widths: boolean; setColor(value: string): void; setWidth(step: number): void;
-  /** All other colors, in the panel. */
-  more?: () => void;
+/** The colors and the widths for what is chosen, the same ones as for the tool it was made with. The iPad has `ChosenInks`. */
+export function SelectionStyle({ palette, color, width, widths, setColor, setWidth }: {
+  palette: DrawingTool; color?: string; width?: number; widths: boolean; setColor(value: string): void; setWidth(width: number): void;
 }) {
   const t = useT("editor");
   return <div className="notebook-action-style">
-    <div>{INK_COLORS[palette].map((value, i) => <ColorButton key={value} value={value} label={t("notebook.color", { value: i + 1 })} selected={value === color} choose={() => setColor(value)}/>)}
-      {more && <Button tone="ghost" iconOnly aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={more}><Palette size={18}/></Button>}</div>
-    {widths && <div>{INK_WIDTHS[palette].map((value, i) => <WidthButton key={value} palette={palette} value={value} selected={i === step} choose={() => setWidth(i)}/>)}</div>}
+    <div>{INK_COLORS[palette].map((value, i) => <ColorButton key={value} value={value} label={t("notebook.color", { value: i + 1 })} selected={value === color} choose={() => setColor(value)}/>)}</div>
+    {widths && <div>{INK_WIDTHS[palette].map(value => <WidthButton key={value} palette={palette} value={value} selected={value === width} choose={() => setWidth(value)}/>)}</div>}
   </div>;
 }

@@ -48,10 +48,12 @@ function capAzimuth({ altitudeAngle, azimuthAngle, tiltX, tiltY }: PointerEvent)
  * A hovering tip which rests on a button opens what can be chosen there on a second arc (`hoverStep`); only a press
  * chooses. Pressing works without it as well: a tool is taken at once, and the width and the color open.
  */
-export function PencilPalette({ control, hand, preferences, change, choose, takeHand, undo, redo, looks }: {
+export function PencilPalette({ control, hand, preferences, change, choose, takeHand, undo, redo, steps, looks }: {
   control: Ref<PencilPaletteControl>;
   hand: Hand; preferences: InkPreferences; change(next: Partial<InkPreferences>): void;
   choose(tool: BarTool): void; takeHand(hand: Hand): void; undo(): void; redo(): void;
+  /** What the arrows are called: what comes back. */
+  steps: { undo: string; redo: string };
   /** As on the bar: "write" with the kind in hand. */
   looks: Record<BarTool, readonly [string, LucideIcon]>;
 }) {
@@ -199,7 +201,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   useLayoutEffect(() => { shown.current = layout && { items, spots, center: layout.center }; });
   if (!layout) return null;
 
-  const nameOf = (item: PaletteItem) => item === "undo" ? t("notebook.undo") : item === "redo" ? t("notebook.redo")
+  const nameOf = (item: PaletteItem) => item === "undo" || item === "redo" ? steps[item]
     : item === "color" ? t("notebook.arcColor") : item === "width" ? t("notebook.arcWidth") : looks[item][0];
 
   const under = near < 0 || !effect.on ? undefined
