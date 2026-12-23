@@ -3,6 +3,7 @@ import type { SharedLinks, SharedSocketLike } from "../../src/features/collabora
 import type { BrowserSharedRecord, SharedBrowserStore } from "../../src/features/collaboration/browser/journal";
 import type { InkStore } from "../../src/features/collaboration/client/ink-store";
 import { readResponseJson, responseError } from "../../src/features/collaboration/client/transport";
+import type { CollaborationProfile, CollaborationProfileRecord } from "../../src/features/collaboration/model/bridge";
 import { prepareInkCommit, readSharedNotebook, type InkCommitRequest } from "../../src/features/collaboration/model/ink-commit";
 import { fromBase64, MAX_DOCUMENT_BYTES, toBase64 } from "../../src/features/collaboration/model/protocol";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
@@ -25,6 +26,10 @@ export class InkRoom {
   readonly offline = new Set<number>();
   readonly viewers = new Set<number>();
   readonly sockets = new Map<RoomSocketEnd, number>();
+  /** 共有サーバーが知っている、その人の名前とアイコン。 */
+  readonly people = new Map<string, Omit<CollaborationProfileRecord, "userId">>();
+  /** いまつながっている socket ごとの、サーバーが付けた名前と、選んでいる所。 */
+  private readonly present = new Map<RoomSocketEnd, { clientId: string; state: unknown }>();
   readonly refused: string[] = [];
   readonly received: string[] = [];
   readonly accepted: string[][] = [];
@@ -198,6 +203,36 @@ export class InkRoom {
     for (const socket of [...this.sockets.keys()]) socket.end(4409);
   }
 
+  /** 端末がつながる・切れる・選ぶ所を変えるたびに、つながっている全員が、いま開いている全員を知る。 */
+  join(socket: RoomSocketEnd, index: number) {
+    this.sockets.set(socket, index);
+    this.present.set(socket, { clientId: crypto.randomUUID(), state: null });
+    this.tellRoster();
+  }
+  leave(socket: RoomSocketEnd) {
+    if (!this.sockets.delete(socket)) return;
+    this.present.delete(socket);
+    this.tellRoster();
+  }
+  hear(socket: RoomSocketEnd, data: string) {
+    const { type, state = null } = JSON.parse(data) as { type: string; state?: unknown }, one = this.present.get(socket);
+    if (type !== "awareness" || !one) return;
+    one.state = state;
+    this.tellRoster();
+  }
+  private profile(actorId: string): CollaborationProfile {
+    const person = this.people.get(actorId), displayName = person?.displayName ?? person?.providerDisplayName;
+    return { actorId, email: `${actorId.slice(-2)}@example.test`, ...(displayName ? { displayName } : {}),
+      ...(person?.providerAvatarUrl ? { avatarUrl: person.providerAvatarUrl } : {}), ...(person?.avatarVersion ? { avatarVersion: person.avatarVersion } : {}) };
+  }
+  private tellRoster() {
+    const participants = [...this.sockets].map(([socket, index]) => ({ ...this.present.get(socket)!, actorId: this.actors[index],
+      role: this.viewers.has(index) ? "viewer" : "editor", profile: this.profile(this.actors[index]) }));
+    for (const [socket, index] of this.sockets) {
+      if (!this.offline.has(index) && socket.readyState === 1) socket.send(JSON.stringify({ type: "roster", ownClientId: this.present.get(socket)!.clientId, participants }));
+    }
+  }
+
   disconnect(peer: number) {
     this.offline.add(peer);
     for (const [socket, index] of [...this.sockets]) if (index === peer) socket.end(1006);
@@ -273,7 +308,7 @@ class RoomSocket implements SharedSocketLike {
     const ended = (code: number) => {
       if (this.readyState === 3) return;
       this.readyState = 3;
-      room.sockets.delete(this.end);
+      room.leave(this.end);
       queueMicrotask(() => this.onclose?.({ code }));
     };
     const state = () => this.readyState;
@@ -282,14 +317,14 @@ class RoomSocket implements SharedSocketLike {
       if (this.readyState !== 0) return;
       if (room.offline.has(index)) { ended(1006); return; }
       this.readyState = 1;
-      room.sockets.set(this.end, index);
+      room.join(this.end, index);
       this.onopen?.();
     });
   }
-  send() {}
+  send(data: string) { if (this.readyState === 1) this.room.hear(this.end, data); }
   close() {
     this.readyState = 3;
-    this.room.sockets.delete(this.end);
+    this.room.leave(this.end);
   }
 }
 

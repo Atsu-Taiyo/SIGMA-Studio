@@ -11,7 +11,7 @@ export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
   readonly notes: { name: string; note: SigmaDocument }[] = [];
   readonly called: string[] = [];
   private readonly held = new Set<string>();
-  private readonly sockets = new Map<string, () => void>();
+  private readonly sockets = new Map<string, { close(): void; send(data: string): void }>();
   /** Strokes of a material which the app holds, as `InkJournal.swift` does. */
   readonly strokes = new Map<string, string>();
   /** `room`: one material, or a service with many. `emit`: an event for the page. */
@@ -39,8 +39,8 @@ export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
         return source ? { status: 200, type: source.slice(5, source.indexOf(";")), data: source.slice(source.indexOf(",") + 1) } : { status: 404, body: "{}" };
       }
       case "socketOpen": return this.openSocket(this.room.room(message.sharedDocumentId as string));
-      case "socketSend": return null;
-      case "socketClose": this.sockets.get(message.id as string)?.(); return null;
+      case "socketSend": this.sockets.get(message.id as string)?.send(message.data as string); return null;
+      case "socketClose": this.sockets.get(message.id as string)?.close(); return null;
       case "journalGet": case "draftGet": return files.get(`${method.slice(0, -3)}/${material}`) ?? null;
       case "journalPut": case "draftPut": files.set(`${method.slice(0, -3)}/${material}`, message.json as string); return null;
       case "journalAcquire": if (this.held.has(material)) throw new Error("DOCUMENT_ALREADY_OPEN"); this.held.add(material); return null;
@@ -64,15 +64,16 @@ export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
     const socket = crypto.randomUUID(), tell = (event: string, rest: object = {}) =>
       setTimeout(() => this.emit("sigma-shared-socket", { id: socket, event, ...rest }));
     let state = 1;
-    const over = () => { state = 3; room.sockets.delete(end); this.sockets.delete(socket); };
+    const over = () => { state = 3; this.sockets.delete(socket); room.leave(end); };
     const end: RoomSocketEnd = { get readyState() { return state; }, send: data => { tell("message", { data }); }, end: code => { over(); tell("close", { code }); } };
     if (this.room.offline.has(this.index)) { tell("close", { code: 1006 }); return socket; }
-    room.sockets.set(end, this.index); this.sockets.set(socket, over);
+    this.sockets.set(socket, { close: over, send: data => room.hear(end, data) });
     tell("open");
+    room.join(end, this.index);
     return socket;
   }
   /** The only draft there is. */
   get draft() { const [, text] = [...this.files].find(([name]) => name.startsWith(`draft/${this.actor}/`)) ?? []; return text ? JSON.parse(text) as SigmaDocument : undefined; }
   /** The app was ended: its page is gone, and what it wrote stays. */
-  restart() { this.held.clear(); for (const close of [...this.sockets.values()]) close(); }
+  restart() { this.held.clear(); for (const socket of [...this.sockets.values()]) socket.close(); }
 }

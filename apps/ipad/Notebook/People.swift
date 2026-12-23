@@ -165,7 +165,9 @@ final class People {
 
     /// An answer or a message of the service for the page. In place of the address of a photo, it has the name of the photo.
     func forPage(_ text: String) -> String {
-        guard text.contains("vatarUrl\""), let value = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+        // Most messages of a page which is being written have none and can be large: `String.contains` takes 40 ms for 1 MB, this less than one.
+        let bytes = Data(text.utf8)
+        guard bytes.range(of: Data("vatarUrl\"".utf8)) != nil, let value = try? JSONSerialization.jsonObject(with: bytes),
               let data = try? JSONSerialization.data(withJSONObject: named(value)) else { return text }
         return String(decoding: data, as: UTF8.self)
     }
