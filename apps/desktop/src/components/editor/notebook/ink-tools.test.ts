@@ -43,8 +43,8 @@ describe("colors and widths of one’s own", () => {
 
   it("begins with four colors of a pen, three of a marker and of a tape, and with three widths", () => {
     expect([ownColors(base, "pen").length, ownColors(base, "highlighter").length, ownColors(base, "tape").length]).toEqual([4, 3, 3]);
-    expect(base.ballpoint.widths).toEqual([2, 3.5, 6]);
-    expect(widthOf(base.ballpoint)).toBe(3.5);
+    expect([base.ballpoint, base.highlighter, base.tape].map(kind => kind.widths)).toEqual([[2, 3.5, 6], [13, 21, 30], [13, 21, 30]]);
+    expect([base.ballpoint, base.highlighter, base.tape].map(widthOf)).toEqual([3.5, 21, 21]);
   });
   it("adds a color after the others, once, for whatever has the same palette; the kinds keep their own in hand", () => {
     let now = take(take(base, "ballpoint", PINK), "ballpoint", OWN);
