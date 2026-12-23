@@ -1,0 +1,61 @@
+name: iPad
+
+on:
+  pull_request:
+  # TEMPORARY: try the workflow on this branch without starting all of Checks.
+  push:
+    branches: [Atsu-Taiyo/ipad-page-sidebar]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipad-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: iPad unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sigma-studio/desktop exec next typegen
+      - run: pnpm exec tsc --noEmit --project apps/ipad/tsconfig.json
+      - run: pnpm --filter @sigma-studio/desktop exec vitest run --root ../ipad --config "$PWD/apps/desktop/vitest.config.ts" tests/unit
+
+  webkit:
+    name: iPad WebKit (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/ipad/build-web.mjs
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --shard=${{ matrix.shard }}/4 --workers=3
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ipad-webkit-${{ matrix.shard }}
+          path: test-results/ipad-browser/
+          retention-days: 3
