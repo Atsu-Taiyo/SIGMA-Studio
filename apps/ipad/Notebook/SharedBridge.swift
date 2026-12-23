@@ -102,11 +102,56 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard FileManager.default.fileExists(atPath: file.path) else { throw SharedFailure("NOT_FOUND") }
             owner?.requestOpen(file)
             return NSNull()
+        // The draft is taken over: its tab closes first, so that the file has all which was written in it.
+        case "draftTake":
+            let file = try place("Drafts", actor: actor, id: body["id"] as? String, ext: "sigma").standardizedFileURL
+            guard let owner, FileManager.default.fileExists(atPath: file.path) else { return NSNull() }
+            await owner.closeDocument(under: file)
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { throw SharedFailure("JOURNAL_UNAVAILABLE") }
+            return ["json": text, "strokes": InkJournal.strokes(for: owner.inkKey(file))]
+        case "draftKeep":
+            let file = try place("Drafts", actor: actor, id: body["id"] as? String, ext: "sigma").standardizedFileURL
+            guard let owner, let name = body["name"] as? String, FileManager.default.fileExists(atPath: file.path) else { throw SharedFailure("NOT_FOUND") }
+            do { return try await owner.library.adopt(file, as: name, in: owner).shownName }
+            catch { throw SharedFailure("JOURNAL_UNAVAILABLE") }
+        case "draftDrop":
+            let file = try place("Drafts", actor: actor, id: body["id"] as? String, ext: "sigma").standardizedFileURL
+            await owner?.closeDocument(under: file)
+            if let key = owner?.inkKey(file) { InkJournal.forget(key) }
+            try? FileManager.default.removeItem(at: file)
+            return NSNull()
+        // A document which belongs to the person alone from now on.
+        case "noteKeep":
+            _ = try current(actor)
+            guard let owner, let name = body["name"] as? String, let text = body["json"] as? String, text.utf8.count <= 64 * 1024 * 1024
+            else { throw SharedFailure("INVALID_REQUEST") }
+            do { return try owner.library.keep(Data(text.utf8), as: name, in: owner).shownName }
+            catch { throw SharedFailure("JOURNAL_UNAVAILABLE") }
+        case "strokes":
+            _ = try current(actor)
+            guard let key = SharedRoutes.strokes("shared:\(actor)/\(body["id"] as? String ?? "")") else { throw SharedFailure("INVALID_REQUEST") }
+            return InkJournal.strokes(for: key)
         case "journalList":
             // The materials this account has journals of. Another account's are not listed.
             let folder = try place("Shared", actor: actor, id: "list", ext: "json").deletingLastPathComponent()
             let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
             return names.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.filter { SharedRoutes.socket($0) != nil }
+        // The handwriting of a material of version 2.1, one file for each text the page names (`InkStore`).
+        case "inkNames", "inkRead", "inkWrite", "inkRemove":
+            let files = try inkFiles(actor, id: body["id"] as? String, epoch: body["epoch"] as? Int)
+            do {
+                if method == "inkNames" { return try await files.names() }
+                guard let name = body["name"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+                switch method {
+                case "inkRead": return try await files.read(name) as Any? ?? NSNull()
+                case "inkRemove": try await files.remove(name)
+                default:
+                    guard let text = body["text"] as? String, text.utf8.count <= 64 * 1024 * 1024 else { throw SharedFailure("INVALID_REQUEST") }
+                    try await files.write(text, as: name)
+                }
+                return NSNull()
+            } catch let failure as SharedFailure { throw failure }
+            catch { throw SharedFailure("JOURNAL_UNAVAILABLE") }
         case "journalAcquire":
             let key = try journalKey(actor, body["id"] as? String)
             if let holder = Self.held[key], holder != ObjectIdentifier(self) { throw SharedFailure("DOCUMENT_ALREADY_OPEN") }
@@ -156,7 +201,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         guard generation == account.generation, account.user?.id == actor else { throw SharedFailure("ACCOUNT_CHANGED") }
         var request = URLRequest(url: URL(string: config.apiURL.absoluteString + route)!)
         request.httpMethod = method
-        request.timeoutInterval = data != nil || route.hasPrefix("/account/") ? 60 : 20
+        request.timeoutInterval = SharedRoutes.patience(route, method: method)
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         if let payload {
             request.httpBody = payload
@@ -167,7 +212,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         do { (bytes, response) = try await account.network.data(for: request) }
         catch { throw SharedFailure(generation == account.generation ? "NETWORK_UNAVAILABLE" : "ACCOUNT_CHANGED") }
         guard generation == account.generation, account.user?.id == actor else { throw SharedFailure("ACCOUNT_CHANGED") }
-        guard let http = response as? HTTPURLResponse, bytes.count <= SharedRoutes.maxResponse else { throw SharedFailure("RESPONSE_LIMIT") }
+        guard let http = response as? HTTPURLResponse, bytes.count <= SharedRoutes.maxResponse(route) else { throw SharedFailure("RESPONSE_LIMIT") }
         if http.statusCode == 403 || http.statusCode == 404 {
             let parts = route.split(separator: "/")
             if parts.count == 3, parts[0] == "documents", ["snapshot", "sync", "updates"].contains(parts[2]) {
@@ -235,6 +280,10 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         return folder.appendingPathComponent(id).appendingPathExtension(ext)
+    }
+    private func inkFiles(_ actor: String, id: String?, epoch: Int?) throws -> SharedInkFiles {
+        guard let epoch, epoch >= 0 else { throw SharedFailure("INVALID_REQUEST") }
+        return SharedInkFiles(folder: try place("Shared", actor: actor, id: id, ext: "ink").appendingPathComponent(String(epoch), isDirectory: true))
     }
     /// Written to a new file which then takes the old one's place: a crash leaves the old or the new, never half.
     private func write(_ data: Data, to file: URL) throws {

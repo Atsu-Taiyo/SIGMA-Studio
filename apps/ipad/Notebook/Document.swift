@@ -361,7 +361,8 @@ extension NotebookController: UIDocumentPickerDelegate {
     /// A stroke from the page: written, taken into the note, or gone again before a file had it. It belongs to the
     /// note its screen was opened with, also when the note has been read again since; never to another note.
     func ink(_ body: [String:Any]) {
-        guard let from = body["session"] as? String, let key = inkSessions.last(where: { $0.session == from })?.key else { return }
+        guard let from = body["session"] as? String,
+              let key = SharedRoutes.strokes(from) ?? inkSessions.last(where: { $0.session == from })?.key else { return }
         let ids = Set(body["ids"] as? [String] ?? [])
         // The note which is open now, in front or behind, when it is the same one, and the screen which shows it.
         let open = openDocuments.first { inkKey($0.fileURL) == key }

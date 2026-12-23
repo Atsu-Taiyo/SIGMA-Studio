@@ -5,16 +5,16 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire, registerHooks } from "node:module";
 import path from "node:path";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocketServer } from "ws";
 import type { SigmaDocument } from "@/features/document";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
-import { fromBase64, MAX_DOCUMENT_BYTES, toBase64 } from "@/features/collaboration/model/protocol";
-import type { InkCommitRequest } from "@/features/collaboration/model/ink-commit";
+import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { settleMergedNotebook } from "@/lib/notebook";
 import { SharedDocumentJournal } from "../../electron/collaboration/journal";
 import { CatalogCache } from "../../electron/collaboration/catalog-cache";
 import { handleSessionPrompts } from "../electron/session-prompts";
 import { openMaterial } from "../electron/open-material";
+import type { RoomSocketEnd } from "./ink-room";
 // Playwright transpiles tests to require(). Resolve the same DOM-free MathLive
 // entry that the desktop main bundle selects through the node/import conditions.
 const hook = registerHooks({
@@ -23,8 +23,8 @@ const hook = registerHooks({
   },
 });
 const load = createRequire(__filename);
-const { InkServer }: typeof import("./ink-server-role") = load("./ink-server-role");
-const { prepareInkCommit, readSharedNotebook }: typeof import("@/features/collaboration/model/ink-commit") =
+const { InkRoom }: typeof import("./ink-room") = load("./ink-room");
+const { readSharedNotebook }: typeof import("@/features/collaboration/model/ink-commit") =
   load("../../src/features/collaboration/model/ink-commit");
 hook.deregister();
 
@@ -33,105 +33,20 @@ const executablePath = createRequire(path.join(root, "package.json"))("electron"
 export const actors = [randomUUID(), randomUUID()];
 export const sharedId = randomUUID();
 
-export class NotebookRoom {
-  readonly remote: InstanceType<typeof InkServer>;
-  readonly offline = new Set<number>();
-  readonly viewers = new Set<number>();
-  readonly sockets = new Map<WebSocket, number>();
-  readonly refused: string[] = [];
-  readonly received: string[] = [];
-  readonly accepted: string[][] = [];
-  readonly replayed: string[] = [];
-  holdReply?: number;
-  held?: string;
-  versions = ["2.0", "2.1"];
-  creations = 0;
-  initialized = false;
-  error?: unknown;
+export class NotebookRoom extends InkRoom {
   endpoint = "";
+  protected readonly echo = false;
   private readonly ws = new WebSocketServer({ noServer: true });
   private readonly http = createServer(async (request, response) => {
-    const reply = (body: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
-    try {
-      const index = actors.findIndex(id => request.headers.authorization === "Bearer " + id);
-      const route = request.url ?? "";
-      if (route === "/health") return reply({ protocol: 1, revision: "fixture" });
-      if (route === "/contract") return reply({ protocol: 1, sigmaDocVersions: this.versions });
-      if (index < 0 || this.offline.has(index)) return reply({ error: "OFFLINE" }, 503);
-      if (route === "/documents") {
-        this.creations++;
-        return reply({ id: sharedId, epoch: 1 });
-      }
-      const prefix = "/documents/" + sharedId + "/";
-      if (!route.startsWith(prefix)) return reply({ error: "OFFLINE" }, 503);
-      const parts: Buffer[] = [];
-      for await (const part of request) parts.push(Buffer.from(part));
-      const body = parts.length ? JSON.parse(Buffer.concat(parts).toString()) : {};
-      const action = route.slice(prefix.length);
-      const role = this.viewers.has(index) ? "viewer" : "editor";
-      const room = this.remote;
-      if (action === "initialize") {
-        if (!this.initialized) {
-          room.body.destroy();
-          room.body = new SharedDocument(fromBase64(body.state, MAX_DOCUMENT_BYTES));
-          if (room.placed().length || room.body.project().ink) throw new Error("INITIAL_BODY_CONTAINS_INK");
-          this.initialized = true;
-        }
-        return reply({});
-      }
-      if (action === "sync") return reply({ update: toBase64(room.body.difference(fromBase64(body.vector))), role, epoch: 1, protocol: 1 });
-      if (action === "snapshot") return reply({ state: toBase64(room.body.snapshot()), role, epoch: 1, protocol: 1 });
-      if (action === "chunks") return reply({ ...room.chunks(body), role });
-      if (action === "backups") return reply([]);
-      if (action === "members") return reply(actors.map(user_id => ({ user_id, role })));
-      if (role === "viewer") return reply({ error: "READ_ONLY" }, 403);
-      if (action === "updates") {
-        const acks = [];
-        for (const operation of body.operations) {
-          const refusal = room.updates(fromBase64(operation.update, MAX_DOCUMENT_BYTES));
-          if (refusal) return reply({ error: "INVALID_REQUEST", reason: refusal.error, operationId: operation.operationId }, 400);
-          acks.push({ operationId: operation.operationId, seq: room.bodySeq });
-          this.broadcast(index, { type: "update", update: operation.update, identity: {
-            actorId: actors[index], operationId: operation.operationId, kind: operation.kind,
-          } });
-        }
-        return reply({ acks });
-      }
-      if (action === "ink/commit") {
-        const commit = body as InkCommitRequest;
-        this.received.push(commit.operationId);
-        const result = room.commit(commit);
-        if (result.status === "refused") {
-          this.refused.push(result.error);
-          return reply({ error: result.error, operationId: commit.operationId, chunkIds: result.chunkIds }, 409);
-        }
-        if (result.status !== "ok") return reply({}, 503);
-        if (result.accepted.replayed) this.replayed.push(commit.operationId);
-        else {
-          this.accepted.push(commit.chunks.map(chunk => chunk.id));
-          if (commit.body) this.broadcast(index, { type: "update", update: commit.body, identity: {
-            actorId: actors[index], operationId: commit.operationId, kind: commit.kind,
-          } });
-          for (const chunk of commit.chunks) this.broadcast(index, {
-            type: "inkUpdate", chunkId: chunk.id, update: chunk.update, seq: room.units.get(chunk.id)!.seq,
-          });
-        }
-        // The server has committed. Never deliver its acknowledgement to the process about to die.
-        if (this.holdReply === index) {
-          this.held = commit.operationId;
-          return;
-        }
-        return reply(result.accepted);
-      }
-      return reply({}, 404);
-    } catch (error) {
-      this.error = error;
-      return reply({ error: "FIXTURE_FAILURE" }, 500);
-    }
+    const from = actors.findIndex(id => request.headers.authorization === "Bearer " + id);
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(Buffer.from(part));
+    const answer = this.answer(from, request.url ?? "", parts.length ? JSON.parse(Buffer.concat(parts).toString()) : undefined);
+    if (answer) response.writeHead(answer.status, { "Content-Type": "application/json" }).end(JSON.stringify(answer.body));
   });
 
   constructor(empty: SigmaDocument) {
-    this.remote = new InkServer(empty, sharedId);
+    super(empty, sharedId, actors);
   }
 
   async listen() {
@@ -139,8 +54,13 @@ export class NotebookRoom {
       const index = actors.findIndex(id => request.headers.authorization === "Bearer " + id);
       if (index < 0 || this.offline.has(index)) return socket.destroy();
       this.ws.handleUpgrade(request, socket, head, client => {
-        this.sockets.set(client, index);
-        client.on("close", () => this.sockets.delete(client));
+        const end: RoomSocketEnd = {
+          get readyState() { return client.readyState; },
+          send: data => client.send(data),
+          end: code => { if (code === 1006) client.terminate(); else client.close(code); },
+        };
+        this.sockets.set(end, index);
+        client.on("close", () => this.sockets.delete(end));
       });
     });
     await new Promise<void>(resolve => this.http.listen(0, "127.0.0.1", resolve));
@@ -149,31 +69,8 @@ export class NotebookRoom {
     this.endpoint = "http://127.0.0.1:" + address.port;
   }
 
-  disconnect(peer: number) {
-    this.offline.add(peer);
-    for (const [socket, index] of this.sockets) if (index === peer) socket.terminate();
-  }
-
-  private broadcast(from: number, event: object) {
-    for (const [socket, index] of this.sockets) {
-      if (index !== from && !this.offline.has(index) && socket.readyState === 1) socket.send(JSON.stringify(event));
-    }
-  }
-
-  seed(target: SigmaDocument) {
-    const initial = this.remote.fetch();
-    const made = prepareInkCommit(initial, readSharedNotebook(initial), target);
-    expect(this.remote.commit(made.request).status).toBe("ok");
-    this.initialized = true;
-  }
-
-  document() {
-    if (this.error) throw this.error;
-    return settleMergedNotebook(this.remote.check());
-  }
-
   async close() {
-    for (const socket of this.sockets.keys()) socket.terminate();
+    for (const socket of this.sockets.keys()) socket.end(1006);
     this.ws.close();
     this.http.closeAllConnections();
     await new Promise<void>(resolve => this.http.close(() => resolve()));
