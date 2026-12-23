@@ -6,6 +6,7 @@ import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { getShapeBounds, isInk, moveShape, type InkLine } from "@/features/drawing";
 import { addInkStrokes, allInkStrokes, inkShapes, mapInkStrokes, withInkShapes } from "@/lib/notebook-ink";
 import { mergeSheet, notebookSections, removeSheet as removeSection, settleNotebookSections } from "@/lib/notebook";
+import { renumberPages } from "@/lib/notebook-page-numbers";
 
 /*
  * Pages as they lie on the screen. `lib/notebook.ts` changes the sections of a note without a layout. Figures and
@@ -18,6 +19,13 @@ export const TEXT_INSET_PX = 2;
 
 /** Where the sheets are drawn: the first page of each section, the number of pages, and the height from one page to the next. */
 export interface SheetPlaces { pages: ReadonlyMap<string, number>; count: number; stride: number }
+
+/** How many pages each sheet has. Nothing is known while the paper does not show all of them one after the other. */
+export function sheetLengths(doc: SigmaDocument, { pages, count }: SheetPlaces): Map<string, number> | undefined {
+  const starts = notebookSections(doc).map(({ id }) => [id, pages.get(id) ?? NaN] as const);
+  const lengths = new Map(starts.map(([id, page], i) => [id, (starts[i + 1]?.[1] ?? count) - page]));
+  return starts[0]?.[1] === 0 && [...lengths.values()].every(length => length > 0) ? lengths : undefined;
+}
 
 /** The block without a page break of its own before it. The start of a sheet says that already. */
 export function withoutBreak(block: SigmaBlock): SigmaBlock {
@@ -49,6 +57,15 @@ export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number):
   const [moved] = runs.splice(from, 1);
   runs.splice(from + delta, 0, moved);
   return withRuns(doc, runs);
+}
+
+/** Move sheets, in the order they have, in front of the sheet `before`, or to the end. */
+export function moveSheets(doc: SigmaDocument, ids: ReadonlySet<string>, before?: string): SigmaDocument {
+  const runs = sectionsOf(doc.content), moved = runs.filter(run => ids.has(run.section.id)), next = runs.filter(run => !ids.has(run.section.id));
+  const at = before === undefined ? next.length : next.findIndex(run => run.section.id === before);
+  if (at < 0 || moved.length !== ids.size) return doc;
+  next.splice(at, 0, ...moved);
+  return next.every((run, i) => run === runs[i]) ? doc : withRuns(doc, next);
 }
 
 /**
@@ -179,54 +196,81 @@ export function figuresOnPaper(doc: SigmaDocument, { count, stride }: Pick<Sheet
   return pages;
 }
 
-/** Figures fixed to the paper go with their sheet when sheets are added, removed, joined or moved. */
+/**
+ * What the note knows by its place goes with its sheet when sheets are added, removed, joined or moved: figures and
+ * strokes fixed to the paper, comments on a part of it, and what is said of single pages by their number.
+ */
 export function carryFigures(
-  next: SigmaDocument, before: SigmaDocument, places: SheetPlaces, { added = 1, joined }: { /** Pages of a new sheet. */ added?: number; joined?: string } = {},
+  next: SigmaDocument, before: SigmaDocument, places: SheetPlaces,
+  { added = 1, joined }: { /** Pages of a new sheet, or of each of them. */ added?: number | readonly number[]; joined?: string } = {},
 ): SigmaDocument {
   const old = notebookSections(before).map(({ id }) => ({ id, page: places.pages.get(id) }));
-  if (next === before || old.some(s => s.page === undefined)) return next;
-  const figures = figuresOnPaper(before, places);
-  if (!figures.size) return next;
-  const lengths = new Map(old.map((s, i) => [s.id, (old[i + 1]?.page ?? places.count) - s.page!]));
+  if (next === before || !old.length || old.some(s => s.page === undefined)) return next;
+  const { count, stride } = places, sheets = notebookSections(next);
+  const lengths = new Map(old.map((s, i) => [s.id, (old[i + 1]?.page ?? count) - s.page!]));
   const at = old.findIndex(s => s.id === joined);
   if (at > 0) lengths.set(old[at - 1].id, lengths.get(old[at - 1].id)! + lengths.get(joined!)! - 1);
   const starts = new Map<string, number>();
-  let page = 0;
-  for (const { id } of notebookSections(next)) {
+  let page = 0, fresh = 0;
+  for (const { id } of sheets) {
     starts.set(id, page);
-    page += lengths.get(id) ?? added;
+    page += lengths.get(id) ?? (typeof added === "number" ? added : added[fresh++] ?? 1);
   }
   if (at > 0) starts.set(joined!, starts.get(old[at - 1].id)! + old[at].page! - old[at - 1].page! - 1);
+  /** Where each page went. */
+  const went = new Map<number, number>();
+  for (let from = 0; from < count; from++) {
+    const { id, page } = old.findLast(s => s.page! <= from) ?? old[0], start = starts.get(id);
+    if (start !== undefined) went.set(from, start + from - page!);
+  }
+  const by = (y: number) => {
+    const from = Math.min(count - 1, Math.max(0, Math.floor(y / stride)));
+    return ((went.get(from) ?? from) - from) * stride;
+  };
   let changed = false;
-  const shapes = inkShapes(next).map(shape => {
-    const from = figures.get(shape.id);
-    const seenOn = from === undefined ? undefined : old.findLast(s => s.page! <= from);
-    const by = seenOn && starts.has(seenOn.id) ? starts.get(seenOn.id)! - seenOn.page! : 0;
-    if (!by) return shape;
+  const figures = figuresOnPaper(before, places);
+  const shapes = figures.size ? inkShapes(next).map(shape => {
+    const from = figures.get(shape.id), to = went.get(from!);
+    if (from === undefined || to === undefined || to === from || (isInk(shape) && shape.props.ink.pin)) return shape;
     changed = true;
-    return moveShape(shape, 0, by * places.stride);
+    if (!isInk(shape)) return moveShape(shape, 0, (to - from) * stride);
+    // A stroke gets its place on the sheet. From then on it goes with it as it is, and need not be written anew each time.
+    const sheet = sheets.findLast(s => starts.get(s.id)! <= to)!, [start = { x: 0, y: 0 }] = shape.props.points;
+    const pin: InkPin = { type: "sheet", sectionId: sheet.id, leaf: to - starts.get(sheet.id)!, dx: shape.x + start.x, dy: shape.y + start.y - from * stride };
+    return { ...shape, props: { ...shape.props, ink: { ...shape.props.ink, pin } } };
+  }) : [];
+  const carried = changed ? withInkShapes(next, shapes) : next;
+  const comments = carried.comments?.map(thread => {
+    const { anchor } = thread, dy = anchor.type === "canvasRegion" ? by(anchor.bounds.y) : 0;
+    return dy && anchor.type === "canvasRegion" ? { ...thread, anchor: { ...anchor, bounds: { ...anchor.bounds, y: anchor.bounds.y + dy } } } : thread;
   });
-  return changed ? withInkShapes(next, shapes) : next;
+  const pageLayout = carried.pageLayout && renumberPages(carried.pageLayout, count, went);
+  return pageLayout === carried.pageLayout && !comments?.some((thread, i) => thread !== carried.comments![i]) ? carried
+    : { ...carried, ...(pageLayout && { pageLayout }), ...(comments && { comments }) };
 }
 
-/** The overview edits only whole, single-page sections. One document change is one undo step. */
+/** Whole sheets, with all their pages, are copied after the last of them or removed. One document change is one undo step. */
 export function editSelectedPages(
   doc: SigmaDocument, places: SheetPlaces, ids: ReadonlySet<string>, action: "duplicate" | "remove",
 ): SigmaDocument {
-  const sections = notebookSections(doc);
-  if (!ids.size || sections.length !== places.count || sections.some((s, i) => places.pages.get(s.id) !== i)) return doc;
-  const pages = sections.flatMap((s, i) => ids.has(s.id) ? [i] : []);
-  if (pages.length !== ids.size) return doc;
-  const start = pages[pages.length - 1] + 1;
-  const offsets = new Map(pages.map((page, i) => [page, (start + i - page) * places.stride]));
+  const lengths = sheetLengths(doc, places), chosen = notebookSections(doc).filter(s => ids.has(s.id));
+  if (!lengths || !chosen.length || chosen.length !== ids.size) return doc;
+  const start = (id: string) => places.pages.get(id)!, last = chosen[chosen.length - 1].id;
+  /** How far below each page its copy lies. */
+  const below = new Map<number, number>();
+  let to = start(last) + lengths.get(last)!;
+  for (const { id } of chosen) {
+    for (let i = 0; i < lengths.get(id)!; i++) below.set(start(id) + i, (to - start(id)) * places.stride);
+    to += lengths.get(id)!;
+  }
   const owned = ownSheetInk(doc, places);
   const shifts = new Map<string, number>();
   for (const [id, page] of figuresOnPaper(owned, places)) {
-    const shift = offsets.get(page);
+    const shift = below.get(page);
     if (shift !== undefined) shifts.set(id, shift);
   }
   const next = action === "duplicate" ? duplicateSheets(owned, ids, shifts) : removeSheets(owned, ids, new Set(shifts.keys()));
-  return carryFigures(next, doc, places);
+  return carryFigures(next, doc, places, { added: chosen.map(({ id }) => lengths.get(id)!) });
 }
 
 /** A box on the paper, in the notebook's own px (the overlay's coordinates). */
