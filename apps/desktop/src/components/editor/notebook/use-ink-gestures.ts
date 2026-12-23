@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { hitsInk, readScratchOut, scratchOut, strokeBounds, type InkLine, type InkPoint } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
-import type { Figure } from "./figures";
-import { figureArea, onLines, type Area } from "./figures";
+import type { Area, Figure } from "./figures";
+import { cutFigure, takeFigure, type FigureCut, type FigureRest } from "./cut-figure";
+import type { RubbedFiguresView } from "./RubbedFigures";
 import { createId } from "@/lib/id";
 import { eraseInkLine } from "@/lib/notebook-ink";
 import { canvasSpace, coversMarks } from "./ink-geometry";
@@ -45,7 +46,8 @@ interface Gesture extends StrokeRequest {
 }
 interface Erased {
   all: { stroke: InkLine; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkLine[]>; shown: Rubbed;
-  figures: { figure: Figure; box: Area }[]; gone: Set<string>;
+  /** The figures there are, and what is left of the ones the eraser has touched. */
+  figures: FigureCut[]; cuts: Map<FigureCut, FigureRest>; rubbed: RubbedFiguresView | null;
 }
 
 /**
@@ -125,6 +127,8 @@ export function useInkGestures(options: {
   canvas: HTMLElement | null;
   /** The line of the lasso, and the size of the eraser at the tip. */
   loop: RefObject<SVGPathElement | null>; ring: RefObject<HTMLElement | null>;
+  /** Shows what the eraser has left of figures. */
+  rubbed: RefObject<RubbedFiguresView | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
   /** The radius of the eraser on the paper, and what it takes. */
   eraserSize: EraserSize; erases: Record<Erasable, boolean>;
@@ -147,7 +151,8 @@ export function useInkGestures(options: {
   /** Returns the ID the stroke will have on the page. `live` is its picture, which is then looked after there. */
   write(request: StrokeRequest, live?: LiveInk): string | undefined;
   straightened(): void;
-  erase(rest: ReadonlyMap<string, InkLine[]>, figures: ReadonlySet<string>): void;
+  /** What is left of strokes and of figures. Tells whether the material has taken it. */
+  erase(rest: ReadonlyMap<string, InkLine[]>, figures: readonly FigureRest[]): boolean;
   /** The line of a figure while it is drawn, when it is finished, and nothing when it was called off. */
   sketch(points: InkPoint[], state: "drawn" | "lifted" | "off", tapped: boolean): void;
   lasso(points: InkPoint[], tapped: boolean): void;
@@ -207,11 +212,11 @@ export function useInkGestures(options: {
     /** Show what the eraser has taken while it moves. The document changes once, when it is lifted. */
     const rub = (g: Gesture, added: InkPoint[]) => {
       const { eraser, eraserSize: radius, erases, strokes, figures } = latest.current;
-      // A stroke goes whole or in part as chosen; a figure only with whole strokes. Only the kinds chosen go.
-      g.erased ??= { rest: new Map(), shown: new Rubbed(canvas), gone: new Set(),
-        figures: eraser === "stroke" && erases.shape ? figures().map(figure => ({ figure, box: figureArea(figure) })) : [],
+      // Strokes and figures go whole or in part as chosen. Only the kinds chosen go.
+      g.erased ??= { rest: new Map(), shown: new Rubbed(canvas), cuts: new Map(), rubbed: latest.current.rubbed.current,
+        figures: erases.shape ? figures().flatMap(figure => (eraser === "partial" ? cutFigure(figure) : takeFigure(figure)) ?? []) : [],
         all: strokes().filter(s => erases[erasableOf(s.props.ink.brush)]).map(stroke => ({ stroke, box: strokeBounds([stroke]) })) };
-      const { all, rest, shown, gone } = g.erased;
+      const { all, rest, shown, cuts } = g.erased;
       const near = (p: InkPoint, box: Area) => p.x >= box.left - radius && p.x <= box.left + box.width + radius && p.y >= box.top - radius && p.y <= box.top + box.height + radius;
       // A fast hand reports places which lie further apart than the eraser is wide.
       let last = g.points[g.points.length - added.length - 1] ?? added[0];
@@ -229,11 +234,9 @@ export function useInkGestures(options: {
         changed.add(stroke);
       }
       for (const stroke of changed) shown.show(stroke, rest.get(stroke.id)!);
-      for (const p of points) for (const { figure, box } of g.erased.figures) {
-        if (gone.has(figure.id) || !near(p, box) || !onLines(figure, p, radius)) continue;
-        gone.add(figure.id);
-        shown.hide(figure.id);
-      }
+      const touched = g.erased.figures.filter(figure => figure.rub(points, radius));
+      for (const figure of touched) cuts.set(figure, figure.rest());
+      if (touched.length) g.erased.rubbed?.show(cuts.values());
       placeRing(latest.current.ring.current, last, radius);
     };
     /** The stroke so far, the way it is going to stay. */
@@ -256,6 +259,7 @@ export function useInkGestures(options: {
       g.live?.remove();
       g.fading?.clear();
       g.erased?.shown.restore();
+      g.erased?.rubbed?.restore();
       if (tool === "shape") latest.current.sketch(g.points, "off", tapped(g));
     };
     /** What is left under a scribble. A marker and a tape go back and forth to cover, and a shape is meant to stay. */
@@ -379,8 +383,10 @@ export function useInkGestures(options: {
         if (tapped(g)) latest.current.tapChosen?.();
         else latest.current.moveSelection(p.x - first.x, p.y - first.y);
       } else if (g.erased) {
-        // The page draws the strokes anew, which takes away what was shown in their place.
-        if (g.erased.rest.size || g.erased.gone.size) latest.current.erase(g.erased.rest, g.erased.gone);
+        const { rest, cuts, shown, rubbed } = g.erased;
+        if (!rest.size && !cuts.size) return;
+        // The page draws what is left anew, which takes away what was shown in its place.
+        if (latest.current.erase(rest, Array.from(cuts.values()))) rubbed?.handOver(); else { shown.restore(); rubbed?.restore(); }
       } else if (tool === "lasso") latest.current.lasso(g.points, tapped(g));
       else if (tool === "shape") latest.current.sketch(g.points, "lifted", tapped(g));
       else {
@@ -388,7 +394,7 @@ export function useInkGestures(options: {
         const left = scratched(g);
         const { record, brush } = latest.current;
         if (record && brush) remember(g, brush, left);
-        if (left) { latest.current.erase(left, new Set()); g.live?.remove(); return; }
+        if (left) { latest.current.erase(left, []); g.live?.remove(); return; }
         // The stroke stays on the page as it is, until the page draws it from the material.
         if (!latest.current.write(g, g.live)) g.live?.remove();
       }

@@ -61,6 +61,10 @@ function localLines(shape: OverlayShape): OverlayPoint[][] | undefined {
   return [closed(getLocalGeoPolygonPoints(shape) ?? [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }])];
 }
 
+/** The lines an eraser takes a figure by. A box with a surface has them around it; one whose line is gone has none. */
+export const figureOutline = (shape: OverlayShape) => "strokeOpacity" in shape.props && shape.props.strokeOpacity === 0 ? undefined
+  : figureLines(shape.type === "geo" ? { ...shape, props: { ...shape.props, fill: "none" } } : shape);
+
 /** What the lasso takes: ink and figures it goes around or across. Handwriting inside a rectangle leaves the rectangle alone. */
 export function lassoTakes(polygon: readonly OverlayPoint[], shape: OverlayShape): boolean {
   if (isInk(shape)) return lassoHits(polygon as OverlayPoint[], shape);
@@ -85,8 +89,7 @@ export function figureAt(shapes: readonly OverlayShape[], point: OverlayPoint, m
   return near.find(s => figureLines(s) && onLines(s, point, margin)) ?? near[0];
 }
 /** Whether the tip touches the lines, not only the empty middle of a box. */
-export function onLines(shape: OverlayShape, point: OverlayPoint, margin: number): boolean {
-  const lines = figureLines(shape);
+export function onLines(shape: OverlayShape, point: OverlayPoint, margin: number, lines = figureLines(shape)): boolean {
   if (!lines) return hitTestShape(shape, point, margin);
   return lines.some(line => line.some((b, i) => {
     const a = line[i - 1] ?? b, dx = b.x - a.x, dy = b.y - a.y;

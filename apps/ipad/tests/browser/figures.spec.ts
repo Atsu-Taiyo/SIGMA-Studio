@@ -180,14 +180,11 @@ test("上で改行して動いた図形も、見えている所から動く", as
   expect((await shape(page, id)).y).toBeCloseTo(moved.y, 0);
 });
 
-test("線ごと消す消しゴムは図形も消し、なぞった所だけ消す消しゴムと、広い面のある図は消さない", async ({ page }) => {
+test("線ごと消す消しゴムは図形も消し、広い面のある図は消さない", async ({ page }) => {
   await open(page, note());
   await tool(page, "四角形"); await stylus(page, line(300, 420, 420, 500));
   await tool(page, "座標軸"); await stylus(page, line(500, 420, 700, 600));
-  await button(page, "消しゴム").click(); await button(page, "なぞった所だけ消す").click();
-  await stylus(page, line(260, 460, 340, 460));
-  expect(await kept(page)).toHaveLength(2);
-  await button(page, "線ごと消す").click();
+  await button(page, "消しゴム").click(); await button(page, "線ごと消す").click();
   // Inside, where nothing is drawn, there is nothing to take.
   await stylus(page, line(340, 460, 380, 460));
   expect(await kept(page)).toHaveLength(2);
