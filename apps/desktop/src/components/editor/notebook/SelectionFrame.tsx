@@ -6,10 +6,12 @@ import { SelectionBox } from "../overlay-canvas/selection-chrome";
 import { OverlayShapeDimensionLabels } from "../overlay-canvas/shape-renderer";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import type { OverlayAsset } from "../overlay-canvas/types";
+import { DragLines } from "./DragLines";
 import { actOnFigures, chosenUnits } from "./figure-actions";
 import { joinAreas, type Area } from "./figures";
-import { applyReshaping, canTurn, frameOf, inFrame, laidGrips, nearestGrip, turnedBox, type LaidGrip, type Reshaping } from "./grips";
+import { afterReshaping, applyReshaping, canTurn, frameOf, inFrame, laidGrips, nearestGrip, turnedBox, type LaidGrip, type Reshaping } from "./grips";
 import { canvasSpace } from "./ink-geometry";
+import type { Snapping } from "./snap";
 import { landsOn } from "./use-ink-gestures";
 import { shapesArea } from "./use-selection";
 import type { ScreenPoint } from "./views";
@@ -17,6 +19,7 @@ import type { ScreenPoint } from "./views";
 /** The angle stands this far above what is turned, past the handle it is turned by, or this far below the edge of the page on the screen. */
 const ANGLE_PX = 64, EDGE_PX = 24;
 
+const NONE: never[] = [];
 const nothing = () => {};
 /** The handles are only drawn here. What takes hold of them lies over them (`.notebook-grips`). */
 const DRAWN_ONLY = { onResizePointerDown: nothing, onImageCropResizePointerDown: nothing, onRotatePointerDown: nothing, onPointPointerDown: nothing, onLineInsertPointerDown: nothing };
@@ -44,12 +47,14 @@ export function SelectionChrome({ chosen, area, scale, crop, locked, edge }: {
  * What is chosen, with the grips to make it larger or smaller. While a grip is dragged the page shows the result;
  * the note changes once, when the grip is let go.
  */
-export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, tap, free, locked, edge, shown: show }: {
+export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, snap, tap, free, locked, edge, shown: show }: {
   canvas: HTMLElement; chosen: readonly OverlayShape[]; assets: Record<string, OverlayAsset>; area: Area;
   /** What the lasso went around, where it took nothing. */
   polygon?: readonly OverlayPoint[];
   scale: number;
   reshape(change: Reshaping): void;
+  /** Asked when a grip is taken hold of: the other figures, which it comes to lie on. */
+  snap?(): Snapping | undefined;
   /** A finger went down on a grip and up again without pulling it. What it tapped may lie beside the figure. */
   tap?(at: ScreenPoint): void;
   /** Each edge moves by itself, also of a picture: the frame of a photo being cropped. */
@@ -62,7 +67,9 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   shown?(frame: OverlayShape): OverlayShape;
 }) {
   const [change, setChange] = useState<Reshaping>(), [held, setHeld] = useState(false);
-  const drag = useRef<{ id: number; grip: LaidGrip; from: OverlayPoint; change?: Reshaping }>(undefined);
+  /** The lines which are joined to what is chosen, as they run now. */
+  const [lines, setLines] = useState<readonly OverlayShape[]>(NONE);
+  const drag = useRef<{ id: number; grip: LaidGrip; from: OverlayPoint; snap?: Snapping; change?: Reshaping }>(undefined);
   /** The grips lie where what is chosen was when one of them was taken hold of, also while it is pulled. */
   const { lies, frame, grips } = useMemo(() => {
     const laid = laidGrips(chosen, area, scale, { free });
@@ -72,17 +79,17 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const written = useMemo(() => shapesArea(chosen.filter(isInk)), [chosen]);
   const now = useMemo((): { chosen: readonly OverlayShape[]; area: Area } => {
     if (!change) return { chosen, area };
-    const ids = new Set(chosen.map(s => s.id));
+    const ids = new Set(chosen.map(s => s.id)), joined = new Map(lines.map(line => [line.id, line]));
     if ("factor" in change) {
-      const { factor, origin } = change, sized = chosen.map(s => isInk(s) ? s : applyReshaping(s, change, ids)), figures = shapesArea(sized.filter(s => !isInk(s)));
+      const { factor, origin } = change, sized = chosen.map(s => joined.get(s.id) ?? (isInk(s) ? s : applyReshaping(s, change, ids))), figures = shapesArea(sized.filter(s => !isInk(s)));
       const ink = written && { left: origin.x + (written.left - origin.x) * factor, top: origin.y + (written.top - origin.y) * factor, width: written.width * factor, height: written.height * factor };
       return { chosen: sized, area: joinAreas([figures, ink].filter(part => !!part)) ?? area };
     }
-    const shapes = "shapes" in change ? change.shapes : actOnFigures(chosen.slice(), ids, { type: "turn", by: change.turn }).shapes;
+    const shapes = ("shapes" in change ? change.shapes : actOnFigures(chosen.slice(), ids, { type: "turn", by: change.turn }).shapes).map(s => joined.get(s.id) ?? s);
     return { chosen: shapes, area: shapesArea(shapes) ?? area };
-  }, [chosen, area, change, written]);
+  }, [chosen, area, change, written, lines]);
   const turning = change && "turn" in change ? change : undefined;
-  const drawn = !change || !("shapes" in change) ? [] : show ? change.shapes.map(show) : change.shapes.filter(s => s.type !== "group");
+  const drawn = !change || !("shapes" in change) ? [] : show ? change.shapes.map(show) : change.shapes.filter(s => s.type !== "group" && !lines.some(line => line.id === s.id));
 
   // The page keeps drawing what the note holds. Until the grip is let go that is hidden, or drawn in the new size.
   useLayoutEffect(() => {
@@ -104,7 +111,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     return () => { for (const el of elements) for (const name of ["visibility", "translate", "scale", "rotate"]) el.style.removeProperty(name); };
   }, [canvas, change, chosen]);
 
-  const callOff = () => { drag.current = undefined; setChange(undefined); setHeld(false); };
+  const callOff = () => { drag.current = undefined; setChange(undefined); setLines(NONE); setHeld(false); };
   // Two fingers zoom the page, also when the first of them landed on a grip. The tools keep the second one to themselves,
   // but not its `touchstart`.
   useEffect(() => {
@@ -120,16 +127,17 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     e.preventDefault(); e.stopPropagation();
     if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
     const from = at(e);
-    drag.current = { id: e.pointerId, grip: nearestGrip(grips, inFrame(from, frame, scale, lies), e.pointerType === "touch"), from };
+    drag.current = { id: e.pointerId, grip: nearestGrip(grips, inFrame(from, frame, scale, lies), e.pointerType === "touch"), from, snap: snap?.() };
     setHeld(true);
   };
   const move = (e: ReactPointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
     // The grip stays where it was taken hold of, and does not jump under the tip.
-    const p = at(e), next = d.grip.drag({ x: d.grip.at.x + p.x - d.from.x, y: d.grip.at.y + p.y - d.from.y });
+    const p = at(e), next = d.grip.drag({ x: d.grip.at.x + p.x - d.from.x, y: d.grip.at.y + p.y - d.from.y }, d.snap);
     d.change = next;
     setChange(next);
+    setLines(d.snap?.follow(afterReshaping(chosen, next)) ?? NONE);
   };
   const end = (e: ReactPointerEvent) => {
     const d = drag.current;
@@ -148,6 +156,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   return <>
     {drawn.length > 0 && <div className="notebook-reshaped" data-under-ink={show ? "" : undefined}>
       {drawn.map(s => <OverlayShapeReadOnlyView key={s.id} shape={{ ...s, id: "reshaped-" + s.id }} assets={assets}/>)}</div>}
+    <DragLines canvas={canvas} guides={change && !("turn" in change) && change.guides || NONE} lines={lines}/>
     {turning && <output className="notebook-angle" style={angleAt(turning)}>{turning.degrees}°</output>}
     {chosen.length > 0 && <SelectionChrome {...now} scale={scale} crop={free} locked={locked} edge={edge}/>}
     <div className="notebook-selection" style={lies ? { ...box, rotate: lies.angle + "rad", transformOrigin: `${lies.middle.x - box.left}px ${lies.middle.y - box.top}px` } : box}
