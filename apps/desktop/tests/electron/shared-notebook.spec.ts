@@ -23,6 +23,8 @@ const body = (page: Page) => page.locator('.text-flow-editor [data-sigma-doc-id=
 const lines = (page: Page) => page.locator(".page-canvas [data-ink-brush]:not(.overlay-shape-hit-target)");
 const observed = (page: Page) => lines(page).evaluateAll(nodes => nodes.map(n => n.getAttribute("data-overlay-shape-id")).sort());
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first();
+/** The stroke under the pointer. */
+const live = (page: Page) => page.locator(".notebook-live path[d]").first();
 const count = (p: NotebookPeer) => p.page.locator(".notebook-count");
 const tools = async (p: NotebookPeer) => {
   if (!(await count(p).isVisible())) await button(p.page, "手書きツール").click();
@@ -33,7 +35,7 @@ const exit = async (p: NotebookPeer) => {
 };
 async function begin(p: NotebookPeer, y: number, erase = false) {
   await tools(p);
-  const tool = button(p.page, erase ? "消しゴム" : "ペン");
+  const tool = button(p.page, erase ? "消しゴム" : "書く");
   if (await tool.getAttribute("aria-pressed") !== "true") await tool.click();
   const surface = p.page.locator("[data-notebook-tool]").first();
   const canvas = surface.locator(".page-canvas").first();
@@ -47,7 +49,7 @@ async function begin(p: NotebookPeer, y: number, erase = false) {
   await p.page.mouse.move(x, start);
   await p.page.mouse.down();
   await p.page.mouse.move(x + 42 * scale, start + 10 * scale, { steps: 6 });
-  if (!erase) await expect(p.page.locator(".notebook-preview path[d]").first()).toBeAttached();
+  if (!erase) await expect(live(p.page)).toBeAttached();
   return async () => {
     await p.page.mouse.move(x + 86 * scale, start + 24 * scale, { steps: 6 });
     await p.page.mouse.up();
@@ -147,7 +149,7 @@ test("same layer: retain a live stroke and the caret between keystrokes", async 
   const { a, b, room } = editing;
   const initial = ids(room.document());
   const endA = await begin(a, 265);
-  const preview = a.page.locator(".notebook-preview path[d]").first();
+  const preview = live(a.page);
   await expect(preview).toBeVisible();
   const before = (await preview.boundingBox())!;
   const endB = await begin(b, 325);
