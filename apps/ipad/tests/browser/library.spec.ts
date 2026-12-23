@@ -196,7 +196,7 @@ test("notes are found, sorted, renamed, copied, moved and deleted", async ({ pag
   const pick = async (item: string) => { await button(page, "力学の操作").click(); await page.getByRole("menuitem", { name: item }).click(); };
   await pick("名前を変える");
   await page.getByRole("textbox", { name: "名前" }).fill("運動量");
-  await button(page, "変更").click();
+  await button(page, "閉じる").click();
   await pick("複製");
   await button(page, "力学の操作").click();
   await page.getByRole("menuitem", { name: "移動" }).click();
@@ -204,7 +204,7 @@ test("notes are found, sorted, renamed, copied, moved and deleted", async ({ pag
   await pick("削除");
   await expect(page.getByText("「ファイル」アプリの「最近削除した項目」から元に戻せます。")).toBeVisible();
   await button(page, "削除する").click();
-  expect((await sent(page, "workspace")).filter(m => m.id === "力学").map(({ operation, name, to }) => ({ operation, name, to })))
+  expect((await sent(page, "workspace")).filter(m => m.id === "力学" && m.operation !== "naming").map(({ operation, name, to }) => ({ operation, name, to })))
     .toEqual([{ operation: "rename", name: "運動量" }, { operation: "duplicate" }, { operation: "move", to: "数学" }, { operation: "remove" }]);
 });
 

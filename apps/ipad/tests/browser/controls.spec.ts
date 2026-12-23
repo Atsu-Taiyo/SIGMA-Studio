@@ -65,13 +65,13 @@ test("ダイアログを開いている間は、下の紙に線が引かれな�
   await expect(dialog).toBeVisible();
   await tapAt(page, page.getByRole("radio", { name: "ホワイトボード" }));
   await expect(page.getByRole("radio", { name: "ホワイトボード" })).toHaveAttribute("aria-checked", "true");
-  await tapAt(page, page.getByRole("button", { name: "キャンセル" }));
+  await tapAt(page, page.getByRole("button", { name: "閉じる" }));
   await expect(dialog).toHaveCount(0);
   // Beside a dialog the paper shows through, and is not written on either.
   await stylusTap(page, "その他");
   await stylusTap(page, "新しく作る");
   await stylus(page, line(60, 300, 60, 700));
-  if (await dialog.count()) await tapAt(page, page.getByRole("button", { name: "キャンセル" }));
+  if (await dialog.count()) await tapAt(page, page.getByRole("button", { name: "閉じる" }));
   expect(await strokes(page)).toEqual([]);
   // The paper takes the pencil again at once.
   await stylus(page, line(200, 500, 300, 520));

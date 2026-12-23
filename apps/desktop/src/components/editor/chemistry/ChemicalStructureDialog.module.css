@@ -4,6 +4,7 @@
   /* 検索欄 (md 36px) に伸ばさず、ボタンは md の 34px のまま並べる。 */
   align-items: center;
   gap: var(--space-md);
+  padding: var(--space-xs) var(--space-xl) 0;
 }
 
 .label {

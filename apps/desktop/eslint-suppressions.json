@@ -281,7 +281,7 @@
   },
   "src/components/editor/extensions/FolderImportDialog.module.css": {
     "design-system/spacing-token": {
-      "count": 4
+      "count": 2
     }
   },
   "src/components/editor/overlay-canvas/floating-editor-toolbar.tsx": {

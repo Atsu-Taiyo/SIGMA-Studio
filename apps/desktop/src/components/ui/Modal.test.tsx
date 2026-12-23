@@ -66,6 +66,30 @@ describe("ModalFrame", () => {
     focus.mockRestore();
   });
 
+  it("marks the body only while it is scrolled, so the line under the header shows then", async () => {
+    const onScroll = vi.fn();
+    await act(async () => {
+      root.render(
+        <ModalFrame open onDismiss={() => {}} ariaLabel="設定">
+          <ModalHeader title="設定" onClose={() => {}} />
+          <ModalBody onScroll={onScroll}><p>本文</p></ModalBody>
+        </ModalFrame>,
+      );
+    });
+    const body = document.body.querySelector<HTMLElement>("[data-padding]")!;
+    const scrollTo = (top: number) => act(async () => {
+      body.scrollTop = top;
+      body.dispatchEvent(new Event("scroll"));
+    });
+
+    expect(body.hasAttribute("data-scrolled")).toBe(false);
+    await scrollTo(12);
+    expect(body.hasAttribute("data-scrolled")).toBe(true);
+    await scrollTo(0);
+    expect(body.hasAttribute("data-scrolled")).toBe(false);
+    expect(onScroll).toHaveBeenCalledTimes(2);
+  });
+
   it("describes the surface with the given element and keeps the header title as its name", async () => {
     await act(async () => {
       root.render(

@@ -106,6 +106,11 @@ final class NotebookLibrary {
             guard let place = handles[message["to"] as? String ?? ""] else { return }
             Task { await relocate(items, into: place, in: owner) }
             return
+        case "naming":
+            // The name typed so far in the dialog. It takes hold when the dialog closes ("rename"), or at the next start.
+            guard let name = message["name"] as? String else { PendingName.forget(); return }
+            if let target, contains(target, in: base) { PendingName.keep(name, for: target, id: LastNote.identifier(at: target), in: owner.roots) }
+            return
         case "undo":
             guard let token = message["token"] as? String, let undo = undos.removeValue(forKey: token) else { return }
             Task { await undo(); handle([:], in: owner) }
@@ -124,10 +129,8 @@ final class NotebookLibrary {
                     let name = message["name"] as? String ?? ""
                     switch operation {
                     case "rename":
-                        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-                        guard !Self.clean(name).isEmpty else { return }
-                        let next = free(name, folder: isFolder, in: item.deletingLastPathComponent(), besides: item)
-                        if next.standardizedFileURL.path != item.path { try await move(item, to: next, in: owner) }
+                        // The page of the open note offers the name before by itself.
+                        try await rename(item, to: name, in: owner, takesBack: !here)
                     case "duplicate":
                         let next = free(item.deletingPathExtension().lastPathComponent + " のコピー", folder: false, in: item.deletingLastPathComponent())
                         // What was written last may not be in the file yet.
@@ -138,7 +141,14 @@ final class NotebookLibrary {
                         guard let place else { return }
                         await relocate([item], into: place, in: owner)
                         return
-                    default: try await remove(item, in: owner)
+                    default:
+                        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                        let marks = bookmarks, gone = try await remove(item, in: owner)
+                        guard let gone else { break }
+                        undoable("「\(item.shownName(folder: isFolder))」を削除しました", undo: isFolder ? "削除したフォルダを戻す" : "削除したノートを戻す", in: owner) { [weak self, weak owner] in
+                            guard let self, let owner else { return }
+                            await bringBack(gone, as: item, marks: marks, in: owner)
+                        }
                     }
                 } catch {
                     owner.status(operation == "remove" ? "削除できませんでした" : "変更できませんでした")
@@ -236,10 +246,41 @@ final class NotebookLibrary {
 
     private var undos = [String: () async -> Void]()
     /// What was just done can be taken back from the message which says so. Only the last one is kept.
-    func undoable(_ message: String, in owner: NotebookController, _ undo: @escaping () async -> Void) {
+    /// `label` says what comes back.
+    func undoable(_ message: String, undo label: String, in owner: NotebookController, _ undo: @escaping () async -> Void) {
         let token = UUID().uuidString
         undos = [token: undo]
-        owner.dispatch("sigma-undoable", ["message": message, "token": token])
+        owner.dispatch("sigma-undoable", ["message": message, "undo": label, "token": token])
+    }
+
+    /// A note or a folder gets another name in its place. An empty one changes nothing.
+    private func rename(_ item: URL, to name: String, in owner: NotebookController, takesBack: Bool) async throws {
+        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        guard !Self.clean(name).isEmpty else { return }
+        let next = free(name, folder: isFolder, in: item.deletingLastPathComponent(), besides: item)
+        guard next.standardizedFileURL.path != item.path else { return }
+        try await move(item, to: next, in: owner)
+        guard takesBack else { return }
+        undoable("「\(next.shownName(folder: isFolder))」に名前を変えました", undo: "前の名前に戻す", in: owner) { [weak self, weak owner] in
+            guard let self, let owner else { return }
+            await relocateBack(next, as: item, in: owner)
+        }
+    }
+    /// The name which was being typed when the app went away is given now.
+    func finishNaming(in owner: NotebookController) async {
+        guard let left = PendingName.take(in: owner.roots) else { return }
+        do { try await rename(left.url, to: left.name, in: owner, takesBack: true) } catch { owner.status("名前を変えられませんでした") }
+    }
+    /// What was deleted comes back from the trash to its folder, with its bookmark.
+    private func bringBack(_ gone: URL, as old: URL, marks: Set<String>, in owner: NotebookController) async {
+        let isFolder = (try? gone.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        let back = free(isFolder ? old.lastPathComponent : old.shownName, folder: isFolder, in: old.deletingLastPathComponent())
+        do { try await move(gone, to: back, in: owner) } catch {
+            owner.status("戻せませんでした。「ファイル」アプリの「最近削除した項目」から戻せます")
+            return
+        }
+        let was = bookmarkKey(old, local: owner.local), now = bookmarkKey(back.standardizedFileURL, local: owner.local)
+        bookmarks.formUnion(marks.filter { $0 == was || $0.hasPrefix(was + "/") }.map { now + $0.dropFirst(was.count) })
     }
 
     /// Notes and folders go into another folder by the same way as a new name, so that an open note, a note in iCloud
@@ -262,7 +303,7 @@ final class NotebookLibrary {
             let name = done.count == 1 ? "「\(done[0].to.shownName(folder: done[0].to.hasDirectoryPath))」を" : "\(done.count)件を"
             let where_ = place.standardizedFileURL.path == root.standardizedFileURL.path
                 ? (localOnly ? "このiPad内" : owner.notebookDirectory?.lastPathComponent ?? "") : place.shownName(folder: true)
-            undoable(name + "「\(where_)」に移動しました", in: owner) { [weak self, weak owner] in
+            undoable(name + "「\(where_)」に移動しました", undo: "元のフォルダに戻す", in: owner) { [weak self, weak owner] in
                 guard let self, let owner else { return }
                 for (from, to) in done.reversed() {
                     await relocateBack(to, as: from, in: owner)
@@ -295,7 +336,7 @@ final class NotebookLibrary {
     }
     /// Files which were brought in, taken out again into the trash.
     func discard(_ items: [URL], in owner: NotebookController) async {
-        for item in items { try? await remove(item, in: owner) }
+        for item in items { _ = try? await remove(item, in: owner) }
     }
 
     /// A reference names another note by its docId, which stays when the note is renamed or moved.
@@ -363,20 +404,23 @@ final class NotebookLibrary {
         bookmarks = Set(bookmarks.map { $0 == old ? new : $0.hasPrefix(old+"/") ? new+$0.dropFirst(old.count) : $0 })
         owner.moved(from: item, to: next)
     }
-    private func remove(_ item: URL, in owner: NotebookController) async throws {
+    /// Where it lies in the trash, when the system says so.
+    private func remove(_ item: URL, in owner: NotebookController) async throws -> URL? {
         await owner.closeDocument(under: item)
-        try await Task.detached {
-            var refused: NSError?, failed: Error?
+        let gone = try await Task.detached {
+            var refused: NSError?, failed: Error?, gone: NSURL?
             NSFileCoordinator().coordinate(writingItemAt: item, options: .forDeleting, error: &refused) { url in
-                do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch { failed = error }
+                do { try FileManager.default.trashItem(at: url, resultingItemURL: &gone) } catch { failed = error }
             }
             if let error = refused ?? failed { throw error }
+            return gone as URL?
         }.value
         let key = bookmarkKey(item, local: owner.local)
         CoverCache.device.remove(key)
         RecentNotes.move(key, to: nil)
         InkJournal.forget(key)
         bookmarks = bookmarks.filter { $0 != key && !$0.hasPrefix(key+"/") }
+        return gone
     }
 
     // The sandbox container's UUID can change after an application update.
