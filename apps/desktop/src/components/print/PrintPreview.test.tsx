@@ -51,7 +51,7 @@ describe("PrintPreview layout modes", () => {
       createInkStroke([{ x: 10, y: 10 }, { x: 40, y: 40 }], "pen", "#ff0000", 2),
     ]);
     const html = renderToStaticMarkup(<PrintPreview document={inked} profile="teacher" />);
-    expect(html).toContain('<path d="M 10 10 L 40 40" fill="none" stroke="#ff0000"');
+    expect(html).toContain('<g transform="translate(10 10)"><path d="M 0 0 L 30 30" fill="none" stroke="#ff0000"');
   });
 
   it("renders page and local rules independently in the public viewer", () => {

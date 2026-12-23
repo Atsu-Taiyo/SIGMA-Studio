@@ -128,9 +128,10 @@ describe("SigmaDocViewer", () => {
     const onError = vi.fn<(error: SigmaDocViewerError) => void>();
     const { container } = await renderViewer(<SigmaDocViewer document={source} onError={onError} />);
     expect(onError).not.toHaveBeenCalled();
-    const strokes = new Set(Array.from(container.querySelectorAll("path[stroke]"), (stroke) => stroke.getAttribute("stroke")));
+    // A line of one width is stroked. A pencil with pressure is filled, its width changes along the way.
+    const colors = new Set(Array.from(container.querySelectorAll("path"), (drawn) => [drawn.getAttribute("stroke"), drawn.getAttribute("fill")]).flat());
     // Every stroke color of the note's ink is drawn (the tape and the highlighter too).
-    for (const color of ["#222c40", "#ffdd00", "#47a098", "#444444", "#18293e", "#c03030"]) expect(strokes).toContain(color);
+    for (const color of ["#222c40", "#ffdd00", "#47a098", "#444444", "#18293e", "#c03030"]) expect(colors).toContain(color);
     expect(source).toEqual(before);
   });
 

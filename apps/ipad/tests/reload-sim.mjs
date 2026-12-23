@@ -27,7 +27,7 @@ writeFileSync(note, JSON.stringify({
   outputProfiles: { student: {}, teacher: { showSolutions: true, showHints: true }, answerBook: { includeAnswers: true, onlySolutions: true } },
   pageLayout: {
     preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 }, marginsMm: { top: 18, right: 17, bottom: 18, left: 17 },
-    flow: { type: "columns", columnCount: 1, columnGapMm: 8 }, background: "none", sections: [{ id: "section_0", startBlockId: "p_0" }],
+    flow: { type: "columns", columnCount: 1, columnGapMm: 8 }, background: "none",
     overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [] } },
   },
 }));
@@ -51,11 +51,11 @@ const played = (Date.now() - began) / 1000;
 // The last strokes go in when the pencil rests, and are saved a moment later.
 await sleep(6000);
 
-const saved = readFileSync(note, "utf8"), shapes = JSON.parse(saved).pageLayout.overlay.overlaySnapshot.shapes;
-const ids = new Set(shapes.map(s => s.id));
-const places = new Set(shapes.map(s => JSON.stringify([Math.round(s.x * 100), Math.round(s.y * 100), s.props.points])));
+const saved = readFileSync(note, "utf8"), strokes = (JSON.parse(saved).ink?.chunks ?? []).flatMap(chunk => chunk.strokes);
+const ids = new Set(strokes.map(s => s.id));
+const places = new Set(strokes.map(s => JSON.stringify([s.pin, s.data])));
 const outside = new Set([...saved.matchAll(/外の変更(\d+)/g)].map(m => m[1]));
-const result = { played, planned: 300, kept: shapes.length, unique: ids.size, sameShape: shapes.length - places.size,
+const result = { played, planned: 300, kept: strokes.length, unique: ids.size, sameShape: strokes.length - places.size,
   changes: Number(changes), changesKept: outside.size };
 console.log(JSON.stringify(result));
 const ok = result.kept === 300 && result.unique === 300 && result.sameShape === 0 && result.changesKept === result.changes;
