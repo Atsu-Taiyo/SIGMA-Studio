@@ -252,13 +252,9 @@ test.describe("ノート 150%", () => {
     const canvas = page.locator(".editor-canvas .page-canvas").first();
     const box = (await canvas.boundingBox())!;
     const saved = [];
-    for (const [i, brush] of ["pen", "fountain", "pencil", "highlighter", "tape"].entries()) {
-      if (brush === "fountain" || brush === "pencil") {
-        await button(page, "ペン").click();
-        await button(page, brush === "fountain" ? "万年筆" : "鉛筆").click();
-      } else if (brush !== "pen") {
-        await button(page, brush === "highlighter" ? "蛍光ペン" : "マスキングテープ").click();
-      }
+    const kinds = [["pen", "ボールペン"], ["fountain", "万年筆"], ["pencil", "鉛筆"], ["highlighter", "蛍光ペン"], ["tape", "マスキングテープ"]];
+    for (const [i, [brush, name]] of kinds.entries()) {
+      await button(page, name).click();
       const x = Math.round(box.x + 300);
       const y = Math.round(box.y + 300 + i * 150);
       await page.mouse.move(x, y);
