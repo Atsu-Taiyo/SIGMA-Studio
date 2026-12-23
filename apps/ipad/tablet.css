@@ -254,9 +254,9 @@
 .tablet-notes article > button[aria-pressed=true] > .tablet-cover { outline:2px solid var(--text-primary); outline-offset:-2px; }
 .tablet-notes article > button[aria-pressed] { border-color:transparent; background:transparent; box-shadow:none; }
 .tablet-folder .tablet-item-mark { align-self:center; }
-/* A text box on the paper is written in, moved and sized like the strokes: none of the handles and the labels of
-   the desktop layout, and of its toolbar only the bold, the colors and the size. */
-.tablet-editor .app-shell[data-notebook] :is(.overlay-rotate-handle, .overlay-shape-dimension-label, .overlay-anchor-handle,
+/* A text box or a callout on the paper is written in, moved and sized like the strokes: none of the handles and the
+   labels of the desktop layout, and of its toolbar only the bold, the colors and the size. */
+.tablet-editor .app-shell[data-notebook] :is(.overlay-rotate-handle, .overlay-point-handle, .overlay-resize-handle:not(.hit-only), .overlay-shape-dimension-label, .overlay-anchor-handle,
   .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle) { display:none; }
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */

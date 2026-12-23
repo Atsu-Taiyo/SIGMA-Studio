@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
 import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
@@ -106,6 +106,15 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     set({ ids: taken, region: around, places: placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of)) });
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
+  /** A step back or forward comes. What is still there after it is chosen again, where it is drawn then. */
+  const again = useRef(false);
+  useLayoutEffect(() => {
+    if (!again.current) return;
+    again.current = false;
+    const there = new Set(inkShapes(doc).map(s => s.id));
+    choose(ids.filter(id => there.has(id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only the step itself, which is another note.
+  }, [doc]);
 
   /** Give ink the owner of the place where it is now. The parts of one drawing get the same one. */
   const reposition = (strokes: readonly InkLine[], others: OverlayShape[], fixed = paperOnly): InkLine[] => {
@@ -212,6 +221,8 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     },
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
     reshape: (by: Reshaping) => "turn" in by ? act({ type: "turn", by: by.turn }) : change(s => applyReshaping(s, by, chosenIds), { move: true }),
+    /** Before a step back or forward: figures stay chosen, with their settings open. Handwriting is let go. */
+    stay: () => again.current = chosen.length > 0 && !chosen.some(isInk),
     remove() { if (locked) return; commit(d => withoutShapes(d, ids)); clear(); },
     duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }, { references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }),
     copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from, references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }; },

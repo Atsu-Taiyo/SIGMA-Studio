@@ -252,10 +252,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** Every change of the material from here comes after the strokes written before it. */
   const commit: Change = (change, options) => { pending().flush(); return commitNow(change, options); };
   /** Points of a figure which are being placed go back one by one. */
-  const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); recordUndo(); undo(); };
-  const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
+  const undoNow = () => { if (figure.back()) return; pending().flush(); clear({ stay: tablet && selection.stay() }); recordUndo(); undo(); };
+  const redoNow = () => { figure.finish(); pending().flush(); clear({ stay: tablet && selection.stay() }); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = () => { selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setMenuAt(undefined); };
+  const clear = ({ stay = false } = {}) => { if (!stay) selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setMenuAt(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
   const prefer = (next: Partial<InkPreferences>) => {
     if (next.shape) figure.finish();
