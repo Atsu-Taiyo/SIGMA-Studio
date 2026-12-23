@@ -14,16 +14,15 @@ function pagesOf(surface: HTMLElement) {
 /** Prints each page with and without its text and math, and tells where these stand. The app keeps the sheets (`TexProject.swift`). */
 async function printPages({ pages, width, height }: ReturnType<typeof pagesOf>) {
   const scale = Math.min(innerWidth / width, innerHeight / height, 1);
-  const table = document.createElement("div"), alone = document.createElement("style");
+  const table = document.createElement("div");
   // The copy looks like the page of the preview, and like the pages of a PDF of the note (`Output.swift`).
   table.id = "sigma-output-page";
   table.className = "paged-surface paged-surface--preview";
+  // Nothing else is to be seen (`tablet.css`).
+  table.dataset.texSheet = "";
   Object.assign(table.style, { position: "fixed", inset: "0", zIndex: "2147483647", display: "block", background: "white", padding: "0", margin: "0" });
-  // What lies under the page would be in its PDF as well, letter by letter.
-  alone.textContent = "body > :not(#sigma-output-page) { opacity: 0 !important }";
   const print = (sheets: "reference" | "artwork") => callNative("texSheet", { sheets, width: width * scale, height: height * scale, scale });
   const runs: TexPageRun[][] = [];
-  document.head.append(alone);
   document.body.append(table);
   try {
     for (const page of pages) {
@@ -43,7 +42,6 @@ async function printPages({ pages, width, height }: ReturnType<typeof pagesOf>) 
     }
   } finally {
     table.remove();
-    alone.remove();
     // The app shows the page again from here on.
     await frame();
     await frame();

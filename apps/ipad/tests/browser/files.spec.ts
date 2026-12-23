@@ -186,6 +186,6 @@ test("共有の教材のコピーにも、写真が入る。TeX にも書き出�
   }
   await more(page, "TeXを書き出す");
   await page.getByRole("dialog", { name: "TeXプレビュー" }).getByRole("button", { name: "TeXを保存（ZIP）" }).click();
-  await expect.poll(() => tablet.saved.map(file => file.name), { timeout: 40_000 }).toEqual(["二次関数.zip"]);
-  expect(tablet.sheets[0].words).toContain("放物線の頂点を求めよ。");
+  await expect.poll(() => tablet.tex.at(-1)?.name, { timeout: 40_000 }).toBe("二次関数.zip");
+  expect(tablet.tex[0].sheets[0].words).toContain("放物線の頂点を求めよ。");
 });

@@ -7,7 +7,9 @@ import { NativeSide } from "../native-side";
 interface Tab { id: string; name: string; session?: string; shared?: string; actor?: string }
 type Message = Record<string, string> & { action: string; operation?: string; ids?: string[] };
 /** What was seen when a sheet was printed: the words on it, and those beside it or under it. */
-export interface Sheet { width: number; height: number; words: string[]; others: string[] }
+interface Sheet { sheets: "reference" | "artwork"; width: number; height: number; scale: number; words: string[]; others: string[] }
+/** A TeX project of the page (`TexProject.swift`): its paper, its sheets, and what was saved of it. */
+export interface TexProject { width: number; height: number; sheets: Sheet[]; name?: string; sources?: Record<string, string>; ended?: boolean }
 type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; convertSide(message: object): Promise<void>; sent: Message[] };
 export interface Account { actorId: string; email: string; displayName: string }
 
@@ -22,10 +24,7 @@ export class TabletApp {
   readonly clipboard: string[] = [];
   /** Pictures which the person signed in has chosen, as they were sent. */
   readonly pictures: { type: string; data: string }[] = [];
-  /** Whether the screen was held while the page showed its sheets, each sheet as it was printed, and the files which were saved (`PagePrinter.swift`). */
-  readonly held: boolean[] = [];
-  readonly sheets: Sheet[] = [];
-  readonly saved: { name: string; data: Buffer }[] = [];
+  readonly tex: TexProject[] = [];
   /** What the page said of the file it read last (`take`). */
   report?: string;
   /** The notes which were made of that file. */
@@ -162,8 +161,7 @@ export class TabletApp {
     if (tab) await this.emit("sigma-flush", true);
     return { json: this.notes.get(name)!, strokes: [...this.waiting.get(tab?.session ?? "")?.values() ?? []] };
   }
-  /** A sheet is told by its number. */
-  private async print({ width, height }: Record<string, unknown>) {
+  private async print(sheet: Record<string, unknown>) {
     const seen = await this.page.evaluate(() => {
       const table = document.querySelector("#sigma-output-page"), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), words: string[] = [], others: string[] = [];
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -172,15 +170,15 @@ export class TabletApp {
       }
       return { words, others };
     });
-    return `sheet ${this.sheets.push({ width: width as number, height: height as number, ...seen })}`;
+    this.tex.at(-1)!.sheets.push({ ...sheet, ...seen } as Sheet);
   }
   private async answer(method: string, message: Record<string, unknown>): Promise<unknown> {
     switch (method) {
-      case "holdScreen": this.held.push(message.held as boolean); return null;
-      case "printPage": return this.print(message);
-      case "bindPages": return Buffer.from(JSON.stringify(message)).toString("base64");
+      case "texBegin": this.tex.push({ width: message.width as number, height: message.height as number, sheets: [] }); return null;
+      case "texSheet": await this.print(message); return null;
+      case "texSave": Object.assign(this.tex.at(-1)!, { name: message.name, sources: message.sources }); return null;
+      case "texEnd": this.tex.at(-1)!.ended = true; return null;
       case "md5": return createHash("md5").update(message.text as string).digest("hex").toUpperCase();
-      case "saveFile": this.saved.push({ name: message.name as string, data: Buffer.from(message.data as string, "base64") }); return null;
       case "account": return this.account;
       case "signIn": this.user = this.signsInAs; await this.tellAccount(); return this.account;
       case "signOut": this.user = null; await this.tellAccount(); return this.account;

@@ -22,9 +22,11 @@ export interface TexPageRun {
 export function extractTexPageRuns(page = document.querySelector<HTMLElement>("#sigma-pdf-export-root > .paged-surface-page")!, scale = 1): TexPageRun[] {
   const paper = page.getBoundingClientRect();
   const canvas = document.createElement("canvas").getContext("2d")!;
+  // Hit-testing passes over what lets the pointer through. (A style sheet which comes and goes makes WebKit load every font again,
+  // so there is none where the page needs none.)
   const hitTesting = document.createElement("style");
   hitTesting.textContent = `#${page.parentElement!.id} * { pointer-events: auto !important }`;
-  document.head.append(hitTesting);
+  if (Array.from(page.querySelectorAll("*")).some(el => getComputedStyle(el).pointerEvents === "none")) document.head.append(hitTesting);
   const runs: TexPageRun[] = [];
   const textToHide: Text[] = [];
   const mathToHide: HTMLElement[] = [];
