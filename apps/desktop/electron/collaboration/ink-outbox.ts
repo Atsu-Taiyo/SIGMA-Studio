@@ -167,17 +167,17 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
     if ((action !== "reapply" && action !== "rehome") || attempt >= REAPPLY_ATTEMPTS) return { status: "stopped", error };
     const latest = await transport.latest();
     const choice = transport.choice?.(latest);
+    // Nothing is awaited until the request is made: a peer's stroke that came in between would be missing from it, and be erased.
+    const again = reapplyInkCommit(latest, item, choice);
     // Reapplying an unplacement removes the whole layer, including strokes this editor never saw.
     // Save those before advancing the seen revision. A repeated refusal must not duplicate them.
-    if (error === "INK_CHUNK_CHANGED" && item.intent.unplace.length) {
-      const removing = new Set(item.intent.unplace.map(layer => layer.chunkId));
+    let unseen: InkStroke[] = [];
+    if (error === "INK_CHUNK_CHANGED" && again.unplace.length) {
+      const removing = new Set(again.unplace);
       const seen = new Set(item.intent.removed.map(entry => entry.stroke.id));
-      const unseen = readSharedNotebook(latest).ink?.chunks.flatMap(chunk =>
+      unseen = readSharedNotebook(latest).ink?.chunks.flatMap(chunk =>
         removing.has(chunk.id) ? chunk.strokes.filter(stroke => !seen.has(stroke.id)) : []) ?? [];
-      await outbox.addStash(unseen);
     }
-    const again = reapplyInkCommit(latest, item, choice);
-    await outbox.addStash(again.stash);
     let next = again.next;
     if (action === "rehome" && response.status === "refused")
       for (const chunkId of response.chunkIds ?? []) next = rehomeRefusedStrokes(again.read, next, chunkId, choice);
@@ -185,6 +185,7 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
     prepared.body.destroy();
     for (const unit of prepared.units.values()) unit.destroy();
     again.bodyFrom.destroy();
+    await outbox.addStash([...unseen, ...again.stash]);
     reapplied = true;
     if (!prepared.request.body && !prepared.request.chunks.length && !prepared.request.unplace?.length) {
       await outbox.remove(item.request.operationId);
