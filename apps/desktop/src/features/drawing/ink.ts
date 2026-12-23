@@ -23,6 +23,12 @@ export function isPlainInk(shape: OverlayShape): shape is InkLine {
   const { arrowheadStart, arrowheadEnd, roughness, closed } = shape.props;
   return !roughness && !closed && [arrowheadStart, arrowheadEnd].every(head => !head || head === "none");
 }
+/** How far a line goes from the corner of the page it is drawn from. In steps, so that it seldom changes while one is written. */
+export function inkReach({ x, y, props: { ink, points } }: Pick<InkLine, "x" | "y" | "props">): number {
+  const wide = inkExtent(ink, points);
+  const far = points.reduce((most, point, i) => Math.max(most, x + point.x + wide[i], y + point.y + wide[i]), 0);
+  return Math.ceil(far / 512) * 512;
+}
 export function isTape(shape: OverlayShape): boolean {
   return isInk(shape) && shape.props.ink.brush === "tape";
 }
