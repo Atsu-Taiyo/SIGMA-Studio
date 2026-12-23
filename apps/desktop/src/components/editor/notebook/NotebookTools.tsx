@@ -718,14 +718,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const there = inkShapes(doc), drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
     // A stroke kept by the app may be in the file already, when the app ended between saving and letting it go.
     const known = new Set([...there, ...fresh.current].map(s => s.id));
-    const placed: InkLine[] = [];
+    const placed: InkLine[] = [], before: string[] = [];
     for (const { stroke, at, live } of written) {
-      if (known.has(stroke.id)) { live?.remove(); continue; }
+      if (known.has(stroke.id)) { live?.remove(); taken.current.add(stroke.id); before.push(stroke.id); continue; }
       const shape = place(stroke, at, { there, drawn: drawnInk, fresh: placed });
       const formed = formedRef.current.get(stroke.id);
       formedRef.current.delete(stroke.id);
       // A document which cannot take it does not show it either.
-      if (!shape) { live?.remove(); journal.dropped([stroke.id]); continue; }
+      if (!shape) { live?.remove(); journal.refused(formed ? { ...formed, id: stroke.id } : stroke); continue; }
       const form = (s: InkLine): InkLine => !formed ? s : { ...s, props: { ...s.props,
         points: formed.props.points.map(p => ({ x: p.x + formed.x - stroke.x, y: p.y + formed.y - stroke.y })),
         ink: { ...s.props.ink, samples: formed.props.ink.samples, roll: formed.props.ink.roll } } };
@@ -735,7 +735,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       taken.current.add(shape.id);
       live?.handOver(shape.id);
     }
-    journal.taken(placed.map(s => s.id));
+    // Those from before are let go as well, or they would come back once they are erased.
+    journal.taken([...before, ...placed.map(s => s.id)]);
   }
   function place(drawn: InkLine, at: number, { there, ...seen }: { there: OverlayShape[]; drawn: ReturnType<typeof inkOnScreen>; fresh: InkLine[] }): InkLine | undefined {
     if (board || !canvas) return commitNow(d => addStroke(d, drawn), { settled: true }) ? drawn : undefined;

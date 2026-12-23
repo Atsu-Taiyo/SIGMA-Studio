@@ -108,6 +108,7 @@ describe("handwriting on a shared material through the iPad's client", () => {
   it("keeps what is written without a connection when the app stops at once, and sends it on the next visit", async () => {
     const server = room(), kept = memoryStore(), ipad = await device(server, 0, kept);
     ipad.draw("before"); await ipad.sent();
+    ipad.client.visible(null);
     await expect.poll(() => [...kept.texts.keys()].filter(name => name.includes("accepted-")).length).toBe(2);
     server.disconnect(0);
     ipad.draw("offline1"); ipad.type("written offline"); ipad.draw("offline2", "s1");
@@ -131,10 +132,27 @@ describe("handwriting on a shared material through the iPad's client", () => {
     expect(pages(server.document())).toHaveLength(3);
   });
 
+  it("does not write the copy for a visit without a connection with every stroke, and has all of it when the material goes away", async () => {
+    const server = room(), kept = memoryStore(), copies: string[] = [], { ink } = kept.store;
+    kept.store.ink = (actor, material, epoch) => {
+      const store = ink!(actor, material, epoch);
+      return { ...store, write: async (name, text) => { if (name.startsWith("accepted-")) copies.push(name); await store.write(name, text); } };
+    };
+    const ipad = await opened(server, 0, kept);
+    for (let i = 0; i < 12; i++) { ipad.draw(`k${i}`); await ipad.sent(); }
+    expect(copies.length).toBeLessThan(6);
+    ipad.client.visible(null);
+    server.disconnect(0);
+    await expect.poll(() => [...kept.texts].filter(([name]) => name.includes("accepted-chunk")).length).toBe(1);
+    ipad.dies(); closing.pop();
+    const again = await opened(server, 0, kept);
+    expect(ids(again.session.project())).toHaveLength(12);
+  });
+
   it("shows and keeps the rest when a layer came without its handwriting before the connection went", async () => {
     const server = room(), kept = memoryStore(), ipad = await device(server, 0, kept), pc = await opened(server, 1);
     ipad.draw("k1"); await ipad.sent();
-    const copied = () => [...kept.texts.keys()].filter(name => name.includes("accepted-chunk")).length;
+    const copied = () => { ipad.client.visible(null); return [...kept.texts.keys()].filter(name => name.includes("accepted-chunk")).length; };
     await expect.poll(copied).toBe(1);
     const earlier = new Map(kept.texts);
     pc.draw("k2", "s1", true); await pc.sent(); await ipad.sent();
@@ -321,6 +339,7 @@ describe("a shared material whose version changes", () => {
   it.each(["open", "closed"])("keeps what was not sent in a document of its own when an earlier version was put back (%s)", async (state) => {
     const server = room(), kept = memoryStore(), ipad = await device(server, 0, kept);
     ipad.draw("k1"); await ipad.sent();
+    ipad.client.visible(null);
     server.disconnect(0);
     ipad.draw("k2", "s1"); ipad.type("not sent");
     await ipad.session.writesSaved();

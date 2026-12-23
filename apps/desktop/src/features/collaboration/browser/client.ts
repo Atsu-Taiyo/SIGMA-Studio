@@ -35,6 +35,7 @@ export interface SharedSocketLike {
   onerror: (() => void) | null;
 }
 const SOCKET_OPEN = 1;
+const COPY_EVERY_MS = 3000;
 /**
  * How the client reaches the service besides JSON requests: the live socket, images and the account. The web
  * site goes through its own server (`webLinks`). Another host, such as the iPad app, supplies its own.
@@ -61,6 +62,8 @@ type Entry = {
   heard?: SharedSocketLike;
   /** The handwriting is the copy of an earlier visit. It is read whole: the body's edits since are not in it. */
   fromCopy?: boolean;
+  /** The copy was written a moment ago (`keepInk`). `behind`: the server has taken more since. */
+  keeping?: { timer: ReturnType<typeof setTimeout>; behind?: boolean };
   following?: Promise<SessionInfo>;
 };
 type Snapshot = { state: string; role: MemberRole; epoch: number };
@@ -548,9 +551,20 @@ export class BrowserSharedClient {
     this.emitInk(file);
     return true;
   }
-  /** What the server has taken, for the next time without a connection. Losing one is no loss of anyone's work. */
+  /**
+   * What the server has taken, for the next time without a connection. Losing one is no loss of anyone's work. A part of a written
+   * page is close to a megabyte, so while the hand goes on it is written now and then, and not with every stroke.
+   */
   private keepInk(entry: Entry) {
-    if (entry.ink) void this.serial(entry, () => entry.copy!.write(entry.ink!.accepted).catch(() => {}));
+    if (!entry.ink) return;
+    if (entry.keeping) { entry.keeping.behind = true; return; }
+    entry.keeping = { timer: setTimeout(() => this.keptInk(entry), COPY_EVERY_MS) };
+    void this.serial(entry, () => entry.copy!.write(entry.ink!.accepted)).catch(() => {});
+  }
+  private keptInk(entry: Entry) {
+    const { keeping } = entry;
+    clearTimeout(keeping?.timer); entry.keeping = undefined;
+    if (keeping?.behind) this.keepInk(entry);
   }
   private connect(file: string) {
     const entry = this.entry(file);
@@ -594,6 +608,7 @@ export class BrowserSharedClient {
     socket.onclose = event => {
       if (!current()) return;
       entry.socket = undefined;
+      this.keptInk(entry);
       if (event.code === 4409 || event.code === 4403) {
         entry.stopped = event.code === 4409 ? "epoch-error" : "permission-error";
         clearTimeout(entry.retry); entry.retry = undefined;
@@ -646,13 +661,14 @@ export class BrowserSharedClient {
   }
   private disconnect(entry: Entry) {
     entry.visible = false;
+    this.keptInk(entry);
     clearTimeout(entry.retry); entry.retry = undefined;
     const socket = entry.socket; entry.socket = undefined; socket?.close();
   }
   async close(): Promise<void> {
     this.closed = true;
     for (const entry of this.entries.values()) {
-      clearTimeout(entry.retry); entry.socket?.close();
+      clearTimeout(entry.retry); clearTimeout(entry.keeping?.timer); entry.socket?.close();
       await entry.syncing?.catch(() => {}); await entry.tail.catch(() => {}); entry.shared.destroy();
     }
     this.leases.forEach(release => release()); this.leases.clear();

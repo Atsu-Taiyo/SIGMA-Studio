@@ -559,7 +559,7 @@ export function reapplyInkCommit(latest: SharedNotebook, pending: Pick<PendingIn
  * 線の置き場所が今の教材にあるか (ページ・段落・数式・図形が消えていないか)。区間の無い教材でも、区間に属さない図形
  * (本文に付けていない写真など) でも、相手があればよい。
  */
-function landingIn(document: SigmaDocument): (pin: InkPin) => boolean {
+export function landingIn(document: SigmaDocument): (pin: InkPin) => boolean {
   const { sectionOfNode } = inkOwners({ content: [{ type: "pageSection", id: "whole" }, ...document.content] });
   const sections = new Set(document.content.filter(isPageSection).map(({ id }) => id));
   const shapes = new Set((document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map(({ id }) => id));

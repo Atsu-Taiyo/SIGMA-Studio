@@ -21,7 +21,9 @@ import { openJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { sharedScreen, useShared } from "./shared/useShared";
+import type { Notice } from "./shared/material";
 import { OpenShared } from "./shared/OpenShared";
+import { SharedNotices } from "./shared/SharedNotices";
 import { forgetWaitingNote, noteOpenedAs } from "@/components/editor/notebook/reference-places";
 
 // Loading the library does not need the Goodnotes converter.
@@ -45,8 +47,8 @@ function App() {
   const [apart, setApart] = useState<{ from: string; to: string }>();
   const [renaming, setRenaming] = useState<string>();
   const [creating, create] = useState<{ kind?: NewKind }>();
-  const [notice, setNotice] = useState<{ message: string; draft?: string; kind?: "warning" }>();
-  const sigma = useShared({ notice: useCallback((message: string, draft?: string) => setNotice({ message, draft }), []),
+  const [notice, setNotice] = useState<Notice>();
+  const sigma = useShared({ notice: setNotice,
     // A shared material which was opened is shown at once, in front of the notes.
     shown: useCallback((id: string) => { setFront(sharedScreen(id)); setLibrary(undefined); }, []) });
   const sigmaRef = useRef(sigma);
@@ -187,9 +189,9 @@ function App() {
   const sharedFront = front.startsWith("shared:") ? front.slice(7) : undefined;
   useEffect(() => { sigma.show(sharedFront); }, [sigma.show, sharedFront]);
   const openedShared = sigma.opened;
-  const sharedDocument = useMemo(() => openedShared?.renderer.project(), [openedShared]);
+  const sharedDocument = useMemo(() => openedShared?.view.renderer.project(), [openedShared]);
   useEffect(()=>{
-    const catalog = openedShared && sigma.nodes?.find(node => node.sharedDocumentId === openedShared.info.binding.sharedDocumentId)?.id;
+    const catalog = openedShared && sigma.nodes?.find(node => node.sharedDocumentId === openedShared.id)?.id;
     if (catalog && sharedDocument) noteOpenedAs(`catalog_${catalog}`, sharedDocument.docId);
   },[openedShared, sharedDocument, sigma.nodes]);
   const user = sigma.account.user;
@@ -214,7 +216,7 @@ function App() {
       <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
     </div>}
     {/* Only the materials of the account signed in now: in the moment after another signs in, the last one's are not drawn. */}
-    {user && sigma.materials.filter(material => material.info.actorId === user.actorId).map(material => <OpenShared key={material.info.binding.sharedDocumentId} material={material} user={user}
+    {user && sigma.materials.filter(material => material.actorId === user.actorId).map(material => <OpenShared key={material.id} material={material} user={user}
       front={!error && material === openedShared} covered={!!library} mentions={sigma.mentionCandidates}/>)}
     {/* Behind a shared material or a message, the notes keep their screens: coming back shows them as they were left. */}
     {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !sharedFront && note.opened.session === front}
@@ -223,8 +225,11 @@ function App() {
       back={openedShared || editing ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
       shared={sigma} sharedView={sharedView} showShared={showShared}/>}
     {/* What was drawn is kept: nothing went wrong, but what to do next is one press away. */}
-    {notice && <Toast kind={notice.kind ?? (notice.draft ? "info" : "error")} onClose={()=>setNotice(undefined)}
-      action={notice.draft && <Button size="sm" onClick={() => { const id = notice.draft!; setNotice(undefined); void sigma.openDraft(id); }}>{t("ipadShared.openDraft")}</Button>}>{notice.message}</Toast>}
+    {notice && <Toast kind={notice.kind ?? "error"} onClose={()=>setNotice(undefined)} action={(notice.draft || notice.note) && <Button size="sm" onClick={() => {
+      setNotice(undefined);
+      if (notice.draft) void sigma.openDraft(notice.draft); else sendToTablet({ action: "reference", operation: "note", id: notice.note });
+    }}>{t(notice.draft ? "ipadShared.openDraft" : "ipadShared.openNote")}</Button>}>{notice.message}</Toast>}
+    {openedShared && !library && !error && <SharedNotices material={openedShared} quiet={!!notice || !!status || !!apart}/>}
     {/* It stays until it is read: later saves clear the other messages. */}
     {apart && <Toast kind="warning" onClose={()=>setApart(undefined)}>元の「{apart.from}」は変えずに残しています。書き込みは「{apart.to}」に保存しています。</Toast>}
     {undoable && library && !status && <Toast kind="success" onClose={() => setUndoable(undefined)}

@@ -148,6 +148,8 @@ export class RendererDocumentSession implements DocumentSession {
   private inkShown = false;
   private readonly inkHistory = new InkHistory();
   private inkRead = 0;
+  /** The handwriting was read once: the first picture of the material can have it. Without any, at once. */
+  readonly firstInk: Promise<void> = Promise.resolve();
   private refreshDeferred = false;
   private sentBody?: string;
   private pairing?: InkIntent;
@@ -228,7 +230,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.undo = this.trackReplica();
     if (bridge.inkState && bridge.queueInk && this.shared.project().version === "2.1") {
       this.ink = new InkView();
-      void this.refreshInk();
+      this.firstInk = this.refreshInk();
     }
   }
   private trackReplica(): Y.UndoManager {
@@ -384,13 +386,17 @@ export class RendererDocumentSession implements DocumentSession {
     const strokes = await this.bridge.takeInkStash(this.info.binding.localFileId) as InkStroke[];
     this.ink.stashCount = 0;
     this.notifyStatus();
-    if (place && strokes.length) {
-      this.announceUpdate();
-      const before = this.project();
-      // A removed layer can still own these IDs on the server.
-      this.change(before, placeStrokesOnNewSheet(before, strokes.map(stroke => ({ ...stroke, id: createId("stroke") }))));
-      this.notifyDocument();
-    }
+    // A removed layer can still own these IDs on the server.
+    if (place && strokes.length) this.changeFromOutside(document => ({
+      before: document, after: placeStrokesOnNewSheet(document, strokes.map(stroke => ({ ...stroke, id: createId("stroke") }))),
+    }));
+  }
+  /** An edit which the editor does not make itself. It hears of it as of one of someone else, and it is one step to undo. */
+  changeFromOutside(edit: (document: SigmaDocument) => { before: SigmaDocument; after: SigmaDocument }): void {
+    this.announceUpdate();
+    const { before, after } = edit(this.project());
+    this.change(before, after);
+    this.notifyDocument();
   }
 
   private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[], historyGroup?: string): SigmaDocument {
