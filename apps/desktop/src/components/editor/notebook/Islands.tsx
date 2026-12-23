@@ -29,8 +29,10 @@ export interface IslandsControl {
  *
  * While the pencil writes, no island takes a touch, and one which is in the way turns faint until it has gone on.
  */
-export function Islands({ control, history, settings, spare, open, setOpen }: {
+export function Islands({ control, history, back, settings, spare, open, setOpen }: {
   control: Ref<IslandsControl>; history: ReactNode;
+  /** Back to where a reference was followed from, for as long as there is a way back: an island of its own below undo and redo. */
+  back?: ReactNode;
   /** The settings of the tool in the room there is, if it has any. */
   settings?(room: number): ReactNode;
   /** How much wider they get with another kind of the same tool. What they begin with then stays in its place. */
@@ -54,9 +56,10 @@ export function Islands({ control, history, settings, spare, open, setOpen }: {
   const put = (left: number, top: number) => {
     const el = island.current;
     if (!el) return;
-    const bar = root.current!.getBoundingClientRect().top, beside = undo.current!.getBoundingClientRect();
     const x = Math.max(GAP, Math.min(innerWidth - el.offsetWidth - GAP, left));
-    const highest = x < beside.right + GAP - 1 ? beside.bottom + GAP : bar + GAP;
+    // Below the bar, and below the islands at the left where it reaches over them.
+    const others = Array.from(root.current!.children, other => other.getBoundingClientRect()).filter((other, i) => root.current!.children[i] !== el && x < other.right + GAP - 1);
+    const highest = Math.max(root.current!.getBoundingClientRect().top, ...others.map(other => other.bottom)) + GAP;
     const y = Math.max(highest, Math.min(innerHeight - el.offsetHeight - Math.max(12, bottomRoom()), top));
     place.current = { left: x, top: y };
     el.setAttribute("data-moved", "");
@@ -153,6 +156,7 @@ export function Islands({ control, history, settings, spare, open, setOpen }: {
   const foldLabel = t(open ? "notebook.foldSettings" : "notebook.unfoldSettings");
   return <div ref={root} className="notebook-islands">
     <div ref={undo} className="notebook-island" data-island="history" role="group" aria-label={t("notebook.history")}>{history}</div>
+    {back && <div className="notebook-island" data-island="back">{back}</div>}
     {settings && <div ref={island} className="notebook-island" data-island="tool" data-folded={open ? undefined : ""} role="group" aria-label={t("notebook.palette")}
       style={{ marginRight: open && spare?.(room) || undefined }}>
       {open && grip && <Button iconOnly tone="ghost" className="notebook-grip" aria-label={t("notebook.movePalette")} title={t("notebook.movePalette")}

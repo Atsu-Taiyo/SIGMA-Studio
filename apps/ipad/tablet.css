@@ -57,7 +57,6 @@
 /* Dialogs stand outside of the screen they belong to. The × of the header is made larger to press by the header itself. */
 [data-modal-backdrop] [data-padding] :is(button:not([role=switch], [role=radio]), input:not([type=checkbox], [type=range])) { min-height:44px; touch-action:manipulation; }
 [data-modal-backdrop] [data-padding] button[data-icon-only=true] { min-width:44px; }
-.notebook-back { min-height:44px; }
 .notebook-comments :is(.comment-dock-header button, button[data-size=md]) { min-width:44px; min-height:44px; }
 .notebook-comments .comment-reply-summary { min-height:44px; }
 .notebook-comments .comment-thread-resolve-button { position:relative; }
