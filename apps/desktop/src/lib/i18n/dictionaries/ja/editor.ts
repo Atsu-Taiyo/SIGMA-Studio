@@ -154,6 +154,7 @@ export const editor = {
     follow: "書いた位置の文字や図に追従",
     insert: "本文に挿入",
     picture: "画像にする",
+    pictureUnreadable: "この画像は読み込めませんでした",
     delete: "削除",
     ask: "AIに質問",
     clear: "選択解除",
