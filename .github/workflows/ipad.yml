@@ -90,6 +90,44 @@ jobs:
           path: test-results/ipad-browser/
           retention-days: 7
 
+  # TEMPORARY: the page draws late. A test which does not wait for what it needs falls here.
+  slow:
+    name: Slow page (${{ matrix.shard }}/4)
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    # WebKit needs 140 MB of packages which are not on the runner, and their mirror is at times so slow that a job ran out of time.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 55
+    env:
+      SIGMA_NOTE_TEST_SLOW: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/ipad/build-web.mjs
+      # Nothing to do, unless Playwright is newer than the image.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
+      # A test tagged @picture compares two pictures, with bounds measured on a Mac. Linux draws edges another way.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3 --timeout=90000
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ipad-slow-${{ matrix.shard }}
+          path: test-results/ipad-browser/
+          retention-days: 7
+
   # One result for all of it, also when nothing of the iPad app changed. This is the check to make required.
   ipad-tests:
     name: iPad tests
