@@ -1,4 +1,4 @@
-import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core/math-typeset-style";
+import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { createNativeTexMath, type TexCharacters, type TexFontFamily, typesetCharacter } from "./math";
 import type { TexPageRun } from "./page-runs";

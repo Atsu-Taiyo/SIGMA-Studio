@@ -4,7 +4,7 @@ import "katex/contrib/mhchem";
 import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, toKatexMacro, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
-import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
+import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core";
 
 /**
  * The commands a formula may use to become editable TeX. KaTeX accepts more than LuaLaTeX does with
