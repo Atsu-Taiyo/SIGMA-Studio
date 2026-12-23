@@ -1,4 +1,4 @@
-import type { OverlayPoint, OverlayShape } from "@/features/document";
+import type { OverlayBounds, OverlayPoint, OverlayShape } from "@/features/document";
 
 import { getBlockArrowPolygonPoints } from "./block-arrow-geometry";
 import { normalizePositiveAngle } from "./math";
@@ -34,6 +34,15 @@ export function shapePointTransform(shape: OverlayShape): (point: OverlayPoint) 
     };
     return rotation ? rotatePointAround(mirrored, pivot, rotation) : mirrored;
   };
+}
+
+/**
+ * 図形の点を選択枠の座標へ。反転した図形の点は、描かれている側に来る。
+ * 回転は枠ごと CSS が掛けるので、ここでは掛けない。
+ */
+export function shapePointToSelectionLocal(shape: OverlayShape, bounds: OverlayBounds, point: OverlayPoint): OverlayPoint {
+  const drawn = shapePointTransform({ ...shape, rotation: 0 })({ x: shape.x + point.x, y: shape.y + point.y });
+  return { x: drawn.x - bounds.x, y: drawn.y - bounds.y };
 }
 
 function getLocalShapeSnapPoints(shape: OverlayShape): OverlayPoint[] | null {

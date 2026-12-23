@@ -8,6 +8,7 @@ import  {
   getSolidStrokes,
   isEditableLineKind,
   isSolidShape,
+  shapePointToSelectionLocal,
 } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
@@ -19,7 +20,7 @@ import  {
   type MeasuredBlock,
 } from "./anchor";
 import { type PointHandle } from "./interaction-mode";
-import { clamp, shapePointToSelectionLocal, shouldShowPointHandles } from "./math";
+import { clamp, shouldShowPointHandles } from "./math";
 import { getAnchorProbeBounds } from "./reanchor-model";
 import { getArcEndpoint } from "./render-attrs";
 import { getBlockArrowHeadHandlePoint, getBlockArrowShaftHandlePoint } from "./shapes/block-arrow";
@@ -151,23 +152,26 @@ export function PointHandles({
     return null;
   }
 
+  // 枠の左上ではなく真ん中から測る。左上は枠の線の内側にあり、線の太さ (1.5px) は画面の密度で丸められる。
+  const place = (point: OverlayPoint): CSSProperties => {
+    const { x, y } = shapePointToSelectionLocal(shape, bounds, point);
+    return { left: `calc(50% + ${x - bounds.w / 2}px)`, top: `calc(50% + ${y - bounds.h / 2}px)` };
+  };
+
   if (shape.type === "arc") {
     return (
       <>
         {([
           ["start", getArcEndpoint(shape, "start")],
           ["end", getArcEndpoint(shape, "end")],
-        ] as const).map(([endpoint, point]) => {
-          const position = shapePointToSelectionLocal(shape, bounds, point);
-          return (
-            <AdjustmentHandle
-              key={endpoint}
-              className={`overlay-arc-point-handle ${endpoint}`}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "arc", endpoint })}
-            />
-          );
-        })}
+        ] as const).map(([endpoint, point]) => (
+          <AdjustmentHandle
+            key={endpoint}
+            className={`overlay-arc-point-handle ${endpoint}`}
+            style={place(point)}
+            onPointerDown={(event) => onPointPointerDown(event, shape, { type: "arc", endpoint })}
+          />
+        ))}
       </>
     );
   }
@@ -179,49 +183,40 @@ export function PointHandles({
     }
     return (
       <>
-        {getSolidPoints(shape).map((point, index) => {
-          const position = solidPointToSelectionLocal(shape, bounds, point);
-          return (
-            <div
-              key={index}
-              className="overlay-point-handle overlay-solid-vertex-handle"
-              title={tShape("point.moveVertex")}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "solidVertex", index })}
-            />
-          );
-        })}
+        {getSolidPoints(shape).map((point, index) => (
+          <div
+            key={index}
+            className="overlay-point-handle overlay-solid-vertex-handle"
+            title={tShape("point.moveVertex")}
+            style={place(point)}
+            onPointerDown={(event) => onPointPointerDown(event, shape, { type: "solidVertex", index })}
+          />
+        ))}
       </>
     );
   }
 
   if (shape.type === "geo" && shape.props.geo === "triangle") {
-    const position = shapePointToSelectionLocal(shape, bounds, {
-      x: getTriangleApexX(shape),
-      y: 0,
-    });
     return (
       <AdjustmentHandle
         className="overlay-triangle-apex-handle"
-        style={{ left: position.x, top: position.y }}
+        style={place({ x: getTriangleApexX(shape), y: 0 })}
         onPointerDown={(event) => onPointPointerDown(event, shape, { type: "triangleApex" })}
       />
     );
   }
 
   if (shape.type === "geo" && shape.props.geo === "blockArrow") {
-    const headPosition = shapePointToSelectionLocal(shape, bounds, getBlockArrowHeadHandlePoint(shape));
-    const shaftPosition = shapePointToSelectionLocal(shape, bounds, getBlockArrowShaftHandlePoint(shape));
     return (
       <>
         <AdjustmentHandle
           className="overlay-block-arrow-head-handle"
-          style={{ left: headPosition.x, top: headPosition.y }}
+          style={place(getBlockArrowHeadHandlePoint(shape))}
           onPointerDown={(event) => onPointPointerDown(event, shape, { type: "blockArrowHead" })}
         />
         <AdjustmentHandle
           className="overlay-block-arrow-shaft-handle"
-          style={{ left: shaftPosition.x, top: shaftPosition.y }}
+          style={place(getBlockArrowShaftHandlePoint(shape))}
           onPointerDown={(event) => onPointPointerDown(event, shape, { type: "blockArrowShaft" })}
         />
       </>
@@ -234,51 +229,43 @@ export function PointHandles({
         {([
           ["start", shape.props.start],
           ["end", shape.props.end],
-        ] as const).map(([endpoint, point]) => {
-          const position = shapePointToSelectionLocal(shape, bounds, point);
-          return (
-            <div
-              key={endpoint}
-              className={`overlay-point-handle overlay-arrow-point-handle ${endpoint}`}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "arrow", endpoint })}
-            />
-          );
-        })}
+        ] as const).map(([endpoint, point]) => (
+          <div
+            key={endpoint}
+            className={`overlay-point-handle overlay-arrow-point-handle ${endpoint}`}
+            style={place(point)}
+            onPointerDown={(event) => onPointPointerDown(event, shape, { type: "arrow", endpoint })}
+          />
+        ))}
       </>
     );
   }
 
   if (shape.type === "callout") {
     const geometry = getCalloutGeometry(shape);
-    const tipPosition = shapePointToSelectionLocal(shape, bounds, geometry.tip);
-    const cornerRadiusPosition = shapePointToSelectionLocal(shape, bounds, getCalloutCornerRadiusHandlePoint(shape));
     return (
       <>
         <AdjustmentHandle
           className="overlay-callout-corner-radius-handle"
-          style={{ left: cornerRadiusPosition.x, top: cornerRadiusPosition.y }}
+          style={place(getCalloutCornerRadiusHandlePoint(shape))}
           onPointerDown={(event) => onPointPointerDown(event, shape, { type: "calloutCornerRadius" })}
         />
         <AdjustmentHandle
           className="overlay-callout-tail-tip-handle"
-          style={{ left: tipPosition.x, top: tipPosition.y }}
+          style={place(geometry.tip)}
           onPointerDown={(event) => onPointPointerDown(event, shape, { type: "calloutTailTip" })}
         />
         {([
           ["start", geometry.baseStart],
           ["end", geometry.baseEnd],
-        ] as const).map(([endpoint, point]) => {
-          const position = shapePointToSelectionLocal(shape, bounds, point);
-          return (
-            <AdjustmentHandle
-              key={endpoint}
-              className={`overlay-callout-tail-base-handle ${endpoint}`}
-              style={{ left: position.x, top: position.y }}
-              onPointerDown={(event) => onPointPointerDown(event, shape, { type: "calloutTailBase", endpoint })}
-            />
-          );
-        })}
+        ] as const).map(([endpoint, point]) => (
+          <AdjustmentHandle
+            key={endpoint}
+            className={`overlay-callout-tail-base-handle ${endpoint}`}
+            style={place(point)}
+            onPointerDown={(event) => onPointPointerDown(event, shape, { type: "calloutTailBase", endpoint })}
+          />
+        ))}
       </>
     );
   }
@@ -305,49 +292,28 @@ export function PointHandles({
 
   return (
     <>
-      {insertHandles.map(({ index, point }) => {
-        const position = shapePointToSelectionLocal(shape, bounds, point);
-        return (
-          <div
-            key={`insert-${index}`}
-            className="overlay-line-insert-handle"
-            title={tShape("point.add")}
-            style={{ left: position.x, top: position.y }}
-            onPointerDown={(event) => onLineInsertPointerDown(event, shape, index, point)}
-          />
-        );
-      })}
-      {pointHandles.map(([index, point]) => {
-        const position = shapePointToSelectionLocal(shape, bounds, point);
-        return (
-          <div
-            key={index}
-            className="overlay-point-handle overlay-line-point-handle"
-            title={index === 0 || !isEditableLineKind(kind) ? undefined : tShape("point.move")}
-            style={{ left: position.x, top: position.y }}
-            onPointerDown={(event) => onPointPointerDown(event, shape, { type: "line", index })}
-          />
-        );
-      })}
+      {insertHandles.map(({ index, point }) => (
+        <div
+          key={`insert-${index}`}
+          className="overlay-line-insert-handle"
+          title={tShape("point.add")}
+          style={place(point)}
+          onPointerDown={(event) => onLineInsertPointerDown(event, shape, index, point)}
+        />
+      ))}
+      {pointHandles.map(([index, point]) => (
+        <div
+          key={index}
+          className="overlay-point-handle overlay-line-point-handle"
+          title={index === 0 || !isEditableLineKind(kind) ? undefined : tShape("point.move")}
+          style={place(point)}
+          onPointerDown={(event) => onPointPointerDown(event, shape, { type: "line", index })}
+        />
+      ))}
     </>
   );
 }
 
-
-/**
- * 立体の点を選択枠の座標へ。反転した図形は、描かれる側 (枠の中心で鏡写し) に合わせる。
- * 他の点ハンドルは反転を見ていないが、立体は頂点をつまむ図形なので、掴む位置と絵がずれてはならない。
- */
-function solidPointToSelectionLocal(
-  shape: Extract<OverlayShape, { type: "geo" }>,
-  bounds: OverlayBounds,
-  point: OverlayPoint,
-): OverlayPoint {
-  return shapePointToSelectionLocal(shape, bounds, {
-    x: shape.flipX ? shape.props.w - point.x : point.x,
-    y: shape.flipY ? shape.props.h - point.y : point.y,
-  });
-}
 
 /** 選択中の辺の強調。頂点ハンドルと同じ選択枠の座標で、辺をなぞる。 */
 export function SolidEdgeHighlight({
@@ -367,7 +333,7 @@ export function SolidEdgeHighlight({
     return null;
   }
   const points = stroke.points
-    .map((point) => solidPointToSelectionLocal(shape, bounds, point))
+    .map((point) => shapePointToSelectionLocal(shape, bounds, point))
     .map((point) => `${point.x},${point.y}`)
     .join(" ");
   return (
