@@ -48,7 +48,7 @@ export function locateSheets(canvas: HTMLElement, sections: NotebookSection[], s
 /** Where the sheets lie now. Nothing is known about a sheet whose start is not drawn. */
 export function sheetPlaces(canvas: HTMLElement, doc: SigmaDocument, count = Number(canvas.dataset.pageCount) || 1): SheetPlaces {
   const space = canvasSpace(canvas);
-  return { count, stride: space.stride, pages: new Map(locateSheets(canvas, notebookSections(doc), space)
+  return { count, stride: space.stride, drawn: id => pageFigureBounds(canvas, id), pages: new Map(locateSheets(canvas, notebookSections(doc), space)
     .flatMap(({ id, page }) => page === undefined ? [] : [[id, page] as const])) };
 }
 /** Where a glyph is drawn, also when its paragraph continues on the next page (`shownClientRects`). */
