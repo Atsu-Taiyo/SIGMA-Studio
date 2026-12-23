@@ -185,20 +185,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     });
     if (done) set(now => ({ ...now, places: placesOf(next), region: move ? undefined : now.region }));
   };
-  /** Copies which are new on the paper, each hanging on what it lies next to. `renamed`: the ids they had, and have now. */
-  const settleCopies = (copies: readonly OverlayShape[], renamed: ReadonlyMap<string, string>): OverlayShape[] => {
-    const shapes = copies.map(s => {
-      const pin = isInk(s) ? s.props.ink.pin : undefined;
-      if (!isInk(s) || pin?.type !== "figure") return s;
-      return { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: renamed.has(pin.shapeId) ? { ...pin, shapeId: renamed.get(pin.shapeId)! } : undefined } } };
-    });
-    // On a board nothing hangs on text, and what is written there has no owner.
-    return board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
-  };
+  /** Copies which are new on the paper, each hanging on what it lies next to. On a board nothing hangs on text, and what is written there has no owner. */
+  const settleCopies = (copies: readonly OverlayShape[]): OverlayShape[] => board
+    ? copies.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s))
+    : settle(copies, inkShapes(doc));
   /** Copies of shapes, with everything which belongs together among them. */
   const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, { references, videos }: { references?: CopiedReferences; videos: Readonly<Record<string, VideoRow>> }) => {
     const { shapes, assets, shapeIds } = cloneOverlayShapesForPaste(payload, offset, { dropBlockAnchors: payload.sourceDocId !== doc.docId });
-    const placed = settleCopies(shapes, shapeIds);
+    const placed = settleCopies(shapes);
     // The copies have the references and the videos of what they were copied from.
     commit(d => copyVideos(copyReferences(addShapes(d, placed, assets), references, shapeIds), videos, shapeIds));
     set(now => ({ ids: placed.map(s => s.id), places: placesOf(placed), byFinger: now.byFinger }));
@@ -293,8 +287,8 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }, { references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }),
     copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from, references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }; },
     /** What was laid out as a paste of the editor of the material: new figures, and writing among them. */
-    insert({ shapes, assets, shapeIds }: PreparedOverlayPaste): boolean {
-      const placed = settleCopies(shapes, shapeIds);
+    insert({ shapes, assets }: PreparedOverlayPaste): boolean {
+      const placed = settleCopies(shapes);
       return !!commit(d => addShapes(d, placed, assets));
     },
     /** What was copied, with its middle at the point. */

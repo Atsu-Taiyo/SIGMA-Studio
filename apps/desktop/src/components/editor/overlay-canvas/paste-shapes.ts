@@ -76,8 +76,6 @@ export interface PreparedOverlayPaste {
   assets: Record<string, OverlayAsset>;
   /** Only the top-level shapes: selecting a group's children too would tear the group apart. */
   selectedIds: OverlayShapeId[];
-  /** The id of each shape of the payload, and the one its copy has. */
-  shapeIds: ReadonlyMap<OverlayShapeId, OverlayShapeId>;
 }
 
 /**
@@ -119,7 +117,7 @@ export function prepareOverlayShapesForPaste({
     anchorBlockIdMap,
   });
   if (pasted.shapes.length === 0) {
-    return { shapes: [], assets: pasted.assets, selectedIds: [], shapeIds: pasted.shapeIds };
+    return { shapes: [], assets: pasted.assets, selectedIds: [] };
   }
 
   const unlocked = pasted.shapes.map(unlockPastedShape);
@@ -139,7 +137,7 @@ export function prepareOverlayShapesForPaste({
     .filter((shape) => !shape.parentId || !shapeIds.has(shape.parentId))
     .map((shape) => shape.id);
 
-  return { shapes, assets: pasted.assets, selectedIds, shapeIds: pasted.shapeIds };
+  return { shapes, assets: pasted.assets, selectedIds };
 }
 
 /** A pasted shape is a new object the author just placed: it must be movable straight away. */
