@@ -1,3 +1,5 @@
+import type { InkStore } from "../client/ink-store";
+import type { InkIntent } from "../model/ink-commit";
 import type { MemberRole, OperationIdentity } from "../model/protocol";
 
 export interface BrowserSharedRecord {
@@ -6,13 +8,19 @@ export interface BrowserSharedRecord {
   epoch: number;
   state: string;
   role: MemberRole;
-  outbox: { update: string; identity: OperationIdentity }[];
+  /** `ink`: the handwriting that goes off with this edit (a page removal), until it is queued to go first. */
+  outbox: { update: string; identity: OperationIdentity; ink?: InkIntent }[];
   assets: Record<string, { source: string; pending: boolean }>;
 }
 export interface SharedBrowserStore {
   get(actor: string, id: string): Promise<BrowserSharedRecord | undefined>;
   put(record: BrowserSharedRecord): Promise<void>;
   acquire?(actor: string, id: string): Promise<() => void>;
+  /**
+   * Where the handwriting of a 2.1 material is kept, apart from the record: what is not sent yet, and what the server has taken.
+   * A host without it (the public web site) shows and sends the body only.
+   */
+  ink?(actor: string, id: string, epoch: number): InkStore;
 }
 
 /** A separate, account-scoped Yjs journal. Never reads the browser's local-only SigmaDoc library. */

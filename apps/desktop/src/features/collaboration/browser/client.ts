@@ -1,11 +1,16 @@
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/features/document";
-import type { CollaborationBridge, CollaborationEvent, CollaborationProfile, PresenceParticipant, SessionInfo, SharedBackup, SharedVersion } from "../model/bridge";
+import type { CollaborationBridge, CollaborationEvent, CollaborationProfile, PresenceParticipant, SessionInfo, SharedBackup, SharedInkState, SharedVersion } from "../model/bridge";
 import type { CatalogDelta, CatalogNode } from "../model/catalog";
 import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
-import { readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
+import { CollaborationHttpError, isServerRejection, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
+import { encodedState, InkCopy } from "../client/ink-copy";
+import { hasUnsentInk } from "../client/ink-outbox";
+import { InkSession, inkChoiceOf } from "../client/ink-session";
+import { readLatestNotebook, type InkChangesPage, type InkChunksPage } from "../client/ink-sync";
+import { parseInkIntent, type InkCommitAccepted, type InkCommitRequest, type InkIntent } from "../model/ink-commit";
 import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
 
@@ -41,11 +46,18 @@ export interface SharedLinks {
   assetUrl?(sharedDocumentId: string, id: string): string | undefined;
   account(actorId: string): AccountDeletionTransport;
 }
+type InkOptions = { kind?: "manual" | "undo" | "redo"; pairedBody?: string };
 type Entry = {
   shared: SharedDocument; record: BrowserSharedRecord; info: SessionInfo;
   tail: Promise<unknown>; syncing?: Promise<void>; socket?: SharedSocketLike;
   visible: boolean; retry?: ReturnType<typeof setTimeout>; failures: number;
   stopped?: "epoch-error" | "permission-error";
+  /** The handwriting of a 2.1 material, on a host which keeps it (`SharedBrowserStore.ink`). */
+  ink?: InkSession; copy?: InkCopy;
+  /** The socket which has told every stroke since the last read of the handwriting. Another one, or none, may have missed some. */
+  heard?: SharedSocketLike;
+  /** The handwriting is the copy of an earlier visit. It is read whole: the body's edits since are not in it. */
+  fromCopy?: boolean;
 };
 // A restored document or revoked subscription invalidates this open record.
 // Late HTTP responses must not promote the old epoch to a writable "saved" state.
@@ -53,6 +65,8 @@ function requireCurrentRecord(entry: Entry) {
   if (entry.stopped) throw new Error(entry.stopped === "epoch-error" ? "EPOCH_CHANGED" : "READ_ONLY");
 }
 const unavailable = (): never => { throw new Error("WEB_SHARED_ONLY"); };
+/** No answer, or none of the material's own: what this device keeps of it stands in. A refusal is an answer. */
+const unreachable = (error: unknown) => syncFailureStatus(error) === "offline" && !(error instanceof CollaborationHttpError && error.status < 500);
 /** The web server forwards `/api/account/…` with this browser's session, and drops the session once the account is deleted. */
 const accountTransport = (actorId: string): AccountDeletionTransport => async ({ method, route, body }) => readAccountDeletionFetchResponse(
   await fetch(`/api${route}`, {
@@ -96,6 +110,12 @@ export function webLinks(actorId: string): SharedLinks {
   };
 }
 
+/** The edits which may go now. Those made after handwriting that is still here wait for it (`InkSession.bodyLimit`). */
+function sendable(outbox: BrowserSharedRecord["outbox"], ink?: InkSession) {
+  const limit = ink?.bodyLimit();
+  return limit === undefined ? outbox : outbox.slice(0, outbox.findIndex(item => item.identity.operationId === limit) + 1);
+}
+
 export class BrowserSharedClient {
   readonly bridge: CollaborationBridge;
   private entries = new Map<string, Entry>();
@@ -110,7 +130,7 @@ export class BrowserSharedClient {
     this.bridge = {
       info: async () => ({ configured: true, user, sessions: [...this.entries.values()].map(entry => entry.info), restrictedFileIds: [...this.entries.keys()] }),
       signInWithGoogle: async () => unavailable(), cancelSignIn: async () => {}, signOut: async () => unavailable(), start: async () => unavailable(), join: async () => unavailable(),
-      update: (file, update, operation, kind, epoch) => this.update(file, update, operation, kind, epoch),
+      update: (file, update, operation, kind, epoch, _journal, pairedInk) => this.update(file, update, operation, kind, epoch, pairedInk),
       flush: (file, online) => this.flush(file, online), approve: async () => unavailable(),
       members: file => this.request(`/documents/${this.entry(file).record.sharedDocumentId}/members`),
       invite: async () => unavailable(), changeMember: async () => unavailable(), revokeInvitation: async () => unavailable(),
@@ -140,6 +160,15 @@ export class BrowserSharedClient {
         preview: actor => previewAccountDeletion(this.links.account(actor)),
         delete: (actor, consent) => deleteAccount(this.links.account(actor), consent),
       },
+      ...(store.ink && {
+        inkState: async (file: string) => this.inkState(file),
+        queueInk: (file: string, intent: unknown, options?: InkOptions) => this.queueInk(file, parseInkIntent(intent), options),
+        takeInkStash: async (file: string) => {
+          const strokes = await this.entry(file).ink?.takeStash() ?? [];
+          this.emitInk(file);
+          return strokes;
+        },
+      }),
     };
   }
   private entry(file: string): Entry {
@@ -193,46 +222,130 @@ export class BrowserSharedClient {
   }
   private async openRecord(id: string): Promise<SessionInfo> {
     const cached = await this.store.get(this.user.actorId, id);
-    const snapshot = await this.request<{ state: string; role: MemberRole; epoch: number }>(`/documents/${id}/snapshot`);
-    if (this.closed) throw new Error("ACCOUNT_CHANGED");
-    validateSnapshot(snapshot, id);
     if (cached && (cached.actorId !== this.user.actorId || cached.sharedDocumentId !== id)) throw new Error("ACCOUNT_CHANGED");
-    if (cached && cached.epoch !== snapshot.epoch && cached.outbox.length) throw new Error("EPOCH_CHANGED");
-    const shared = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
-    if (cached?.epoch === snapshot.epoch) shared.applyUpdate(fromBase64(cached.state, MAX_DOCUMENT_BYTES));
-    if (shared.identity().sharedDocumentId !== id || shared.identity().epoch !== snapshot.epoch) { shared.destroy(); throw new Error("INVALID_SNAPSHOT_RESPONSE"); }
+    const snapshot = await this.request<{ state: string; role: MemberRole; epoch: number }>(`/documents/${id}/snapshot`).catch((error: unknown) => {
+      if (this.store.ink && cached && unreachable(error)) return undefined;
+      throw error;
+    });
+    if (this.closed) throw new Error("ACCOUNT_CHANGED");
+    if (snapshot) validateSnapshot(snapshot, id);
+    if (snapshot && cached && cached.epoch !== snapshot.epoch && await this.hasUnsent(cached)) throw new Error("EPOCH_CHANGED");
+    const { epoch, role, state } = snapshot ?? cached!;
+    const kept = cached?.epoch === epoch ? cached : undefined;
+    const shared = new SharedDocument(fromBase64(state, MAX_DOCUMENT_BYTES));
+    if (snapshot && kept) shared.applyUpdate(fromBase64(kept.state, MAX_DOCUMENT_BYTES));
+    if (shared.identity().sharedDocumentId !== id || shared.identity().epoch !== epoch) { shared.destroy(); throw new Error("INVALID_SNAPSHOT_RESPONSE"); }
     const document = parseSigmaDocument(shared.project());
     const file = document.docId;
-    const record: BrowserSharedRecord = {
-      actorId: this.user.actorId, sharedDocumentId: id, epoch: snapshot.epoch, state: toBase64(shared.snapshot()), role: snapshot.role,
-      outbox: cached?.epoch === snapshot.epoch ? cached.outbox : [], assets: cached?.assets ?? {},
-    };
+    const record: BrowserSharedRecord = { actorId: this.user.actorId, sharedDocumentId: id, epoch, state: "", role,
+      outbox: kept?.outbox ?? [], assets: cached?.assets ?? {} };
+    const handwriting = document.version === "2.1" ? await this.openInk(record, Boolean(snapshot)) : {};
+    // The strokes are read after the body: what the body has since goes with them.
+    if (handwriting.ink && !handwriting.fromCopy) shared.applyUpdate(handwriting.ink.accepted.body.snapshot());
+    record.state = toBase64(shared.snapshot());
     await this.store.put(record);
     if (this.closed) { shared.destroy(); throw new Error("ACCOUNT_CHANGED"); }
     const info: SessionInfo = { binding: { sharedDocumentId: id, localFileId: file, docId: document.docId, epoch: record.epoch, protocol: 1 }, state: record.state, role: record.role,
-      status: record.outbox.length ? "local-saved" : "saved", actorId: this.user.actorId, assets: Object.fromEntries(Object.entries(record.assets).map(([id, value]) => [id, value.source])) };
+      status: record.outbox.length || handwriting.ink?.list().length ? "local-saved" : snapshot ? "saved" : "offline",
+      actorId: this.user.actorId, assets: Object.fromEntries(Object.entries(record.assets).map(([id, value]) => [id, value.source])) };
     this.entries.get(file)?.shared.destroy();
-    this.entries.set(file, { shared, record, info, tail: Promise.resolve(), visible: false, failures: 0 });
+    this.entries.set(file, { shared, record, info, tail: Promise.resolve(), visible: false, failures: 0, ...handwriting });
     return info;
   }
-  private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number): Promise<void> {
+  private async hasUnsent({ actorId, sharedDocumentId, epoch, outbox }: BrowserSharedRecord): Promise<boolean> {
+    return outbox.length > 0 || Boolean(this.store.ink && await hasUnsentInk(this.store.ink(actorId, sharedDocumentId, epoch)));
+  }
+  /**
+   * The handwriting of a 2.1 material, with the parts the desktop app sends it with. An edit that takes a page away is queued here again
+   * when the app stopped before its handwriting was.
+   */
+  private async openInk(record: BrowserSharedRecord, online: boolean): Promise<Pick<Entry, "ink" | "copy" | "fromCopy">> {
+    const { actorId, sharedDocumentId: id, epoch } = record;
+    const store = this.store.ink?.(actorId, id, epoch);
+    if (!store) return {};
+    const copy = new InkCopy(store);
+    const latest = () => readLatestNotebook(id, epoch, body => this.request<InkChunksPage>(`/documents/${id}/chunks`, body));
+    let fromCopy = !online;
+    const accepted = await (online ? latest() : Promise.reject(new Error("NETWORK_UNAVAILABLE"))).catch(async (error: unknown) => {
+      const kept = unreachable(error) && await copy.read(id, epoch);
+      if (!kept) throw error;
+      fromCopy = true;
+      return kept;
+    });
+    const ink = await InkSession.open(store, accepted, {
+      latest, choice: inkChoiceOf,
+      post: async (request: InkCommitRequest) => {
+        try { return { status: "ok", accepted: await this.request<InkCommitAccepted>(`/documents/${id}/ink/commit`, request) }; }
+        catch (error) {
+          if (!isServerRejection(error)) throw error;
+          return { status: "refused", error: error.message, chunkIds: error.details.chunkIds };
+        }
+      },
+    });
+    for (const item of record.outbox) if (item.ink) await this.pairInk(record, item, ink);
+    record.outbox = record.outbox.map(({ update, identity }) => ({ update, identity }));
+    return { ink, copy, fromCopy };
+  }
+  /** The handwriting on a page goes before the page does, and comes back when the page may not go (`InkSession.bodyRefused`). */
+  private async pairInk({ outbox }: BrowserSharedRecord, { identity: { operationId, kind }, ink: intent }: BrowserSharedRecord["outbox"][number], ink: InkSession) {
+    if (ink.paired(operationId)) return;
+    const before = outbox[outbox.findIndex(item => item.identity.operationId === operationId) - 1]?.identity.operationId;
+    await ink.queue(intent!, before ?? null, { kind: kind === "ai" ? "manual" : kind, pairedBody: operationId });
+  }
+  private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number, pairedInk?: InkIntent): Promise<void> {
     const entry = this.entry(file);
     requireCurrentRecord(entry);
     await this.serial(entry, async () => {
       if (epoch !== entry.record.epoch) throw new Error("EPOCH_CHANGED");
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
+      if (pairedInk && !entry.ink) throw new Error("INK_UNAVAILABLE");
       const candidate = new SharedDocument(entry.shared.snapshot());
       try {
         candidate.applyUpdate(fromBase64(encoded, MAX_UPDATE_BYTES));
         parseSigmaDocument(candidate.project());
-        const identity = { actorId: this.user.actorId, operationId, kind };
-        const next = { ...entry.record, state: toBase64(candidate.snapshot()), outbox: [...entry.record.outbox, { update: encoded, identity }] };
+        const item = { update: encoded, identity: { actorId: this.user.actorId, operationId, kind } };
+        const next = { ...entry.record, state: toBase64(candidate.snapshot()), outbox: [...entry.record.outbox, item] };
+        if (pairedInk) {
+          // One write keeps both. Until the handwriting is queued to go first, a sync under way does not see the edit.
+          const paired = { ...item, ink: pairedInk };
+          await this.store.put({ ...next, outbox: [...entry.record.outbox, paired] });
+          await this.pairInk(next, paired, entry.ink!);
+        }
         await this.store.put(next);
         entry.record = next;
         entry.shared.applyUpdate(fromBase64(encoded, MAX_UPDATE_BYTES));
         this.status(file, "local-saved");
       } finally { candidate.destroy(); }
     });
+    if (pairedInk) this.emitInk(file);
+    if (!this.closed) void this.flush(file).catch(() => {});
+  }
+  /** What a screen shows of the handwriting: the server's, with this device's on top until it is sent. */
+  private inkState(file: string): SharedInkState | null {
+    const { ink } = this.entry(file);
+    return ink ? {
+      chunks: [...ink.accepted.units].map(([id, unit]) => ({ id, state: encodedState(unit), revision: ink.accepted.revisions.get(id) ?? 0 })),
+      pending: ink.pending(), stash: ink.stash(),
+    } : null;
+  }
+  private emitInk(file: string) {
+    const ink = this.entries.get(file)?.ink;
+    if (ink) this.emit({ type: "ink", fileId: file, pending: ink.list().length, stash: ink.stash().length });
+  }
+  private async queueInk(file: string, intent: InkIntent, options: InkOptions = {}): Promise<void> {
+    const entry = this.entry(file);
+    requireCurrentRecord(entry);
+    await this.serial(entry, async () => {
+      const { ink, record: { role, outbox } } = entry;
+      if (!ink) throw new Error("INK_UNAVAILABLE");
+      if (role === "viewer") throw new Error("READ_ONLY");
+      // The page's edit brought it (`update`).
+      if (options.pairedBody && (ink.paired(options.pairedBody) || !outbox.some(item => item.identity.operationId === options.pairedBody))) return;
+      const before = outbox.filter(item => item.identity.operationId !== options.pairedBody).at(-1);
+      await ink.queue(intent, before?.identity.operationId ?? null, options);
+      this.status(file, "local-saved");
+    });
+    this.emitInk(file);
     if (!this.closed) void this.flush(file).catch(() => {});
   }
   private async receive(file: string, update: string, identity: OperationIdentity): Promise<void> {
@@ -248,6 +361,7 @@ export class BrowserSharedClient {
         await this.store.put(next);
         entry.record = next;
         entry.shared.applyUpdate(bytes);
+        entry.ink?.applyBody(bytes);
         this.emit({ type: "update", fileId: file, epoch: entry.record.epoch, update, identity });
       } finally { candidate.destroy(); }
     });
@@ -282,7 +396,8 @@ export class BrowserSharedClient {
       entry.record = next;
     });
     await this.receive(file, result.update, { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
-    if (entry.record.role === "viewer" && entry.record.outbox.length) throw new Error("READ_ONLY");
+    if (entry.ink) await this.catchUpInk(file, entry.ink);
+    if (entry.record.role === "viewer" && (entry.record.outbox.length || entry.ink?.list().length)) throw new Error("READ_ONLY");
     // An edit can be journaled during any PUT or POST below. Only publish the
     // edits from the same journal snapshot as the images just uploaded.
     do {
@@ -296,21 +411,61 @@ export class BrowserSharedClient {
           await this.store.put(next); entry.record = next;
         });
       }
-      for (const operation of round.outbox) {
+      if (entry.ink) await this.sendInk(file, entry.ink);
+      for (const operation of sendable(round.outbox, entry.ink)) {
         requireCurrentRecord(entry);
         const operationId = operation.identity.operationId;
         const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
-          operations: [{ ...operation.identity, update: operation.update }] });
+          operations: [{ ...operation.identity, update: operation.update }] }).catch(async (error: unknown) => {
+          if (entry.ink && await this.returnInk(file, entry.ink, operationId, error)) await this.sendInk(file, entry.ink).catch(() => {});
+          throw error;
+        });
         validateAcknowledgements(result, [operationId]);
         await this.acceptResponse(entry, async () => {
           const next = { ...entry.record, outbox: entry.record.outbox.filter(item => item.identity.operationId !== operationId) };
           await this.store.put(next); entry.record = next;
+          entry.ink?.applyBody(fromBase64(operation.update, MAX_UPDATE_BYTES));
+          await entry.ink?.bodyAccepted(operationId);
         });
       }
-    } while (entry.record.outbox.length);
+    } while (entry.record.outbox.length || entry.ink?.list().length);
     requireCurrentRecord(entry);
+    this.keepInk(entry);
     entry.failures = 0;
-    this.status(file, entry.record.outbox.length ? "local-saved" : "saved");
+    this.status(file, entry.record.outbox.length || entry.ink?.list().length ? "local-saved" : "saved");
+  }
+  /** Reads what others wrote since this device last heard of it. While one socket stays open, every stroke comes through it. */
+  private async catchUpInk(file: string, ink: InkSession) {
+    const entry = this.entry(file);
+    const socket = entry.socket?.readyState === SOCKET_OPEN ? entry.socket : undefined;
+    if (socket && entry.heard === socket) return;
+    if (entry.fromCopy) await ink.refresh();
+    else await ink.catchUp(body => this.request<InkChangesPage>(`/documents/${entry.record.sharedDocumentId}/chunks`, body));
+    requireCurrentRecord(entry);
+    entry.fromCopy = false;
+    entry.heard = socket;
+    this.emitInk(file);
+  }
+  /** Sends the handwriting whose edits before it are taken, in the order it was written (`InkSession.flush`). */
+  private async sendInk(file: string, ink: InkSession) {
+    const entry = this.entry(file);
+    const result = await ink.flush(operationId => entry.record.outbox.some(item => item.identity.operationId === operationId),
+      request => this.receive(file, request.body!, { operationId: request.operationId, actorId: "remote", kind: request.kind }));
+    this.emitInk(file);
+    requireCurrentRecord(entry);
+    if (result.status === "lost") throw new Error("INK_COMMIT_LOST");
+    if (result.status === "reload") throw new Error("EPOCH_CHANGED");
+    if (result.status === "stopped") throw new CollaborationHttpError(result.error, 400, 0, { action: "ink", operationId: result.operationId });
+  }
+  /** The server keeps a page whose handwriting has gone ahead of it: the handwriting comes back. */
+  private async returnInk(file: string, ink: InkSession, operationId: string, error: unknown) {
+    if (!isServerRejection(error) || syncFailureStatus(error) !== "sync-rejected" || !await ink.bodyRefused(operationId, null)) return false;
+    this.emitInk(file);
+    return true;
+  }
+  /** What the server has taken, for the next time without a connection. Losing one is no loss of anyone's work. */
+  private keepInk(entry: Entry) {
+    if (entry.ink) void this.serial(entry, () => entry.copy!.write(entry.ink!.accepted).catch(() => {}));
   }
   private connect(file: string) {
     const entry = this.entry(file);
@@ -319,13 +474,14 @@ export class BrowserSharedClient {
     if (!socket) return;
     entry.socket = socket;
     const current = () => !this.closed && entry.visible && entry.socket === socket && this.entries.get(file) === entry;
-    socket.onopen = async () => {
+    const catchUp = async () => {
       // HTTP need not wait for a socket. But the first diff may predate this
       // subscription. Joining a still-pending flush would reuse that stale diff.
       try { await entry.syncing; } catch { return; } // Preserve the normal retry/backoff on failure.
       if (!current() || !["saved", "local-saved"].includes(entry.info.status)) return;
       void this.flush(file).catch(() => {});
     };
+    socket.onopen = catchUp;
     socket.onmessage = message => {
       if (!current()) return;
       try {
@@ -333,6 +489,11 @@ export class BrowserSharedClient {
         const event = JSON.parse(message.data);
         if (event.type === "update" && typeof event.update === "string" && typeof event.identity?.operationId === "string")
           void this.receive(file, event.update, event.identity).catch(() => this.status(file, "save-error"));
+        if (event.type === "inkUpdate" && entry.ink && typeof event.chunkId === "string" && typeof event.update === "string" && Number.isInteger(event.seq)) {
+          // A chunk this device does not know yet is read with what else is new.
+          if (entry.ink.applyChunk(event)) { this.emitInk(file); this.keepInk(entry); }
+          else { entry.heard = undefined; void catchUp(); }
+        }
         if (event.type === "role" && ["owner", "admin", "editor", "viewer"].includes(event.role)) {
           void this.serial(entry, async () => {
             const next = { ...entry.record, role: event.role }; await this.store.put(next); entry.record = next; this.status(file, entry.info.status);

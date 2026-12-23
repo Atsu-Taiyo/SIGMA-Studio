@@ -9,7 +9,7 @@ import { settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
 import type { InkChunkChoice } from "@/lib/notebook-ink";
 import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../model/ink-units";
 import { InkOutbox, sendFirstInkCommit, type InkCommitTransport, type StoredInkCommit } from "./ink-outbox";
-import { applyInkUpdate } from "./ink-sync";
+import { applyInkUpdate, readInkChanges, type HeldNotebook, type InkChangesRequest } from "./ink-sync";
 import type { InkStore } from "./ink-store";
 
 /**
@@ -90,21 +90,50 @@ export class InkSession {
   }
 
   private async prepare(intent: InkIntent, kind?: InkCommitRequest["kind"], operationId?: string) {
+    // 読むところから要求を作るところまで、間に何も待たない。待つ間に届いた相手の線は `next` に無く、消したことになる。
     const base = inkIntentBase(this.accepted);
     const applied = applyInkIntent(base, intent, this.transport.choice?.(this.accepted));
-    await this.outbox.addStash(applied.stash);
     const read = settleMergedNotebook(base.document);
     const next = settleNotebookEdit(applied.document, read);
     const prepared = prepareInkCommit(this.accepted, read, next, { unplace: applied.unplace, seen: seenInkRevisions(intent), kind, operationId });
     prepared.body.destroy();
     for (const unit of prepared.units.values()) unit.destroy();
+    await this.outbox.addStash(applied.stash);
     if (!prepared.request.body && !prepared.request.chunks.length && !prepared.request.unplace?.length) return undefined;
     return { version: 1 as const, request: prepared.request, intent };
   }
 
   /** 受け付けられた状態をサーバーから取り直す (知らないまとまりの更新が来た、つなぎ直した)。 */
   async refresh(): Promise<void> {
-    this.accepted = await this.transport.latest();
+    this.take(await this.transport.latest());
+  }
+
+  /** 受け付けられた状態を、持っているものとの差だけで新しくする。本文は先に `/sync` で新しくしておく。 */
+  catchUp(request: InkChangesRequest): Promise<void> {
+    return readInkChanges(this.accepted as HeldNotebook, request);
+  }
+
+  /**
+   * サーバーから取った状態を写しにする。取っている間に届いた更新や受け付けられた書き込みは答えに無いことがあるので、
+   * 今の写しと合わせる (同じ世代の中で、共有の文書は減らない)。層の無いまとまりは、サーバーと同じく手放す。
+   */
+  private take(latest: SharedNotebook): SharedNotebook {
+    const { body, units, revisions } = this.accepted;
+    latest.body.applyUpdate(body.snapshot());
+    body.destroy();
+    const placed = new Set(placedChunkIds(latest.body.project() as unknown as SigmaDocument));
+    const [merged, seen] = [new Map(latest.units), new Map(latest.revisions)];
+    for (const [id, unit] of units) {
+      const read = merged.get(id);
+      if (read && !sameBytes(read.snapshot(), unit.snapshot())) read.applyUpdate(unit.snapshot());
+      else if (read || placed.has(id)) {
+        read?.destroy();
+        merged.set(id, unit);
+      }
+      if (merged.has(id)) seen.set(id, Math.max(seen.get(id) ?? 0, revisions.get(id) ?? 0));
+      if (merged.get(id) !== unit) unit.destroy();
+    }
+    return this.accepted = { ...latest, units: merged, revisions: seen };
   }
 
   /** 本文の更新をここまで送ってよい: 送信待ちの最初の手書きの変更の `after`。手書きの送信待ちが無ければ undefined (制限なし)。 */
@@ -120,7 +149,7 @@ export class InkSession {
 
   /** socket の `inkUpdate` を写しに当てる。知らないまとまりなら false (呼び出し側が取り直す)。 */
   applyChunk(message: { chunkId: string; update: string; seq: number }): boolean {
-    return applyInkUpdate(this.accepted as SharedNotebook & { units: Map<string, SharedDocument>; revisions: Map<string, number> }, message);
+    return applyInkUpdate(this.accepted as HeldNotebook, message);
   }
 
   paired(operationId: string) {
@@ -171,7 +200,7 @@ export class InkSession {
       }
       const result = await sendFirstInkCommit(this.outbox, {
         post: (request) => this.transport.post(request),
-        latest: async () => (this.accepted = await this.transport.latest()),
+        latest: async () => this.take(await this.transport.latest()),
         choice: this.transport.choice?.bind(this.transport),
       });
       if (!result) return { status: "idle" };
@@ -190,6 +219,10 @@ export class InkSession {
     await this.outbox.store.write(PAIRS, JSON.stringify(pairs));
     this.pairs = pairs;
   }
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
 }
 
 /** 本文の更新 (base64) を写しに当てるための復号。 */

@@ -1,5 +1,6 @@
 import type { SharedNotebook } from "../model/ink-commit";
-import { fromBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "../model/protocol";
+import { inkChunkSharedId } from "../model/ink-units";
+import { fromBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, toBase64 } from "../model/protocol";
 import { SharedDocument } from "../model/shared-document";
 
 /**
@@ -7,6 +8,7 @@ import { SharedDocument } from "../model/shared-document";
  * - 初めて開くとき・断られて取り直すとき: `POST /documents/{id}/chunks` の組の形 ({ set: "latest", body: true }) を
  *   `next` が無くなるまでページごとに読む。本文の状態は最初のページに付き、組の本文の版と揃っている。
  * - その後は socket の `inkUpdate` を順に当てる (`applyInkUpdate`)。`seq` がそのまとまりの revision になる。
+ * - つなぎ直したとき、全部を読み直さない端末は、持っているまとまりとの差だけを読む (`readInkChanges`)。
  */
 
 /** `POST chunks` の組の形の応答 (1 ページ)。 */
@@ -37,7 +39,7 @@ export async function readLatestNotebook(sharedDocumentId: string, epoch: number
       }
       for (const chunk of answer.chunks) {
         const unit = new SharedDocument(fromBase64(chunk.state, MAX_DOCUMENT_BYTES));
-        if (unit.identity().sharedDocumentId !== `${sharedDocumentId}:${chunk.id}`) {
+        if (unit.identity().sharedDocumentId !== inkChunkSharedId(sharedDocumentId, chunk.id)) {
           unit.destroy();
           throw new Error("DOCUMENT_IDENTITY_CHANGED");
         }
@@ -57,12 +59,45 @@ export async function readLatestNotebook(sharedDocumentId: string, epoch: number
   return { sharedDocumentId, epoch, body: body!, units, revisions };
 }
 
+/** 端末が持つ写し。届いた更新をその場で当てる。 */
+export type HeldNotebook = SharedNotebook & { units: Map<string, SharedDocument>; revisions: Map<string, number> };
+
+/** `POST chunks` の、持っているまとまりとの差の応答 (1 ページ)。知らないまとまりは状態全体 (`state`) で来る。 */
+export interface InkChangesPage {
+  epoch: number;
+  chunks: { id: string; revision: number; state?: string; update?: string }[];
+  next?: string;
+}
+export type InkChangesRequest = (body: { protocol: 1; epoch: number; have: { id: string; vector: string }[]; after?: string }) => Promise<InkChangesPage>;
+
+/**
+ * 持っているまとまりとの差を当てる。答えは層の無いまとまりも含む、今のすべてのまとまり。本文は含まないので、先に `/sync` で
+ * 新しくしておく (その本文に層のあるまとまりは、後の答えに必ずある)。
+ */
+export async function readInkChanges({ sharedDocumentId, epoch, units, revisions }: HeldNotebook, request: InkChangesRequest): Promise<void> {
+  for (let after = ""; ;) {
+    const have = [...units].filter(([id]) => id > after).map(([id, unit]) => ({ id, vector: toBase64(unit.vector()) }));
+    const page = await request({ protocol: 1, epoch, have, ...(after ? { after } : {}) });
+    if (page.epoch !== epoch) throw new Error("EPOCH_CHANGED");
+    for (const { id, revision, state, update } of page.chunks) {
+      const unit = units.get(id) ?? new SharedDocument();
+      if (state ?? update) unit.applyUpdate(fromBase64((state ?? update)!, MAX_DOCUMENT_BYTES));
+      if (unit.identity().sharedDocumentId !== inkChunkSharedId(sharedDocumentId, id)) throw new Error("DOCUMENT_IDENTITY_CHANGED");
+      units.set(id, unit);
+      revisions.set(id, Math.max(revisions.get(id) ?? 0, revision));
+    }
+    if (!page.next) return;
+    if (page.next <= after) throw new Error("PROTOCOL_ERROR");
+    after = page.next;
+  }
+}
+
 /**
  * socket の `{ type: "inkUpdate", chunkId, update, seq }` を当てる。知らないまとまりは、更新だけでは作れないので
  * `false` を返す (呼び出し側が `POST chunks` で取る)。
  */
 export function applyInkUpdate(
-  notebook: Pick<SharedNotebook, "units" | "revisions"> & { units: Map<string, SharedDocument>; revisions: Map<string, number> },
+  notebook: Pick<HeldNotebook, "units" | "revisions">,
   message: { chunkId: string; update: string; seq: number },
 ): boolean {
   const unit = notebook.units.get(message.chunkId);

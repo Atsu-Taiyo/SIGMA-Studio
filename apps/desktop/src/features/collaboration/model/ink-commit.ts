@@ -8,6 +8,7 @@ import {
   inkChunkSharedId, joinInkFromSharing, placedChunkIds, planInkWrites, sharedTextPositions, splitInkForSharing, type SharedInkChunk,
 } from "./ink-units";
 import { COLLABORATION_PROTOCOL, fromBase64, MAX_UPDATE_BYTES, toBase64 } from "./protocol";
+import { untilChanged } from "./read-cache";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
@@ -68,10 +69,21 @@ export function emptiedInkChunks(read: SigmaDocument, next: SigmaDocument): stri
   return planInkWrites(read, next).emptied;
 }
 
+/** まとまりの中身。1 本書くたびに全部のまとまりを読み直さない。 */
+const chunkOf = untilChanged((unit) => unit.project() as unknown as SharedInkChunk);
+/** 本文の文字の位置。同じ文字に固定した線は多いので、本文が変わるまで答えを覚える。 */
+const positionsIn = untilChanged((body) => {
+  const { at, resolve } = sharedTextPositions(body);
+  const known = new Map<string, ReturnType<typeof resolve>>();
+  return { at, resolve: (position: string) => {
+    if (!known.has(position)) known.set(position, resolve(position));
+    return known.get(position);
+  } };
+});
+
 /** 共有の手書きを教材にする (置かれた、線のあるまとまりだけを層の順に結ぶ)。 */
 export function readSharedNotebook(shared: Pick<SharedNotebook, "body" | "units">): SigmaDocument {
-  const units = [...shared.units.values()].map((unit) => unit.project() as unknown as SharedInkChunk);
-  return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, units, undefined, sharedTextPositions(shared.body));
+  return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, [...shared.units.values()].map(chunkOf), undefined, positionsIn(shared.body));
 }
 
 /**
@@ -97,11 +109,12 @@ export function prepareInkCommit(shared: SharedNotebook, read: SigmaDocument, ne
   const units = new Map<string, SharedDocument>();
   try {
     body.change(body.project(), json(bodyValue));
-    const { units: values } = splitInkForSharing(next, sharedTextPositions(body), [...shared.units.values()].map((unit) => unit.project() as unknown as SharedInkChunk));
+    const touched = [...plan.chunks, ...plan.emptied.filter((id) => !unplace.includes(id))];
+    const written = { ...next, ink: { chunks: (next.ink?.chunks ?? []).filter((chunk) => touched.includes(chunk.id)) } };
+    const { units: values } = splitInkForSharing(written, sharedTextPositions(body), [...shared.units.values()].map(chunkOf));
     const byId = new Map(values.map((unit) => [unit.id, unit]));
     const after = new Set(placedChunkIds(body.project() as unknown as SigmaDocument));
     const chunks: InkCommitRequest["chunks"] = [];
-    const touched = [...plan.chunks, ...plan.emptied.filter((id) => !unplace.includes(id))];
     for (const id of touched) {
       const value = byId.get(id) ?? { id, strokes: [] };
       const old = shared.units.get(id);
@@ -385,7 +398,7 @@ export function inkIntentBase(shared: Pick<SharedNotebook, "body" | "units">): I
   const body = shared.body.project() as unknown as SigmaDocument;
   const placed = new Set(placedChunkIds(body));
   const kept = new Map([...shared.units].filter(([id]) => !placed.has(id))
-    .map(([id, unit]) => [id, (unit.project() as unknown as SharedInkChunk).strokes.map(({ pin, ...rest }) => ({ ...rest, pin: plainPinOf(pin) }))] as const));
+    .map(([id, unit]) => [id, chunkOf(unit).strokes.map(({ pin, ...rest }) => ({ ...rest, pin: plainPinOf(pin) }))] as const));
   return { document: readSharedNotebook(shared), placed, layers: layerPlacements(body), kept };
 }
 

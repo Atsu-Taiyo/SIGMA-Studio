@@ -12,6 +12,7 @@ import { SharedDocument } from "../model/shared-document";
 /** Only the body is edited by this window. Chunk replicas are read-only and replaced together. */
 export class InkView {
   private units = new Map<string, SharedDocument>();
+  private states = new Map<string, string>();
   private revisions = new Map<string, number>();
   private pending: InkIntent[] = [];
   readonly saving: InkIntent[] = [];
@@ -22,14 +23,22 @@ export class InkView {
   replace(state: SharedInkState) {
     const pending = state.pending.map(parseInkIntent);
     const units = new Map<string, SharedDocument>();
+    const leave = (some: Map<string, SharedDocument>, others: Map<string, SharedDocument>) => {
+      for (const [id, unit] of some) if (others.get(id) !== unit) unit.destroy();
+    };
     try {
-      for (const chunk of state.chunks) units.set(chunk.id, new SharedDocument(fromBase64(chunk.state, MAX_DOCUMENT_BYTES)));
+      for (const { id, state: text } of state.chunks) {
+        // One stroke changes one chunk. The others stay as they were read.
+        const known = this.states.get(id) === text && this.units.get(id);
+        units.set(id, known || new SharedDocument(fromBase64(text, MAX_DOCUMENT_BYTES)));
+      }
     } catch (error) {
-      for (const unit of units.values()) unit.destroy();
+      leave(units, this.units);
       throw error;
     }
-    this.destroy();
+    leave(this.units, units);
     this.units = units;
+    this.states = new Map(state.chunks.map(chunk => [chunk.id, chunk.state]));
     this.revisions = new Map(state.chunks.map(chunk => [chunk.id, chunk.revision]));
     this.pending = pending;
     this.saving.splice(0, this.saved);
@@ -38,11 +47,12 @@ export class InkView {
     this.ready = true;
   }
 
-  project(body: SharedDocument): SigmaDocument | undefined {
-    // A socket body update can precede its chunk. Keep the last complete view until both arrive.
-    if (placedChunkIds(body.project() as unknown as SigmaDocument).some(id => !this.units.has(id))) return;
-    const base = inkIntentBase({ body, units: this.units });
-    return settleMergedNotebook(applyInkIntents(base, [...this.pending, ...this.saving]).document);
+  /** Undefined while a chunk that the body places is not here. `partial` shows the others. */
+  project(body: SharedDocument, partial = false): SigmaDocument | undefined {
+    const missing = placedChunkIds(body.project() as unknown as SigmaDocument).filter(id => !this.units.has(id));
+    if (missing.length && !partial) return;
+    const units = new Map([...this.units, ...missing.map(id => [id, emptyChunk(id)] as const)]);
+    return settleMergedNotebook(applyInkIntents(inkIntentBase({ body, units }), [...this.pending, ...this.saving]).document);
   }
 
   split(before: SigmaDocument, after: SigmaDocument) {
@@ -57,7 +67,15 @@ export class InkView {
   destroy() {
     for (const unit of this.units.values()) unit.destroy();
     this.units.clear();
+    this.states.clear();
   }
+}
+
+/** Stands in for a chunk to read the others with. It is never written to or sent. */
+function emptyChunk(id: string) {
+  const unit = new SharedDocument();
+  unit.initialize({ id, strokes: [] }, { sharedDocumentId: id, epoch: 1 });
+  return unit;
 }
 
 interface InkStep {
