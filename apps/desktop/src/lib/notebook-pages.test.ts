@@ -192,7 +192,7 @@ describe("what is fixed to the paper", () => {
     expect(at(back)).toMatchObject(at(doc));
   });
   it("takes the comments on a part of the paper along", () => {
-    const { doc, b, c, places } = three();
+    const { doc, c, places } = three();
     const comment = (id: string, y: number) => ({ id, anchor: { type: "canvasRegion", bounds: { x: 5, y, w: 40, h: 30 } }, status: "open", messages: [], createdAt: "2026-12-23T00:00:00.000Z", updatedAt: "2026-12-23T00:00:00.000Z" });
     const discussed = { ...doc, comments: [comment("on-a", 100), comment("on-b", 2 * STRIDE + 100), comment("on-c", 3 * STRIDE + 100)] } as unknown as SigmaDocument;
     const moved = carryFigures(moveSheet(discussed, c.id, -1), discussed, places);
