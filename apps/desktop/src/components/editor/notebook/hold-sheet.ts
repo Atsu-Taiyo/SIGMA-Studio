@@ -35,3 +35,22 @@ export function holdSheet(canvas: HTMLElement, sheet: NotebookSection, page: num
   frame = requestAnimationFrame(each);
   for (const press of ["pointerdown", "wheel"]) window.addEventListener(press, stop, { capture: true, passive: true });
 }
+
+/**
+ * Runs `then` once the paper has `pages` pages: one which was just added takes a slow iPad a while to lay out.
+ * A hand which takes hold of something first stays where it is.
+ */
+export function whenLaidOut(canvas: HTMLElement, pages: number, then: () => void) {
+  const over = new AbortController(), until = performance.now() + 5000;
+  const look = () => {
+    if (over.signal.aborted) return;
+    const there = Number(canvas.dataset.pageCount) >= pages;
+    if (!there && performance.now() < until) { setTimeout(look, 50); return; }
+    over.abort();
+    if (there) then();
+  };
+  setTimeout(() => {
+    window.addEventListener("pointerdown", () => over.abort(), { capture: true, passive: true, signal: over.signal });
+    look();
+  }, 220);
+}

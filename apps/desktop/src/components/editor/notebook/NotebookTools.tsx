@@ -62,7 +62,7 @@ import { NoteCover, type CoverSize } from "./NoteCover";
 import { notebookHost, sendToTablet } from "./host";
 import { PageSidebar, type PageEdit } from "./PageSidebar";
 import { paperPressed, showPages, usePagePanel } from "./page-panel";
-import { holdSheet } from "./hold-sheet";
+import { holdSheet, whenLaidOut } from "./hold-sheet";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
@@ -531,7 +531,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(paged,places),section?.id),paged,places) : appendSheet(d,section?.id));
     setMenu(null);
     // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
-    setTimeout(() => go((nextPage ?? pageCount)+1, "instant"), 220);
+    const page = (nextPage ?? pageCount)+1;
+    if (canvas) whenLaidOut(canvas,page,() => go(page,"instant"));
   }
   /** What is seen of the page now, and the paper of that page: where photos go. */
   function photoPlace(): { seen: Area; paper: Area; page: number } | undefined {
@@ -584,7 +585,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       const placed = photos.map((photo, i) => { const paper = paperOf(pages[i], stride); return photoShapes([photo], placePhotos([photo], { seen: paper, paper })); });
       return addShapes(next, placed.flatMap(p => p.shapes), Object.assign({}, ...placed.map(p => p.assets)));
     });
-    if (first !== undefined) { const page = first; setTimeout(() => go(page + 1, "instant"), 220); }
+    if (first !== undefined) { const page = first + 1; whenLaidOut(canvas,page,() => go(page,"instant")); }
   }
   const photoActions: PhotoActions = {
     // Only the photo stays chosen while it is cropped.
