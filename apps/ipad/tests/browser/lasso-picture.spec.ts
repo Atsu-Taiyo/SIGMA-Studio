@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, pencil, sample, stylus, stylusTap, text } from "./notebook";
+import { button, line, LONG, pencil, sample, shape, stylus, stylusTap, text } from "./notebook";
 import { inkInApp, openInApp } from "./fixtures";
 
 /**
  * The lasso goes around freely or as a rectangle, and what it went around is made a picture by the app. Whichever way it
  * went around, the same is done with what it took.
  */
-type Shape = { id: string; x: number; y: number; props: { color?: string } };
+type Shape = { id: string; props: { color?: string } };
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const actions = (page: Page) => page.locator(".notebook-actions");
 const action = (page: Page, name: string) => actions(page).getByRole("button", { name, exact: true });
@@ -46,7 +46,7 @@ for (const kind of ["自由に囲む", "四角で囲む"] as const) {
     await openInApp(page, note());
     await pencil(page, line(260, 470, 380, 490));
     await expect.poll(async () => (await inkInApp(page)).length).toBe(1);
-    const [ink] = await inkInApp(page) as Shape[];
+    const [{ id }] = await inkInApp(page) as Shape[], from = await shape(page, id);
     await lassoKind(page, kind);
     // A rectangle goes from where the pencil lands to where it is lifted.
     await stylus(page, kind === "四角で囲む" ? line(220, 430, 440, 540) : around([220, 430, 440, 540]));
@@ -74,8 +74,8 @@ for (const kind of ["自由に囲む", "四角で囲む"] as const) {
     await expect(page.locator(".notebook-tools")).toBeVisible();
 
     await stylus(page, line(320, 480, 380, 560));
-    // 60 px on the screen, in units of the page.
-    await expect.poll(async () => ((await inkInApp(page)) as Shape[])[0].x - ink.x).toBeCloseTo(60 / scale, 0);
+    // 60 px on the screen. The points stay as they were drawn, and what they are fixed to says where they are now.
+    await expect.poll(async () => (await shape(page, id)).x - from.x).toBeCloseTo(60, 0);
     await stylusTap(page, action(page, "色"));
     await actions(page).getByRole("button", { name: "色 3" }).click();
     await expect.poll(async () => ((await inkInApp(page)) as Shape[])[0].props.color).toBe("#ce4751");

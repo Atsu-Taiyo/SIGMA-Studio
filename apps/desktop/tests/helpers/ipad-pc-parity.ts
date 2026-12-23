@@ -1,0 +1,146 @@
+/**
+ * What the editor of the material can do, and whether a note on the iPad can do it as well. `pc-parity.test.ts`
+ * (beside the tools of the iPad) compares this list with the menus, commands and settings of the editor: something new there has to get a row here,
+ * and `docs/ipad-pc-parity.md` is written from it.
+ */
+export interface ParityRow {
+  /** 表に出す名前。 */
+  name: string;
+  /**
+   * What the editor of the material calls it, as `source:id` (the sources are in the test). A star at the end stands for
+   * the values of one setting, which a note takes from the same list. `code:` is a name in the code of the editor, for
+   * what is in no list.
+   */
+  pc: readonly string[];
+  /**
+   * Whether it can be changed in a note. `part`: only some of it, which `note` tells. `ribbon`: only after changing to
+   * the screen of the editor of the material, whose buttons are made for a mouse.
+   */
+  change: "yes" | "part" | "ribbon" | "no";
+  /** Its way in on the iPad: words of buttons, or a part of the editor used as it is. Each has to be in the code of the iPad. */
+  at?: readonly string[];
+  /** Why a note does not need it. Without a reason, what cannot be changed is still to be added. */
+  unneeded?: string;
+  note?: string;
+}
+
+const TEXT_ONLY = "文字の道具は大きさ・色・太字・斜体・下線・数式だけ";
+const RIGHT_CLICK = "PC では右クリックのメニュー。iPad には開く操作が無い";
+const KEYBOARD = "キーボードやマウスのための入り口。iPad では道具の帯とメニューから同じことをする";
+const APP = "ノートの中身ではなく、PC のアプリの設定";
+
+export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
+  "図形の書式": [
+    { name: "塗りつぶしの色・塗りなし", pc: ["format:fill", "style:fill", "style:fillColor", "command:overlay.fill.*"], change: "no" },
+    { name: "塗りの濃さ", pc: ["style:fillOpacity"], change: "no" },
+    { name: "線の色", pc: ["format:stroke", "style:color", "command:overlay.stroke.black", "command:overlay.stroke.red", "command:overlay.stroke.blue", "command:overlay.stroke.green"],
+      change: "part", at: ["notebook.style"], note: "ペンの色の候補だけ。自由な色と最近使った色が無い" },
+    { name: "線なし・線の濃さ", pc: ["style:strokeOpacity", "command:overlay.stroke.none"], change: "no" },
+    { name: "線の太さ", pc: ["style:size", "command:overlay.line.width.*"], change: "yes", at: ["<SelectionStyle", "notebook.width"] },
+    { name: "線の種類（実線・破線・点線）", pc: ["format:lineStyle", "style:dash", "command:overlay.line.solid", "command:overlay.line.dashed", "command:overlay.line.dotted"],
+      change: "part", at: ["notebook.solidLine", "notebook.dashedLine"], note: "描く前に実線か破線を選べるだけ。描いた図形は変えられない" },
+    { name: "手描き風", pc: ["style:roughness"], change: "no" },
+    { name: "角の丸み", pc: ["style:rounded"], change: "no" },
+    { name: "線の端の形（矢印・丸など19種類）", pc: ["format:lineEndpoints", "style:arrowheadStart", "style:arrowheadEnd", "command:overlay.arrowhead.start.*", "command:overlay.arrowhead.end.*"], change: "no" },
+    { name: "図形全体の透明度", pc: ["format:opacity", "style:opacity"], change: "no" },
+    { name: "立体の辺ごとの線", pc: ["code:setSolidEdgeDash"], change: "no" },
+  ],
+  "図形の操作": [
+    { name: "複製", pc: ["menu:duplicate", "command:overlay.duplicate"], change: "yes", at: ["notebook.duplicate"] },
+    { name: "削除", pc: ["menu:delete", "command:overlay.delete"], change: "yes", at: ["notebook.delete"] },
+    { name: "コピーと貼り付け", pc: ["code:createOverlayClipboardPayload"], change: "yes", at: ["notebook.copy", "notebook.paste"] },
+    { name: "最前面・最背面へ", pc: ["menu:arrange.front", "menu:arrange.back", "command:overlay.arrange.front", "command:overlay.arrange.back"], change: "yes", at: ["notebook.front", "notebook.back"] },
+    { name: "1つ前面・背面へ", pc: ["menu:arrange.forward", "menu:arrange.backward", "command:overlay.arrange.forward", "command:overlay.arrange.backward"], change: "no" },
+    { name: "整列（左・中央・右・上・中央・下）", pc: ["menu:align.left", "menu:align.center", "menu:align.right", "menu:align.top", "menu:align.middle", "menu:align.bottom", "command:overlay.align.*"], change: "no" },
+    { name: "等間隔に並べる", pc: ["menu:distribute.horizontal", "menu:distribute.vertical", "command:overlay.distribute.*"], change: "no" },
+    { name: "グループ化・解除", pc: ["menu:group", "menu:ungroup", "command:overlay.group", "command:overlay.ungroup"], change: "no", note: "PC で作ったグループはまとめて選ばれる" },
+    { name: "ロック・解除", pc: ["menu:lock", "menu:unlock", "command:overlay.toggleLock"], change: "no", note: "ロックした図形は iPad では選べない" },
+    { name: "90° 回転", pc: ["menu:transform.rotateClockwise", "menu:transform.rotateCounterclockwise"], change: "part", at: ["notebook.turn"], note: "写真だけ" },
+    { name: "左右・上下反転", pc: ["menu:transform.horizontal", "menu:transform.vertical"], change: "no" },
+    { name: "好きな角度に回すハンドル", pc: ["code:rotateShapesAround"], change: "no" },
+    { name: "大きさを変えるハンドル・線の端や角の点", pc: ["code:resizeShapesToBounds"], change: "yes", at: ["<SelectionFrame"] },
+    { name: "位置・大きさ・角度の数値", pc: ["menu:placement"], change: "no" },
+    { name: "図形の種類の変更", pc: ["menu:changeShapeType"], change: "no" },
+    { name: "PNG・SVG・PDF に書き出す、画像としてコピー", pc: ["menu:exportPng", "menu:exportSvg", "menu:exportPdf", "menu:copyImage"], change: "part", at: ["notebook.picture"], note: "囲んだ所を画像にして送れる。SVG と PDF は無い" },
+    { name: "素材に追加・素材を挿入", pc: ["menu:saveAsMaterial", "body:saveAsMaterial", "body:saveSelectionAsMaterial", "body:problemSaveAsMaterial", "command:insert.material"], change: "no", note: "素材の棚が iPad に無い" },
+    { name: "表示・非表示", pc: ["command:overlay.toggleHidden"], change: "no", unneeded: "PC でもコマンドを自分で割り当てた人だけが使う。隠した図形を選び直す画面が無い" },
+    { name: "本文と図形をすべて選ぶ", pc: ["command:edit.selectAllWithShapes"], change: "no", unneeded: "なげなわで囲む" },
+    { name: "ポケット", pc: ["command:edit.pocketAdd", "command:view.pocket"], change: "no", unneeded: "iPad のコピーは別のノートでも貼れる" },
+  ],
+  "図形の種類": [
+    { name: "線・矢印・四角形・円・三角形", pc: ["tool:line", "tool:arrow", "tool:rectangle", "tool:circle", "tool:triangle", "command:overlay.line", "command:overlay.arrow", "command:overlay.rectangle", "command:overlay.circle", "command:overlay.triangle"], change: "yes", at: ["<FigureChoices"] },
+    { name: "折れ線・曲線・太矢印・菱形・正多角形・円弧・扇形", pc: ["tool:polyline", "tool:curve", "tool:blockArrow", "tool:diamond", "tool:pentagon", "tool:hexagon", "tool:heptagon", "tool:octagon", "tool:nonagon", "tool:decagon", "tool:hendecagon", "tool:dodecagon", "tool:arc", "tool:sector", "tool:threePointArc",
+      "command:overlay.polyline", "command:overlay.curve", "command:overlay.blockArrow", "command:overlay.diamond", "command:overlay.pentagon", "command:overlay.arc", "command:overlay.sector", "command:overlay.threePointArc"], change: "yes", at: ["notebook.moreFigures"] },
+    { name: "立体（球・角錐・角柱）", pc: ["tool:sphere", "tool:pyramid*", "tool:prism*"], change: "yes", at: ["notebook.moreFigures"] },
+    { name: "フリーハンド・蛍光ペン", pc: ["tool:freehand", "command:overlay.freehand", "command:overlay.highlight"], change: "yes", at: ["notebook.pen", "notebook.highlighter"] },
+    { name: "選ぶ", pc: ["command:overlay.select"], change: "yes", at: ["notebook.lasso"] },
+    { name: "吹き出し", pc: ["tool:callout", "command:overlay.callout"], change: "no" },
+    { name: "テキスト", pc: ["tool:text", "command:overlay.text", "insert:text"], change: "yes", at: ["notebook.text"] },
+    { name: "画像", pc: ["tool:image", "command:overlay.image", "app:insert.image"], change: "yes", at: ["notebook.photoLibrary"] },
+  ],
+  "部品の設定": [
+    { name: "グラフを入れる・設定", pc: ["command:overlay.graph", "insert:graph", "app:insert.graph", "menu:graphSettings"], change: "yes", at: ["<GraphSettingsPanel"], note: "PC と同じ設定の画面" },
+    { name: "グラフの原点・塗る所を選ぶ", pc: ["menu:graphOriginPick", "menu:graphFillPick"], change: "yes", at: ["<NotebookGraphSettings"] },
+    { name: "グラフの範囲を切り抜く", pc: ["menu:graphCrop"], change: "no" },
+    { name: "3D教材を入れる・設定", pc: ["command:overlay.graph3d", "insert:graph3d", "app:insert.graph3d", "menu:graph3dSettings"], change: "yes", at: ["<Graph3DSettingsPanel"], note: "PC と同じ設定の画面" },
+    { name: "表からグラフを作る・そのグラフの設定", pc: ["menu:chartFromTable", "menu:chartSettings", "table:createChart"], change: "no" },
+    { name: "化学構造式", pc: ["insert:chemistry", "menu:editChemistry"], change: "no" },
+    { name: "実験装置", pc: ["insert:apparatus"], change: "no", note: "PC では素材の検索から入れる" },
+    { name: "画像の切り抜き・元に戻す", pc: ["menu:imageCrop", "menu:imageResetCrop"], change: "yes", at: ["notebook.crop", "notebook.wholePhoto"] },
+    { name: "画像の置き換え", pc: ["menu:imageReplace"], change: "no" },
+    { name: "画像を元のサイズに戻す", pc: ["menu:imageNaturalSize"], change: "no" },
+    { name: "SVG を図形に変換", pc: ["menu:svgConvert"], change: "no" },
+  ],
+  "表": [
+    { name: "表・増減表を入れる", pc: ["tool:table", "command:overlay.table", "table:insert", "insert:table", "insert:variationTable"], change: "yes", at: ["newTable"] },
+    { name: "行・列の追加と削除", pc: ["table:addColumnLeft", "table:addColumnRight", "table:addRowAbove", "table:addRowBelow", "table:deleteRows", "table:deleteColumns", "table:addColumnAt", "table:addRowAt"], change: "yes", at: ["<OverlayTableShapeEditor", "notebook.tableActions"] },
+    { name: "罫線を選んで太さと種類を変える", pc: ["table:selectAllLines", "table:selectOuterLines", "table:selectInnerLines"], change: "yes", at: ["<OverlayTableShapeEditor"] },
+    { name: "列幅・行高・文字の大きさ", pc: ["table:columnWidth", "table:rowHeight", "table:fontSize"], change: "yes", at: ["<OverlayTableShapeEditor"] },
+  ],
+  "文字の書式": [
+    { name: "太字・斜体・下線", pc: ["text:toggleInline", "command:edit.bold", "command:edit.italic", "command:edit.underline"], change: "yes", at: ["text.bold", "text.italic", "text.underline"] },
+    { name: "大きさを1段ずつ変える", pc: ["text:stepFontSize"], change: "yes", at: ["notebook.textSmaller", "notebook.textLarger"] },
+    { name: "大きさを数値で選ぶ", pc: ["text:setFontSize", "command:format.fontSize.*"], change: "ribbon" },
+    { name: "文字の色", pc: ["format:text", "text:setTextColor"], change: "part", at: ["notebook.color"], note: "ペンの色の候補だけ" },
+    { name: "文字の背景色", pc: ["text:setTextBackgroundColor"], change: "ribbon" },
+    { name: "書体", pc: ["command:format.font.*"], change: "ribbon" },
+    { name: "文字揃え", pc: ["text:applyTextAlign", "command:format.align.*"], change: "ribbon" },
+    { name: "選んだ段落の行間", pc: ["command:format.lineHeight.*"], change: "ribbon", note: "ノート全体の行間は設定にある" },
+    { name: "箇条書き・番号・引用・コード・区切り線", pc: ["text:applyBlockStructure", "command:format.block.bulletList", "command:format.block.orderedList", "command:format.block.quote", "command:format.block.code"], change: "ribbon" },
+    { name: "囲み文字", pc: ["text:toggleBoxed", "text:selectBoxedVariant", "text:setBoxedPaddingY", "text:setBoxedRoundness", "command:edit.boxedText"], change: "ribbon" },
+    { name: "数式", pc: ["command:insert.inlineMath", "insert:math", "app:insert.math"], change: "yes", at: ["notebook.math"] },
+  ],
+  "本文とページ": [
+    { name: "本文・見出しに変える", pc: ["text:applyBlockStyle", "command:format.block.paragraph", "command:format.block.h1", "command:format.block.h2", "command:format.block.h3"], change: "ribbon", note: TEXT_ONLY },
+    { name: "本文・見出し・問題を入れる", pc: ["app:insert.paragraph", "app:insert.heading", "app:insert.problem", "command:insert.paragraph", "command:insert.heading", "command:insert.problem"], change: "ribbon" },
+    { name: "囲み枠を入れる", pc: ["text:insertBoxBlock"], change: "ribbon" },
+    { name: "囲み枠の題・設定・枠だけ外す", pc: ["box:editTitle", "box:settings", "box:copy", "box:unwrap", "box:delete", "body:boxEditTitle", "body:boxSettings", "body:boxCopy", "body:boxUnwrap", "body:boxDelete"], change: "no", note: RIGHT_CLICK },
+    { name: "問題の設定・コピー・解答やヒントの追加", pc: ["body:problemSettings", "body:problemCopy", "body:problemPasteBefore", "body:problemPasteAfter", "body:addArea", "body:deleteArea"], change: "no", note: RIGHT_CLICK },
+    { name: "段組みにする・段数と線の変更・解除", pc: ["body:wrapInColumns", "body:wrapSelectionInColumns", "body:columns", "body:changeColumns", "body:unwrapColumns"], change: "no", note: RIGHT_CLICK + "。用紙全体の段組みは設定にある" },
+    { name: "改ページ", pc: ["command:insert.pageBreak"], change: "no", note: "ノートはページを足して分ける。本文の途中では分けられない" },
+    { name: "本文の部品の削除", pc: ["body:deleteSelection", "body:deleteProblem", "body:deleteProblemBlock", "body:deleteParagraph", "body:deleteHeading", "body:deleteList", "body:deleteBox", "body:deleteColumns", "body:deleteBlock"], change: "no", note: RIGHT_CLICK },
+    { name: "用紙・余白・段組み・ページ番号・見出し番号", pc: ["command:settings.page", "app:settings.pageSettings"], change: "yes", at: ["<PageSettingsDialog"], note: "PC と同じ設定の画面" },
+    { name: "ヘッダーとフッター", pc: ["code:PageRunningRegionOverlay"], change: "yes", at: ["editRegion"], note: "図形も置ける" },
+  ],
+  "ノートの扱い": [
+    { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ["notebook.discussRegion"] },
+    { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch"] },
+    { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "ribbon" },
+    { name: "取り消す・やり直す", pc: ["command:edit.undo", "command:edit.redo"], change: "yes", at: ["notebook.undo", "notebook.redo"] },
+    { name: "PDF と .sigma に書き出す", pc: ["app:file.export", "app:file.exportPdf", "app:file.exportJson", "command:view.printPreview"], change: "yes", at: ["notebook.pdf", "notebook.share"] },
+    { name: "TeX に書き出す・テキストでコピー", pc: ["app:file.exportTex", "app:file.copyText"], change: "no" },
+    { name: "ノートの新規作成・複製・削除・読み込み", pc: ["command:document.new", "command:document.duplicate", "command:document.library", "app:file.duplicate", "app:file.delete", "app:file.import"], change: "yes", at: ["notebook.create", "notebook.open"] },
+    { name: "PowerPoint・テキストの取り込み", pc: ["app:file.importOther", "app:file.importText"], change: "part", at: ["notebook.open"], note: "PDF・写真・GoodNotes は読み込める" },
+    { name: "拡大・縮小", pc: ["command:view.zoomIn", "command:view.zoomOut", "command:view.zoomReset"], change: "yes", at: ["notebook.zoomIn", "notebook.zoomOut"] },
+    { name: "見出しの一覧", pc: ["command:view.toggleOutline", "command:view.outlineDialog"], change: "no", note: "ページの一覧はある" },
+    { name: "AI に質問する・範囲を画像にして聞く", pc: ["command:ai.chat", "app:ai.openChat", "command:view.regionCapture"], change: "yes", at: ["notebook.askSigma"] },
+    { name: "問題・解答の表示の切り替え", pc: ["app:settings.display", "app:settings.displayProblem", "app:settings.displaySolution", "app:settings.displayHints", "app:problems"], change: "no" },
+    { name: "拡張機能", pc: ["app:extensions.manage", "app:settings.extensions"], change: "yes", at: ["<ExtensionsPanel"] },
+    { name: "コマンドパレット・ショートカット", pc: ["command:view.commandPalette", "command:settings.commands", "app:settings.shortcuts"], change: "no", unneeded: KEYBOARD },
+    { name: "AI のアカウントと参考資料・TeX の環境・アプリ設定", pc: ["command:settings.aiAccount", "command:ai.resources", "app:ai.settings", "app:settings.texReference", "app:settings.texEnvironment", "app:settings.appSettings"], change: "no", unneeded: APP },
+  ],
+};
+
+export const parityRows = () => Object.entries(PC_PARITY).flatMap(([group, rows]) => rows.map(row => ({ group, ...row })));
+/** Still to be added on the iPad. */
+export const isMissing = ({ change, unneeded }: ParityRow) => change !== "yes" && !unneeded;

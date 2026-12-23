@@ -77,6 +77,12 @@ function carry(note: string, tool: NotebookTool, gesture: Gesture | undefined) {
   carried = mine;
 }
 
+/** The pencil landed while the body was edited (`useFingerText`). `tool`, which comes back with this, draws from here on. */
+export function carryPen(note: string, tool: NotebookTool, down: PointerEvent) {
+  carry(note, tool, undefined);
+  carried?.later.push(down);
+}
+
 /** WebKit sends the first points of a finger once more with its next event. Drawn again, they add a line back to the start. */
 function unheard(heard: readonly PointerEvent[], events: PointerEvent[]) {
   for (let n = Math.min(heard.length, events.length); n > 0; n--) {
@@ -393,7 +399,7 @@ export function useInkGestures(options: {
       e.preventDefault(); e.stopImmediatePropagation();
       // Two fingers which zoom or undo end with a click as well.
       if (e.type === "click" && chose) { chose = false; return; }
-      if (e.type === "click" && !together && performance.now() - workedAt > PALM_MS && !penDown.current && performance.now() - penAt > PALM_MS) {
+      if (e.type === "click" && !gesture && !together && performance.now() - workedAt > PALM_MS && !penDown.current && performance.now() - penAt > PALM_MS) {
         latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target, { x: e.clientX, y: e.clientY, time: performance.now() }, lastType === "touch");
       }
     };

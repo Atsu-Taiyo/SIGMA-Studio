@@ -14,4 +14,6 @@ export type DocumentChangeOptions = {
   deferRender?: boolean;
   historyGroup?: string;
   origin?: DocumentChangeOrigin;
+  /** The change keeps the settled form of a notebook by itself (`addStroke`). All its handwriting is not gone through again. */
+  settled?: boolean;
 };

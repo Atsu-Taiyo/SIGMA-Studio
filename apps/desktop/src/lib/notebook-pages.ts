@@ -1,11 +1,11 @@
 import { createId } from "./id";
-import type { InkPin, OverlayShape, SigmaDocument } from "@/features/document";
+import type { InkPin, OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
 import { followIdReferences } from "@/features/document/model/id-references";
-import { sectionsOf, type SectionRun } from "@/features/document/model/page-section";
+import { isPageSection, sectionsOf, type SectionRun } from "@/features/document/model/page-section";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
-import { getShapeBounds, isInk, moveShape } from "@/features/drawing";
-import { inkShapes, mapInkStrokes, withInkShapes } from "@/lib/notebook-ink";
-import { mergeSheet, notebookSections, removeSheet as removeSection } from "@/lib/notebook";
+import { getShapeBounds, isInk, moveShape, type InkLine } from "@/features/drawing";
+import { addInkStrokes, allInkStrokes, inkShapes, mapInkStrokes, withInkShapes } from "@/lib/notebook-ink";
+import { mergeSheet, notebookSections, removeSheet as removeSection, settleNotebookSections } from "@/lib/notebook";
 
 /*
  * Pages as they lie on the screen. `lib/notebook.ts` changes the sections of a note without a layout. Figures and
@@ -13,29 +13,34 @@ import { mergeSheet, notebookSections, removeSheet as removeSection } from "@/li
  * pages are (`SheetPlaces`).
  */
 
-/** Text starts this far inside the margins. On the first page it does so from above as well: a new sheet takes that space away. */
+/** Text starts this far inside the margins, and from above as well at the start of each sheet. */
 export const TEXT_INSET_PX = 2;
 
 /** Where the sheets are drawn: the first page of each section, the number of pages, and the height from one page to the next. */
 export interface SheetPlaces { pages: ReadonlyMap<string, number>; count: number; stride: number }
 
-/** The locked picture behind a sheet, such as the page of a PDF, is held by the first block. It lies on the paper, as strokes do. */
-function movePicture(shape: OverlayShape, block: string | undefined, by: number): OverlayShape {
-  return shape.locked && shape.stackLayer === "background" && shape.anchor?.type === "block" && shape.anchor.blockId === block
-    ? { ...shape, anchor: { ...shape.anchor, dy: shape.anchor.dy + by } } : shape;
+/** The block without a page break of its own before it. The start of a sheet says that already. */
+export function withoutBreak(block: SigmaBlock): SigmaBlock {
+  if (isPageSection(block) || !block.pagination?.break) return block;
+  const { pagination: { break: _break, ...pagination }, ...rest } = block;
+  void _break;
+  return (Object.keys(pagination).length ? { ...rest, pagination } : rest) as SigmaBlock;
 }
 
-/** The pictures of the page which was the first one, and of the one which is now, stay on their paper. */
-function settlePictures(next: SigmaDocument, before: SigmaDocument): SigmaDocument {
+function dropBreak(doc: SigmaDocument, blockId?: string): SigmaDocument {
+  const content = doc.content.map(block => block.id === blockId ? withoutBreak(block) : block);
+  return content.some((block, i) => block !== doc.content[i]) ? { ...doc, content } : doc;
+}
+
+/** Sheets made from version 2.0 keep the break they began with. On the first page it would only push the text down. */
+function settleFirst(next: SigmaDocument, before: SigmaDocument): SigmaDocument {
   const [first, was] = [next, before].map(doc => notebookSections(doc)[0]?.firstBlockId);
-  if (first === was) return next;
-  const shapes = inkShapes(next), settled = shapes.map(shape => movePicture(movePicture(shape, was, TEXT_INSET_PX), first, -TEXT_INSET_PX));
-  return settled.some((shape, i) => shape !== shapes[i]) ? withInkShapes(next, settled) : next;
+  return first === was ? next : dropBreak(next, first);
 }
 
 function withRuns(doc: SigmaDocument, runs: readonly SectionRun[]): SigmaDocument {
   const next = { ...doc, content: runs.flatMap(run => [run.section, ...run.blocks]) };
-  return settlePictures({ ...next, version: requiredSigmaDocVersion(next) }, doc);
+  return settleFirst({ ...next, version: requiredSigmaDocVersion(next) }, doc);
 }
 
 export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number): SigmaDocument {
@@ -52,11 +57,7 @@ export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number):
  */
 export function joinSheet(doc: SigmaDocument, sectionId: string, pagesBefore: number): SigmaDocument {
   const next = mergeSheet(doc, sectionId, pagesBefore - 1);
-  const first = next === doc ? undefined : sectionsOf(doc.content).find(run => run.section.id === sectionId)!.blocks[0];
-  if (!first?.pagination?.break) return next;
-  const { pagination: _break, ...block } = first;
-  void _break;
-  return { ...next, content: next.content.map(b => b.id === first.id ? block as typeof first : b) };
+  return next === doc ? doc : dropBreak(next, notebookSections(doc).find(s => s.id === sectionId)!.firstBlockId);
 }
 
 /** What a pin names. */
@@ -96,7 +97,7 @@ function removeSheets(doc: SigmaDocument, selected: ReadonlySet<string>, drawnTh
   // From the last one back: when none is left, the blank sheet has the paper of the first.
   const rest = removed.reduceRight((next, { id }) => removeSection(next, id), doc);
   const shapes = inkShapes(rest), kept = shapes.filter(shape => !gone.has(shape.id));
-  return settlePictures(kept.length === shapes.length ? rest : withInkShapes(rest, kept), doc);
+  return settleFirst(kept.length === shapes.length ? rest : withInkShapes(rest, kept), doc);
 }
 
 /**
@@ -128,7 +129,6 @@ function duplicateSheets(doc: SigmaDocument, selected: ReadonlySet<string>, shif
     }
     for (const [key, value] of Object.entries(record)) if (key !== "reference" && key !== "extensions") mint(value);
   };
-  const first = notebookSections(doc)[0]?.firstBlockId;
   mint(copiesOfSheets);
   const originals = inkShapes(doc);
   const copies = new Map<string, OverlayShape>();
@@ -143,7 +143,7 @@ function duplicateSheets(doc: SigmaDocument, selected: ReadonlySet<string>, shif
   }
   const pending = shapesByOwner(originals);
   for (const id of ids.keys()) {
-    for (const shape of pending.get(id) ?? []) if (!copies.has(shape.id)) copy(movePicture(shape, first, TEXT_INSET_PX));
+    for (const shape of pending.get(id) ?? []) if (!copies.has(shape.id)) copy(shape);
   }
   const remap = (id: string) => ids.get(id) ?? id;
   runs.splice(index + 1, 0, ...followIdReferences(copiesOfSheets, remap));
@@ -288,3 +288,18 @@ export function addShapes(doc: SigmaDocument, shapes: readonly OverlayShape[], a
   return { ...next, pageLayout: { ...next.pageLayout!, overlay: { ...overlay,
     overlaySnapshot: { ...snapshot, assets: { ...snapshot.assets, ...Object.fromEntries(added) } as typeof snapshot.assets } } } };
 }
+
+/**
+ * A stroke on top of everything, where `withInkShapes` puts one that comes last. The strokes which are there are not
+ * gone through: many written in a row on a full page would wait for that each time. A settled note stays settled.
+ */
+export function addStroke(doc: SigmaDocument, line: InkLine): SigmaDocument {
+  const [start] = line.props.points;
+  // One which does not begin at its own place, as a piece left by the eraser, has its pin moved there.
+  if (!start || start.x || start.y) return settleNotebookSections(withInkShapes(doc, [...inkShapes(doc), line]));
+  const alone = withInkShapes({ ...doc, ink: undefined, pageLayout: undefined }, [line]), layer = topShape(alone)!, top = topShape(doc);
+  const goesOn = top?.type === "inkLayer" && layer.type === "inkLayer" && (top.stackLayer ?? "foreground") === (layer.stackLayer ?? "foreground")
+    && top.parentId === layer.parentId && top.locked === layer.locked && top.hidden === layer.hidden && top.opacity === layer.opacity;
+  return settleNotebookSections(addInkStrokes(doc, allInkStrokes(alone), goesOn ? { chunkId: top.props.chunkId } : { layer }));
+}
+const topShape = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnapshot?.shapes?.at(-1);
