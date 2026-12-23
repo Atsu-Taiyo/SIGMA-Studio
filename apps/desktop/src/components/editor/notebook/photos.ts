@@ -73,13 +73,15 @@ export function placePhotos(photos: readonly Pick<Photo, "width" | "height">[], 
 }
 const clamp = (value: number, low: number, high: number) => high < low ? (low + high) / 2 : Math.min(high, Math.max(low, value));
 
+export const photoAsset = (photo: Photo): OverlayAsset => ({ id: createId("asset"), type: "image", props: { w: photo.width, h: photo.height,
+  name: photo.name ?? "photo", isAnimated: false, mimeType: photo.mimeType, src: photo.src, fileSize: photo.bytes } });
+
 /** The figures and the assets for the photos in their places. They lie under the ink, which is written on them. */
 export function photoShapes(photos: readonly Photo[], places: readonly Area[]): { shapes: OverlayImageShape[]; assets: Record<string, OverlayAsset> } {
   const assets: Record<string, OverlayAsset> = {};
   const shapes = photos.map((photo, i): OverlayImageShape => {
-    const id = createId("asset");
-    assets[id] = { id, type: "image", props: { w: photo.width, h: photo.height, name: photo.name ?? "photo", isAnimated: false,
-      mimeType: photo.mimeType, src: photo.src, fileSize: photo.bytes } };
+    const asset = photoAsset(photo), id = asset.id;
+    assets[id] = asset;
     const { left, top, width, height } = places[i];
     return { id: createId("overlay_shape"), type: "image", x: left, y: top, rotation: 0, stackLayer: "background",
       props: { assetId: id, w: width, h: height } };
@@ -93,10 +95,13 @@ export function turned(shape: OverlayImageShape): OverlayImageShape {
   return { ...shape, rotation: Math.abs(rotation - Math.PI * 2) < 1e-9 ? 0 : rotation };
 }
 
-/** Handwriting turned a quarter about `middle` together with the photo it was written on. */
-export function turnedInk(stroke: InkLine, middle: OverlayPoint): InkLine {
-  const x = middle.x - (stroke.y - middle.y), y = middle.y + (stroke.x - middle.x);
-  return { ...stroke, x, y, props: { ...stroke.props, points: stroke.props.points.map(p => ({ ...p, x: -p.y, y: p.x })) } };
+/** Handwriting turned about `middle`, a quarter unless told, together with the figure it was written on. */
+export function turnedInk(stroke: InkLine, middle: OverlayPoint, angle = Math.PI / 2): InkLine {
+  // A quarter turn leaves no trace of rounding.
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)].map(v => Math.abs(v) < 1e-12 ? 0 : v);
+  const by = <T extends OverlayPoint>(p: T): T => ({ ...p, x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos });
+  const at = by({ x: stroke.x - middle.x, y: stroke.y - middle.y });
+  return { ...stroke, x: middle.x + at.x, y: middle.y + at.y, props: { ...stroke.props, points: stroke.props.points.map(by) } };
 }
 
 /** The whole picture behind a photo, where it lies (before its turn): what can be cropped from. */

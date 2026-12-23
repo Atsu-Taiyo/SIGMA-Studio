@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { createId } from "@/lib/id";
 import { inlineNodesToPlainText, removeShapes, type OverlayShape, type PageLayout, type SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
+import { isOverlayRichTextShape } from "@/features/drawing";
 import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
 import { canvasSpace, seenPaper } from "./ink-geometry";
 import { notebookRegionAt } from "./use-notebook-regions";
@@ -213,7 +214,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
       if (latest.current.leave) { latest.current.leave(); return; }
       const point = canvasSpace(canvas).point(e.clientX, e.clientY);
       const box = from.target.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
-      const inBox = !!box && shapesOf(doc).some(s => s.id === box && isText(s));
+      const inBox = !!box && shapesOf(doc).some(s => s.id === box && isOverlayRichTextShape(s));
       if (from.through && !inBox) return;
       if (!inBox && boxes.busy()) { boxes.release(); return; }
       if (!inBox) known.current = new Set(shapesOf(doc).filter(isText).map(s => s.id));

@@ -53,7 +53,7 @@ export async function revealDownloadedFile(filePath: string): Promise<void> {
   await getDesktopBridge()?.file.showInFolder?.(filePath);
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
+export async function blobToBase64(blob: Blob): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener("load", () => {

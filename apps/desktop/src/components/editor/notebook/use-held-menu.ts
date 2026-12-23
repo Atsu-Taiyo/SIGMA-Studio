@@ -9,25 +9,22 @@ const HOLD_MS = 500;
 /**
  * The menu of what lies under a long press, or under the second button of a trackpad. It listens before the tools do
  * (call it before `useInkGestures`), and ends what the press began there: it neither moves nor draws anything.
+ * `open` tells whether there is a menu.
  */
-export function useHeldMenu(canvas: HTMLElement | null, tool: string, actions: {
-  /** Chooses what is under the press. Without anything there, no menu opens. */
-  take(point: OverlayPoint, element: Element, pencil: boolean): boolean;
+export function useHeldMenu(canvas: HTMLElement | null, tool: string, open: (press: {
+  point: OverlayPoint; element: Element; pencil: boolean;
   /** The place on the screen. */
-  open(at: OverlayPoint): void;
-}) {
-  const latest = useRef(actions);
-  useEffect(() => { latest.current = actions; });
+  at: OverlayPoint;
+}) => boolean) {
+  const latest = useRef(open);
+  useEffect(() => { latest.current = open; });
   useEffect(() => {
     const surface = canvas?.closest<HTMLElement>(".editor-canvas");
     if (!canvas || !surface) return;
     const down = new Set<number>();
     let press: { id: number; x: number; y: number; timer: number } | undefined, opened = false;
-    const open = (e: MouseEvent, element: Element, pencil: boolean) => {
-      if (!latest.current.take(canvasSpace(canvas).point(e.clientX, e.clientY), element, pencil)) return false;
-      latest.current.open({ x: e.clientX, y: e.clientY });
-      return true;
-    };
+    const opens = (e: MouseEvent, element: Element, pencil: boolean) =>
+      latest.current({ point: canvasSpace(canvas).point(e.clientX, e.clientY), element, pencil, at: { x: e.clientX, y: e.clientY } });
     const onPage = (target: EventTarget | null): target is Element =>
       target instanceof Element && surface.contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
     const leave = () => { window.clearTimeout(press?.timer); press = undefined; };
@@ -40,7 +37,7 @@ export function useHeldMenu(canvas: HTMLElement | null, tool: string, actions: {
       if (e.button !== 0 || down.size > 1 || e.pointerType === "mouse" || !onPage(target)) return;
       press = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => {
         press = undefined;
-        if (!open(e, target, e.pointerType === "pen")) return;
+        if (!opens(e, target, e.pointerType === "pen")) return;
         opened = true;
         canvas.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: e.pointerId, pointerType: e.pointerType }));
       }, HOLD_MS) };
@@ -51,7 +48,7 @@ export function useHeldMenu(canvas: HTMLElement | null, tool: string, actions: {
     const end = (e: PointerEvent) => { down.delete(e.pointerId); if (press?.id === e.pointerId) leave(); };
     /** The click which follows the press is none on the page. */
     const click = (e: MouseEvent) => { if (opened) { opened = false; e.preventDefault(); e.stopImmediatePropagation(); } };
-    const second = (e: MouseEvent) => { if (!opened && onPage(e.target) && open(e, e.target, false)) e.preventDefault(); };
+    const second = (e: MouseEvent) => { if (!opened && onPage(e.target) && opens(e, e.target, false)) e.preventDefault(); };
     const listeners = [["pointerdown", start], ["pointermove", move], ["pointerup", end], ["pointercancel", end], ["click", click], ["contextmenu", second]] as const;
     for (const [type, listener] of listeners) window.addEventListener(type, listener as EventListener, true);
     return () => { leave(); for (const [type, listener] of listeners) window.removeEventListener(type, listener as EventListener, true); };
