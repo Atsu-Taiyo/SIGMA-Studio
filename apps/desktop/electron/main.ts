@@ -175,6 +175,17 @@ if (hasSingleInstanceLock) {
     logRendererConsole(contents, url => isTrustedRendererUrl(url, DIST_RENDERER_DIR, DEV_SERVER_URL));
   });
 }
+const quitProbe = { on: false, open: new Map<number, string>(), n: 0 };
+{
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, listener) => handle(channel, async (event, ...args) => {
+    const id = ++quitProbe.n; const name = `${channel} ${typeof args[0] === "string" ? args[0].slice(0, 60) : ""}`;
+    quitProbe.open.set(id, name);
+    if (quitProbe.on) console.error(`[quit] ${Date.now() % 1000000} > ${id} ${name}`);
+    try { return await listener(event, ...args); }
+    finally { quitProbe.open.delete(id); if (quitProbe.on) console.error(`[quit] ${Date.now() % 1000000} < ${id} ${name}`); }
+  });
+}
 let mainWindow: BrowserWindow | null = null;
 const linkConfirmation = new LinkConfirmation(() => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("link-confirmation:changed");
@@ -2143,6 +2154,7 @@ let workspaceRecordQuitWait: Promise<unknown> | undefined;
 let servicesStoppedForQuit = false;
 let quitServicesStop: Promise<void> | undefined;
 app.on("before-quit", (event) => {
+  quitProbe.on = true; console.error(`[quit] in flight: ${JSON.stringify([...quitProbe.open])}`);
   console.error("[quit]", Date.now() % 1000000, "before-quit", { win: Boolean(mainWindow && !mainWindow.isDestroyed()), allowMainWindowClose, workspaceRecordsSettledForQuit, authoringStyleFlushedForQuit, servicesStoppedForQuit });
   if (mainWindow && !mainWindow.isDestroyed() && !allowMainWindowClose) {
     event.preventDefault();

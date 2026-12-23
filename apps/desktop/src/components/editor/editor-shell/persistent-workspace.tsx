@@ -115,6 +115,7 @@ export class PersistentWorkspace {
   async cleanupOthers(id: string): Promise<BoundaryResult> {
     for (const pane of this.panes) {
       if (pane.id === id) continue;
+      console.warn("[quit-page]", "pane", pane.id, pane.fileId, pane.ready);
       const result = await pane.cleanup?.();
       if (result && !result.ok) return result;
     }

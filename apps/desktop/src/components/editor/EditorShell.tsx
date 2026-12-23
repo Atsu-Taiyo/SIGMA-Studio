@@ -1891,19 +1891,24 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   const cleanupUntouchedDraftsBeforeClose = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
+    console.warn("[quit-page]", "candidates", activeFileIdRef.current, JSON.stringify(candidates.map(([id]) => id)));
     for (const [fileId, initialDraft] of candidates) {
       const loaded = await loadDocumentByFileIdWithRecovery(fileId);
+      console.warn("[quit-page]", "loaded", fileId, loaded.ok);
       if (!loaded.ok || loaded.readOnlyReason || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
       if (fileId === activeFileIdRef.current && !isUntouchedNewDocument(initialDraft, documentRef.current)) continue;
 
       const metadata = (await listSavedDocuments()).find((item) => item.fileId === fileId);
       if (!metadata || metadata.sharing || metadata.sharingPending || sessionHost?.get(fileId) || sessionHost?.isReadOnly?.(fileId)) continue;
       try {
+        console.warn("[quit-page]", "delete ai");
         await deleteAiDataForDocument(fileId);
+        console.warn("[quit-page]", "deleted ai");
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : tEditor("status.deleteFailed") };
       }
       const result = await deleteDocument(fileId, { expectedRevision: loaded.revision });
+      console.warn("[quit-page]", "deleted", JSON.stringify(result));
       if (!result.ok) return { ok: false, error: result.error ?? tEditor("status.deleteFailed") };
       untouchedNewDocumentsRef.current.delete(fileId);
       editorTabViewStateByFileIdRef.current.delete(fileId);
