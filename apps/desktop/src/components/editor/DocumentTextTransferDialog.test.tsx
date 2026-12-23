@@ -34,7 +34,7 @@ describe("DocumentTextImportDialog", () => {
   const submit = () => act(async () => button("取り込む")!.click());
 
   it("hands the pasted material on under its own name, and closes", async () => {
-    const onImport = vi.fn(async (_file: File) => {}), onClose = vi.fn();
+    const onImport = vi.fn<(file: File) => Promise<void>>(async () => {}), onClose = vi.fn();
     await act(async () => root.render(<DocumentTextImportDialog onImport={onImport} onClose={onClose} />));
     await paste(MATERIAL);
     await submit();
@@ -43,7 +43,7 @@ describe("DocumentTextImportDialog", () => {
   });
 
   it("stays open and says why the text could not be taken in", async () => {
-    const onImport = vi.fn(async (_file: File) => { throw new Error("取り込める本文が見つかりませんでした。"); }), onClose = vi.fn();
+    const onImport = vi.fn(async () => { throw new Error("取り込める本文が見つかりませんでした。"); }), onClose = vi.fn();
     await act(async () => root.render(<DocumentTextImportDialog onImport={onImport} onClose={onClose} />));
     await paste("% 本文のない TeX");
     await submit();
