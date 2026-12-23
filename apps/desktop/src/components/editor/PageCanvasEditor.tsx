@@ -118,7 +118,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
+import { memo,useCallback,useEffect,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState } from "react";
 import { ColumnRuleDialog } from "./ColumnRuleDialog";
 import { createCameraDragAutoScrollPanBy } from "./drag-auto-scroll";
 import type { OverlayBounds,OverlayPoint } from "./overlay-canvas/types";
@@ -418,6 +418,7 @@ function PageCanvasEditorImpl({
   selectionTools,
   externalDrop,
   presentation = "edit",
+  layoutSettledRef,
   pageArrangement = "single",
   problemDisplay,
   problemNumbers: projectedProblemNumbers,
@@ -967,6 +968,7 @@ const {
     layoutViewState,
     layoutViewStateRef,
     linesAreSettled,
+    isLayoutSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,
@@ -981,6 +983,7 @@ const {
     surface: { flowRef, canvasRef, flowElement },
     spaceAfter: { spaceAfterSessionRef, setSpaceAfterDrag, setBlockAffordance },
   });
+  useImperativeHandle(layoutSettledRef, () => isLayoutSettled, [isLayoutSettled]);
 
   const {
     blockRects,
