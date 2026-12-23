@@ -90,6 +90,7 @@ export function useDocumentSnapshotSync({
   const applyExternalSnapshot = useCallback((snapshot: OverlaySnapshot) => {
     // The incoming shapes are authoritative; a half-dragged preview over them would be showing a
     // value that no longer has anything to do with the document.
+    (globalThis as any).note?.("adopt " + snapshot.shapes.map((s) => s.type[0] + s.id.slice(-4)).join());
     setPreview(null);
     clearQueuedOverlaySave();
     aheadOfDocumentRef.current = false;
@@ -266,6 +267,7 @@ export function useDocumentSnapshotSync({
     externalRevisionRef.current = externalRevision;
     seenDocumentSnapshotRef.current = documentSnapshot;
     const editingShapeId = editedShapeId(modeRef.current);
+    (globalThis as any).note?.("doc " + (documentSnapshot?.shapes ?? []).map((s) => s.type[0] + s.id.slice(-4)).join() + (revisionChanged ? " REVISION" : "") + (snapshotChanged ? "" : " same") + " in " + modeRef.current.id + " save " + String(saveTimeoutRef.current !== undefined) + String(!!pendingOverlayHistoryRef.current));
     if (snapshotChanged && editingShapeId && (hasShape(documentSnapshot, editingShapeId) || hasShape(previous, editingShapeId))) {
       editedInDocumentRef.current = editingShapeId;
     }
