@@ -80,7 +80,7 @@ export async function shape(page: Page, id: string) {
 const ARROWS: Record<string, string> = { "取り消す": "undo", "やり直す": "redo" };
 export const button = (page: Page, name: string) => ARROWS[name] ? page.locator(`button[data-hint=${ARROWS[name]}]`).first() : page.getByRole("button", { name, exact: true }).first();
 /** What the buttons in `at` are called, and "!" before one which shows a word as well. */
-export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => (el.textContent!.trim() ? "!" : "") + el.getAttribute("aria-label")));
+export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => ((el as HTMLElement).innerText.trim() ? "!" : "") + (el.getAttribute("aria-label") ?? el.title)));
 /** A page after the one in view, from the menu "…". */
 export async function addPage(page: Page) {
   await button(page, "その他").click();

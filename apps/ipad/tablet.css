@@ -286,7 +286,7 @@
    labels of the desktop layout, and of its toolbar only the bold, the colors and the size. */
 .tablet-editor .app-shell[data-notebook] :is(.overlay-rotate-handle, .overlay-point-handle, .overlay-resize-handle:not(.hit-only), .overlay-shape-dimension-label, .overlay-anchor-handle,
   .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle):not(.notebook-chrome *) { display:none; }
-.tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
+.tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover):not(.notebook-actions, .notebook-actions *) { display:none; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }
 /* The settings of a graph, a box, a problem and the columns are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them.
@@ -301,6 +301,20 @@
 /* The colors they open: more than half as wide again as with a mouse. */
 .color-palette { width:min(344px, calc(100vw - 24px)); }
 .color-palette-section-action { width:44px; height:44px; }
+/* What mixes a color takes the place of the others: beside them there is no room for it. */
+.color-palette-body[inert] { display:none; }
+.color-picker-dialog { position:static; width:100%; max-height:none; padding:0; border:0; background:transparent; box-shadow:none; }
+.color-picker-dialog :is(button, input:not([type=range])) { min-height:44px; }
+.color-picker-sliders { gap:0; }
+.color-picker-sliders input[type=range] { height:44px; }
+/* What opens from the tools for a figure or a text (`SelectionActions`): the same menus and settings, with rows for a finger. */
+:is([role=menu]:has(.line-dash-preview, .line-width-preview), .selection-toolbar-size-menu) [role=menuitemradio] { min-height:44px; font-size:14px; }
+:is(.shape-menu.font-family-menu, .shape-menu.boxed-text-menu) button { min-height:44px; font-size:14px; }
+.shape-menu.boxed-text-menu { width:min(344px, calc(100vw - 24px)); }
+.shape-menu .boxed-text-padding-stepper { grid-template-columns:1fr 44px 52px 44px; }
+.shape-menu .boxed-text-padding-stepper output { min-height:44px; }
+.shape-menu.selection-toolbar-opacity { width:min(344px, calc(100vw - 24px)); white-space:nowrap; }
+.selection-toolbar-opacity input { height:44px; }
 /* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */
 :is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel) [role^=menuitem] { min-height:44px; font-size:14px; }
 .overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }

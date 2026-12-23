@@ -249,15 +249,31 @@
 }
 .notebook-actions button.notebook-action:not(:disabled):active { background: var(--surface-muted); }
 .notebook-actions button.notebook-action:is([aria-pressed=true],[aria-expanded=true]) { color: var(--accent); background: var(--primary-surface-selected); }
-/* On the iPad: pictures alone, with the round faces of the islands (below). */
-.notebook-actions[data-bare] { padding: 1px; border-radius: var(--radius-dialog); }
-.notebook-actions[data-bare] .notebook-action-row > i { align-self: center; height: 22px; margin: 0 var(--space-xs); background: var(--border); }
-.notebook-actions[data-bare] button.notebook-action {
-  flex: none; width: 44px; min-width: 44px; height: 44px; padding: 2px; border-color: transparent; border-radius: var(--radius-round); background-clip: content-box;
+/* On the iPad this is the card of the editor of the material (`.selection-action-popover--card`), and its buttons are the
+   ones of that card. Set here is only what a finger needs: places of 44pt, pictures without words, and rows which wrap,
+   the letters of a text above the others and the menu at the end. */
+.notebook-actions.selection-action-popover[data-bare] { position: absolute; z-index: var(--z-page-floating); display: block; width: max-content; padding: var(--space-xs); }
+.notebook-actions[data-bare] .notebook-action-row { flex-wrap: wrap; align-items: center; max-width: min(600px, calc(100vw - 34px)); overflow: visible; }
+.notebook-actions[data-bare] .selection-toolbar-row { display: flex; flex-wrap: wrap; order: -1; }
+.notebook-actions[data-bare] .selection-action-divider { width: 6px; margin: 0; background: transparent; }
+.notebook-actions[data-bare] .selection-toolbar-row + .selection-action-divider { display: none; }
+.notebook-actions[data-bare] .selection-toolbar-row ~ .selection-toolbar-row + .selection-action-divider { display: block; flex: 0 0 100%; height: 0; order: -1; }
+.notebook-actions[data-bare] .selection-toolbar-more-anchor { margin-left: auto; }
+.notebook-actions.selection-action-popover[data-bare] .notebook-action-row button {
+  width: 44px; min-width: 44px; height: 44px; margin: 0; padding: 2px; border-radius: var(--radius-control); background-clip: content-box;
 }
-.notebook-actions[data-bare] button.notebook-action:is([aria-pressed=true],[aria-expanded=true]) { color: var(--text-primary); background-color: var(--surface-muted); }
+.notebook-actions.selection-action-popover[data-bare] .notebook-action-row .selection-toolbar-font { width: auto; max-width: 160px; padding: 2px var(--space-sm); font-size: 14px; }
+.notebook-actions.selection-action-popover[data-bare] .notebook-action-row .selection-toolbar-size-value { border: 0; font-size: 14px; }
+.notebook-actions[data-bare] .selection-toolbar-labeled > span { display: none; }
+.notebook-actions[data-bare] svg[width="16"] { width: 18px; height: 18px; }
+.notebook-actions[data-bare] .toolbar-icon-color-glyph { font-size: 16px; }
+.notebook-actions[data-bare] .toolbar-icon-color-stripe { right: 13px; bottom: 9px; left: 13px; }
+/* A finger leaves no pointer above what it has pressed. */
+@media (hover: none) {
+  .notebook-actions.selection-action-popover[data-bare] .notebook-action-row button:not(:active, .active, [data-round]) { background-color: transparent; }
+}
 /* The question to SIGMA AI: a circle. */
-.notebook-actions[data-bare] button.notebook-action[data-round] { background-color: var(--text-primary); color: var(--background); }
+.notebook-actions.selection-action-popover[data-bare] .notebook-action-row button[data-round] { border-radius: var(--radius-round); background-color: var(--text-primary); color: var(--background); }
 .notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }
 .notebook-action-style > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-lg); max-width: calc(100vw - 32px); }
 .notebook-action-style > div:has(> button) { gap: 0; }

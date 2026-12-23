@@ -21,7 +21,7 @@ import {
   Underline,
   type LucideIcon,
 } from "lucide-react";
-import { useRef } from "react";
+import { useContext, useRef } from "react";
 
 import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { FontFamilyMenuContent } from "@/components/editor/editor-shell/FontFamilyMenuContent";
@@ -48,6 +48,7 @@ import {
   ToolMenu,
   ToolPopover,
   TOOLBAR_ICON_SIZE,
+  TouchTools,
   useToolbarMenus,
 } from "./controls";
 import { FONT_SIZE_PRESETS, formatFontSize } from "./text-model";
@@ -84,6 +85,7 @@ export function TextSelectionTools({
   const highlightRef = useRef<HTMLButtonElement>(null);
   const alignRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
+  const touch = useContext(TouchTools);
 
   const disabledReason = text.disabledReason;
   const font = text.fontFamily;
@@ -300,7 +302,7 @@ export function TextSelectionTools({
             role="menu"
             ariaLabel={t("format.font.aria")}
           >
-            <FontFamilyMenuContent font={font} onClose={() => menus.close("font")} />
+            <FontFamilyMenuContent font={font} tablet={Boolean(touch)} onClose={() => menus.close("font")} />
           </ToolPopover>
         </div>}
         {/* フォントサイズ: − 12 ＋。数字を押すと候補の一覧。入力欄は置かない (フォーカスが移ると選択が外れる)。 */}

@@ -82,8 +82,7 @@ export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
   "transform.rotateClockwise": true, "transform.rotateCounterclockwise": true, "transform.horizontal": true, "transform.vertical": true,
   "align.left": true, "align.center": true, "align.right": true, "align.top": true, "align.middle": true, "align.bottom": true,
   "distribute.horizontal": true, "distribute.vertical": true,
-  // "Edit" opens these.
-  graphSettings: false, graph3dSettings: false, chartSettings: false,
+  graphSettings: true, graph3dSettings: true, chartSettings: true,
   chartFromTable: true, editChemistry: false, graphCrop: true, graphOriginPick: false, graphFillPick: false,
   svgConvert: true, imageReplace: true, imageNaturalSize: true, exportPdf: true, exportSvg: true,
   // "Make a picture" sends all that is seen there, and its window copies as well.

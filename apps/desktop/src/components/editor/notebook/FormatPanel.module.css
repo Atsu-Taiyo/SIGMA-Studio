@@ -37,6 +37,3 @@
 .format .palette :global(.color-palette-row) button:global(.color-palette-swatch) { height: 44px; aspect-ratio: auto; }
 .format .palette :global(.color-palette-grid) button:global(.color-palette-swatch):not([role=switch]):enabled { min-width: 0; min-height: 0; }
 .format .palette :global(.color-palette-transparent) { border-radius: var(--radius-control); }
-/* The colors make room for the dialog which mixes one: there is no place beside the panel. */
-.format .palette :global(.color-palette-body[inert]) { display: none; }
-.format .palette :global(.color-picker-dialog) { position: static; width: 100%; max-height: none; padding: 0; border: 0; background: transparent; box-shadow: none; }

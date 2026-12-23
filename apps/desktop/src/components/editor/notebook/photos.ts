@@ -89,12 +89,6 @@ export function photoShapes(photos: readonly Photo[], places: readonly Area[]): 
   return { shapes, assets };
 }
 
-/** A quarter turn, about its middle. */
-export function turned(shape: OverlayImageShape): OverlayImageShape {
-  const quarter = Math.PI / 2, rotation = ((shape.rotation ?? 0) + quarter) % (Math.PI * 2);
-  return { ...shape, rotation: Math.abs(rotation - Math.PI * 2) < 1e-9 ? 0 : rotation };
-}
-
 /** Handwriting turned about `middle`, a quarter unless told, together with the figure it was written on. */
 export function turnedInk(stroke: InkLine, middle: OverlayPoint, angle = Math.PI / 2): InkLine {
   // A quarter turn leaves no trace of rounding.

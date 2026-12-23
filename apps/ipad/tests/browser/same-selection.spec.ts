@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -11,7 +11,8 @@ import { button, stylus } from "./notebook";
 /**
  * What is chosen in a note looks as in the editor of the material. The same page of figures is open in both, the same
  * ones are chosen by hand, and what the browser draws around them is compared: the place and the size of each frame,
- * handle and number, and everything its style comes to. `notebook/same-selection.test.tsx` compares the elements alone.
+ * handle and number, and everything its style comes to; then the tools for them, and what opens from each.
+ * `notebook/same-selection.test.tsx` compares the elements alone.
  */
 test.describe.configure({ mode: "default" });
 let editor: Page, note: Page;
@@ -71,7 +72,7 @@ async function chooseInNote({ ids, crop, edge }: Choice) {
     await button(note, "なげなわ").tap();
     await stylus(note, [[l, t], [r, t], [r, b], [l, b], [l, t + 2]]);
   }
-  if (crop) await note.locator(".notebook-actions").getByRole("button", { name: "切り抜く" }).tap();
+  if (crop) await note.locator(".notebook-actions").getByRole("button", { name: "トリミング" }).tap();
   if (edge !== undefined) await tap(edge);
   await note.waitForTimeout(250);
 }
@@ -110,6 +111,80 @@ for (const [name, choice] of Object.entries(CHOICES)) test(`${name}: the frame a
     expect(drawn, is).toEqual(own);
   }
   if (name !== "locked") expect(await withoutGrip()).toEqual([]);
+});
+
+test("several: the frame around all of them has the dashes which the desktop app draws, 3 px long and 1.5 px apart", async () => {
+  // Both pages here are drawn by WebKit, whose own dashes are longer and thicker than those of the desktop app.
+  await chooseInNote(CHOICES.several);
+  const { x, y, height } = (await note.locator(".overlay-selection-box.multi").boundingBox())!, side = { x: Math.floor(x) - 2, y: Math.floor(y + height * .6), width: 6, height: 45 };
+  const shot = await note.screenshot({ clip: side, animations: "disabled" });
+  const runs = await note.evaluate(async data => {
+    const image = new Image(); image.src = "data:image/png;base64," + data; await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }), context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const blue = Array.from({ length: image.height }, (_, row) => { const line = context.getImageData(0, row, image.width, 1).data; let n = 0; for (let i = 0; i < line.length; i += 4) if (line[i + 2] - line[i] > 90) n++; return n; });
+    const all: { on: boolean; long: number; thick: number }[] = [];
+    for (const n of blue) { const last = all.at(-1); if (last?.on === n > 0) { last.long++; last.thick = Math.max(last.thick, n); } else all.push({ on: n > 0, long: 1, thick: n }); }
+    return all.slice(1, -1).map(({ on, long, thick }) => [on ? "dash" : "gap", long / devicePixelRatio, thick / devicePixelRatio].join(" "));
+  }, shot.toString("base64"));
+  expect(new Set(runs)).toEqual(new Set(["dash 3 1.5", "gap 1.5 0"]));
+});
+
+/** What the bar of a note has beside the tools of the editor of the material: there it is in the toolbar, on the keyboard, or under a double click. The shelf is not in a note. */
+const OWN = ["SIGMA AI に質問", "編集", "書式", "複製", "削除"], SHELF = "ポケットに追加", MORE = "その他";
+/** What the letters of a box are now is not asked of the editor of the material: its toolbar tells there how the body is written. */
+const LETTERS = /^(選択範囲|囲み文字|文字色|文字背景色|フォント)/;
+/** The buttons and what is offered to choose from: the name, the picture, and the colors of both. How large they are is for a finger to say. */
+const offered = (at: Locator) => at.evaluate(host => {
+  const colors = (el: Element) => { const { color, backgroundColor, opacity, fill, stroke, accentColor, boxShadow } = getComputedStyle(el); return { color, backgroundColor, opacity, fill, stroke, accentColor, boxShadow }; };
+  const alone = (el: Element) => { const own = el.cloneNode() as Element; if (own.tagName === "svg") for (const size of ["width", "height"]) own.removeAttribute(size); return own.outerHTML; };
+  return Array.from(host.querySelectorAll<HTMLElement>("button, input, [role^=menuitem], [role=option]"), el => ({
+    name: (el.getAttribute("aria-label") ?? el.title) || el.textContent!.trim(), is: el.getAttribute("role") ?? el.tagName, off: el.matches(":disabled, [aria-disabled=true]"), opens: el.getAttribute("aria-haspopup"),
+    on: el.getAttribute("aria-pressed") ?? el.getAttribute("aria-checked") ?? el.getAttribute("aria-selected"), colors: colors(el),
+    drawn: Array.from(el.querySelectorAll("svg, svg *, .toolbar-icon-color-stripe"), part => ({ is: alone(part), ...colors(part) })),
+  }));
+});
+const card = (page: Page) => page.locator(".selection-action-popover").first();
+/** Its tools without the menu of everything, which stands first there and last in a note. */
+const toolsOf = async (page: Page) => {
+  const all = await offered(card(page));
+  expect(all.map(({ name }) => name)).toContain(MORE);
+  return all.filter(({ name }) => ![...OWN, SHELF, MORE].includes(name)).map(tool => LETTERS.test(tool.name) ? { name: tool.name.replace(/: .*/, ""), opens: tool.opens } : tool);
+};
+/** On the iPad the editor is grey where it is blue on the desktop (`:root` in `tablet.css`). Without that nothing else may differ. */
+const inBlue = (page: Page) => page.evaluate(() => {
+  for (const { cssRules } of document.styleSheets) for (const rule of cssRules) if (rule instanceof CSSStyleRule && rule.selectorText === ":root" && rule.style.getPropertyValue("--note-bar"))
+    for (const name of Array.from(rule.style)) if (/^(--primary|--accent|--outline-focus|--shadow-focus-ring|--editor-selection|accent-color)/.test(name)) rule.style.removeProperty(name);
+});
+const TOOLS = Object.entries(CHOICES).filter(([, { crop }]) => !crop);
+
+for (const [name, choice] of TOOLS) test(`${name}: the bar has the tools of the editor of the material`, async () => {
+  await inBlue(note);
+  await Promise.all([chooseInEditor(choice), chooseInNote(choice)]);
+  const there = await toolsOf(editor);
+  expect(there.length).toBeGreaterThan(1);
+  expect(await toolsOf(note)).toEqual(there);
+});
+
+for (const name of ["rectangle", "text", "image", "several"]) test(`${name}: from the bar opens what opens in the editor of the material`, async () => {
+  await inBlue(note);
+  await Promise.all([chooseInEditor(CHOICES[name]), chooseInNote(CHOICES[name])]);
+  const opening = (await toolsOf(editor)).filter(({ opens }) => opens).map(({ name }) => name);
+  expect(opening.length).toBeGreaterThan(0);
+  for (const tool of opening) {
+    const [there, here] = await Promise.all([editor, note].map(async page => {
+      const button = card(page).locator("button").and(page.getByLabel(new RegExp("^" + tool.replace(/[()]/g, ".") + "($|:)"))).first(), open = page.locator("[data-toolbar-popover], [role=menu]");
+      const press = () => button.evaluate((el: HTMLElement) => el.click());
+      await press();
+      await expect(open, tool).toHaveCount(1);
+      const all = await offered(open);
+      await press();
+      await expect(open, tool).toHaveCount(0);
+      return LETTERS.test(tool) ? all.map(({ name, is }) => ({ name, is })) : all;
+    }));
+    expect(there.length, tool).toBeGreaterThan(0);
+    expect(here, tool).toEqual(there);
+  }
 });
 
 for (const id of ["text", "table", "callout"]) test(`${id}: the frame stays while it is written in, without the handles which do not move it then`, async () => {
