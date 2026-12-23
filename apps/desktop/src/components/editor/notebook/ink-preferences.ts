@@ -51,6 +51,8 @@ export interface InkPreferences extends Record<WriteKind, InkChoices> {
   paperOnly: boolean;
   tap: PencilChoice;
   squeeze: PencilChoice;
+  /** The settings of the tool are out of sight, but for the button which brings them back (`Islands.tsx`). */
+  folded: boolean;
 }
 const PENCIL_CHOICES = ["system", "palette", "eraser", "previous", "options", "nothing"] as const;
 
@@ -89,6 +91,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   highlighter: choices("highlighter", 21), tape: choices("tape", 21),
   shape: { ...choices("shape", 3.5), command: "line", dash: "solid" },
   eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
+  folded: false,
 };
 
 const STORAGE_KEY = "sigma-notebook-inks";
@@ -124,6 +127,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
     shapeDelay: one(stored.shapeDelay, Object.keys(SHAPE_DELAY) as (keyof typeof SHAPE_DELAY)[], base.shapeDelay),
     scratchOut: stored.scratchOut !== false, recordInk: stored.recordInk === true,
     tap: one(stored.tap, PENCIL_CHOICES, base.tap), squeeze: one(stored.squeeze, PENCIL_CHOICES, base.squeeze),
+    folded: stored.folded === true,
   };
 }
 

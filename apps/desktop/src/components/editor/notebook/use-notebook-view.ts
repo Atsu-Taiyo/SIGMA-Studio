@@ -32,11 +32,13 @@ function keepRoom(scroller: HTMLElement, stack: HTMLElement) {
 }
 
 /** The page fills the width, a note reopens where it was left, and the zoom keeps the place it starts from. */
-export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
+export function useNotebookView({ canvas, docId, zoom, magnify, enabled, inset }: {
   canvas: HTMLElement | null; docId: string; zoom: number; magnify(zoom: number, at?: ZoomAnchor): void; enabled: boolean;
+  /** How far below the bar the first page lies when a note is opened for the first time, at a scale of the page. */
+  inset(scale: number): number;
 }): PageView | undefined {
-  const latest = useRef({ zoom, magnify });
-  useLayoutEffect(() => { latest.current = { zoom, magnify }; });
+  const latest = useRef({ zoom, magnify, inset });
+  useLayoutEffect(() => { latest.current = { zoom, magnify, inset }; });
   const restored = useRef<string>(undefined);
   /** The zoom at which the page fills its room. */
   const fitted = useRef(100);
@@ -126,6 +128,7 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
     const kept = storedView(docId);
     if (restored.current !== docId) {
       restored.current = docId;
+      if (!kept) scroller.scrollBy(0, canvas.getBoundingClientRect().top - scroller.getBoundingClientRect().top - latest.current.inset(fitted.current / 100));
       latest.current.magnify(kept?.zoom ?? fitted.current, top());
       const until = performance.now() + 2500;
       const place = () => {

@@ -23,7 +23,7 @@ export function SelectionBar({ canvas, area, scale, label, panel, children }: {
     if (!view) return;
     const place = () => {
       const paper = canvas.getBoundingClientRect();
-      const taken = Array.from(document.querySelectorAll(".notebook-palette:not([hidden])"), other => other.getBoundingClientRect());
+      const taken = Array.from(document.querySelectorAll(".notebook-island"), other => other.getBoundingClientRect());
       const at = placeBar({ left: paper.left + left * scale, top: paper.top + top * scale, width: width * scale, height: height * scale },
         { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken);
       el.style.left = (at.left - paper.left) / scale + "px";

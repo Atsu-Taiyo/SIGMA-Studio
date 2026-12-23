@@ -2905,8 +2905,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
     setActivePageNumber((current) => current === nextPageNumber ? current : nextPageNumber);
   }, [zoom]);
-  const scrollToPage = useCallback((pageNumber: number, behavior?: ScrollBehavior) => {
-    if (!scrollEditorCanvasToPage(editorCanvasRef.current, documentRef.current, zoom, pageNumber, behavior)) {
+  const scrollToPage = useCallback((pageNumber: number, behavior?: ScrollBehavior, covered?: number) => {
+    if (!scrollEditorCanvasToPage(editorCanvasRef.current, documentRef.current, zoom, pageNumber, behavior, covered)) {
       return;
     }
 

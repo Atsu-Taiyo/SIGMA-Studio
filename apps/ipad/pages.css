@@ -10,8 +10,9 @@
   color:var(--text-primary); background:var(--surface); border-right:1px solid var(--border-subtle);
 }
 .notebook-side:not([data-open],[data-leaving]) { display:none; }
-/* Beside the list, not over it, what floats over the paper. */
+/* Beside the list, not over it, what floats over the paper. In a narrow window the list leaves no room. */
 .app-shell[data-notebook]:has(> .notebook-side[data-open]) .notebook-islands { left:var(--pages-side); }
+@media (max-width:599px) { .app-shell[data-notebook]:has(> .notebook-side[data-open]) .notebook-islands { visibility:hidden; } }
 .notebook-side[data-form=over] { box-shadow:var(--shadow-floating); }
 .app-shell[data-notebook]:has(> .notebook-side[data-form=beside][data-open]) > main.workspace { margin-left:var(--pages-side); }
 @media (min-width:600px) {

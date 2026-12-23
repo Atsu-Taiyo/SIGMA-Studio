@@ -22,13 +22,6 @@ export const isNarrow = (width: BarWidth) => width === "narrow" || width === "sl
 export const BAR_END: Record<BarWidth, readonly BarEnd[]> = {
   wide: ["insert", "sheet", "comments"], medium: ["insert", "sheet", "comments"], narrow: ["insert"], slim: [],
 };
-/** How many colors and widths are in sight; the rest are under "more". */
-export const IN_SIGHT: Record<BarWidth, { colors: number; widths: number }> = {
-  wide: { colors: Infinity, widths: 5 },
-  medium: { colors: 6, widths: 3 },
-  narrow: { colors: 1, widths: 1 },
-  slim: { colors: 1, widths: 1 },
-};
 /** The widths in sight: `count` of them around the current one, in order. */
 export function widthsInSight(all: readonly number[], current: number, count: number): number[] {
   if (count >= all.length) return [...all];

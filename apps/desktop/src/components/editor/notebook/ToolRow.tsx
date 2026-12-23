@@ -3,8 +3,10 @@ import { AArrowDown, AArrowUp, Bold, ChevronDown, CircleDashed, Highlighter, Ita
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 import { ToolbarPopover } from "../ToolbarPopover";
-import { barWidth, IN_SIGHT, widthsInSight, type BarWidth } from "./bar-items";
+import { barWidth, widthsInSight, type BarWidth } from "./bar-items";
 import { chooseColor, currentColor, ERASABLE, ERASER_SIZES, INK_COLORS, INK_WIDTHS, paletteOf, type Erasable, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
+import { FIRST_FIGURES } from "./figure-tools";
+import { foldedGroups, inkSight, textSight, type InkSight } from "./island-room";
 import { FigureChoices } from "./ToolOptions";
 import { WRITE_KINDS, type Hand, type WriteKind } from "./tool-state";
 
@@ -42,20 +44,34 @@ export function WidthButton({ palette, value, selected, choose }: { palette: "pe
     aria-pressed={selected} onClick={choose}><span style={{ height: Math.min(8, height) }}/></Button>;
 }
 
-/** The widths and colors of a kind (or of the figures): those in sight, and the rest under "more". */
-function Inks({ inkKey, preferences, change, width }: { inkKey: InkKey; preferences: InkPreferences; change: Change; width: BarWidth }) {
+/** Their buttons: the figures needed most, and the one for all others (`FigureChoices`). */
+const FIGURES = FIRST_FIGURES.length + 1;
+/**
+ * What an island shows of an ink in `room`, and how wide it gets with any kind of the same tool. Each kind of "write"
+ * shows as many kinds and widths as the one with the most colors: their buttons stay where they are when another kind
+ * is taken. `beside`: other buttons at the end.
+ */
+export function sightOf(inkKey: InkKey, preferences: InkPreferences, room: number, beside = 0): InkSight & { widest: number } {
+  const counts = (key: InkKey) => ({ lead: key === "shape" ? FIGURES : WRITE_KINDS.length, widths: INK_WIDTHS[paletteOf(key)].length, colors: preferences[key].colors.length });
+  const all = counts(inkKey);
+  if (inkKey === "shape") { const sight = inkSight(room, all, beside); return { ...sight, widest: sight.width }; }
+  const most = inkSight(room, { ...all, colors: Math.max(...WRITE_KINDS.map(kind => counts(kind).colors)) });
+  return { ...inkSight(most.width, all, beside, most), widest: most.width };
+}
+
+/** The widths and colors of a kind (or of the figures): those in sight, and the rest under "more". On the PC all are in sight. */
+function Inks({ inkKey, preferences, change, sight }: { inkKey: InkKey; preferences: InkPreferences; change: Change; sight?: InkSight }) {
   const t = useT("editor");
   const current = preferences[inkKey], palette = paletteOf(inkKey), all = INK_WIDTHS[palette];
-  const sight = IN_SIGHT[width];
   const set = (next: InkChoices) => change({ [inkKey]: inkKey === "shape" ? { ...preferences.shape, ...next } : next });
-  const shownColors = width === "narrow" ? [current.color] : current.colors.slice(0, Math.min(sight.colors, current.colors.length)).map((_, i) => i);
-  const shownWidths = widthsInSight(all, current.width, sight.widths);
+  const shownColors = sight?.colors === 1 ? [current.color] : current.colors.slice(0, sight?.colors).map((_, i) => i);
+  const shownWidths = sight ? widthsInSight(all, current.width, sight.widths) : all;
   const more = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const colorLabel = (value: string) => t("notebook.color", { value: current.colors.indexOf(value) + 1 });
   const rest = shownColors.length < current.colors.length || shownWidths.length < all.length;
   return <>
-    <i/>
+    {shownWidths.length > 0 && <i/>}
     {shownWidths.map(value => <WidthButton key={value} palette={palette} value={value} selected={value === current.width}
       choose={() => set({ ...current, width: value })}/>)}
     <i/>
@@ -75,7 +91,7 @@ function Inks({ inkKey, preferences, change, width }: { inkKey: InkKey; preferen
   </>;
 }
 
-/** Choices with a picture and a name; in a narrow window the picture only, with the name to read and as a tip. */
+/** Choices with a picture and a name. In an island the picture only, with the name to read and as a hint. */
 function Kinds<T>({ items, value, choose, compact }: { items: readonly (readonly [T, string, LucideIcon])[]; value: T; choose(value: T): void; compact?: boolean }) {
   return items.map(([id, label, Icon]) => compact
     ? <Button key={label} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={label} title={label}
@@ -83,58 +99,89 @@ function Kinds<T>({ items, value, choose, compact }: { items: readonly (readonly
     : <Button key={label} tone="ghost" className="notebook-kind" aria-pressed={id === value} onClick={() => choose(id)}><Icon size={18}/>{label}</Button>);
 }
 
+/** Buttons which have no room in an island: one with the picture of what is chosen, which opens them. */
+function Folded({ label, face, children }: { label: string; face: ReactNode; children(close: () => void): ReactNode }) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return <>
+    <Button tone="ghost" iconOnly ref={anchor} className="notebook-folded" aria-label={label} title={label} aria-expanded={open}
+      onClick={() => setOpen(!open)}>{face}<ChevronDown size={14}/></Button>
+    {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} ariaLabel={label} zIndex={250}>
+      <div className="notebook-pop" data-menu="folded" data-notebook-control="">{children(() => setOpen(false))}</div>
+    </ToolbarPopover>}
+  </>;
+}
+
 /**
- * The row below the bar: what belongs to the tool in hand. For "write" it is the five kinds, as pictures only,
- * then the widths and the colors of the kind in hand. The kinds start at the same place whatever is chosen, so a
- * second tap never lands on another button.
+ * What belongs to the tool in hand. For "write" it is the five kinds, as pictures only, then the widths and the colors
+ * of the kind in hand. The kinds start at the same place whatever is chosen, so a second tap never lands on another
+ * button.
  */
-export function ToolRow({ hand, preferences, change, takeHand, moreFigures, width, text, extra }: {
+export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room, text, extra }: {
   hand: Hand; preferences: InkPreferences; change: Change; takeHand(hand: Hand): void; moreFigures(): void;
-  width: BarWidth; text?: NotebookText;
+  /** In an island over the paper: how wide it can be. On the PC all is in the bar, with names. */
+  room?: number; text?: NotebookText;
   /** After the colors, for the kind in hand (the tape shows or hides all tapes). */
   extra?: ReactNode;
 }) {
-  const t = useT("editor"), labels = useKindLabels();
+  const t = useT("editor"), labels = useKindLabels(), island = room !== undefined;
   if (WRITE_KINDS.includes(hand as WriteKind)) {
-    const kind = hand as WriteKind;
-    return <div className="notebook-row" data-row="write" data-width={width}>
-      {WRITE_KINDS.map(k => { const Icon = KIND_ICONS[k];
-        return <Button key={k} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={labels[k]} title={labels[k]}
-          aria-pressed={k === kind} onClick={() => takeHand(k)}><Icon size={18}/></Button>; })}
-      <Inks inkKey={kind} preferences={preferences} change={change} width={width}/>
+    const kind = hand as WriteKind, sight = island ? sightOf(kind, preferences, room, extra ? 1 : 0) : undefined;
+    const kinds = (chosen?: () => void) => WRITE_KINDS.map(k => { const Icon = KIND_ICONS[k];
+      return <Button key={k} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={labels[k]} title={labels[k]}
+        aria-pressed={k === kind} onClick={() => { takeHand(k); chosen?.(); }}><Icon size={18}/></Button>; });
+    const Face = KIND_ICONS[kind];
+    return <div className="notebook-row" data-row="write">
+      {sight?.lead === 1 ? <Folded label={t("notebook.penKind", { name: labels[kind] })} face={<Face size={18}/>}>{close => <div className="notebook-swatches">{kinds(close)}</div>}</Folded> : kinds()}
+      <Inks inkKey={kind} preferences={preferences} change={change} sight={sight}/>
       {extra}
     </div>;
   }
-  if (hand === "eraser") return <div className="notebook-row" data-row="eraser">
-    <Kinds compact={width === "narrow"} items={[["stroke", t("notebook.stroke"), Slash], ["partial", t("notebook.partial"), CircleDashed]] as const}
-      value={preferences.eraser} choose={eraser => change({ eraser })}/>
-    <i/>
-    <EraserSizes preferences={preferences} change={change}/>
-    <i/>
-    <Erases preferences={preferences} change={change} folded={width === "narrow"}/>
-  </div>;
+  if (hand === "eraser") {
+    const [ways, sizes, erases] = island ? foldedGroups(room, [2, ERASER_SIZES.length, ERASABLE.length]) : [];
+    const modes = [["stroke", t("notebook.stroke"), Slash], ["partial", t("notebook.partial"), CircleDashed]] as const;
+    const [, mode, Face] = modes.find(([id]) => id === preferences.eraser)!;
+    return <div className="notebook-row" data-row="eraser">
+      {ways ? <Folded label={`${t("notebook.eraserMode")} ${mode}`} face={<Face size={18}/>}>{close =>
+        <div className="notebook-swatches"><Kinds compact items={modes} value={preferences.eraser} choose={eraser => { change({ eraser }); close(); }}/></div>}</Folded>
+        : <Kinds compact={island} items={modes} value={preferences.eraser} choose={eraser => change({ eraser })}/>}
+      <i/>
+      {sizes ? <Folded label={t("notebook.eraserSize", { value: preferences.eraserSize })} face={<EraserSize size={preferences.eraserSize}/>}>{close =>
+        <div className="notebook-swatches"><EraserSizes preferences={preferences} change={next => { change(next); close(); }}/></div>}</Folded>
+        : <EraserSizes preferences={preferences} change={change}/>}
+      <i/>
+      <Erases preferences={preferences} change={change} folded={!!erases}/>
+    </div>;
+  }
   if (hand === "lasso") return <div className="notebook-row" data-row="lasso">
-    <Kinds compact={width === "narrow"} items={[[false, t("notebook.freehand"), Lasso], [true, t("notebook.rectangle"), SquareDashed]] as const}
+    <Kinds compact={island} items={[[false, t("notebook.freehand"), Lasso], [true, t("notebook.rectangle"), SquareDashed]] as const}
       value={preferences.rectangle} choose={rectangle => change({ rectangle })}/>
   </div>;
-  if (hand === "shape") return <div className="notebook-row" data-row="shape" data-width={width}>
-    <FigureChoices preferences={preferences} change={change} more={moreFigures}/>
-    <Inks inkKey="shape" preferences={preferences} change={change} width={width}/>
-  </div>;
-  return text ? <TextRow text={text} width={width}/> : null;
+  if (hand === "shape") {
+    const sight = island ? sightOf("shape", preferences, room) : undefined;
+    return <div className="notebook-row" data-row="shape">
+      <FigureChoices preferences={preferences} change={change} more={moreFigures} folded={sight?.lead === 1}/>
+      <Inks inkKey="shape" preferences={preferences} change={change} sight={sight}/>
+    </div>;
+  }
+  return text ? <TextRow text={text} room={room}/> : null;
 }
 
+/** The size of the eraser, drawn as large as it is. */
+function EraserSize({ size }: { size: number }) {
+  return <span className="notebook-eraser-face" style={{ width: 4 + size * .75, height: 4 + size * .75 }}/>;
+}
 export function EraserSizes({ preferences, change }: { preferences: InkPreferences; change: Change }) {
   const t = useT("editor");
   return <>
     {ERASER_SIZES.map(size => <Button key={size} tone="ghost" iconOnly className="notebook-eraser-size" aria-label={t("notebook.eraserSize", { value: size })}
       title={t("notebook.eraserSize", { value: size })} aria-pressed={size === preferences.eraserSize} onClick={() => change({ eraserSize: size })}>
-      <span style={{ width: 4 + size * .75, height: 4 + size * .75 }}/></Button>)}
+      <EraserSize size={size}/></Button>)}
   </>;
 }
 
 const ERASABLE_ICONS: Record<Erasable, LucideIcon> = { pen: PenLine, pencil: Pencil, highlighter: Highlighter, tape: ScanLine, shape: Shapes };
-/** What the eraser takes, each on or off. In a narrow window they are under one button. */
+/** What the eraser takes, each on or off. Where there is no room they are under one button. */
 export function Erases({ preferences, change, folded }: { preferences: InkPreferences; change: Change; folded: boolean }) {
   const t = useT("editor"), labels = useKindLabels();
   const names: Record<Erasable, string> = { pen: t("notebook.pen"), pencil: labels.pencil, highlighter: labels.highlighter, tape: labels.tape, shape: t("notebook.shape") };
@@ -168,18 +215,18 @@ export interface NotebookText {
   ribbon(): void;
 }
 /** Size and color in sight; bold, italic, underline, math and the ribbon under "more". The text keeps its selection. */
-function TextRow({ text, width }: { text: NotebookText; width: BarWidth }) {
+function TextRow({ text, room }: { text: NotebookText; room?: number }) {
   const t = useT("editor");
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const colors = INK_COLORS.pen.slice(0, width === "narrow" ? 1 : IN_SIGHT[width].colors === Infinity ? INK_COLORS.pen.length : 6);
-  const shown = width === "narrow" ? [text.color] : colors;
+  const sight = room === undefined ? { number: true, colors: INK_COLORS.pen.length } : textSight(room, INK_COLORS.pen.length);
+  const shown = sight.colors > 1 ? INK_COLORS.pen.slice(0, sight.colors) : sight.colors ? [text.color] : [];
   const color = (value: string) => <ColorButton key={value} value={value} label={t("notebook.color", { value: INK_COLORS.pen.indexOf(value) + 1 })}
     selected={value.toLowerCase() === text.color.toLowerCase()} choose={() => text.setColor(value)}/>;
   const keep = (e: { preventDefault(): void }) => e.preventDefault();
   return <div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>
     <Button tone="ghost" iconOnly aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.step(-1)}><AArrowDown size={18}/></Button>
-    <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{text.size ?? "–"}</span>
+    {sight.number && <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{text.size ?? "–"}</span>}
     <Button tone="ghost" iconOnly aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.step(1)}><AArrowUp size={18}/></Button>
     <i/>
     {shown.map(color)}
@@ -192,7 +239,7 @@ function TextRow({ text, width }: { text: NotebookText; width: BarWidth }) {
             <Button key={command} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={t(`notebook.${command}`)} title={t(`notebook.${command}`)}
               aria-pressed={on} onClick={() => text.format(command)}><Icon size={18}/></Button>)}
         </div>
-        {width === "narrow" && <div className="notebook-swatches" data-count={colors.length}>{INK_COLORS.pen.map(color)}</div>}
+        {sight.colors < INK_COLORS.pen.length && <div className="notebook-swatches">{INK_COLORS.pen.map(color)}</div>}
         <Button tone="ghost" onClick={() => { setOpen(false); text.math(); }}><Sigma size={18}/>{t("notebook.math")}</Button>
         <Button tone="ghost" onClick={() => { setOpen(false); text.ribbon(); }}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>
       </div>

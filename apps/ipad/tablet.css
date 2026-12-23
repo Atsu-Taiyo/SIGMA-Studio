@@ -3,6 +3,8 @@
   /* Below this lies the bar whose swipe leaves the app: what is touched or dragged stays 24 above it. */
   --safe-bottom:env(safe-area-inset-bottom);
   --bottom-room:calc(var(--safe-bottom) + var(--space-xl));
+  /* The row of the tabs and the row of the tools. */
+  --note-bar:92px;
   --primary-500:var(--text-primary);
   --primary-600:var(--text-primary);
   --primary-50:var(--surface-soft);
@@ -13,13 +15,13 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
-/* The page takes the whole width below the bar and the row of the tool in hand.
-   Under the last page the end of the note shows; pulling it up adds a page. */
-.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:144px; }
+/* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
+   room to pull it out from there. Under the last page the end of the note shows; pulling it up adds a page. */
+.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
 .tablet-editor .app-shell[data-notebook] .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
-  padding-top:calc(var(--space-lg) / var(--editor-zoom,1));
+  padding-top:calc((var(--space-lg) + 52px) / var(--editor-zoom,1));
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
 /* The grey light of a touched button, tab or link would still be there when the first page is photographed as the note leaves. */
@@ -152,10 +154,12 @@
    area stays in view, and the page stays usable. */
 .tablet-ask {
   position:fixed; z-index:var(--z-page-floating); display:flex; flex-direction:column; overflow:hidden;
-  top:calc(var(--editor-chrome-height,108px) + var(--space-sm)); right:var(--space-sm);
+  top:calc(var(--note-bar) + var(--space-sm)); right:var(--space-sm);
   bottom:var(--bottom-room); width:min(400px,42vw);
   background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-floating);
 }
+/* Beside the panel, not under it, what floats over the paper. */
+@media (orientation:landscape) { body:has(.tablet-ask) .notebook-islands { right:calc(min(400px,42vw) + var(--space-sm)); } }
 @media (orientation:portrait) {
   .tablet-ask { top:auto; left:var(--space-sm); width:auto; max-height:min(56dvh,560px); border-radius:var(--radius-dialog); }
 }
