@@ -36,11 +36,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const [menu, item, name] of MENU_DIALOGS) {
-  test(`「${name}」は、Tab でも Shift+Tab でも面の中だけを1周する`, async ({ page }) => {
+  test(`「${name}」の両端で、Tab と Shift+Tab が面の中へ折り返す`, async ({ page }) => {
     const dialog = await openFromMenu(page, menu, item, name);
-    const forward = await tabAround(page, dialog, "Tab");
-    const backward = await tabAround(page, dialog, "Shift+Tab");
-    expect([...backward].sort()).toEqual([...forward].sort());
+    const { first, last } = await shiftTabPastTheTop(page, dialog);
+    await page.keyboard.press("Tab");
+    expect(await focusedStop(dialog)).toMatchObject({ stop: first });
+    await page.keyboard.press("Shift+Tab");
+    expect(await focusedStop(dialog)).toMatchObject({ stop: last });
   });
 }
 
@@ -66,27 +68,36 @@ async function openFromMenu(page: Page, menu: string, item: string, name: string
   return dialog;
 }
 
-/** 同じ部品へ戻るまで `key` を押し、止まった部品を順に返す。1回でも面の外へ出たら落とす。 */
-async function tabAround(page: Page, dialog: Locator, key: "Tab" | "Shift+Tab"): Promise<string[]> {
-  const stops: string[] = [];
-  for (let press = 1; press <= 400; press += 1) {
-    await page.keyboard.press(key);
-    const stop = await dialog.evaluate((element) => {
-      const active = document.activeElement;
-      const backdrop = element.closest("[data-modal-backdrop]") ?? element;
-      if (!active || !backdrop.contains(active)) return null;
-      const known = ((window as Window & { e2eTabStops?: Element[] }).e2eTabStops ??= []);
-      const index = known.includes(active) ? known.indexOf(active) : known.push(active) - 1;
-      return `${index}:${active.tagName}:${active.getAttribute("aria-label") ?? active.textContent?.trim().slice(0, 24) ?? ""}`;
-    });
-    expect(stop, `${key} の${press}回目 (${stops.at(-1) ?? "開いたところ"} の次) で、焦点が面の外へ出た`).not.toBeNull();
-    if (stops.includes(stop!)) {
-      expect(stop, `${key} の${press}回目で、途中の部品へ戻った`).toBe(stops[0]);
-      return stops;
-    }
-    stops.push(stop!);
+/**
+ * 先頭の部品から最後の部品へ折り返すまで Shift+Tab を押し、その2つを返す。部品が300を超える面もあるので、
+ * 1周はしない。1回でも焦点が面の外へ出たら落とす。
+ */
+async function shiftTabPastTheTop(page: Page, dialog: Locator): Promise<{ first: number; last: number }> {
+  let first = (await focusedStop(dialog)).stop;
+  for (let press = 1; press <= 60; press += 1) {
+    await page.keyboard.press("Shift+Tab");
+    const { stop, wrapped, name } = await focusedStop(dialog);
+    expect(stop, `Shift+Tab の${press}回目で、焦点が面の外 (${name}) へ出た`).not.toBe(OUTSIDE);
+    if (wrapped) return { first, last: stop };
+    first = stop;
   }
-  throw new Error(`${key} を400回押しても1周しない`);
+  throw new Error("Shift+Tab を60回押しても折り返さない");
+}
+
+const OUTSIDE = -1;
+
+/** 焦点のある部品の番号と、前に見た部品より DOM の後ろ (か同じ部品) にあるか。 */
+function focusedStop(dialog: Locator): Promise<{ stop: number; wrapped: boolean; name: string }> {
+  return dialog.evaluate((element, outside) => {
+    const active = document.activeElement ?? document.body;
+    const stops = ((window as Window & { e2eTabStops?: Element[] }).e2eTabStops ??= []);
+    const previous = stops.at(-1);
+    const wrapped = previous !== undefined && (previous === active || (previous.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    const name = `${active.tagName} ${active.getAttribute("aria-label") ?? active.textContent?.trim().slice(0, 24) ?? ""}`;
+    if (!(element.closest("[data-modal-backdrop]") ?? element).contains(active)) return { stop: outside, wrapped, name };
+    if (!stops.includes(active)) stops.push(active);
+    return { stop: stops.indexOf(active), wrapped, name };
+  }, OUTSIDE);
 }
 
 function focusedName(page: Page): Promise<string> {
