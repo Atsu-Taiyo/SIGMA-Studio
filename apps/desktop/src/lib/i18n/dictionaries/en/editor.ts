@@ -1174,6 +1174,7 @@ export const editor = {
   },
   powerPoint: {
     import: {
+      unreadable: "The PowerPoint file could not be opened. It may be damaged or protected with a password.",
       presentationMissing: "ppt/presentation.xml was not found in the PPTX.",
       noSlides: "No slides were found in the PPTX.",
       fallbackTitle: "PowerPoint import",

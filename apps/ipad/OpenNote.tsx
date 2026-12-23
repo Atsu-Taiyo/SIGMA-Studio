@@ -7,6 +7,7 @@ import type { SigmaDocument } from "@/features/document";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { NoteMark } from "./NoteMark";
 import { materials } from "./materials";
+import { copyText } from "./shared/native";
 import { newDocument, NEW_NOTE } from "./new-note";
 import { anchoredOnly, for20, opened as openedNote, printsTitle } from "./sections";
 import { fromTrial } from "./trial-notes";
@@ -158,6 +159,7 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
         },
         onSave: save,
         contents,
+        copyText,
         materials: materials(),
       }}/>
     </Suspense>

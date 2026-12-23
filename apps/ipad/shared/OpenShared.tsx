@@ -4,6 +4,7 @@ import { collaborationAvatarSource } from "@/features/collaboration/model/profil
 import { materials } from "../materials";
 import { NoteMark } from "../NoteMark";
 import type { SharedMaterial } from "./material";
+import { copyText } from "./native";
 
 const EditorShell = lazy(async () => ({ default: (await import("@/components/editor/EditorShell")).EditorShell }));
 
@@ -25,7 +26,7 @@ export function OpenShared({ material, front, covered, user, share }: { material
       <EditorShell key={material.id} sessionHost={host} loadCommentMentionCandidates={material.members} loadCommentPeople={material.people}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId, avatarUrl: collaborationAvatarSource(user) }}
         embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,
-          background: !front, share, onChange: () => {}, onSave: () => renderer.flush(), materials: materials() }}/>
+          background: !front, share, onChange: () => {}, onSave: () => renderer.flush(), copyText, materials: materials() }}/>
     </Suspense>
   </div>;
 }

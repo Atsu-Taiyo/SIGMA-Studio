@@ -94,13 +94,15 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
 }
 
 interface DocumentTextImportDialogProps {
-  /** 検証済みのテキストをファイルとして取り込み経路へ渡す。 */
+  /** 検証済みのテキストをファイルとして取り込み経路へ渡す。失敗を投げると、面を閉じずに理由を出す。 */
   onImport: (file: File) => Promise<void>;
   onClose: () => void;
+  /** 指で使う面。キーボードを勝手に出さず、閉じるのは × だけにする。 */
+  touch?: boolean;
 }
 
 /** SigmaDoc JSON / TeX ソースを貼り付けて教材として開く面。 */
-export function DocumentTextImportDialog({ onImport, onClose }: DocumentTextImportDialogProps) {
+export function DocumentTextImportDialog({ onImport, onClose, touch = false }: DocumentTextImportDialogProps) {
   const t = useT("editor");
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +132,9 @@ export function DocumentTextImportDialog({ onImport, onClose }: DocumentTextImpo
     setImporting(true);
     try {
       await onImport(pastedDocumentFile(pasted, t("textTransfer.pastedTitle")));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+      return;
     } finally {
       setImporting(false);
     }
@@ -147,7 +152,7 @@ export function DocumentTextImportDialog({ onImport, onClose }: DocumentTextImpo
         <Stack gap="md">
           <TextArea
             className={styles.textArea}
-            data-modal-initial-focus
+            data-modal-initial-focus={touch ? undefined : ""}
             spellCheck={false}
             disabled={importing}
             placeholder={t("textTransfer.importPlaceholder")}
@@ -161,7 +166,7 @@ export function DocumentTextImportDialog({ onImport, onClose }: DocumentTextImpo
           {error ? <p className={styles.error} role="alert">{error}</p> : null}
           <div className={styles.actions}>
             <span className={styles.status} />
-            <Button onClick={onClose} disabled={importing}>{t("common.cancel")}</Button>
+            {!touch && <Button onClick={onClose} disabled={importing}>{t("common.cancel")}</Button>}
             <Button tone="primary" disabled={importing} onClick={() => void submit()}>
               {importing ? t("textTransfer.importing") : t("textTransfer.importButton")}
             </Button>

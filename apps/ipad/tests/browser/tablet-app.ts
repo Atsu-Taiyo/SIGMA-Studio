@@ -1,11 +1,11 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { ShareService } from "../../../desktop/tests/helpers/share-service";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { NativeSide } from "../native-side";
 
 interface Tab { id: string; name: string; session?: string; shared?: string; actor?: string }
 type Message = Record<string, string> & { action: string; operation?: string; ids?: string[] };
-type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; sent: Message[] };
+type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; convertSide(message: object): Promise<void>; sent: Message[] };
 export interface Account { actorId: string; email: string; displayName: string }
 
 /**
@@ -19,6 +19,10 @@ export class TabletApp {
   readonly clipboard: string[] = [];
   /** Pictures which the person signed in has chosen, as they were sent. */
   readonly pictures: { type: string; data: string }[] = [];
+  /** What the page said of the file it read last (`take`). */
+  report?: string;
+  /** The notes which were made of that file. */
+  private made: string[] = [];
   /** Strokes which wait for the file of an open note. */
   private readonly waiting = new Map<string, Map<string, string>>();
   private handles = new Map<string, string>();
@@ -52,11 +56,13 @@ export class TabletApp {
       try { await this.before(message.method as string, message); return { value: await this.answer(message.method as string, message) ?? null }; }
       catch (error) { return { refused: (error as Error).message }; }
     });
+    await this.page.exposeFunction("convertSide", ({ path, json }: { path: string[]; json: string }) => { this.made.push(this.write(path.at(-1)!.replace(/\.[^.]+$/, ""), json)); });
     await this.page.addInitScript(() => {
       const host = window as unknown as Host;
       host.sent = [];
       Object.assign(window, { webkit: { messageHandlers: {
         notebook: { postMessage: (message: Message) => { host.sent.push(message); void host.notebookSide(message); } },
+        convert: { postMessage: (message: object) => host.convertSide(message) },
         sigmaShared: { postMessage: async (message: object) => {
           const { value, refused } = await host.nativeSide(message);
           if (refused) throw new Error(refused);
@@ -81,6 +87,19 @@ export class TabletApp {
     return this.emit("sigma-workspace", { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }],
       items: [...this.handles].map(([id, name]) => ({ id, name, folder: false, modified: 1, active: this.tabs.some(tab => tab.name === name && tab.session === this.front) })) });
   }
+  /** Nothing is ever written over: a second note of the same name gets a number. */
+  private write(wanted: string, json: string) {
+    let name = wanted;
+    for (let i = 2; this.notes.has(name); i++) name = `${wanted} ${i}`;
+    this.notes.set(name, json);
+    return name;
+  }
+  /** The person picks a file of another kind. The page reads it, and what it makes of it opens (`Import.swift`). */
+  async take(name: string, content: Uint8Array | string) {
+    this.made = []; this.report = undefined;
+    await this.emit("sigma-import", { name, base64: Buffer.from(content).toString("base64"), room: "none" });
+    await expect.poll(() => this.report).toBeDefined();
+  }
   private publish() {
     return this.emit("sigma-tabs", { tabs: this.tabs, front: this.front, live: this.tabs.flatMap(({ session }) => session ?? []) });
   }
@@ -104,6 +123,8 @@ export class TabletApp {
     }
     if (action === "save") { const name = this.tabs.find(tab => tab.session === session)?.name; if (name && this.notes.has(name)) this.notes.set(name, message.json); }
     if (action === "workspace" && operation === "enter") await this.open(this.handles.get(id)!);
+    if (action === "workspace" && operation === "create") await this.open(this.write(message.name, message.json));
+    if (action === "imported") { this.report = message.report; if (this.made.length) await this.open(this.made[0]); }
     if (action === "workspace" && (!operation || operation === "default" || operation === "local")) await this.list();
     if (action === "reference" && operation === "note") {
       const found = [...this.notes].find(([, json]) => (JSON.parse(json) as SigmaDocument).docId === id);
@@ -170,10 +191,7 @@ export class TabletApp {
         return true;
       }
       case "noteKeep": {
-        let name = message.name as string;
-        for (let i = 2; this.notes.has(name); i++) name = `${message.name as string} ${i}`;
-        this.notes.set(name, message.json as string);
-        return name;
+        return this.write(message.name as string, message.json as string);
       }
     }
     return this.side.answer(method, message);

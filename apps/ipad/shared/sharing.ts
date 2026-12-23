@@ -12,7 +12,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { opened, printsTitle } from "../sections";
 import { fromTrial } from "../trial-notes";
 import { withKept } from "./draft";
-import { callNative, nativeRequest, type AccountState } from "./native";
+import { callNative, copyText, nativeRequest, type AccountState } from "./native";
 
 /** What the sharing dialog is for: a note of the library by its handle, the note on a screen, or a material which is shared already. */
 export type SharingItem = { name: string } & ({ note: string } | { screen: string } | { shared: string });
@@ -72,7 +72,7 @@ export function sharingServices({ now, end }: SharingApp) {
     } catch (error) { return { state: syncFailureStatus(error) === "offline" ? "offline" : "error", actorId, revision, capabilities }; }
   };
   const services: SharingServices = {
-    copy: text => callNative("copy", { text }),
+    copy: copyText,
     auth: {
       info: async () => ({ configured: now().account.configured, user: now().account.user, sessions: [], restrictedFileIds: [] }),
       signInWithGoogle: () => callNative("signIn"),
