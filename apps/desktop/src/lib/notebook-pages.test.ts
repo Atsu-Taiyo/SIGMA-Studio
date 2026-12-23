@@ -4,7 +4,7 @@ import { isInk } from "@/features/drawing";
 import { createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { appendSheet, convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
-import { carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, ownSheetInk, removeSheet } from "./notebook-pages";
+import { addStroke, carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, ownSheetInk, removeSheet } from "./notebook-pages";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 
 const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
@@ -167,19 +167,24 @@ describe("what is fixed to the paper", () => {
     expect(at(copied)).toMatchObject({ "on-b": 2 * STRIDE + 20, "on-c": 5 * STRIDE + 30 });
     expect(inkShapes(copied).map(s => s.y)).toContain(4 * STRIDE + 20);
   });
-  it("keeps the picture of a page on its paper when that page becomes the first one, or no longer is", () => {
+  it("leaves the picture of a page where it hangs, whichever page it becomes", () => {
     const { doc, a, b, c } = three();
-    // The first page starts its text two pixels lower, so its picture hangs two pixels higher.
-    const picture = (id: string, blockId: string, dy: number) => figure(id, 0, { locked: true, stackLayer: "background", anchor: { type: "block", blockId, dx: -2, dy } });
-    const pictured = parseSigmaDocument(withInkShapes(doc, [picture("pdf-1", a.firstBlockId!, -2), picture("pdf-2", b.firstBlockId!, 0),
-      figure("note", 40, { anchor: { type: "block", blockId: b.firstBlockId, dy: 12 } })] as never));
+    const picture = (id: string, blockId: string) => figure(id, 0, { locked: true, stackLayer: "background", anchor: { type: "block", blockId, dx: -2, dy: -2 } });
+    const pictured = parseSigmaDocument(withInkShapes(doc, [picture("pdf-1", a.firstBlockId!), picture("pdf-2", b.firstBlockId!)] as never));
     const hangs = (next: SigmaDocument) => inkShapes(next).map(s => s.anchor?.type === "block" && s.anchor.dy);
-    expect(hangs(moveSheet(pictured, a.id, 1))).toEqual([0, -2, 12]);
-    expect(hangs(moveSheet(moveSheet(pictured, a.id, 1), a.id, -1))).toEqual([-2, 0, 12]);
-    expect(hangs(moveSheet(pictured, c.id, -1))).toEqual([-2, 0, 12]);
-    expect(hangs(removeSheet(pictured, a.id))).toEqual([-2, 12]);
-    expect(hangs(duplicateSheet(pictured, a.id))).toEqual([-2, 0, 12, 0]);
-    expect(hangs(duplicateSheet(pictured, b.id))).toEqual([-2, 0, 12, 0, 12]);
+    for (const next of [moveSheet(pictured, a.id, 1), moveSheet(pictured, c.id, -1), duplicateSheet(pictured, a.id), removeSheet(pictured, a.id)]) {
+      expect(new Set(hangs(next))).toEqual(new Set([-2]));
+    }
+  });
+  it("drops the break a sheet began with in version 2.0 when it becomes the first one", () => {
+    const broken = (id: string) => text(id, id, { pagination: { break: true } });
+    const doc = convertToSections(parseSigmaDocument({ ...createBlankDocument("教材"), content: [text("a", "a"), broken("b"), broken("c")] }));
+    const [a, b] = notebookSections(doc), breaks = (next: SigmaDocument) => next.content.flatMap(block => block.type === "paragraph" ? [[block.id, block.pagination]] : []);
+    const kept = { break: true };
+    expect(breaks(moveSheet(doc, b.id, -1))).toEqual([["b", undefined], ["a", undefined], ["c", kept]]);
+    expect(breaks(removeSheet(doc, a.id))).toEqual([["b", undefined], ["c", kept]]);
+    expect(breaks(removeSheet(doc, b.id))).toEqual([["a", undefined], ["c", kept]]);
+    expect(breaks(joinSheet(doc, b.id, 1))).toEqual([["a", undefined], ["b", undefined], ["c", kept]]);
   });
   it("gives ink to the sheet it lies on before the sheets change", () => {
     const { doc, a, b, c, places } = three();
@@ -189,6 +194,36 @@ describe("what is fixed to the paper", () => {
       { sectionId: a.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }, { sectionId: c.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }]);
     expect(ownSheetInk(doc, places)).toBe(doc);
   });
+});
+
+describe("a stroke on top of the others", () => {
+  const box = { id: "box", type: "geo", x: 1, y: 2, props: { geo: "rectangle", w: 40, h: 30, fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" } };
+  /** Without the names of new chunks, which are different each time. */
+  const named = (doc: SigmaDocument, before: SigmaDocument) => {
+    const known = new Set(before.ink?.chunks.map(c => c.id)), names = (doc.ink?.chunks ?? []).filter(c => !known.has(c.id)).map(c => c.id);
+    return names.reduce((json, id, i) => json.replaceAll(id.replace("ink_chunk", ""), `_new_${i}`), JSON.stringify(doc));
+  };
+  const many = (count: number) => Array.from({ length: count }, () => createInkLine(path.slice(0, 1), "pen", "#111111", 2));
+  const notes = {
+    "an empty note": note(),
+    "a note with strokes": withInkShapes(convertToSections(note()), [pen(), tape()]),
+    "a note with a figure on top": withInkShapes(convertToSections(note()), [pen(), box] as never),
+    "a full layer": withInkShapes(convertToSections(note()), many(1_000)),
+    "a layer of another kind on top": withInkShapes(convertToSections(note()), [pen(), { ...pen(), locked: true }]),
+  };
+  const lines = {
+    "a stroke": pen({ type: "text", blockId: "a", offset: 1, dx: 2, dy: 3 }),
+    "a locked stroke": { ...pen(), locked: true },
+    "a stroke behind": { ...pen(), stackLayer: "background" as const },
+    "a piece left by the eraser": eraseInkLine(pen({ type: "text", blockId: "a", offset: 1, dx: 2, dy: 3 }), { x: 119, y: 63 }, 12, false)[1],
+  };
+  for (const [where, doc] of Object.entries(notes)) for (const [what, line] of Object.entries(lines)) {
+    it(`lies where the last one of all lies: ${what}, ${where}`, () => {
+      const next = settleNotebookEdit(withInkShapes(doc, [...inkShapes(doc), line]), doc), added = addStroke(doc, line);
+      expect(named(added, doc)).toBe(named(next, doc));
+      expect(settleNotebookEdit(added, doc)).toBe(added);
+    });
+  }
 });
 
 describe("a material of version 2.0", () => {

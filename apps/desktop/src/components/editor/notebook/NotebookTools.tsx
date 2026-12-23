@@ -32,7 +32,7 @@ import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
-import { addShapes, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, ownSheetInk, removeSheet, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
+import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, ownSheetInk, removeSheet, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
@@ -90,7 +90,7 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
-type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean }) => boolean;
+type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
 const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "tableShape", "text"]);
@@ -712,13 +712,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   }
   /** Strokes written one after another become part of the material together: one step of undo each, in order. */
   function takeIn(written: PendingStroke[]) {
-    const drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
+    const there = inkShapes(doc), drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
     // A stroke kept by the app may be in the file already, when the app ended between saving and letting it go.
-    const known = new Set([...inkShapes(doc), ...fresh.current].map(s => s.id));
+    const known = new Set([...there, ...fresh.current].map(s => s.id));
     const placed: InkLine[] = [];
     for (const { stroke, at, live } of written) {
       if (known.has(stroke.id)) { live?.remove(); continue; }
-      const shape = place(stroke, at, drawnInk, placed);
+      const shape = place(stroke, at, { there, drawn: drawnInk, fresh: placed });
       const formed = formedRef.current.get(stroke.id);
       formedRef.current.delete(stroke.id);
       // A document which cannot take it does not show it either.
@@ -734,14 +734,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     }
     journal.taken(placed.map(s => s.id));
   }
-  function place(drawn: InkLine, at: number, drawnInk: ReturnType<typeof inkOnScreen>, placed: InkLine[]): InkLine | undefined {
-    if (board || !canvas) return commitNow(d => withInkShapes(d, [...inkShapes(d), drawn])) ? drawn : undefined;
+  function place(drawn: InkLine, at: number, { there, ...seen }: { there: OverlayShape[]; drawn: ReturnType<typeof inkOnScreen>; fresh: InkLine[] }): InkLine | undefined {
+    if (board || !canvas) return commitNow(d => addStroke(d, drawn), { settled: true }) ? drawn : undefined;
     const coords = drawn.props.points.map(p => inkPoint(drawn,p));
     const { ink } = drawn.props, marker = isMarker(ink.brush);
     const pin = anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker, beside:marker ? undefined : sameLetter(last.current,coords,at),
-      around:paperOnly ? [] : strokesAround(canvas,coords,inkShapes(doc),sections,{ drawn:drawnInk, fresh:placed }) });
+      around:paperOnly ? [] : strokesAround(canvas,coords,there,sections,seen) });
     const shape = pin ? {...drawn,props:{...drawn.props,ink:{...ink,pin}}} : drawn;
-    if (!commitNow(d => withInkShapes(d, [...inkShapes(d), shape]))) return;
+    if (!commitNow(d => addStroke(d, shape), { settled: true })) return;
     last.current = justWritten(shape, at);
     return shape;
   }

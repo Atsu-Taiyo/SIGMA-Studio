@@ -54,7 +54,7 @@ describe("前の版の iPad で書いたノート", () => {
     for (const file of [trial(), trial({ version: "2.0" }), null, 3, [], {}, { pageLayout: {} }]) expect(fromTrial(file)).toBe(file);
     // An empty list says nothing.
     const plain = trial();
-    expect(fromTrial({ ...plain, pageLayout: { ...(plain as SigmaDocument).pageLayout, sections: [] } })).toEqual(plain);
+    expect(fromTrial({ ...plain, pageLayout: { ...(plain as unknown as SigmaDocument).pageLayout, sections: [] } })).toEqual(plain);
   });
 
   it("紙の始まりを本文に置き、始まりの印だった改ページは外す。ほかの改ページと用紙は残す", () => {
@@ -66,6 +66,16 @@ describe("前の版の iPad で書いたノート", () => {
     expect(notebookSections(doc).map(s => s.background)).toEqual([undefined, "dots", "cornell"]);
     const breaks = Object.fromEntries(doc.content.map(block => [block.id, (block as { pagination?: { break?: boolean } }).pagination?.break]));
     expect(breaks).toMatchObject({ b: true, c: undefined, d: undefined });
+  });
+
+  it("2枚目からの紙に敷いた PDF のページと取り込んだ箱は、本文の始まりが下がっても紙の上で動かない", () => {
+    const held = (id: string, blockId: string, dy: number, more: object = {}) => rect(id, { anchor: { type: "block", blockId, dx: -2, dy, reserveSpace: false, ...more } });
+    const file = trial({ content: [text("a", ""), text("b", "", broken), text("c", "続き")], sections: [{ id: "s1", startBlockId: "a" }, { id: "s2", startBlockId: "b" }],
+      shapes: [held("page-1", "a", -2), held("page-2", "b", 0), held("box", "b", 60), held("text", "b", 12, { reserveSpace: undefined }), held("below", "c", 5)] });
+    const hangs = (doc: SigmaDocument) => Object.fromEntries(inkShapes(doc).map(s => [s.id, s.anchor?.type === "block" && s.anchor.dy]));
+    const settled = { "page-1": -2, "page-2": -2, box: 58, text: 12, below: 5 };
+    expect(hangs(read(file))).toEqual(settled);
+    expect(hangs(read(read(file)))).toEqual(settled);
   });
 
   it("始まりのブロックが無くなった紙は前の紙に続け、そこに固定した線は書いた場所に残す", () => {

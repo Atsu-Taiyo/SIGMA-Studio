@@ -65,8 +65,10 @@ describe("Goodnotes",()=>{
       expect(paper.widthMm).toBeCloseTo(mm(w),1);
       expect(paper.heightMm).toBeCloseTo(mm(h),1);
       expect(orientation).toBe(w>h?"landscape":"portrait");
-      for (const {x,props} of pictures) {
+      for (const {x,anchor,props} of pictures) {
         expect(x).toBeCloseTo(0,0);
+        // The text of every sheet starts two pixels inside the paper. The page does not.
+        expect(anchor).toMatchObject({type:"block",dx:-2,dy:-2});
         expect(Math.abs(props.w-px(w))).toBeLessThan(.02);
         expect(Math.abs(props.h-px(h))).toBeLessThan(.02);
       }
