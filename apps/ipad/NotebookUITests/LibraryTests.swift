@@ -46,7 +46,7 @@ final class LibraryTests: UXMeasure {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("Physics")
-        tap("変更")
+        tap("閉じる")
         XCTAssertTrue(note("Physics").waitForExistence(timeout: 8))
         XCTAssertFalse(note("無題のノート").exists)
         pick("複製", of: "Physics")

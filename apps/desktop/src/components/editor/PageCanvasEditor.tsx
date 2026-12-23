@@ -228,6 +228,7 @@ import {
   getSelectionScopedBlockIds,
   hitTestTopLevelBlock,
 } from "./page-canvas/pointer-targets";
+import { usePageMenuRequest, type PageMenuPress } from "./page-canvas/page-menu-request";
 import { getClosestBlockId,getContextMenuPosition } from "./page-canvas/popover-anchors";
 import {
   getHiddenOptionalProblemAreas,
@@ -2623,7 +2624,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     problemAreaColumnLayouts,
   ]);
 
-  const handlePageContextMenu = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+  const handlePageContextMenu = useCallback((event: PageMenuPress) => {
     if (isOverlayEditing) {
       return;
     }
@@ -2754,6 +2755,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     selectedId,
     zoom,
   ]);
+
+  const pageMenuExtras = usePageMenuRequest(canvasRef, handlePageContextMenu);
 
   /**
    * The handle is the pointer-driven twin of right-clicking the block: it selects, then opens
@@ -4128,6 +4131,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           onClose={() => setProblemContextMenu(null)}
         >
           {!pageOverlayEditing && selectionMenuExtras}
+          {pageMenuExtras}
           {contextMenuProblemNode && (
             <ContextMenuItem
               icon={<Settings2 size={16} />}
@@ -4284,6 +4288,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           onClose={() => setBodyContextMenu(null)}
         >
           {!pageOverlayEditing && selectionMenuExtras}
+          {pageMenuExtras}
           <BlockContextMenuItems
             targetBlockId={activeBodyContextMenu.blockId}
             selectionBlockIds={activeBodyContextMenu.selectionBlockIds}

@@ -34,6 +34,12 @@ describe("画面の言い方 (DESIGN.md「言い方の表」)", () => {
     expect(failures(japanese, (text, key) => banned.test(text) && !(allowed as readonly string[]).includes(key))).toEqual([]);
   });
 
+  it("直前の操作を戻すボタンには、何が戻るかを書く", () => {
+    // ⌘Z と同じ1手戻しのアイコンとコマンドだけは、短いまま。
+    const oneStep = new Set(["chrome.toolbar.undo", "command.label.edit.undo", "editor.notebook.undo"]);
+    expect(failures([...japanese, ...screenText(en)], (text, key) => /^(元に戻す|取り消す|Undo|Revert|Put back)$/u.test(text) && !oneStep.has(key))).toEqual([]);
+  });
+
   it("古い言葉を、検索の別名として残す", () => {
     const text = new Map(leaves(ja));
     expect(text.get("command.keywords.edit.undo")).toContain("取消");

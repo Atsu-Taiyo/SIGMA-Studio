@@ -14,7 +14,7 @@ import { InkServer } from "./ink-server-role";
 
 /**
  * 共有サーバーの役 (`InkServer`) に、端末が呼ぶ経路と socket を付けたもの。端末は `actors` の番号で数える。
- * PC は HTTP と WebSocket (`NotebookRoom`、`ink-sessions.test.ts`)、iPad の受け口は `roomLink` でつなぐ。
+ * PC は HTTP と WebSocket (`HttpInkRoom`)、iPad の受け口は `roomLink` でつなぐ。
  */
 export type RoomAnswer = { status: number; body: unknown };
 /** 部屋の側から見た socket。 */
@@ -35,6 +35,8 @@ export class InkRoom {
   /** この端末への、受け付けた書き込みの答えを届けない (`held` にその operationId)。 */
   holdReply?: number;
   held?: string;
+  /** まとまりを読む要求が失敗する端末 (本文は socket で届く)。 */
+  readonly withoutInk = new Set<number>();
   versions: string[] | undefined = ["2.0", "2.1"];
   creations = 0;
   initialized = false;
@@ -87,6 +89,7 @@ export class InkRoom {
     if (action === "members") return reply(this.actors.map(user_id => ({ user_id, role })));
     if (body.epoch !== room.epoch && action !== "upgrade") return reply({ error: "EPOCH_CHANGED" }, 409);
     if (action === "sync") return reply({ ...now, update: toBase64(room.body.difference(fromBase64(String(body.vector)))) });
+    if (action === "chunks" && this.withoutInk.has(from)) return reply({ error: "UNAVAILABLE" }, 503);
     if (action === "chunks") return reply({ ...(body.have ? room.changes(body as unknown as Parameters<InkServer["changes"]>[0]) : room.chunks(body as Parameters<InkServer["chunks"]>[0])), role });
     if (role === "viewer") return reply({ error: "READ_ONLY" }, 403);
     if (action === "updates") {

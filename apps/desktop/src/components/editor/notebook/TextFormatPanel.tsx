@@ -10,6 +10,7 @@ import styles from "./FormatPanel.module.css";
 import { useRecentColors } from "./recent-colors";
 import { TextFormatRows, type TextPage } from "./TextFormatRows";
 import { textFormatFor, type SendFormat, type TextFormat } from "./text-format";
+import type { ScreenPoint } from "./views";
 
 const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)", BOX = ".notebook-shape-editor, [data-overlay-shape-id]";
 const blockAt = (node?: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest(BLOCK);
@@ -42,8 +43,10 @@ function alignInBox(): TextAlign | undefined {
  * All settings of the text being written. The caret and what is selected stay, so that each change is seen at once.
  * The panel lies beside the text; it goes elsewhere only when the text would come under it.
  */
-export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close, ribbon }: {
+export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close, ribbon, paragraph }: {
   canvas: HTMLElement; toolbar: TextFormat; page: TextPage; open(page: TextPage): void; close(): void; ribbon?: () => void;
+  /** Opens the menu of the part of the body at a point, at a place on the screen (`use-body-menu.tsx`). */
+  paragraph?(at: ScreenPoint, place: ScreenPoint): void;
   /** Where the changes of a text go which has an editor of its own (`NotebookShapeEditor`): the toolbar does not reach that. */
   send?: SendFormat;
   /** As in the toolbar, a cell of a table has neither lists nor a height of its lines. */
@@ -75,6 +78,12 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
     return () => document.removeEventListener("selectionchange", look);
   });
 
+  /** Only the body has parts: a box and a cell are told by the side their lines go to. */
+  const actOnParagraph = paragraph && now.at && !now.align ? () => {
+    const text = writtenText(canvas);
+    if (text) { close(); paragraph({ x: text.left + 1, y: text.top + 1 }, { x: text.left, y: text.bottom }); }
+  } : undefined;
+
   const known = send ? textFormatFor(toolbar, send, { canBlockStructure: !cell }) : toolbar;
   const text = { ...known.text, ...(now.align && { textAlign: now.align }) };
   const format: TextFormat = { ...known, setLineHeight: cell ? undefined : known.setLineHeight, text: { ...text,
@@ -83,7 +92,7 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
   return <GraphSettingsPanelFrame shapeId="notebook-text" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
     fitVisibleViewport keepFocus anchorRect={place} avoidRect={toolsRect} placementKey={now.at} viewportTop={topRoom()} onClose={close}>
     <div ref={content} className={styles.format} data-notebook-control="">
-      <TextFormatRows format={format} page={page} open={open} recent={recent} ribbon={ribbon}/>
+      <TextFormatRows format={format} page={page} open={open} recent={recent} ribbon={ribbon} paragraph={actOnParagraph}/>
     </div>
   </GraphSettingsPanelFrame>;
 }

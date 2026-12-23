@@ -3,6 +3,7 @@ import type { OverlayPoint } from "@/features/document";
 import { OverlayShapeContextMenu } from "../overlay-canvas/context-menu";
 import { OverlayFormatControls, OverlayMenuExtras } from "../overlay-canvas/menu-slots";
 import type { ShapeMenuEntry, ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
+import type { ShapeTypeChangeCommand } from "../overlay-canvas/shape-type-change";
 
 /** The widest the menu is (`.overlay-shape-context-menu`), and its distance from the grips. */
 const MENU_PX = 260, GAP_PX = 16;
@@ -18,13 +19,13 @@ export function menuPlace(chosen: { left: number; right: number; top: number }, 
  * Everything that can be done with what is chosen: the menu of the editor of the material, with what only a note has
  * before and after it. The dots of the bar and a long press open the same one.
  */
-export function FigureMenu({ at, entries, before, after, select, close }: {
+export function FigureMenu({ at, entries, before, after, select, changeKind, close }: {
   at: OverlayPoint; entries: readonly ShapeMenuEntry[]; before: ReactNode; after: ReactNode;
-  select(id: Exclude<ShapeMenuItemId, "changeShapeType">): void; close(): void;
+  select(id: Exclude<ShapeMenuItemId, "changeShapeType">): void; changeKind(command: ShapeTypeChangeCommand): void; close(): void;
 }) {
   return <OverlayFormatControls.Provider value={() => before}>
     <OverlayMenuExtras.Provider value={after}>
-      <OverlayShapeContextMenu {...at} onSelect={select} onChangeShapeType={() => {}} onImageOpacityChange={() => {}} onClose={close}
+      <OverlayShapeContextMenu {...at} onSelect={select} onChangeShapeType={changeKind} onImageOpacityChange={() => {}} onClose={close}
         entries={[{ kind: "format", controls: [], disabled: false }, ...(entries.length ? [{ kind: "separator" } as const, ...entries] : [])]}/>
     </OverlayMenuExtras.Provider>
   </OverlayFormatControls.Provider>;

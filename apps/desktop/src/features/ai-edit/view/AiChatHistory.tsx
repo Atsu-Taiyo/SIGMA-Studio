@@ -188,9 +188,7 @@ export function ChatRoomHistory({
         } as ReactCSSProperties : undefined}
       >
         <ModalHeader
-          className="ai-chat-room-dialog-head"
           title={t("chat.history")}
-          description={t("chat.roomCount", { replace: { count: rooms.length } })}
           onClose={closeDialog}
           actions={(
             <IconButton

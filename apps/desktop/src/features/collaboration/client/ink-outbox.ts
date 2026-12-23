@@ -167,17 +167,17 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
     if ((action !== "reapply" && action !== "rehome") || attempt >= REAPPLY_ATTEMPTS) return { status: "stopped", error };
     const latest = await transport.latest();
     const choice = transport.choice?.(latest);
+    // Nothing is awaited until the request is made: a peer's stroke that came in between would be missing from it, and be erased.
+    const again = reapplyInkCommit(latest, item, choice);
     // Reapplying an unplacement removes the whole layer, including strokes this editor never saw.
     // Save those before advancing the seen revision. A repeated refusal must not duplicate them.
-    // Nothing is awaited until the request is made: a peer's stroke that came in between would be missing from it, and be erased.
     let unseen: InkStroke[] = [];
-    if (error === "INK_CHUNK_CHANGED" && item.intent.unplace.length) {
-      const removing = new Set(item.intent.unplace.map(layer => layer.chunkId));
+    if (error === "INK_CHUNK_CHANGED" && again.unplace.length) {
+      const removing = new Set(again.unplace);
       const seen = new Set(item.intent.removed.map(entry => entry.stroke.id));
       unseen = readSharedNotebook(latest).ink?.chunks.flatMap(chunk =>
         removing.has(chunk.id) ? chunk.strokes.filter(stroke => !seen.has(stroke.id)) : []) ?? [];
     }
-    const again = reapplyInkCommit(latest, item, choice);
     let next = again.next;
     if (action === "rehome" && response.status === "refused")
       for (const chunkId of response.chunkIds ?? []) next = rehomeRefusedStrokes(again.read, next, chunkId, choice);

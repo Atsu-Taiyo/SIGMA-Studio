@@ -5,3 +5,19 @@
   gap: var(--space-md);
   color: var(--text-secondary);
 }
+
+/* In the panel of a tablet: a setting to a row, with its name beside it. */
+.fields[data-tablet] {
+  font-size: 13px;
+}
+
+.fields[data-tablet] > div {
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 2fr;
+  align-items: center;
+}
+
+.fields[data-tablet] label {
+  font-size: 13px;
+  font-weight: 400;
+}

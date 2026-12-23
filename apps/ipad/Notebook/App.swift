@@ -195,7 +195,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             sharedFront = nil
             sharedBehind = nil
             if let url = requestedURL { requestOpen(url) }
-            else if let document { display(document); publishTabs() }
+            else if let document {
+                display(document)
+                publishTabs()
+                Task { await library.finishNaming(in: self) }
+            }
             else { resume() }
         case "imported":
             importer.finish(body["report"] as? String ?? "", cancelled: body["operation"] as? String == "close")
@@ -212,7 +216,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
         case "ink": ink(body)
-        case "inkLog": if let json = body["json"] as? String { shareInkRecord(json) }
+        case "inkLog": if let json = body["json"] as? String { shareFile(Data(json.utf8), name: "ink-record.json") }
+        case "file":
+            if let name = body["name"] as? String, let data = (body["data"] as? String).flatMap({ Data(base64Encoded: $0) }) { shareFile(data, name: name) }
         case "photo": photos.take(body["source"] as? String ?? "library")
         case "tool": input.use(body, rect: rect)
         case "straight": input.straightened()

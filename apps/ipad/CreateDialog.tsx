@@ -66,8 +66,7 @@ export function CreateDialog({ kind, close }: { kind?: NewKind; close(): void })
           {choices.kind !== "pdf" && <label className="tablet-create-row"><span>名前</span>
             <TextField value={name} placeholder={usual} enterKeyHint="done" onChange={event => setName(event.target.value)}/></label>}
         </div>
-        <Inline justify="end" gap="sm">
-          <Button tone="secondary" onClick={close}>キャンセル</Button>
+        <Inline justify="end">
           <Button type="submit" tone="primary" data-modal-initial-focus>{choices.kind === "pdf" ? "PDFを選ぶ" : "作成"}</Button>
         </Inline>
       </form>

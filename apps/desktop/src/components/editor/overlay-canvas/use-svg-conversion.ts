@@ -26,6 +26,15 @@ interface Ports {
   tShape: Translate<"shape">;
 }
 
+/** The source of an SVG image, with the fonts loaded in which its texts are measured. */
+export async function readSvgSource(asset: OverlayAsset | undefined, readAssetSource: Ports["readAssetSource"]): Promise<string> {
+  if (!asset) throw new SvgConversionError("source");
+  const source = await readAssetSource(asset.props.src);
+  const svg = source.startsWith("blob:") ? await (await fetch(source)).text() : decodeSvgDataUrl(source);
+  await prepareSvgTextFonts();
+  return svg;
+}
+
 export function useSvgConversion({ documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef,
   explicitlySavedShapeStatesRef, notifyEditPolicyBlocked, setShapes, setAssets, setSelectedShapeIds,
   commitOverlayChangeNow, readAssetSource, tShape }: Ports) {
@@ -49,10 +58,7 @@ export function useSvgConversion({ documentId, shapesRef, assetsRef, extensionsR
     if (!image) return;
     const asset = assetsRef.current[image.props.assetId];
     try {
-      if (!asset) throw new SvgConversionError("source");
-      const source = await readAssetSource(asset.props.src);
-      const svg = source.startsWith("blob:") ? await (await fetch(source)).text() : decodeSvgDataUrl(source);
-      await prepareSvgTextFonts();
+      const svg = await readSvgSource(asset, readAssetSource);
       if (requestGeneration !== generation.current) return;
       const current = editable();
       if (!current || current.props.assetId !== asset.id || assetsRef.current[asset.id] !== asset) return;
