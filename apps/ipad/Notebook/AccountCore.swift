@@ -232,9 +232,11 @@ enum SharedRoutes {
         case "GET":
             return route == "/catalog/capabilities" || route == "/contract" || route == "/documents" || route == "/account/deletion"
                 || matches("/documents/\(id)/(snapshot|members|backups|backups/\(id)|assets/\(asset))")
+                || matches("/catalog/nodes/\(id)/members")
         case "POST":
-            return route == "/catalog/delta" || route == "/account/delete"
-                || matches("/documents/\(id)/(sync|updates|presence|chunks|ink/commit|upgrade)")
+            return ["/catalog/delta", "/account/delete", "/documents", "/catalog/invitations/revoke"].contains(route)
+                || matches("/documents/\(id)/(initialize|sync|updates|presence|chunks|ink/commit|upgrade)")
+                || matches("/catalog/nodes/\(id)/(members|invitations|leave|stop)")
         case "PUT":
             return matches("/documents/\(id)/assets/\(asset)")
         default:
@@ -245,18 +247,18 @@ enum SharedRoutes {
         sharedDocumentId.range(of: "^\(id)$", options: .regularExpression) == nil ? nil : "/documents/\(sharedDocumentId)/socket"
     }
     private static let mebibyte = 1024 * 1024
-    /// Largest body the page may send: an image, a material as it moves to version 2.1, 8 MiB of handwriting in base64, or another
-    /// JSON request.
+    /// Largest body the page may send: an image, a whole material as its sharing begins or it moves to version 2.1, 8 MiB of
+    /// handwriting in base64, or another JSON request.
     static func maxBody(_ route: String, method: String) -> Int {
         if method == "PUT" { return 20 * mebibyte }
-        if route.hasSuffix("/upgrade") { return 24 * mebibyte }
+        if ["/initialize", "/upgrade"].contains(where: route.hasSuffix) { return 24 * mebibyte }
         return (route.hasSuffix("/ink/commit") ? 12 : 4) * mebibyte
     }
     /// Largest answer: a whole document is 16 MiB, in base64 within JSON. Handwriting comes with the document and one part more.
     static func maxResponse(_ route: String) -> Int { (route.hasSuffix("/chunks") ? 32 : 24) * mebibyte }
     /// How long an answer may take: what is large on the way there or back gets longer than a plain request.
     static func patience(_ route: String, method: String) -> TimeInterval {
-        method == "PUT" || route.hasPrefix("/account/") || ["/chunks", "/ink/commit", "/upgrade"].contains(where: route.hasSuffix) ? 60 : 20
+        method == "PUT" || route.hasPrefix("/account/") || ["/initialize", "/chunks", "/ink/commit", "/upgrade"].contains(where: route.hasSuffix) ? 60 : 20
     }
     /// A file name for a journal or a draft. Ids come from the page, so they are checked before they touch a path.
     static func safeName(_ value: String) -> Bool {

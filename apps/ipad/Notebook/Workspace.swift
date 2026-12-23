@@ -334,6 +334,10 @@ final class NotebookLibrary {
         owner.inkMoved(strokes, to: owner.inkKey(next))
         return next
     }
+    /// A note which is a shared material from now on goes into the trash. False: it could not.
+    func putAway(_ note: URL, in owner: NotebookController) async -> Bool {
+        do { _ = try await remove(note, in: owner); return true } catch { return false }
+    }
     /// Files which were brought in, taken out again into the trash.
     func discard(_ items: [URL], in owner: NotebookController) async {
         for item in items { _ = try? await remove(item, in: owner) }
