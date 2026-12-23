@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { methanol } from "../../../desktop/tests/helpers/chemistry";
-import { action, hold, item, kept, library, make, material, one, start, tap, touch } from "./material";
-import { button, givePen, line, LONG, shape, text } from "./notebook";
+import { action, hold, item, kept, library, make, material, one, pull, start, tap, touch } from "./material";
+import { button, LONG, shape, text } from "./notebook";
 
 /** The structural formulas: the templates and the drawing of the editor of the material, with fingers. */
 type Structure = { id: string; type: string; x: number; y: number; props: { w: number; h: number; spec: { width: number; height: number; nodes: { key: string; label: string; x: number; y: number }[]; bonds: { order: number }[] } } };
@@ -18,18 +18,6 @@ const middle = async (page: Page, name: string): Promise<[number, number]> => {
   const box = (await dialog(page).getByRole("button", { name, exact: true }).boundingBox())!;
   return [box.x + box.width / 2, box.y + box.height / 2];
 };
-/** A finger which pulls from one place to another. */
-async function pull(page: Page, [x, y]: [number, number], [toX, toY]: [number, number]) {
-  await givePen(page);
-  await page.evaluate(async list => {
-    const target = document.elementFromPoint(...list[0])!;
-    const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
-      { pointerId: 21, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
-    send("pointerdown", list[0]);
-    for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
-    send("pointerup", list[list.length - 1]);
-  }, line(x, y, toX, toY));
-}
 const typing = (page: Page) => page.evaluate(() => document.activeElement instanceof HTMLInputElement);
 
 test("「挿入」の「構造式」でひな形を選ぶと、見えている紙の中央に入り、選ばれている。キーボードは出ない", async ({ page }, info) => {
