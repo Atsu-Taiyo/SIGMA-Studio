@@ -16,6 +16,7 @@ import { FormatPanel, formatTabs, type FormatTab } from "./FormatPanel";
 import { useRecentColors } from "./recent-colors";
 import { hasStyle, hasWidths, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
+import type { TextFormat } from "./text-format";
 import type { Selection } from "./use-selection";
 import { isPhoto, onePhoto } from "./photos";
 import { StylePreview } from "./StylePreview";
@@ -35,7 +36,7 @@ const kept = (grips: readonly LaidGrip[], area: Area, scale: number) =>
  * the dots, which a long press opens as well, has everything, and all settings are in the panel. Without anything
  * chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references, edit, picture, menuAt, openMenu }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references, edit, picture, toolbar, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
   photos?: PhotoActions;
@@ -47,6 +48,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   comment?: () => void;
   /** Left out where nothing chosen can have references. `paste` is there while a place is copied. */
   references?: { open(): void; copyPlace(): void; paste?: () => void };
+  /** What the toolbar of the editor knows of a text, for the letters of a box. */
+  toolbar?: TextFormat;
   /** Where on the screen the menu was asked for. */
   menuAt?: OverlayPoint; openMenu(at?: OverlayPoint): void;
 }) {
@@ -71,7 +74,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const resize = (factor: number) => selection.reshape({ factor, origin: { x: area.left, y: area.top } });
   const flip = (name: typeof row) => setRow(row === name ? undefined : name);
   /** All settings, beginning with these. */
-  const format = figures && ((name: FormatTab = formatTabs(figures.controls, locked)[0], more = false) => { setRow(undefined); setTab(name); setColors(more); });
+  const format = figures && ((name: FormatTab = formatTabs(figures)[0], more = false) => { setRow(undefined); setTab(name); setColors(more); });
   const copy = () => { selection.copy(); copied(); };
   const askLabel = tablet ? t("notebook.askSigma") : t("notebook.ask");
 
@@ -111,9 +114,9 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const paper = canvas.getBoundingClientRect(), edges = { left: paper.left + area.left * scale, right: paper.left + (area.left + area.width) * scale, top: Math.max(0, paper.top + area.top * scale) };
   return <>
     {figures && <StylePreview canvas={canvas} shapes={figures.shape.selection.selectedShapes} assets={selection.assets}/>}
-    {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} setTab={setTab} colors={colors} recent={recent} close={() => setTab(undefined)}/>
+    {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} setTab={setTab} colors={colors} recent={recent} toolbar={toolbar} close={() => setTab(undefined)}/>
       : <SelectionBar canvas={canvas} area={kept(grips, area, scale)} gap={BESIDE_GRIPS_PX} scale={scale} label={t("notebook.selection")} panel={
-        row === "color" && palette ? <SelectionStyle palette={palette} {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)}
+        row === "color" && palette ? <SelectionStyle palette={palette} {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)} more={figures?.box && (() => format!("text", true))}
           setColor={value => selection.change(s => withColor(s, palette, value))} setWidth={step => selection.change(s => withWidth(s, palette, step))}/>
           : (row === "fill" && inside) || (row === "stroke" && lines) ? <FigureColors key={row} kind={row} shape={figures!.shape} recent={recent} more={() => format!(row, true)}/> : undefined}>
         <BarButton label={askLabel} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>

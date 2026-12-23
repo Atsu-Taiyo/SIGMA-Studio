@@ -1,10 +1,11 @@
 import type { OverlayAsset, OverlayShape } from "@/features/document";
-import { isInk } from "@/features/drawing";
+import { isInk, isOverlayRichTextShape } from "@/features/drawing";
 import { DEFAULT_FILL_OPACITY } from "@/lib/fill-opacity";
 import type { SelectionToolbarShapeBinding } from "../editor-shell/selection-toolbar/binding";
 import { buildShapeActionMenu, type FormatControl, type ShapeMenuEntry, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
 import { canShapeStyleFill, canShapeStyleLine, canShapeStyleLineEndpoints, canShapeStyleStroke, sharedArrowhead, sharedFill } from "../overlay-canvas/style-patch";
 import { chosenUnits, isFigureRequest, type FigureRequest } from "./figure-actions";
+import { boxLook, textFormatFor, type TextBox, type TextFormat } from "./text-format";
 
 /** What the settings and the menu of the editor of the material need to know of the figures chosen on the tablet. */
 export interface FigureFormat {
@@ -14,6 +15,10 @@ export interface FigureFormat {
   controls: ReadonlySet<FormatControl>;
   /** The menu of the editor of the material for them. */
   entries: readonly ShapeMenuEntry[];
+  /** One box of text, whose letters are formatted as a whole. */
+  box?: TextBox;
+  /** The format of the letters of the box. `toolbar` is what the toolbar knows of a text, `size` how large they are drawn. */
+  text?(toolbar: TextFormat, size: TextFormat["written"]): TextFormat;
 }
 
 export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
@@ -23,6 +28,7 @@ export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
   if (!units.length) return;
   /** The settings go through a group to its members. */
   const own = chosen.filter(s => !isInk(s) && s.type !== "group"), fill = sharedFill(own), solid = fill.kind === "solid" ? fill : undefined;
+  const box = units.length === 1 && !locked && isOverlayRichTextShape(units[0]) ? units[0] : undefined;
   const menu = (shapes: readonly OverlayShape[]) => buildShapeActionMenu({
     shapes, locked, policyLocked: false, writable: true, svgConvertible: false, canSaveAsMaterial: false, canExportPdf: false,
   });
@@ -30,6 +36,10 @@ export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
     units,
     controls: new Set(menu(own).flatMap(entry => entry.kind === "format" ? entry.controls : entry.kind === "opacity" ? ["opacity" as const] : [])),
     entries: menu(units),
+    ...(box && { box, text: (toolbar, size) => textFormatFor(toolbar, (command, value) => {
+      if ((command === "color" || command === "backgroundColor") && value) colorUsed(value);
+      act({ type: "text", command, value });
+    }, { ...boxLook(box, toolbar.text.fontFamily), ...size, canBlockStructure: false }) }),
     shape: {
       enabled: true,
       selection: {

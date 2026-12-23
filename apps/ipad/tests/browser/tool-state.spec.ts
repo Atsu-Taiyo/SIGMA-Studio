@@ -41,7 +41,7 @@ async function writesInk(page: Page) {
 test("書式・数式ツールからペンのボタンで戻ると、ペンで書ける", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await button(page, "ほかの書式").click();
+  await button(page, "書式").click();
   await button(page, "書式・数式ツール").click();
   await page.locator(".notebook-activate").click();
   expect(await pressed(page)).toEqual(["書く"]);
@@ -191,7 +191,7 @@ test("帯と下の段の見本（SIGMA_BAR_SHOTS を付けたときだけ）", a
   }
 });
 
-test("テキストの下の段で、選んだ文字の色・大きさ・太字を変えられ、書式・数式ツールも開ける", async ({ page }) => {
+test("テキストの下の段で、選んだ文字の色・大きさ・太字を変えられる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
   const row = page.locator('.notebook-row[data-row="text"]');
@@ -207,8 +207,7 @@ test("テキストの下の段で、選んだ文字の色・大きさ・太字�
   });
   await row.getByRole("button", { name: "色 3", exact: true }).click();
   await row.getByRole("button", { name: "文字を大きく" }).click();
-  await row.getByRole("button", { name: "ほかの書式" }).click();
-  await page.getByRole("button", { name: "太字", exact: true }).click();
+  await row.getByRole("button", { name: "太字", exact: true }).click();
   await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("#ce4751");
   const first = JSON.stringify(bodyOf(await saved(page))[0]);
   expect(first).toMatch(/bold/);

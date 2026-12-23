@@ -1,5 +1,5 @@
-import { removeShapes, type OverlayPoint, type OverlayShape, type OverlayTextSize, type SigmaDocument } from "@/features/document";
-import { containsPoint, expandShapeIdsWithGroupMembers, getArcRadii, getLocalGeoPolygonPoints, getRotatedShapeVisualBounds, getShapeSelectionBounds, getSolidPoints, getSolidTopology, hitTestShape, isInk, isSolidShape, moveShape, normalizeLineKind, resizeShapesToBounds, scaleInk, setSolidSize, shapePointTransform, type InkLine } from "@/features/drawing";
+import { formatOverlayTextBlocks, removeShapes, type OverlayPoint, type OverlayShape, type OverlayTextSize, type SigmaDocument } from "@/features/document";
+import { containsPoint, expandShapeIdsWithGroupMembers, getArcRadii, getLocalGeoPolygonPoints, getRotatedShapeVisualBounds, getShapeSelectionBounds, getSolidPoints, getSolidTopology, hitTestShape, isInk, isOverlayRichTextShape, isSolidShape, moveShape, normalizeLineKind, resizeShapesToBounds, scaleInk, setSolidSize, shapePointTransform, type InkLine } from "@/features/drawing";
 import { intersectSegments } from "@/lib/graph-fill";
 import { foldInkOverlay, inkShapes, withBodyShapes, withInkShapes } from "@/lib/notebook-ink";
 import { lassoHits } from "./lasso";
@@ -139,7 +139,9 @@ export const hasColor = (shape: OverlayShape) => "color" in shape.props;
 /** The color of the lines, and of the letters in a figure of text. A surface keeps its own colors. */
 export function colored(shape: OverlayShape, color: string): OverlayShape {
   if (!hasColor(shape)) return shape;
-  return { ...shape, props: { ...shape.props, color, ...("labelColor" in shape.props ? { labelColor: color } : {}) } } as OverlayShape;
+  return { ...shape, props: { ...shape.props, color, ...("labelColor" in shape.props ? { labelColor: color } : {}),
+    // Letters which had a color of their own take it as well, and so do the formulas between them.
+    ...(isOverlayRichTextShape(shape) && { blocks: formatOverlayTextBlocks(shape.props.blocks, "color") }) } } as OverlayShape;
 }
 /** The widths of a figure's lines, the same as in the editor of the material. */
 export const FIGURE_SIZES = ["xs", "s", "m", "l", "xl"] as const satisfies readonly OverlayTextSize[];

@@ -138,3 +138,29 @@ export function getGraphSettingsPanelPlacement(
     side,
   };
 }
+
+/**
+ * パネルが避ける範囲。ふつうはグラフだけ。道具の帯 (`avoid`) に重なる置き場所になるときは、帯も合わせた範囲にする。
+ * 合わせるとどの側にも置けなくなるなら、帯よりグラフを優先する。
+ */
+export function getGraphSettingsPanelAnchor(
+  graphRect: GraphSettingsPanelRect,
+  avoid: GraphSettingsPanelRect | null | undefined,
+  panelSize: GraphSettingsPanelSize,
+  viewport: GraphSettingsPanelViewport,
+): GraphSettingsPanelRect {
+  if (!avoid) {
+    return graphRect;
+  }
+  const { left, top, width, maxHeight } = getGraphSettingsPanelPlacement(graphRect, panelSize, viewport, null);
+  const height = Math.min(panelSize.height, maxHeight);
+  const overlaps = left < avoid.left + avoid.width && avoid.left < left + width
+    && top < avoid.top + avoid.height && avoid.top < top + height;
+  if (!overlaps) {
+    return graphRect;
+  }
+  const joined = { left: Math.min(graphRect.left, avoid.left), top: Math.min(graphRect.top, avoid.top), width: 0, height: 0 };
+  joined.width = Math.max(graphRect.left + graphRect.width, avoid.left + avoid.width) - joined.left;
+  joined.height = Math.max(graphRect.top + graphRect.height, avoid.top + avoid.height) - joined.top;
+  return getGraphSettingsPanelPlacement(joined, panelSize, viewport, null).side === "clamped" ? graphRect : joined;
+}

@@ -80,7 +80,6 @@ test("直している間は文字の段が出て、書式を変えても編集�
   await open(page, note());
   await tapText(page, "単調性");
   await expect.poll(() => writing(page)).toBe(true);
-  await button(page, "ほかの書式").click();
   await button(page, "太字").click();
   await page.keyboard.type("X");
   expect(await writing(page)).toBe(true);

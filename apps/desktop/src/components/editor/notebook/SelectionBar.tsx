@@ -1,5 +1,6 @@
 import { useT } from "@/lib/i18n/react";
 import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { Palette } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
 import type { Area } from "./figures";
 import { INK_COLORS, INK_WIDTHS, type DrawingTool } from "./ink-preferences";
@@ -53,12 +54,15 @@ export function BarButton({ label, icon, act, pressed, ref, ...rest }: Omit<Butt
 }
 
 /** The colors and the widths for what is chosen, the same ones as for the tool it was made with. */
-export function SelectionStyle({ palette, color, step, widths, setColor, setWidth }: {
+export function SelectionStyle({ palette, color, step, widths, setColor, setWidth, more }: {
   palette: DrawingTool; color?: string; step?: number; widths: boolean; setColor(value: string): void; setWidth(step: number): void;
+  /** All other colors, in the panel. */
+  more?: () => void;
 }) {
   const t = useT("editor");
   return <div className="notebook-action-style">
-    <div>{INK_COLORS[palette].map((value, i) => <ColorButton key={value} value={value} label={t("notebook.color", { value: i + 1 })} selected={value === color} choose={() => setColor(value)}/>)}</div>
+    <div>{INK_COLORS[palette].map((value, i) => <ColorButton key={value} value={value} label={t("notebook.color", { value: i + 1 })} selected={value === color} choose={() => setColor(value)}/>)}
+      {more && <Button tone="ghost" iconOnly aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={more}><Palette size={18}/></Button>}</div>
     {widths && <div>{INK_WIDTHS[palette].map((value, i) => <WidthButton key={value} palette={palette} value={value} selected={i === step} choose={() => setWidth(i)}/>)}</div>}
   </div>;
 }

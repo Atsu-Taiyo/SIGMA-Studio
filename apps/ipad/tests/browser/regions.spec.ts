@@ -38,7 +38,6 @@ test("手書きで帯を通っても編集せず、テキストなら1回でヘ�
   await pick(page, "テキスト・数式");
   await page.locator(".page-running-editor-band.header").tap();
   await expect(editor).toBeFocused();
-  await button(page, "ほかの書式").tap();
   await button(page, "数式").tap();
   await expect(editor.locator("math-field")).toBeFocused();
   await page.keyboard.type("x+1");
