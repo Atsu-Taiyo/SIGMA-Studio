@@ -1,4 +1,5 @@
 import type { ColumnRule } from "./column-rule";
+import type { PageBackground } from "./page-layout";
 import type { InlineNode, LineHeight, TextAlign } from "./rich-text";
 import type { TikzImageSource } from "./tikz";
 
@@ -12,7 +13,21 @@ export type SigmaBlock =
   | DividerNode
   | ProblemNode
   | LayoutSectionNode
-  | BoxBlockNode;
+  | BoxBlockNode
+  | PageSectionBlock;
+
+/**
+ * 区間の開始 (SigmaDoc 2.1、docs/sigma-doc-schema.md「区間」)。紙を必ず改める境目に ID と用紙を与える。
+ * 置けるのは `content` の最上位だけで、中身を持たない。所属は本文の並び (この開始から次の開始の直前まで) だけで決まる。
+ */
+export interface PageSectionBlock extends BaseNode {
+  type: "pageSection";
+  /** この区間の紙の模様。無ければ pageLayout.background。 */
+  background?: PageBackground;
+}
+
+/** 区間の開始を除いた本文ブロック。入れ物の子はこれだけ。 */
+export type SigmaBodyBlock = Exclude<SigmaBlock, PageSectionBlock>;
 
 /**
  * 文章を持つブロック。`divider` は意図的に入れていない — ヘッダー/フッター (`PageRunningRegion`)
@@ -36,8 +51,8 @@ export type LayoutSectionChildBlock =
   | CodeBlockNode
   | DividerNode
   | BoxBlockNode;
-/** 枠は任意の文書ブロックを包める。改ページも子の pagination で表す。 */
-export type BoxBlockChildBlock = SigmaBlock;
+/** 枠は任意の文書ブロック (区間の開始を除く) を包める。改ページも子の pagination で表す。 */
+export type BoxBlockChildBlock = SigmaBodyBlock;
 
 /**
  * 引用の中に置けるもの。入れ子の引用と段組・囲み枠は入れていない — 引用は「本文を一段
@@ -87,6 +102,35 @@ export interface ParagraphNode extends BaseNode {
   children: InlineNode[];
   align?: TextAlign;
   lineHeight?: LineHeight;
+  /**
+   * 固定行。行ごとに、どの文字から始まり、基準線をどこに置くかを持つ (`FixedLine`)。固定している間は
+   * `lines[i].start` の位置で改行し、各行の基準線を `page` ページ・`column` 段の本文上端から
+   * `baselinePx` (CSS px、ズーム非依存) の位置に置く。中身 (背の高い数式など) は位置を押し下げない。
+   * 未指定は従来どおり自然な流れで組む。計算済みの紙面をそのとおりに置くための指定で、編集した段落と
+   * その後ろの段落 (同じ問題の中) からは外れ、普通に折り返す (`releaseEditedFixedLines`)。
+   */
+  fixedLine?: FixedLine;
+}
+
+export interface FixedLine {
+  /**
+   * 固定したときの段落の中身の長さ (`fixedLineContentLength`: 文字は 1 字 (コードポイント) で 1、
+   * 数式は 1 つで 1)。中身と合わなければ、固定は読み込みで外れる (固定を保ったまま本文が変わった)。
+   */
+  length: number;
+  /** 行。1 行目の `start` は 0、`start` は増えていく。 */
+  lines: FixedLineEntry[];
+}
+
+export interface FixedLineEntry {
+  /** 行の最初の文字の位置 (`length` と同じ数え方)。 */
+  start: number;
+  /** 0 始まりのページ。 */
+  page: number;
+  /** 0 始まりの段。1 段組では省く。 */
+  column?: number;
+  /** 段の本文上端から行の基準線までの距離 (CSS px)。 */
+  baselinePx: number;
 }
 
 /**

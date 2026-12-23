@@ -5,7 +5,7 @@
   min-height: 0;
   overflow: hidden;
 }
-.app-shell[data-notebook] .editor-canvas {
+.editor-canvas[data-notebook] {
   background: color-mix(in srgb, var(--primary-50) 20%, var(--surface-muted));
   overscroll-behavior: contain;
 }
@@ -147,8 +147,9 @@
   overflow: visible;
   z-index: calc(var(--z-page-floating) - 1);
 }
+/* The canvas carries the notebook state itself: a desktop workspace mounts it outside the editor's `.app-shell`. */
 /* A finger writes, and a selection moves under it. Everywhere else a finger moves the page. */
-.app-shell[data-notebook-finger] .page-canvas { touch-action: none; }
+.editor-canvas[data-notebook-finger] .page-canvas { touch-action: none; }
 /* Both have a surface of their own: taken away from the page they would leave traces of their edges on it. */
 .notebook-loop, .notebook-ring {
   position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform;
@@ -190,7 +191,7 @@
    under the lines, which stay where they were written. */
 .notebook-crop-whole { opacity: .3; }
 .notebook-crop-whole, .notebook-reshaped[data-under-ink] { z-index: 1; }
-.app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-canvas {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -200,18 +201,18 @@
 :is([data-ink-brush=highlighter],.notebook-live[data-brush=highlighter]) { mix-blend-mode: multiply; }
 :is([data-ink-brush=tape],.notebook-live[data-brush=tape]) { z-index: 10; }
 /* A pencil near the glass would bring up the handles and the insertion line of the text, and Scribble would write into it. */
-.app-shell[data-notebook]:not([data-notebook-tool=text]) .page-block-affordance-layer { display: none; }
-.app-shell[data-notebook]:not([data-notebook-tool=text]) .page-canvas [contenteditable]:not(.notebook-shape-editor *) { -webkit-user-modify: read-only !important; }
-.app-shell[data-notebook] .editor-canvas [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
-.app-shell[data-notebook] .editor-canvas [data-ink-brush] { pointer-events: none; }
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-block-affordance-layer { display: none; }
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-canvas [contenteditable]:not(.notebook-shape-editor *) { -webkit-user-modify: read-only !important; }
+.editor-canvas[data-notebook] [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
+.editor-canvas[data-notebook] [data-ink-brush] { pointer-events: none; }
 @media (max-width: 900px) {
   .notebook-pens { gap: 0; padding: 0 var(--space-xs); }
   .notebook-pens button[data-icon-only=true] { width: 36px; }
 }
-.app-shell[data-notebook] .text-formatting-mark { display: none; }
+.editor-canvas[data-notebook] .text-formatting-mark { display: none; }
 
-.app-shell[data-notebook] .page-break-marker, .app-shell[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
-.app-shell[data-notebook] .editor-canvas .is-editor-empty::before { display: none; }
+.editor-canvas[data-notebook] .page-break-marker, .editor-canvas[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
+.editor-canvas[data-notebook] .is-editor-empty::before { display: none; }
 /* The actions for what is chosen. A press shows at once; the row never covers what it is about (`bar-place.ts`). */
 .notebook-actions {
   position: absolute; z-index: var(--z-page-floating); transform-origin: 0 0; white-space: nowrap; user-select: none;
@@ -235,7 +236,7 @@
 .notebook-menu { min-width: 210px; }
 .notebook-menu [role^=menuitem] { min-height: 44px; font-size: 14px; }
 /* The tools above the board already choose its pattern and its zoom. */
-.app-shell[data-notebook] .whiteboard-canvas-controls { display: none; }
+.editor-canvas[data-notebook] .whiteboard-canvas-controls { display: none; }
 .notebook-file span[role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notebook-file .notebook-title { flex-shrink: 1; }
 

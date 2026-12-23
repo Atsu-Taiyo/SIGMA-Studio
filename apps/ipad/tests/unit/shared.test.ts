@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
-import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
-import { inkShapes } from "@/features/drawing";
+import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import type { SigmaDocument } from "@/features/document";
 import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
@@ -195,7 +194,7 @@ describe("the iPad reaches the shared service through its native side", () => {
 
 describe("handwriting on a shared material of 2.0", () => {
   const material = () => { const doc = createBlankDocument("Lecture"); doc.content = paragraph("Body"); return { ...doc, version: "2.0" as const }; };
-  const stroke = (id: string) => ({ ...createInkStroke([{ x: 10, y: 10 }, { x: 40, y: 30 }], "pen", "#111111", 2), id });
+  const stroke = (id: string) => ({ ...createInkLine([{ x: 10, y: 10 }, { x: 40, y: 30 }], "pen", "#111111", 2), id });
   const written = (doc: SigmaDocument, ids: string[]) => withInkShapes(doc, [...inkShapes(doc), ...ids.map(stroke)]);
 
   it("is refused by the material and kept in the draft, stroke after stroke", async () => {

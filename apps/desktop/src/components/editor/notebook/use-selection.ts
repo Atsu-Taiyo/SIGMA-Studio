@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
-import { inkPoint, inkShapes, isInk, strokeBounds, type InkStroke } from "@/features/drawing";
+import { inkPoint, isInk, strokeBounds, type InkLine } from "@/features/drawing";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
-import { addShapes, notebookSections } from "@/lib/notebook";
+import { notebookSections } from "@/lib/notebook";
+import { addShapes } from "@/lib/notebook-pages";
 import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/object-references";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
@@ -49,7 +50,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   paperOnly: boolean;
   commit: Commit;
   /** The ink on the page, that written a moment ago included. */
-  allInk(): InkStroke[];
+  allInk(): InkLine[];
 }) {
   const [{ ids, region, places }, set] = useState<Chosen>(NOTHING);
   const chosenIds = useMemo(() => new Set(ids), [ids]);
@@ -89,9 +90,9 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
 
   /** Give ink the owner of the place where it is now. The parts of one drawing get the same one. */
-  const reposition = (strokes: readonly InkStroke[], others: OverlayShape[], fixed = paperOnly): InkStroke[] => {
+  const reposition = (strokes: readonly InkLine[], others: OverlayShape[], fixed = paperOnly): InkLine[] => {
     if (board || !canvas) return strokes.slice();
-    const sections = notebookSections(doc), placed: InkStroke[] = [];
+    const sections = notebookSections(doc), placed: InkLine[] = [];
     for (const s of strokes) {
       const points = s.props.points.map(p => inkPoint(s, p));
       const pin = anchorInk(canvas, points, sections, { fixed, marker: isMarker(s.props.ink.brush),

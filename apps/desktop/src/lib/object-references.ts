@@ -1,7 +1,8 @@
 import type { OverlayExtensions, OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
-import { inkShapes, isInk } from "@/features/drawing";
+import { isPageSection } from "@/features/document/model/page-section";
+import { isInk } from "@/features/drawing";
 import { createId } from "@/lib/id";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 
 /**
  * Where to look for more about something on the paper: a page on the web, another place of this note or of
@@ -288,7 +289,7 @@ export function findPlace(doc: SigmaDocument, place: ReferencePlace): PlaceState
     return inkMembers(doc, place.ink).some(id => present.has(id)) ? "found" : "missing";
   }
   if (place.blockId) return blockIds(doc.content).has(place.blockId) ? "found" : "missing";
-  if (place.sectionId) return doc.pageLayout?.sections?.some(s => s.id === place.sectionId) ? "found" : "missing";
+  if (place.sectionId) return doc.content.some(b => isPageSection(b) && b.id === place.sectionId) ? "found" : "missing";
   return "found";
 }
 

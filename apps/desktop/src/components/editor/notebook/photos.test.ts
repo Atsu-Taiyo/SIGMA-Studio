@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayAsset } from "@/features/document";
 import { getCroppedImageLayout, strokeBounds, type OverlayImageShape } from "@/features/drawing";
-import { createInkStroke } from "@/lib/notebook-ink";
+import { createInkLine } from "@/lib/notebook-ink";
 import { figureArea } from "./figures";
 import { gripsOf } from "./grips";
 import { cropped, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture } from "./photos";
@@ -59,7 +59,7 @@ describe("a photo once it is in", () => {
     expect(shape.rotation).toBe(0);
   });
   it("turns lines written on it about its middle as well", () => {
-    const line = createInkStroke([{ x: 200, y: 400 }, { x: 300, y: 400 }], "pen", "#000000", 2);
+    const line = createInkLine([{ x: 200, y: 400 }, { x: 300, y: 400 }], "pen", "#000000", 2);
     const box = strokeBounds([turnedInk(line, { x: 420, y: 540 })]);
     // A line along the photo stands across it afterwards, as far from the middle as before.
     expect(box.width).toBeLessThan(box.height);
@@ -99,8 +99,8 @@ describe("a photo once it is in", () => {
     expect(wholePicture(cut, asset).width).toBeCloseTo(640, 6);
   });
   it("is chosen as itself with the lines on it, and not with lines beside it", () => {
-    const on = createInkStroke([{ x: 200, y: 400 }, { x: 300, y: 420 }], "pen", "#000000", 2);
-    const beside = createInkStroke([{ x: 800, y: 400 }, { x: 900, y: 420 }], "pen", "#000000", 2);
+    const on = createInkLine([{ x: 200, y: 400 }, { x: 300, y: 420 }], "pen", "#000000", 2);
+    const beside = createInkLine([{ x: 800, y: 400 }, { x: 900, y: 420 }], "pen", "#000000", 2);
     expect(onePhoto([photo()])?.id).toBe("overlay_shape_a");
     expect(onePhoto([photo(), on])?.id).toBe("overlay_shape_a");
     expect(onePhoto([photo(), beside])).toBeUndefined();

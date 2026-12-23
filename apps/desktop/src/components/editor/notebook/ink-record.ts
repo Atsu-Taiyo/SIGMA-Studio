@@ -1,5 +1,5 @@
 import type { InkStyle } from "@/features/document";
-import { inkPoint, readScratchOut, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
+import { inkPoint, readScratchOut, strokeBounds, type InkPoint, type InkLine } from "@/features/drawing";
 import type { HeldShape } from "./held-shape";
 
 /**
@@ -86,7 +86,7 @@ function later() {
 
 /** What a stroke made, kept when the record is on. The work is done after the stroke has been drawn. */
 export function recordStroke(stroke: { points: readonly InkPoint[]; brush: InkStyle["brush"]; scale: number; held?: HeldShape; heldAt?: number },
-  strokes: () => readonly InkStroke[], erased?: ReadonlyMap<string, readonly InkStroke[]>) {
+  strokes: () => readonly InkLine[], erased?: ReadonlyMap<string, readonly InkLine[]>) {
   const { points, brush, scale, held } = stroke;
   if (points.length < 2) return;
   const scratching = !held && brush !== "highlighter" && brush !== "tape";
@@ -122,7 +122,7 @@ export function recordUndo() {
   later();
 }
 
-function nearby(points: readonly InkPoint[], strokes: readonly InkStroke[]) {
+function nearby(points: readonly InkPoint[], strokes: readonly InkLine[]) {
   const xs = points.map(p => p.x), ys = points.map(p => p.y), pad = 20;
   const box = { left: Math.min(...xs) - pad, right: Math.max(...xs) + pad, top: Math.min(...ys) - pad, bottom: Math.max(...ys) + pad };
   return strokes.filter(s => {
@@ -158,10 +158,10 @@ export function recordedCases(json: string) {
       const [x, y, time, pressure] = record.points.slice(i, i + 4);
       points.push({ x, y, time, pressure });
     }
-    const under = (record.under ?? []).map((s): InkStroke => {
+    const under = (record.under ?? []).map((s): InkLine => {
       const [x, y] = s.points;
       return { type: "line", id: s.id, x, y, stackLayer: "foreground", props: { kind: "freehand", closed: false, color: "#000", dash: "solid", size: "xl",
-        points: Array.from({ length: s.points.length / 2 }, (_, k) => ({ x: s.points[2 * k] - x, y: s.points[2 * k + 1] - y })), ink: { brush: "pen", width: 2 } } } as InkStroke;
+        points: Array.from({ length: s.points.length / 2 }, (_, k) => ({ x: s.points[2 * k] - x, y: s.points[2 * k + 1] - y })), ink: { brush: "pen", width: 2 } } } as InkLine;
     });
     // Without a label, what happened stands, unless it was undone at once.
     const expected = record.expect ?? (record.undone ? "none" : record.made);

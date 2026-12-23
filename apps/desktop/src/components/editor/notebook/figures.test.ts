@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
-import { getShapeBounds, inkShapes } from "@/features/drawing";
+import { getShapeBounds } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
-import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
+import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { colored, figureAt, figureArea, figureLines, isFigure, lassoTakes, lined, reshaped, scaleFigure, shiftFigure, withGroups, withoutShapes } from "./figures";
 
@@ -20,7 +20,7 @@ describe("the figures which the pencil takes", () => {
     });
   it("leaves a box alone when only the writing in it is taken", () => {
     const rectangle = make("rectangle", [100, 100], [500, 400]);
-    const word = createInkStroke([{ x: 200, y: 200 }, { x: 240, y: 230 }], "pen", "#000000", 2);
+    const word = createInkLine([{ x: 200, y: 200 }, { x: 240, y: 230 }], "pen", "#000000", 2);
     const lasso = box(180, 180, 260, 250);
     expect(lassoTakes(lasso, word)).toBe(true);
     expect(lassoTakes(lasso, rectangle)).toBe(false);

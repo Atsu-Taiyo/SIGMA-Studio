@@ -1,9 +1,9 @@
 import type { SigmaDocument } from "@/features/document";
 import { DocumentChangeRefused, type DocumentSession } from "@/features/document-session/contracts";
-import { inkShapes } from "@/features/drawing";
 import { createId } from "@/lib/id";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { for20 } from "../sections";
+import { fromTrial } from "../trial-notes";
 
 /**
  * The note beside a shared material which takes what the material cannot hold yet: handwriting, and papers
@@ -37,11 +37,13 @@ export interface DraftKeeper {
  */
 export function guardSharedSession(session: DocumentSession, drafts: DraftKeeper, message: () => string): DocumentSession {
   const change: DocumentSession["change"] = (before, after, options) => {
-    if (!for20(after)) {
+    const plain = for20(after);
+    if (!plain) {
       void drafts.keep(before, after).catch(() => {});
       throw new DocumentChangeRefused(message());
     }
-    return session.change(before, after, options);
+    // A sheet added here is a page break in the material.
+    return session.change(before, after.version === "2.0" ? after : plain, options);
   };
   return new Proxy(session, {
     get(target, key) {
@@ -60,7 +62,7 @@ export function draftKeeper(read: () => Promise<string | null>, write: (json: st
     keep(before, after) {
       const run = tail.then(async () => {
         const text = await read();
-        const draft = text ? JSON.parse(text) as SigmaDocument : undefined;
+        const draft = text ? fromTrial(JSON.parse(text)) as SigmaDocument : undefined;
         await write(JSON.stringify(draftWith(draft, before, after, title)));
       });
       tail = run.catch(failed);

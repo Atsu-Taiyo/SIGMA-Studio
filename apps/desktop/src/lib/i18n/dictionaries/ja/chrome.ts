@@ -129,6 +129,8 @@ export const chrome = {
     unavailableTarget: "この項目は利用できなくなりました。一覧から選び直してください。",
     startUnavailable: "この項目の共有を開始できません",
     linkedMaterialsNotShareable: "公開サイトのリンクから開いた教材が入るワークスペースと、その中のフォルダは共有できません。教材は1件ずつ共有できます。共有したい教材を開き、「共有」を選んでください。",
+    newerFormatNotShareable: "接続先のサーバーは、ページの区間や手書きの線がある教材の共有に対応していません。フォルダやワークスペースにこの形式の教材が含まれている場合も、共有を開始できません。",
+    newerFormatInSharedMaterial: "共有中の教材には、ページの区間や手書きの線をまだ足せません。この変更は取り消しました。",
     ownerPlanRequired: "共同編集の共有開始には、所有者の有料プランが必要です。招待された参加者は無料で利用できます。",
     sharedItems: "共有アイテム",
     sharedBadge: "共有中",

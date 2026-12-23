@@ -149,7 +149,7 @@ export function flattenBlockLines(
   if (block.type === "boxBlock") {
     return flattenBoxBlock(block, undefined);
   }
-  if (block.type === "divider") {
+  if (block.type === "divider" || block.type === "pageSection") {
     return [];
   }
   if (block.type === "codeBlock") {
@@ -291,6 +291,7 @@ function mapEditableBlockLines(block: EditableBlock, mapper: BlockLineNodesMappe
   if (block.type === "quote") {
     return { ...block, blocks: block.blocks.map((child) => mapLayoutSectionChildLines(child, mapper)) } as EditableBlock;
   }
+  if (block.type === "pageSection") return block;
   return mapProblemLines(block, mapper);
 }
 

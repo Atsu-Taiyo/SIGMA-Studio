@@ -1,6 +1,5 @@
 import type { OverlayExtensions, OverlayShape, SigmaDocument } from "@/features/document";
-import { inkShapes } from "@/features/drawing";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 
 /**
  * A video on the paper: a grey frame (a rectangle of SigmaDoc, its label the name and the address), and one row of

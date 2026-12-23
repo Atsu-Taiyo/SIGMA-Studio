@@ -1,15 +1,11 @@
 import { removeShapes, type OverlayPoint, type OverlayShape, type OverlayTextSize, type SigmaDocument } from "@/features/document";
-import {
-  containsPoint, expandShapeIdsWithGroupMembers, getArcRadii, getLocalGeoPolygonPoints, getRotatedShapeVisualBounds,
-  getShapeSelectionBounds, getSolidPoints, getSolidTopology, hitTestShape, inkShapes, isInk, isSolidShape, moveShape, normalizeLineKind,
-  resizeShapesToBounds, scaleInk, setSolidSize, shapePointTransform, type InkStroke,
-} from "@/features/drawing";
+import { containsPoint, expandShapeIdsWithGroupMembers, getArcRadii, getLocalGeoPolygonPoints, getRotatedShapeVisualBounds, getShapeSelectionBounds, getSolidPoints, getSolidTopology, hitTestShape, isInk, isSolidShape, moveShape, normalizeLineKind, resizeShapesToBounds, scaleInk, setSolidSize, shapePointTransform, type InkLine } from "@/features/drawing";
 import { intersectSegments } from "@/lib/graph-fill";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { lassoHits } from "./lasso";
 
 /** Whatever lies on the paper besides the ink: a shape, a graph, a table, a picture. */
-export type Figure = Exclude<OverlayShape, InkStroke>;
+export type Figure = Exclude<OverlayShape, InkLine>;
 /** Whether the pencil can take it. The page of a PDF under the notes is locked, and a group is its members. */
 export const isFigure = (shape: OverlayShape): shape is Figure =>
   !isInk(shape) && !shape.locked && !shape.hidden && shape.type !== "group";

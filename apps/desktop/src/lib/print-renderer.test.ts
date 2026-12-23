@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { WHITEBOARD_BASE_CELL_PX } from "@/features/document";
+import { type SigmaBodyBlock, WHITEBOARD_BASE_CELL_PX } from "@/features/document";
 import { createTranslator } from "@/lib/i18n";
 import { ensurePageLayout, getDefaultPageLayout, MM_TO_PX } from "@/lib/page-layout";
 import { getPrintableDocument, getShapeSelectionDocument, hidesContent, SHAPE_SELECTION_PRINT_PADDING_PX, WHITEBOARD_PRINT_PADDING_PX } from "@/lib/print-renderer";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
+import { addInkStrokes, createInkStroke } from "@/lib/notebook-ink";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
@@ -116,7 +117,7 @@ describe("print renderer profile filtering", () => {
   it("filters answers inside nested boxes and includes their solutions in the answer book", () => {
     const document: SigmaDocument = { ...profileFilteringDocument, content: [
       { type: "boxBlock", id: "outer", styleId: "itembox", blocks: [
-        { type: "boxBlock", id: "inner", styleId: "itembox", blocks: profileFilteringDocument.content },
+        { type: "boxBlock", id: "inner", styleId: "itembox", blocks: profileFilteringDocument.content as SigmaBodyBlock[] },
       ] },
     ] };
     const student = getPrintableDocument(document, "student");
@@ -350,6 +351,36 @@ describe("print renderer profile filtering", () => {
       "shape_solution_label",
       "shape_page",
     ]);
+  });
+});
+
+describe("print renderer ink (SigmaDoc 2.1)", () => {
+  function inked(): SigmaDocument {
+    const document = ensurePageLayout(profileFilteringDocument);
+    const at = (blockId: string) => ({ type: "text" as const, blockId, offset: 0, dx: 0, dy: 0 });
+    const strokes = [
+      { ...createInkStroke([{ x: 0, y: 0 }, { x: 4, y: 4 }], "pen", "#000000", 2, at("p_print_prompt")), id: "stroke_prompt" },
+      { ...createInkStroke([{ x: 0, y: 0 }, { x: 4, y: 4 }], "pen", "#000000", 2, at("p_print_solution")), id: "stroke_solution" },
+      { ...createInkStroke([{ x: 0, y: 0 }, { x: 4, y: 4 }], "pen", "#000000", 2, { type: "figure", shapeId: "shape_solution", rx: 0, ry: 0 }), id: "stroke_figure" },
+      { ...createInkStroke([{ x: 9, y: 9 }, { x: 12, y: 12 }], "pen", "#000000", 2), id: "stroke_free" },
+    ];
+    let next = addInkStrokes({ ...document, version: "2.1" } as SigmaDocument, strokes);
+    const shapes = next.pageLayout!.overlay!.overlaySnapshot!.shapes;
+    next = { ...next, pageLayout: { ...next.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [overlayRectangle("shape_solution", "p_print_solution"), ...shapes] } } } };
+    return next;
+  }
+  const strokeIds = (document: SigmaDocument) => document.ink?.chunks.flatMap((chunk) => chunk.strokes.map((stroke) => stroke.id));
+
+  it("leaves out strokes pinned to what the profile hides, and keeps the rest", () => {
+    const document = inked();
+    expect(strokeIds(getPrintableDocument(document, "teacher"))).toEqual(["stroke_prompt", "stroke_solution", "stroke_figure", "stroke_free"]);
+    expect(strokeIds(getPrintableDocument(document, "student"))).toEqual(["stroke_prompt", "stroke_free"]);
+    expect(hidesContent(document, getPrintableDocument(document, "student"))).toBe(true);
+  });
+
+  it("keeps in the answer book the strokes of the answers and of the page, as with shapes", () => {
+    const document = inked();
+    expect(strokeIds(getPrintableDocument(document, "answerBook"))).toEqual(["stroke_solution", "stroke_figure", "stroke_free"]);
   });
 });
 

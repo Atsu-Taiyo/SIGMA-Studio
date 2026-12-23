@@ -1,10 +1,10 @@
 import type { OverlayPoint } from "@/features/document";
-import { containsPoint, hitsInk, inkPoint, type InkStroke } from "@/features/drawing";
+import { containsPoint, hitsInk, inkPoint, type InkLine } from "@/features/drawing";
 import { intersectSegments } from "@/lib/graph-fill";
 import type { CapturedImage } from "../region-capture/region-capture-client";
 
 /** Sparse lines can cross the lasso even when neither endpoint lies in it. */
-export function lassoHits(polygon: OverlayPoint[], stroke: InkStroke) {
+export function lassoHits(polygon: OverlayPoint[], stroke: InkLine) {
   if (polygon.some(p => hitsInk(stroke,p,2))) return true;
   let prev: OverlayPoint | undefined;
   for (const sample of stroke.props.points) {

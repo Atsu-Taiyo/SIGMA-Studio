@@ -32,6 +32,7 @@ async function fixture() {
   const document = createBlankDocument("remote body");
   const request = vi.fn(async (route: string, body?: unknown): Promise<unknown> => {
     if (offline) throw new Error("NETWORK_UNAVAILABLE");
+    if (route === "/contract") return { sigmaDocVersions: ["2.0"] };
     if (route === "/catalog/capabilities") return { hierarchySharingEnabled: true, canStartDocumentShare: true, documentShareSource: "trial", canStartHierarchyShare: true, hierarchyShareSource: "trial" };
     if (route === "/catalog/delta") return { revision: 1, nodes, tombstones: ((body as { knownIds: string[] }).knownIds ?? []).filter(id => !nodes.some(n => n.id === id)).map(id => ({ id, deleted: true, revision: 1 })) };
     if (route.endsWith("/members")) return [];
@@ -1275,6 +1276,24 @@ it("puts public materials only in the workspace made for them, marked on its row
   expect(shown.overview.workspaces.find(workspace => workspace.id === dedicated)?.linkedMaterials).toBe(true);
   expect((await linkCopy(f, "3つ目")).file.workspaceId).toBe(dedicated);
   expect(await linkFallbacks(f.directory)).toEqual([]);
+});
+
+it("checks server support for 2.1 before staging a material or its workspace", async () => {
+  const f = await fixture(); const raw = await f.local.getLocalLibrarySnapshot(); const file = raw.files[0];
+  const document = (await f.local.loadDocument(file.fileId))!;
+  const newer = { ...document, version: "2.1", content: [{ type: "pageSection", id: "page_section_shared" }, ...document.content] } as typeof document;
+  expect((await f.local.saveDocument(file.fileId, newer, { expectedRevision: file.revision })).ok).toBe(true);
+  const routes = recordRoutes(f);
+  await expect(f.catalog.start({ kind: "document", fileId: file.fileId })).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+  await expect(f.catalog.start({ kind: "workspace", workspaceId: raw.activeWorkspaceId })).rejects.toThrow("NEWER_FORMAT_NOT_SHAREABLE");
+  expect(routes.filter(route => route === "/contract")).toHaveLength(2);
+  expect(f.sessions.start).not.toHaveBeenCalled();
+  expect(f.sessions.initialize).not.toHaveBeenCalled();
+  expect(shareRequests(routes)).toEqual([]);
+  expect((await CatalogCache.open(f.directory, "participant")).data.operations).toEqual({});
+  // The material itself stays as it was.
+  const kept = (await f.local.loadDocument(file.fileId))!;
+  expect([kept.version, kept.content[0]]).toEqual(["2.1", { type: "pageSection", id: "page_section_shared" }]);
 });
 
 it("refuses to share the workspace for public materials or a folder in it, and writes and sends nothing for it", async () => {

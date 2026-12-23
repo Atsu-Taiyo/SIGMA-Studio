@@ -11,6 +11,7 @@ import {
   normalizeBlockSpaceAfterPx,
   normalizeCodeBlockTheme,
   orderedListMarkerDataAttr,
+  splitAtFixedLineStarts,
   type CodeBlockNode,
   type TextAlign,
   type DividerNode,
@@ -32,6 +33,7 @@ import {
   useBoxedInlineRunAlignment,
 } from "@/features/rendering/adapters/react/static";
 import { stripWrappingMarkdownCodeFence } from "@/features/rendering/core";
+import { FIXED_LINE_BREAK_ATTRIBUTE } from "@/components/editor/page-canvas/flow-probe";
 import { capInlineNodesForEditorLayout } from "./editor-layout-cap";
 import { useHeadingNumber } from "./HeadingNumberingContext";
 
@@ -302,6 +304,10 @@ function TextFlowStaticParagraph({
   const typographyVars = inlineNodesTextBlockTypographyVars(layoutChildren.children);
   const dependencyKey = useInlineAlignmentDependencyKey(layoutChildren.children);
   const { aligned, alignmentStyles, ref } = useBoxedInlineRunAlignment<HTMLParagraphElement>(dependencyKey);
+  // 固定行は固定した行の始まりで改行する (編集面の `FixedLineBreakExtension` と同じ位置・同じ印)。
+  const lineSegments = layoutChildren.capped
+    ? [layoutChildren.children]
+    : splitAtFixedLineStarts(layoutChildren.children, block.fixedLine);
 
   return (
     <p
@@ -320,15 +326,18 @@ function TextFlowStaticParagraph({
         ...shared.styles.paragraph,
       } as CSSProperties}
     >
-      {renderInlineContent(layoutChildren.children, {
-        measureMath: shared.editorTrailingBreak,
-        preserveInheritedFontSize: Boolean(typographyVars),
-        alignmentStyles,
-        keyPrefix: block.id,
-        mathFractionSizing: shared.mathFractionSizing,
-        resolveText: shared.resolveText,
-        selfContained: shared.selfContained,
-      })}
+      {lineSegments.map((segment, index) => [
+        index > 0 ? <br key={`fixed-line-break-${index}`} {...{ [FIXED_LINE_BREAK_ATTRIBUTE]: "" }} /> : null,
+        renderInlineContent(segment, {
+          measureMath: shared.editorTrailingBreak,
+          preserveInheritedFontSize: Boolean(typographyVars),
+          alignmentStyles,
+          keyPrefix: index === 0 ? block.id : `${block.id}:line${index}`,
+          mathFractionSizing: shared.mathFractionSizing,
+          resolveText: shared.resolveText,
+          selfContained: shared.selfContained,
+        }),
+      ])}
       {shared.editorTrailingBreak ? <br className="ProseMirror-trailingBreak" /> : !paragraphHasVisibleContent(layoutChildren.children) && <br key="trailing-break" />}
     </p>
   );

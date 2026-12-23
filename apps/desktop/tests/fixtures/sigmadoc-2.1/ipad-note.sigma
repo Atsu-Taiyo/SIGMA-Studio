@@ -1,0 +1,508 @@
+{
+  "version": "2.1",
+  "docId": "doc_sample_calculus",
+  "metadata": {
+    "title": "数学 Ⅲ　積分法",
+    "styleUnits": {
+      "fontSize": "pt"
+    }
+  },
+  "content": [
+    {
+      "type": "pageSection",
+      "id": "page_section_doc_sample_calculus"
+    },
+    {
+      "id": "p_1",
+      "spaceAfterPx": 10,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "MATHEMATICS     /     04                                     微分と積分",
+          "marks": [
+            "bold"
+          ],
+          "color": "#285ebb",
+          "fontSize": 11
+        }
+      ]
+    },
+    {
+      "id": "p_2",
+      "spaceAfterPx": 22,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "放物線と直線で囲まれた面積",
+          "marks": [
+            "bold"
+          ],
+          "color": "#18293e",
+          "fontSize": 24
+        }
+      ]
+    },
+    {
+      "id": "p_3",
+      "spaceAfterPx": 12,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "２つの曲線の間の面積は、上の関数から下の関数を引いて積分する。",
+          "color": "#222c40",
+          "fontSize": 14
+        }
+      ]
+    },
+    {
+      "id": "p_4",
+      "spaceAfterPx": 25,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "mathInline",
+          "id": "m_inline_1",
+          "tex": "S = \\int_a^b \\bigl( f(x) - g(x) \\bigr)\\,dx",
+          "display": "inline",
+          "fontSize": 20
+        }
+      ]
+    },
+    {
+      "type": "pageSection",
+      "id": "page_section_eda50879-720d-4ddb-9338-988af575c7e7"
+    },
+    {
+      "id": "p_5",
+      "pagination": {
+        "break": true
+      },
+      "spaceAfterPx": 12,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "例題  01",
+          "marks": [
+            "bold"
+          ],
+          "color": "#285ebb",
+          "fontSize": 14
+        }
+      ]
+    },
+    {
+      "id": "p_6",
+      "spaceAfterPx": 14,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "放物線  ",
+          "color": "#222c40",
+          "fontSize": 14
+        },
+        {
+          "type": "mathInline",
+          "id": "m_inline_2",
+          "tex": "y=x^2",
+          "display": "inline",
+          "fontSize": 16
+        },
+        {
+          "type": "text",
+          "text": "  と直線  ",
+          "color": "#222c40",
+          "fontSize": 14
+        },
+        {
+          "type": "mathInline",
+          "id": "m_inline_3",
+          "tex": "y=2x",
+          "display": "inline",
+          "fontSize": 16
+        },
+        {
+          "type": "text",
+          "text": "  で囲まれた部分の面積を求めよ。",
+          "color": "#222c40",
+          "fontSize": 14
+        }
+      ]
+    },
+    {
+      "id": "p_7",
+      "spaceAfterPx": 10,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "交点を求めると　",
+          "color": "#222c40",
+          "fontSize": 14
+        },
+        {
+          "type": "mathInline",
+          "id": "m_inline_4",
+          "tex": "x^2=2x \\;\\Longrightarrow\\; x=0,\\;2",
+          "display": "inline",
+          "fontSize": 16
+        }
+      ]
+    },
+    {
+      "id": "p_8",
+      "spaceAfterPx": 26,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "区間  ",
+          "color": "#222c40",
+          "fontSize": 14
+        },
+        {
+          "type": "mathInline",
+          "id": "m_inline_5",
+          "tex": "0 \\leq x \\leq 2",
+          "display": "inline",
+          "fontSize": 16
+        },
+        {
+          "type": "text",
+          "text": "  では  ",
+          "color": "#222c40",
+          "fontSize": 14
+        },
+        {
+          "type": "mathInline",
+          "id": "m_inline_6",
+          "tex": "2x \\geq x^2",
+          "display": "inline",
+          "fontSize": 16
+        },
+        {
+          "type": "text",
+          "text": "  となる。",
+          "color": "#222c40",
+          "fontSize": 14
+        }
+      ]
+    },
+    {
+      "id": "p_9",
+      "spaceAfterPx": 20,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "mathInline",
+          "id": "m_inline_7",
+          "tex": "S = \\int_0^2 (2x-x^2)\\,dx = \\left[ x^2 - \\frac{x^3}{3} \\right]_0^2 = \\frac{4}{3}",
+          "display": "inline",
+          "fontSize": 20
+        }
+      ]
+    },
+    {
+      "id": "p_10",
+      "spaceAfterPx": 280,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "グラフを描いて確かめよう",
+          "marks": [
+            "bold"
+          ],
+          "color": "#285ebb",
+          "fontSize": 13
+        }
+      ]
+    },
+    {
+      "id": "p_11",
+      "spaceAfterPx": 10,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "練習問題",
+          "marks": [
+            "bold"
+          ],
+          "color": "#285ebb",
+          "fontSize": 14
+        }
+      ]
+    },
+    {
+      "id": "p_12",
+      "spaceAfterPx": 8,
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "放物線  ",
+          "color": "#222c40",
+          "fontSize": 14
+        },
+        {
+          "type": "mathInline",
+          "id": "m_inline_8",
+          "tex": "y=x^2-2x",
+          "display": "inline",
+          "fontSize": 16
+        },
+        {
+          "type": "text",
+          "text": "  と  ",
+          "color": "#222c40",
+          "fontSize": 14
+        },
+        {
+          "type": "mathInline",
+          "id": "m_inline_9",
+          "tex": "x",
+          "display": "inline",
+          "fontSize": 16
+        },
+        {
+          "type": "text",
+          "text": "  軸で囲まれた部分の面積を求めよ。",
+          "color": "#222c40",
+          "fontSize": 14
+        }
+      ]
+    },
+    {
+      "type": "pageSection",
+      "id": "page_section_95acd0d0-63f5-4d26-8f1c-45e8758bd6c2"
+    },
+    {
+      "type": "pageSection",
+      "id": "page_section_2885613e-bf58-4808-879b-f922ed6773d5",
+      "background": "grid"
+    },
+    {
+      "id": "p_02af73aa-a246-43f1-a2d4-33066b5a08ca",
+      "pagination": {
+        "break": true
+      },
+      "type": "paragraph",
+      "children": []
+    }
+  ],
+  "outputProfiles": {
+    "student": {},
+    "teacher": {
+      "showSolutions": true,
+      "showHints": true
+    },
+    "answerBook": {
+      "includeAnswers": true,
+      "onlySolutions": true
+    }
+  },
+  "pageLayout": {
+    "preset": "A4",
+    "orientation": "portrait",
+    "pageSize": {
+      "widthMm": 210,
+      "heightMm": 297
+    },
+    "marginsMm": {
+      "top": 18,
+      "right": 17,
+      "bottom": 18,
+      "left": 17
+    },
+    "flow": {
+      "type": "columns",
+      "columnCount": 1,
+      "columnGapMm": 8
+    },
+    "header": {
+      "enabled": false,
+      "heightMm": 8,
+      "offsetMm": 5,
+      "showOnFirstPage": true,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "id": "page_header_running_body",
+          "children": [
+            {
+              "type": "text",
+              "text": "{title}"
+            }
+          ]
+        }
+      ]
+    },
+    "footer": {
+      "enabled": false,
+      "heightMm": 8,
+      "offsetMm": 5,
+      "showOnFirstPage": true,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "id": "page_footer_running_body",
+          "children": [
+            {
+              "type": "text",
+              "text": "{page}"
+            }
+          ],
+          "align": "center"
+        }
+      ]
+    },
+    "overlay": {
+      "overlaySnapshot": {
+        "version": 1,
+        "shapes": [
+          {
+            "id": "shape_graph_frame",
+            "type": "geo",
+            "x": 40,
+            "y": 12,
+            "anchor": {
+              "type": "block",
+              "blockId": "p_10",
+              "dy": 12,
+              "dx": 40,
+              "reserveSpace": false
+            },
+            "props": {
+              "w": 320,
+              "h": 220,
+              "geo": "rectangle",
+              "fill": "none",
+              "color": "#285ebb",
+              "labelColor": "black",
+              "dash": "solid",
+              "size": "m"
+            }
+          },
+          {
+            "id": "ink_layer_ink_chunk_06a5158a-0795-46e3-8300-d430fd026975",
+            "type": "inkLayer",
+            "x": 0,
+            "y": 0,
+            "stackLayer": "foreground",
+            "props": {
+              "chunkId": "ink_chunk_06a5158a-0795-46e3-8300-d430fd026975"
+            }
+          }
+        ],
+        "assets": {}
+      }
+    },
+    "background": "lines"
+  },
+  "ink": {
+    "chunks": [
+      {
+        "id": "ink_chunk_06a5158a-0795-46e3-8300-d430fd026975",
+        "strokes": [
+          {
+            "id": "stroke_470ae96b-6b94-435e-a5f1-9f4635f9ea6e",
+            "brush": "pen",
+            "color": "#222c40",
+            "width": 2.4,
+            "pin": {
+              "type": "text",
+              "blockId": "p_6",
+              "offset": 4,
+              "dx": 3,
+              "dy": -18
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "highlight_21b09156-a8fb-4a15-a478-3ea9a5b9bb14",
+            "brush": "highlighter",
+            "color": "#ffdd00",
+            "width": 12,
+            "pin": {
+              "type": "formula",
+              "mathInlineId": "m_inline_2",
+              "rx": 0.1,
+              "ry": 0.5
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "tape_eac155a4-a51f-434a-8942-124821ccbf23",
+            "brush": "tape",
+            "color": "#47a098",
+            "width": 16,
+            "pin": {
+              "type": "formula",
+              "mathInlineId": "m_inline_4",
+              "rx": 0,
+              "ry": 0.5
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_1ca44937-a672-418c-aa60-2815b8f1d430",
+            "brush": "pencil",
+            "color": "#444444",
+            "width": 1.6,
+            "pin": {
+              "type": "figure",
+              "shapeId": "shape_graph_frame",
+              "rx": 0.25,
+              "ry": 0.4
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_3e6bb298-3c15-4f81-8fd2-93c69c37397e",
+            "brush": "fountain",
+            "color": "#18293e",
+            "width": 3,
+            "pin": {
+              "type": "sheet",
+              "sectionId": "page_section_2885613e-bf58-4808-879b-f922ed6773d5",
+              "leaf": 0,
+              "dx": 60,
+              "dy": 90
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_0729f371-94cb-4ab4-938d-016ebce3110f",
+            "brush": "pen",
+            "color": "#c03030",
+            "width": 2,
+            "pin": {
+              "type": "text",
+              "blockId": "p_8",
+              "offset": 2,
+              "dx": 400,
+              "dy": 0,
+              "edge": true
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          },
+          {
+            "id": "stroke_74bfdfe3-5d81-42e2-9f6f-fa5926963af1",
+            "brush": "pen",
+            "color": "#222c40",
+            "width": 2,
+            "pin": {
+              "type": "free"
+            },
+            "data": "AQED4BKQNbAJ8AHADDtN_wCZ_wCA_wAAEBH6Rg7_"
+          }
+        ]
+      }
+    ]
+  }
+}

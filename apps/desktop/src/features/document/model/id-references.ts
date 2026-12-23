@@ -59,8 +59,8 @@ export const FIGURE_ANCHOR_FIELDS: { readonly [Kind in OverlayAnchor["type"]]: A
  */
 export const VALUE_REFERENCE_FIELDS: { readonly at: readonly string[]; readonly own: readonly string[] } = {
   at: [
-    "startBlockId",
     "sectionId",
+    "chunkId",
     "parentId",
     "groupId",
     "assetId",
@@ -164,7 +164,7 @@ function anchorHolders(document: SigmaDocument): Record<AnchorHolderField, Map<s
     // The body only: a comment on a formula of the body names a block of the body.
     blockId: indexHolders(itemHolders(document.content)),
     shapeId: indexHolders((document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
-      .flatMap((shape) => shape.type === "line" ? [] : itemHolders(shape.props, shape.id))),
+      .flatMap((shape) => itemHolders(shape.props, shape.id))),
   };
 }
 
@@ -212,17 +212,6 @@ export function settleAnchorHolders<T extends SigmaDocument>(document: T, before
   const overlay = document.pageLayout?.overlay;
   const snapshot = overlay?.overlaySnapshot;
   const shapes = snapshot?.shapes.map((shape) => {
-    if (shape.type === "line" && shape.props.ink?.pin?.type === "formula") {
-      const pin = shape.props.ink.pin;
-      const target = settle(pin, COMMENT_ANCHOR_FIELDS.inlineMath);
-      if (target === pin) return shape;
-      changed = true;
-      return {
-        ...shape,
-        ...(shape.anchor?.type === "block" ? { anchor: { ...shape.anchor, blockId: target.blockId } } : {}),
-        props: { ...shape.props, ink: { ...shape.props.ink, pin: target } },
-      };
-    }
     if (!shape.anchor) return shape;
     const anchor = settle(shape.anchor, FIGURE_ANCHOR_FIELDS[shape.anchor.type]);
     if (anchor === shape.anchor) return shape;

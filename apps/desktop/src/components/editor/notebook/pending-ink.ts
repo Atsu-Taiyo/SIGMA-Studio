@@ -1,4 +1,4 @@
-import type { InkStroke } from "@/features/drawing";
+import type { InkLine } from "@/features/drawing";
 import type { LiveInk } from "./live-ink";
 
 /** Taking strokes into the material waits for the hand to rest this long, so that writing never waits for it. */
@@ -11,7 +11,7 @@ const MOST = 400;
 
 export interface PendingStroke {
   /** The stroke as it was drawn, in canvas coordinates and without an owner yet. */
-  stroke: InkStroke;
+  stroke: InkLine;
   /** When the pencil left the glass. */
   at: number;
   /** The picture of it on the page, until the page draws it from the material. */
@@ -31,10 +31,10 @@ export class PendingInk {
   /** `settle` takes the strokes into the material, in the order they were written. */
   constructor(private readonly settle: (strokes: PendingStroke[]) => void, private readonly wait = SETTLE_MS) {}
 
-  get strokes(): readonly InkStroke[] { return this.queue.map(p => p.stroke); }
+  get strokes(): readonly InkLine[] { return this.queue.map(p => p.stroke); }
   get size() { return this.queue.length; }
 
-  add(stroke: InkStroke, live?: LiveInk, at = performance.now()) {
+  add(stroke: InkLine, live?: LiveInk, at = performance.now()) {
     this.queue.push({ stroke, at, live });
     if (this.queue.length >= MOST) this.flush(); else this.later();
   }

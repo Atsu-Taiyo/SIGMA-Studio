@@ -1,7 +1,7 @@
 import { createBlankDocument } from "@/lib/blank-document";
 import { applyNewDocumentPageSetup, getPageLayoutIssues, normalizeNewDocumentPageSetup, type NewDocumentPageSetup, getDefaultPageLayout, normalizePageLayout, PAGE_BACKGROUNDS, type PageBackground, type PageOrientation, type PageSizePreset, type SigmaDocument } from "@/features/document";
 import { isPageTemplate } from "@/components/editor/page-canvas/paper-templates";
-import { opened } from "./sections";
+import { convertToSections } from "@/lib/notebook";
 
 export const NEW_NOTE = "無題のノート";
 export const NEW_BOARD = "無題のボード";
@@ -50,5 +50,5 @@ export function newDocument(name: string, { kind, paper, size, orientation, boar
   if (kind === "board") return { ...doc, version: "2.1", content: [], pageLayout: { ...getDefaultPageLayout("whiteboard"), background: board } };
   const note = applyNewDocumentPageSetup(doc, setup);
   const layout = normalizePageLayout({ ...(note.pageLayout ?? getDefaultPageLayout(size)), preset: size, orientation, background: paper });
-  return opened({ ...note, version: "2.1", pageLayout: getPageLayoutIssues(layout).length ? setup?.pageLayout : layout });
+  return convertToSections({ ...note, version: "2.1", pageLayout: getPageLayoutIssues(layout).length ? setup?.pageLayout : layout });
 }

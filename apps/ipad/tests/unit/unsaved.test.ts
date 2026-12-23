@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { addShapes } from "@/lib/notebook";
+import { inkShapes } from "@/lib/notebook-ink";
+import { addShapes } from "@/lib/notebook-pages";
 import { losesEdit, withUnsavedFigures } from "../../unsaved";
 
 const rect = (id: string, x = 10) => ({ id, type: "geo", x, y: 20, props: { geo: "rectangle", w: 40, h: 30 } });
 const picture = (id: string) => ({ id, type: "image", x: 5, y: 5, props: { assetId: "a_" + id, w: 40, h: 30 } });
-const stroke = (id: string) => ({ id, type: "line", x: 0, y: 0, props: { kind: "freehand", points: [{ x: 0, y: 0 }, { x: 9, y: 9 }], ink: { brush: "pen" } } });
+const stroke = (id: string) => ({ id, type: "line", x: 0, y: 0, props: { kind: "freehand", points: [{ x: 0, y: 0 }, { x: 9, y: 9 }], color: "#111111", ink: { brush: "pen", width: 2 } } });
 const put = (doc: SigmaDocument, shapes: object[], assets = {}) => addShapes(doc, shapes as never, assets);
-const ids = (doc: SigmaDocument) => doc.pageLayout!.overlay!.overlaySnapshot!.shapes.map(s => s.id);
+const ids = (doc: SigmaDocument) => inkShapes(doc).map(s => s.id);
 const base = createBlankDocument("元"), file = put(base, [rect("old"), stroke("s_old")]);
 
 describe("外の変更で読み直すとき", () => {

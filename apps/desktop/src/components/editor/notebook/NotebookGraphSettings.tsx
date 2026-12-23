@@ -3,8 +3,8 @@ import { createPortal } from "react-dom";
 import { GRAPH_FILL_UNRESOLVED_EVENT, type SelectedOverlayGraph } from "@/components/editor/EditorSettings";
 import { GraphSettingsPanel } from "@/components/editor/GraphSettingsPanel";
 import type { OverlayShape, SigmaDocument } from "@/features/document";
-import { getShapeBounds, inkShapes } from "@/features/drawing";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { getShapeBounds } from "@/features/drawing";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { createId } from "@/lib/id";
 import {
   changeGraphSpec, fillPickSpec, graphSettingsView, originPickSpec, setGraphAxisLabel, setGraphAxisLabelVisible,

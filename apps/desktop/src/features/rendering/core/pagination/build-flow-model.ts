@@ -57,8 +57,6 @@ export interface BuiltFlowModel {
 }
 
 export interface BuildFlowModelOptions {
-  /** An explicit sheet always starts on fresh paper, including multi-column pages. */
-  sectionStarts?: readonly string[];
   /** 段組のページでは手動改ページは改段になる。 */
   breakTarget: "page" | "column";
 }
@@ -76,6 +74,17 @@ const OVERLAP_TOLERANCE_PX = 1;
  * 少し触れているだけの重なりで同じ行にすると、段落全体が 1 行になって分割できなくなる。
  */
 const SAME_LINE_OVERLAP_RATIO = 0.5;
+
+/** 基準線を含む帯。どの帯にも入らなければ、上端が基準線より上にある最後の帯。 */
+function bandIndexOfBaseline(bands: readonly Band[], baseline: number): number {
+  const inside = bands.findIndex((band) => band.top <= baseline && baseline <= band.bottom);
+  if (inside >= 0) return inside;
+  let index = -1;
+  bands.forEach((band, bandIndex) => {
+    if (band.top <= baseline) index = bandIndex;
+  });
+  return index;
+}
 
 export function groupInkIntoBands(ink: readonly Pick<ProbeInk, "top" | "bottom">[]): Band[] {
   const sorted = ink
@@ -110,7 +119,6 @@ export function groupInkIntoBands(ink: readonly Pick<ProbeInk, "top" | "bottom">
 }
 
 export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions): BuiltFlowModel {
-  const sheetStarts = options.sectionStarts && new Set(options.sectionStarts);
   const lines = new Map<string, FlowLine>();
   const blanks = new Map<string, FlowBlank>();
   const manualBreakContentEnds = new Map<string, number>();
@@ -155,9 +163,20 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
         fitBottom: band.bottom,
         bottom: band.bottom,
         leadingSpace: 0,
+        ...(node.group === undefined ? {} : { group: node.group }),
       };
     });
     nodeLines.forEach((line, index) => inkTopOf.set(line, bands[index].top));
+    // 固定した行は、その基準線を含む行 (描画の帯) に付ける。背の高い数式で 2 行の帯が 1 つに
+    // つながったときは、後の行は前の行と一緒に動く (同じ帯に 2 つの位置は置けない)。
+    let lastFixed = -1;
+    for (const fixed of node.fixed ?? []) {
+      const index = bandIndexOfBaseline(bands, fixed.naturalBaseline);
+      if (index <= lastFixed) continue;
+      lastFixed = index;
+      const { page, column, baselinePx, naturalBaseline, group } = fixed;
+      nodeLines[index].fixed = { page, column, baselinePx, naturalBaseline, ...(group === undefined ? {} : { group }) };
+    }
     // 見える縁の接着。入れ子の箱も外側から順に同じ規則で。拡張ノードは中身を知らない部品
     // (操作の帯・枠・余白) を持つので、自分の矩形全体を縁として扱い、中身の最初と最後の行に付ける。
     const ownEdge = node.kind === "extension" ? [{ id: node.id, top: node.rect.top, bottom: node.rect.bottom }] : [];
@@ -193,8 +212,19 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
     };
     units.push(built);
     const unitItems: FlowItem[] = [];
+    if (unit.sectionStart) {
+      // A section always starts on fresh paper, also on a page with columns and after an empty section.
+      const blank: FlowBlank = {
+        kind: "blank", key: `${unit.id}#section`, ownerId: unit.id, top: unit.rect.top, height: 0, virtual: false, sectionStart: true,
+      };
+      blanks.set(blank.key, blank);
+      built.placeholderKey = blank.key;
+      built.itemKeys.push(blank.key);
+      section.items.push({ kind: "break", key: `${unit.id}#break`, ownerId: unit.id, target: "page", sectionStart: true }, blank);
+      continue;
+    }
     if (unit.breakBefore) {
-      unitItems.push({ kind: "break", key: `${unit.id}#break`, ownerId: unit.id, target: sheetStarts?.has(unit.id) ? "page" : options.breakTarget });
+      unitItems.push({ kind: "break", key: `${unit.id}#break`, ownerId: unit.id, target: options.breakTarget });
     }
 
     if (unit.placeholder) {
@@ -302,7 +332,7 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
         const breaksAtUnitStart = index === 0 && unit.breakBefore;
         let brokeBeforeNode = node.breakBefore;
         if (node.breakBefore && !breaksAtUnitStart) {
-          unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: sheetStarts?.has(node.id) ? "page" : options.breakTarget });
+          unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: options.breakTarget });
         }
         const innerBreaks = [...(node.innerBreaks ?? [])];
         nodeLines.forEach((line, lineIndex) => {
@@ -313,7 +343,7 @@ export function buildFlowModel(tree: ProbeTree, options: BuildFlowModelOptions):
             if (lineIndex === 0) {
               // 最初の行より前 = 入れ物の先頭の子の区切りは、入れ物の前の区切りと同じ。
               if (!brokeBeforeNode && !breaksAtUnitStart) {
-                unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: sheetStarts?.has(node.id) ? "page" : options.breakTarget });
+                unitItems.push({ kind: "break", key: `${node.id}#break`, ownerId: node.id, target: options.breakTarget });
               }
               brokeBeforeNode = true;
               continue;

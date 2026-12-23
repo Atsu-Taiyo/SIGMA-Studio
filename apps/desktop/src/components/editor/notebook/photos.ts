@@ -1,5 +1,5 @@
 import type { OverlayAsset, OverlayImageCrop, OverlayPoint, OverlayShape } from "@/features/document";
-import { getCroppedImageLayout, isInk, strokeBounds, type InkStroke, type OverlayImageShape } from "@/features/drawing";
+import { getCroppedImageLayout, isInk, strokeBounds, type InkLine, type OverlayImageShape } from "@/features/drawing";
 import { createId } from "@/lib/id";
 import { figureArea, type Area } from "./figures";
 
@@ -94,7 +94,7 @@ export function turned(shape: OverlayImageShape): OverlayImageShape {
 }
 
 /** Handwriting turned a quarter about `middle` together with the photo it was written on. */
-export function turnedInk(stroke: InkStroke, middle: OverlayPoint): InkStroke {
+export function turnedInk(stroke: InkLine, middle: OverlayPoint): InkLine {
   const x = middle.x - (stroke.y - middle.y), y = middle.y + (stroke.x - middle.x);
   return { ...stroke, x, y, props: { ...stroke.props, points: stroke.props.points.map(p => ({ ...p, x: -p.y, y: p.x })) } };
 }

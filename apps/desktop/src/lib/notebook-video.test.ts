@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { ensurePageLayout, mergeOverlaySnapshot, normalizeOverlaySnapshot, recoverOverlaySnapshot, type SigmaDocument } from "@/features/document";
-import { inkShapes } from "@/features/drawing";
+import { inkShapes } from "@/lib/notebook-ink";
 import { serializeOverlaySvg, type OverlaySvgRenderers } from "@/features/rendering/adapters/svg";
 import { createBlankDocument } from "./blank-document";
 import { withInkShapes } from "./notebook-ink";

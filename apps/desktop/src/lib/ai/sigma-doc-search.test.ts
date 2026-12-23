@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { searchSigmaDocument } from "@/lib/ai/sigma-doc-search";
-import type {
+import type { ProblemNode,
   OverlayCalloutShape,
   OverlayShape,
   OverlayTableShape,
@@ -321,7 +321,7 @@ function richParagraph(id: string, text: string): RichBlock {
   };
 }
 
-function createProblem(id: string, solution: RichBlock[]): SigmaBlock {
+function createProblem(id: string, solution: RichBlock[]): ProblemNode {
   return {
     type: "problem",
     id,

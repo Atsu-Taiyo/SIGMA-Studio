@@ -1,9 +1,9 @@
-import type { InkStroke } from "@/features/drawing";
+import type { InkLine } from "@/features/drawing";
 import { inkMarkup } from "@/features/rendering/adapters/react";
 
 const element = (canvas: HTMLElement, id: string) =>
   canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
-function draw(into: SVGElement, { x, y, props }: InkStroke, id: string) {
+function draw(into: SVGElement, { x, y, props }: InkLine, id: string) {
   into.innerHTML = inkMarkup(props.ink, props.points, { id, color: props.color, opacity: props.strokeOpacity, x, y });
   return into;
 }
@@ -21,7 +21,7 @@ export class LiveInk {
     this.svg.setAttribute("class", "overlay-vector-svg notebook-live");
     this.svg.setAttribute("aria-hidden", "true");
   }
-  show(stroke: InkStroke) {
+  show(stroke: InkLine) {
     const layer = stroke.stackLayer === "background" ? ".page-overlay-background-layer" : ".page-overlay-layer";
     const parent = this.canvas.querySelector(layer) ?? this.canvas;
     if (this.svg.parentNode !== parent) parent.append(this.svg);
@@ -45,7 +45,7 @@ export class Rubbed {
   private readonly before = new Map<Element, ChildNode[]>();
   private readonly hidden = new Set<HTMLElement>();
   constructor(private readonly canvas: HTMLElement) {}
-  show(stroke: InkStroke, rest: readonly InkStroke[]) {
+  show(stroke: InkLine, rest: readonly InkLine[]) {
     const ink = element(this.canvas, stroke.id)?.querySelector("[data-ink]");
     if (!ink) return;
     if (!this.before.has(ink)) this.before.set(ink, Array.from(ink.childNodes));

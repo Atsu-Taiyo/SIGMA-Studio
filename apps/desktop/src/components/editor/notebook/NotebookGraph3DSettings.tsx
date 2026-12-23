@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 import { Graph3DSettingsPanel, type SelectedOverlayGraph3D } from "@/components/editor/Graph3DSettingsPanel";
 import { dispatchGraph3DAnimationPreview } from "@/components/editor/graph3d-animation-preview";
 import type { OverlayAsset, OverlayGraph3DShape, OverlayShape, SigmaDocument } from "@/features/document";
-import { getGraph3DPreviewSourceHash, getShapeBounds, inkShapes } from "@/features/drawing";
+import { getGraph3DPreviewSourceHash, getShapeBounds } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
-import { addShapes } from "@/lib/notebook";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { addShapes } from "@/lib/notebook-pages";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { storeGraph3DPicture } from "../editor-shell/graph3d-picture-document";
 import {
   createGraph3DPictureAsset, isGraph3DPictureWanted, judgeGraph3DCapture, readGraph3DPicture, requestMovingGraph3DPicture,

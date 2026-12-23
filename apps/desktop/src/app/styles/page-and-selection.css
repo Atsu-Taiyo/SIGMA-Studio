@@ -4009,8 +4009,15 @@ body:has(> [data-table-placement-feedback]) .whiteboard-style-card {
     grid-column: 1;
   }
 
-  body:has(.whiteboard-style-card) .menubar-row .workspace-open-button > span {
-    display: none;
+  body:has(.whiteboard-style-card) .menubar-row {
+    --menubar-workspace-label: hidden;
+  }
+
+  /* `body:has(…) … > span` は、ドキュメントのすべての span を計算し直させる (document-surface.css の下線の規則の注)。 */
+  @container style(--menubar-workspace-label: hidden) {
+    .menubar-row .workspace-open-button > span {
+      display: none;
+    }
   }
 }
 

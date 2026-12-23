@@ -5,6 +5,11 @@ import type { BuiltFlowModel, FlowRenderPlan } from "@/features/rendering/core";
 import { withDrawnLines } from "./layout-snapshot";
 import { composeFlowMeasurement, type FlowMeasurement } from "./incremental-layout";
 
+/** 描いた行に付いていく図形 (anchor.follow が "text")。版では決めない。 */
+export function drawnLineTargets(shapes: readonly OverlayShape[]): Set<string> {
+  return new Set(shapes.flatMap((shape) => shape.anchor?.type === "block" && shape.anchor.follow === "text" ? [shape.id] : []));
+}
+
 /** Lines of a paragraph that continues on the next page hang their figures where they are drawn. */
 export function placeSplitLines(
   measurement: FlowMeasurement,

@@ -7,6 +7,7 @@ import type { SigmaDocument } from "@/features/document";
 import { NoteMark } from "./NoteMark";
 import { newDocument, NEW_NOTE } from "./new-note";
 import { anchoredOnly, for20, opened as openedNote, printsTitle } from "./sections";
+import { fromTrial } from "./trial-notes";
 import { losesEdit, withUnsavedFigures } from "./unsaved";
 
 // Loading the library does not need the editor.
@@ -57,17 +58,21 @@ export function OpenNote({ opened, front, covered, events }: { opened: Opened; f
   eventsRef.current = events;
 
   /** A material of the desktop app stays readable there: 2.0 for as long as its content allows. */
-  const contents = useCallback((next: SigmaDocument) => JSON.stringify((shared.current && for20(next)) || next), []);
+  const filing = useCallback((next: SigmaDocument) => {
+    const plain = shared.current ? for20(next) : undefined;
+    // Pen strokes need 2.1. They go into a note next to the material, which stays as it is.
+    const separate = shared.current && !plain;
+    return { json: JSON.stringify(plain ?? (separate ? { ...next, version: "2.1" } : next)), separate };
+  }, []);
+  const contents = useCallback((next: SigmaDocument) => filing(next).json, [filing]);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const save = useCallback((next: SigmaDocument) => {
     if (!edited.current) return;
-    const plain = shared.current ? for20(next) : undefined, json = JSON.stringify(plain ?? next);
-    // Pen strokes need 2.1. They go into a note next to the material, which stays as it is.
-    const separate = shared.current && !plain;
+    const { json, separate } = filing(next);
     if (notebookHost()) sendToTablet({ action: "save", session: sessionRef.current, json, ...(separate && { separate }) });
     else localStorage.setItem("sigma-ipad", json);
-  }, []);
+  }, [filing]);
 
   // Opened, or read again because its file changed elsewhere.
   useLayoutEffect(() => {
@@ -75,7 +80,7 @@ export function OpenNote({ opened, front, covered, events }: { opened: Opened; f
     const { json, session, name, again } = opened;
     try {
       const file = json ? JSON.parse(json) : undefined;
-      const read = file ? openedNote(parseSigmaDocument(file)) : newDocument(NEW_NOTE);
+      const read = file ? openedNote(parseSigmaDocument(fromTrial(file))) : newDocument(NEW_NOTE);
       shared.current = file?.version === "2.0";
       touched.current = edited.current = false;
       if (front) eventsRef.current.apart(undefined);

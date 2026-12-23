@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
-import { inkShapes } from "@/features/drawing";
+import { inkShapes } from "@/lib/notebook-ink";
 import { createTranslator } from "@/lib/i18n";
 import { createBlankDocument } from "@/lib/blank-document";
-import { addShapes } from "@/lib/notebook";
+import { addShapes } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { OverlayGraph3DShape } from "@/features/document";
 import { changeGraphSpec, graphSettingsView, setGraphAxisLabel } from "../overlay-canvas/graph-shape-edits";

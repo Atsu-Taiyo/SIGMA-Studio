@@ -1,7 +1,7 @@
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type { OverlayAsset, OverlayPoint, OverlayShape } from "@/features/document";
-import { TEXT_INSET_PX } from "@/lib/notebook";
-import { createInkStroke } from "@/lib/notebook-ink";
+import { TEXT_INSET_PX } from "@/lib/notebook-pages";
+import { createInkLine } from "@/lib/notebook-ink";
 import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
 import { createId } from "@/lib/id";
 import { bytesToBase64 } from "@/lib/powerpoint-import/xml-source";
@@ -77,9 +77,9 @@ function stroke(sheet:Sheet, value: Message, equation=false) {
     y:sheet.top+sheet.y+(y+p.y)*sheet.scale,
   }));
   const width = Math.max(.2,Math.min(256,geometry.width*sheet.scale));
-  const shape = createInkStroke(points,brush,color,width,
+  // The transparency of a stroke follows its brush (SigmaDoc 2.1). Goodnotes alpha is not kept.
+  const shape = createInkLine(points,brush,color,width,
     {type:"sheet",sectionId:sheet.id,leaf:0,dx:points[0].x,dy:points[0].y-sheet.top});
-  if (brush!=="tape") shape.props.strokeOpacity = Math.max(.01, Math.min(1,rgba?.float(4,1) ?? 1));
   sheet.shapes.push(shape);
 }
 

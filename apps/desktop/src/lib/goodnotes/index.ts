@@ -1,8 +1,9 @@
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import {getDefaultPageLayout, getPageMetrics, MIN_PAGE_BODY_HEIGHT_MM, PAGE_GAP_PX, type OverlayAsset, type OverlayShape, type PageSection, type SigmaDocument} from "@/features/document";
+import {getDefaultPageLayout, getPageMetrics, MIN_PAGE_BODY_HEIGHT_MM, PAGE_GAP_PX, type OverlayAsset, type OverlayShape, type SigmaDocument} from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
+import { withInkShapes } from "@/lib/notebook-ink";
 import { archive, archiveBudget, contents, sources, type ArchiveBudget } from "./archive";
 import { Message } from "./binary";
 import { element, image, stackTexts, type Sheet } from "./elements";
@@ -22,8 +23,12 @@ export interface ImportResult {
   document: SigmaDocument;
   warnings: string[];
 }
-/** A PDF fills its pages, or leaves ruled room to write below or beside it. */
-export interface ImportOptions {room?:"none"|"below"|"beside"}
+export interface ImportOptions {
+  /** A PDF fills its pages, or leaves ruled room to write below or beside it. */
+  room?:"none"|"below"|"beside";
+  /** Reads a note of this app in the archive, where one of an earlier form has to be read as well. */
+  note?:(json:unknown)=>SigmaDocument;
+}
 const ROOM_BELOW=.5, ROOM_BESIDE=.6;
 /** Text without a place of its own starts this far inside the top left of its page. */
 const LEGACY_INSET_PX=24;
@@ -62,13 +67,12 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   const unsupported = new Map<number,number>();
   const shapes:OverlayShape[]=[];
   const assets:Record<string,OverlayAsset>={};
-  const sections:PageSection[]=[];
   const layout=getDefaultPageLayout();
   layout.marginsMm={top:0,left:0,right:0,bottom:0};
   document.version="2.1";
   document.content=[];
   document.metadata.source={format:isPdf?"pdf":"goodnotes",originalFileName:name,importedAt:new Date().toISOString()};
-  document.pageLayout={...layout,sections,overlay:{overlaySnapshot:{version:1,shapes,assets}}};
+  document.pageLayout={...layout,overlay:{overlaySnapshot:{version:1,shapes,assets}}};
   const entries = new Map((await zip?.index("attachments") ?? []).map(({id,path})=>[id,path]));
   const cache = new Map<string,Uint8Array>();
   async function attachment(id:string) {
@@ -96,8 +100,8 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   let drawn = 0;
   for (const [i,page] of pages.entries()) {
     const block=createId("p"), id=createId("page_section");
-    document.content.push({id:block,type:"paragraph",children:[],...(i ? {pagination:{break:true}} : {})});
-    sections.push({id,startBlockId:block});
+    // Each page is a section of its own (SigmaDoc 2.1). The start begins a new sheet.
+    document.content.push({id,type:"pageSection"},{id:block,type:"paragraph",children:[]});
     const ref = isPdf ? {attachment:"pdf",page:i+1} : background(page.id);
     let paper:PdfPage|undefined;
     if (ref) {
@@ -127,7 +131,7 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
       document.pageLayout.orientation=widthMm>heightMm?"landscape":"portrait";
       if (isPdf && room!=="none") document.pageLayout.background="lines";
     }
-    const size = getPageMetrics({...document.pageLayout,sections:undefined}).page;
+    const size = getPageMetrics(document.pageLayout).page;
     // A page keeps its size as well. Only one that is larger than the paper is made to fit.
     const scale=Math.min(PX_PER_INCH/UNITS,size.widthPx/sheetW,size.heightPx/sheetH);
     const sheet:Sheet={id,block,scale,shapes,assets,attachment,rtf,render,legacyText:[],top:i*(size.heightPx+PAGE_GAP_PX),
@@ -155,12 +159,13 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   if (schema && ![24,25,35].includes(schema)) warnings.push(t("notebook.schema",{value:schema}));
   // The source file stays intact at its original URL. Do not copy deleted records into shared notes.
   document.pageLayout.overlay!.overlaySnapshot!.extensions={"sigma.import":{path,schema:schema??null,drawn,warnings}};
-  return {path,document:parseSigmaDocument(document),warnings};
+  // The strokes were collected as lines. The document keeps them as ink chunks and layers.
+  return {path,document:parseSigmaDocument(withInkShapes(document,shapes)),warnings};
 }
 
 /** A note of this app goes in as it is. */
-function note(bytes:Uint8Array):SigmaDocument {
-  try { return parseSigmaDocument(JSON.parse(new TextDecoder().decode(bytes))); }
+function note(bytes:Uint8Array,read:NonNullable<ImportOptions["note"]>=parseSigmaDocument):SigmaDocument {
+  try { return read(JSON.parse(new TextDecoder().decode(bytes))); }
   catch { throw new Error(t("notebook.unreadable")); }
 }
 
@@ -181,7 +186,7 @@ export async function* importNotebooks(name:string, data:Uint8Array, render?:Ras
     try {
       path=safePath(item);
       const bytes=await zip.read(item);
-      yield /\.sigma(doc)?$/i.test(item) ? {path,document:note(bytes),warnings:[]} : await convert(path,bytes,budget,render,rtf);
+      yield /\.sigma(doc)?$/i.test(item) ? {path,document:note(bytes,options.note),warnings:[]} : await convert(path,bytes,budget,render,rtf);
     } catch (error) {
       yield {path,error:error instanceof Error ? error.message : t("notebook.importError")};
     }

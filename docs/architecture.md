@@ -137,6 +137,8 @@ drawingからrendering coreへの依存は公開入口の純粋なhelperに限�
 - 本文系editorに共通するTiptap書式commandとtoolbar stateの変換は`components/tiptap/text-format-controller.ts`に集約し、`TextFlowEditor`と`RichTextEditor`は対象selectionとblock種別だけを渡します。このcontrollerはReact、AI、editor compositionを参照しません。
 - 本文のTiptap属性、段組・container node、ID修復は`components/tiptap/sigma-doc-text-attributes.ts`、`sigma-doc-container-extensions.ts`、`sigma-doc-text-identity.ts`が所有します。ProseMirror node照会は`node-queries.ts`で共有し、schema利用者やそのテストがReactの`TextFlowEditor`をimportする必要をなくします。旧controllerからのexportは互換入口として維持します。
 - `PageCanvasEditor.tsx`はpage compositionとDOM測定・event wiringに限定し、TextFlow編集結果のSigmaDocへの調停、再帰的なID正規化、問題エリアやrunning regionの遷移、inline contentの区間構成は`components/editor/page-canvas/`の純粋modelへ置きます。
+- 手書き (SigmaDoc 2.1) の正本は文書直下の `ink` と本文の図形の並びの `inkLayer` です。編集面 (`PageCanvasEditor`・図形の層・ノートの道具) は `lib/notebook-ink.ts` の `expandInkOverlay` で層を線 (`InkLine`、保存しない `props.ink`) に広げて扱い、`EditorShell` の図形の書き込みが `foldInkOverlay` で `ink` と層に畳み直します。三者マージも広げた形どうしで比べます。点が変わらない線は筆跡のデータを書き直しません。
+- 区間の開始 (`pageSection`) は組版では高さ 0 の印のユニット (`data-page-section-id`) です。`build-flow-model` がそれを `sectionStart` の改ページと印に変え、`place-flow` は文書の先頭以外で必ず新しい紙を始めます。印は中身に数えないので、開始の直後のブロックの手動改ページは紙を増やさず、空の区間は白紙 1 枚になります。ページ割りのエンジンは 1 つのままです。
   計測のlifecycleは `use-page-canvas-measurement.ts`、可視範囲は `use-page-canvas-viewport.ts`、
   選択は `use-page-canvas-selection.ts`、running regionと余白のpointer処理は `use-page-canvas-regions.ts`、
   コメント座標は `use-page-canvas-comments.ts` が所有します。計測ownerはcontent・geometry・surface・spaceAfterの

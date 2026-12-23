@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
-import { createInkStroke } from "@/lib/notebook-ink";
+import { createInkLine } from "@/lib/notebook-ink";
 import { drawFigure } from "./figure-tools";
 import { hasStyle, hasWidths, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 
 const points = [{ x: 0, y: 0 }, { x: 50, y: 20 }];
-const pen = createInkStroke(points, "pen", "#1e263b", 3.5), marker = createInkStroke(points, "highlighter", "#ffcb16", 21);
+const pen = createInkLine(points, "pen", "#1e263b", 3.5), marker = createInkLine(points, "highlighter", "#ffcb16", 21);
 const circle = drawFigure("circle", { x: 0, y: 0 }, { x: 60, y: 40 }, { color: "#1E263B", size: "m", dash: "solid" })!;
 const axes = drawFigure("graph", { x: 0, y: 0 }, { x: 200, y: 160 }, { color: "#1e263b", size: "m", dash: "solid" })!;
 
