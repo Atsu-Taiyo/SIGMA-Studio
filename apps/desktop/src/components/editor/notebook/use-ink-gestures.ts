@@ -93,8 +93,20 @@ function unheard(heard: readonly PointerEvent[], events: PointerEvent[]) {
 }
 
 const path = (points: readonly { x: number; y: number }[]) => "M" + points.map(p => p.x + "," + p.y).join(" L");
-const shapeElement = (canvas: HTMLElement, id: string) =>
+export const shapeElement = (canvas: HTMLElement, id: string) =>
   canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
+/** Where the pencil works. A board goes on beyond the box which holds its figures. */
+export const surfaceOf = (canvas: HTMLElement) => canvas.closest<HTMLElement>(".page-canvas") ?? canvas;
+/** On the paper itself: not on what is laid over it, and not while a dialog is open. */
+export const isPaper = (canvas: HTMLElement, target: EventTarget | null): target is Element =>
+  target instanceof Element && surfaceOf(canvas).contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
+/** The eraser at the tip, as large as it is. */
+export function placeRing(ring: HTMLElement | null, { x, y }: { x: number; y: number }, radius: number) {
+  if (!ring) return;
+  ring.hidden = false;
+  ring.style.width = ring.style.height = radius * 2 + "px";
+  ring.style.transform = `translate(${x - radius}px, ${y - radius}px)`;
+}
 
 /** How the pencil is held. An iPad before iOS 18.2 only knows the tilt to the side and to the back. */
 function hold({ altitudeAngle, azimuthAngle, tiltX, tiltY, pointerType }: PointerEvent) {
@@ -156,8 +168,7 @@ export function useInkGestures(options: {
 
   useEffect(() => {
     if (!canvas || tool === "text") return;
-    // A board goes on beyond the box which holds its figures.
-    const surface = canvas.closest<HTMLElement>(".page-canvas") ?? canvas;
+    const surface = surfaceOf(canvas);
     let gesture: Gesture | undefined;
     let penAt = -Infinity, workedAt = -Infinity;
     const fingersDown = new Set<number>();
@@ -176,19 +187,11 @@ export function useInkGestures(options: {
       if (g.felt) for (const p of added) p.pressure ??= 0;
     };
     const draw = (d: string) => latest.current.loop.current?.setAttribute("d", d);
-    const circle = ({ x, y }: { x: number; y: number }, radius: number) => {
-      const ring = latest.current.ring.current;
-      if (!ring) return;
-      ring.hidden = false;
-      ring.style.width = ring.style.height = radius * 2 + "px";
-      ring.style.transform = `translate(${x - radius}px, ${y - radius}px)`;
-    };
     const clean = () => {
       latest.current.loop.current?.removeAttribute("d");
       if (latest.current.ring.current) latest.current.ring.current.hidden = true;
     };
-    const onPage = (target: EventTarget | null): target is Element =>
-      target instanceof Element && surface.contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
+    const onPage = (target: EventTarget | null): target is Element => isPaper(canvas, target);
     const tapped = ({ points: [first, ...others] }: Gesture) => {
       const reach = TAP_PX / canvasSpace(canvas).scale;
       return others.every(p => Math.hypot(p.x - first.x, p.y - first.y) < reach);
@@ -231,7 +234,7 @@ export function useInkGestures(options: {
         gone.add(figure.id);
         shown.hide(figure.id);
       }
-      circle(last, radius);
+      placeRing(latest.current.ring.current, last, radius);
     };
     /** The stroke so far, the way it is going to stay. */
     const trace = (g: Gesture) => {

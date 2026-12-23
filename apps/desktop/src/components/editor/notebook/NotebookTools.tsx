@@ -28,6 +28,7 @@ import { removeShapes, type OverlayPoint, type OverlayShape, type PageBackground
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
+import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
@@ -79,8 +80,10 @@ import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
 import { shapePoints } from "./held-shape";
 import { FigureOptions } from "./ToolOptions";
+import { ToolHints } from "./ToolHints";
 import { useBoardView, type Board } from "./use-board-view";
 import { useHeldMenu } from "./use-held-menu";
+import { inkMark, useHoverMark } from "./use-hover-mark";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
 import { usePullPage } from "./use-pull-page";
@@ -810,12 +813,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     take: (point, element, pencil) => {
       if (area && element.closest(".notebook-selection")) return true;
       // The pencil draws with the other tool, also when it rests first.
-      const held = tool === "lasso" || (tool === "shape" && !pencil) ? selection.under(point, TOUCH_PX / scale) : undefined;
+      const held = tool === "lasso" || (tool === "shape" && !pencil) ? selection.figureUnder(point, TOUCH_PX / scale) : undefined;
       if (held) { setCropping(undefined); selection.choose([held.id]); }
       return !!held;
     },
     open: setMenuAt,
   });
+  const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
+  const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
+  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? preferences.eraserSize : undefined, figures: selection.figures,
+    takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, TOUCH_PX / scale, figures).filter(id => !selection.chosenIds.has(id)) : undefined });
   useInkGestures({
     canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
@@ -1211,8 +1218,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         </div>
       </>}
     </div>
-    {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose}
+    {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand}
       undo={undoNow} redo={redoNow} looks={barLooks}/>}
+    {tablet && <ToolHints/>}
     {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
     {scans && <ModalFrame open size="sm" onDismiss={()=>setScans(undefined)}>
       <ModalHeader title={t("notebook.scanned",{count:scans.length})} onClose={()=>setScans(undefined)}/>

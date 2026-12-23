@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { CSSProperties, FocusEvent, KeyboardEvent, ReactElement } from "react";
+import type { CSSProperties, FocusEvent, KeyboardEvent, ReactElement, Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { useT } from "@/lib/i18n/react";
@@ -42,6 +42,66 @@ interface TooltipPosition {
   top: number;
 }
 
+/** 対象の下 (または上) の中央。入らない側には出さず、画面の端では内側へ寄せる。 */
+export function placeTooltip(anchor: DOMRect, tooltip: DOMRect, placement: "top" | "bottom" = "bottom"): TooltipPosition {
+  const availableAbove = anchor.top - VIEWPORT_MARGIN;
+  const availableBelow = window.innerHeight - anchor.bottom - VIEWPORT_MARGIN;
+  const preferredFits = placement === "bottom"
+    ? availableBelow >= tooltip.height + TOOLTIP_GAP
+    : availableAbove >= tooltip.height + TOOLTIP_GAP;
+  const fallbackFits = placement === "bottom"
+    ? availableAbove >= tooltip.height + TOOLTIP_GAP
+    : availableBelow >= tooltip.height + TOOLTIP_GAP;
+  const side = preferredFits || !fallbackFits
+    ? placement
+    : placement === "bottom" ? "top" : "bottom";
+  const top = side === "bottom"
+    ? anchor.bottom + TOOLTIP_GAP
+    : anchor.top - tooltip.height - TOOLTIP_GAP;
+  return { ...keepTooltipOnScreen({ left: anchor.left + (anchor.width - tooltip.width) / 2, top }, tooltip), side };
+}
+
+/** 画面の外へ出る分だけ内側へ寄せる。 */
+export function keepTooltipOnScreen({ left, top }: { left: number; top: number }, { width, height }: { width: number; height: number }) {
+  const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+  const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+  return {
+    left: Math.min(Math.max(left, VIEWPORT_MARGIN), maxLeft),
+    top: Math.min(Math.max(top, VIEWPORT_MARGIN), maxTop),
+  };
+}
+
+interface TooltipSurfaceProps extends TooltipContent {
+  ref?: Ref<HTMLDivElement>;
+  id?: string;
+  /** 名前だけでは分からない操作の、一行の補足。 */
+  detail?: string;
+  side?: "top" | "bottom";
+  /** 位置が決まるまでは画面の外で大きさを測る。 */
+  position?: { left: number; top: number } | null;
+}
+
+/** Tooltip の面。対象を包まずに出すもの (iPad のペンのホバーと長押し) も、これで同じ見た目にする。 */
+export function TooltipSurface({ ref, id, label, detail, shortcut, side = "bottom", position }: TooltipSurfaceProps) {
+  const t = useT("common");
+  return (
+    <div
+      ref={ref}
+      id={id}
+      className={styles.tooltip}
+      role="tooltip"
+      data-side={side}
+      style={(position
+        ? { left: position.left, top: position.top }
+        : { left: -9999, top: -9999 }) as CSSProperties}
+    >
+      {detail ? <span className={styles.text}><span className={styles.label}>{label}</span><span className={styles.detail}>{detail}</span></span>
+        : <span className={styles.label}>{label}</span>}
+      {shortcut ? <kbd className={styles.shortcut} aria-label={t("shortcutAria", { shortcut })}>{shortcut}</kbd> : null}
+    </div>
+  );
+}
+
 /**
  * 曖昧なアイコン操作へ、短い結果説明と現在のキー割り当てだけを補う共通Tooltip。
  * 操作の選定やショートカット解決は呼び出し側に残し、すべてのボタンへ自動適用しない。
@@ -53,7 +113,6 @@ export function Tooltip({
   delay = 420,
   placement = "bottom",
 }: TooltipProps) {
-  const t = useT("common");
   const tooltipId = useId();
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
@@ -128,29 +187,7 @@ export function Tooltip({
         return;
       }
 
-      const anchorRect = anchor.getBoundingClientRect();
-      const tooltipRect = tooltip.getBoundingClientRect();
-      const availableAbove = anchorRect.top - VIEWPORT_MARGIN;
-      const availableBelow = window.innerHeight - anchorRect.bottom - VIEWPORT_MARGIN;
-      const preferredFits = placement === "bottom"
-        ? availableBelow >= tooltipRect.height + TOOLTIP_GAP
-        : availableAbove >= tooltipRect.height + TOOLTIP_GAP;
-      const fallbackFits = placement === "bottom"
-        ? availableAbove >= tooltipRect.height + TOOLTIP_GAP
-        : availableBelow >= tooltipRect.height + TOOLTIP_GAP;
-      const side = preferredFits || !fallbackFits
-        ? placement
-        : placement === "bottom" ? "top" : "bottom";
-      const unclampedLeft = anchorRect.left + (anchorRect.width - tooltipRect.width) / 2;
-      const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - tooltipRect.width - VIEWPORT_MARGIN);
-      const left = Math.min(Math.max(unclampedLeft, VIEWPORT_MARGIN), maxLeft);
-      const unclampedTop = side === "bottom"
-        ? anchorRect.bottom + TOOLTIP_GAP
-        : anchorRect.top - tooltipRect.height - TOOLTIP_GAP;
-      const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - tooltipRect.height - VIEWPORT_MARGIN);
-      const top = Math.min(Math.max(unclampedTop, VIEWPORT_MARGIN), maxTop);
-
-      setPosition({ left, side, top });
+      setPosition(placeTooltip(anchor.getBoundingClientRect(), tooltip.getBoundingClientRect(), placement));
     };
 
     updatePosition();
@@ -224,19 +261,7 @@ export function Tooltip({
     >
       {trigger}
       {open && portalHost ? createPortal(
-        <div
-          ref={tooltipRef}
-          id={tooltipId}
-          className={styles.tooltip}
-          role="tooltip"
-          data-side={position?.side ?? placement}
-          style={(position
-            ? { left: position.left, top: position.top }
-            : { left: -9999, top: -9999 }) as CSSProperties}
-        >
-          <span className={styles.label}>{label}</span>
-          {shortcut ? <kbd className={styles.shortcut} aria-label={t("shortcutAria", { shortcut })}>{shortcut}</kbd> : null}
-        </div>,
+        <TooltipSurface ref={tooltipRef} id={tooltipId} label={label} shortcut={shortcut} side={position?.side ?? placement} position={position}/>,
         portalHost,
       ) : null}
     </span>
