@@ -6,7 +6,7 @@ import { inkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { createInkLine, eraseInkLine, withInkShapes } from "./notebook-ink";
 import {
-  addReference, copyReferences, findPlace, followStrokes, inkMembers, ownerOfChoice, placeOfChoice, readReferenceRow, referencedOwners,
+  addReference, copyReferences, findPlace, followShapes, followStrokes, inkMembers, ownerOfChoice, placeOfChoice, readReferenceRow, referencedOwners,
   referencesOf, referencesToCopy, REFERENCES_EXTENSION, removeReference, safeWebUrl, withoutLostReferences,
 } from "./object-references";
 import { parseSigmaDocument } from "./sigma-doc-schema";
@@ -112,6 +112,19 @@ describe("references on the paper", () => {
     expect(referencesOf(erased, chosen.owner)).toHaveLength(1);
     expect(referencesOf(reopen(withInkShapes(erased, inkShapes(doc))), chosen.owner)).toHaveLength(1);
     expect(referencesOf(withoutLostReferences(erased), chosen.owner)).toEqual([]);
+  });
+
+  it("goes on with a figure which was cut into pieces, on it and to it", () => {
+    let doc = addReference(note(), { type: "shape", shapeId: "box" }, web, "r1");
+    doc = addReference(doc, { type: "block", blockId: "a" }, { kind: "place", shapeId: "box" }, "r2");
+    // The box of another note is another box.
+    doc = addReference(doc, { type: "block", blockId: "a" }, { kind: "place", shapeId: "box", note: "doc_other" }, "r3");
+    const cut = followShapes(withInkShapes(doc, [{ ...box, id: "rest" }]), new Map([["box", "rest"]]));
+    expect(referencesOf(cut, "shape:rest")).toMatchObject([{ ...web, key: "r1" }]);
+    expect(referencesOf(cut, "shape:box")).toEqual([]);
+    expect(referencesOf(cut, "block:a").map(r => r.kind === "place" && r.shapeId)).toEqual(["rest", "box"]);
+    expect(reopen(cut)).toEqual(cut);
+    expect(followShapes(doc, new Map([["other", "rest"]]))).toBe(doc);
   });
 
   it("does not tidy rows of what was deleted, so that an undo brings them back", () => {
