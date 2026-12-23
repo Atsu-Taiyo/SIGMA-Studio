@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ask, open as openToAsk } from "./ask-page";
 import { filledNote } from "./fixtures";
 import { hold } from "./material";
-import { button, KINDS, line, open, pick, reopen, sample, saved, shapesOf, strokes, stylus, text } from "./notebook";
+import { button, KINDS, line, named, open, pick, reopen, sample, saved, shapesOf, strokes, stylus, text } from "./notebook";
 
 /** Undo and redo, and the settings of the tool in hand, in islands over the paper. */
 const history = (page: Page) => page.locator("[data-island=history]"), island = (page: Page) => page.locator("[data-island=tool]");
@@ -230,4 +230,85 @@ test("a page begins under the islands with its blank edge, and can be pulled out
   expect(paper.y).toBeLessThan(undo.y + undo.height);
   await page.locator(".editor-canvas").evaluate(el => el.scrollTo(0, 0));
   await expect.poll(async () => (await box(page.locator(".page-canvas").first())).y).toBeGreaterThan(undo.y + undo.height + 8);
+});
+
+test("the arrows say what comes back, and what is done once more; so do their hints", async ({ page }) => {
+  await open(page, note());
+  const arrows = () => named(history(page)), back = history(page).getByRole("button").first(), again = history(page).getByRole("button").last();
+  expect(await arrows()).toEqual(["直前の操作を戻す", "戻した操作をやり直す"]);
+  // Pressed before the stroke has come into the note: the name changes between the touch and the click, which still counts.
+  await stylus(page, line(300, 420, 460, 470));
+  await back.click();
+  await expect.poll(async () => (await strokes(page)).length).toBe(0);
+  await stylus(page, line(300, 420, 460, 470));
+  await expect.poll(arrows).toEqual(["書いた線を戻す", "戻した操作をやり直す"]);
+  await back.click();
+  await expect.poll(arrows).toEqual(["直前の操作を戻す", "線の書き込みをやり直す"]);
+  await again.click();
+  await button(page, "図形").click();
+  await pick(page, "四角形");
+  await stylus(page, line(300, 620, 460, 720));
+  await expect.poll(arrows).toEqual(["足した図形を戻す", "戻した操作をやり直す"]);
+  await stylus(page, [[300, 670]]);
+  await stylus(page, line(380, 670, 440, 700));
+  await expect.poll(arrows).toEqual(["動かした図形を戻す", "戻した操作をやり直す"]);
+  await back.click();
+  await expect.poll(arrows).toEqual(["足した図形を戻す", "図形の移動をやり直す"]);
+  await button(page, "消しゴム").click();
+  await stylus(page, line(380, 400, 380, 500));
+  await expect.poll(arrows).toEqual(["消した線を戻す", "戻した操作をやり直す"]);
+  const { x, y, width, height } = await box(back);
+  await hold(page, [x + width / 2, y + height / 2], "touch");
+  await expect(page.getByRole("tooltip")).toHaveText("消した線を戻す2本指のタップでも戻せる");
+});
+
+test("what is chosen has pictures alone, with names and hints, and the colors and widths of its kind", async ({ page }) => {
+  await open(page, note());
+  await stylus(page, line(300, 420, 460, 470));
+  await button(page, "なげなわ").click();
+  await stylus(page, [[270, 390], [500, 390], [500, 500], [270, 500], [270, 392]]);
+  const bar = page.getByRole("toolbar", { name: "選んだものの操作" }), of = (name: string) => bar.getByRole("button", { name, exact: true });
+  await expect(bar).toBeVisible();
+  expect(await named(bar)).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他の操作"]);
+  for (const one of await bar.getByRole("button").all()) expect(await box(one)).toMatchObject({ width: 44, height: 44 });
+  await of("色").click();
+  const chosen = () => bar.locator(".notebook-action-style button").evaluateAll(all => all.map(el => el.getAttribute("aria-label")! + (el.getAttribute("aria-pressed") === "true" ? "*" : "")));
+  expect(await chosen()).toEqual(["色 1*", "色 2", "色 3", "色 4", "色を追加", "太さ 2", "太さ 3.5*", "太さ 6"]);
+  // A color from "＋" comes to the chosen strokes and stands beside the basic ones, here and in the island of the pen.
+  await of("色を追加").click();
+  await pop(page, "色 6").click();
+  await expect.poll(async () => (await strokes(page)).map(s => s.props.color)).toEqual(["#d97b1f"]);
+  expect((await chosen()).slice(0, 6)).toEqual(["色 1", "色 2", "色 3", "色 4", "色 6*", "色を追加"]);
+  // The width it has, pressed again, is set finely: one step of undo when the slider is let go.
+  await of("太さ 3.5").click();
+  const slider = page.getByRole("slider", { name: "太さを細かく変える" });
+  await slider.fill("7.5");
+  await slider.dispatchEvent("pointerup");
+  await expect.poll(async () => (await strokes(page)).map(s => (s.props.ink as { width: number }).width)).toEqual([7.5]);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => named(history(page))).toEqual(["線の変更を戻す", "戻した操作をやり直す"]);
+  await button(page, "書く").click();
+  expect(await colors(page)).toEqual(["色 1*", "色 2", "色 3", "色 4", "色 6"]);
+});
+
+test("the bar of a figure is pictures alone in every window, and the question to SIGMA AI is a circle there", async ({ page }) => {
+  await open(page, note());
+  await pick(page, "図形");
+  await pick(page, "四角形");
+  await stylus(page, line(120, 420, 280, 520));
+  await stylus(page, [[120, 470]]);
+  const bar = page.getByRole("toolbar", { name: "選んだものの操作" });
+  await expect(bar).toBeVisible();
+  for (const [width, height] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => { const at = await box(bar); return at.x >= 0 && at.x + at.width <= width; }, `${width}`).toBe(true);
+    expect(await named(bar), `${width}`).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "複製", "削除", "その他の操作"]);
+    expect(await bar.getByRole("button").evaluateAll(all => all.map(el => el.getBoundingClientRect()).filter(({ width, height }) => Math.round(width) !== 44 || Math.round(height) !== 44).length), `${width}`).toBe(0);
+    // Its black face, within the room which can be pressed: as wide as high, and round.
+    const [wide, high, round] = await bar.getByRole("button", { name: "SIGMA AI に質問" }).evaluate(el => {
+      const { paddingLeft, paddingTop, borderTopLeftRadius } = getComputedStyle(el);
+      return [el.clientWidth - 2 * parseFloat(paddingLeft), el.clientHeight - 2 * parseFloat(paddingTop), parseFloat(borderTopLeftRadius)];
+    });
+    expect([wide, round >= 22], `${width}`).toEqual([high, true]);
+  }
 });

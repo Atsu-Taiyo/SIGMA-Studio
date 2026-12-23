@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
 import type { OverlayInsertCommand } from "@/features/drawing";
 import { drawFigure, isPlaced, tidyEnd, type FigureStyle } from "./figure-tools";
@@ -22,6 +22,7 @@ export function useFigureTool({ view, command, style, scale, add, tap }: {
   tap(point: OverlayPoint): boolean;
 }) {
   const placed = useRef<OverlayPoint[]>([]);
+  const [placing, setPlacing] = useState(false);
   const byPoints = isPlaced(command);
   const through = (points: readonly OverlayPoint[], closed: boolean, id?: string) => {
     if (points.length < 2) return;
@@ -35,6 +36,7 @@ export function useFigureTool({ view, command, style, scale, add, tap }: {
   const finish = (closed = false): boolean => {
     const points = placed.current;
     placed.current = [];
+    setPlacing(false);
     view.current?.show();
     const shape = through(points, closed);
     if (shape) add(shape);
@@ -51,9 +53,12 @@ export function useFigureTool({ view, command, style, scale, add, tap }: {
     if (closes || (before.length > 1 && near(last, tip))) { finish(closes); return; }
     if (before.length === 1 && near(last, tip)) return;
     placed.current = [...start, next];
+    setPlacing(true);
     if (command === "threePointArc" && placed.current.length === 3) finish(); else preview(placed.current);
   };
   return {
+    /** Points of an unfinished figure lie on the page: `back` takes the last one. */
+    placing,
     /** The line of the pencil so far. */
     sketch(points: readonly OverlayPoint[], state: "drawn" | "lifted" | "off", tapped: boolean) {
       if (byPoints) { place(points, state, tapped); return; }
@@ -71,6 +76,7 @@ export function useFigureTool({ view, command, style, scale, add, tap }: {
     back(): boolean {
       if (!placed.current.length) return false;
       placed.current = placed.current.slice(0, -1);
+      setPlacing(placed.current.length > 0);
       preview(placed.current);
       return true;
     },
