@@ -24,11 +24,11 @@ const on = (page: Page, shape: Solid, { index, share }: Edge) => {
   return onScreen(page, shape, a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share);
 };
 const mark = (page: Page) => page.locator("[data-solid-edge-highlight]");
-/** The mark lies on the edge which was touched. */
+/** The mark lies on the edge which was touched. As in the editor of the material, the line of the frame moves it by its 1.5 px to the right and down. */
 async function expectMarked(page: Page, shape: Solid, { index }: Edge) {
   await expect(mark(page)).toHaveAttribute("data-solid-edge-highlight", String(index));
   const [x, y] = await on(page, shape, { index, share: .5 }), box = (await mark(page).locator(".core").boundingBox())!;
-  expect(Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)).toBeLessThan(2);
+  expect(Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)).toBeLessThan(3);
 }
 const lines = async (page: Page, id: string) => (await one(page, id)).props as { dash: string; size: string; color: string; solidEdgeDash: string[]; solidEdgeSize?: string[] };
 const only = <T>(list: readonly T[], index: number, value: T) => list.map((own, i) => i === index ? value : own);

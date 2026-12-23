@@ -299,6 +299,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   onGraphSpecChange,
   onGraphCropEnd,
   graphCropTouchRadius,
+  graphCropFrameScale,
   diffClassName,
   decoration,
   editorRenderers,
@@ -340,6 +341,8 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   onGraphCropEnd: () => void;
   /** A graph is cropped with the finger and the pencil (`cropTouchRadius` of `Graph2DPreview`): so far around a handle it is taken hold of. */
   graphCropTouchRadius?: number;
+  /** `cropFrameScale` of `Graph2DPreview`. */
+  graphCropFrameScale?: number;
 }) {
   countPerformanceEvent("OverlayShapeView.render");
   const imagePreview = useContext(OverlayImagePreviewContext);
@@ -420,6 +423,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         onGraphSpecChange={onGraphSpecChange}
         onGraphCropEnd={onGraphCropEnd}
         graphCropTouchRadius={graphCropTouchRadius}
+        graphCropFrameScale={graphCropFrameScale}
         editorRenderers={editorRenderers}
         onTextMeasuredHeight={onTextMeasuredHeight}
       />
@@ -430,10 +434,13 @@ export const OverlayShapeView = memo(function OverlayShapeView({
 
 export const OverlayShapeDimensionLabels = memo(function OverlayShapeDimensionLabels({
   shapes,
+  scale = 1,
   dragTranslate,
   movingShapeIds,
 }: {
   shapes: OverlayShape[];
+  /** As in `SelectionBox`. */
+  scale?: number;
   dragTranslate: OverlayPoint | null;
   movingShapeIds: ReadonlySet<OverlayShapeId> | null;
 }) {
@@ -443,6 +450,7 @@ export const OverlayShapeDimensionLabels = memo(function OverlayShapeDimensionLa
         <OverlayShapeDimensionLabel
           key={`dimension-${shape.id}`}
           shape={shape}
+          scale={scale}
           dragTranslate={movingShapeIds?.has(shape.id) ? dragTranslate : null}
         />
       ))}
@@ -452,9 +460,11 @@ export const OverlayShapeDimensionLabels = memo(function OverlayShapeDimensionLa
 
 const OverlayShapeDimensionLabel = memo(function OverlayShapeDimensionLabel({
   shape,
+  scale,
   dragTranslate,
 }: {
   shape: OverlayShape;
+  scale: number;
   dragTranslate: OverlayPoint | null;
 }) {
   const bounds = getShapeDimensionBounds(shape);
@@ -467,8 +477,8 @@ const OverlayShapeDimensionLabel = memo(function OverlayShapeDimensionLabel({
     <div
       className="overlay-shape-dimension-label"
       style={{
-        left: labelCenterX + offsetX,
-        top: rotatedBounds.y + rotatedBounds.h + 2 + offsetY,
+        left: labelCenterX * scale + offsetX,
+        top: (rotatedBounds.y + rotatedBounds.h) * scale + 2 + offsetY,
       }}
       aria-hidden="true"
     >
@@ -532,6 +542,7 @@ export function ShapeBody({
   onGraphSpecChange,
   onGraphCropEnd,
   graphCropTouchRadius,
+  graphCropFrameScale,
   editorRenderers,
   onTextMeasuredHeight: measureTextHeight,
 }: {
@@ -554,6 +565,7 @@ export function ShapeBody({
   onGraphSpecChange: (shapeId: OverlayShapeId, spec: Graph2DSpec, meta?: GraphSpecChangeMeta) => void;
   onGraphCropEnd: () => void;
   graphCropTouchRadius?: number;
+  graphCropFrameScale?: number;
 }) {
   if (shape.type === "geo") {
     const strokeWidth = overlayStrokeWidth(shape.props.size, shape.props.strokeScale);
@@ -845,6 +857,7 @@ export function ShapeBody({
           onSpecChange={(nextSpec, meta) => onGraphSpecChange(shape.id, nextSpec, meta)}
           onCropEnd={onGraphCropEnd}
           cropTouchRadius={graphCropTouchRadius && graphCropTouchRadius / Math.min(layout.scaleX, layout.scaleY)}
+          cropFrameScale={graphCropFrameScale}
         />
         {originPickPreview && (
           <div
