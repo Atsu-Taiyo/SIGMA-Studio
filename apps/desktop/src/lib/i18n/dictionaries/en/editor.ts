@@ -158,6 +158,7 @@ export const editor = {
     follow: "Follow text or figure",
     insert: "Insert into text",
     picture: "Save as image",
+    pictureUnreadable: "This picture could not be read",
     delete: "Delete",
     ask: "Ask AI",
     clear: "Deselect",
