@@ -329,19 +329,24 @@ export function GraphSettingsPanelFrame({
     // グラフはページのスクロール・ズームで動く。カード側から追従する。
     // 非モーダルなのでパネルを開いたままグラフをドラッグ・リサイズできる。
     // ドラッグ中の毎フレーム再計算は避け、pointerup で置き直す。
+    // 指のクリックは pointerup より後に、その場所にあるものへ届く。パネルの中を押した指を離したときに
+    // 動くと隣のボタンを押してしまうので、タブレットではパネルの外で離したときだけ置き直す。
+    const handlePointerUp = (event: PointerEvent) => {
+      if (!fitVisibleViewport || !panelRef.current?.contains(event.target as Node)) updatePlacement();
+    };
     window.addEventListener("scroll", updatePlacement, true);
     window.addEventListener("resize", updatePlacement);
-    window.addEventListener("pointerup", updatePlacement, true);
+    window.addEventListener("pointerup", handlePointerUp, true);
     window.addEventListener("keyup", schedulePlacement, true);
     window.addEventListener("wheel", schedulePlacement, { capture: true, passive: true });
     return () => {
       window.removeEventListener("scroll", updatePlacement, true);
       window.removeEventListener("resize", updatePlacement);
-      window.removeEventListener("pointerup", updatePlacement, true);
+      window.removeEventListener("pointerup", handlePointerUp, true);
       window.removeEventListener("keyup", schedulePlacement, true);
       window.removeEventListener("wheel", schedulePlacement, true);
     };
-  }, [schedulePlacement, updatePlacement]);
+  }, [fitVisibleViewport, schedulePlacement, updatePlacement]);
 
   // 高さ・大きさが変わったら測り直す。対象は3つ:
   // パネル自身 (本文セクションの開閉)、グラフ (リサイズ)、ページキャンバス (ズーム)。

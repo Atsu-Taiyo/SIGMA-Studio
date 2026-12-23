@@ -87,15 +87,31 @@ export function useBoxSize(canvas: HTMLElement, box?: TextBox): SelectionFontSiz
   return measured && measured.id === box?.id ? measured.size : { fontSize: null, fontSizeMixed: false };
 }
 
+/** How high the paper draws a box, once that no longer changes: the frames around letters find their place a little later. */
+function drawnHeight(canvas: HTMLElement, id: string, then: (height: number) => void) {
+  let height = 0, same = 0, frames = 0;
+  const look = () => {
+    const now = findOverlayShapeElement(canvas, id)?.offsetHeight;
+    if (!now) return;
+    same = now === height ? same + 1 : 0; height = now;
+    if (same === STILL_FRAMES || ++frames === MOST_FRAMES) then(height); else requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}
+const STILL_FRAMES = 4, MOST_FRAMES = 40;
+
 /**
- * A box as wide as its text, as the text tool makes it, stays so when its letters grow: else the last letter would go
- * to a new line at the first step. Asked before the change; afterwards it tells `widen` how wide the text is then.
+ * A box follows its letters. The paper finds the new height by itself, but the note has to know it: the frame around
+ * what is chosen goes by it. A box as wide as its text, as the text tool makes it, stays so: else the last letter would
+ * go to a new line at the first step. Asked before the change; after it `fit` is told the width, and then the height.
  */
-export function keepsItsLines(canvas: HTMLElement, box: OverlayShape): ((widen: (width: number) => void) => void) | undefined {
-  const content = box.type === "text" ? contentOf(canvas, box.id) : undefined, { w } = box.props as { w: number };
-  if (!content || (measureOverlayTextNaturalWidth(content) ?? Infinity) > w + 1) return;
-  return widen => requestAnimationFrame(() => requestAnimationFrame(() => {
-    const now = contentOf(canvas, box.id), width = now && measureOverlayTextNaturalWidth(now);
-    if (width && width > w) widen(Math.ceil(width) + 2);
+export function followsItsText(canvas: HTMLElement, box: TextBox): ((fit: (size: { width?: number; height?: number }) => void) => void) | undefined {
+  const content = contentOf(canvas, box.id), { w } = box.props;
+  if (!content) return;
+  const tight = box.type === "text" && (measureOverlayTextNaturalWidth(content) ?? Infinity) <= w + 1;
+  return fit => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const now = tight && contentOf(canvas, box.id), width = now && measureOverlayTextNaturalWidth(now);
+    if (width && width > w) fit({ width: Math.ceil(width) + 2 });
+    drawnHeight(canvas, box.id, height => fit({ height }));
   }));
 }

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TextAlign } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import { TEXT_ALIGN_OPTIONS } from "../editor-shell/constants";
 import type { GraphSettingsPanelRect } from "../graph-settings-panel-placement";
 import { GraphSettingsPanelFrame } from "../GraphSettingsPanel";
 import { EDGE_PX, makeRoom, MIN_WIDTH, WIDTH } from "./FormatPanel";
@@ -8,20 +10,28 @@ import { useRecentColors } from "./recent-colors";
 import { TextFormatRows, type TextPage } from "./TextFormatRows";
 import type { TextFormat } from "./text-format";
 
-const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)";
+const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)", BOX = ".notebook-shape-editor, [data-overlay-shape-id]";
+const blockAt = (node?: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest(BLOCK);
 
 /** The text being written on the paper, on the screen: the box, the row of the cell, or in the body the lines which are selected. */
 function writtenText(canvas: HTMLElement): DOMRect | undefined {
   const active = document.activeElement, selection = window.getSelection();
   if (!active || !canvas.contains(active) || !active.closest("[contenteditable=true]")) return;
-  const box = active.closest(".notebook-shape-editor, [data-overlay-shape-id]")?.getBoundingClientRect(), cell = active.closest("td")?.getBoundingClientRect();
+  const box = active.closest(BOX)?.getBoundingClientRect(), cell = active.closest("td")?.getBoundingClientRect();
   if (box) return cell ? new DOMRect(box.left, cell.top, box.width, cell.height) : box;
   const range = selection?.rangeCount && active.contains(selection.anchorNode) ? selection.getRangeAt(0) : undefined;
-  const node = range?.startContainer, block = (node instanceof Element ? node : node?.parentElement)?.closest(BLOCK)?.getBoundingClientRect();
-  const lines = range?.getBoundingClientRect();
+  const block = blockAt(range?.startContainer)?.getBoundingClientRect(), lines = range?.getBoundingClientRect();
   if (!block || !lines) return block;
   // An empty line has no place of its own. A line is kept free as wide as its paragraph.
   return lines.height ? new DOMRect(Math.min(block.left, lines.left), lines.top, Math.max(block.width, lines.width), lines.height) : block;
+}
+
+/** The side to which the lines at the caret of a box or a cell go. The toolbar knows it only for the body. */
+function alignInBox(): TextAlign | undefined {
+  const active = document.activeElement;
+  if (!active?.closest("[contenteditable=true]") || !active.closest(BOX)) return;
+  const block = blockAt(window.getSelection()?.anchorNode), align = block && getComputedStyle(block).textAlign;
+  return TEXT_ALIGN_OPTIONS.find(({ value }) => value === align)?.value ?? "left";
 }
 
 /**
@@ -44,13 +54,25 @@ export function TextFormatPanel({ canvas, format, page, open, close, ribbon }: {
     return held.current ?? { left: window.innerWidth - WIDTH - EDGE_PX * 2, top: canvas.closest(".editor-canvas")?.getBoundingClientRect().top ?? 0, width: 0, height: 0 };
   }, [canvas]);
   useEffect(() => { const text = writtenText(canvas); if (text) makeRoom(canvas, text); }, [canvas]);
+  // Looked at again when the caret goes elsewhere, and after each change of the text.
+  const [now, setNow] = useState<{ at?: string; align?: TextAlign }>({});
+  useEffect(() => {
+    const look = () => {
+      const text = writtenText(canvas), at = text && [text.left, text.top, text.width, text.height].map(Math.round).join(), align = alignInBox();
+      // A field of the panel is being written in: the text is as it was.
+      if (at) setNow(before => before.at === at && before.align === align ? before : { at, align });
+    };
+    look();
+    document.addEventListener("selectionchange", look);
+    return () => document.removeEventListener("selectionchange", look);
+  });
 
-  const { text } = format;
+  const text = { ...format.text, ...(now.align && { textAlign: now.align }) };
   const colors: TextFormat = { ...format, text: { ...text,
     setTextColor: color => { colorUsed(color); text.setTextColor(color); },
     setTextBackgroundColor: color => { if (color) colorUsed(color); text.setTextBackgroundColor(color); } } };
   return <GraphSettingsPanelFrame shapeId="notebook-text" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
-    fitVisibleViewport keepFocus anchorRect={place} viewportTop={canvas.closest(".editor-canvas")?.getBoundingClientRect().top} onClose={close}>
+    fitVisibleViewport keepFocus anchorRect={place} placementKey={now.at} viewportTop={canvas.closest(".editor-canvas")?.getBoundingClientRect().top} onClose={close}>
     <div ref={content} className={styles.format} data-notebook-control="">
       <TextFormatRows format={colors} page={page} open={open} recent={recent} ribbon={ribbon}/>
     </div>

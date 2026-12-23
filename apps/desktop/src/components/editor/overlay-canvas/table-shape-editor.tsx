@@ -1167,7 +1167,7 @@ export function OverlayTableShapeEditor({
                   />
                 </>
               ))}
-              {touchControls?.format && <Button tone="ghost" onMouseDown={event => event.preventDefault()} onClick={touchControls.format.open}>{touchControls.format.label}</Button>}
+              {touchControls?.format && activeCellRange && <Button tone="ghost" onMouseDown={event => event.preventDefault()} onClick={touchControls.format.open}>{touchControls.format.label}</Button>}
               {touchControls && <Button tone="ghost" onClick={touchControls.close}>{touchControls.finish}</Button>}
             </FloatingEditorToolbar>
           )}

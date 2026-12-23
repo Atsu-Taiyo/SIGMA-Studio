@@ -136,6 +136,13 @@ export function textBoxPastePoint(canvas: HTMLElement | null, target: EventTarge
 }
 
 const boxEditor = () => (document.activeElement?.closest(".page-canvas [data-overlay-shape-id] .ProseMirror") as (Element & { editor?: Editor }) | null)?.editor;
+/** Whether a box is written in, or other text of the note. A field in the panel of the format is still a part of that. */
+type Writing = "box" | "body" | undefined;
+const nowWriting = (before: Writing): Writing => {
+  const active = document.activeElement;
+  if (active?.closest("[data-graph-settings-panel]")) return before;
+  return boxEditor() ? "box" : active?.closest(".page-canvas [contenteditable=true]") ? "body" : undefined;
+};
 /** A formula at the caret of the box being written in, open to be written. */
 export function insertFormula() {
   const editor = boxEditor();
@@ -162,8 +169,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
   const known = useRef<Set<string> | undefined>(undefined);
   /** Looks at the boxes again: the keyboard went somewhere else. */
   const [, look] = useReducer((n: number) => n + 1, 0);
-  /** A box is being written in. */
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState<Writing>();
 
   useEffect(() => {
     if (!active || !canvas || !boxes) return;
@@ -230,7 +236,8 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
     const focused = (e: FocusEvent) => {
       const id = (e.target as Element | null)?.closest?.("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       if (id && begun.current.has(id)) seen.current.add(id);
-      if (id) { setWriting(true); keepInSight(); }
+      setWriting(id ? "box" : nowWriting);
+      if (id) keepInSight();
     };
     window.addEventListener("resize", keepInSight);
     canvas.addEventListener("input", keepInSight);
@@ -240,7 +247,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
     let timer = 0;
     const left = () => { window.clearTimeout(timer); timer = window.setTimeout(() => {
       look();
-      setWriting(!!boxEditor());
+      setWriting(nowWriting);
       const editing = document.activeElement?.closest(".ProseMirror");
       if (!editing || editing.closest("[data-overlay-shape-id]")) canvas.removeAttribute(BODY_WRITING);
     }); };
@@ -259,7 +266,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
       window.visualViewport?.removeEventListener("resize", keepInSight);
       canvas.removeAttribute(TEXT_BOXES);
       canvas.removeAttribute(BODY_WRITING);
-      setWriting(false);
+      setWriting(undefined);
     };
   }, [active, canvas, boxes]);
 

@@ -1,0 +1,196 @@
+import { expect, test, type Page } from "@playwright/test";
+import { bodyOf, button, glyph, LONG, shape, text } from "./notebook";
+import { action, actions, apart, kept, library, make, note, one, panel, row, tab, tap, touch, type Kept } from "./material";
+
+/**
+ * The letters: in a box chosen as a whole, in a box being written in, in the body and in a cell of a table. The
+ * settings are those of the toolbar of the editor of the material. What is changed here is saved, opened with the code
+ * of the desktop app, and looks the same there.
+ */
+const letters = (id: string, x: number, y: number, value: string, w = 150): Kept => {
+  const box = make("text", id, x, y, w, 32) as unknown as Kept;
+  return { ...box, props: { ...box.props, w, blocks: [text(id + "-1", value)] } };
+};
+const press = (page: Page, name: string) => panel(page).getByRole("button", { name, exact: true }).tap();
+/** The panel finds its place again when another page of it has another height. */
+const settled = (page: Page) => page.waitForTimeout(250);
+const back = async (page: Page) => { await press(page, "戻る"); await settled(page); };
+const runs = (shape: Kept) => (shape.props.blocks as { children: Record<string, unknown>[] }[]).flatMap(block => block.children);
+/** Whether the caret, or what is selected, is still in the text. */
+const selected = (page: Page) => page.evaluate(() => document.activeElement?.closest("[contenteditable=true]") ? getSelection()!.toString() : null);
+const writing = (page: Page) => page.evaluate(() => { const r = document.activeElement!.closest(".notebook-shape-editor td, .notebook-shape-editor, [data-overlay-shape-id]")!.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+const select = async (page: Page, letters: number) => { for (let i = 0; i < letters; i++) await page.keyboard.press("Shift+ArrowLeft"); };
+const beside = async (page: Page, text: { x: number; y: number; width: number; height: number }) => { await settled(page); expect(apart((await panel(page).boundingBox())!, text)).toBe(true); };
+
+test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・囲みを全部の文字で変えられ、1行のまま広がり、PC でも同じに見える", async ({ page }, info) => {
+  const lib = await library(page, info, [letters("note", 90, 420, "数列の極限", 92)]);
+  await tap(page, "note");
+  const { h } = (await one(page, "note")).props as { h: number };
+  await action(page, "色").tap();
+  await action(page, "ほかの色").tap();
+  // The other colors are at once in sight, and the way back leads to all settings of the letters.
+  await expect(panel(page).getByRole("region", { name: "文字色" })).toBeVisible();
+  await panel(page).locator(".color-palette-row .color-palette-swatch").nth(2).tap();
+  const { color } = (await one(page, "note")).props;
+  expect(color).toMatch(/^#/); expect(color).not.toBe("#111111");
+  await back(page);
+  await beside(page, await shape(page, "note"));
+  await press(page, "フォントサイズを大きく");
+  await expect(panel(page).getByRole("button", { name: /^フォントサイズ: / })).toHaveText("13");
+  await panel(page).getByRole("button", { name: /^フォントサイズ: / }).tap();
+  await press(page, "24");
+  // It stays on one line, and the frame around it goes with it.
+  await expect.poll(async () => Math.round(((await one(page, "note")).props.h as number) / h)).toBe(2);
+  expect((await one(page, "note")).props.w).toBeGreaterThan(150);
+  await back(page);
+  await press(page, "太字"); await press(page, "下線");
+  await press(page, "中央揃え");
+  await press(page, "行間を広げる");
+  await panel(page).getByRole("button", { name: /^フォント: / }).tap();
+  await settled(page);
+  // The list comes without the keyboard over it.
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+  await panel(page).getByRole("menuitemradio", { name: "Noto Serif JP" }).first().tap();
+  await back(page);
+  await expect(panel(page).getByRole("button", { name: "フォント: Noto Serif JP" })).toBeVisible();
+  await press(page, "囲み文字の種類"); await settled(page);
+  await panel(page).getByRole("group", { name: "囲み文字の種類" }).getByRole("button").nth(2).tap();
+  await back(page);
+  await press(page, "文字背景色"); await settled(page);
+  await panel(page).locator(".color-palette-row .color-palette-swatch").nth(3).tap();
+  await beside(page, await shape(page, "note"));
+  // The note knows the height which the paper draws, also with the frames around the letters.
+  const drawn = () => page.locator('.page-canvas [data-overlay-shape-id="note"]').evaluate(box => (box as HTMLElement).offsetHeight);
+  await expect.poll(async () => (await one(page, "note")).props.h).toBe(await drawn());
+  const box = await one(page, "note");
+  expect(runs(box)).toEqual([expect.objectContaining({ text: "数列の極限", marks: expect.arrayContaining(["bold", "underline", "boxed"]), boxedVariant: "double", fontSize: 24,
+    fontFamily: expect.stringContaining("Noto Serif JP"), backgroundColor: expect.stringMatching(/^#/) })]);
+  expect(box.props).toMatchObject({ color, fontSize: 24, blocks: [{ align: "center", lineHeight: "1.8" }] });
+  // It is a figure as well, with an inside and a frame.
+  await tab(page, "塗り");
+  await panel(page).locator(".color-palette-row .color-palette-swatch").nth(1).tap();
+  expect((await one(page, "note")).props.fill).toBe("solid");
+  await button(page, "取り消す").tap(); await button(page, "取り消す").tap();
+  expect(runs(await one(page, "note"))[0]).not.toHaveProperty("backgroundColor");
+  await lib.roundTrip();
+});
+
+test("文字の道具で書いている間、選んだ範囲とキャレットを残したまま書式を変えられ、パネルは箱を隠さない", async ({ page }, info) => {
+  const lib = await library(page, info, []);
+  await button(page, "テキスト・数式").tap();
+  const tools = page.locator('.notebook-row[data-row="text"]');
+  // Nothing is written yet: there is nothing to set, and the way to the tools of the editor of the material is there.
+  await tools.getByRole("button", { name: "書式", exact: true }).tap();
+  await expect(panel(page).getByRole("button", { name: "太字", exact: true })).toBeDisabled();
+  await expect(panel(page).getByRole("button", { name: "書式・数式ツール" })).toBeEnabled();
+  await tools.getByRole("button", { name: "書式", exact: true }).tap();
+  await touch(page, 200, 620);
+  await page.waitForTimeout(400);
+  await page.keyboard.type("limit abc");
+  await select(page, 3);
+  await tools.getByRole("button", { name: "太字", exact: true }).tap();
+  await tools.getByRole("button", { name: "色 3", exact: true }).tap();
+  await tools.getByRole("button", { name: /^文字の大きさ/ }).tap();
+  await beside(page, await writing(page));
+  await press(page, "20");
+  expect(await selected(page)).toBe("abc");
+  await back(page);
+  await press(page, "文字背景色"); await settled(page);
+  await panel(page).locator(".color-palette-row .color-palette-swatch").nth(3).tap();
+  expect(await selected(page)).toBe("abc");
+  await back(page);
+  await press(page, "右揃え");
+  await expect(panel(page).getByRole("button", { name: "右揃え" })).toHaveAttribute("aria-pressed", "true");
+  await press(page, "行間を広げる");
+  await press(page, "箇条書き");
+  await expect(panel(page).getByRole("button", { name: "箇条書き" })).toHaveAttribute("aria-pressed", "true");
+  // A frame around blocks belongs to the body.
+  await expect(panel(page).getByRole("button", { name: /fancybox/ })).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("de");
+  await beside(page, await writing(page));
+  await touch(page, 300, 1050);
+  const [box] = await kept(page);
+  const [block] = box.props.blocks as { type: string; items: { align?: string; children: Record<string, unknown>[] }[] }[];
+  expect(block).toMatchObject({ type: "list", items: [{ align: "right" }] });
+  expect(block.items[0].children).toEqual([expect.objectContaining({ text: "limit " }), expect.objectContaining({ text: "abcde", marks: ["bold"], fontSize: 20, color: "#ce4751", backgroundColor: expect.stringMatching(/^#/) })]);
+  await lib.roundTrip();
+});
+
+test("本文では、見出し・揃え・引用・囲み枠まで変えられ、選んだ行はパネルに隠れない", async ({ page }, info) => {
+  const lib = await library(page, info, [], undefined, [text("p1", "数列の極限"), text("p2", LONG), text("p3", "最後の行")]);
+  await button(page, "テキスト・数式").tap();
+  const place = async (value: string) => { const at = await glyph(page, value); await touch(page, at.x, at.y); await page.waitForTimeout(400); };
+  await place("極限");
+  await button(page, "書式").tap();
+  await settled(page);
+  const line = await glyph(page, "極限"), over = (await panel(page).boundingBox())!;
+  expect(apart(over, { x: line.x - 4, y: line.y - 8, width: 8, height: 16 })).toBe(true);
+  await press(page, "見出し 2");
+  await press(page, "中央揃え");
+  await expect.poll(async () => bodyOf(await note(page))[0]).toMatchObject({ type: "heading", level: 2, align: "center" });
+  await place("単調性");
+  // The panel has gone from the line before the finger comes to it: the button which is pressed is the one which acts.
+  await press(page, "引用");
+  await expect.poll(async () => bodyOf(await note(page))[1].type).toBe("quote");
+  await place("最後");
+  await panel(page).getByRole("button", { name: /fancybox/ }).tap();
+  await expect.poll(async () => bodyOf(await note(page)).map(block => block.type)).toContain("boxBlock");
+  await lib.roundTrip();
+});
+
+test("表のセルは、編集している間に書式を変えられる。行間とリストは PC と同じで出ない", async ({ page }, info) => {
+  const lib = await library(page, info, [make("table", "grid", 90, 420, 360, 160)]);
+  await tap(page, "grid");
+  await action(page, "編集").tap();
+  await expect(page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "書式" })).toHaveCount(0);
+  await page.locator(".notebook-shape-editor td").nth(4).tap();
+  await page.waitForTimeout(400);
+  await page.keyboard.type("x=12");
+  await select(page, 2);
+  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "書式", exact: true }).tap();
+  await beside(page, await writing(page));
+  await press(page, "太字");
+  await press(page, "フォントサイズを大きく");
+  await press(page, "文字色"); await settled(page);
+  await panel(page).locator(".color-palette-row .color-palette-swatch").nth(2).tap();
+  expect(await selected(page)).toBe("12");
+  await back(page);
+  await press(page, "中央揃え");
+  await expect(row(page, "行間")).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "箇条書き" })).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "閉じる" }).tap();
+  await button(page, "完了").tap();
+  const table = JSON.stringify((await one(page, "grid")).props.table);
+  expect(table).toMatch(/"text":"12"[^}]*"marks":\["bold"\]|"marks":\["bold"\][^}]*"text":"12"/);
+  expect(table).toContain('"align":"center"');
+  await lib.roundTrip();
+});
+
+test("選んだ文字の「編集」でも書式を変えられ、画面のキーボードの上に収まる", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
+  const lib = await library(page, info, [letters("note", 90, 500, "極限を求めよ", 300)]);
+  await tap(page, "note");
+  await action(page, "編集").tap();
+  await page.waitForTimeout(400);
+  // WebKit in the test has no keyboard of its own. The part of the page which is seen gets as low as over one.
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport!, "height", { value: 430, configurable: true });
+    visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await page.keyboard.press("End");
+  await select(page, 3);
+  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "書式", exact: true }).tap();
+  await beside(page, await writing(page));
+  const box = (await panel(page).boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(430);
+  expect(box.height).toBeGreaterThan(200);
+  await press(page, "斜体");
+  await press(page, "番号付きリスト");
+  expect(await selected(page)).toBe("求めよ");
+  await button(page, "完了").tap();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(actions(page)).toBeVisible();
+  expect((await one(page, "note")).props.blocks).toMatchObject([{ type: "list", items: [{ children: [{ text: "極限を" }, { text: "求めよ", marks: ["italic"] }] }] }]);
+  await lib.roundTrip();
+});
