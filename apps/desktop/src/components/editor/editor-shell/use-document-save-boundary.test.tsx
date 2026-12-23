@@ -432,9 +432,8 @@ describe("boundary save and edits still on the overlay's save debounce", () => {
     expect(fixture.isCurrentDocumentDirty()).toBe(false);
   });
 
-  it("still reports an edit that arrives after the save has read the document", async () => {
-    // Not something to hide: a change that really lands after the snapshot leaves the document
-    // unsaved, and closing must say so rather than claim it was saved.
+  it("saves an edit that arrives after the save has read the document, then closes", async () => {
+    // Nothing failed to be written, so closing must not stop at the save-failure dialog.
     const before = documentWithShape();
     const fixture = setup(before, before);
     vi.mocked(storage.captureDocumentVersion).mockImplementation(async () => {
@@ -442,7 +441,31 @@ describe("boundary save and edits still on the overlay's save debounce", () => {
       return { ok: true } as Awaited<ReturnType<typeof storage.captureDocumentVersion>>;
     });
 
-    expect(await fixture.closeOutcome()).toBe("dialog");
+    expect(await fixture.closeOutcome()).toBe("ready");
+    expect(fixture.writes).toHaveLength(1);
+    expect(savedShape(fixture.writes[0])).toMatchObject({ x: 300 });
+  });
+
+  it("still reports an edit that could not be saved or that never stops arriving", async () => {
+    // Not something to hide: closing must not claim that what is still unsaved was saved.
+    const before = documentWithShape();
+    const failing = setup(before, before);
+    vi.mocked(storage.captureDocumentVersion).mockImplementation(async () => {
+      failing.documentRef.current = documentWithShape({ x: 300 });
+      return { ok: true } as Awaited<ReturnType<typeof storage.captureDocumentVersion>>;
+    });
+    vi.mocked(storage.saveDocumentRecord).mockResolvedValue({ ok: false, error: "disk full" });
+    expect(await failing.closeOutcome()).toBe("dialog");
+    expect(storage.saveDocumentRecord).toHaveBeenCalledTimes(1);
+
+    const endless = setup(documentWithShape({ x: 1 }), before);
+    let x = 1;
+    vi.mocked(storage.saveDocumentRecord).mockImplementation(async (write) => {
+      endless.documentRef.current = documentWithShape({ x: x += 1 });
+      return { ok: true, revision: write.observedRevision + 1 } as Awaited<ReturnType<typeof storage.saveDocumentRecord>>;
+    });
+    expect(await endless.closeOutcome()).toBe("dialog");
+    expect(x).toBeLessThan(10);
   });
 });
 

@@ -294,6 +294,7 @@ decideAiApprovedDocument
 
 
 import { isUntouchedNewDocument } from "@/components/editor/editor-shell/new-document-draft";
+import { saveUntilClean } from "@/components/editor/editor-shell/boundary-save-policy";
 import { DEFAULT_AI_EDIT_MODEL,DEFAULT_AI_EDIT_REASONING_EFFORT } from "@/lib/ai/sigma-doc-edit-schema";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
 import {
@@ -1915,12 +1916,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return { ok: true };
   }, [deleteAiDataForDocument, sessionHost]);
 
-  const saveWorkspaceBoundary = useCallback(async (reason: "tab-switch" | "app-close") => {
+  const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
+  // ほかのペインを保存する間に、先に保存したペインへ変更が入ることもある。
+  const saveWorkspaceBoundary = useCallback((reason: "tab-switch" | "app-close") => saveUntilClean(async () => {
     const own = await attemptBoundarySave(reason);
     if ((!own.ok || own.skipped) && isCurrentDocumentDirty()) return own;
     return persistent ? persistent.workspace.saveOthers(persistent.pane.id, reason) : own;
-  }, [attemptBoundarySave, isCurrentDocumentDirty, persistent]);
-  const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
+  }, isWorkspaceDirty), [attemptBoundarySave, isCurrentDocumentDirty, isWorkspaceDirty, persistent]);
   const cleanupWorkspaceBeforeClose = useCallback(async (isCurrent: () => boolean) => {
     const own = await cleanupUntouchedDraftsBeforeClose(isCurrent);
     if (!own.ok) return own;
