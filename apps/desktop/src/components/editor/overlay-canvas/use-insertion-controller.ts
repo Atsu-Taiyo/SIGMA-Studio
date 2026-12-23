@@ -102,7 +102,7 @@ export function useOverlayInsertionController({
       resolvedTool,
       start,
       end,
-      createOverlayShapeId(),
+      resolvedTool.draftShapeId ?? createOverlayShapeId(),
       points,
       closed,
       pickStyleDefaultsForInsert(resolvedTool.command, readRememberedShapeStyle()),

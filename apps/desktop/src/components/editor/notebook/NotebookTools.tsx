@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/Button";
 import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { hitsInk, inkPoint, isInk, isTape, scaleInk, type InkPoint, type InkLine } from "@/features/drawing";
-import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { createInkLine, inkOpacity, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, removeSheet, setSheetBackground, splitSheet } from "@/lib/notebook";
@@ -33,7 +33,7 @@ import { notebookHost, sendToTablet } from "./host";
 import { PageList, type PageAction } from "./PageList";
 import { canStraighten, straightLine } from "./straight-stroke";
 import { QuickChoices, ToolOptions } from "./ToolOptions";
-import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
+import { inkPreviewPath, useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { fitZoom, useNotebookView } from "./use-notebook-view";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
@@ -124,6 +124,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   const sections = notebookSections(doc);
   const drawing = isDrawingTool(tool) ? tool : undefined;
   const brush = drawing === "pen" ? preferences.kind : drawing;
+  const outlined = brush === "pencil" || brush === "fountain";
   const { colors, color: colorAt, widths, width: widthAt } = preferences[drawing ?? "pen"];
   const color = colors[colorAt], width = widths[widthAt];
   const selectionSet = useMemo(()=>new Set(selection),[selection]);
@@ -312,7 +313,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   }
 
   useInkGestures({
-    canvas, preview, leftovers, tool, brush, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
+    canvas, preview, leftovers, tool, brush, width, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
     strokes: () => resolved().filter(isInk),
     begin: () => { if (menu) setMenu(null); },
     write,
@@ -371,7 +372,8 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
         const space = canvas && canvasSpace(canvas);
         if (space && points.length > 1) {
           const line = straightLine(points.map(p => ({...p, ...space.point(p.x,p.y)})));
-          preview.current?.setAttribute("d","M"+line.map(p=>p.x+","+p.y).join(" L"));
+          const d = brush && inkPreviewPath(line, brush, width);
+          if (d) preview.current?.setAttribute("d", d);
         } else preview.current?.removeAttribute("d");
       },
     };
@@ -578,9 +580,10 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
       {area && <div className="notebook-selection" style={{left:area.left-4,top:area.top-4,width:area.width+8,height:area.height+8}}/>}
       <svg className="notebook-preview" width="100%" height="100%">
         <g ref={leftovers}/>
-        <path ref={preview} stroke={tool==="lasso" ? "var(--accent)" : tool==="eraser" ? "var(--text-muted)" : color}
-          strokeOpacity={tool==="highlighter" ? .37 : 1} strokeWidth={tool==="lasso" ? 1.8 : tool==="eraser" ? 1 : width}
-          strokeDasharray={tool==="lasso" ? "6 4" : undefined} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+        <path ref={preview} stroke={tool==="lasso" ? "var(--accent)" : tool==="eraser" ? "var(--text-muted)" : outlined ? "none" : color}
+          opacity={brush ? inkOpacity(brush) : 1} strokeWidth={tool==="lasso" ? 1.8 : tool==="eraser" ? 1 : width}
+          strokeDasharray={tool==="lasso" ? "6 4" : undefined} fill={outlined ? color : "none"}
+          strokeLinecap={brush === "highlighter" || brush === "tape" ? "butt" : "round"} strokeLinejoin="round"/>
         {region?.polygon ? <polygon points={region.polygon.map(p=>p.x+","+p.y).join(" ")} stroke="var(--accent)"
           strokeWidth="1.5" strokeDasharray="5 3" fill="var(--primary-surface)" fillRule="evenodd" fillOpacity=".2"/> : area && <rect x={area.left-4} y={area.top-4} width={area.width+8} height={area.height+8} stroke="var(--accent)"
           strokeWidth="1.5" strokeDasharray="5 3" fill="var(--primary-surface)" fillOpacity=".2"/>}

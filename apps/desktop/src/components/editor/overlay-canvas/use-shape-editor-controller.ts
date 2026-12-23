@@ -28,6 +28,7 @@ import {
 import {
   TABLE_SHAPE_TYPE
 } from "./shapes/table";
+import { measuredShapeHeight } from "./text-shape-measure";
 import { finishTablePlacementFeedback } from "./table-placement-feedback";
 import type {
   OverlayGraphShape,
@@ -80,8 +81,8 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
       return;
     }
 
-    const nextHeight = shape.type === "callout" ? Math.max(shape.props.h, height) : height;
-    if (Math.abs(shape.props.h - nextHeight) < 1) {
+    const nextHeight = measuredShapeHeight(shape, height);
+    if (shape.props.h === nextHeight) {
       return;
     }
 

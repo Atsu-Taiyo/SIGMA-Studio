@@ -34,6 +34,7 @@ import {
 import {
   TABLE_SHAPE_TYPE
 } from "./shapes/table";
+import { measuredShapeHeight } from "./text-shape-measure";
 import type {
   OverlayAsset,
   OverlayBounds,
@@ -160,6 +161,7 @@ export function InsertDragPreview({
   /** The remembered style, already filtered for this tool, so the preview looks like the result. */
   styleDefaults: Partial<OverlayShapeStyleDefaults>;
 }) {
+  const [calloutHeight, setCalloutHeight] = useState<number | null>(null);
   if (tool.command === "table" && tool.tableCellSize) {
     return <TableGridPlacementPreview start={start} current={current} cellSize={tool.tableCellSize} />;
   }
@@ -167,7 +169,7 @@ export function InsertDragPreview({
     tool,
     start,
     current,
-    PREVIEW_SHAPE_ID,
+    tool.draftShapeId ?? PREVIEW_SHAPE_ID,
     points,
     closed,
     styleDefaults,
@@ -176,6 +178,10 @@ export function InsertDragPreview({
     return null;
   }
 
+  // Even an empty callout has a line of text. Only grow the preview, never the stored shape.
+  if (previewShape.type === "callout" && calloutHeight !== null) {
+    previewShape.props.h = measuredShapeHeight(previewShape, calloutHeight);
+  }
   const shapeBounds = getShapeBounds(previewShape);
   if (previewShape.type === TABLE_SHAPE_TYPE) {
     // Only the temporary view is dashed; the canonical table retains its solid grid.
@@ -211,6 +217,7 @@ export function InsertDragPreview({
           bounds={shapeBounds}
           externalRevision={0}
           editing={false}
+          onTextMeasuredHeight={previewShape.type === "callout" ? (_, height) => setCalloutHeight(height) : undefined}
           disableGraphCrop
           hideGraphAxes={previewShape.type === GRAPH_SHAPE_TYPE}
           originPickPreview={null}

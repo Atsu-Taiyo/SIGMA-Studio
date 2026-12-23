@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { hitsInk, inkPoint, strokeBounds, type InkPoint, type InkLine } from "@/features/drawing";
+import { getLineSvgPath, hitsInk, inkPoint, nibOutline, strokeBounds, type InkPoint, type InkLine } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
 import { eraseInkLine } from "@/lib/notebook-ink";
 import { canvasSpace } from "./ink-geometry";
@@ -15,6 +15,14 @@ interface Gesture { id: number; type: string; mode: "move" | "draw"; points: Ink
 interface Erased { all: { stroke: InkLine; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkLine[]> }
 
 const path = (points: readonly { x: number; y: number }[]) => "M" + points.map(p => p.x + "," + p.y).join(" L");
+/** Use the finished stroke's geometry without encoding a stored stroke on every pointer move. */
+export function inkPreviewPath(points: InkPoint[], brush: InkStyle["brush"], width: number) {
+  if (brush === "pencil" || brush === "fountain") {
+    const samples = points.flatMap(p => [p.pressure ?? .5, p.altitude ?? Math.PI / 2, p.azimuth ?? 0, p.time ?? 0]);
+    return nibOutline({ brush, width, samples }, points);
+  }
+  return getLineSvgPath(points, "freehand");
+}
 const shapeElement = (canvas: HTMLElement, id: string) =>
   canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
 
@@ -27,6 +35,7 @@ export function useInkGestures(options: {
   preview: RefObject<SVGPathElement | null>;
   leftovers: RefObject<SVGGElement | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
+  width: number;
   selection: readonly string[];
   /** Current strokes at the place where they are drawn. */
   strokes(): InkLine[];
@@ -54,6 +63,10 @@ export function useInkGestures(options: {
     const draw = (d?: string) => {
       const line = latest.current.preview.current;
       if (d) line?.setAttribute("d", d); else line?.removeAttribute("d");
+    };
+    const drawInk = (points: InkPoint[]) => {
+      const { brush, width } = latest.current;
+      if (brush) draw(inkPreviewPath(points, brush, width));
     };
     const onPage = (target: EventTarget | null): target is Element =>
       target instanceof Element && canvas.contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
@@ -111,7 +124,7 @@ export function useInkGestures(options: {
       g.timer = window.setTimeout(() => {
         if (gesture !== g || !canStraighten(g.points, brush)) return;
         g.straight = true;
-        draw(path(straightLine(g.points)));
+        drawInk(straightLine(g.points));
       }, HOLD_MS);
     };
 
@@ -152,11 +165,13 @@ export function useInkGestures(options: {
       const first = g.points[0], p = g.points[g.points.length - 1];
       if (g.mode === "move") { shift(p.x - first.x, p.y - first.y); return; }
       if (tool === "eraser") { rub(g, added); return; }
-      if (g.straight) { draw(path(straightLine(g.points))); return; }
+      if (g.straight) { drawInk(straightLine(g.points)); return; }
       const before = g.points[g.points.length - 1 - added.length];
       if (Math.hypot(before.x - p.x, before.y - p.y) > HOLD_MOVE_PX / 4) rest(g);
-      draw(path(tool === "lasso" && latest.current.rectangle
-        ? [first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }, first] : g.points));
+      if (tool === "lasso") {
+        draw(path(latest.current.rectangle
+          ? [first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }, first] : g.points));
+      } else drawInk(g.points);
     };
     const end = (e: PointerEvent) => {
       fingersDown.delete(e.pointerId);
