@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
+  ArrowLeft, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Pencil, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
@@ -24,7 +24,6 @@ import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
 import { discussionCounts, hasMention, type NotebookDiscussion } from "./comments";
 import { ToolbarPopover } from "../ToolbarPopover";
-import { SearchField } from "@/components/ui/SearchField";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
@@ -87,6 +86,7 @@ import type { Area } from "./figures";
 import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
 import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
+import { NoteSearchPanel, SearchPanel, type BodySearch } from "./SearchPanel";
 import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
@@ -131,7 +131,10 @@ interface Props {
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
   textBoxes?: TextBoxes;
   discussion: CommentDockProps["panel"];
-  search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
+  search: BodySearch & {
+    /** The blocks which are not on the paper now, and what happens to one in which something was found. */
+    hidden: ReadonlySet<string>; select(blockId: string): void;
+  };
   zoom: number;
   go(page: number, behavior?: ScrollBehavior): void;
   magnify(zoom: number, at?: ZoomAnchor): void;
@@ -152,7 +155,7 @@ interface Props {
 
 const HINT_KEY = "sigma-notebook-pencil-hint";
 const DOUBLE_TAP_MS = 350;
-/** How long a page which was removed can be brought back from its message, and what the note may still settle after it went. */
+/** How long what is gone can be brought back from its message, and what the note may still settle after it went. */
 const REMOVED_MS = 8000, REMOVED_SETTLES_MS = 600;
 /** A finger which taps is gone within this time. */
 const TAP_MS = 500;
@@ -244,18 +247,18 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const [pasteAt, setPasteAt] = useState<OverlayPoint>();
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
-  /** A page was just removed. Until something else is changed, one press brings it back: an undo takes back the last change. */
-  const [removed, setRemoved] = useState(false);
+  /** A page was just removed, or words were replaced all over the note. Until something else is changed, one press brings it back: an undo takes back the last change. */
+  const [removed, setRemoved] = useState<{ said: string; back: string }>();
   const removedAt = useRef(0);
-  const pageRemoved = () => {
-    if (!tablet) { setStatus(t("notebook.pageRemoved")); return; }
+  const canComeBack = (said: string, back: string) => {
     removedAt.current = performance.now();
-    setRemoved(true);
+    setRemoved({ said, back });
   };
-  useEffect(() => { if (performance.now() - removedAt.current > REMOVED_SETTLES_MS) setRemoved(false); }, [doc]);
+  const pageRemoved = () => tablet ? canComeBack(t("notebook.pageGone"), t("notebook.bringPageBack")) : setStatus(t("notebook.pageRemoved"));
+  useEffect(() => { if (performance.now() - removedAt.current > REMOVED_SETTLES_MS) setRemoved(undefined); }, [doc]);
   useEffect(() => {
     if (!removed) return;
-    const timer = window.setTimeout(() => setRemoved(false), REMOVED_MS);
+    const timer = window.setTimeout(() => setRemoved(undefined), REMOVED_MS);
     return () => window.clearTimeout(timer);
   }, [removed]);
   const [hint, setHint] = useState(false);
@@ -1191,17 +1194,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
       disabled={{ split:!selectedId, merge:sheets.length<2 || activeSection()?.id===sheets[0]?.id,
         earlier:activeSection()?.id===sheets[0]?.id, later:activeSection()?.id===sheets.at(-1)?.id }}/>,
-    search: () => <>
-      <SearchField data-popover-initial-focus autoFocus aria-label={chrome("search.find")} value={search.query}
-        onChange={changeQuery} onKeyDown={e=>{ if (e.key==="Enter" && !e.nativeEvent.isComposing && search.matches)
-          (e.shiftKey ? search.previous : search.next)(); }}/>
-      <div className="notebook-file">
-        <span role="status">{chrome("search.matchCount",{matches:search.matches})}</span>
-        <div className="notebook-spacer"/>
-        {toolButton(chrome("search.previous"),ChevronLeft,search.previous,{disabled:!search.matches})}
-        {toolButton(chrome("search.next"),ChevronRight,search.next,{disabled:!search.matches})}
-      </div>
-    </>,
+    search: () => tablet && !board && canvas
+      ? <NoteSearchPanel search={search} canvas={canvas} doc={doc} hidden={{ blocks: search.hidden, shapes: parts?.hidden }} commit={commit} select={search.select}
+        replaced={count => canComeBack(t("notebook.replacedAll", { count }), t("notebook.bringWordsBack"))}/>
+      : <SearchPanel search={search} found={search}/>,
     parts: () => parts && <ProblemParts filter={parts.filter} parts={problemParts()} toggle={part => { pending().flush(); clear(); parts.toggle(part); }}/>,
     more: () => <>
       {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
@@ -1317,8 +1313,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     </ModalFrame>}
     {canvas && pull > 0 && <PullMark canvas={canvas} progress={pull}/>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
-    {removed && !status && <Toast kind="success" onClose={()=>setRemoved(false)}
-      action={<Button size="sm" onClick={()=>{ setRemoved(false); undoNow(); }}>{t("notebook.bringPageBack")}</Button>}>{t("notebook.pageGone")}</Toast>}
+    {removed && !status && <Toast kind="success" onClose={()=>setRemoved(undefined)}
+      action={<Button size="sm" onClick={()=>{ setRemoved(undefined); undoNow(); }}>{removed.back}</Button>}>{removed.said}</Toast>}
     {back && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><ArrowLeft size={16}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}

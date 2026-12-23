@@ -70,6 +70,7 @@
 .notebook-comments .comment-thread-resolve-button { position:relative; }
 .notebook-comments .comment-thread-resolve-button::after { content:""; position:absolute; inset:-9px; }
 .notebook-pop[data-menu=search] button[data-icon-only=true] { width:44px; height:44px; }
+.notebook-pop[data-menu=search] > input, .notebook-replace button { min-height:44px; }
 [data-search-field] button { position:relative; }
 [data-search-field] button::after { content:""; position:absolute; inset:-10px; }
 .tablet-library > aside {

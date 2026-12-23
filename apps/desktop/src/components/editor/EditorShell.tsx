@@ -32,7 +32,7 @@ import { useDocumentPrintController } from "./editor-shell/use-document-print-co
 import { useShapeSelectionPdfExport } from "./editor-shell/shape-selection-pdf-export";
 import { useFigureCompatibility } from "./editor-shell/use-figure-compatibility";
 import { useDocumentRecovery } from "./editor-shell/use-document-recovery";
-import { scrollToMatch,useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
+import { useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
 import { useProblemDisplayEditing } from "./editor-shell/use-problem-display-editing";
 import { OutlineDock } from "./OutlineDock";
 import { AI_USAGE_SETTINGS_ENTRY_ID } from "./settings-catalog";
@@ -439,7 +439,6 @@ import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/ed
 import type { Board } from "@/components/editor/notebook/use-board-view";
 import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import { framePasted } from "@/components/editor/notebook/Videos";
-import { useNoteSearch } from "@/components/editor/notebook/use-note-search";
 import {
 panCamera,
 resetCamera,
@@ -3947,21 +3946,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const { findNext, findPrevious, replaceNext, replaceAll, searchMatchCount } = useDocumentSearchCommands({ document, selectedId, searchQuery, replaceText, hiddenBlockIds: aiResultOnlyTargets.blockIds, skippedBlockIds: problemDisplayEditing.hiddenBlockIds, setSelectedId, setStatusMessage, commitDocumentChange });
-  // iPad のノートの検索は、紙の上の文字の箱も探す (PC の本文の検索と目次は変えない)。
-  const noteSearch = useNoteSearch({
-    enabled: !!embeddedHost?.notebook && !isWhiteboardDocument,
-    doc: document,
-    canvas: editorCanvasElement,
-    body: { query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount },
-    hidden: { blocks: problemDisplayEditing.hiddenBlockIds, shapes: problemDisplayEditing.hiddenShapeIds },
-    showBlock: id => { setSelectedId(id); scrollToMatch(id, searchQuery); },
-    showBox: id => {
-      requestOverlayAction({ type: "selectShapes", ids: [id] });
-      const box = editorCanvasElement?.querySelector<HTMLElement>(`[data-overlay-shape-id="${CSS.escape(id)}"]`);
-      if (box) scrollToShownElement(box);
-    },
-  });
-
   const replaceTextFlow = useCallback((
     previousIds: string[],
     nextBlocks: TextFlowBlock[],
@@ -5362,7 +5346,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {paneFocused && (notebookActive ?
         <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
-          search={noteSearch}
+          search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
           tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}

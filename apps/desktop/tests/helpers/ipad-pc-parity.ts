@@ -124,8 +124,8 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   ],
   "ノートの扱い": [
     { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ["notebook.discussRegion"] },
-    { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch"] },
-    { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "ribbon" },
+    { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch("] },
+    { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "yes", at: ["replaceInNote("], note: "テキストボックスの文字も置き換わる。ホワイトボードには無い" },
     { name: "取り消す・やり直す", pc: ["command:edit.undo", "command:edit.redo"], change: "yes", at: ["notebook.undo", "notebook.redo"] },
     { name: "PDF と .sigma に書き出す", pc: ["app:file.export", "app:file.exportPdf", "app:file.exportJson", "command:view.printPreview"], change: "yes", at: ["notebook.pdf", "notebook.share"] },
     { name: "TeX に書き出す・テキストでコピー", pc: ["app:file.exportTex", "app:file.copyText"], change: "no" },

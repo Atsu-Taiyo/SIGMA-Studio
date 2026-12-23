@@ -105,6 +105,11 @@
 .notebook-pop[data-menu=more] { width:min(352px,calc(100vw - 16px)); }
 .notebook-pop[data-menu=photo] { width:max-content; }
 .notebook-pop[data-menu=search] { gap:var(--space-sm); padding:var(--space-md); }
+.notebook-pop[data-menu=search] p { margin:0; padding:0 var(--space-sm); color:var(--text-secondary); font-size:12px; }
+.notebook-replace { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-sm); }
+/* What the search found in the boxes, as the editor marks it in the body, and the one which is shown now (`use-note-search.ts`). */
+.notebook-found { position:absolute; z-index:calc(var(--z-page-floating) - 1); pointer-events:none; mix-blend-mode:multiply; }
+.notebook-found[data-now] { border-radius:var(--radius-inner); background:color-mix(in srgb, var(--warning) 24%, transparent); outline:2px solid var(--warning); mix-blend-mode:normal; }
 .notebook-pop .notebook-file { border:0; }
 .notebook-pop > button { min-height:40px; }
 .notebook-pop hr { width:100%; border:0; border-top:1px solid var(--border-subtle); margin:var(--space-xs) 0; }

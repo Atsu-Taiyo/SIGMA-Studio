@@ -14,13 +14,12 @@ import { isShapeLockedInTree } from "../overlay-canvas/grouping";
 import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
-import { measuredShapeHeight, overlayTextBoxHeightForContent } from "../overlay-canvas/text-shape-measure";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
-import { followsItsText } from "./text-format";
+import { fittedBox, followsItsText } from "./text-format";
 import { textBoxRoom } from "./use-text-boxes";
 
 type Commit = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coalesce: true }) => boolean;
@@ -170,14 +169,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** Asked before one box with text is changed. Afterwards it becomes as high as its lines are then, in the same step of undo. */
   const following = (asText = false) => {
     const [box] = chosen, follow = canvas && (asText || chosen.length === 1) && isOverlayRichTextShape(box) ? followsItsText(canvas, box, asText) : undefined;
-    return () => follow?.(size => commit(d => {
-      const now = inkShapes(d).find(s => s.id === box.id);
-      if (!now || !isOverlayRichTextShape(now)) return d;
-      const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
-      const h = size.height ? measuredShapeHeight(now, overlayTextBoxHeightForContent(now, size.height)) : now.props.h;
-      return w === now.props.w && h === now.props.h ? d
-        : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
-    }, { coalesce: true }));
+    return () => follow?.(size => commit(d => fittedBox(d, new Map([[box.id, size]]), x => board ? Infinity : textBoxRoom(x, d.pageLayout)), { coalesce: true }));
   };
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
