@@ -82,8 +82,8 @@ export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
   "align.left": true, "align.center": true, "align.right": true, "align.top": true, "align.middle": true, "align.bottom": true,
   "distribute.horizontal": true, "distribute.vertical": true,
   // "Edit" opens these.
-  graphSettings: false, graph3dSettings: false,
-  chartFromTable: false, chartSettings: false, editChemistry: false, graphCrop: false, graphOriginPick: false, graphFillPick: false,
+  graphSettings: false, graph3dSettings: false, chartSettings: false,
+  chartFromTable: true, editChemistry: false, graphCrop: false, graphOriginPick: false, graphFillPick: false,
   svgConvert: true, imageReplace: true, imageNaturalSize: true, exportPdf: true, exportSvg: true,
   // "Make a picture" sends all that is seen there, and its window copies as well.
   exportPng: false, copyImage: false,
