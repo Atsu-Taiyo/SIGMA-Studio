@@ -62,3 +62,10 @@ export function onPaperPress(canvas: HTMLElement, act: () => void) {
   document.addEventListener("pointerdown", press);
   return () => { canvas.removeEventListener(PRESSED, act); document.removeEventListener("pointerdown", press); };
 }
+/** A press anywhere but in `inside`, also on the paper. */
+export function onPressOutside(canvas: HTMLElement, inside: HTMLElement, act: () => void) {
+  const press = (e: PointerEvent) => { if (e.target instanceof Node && !inside.contains(e.target)) act(); };
+  canvas.addEventListener(PRESSED, act);
+  document.addEventListener("pointerdown", press, true);
+  return () => { canvas.removeEventListener(PRESSED, act); document.removeEventListener("pointerdown", press, true); };
+}

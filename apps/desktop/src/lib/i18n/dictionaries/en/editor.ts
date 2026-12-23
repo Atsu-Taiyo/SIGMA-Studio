@@ -62,6 +62,8 @@ export const editor = {
     videoError: "Couldn't play the video",
     selectedPages: "{{value}} selected",
     selectPage: "Select",
+    undoPageOrder: "Restore page order",
+    pageRange: "Pages {{from}}–{{to}}",
     insertAfter: "Insert after",
     pageImage: "Image",
     pageOutputFailed: "Could not export this page",
