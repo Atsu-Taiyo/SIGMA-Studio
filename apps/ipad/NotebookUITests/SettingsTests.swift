@@ -10,6 +10,13 @@ final class SettingsTests: UXMeasure {
         sleep(2)
     }
 
+    /// The upper edge of the page lies under the islands until a finger pulls it down.
+    func pullThePageOut() {
+        drag(400, 500, 400, 640)
+        sleep(2)
+        shot("header-0-pulled")
+    }
+
     func testEverySettingOpensAndIsKept() {
         open()
         tap("その他"); XCTAssertTrue(tap("設定"))
@@ -50,6 +57,7 @@ final class SettingsTests: UXMeasure {
 
     func testTheUpperEdgeOfThePageTakesAHeader() {
         open()
+        pullThePageOut()
         let paper = CGRect(x: 60, y: 160, width: app.frame.width - 120, height: 60)
         let empty = ink(paper)
         tap("テキスト・数式")
@@ -76,6 +84,7 @@ final class SettingsTests: UXMeasure {
     /// Nothing is put on the paper by the tap alone, and the first letters of Japanese are not cut off while the header comes to be.
     func testAHeaderIsMadeByWritingInJapanese() {
         open()
+        pullThePageOut()
         let paper = CGRect(x: 60, y: 160, width: app.frame.width - 120, height: 60)
         let empty = ink(paper)
         tap("テキスト・数式")

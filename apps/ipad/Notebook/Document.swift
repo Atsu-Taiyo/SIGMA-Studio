@@ -112,9 +112,10 @@ extension NotebookController: UIDocumentPickerDelegate {
         if ProcessInfo.processInfo.environment["SIGMA_UI_WORKSPACE"] == "yes" {
             if ProcessInfo.processInfo.environment["SIGMA_UI_WORKSPACE_FRESH"] == "yes" { try? FileManager.default.removeItem(at: local) }
             try? FileManager.default.createDirectory(at:local,withIntermediateDirectories:true)
-            library.handle(["operation":"local"],in:self)
-            // The tabs of the run before, for a test of what comes back after a restart.
-            if ProcessInfo.processInfo.environment["SIGMA_UI_TABS"] == "yes" { restoreTabs { if let tab = $0 { self.open(tab) } } }
+            // The tabs of the run before, for a test of what comes back after a restart. The list would come over the note.
+            if ProcessInfo.processInfo.environment["SIGMA_UI_TABS"] == "yes" {
+                restoreTabs { if let tab = $0 { self.open(tab) } else { self.library.handle(["operation":"local"],in:self) } }
+            } else { library.handle(["operation":"local"],in:self) }
             return
         }
         if let name = ProcessInfo.processInfo.environment["SIGMA_UI_OPEN"] {
