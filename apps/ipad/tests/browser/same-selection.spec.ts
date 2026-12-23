@@ -39,7 +39,7 @@ const paper = (page: Page) => page.locator(".page-canvas").first();
 const zoom = (page: Page) => paper(page).evaluate((el: HTMLElement) => el.getBoundingClientRect().width / el.offsetWidth);
 /** Where a figure is pressed to be chosen: on its line, or in the middle of one which is a whole. `edge`: on that line of a solid. */
 const placeOf = (page: Page, id: string, edge?: number) => page.locator(`.page-canvas [data-overlay-shape-id="${id}"]`).first().evaluate((el, [id, of]): [number, number] => {
-  const box = el.getBoundingClientRect(), line = ["image", "table", "graph", "scene", "text"].includes(id) ? undefined : el.querySelector<SVGGeometryElement>(of);
+  const box = el.getBoundingClientRect(), line = ["image", "table", "graph", "scene", "text", "structure", "chart"].includes(id) ? undefined : el.querySelector<SVGGeometryElement>(of);
   if (!line) return [box.left + box.width / 2, box.top + box.height / 2];
   const at = line.getPointAtLength(line.getTotalLength() * .3).matrixTransform(line.getScreenCTM()!);
   return [at.x, at.y];

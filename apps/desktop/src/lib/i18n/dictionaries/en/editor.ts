@@ -1024,6 +1024,8 @@ export const editor = {
     summaryBoth: "Blocks: {{blocks}} / Shapes: {{shapes}}",
     summaryBlocks: "Blocks: {{blocks}}",
     summaryShapes: "Shapes: {{shapes}}",
+    deleteTitle: "Delete material",
+    deleteWarning: "This cannot be undone. What you have put into notes stays there.",
   },
   block: {
     section: "Section",

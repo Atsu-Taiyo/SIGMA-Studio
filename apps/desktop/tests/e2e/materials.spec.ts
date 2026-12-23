@@ -325,6 +325,15 @@ test("edits saved material content in the reusable material editor surface", asy
   // The overflow container has no box; assert the visible figure itself.
   await expect(figureEditDialog.locator(".material-edit-overlay-layer .overlay-shape-geo")).toBeVisible();
   await expect(figureEditDialog.getByRole("button", { name: "選択図形を削除" })).toBeDisabled();
+  // 図は、部品の一覧を通さずに、紙の上で掴んで動かせる。
+  const figure = figureEditDialog.locator(".material-edit-overlay-layer .overlay-shape-geo");
+  const held = (await figure.boundingBox())!;
+  await page.mouse.move(held.x + 1, held.y + held.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(held.x + 41, held.y + held.height / 2 + 30, { steps: 6 });
+  await page.mouse.up();
+  await expect(figureEditDialog.getByRole("button", { name: "選択図形を削除" })).toBeEnabled();
+  await expect.poll(async () => (await figure.boundingBox())!.x - held.x).toBeGreaterThan(20);
   const shapeRow = figureEditDialog.locator(".material-edit-shape-row").filter({ hasText: "四角形" });
   await expect(shapeRow).toBeVisible();
   await shapeRow.click();

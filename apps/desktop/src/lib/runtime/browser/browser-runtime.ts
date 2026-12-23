@@ -25,11 +25,6 @@ import {
   type LedgerOutcome,
   type LibraryRecord,
 } from "@/lib/library-ledger";
-import {
-  normalizeMaterialMetadata,
-  normalizeMaterialName,
-  parseMaterialContent,
-} from "@/lib/materials";
 import { normalizeTemplateName, parseTemplateDocument } from "@/lib/templates";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { documentSearchText, pruneUnusedDocumentOverlayAssets } from "@/features/document";
@@ -46,7 +41,6 @@ import {
   type DocumentVersion,
   type DocumentVersionMetadata,
 } from "@/lib/document-version-history";
-import type { MaterialContent, MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
 
 import type {
@@ -54,7 +48,6 @@ import type {
   DocumentLibraryRepository,
   DocumentLoadResult,
   LocalWorkspaceRepository,
-  MaterialRepository,
   RuntimeCapabilities,
   StorageResult,
   TemplateRepository,
@@ -84,6 +77,7 @@ import {
 import type { StorageChangeChannel } from "./change-channel";
 import { createStorageChangeChannel } from "./change-channel";
 import { createIndexedDbStoreBackend, isIndexedDbAvailable } from "./idb-backend";
+import { createMaterialRepository } from "./material-repository";
 import { createMemoryStoreBackend } from "./memory-backend";
 import type { BrowserStoreBackend, BrowserStoreTransaction } from "./store-backend";
 
@@ -793,83 +787,7 @@ export function createBrowserRuntime(options: BrowserRuntimeOptions): AppRuntime
     },
   };
 
-  const materials: MaterialRepository = {
-    async listMaterials() {
-      const items = await backend.read(["materials"], (tx) => tx.getAll<MaterialItem>("materials"));
-      return items
-        .map((material) => ({ ...material, source: "user" as const }))
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    },
-
-    async createMaterial(input) {
-      const content = parseMaterialContent(input.content);
-      if (!content) {
-        throw new Error(tWorkspace("error.assetInvalidContent"));
-      }
-      const now = new Date().toISOString();
-      const material: MaterialItem = {
-        version: 1,
-        id: createId("material"),
-        name: normalizeMaterialName(input.name),
-        source: "user",
-        ...normalizeMaterialMetadata(input),
-        content,
-        createdAt: now,
-        updatedAt: now,
-      };
-      await backend.write(["materials"], (tx) => tx.put("materials", material.id, material));
-      return material;
-    },
-
-    renameMaterial(id, name) {
-      return materials.updateMaterialMetadata(id, { name });
-    },
-
-    async updateMaterialMetadata(id, input) {
-      let content: MaterialContent | undefined;
-      if (input.content !== undefined) {
-        const parsed = parseMaterialContent(input.content);
-        if (!parsed) {
-          throw new Error(tWorkspace("error.assetInvalidContent"));
-        }
-        content = parsed;
-      }
-
-      return backend.write(["materials"], async (tx) => {
-        const existing = await tx.get<MaterialItem>("materials", id);
-        if (!existing) {
-          throw new Error(tWorkspace("error.assetMissing"));
-        }
-        const next: MaterialItem = {
-          ...existing,
-          ...(input.name === undefined ? {} : { name: normalizeMaterialName(input.name) }),
-          ...(content === undefined ? {} : { content }),
-          updatedAt: new Date().toISOString(),
-        };
-        // 指定されたメタデータのキーは一度落としてから入れ直す。部分更新で
-        // 「空配列を渡して消す」が効かなくなるのを避ける (デスクトップ版と同じ)。
-        for (const key of ["description", "tags", "usage", "visualConcepts", "transformPolicy", "ports"] as const) {
-          if (key in input) {
-            delete next[key];
-          }
-        }
-        Object.assign(next, normalizeMaterialMetadata(input));
-        await tx.put("materials", id, next);
-        return next;
-      });
-    },
-
-    async deleteMaterial(id) {
-      return backend.write(["materials"], async (tx) => {
-        const existing = await tx.get<MaterialItem>("materials", id);
-        if (!existing) {
-          return { ok: false, error: tWorkspace("error.assetMissing") };
-        }
-        await tx.delete("materials", id);
-        return { ok: true };
-      });
-    },
-  };
+  const materials = createMaterialRepository(backend);
 
   return { target: "web", capabilities, library, workspace, templates, materials };
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PackagePlus, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
@@ -9,7 +9,7 @@ import { isInk } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { ToolDivider } from "../editor-shell/selection-toolbar/controls";
 import { ShapeMenuButton, ShapeSelectionTools } from "../editor-shell/selection-toolbar/ShapeSelectionTools";
-import { shapeMenuItemAction, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
+import { listShapeMenuItems, quickShapeActions, shapeMenuItemAction, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
 import type { OverlayShapeCommand } from "../page-overlay-types";
 import { isFigureRequest } from "./figure-actions";
 import { figureFormat, tabletMenu, type FigureFormat } from "./figure-format";
@@ -18,7 +18,6 @@ import { FormatPanel, formatTabs, type FormatPage, type FormatTab } from "./Form
 import { useRecentColors } from "./recent-colors";
 import { hasStyle, hasWidths, keyOf, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { ChosenInks, type OwnInks } from "./ChosenInks";
-import { isWritten } from "./NotebookShapeEditor";
 import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
 import { useBoxSize, type TextFormat } from "./text-format";
 import type { Selection } from "./use-selection";
@@ -39,6 +38,9 @@ const BESIDE_FRAME_PX = 8, BESIDE_GRIPS_PX = 2;
 const kept = ({ grips, frame, lies }: LaidGrips, area: Area, scale: number) =>
   joinAreas([area, gripRoom(grips, frameOf(frame, scale, FRAME_ROOM + (BESIDE_FRAME_PX - BESIDE_GRIPS_PX) / scale), scale, lies)])!;
 
+/** What opens the settings of a part there. Here it is what pressing the part again opens. */
+const SETTINGS = new Set<string>(["graphSettings", "graph3dSettings", "chartSettings", "editChemistry"] satisfies ShapeMenuItemId[]);
+
 /** The tools of the editor of the material for the figures which are chosen: what it offers, in its order, with its pictures and names. */
 function FigureTools({ format, chosen, canvas, toolbar, command }: {
   format: FigureFormat; chosen: readonly OverlayShape[]; canvas: HTMLElement; toolbar?: TextFormat; command(name: OverlayShapeCommand): void;
@@ -57,7 +59,7 @@ function FigureTools({ format, chosen, canvas, toolbar, command }: {
  * long press opens as well, has everything, and all settings are in the panel. Without anything chosen (the lasso went
  * around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, insert, comment, copied, photos, files, references, edit, picture, toolbar, menuAt, openMenu }: {
+export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, insert, comment, copied, photos, files, references, edit, picture, keep, toolbar, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   /** The inks of the iPad, whose colors and widths are offered. */
   inks?: OwnInks;
@@ -68,6 +70,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   edit?: () => void;
   /** Makes a picture of all that is seen in the lasso, chosen or not, to keep or send. */
   picture?: () => void;
+  /** Puts what is chosen on the shelf of materials. */
+  keep?: () => void;
   /** Left out where comments have no place. */
   comment?: () => void;
   /** Left out where nothing chosen can have references. `paste` is there while a place is copied. */
@@ -77,7 +81,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   /** Where on the screen the menu was asked for. */
   menuAt?: OverlayPoint; openMenu(at?: OverlayPoint): void;
 }) {
-  const t = useT("editor");
+  const t = useT("editor"), shape = useT("shape");
   const [coloring, setColoring] = useState(false);
   const [tab, setTab] = useState<FormatTab>(), [page, setPage] = useState<FormatPage>("all");
   const [recent, colorUsed] = useRecentColors();
@@ -86,13 +90,14 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   if (!area) return null;
   const ink = chosen.filter(isInk), some = chosen.length > 0, free = some && !locked;
   const pictures = photos ? chosen.filter(isPhoto) : [];
-  const figures = tablet ? figureFormat(selection, colorUsed, { board, app: !!picture }) : undefined;
+  const figures = tablet ? figureFormat(selection, colorUsed, { board, app: !!picture, shelf: !!keep }) : undefined;
   const has = (control: "fill" | "stroke" | "lineStyle") => free && !!figures?.controls.has(control);
   /** Figures alone, or one photo with lines on it, have the tools of the editor of the material. Handwriting has its own colors. */
   const tools = figures && (!ink.length || (photos && onePhoto(chosen))) ? figures : undefined;
   const palette = free && !tools && hasStyle(chosen) ? paletteOf(chosen) : undefined;
-  /** There a figure is written in after a double click, and its settings are among the tools. */
-  const write = tools && !isWritten(chosen[0]) ? undefined : edit;
+  /** The way in for what opens after a double click there, unless one of its tools or of its rows is that already. */
+  const into = (offered: readonly string[]) => offered.some(id => SETTINGS.has(id)) ? undefined : edit;
+  const write = into(quickShapeActions(figures?.entries ?? [])), writeRow = into(listShapeMenuItems(figures?.entries ?? []).map(({ id }) => id));
   const pinned = ink.length > 0 && ink.every(s => s.props.ink.pin?.type === "sheet");
   const resize = (factor: number) => selection.reshape({ factor, origin: { x: area.left, y: area.top } });
   /** All settings, beginning with these. */
@@ -104,7 +109,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
 
   const before = <>
     <MenuItem icon={tablet ? <SigmaAiMark size={16}/> : <Sparkles size={16}/>} onSelect={ask}>{askLabel}</MenuItem>
-    {write && <MenuItem icon={<Pencil size={16}/>} onSelect={write}>{t("notebook.edit")}</MenuItem>}
+    {writeRow && <MenuItem icon={<Pencil size={16}/>} onSelect={writeRow}>{t("notebook.edit")}</MenuItem>}
     {palette && <MenuItem icon={<Palette size={16}/>} onSelect={() => { setTab(undefined); setColoring(true); }}>{t("notebook.style")}</MenuItem>}
     {has("fill") && <MenuItem icon={<PaintBucket size={16}/>} onSelect={() => format!("fill")}>{t("notebook.fill")}</MenuItem>}
     {(has("stroke") || has("lineStyle")) && <MenuItem icon={<PenLine size={16}/>} onSelect={() => format!("stroke")}>{t("notebook.line")}</MenuItem>}
@@ -123,6 +128,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     references?.paste && <MenuItem key="paste-place" icon={<MapPinned size={16}/>} onSelect={references.paste}>{t("notebook.pastePlace")}</MenuItem>,
     comment && <MenuItem key="comment" icon={<MessageSquarePlus size={16}/>} onSelect={comment}>{t("pageCanvas.addComment")}</MenuItem>,
     // With figures these stand in the menu of the editor of the material.
+    some && !figures && keep && <MenuItem key="keep" icon={<PackagePlus size={16}/>} onSelect={keep}>{shape("menu.saveAsMaterial")}</MenuItem>,
     some && !figures && <MenuItem key="duplicate" icon={<CopyPlus size={16}/>} onSelect={selection.duplicate}>{t("notebook.duplicate")}</MenuItem>,
     some && !figures && <MenuItem key="delete" icon={<Trash2 size={16}/>} danger onSelect={selection.remove}>{t("notebook.delete")}</MenuItem>,
   ].filter(Boolean);
@@ -140,7 +146,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     else if (id === "exportPdf") files.pdf();
     else if (id === "placement") format!("arrange", "numbers");
     else if (id === "chartFromTable") selection.chart();
-    else if (id === "graphSettings" || id === "graph3dSettings" || id === "chartSettings") edit?.();
+    else if (SETTINGS.has(id)) edit?.();
+    else if (id === "saveAsMaterial") keep!();
     else if (isFigureRequest(action)) selection.act(action);
   };
   const laid = laidGrips(chosen, area, scale);

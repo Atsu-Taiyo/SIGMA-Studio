@@ -35,7 +35,7 @@ import {
   type RichBlock,
   type SectionNode,
 } from "@/features/document";
-import { getGraph3DPreviewSourceHash } from "@/features/drawing";
+import { getGraph3DPreviewSourceHash, isInk } from "@/features/drawing";
 import { isGraph3DPreviewOfFigure } from "@/lib/graph3d-figure";
 
 export const EDITOR_CLIPBOARD_MIME = "application/x-sigma-studio";
@@ -669,7 +669,7 @@ export function cloneOverlayShapesForPaste(
   payload: Extract<EditorClipboardPayload, { kind: "overlayShapes" }>,
   offset: OverlayPoint = { x: 20, y: 20 },
   options: CloneOverlayShapesOptions = {},
-): { shapes: OverlayShape[]; assets: Record<string, OverlayAsset> } {
+): { shapes: OverlayShape[]; assets: Record<string, OverlayAsset>; shapeIds: ReadonlyMap<string, string> } {
   const normalizedPayload = payload.shapes.some(
     (shape) => shape.type === "graph2dShape" && shape.props.boundsMode !== "plot",
   )
@@ -710,7 +710,7 @@ export function cloneOverlayShapesForPaste(
       remapChartForPaste(shape.props, shapeIdMap, tableTrackIdMaps, Boolean(options.dropBlockAnchors));
     }
   }
-  return { shapes, assets };
+  return { shapes, assets, shapeIds: shapeIdMap };
 }
 
 function cloneOverlayShapeForPaste(
@@ -754,6 +754,13 @@ function cloneOverlayShapeForPaste(
       if (target) connection.shapeId = target;
       else delete next.props[key];
     }
+  }
+
+  // 図形に付いた手書きは、その図形の写しに付く。写しが無ければ、置いた場所の線になる。
+  if (isInk(next) && next.props.ink.pin?.type === "figure") {
+    const target = shapeIdMap.get(next.props.ink.pin.shapeId);
+    if (target) next.props.ink.pin.shapeId = target;
+    else delete next.props.ink.pin;
   }
 
   if (shape.anchor?.type === "shape") {

@@ -28,7 +28,7 @@ export interface FigureFormat {
 
 export function figureFormat({ chosen, chosenIds, locked, assets, edge, act }: {
   chosen: OverlayShape[]; chosenIds: ReadonlySet<string>; locked: boolean; assets: Record<string, OverlayAsset>; edge?: OverlaySolidEdgeSelection; act(request: FigureRequest): void;
-}, colorUsed: (color: string) => void, { board = false, app = false } = {}): FigureFormat | undefined {
+}, colorUsed: (color: string) => void, { board = false, app = false, shelf = false } = {}): FigureFormat | undefined {
   const units = chosenUnits(chosen, chosenIds);
   if (!units.length) return;
   /** The settings go through a group to its members. */
@@ -37,7 +37,7 @@ export function figureFormat({ chosen, chosenIds, locked, assets, edge, act }: {
   const canPlace = !board && canPlaceSelection(chosen, units, new Set());
   const menu = (shapes: readonly OverlayShape[]) => buildShapeActionMenu({
     shapes, locked, policyLocked: false, writable: true, svgConvertible: shapes[0]?.type === "image" && isSvgImageAsset(assets[shapes[0].props.assetId]),
-    canSaveAsMaterial: false, canExportPdf: app, canPlace,
+    canSaveAsMaterial: shelf, canExportPdf: app, canPlace,
   });
   return {
     units,
@@ -83,11 +83,11 @@ export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
   "align.left": true, "align.center": true, "align.right": true, "align.top": true, "align.middle": true, "align.bottom": true,
   "distribute.horizontal": true, "distribute.vertical": true,
   graphSettings: true, graph3dSettings: true, chartSettings: true,
-  chartFromTable: true, editChemistry: false, graphCrop: true, graphOriginPick: false, graphFillPick: false,
+  chartFromTable: true, editChemistry: true, graphCrop: true, graphOriginPick: false, graphFillPick: false,
   svgConvert: true, imageReplace: true, imageNaturalSize: true, exportPdf: true, exportSvg: true,
   // "Make a picture" sends all that is seen there, and its window copies as well.
   exportPng: false, copyImage: false,
-  saveAsMaterial: false,
+  saveAsMaterial: true,
 };
 
 /** The menu without what the tablet does not have, and without the settings which are in the panel. */

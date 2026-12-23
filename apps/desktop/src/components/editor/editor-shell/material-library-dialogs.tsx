@@ -15,7 +15,16 @@ import { InfoDialog, MaterialActionMenu, MaterialEditDialog, MaterialMetadataDra
 import type { MaterialLibraryController } from "./use-material-library-controller";
 
 /** 素材 UI の表示とイベント接続。文書や repository の所有は controller に委ねる。 */
-export function MaterialLibraryDialogs({ controller }: { controller: MaterialLibraryController }) {
+export function MaterialLibraryDialogs({ controller, touch = false, saveSelection = true }: {
+  controller: MaterialLibraryController;
+  /**
+   * 指で使う画面。開いただけで画面のキーボードを出さないように、欄へ初めの焦点を置かない。編集は閉じると保存し
+   * (`closeMaterialEditing` を包む側が保存する)、やめるのはどれも右上の × にする。
+   */
+  touch?: boolean;
+  /** 「選択範囲を素材として保存」を出す。 */
+  saveSelection?: boolean;
+}) {
   const tE = useT("editor");
   const {
     materialLibraryOpen,
@@ -75,7 +84,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
             <SearchField
               className="material-library-search"
               size="sm"
-              data-modal-initial-focus
+              data-modal-initial-focus={touch ? undefined : ""}
               data-owns-escape={materialSearch ? "" : undefined}
               value={materialSearch}
               placeholder={tE("material.search")}
@@ -89,10 +98,12 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
               }}
             />
             {/* 名前や使う場面は追加ダイアログでプレビューを見ながら決める。一覧の上に常設の入力欄は置かない。 */}
-            <Button tone="secondary" disabled={materialsLoading} onClick={() => openMaterialAddDialog()}>
-              <Plus size={14} aria-hidden="true" />
-              {tE("material.saveSelection")}
-            </Button>
+            {saveSelection && (
+              <Button tone="secondary" disabled={materialsLoading} onClick={() => openMaterialAddDialog()}>
+                <Plus size={14} aria-hidden="true" />
+                {tE("material.saveSelection")}
+              </Button>
+            )}
           </div>
           {category && (
             <div className="material-library-toolbar" role="group" aria-label={categories[0]}>
@@ -190,6 +201,8 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
           content={materialEditingContent}
           draft={materialEditingDraft}
           saving={materialsLoading}
+          error={materialError}
+          touch={touch}
           graph3DPictureRequests={materialEditingPictureRequests}
           onContentChange={updateMaterialEditingContent}
           onDraftChange={setMaterialEditingDraft}
@@ -223,7 +236,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
                   type="text"
                   value={materialAddName}
                   aria-label={tE("material.name")}
-                  data-modal-initial-focus
+                  data-modal-initial-focus={touch ? undefined : ""}
                   onChange={(event) => setMaterialAddName(event.target.value)}
                   onKeyDown={(event) => {
                     // 変換を確定する Enter では追加しない。
@@ -247,9 +260,11 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
           )}
         </ModalBody>
         <footer className="material-add-actions">
-          <Button tone="secondary" onClick={closeMaterialAddDialog}>
-            {tE("common.cancel")}
-          </Button>
+          {!touch && (
+            <Button tone="secondary" onClick={closeMaterialAddDialog}>
+              {tE("common.cancel")}
+            </Button>
+          )}
           <Button tone="primary" disabled={materialsLoading} onClick={() => void confirmMaterialAddDialog()}>
             {materialsLoading ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <PlusCircle size={14} aria-hidden="true" />}
             {tE("material.add")}

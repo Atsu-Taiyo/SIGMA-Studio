@@ -255,7 +255,7 @@ test("なげなわの後は1列だけで、残りは「…」に入っている"
   await lasso(page, [220, 312, 440, 380]);
   expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他"]);
   await action(page, "その他").click();
-  expect(await page.getByRole("menuitem").evaluateAll(all => all.map(b => b.textContent))).toEqual(["SIGMA AI に質問", "色", "コピー", "小さくする", "大きくする", "紙面に固定", "本文に挿入", "参照先", "場所をコピー", "コメントを追加", "複製", "削除"]);
+  expect(await page.getByRole("menuitem").evaluateAll(all => all.map(b => b.textContent))).toEqual(["SIGMA AI に質問", "色", "コピー", "小さくする", "大きくする", "紙面に固定", "本文に挿入", "参照先", "場所をコピー", "コメントを追加", "素材に追加", "複製", "削除"]);
   await page.getByRole("menuitem", { name: "大きくする" }).click();
   const [ink] = await kept(page);
   expect((ink.props.ink as { width: number }).width).toBeCloseTo(3.5 / .85, 1);
