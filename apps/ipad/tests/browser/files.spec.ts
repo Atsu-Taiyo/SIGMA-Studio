@@ -163,7 +163,8 @@ test("テキストでコピーした教材を貼ると、写真ごと同じ教�
   expect(await photo.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(1);
 });
 
-test("共有の教材のコピーにも、写真が入る", async ({ page }) => {
+test("共有の教材のコピーにも、写真が入る。TeX にも書き出せる", async ({ page }) => {
+  test.setTimeout(90_000);
   const tablet = await app(page, [note("二次関数")]);
   await open(page, "二次関数");
   await more(page, "共有する");
@@ -183,4 +184,8 @@ test("共有の教材のコピーにも、写真が入る", async ({ page }) => 
     await expect.poll(async () => (await sent()).length).toBe(1);
     expect(photos((await sent())[0])).toEqual([PHOTO]);
   }
+  await more(page, "TeXを書き出す");
+  await page.getByRole("dialog", { name: "TeXプレビュー" }).getByRole("button", { name: "TeXを保存（ZIP）" }).click();
+  await expect.poll(() => tablet.saved.map(file => file.name), { timeout: 40_000 }).toEqual(["二次関数.zip"]);
+  expect(tablet.sheets[0].words).toContain("放物線の頂点を求めよ。");
 });

@@ -69,6 +69,8 @@ Chromiumには**本文の改ページ計算をさせません**。`printToPDF` �
 
 デスクトップ版の「ファイル → 書き出す → TeXを書き出す」は、同じOutputSessionからLuaLaTeXプロジェクトをZIPで保存します。ZIPを展開し、`pages/page-001.tex` などの本文・数式を編集して `lualatex -halt-on-error main.tex` を実行します。エンジン、パッケージの導入コマンド、フォントの内訳は同梱のREADMEに記載しています。
 
+iPadのΣigma Noteも、同じプレビューから同じZIPを書き出します (`apps/ipad/tex-output.ts`)。行と数式を測る計算 (`lib/tex-project/page-runs.ts`) と、TeXを組み立てる計算 (`lib/tex-project/source.ts`) は、デスクトップ版と同じものです。違うのはページをPDFにする所だけです。iPadではプレビューのページを1枚ずつ画面の左上に出し、アプリがWKWebViewの `pdf(configuration:)` で取って1つのPDFにまとめます (`apps/ipad/Notebook/PagePrinter.swift`)。フォントと文字の表は、デスクトップ版と同じものをビルドで1つのZIPにして同梱します (`apps/ipad/tex-fonts.mjs`)。
+
 紙面が確定した時点の行位置・ベースライン・幅をTeXの配置に使います。書き出しは通常のPDFと同じOutputSession (`electron/pdf-output-session.ts`) を使い、ワーカーの並列・ページの検証・結合も同じです。ただし行の位置は1ページだけを表示域に置いて測るので、チャンクをまとめて出力せず、どのチャンクもチャンクの不一致時と同じ単ページ出力で1ページずつ出力します。各ページを出力した直後に同じ非表示ウィンドウで行を測り、そのページを `reference.pdf` に、本文と数式の描画を消してもう一度出力したものを `artwork.pdf` に入れます。各ページのTeXソースに変更があれば、図版の上に本文と数式を再組版します。未編集のページは元のPDFを等倍で使います。前文を変更した場合は全ページを再組版します。
 
 各行は元の幅に収まります。行やページを増やす編集では、配置もTeX側で調整します。TeXに直接移せない式は元の描画を保持し、`formulas/` の該当ファイルに原式をコメントとして載せます。紙面に出ない内容が教材に残っているとき (`hidesContent`) は、原式が隠した値を含みうるので載せません。そのファイルの数式を編集すると、該当ページに反映されます。
