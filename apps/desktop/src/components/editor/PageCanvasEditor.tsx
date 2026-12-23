@@ -1,6 +1,7 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
+import { usePublishPageView } from "./notebook/page-view";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { FLOW_SECTION_START_ATTRIBUTE, FLOW_SPAN_ATTRIBUTE } from "./page-canvas/flow-probe";
@@ -1216,6 +1217,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     )),
     [blockRects, isWhiteboard, layoutViewState.revision, drawingOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
+  usePublishPageView(canvasRef, overlayView);
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
       overlayShapes: overlay.overlaySnapshot?.shapes ?? [],
