@@ -4,7 +4,7 @@ on:
   pull_request:
   # What was merged one after another is tried together.
   push:
-    branches: [Atsu-Taiyo/ipad, Atsu-Taiyo/ipad-page-sidebar] # TEMPORARY: the second one tries every test four times.
+    branches: [Atsu-Taiyo/ipad]
 
 permissions:
   contents: read
@@ -60,7 +60,7 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -78,36 +78,13 @@ jobs:
       - run: node apps/ipad/build-web.mjs
       - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
       # A test tagged @picture compares two pictures, with bounds measured on a Mac. Linux draws edges another way.
-      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert '@picture|linux diag' --shard=${{ matrix.shard }}/4 --workers=3 ${{ github.ref_name == 'Atsu-Taiyo/ipad-page-sidebar' && '--repeat-each=2' || '' }}
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ipad-webkit-${{ matrix.shard }}
           path: test-results/ipad-browser/
           retention-days: 7
-
-  # TEMPORARY
-  diag:
-    name: Linux probe
-    needs: scope
-    if: ${{ needs.scope.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11.1.2
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24.22.1"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: node apps/ipad/build-web.mjs
-      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
-      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep 'linux diag key' --repeat-each=20 --workers=3 --reporter=line
-      - if: ${{ always() }}
-        run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep '線の端のつまみ|glides on after|offers the requests that fit|押した所の下に本文|塗り・線・太さはバーから|数値で決められ|the cutting changes nothing|落とした画像と貼り付けた|tabs close by their|開いた中身の端|数式は本文に入らず|数式の箱には|打ちかけの数式|増減表の数式と空欄|選んだ何枚かは|本文の数式を押すと|数式のボタンで|PCの表をノートで直し|挿入の図形から図形の一覧|書いた300画|開き直すと、前に見ていた' --repeat-each=10 --workers=3 --reporter=line
 
   # One result for all of it, also when nothing of the iPad app changed. This is the check to make required.
   ipad-tests:
