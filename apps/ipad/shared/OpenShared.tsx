@@ -23,7 +23,7 @@ export function OpenShared({ material, front, covered, user, mentions }: { mater
     <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
       <EditorShell key={material.id} sessionHost={host} loadCommentMentionCandidates={mentions}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}
-        embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, name: material.name, inkSession: material.strokes, waiting,
+        embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,
           background: !front, onChange: () => {}, onSave: () => renderer.flush() }}/>
     </Suspense>
   </div>;

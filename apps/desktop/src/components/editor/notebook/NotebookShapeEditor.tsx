@@ -3,7 +3,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
-import { Button } from "@/components/ui/Button";
+import { X } from "lucide-react";
+import { Button, IconButton } from "@/components/ui/Button";
 import { syncChartDataSnapshots, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
@@ -40,7 +41,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, cha
   /** What the toolbar of the editor knows of the text at the caret, which it hears of from here as well. */
   toolbar?: TextFormat;
 }) {
-  const t = useT("editor");
+  const t = useT("editor"), common = useT("common");
   const historyGroup = useMemo(() => createId("note_edit"), []);
   const layer = useRef<HTMLDivElement>(null);
   const active = useRef<Editor | undefined>(undefined);
@@ -158,7 +159,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, cha
       onCompositionEndCapture={() => { composing.current = false; }}>
       {shape.type === "tableShape" ? (
         <OverlayTableShapeEditor shape={shape} editing onFocus={focus} onCreateChart={chart}
-          touchControls={{ finish: t("notebook.finish"), menu: t("notebook.tableActions"), close: finish, format: { label: t("notebook.format"), open: () => setPage("all") } }}
+          touchControls={{ finish: common("actions.close"), menu: t("notebook.tableActions"), close: finish, format: { label: t("notebook.format"), open: () => setPage("all") } }}
           onChange={(_, table) => change(s => s.type === "tableShape" ? { ...s, props: { ...s.props, table } } : s)}
           onResize={(_, { x, y, w, h, table }) => change(s => s.type === "tableShape" ? reshaped(s, {
             ...s, x: x === undefined ? s.x : s.x + x - shape.x, y: y === undefined ? s.y : s.y + y - shape.y,
@@ -176,7 +177,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, cha
           }}/>
         <FloatingEditorToolbar className="overlay-table-floating-toolbar" anchorRef={layer} aboveAnchor position={{ x: 0, y: 0 }}>
           {!formula && <Button tone="ghost" onMouseDown={e => e.preventDefault()} onClick={() => setPage("all")}>{t("notebook.format")}</Button>}
-          <Button tone="ghost" onClick={finish}>{t("notebook.finish")}</Button>
+          <IconButton tone="ghost" label={common("actions.close")} onClick={finish}><X size={18}/></IconButton>
         </FloatingEditorToolbar>
       </>}
     </div>, canvas)}</>;

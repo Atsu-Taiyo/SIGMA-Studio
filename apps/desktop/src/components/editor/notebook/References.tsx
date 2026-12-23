@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { BookOpen, ClipboardPaste, FileText, Globe, Link2, MapPin, Trash2 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
@@ -155,15 +155,20 @@ export function ReferencesDialog({ doc, references, copied, add, remove, close }
     const value = await navigator.clipboard?.readText?.().catch(() => "") ?? "";
     if (safeWebUrl(value)) addUrl(value); else { setUrl(value.trim()); setWrong(!!value.trim()); }
   };
-  const addBook = (event: FormEvent) => {
-    event.preventDefault();
+  const addBook = () => {
     const title = book.title.trim();
     if (!title) return;
     add({ kind: "source", title, ...(book.page.trim() && { page: book.page.trim() }), ...(book.problem.trim() && { problem: book.problem.trim() }) });
     setBook({ title: "", page: "", problem: "" });
   };
-  return <ModalFrame open size="sm" onDismiss={close}>
-    <ModalHeader title={t("notebook.references")} onClose={close}/>
+  // What was typed last is added as well: closing keeps it.
+  const finish = () => {
+    if (safeWebUrl(url)) addUrl(url);
+    addBook();
+    close();
+  };
+  return <ModalFrame open size="sm" onDismiss={finish}>
+    <ModalHeader title={t("notebook.references")} onClose={finish}/>
     <ModalBody>
       <Stack gap="lg">
         {references.length > 0 && <ul className="notebook-reference-list" aria-label={t("notebook.references")}>
@@ -185,7 +190,7 @@ export function ReferencesDialog({ doc, references, copied, add, remove, close }
             <Button type="submit" tone="secondary" disabled={!url.trim()}>{t("notebook.referenceAdd")}</Button>
           </Inline>
         </form>
-        <form onSubmit={addBook}>
+        <form onSubmit={event => { event.preventDefault(); addBook(); }}>
           <Stack gap="sm">
             <TextField aria-label={t("notebook.referenceBookTitle")} placeholder={t("notebook.referenceBookTitle")} value={book.title}
               onChange={event => setBook({ ...book, title: event.target.value })}/>

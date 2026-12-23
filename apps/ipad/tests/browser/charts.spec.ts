@@ -83,7 +83,7 @@ test("表を直すとグラフと覚えている値も変わり、表を消し�
   await tap(page, "table");
   await action(page, "編集").tap();
   await write(page, 4, "30");
-  await button(page, "完了").tap();
+  await button(page, "閉じる").tap();
   await expect.poll(async () => (await charts(page))[0].props.dataSnapshot.series[0].values).toEqual([30, 50]);
   await expect.poll(() => drawn(page, id).innerHTML()).not.toBe(before);
   const shown = await drawn(page, id).innerHTML();

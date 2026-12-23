@@ -26,13 +26,13 @@ test("PCの表をノートで直し、ノートで作った増減表をPCで直�
   await cells.last().tap();
   await expect(cells.last().locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.insertText("最大値");
-  await button(page, "完了").tap();
+  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
   await button(page, "挿入").tap();
   await button(page, "増減表").tap();
   await cells.nth(1).tap();
   await expect(cells.nth(1).locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.insertText("負");
-  await button(page, "完了").tap();
+  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
   await expect.poll(async () => JSON.stringify(await savedInApp(page))).toContain("負");
   const note = await savedInApp(page);
   expect(note.version).toBe("2.0");
@@ -72,7 +72,7 @@ test("数式の箱はPCとノートの双方で書き直せる", async ({ page }
   const input = page.locator(".notebook-shape-editor :is(math-field, textarea.inline-math-tex-field)");
   await expect(input).toBeFocused();
   await page.keyboard.type("+1");
-  await button(page, "完了").tap();
+  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
   await button(page, "挿入").tap();
   await button(page, "数式").tap();
   await expect(input).toBeFocused();

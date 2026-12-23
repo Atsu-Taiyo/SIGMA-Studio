@@ -195,7 +195,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             sharedFront = nil
             sharedBehind = nil
             if let url = requestedURL { requestOpen(url) }
-            else if let document { display(document); publishTabs() }
+            else if let document {
+                display(document)
+                publishTabs()
+                Task { await library.finishNaming(in: self) }
+            }
             else { resume() }
         case "imported":
             importer.finish(body["report"] as? String ?? "", cancelled: body["operation"] as? String == "close")

@@ -17,6 +17,7 @@
 .app-shell[data-notebook]:has(> .notebook-side[data-form=beside][data-open]) > main.workspace { margin-left:var(--pages-side); }
 @media (min-width:600px) {
   .app-shell:has(> .notebook-side[data-open]) > [data-toast] { inset-inline-start:calc(var(--pages-side) + var(--space-lg)); }
+  .app-shell:has(> .notebook-side[data-open]) > .notebook-back { left:calc(var(--pages-side) + var(--space-lg)); }
 }
 /* Not over the paper: there the list closes with the press on the notice, which then must not have moved. */
 .app-shell:has(> .notebook-side[data-form=beside][data-open]) .problem-display-chip-root { left:var(--pages-side); }

@@ -118,6 +118,36 @@ test("共有の教材にペンで書いた線は、下書きではなくサー�
   await pc.close();
 });
 
+test("共有の教材の名前は、打っている間はサーバーへ送らず、閉じたときに1回だけ送り、前の名前に戻せる", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 834 });
+  const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
+  await launch();
+  const field = page.getByRole("dialog", { name: "名前を変える" }).getByRole("textbox", { name: "名前" });
+  const title = () => server.document()?.metadata.title, sent = () => server.asked.filter(asked => asked === "0 updates").length, before = sent();
+  const rename = async () => { await button(page, "その他").click(); await button(page, "名前を変える").click(); await expect(field).toBeFocused(); };
+  await rename();
+  // Slower than the pause after which a change of the paper is sent.
+  for (const name of ["数", "数列", "数列と", "数列と極限"]) { await field.fill(name); await page.waitForTimeout(700); }
+  expect(sent()).toBe(before);
+  expect(title()).toBe("極限");
+  // The app is ended in the middle of the name: it is typed on, and still not sent.
+  await launch();
+  await expect(field).toHaveValue("数列と極限");
+  expect(sent()).toBe(before);
+  await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).click();
+  await expect.poll(title).toBe("数列と極限");
+  await expect.poll(() => pc.session.project().metadata.title).toBe("数列と極限");
+  await page.waitForTimeout(700);
+  expect(sent()).toBe(before + 1);
+  // Its tab has the new name as well.
+  const tabbed = () => page.evaluate(() => (window as unknown as Host).sent.findLast(message => message.action === "tabs"));
+  expect(await tabbed()).toMatchObject({ operation: "shared", shared: id, actor: alice, name: "数列と極限" });
+  await shot(page, "shared-name");
+  await button(page, "前の名前に戻す").click();
+  await expect.poll(title).toBe("極限");
+  await expect(toast(page)).toHaveCount(0);
+  await pc.close();
+});
 test("書いた直後にアプリが落ちても、電波が無くても、線は失われず、つながると送る", async ({ page }) => {
   const server = room(material("2.1")), { side, launch } = await app(page, server);
   await launch();
