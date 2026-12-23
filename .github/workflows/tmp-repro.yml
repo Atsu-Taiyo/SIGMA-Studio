@@ -1,0 +1,78 @@
+name: Temporary reproduction
+on:
+  push:
+    branches: [Atsu-Taiyo/flaky-notebook-and-verify]
+permissions:
+  contents: read
+jobs:
+  repro:
+    name: ${{ matrix.variant }} ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before, after]
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    # Includes the static build plus the growing persistence suite. A recent run
+    # reached only test 14/80 before the old 20-minute job limit canceled it.
+    # The first shard also opens two notebook profiles and verifies crash recovery.
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lockfile:check
+      - run: pnpm run dependencies:check
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
+      - name: Build the static desktop renderer and actual main/preload
+        run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Allow the installed Electron binary to create its Linux sandbox
+        # Ubuntu restricts unprivileged user namespaces by executable path. The
+        # Node runtime has no system package profile; keep the host restriction
+        # and permit only this job's Electron, as packaged Electron apps do.
+        run: |
+          # Electron may download its binary on first require and log to stdout.
+          # Keep that install output separate from the executable path.
+          electron_path_file="$RUNNER_TEMP/sigma-electron-path"
+          node -e 'require("node:fs").writeFileSync(process.argv[1], require("electron"))' "$electron_path_file"
+          electron_binary="$(cat "$electron_path_file")"
+          test -x "$electron_binary"
+          profile="$RUNNER_TEMP/sigma-electron.apparmor"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile sigma-electron-ci "$electron_binary" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser --replace "$profile"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes gnome-keyring
+      - name: Two apps making the key at once
+        if: matrix.shard == 1
+        run: |
+          export ELECTRON="$(cat "$RUNNER_TEMP/sigma-electron-path")"
+          mode=together; [ "${{ matrix.variant }}" = after ] && mode=alone
+          for i in $(seq 25); do xvfb-run --auto-servernum tmp-repro/session.sh tmp-repro/race.sh $mode; done | tee race.txt
+          echo "== $mode"; sort race.txt | uniq -c
+      - name: The notebook test on a new keyring, 20 times
+        run: |
+          [ "${{ matrix.variant }}" = before ] && sed -i "/globalSetup/d" apps/desktop/playwright.electron.config.ts
+          ok=0; bad=0
+          for i in $(seq 20); do
+            if xvfb-run --auto-servernum tmp-repro/session.sh pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/shared-notebook.spec.ts --grep "same layer" > run.txt 2>&1; then ok=$((ok+1)); echo "$i ok"
+            else bad=$((bad+1)); echo "$i FAILED"; grep -E "Error:|Locator:" run.txt | head -4
+              find apps/desktop/test-results -name error-context.md -exec grep -hE 'button "ログイン"|のタブを閉じる' {} + | head -3; fi
+          done
+          echo "== ${{ matrix.variant }}: ok $ok failed $bad"
+          [ "${{ matrix.variant }}" = before ] || [ $bad = 0 ]
