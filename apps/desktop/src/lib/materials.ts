@@ -20,8 +20,9 @@ import {
   type ProblemNode,
   type RichBlock,
 } from "@/features/document";
-import { getShapesSelectionBounds, getTextShapeFontSizePt } from "@/features/drawing";
+import { getShapesSelectionBounds, getTextShapeFontSizePt, isInk } from "@/features/drawing";
 
+import { foldInkOverlay } from "@/lib/notebook-ink";
 import { inlineNodesToPlainText } from "@/lib/tiptap-adapter";
 
 import type { MaterialContent, MaterialItem, MaterialPort, MaterialTransformPolicy, MaterialUsage } from "@/types/material";
@@ -404,7 +405,7 @@ export function mergeMaterialOverlayIntoDocument(document: SigmaDocument, overla
 
   const pageLayout = normalizePageLayout(document.pageLayout);
   const currentSnapshot = normalizeOverlaySnapshot(pageLayout.overlay?.overlaySnapshot);
-  return {
+  const merged: SigmaDocument = {
     ...document,
     pageLayout: {
       ...pageLayout,
@@ -423,6 +424,8 @@ export function mergeMaterialOverlayIntoDocument(document: SigmaDocument, overla
     },
     updatedAt: new Date().toISOString(),
   };
+  // 手書きは、図形の並びに線のまま置くと、保存した教材を開くときに断られる。
+  return overlaySnapshot.shapes.some(isInk) ? foldInkOverlay(merged) : merged;
 }
 
 export function isRichBlock(block: SigmaBlock): block is RichBlock {
@@ -454,6 +457,10 @@ function remapMaterialShapeAnchor(
   shape: OverlayShape,
   blockIdMap: Map<string, string>,
 ): OverlayShape {
+  // 手書きが付いていられるのは、一緒に入った図形だけ。元の教材の文や紙に付いていた線は、置いた場所の線になる。
+  if (isInk(shape) && shape.props.ink.pin && shape.props.ink.pin.type !== "figure") {
+    return { ...shape, props: { ...shape.props, ink: { ...shape.props.ink, pin: undefined } } };
+  }
   if (shape.anchor?.type !== "block") {
     return shape;
   }

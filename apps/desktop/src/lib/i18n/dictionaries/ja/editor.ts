@@ -1087,6 +1087,8 @@ export const editor = {
     summaryBoth: "本文 {{blocks}} / 図形 {{shapes}}",
     summaryBlocks: "本文 {{blocks}}",
     summaryShapes: "図形 {{shapes}}",
+    deleteTitle: "素材を削除",
+    deleteWarning: "元に戻せません。ノートに入れた分は、そのまま残ります。",
   },
   /** ブロックエディタ (アウトライン風の編集面)。 */
   block: {

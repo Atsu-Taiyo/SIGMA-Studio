@@ -50,6 +50,10 @@ export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
       case "inkRead": return files.get(folder + message.name) ?? null;
       case "inkWrite": files.set(folder + message.name, message.text as string); return null;
       case "inkRemove": files.delete(folder + message.name); return null;
+      case "shelfNames": return [...files.keys()].filter(name => name.startsWith("shelf/")).map(name => name.slice(6));
+      case "shelfRead": return files.get("shelf/" + message.name) ?? null;
+      case "shelfWrite": files.set("shelf/" + message.name, message.text as string); return null;
+      case "shelfRemove": files.delete("shelf/" + message.name); return null;
       case "strokes": return [...this.strokes.values()];
       case "draftTake": { const json = files.get("draft/" + material); return json ? { json, strokes: [] } : null; }
       case "draftDrop": files.delete("draft/" + material); return null;

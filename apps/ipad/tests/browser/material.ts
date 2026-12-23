@@ -5,7 +5,7 @@ import { buildInsertShape } from "../../../desktop/src/components/editor/overlay
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { openAgain, openInApp, savedInApp } from "./fixtures";
-import { button, settled, shape, shapesOf, stylus } from "./notebook";
+import { button, givePen, line, settled, shape, shapesOf, stylus } from "./notebook";
 
 /** A material made and read with the code of the desktop app, and what is pressed to change what it shows. */
 export type Kept = { id: string; type: string; x: number; y: number; rotation?: number; flipX?: boolean; opacity?: number; locked?: boolean; parentId?: string; stackLayer?: string; props: Record<string, unknown> };
@@ -99,6 +99,18 @@ export async function hold(page: Page, [x, y]: [number, number], pointerType: "t
     send("pointerup");
     target.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true }));
   }, [x, y, wait] as const);
+}
+/** A finger which pulls from one place to another. */
+export async function pull(page: Page, [x, y]: [number, number], [toX, toY]: [number, number]) {
+  await givePen(page);
+  await page.evaluate(async list => {
+    const target = document.elementFromPoint(...list[0])!;
+    const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
+      { pointerId: 21, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
+    send("pointerdown", list[0]);
+    for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
+    send("pointerup", list[list.length - 1]);
+  }, line(x, y, toX, toY));
 }
 export const edge = async (page: Page, id: string): Promise<[number, number]> => { const b = await shape(page, id); return [b.x + 2, b.y + b.height / 2]; };
 export const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>

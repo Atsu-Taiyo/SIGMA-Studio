@@ -13,9 +13,13 @@ import styles from "./ChemicalStructureDialog.module.css";
 interface Props {
   onInsert: (spec: ChemicalStructureSpec) => void;
   onClose: () => void;
+  /** A structure is drawn elsewhere, not in this dialog. */
+  onDraw?: () => void;
+  /** Opened with a finger: the search is not entered at once, which would bring up the keyboard over the templates. */
+  touch?: boolean;
 }
 
-export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
+export default function ChemicalStructureDialog({ onInsert, onClose, onDraw, touch = false }: Props) {
   const t = useT("chrome");
   const tShape = useT("shape");
   const locale = useAppLocale();
@@ -31,10 +35,10 @@ export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
         if (event.key === "Escape" && query && !event.nativeEvent.isComposing) setQuery("");
       }}>
       <ModalHeader title={t("insert.chemistry.title")} onClose={onClose}
-        actions={<Button size="sm" onClick={() => setDrawing(true)}>{t("chemistryEditor.reset")}</Button>} />
+        actions={<Button size="sm" onClick={onDraw ?? (() => setDrawing(true))}>{t("chemistryEditor.reset")}</Button>} />
       <div className={styles.search}>
         <SearchField
-          data-modal-initial-focus=""
+          data-modal-initial-focus={touch ? undefined : ""}
           aria-label={tShape("chemistry.search")}
           placeholder={tShape("chemistry.placeholder")}
           value={query}

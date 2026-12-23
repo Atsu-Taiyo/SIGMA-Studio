@@ -355,6 +355,7 @@ export const workspace = {
     arrow: "矢印",
     text: "テキスト",
     graph: "グラフ",
+    graph3d: "3D教材",
     table: "表",
   },
   ledger: {

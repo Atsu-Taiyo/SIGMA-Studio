@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import type { CollaborationProfile } from "@/features/collaboration/model/bridge";
 import { collaborationAvatarSource } from "@/features/collaboration/model/profile-avatar";
+import { materials } from "../materials";
 import { NoteMark } from "../NoteMark";
 import type { SharedMaterial } from "./material";
 
@@ -24,7 +25,7 @@ export function OpenShared({ material, front, covered, user, share }: { material
       <EditorShell key={material.id} sessionHost={host} loadCommentMentionCandidates={material.members} loadCommentPeople={material.people}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId, avatarUrl: collaborationAvatarSource(user) }}
         embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,
-          background: !front, share, onChange: () => {}, onSave: () => renderer.flush() }}/>
+          background: !front, share, onChange: () => {}, onSave: () => renderer.flush(), materials: materials() }}/>
     </Suspense>
   </div>;
 }

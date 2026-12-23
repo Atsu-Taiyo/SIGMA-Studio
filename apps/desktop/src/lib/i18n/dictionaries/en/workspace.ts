@@ -344,6 +344,7 @@ export const workspace = {
     arrow: "Arrow",
     text: "Text",
     graph: "Graph",
+    graph3d: "3D figure",
     table: "Table",
   },
   ledger: {
