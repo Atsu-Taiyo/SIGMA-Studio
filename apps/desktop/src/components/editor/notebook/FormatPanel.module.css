@@ -1,0 +1,19 @@
+.format { display: grid; gap: var(--space-md); padding: var(--space-md); }
+.colors { display: grid; gap: var(--space-md); }
+.format > :global(.whiteboard-style-row) > span, .recent > span { font-size: 12px; color: var(--text-secondary); }
+.recent { display: grid; gap: var(--space-xs); }
+.recent > div { display: grid; grid-template-columns: repeat(6, 1fr); }
+.recent button { position: relative; color: var(--text-primary); }
+.recent button[aria-pressed=true] { border-color: transparent; background: transparent; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xs); }
+
+/* The palette of the toolbar without its card: here it is a part of the panel, as wide as that. The fine grid keeps the
+   ten steps of each color, about as large as in the color picker of iPadOS. The other colors are full targets. */
+.format .palette { width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.format .palette :global(.color-palette-row) { grid-template-columns: repeat(5, 1fr); gap: var(--space-xs); }
+.format .palette :global(.color-palette-row) button:global(.color-palette-swatch) { height: 44px; aspect-ratio: auto; }
+.format .palette :global(.color-palette-grid) button:global(.color-palette-swatch):not([role=switch]):enabled { min-width: 0; min-height: 0; }
+.format .palette :global(.color-palette-transparent) { border-radius: var(--radius-control); }
+/* The colors make room for the dialog which mixes one: there is no place beside the panel. */
+.format .palette :global(.color-palette-body[inert]) { display: none; }
+.format .palette :global(.color-picker-dialog) { position: static; width: 100%; max-height: none; padding: 0; border: 0; background: transparent; box-shadow: none; }

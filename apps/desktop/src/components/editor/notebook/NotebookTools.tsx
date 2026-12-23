@@ -24,10 +24,11 @@ import { SearchField } from "@/components/ui/SearchField";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
-import { removeShapes, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
+import type { OverlayPoint, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
+import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
@@ -35,7 +36,7 @@ import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBa
 import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, ownSheetInk, removeSheet, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
-import { addVideo, embedUrl, parseVideoUrl, videoFrame, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
+import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { createTextShapeFromBlocks } from "../overlay-canvas/clipboard-overlay-payload";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
@@ -62,25 +63,29 @@ import { PageOverview, type PictureCache, type OverviewEdit } from "./PageOvervi
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
-import { figureArea, figureAt, figureLines } from "./figures";
+import { figureArea, figureAt } from "./figures";
+import { mainPiece, withPieces, type FigureRest } from "./cut-figure";
+import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
 import { preparePhoto } from "./prepare-photo";
 import { cropped, isPhoto, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture, type Photo } from "./photos";
-import { reorderShapes } from "../overlay-canvas/reorder-shapes";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
 import type { Area } from "./figures";
 import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
-import { addReference, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
+import { addReference, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
 import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
 import { shapePoints } from "./held-shape";
 import { FigureOptions } from "./ToolOptions";
+import { ToolHints } from "./ToolHints";
 import { useBoardView, type Board } from "./use-board-view";
+import { useHeldMenu } from "./use-held-menu";
+import { inkMark, useHoverMark } from "./use-hover-mark";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
 import { usePullPage } from "./use-pull-page";
@@ -193,6 +198,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const insertAnchor = useRef<HTMLButtonElement>(null);
   /** The part whose settings are open. */
   const [editing, setEditing] = useState<string>();
+  /** Where on the screen the menu of what is chosen was opened. */
+  const [menuAt, setMenuAt] = useState<OverlayPoint>();
   /** What was just put on the paper, to be chosen once it is in the note. */
   const placed = useRef<string>(undefined);
   const looks: Record<NotebookTool, [string, LucideIcon]> = {
@@ -222,7 +229,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** The address of a video is being asked for. */
   const [askVideo, setAskVideo] = useState(false);
   const [video, setVideo] = useState<VideoPlaying>();
-  const loop = useRef<SVGPathElement>(null), ring = useRef<HTMLDivElement>(null);
+  const loop = useRef<SVGPathElement>(null), ring = useRef<HTMLDivElement>(null), rubbed = useRef<RubbedFiguresView>(null);
   const bar = useRef<HTMLDivElement>(null);
   /** Where the bar over the page ends. */
   const barBottom = () => bar.current?.getBoundingClientRect().bottom ?? 0;
@@ -247,7 +254,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const undoNow = () => { if (figure.back()) return; pending().flush(); clear(); recordUndo(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear(); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = () => { selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); };
+  const clear = () => { selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setMenuAt(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
   const prefer = (next: Partial<InkPreferences>) => {
     if (next.shape) figure.finish();
@@ -299,6 +306,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const update = (change: (all: OverlayShape[]) => OverlayShape[], { place = false, then = (d: SigmaDocument) => d } = {}) =>
     commit(d => then(withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d)),
       canvas ? pinFrames(canvas) : undefined)));
+  /** What an eraser has left of strokes and figures. What belonged to a figure goes on with the largest of its pieces. */
+  const erase = (rest: ReadonlyMap<string, InkLine[]>, cuts: readonly FigureRest[]) => {
+    const renamed = new Map(cuts.flatMap(cut => { const main = cut.base ? undefined : mainPiece(cut); return main ? [[cut.figure.id, main.id]] : []; }));
+    return update(all => withPieces(all.flatMap(s => rest.get(s.id) ?? [s]), cuts), { place: true, then: d => followShapes(followStrokes(d, rest), renamed) });
+  };
   /** Strokes taken in a moment ago, which the page does not draw yet. */
   const fresh = useRef<InkLine[]>([]);
   /** This screen of the note: what it sends keeps going to its note while the note is read again. */
@@ -467,7 +479,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     selection.choose([id]);
   }, [doc, selection]);
   /** The settings of what is chosen, as a double click opens them in the editor of the material. */
-  const editable = selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
+  const editable = !selection.locked && selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
   const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
 
   const inline = editing && (editingType === "tableShape" || editingType === "text")
@@ -572,7 +584,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       const middle = one && { x: one.x + one.props.w / 2, y: one.y + one.props.h / 2 };
       selection.change(s => isPhoto(s) ? turned(s) : middle && isInk(s) ? turnedInk(s, middle) : s, { move: true });
     },
-    arrange: to => { const ids = selection.chosen.filter(s => !isInk(s)).map(s => s.id); commit(d => withInkShapes(d, reorderShapes(inkShapes(d), ids, to))); },
+    whole: id => selection.change(s => s.id === id && isPhoto(s) ? uncropped(s, selection.assets[s.props.assetId] as Parameters<typeof uncropped>[1]) : s, { move: true }),
   };
   /** Pulling the end of the last page up past a set length adds the next page (`use-pull-page.ts`). */
   const pull = usePullPage(tablet && !board, () => addPage(true));
@@ -805,17 +817,32 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   /** With these tools a tap takes a figure, with the pencil as well as with a finger. */
   const takesFigures = tool === "shape" || tool === "lasso";
+  useHeldMenu(tablet ? canvas : null, tool, {
+    take: (point, element, pencil) => {
+      if (area && element.closest(".notebook-selection")) return true;
+      // The pencil draws with the other tool, also when it rests first.
+      const held = tool === "lasso" || (tool === "shape" && !pencil) ? selection.figureUnder(point, TOUCH_PX / scale) : undefined;
+      if (held) { setCropping(undefined); selection.choose([held.id]); }
+      return !!held;
+    },
+    open: setMenuAt,
+  });
+  const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
+  const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
+  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? preferences.eraserSize : undefined, figures: selection.figures,
+    takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, TOUCH_PX / scale, figures).filter(id => !selection.chosenIds.has(id)) : undefined });
   useInkGestures({
-    canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
+    canvas, loop, ring, rubbed, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
-    figures: () => selection.figures().filter(figureLines),
+    // The frame of a video is a box in the material, and a picture on the paper.
+    figures: () => selection.figures().filter(s => !videoOf(doc, s.id)),
     begin: () => { if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },
     stroke: strokeOf,
     write,
     straightened: () => sendToTablet({ action:"straight" }),
-    erase: (rest, gone) => update(all => removeShapes(all.flatMap(s => rest.get(s.id) ?? [s]), Array.from(gone)), { place: true, then: d => followStrokes(d, rest) }),
+    erase,
     sketch: (points, state, tapped) => {
       if (area && !tapped) clear();
       figure.sketch(points, state, tapped);
@@ -1200,8 +1227,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         </div>
       </>}
     </div>
-    {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose}
+    {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand}
       undo={undoNow} redo={redoNow} looks={barLooks}/>}
+    {tablet && <ToolHints/>}
     {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
     {scans && <ModalFrame open size="sm" onDismiss={()=>setScans(undefined)}>
       <ModalHeader title={t("notebook.scanned",{count:scans.length})} onClose={()=>setScans(undefined)}/>
@@ -1256,6 +1284,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       </svg>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
+      <RubbedFigures ref={rubbed} canvas={canvas}/>
       {photo && (() => {
         const asset = selection.assets[photo.props.assetId] as Parameters<typeof wholePicture>[1];
         // As a move: the photo is taken where it is drawn, and hangs on what is beside it afterwards.
@@ -1269,13 +1298,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         </>;
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
-        polygon={region?.polygon} scale={scale} reshape={selection.reshape} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
+        polygon={region?.polygon} scale={scale} reshape={selection.reshape} locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
       <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
       {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} photos={tablet ? photoActions : undefined} references={referenceActions}
+        menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
         picture={notebookHost() ? () => void picture() : undefined}

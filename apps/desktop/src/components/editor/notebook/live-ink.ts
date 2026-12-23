@@ -1,3 +1,4 @@
+import type { OverlayPoint } from "@/features/document";
 import type { InkLine } from "@/features/drawing";
 import { inkMarkup } from "@/features/rendering/adapters/react";
 
@@ -28,6 +29,11 @@ export class LiveInk {
     this.svg.dataset.brush = stroke.props.ink.brush;
     draw(this.svg, stroke, this.id);
   }
+  /** The mark under a hovering pencil is drawn once and only moves from then on. It is not part of the note. */
+  moveTo({ x, y }: OverlayPoint) {
+    this.svg.dataset.hover = "";
+    this.svg.style.transform = `translate(${x}px, ${y}px)`;
+  }
   remove() { this.svg.remove(); }
   /** Stay until the page draws the stroke itself. An observer runs before the next picture, so nothing blinks or doubles. */
   handOver(id: string) {
@@ -43,7 +49,6 @@ export class LiveInk {
 /** What an eraser has left of the strokes, shown in place of them until the document says the same. */
 export class Rubbed {
   private readonly before = new Map<Element, ChildNode[]>();
-  private readonly hidden = new Set<HTMLElement>();
   constructor(private readonly canvas: HTMLElement) {}
   show(stroke: InkLine, rest: readonly InkLine[]) {
     const ink = element(this.canvas, stroke.id)?.querySelector("[data-ink]");
@@ -51,14 +56,7 @@ export class Rubbed {
     if (!this.before.has(ink)) this.before.set(ink, Array.from(ink.childNodes));
     ink.replaceChildren(...rest.map((piece, i) => draw(svgElement("g"), piece, `${stroke.id}-${i}`)));
   }
-  /** A figure goes as a whole. */
-  hide(id: string) {
-    const el = element(this.canvas, id);
-    if (el) { el.style.visibility = "hidden"; this.hidden.add(el); }
-  }
   restore() {
-    for (const el of this.hidden) el.style.removeProperty("visibility");
-    this.hidden.clear();
     for (const [ink, nodes] of this.before) ink.replaceChildren(...nodes);
     this.before.clear();
   }

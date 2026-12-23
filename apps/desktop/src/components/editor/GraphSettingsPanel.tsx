@@ -67,9 +67,7 @@ function visibleViewportSize(fitVisibleViewport: boolean): { width: number; heig
     : { width: window.innerWidth, height: window.innerHeight };
 }
 
-function getGraphAnchorRect(shapeId: string): GraphSettingsPanelRect | null {
-  const elements = getGraphAnchorElements(shapeId);
-
+function getGraphAnchorRect(elements: readonly HTMLElement[]): GraphSettingsPanelRect | null {
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;
@@ -98,20 +96,21 @@ function getGraphAnchorRect(shapeId: string): GraphSettingsPanelRect | null {
  * 始めに空走りとして現れる。
  */
 function clampManualOffset(
-  shapeId: string,
+  anchors: readonly HTMLElement[],
   offset: GraphSettingsPanelOffset,
   panelWidth: number,
   panelMinWidth: number,
   panelHeight: number | undefined,
+  top: number | undefined,
 ): GraphSettingsPanelOffset {
-  const graphRect = getGraphAnchorRect(shapeId)
+  const graphRect = getGraphAnchorRect(anchors)
     ?? { left: GRAPH_SETTINGS_PANEL_MARGIN_PX, top: GRAPH_SETTINGS_PANEL_MARGIN_PX, width: 0, height: 0 };
   const panelSize = {
     width: panelWidth,
     minWidth: panelMinWidth,
     height: panelHeight || FALLBACK_PANEL_HEIGHT_PX,
   };
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const viewport = { width: window.innerWidth, height: window.innerHeight, top };
   const base = getGraphSettingsPanelPlacement(graphRect, panelSize, viewport, null);
   const moved = getGraphSettingsPanelPlacement(graphRect, panelSize, viewport, offset);
 
@@ -166,6 +165,9 @@ export function GraphSettingsPanelFrame({
   headerActions,
   closeOpenPickerOnEscape = false,
   fitVisibleViewport = false,
+  anchorElements,
+  placementKey,
+  viewportTop,
   onClose,
 }: {
   shapeId: string;
@@ -183,6 +185,12 @@ export function GraphSettingsPanelFrame({
   closeOpenPickerOnEscape?: boolean;
   /** 画面のキーボードで隠れる下端を除いた、見えている範囲に置く (タブレット)。既定はウィンドウ全体。 */
   fitVisibleViewport?: boolean;
+  /** 覆ってはいけない要素。省略すると `shapeId` の図形。複数の図形を選んだときの選択枠など (描画ごとに作り直さない)。 */
+  anchorElements?: () => HTMLElement[];
+  /** 覆ってはいけないものの場所を表す値。変わったら置き直す (場所だけの変化は大きさの監視では分からない)。 */
+  placementKey?: string;
+  /** 上にある道具の帯の下端 (`GraphSettingsPanelViewport.top`)。省略すると、帯にも重なる。 */
+  viewportTop?: number;
   onClose: () => void;
 }) {
   const t = useT("shape");
@@ -201,13 +209,18 @@ export function GraphSettingsPanelFrame({
   // Modal.tsx の BodyPortal と同じ hydration ガード。body portal は水和後にしか張れない。
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
 
+  const getAnchors = useCallback(
+    () => anchorElements ? anchorElements() : getGraphAnchorElements(shapeId),
+    [anchorElements, shapeId],
+  );
+
   const updatePlacement = useCallback(() => {
     if (typeof window === "undefined") {
       return;
     }
 
     const panelBox = panelRef.current?.getBoundingClientRect();
-    const graphRect = getGraphAnchorRect(shapeId)
+    const graphRect = getGraphAnchorRect(getAnchors())
       // グラフ要素がまだ描画されていないときは、左上寄りの安全な仮位置に置く。
       ?? { left: GRAPH_SETTINGS_PANEL_MARGIN_PX, top: GRAPH_SETTINGS_PANEL_MARGIN_PX, width: 0, height: 0 };
 
@@ -218,7 +231,7 @@ export function GraphSettingsPanelFrame({
         minWidth,
         height: panelBox?.height || FALLBACK_PANEL_HEIGHT_PX,
       },
-      visibleViewportSize(fitVisibleViewport),
+      { ...visibleViewportSize(fitVisibleViewport), top: viewportTop },
       manualOffsetRef.current,
     );
 
@@ -232,7 +245,7 @@ export function GraphSettingsPanelFrame({
         ? current
         : next
     ));
-  }, [fitVisibleViewport, minWidth, shapeId, width]);
+  }, [fitVisibleViewport, getAnchors, minWidth, viewportTop, width]);
 
   useEffect(() => {
     const viewport = fitVisibleViewport ? window.visualViewport : null;
@@ -268,7 +281,7 @@ export function GraphSettingsPanelFrame({
         placementFrameRef.current = null;
       }
     };
-  }, [updatePlacement]);
+  }, [placementKey, updatePlacement]);
 
   // キーボードが出てパネルが縮むと、押した欄がパネルの下の端へ隠れる。打っている欄を見える所へ送る。
   useLayoutEffect(() => {
@@ -330,7 +343,7 @@ export function GraphSettingsPanelFrame({
 
     const observer = new ResizeObserver(() => updatePlacement());
     observer.observe(panel);
-    for (const element of getGraphAnchorElements(shapeId)) {
+    for (const element of getAnchors()) {
       observer.observe(element);
       const canvas = element.closest(".overlay-canvas-editor");
       if (canvas) {
@@ -339,7 +352,7 @@ export function GraphSettingsPanelFrame({
     }
 
     return () => observer.disconnect();
-  }, [shapeId, updatePlacement]);
+  }, [getAnchors, updatePlacement]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -396,7 +409,7 @@ export function GraphSettingsPanelFrame({
     }
 
     manualOffsetRef.current = clampManualOffset(
-      shapeId,
+      getAnchors(),
       {
         dx: drag.originOffset.dx + event.clientX - drag.startX,
         dy: drag.originOffset.dy + event.clientY - drag.startY,
@@ -404,9 +417,10 @@ export function GraphSettingsPanelFrame({
       width,
       minWidth,
       panelRef.current?.getBoundingClientRect().height,
+      viewportTop,
     );
     updatePlacement();
-  }, [minWidth, shapeId, updatePlacement, width]);
+  }, [getAnchors, minWidth, updatePlacement, viewportTop, width]);
 
   const handleDragEnd = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragStateRef.current;
