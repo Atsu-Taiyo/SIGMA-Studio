@@ -19,6 +19,8 @@ enum PagePrinter {
 
     @MainActor
     static func print(_ web: WKWebView, width: Double, height: Double) async throws -> Data {
+        // WebKit never answers for a sheet without a size.
+        guard width > 0, height > 0 else { throw CocoaError(.fileWriteUnknown) }
         let configuration = WKPDFConfiguration()
         configuration.rect = CGRect(x: 0, y: 0, width: width.rounded(.up), height: height.rounded(.up))
         return try await web.pdf(configuration: configuration)

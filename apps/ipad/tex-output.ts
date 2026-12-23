@@ -19,10 +19,15 @@ async function openFonts() {
   return { zip, characters: texCharacters(ranges) };
 }
 
-/** Each page of the preview, printed with and without its text and math, and where these stand. */
-async function printPages(surface: HTMLElement) {
-  // Showing a copy can load fonts and have the preview break its pages again. This list stays as it is.
+/** The pages of the preview as they are now, and their size. Whatever loads a font can have the preview break its pages again. */
+function pagesOf(surface: HTMLElement) {
   const pages = surface.querySelectorAll<HTMLElement>(".paged-surface-pages .paged-surface-page");
+  return { pages, width: pages[0]?.offsetWidth, height: pages[0]?.offsetHeight };
+}
+
+/** Each page, printed with and without its text and math, and where these stand. */
+async function printPages({ pages, width, height }: ReturnType<typeof pagesOf>) {
+  const scale = Math.min(innerWidth / width, innerHeight / height, 1);
   const table = document.createElement("div"), alone = document.createElement("style");
   // The copy looks like the page of the preview, and like the pages of a PDF of the note (`Output.swift`).
   table.id = "sigma-output-page";
@@ -36,7 +41,6 @@ async function printPages(surface: HTMLElement) {
   document.body.append(table);
   try {
     for (const page of pages) {
-      const { offsetWidth: width, offsetHeight: height } = page, scale = Math.min(innerWidth / width, innerHeight / height, 1);
       const shown = page.cloneNode(true) as HTMLElement;
       Object.assign(shown.style, { position: "absolute", top: "0", left: "0", transformOrigin: "0 0", transform: `scale(${scale})`, margin: "0", boxShadow: "none" });
       table.replaceChildren(shown);
@@ -47,6 +51,8 @@ async function printPages(surface: HTMLElement) {
       await frame();
       const sheet = async (): Promise<Sheet> => ({ pdf: await callNative<string>("printPage", { width: width * scale, height: height * scale }), scale });
       reference.push(await sheet());
+      // The open preview makes all that is beside it inert (`Modal.tsx`), and a page finds nothing inert under a point.
+      table.inert = false;
       runs.push(extractTexPageRuns(shown, scale));
       artwork.push(await sheet());
     }
@@ -62,9 +68,10 @@ async function printPages(surface: HTMLElement) {
 export async function exportTex({ surfaceId, revision, pageWidthMm, pageHeightMm, texPreamble = "", texExpandMacros, suggestedName }: DesktopPageExportPayload) {
   const surface = Array.from(document.querySelectorAll<HTMLElement>(".preview-drawer [data-paged-surface-id]")).find(({ dataset }) =>
     dataset.pagedSurfaceId === surfaceId && dataset.pagedSurfaceState === "ready" && Number(dataset.pagedSurfaceRevision) === revision);
-  if (!surface) throw new Error();
+  const preview = surface && pagesOf(surface);
+  if (!preview?.width) throw new Error();
   try {
-    const { zip, characters } = await openFonts(), { reference, artwork, runs } = await printPages(surface);
+    const { zip, characters } = await openFonts(), { reference, artwork, runs } = await printPages(preview);
     const sources = await texProjectSources(runs, { pageWidthMm, pageHeightMm }, texPreamble,
       { characters, md5: text => callNative<string>("md5", { text }), expandMacros: texExpandMacros });
     for (const [name, source] of sources) zip.file(name, source);
