@@ -90,13 +90,11 @@ async function expectMoved(page: Page, id: string, from: At, to: At) {
   expect(await place(page, id), id).toEqual(moved);
   return moved;
 }
-/** Where a finger takes hold of a grip: all of its room, on the screen. */
-const room = (page: Page, grip: string) => page.locator(`[data-grip="${grip}"]`).evaluate(node => {
-  const dot = node.getBoundingClientRect(), own = (x: number, y: number) => document.elementFromPoint(x, y) === node;
-  const x = dot.left + dot.width / 2, y = dot.top + dot.height / 2, reach = [0, 0, 0, 0];
-  if (own(x, y)) for (const [i, [dx, dy]] of [[-1, 0], [1, 0], [0, -1], [0, 1]].entries()) while (reach[i] < 60 && own(x + dx * (reach[i] + 1), y + dy * (reach[i] + 1))) reach[i]++;
-  return { x, y, left: x - reach[0], right: x + reach[1], top: y - reach[2], bottom: y + reach[3] };
-});
+/** Where a finger takes hold of a grip: the middle of its handle, and all of its room. */
+const room = async (page: Page, grip: string) => {
+  const [handle, { x: left, y: top, width, height }] = await Promise.all(["grip", "room"].map(async part => (await page.locator(`[data-${part}="${grip}"]`).boundingBox())!));
+  return { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2, left, right: left + width, top, bottom: top + height };
+};
 /** The figure in the frame, by where the frame lies. */
 async function expectChosen(page: Page, id: string) {
   await expect(frame(page), id).toHaveCount(1);
@@ -303,7 +301,7 @@ test("指で選んだ図形の上でも、ペンは書く。図形は動かず�
   expect(x).toBeCloseTo(280, 0); expect(y).toBeCloseTo(400, 0);
 });
 
-test("どんな大きさの図形でも、つまみは 44pt で、ほかのつまみと重ならず、真ん中は動かすために空いている", async ({ page }) => {
+test("どんな大きさの図形でも、つまみは指で押せる広さがあり、真ん中は動かすために空いている", async ({ page }) => {
   const sizes = [12, 30, 44, 60, 90, 200];
   const doc = note(...sizes.map((size, i) => geo("s" + size, "rectangle", [80 + (i % 3) * 230, 260 + Math.floor(i / 3) * 230], [size, size])),
     geo("flat", "rectangle", [80, 760], [260, 14]), lined("short", [440, 760], [[0, 0], [26, 12]]), arrow("long", [560, 800], [150, 4]),
@@ -314,13 +312,14 @@ test("どんな大きさの図形でも、つまみは 44pt で、ほかのつ�
     await page.waitForTimeout(550);
     await page.touchscreen.tap(...middle);
     await expectChosen(page, id);
-    const grips = await page.locator("[data-grip]").evaluateAll(all => all.map(node => node.getAttribute("data-grip")!));
+    const grips = await page.locator("[data-room]").evaluateAll(all => all.map(node => node.getAttribute("data-room")!));
     expect(grips.length, id).toBeGreaterThan(0);
     const rooms = await Promise.all(grips.map(grip => room(page, grip)));
     for (const [i, r] of rooms.entries()) {
       expect(r.right - r.left, id + " " + grips[i]).toBeGreaterThanOrEqual(42); expect(r.bottom - r.top, id + " " + grips[i]).toBeGreaterThanOrEqual(42);
-      // The dot which is seen is well inside.
-      expect(Math.min(r.x - r.left, r.right - r.x, r.y - r.top, r.bottom - r.y), id + " " + grips[i]).toBeGreaterThan(7);
+      // The handle which is seen lies in it, and a finger there meets the grips.
+      expect(Math.min(r.x - r.left, r.right - r.x, r.y - r.top, r.bottom - r.y), id + " " + grips[i]).toBeGreaterThanOrEqual(2);
+      expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".notebook-grips"), [r.x, r.y] as const), id + " " + grips[i]).toBe(true);
     }
     expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.matches(".notebook-selection"), middle), id).toBe(true);
     await expect(actions(page)).toBeVisible();
@@ -330,6 +329,36 @@ test("どんな大きさの図形でも、つまみは 44pt で、ほかのつ�
       expect(r.left < bar.x + bar.width && r.right > bar.x && r.top < bar.y + bar.height && r.bottom > bar.y, id).toBe(false);
     }
   }
+});
+
+test("つまみの広さが重なる所では、近いほうのつまみが動く。ペンは見えているつまみだけを動かす", async ({ page }) => {
+  await open(page, note(geo("box", "rectangle", [240, 360], [44, 44])));
+  await pick(page, "なげなわ");
+  const first = await shape(page, "box");
+  // Under the right side, both the grip of the side and that of the corner have their room.
+  for (const [down, by] of [[8, { width: 40, height: 0 }], [20, { width: 40, height: 30 }]] as const) {
+    await tap(page, [262, 382]);
+    await expectChosen(page, "box");
+    const e = await room(page, "e"), at = [e.x + 8, e.y + down] as const;
+    if (down > 8) for (const { left, right, top, bottom } of [e, await room(page, "se")]) expect(at[0] >= left && at[0] <= right && at[1] >= top && at[1] <= bottom).toBe(true);
+    await drag(page, line(...at, at[0] + 40, at[1] + 30));
+    const now = await shape(page, "box");
+    expect([now.width - first.width, now.height - first.height]).toEqual([expect.closeTo(by.width, 0), expect.closeTo(by.height, 0)]);
+    await button(page, "取り消す").click();
+    await tap(page, [500, 900]);
+    await expect(frame(page)).toHaveCount(0);
+  }
+  // In the room of the corner, but beside its handle, the lasso begins on the paper.
+  await tap(page, [262, 382]);
+  await expectChosen(page, "box");
+  const { x, y } = await room(page, "se");
+  await stylus(page, line(x + 16, y + 16, x + 60, y + 60));
+  expect((await figures(page))[0].props).toMatchObject({ w: 44, h: 44 });
+  await tap(page, [262, 382]);
+  await expectChosen(page, "box");
+  await stylus(page, line(x + 3, y + 3, x + 33, y + 33));
+  const pulled = await shape(page, "box");
+  expect([pulled.width - first.width, pulled.height - first.height]).toEqual([expect.closeTo(30, 0), expect.closeTo(30, 0)]);
 });
 
 test("小さい図形も指で動かせ、つまみで大きくも小さくもなる。小さくしている途中でつまみは離れない", async ({ page }) => {

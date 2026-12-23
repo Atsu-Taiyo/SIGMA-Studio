@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { CommentAuthorAvatar, getAuthorInitials } from "./CommentAuthorAvatar";
+import { getAuthorInitials } from "@/lib/author-initials";
+
+import { CommentAuthorAvatar } from "./CommentAuthorAvatar";
 
 const render = (vendor: "openai" | "anthropic" | "google" | "microsoft" | "meta" | "other", model?: string) =>
   renderToStaticMarkup(<CommentAuthorAvatar name="AI" agent={{ vendor, model }} />);

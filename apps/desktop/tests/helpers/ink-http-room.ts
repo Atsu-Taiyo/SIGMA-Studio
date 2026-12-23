@@ -24,8 +24,9 @@ export class HttpInkRoom extends InkRoom {
           send: data => client.send(data),
           end: code => { if (code === 1006) client.terminate(); else client.close(code); },
         };
-        this.sockets.set(end, index);
-        client.on("close", () => this.sockets.delete(end));
+        client.on("message", data => this.hear(end, String(data)));
+        client.on("close", () => this.leave(end));
+        this.join(end, index);
       });
     });
     await new Promise<void>(resolve => this.http.listen(0, "127.0.0.1", resolve));

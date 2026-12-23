@@ -51,6 +51,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(NotebookAssets(), forURLScheme: "sigma-app")
         configuration.setURLSchemeHandler(FontBridge.shared, forURLScheme: "sigma-app-font")
+        configuration.setURLSchemeHandler(PeopleBridge(), forURLScheme: PeopleBridge.scheme)
         return configuration
     }())
     /// The page and the pencil share these coordinates. The paper reaches the lower edge of the screen.
@@ -136,6 +137,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         #endif
         launch.start(in: self)
         NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: AccountStore.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(comeBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resign),
               name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(finishInBackground),
@@ -146,6 +148,8 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
 
     // All windows lose the previous account immediately, even while the logout request is still pending.
     @objc private func accountChanged() { shared.announce() }
+    // The name and the picture may have changed on another device.
+    @objc private func comeBack() { People.shared.refresh() }
 
     // Three fingers redo here. The text editing gestures of the system would open their own bar.
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }

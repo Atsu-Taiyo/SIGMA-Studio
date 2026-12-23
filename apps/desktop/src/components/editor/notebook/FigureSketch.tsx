@@ -17,7 +17,7 @@ export function FigureSketch({ ref, canvas, scale, finish }: { ref: Ref<SketchVi
   return <>
     <div className="notebook-preview" aria-hidden="true">
       {shape && <OverlayShapeReadOnlyView shape={shape} assets={NO_ASSETS}/>}
-      {points.map((p, i) => <span key={i} className="notebook-grip-point" data-kind="point" data-end={i === 0 || i === points.length - 1 || undefined}
+      {points.map((p, i) => <span key={i} className="overlay-drawing-vertex-marker"
         style={{ left: p.x, top: p.y, transform: `translate(-50%,-50%) scale(${1 / scale})` }}/>)}
     </div>
     {area && <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.shape")}>

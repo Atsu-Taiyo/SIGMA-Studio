@@ -172,7 +172,7 @@
 .editor-canvas[data-notebook]:is([data-notebook-picture] *, :not([data-notebook-tool=text])) .overlay-shape[data-shape-hover] { outline: none; }
 .editor-canvas[data-notebook]:not([data-notebook-tool=text]) [data-shape-cursor] { cursor: inherit; }
 /* The figure which a tap of the hovering pencil takes. */
-.editor-canvas[data-notebook]:not([data-notebook-picture] *) .overlay-shape[data-notebook-takes] { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.editor-canvas[data-notebook]:not([data-notebook-picture] *) .overlay-shape[data-notebook-takes] { outline: 1px solid color-mix(in srgb, var(--primary-500) 55%, transparent); }
 /* A figure under the eraser is gone, or only its line while its surface stays. What is left of the line is drawn beside it (`RubbedFigures.tsx`). */
 [data-rubbed=whole] { visibility: hidden; }
 [data-rubbed=line] > svg > :not(defs, text) { stroke-opacity: 0; marker: none; }
@@ -182,29 +182,28 @@
 .notebook-loop-corner { fill: var(--background); fill-opacity: 1; stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; }
 /* While the app takes a picture of what the lasso went around, only the page is seen: the colored sheet is not part of
    the note, and each of its layers has `data-color-sheet`. */
-[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-loop, .notebook-ring, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
+[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-chrome, .notebook-loop, .notebook-ring, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
   visibility: hidden !important;
 }
+/* The frame of what is chosen and its handles are those of the editor of the material (`.overlay-selection-box`), and get
+   no look here. They are only drawn: what takes hold of them lies over them. */
+.notebook-chrome { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: calc(var(--z-page-floating) - 2); }
+.notebook-chrome, .notebook-chrome .overlay-selection-box > * { pointer-events: none; }
+/* The place by which what is chosen is moved, and over the handles the places where a finger and a tip take hold of
+   them (`layGrips`). Nothing of it is seen. A mouse has no rooms, and keeps the cursor of the paper beside a handle. */
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
+.notebook-grips { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; }
+.notebook-grips > * { position: absolute; }
+.notebook-grips > [data-grip]:not([data-kind=side]) { border-radius: var(--radius-round); }
+@media not all and (any-pointer: coarse) { .notebook-grips > [data-room] { display: none; } }
+/* Where the lasso took nothing, what it went around is shown. */
 .notebook-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-/* Only the line around what is chosen: a fill over it would make its own colours paler. */
 .notebook-outline > * { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
-.notebook-grip-point {
-  position: absolute; width: 12px; height: 12px; border: 1.5px solid var(--accent); border-radius: var(--radius-round);
-  background: var(--background);
-}
-.notebook-grip-point[data-kind=side] { width: 9px; height: 9px; }
-.notebook-grip-point[data-kind=turn] { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--border); color: var(--text-secondary); cursor: grab; }
 .notebook-angle {
   position: absolute; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-round); pointer-events: none; z-index: calc(var(--z-page-floating) - 1);
   background: var(--text-primary); color: var(--background); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums;
 }
 .notebook-selection[data-locked] { cursor: default; }
-.notebook-selection .notebook-grip-point { touch-action: none; }
-/* The dot is small to leave the figure in sight. A finger takes hold of it in a room of 44pt, which shares no place with another one (`layGrips`). */
-.notebook-selection .notebook-grip-point::after {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: calc(-50% + var(--room-x, 0px)) calc(-50% + var(--room-y, 0px));
-}
 .notebook-reshaped { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 3); }
 /* While a photo is cropped, the rest of the picture is seen faintly around its frame. Both lie over the photos and
    under the lines, which stay where they were written. */
@@ -474,11 +473,8 @@
   position:absolute; z-index:var(--z-page-floating); touch-action:none;
   user-select:text; -webkit-user-select:text;
 }
-.notebook-shape-editor[data-shape=tableShape] { outline:1px solid var(--accent); }
-.notebook-shape-editor > .notebook-outline {
-  inset: calc(-1 * var(--space-xs));
-  width: calc(100% + 2 * var(--space-xs));
-  height: calc(100% + 2 * var(--space-xs));
-}
-/* A formula in its own box already has the dashed frame. */
+/* The frame stays around what is written in, over its surface. The points of a callout do not move meanwhile. */
+.notebook-shape-editor + .notebook-chrome { z-index:var(--z-page-floating); }
+.notebook-shape-editor + .notebook-chrome .overlay-point-handle { visibility:hidden; }
+/* A formula in its own box already has this frame. */
 .notebook-shape-editor[data-shape=formula] .inline-math-node.editing { outline: none; }
