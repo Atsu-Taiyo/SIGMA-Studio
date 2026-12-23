@@ -5,7 +5,7 @@ import { notebookHost } from "./notebook/host";
 import { usePublishPageView } from "./notebook/page-view";
 import { useNotebookRegions } from "./notebook/use-notebook-regions";
 import { useInkLayout } from "./notebook/use-ink-layout";
-import { expandInkOverlay } from "@/lib/notebook-ink";
+import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { FLOW_SECTION_START_ATTRIBUTE, FLOW_SPAN_ATTRIBUTE } from "./page-canvas/flow-probe";
 import { sectionsOf } from "@/features/document/model/page-section";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
@@ -490,7 +490,7 @@ const {
 
   const visibleLayout = pageLayoutDraft ?? layout;
   // 手書きの層は編集面では線に広げる。書くときは EditorShell が畳み直す (lib/notebook-ink.ts)。
-  const overlay = useMemo(() => expandInkOverlay(layout.overlay ?? {}, pageDocument.ink), [layout.overlay, pageDocument.ink]);
+  const overlay = useMemo(() => openInkOverlay(layout.overlay ?? {}, pageDocument.ink), [layout.overlay, pageDocument.ink]);
   const metrics = useMemo(() => getPageMetrics(visibleLayout), [visibleLayout]);
   // 段組のページか。段組でも本文は段幅の自然フローとして置き、配置は変位で与える
   // (1 段組と同じ描画・同じ計測・同じページ割り)。手動改ページは改段になる。

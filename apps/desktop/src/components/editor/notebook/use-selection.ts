@@ -27,11 +27,12 @@ interface Chosen {
   ids: readonly string[];
   /** What the lasso went around, until something in it is changed. */
   region?: Area & { polygon?: readonly OverlayPoint[] };
-  /** Where the figures were drawn when they were chosen. */
+  /** Where the figures are drawn, from when they were chosen or changed. Ink which hangs on something is stored where it was written. */
   places: ReadonlyMap<string, OverlayPoint>;
 }
 const NOTHING: Chosen = { ids: [], places: new Map() };
 const DUPLICATE_PX = 24;
+const placesOf = (shapes: readonly OverlayShape[]) => new Map(shapes.map(s => [s.id, { x: s.x, y: s.y }]));
 
 export const shapesArea = (shapes: readonly OverlayShape[]) => {
   const ink = shapes.filter(isInk);
@@ -98,8 +99,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   };
   const choose = (next: Iterable<string>, around?: Chosen["region"]) => {
     const taken = withGroups(inkShapes(doc), next), of = new Set(taken);
-    const places = drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of);
-    set({ ids: taken, region: around, places: new Map(places.map(s => [s.id, { x: s.x, y: s.y }])) });
+    set({ ids: taken, region: around, places: placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of)) });
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
 
@@ -125,12 +125,15 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** Change all that is chosen at once. `move`: it is in another place or has another size afterwards. */
   const change = (by: (shape: OverlayShape) => OverlayShape, { move = false, fixed }: { move?: boolean; fixed?: boolean } = {}) => {
     if (locked) return;
-    set(now => ({ ids: now.ids, places: new Map(), region: move ? undefined : now.region }));
-    commit(d => {
-      const all = drawn(d, inkShapes(d), chosenIds), next = all.filter(s => chosenIds.has(s.id)).map(by);
-      const changed = new Map((move || fixed !== undefined ? settle(next, all.filter(s => !chosenIds.has(s.id)), fixed) : next).map(s => [s.id, s]));
+    let next: OverlayShape[] = [];
+    const done = commit(d => {
+      const all = drawn(d, inkShapes(d), chosenIds);
+      next = all.filter(s => chosenIds.has(s.id)).map(by);
+      if (move || fixed !== undefined) next = settle(next, all.filter(s => !chosenIds.has(s.id)), fixed);
+      const changed = new Map(next.map(s => [s.id, s]));
       return withInkShapes(d, all.map(s => changed.get(s.id) ?? s));
     });
+    if (done) set(now => ({ ids: now.ids, places: placesOf(next), region: move ? undefined : now.region }));
   };
   /** Copies of shapes, with everything which belongs together among them. */
   const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, { references, videos }: { references?: CopiedReferences; videos: Readonly<Record<string, VideoRow>> }) => {
@@ -145,24 +148,24 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     const placed = board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
     // The copies have the references and the videos of what they were copied from.
     commit(d => copyVideos(copyReferences(addShapes(d, placed, copy.assets), references, renamed), videos, renamed));
-    set({ ids: placed.map(s => s.id), places: new Map() });
+    set({ ids: placed.map(s => s.id), places: placesOf(placed) });
   };
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
-    let next: string[] | undefined, places: Chosen["places"] | undefined;
-    commit(d => {
-      const all = drawn(d, inkShapes(d), chosenIds), done = actOnFigures(all, chosenIds, request);
-      if (done.ids) next = [...withGroups(done.shapes, done.ids), ...done.shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
-      if (!movesFigures(request)) return withInkShapes(d, done.shapes);
-      // A stroke is kept by what it hangs on. Where it is drawn now is not in the note.
-      places = new Map(done.shapes.map(s => [s.id, { x: s.x, y: s.y }]));
+    let result: ReturnType<typeof actOnFigures> = { shapes: [] };
+    const done = commit(d => {
+      const all = drawn(d, inkShapes(d), chosenIds);
+      result = actOnFigures(all, chosenIds, request);
+      if (!movesFigures(request)) return withInkShapes(d, result.shapes);
       const before = new Set(all);
-      const settled = new Map(settle(done.shapes.filter(s => !before.has(s)), done.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
-      return withInkShapes(d, done.shapes.map(s => settled.get(s.id) ?? s));
+      const settled = new Map(settle(result.shapes.filter(s => !before.has(s)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
+      return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
     });
-    const stays = request.type === "style" || request.type === "arrange";
-    set(now => ({ ids: next ?? now.ids, places: places ?? now.places, region: stays ? now.region : undefined }));
+    if (!done) return;
+    const { shapes, ids: units } = result, stays = request.type === "style" || request.type === "arrange";
+    const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
+    set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined }));
   };
 
   return {

@@ -86,7 +86,7 @@ function stroke(sheet:Sheet, value: Message, equation=false) {
 /** The place on the paper, held by the first paragraph. That one starts a little inside the paper, and strokes do not. */
 function anchor(sheet:Sheet, x:number, y:number) {
   return {x,y:sheet.top+y,anchor:{type:"block" as const,blockId:sheet.block,
-    dy:y-(sheet.top ? 0 : TEXT_INSET_PX),dx:x-TEXT_INSET_PX,reserveSpace:false}};
+    dy:y-TEXT_INSET_PX,dx:x-TEXT_INSET_PX,reserveSpace:false}};
 }
 
 /** Text as a box of the note, without its formatting: a paragraph for each line. `x`, `y` are from the top of the sheet. */
