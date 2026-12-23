@@ -271,7 +271,9 @@ const nodeSelected = () => {
   return state.apply(state.tr.setSelection(NodeSelection.create(state.doc, state.doc.child(0).nodeSize)));
 };
 
-async function withBodyBlocks(run: (editor: { state: EditorState }) => Promise<void>, state: EditorState) {
+interface BodyEditor { state: EditorState; isFocused: boolean }
+
+async function withBodyBlocks(run: (editor: BodyEditor) => Promise<void>, state: EditorState, isFocused = true) {
   const paragraph = document.createElement("p");
   paragraph.dataset.sigmaDocId = "p1";
   paragraph.getBoundingClientRect = () => new DOMRect(100, 200, 400, 24);
@@ -282,7 +284,7 @@ async function withBodyBlocks(run: (editor: { state: EditorState }) => Promise<v
   view.append(paragraph, figure);
   canvas.append(view);
   document.body.append(canvas);
-  const editor = { isDestroyed: false, isFocused: true, state, view: { dom: view, hasFocus: () => true } };
+  const editor = { isDestroyed: false, isFocused, state, view: { dom: view, hasFocus: (): boolean => editor.isFocused } };
   const unregister = registerCaretSurface({ editor: editor as unknown as Editor, addressAt: () => null } as unknown as CaretSurfaceHandle);
   try {
     await run(editor);
@@ -348,4 +350,55 @@ it("re-reads the editor selection when it moves without the selected block chang
     });
     expect(owner.selectionActionPopover).toBeNull();
   }, caretAt(3));
+});
+
+// 開いた直後の `selectedId` はアプリが入れた最初の本文で、触っていない編集面の選択はそれと同じ所とは限らない
+// (教材が囲みで始まれば題の中、区切り線で始まれば区切り線そのもの)。食い違っても、まだ何も選んでいない。
+const freshPage = { suppressed: false, sigmaDocument: bodyDocument, selectedId: "p1", overlayEditing: false, comments: true };
+const focusMoved = () => act(async () => {
+  document.dispatchEvent(new Event("focusin"));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+});
+
+it.each([
+  ["a caret in another block", () => caretAt(20)],
+  ["a whole block", nodeSelected],
+])("floats nothing on a freshly opened page whose untouched editor holds %s", async (_, state) => {
+  const candidates: Array<SigmaCommentAnchor | null> = [];
+  await withBodyBlocks(async () => {
+    await render({ ...freshPage, onCandidate: (anchor) => candidates.push(anchor) });
+    await focusMoved();
+    expect(owner.selectionActionPopover).toBeNull();
+    expect(candidates.at(-1)).toMatchObject({ type: "block", blockId: "p1" });
+    // つまみで選んだら出し、選び終えたら元へ戻る。
+    await render({ ...freshPage, blockHandleSelected: true });
+    expect(trailingAnchor()).toBeDefined();
+    await render({ ...freshPage, blockHandleSelected: false });
+    expect(owner.selectionActionPopover).toBeNull();
+  }, state(), false);
+});
+
+it("floats the chip once the untouched editor's whole block is really picked", async () => {
+  await withBodyBlocks(async (editor) => {
+    await render({ ...freshPage, selectedId: "fig1" });
+    expect(owner.selectionActionPopover).toBeNull();
+    // 押して選んでも編集面の選択は前と同じなので、フォーカスが来たことだけで見分ける。
+    editor.isFocused = true;
+    await focusMoved();
+    expect(trailingAnchor()).toBeDefined();
+    // AI の入力欄などへ移っても、選んだものは選んだまま。
+    editor.isFocused = false;
+    await focusMoved();
+    expect(trailingAnchor()).toBeDefined();
+  }, nodeSelected(), false);
+});
+
+it("floats the chip for a block picked by its frame on a freshly opened page", async () => {
+  await withBodyBlocks(async () => {
+    await render(freshPage);
+    expect(owner.selectionActionPopover).toBeNull();
+    // 問題や囲みの枠を押すと、本文にフォーカスは来ないまま、選んだブロックだけが変わる。
+    await render({ ...freshPage, selectedId: "fig1" });
+    expect(trailingAnchor()).toBeDefined();
+  }, caretAt(3), false);
 });

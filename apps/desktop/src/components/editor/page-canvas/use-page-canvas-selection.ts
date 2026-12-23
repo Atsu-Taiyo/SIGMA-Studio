@@ -14,7 +14,7 @@ import {
   sameExtensionActionPopover,
   type CommentAnchorCandidateGate,
 } from "./comment-anchor-candidate";
-import { isCaretOnlyInBlock } from "./caret-only-selection";
+import { isCanvasSurfaceFocused, isCaretOnlyInBlock } from "./caret-only-selection";
 import { readBodySelectionGeometry } from "../text-flow/body-selection-geometry";
 import { subscribeBoxFragmentSelection } from "../text-flow/box-fragment-selection";
 import { subscribeTextRunSpan } from "../text-flow/text-run-span";
@@ -304,6 +304,10 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
   // 遷移が起きないので進まない = 再描画も起きない)。
   const [commentAnchorOwnershipRevision, setCommentAnchorOwnershipRevision] = useState(0);
 
+  // 紙面を開いたときの `selectedId` は、アプリが入れた最初の本文で、利用者が選んだものではない。
+  // その id のまま動かず、本文にフォーカスも来ていない間は、まだ何も選んでいない (選んだら null にする)。
+  const openingSelectedIdRef = useRef(selectedId);
+
   useEffect(() => {
     const canExtendSelection = !!selectionExtension;
     const canComment = hasCommentAnchorRequest;
@@ -481,6 +485,13 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
   useLayoutEffect(() => {
     const canExtendSelection = !!selectionExtension;
     const canComment = hasCommentAnchorRequest;
+    const noteFirstPick = () => {
+      if (openingSelectedIdRef.current === null) return;
+      if (openingSelectedIdRef.current !== selectedId || isCanvasSurfaceFocused(canvasRef.current)) {
+        openingSelectedIdRef.current = null;
+      }
+    };
+    noteFirstPick();
     // 通知の権利はテキスト選択が無いときだけ。あるときに黙るのは、テキスト選択の方が
     // 具体的な候補で、上書きし合うと親の再描画が往復するため (comment-anchor-candidate.ts)。
     const emitCommentAnchorCandidate = (anchor: SigmaCommentAnchor | null) => {
@@ -508,7 +519,8 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     }
 
     let frame = 0;
-    const readCaretOnly = () => !blockHandleSelected && isCaretOnlyInBlock(canvasRef.current, selectedId);
+    const readCaretOnly = () => !blockHandleSelected
+      && (openingSelectedIdRef.current !== null || isCaretOnlyInBlock(canvasRef.current, selectedId));
     let caretOnlyShown = readCaretOnly();
     const updatePosition = () => {
       frame = 0;
@@ -589,6 +601,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     // 「カーソルだけか」だけを安く読み直し、変わったときだけ位置の測り直しを頼む。
     let recheckFrame = 0;
     const recheckCaretOnly = () => {
+      noteFirstPick();
       if (selectedInlineMath) return;
       if (recheckFrame) window.cancelAnimationFrame(recheckFrame);
       recheckFrame = window.requestAnimationFrame(() => {
