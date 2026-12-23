@@ -102,8 +102,11 @@ type Tip = { altitude?: number; azimuth?: number; pressure?: number };
 declare global { interface Window { pen(name: string, point: readonly [number, number], tip?: Tip, time?: number): void } }
 /** `pen` in the page sends what WebKit makes of an Apple Pencil. It is gone after a reload. */
 export const givePen = (page: Page) => page.evaluate(() => {
-  // A made-up pointer cannot be captured.
-  Element.prototype.setPointerCapture = () => {};
+  // A made-up pointer cannot be captured. The mouse and the finger of the browser are, as in the app: else a grip loses them when the page draws late.
+  if (!window.pen) {
+    const capture = Element.prototype.setPointerCapture;
+    Element.prototype.setPointerCapture = function (id) { try { capture.call(this, id); } catch { /* made up */ } };
+  }
   window.pen = (name, [clientX, clientY], { altitude = 1.1, azimuth = .8, pressure = .4 } = {}, time) => {
     const event = new PointerEvent(name, { pointerId: 21, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true,
       isPrimary: true, button: 0, buttons: 1, pressure });
