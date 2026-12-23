@@ -274,4 +274,16 @@ export function registerAppIpc(deps: RegisterAppIpcDeps): void {
     const { width, height } = output.getSize();
     return { png: output.toPNG(), width, height };
   });
+
+  // 隠れたウィンドウ (最小化・⌘H・ほかのウィンドウの下) には描画のコマが来ない。画面が頼んでいる間だけ描かせる。
+  // 頼んだページが無くなったら (再読み込みなど)、頼みも終わりにする。
+  const askedToDraw = new WeakSet<Electron.WebContents>();
+  ipcMain.handle("app:keep-drawing", (event, keep: unknown) => {
+    const { sender } = event;
+    if (!askedToDraw.has(sender)) {
+      askedToDraw.add(sender);
+      sender.on("did-navigate", () => sender.setBackgroundThrottling(true));
+    }
+    sender.setBackgroundThrottling(keep !== true);
+  });
 }
