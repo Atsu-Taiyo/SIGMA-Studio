@@ -42,7 +42,9 @@ export interface NoteEvents {
  * One note which is open in a tab. Only the one in front is shown and takes input; the one behind keeps its pages,
  * place, zoom and history of changes as they were, and goes on saving to its own file under its own session.
  */
-export function OpenNote({ opened, front, covered, events }: { opened: Opened; front: boolean; covered: boolean; events: NoteEvents }) {
+export function OpenNote({ opened, front, covered, events, share }: { opened: Opened; front: boolean; covered: boolean; events: NoteEvents;
+  /** For a note of the library, where the app can share. */
+  share?(name: string): void }) {
   const [doc, setDoc] = useState<SigmaDocument>();
   const [name, setName] = useState<string>();
   const [session, setSession] = useState("");
@@ -145,6 +147,8 @@ export function OpenNote({ opened, front, covered, events }: { opened: Opened; f
           setName(name);
           sendToTablet({ action: "workspace", operation: "rename", name });
         },
+        // A file from elsewhere has no name here, and stays where it is.
+        share: name ? share : undefined,
         onChange(next) {
           if (next === doc) return;
           setDoc(next);

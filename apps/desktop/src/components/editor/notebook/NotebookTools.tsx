@@ -5,7 +5,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useS
 import { createPortal, flushSync } from "react-dom";
 import {
   ArrowLeft, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
-  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Redo2, Save, ScanEye, ScanLine, Search, Shapes, Share, SquarePlus,
+  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Redo2, Save, ScanEye, ScanLine, Search, Shapes, Share, Share2, SquarePlus,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
 import { ISLANDS_REACH } from "./island-room";
@@ -131,7 +131,7 @@ interface Props {
   selectedId: string | null;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "contents" | "inkSession" | "mark">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "inkSession" | "mark">;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
@@ -1263,6 +1263,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       {folded("sheet") && item(t("notebook.sheet"),EyeOff,()=>setSheet(on=>!on))}
       {tablet && !board && !partial && item(t("notebook.add"),Plus,()=>addPage())}
       {tablet && item(t("notebook.rename"),Pencil,()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
+      {file?.share && item(chrome("collaboration.shareAction"),Share2,()=>file.share!(name))}
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {!tablet && item(t("notebook.video"),Video,()=>setAskVideo(true))}
       {!tablet && item(chrome("search.find"),Search,()=>setMenu("search"))}
