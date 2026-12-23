@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, StrictMode } from "react";
+import { act, StrictMode, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -233,6 +233,71 @@ describe("ModalFrame", () => {
     expect([main, hostChrome, app.querySelector(".toast")!].map((element) => element.hasAttribute("inert") || element.hasAttribute("aria-hidden")))
       .toEqual([false, false, false]);
     expect(document.activeElement).toBe(main.querySelector("button"));
+  });
+});
+
+describe("ModalFrame keeps Tab inside", () => {
+  let root: Root;
+
+  beforeEach(() => {
+    // happy-dom は配置をしない。実際のブラウザでも、下の「止まらない部品」はどれも大きさを持っている。
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  /** 面の中の `from` から Tab を押し、折り返した先を返す。折り返さずブラウザに任せたときは null。 */
+  function tab(from: string, shiftKey = false): string | null {
+    document.getElementById(from)!.focus();
+    expect(document.activeElement?.id).toBe(from);
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    document.activeElement!.dispatchEvent(event);
+    return event.defaultPrevented ? document.activeElement!.id : null;
+  }
+
+  async function open(children: ReactNode) {
+    await act(async () => root.render(
+      <ModalFrame open onDismiss={() => {}} size="sm" ariaLabel="設定"><button type="button" id="first">閉じる</button>{children}</ModalFrame>,
+    ));
+  }
+
+  // `fieldset[disabled]` の中は、happy-dom の `:disabled` が見ないので `tests/e2e/dialog-focus.spec.ts` で確かめる。
+  it.each<[string, () => ReactNode]>([
+    ["hidden with visibility", () => <><button type="button" id="last">保存</button><button type="button" style={{ visibility: "hidden" }}>高さ</button></>],
+    ["inside a hidden part", () => <><button type="button" id="last">保存</button><div style={{ visibility: "hidden" }}><button type="button">高さ</button></div></>],
+    ["inside closed details", () => <details><summary id="last" tabIndex={0}>詳細</summary><p><button type="button">控えを作る</button></p></details>],
+    ["a radio next to the chosen one", () => <><input type="radio" name="scope" id="last" defaultChecked /><input type="radio" name="scope" /></>],
+  ])("wraps at the last part that takes focus when the end is %s", async (_, children) => {
+    await open(children());
+    expect(tab("last")).toBe("first");
+    expect(tab("first", true)).toBe("last");
+    // 途中では折り返さず、ブラウザの順に任せる。
+    expect(tab("first")).toBeNull();
+    expect(tab("last", true)).toBeNull();
+  });
+
+  it("wraps from a focused part that is not a Tab stop itself", async () => {
+    await open(<><button type="button" id="save">保存</button><div id="page" tabIndex={-1}>紙面</div></>);
+    expect(tab("page")).toBe("first");
+    expect(tab("page", true)).toBeNull();
+    expect(tab("save")).toBe("first");
+  });
+
+  it("goes on to the parts of details that are open and to every radio while none is chosen", async () => {
+    await open(<>
+      <input type="radio" name="scope" id="all" /><input type="radio" name="scope" id="some" />
+      <details open><summary>詳細</summary><p><button type="button" id="copy">控えを作る</button></p></details>
+    </>);
+    expect(tab("some")).toBeNull();
+    expect(tab("copy")).toBe("first");
+    expect(tab("first", true)).toBe("copy");
   });
 });
 
