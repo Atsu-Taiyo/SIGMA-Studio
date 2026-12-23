@@ -29,7 +29,10 @@ const KEYBOARD_GAP_PX = 24;
 /** On the canvas while the text tool writes into boxes (`tablet.css`): the body is read only. */
 const TEXT_BOXES = "data-text-boxes";
 /** On the canvas while the text of the body is written in, after it was tapped. */
-const BODY_WRITING = "data-body-writing";
+export const BODY_WRITING = "data-body-writing";
+/** How far from the text a tap still means it. A finger is less exact than the pencil. */
+const REACH = { x: 6, y: 4 };
+export const FINGER_REACH = { x: 16, y: 8 };
 
 const shapesOf = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
 const isText = (shape: OverlayShape): shape is TextShape => shape.type === "text";
@@ -45,7 +48,7 @@ const withShapes = (doc: SigmaDocument, change: (all: OverlayShape[]) => Overlay
 };
 
 /** The text which is already in the body, under the point: it is edited where it is. */
-function bodyTextAt(target: Element, x: number, y: number) {
+export function bodyTextAt(target: Element, x: number, y: number, reach = REACH) {
   // The layer of a selected figure may lie over the body: what is under it counts.
   if (target.closest("[data-overlay-shape-id]")) return false;
   const block = document.elementsFromPoint(x, y)
@@ -54,11 +57,16 @@ function bodyTextAt(target: Element, x: number, y: number) {
   if (!block || block.closest("[data-overlay-shape-id]") || !block.textContent?.trim() && !block.querySelector(".ML__latex, img, svg")) return false;
   const range = document.createRange();
   range.selectNodeContents(block);
-  return Array.from(range.getClientRects()).some(r => x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 4 && y <= r.bottom + 4);
+  return Array.from(range.getClientRects()).some(r => x >= r.left - reach.x && x <= r.right + reach.x && y >= r.top - reach.y && y <= r.bottom + reach.y);
+}
+/** A header or a footer is at the point. */
+export function runningRegionAt(canvas: HTMLElement, at: { clientX: number; clientY: number }, doc: SigmaDocument) {
+  const layout = doc.pageLayout ?? getDefaultPageLayout();
+  return canvas instanceof HTMLDivElement && !!notebookRegionAt(canvas, at, layout, getPageMetrics(layout), Number(canvas.dataset.pageCount) || 1);
 }
 
 /** The caret into the text of the body at the point. */
-function caretInBody(x: number, y: number) {
+export function caretInBody(x: number, y: number) {
   // The layer of the figures stays over the body for a while: it is looked through.
   const over: [HTMLElement, string][] = [];
   for (const el of document.elementsFromPoint(x, y)) {
@@ -74,6 +82,16 @@ function caretInBody(x: number, y: number) {
   const selection = window.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);
+}
+
+/** The line being written in the body stays above the keyboard. */
+function keepLineInSight(canvas: HTMLElement, seenHeight: number) {
+  const active = document.activeElement, selection = window.getSelection();
+  if (!active?.closest(".page-canvas .ProseMirror")) return;
+  const range = selection?.rangeCount && active.contains(selection.anchorNode) ? selection.getRangeAt(0) : undefined;
+  const at = range?.getClientRects()[0] ?? (range?.startContainer instanceof Element ? range.startContainer : active.closest("p, h1, h2, h3, h4, h5, h6, li, td, th"))?.getBoundingClientRect();
+  const under = at ? at.bottom + KEYBOARD_GAP_PX - seenHeight : 0;
+  if (under > 0) canvas.closest(".editor-canvas")?.scrollBy({ top: under, behavior: "instant" });
 }
 
 /** Boxes begun with the text tool on this iPad. They follow their text while they are written in. */
@@ -125,12 +143,15 @@ export function insertFormula() {
  * The text tool on the pages of a note. A tap on free paper begins a box there and the keyboard comes up; a tap
  * in a box writes in it; a tap on the text of the body edits the body as before. A box begun here grows to the
  * right while it is written in, and breaks its lines before the edge of the paper. Left empty, it is taken away.
+ *
+ * `leave`: the text is in hand only because a finger tapped it (`useFingerText`). Then a tap beside it begins
+ * nothing, but ends the editing.
  */
-export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
-  canvas: HTMLElement | null; doc: SigmaDocument; active: boolean; boxes?: TextBoxes; commit: Change;
+export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
+  canvas: HTMLElement | null; doc: SigmaDocument; active: boolean; boxes?: TextBoxes; commit: Change; leave?(): void;
 }) {
-  const latest = useRef({ doc, boxes, commit });
-  useLayoutEffect(() => { latest.current = { doc, boxes, commit }; });
+  const latest = useRef({ doc, boxes, commit, leave });
+  useLayoutEffect(() => { latest.current = { doc, boxes, commit, leave }; });
   /** Boxes begun with this tool. Only these grow, and only these are taken away when nothing was written. */
   const begun = useRef(new Set<string>());
   /** Boxes which had the keyboard once. A box which has not had it yet is still being opened. */
@@ -146,20 +167,20 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
     let start: { id: number; x: number; y: number; target: Element; body: boolean; through?: boolean } | undefined;
     const down = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : undefined;
+      const { leave, doc } = latest.current;
       start = undefined;
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
       // The caret moves in the box being written in, and the body is edited where its text is.
       if (target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
       // A figure or a box is moved and sized as before; only a tap on a box writes in it (`up`).
-      if (target.closest("[data-overlay-shape-id], .overlay-selection-box, [class*='overlay-'][class*='-handle']")) {
+      if (!leave && target.closest("[data-overlay-shape-id], .overlay-selection-box, [class*='overlay-'][class*='-handle']")) {
         start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body: false, through: true };
         return;
       }
       // The first tap away from a running region ends editing without starting a box.
       if (canvas.querySelector(".page-running-editor-band.editing")) return;
-      const layout = latest.current.doc.pageLayout ?? getDefaultPageLayout();
-      if (canvas instanceof HTMLDivElement && notebookRegionAt(canvas, e, layout, getPageMetrics(layout), Number(canvas.dataset.pageCount) || 1)) return;
-      const body = bodyTextAt(target, e.clientX, e.clientY);
+      if (!leave && runningRegionAt(canvas, e, doc)) return;
+      const body = bodyTextAt(target, e.clientX, e.clientY, leave && FINGER_REACH);
       if (body) canvas.setAttribute(BODY_WRITING, "");
       // The text of the body is edited where it is, unless the layer of a selected figure lies over it.
       if (body && target.closest(".page-canvas .ProseMirror")) return;
@@ -182,6 +203,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
         window.requestAnimationFrame(() => window.requestAnimationFrame(() => caretInBody(x, y)));
         return;
       }
+      if (latest.current.leave) { latest.current.leave(); return; }
       const point = canvasSpace(canvas).point(e.clientX, e.clientY);
       const box = from.target.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       const inBox = !!box && shapesOf(doc).some(s => s.id === box && isText(s));
@@ -197,6 +219,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit }: {
       frame = window.requestAnimationFrame(() => {
         const box = document.activeElement?.closest<HTMLElement>(".page-canvas [data-overlay-shape-id]");
         const seenHeight = window.visualViewport?.height ?? window.innerHeight;
+        if (!box) keepLineInSight(canvas, seenHeight);
         const rect = box?.getBoundingClientRect();
         if (box && rect && (rect.bottom > seenHeight - KEYBOARD_GAP_PX || rect.top < 0)) box.scrollIntoView({ block: "nearest" });
       });

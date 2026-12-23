@@ -77,7 +77,8 @@ test.describe("a page grows where the fingers are", () => {
   });
   test("two taps bring that place closer, and two more show the width again", async ({ page }) => {
     await open(page, long);
-    const at = { x: 620, y: 700 }, before = await paperAt(page, at.x, at.y);
+    // In the margin: a tap on the text edits it.
+    const at = { x: 30, y: 700 }, before = await paperAt(page, at.x, at.y);
     await page.touchscreen.tap(at.x, at.y);
     await page.touchscreen.tap(at.x, at.y);
     await settled(page);
