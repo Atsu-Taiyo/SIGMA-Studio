@@ -165,7 +165,7 @@
 - 「…」の「TeXを書き出す」は、PDF と同じプレビューを開きます。「TeXを保存（ZIP）」を押して置き場所を選ぶと、LuaLaTeX で組めるファイルが1つの ZIP に入ります。中身は PC の書き出しと同じです（[決まり](../../docs/pdf-parity-architecture.md#編集できるtexの書き出し)）。組むのは PC で、手順は ZIP の中の README にあります。
 - 本文と数式は、直して組み直せる TeX になります。手書き・図形・写真・表・グラフは図版になります。
 - PDF と違い、文字は文字のまま入ります。テープで隠した言葉も読めるので、答えを隠して渡すときは PDF にします。
-- 書体（約10 MB）はアプリに入れてあります。電波が無くても書き出せます。
+- 書体はアプリに入れてあるので、電波が無くても書き出せます。
 
 ### 線が付いていく先
 
@@ -286,6 +286,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。
 - `tests/shared-exercise.mjs` は同じ流れを画面の中から1段ずつ動かします。シミュレータで UI テストの実行役が使えないときに、QA 用に複製したバンドルの `Web/` へ置き、`step.js` で段（`edit`・`edit-offline`・`ink`・`offline-logout`・`list`・`delete`）を選んで起動します。製品のバンドルには入れません。
 - SIGMA AI: `xcrun swiftc -parse-as-library Notebook/AccountCore.swift Notebook/SigmaAICore.swift tests/SigmaAITest.swift` で要求の形・断られたときの読み方・ストリームの読み方を、`tests/unit/ask.test.ts` で会話の状態と貼り付けを、`tests/browser/ask.spec.ts` で横向き・縦向きのパネル、Pencil で押せること、答え・続けての質問・ノートに貼る・閉じる、枠の無いプランを確かめます。シミュレータでは `tests/ai-gateway-mock.mjs`（ふつうの答え・遅い答え・途中で切れる・枠切れ・Pro 以外・ログイン切れ・グラフ・図・表・数式・読み取れない）と `tests/ask-exercise.mjs` で、なげなわから答えまでを通します。
+- `tests/TexProjectTest.swift` は、TeX の書き出しでアプリが作る PDF と ZIP の検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/ZipFile.swift apps/ipad/Notebook/TexProject.swift apps/ipad/tests/TexProjectTest.swift -o tmp/ipad/tex-project-test && tmp/ipad/tex-project-test` で実行します。文字と数式の位置と、画面に残る物がないことは `tests/browser/tex-output.spec.ts` です。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
 - `tests/browser/dialogs.spec.ts` は、×・外側・完了キーで閉じたときの名前の保存、空のとき、途中で落ちたとき、別のノートが前に来たとき、×と戻るの位置と押せる広さを、横向き・縦向き・Split View の幅で確かめます。共有の教材でサーバーへ送る回数は `shared-ink.spec.ts` です。
 - `tests/PendingNameTest.swift` は、打ちかけの名前の控えの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/LastNote.swift apps/ipad/Notebook/PendingName.swift apps/ipad/tests/PendingNameTest.swift -o tmp/ipad/pending-name-test && tmp/ipad/pending-name-test` で実行します。
