@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
-import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
+import { hitTestSolidEdgeAtPagePoint, inkPoint, isInk, isOverlayRichTextShape, isSolidShape, strokeBounds, type InkLine } from "@/features/drawing";
 import { getRenderableShapesInVisualStackOrder } from "@/features/rendering/core";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { createId } from "@/lib/id";
@@ -39,9 +39,13 @@ interface Chosen {
   places: ReadonlyMap<string, OverlayPoint>;
   /** A finger chose it, to move it and to size it. The pencil goes on writing (`loose` in `useInkGestures`). */
   byFinger?: boolean;
+  /** An edge of the one solid which is chosen (`takeEdge`). */
+  edge?: number;
 }
 const NOTHING: Chosen = { ids: [], places: new Map() };
 const DUPLICATE_PX = 24;
+/** So near a line of a solid a tap takes that edge. The pen needs as little as the pointer in the editor of the material. */
+const EDGE_PX = { touch: 12, pen: 6 };
 const placesOf = (shapes: readonly OverlayShape[]) => new Map(shapes.map(s => [s.id, { x: s.x, y: s.y }]));
 
 export const shapesArea = (shapes: readonly OverlayShape[]) => {
@@ -67,7 +71,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** The ink on the page, that written a moment ago included. */
   allInk(): InkLine[];
 }) {
-  const [{ ids, region, places, byFinger = false }, set] = useState<Chosen>(NOTHING);
+  const [{ ids, region, places, byFinger = false, edge: edgeAt }, set] = useState<Chosen>(NOTHING);
   const chosenIds = useMemo(() => new Set(ids), [ids]);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, Asset>;
   const chosen = useMemo(() => ids.length ? inkShapes(doc).filter(s => chosenIds.has(s.id)).map(s => {
@@ -80,6 +84,9 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     const units = chosenUnits(chosen, chosenIds);
     return units.length > 0 && units.every(s => isShapeLockedInTree(chosen, s));
   }, [chosen, chosenIds]);
+  const solid = !locked && chosen.length === 1 && isSolidShape(chosen[0]) ? chosen[0] : undefined;
+  /** The edge which is styled by itself, in the words of the editor of the material. */
+  const edge = solid && edgeAt !== undefined ? { shapeId: solid.id, index: edgeAt } : undefined;
   /** What goes along on the page while it is dragged: labels and ink which hang on a figure. */
   const moving = useMemo(() => {
     if (!ids.length || locked) return [];
@@ -108,8 +115,11 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   const choose = (next: Iterable<string>, around?: Chosen["region"], finger = false) => {
     const taken = withGroups(inkShapes(doc), next), of = new Set(taken);
     const places = placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of));
-    // What is chosen once more, as after its text was edited, stays the finger's.
-    set(now => ({ ids: taken, region: around, places, byFinger: finger || (now.byFinger && now.ids.length === of.size && now.ids.every(id => of.has(id))) }));
+    // What is chosen once more, as after its text was edited, stays the finger's, and an edge of it stays chosen.
+    set(now => {
+      const same = now.ids.length === of.size && now.ids.every(id => of.has(id));
+      return { ids: taken, region: around, places, byFinger: finger || (now.byFinger && same), edge: same && !around ? now.edge : undefined };
+    });
   };
   /** The figure which a press takes, judged as in the editor of the material. Handwriting is never taken. */
   const at = (point: OverlayPoint, pointerType: string, among: readonly (readonly Figure[])[] = takeable(), eligible?: (shape: OverlayShape) => boolean): Figure | undefined => {
@@ -121,6 +131,17 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     }
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
+  /**
+   * A tap on a line of the solid which is chosen takes that edge, as in the editor of the material: the kind and the
+   * width of a line are then given to it alone. Beside the lines the whole solid is taken again.
+   */
+  const takeEdge = (point: OverlayPoint, pointerType: string): boolean => {
+    if (!solid || !canvas) return false;
+    const index = hitTestSolidEdgeAtPagePoint(solid, point, EDGE_PX[pointerType === "touch" ? "touch" : "pen"] / canvasSpace(canvas).scale) ?? undefined;
+    if (index === undefined && !edge) return false;
+    set(now => ({ ...now, edge: index }));
+    return true;
+  };
   /** A step back or forward comes. What is still there after it is chosen again, where it is drawn then. */
   const again = useRef(false);
   useLayoutEffect(() => {
@@ -190,7 +211,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     let result: ReturnType<typeof actOnFigures> = { shapes: [] };
     const done = commit(d => {
       const all = drawn(d, inkShapes(d), chosenIds);
-      result = actOnFigures(all, chosenIds, request);
+      result = actOnFigures(all, chosenIds, request, edge);
       if (!movesFigures(request)) return withInkShapes(d, result.shapes);
       const before = new Set(all);
       const settled = new Map(settle(result.shapes.filter(s => !before.has(s)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
@@ -200,7 +221,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     follow?.();
     const { shapes, ids: units } = result, stays = ["text", "style", "arrange", "kind"].includes(request.type);
     const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
-    set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined, byFinger: now.byFinger }));
+    set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined, byFinger: now.byFinger, edge: request.type === "kind" ? undefined : now.edge }));
   };
 
   /** What the editor of the material makes of one figure and the pictures of the note. It stays chosen. */
@@ -218,7 +239,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   };
 
   return {
-    chosen, chosenIds, locked, moving, area, region, byFinger, assets, figures, takeable, at, choose, clear, change, act, remake,
+    chosen, chosenIds, locked, moving, area, region, byFinger, edge, assets, figures, takeable, at, choose, clear, takeEdge, change, act, remake,
     /** A chart of the table which is chosen, as the editor of the material makes it. It is chosen instead of the table. */
     chart() {
       const [table] = chosen;
@@ -251,6 +272,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     /** A tap takes the figure under the tip. Anywhere else it lets go of what is chosen. */
     tap(point: OverlayPoint, pointerType: string): boolean {
       const hit = at(point, pointerType);
+      if (hit && chosenIds.has(hit.id) && takeEdge(point, pointerType)) return true;
       if (hit) choose([hit.id], undefined, pointerType === "touch"); else if (area) clear(); else return false;
       return true;
     },

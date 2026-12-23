@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyStylePatchToShape, canShapeStyleFill, sharedFill } from "./style-patch";
+import { applyStylePatchToSelected, applyStylePatchToShape, canShapeStyleFill, sharedFill } from "./style-patch";
 import type { OverlayShape } from "./types";
 
 /**
@@ -232,6 +232,27 @@ describe("applyStylePatchToShape on solid line widths", () => {
   it("keeps the per-edge widths when the patch does not touch the width", () => {
     const styled = applyStylePatchToShape(prism(), { color: "#dc2626", dash: "dashed" });
     expect(styled.type === "geo" && styled.props.solidEdgeSize).toEqual(["s", "xl"]);
+  });
+});
+
+describe("applyStylePatchToSelected on one edge of a solid", () => {
+  const prism = (): OverlayShape => ({ ...rectangle({ geo: "prism", baseSides: 3, fill: "none", dash: "solid", size: "m" }), id: "solid" });
+
+  it("gives the line style and the width to that edge only, and the color to the whole solid", () => {
+    const styled = applyStylePatchToSelected(prism(), { dash: "dashed", size: "xl", color: "#dc2626" }, { shapeId: "solid", index: 4 });
+    expect(styled.type === "geo" && styled.props).toMatchObject({
+      dash: "solid", size: "m", color: "#dc2626",
+      solidEdgeDash: ["solid", "solid", "solid", "solid", "dashed", "solid", "solid", "solid", "solid"],
+      solidEdgeSize: ["m", "m", "m", "m", "xl", "m", "m", "m", "m"],
+    });
+  });
+
+  it("styles the whole solid without an edge, and no other shape with the edge of a solid", () => {
+    const whole = applyStylePatchToSelected(prism(), { dash: "dashed", size: "xl" });
+    expect(whole).toEqual(applyStylePatchToShape(prism(), { dash: "dashed", size: "xl" }));
+    const other = { ...rectangle(), id: "other" } as OverlayShape;
+    expect(applyStylePatchToSelected(other, { dash: "dashed", fillColor: "#00ff00" }, { shapeId: "solid", index: 0 }))
+      .toEqual(applyStylePatchToShape(other, { fillColor: "#00ff00" }));
   });
 });
 

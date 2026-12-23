@@ -25,6 +25,7 @@ export function fingerTap({ point, at, element }: { point: OverlayPoint; at: Scr
   if (tape(point)) return true;
   const hit = selection.at(point, "touch", undefined, shape => !seen || !surrounds(figureArea(shape), seen));
   const own = !!hit && selection.chosenIds.has(hit.id);
+  if ((own || (inside && !hit)) && selection.takeEdge(point, "touch")) return true;
   if (inside && own && open) { open(); return true; }
   if (!(hit && coversText(hit, point)) && text.tap(element, at)) return true;
   if (hit) { if (!own) take(hit); return true; }

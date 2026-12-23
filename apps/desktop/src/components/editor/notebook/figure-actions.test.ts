@@ -32,6 +32,20 @@ describe("the settings of the editor of the material, on figures chosen with the
     expect(act([thin], ["a"], { type: "style", style: { color: "#c40000" } }).shapes[0].props).toMatchObject({ color: "#c40000", strokeScale: .2 });
     expect(act([thin], ["a"], { type: "style", style: { size: "xl" } }).shapes[0].props).not.toHaveProperty("strokeScale");
   });
+  it("gives one edge of a solid another line, and the whole solid another color", () => {
+    const cube = buildInsertShape({ kind: "insert", command: "prism4" }, { x: 0, y: 0 }, { x: 80, y: 80 }, "s")!, solid = { ...cube, props: { ...cube.props, strokeScale: .5 } } as OverlayShape, edge = { shapeId: "s", index: 1 };
+    const style = (style: Extract<FigureRequest, { type: "style" }>["style"], of?: typeof edge) => actOnFigures([solid, box("a", 200)], new Set(["s"]), { type: "style", style }, of).shapes;
+    const lines = (shapes: OverlayShape[]) => shapes[0].props as { dash: string; size: string; color: string; solidEdgeDash: string[]; solidEdgeSize?: string[]; strokeScale?: number };
+    const before = lines([solid]), one = lines(style({ dash: "dotted", size: "xl" }, edge));
+    expect(one).toMatchObject({ dash: before.dash, size: before.size, strokeScale: .5 });
+    expect(one.solidEdgeDash).toEqual(before.solidEdgeDash.map((dash, i) => i === 1 ? "dotted" : dash));
+    expect(one.solidEdgeSize).toEqual(before.solidEdgeDash.map((_, i) => i === 1 ? "xl" : before.size));
+    const { dash, size, solidEdgeDash } = before;
+    expect(lines(style({ color: "#c40000" }, edge))).toMatchObject({ dash, size, solidEdgeDash, color: "#c40000" });
+    // Without an edge all of them get it.
+    const all = lines(style({ size: "xl" }));
+    expect(all.size).toBe("xl"); expect(all).not.toHaveProperty("solidEdgeSize"); expect(all).not.toHaveProperty("strokeScale");
+  });
   it("gives all letters of a box what is chosen, and its formulas the color too", () => {
     const text = letters("t", [run("赤", { color: "#ff0000", fontSize: 18 }), { type: "mathInline", id: "m", tex: "x^2" }, run("普通")]);
     const inside = (shapes: OverlayShape[]) => shapes[0].props as { color: string; fontSize?: number; blocks: { align?: string; children: { color?: string; marks?: string[]; fontSize?: number }[] }[] };

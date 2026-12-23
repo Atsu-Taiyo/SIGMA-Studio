@@ -7,9 +7,9 @@ import { createOverlayGroupId } from "../overlay-canvas/ids";
 import { canPlaceSelection, getUnlockedTransformShapes, groupOverlayShapes, isShapeLockedInTree, normalizeOverlayGroups, ungroupOverlayShapes } from "../overlay-canvas/grouping";
 import { reorderShapes, type OverlayArrangeAction } from "../overlay-canvas/reorder-shapes";
 import { changeOverlayShapeType, type ShapeTypeChangeCommand } from "../overlay-canvas/shape-type-change";
-import { applyStylePatchToShape } from "../overlay-canvas/style-patch";
+import { applyStylePatchToSelected } from "../overlay-canvas/style-patch";
 import { formatTextShape, type TextShapeCommand } from "../overlay-canvas/text-format";
-import type { OverlayActionRequestInput } from "../page-overlay-types";
+import type { OverlayActionRequestInput, OverlaySolidEdgeSelection } from "../page-overlay-types";
 import { colored } from "./figures";
 import { turnedInk } from "./photos";
 
@@ -52,17 +52,17 @@ export const chosenUnits = (shapes: readonly OverlayShape[], ids: Ids): OverlayS
 /**
  * One operation on the figures among `ids`, with the functions the editor of the material uses, so that both do the
  * same. `shapes` are all shapes of the note where they are drawn. Handwriting is not styled, lined up or grouped: one
- * stroke alone means nothing. It only turns together with the figures it was chosen with. `ids` in the answer is set
- * when other shapes are chosen afterwards.
+ * stroke alone means nothing. It only turns together with the figures it was chosen with. Of the one solid with a
+ * chosen `edge` only that edge gets another line. `ids` in the answer is set when other shapes are chosen afterwards.
  */
-export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRequest): { shapes: OverlayShape[]; ids?: string[] } {
+export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRequest, edge?: OverlaySolidEdgeSelection): { shapes: OverlayShape[]; ids?: string[] } {
   const units = chosenUnits(shapes, ids), unitIds = units.map(s => s.id);
   if (!units.length) return { shapes };
   const free = units.filter(s => !isShapeLockedInTree(shapes, s));
   switch (request.type) {
     case "style": {
       const targets = getStyleTargetIds(shapes, unitIds, NONE);
-      return { shapes: normalizeOverlayGroups(shapes.map(s => targets.has(s.id) && !isInk(s) ? styled(s, request.style) : s)) };
+      return { shapes: normalizeOverlayGroups(shapes.map(s => targets.has(s.id) && !isInk(s) ? styled(s, request.style, edge) : s)) };
     }
     case "text": {
       const { command, value } = request, own = new Set(free);
@@ -117,10 +117,10 @@ export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRe
   }
 }
 
-function styled(shape: OverlayShape, style: Extract<FigureRequest, { type: "style" }>["style"]): OverlayShape {
-  const next = applyStylePatchToShape(shape, style);
+function styled(shape: OverlayShape, style: Extract<FigureRequest, { type: "style" }>["style"], edge?: OverlaySolidEdgeSelection): OverlayShape {
+  const next = applyStylePatchToSelected(shape, style, edge);
   // A picture from outside keeps its own weight until a width is chosen here.
-  if (style.size === undefined || !("strokeScale" in next.props)) return next;
+  if (edge || style.size === undefined || !("strokeScale" in next.props)) return next;
   const props = { ...next.props };
   delete props.strokeScale;
   return { ...next, props } as OverlayShape;

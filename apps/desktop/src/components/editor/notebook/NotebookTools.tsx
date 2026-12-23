@@ -907,7 +907,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       return;
     }
     const hit = fixed ? undefined : selection.at(point, byFinger ? "touch" : "pen");
-    if (hit && !selection.chosenIds.has(hit.id)) selection.choose([hit.id]); else if (editable) setEditing(editable);
+    if (hit && !selection.chosenIds.has(hit.id)) selection.choose([hit.id]);
+    else if (!selection.takeEdge(point, byFinger ? "touch" : "pen") && editable) setEditing(editable);
   };
   const openBodyMenu = useBodyMenu(tablet && !board ? canvas : null, {
     format: at => { fingerText.edit(at); setTextPage("all"); },
@@ -1417,7 +1418,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
-        locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet}/>}
+        locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet} edge={selection.edge?.index}/>}
       <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
