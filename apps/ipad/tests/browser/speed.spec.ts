@@ -34,6 +34,10 @@ function summary(played: Played, kept: ReturnType<typeof compare>) {
 
 async function measure(page: Page, kind: keyof typeof notes, count: number) {
   const doc = notes[kind]();
+  // TEMPORARY
+  page.on("pageerror", e => console.info("DIAG pageerror", e.message.slice(0, 300)));
+  page.on("console", m => { if (m.type() === "error" || m.type() === "warning") console.info("DIAG console", m.text().slice(0, 300)); });
+  page.on("crash", () => console.info("DIAG crash"));
   await openInApp(page, doc);
   await page.waitForTimeout(800);
   const before = new Set(doc.pageLayout.overlay.overlaySnapshot.shapes.map(s => s.id));
@@ -41,7 +45,16 @@ async function measure(page: Page, kind: keyof typeof notes, count: number) {
   const played = await play(page, steps);
   // What the page keeps once the writing has settled. A page full of strokes takes a slow machine long. What is lost is told by `compare`.
   const settled = async () => [(await drawn(page, before)).length, (await inkInApp(page)).length - before.size];
-  await expect.poll(settled, { timeout: 90_000 }).toEqual([count, count]).catch(() => {});
+  // TEMPORARY
+  const look = () => page.evaluate(async () => {
+    const t = (window as any).tablet, began = performance.now();
+    const frame = await Promise.race([new Promise(done => requestAnimationFrame(() => done("frame after " + Math.round(performance.now() - began)))), new Promise(done => setTimeout(() => done("no frame in 4 s"), 4000))]);
+    return JSON.stringify({ now: Math.round(performance.now()), hidden: document.hidden, ink: t.ink.length, saves: t.saves, frame, preview: document.querySelectorAll(".notebook-preview *").length,
+      strokes: document.querySelectorAll(".editor-canvas [data-ink-brush]").length, tools: document.querySelectorAll("[aria-pressed=true]").length });
+  });
+  console.info("DIAG played", kind, await look());
+  await expect.poll(settled, { timeout: 60_000 }).toEqual([count, count]).catch(() => {});
+  if (slowPage) for (let i = 0; i < 3; i++) { console.info("DIAG after", kind, await look()); if (i < 2) await page.waitForTimeout(6000); }
   const kept = compare(planned, await drawn(page, before));
   const savedCount = (await inkInApp(page)).length - before.size;
   return { kind, count, savedCount, ...summary(played, kept) };
