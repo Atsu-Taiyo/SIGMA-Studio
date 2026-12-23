@@ -1,100 +1,12 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import "../../../desktop/tests/electron/node-mathlive";
-import { LocalSigmaDocStore } from "../../../desktop/electron/local-sigma-doc-store";
-import { buildInsertShape } from "../../../desktop/src/components/editor/overlay-canvas/shapes/create-shape";
-import type { SigmaDocument } from "../../../desktop/src/features/document";
-import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
-import { openAgain, openInApp, savedInApp } from "./fixtures";
-import { button, line, pencil, shape, shapesOf, stylus } from "./notebook";
+import { expect, test, type Page } from "@playwright/test";
+import { action, actions, apart, around, edge, hold, item, kept, library, make, material, one, panel, row, start, tab, tap, touch, type Kept } from "./material";
+import { button, line, pencil, shape, stylus } from "./notebook";
 
 /**
  * The look and the place of figures, with the settings of the editor of the material: a few in the bar, all of them in
  * the panel, and every operation in the menu which a long press opens. What is changed here is saved, opened with the
  * code of the desktop app, and looks the same there.
  */
-type Kept = { id: string; type: string; x: number; y: number; rotation?: number; flipX?: boolean; opacity?: number; locked?: boolean; parentId?: string; stackLayer?: string; props: Record<string, unknown> };
-const make = (command: string, id: string, x: number, y: number, w: number, h: number) =>
-  buildInsertShape({ kind: "insert", command } as Parameters<typeof buildInsertShape>[0], { x, y }, { x: x + w, y: y + h }, id)!;
-const material = (shapes: object[], assets: object = {}) => {
-  const document = createBlankDocument();
-  document.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes, assets } as never };
-  return document;
-};
-const opened = new WeakMap<Page, object>();
-async function start(page: Page, document: SigmaDocument) {
-  opened.set(page, document);
-  await openInApp(page, document);
-  await button(page, "なげなわ").tap();
-}
-/** Made in the library of the desktop app, and opened in the app. */
-async function library(page: Page, info: TestInfo, shapes: object[], assets?: object) {
-  const dir = info.outputPath("library"), store = new LocalSigmaDocStore(dir);
-  const { file } = await store.createFileFromDocument({ document: material(shapes, assets) });
-  await start(page, (await store.loadDocument(file.fileId))!);
-  return {
-    /** Saved by the app, read again with the code of the desktop app, and shown: nothing looks different. */
-    async roundTrip(): Promise<Kept[]> {
-      await page.waitForTimeout(300);
-      const seen = await looks(page);
-      await kept(page);
-      const note = await savedInApp(page) as SigmaDocument;
-      expect(await store.saveDocument(file.fileId, note, { expectedRevision: file.revision })).toMatchObject({ ok: true });
-      const back = (await new LocalSigmaDocStore(dir).loadDocument(file.fileId))!;
-      const own = shapesOf(back) as Kept[];
-      expect(own).toEqual(shapesOf(note));
-      await openAgain(page, back, "desktop");
-      expect(await looks(page)).toEqual(seen);
-      return own;
-    },
-  };
-}
-/** What the page draws for each figure, without what is only there while it is chosen. Ids are new each time it is drawn. */
-const looks = (page: Page) => page.evaluate(() => {
-  const own = (value: string) => value.replace(/(url\(["']?)?#[^"')\s]+/g, "$1#").split(/; ?/).filter(Boolean).sort().join(";");
-  const tree = (el: Element): unknown[] => [el.tagName,
-    Array.from(el.attributes).filter(a => a.name !== "id" && !a.name.startsWith("data-") && !a.name.startsWith("aria-")).map(a => `${a.name}=${a.name === "class" ? a.value : own(a.value)}`).sort(),
-    el.children.length ? Array.from(el.children, tree) : el.textContent];
-  return Object.fromEntries(Array.from(document.querySelectorAll(".tablet-editor:not([hidden]) .page-canvas [data-overlay-shape-id]:not(.notebook-reshaped *, .notebook-preview *)"),
-    el => [el.getAttribute("data-overlay-shape-id"), tree(el)]));
-});
-const kept = async (page: Page): Promise<Kept[]> => {
-  await page.evaluate(async () => {
-    window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true }));
-    for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r));
-  });
-  return shapesOf(await savedInApp(page) ?? opened.get(page));
-};
-const one = async (page: Page, id: string) => (await kept(page)).find(s => s.id === id)!;
-const actions = (page: Page) => page.locator(".notebook-actions");
-const action = (page: Page, name: string) => actions(page).getByRole("button", { name, exact: true });
-const panel = (page: Page) => page.getByRole("dialog", { name: "書式" });
-/** The panel finds its place once more when the part which is open has another height. */
-const tab = async (page: Page, name: string) => { await panel(page).getByRole("group", { name: "書式" }).getByRole("button", { name, exact: true }).tap(); await page.waitForTimeout(200); };
-const row = (page: Page, name: string) => panel(page).getByRole("group", { name, exact: true });
-const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
-/** A finger right after the pencil is the hand which writes. */
-const touch = async (page: Page, x: number, y: number) => { await page.waitForTimeout(600); await page.touchscreen.tap(x, y); };
-/** A tap on the left edge of a figure. */
-const tap = async (page: Page, id: string) => { await touch(page, ...await edge(page, id)); await expect(page.locator(".notebook-selection")).toBeVisible(); };
-const around = async (page: Page, [l, t, r, b]: [number, number, number, number]) => stylus(page, [[l, t], [r, t], [r, b], [l, b], [l, t + 2]]);
-/** A press which rests, by a finger or the pencil. */
-async function hold(page: Page, [x, y]: [number, number], pointerType: "touch" | "pen", wait = 620) {
-  if (pointerType === "pen") { await stylus(page, [[x, y]], { hold: wait }); return; }
-  await page.waitForTimeout(600);
-  await page.evaluate(async ([x, y, wait]) => {
-    const target = document.elementFromPoint(x, y)!;
-    const send = (name: string) => target.dispatchEvent(new PointerEvent(name, { pointerId: 41, pointerType: "touch", clientX: x, clientY: y,
-      bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
-    send("pointerdown");
-    await new Promise(r => setTimeout(r, wait));
-    send("pointerup");
-    target.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true }));
-  }, [x, y, wait] as const);
-}
-const edge = async (page: Page, id: string): Promise<[number, number]> => { const b = await shape(page, id); return [b.x + 2, b.y + b.height / 2]; };
-const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
-  a.x >= b.x + b.width || a.x + a.width <= b.x || a.y >= b.y + b.height || a.y + a.height <= b.y;
-
 test("塗り・線・太さはバーから、残りの書式はパネルから変えられ、PC のコードで開いても同じに見える", async ({ page }, info) => {
   const lib = await library(page, info, [make("rectangle", "box", 90, 420, 180, 120), make("arrow", "arrow", 90, 700, 150, 90), make("rectangle", "plain", 90, 250, 120, 90)]);
   await tap(page, "box");

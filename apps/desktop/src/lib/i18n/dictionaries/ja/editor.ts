@@ -142,6 +142,7 @@ export const editor = {
     fill: "塗り",
     line: "線",
     format: "書式",
+    letters: "文字",
     arrangement: "配置",
     recentColors: "最近使った色",
     moreColors: "ほかの色",
