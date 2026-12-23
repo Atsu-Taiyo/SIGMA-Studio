@@ -1,7 +1,4 @@
 "use client";
-import {
-  type BoxedVariant
-} from "@/features/document";
 import { getCurveDrawingHint, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults } from "@/features/drawing";
 import type { PageArrangement } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
@@ -252,12 +249,6 @@ export function TableGridPlacementPreview({ start, current, cellSize }: {
       <div className="table-placement-hint">{t("table.dragHint")}</div>
     </div>
   );
-}
-
-export function normalizeBoxedVariant(value: unknown): BoxedVariant | undefined {
-  return value === "frame" || value === "thick" || value === "double" || value === "oval" || value === "shade" || value === "compact"
-    ? value
-    : undefined;
 }
 
 export function getAdjustmentDragReadout(

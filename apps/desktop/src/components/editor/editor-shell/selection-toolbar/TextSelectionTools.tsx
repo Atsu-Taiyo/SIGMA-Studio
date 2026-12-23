@@ -5,18 +5,11 @@ import { textActions } from "./text-actions";
 
 import {
   ChevronDown,
-  Code,
   Highlighter,
   Italic,
-  List,
-  ListOrdered,
   Minus,
   MoreHorizontal,
   Plus,
-  PlusCircle,
-  Quote,
-  SeparatorHorizontal,
-  Square,
   Bold,
   Underline,
 } from "lucide-react";
@@ -24,18 +17,10 @@ import { useRef } from "react";
 
 import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { FontFamilyMenuContent } from "@/components/editor/editor-shell/FontFamilyMenuContent";
-import { BoxedTextIcon, BoxedTextStylePreview } from "@/components/editor/editor-shell/formatting-icons";
+import { BoxedTextIcon } from "@/components/editor/editor-shell/formatting-icons";
 import { useT } from "@/lib/i18n/react";
 
-import {
-  BOXED_TEXT_ROUNDNESS_STEP,
-  BOXED_TEXT_STYLE_OPTIONS,
-  MAX_BOXED_TEXT_PADDING_Y,
-  MAX_BOXED_TEXT_ROUNDNESS,
-  MIN_BOXED_TEXT_PADDING_Y,
-  MIN_BOXED_TEXT_ROUNDNESS,
-  TEXT_ALIGN_OPTIONS,
-} from "../constants";
+import { TEXT_ALIGN_OPTIONS } from "../constants";
 import type { SelectionToolbarTextBinding } from "./binding";
 import {
   ColorPalette,
@@ -48,6 +33,7 @@ import {
   useToolbarMenus,
 } from "./controls";
 import { FONT_SIZE_PRESETS, formatFontSize } from "./text-model";
+import { BoxedTextOptions, textBlockItems } from "./TextRows";
 
 type TextMenuId = "font" | "size" | "boxed" | "color" | "highlight" | "align" | "more";
 
@@ -159,78 +145,7 @@ export function TextSelectionTools({
             <ChevronDown size={14} />
           </EditorToolbarMenuButton>
           <ToolPopover id="boxed" openId={openId} onClose={onClose} buttonRef={boxedRef} className="shape-menu boxed-text-menu" ariaLabel={t("format.boxedText.menu")}>
-            <div className="boxed-text-style-options" role="group" aria-label={t("format.boxedText.styles")}>
-              {BOXED_TEXT_STYLE_OPTIONS.map((option) => {
-                const selected = text.boxedVariant === option.variant;
-                const applied = text.boxed && selected;
-                const label = t(`format.boxedText.variant.${option.variant}`);
-                return (
-                  <button
-                    key={option.variant}
-                    type="button"
-                    className={`boxed-text-style-option ${selected ? "selected" : ""} ${applied ? "applied" : ""}`}
-                    aria-pressed={applied}
-                    title={label}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => text.selectBoxedVariant(option.variant)}
-                  >
-                    <BoxedTextStylePreview variant={option.variant} />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="boxed-text-padding-stepper">
-              <span className="boxed-text-padding-label">{t("format.boxedText.padding")}</span>
-              <button
-                type="button"
-                title={t("format.boxedText.paddingDecrease")}
-                aria-label={t("format.boxedText.paddingDecrease")}
-                disabled={text.boxedPaddingY <= MIN_BOXED_TEXT_PADDING_Y}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => text.setBoxedPaddingY(text.boxedPaddingY - 1)}
-              >
-                <Minus size={14} />
-              </button>
-              <output aria-live="polite">{text.boxedPaddingY}px</output>
-              <button
-                type="button"
-                title={t("format.boxedText.paddingIncrease")}
-                aria-label={t("format.boxedText.paddingIncrease")}
-                disabled={text.boxedPaddingY >= MAX_BOXED_TEXT_PADDING_Y}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => text.setBoxedPaddingY(text.boxedPaddingY + 1)}
-              >
-                <PlusCircle size={14} />
-              </button>
-            </div>
-            {/* 丸め具合は角丸だけが読む。他の種類の角は尖っている。並びは上下余白と同じ。 */}
-            {text.boxedVariant === "oval" ? (
-              <div className="boxed-text-padding-stepper" data-boxed-text-stepper="roundness">
-                <span className="boxed-text-padding-label">{t("format.boxedText.roundness")}</span>
-                <button
-                  type="button"
-                  title={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                  aria-label={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                  disabled={text.boxedRoundness <= MIN_BOXED_TEXT_ROUNDNESS}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => text.setBoxedRoundness(text.boxedRoundness - BOXED_TEXT_ROUNDNESS_STEP)}
-                >
-                  <Minus size={14} />
-                </button>
-                <output aria-live="polite">{text.boxedRoundness}%</output>
-                <button
-                  type="button"
-                  title={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                  aria-label={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                  disabled={text.boxedRoundness >= MAX_BOXED_TEXT_ROUNDNESS}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => text.setBoxedRoundness(text.boxedRoundness + BOXED_TEXT_ROUNDNESS_STEP)}
-                >
-                  <PlusCircle size={14} />
-                </button>
-              </div>
-            ) : null}
+            <BoxedTextOptions text={text} />
           </ToolPopover>
         </div>}
 
@@ -424,24 +339,9 @@ export function TextSelectionTools({
             <MoreHorizontal size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </EditorToolbarMenuButton>
           <ToolMenu id="more" openId={openId} onClose={onClose} buttonRef={moreRef} ariaLabel={t("format.blockStructure.more")}>
-            <MenuCheckboxItem icon={<List size={16} />} checked={text.blockStructure.listType === "bullet"} onSelect={() => text.applyBlockStructure("bulletList")}>
-              {t("format.blockStructure.bulletList")}
-            </MenuCheckboxItem>
-            <MenuCheckboxItem icon={<ListOrdered size={16} />} checked={text.blockStructure.listType === "ordered"} onSelect={() => text.applyBlockStructure("orderedList")}>
-              {t("format.blockStructure.orderedList")}
-            </MenuCheckboxItem>
-            <MenuItem icon={<Quote size={16} />} onSelect={() => text.applyBlockStructure("quote")}>
-              {text.blockStructure.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote")}
-            </MenuItem>
-            <MenuItem icon={<Code size={16} />} onSelect={() => text.applyBlockStructure("code")}>
-              {text.blockStructure.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code")}
-            </MenuItem>
-            <MenuItem icon={<SeparatorHorizontal size={16} />} onSelect={() => text.applyBlockStructure("divider")}>
-              {text.blockStructure.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider")}
-            </MenuItem>
-            <MenuItem icon={<Square size={16} />} onSelect={() => text.insertBoxBlock()}>
-              {t("format.blockStructure.fancybox")}
-            </MenuItem>
+            {textBlockItems(text, t).map(({ id, icon: Icon, label, on, run }) => id === "bulletList" || id === "orderedList"
+              ? <MenuCheckboxItem key={id} icon={<Icon size={16} />} checked={on} onSelect={run}>{label}</MenuCheckboxItem>
+              : <MenuItem key={id} icon={<Icon size={16} />} onSelect={run}>{label}</MenuItem>)}
           </ToolMenu>
         </div>}
       </div>
