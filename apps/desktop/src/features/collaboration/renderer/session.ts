@@ -1114,6 +1114,8 @@ export class RendererDocumentSession implements DocumentSession {
         await this.pendingWrites[0]!();
         this.pendingWrites.shift();
       }
+      // In the same turn as the last look at the queue: a write that came between the two would wait for the next one.
+      this.drainingWrites = false;
       if (this.writeFailed) {
         this.writeFailed = false;
         if (this.status === "save-error") this.status = "local-saved";
@@ -1121,12 +1123,13 @@ export class RendererDocumentSession implements DocumentSession {
         this.notifyDocument();
       }
     })().catch((error: unknown) => {
+      this.drainingWrites = false;
       this.writeFailed = true;
       this.status = "save-error";
       this.notifyStatus();
       this.notifyDocument();
       throw error;
-    }).finally(() => { this.drainingWrites = false; });
+    });
     void this.pending.catch(() => {});
   }
   async exportDocument(): Promise<SigmaDocument> {

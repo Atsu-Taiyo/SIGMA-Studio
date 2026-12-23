@@ -1232,3 +1232,123 @@ describe("a drag saved on its way (item 404)", () => {
     expect(width(session.restore("undo"))).toBe(40);
   });
 });
+
+describe("two people editing one line while the server hears of it late", () => {
+  /** Two real sessions and a server between them. Nothing is delivered until the test says so. */
+  function open(line: string) {
+    const document = createBlankDocument();
+    document.content = [{ type: "paragraph", id: "line", children: [{ type: "text", text: line }] }];
+    const server = new SharedDocument();
+    server.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const state = toBase64(server.snapshot());
+    const people = ["self", "peer"].map((actorId, index) => {
+      const upload: string[] = [], download: string[] = [];
+      const session = new RendererDocumentSession(
+        { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state, role: "editor", status: "saved", actorId, assets: {} },
+        { update: vi.fn(async (_file: string, update: string) => { upload.push(update); }), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+      );
+      // Yjs puts the lower client id first where two people write at one spot.
+      session.shared.doc.clientID = index + 1;
+      sessions.push(session);
+      return { session, upload, download, composing: false };
+    });
+    const textOf = (value: { content?: unknown }) => ((value.content as Array<{ children: Array<{ text: string }> }>)[0]!.children).map(({ text }) => text).join("");
+    const show = (index: number) => textOf(people[index]!.session.project());
+    const edit = (index: number, change: (characters: string[]) => void) => {
+      const { session } = people[index]!;
+      const before = session.project(), after = structuredClone(before);
+      const characters = [...show(index)];
+      change(characters);
+      after.content = [{ type: "paragraph", id: "line", children: [{ type: "text", text: characters.join("") }] }];
+      session.change(before, after);
+    };
+    const sendOne = (index: number) => {
+      const update = people[index]!.upload.shift();
+      if (!update) return;
+      server.applyUpdate(fromBase64(update));
+      // The sender hears its own edit too, as from the real server.
+      people.forEach(({ download }) => download.push(update));
+    };
+    const receiveOne = (index: number) => {
+      const { session, download } = people[index]!;
+      const update = download.shift();
+      if (update) session.receive({ type: "update", fileId: "file", epoch: 1, update, identity: { actorId: "someone", operationId: crypto.randomUUID(), kind: "manual" } });
+    };
+    const settle = async () => {
+      for (const person of people) { person.composing = false; person.session.composition(false); }
+      await Promise.all(people.map(({ session }) => session.writesSaved()));
+      while (people.some(({ upload, download }) => upload.length + download.length > 0)) people.forEach((_, index) => { sendOne(index); receiveOne(index); });
+      return { self: show(0), peer: show(1), server: textOf(server.project()) };
+    };
+    return { people, server, show, edit, sendOne, receiveOne, settle, serverText: () => textOf(server.project()) };
+  }
+
+  it("shows the same line everywhere once an undo and a redo reach a server that a peer wrote to first", async () => {
+    const room = open("同12");
+    room.edit(0, (characters) => characters.splice(1, 0, "時"));
+    await room.settle();
+
+    room.people[0]!.session.restore("undo");
+    room.people[0]!.session.restore("redo");
+    // The server has heard of neither, so its line looks like the one the redo brought back.
+    expect(room.show(0)).toBe("同時12");
+    expect(room.serverText()).toBe("同時12");
+    room.edit(1, (characters) => characters.splice(1, 0, "★"));
+    await room.people[1]!.session.writesSaved();
+    room.sendOne(1);
+    room.receiveOne(0);
+    // Until the undo and the redo arrive, the server still has the first 「時」, after the peer's text.
+    expect(room.show(0)).toBe("同時★12");
+    expect(room.serverText()).toBe("同★時12");
+
+    expect(await room.settle()).toEqual({ self: "同時★12", peer: "同時★12", server: "同時★12" });
+    room.server.destroy();
+  });
+
+  it("sends an edit made just as the one before it has been taken, without waiting for another edit", async () => {
+    // The turns between the answer to one write and the end of the queue are where the next edit was left behind.
+    for (let turns = 0; turns < 12; turns += 1) {
+      const room = open("12");
+      room.edit(0, (characters) => characters.push("3"));
+      for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+      room.edit(0, (characters) => characters.push("4"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(await room.settle(), `${turns} turns later`).toEqual({ self: "1234", peer: "1234", server: "1234" });
+      room.server.destroy();
+    }
+  });
+
+  it("ends with one line for both and the server, and loses nobody's text, in any order", async () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      let state = seed;
+      const next = (limit: number) => {
+        state = (state * 48271) % 2147483647;
+        return state % limit;
+      };
+      const room = open("［］");
+      const written = new Set<string>();
+      const history = seed % 2 === 0;
+      let code = 0x4e00;
+      for (let step = 0; step < 60; step += 1) {
+        const index = next(2);
+        const person = room.people[index]!;
+        const kind = next(history ? 10 : 7);
+        if (kind < 3) {
+          const character = String.fromCharCode(code += 1);
+          written.add(character);
+          room.edit(index, (characters) => characters.splice(1 + next(Math.max(1, characters.length - 1)), 0, character));
+        } else if (kind === 3) room.sendOne(index);
+        else if (kind === 4 || kind === 5) room.receiveOne(index);
+        // While converting Japanese input, what a peer wrote waits; the line is still edited here.
+        else if (kind === 6) person.session.composition(person.composing = !person.composing);
+        else if (kind === 7) room.edit(index, (characters) => { if (characters.length > 2) characters.splice(1 + next(characters.length - 2), 1); });
+        else if (!person.composing) person.session.restore(kind === 8 ? "undo" : "redo");
+        await Promise.resolve();
+      }
+      const { self, peer, server } = await room.settle();
+      expect({ seed, peer, server }).toEqual({ seed, peer: self, server: self });
+      if (!history) expect([...self].filter((character) => written.has(character)).sort(), `seed ${seed}`).toEqual([...written].sort());
+      room.server.destroy();
+    }
+  });
+});
