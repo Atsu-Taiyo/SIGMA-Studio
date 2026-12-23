@@ -73,13 +73,15 @@ export function placePhotos(photos: readonly Pick<Photo, "width" | "height">[], 
 }
 const clamp = (value: number, low: number, high: number) => high < low ? (low + high) / 2 : Math.min(high, Math.max(low, value));
 
+export const photoAsset = (photo: Photo): OverlayAsset => ({ id: createId("asset"), type: "image", props: { w: photo.width, h: photo.height,
+  name: photo.name ?? "photo", isAnimated: false, mimeType: photo.mimeType, src: photo.src, fileSize: photo.bytes } });
+
 /** The figures and the assets for the photos in their places. They lie under the ink, which is written on them. */
 export function photoShapes(photos: readonly Photo[], places: readonly Area[]): { shapes: OverlayImageShape[]; assets: Record<string, OverlayAsset> } {
   const assets: Record<string, OverlayAsset> = {};
   const shapes = photos.map((photo, i): OverlayImageShape => {
-    const id = createId("asset");
-    assets[id] = { id, type: "image", props: { w: photo.width, h: photo.height, name: photo.name ?? "photo", isAnimated: false,
-      mimeType: photo.mimeType, src: photo.src, fileSize: photo.bytes } };
+    const asset = photoAsset(photo), id = asset.id;
+    assets[id] = asset;
     const { left, top, width, height } = places[i];
     return { id: createId("overlay_shape"), type: "image", x: left, y: top, rotation: 0, stackLayer: "background",
       props: { assetId: id, w: width, h: height } };

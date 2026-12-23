@@ -1,6 +1,7 @@
 import type { OverlayAsset, OverlayShape } from "@/features/document";
 import { isInk, isOverlayRichTextShape } from "@/features/drawing";
 import { DEFAULT_FILL_OPACITY } from "@/lib/fill-opacity";
+import { isSvgImageAsset } from "@/lib/svg-to-sigma";
 import type { SelectionToolbarShapeBinding } from "../editor-shell/selection-toolbar/binding";
 import { canPlaceSelection } from "../overlay-canvas/grouping";
 import { buildShapeActionMenu, type FormatControl, type ShapeMenuEntry, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
@@ -26,7 +27,7 @@ export interface FigureFormat {
 
 export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
   chosen: OverlayShape[]; chosenIds: ReadonlySet<string>; locked: boolean; assets: Record<string, OverlayAsset>; act(request: FigureRequest): void;
-}, colorUsed: (color: string) => void, { board = false } = {}): FigureFormat | undefined {
+}, colorUsed: (color: string) => void, { board = false, app = false } = {}): FigureFormat | undefined {
   const units = chosenUnits(chosen, chosenIds);
   if (!units.length) return;
   /** The settings go through a group to its members. */
@@ -34,7 +35,8 @@ export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
   const box = units.length === 1 && !locked && isOverlayRichTextShape(units[0]) ? units[0] : undefined;
   const canPlace = !board && canPlaceSelection(chosen, units, new Set());
   const menu = (shapes: readonly OverlayShape[]) => buildShapeActionMenu({
-    shapes, locked, policyLocked: false, writable: true, svgConvertible: false, canSaveAsMaterial: false, canExportPdf: false, canPlace,
+    shapes, locked, policyLocked: false, writable: true, svgConvertible: shapes[0]?.type === "image" && isSvgImageAsset(assets[shapes[0].props.assetId]),
+    canSaveAsMaterial: false, canExportPdf: app, canPlace,
   });
   return {
     units,
@@ -82,8 +84,10 @@ export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
   // "Edit" opens these.
   graphSettings: false, graph3dSettings: false,
   chartFromTable: false, chartSettings: false, editChemistry: false, graphCrop: false, graphOriginPick: false, graphFillPick: false,
-  svgConvert: false, imageReplace: false, imageNaturalSize: false,
-  saveAsMaterial: false, exportPdf: false, exportPng: false, exportSvg: false, copyImage: false,
+  svgConvert: true, imageReplace: true, imageNaturalSize: true, exportPdf: true, exportSvg: true,
+  // "Make a picture" sends all that is seen there, and its window copies as well.
+  exportPng: false, copyImage: false,
+  saveAsMaterial: false,
 };
 
 /** The menu without what the tablet does not have, and without the settings which are in the panel. */

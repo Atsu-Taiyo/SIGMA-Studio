@@ -509,13 +509,13 @@ extension NotebookController: UIDocumentPickerDelegate {
             present(picker, animated: true)
         } catch { status("書き出せませんでした") }
     }
-    /// The record of strokes goes to the share sheet under a name of its own, never the name of the note.
-    func shareInkRecord(_ json: String) {
+    /// A file made on the page goes to the share sheet under a name of its own, never the name of the note.
+    func shareFile(_ data: Data, name: String) {
         do {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent("ink-record.json")
-            try Data(json.utf8).write(to: url, options: .atomic)
+            let url = folder.appendingPathComponent((name as NSString).lastPathComponent)
+            try data.write(to: url, options: .atomic)
             let sheet=UIActivityViewController(activityItems:[url],applicationActivities:nil)
             sheet.popoverPresentationController?.sourceView=web
             sheet.popoverPresentationController?.sourceRect=CGRect(x:web.bounds.width-45,y:12,width:36,height:36)

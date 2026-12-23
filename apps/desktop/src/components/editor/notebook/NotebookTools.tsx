@@ -50,6 +50,7 @@ import { BAR_END, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
 import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
 import { useBodyMenu, type BodyBlock } from "./use-body-menu";
+import { useFigureFiles } from "./use-figure-files";
 import { useFingerText } from "./use-finger-text";
 import { useInputMode } from "./use-input-mode";
 import { TextFormatPanel } from "./TextFormatPanel";
@@ -602,6 +603,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     },
     whole: id => selection.change(s => s.id === id && isPhoto(s) ? uncropped(s, selection.assets[s.props.assetId] as Parameters<typeof uncropped>[1]) : s, { move: true }),
   };
+  const paperSize = paperOf(0, 0);
+  const { element: fileParts, ...files } = useFigureFiles({ doc, selection, room: board ? { w: Infinity, h: Infinity } : { w: paperSize.width, h: paperSize.height }, say: setStatus });
   /** Pulling the end of the last page up past a set length adds the next page (`use-pull-page.ts`). */
   const pull = usePullPage(tablet && !board, () => addPage(true));
   /** A frame for the video, in the middle of what is seen of the page: one step of undo. */
@@ -1285,6 +1288,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       remove={key => commit(d => removeReference(d, key))} close={() => setLinking(undefined)}/>}
     {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
+    {tablet && fileParts}
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
@@ -1342,7 +1346,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
-      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} references={referenceActions}
+      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}

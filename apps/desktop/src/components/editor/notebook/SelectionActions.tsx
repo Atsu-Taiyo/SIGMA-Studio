@@ -19,10 +19,13 @@ import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
 import type { TextFormat } from "./text-format";
 import type { Selection } from "./use-selection";
 import { isPhoto, onePhoto } from "./photos";
+import type { useFigureFiles } from "./use-figure-files";
 import { StylePreview } from "./StylePreview";
 
 /** What is done with photos among what is chosen. `whole` takes the crop back. */
 export interface PhotoActions { crop(id: string): void; turn(): void; whole(id: string): void }
+/** What the editor of the material does with a picture, and the files it makes (`use-figure-files.tsx`). */
+type FigureFiles = Omit<ReturnType<typeof useFigureFiles>, "element">;
 
 const SMALLER = .85;
 
@@ -31,10 +34,11 @@ const SMALLER = .85;
  * the dots, which a long press opens as well, has everything, and all settings are in the panel. Without anything
  * chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references, edit, picture, toolbar, menuAt, openMenu }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, files, references, edit, picture, toolbar, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
   photos?: PhotoActions;
+  files: FigureFiles;
   /** Opens the settings of the one part chosen, as a double click does in the editor of the material. */
   edit?: () => void;
   /** Makes a picture of all that is seen in the lasso, chosen or not, to keep or send. */
@@ -59,7 +63,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   const pictures = photos ? chosen.filter(isPhoto) : [];
   /** One photo, maybe with lines on it: its color is not offered, and it is turned from the row. */
   const photo = photos ? onePhoto(chosen) : undefined;
-  const figures = tablet ? figureFormat(selection, colorUsed, { board }) : undefined;
+  const figures = tablet ? figureFormat(selection, colorUsed, { board, app: !!picture }) : undefined;
   const has = (control: "fill" | "stroke" | "lineStyle") => free && !!figures?.controls.has(control);
   /** The letters of a text, and writing together with figures, take a color as before. A figure has one inside and one for its lines. */
   const letters = chosen.length === 1 && chosen[0].type === "text";
@@ -103,6 +107,11 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     else if (action.type === "delete") selection.remove();
     else if (id === "imageCrop") photos?.crop(pictures[0].id);
     else if (id === "imageResetCrop") photos?.whole(pictures[0].id);
+    else if (id === "imageReplace") files.replace(pictures[0].id);
+    else if (id === "imageNaturalSize") files.natural(pictures[0].id);
+    else if (id === "svgConvert") files.convert(pictures[0].id);
+    else if (id === "exportSvg") files.svg();
+    else if (id === "exportPdf") files.pdf();
     else if (id === "placement") format!("arrange", "numbers");
     else if (isFigureRequest(action)) selection.act(action);
   };
