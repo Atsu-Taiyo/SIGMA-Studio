@@ -747,9 +747,14 @@ const {
   const selectPointRequestIdRef = useRef(0);
   const lastPagePointerPointRef = useRef<OverlayPoint | null>(null);
   const hasOverlayRequest = !!overlayCommandRequest || !!overlayImageRequest || !!overlayActionRequest;
+  // 図形の編集面は、届いた依頼を受け取ると依頼を消す。図形モードに入るのは、依頼が届いたのと同じ描画で決める。
+  // 後から (前はタイマーで) 入れると、その間に紙面を押されたとき、編集面が依頼を消したところで図形モードごと
+  // 閉じ、選んだばかりの道具が消えていた。
+  if (hasOverlayRequest && runningRegionEditKind && !runningRegionOverlayEditing) setRunningRegionOverlayEditing(true);
+  if (hasOverlayRequest && !runningRegionEditKind && !overlayEditing) setOverlayEditing(true);
   // ホワイトボードには本文面がない。preview から editor へ押下を引き継ぐのではなく、
   // 常設の編集面が図形と空白の pointer interaction を直接所有する。
-  const pageOverlayEditing = isWhiteboard || overlayEditing || (hasOverlayRequest && !runningRegionEditKind);
+  const pageOverlayEditing = isWhiteboard || overlayEditing;
   const activeRunningRegionOverlayEditing = runningRegionOverlayEditing && !!runningRegionEditKind;
   const isOverlayEditing = pageOverlayEditing || activeRunningRegionOverlayEditing;
   const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
@@ -1141,21 +1146,6 @@ const {
 const { visiblePageRange } = usePageCanvasViewport({ isPagedRender, pageCount, canvasRef, zoom, pageHeightPx, pagesPerRow: arrangement.columns });
 
 const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePageCanvasCommentGeometry({ commentPanel, totalHeight, zoom, showComments, canvasRef });
-
-  useEffect(() => {
-    if (!hasOverlayRequest) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      if (runningRegionEditKind) {
-        setRunningRegionOverlayEditing(true);
-      } else {
-        setOverlayEditing(true);
-      }
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [hasOverlayRequest, runningRegionEditKind, setRunningRegionOverlayEditing]);
 
   const onOverlayEditingChangeRef = useRef(onOverlayEditingChange);
 
