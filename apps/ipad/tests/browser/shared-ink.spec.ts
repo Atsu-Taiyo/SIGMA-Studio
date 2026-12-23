@@ -12,7 +12,7 @@ import { addInkStrokes, allInkStrokes, createInkLine, createInkStroke, inkShapes
 import { moveSheets } from "../../../desktop/src/lib/notebook-pages";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
-import { button, line, LONG, pencil, ready, stylus, text } from "./notebook";
+import { addPage, button, line, LONG, pencil, ready, stylus, text } from "./notebook";
 
 /** What the hand writes on a shared material of the iPad, all the way to the shared service of the desktop app's tests. */
 const id = "00000000-0000-4000-8000-000000000021";
@@ -319,6 +319,90 @@ test("オフラインで書いたページを相手が消していたら、知�
   await expect.poll(() => names(server.document())).toHaveLength(1);
   await expect.poll(() => names(pc.session.project())).toHaveLength(1);
   expect(notebookSections(server.document())).toHaveLength(2);
+  await pc.close();
+});
+
+test("足したばかりの何も無いページの文字の箱と線は、相手にもそのページの物として届く。相手が前のページを消しても残り、相手が直した文字も届く", async ({ page }) => {
+  const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await write(page);
+  await expect.poll(() => server.sockets.size).toBe(2);
+  await addPage(page);
+  const count = page.locator(".notebook-count"), sections = () => notebookSections(pc.session.project());
+  await expect.poll(() => sections().length).toBe(3);
+  const added = sections().find(section => !["s0", "s1"].includes(section.id))!;
+  await expect(count).toHaveText("2 / 3");
+  await page.waitForTimeout(800);
+  await button(page, "テキスト・数式").click();
+  await page.touchscreen.tap(300, 600);
+  await page.waitForTimeout(500);
+  await page.keyboard.type("memo");
+  const boxes = () => inkShapes(pc.session.project()).flatMap(shape => shape.type === "text" ? [shape] : []);
+  const words = () => boxes().map(({ props }) => props.blocks.flatMap(block => "children" in block ? block.children.map(node => "text" in node ? node.text : "") : []).join(""));
+  await expect.poll(words).toEqual(["memo"]);
+  // A tap beside the box ends the writing in it.
+  await page.touchscreen.tap(600, 900);
+  await write(page);
+  await pencil(page, line(300, 700, 460, 700));
+  await expect.poll(() => allInkStrokes(pc.session.project()).map(stroke => stroke.pin)).toEqual([expect.objectContaining({ type: "sheet", sectionId: added.id })]);
+  // It hangs on the empty line of its page, not on the text of the page before.
+  expect(added.firstBlockId).toBeTruthy();
+  expect(boxes().map(({ anchor }) => anchor)).toEqual([expect.objectContaining({ type: "block", blockId: added.firstBlockId })]);
+  await pc.edit(document => removeSheet(document, "s0"));
+  await expect(count).toHaveText(/ \/ 2$/);
+  const box = page.locator(".page-canvas .overlay-shape-text");
+  await expect(box).toHaveText("memo");
+  expect(words()).toEqual(["memo"]);
+  await pc.edit(document => withInkShapes(document, inkShapes(document).map(shape => shape.type === "text" ? { ...shape, props: { ...shape.props, blocks: [text("words", "直した")] } } as typeof shape : shape)));
+  await expect(box).toHaveText("直した");
+  await shot(page, "shared-added-page");
+  await pc.close();
+});
+
+test("箱を書いている間は、変換の途中に相手の線が届いても、つなぎ直しても、相手が取り消しても、そのまま書き続けられる", async ({ page }) => {
+  const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await expect.poll(() => server.sockets.size).toBe(2);
+  const box = page.locator(".page-canvas .overlay-shape-text"), field = box.locator("[contenteditable=true]");
+  const words = (document?: SigmaDocument) => document && inkShapes(document).flatMap(shape => shape.type === "text" ? [shape.props.blocks.flatMap(block => "children" in block ? block.children.map(node => "text" in node ? node.text : "") : []).join("")] : []);
+  const goesOn = async (typed: string, next: string) => {
+    await expect(field).toBeFocused();
+    await expect(field).toHaveText(typed);
+    await page.keyboard.type(next);
+    await expect(field).toHaveText(typed + next);
+  };
+  await button(page, "テキスト・数式").click();
+  await Promise.all([page.touchscreen.tap(300, 700), pc.draw("as_it_begins")]);
+  await expect(drawn(page)).toHaveCount(1);
+  await goesOn("", "a");
+  // The text is still being chosen in the input method when a stroke comes.
+  const compose = (type: string, data: string) => field.evaluate((el, [type, data]) => {
+    if (data) document.execCommand("insertText", false, data);
+    el.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+  }, [type, data]);
+  await compose("compositionstart", "");
+  await compose("compositionupdate", "へん");
+  await pc.draw("while_composing");
+  await expect.poll(() => names(server.document())).toHaveLength(2);
+  await page.waitForTimeout(700);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveText("aへん");
+  await compose("compositionend", "");
+  await expect(drawn(page)).toHaveCount(2);
+  await goesOn("aへん", "b");
+  // Without a connection for a while, in which the other person went on.
+  server.disconnect(0);
+  await pc.draw("while_away");
+  await goesOn("aへんb", "c");
+  server.offline.clear();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(drawn(page)).toHaveCount(3);
+  await goesOn("aへんbc", "d");
+  pc.session.restore("undo");
+  await expect(drawn(page)).toHaveCount(2);
+  await goesOn("aへんbcd", "e");
+  await expect.poll(() => words(server.document())).toEqual(["aへんbcde"]);
+  await expect(box).toHaveCount(1);
   await pc.close();
 });
 

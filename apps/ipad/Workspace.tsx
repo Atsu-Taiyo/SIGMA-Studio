@@ -8,6 +8,7 @@ import { SearchField } from "@/components/ui/SearchField";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
 import { NoteMark } from "./NoteMark";
 import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmDialog";
+import { DocumentTextImportDialog } from "@/components/editor/DocumentTextTransferDialog";
 import { useWorkspaceViewPreference } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
 import type { SigmaDocument } from "@/features/document";
@@ -16,6 +17,7 @@ import { sendToTablet } from "@/components/editor/notebook/host";
 import { KINDS } from "./CreateDialog";
 import { NewFolderDialog, RenameDialog } from "./NameDialogs";
 import type { NewKind } from "./new-note";
+import { takeText } from "./read-file";
 import { useT } from "@/lib/i18n/react";
 import { scrollCovers, WorkspaceCover } from "./WorkspaceCover";
 import { AccountMenu } from "./shared/SharedWorkspace";
@@ -35,7 +37,7 @@ export interface Listing {
   path: { id:string; name:string }[];
   items: Entry[];
 }
-type Asked = { kind:"folder" } | { kind:"rename" | "remove"; item:Entry };
+type Asked = { kind:"folder" | "text" } | { kind:"rename" | "remove"; item:Entry };
 const send = (operation:"enter"|"default"|"local"|"bookmark"|"duplicate"|"remove"|"move"|"rename"|"naming", more:{id?:string; ids?:string[]; to?:string; name?:string} = {}) =>
   sendToTablet({action:"workspace",operation,...more});
 
@@ -184,7 +186,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     else send("enter",{id:item.id});
   };
   const menu = <CreateMenu chosen={data.chosen && (data.cloud ? "iCloud Drive" : data.chosen)}
-    openChosen={()=>{go("folder");send("default");}} destination={folderView ? undefined : path.map(f=>f.name).join(" / ")} create={create} folder={()=>ask({kind:"folder"})}/>;
+    openChosen={()=>{go("folder");send("default");}} destination={folderView ? undefined : path.map(f=>f.name).join(" / ")} create={create} folder={()=>ask({kind:"folder"})} paste={()=>ask({kind:"text"})}/>;
   const sort = <SortMenu value={view.sortKey} change={sortKey=>setView({sortKey})}/>;
   const targets = [
     ...path.slice(0,-1).reverse().map(folder=>({id:folder.id,name:folder.name})),
@@ -334,6 +336,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     {actionItem && actionMenu(actionItem)}
     {asked?.kind==="folder" && <NewFolderDialog close={()=>ask(undefined)}
       submit={name=>{go("folder"); sendToTablet({action:"workspace",operation:"create",folder:true,name});}}/>}
+    {asked?.kind==="text" && <DocumentTextImportDialog touch onImport={takeText} onClose={()=>ask(undefined)}/>}
     {asked?.kind==="rename" && <RenameDialog name={asked.item.name} keep={name=>send("naming",{id:asked.item.id,name})}
       submit={name=>send("rename",{id:asked.item.id,name})} close={()=>ask(undefined)}/>}
     {asked?.kind==="remove" && <WorkspaceConfirmDialog title={asked.item.folder ? "フォルダを削除" : "ノートを削除"} itemLabel={asked.item.name} saving={false}

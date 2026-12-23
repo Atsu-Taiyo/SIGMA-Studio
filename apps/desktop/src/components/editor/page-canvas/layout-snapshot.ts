@@ -18,6 +18,8 @@ export interface PageLayoutSnapshot {
   columnRulePieces?: Record<string, FlowColumnRulePiece[]>;
   input: PageLayoutInput | null;
   fontRevision: number;
+  /** この計測のときに描かれていたページ割りのずらし (`readFlowDisplacementSignature`)。いまと違えば、行の位置は古い。 */
+  drawnOffsets: string;
   blockAnchorable: MeasuredBlock[];
   blockExtents: Map<string, BlockExtent>;
   blockRects: Map<string, MeasuredBlock>;

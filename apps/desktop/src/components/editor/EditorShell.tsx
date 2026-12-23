@@ -4061,6 +4061,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     documentMetadatas.find((item) => item.fileId === activeFileId),
   );
 
+  /** The document as a copy needs it: the pictures of a shared one are in it. */
+  const exportWholeDocument = async () => documentSessionRef.current?.exportDocument?.() ?? documentRef.current;
   const {
     importInputRef,
     otherImportInputRef,
@@ -4085,7 +4087,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     recordUnsupportedFile,
     confirmIncompleteCopy: figureWarning ? confirmIncompleteCopy : undefined,
     documentRef,
-    exportDocument: async () => documentSessionRef.current?.exportDocument?.() ?? documentRef.current,
+    exportDocument: exportWholeDocument,
     embeddedHostRef,
     workspaceReady,
     isDesktopApp,
@@ -5369,7 +5371,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
-          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
+          tablet={!!embeddedHost?.notebook} file={embeddedHost} whole={exportWholeDocument} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
@@ -5954,7 +5956,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         />
       )}
 
-      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={printDocument} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => notebookHost() ? sendToTablet({action:"pdf"}) : void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => { setPreviewOpen(false);setTapeExport("cover"); }} tE={tE} />
+      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={printDocument} problemDisplay={problemDisplayActive && (embeddedHost?.notebook || (isDesktopApp && !isEmbedded)) ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => notebookHost() ? sendToTablet({action:"pdf"}) : void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => { setPreviewOpen(false);setTapeExport("cover"); }} tE={tE} />
 
       {selectionPdfExport}
       {exportedFile && <PdfExportSuccessDialog format={printFormat} file={exportedFile} onClose={() => setExportedFile(null)} />}

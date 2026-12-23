@@ -13,7 +13,7 @@ import type { OverlayChangeOptions, OverlaySelectionStylePatch } from "../page-o
 import { DocumentWriteReport, DocumentWriteReportContext } from "../document-session-context";
 import { OwnSurfacesContext } from "../editor-input-context";
 import { FLUSH_OVERLAY_CHANGES_EVENT, settleOwnSurfaces } from "../page-overlay-types";
-import { createInitialOverlayInteractionMode, overlayInteractionModeReducer, type OverlayInteractionAction } from "./interaction-mode";
+import { createInitialOverlayInteractionMode, overlayInteractionModeReducer, type OverlayInteractionAction, type OverlayInteractionMode } from "./interaction-mode";
 import type { Graph3DPictureRequests } from "./graph3d-picture";
 import type { OverlayShape } from "./types";
 import { useDocumentSnapshotSync } from "./use-document-snapshot-sync";
@@ -25,7 +25,7 @@ import { useOverlaySnapshotState } from "./use-snapshot-state";
 const shape: OverlayShape = { id: "text", type: "text", x: 10, y: 20, props: { w: 220, h: 16, color: "black", size: "m", blocks: [{ id: "paragraph", type: "paragraph", children: [{ type: "text", text: "A" }] }] } };
 function overlay(shapes: OverlayShape[]): PageOverlay { return { overlaySnapshot: { version: 1, shapes, assets: {} } }; }
 function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[] = [], report = new DocumentWriteReport()) {
-  let api!: ReturnType<typeof useOverlaySnapshotState> & ReturnType<typeof useOverlaySaveController> & ReturnType<typeof useOverlayMutations> & { transitionMode(action: OverlayInteractionAction): void };
+  let api!: ReturnType<typeof useOverlaySnapshotState> & ReturnType<typeof useOverlaySaveController> & ReturnType<typeof useOverlayMutations> & { mode: OverlayInteractionMode; transitionMode(action: OverlayInteractionAction): void };
   const requests: Graph3DPictureRequests = new Map(); const ownSurfaces = new EventTarget();
   const host = document.createElement("div"); const root = createRoot(host); const changed = vi.fn<(overlay: PageOverlay, options?: OverlayChangeOptions) => void>();
   function Harness({ source, revision = 0 }: { source: PageOverlay; revision?: number }) {
@@ -41,7 +41,7 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
     useDocumentSnapshotSync({ ...state, ...save, setPreview, modeRef, selectedIdsRef, setSelectedIds, setAppliedSnapshotRevision, transitionMode, activeTextEditorRef, anchorMeasurementsRef, overlay: source, externalRevision: revision, mode });
     useOverlaySaveEffects({ ...state, ...save });
     const mutations = useOverlayMutations({ ...state, ...save, setRegionSelection, modeRef, selectedIdsRef, setSelectedIds, focusedGroupIdRef, transitionMode, activeTextEditorRef, anchorMeasurementsRef, onSelectedCountChange: undefined });
-    api = { ...state, ...save, ...mutations, transitionMode };
+    api = { ...state, ...save, ...mutations, mode, transitionMode };
     return <div data-shapes={JSON.stringify(state.shapes)} />;
   }
   return { root, host, changed, requests, ownSurfaces, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<DocumentWriteReportContext.Provider value={report}><OwnSurfacesContext.Provider value={ownSurfaces}><Harness key={key} source={source} revision={revision} /></OwnSurfacesContext.Provider></DocumentWriteReportContext.Provider>)); } };
@@ -322,6 +322,48 @@ describe("overlay derived session and single save boundary", () => {
     expect(merged.shapes[0]).toMatchObject({ x: 40, props: { color: "red" } });
     await act(async () => h.root.unmount());
   });
+  it("ends the editing of a shape which the document has lost, and goes on following the document (MISS.md R33)", async () => {
+    const line: OverlayShape = { ...shape, id: "line", x: 300 }, next: OverlayShape = { ...shape, id: "next", x: 500 };
+    const h = harness(); await h.render(overlay([shape, line]));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: shape.id }));
+    // The page of the box went, with all that was on it.
+    await h.render(overlay([next]));
+    expect(h.current().shapes.map(item => item.id)).toEqual(["next"]);
+    expect(h.current().mode.id).toBe("overlay.select");
+    // What comes and goes after that is shown as well.
+    await h.render(overlay([next, line]));
+    expect(h.current().shapes.map(item => item.id)).toEqual(["next", "line"]);
+    await h.render(overlay([]));
+    expect(h.current().shapes).toEqual([]);
+    await act(async () => vi.advanceTimersByTime(500)); expect(h.changed).not.toHaveBeenCalled();
+    await act(async () => h.root.unmount());
+  });
+  it("goes on editing a new shape until the document has it, and after the document was replaced as a whole with the shape in it", async () => {
+    const other: OverlayShape = { ...shape, id: "other", x: 300 }, editing = { id: "overlay.textEditing", shapeId: shape.id };
+    const h = harness(); await h.render(overlay([other]));
+    await act(async () => {
+      h.current().shapesRef.current = [other, shape]; h.current().setShapes([other, shape]);
+      h.current().transitionMode({ type: "editText", shapeId: shape.id }); h.current().commitOverlayChangeNow();
+    });
+    expect(h.changed).toHaveBeenCalledOnce();
+    // Someone else's edit comes first, twice.
+    for (const x of [400, 500]) {
+      await h.render(overlay([{ ...other, x }]));
+      expect(h.current().mode).toMatchObject(editing);
+      expect(h.current().shapes).toContainEqual(shape);
+    }
+    // It is there now, and the whole document is read again: as others' edits come, and as after an undo.
+    for (const revision of [0, 1]) {
+      await h.render(structuredClone(overlay([{ ...other, x: 600 + revision }, shape])), revision);
+      expect(h.current().mode).toMatchObject(editing);
+      expect(h.current().shapes).toEqual([{ ...other, x: 600 + revision }, shape]);
+    }
+    expect(h.changed).toHaveBeenCalledOnce();
+    await h.render(overlay([other]), 1);
+    expect(h.current().mode.id).toBe("overlay.select");
+    expect(h.current().shapes).toEqual([other]);
+    await act(async () => h.root.unmount());
+  });
   it("moves what it did not change with the document while one shape is being edited, so its next write keeps another writer's extensions (MISS.md R33)", async () => {
     const withExtensions = (enabled: boolean): PageOverlay => ({ overlaySnapshot: { version: 1, shapes: [shape], assets: {}, extensions: { "vendor.example": { enabled } } } });
     const h = harness(); await h.render(withExtensions(true));
@@ -359,6 +401,34 @@ describe("overlay derived session and single save boundary", () => {
     expect(h.changed).toHaveBeenCalledOnce();
     await act(async () => h.current().updateShape({ id: shape.id, type: "text", x: 50 }, { commit: true }));
     expect(h.changed).toHaveBeenCalledTimes(2);
+    await act(async () => h.root.unmount());
+  });
+  it("writes an edit once while other figures move along with the text, and then the next edit", async () => {
+    // The text is drawn a hair below the place the note was written at. Taken in after every write, that is no edit.
+    const block: MeasuredBlock = { id: "body", top: 100.0001, left: 0, width: 400 };
+    const hung = { ...shape, id: "hung", y: 150, anchor: { type: "block", blockId: "body", dx: 10, dy: 50 } } as OverlayShape;
+    const h = harness(undefined, [block]); await h.render(overlay([tableShape, chartShape, hung]));
+    await act(async () => h.current().transitionMode({ type: "editTable", shapeId: "table" }));
+    const back = async () => {
+      // A note with handwriting comes back from the document in arrays of its own.
+      const { shapes } = h.changed.mock.calls.at(-1)![0].overlaySnapshot!;
+      await h.render(overlay(structuredClone(shapes)));
+    };
+    for (const [writes, score] of [[1, "95"], [2, "60"]] as const) {
+      await act(async () => {
+        // The layer moves on by itself with its write (the chart follows its table), and again with the document.
+        h.current().updateShape({ id: "table", type: "tableShape", props: { table: scoreTable(score) } } as never, { commit: true });
+        await back();
+      });
+      expect(h.current().shapes[2].y).toBeCloseTo(150.0001, 6);
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(h.changed).toHaveBeenCalledTimes(writes);
+    }
+    // What is entered after that is not taken for one of these.
+    await act(async () => h.current().updateShape({ id: "hung", type: "text", x: 70 }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.changed).toHaveBeenCalledTimes(3);
+    expect(h.changed.mock.calls[2][0].overlaySnapshot!.shapes[2].x).toBe(70);
     await act(async () => h.root.unmount());
   });
   it("writes a queued edit before its own surface is taken away, and leaves the one beside it to finish its change", async () => {
@@ -454,6 +524,22 @@ describe("a write that the shared material could not take (MISS R39)", () => {
     expect(h.current().shapes).toEqual([{ ...further, y: 60 }]);
     await act(async () => h.current().transitionMode({ type: "select" }));
     expect(h.current().shapes).toEqual([further]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("leaves a new shape whose text is being edited, though the material never had it", async () => {
+    const h = await open(overlay([other]));
+    await act(async () => h.current().transitionMode({ type: "editText", shapeId: "text" }));
+    await h.set(other, shape);
+    await h.save();
+    expect(h.current().shapes).toEqual([other, shape]);
+    await h.render(overlay([{ ...other, x: 400 }]));
+    expect(h.current().shapes).toContainEqual(shape);
+
+    h.state.fails = false;
+    await h.set(other, moved);
+    await h.save();
+    expect(h.lastWrite()).toEqual({ shapes: [other, moved], base: [other] });
     await act(async () => h.root.unmount());
   });
 

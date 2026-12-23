@@ -33,6 +33,10 @@ describe("PowerPoint import", () => {
     const emptyZip = await new JSZip().generateAsync({ type: "uint8array" });
     await expect(importPowerPointPptxBuffer(emptyZip, "broken.pptx", { locale: "en" }))
       .rejects.toThrow("ppt/presentation.xml was not found in the PPTX.");
+    // A deck with a password is not a ZIP but a compound file, as is the older .ppt.
+    const locked = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    await expect(importPowerPointPptxBuffer(locked, "locked.pptx", { locale: "en" }))
+      .rejects.toThrow("The PowerPoint file could not be opened. It may be damaged or protected with a password.");
 
     const document = await importPptx(await createFixturePptx(), ".pptx", {
       importedAt: "2026-07-04T00:00:00.000Z",

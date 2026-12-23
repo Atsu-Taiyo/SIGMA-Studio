@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ArrowLeft, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
+  ArrowLeft, ClipboardCopy, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Redo2, Save, ScanEye, ScanLine, Search, Shapes, Share, Share2, SquarePlus,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
@@ -30,17 +30,18 @@ import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
-import { insertTopLevelDocumentBlocks, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
+import { insertTopLevelDocumentBlocks, pruneUnusedDocumentOverlayAssets, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
 import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
 import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
-import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, moveSheets, ownSheetInk, removeSheet, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
+import { convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
+import { addShapes, addSheet, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, moveSheets, ownSheets, removeSheet, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
 import type { OutlineNavigationItem } from "@/lib/outline-navigation";
@@ -139,7 +140,9 @@ interface Props {
   selectedId: string | null;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "inkSession" | "mark">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "inkSession" | "mark">;
+  /** The document with its pictures in it. In a shared one they are only named (`exportDocument` of its session). */
+  whole(): Promise<SigmaDocument>;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
@@ -214,7 +217,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -619,15 +622,19 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     clear();
     setStatus(t("notebook.inserted"));
   }
-  async function exportDocument() {
+  async function exportDocument(to: "export" | "share" | "copy") {
     setMenu(null);
-    // A copy of the note leaves out the references and the videos of what is gone. In the note itself an undo may bring them back.
-    const copy=ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))), json=file?.contents?.(copy) ?? JSON.stringify(copy);
-    if (notebookHost()) sendToTablet({action:"export",json});
-    else {
-      try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
-      catch { setStatus(t("notebook.saveError")); }
-    }
+    try {
+      // A copy of the note leaves out the pictures, the references and the videos of what is gone. In the note itself an undo may bring them back.
+      const copy = pruneUnusedDocumentOverlayAssets(ensurePageLayout(withoutLostVideos(withoutLostReferences(await whole()))));
+      const json = file?.contents?.(copy) ?? JSON.stringify(copy);
+      if (to === "copy") {
+        if (file?.copyText) await file.copyText(json);
+        else if (!await writeTextToClipboard(json)) throw new Error("CLIPBOARD");
+        setStatus(t("status.documentTextCopied"));
+      } else if (notebookHost()) sendToTablet({ action: to, json });
+      else await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma");
+    } catch { setStatus(t(to === "copy" ? "status.copyFailed" : "notebook.saveError")); }
   }
 
   function activeSection() {
@@ -638,7 +645,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const next = section && sheets[sheets.findIndex(s => s.id === section.id)+1];
     const nextPage = canvas && next && locateSheets(canvas,sheets).find(s => s.id === next.id)?.page;
     const places = canvas && sheetPlaces(canvas,paged,pageCount);
-    commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(paged,places),section?.id),paged,places) : appendSheet(d,section?.id));
+    const owned = places && ownSheets(paged,places);
+    commit(d => owned && d === doc ? carryFigures(addSheet(owned,section?.id),owned,places) : addSheet(d,section?.id));
     setMenu(null);
     // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
     const page = (nextPage ?? pageCount)+1;
@@ -679,16 +687,17 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     clear();
     commit(d => {
       if (d !== doc) return d;
-      let next = ownSheetInk(paged, places), after = section?.id;
+      const owned = ownSheets(paged, places);
+      let next = owned, after = section?.id;
       const added: string[] = [];
       for (let i = 0; i < photos.length; i++) {
         const before = new Set(notebookSections(next).map(s => s.id));
-        next = appendSheet(next, after);
+        next = addSheet(next, after);
         const fresh = notebookSections(next).find(s => !before.has(s.id));
         if (!fresh) return d;
         added.push(after = fresh.id);
       }
-      next = carryFigures(next, paged, places);
+      next = carryFigures(next, owned, places);
       const starts = sheetStarts(notebookSections(next), places);
       const pages = added.map(id => starts.get(id)!);
       first = pages[0];
@@ -770,8 +779,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     };
     // What is fixed to a page goes with it. Nothing changes when the page cannot be edited so.
     const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) => commitHere(d => {
-      const before = d === doc ? paged : convertToSections(d), owned = ownSheetInk(before, places), after = next(owned);
-      return after === owned ? d : carryFigures(after, before, places, options);
+      const owned = ownSheets(d === doc ? paged : convertToSections(d), places), after = next(owned);
+      return after === owned ? d : carryFigures(after, owned, places, options);
     });
     if (edit?.kind === "paper") {
       commit(d => [...edit.ids].reduce((next, id) => setSheetBackground(next, id, edit.background), d === doc ? paged : convertToSections(d)));
@@ -794,8 +803,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const at = sheets.findIndex(s=>s.id===section.id);
     const end = places.pages.get(sheets[at+1]?.id) ?? pageCount;
     // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
-    const there = new Set(Array.from(figuresOnPaper(doc,places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
-    if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
+    const there = new Set(Array.from(figuresOnPaper(ownSheets(paged,places),places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
+    if (edit?.kind === "insert") change(d => addSheet(d, section.id));
     else if (action === "split") { if (selectedId) splitAt(selectedId, places); }
     else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
     else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
@@ -1324,10 +1333,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       {tablet && parts && problemParts().size > 1 && item(t("notebook.problemParts"),Eye,()=>setMenu("parts"))}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))))}))}
+      {tablet && item(t("notebook.share"),Share,()=>void exportDocument("share"))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
-      {item(t("notebook.save"),Save,()=>void exportDocument())}
+      {item(t("notebook.save"),Save,()=>void exportDocument("export"))}
+      {tablet && item(chrome("appMenu.file.copyText"),ClipboardCopy,()=>void exportDocument("copy"))}
       {tablet && item(t("notebook.open"),FolderOpen,()=>sendToTablet({action:"open"}))}
       {tablet && item(t("notebook.location"),FolderOpen,()=>sendToTablet({action:"folder"}))}
       <div className="notebook-file">{toolButton(t("notebook.zoomOut"),Minus,()=>zoomTo(zoom-10))}
