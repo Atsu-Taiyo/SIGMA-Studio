@@ -41,6 +41,9 @@ export async function ready(page: Page) {
   await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .notebook-preview")).toBeAttached();
   await page.waitForTimeout(700);
+  // The letters come in pieces, and what is written on the text goes with every one of them.
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await settled(page);
 }
 /** Until the page has drawn all that followed: nothing in it changes for four rounds of its own timers, which take longer where it is slow. */
 export const settled = (page: Page) => page.evaluate(async () => {
