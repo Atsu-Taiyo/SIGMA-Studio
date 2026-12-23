@@ -42,7 +42,7 @@ for (const tool of ["ボールペン", "蛍光ペン", "消しゴム", "なげ�
     // Free paper ends it, and nothing is added there.
     await page.touchscreen.tap(400, 1000);
     await expect.poll(() => writing(page)).toBe(false);
-    expect(await bar(page)).toBe(before);
+    await expect.poll(() => bar(page)).toBe(before);
     if (tool === "蛍光ペン") await expect(button(page, "蛍光ペン")).toHaveAttribute("aria-pressed", "true");
     expect((await body(page))[0]).toBe(LONG.replace("単調性", "単X調性"));
     expect((await body(page)).length).toBe(2);
@@ -60,7 +60,7 @@ test("直した後、すぐにペンで書ける。ペンで紙に触れるだ�
   await stylus(page, line(at.x, at.y + 4, at.x + 150, at.y + 24));
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
   expect(await writing(page)).toBe(false);
-  expect(await bar(page)).toBe("書く");
+  await expect.poll(() => bar(page)).toBe("書く");
   expect((await body(page))[0]).toBe(LONG.replace("単調性", "単X調性"));
   const [ink] = await strokes(page);
   expect(ink.props.points.length).toBeGreaterThan(6);
@@ -87,7 +87,7 @@ test("直している間は文字の段が出て、書式を変えても編集�
   await button(page, "テキスト・数式").click();
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.waitForTimeout(200);
-  expect(await bar(page)).toBe("テキスト・数式");
+  await expect.poll(() => bar(page)).toBe("テキスト・数式");
 });
 
 test("編集している間に別の文字を押すとカーソルが移り、空いた所を押しても箱も本文も増えない", async ({ page }) => {
@@ -123,7 +123,7 @@ test("文字の無い所と、行の右の空きを押しても、編集に入�
     await page.touchscreen.tap(x, y);
     await page.waitForTimeout(450);
     expect(await writing(page)).toBe(false);
-    expect(await bar(page)).toBe("書く");
+    await expect.poll(() => bar(page)).toBe("書く");
   }
   expect(await body(page)).toEqual(["短い行", ""]);
   expect(await strokes(page)).toHaveLength(0);
@@ -197,7 +197,7 @@ test("ペンで文字を軽く押しても編集に入らず、点が書かれ�
   await pencil(page, [[at.x + 4, at.y + 8]]);
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
   expect(await writing(page)).toBe(false);
-  expect(await bar(page)).toBe("書く");
+  await expect.poll(() => bar(page)).toBe("書く");
 });
 
 test("指で本文を直している間も、アプリはペンシルの文字入力を使わせない", async ({ page }) => {

@@ -186,6 +186,7 @@ test("tabs narrow before the row scrolls, and a long name is cut short", async (
   await open(page, A, "a1", "数学");
   const many = Array.from({ length: 12 }, (_, i) => ({ id: "T" + i, name: i === 3 ? "とても長い名前のノート、二学期の期末試験の復習" : "ノート" + i }));
   await tabs(page, [{ id: "A", name: "数学", session: "a1" }, ...many], "a1");
+  await expect(page.locator(".note-tab")).toHaveCount(13);
   const widths = await page.locator(".note-tab").evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().width));
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(104);
   expect(Math.max(...widths)).toBeLessThan(150);

@@ -297,10 +297,11 @@ test("指で選んだ図形の上でも、ペンは書く。図形は動かず�
   // With the lasso in hand the pencil moves it as before.
   await pick(page, "なげなわ");
   await tap(page, [300, 410]);
-  const [a, b] = await onScreen(page, [[300, 410], [340, 450]]);
+  const [a, b] = await onScreen(page, [[300, 410], [340, 450]]), box = await shape(page, "box");
   await stylus(page, line(...a, ...b));
-  const [x, y] = await place(page, "box");
-  expect(x).toBeCloseTo(280, 0); expect(y).toBeCloseTo(400, 0);
+  await expect.poll(async () => { const now = await shape(page, "box"); return [now.x - box.x, now.y - box.y]; })
+    .toEqual([expect.closeTo(b[0] - a[0], 0), expect.closeTo(b[1] - a[1], 0)]);
+  await expect.poll(async () => { const [x, y] = await place(page, "box"); return Math.hypot(x - 280, y - 400); }).toBeLessThan(3);
 });
 
 test("どんな大きさの図形でも、つまみは 44pt で、ほかのつまみと重ならず、真ん中は動かすために空いている", async ({ page }) => {

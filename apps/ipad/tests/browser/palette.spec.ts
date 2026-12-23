@@ -43,7 +43,7 @@ test("弧で選んだ道具は上の帯と同じになり、弧は閉じてす�
   await squeeze(page);
   await stylusTap(page, item(page, "消しゴム"));
   await expect(arc(page)).toBeHidden();
-  expect(await bar(page)).toBe("消しゴム");
+  await expect.poll(() => bar(page)).toBe("消しゴム");
   await expect(item(page, "色")).toHaveCount(0);
   // The bar changes the arc as well: the kind of "書く" in hand is the picture of "書く", with its ink.
   await pick(page, "蛍光ペン");
@@ -97,13 +97,13 @@ test("もう一度握る・外を押すと閉じる。iPad で握る動きを切
     await expect(arc(page)).toBeHidden();
   }
   // Settings > Apple Pencil gave the squeeze to the previous tool: that is what it did.
-  expect(await bar(page)).toBe("消しゴム");
+  await expect.poll(() => bar(page)).toBe("消しゴム");
 });
 
 test("ダブルタップでも、設定で選べば同じ弧が出る", async ({ page }) => {
   await open(page, note());
   await side(page, { gesture: "tap", system: "eraser" });
-  expect(await bar(page)).toBe("消しゴム");
+  await expect.poll(() => bar(page)).toBe("消しゴム");
   await button(page, "書く").click();
   await writingSettings(page);
   await page.getByRole("combobox", { name: "ダブルタップ" }).click();
@@ -112,7 +112,7 @@ test("ダブルタップでも、設定で選べば同じ弧が出る", async ({
   await page.getByRole("dialog", { name: "設定" }).getByRole("button", { name: "閉じる" }).click();
   await side(page, { gesture: "tap", system: "eraser", x: 500, y: 600 });
   await expect(arc(page)).toBeVisible();
-  expect(await bar(page)).toBe("書く");
+  await expect.poll(() => bar(page)).toBe("書く");
   expect(bodyOf(await saved(page)).length).toBe(2);
 });
 
@@ -142,7 +142,7 @@ test("ペンを近づけた候補だけが少し大きくなり、近づけた�
     { pointerType: "pen", clientX: x, clientY: y, buttons: 0, bubbles: true })), [target.x + 22, target.y + 22]);
   await expect(item(page, "なげなわ")).toHaveAttribute("data-near", "true");
   await expect(arc(page).locator("[data-near]")).toHaveCount(1);
-  expect(await bar(page)).toBe("書く");
+  await expect.poll(() => bar(page)).toBe("書く");
 });
 
 test("握ってから弧が見えるまでの時間", async ({ page }) => {

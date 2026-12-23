@@ -250,7 +250,7 @@ test("なげなわの後は1列だけで、残りは「…」に入っている"
   await open(page, note());
   await pencil(page, line(260, 325, 360, 340));
   await lasso(page, [220, 312, 440, 380]);
-  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他の操作"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他の操作"]);
   await action(page, "その他の操作").click();
   expect(await page.getByRole("menuitem").evaluateAll(all => all.map(b => b.textContent))).toEqual(["SIGMA AI に質問", "色", "コピー", "小さくする", "大きくする", "紙面に固定", "本文に挿入", "参照先", "場所をコピー", "コメント", "複製", "削除"]);
   await page.getByRole("menuitem", { name: "大きくする" }).click();
@@ -272,7 +272,7 @@ test("「その他」は、囲んだものに重ならずに開く", async ({ pa
 test("本文だけを囲むと、質問とコメントだけが出る", async ({ page }) => {
   await open(page, note());
   await lasso(page, [150, 180, 560, 240]);
-  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "その他の操作"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "その他の操作"]);
 });
 
 test("ホワイトボードでも、図形を引いて動かせる", async ({ page }) => {
