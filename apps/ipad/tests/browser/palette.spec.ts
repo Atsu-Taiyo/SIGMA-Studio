@@ -125,8 +125,10 @@ test("画面の右端と左利きでも、弧は全部見え、手の側に出�
     expect(box.x + box.width).toBeLessThanOrEqual(view.width);
   if (shots) await page.screenshot({ path: `${shots}/right-edge.png` });
   await page.keyboard.press("Escape");
+  await expect(arc(page)).toHaveCount(0);
   // Left-handed: the cap points down and to the left. The arc opens to the right.
   await squeeze(page, { x: 380, y: 640, azimuth: 3 * Math.PI / 4 });
+  await expect(arc(page)).toBeVisible();
   const xs = await arc(page).getByRole("button").evaluateAll(els => els.map(el => el.getBoundingClientRect().x + 22));
   expect(xs.filter(x => x > 380).length).toBeGreaterThan(xs.length / 2);
   if (shots) await page.screenshot({ path: `${shots}/left-hand.png` });

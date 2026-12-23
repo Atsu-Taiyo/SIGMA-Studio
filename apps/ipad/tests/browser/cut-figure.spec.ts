@@ -75,6 +75,8 @@ const different = (page: Page, before: string, after: string) => page.evaluate(a
   for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some(k => Math.abs(a[i + k] - b[i + k]) > 40)) count++;
   return count;
 }, [before, after]);
+/** Fewer points than this are edges of lines drawn a second time, as measured on a Mac. The Linux of the CI draws a few more. */
+const EDGES = process.env.CI ? 10 : 4;
 /** How dark the darkest point around a place of the paper is, from 0 to 1. */
 const ink = async (page: Page, [x, y]: At, reach = 5) => {
   const data = await picture(page, [x - reach, y - reach], [x + reach, y + reach]);
@@ -129,19 +131,19 @@ test("なぞった所だけ消す消しゴムは、図形の線をこすった�
     expect(after.filter(s => !others.has(s.id)).map(s => s.type), id).toEqual(left);
     expect(after.some(s => s.id === id), id).toBe(false);
     looks.push(await picture(page));
-    expect(await different(page, during, looks[looks.length - 1]), id).toBeLessThan(4);
+    expect(await different(page, during, looks[looks.length - 1]), id).toBeLessThan(EDGES);
   }
   // Every stroke of the eraser is one step.
   const cut = await kept(page);
   for (let i = FIGURES.length; i > 0; i--) {
     await button(page, "取り消す").click();
-    await expect.poll(async () => different(page, await picture(page), looks[i - 1])).toBeLessThan(4);
+    await expect.poll(async () => different(page, await picture(page), looks[i - 1])).toBeLessThan(EDGES);
   }
   expect(loose(await kept(page))).toEqual(loose(whole));
   for (let i = 0; i < FIGURES.length; i++) await button(page, "やり直す").click();
   await expect.poll(async () => (await kept(page)).map(s => s.id)).toEqual(cut.map(s => s.id));
   await reopen(page);
-  expect(await different(page, await picture(page), looks[looks.length - 1])).toBeLessThan(4);
+  expect(await different(page, await picture(page), looks[looks.length - 1])).toBeLessThan(EDGES);
 });
 
 test("「指で書く」を入れると、指でも図形の一部を消せる", async ({ page }) => {
@@ -174,7 +176,7 @@ test("塗りと中の文字は残り、こすった所の線だけが消える�
   expect(await ink(page, [200, 304], 2)).toBeGreaterThan(.1);
   await expect(el(page, "filled").locator("text")).toBeVisible();
   await stylus(page, await onScreen(page, [[200, 330]]), { down: false });
-  expect(await different(page, during, await picture(page))).toBeLessThan(4);
+  expect(await different(page, during, await picture(page))).toBeLessThan(EDGES);
   await rub(page, [480, 400], [480, 440]);
   const all = await kept(page), group = (id: string) => all.find(s => s.id === id)?.parentId;
   expect(all.find(s => s.id === "filled")?.props).toMatchObject({ geo: "rectangle", fill: "solid", fillColor: "#ffd54f", label: "AB", strokeOpacity: 0 });
@@ -184,7 +186,7 @@ test("塗りと中の文字は残り、こすった所の線だけが消える�
   // Text above them pushes the surface and its line down together.
   const look = await picture(page, [80, 280], [600, 460]);
   await reopen(page);
-  expect(await different(page, await picture(page, [80, 280], [600, 460]), look)).toBeLessThan(4);
+  expect(await different(page, await picture(page, [80, 280], [600, 460]), look)).toBeLessThan(EDGES);
   await button(page, "取り消す").isDisabled();
 });
 

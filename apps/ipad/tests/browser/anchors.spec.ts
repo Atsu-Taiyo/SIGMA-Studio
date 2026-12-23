@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, open, pencil, pick, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { button, line, open, pencil, pick, reopen, sample, saved, settled, shape, strokes, text } from "./notebook";
 
 // Unique characters stand for "the text beside the figure". Everything is compared with how far they moved.
 const BODY = "数列の極限を調べるときは、まず①単調性と有界性を確かめる。次に収束する値を式から求め、最後に元の条件へ戻して正しいかを確かめる。二つの数列②で挟むときは、両側の極限が同じ値になることを先に示しておく。はじめの数項だけが例外になるときは、そこを除いて考えてもよい③ことを一言そえる。答えは";
@@ -174,7 +174,9 @@ for (const version of ["2.0", "2.1"] as const) for (const [name, edit] of [
   await button(page, "その他").click();
   await page.getByRole("button", { name: "PDFにする" }).click();
   await expect(page.locator(".paged-surface-page-slot .page-canvas [data-overlay-shape-id=geo_2]").first()).toBeAttached();
-  await page.waitForTimeout(500);
+  // The text comes to its pages a moment later.
+  await expect(async () => { await printed(page, marks); }).toPass();
+  await settled(page);
   same(await printed(page, marks), shown);
 });
 
