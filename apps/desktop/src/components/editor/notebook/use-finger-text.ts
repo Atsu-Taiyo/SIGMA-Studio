@@ -27,12 +27,10 @@ function openFormula(x: number, y: number) {
  * A finger which taps the text of the body edits it there, whatever tool the pencil has (`visit` in `tool-state.ts`).
  * The editing ends, and the tool is back, when the pencil lands on the paper, when a finger taps beside the text
  * (`useTextBoxes`), or when the keyboard is put away. It has to be called before the hooks which listen to the tools:
- * the pencil which ends the editing is heard here first.
- *
- * Returns what a tap of a finger does: whether the text there is now being edited.
+ * the pencil which ends the editing is heard here first. A board has no `body`.
  */
-export function useFingerText({ canvas, doc, enabled, act }: {
-  canvas: HTMLElement | null; doc: SigmaDocument; enabled: boolean; act(event: ToolEvent): unknown;
+export function useFingerText({ canvas, doc, enabled, body, act }: {
+  canvas: HTMLElement | null; doc: SigmaDocument; enabled: boolean; body: boolean; act(event: ToolEvent): unknown;
 }) {
   const latest = useRef({ note: doc.docId, act });
   useLayoutEffect(() => { latest.current = { note: doc.docId, act }; });
@@ -81,14 +79,19 @@ export function useFingerText({ canvas, doc, enabled, act }: {
     };
   }, [canvas, enabled]);
 
-  return (element: Element, { x, y }: ScreenPoint) => {
-    const { still, stayed } = touch.current;
-    if (!canvas || !enabled || !still || stayed > TAP_MS) return false;
-    if (runningRegionAt(canvas, { clientX: x, clientY: y }, doc) || !bodyTextAt(element, x, y, FINGER_REACH)) return false;
-    // At once, within the tap: only then the keyboard of the iPad comes up.
-    flushSync(() => { act({ type: "edit" }); });
-    canvas.setAttribute(BODY_WRITING, "");
-    if (!openFormula(x, y)) caretInBody(x, y);
-    return true;
+  return {
+    /** The page was still when the last finger landed, and all the while it stayed. */
+    still: () => touch.current.still,
+    /** What a tap of a finger does at the text there: it is being edited then. `beside`: also when the finger only just missed it. */
+    edit(element: Element, { x, y }: ScreenPoint, beside = false): boolean {
+      const { still, stayed } = touch.current;
+      if (!canvas || !enabled || !body || !still || stayed > TAP_MS) return false;
+      if (runningRegionAt(canvas, { clientX: x, clientY: y }, doc) || !bodyTextAt(element, x, y, beside ? FINGER_REACH : undefined)) return false;
+      // At once, within the tap: only then the keyboard of the iPad comes up.
+      flushSync(() => { act({ type: "edit" }); });
+      canvas.setAttribute(BODY_WRITING, "");
+      if (!openFormula(x, y)) caretInBody(x, y);
+      return true;
+    },
   };
 }

@@ -63,7 +63,8 @@ import { PageOverview, type PictureCache, type OverviewEdit } from "./PageOvervi
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
-import { figureArea, figureAt, figureLines } from "./figures";
+import { figureArea, figureLines, surrounds } from "./figures";
+import { fingerTap } from "./finger-tap";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
 import { preparePhoto } from "./prepare-photo";
 import { cropped, isPhoto, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture, type Photo } from "./photos";
@@ -133,8 +134,6 @@ interface Props {
 
 const HINT_KEY = "sigma-notebook-pencil-hint";
 const DOUBLE_TAP_MS = 350;
-/** A figure is taken by a tap this close to its lines, on the screen. */
-const TOUCH_PX = 14;
 /** An answer is never put in a box narrower than this, even under a narrow area. */
 const ANSWER_MIN_WIDTH = 240;
 
@@ -325,7 +324,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
 
-  const editText = useFingerText({ canvas, doc, enabled: tablet && !board, act });
+  const fingerText = useFingerText({ canvas, doc, enabled: tablet, body: !board, act });
   const writingBox = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
     leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk, photos: tablet });
@@ -403,7 +402,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   const addFigure = (shape: OverlayShape) => commit(d => withInkShapes(d, [...inkShapes(d), shape]));
   const figure = useFigureTool({ view: sketch, command: preferences.shape.command, scale, add: addFigure,
-    style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, TOUCH_PX / scale) });
+    style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, finger ? "touch" : "pen") });
 
   useEffect(() => {
     const sync = () => setCanvas(canvasIn(surface));
@@ -805,19 +804,39 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       ids => late.current.drop(ids));
   }, [canvas, journal]);
 
-  /** With these tools a tap takes a figure, with the pencil as well as with a finger. */
+  /** With these tools a tap of the pencil takes a figure. A finger takes one with any tool. */
   const takesFigures = tool === "shape" || tool === "lasso";
+  /** What a finger chose is not in the way of the pencil, which goes on writing or erasing there. */
+  const loose = selection.byFinger && !cropping && (isDrawingTool(tool) || tool === "eraser");
+  const pressed = (point: OverlayPoint, element: Element, at: ScreenPoint, inside: boolean) => fingerTap({ point, at, element }, {
+    selection, text: fingerText, inside, seen: photoPlace()?.seen,
+    tape: p => { const tape = tapeAt(p); if (!tape) return false; if (!inside) clear(); flip(tape.id); return true; },
+    open: editable ? () => setEditing(editable) : undefined,
+    take: figure => { clear(); selection.choose([figure.id], undefined, true); },
+  });
+  const tapChosen = (point: OverlayPoint, element: Element, at: ScreenPoint, byFinger: boolean) => {
+    // What the lasso took stays together, and a photo stays while it is cropped.
+    const fixed = !!region || !!cropping || selection.chosen.some(isInk);
+    if (byFinger && !finger && !fixed) {
+      const seen = photoPlace()?.seen;
+      // Its edges are out of sight, so that there is no place beside it.
+      if (!pressed(point, element, at, true) && area && seen && surrounds(area, seen)) clear();
+      return;
+    }
+    const hit = fixed ? undefined : selection.at(point, byFinger ? "touch" : "pen");
+    if (hit && !selection.chosenIds.has(hit.id)) selection.choose([hit.id]); else if (editable) setEditing(editable);
+  };
   const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
   const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
   useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? preferences.eraserSize : undefined, figures: selection.figures,
-    takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, TOUCH_PX / scale, figures).filter(id => !selection.chosenIds.has(id)) : undefined });
+    takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, "pen", figures).filter(id => !selection.chosenIds.has(id)) : undefined, loose });
   useInkGestures({
-    canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
+    canvas, loop, ring, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving, loose,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
     figures: () => selection.figures().filter(figureLines),
-    begin: () => { if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },
+    begin: byFinger => { if (loose && !byFinger) clear(); if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },
     stroke: strokeOf,
     write,
     straightened: () => sendToTablet({ action:"straight" }),
@@ -828,32 +847,28 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     },
     lasso: (points, tapped) => {
       const start = points[0], end = points[points.length-1];
-      if (tapped) { if (!selection.tap(start, TOUCH_PX / scale) && hasCopied()) setPasteAt(start); return; }
+      if (tapped) { if (!selection.tap(start, finger ? "touch" : "pen") && hasCopied()) setPasteAt(start); return; }
       if (preferences.rectangle) selection.lasso([start,{x:end.x,y:start.y},end,{x:start.x,y:end.y}]);
       else selection.lasso(points, points);
     },
     moveSelection: selection.move,
-    tapChosen: () => { if (editable) setEditing(editable); },
-    tap: (point, element, at, byFinger) => {
+    tapChosen,
+    tap: (point, element, at) => {
       const before = lastTap.current;
       lastTap.current = undefined;
-      const edits = byFinger && !finger;
-      if (area) {
-        if (!element.closest(".notebook-selection") && !(takesFigures && selection.tap(point, TOUCH_PX / scale)) && !(edits && !region && editText(element, at))) clear();
-        return;
-      }
+      // A finger which stops the page means nothing there. The buttons on the paper (a video, a reference) hear it themselves.
+      if ((tablet && (!fingerText.still() || view?.stopped?.())) || element.closest("button, .notebook-selection")) return;
       if (pasteAt) { setPasteAt(undefined); return; }
-      if (takesFigures && selection.tap(point, TOUCH_PX / scale)) return;
-      const tape = tapeAt(point);
-      if (tape) { flip(tape.id); return; }
+      if (region) { selection.tap(point, "touch"); return; }
       // Where a finger writes, two taps are two dots.
-      if (!edits || editText(element, at)) return;
+      if (finger || pressed(point, element, at, false)) return;
+      if (area) { clear(); return; }
       if (before && at.time - before.time < DOUBLE_TAP_MS && Math.hypot(at.x - before.x, at.y - before.y) < 40) view?.zoomIn(at);
       else lastTap.current = at;
     },
     fingerMoved: showHint,
-    photoAt: point => figureAt(selection.figures().filter(isPhoto), point, 0)?.id,
-    heldPhoto: tablet ? id => { setCropping(undefined); selection.choose([id]); } : undefined,
+    photoAt: point => selection.at(point, "touch", selection.figures().filter(isPhoto))?.id,
+    heldPhoto: tablet ? id => { setCropping(undefined); selection.choose([id], undefined, true); } : undefined,
   });
 
   const events = useRef<Record<string, (detail: unknown) => void>>({});
@@ -1271,12 +1286,12 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           <div className="notebook-reshaped notebook-crop-whole"><OverlayShapeReadOnlyView shape={{ ...uncropped(photo, asset), id: "crop-whole" }} assets={selection.assets}/></div>
           <SelectionFrame key="crop" canvas={canvas} chosen={[photo]} assets={selection.assets} area={figureArea(photo)} scale={scale} free edges
             shown={frame => cropped(photo, asset, frame)} reshape={change => { if ("shape" in change) crop(change.shape); }}/>
-          <CropActions canvas={canvas} scale={scale} area={figureArea(photo)} done={() => setCropping(undefined)}
+          <CropActions canvas={canvas} scale={scale} photo={photo} done={() => setCropping(undefined)}
             whole={() => selection.change(s => isPhoto(s) ? uncropped(s, asset) : s, { move: true })} cropped={!!photo.props.crop}/>
         </>;
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
-        polygon={region?.polygon} scale={scale} reshape={selection.reshape} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
+        polygon={region?.polygon} scale={scale} reshape={selection.reshape} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)} edges={tablet && !region && !!onePhoto(selection.chosen)}/>}
       <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>

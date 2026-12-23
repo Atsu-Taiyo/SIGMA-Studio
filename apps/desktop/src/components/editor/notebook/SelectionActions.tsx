@@ -2,8 +2,9 @@ import { useRef, useState } from "react";
 import { ArrowDownToLine, BringToFront, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pencil, Pin, Plus, RotateCw, SendToBack, Sparkles, Trash2 } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/Menu";
-import type { OverlayPoint } from "@/features/document";
-import type { Area } from "./figures";
+import type { OverlayPoint, OverlayShape } from "@/features/document";
+import { figureArea } from "./figures";
+import { gripRoom, gripsOf, layGrips } from "./grips";
 import { isInk } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { hasStyle, hasWidths, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
@@ -15,6 +16,8 @@ import { isPhoto, onePhoto } from "./photos";
 export interface PhotoActions { crop(id: string): void; turn(): void; arrange(to: "front" | "back"): void }
 
 const SMALLER = .85;
+/** The room of the grips already keeps the bar away from what is chosen. */
+const BESIDE_GRIPS_PX = 2;
 
 /**
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the rest is
@@ -68,7 +71,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
     comment && (some || references) && <MenuSeparator key="line"/>,
     comment && <MenuItem key="comment" icon={<MessageSquarePlus size={16}/>} onSelect={comment}>{t("notebook.discussRegion")}</MenuItem>,
   ].filter(Boolean);
-  return <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.selection")} panel={styling && palette && <SelectionStyle palette={palette}
+  return <SelectionBar canvas={canvas} area={gripRoom(layGrips(gripsOf(chosen, area, scale), area, scale), area, scale)} gap={BESIDE_GRIPS_PX}
+    scale={scale} label={t("notebook.selection")} panel={styling && palette && <SelectionStyle palette={palette}
     {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)}
     setColor={value => selection.change(s => withColor(s, palette, value))} setWidth={step => selection.change(s => withWidth(s, palette, step))}/>}>
     <BarButton label={tablet ? t("notebook.askSigma") : t("notebook.ask")} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
@@ -92,13 +96,14 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
 }
 
 /** While a photo is cropped: its frame is moved by the grips, and the whole picture is seen around it. */
-export function CropActions({ canvas, scale, area, done, whole, cropped }: {
-  canvas: HTMLElement; scale: number; area: Area; done(): void; whole(): void;
+export function CropActions({ canvas, scale, photo, done, whole, cropped }: {
+  canvas: HTMLElement; scale: number; photo: OverlayShape; done(): void; whole(): void;
   /** Some of the picture is left out now. */
   cropped: boolean;
 }) {
-  const t = useT("editor");
-  return <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.crop")}>
+  const t = useT("editor"), area = figureArea(photo);
+  return <SelectionBar canvas={canvas} area={gripRoom(layGrips(gripsOf([photo], area, scale, { free: true }), area, scale, { fixed: true }), area, scale)} gap={BESIDE_GRIPS_PX}
+    scale={scale} label={t("notebook.crop")}>
     <BarButton label={t("notebook.wholePhoto")} icon={<Expand size={18}/>} act={whole} disabled={!cropped}/>
     <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={done}/>
   </SelectionBar>;

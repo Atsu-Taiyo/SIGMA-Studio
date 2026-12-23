@@ -1,15 +1,17 @@
 import { useMemo, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { inkPoint, isInk, strokeBounds, type InkLine } from "@/features/drawing";
+import { getRenderableShapesInVisualStackOrder } from "@/features/rendering/core";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { notebookSections } from "@/lib/notebook";
 import { addShapes } from "@/lib/notebook-pages";
 import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/object-references";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
-import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
+import { pickOnSurface } from "../overlay-canvas/pick-shape-at-point";
+import { figureArea, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
-import { anchorInk, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
+import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
 
 type Commit = (change: (doc: SigmaDocument) => SigmaDocument) => boolean;
@@ -25,6 +27,8 @@ interface Chosen {
   region?: Area & { polygon?: readonly OverlayPoint[] };
   /** Where the figures are drawn, from when they were chosen or changed. Ink which hangs on something is stored where it was written. */
   places: ReadonlyMap<string, OverlayPoint>;
+  /** A finger chose it, to move it and to size it. The pencil goes on writing (`loose` in `useInkGestures`). */
+  byFinger?: boolean;
 }
 const NOTHING: Chosen = { ids: [], places: new Map() };
 const DUPLICATE_PX = 24;
@@ -53,7 +57,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** The ink on the page, that written a moment ago included. */
   allInk(): InkLine[];
 }) {
-  const [{ ids, region, places }, set] = useState<Chosen>(NOTHING);
+  const [{ ids, region, places, byFinger = false }, set] = useState<Chosen>(NOTHING);
   const chosenIds = useMemo(() => new Set(ids), [ids]);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, Asset>;
   const chosen = useMemo(() => ids.length ? inkShapes(doc).filter(s => chosenIds.has(s.id)).map(s => {
@@ -78,14 +82,23 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** Where shapes are drawn now. */
   const drawn = (d: SigmaDocument, shapes: OverlayShape[], of: ReadonlySet<string>) => canvas
     ? resolveCanvasFigures(canvas, resolveCanvasInk(canvas, shapes, notebookSections(d)), of) : shapes;
-  /** All figures where they are drawn now. */
+  /** All figures where they are drawn now, those in front last. */
   const figures = (): Figure[] => {
-    const own = inkShapes(doc).filter(isFigure);
+    const own = getRenderableShapesInVisualStackOrder(inkShapes(doc).filter(s => !isInk(s))).filter(isFigure);
     return drawn(doc, own, new Set(own.map(s => s.id))).filter(isFigure);
   };
-  const choose = (next: Iterable<string>, around?: Chosen["region"]) => {
+  const choose = (next: Iterable<string>, around?: Chosen["region"], finger = false) => {
     const taken = withGroups(inkShapes(doc), next), of = new Set(taken);
-    set({ ids: taken, region: around, places: placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of)) });
+    const places = placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of));
+    // What is chosen once more, as after its text was edited, stays the finger's.
+    set(now => ({ ids: taken, region: around, places, byFinger: finger || (now.byFinger && now.ids.length === of.size && now.ids.every(id => of.has(id))) }));
+  };
+  /** The figure which a press takes, judged as in the editor of the material. Handwriting is never taken. */
+  const at = (point: OverlayPoint, pointerType: string, among: readonly Figure[] = figures(), eligible?: (shape: OverlayShape) => boolean): Figure | undefined => {
+    if (!canvas) return;
+    const space = canvasSpace(canvas);
+    const hit = pickOnSurface(canvas, among.slice().reverse(), point, space.screen(point), { pointerType, includeInk: false, scale: space.scale, eligible });
+    return hit && isFigure(hit) ? hit : undefined;
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
 
@@ -118,7 +131,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       const changed = new Map(next.map(s => [s.id, s]));
       return withInkShapes(d, all.map(s => changed.get(s.id) ?? s));
     });
-    if (done) set(now => ({ ids: now.ids, places: placesOf(next), region: move ? undefined : now.region }));
+    if (done) set(now => ({ ...now, places: placesOf(next), region: move ? undefined : now.region }));
   };
   /** Copies of shapes, with everything which belongs together among them. */
   const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, { references, videos }: { references?: CopiedReferences; videos: Readonly<Record<string, VideoRow>> }) => {
@@ -133,12 +146,12 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     const placed = board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
     // The copies have the references and the videos of what they were copied from.
     commit(d => copyVideos(copyReferences(addShapes(d, placed, copy.assets), references, renamed), videos, renamed));
-    set({ ids: placed.map(s => s.id), places: placesOf(placed) });
+    set(now => ({ ids: placed.map(s => s.id), places: placesOf(placed), byFinger: now.byFinger }));
   };
   const payload = () => createOverlayClipboardPayload(chosen, assets, doc.docId);
 
   return {
-    chosen, chosenIds, moving, area, region, assets, figures, choose, clear, change,
+    chosen, chosenIds, moving, area, region, byFinger, assets, figures, at, choose, clear, change,
     /** What the line of the lasso takes. `polygon` is left out for a rectangle, which needs no picture of its own. */
     lasso(line: readonly OverlayPoint[], polygon?: readonly OverlayPoint[]) {
       const left = Math.min(...line.map(p => p.x)), top = Math.min(...line.map(p => p.y));
@@ -148,14 +161,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       choose(taken, { left, top, width: Math.max(...line.map(p => p.x)) - left, height: Math.max(...line.map(p => p.y)) - top, polygon });
     },
     /** All which a tap there takes: the figure under the tip, and its group. */
-    under(point: OverlayPoint, margin: number, among: readonly Figure[] = figures()): string[] {
-      const hit = figureAt(among, point, margin);
+    under(point: OverlayPoint, pointerType: string, among?: readonly Figure[]): string[] {
+      const hit = at(point, pointerType, among);
       return hit ? withGroups(inkShapes(doc), [hit.id]) : [];
     },
     /** A tap takes the figure under the tip. Anywhere else it lets go of what is chosen. */
-    tap(point: OverlayPoint, margin: number): boolean {
-      const hit = figureAt(figures(), point, margin);
-      if (hit) choose([hit.id]); else if (area) clear(); else return false;
+    tap(point: OverlayPoint, pointerType: string): boolean {
+      const hit = at(point, pointerType);
+      if (hit) choose([hit.id], undefined, pointerType === "touch"); else if (area) clear(); else return false;
       return true;
     },
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),

@@ -13,8 +13,8 @@ const SETTLED_MS = 120;
  * The actions for a selection. They keep their size at any zoom, and lie close to it on the visible part of the paper
  * without covering it. `panel` is a second row, such as the colors.
  */
-export function SelectionBar({ canvas, area, scale, label, panel, children }: {
-  canvas: HTMLElement; area: Area; scale: number; label: string; panel?: ReactNode; children: ReactNode;
+export function SelectionBar({ canvas, area, scale, label, gap, panel, children }: {
+  canvas: HTMLElement; area: Area; scale: number; label: string; gap?: number; panel?: ReactNode; children: ReactNode;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const { left, top, width, height } = area, open = !!panel;
@@ -25,7 +25,7 @@ export function SelectionBar({ canvas, area, scale, label, panel, children }: {
       const paper = canvas.getBoundingClientRect();
       const taken = Array.from(document.querySelectorAll(".notebook-palette:not([hidden])"), other => other.getBoundingClientRect());
       const at = placeBar({ left: paper.left + left * scale, top: paper.top + top * scale, width: width * scale, height: height * scale },
-        { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken);
+        { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken, gap);
       el.style.left = (at.left - paper.left) / scale + "px";
       el.style.top = (at.top - paper.top) / scale + "px";
     };
@@ -35,7 +35,7 @@ export function SelectionBar({ canvas, area, scale, label, panel, children }: {
     view.addEventListener("scroll", scrolled, { passive: true });
     window.addEventListener("resize", scrolled);
     return () => { window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
-  }, [canvas, left, top, width, height, scale, open]);
+  }, [canvas, left, top, width, height, scale, gap, open]);
   return <div ref={bar} className="notebook-actions" data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
     <div className="notebook-action-row">{children}</div>
     {panel}

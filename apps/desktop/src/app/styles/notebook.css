@@ -164,8 +164,12 @@
   border: 1px solid color-mix(in srgb, var(--text-muted) 70%, transparent); border-radius: var(--radius-round);
   background: color-mix(in srgb, var(--text-muted) 12%, transparent);
 }
-/* The figure which a tap of the hovering pencil takes, marked like the one under the pointer in the editor of the material. */
-.editor-canvas[data-notebook]:not([data-notebook-picture] *) [data-shape-hover] { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+/* The editor of the material marks the figure which a click takes. With a tool of the pencil a press there is not its
+   own, and neither mark is part of a picture. */
+.editor-canvas[data-notebook]:is([data-notebook-picture] *, :not([data-notebook-tool=text])) .overlay-shape[data-shape-hover] { outline: none; }
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) [data-shape-cursor] { cursor: inherit; }
+/* The figure which a tap of the hovering pencil takes. */
+.editor-canvas[data-notebook]:not([data-notebook-picture] *) .overlay-shape[data-notebook-takes] { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 /* A rectangle is drawn whole as it is pulled: its edges solid and its corners marked, the paper inside it tinted. */
 .notebook-loop[data-rectangle] { stroke-dasharray: none; fill: var(--primary-surface); fill-opacity: .2; }
 .notebook-loop-corner { fill: var(--background); fill-opacity: 1; stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; }
@@ -184,9 +188,9 @@
 }
 .notebook-grip-point[data-kind=side] { width: 9px; height: 9px; }
 .notebook-selection .notebook-grip-point { touch-action: none; }
-/* The dot is small to leave the figure in sight. It is taken hold of from as far as a finger needs: 44pt. */
+/* The dot is small to leave the figure in sight. A finger takes hold of it in a room of 44pt, which shares no place with another one (`layGrips`). */
 .notebook-selection .notebook-grip-point::after {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: -50% -50%; border-radius: var(--radius-round);
+  content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: calc(-50% + var(--room-x, 0px)) calc(-50% + var(--room-y, 0px));
 }
 .notebook-reshaped { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 3); }
 /* While a photo is cropped, the rest of the picture is seen faintly around its frame. Both lie over the photos and

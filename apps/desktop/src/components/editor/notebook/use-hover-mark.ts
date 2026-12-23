@@ -5,14 +5,14 @@ import { createInkLine } from "@/lib/notebook-ink";
 import type { Figure } from "./figures";
 import { canvasSpace, isMarker } from "./ink-geometry";
 import { LiveInk } from "./live-ink";
-import { isPaper, placeRing, shapeElement } from "./use-ink-gestures";
+import { landsOn, placeRing, shapeElement } from "./use-ink-gestures";
 
 /** Nothing comes up under the tip between the strokes of a word. */
 const AFTER_MS = 400;
 /** A pencil which goes away from the glass does not always say so. The hand never keeps one this still in the air. */
 const GONE_MS = 600;
-/** The mark which the editor of the material puts on the figure under the pointer. */
-const MARKED = "data-shape-hover";
+/** On the figures which a tap takes. The editor of the material has a mark of its own for the one a click takes. */
+const MARKED = "data-notebook-takes";
 
 /** What the ink leaves where it is put down: a dot, or a short piece of a band. It lies around the origin. */
 export function inkMark(brush: InkStyle["brush"], color: string, width: number): InkLine {
@@ -37,6 +37,8 @@ export function useHoverMark(options: {
   /** The figures on the page, for a tool which takes them with a tap, and those it takes at a place. */
   figures(): Figure[];
   takes?(point: OverlayPoint, figures: readonly Figure[]): readonly string[];
+  /** The pencil writes over what is chosen (`useInkGestures`). */
+  loose: boolean;
 }) {
   const { canvas, enabled, tool, ink, eraser } = options;
   const latest = useRef(options);
@@ -85,8 +87,9 @@ export function useHoverMark(options: {
     };
     const move = (e: PointerEvent) => {
       if (e.pointerType !== "pen") return;
-      // What is chosen already is moved by the pencil. Nothing is written there.
-      if (e.buttons || down || performance.now() - writtenAt < AFTER_MS || !isPaper(canvas, e.target) || e.target.closest(".notebook-selection")) { if (at) off(); return; }
+      // What is chosen already is moved by the pencil, unless it is loose. Nothing is written there.
+      const place = landsOn(canvas, e);
+      if (e.buttons || down || performance.now() - writtenAt < AFTER_MS || (place !== "paper" && !(place === "frame" && latest.current.loose))) { if (at) off(); return; }
       at = { x: e.clientX, y: e.clientY };
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(show);
