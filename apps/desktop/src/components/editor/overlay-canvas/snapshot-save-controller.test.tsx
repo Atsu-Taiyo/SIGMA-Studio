@@ -361,6 +361,34 @@ describe("overlay derived session and single save boundary", () => {
     expect(h.changed).toHaveBeenCalledTimes(2);
     await act(async () => h.root.unmount());
   });
+  it("writes an edit once while other figures move along with the text, and then the next edit", async () => {
+    // The text is drawn a hair below the place the note was written at. Taken in after every write, that is no edit.
+    const block: MeasuredBlock = { id: "body", top: 100.0001, left: 0, width: 400 };
+    const hung = { ...shape, id: "hung", y: 150, anchor: { type: "block", blockId: "body", dx: 10, dy: 50 } } as OverlayShape;
+    const h = harness(undefined, [block]); await h.render(overlay([tableShape, chartShape, hung]));
+    await act(async () => h.current().transitionMode({ type: "editTable", shapeId: "table" }));
+    const back = async () => {
+      // A note with handwriting comes back from the document in arrays of its own.
+      const { shapes } = h.changed.mock.calls.at(-1)![0].overlaySnapshot!;
+      await h.render(overlay(structuredClone(shapes)));
+    };
+    for (const [writes, score] of [[1, "95"], [2, "60"]] as const) {
+      await act(async () => {
+        // The layer moves on by itself with its write (the chart follows its table), and again with the document.
+        h.current().updateShape({ id: "table", type: "tableShape", props: { table: scoreTable(score) } } as never, { commit: true });
+        await back();
+      });
+      expect(h.current().shapes[2].y).toBeCloseTo(150.0001, 6);
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(h.changed).toHaveBeenCalledTimes(writes);
+    }
+    // What is entered after that is not taken for one of these.
+    await act(async () => h.current().updateShape({ id: "hung", type: "text", x: 70 }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.changed).toHaveBeenCalledTimes(3);
+    expect(h.changed.mock.calls[2][0].overlaySnapshot!.shapes[2].x).toBe(70);
+    await act(async () => h.root.unmount());
+  });
   it("writes a queued edit before its own surface is taken away, and leaves the one beside it to finish its change", async () => {
     const [beside, shown] = [harness(), harness()]; const both = [beside, shown];
     for (const h of both) await h.render(overlay([shape]));

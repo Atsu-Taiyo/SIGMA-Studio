@@ -25,7 +25,7 @@ interface Dependencies {
   setPreview: Dispatch<SetStateAction<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; } | null>>;
   clearQueuedOverlaySave: () => void;
   imageCropDirtyRef: RefObject<boolean>;
-  suppressNextSaveRef: RefObject<boolean>;
+  explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
   modeRef: RefObject<OverlayInteractionMode>;
   selectedIdsRef: RefObject<string[]>;
   shapesRef: RefObject<OverlayShape[]>;
@@ -56,7 +56,7 @@ export function useDocumentSnapshotSync({
   setPreview,
   clearQueuedOverlaySave,
   imageCropDirtyRef,
-  suppressNextSaveRef,
+  explicitlySavedShapeStatesRef,
   modeRef,
   selectedIdsRef,
   shapesRef,
@@ -92,7 +92,6 @@ export function useDocumentSnapshotSync({
     aheadOfDocumentRef.current = false;
     imageCropDirtyRef.current = false;
 
-    suppressNextSaveRef.current = true;
     const currentMode = modeRef.current;
     const textEditingShapeId = currentMode.id === "overlay.textEditing" ? currentMode.shapeId : null;
     // Body geometry can stay identical while AI replaces the snapshot. Resolve the new shapes
@@ -115,6 +114,7 @@ export function useDocumentSnapshotSync({
       && nextShapes.some((shape) => shape.id === currentMode.shapeId && shape.type === "graph3dShape")
       ? currentMode.shapeId
       : null;
+    explicitlySavedShapeStatesRef.current.add(nextShapes);
     shapesRef.current = nextShapes;
     overlayBaseRef.current = snapshot;
     assetsRef.current = snapshot.assets;
@@ -138,7 +138,7 @@ export function useDocumentSnapshotSync({
         transitionMode({ type: "editGraph3D", shapeId: graph3DEditingShape });
       }
     }
-  }, [activeTextEditorRef, aheadOfDocumentRef, anchorMeasurementsRef, assetsRef, clearQueuedOverlaySave, extensionsRef, imageCropDirtyRef, modeRef, overlayBaseRef, selectedIdsRef, setAppliedSnapshotRevision, setAssets, setPreview, setSelectedIds, setShapes, shapesRef, suppressNextSaveRef, transitionMode]);
+  }, [activeTextEditorRef, aheadOfDocumentRef, anchorMeasurementsRef, assetsRef, clearQueuedOverlaySave, explicitlySavedShapeStatesRef, extensionsRef, imageCropDirtyRef, modeRef, overlayBaseRef, selectedIdsRef, setAppliedSnapshotRevision, setAssets, setPreview, setSelectedIds, setShapes, shapesRef, transitionMode]);
 
 
   /**
@@ -190,7 +190,7 @@ export function useDocumentSnapshotSync({
       return;
     }
     // Taking in is not an edit of this layer's: no save, no history.
-    suppressNextSaveRef.current = true;
+    explicitlySavedShapeStatesRef.current.add(nextShapes);
     shapesRef.current = nextShapes;
     assetsRef.current = nextAssets;
     const nextShapeIds = new Set(nextShapes.map((shape) => shape.id));
@@ -198,7 +198,7 @@ export function useDocumentSnapshotSync({
     setShapes(nextShapes);
     setAssets(nextAssets);
     setSelectedIds(selectedIdsRef.current);
-  }, [anchorMeasurementsRef, assetsRef, extensionsRef, overlayBaseRef, reconciledDocumentSnapshotRef, selectedIdsRef, setAssets, setSelectedIds, setShapes, shapesRef, suppressNextSaveRef]);
+  }, [anchorMeasurementsRef, assetsRef, explicitlySavedShapeStatesRef, extensionsRef, overlayBaseRef, reconciledDocumentSnapshotRef, selectedIdsRef, setAssets, setSelectedIds, setShapes, shapesRef]);
 
 
   /**

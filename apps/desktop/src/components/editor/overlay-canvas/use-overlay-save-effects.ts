@@ -3,7 +3,7 @@ import { useContext, useEffect, type RefObject } from "react";
 import { OwnSurfacesContext } from "../editor-input-context";
 import { FLUSH_OVERLAY_CHANGES_EVENT, type OverlayChangeOptions } from "../page-overlay-types";
 import type { OverlayAsset, OverlayShape } from "./types";
-interface Dependencies { assets: Record<string, OverlayAsset>; shapes: OverlayShape[]; assetsRef: RefObject<Record<string, OverlayAsset>>; shapesRef: RefObject<OverlayShape[]>; mountedRef: RefObject<boolean>; pendingOverlaySaveHistoryGroupRef: RefObject<string | null>; explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>; suppressNextSaveRef: RefObject<boolean>; commitOverlayChangeNow(options?: OverlayChangeOptions): void; queueOverlaySave(options?: OverlayChangeOptions): void; flushOverlayChange(): void; saveTimeoutRef: RefObject<number | undefined>; imageCropDirtyRef: RefObject<boolean>; }
+interface Dependencies { assets: Record<string, OverlayAsset>; shapes: OverlayShape[]; assetsRef: RefObject<Record<string, OverlayAsset>>; shapesRef: RefObject<OverlayShape[]>; mountedRef: RefObject<boolean>; pendingOverlaySaveHistoryGroupRef: RefObject<string | null>; explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>; commitOverlayChangeNow(options?: OverlayChangeOptions): void; queueOverlaySave(options?: OverlayChangeOptions): void; flushOverlayChange(): void; saveTimeoutRef: RefObject<number | undefined>; imageCropDirtyRef: RefObject<boolean>; }
 
 /** Run after external snapshot adoption so echoes/Undo never queue a new save. */
 export function useOverlaySaveEffects({
@@ -14,7 +14,6 @@ export function useOverlaySaveEffects({
   mountedRef,
   pendingOverlaySaveHistoryGroupRef,
   explicitlySavedShapeStatesRef,
-  suppressNextSaveRef,
   commitOverlayChangeNow,
   queueOverlaySave,
   flushOverlayChange,
@@ -36,18 +35,13 @@ export function useOverlaySaveEffects({
     pendingOverlaySaveHistoryGroupRef.current = null;
 
     // Snapshot adoption runs before this effect and updates refs immediately,
-    // while its setState is rendered next. Do not consume the suppression flag
-    // or queue a save from the superseded render: that echo would clear Redo.
+    // while its setState is rendered next. Do not queue a save from the
+    // superseded render: that echo would clear Redo.
     if (shapes !== shapesRef.current || assets !== assetsRef.current) {
       return;
     }
 
     if (explicitlySavedShapeStatesRef.current.delete(shapes)) {
-      return;
-    }
-
-    if (suppressNextSaveRef.current) {
-      suppressNextSaveRef.current = false;
       return;
     }
 
@@ -61,7 +55,7 @@ export function useOverlaySaveEffects({
     }
 
     queueOverlaySave();
-  }, [assets, commitOverlayChangeNow, explicitlySavedShapeStatesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, queueOverlaySave, shapes, suppressNextSaveRef, assetsRef, shapesRef]);
+  }, [assets, commitOverlayChangeNow, explicitlySavedShapeStatesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, queueOverlaySave, shapes, assetsRef, shapesRef]);
 
   useEffect(() => {
     const senders = [window, ownSurfaces];

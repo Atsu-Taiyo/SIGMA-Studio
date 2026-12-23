@@ -163,7 +163,7 @@ describe("what is fixed to the paper", () => {
     const [first, last] = notebookSections(addSheet(note()));
     expect(order(addSheet(note())).slice(1, 3)).toEqual(["a", "b"]);
     expect([first.firstBlockId, last.firstBlockId]).toEqual(["a", expect.stringMatching(/^p_/)]);
-    const board = { ...note(), pageLayout: ensurePageLayout({ preset: "whiteboard" } as never) };
+    const board: SigmaDocument = { ...note(), pageLayout: { ...ensurePageLayout(note()).pageLayout!, preset: "whiteboard" } };
     expect(addSheet(board)).toBe(board);
   });
 
