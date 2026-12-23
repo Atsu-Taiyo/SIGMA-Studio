@@ -58,6 +58,8 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
     structuredClone(await (sessions as unknown as Record<PropertyKey, (...args: unknown[]) => unknown>)[name](...structuredClone(args))) }) as CollaborationBridge;
   await sessions.initialize();
   await sessions.openCatalogDocument(file, id);
+  // Closed before the ink of a new layer was in its files, it shows no ink and takes none until it is connected (`cachedInk`).
+  if (!await sessions.inkState(file)) { server.offline.delete(index); server.withoutInk.delete(index); }
   const info = (await sessions.info()).sessions.find(item => item.binding.localFileId === file)!;
   const session = new RendererDocumentSession(structuredClone(info), bridge);
   session.setActive(true);
@@ -83,8 +85,6 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
       session.destroy();
       await sessions.close();
     },
-    /** It has the ink of every layer it knows of. */
-    get whole() { try { sessions.project(file); return true; } catch { return false; } },
   };
 }
 type Pc = Awaited<ReturnType<typeof launch>>;
@@ -112,8 +112,6 @@ async function both() {
       // A process ends here: what the closed one still does must not reach the files of the next.
       const left = places[index];
       await fs.rename(left, places[index] = path.join(root, `${index}-${launches++}`));
-      // Closed between a new layer and its ink, it shows no ink and takes none until it is connected (`cachedInk`).
-      if (!pcs[index].whole) { server.offline.delete(index); server.withoutInk.delete(index); }
       pcs[index] = await launch(server, index, places[index]);
     },
     /** Both have sent all they have, and both show what the service has. */
