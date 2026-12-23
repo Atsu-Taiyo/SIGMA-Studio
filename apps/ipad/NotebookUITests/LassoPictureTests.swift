@@ -14,7 +14,7 @@ final class LassoPictureTests: UXMeasure {
         sleep(2)
         tap("なげなわ")
         tap("四角で囲む")
-        pencil([(0...20).map { CGPoint(x: 60 + CGFloat($0) * 30, y: 170 + CGFloat($0) * 9) }], rest: 0.1)
+        pencil([(0...20).map { CGPoint(x: 60 + CGFloat($0) * 30, y: 195 + CGFloat($0) * 9) }], rest: 0.1)
         sleep(1)
         shot("lasso-1-chosen")
         // The name is that of the menu of the note as well, which comes first.
