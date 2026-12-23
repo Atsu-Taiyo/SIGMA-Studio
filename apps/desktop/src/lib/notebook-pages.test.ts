@@ -4,7 +4,7 @@ import { isInk } from "@/features/drawing";
 import { allInkStrokes, createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { appendSheet, convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
-import { addStroke, carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, moveSheets, ownSheetInk, removeSheet } from "./notebook-pages";
+import { addSheet, addStroke, carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, moveSheets, ownSheets, removeSheet } from "./notebook-pages";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 
 const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
@@ -74,7 +74,7 @@ describe("pages of a notebook", () => {
     expect(drawn(removeSheet(doc, s2.id, new Set([loose.id])))).toEqual(names(onFirst));
     // A note never becomes a file without a page.
     const blank = reopen(removeSheet(rest, s2.id));
-    expect(blank.content).toMatchObject([{ type: "pageSection" }]);
+    expect(blank.content).toMatchObject([{ type: "pageSection" }, { type: "paragraph", children: [] }]);
     expect(notebookSections(blank)[0].id).not.toBe(s2.id);
     expect(drawn(blank)).toEqual([loose.id]);
   });
@@ -149,6 +149,82 @@ describe("what is fixed to the paper", () => {
     expect(notebookSections(copied).map(s => s.id)).toEqual([a.id, b.id, expect.any(String), expect.any(String), c.id]);
     expect(inkShapes(copied).filter(s => s.id !== "tied").map(s => s.y).sort((m, n) => m - n)).toEqual([10, 2 * STRIDE + 20, 3 * STRIDE + 10, 5 * STRIDE + 20, 6 * STRIDE + 30]);
     expect(at(editSelectedPages(doc, places, new Set([b.id]), "remove"))).toEqual({ "on-a": 10, "on-c": STRIDE + 30, tied: 40 });
+  });
+
+  it("has an empty paragraph to hang on where a sheet is added, and nothing else changes", () => {
+    const { doc, a, b, c, places } = three();
+    const added = reopen(addSheet(doc, b.id)), fresh = notebookSections(added)[2], blank = { type: "paragraph", id: fresh.firstBlockId, children: [] };
+    expect(order(added)).toEqual([a.id, "a", b.id, "b", fresh.id, blank.id, c.id, "c"]);
+    expect(added.content[5]).toEqual(blank);
+    expect(added.content.filter(block => block.id !== fresh.id && block.id !== blank.id)).toEqual(doc.content);
+    expect(added.pageLayout).toEqual(doc.pageLayout);
+    expect(at(carryFigures(addSheet(doc, b.id), doc, places))).toMatchObject({ "on-b": 2 * STRIDE + 20, "on-c": 4 * STRIDE + 30 });
+    // A material without sections gets them, and keeps its text as it is. A board has no pages.
+    const [first, last] = notebookSections(addSheet(note()));
+    expect(order(addSheet(note())).slice(1, 3)).toEqual(["a", "b"]);
+    expect([first.firstBlockId, last.firstBlockId]).toEqual(["a", expect.stringMatching(/^p_/)]);
+    const board: SigmaDocument = { ...note(), pageLayout: { ...ensurePageLayout(note()).pageLayout!, preset: "whiteboard" } };
+    expect(addSheet(board)).toBe(board);
+  });
+
+  describe("and hangs on the text of the sheet before", () => {
+    /** An empty sheet between the first and the last, as 1.0 (13) added it, with figures which hang on the text of the first. */
+    const strays = () => {
+      const doc = splitSheet(note(), "b"), paged = appendSheet(doc, notebookSections(doc)[0].id), [a, blank, b] = notebookSections(paged);
+      const tied = (id: string, dy: number, more: object = {}) => figure(id, 60 + dy, { anchor: { type: "block", blockId: "a", dx: 80, dy, line: { index: 0, dy } }, ...more });
+      const shapes = [tied("on-a", 200), tied("box", STRIDE + 200), { ...tied("set", STRIDE + 400), type: "group", props: { w: 60, h: 40 } },
+        tied("part", STRIDE + 400, { parentId: "set" }), tied("other", STRIDE + 420, { parentId: "set" }), figure("label", 0, { anchor: { type: "shape", shapeId: "box", dx: 5, dy: 30 } }),
+        figure("top-b", 2 * STRIDE + 10, { anchor: { type: "block", blockId: "a", dy: 2 * STRIDE - 50 } }), figure("on-b", 2 * STRIDE + 90, { anchor: { type: "block", blockId: "b", dy: 30 } })];
+      const made = reopen(withInkShapes(paged, [...shapes, pen({ type: "sheet", sectionId: blank.id, leaf: 0, dx: 19, dy: 60 })] as never));
+      // Three lines were added above since: all of them are drawn lower than the file says. Groups are not drawn themselves.
+      const lower = 45, drawn = (id: string) => { const s = inkShapes(made).find(shape => shape.id === id); return !s || s.type === "group" ? undefined : id === "label" ? { x: 105, y: STRIDE + 335 } : { x: s.x + 3, y: s.y + (id === "on-b" ? 0 : lower) }; };
+      return { doc: made, a, blank, b, places: { pages: new Map([[a.id, 0], [blank.id, 1], [b.id, 2]]), count: 3, stride: STRIDE, drawn }, lower };
+    };
+    const kept = (doc: SigmaDocument) => inkShapes(doc).filter(s => !isInk(s)).map(s => s.id).sort();
+    const all = ["box", "label", "on-a", "on-b", "other", "part", "set", "top-b"];
+
+    it("belongs to the sheet it is seen on, where it is drawn", () => {
+      const { doc, a, places, lower } = strays(), owned = reopen(ownSheets(doc, places));
+      const anchors = Object.fromEntries(inkShapes(owned).filter(s => !isInk(s)).map(s => [s.id, s.anchor?.type]));
+      expect(anchors).toEqual({ "on-a": "block", box: "page", set: "page", part: "page", other: "page", label: "shape", "top-b": "page", "on-b": "block" });
+      expect(at(owned)).toMatchObject({ "on-a": 260, box: STRIDE + 260 + lower, set: STRIDE + 460 + lower, part: STRIDE + 460 + lower, other: STRIDE + 480 + lower, "top-b": 2 * STRIDE + 10 + lower, "on-b": 2 * STRIDE + 90 });
+      expect(inkShapes(owned).find(s => s.id === "box")!.x).toBe(103);
+      expect(ownSheets(owned, places)).toBe(owned);
+      // Nothing is known of a figure which is not drawn, or whose text is gone.
+      expect(ownSheets(doc, { ...places, drawn: () => undefined })).toBe(doc);
+      const orphan = reopen(withInkShapes(doc, [figure("orphan", STRIDE + 5, { anchor: { type: "block", blockId: "gone", dy: 0 } })] as never));
+      expect(ownSheets(orphan, { ...places, drawn: () => ({ x: 0, y: STRIDE + 5 }) })).toBe(orphan);
+      expect(notebookSections(owned)[0]).toEqual(a);
+    });
+    it("stays when the sheet before is removed, and goes with its own", () => {
+      const { doc, a, blank, b, places, lower } = strays();
+      const without = reopen(editSelectedPages(doc, places, new Set([a.id]), "remove"));
+      expect(kept(without)).toEqual(all.filter(id => id !== "on-a"));
+      expect(at(without)).toMatchObject({ box: 260 + lower, part: 460 + lower, "top-b": STRIDE + 10 + lower });
+      expect(pins(without)).toEqual([{ type: "sheet", sectionId: blank.id, leaf: 0, dx: 19, dy: 60 }]);
+      expect(kept(reopen(editSelectedPages(doc, places, new Set([blank.id]), "remove")))).toEqual(["on-a", "on-b", "top-b"]);
+      expect(kept(reopen(editSelectedPages(doc, places, new Set([b.id]), "remove")))).toEqual(all.filter(id => !["on-b", "top-b"].includes(id)));
+    });
+    it("moves with its sheet, and not with the one before", () => {
+      const { doc, a, blank, b, places, lower } = strays(), owned = ownSheets(doc, places);
+      const front = reopen(carryFigures(moveSheets(owned, new Set([blank.id]), a.id), owned, places));
+      expect(notebookSections(front).map(s => s.id)).toEqual([blank.id, a.id, b.id]);
+      expect(at(front)).toMatchObject({ box: 260 + lower, set: 460 + lower, part: 460 + lower, "top-b": 2 * STRIDE + 10 + lower });
+      const back = reopen(carryFigures(moveSheets(owned, new Set([a.id])), owned, places));
+      expect(notebookSections(back).map(s => s.id)).toEqual([blank.id, b.id, a.id]);
+      expect(at(back)).toMatchObject({ box: 260 + lower, "top-b": STRIDE + 10 + lower });
+    });
+    it("is copied with its sheet, and not with the one before", () => {
+      const { doc, a, blank, places, lower } = strays(), ys = (next: SigmaDocument) => inkShapes(next).filter(s => s.anchor?.type === "page" && !s.parentId && s.type === "geo").map(s => s.y).sort((m, n) => m - n);
+      const top = 2 * STRIDE + 10 + lower, box = STRIDE + 260 + lower;
+      expect(ys(reopen(editSelectedPages(doc, places, new Set([a.id]), "duplicate")))).toEqual([box + STRIDE, top + STRIDE]);
+      expect(ys(reopen(editSelectedPages(doc, places, new Set([blank.id]), "duplicate")))).toEqual([box, box + STRIDE, top + STRIDE]);
+    });
+    it("does not take the picture of a page for a figure of the page before when it is drawn a hair above the paper", () => {
+      const { doc, places } = strays(), first = doc.content.find(block => block.id === "b")!;
+      const pictured = reopen(withInkShapes(doc, [figure("pdf", 0, { locked: true, stackLayer: "background", anchor: { type: "block", blockId: first.id, dx: -2, dy: -2 } })] as never));
+      expect(ownSheets(pictured, { ...places, drawn: id => id === "pdf" ? { x: 0, y: 2 * STRIDE - .01 } : undefined })).toBe(pictured);
+    });
   });
 
   it("goes with its sheet when the sheets change places", () => {
@@ -231,9 +307,9 @@ describe("what is fixed to the paper", () => {
     const { doc, a, b, c, places } = three();
     const ink = (sectionId: string, leaf: number) => pen({ type: "sheet", sectionId, leaf, dx: 19, dy: 60 });
     const written = withInkShapes(doc, [ink(a.id, 0), ink(a.id, 2), ink(a.id, 3), ink(b.id, 1)]);
-    expect(pins(ownSheetInk(written, places))).toMatchObject([
+    expect(pins(ownSheets(written, places))).toMatchObject([
       { sectionId: a.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }, { sectionId: c.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }]);
-    expect(ownSheetInk(doc, places)).toBe(doc);
+    expect(ownSheets(doc, places)).toBe(doc);
   });
 });
 

@@ -4,8 +4,8 @@ import { followIdReferences } from "@/features/document/model/id-references";
 import { isPageSection, sectionsOf, type SectionRun } from "@/features/document/model/page-section";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { getShapeBounds, isInk, moveShape, type InkLine } from "@/features/drawing";
-import { addInkStrokes, allInkStrokes, inkShapes, mapInkStrokes, withInkShapes } from "@/lib/notebook-ink";
-import { mergeSheet, notebookSections, removeSheet as removeSection, settleNotebookSections } from "@/lib/notebook";
+import { addInkStrokes, allInkStrokes, inkOwners, inkShapes, mapInkStrokes, withBodyShapes, withInkShapes } from "@/lib/notebook-ink";
+import { appendSheet, mergeSheet, notebookSections, removeSheet as removeSection, settleNotebookSections } from "@/lib/notebook";
 import { renumberPages } from "@/lib/notebook-page-numbers";
 
 /*
@@ -18,7 +18,11 @@ import { renumberPages } from "@/lib/notebook-page-numbers";
 export const TEXT_INSET_PX = 2;
 
 /** Where the sheets are drawn: the first page of each section, the number of pages, and the height from one page to the next. */
-export interface SheetPlaces { pages: ReadonlyMap<string, number>; count: number; stride: number }
+export interface SheetPlaces {
+  pages: ReadonlyMap<string, number>; count: number; stride: number;
+  /** Where a figure is drawn. One that hangs on text goes with it, and its own `x` and `y` are only written when it is edited. */
+  drawn?: (shapeId: string) => { x: number; y: number } | undefined;
+}
 
 /** How many pages each sheet has. Nothing is known while the paper does not show all of them one after the other. */
 export function sheetLengths(doc: SigmaDocument, { pages, count }: SheetPlaces): Map<string, number> | undefined {
@@ -49,6 +53,21 @@ function settleFirst(next: SigmaDocument, before: SigmaDocument): SigmaDocument 
 function withRuns(doc: SigmaDocument, runs: readonly SectionRun[]): SigmaDocument {
   const next = { ...doc, content: runs.flatMap(run => [run.section, ...run.blocks]) };
   return settleFirst({ ...next, version: requiredSigmaDocVersion(next) }, doc);
+}
+
+/**
+ * The sheets which `before` does not have begin with an empty paragraph. A figure hangs on the text above it: on a sheet
+ * without any it would hang on the sheet before, and move and go with that one.
+ */
+function withParagraphs(next: SigmaDocument, before: SigmaDocument): SigmaDocument {
+  const known = new Set(notebookSections(before).map(({ id }) => id));
+  const bare = (run: SectionRun) => !run.blocks.length && !known.has(run.section.id), runs = sectionsOf(next.content);
+  return runs.some(bare) ? { ...next, content: runs.flatMap(run => [run.section, ...bare(run) ? [{ type: "paragraph" as const, id: createId("p"), children: [] }] : run.blocks]) } : next;
+}
+
+/** A new sheet after `after`, or at the end. */
+export function addSheet(doc: SigmaDocument, after?: string): SigmaDocument {
+  return withParagraphs(appendSheet(doc, after), doc);
 }
 
 export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number): SigmaDocument {
@@ -114,7 +133,7 @@ function removeSheets(doc: SigmaDocument, selected: ReadonlySet<string>, drawnTh
   // From the last one back: when none is left, the blank sheet has the paper of the first.
   const rest = removed.reduceRight((next, { id }) => removeSection(next, id), doc);
   const shapes = inkShapes(rest), kept = shapes.filter(shape => !gone.has(shape.id));
-  return settleFirst(kept.length === shapes.length ? rest : withInkShapes(rest, kept), doc);
+  return withParagraphs(settleFirst(kept.length === shapes.length ? rest : withInkShapes(rest, kept), doc), doc);
 }
 
 /**
@@ -171,16 +190,53 @@ function duplicateSheets(doc: SigmaDocument, selected: ReadonlySet<string>, shif
   })]) : next;
 }
 
-/** Ink pinned beyond the end of its own sheet belongs to the sheet it is seen on. */
-export function ownSheetInk(doc: SigmaDocument, { pages }: SheetPlaces): SigmaDocument {
-  const starts = notebookSections(doc).flatMap(({ id }) => pages.has(id) ? [{ id, page: pages.get(id)! }] : []);
-  return mapInkStrokes(doc, stroke => {
+/** What lies on a sheet belongs to it, before the sheets are changed. */
+export function ownSheets(doc: SigmaDocument, places: SheetPlaces): SigmaDocument {
+  const starts = notebookSections(doc).flatMap(({ id }) => { const page = places.pages.get(id); return page === undefined ? [] : [{ id, page }]; });
+  const seenOn = (page: number) => starts.findLast(s => s.page <= page);
+  // Ink can be pinned beyond the end of its own sheet.
+  return mapInkStrokes(ownFigures(doc, places, seenOn), stroke => {
     const { pin } = stroke;
-    if (pin.type !== "sheet" || !pages.has(pin.sectionId)) return stroke;
-    const page = pages.get(pin.sectionId)! + pin.leaf;
-    const seenOn = starts.findLast(s => s.page <= page);
-    return !seenOn || seenOn.id === pin.sectionId ? stroke : { ...stroke, pin: { ...pin, sectionId: seenOn.id, leaf: page - seenOn.page } };
+    if (pin.type !== "sheet" || !places.pages.has(pin.sectionId)) return stroke;
+    const page = places.pages.get(pin.sectionId)! + pin.leaf, seen = seenOn(page);
+    return !seen || seen.id === pin.sectionId ? stroke : { ...stroke, pin: { ...pin, sectionId: seen.id, leaf: page - seen.page } };
   });
+}
+
+/**
+ * A figure can hang on the text of the sheet before: one that lies above the first line of its sheet, or on a sheet without
+ * text. It is fixed to the paper then, where it is drawn.
+ */
+function ownFigures(doc: SigmaDocument, { stride, drawn }: SheetPlaces, seenOn: (page: number) => { id: string } | undefined): SigmaDocument {
+  const shapes = doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  if (!drawn || !shapes.some(shape => shape.anchor?.type === "block")) return doc;
+  const byId = new Map(shapes.map(shape => [shape.id, shape]));
+  /** The highest figure of each group, or the figure itself, and how far it is drawn from the place in the file. */
+  const tops = new Map<string, { y: number; dx: number; dy: number }>();
+  for (const shape of shapes) {
+    const at = drawn(shape.id), root = rootOf(shape, byId).id;
+    if (!at || at.y >= (tops.get(root)?.y ?? Infinity)) continue;
+    const { x, y } = getShapeBounds(shape);
+    tops.set(root, { y: at.y, dx: at.x - x, dy: at.y - y });
+  }
+  const { sectionOfNode } = inkOwners(doc);
+  for (const [id, { y }] of tops) {
+    const { anchor } = byId.get(id)!, home = anchor?.type === "block" ? sectionOfNode.get(anchor.blockId) : undefined;
+    // The picture of a whole page begins at its very top, or a rounding error above it.
+    const seen = seenOn(Math.floor((y + .5) / stride));
+    if (!home || !seen || seen.id === home) tops.delete(id);
+  }
+  return tops.size ? withBodyShapes(doc, shapes.map(shape => {
+    const moved = tops.get(rootOf(shape, byId).id);
+    return moved && shape.type !== "inkLayer" && shape.anchor?.type !== "shape" ? { ...moveShape(shape, moved.dx, moved.dy), anchor: { type: "page" } } : shape;
+  })) : doc;
+}
+
+/** The outermost group a figure is in, or the figure itself. */
+function rootOf(shape: OverlayShape, byId: ReadonlyMap<string, OverlayShape>): OverlayShape {
+  let root = shape;
+  for (let up = byId.get(root.parentId ?? ""); up && up !== shape; up = byId.get(root.parentId ?? "")) root = up;
+  return root;
 }
 
 /** Figures and strokes which hang on no text, figure or section, with the page each lies on. A group goes as one. */
@@ -188,8 +244,7 @@ export function figuresOnPaper(doc: SigmaDocument, { count, stride }: Pick<Sheet
   const shapes = inkShapes(doc), byId = new Map(shapes.map(s => [s.id, s]));
   const pages = new Map<string, number>();
   for (const shape of shapes) {
-    let root = shape;
-    for (let up = byId.get(root.parentId ?? ""); up && up !== shape; up = byId.get(root.parentId ?? "")) root = up;
+    const root = rootOf(shape, byId);
     if ((root.anchor && root.anchor.type !== "page") || (isInk(root) && root.props.ink.pin)) continue;
     pages.set(shape.id, Math.min(count - 1, Math.max(0, Math.floor(getShapeBounds(root).y / stride))));
   }
@@ -263,14 +318,14 @@ export function editSelectedPages(
     for (let i = 0; i < lengths.get(id)!; i++) below.set(start(id) + i, (to - start(id)) * places.stride);
     to += lengths.get(id)!;
   }
-  const owned = ownSheetInk(doc, places);
+  const owned = ownSheets(doc, places);
   const shifts = new Map<string, number>();
   for (const [id, page] of figuresOnPaper(owned, places)) {
     const shift = below.get(page);
     if (shift !== undefined) shifts.set(id, shift);
   }
   const next = action === "duplicate" ? duplicateSheets(owned, ids, shifts) : removeSheets(owned, ids, new Set(shifts.keys()));
-  return carryFigures(next, doc, places, { added: chosen.map(({ id }) => lengths.get(id)!) });
+  return carryFigures(next, owned, places, { added: chosen.map(({ id }) => lengths.get(id)!) });
 }
 
 /** A box on the paper, in the notebook's own px (the overlay's coordinates). */

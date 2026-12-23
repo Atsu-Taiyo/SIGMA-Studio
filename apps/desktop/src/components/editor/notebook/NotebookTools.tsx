@@ -38,8 +38,8 @@ import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
-import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, moveSheets, ownSheetInk, removeSheet, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
+import { convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
+import { addShapes, addSheet, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, moveSheets, ownSheets, removeSheet, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
 import type { OutlineNavigationItem } from "@/lib/outline-navigation";
@@ -587,7 +587,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const next = section && sheets[sheets.findIndex(s => s.id === section.id)+1];
     const nextPage = canvas && next && locateSheets(canvas,sheets).find(s => s.id === next.id)?.page;
     const places = canvas && sheetPlaces(canvas,paged,pageCount);
-    commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(paged,places),section?.id),paged,places) : appendSheet(d,section?.id));
+    const owned = places && ownSheets(paged,places);
+    commit(d => owned && d === doc ? carryFigures(addSheet(owned,section?.id),owned,places) : addSheet(d,section?.id));
     setMenu(null);
     // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
     setTimeout(() => go((nextPage ?? pageCount)+1, "instant"), 220);
@@ -627,16 +628,17 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     clear();
     commit(d => {
       if (d !== doc) return d;
-      let next = ownSheetInk(paged, places), after = section?.id;
+      const owned = ownSheets(paged, places);
+      let next = owned, after = section?.id;
       const added: string[] = [];
       for (let i = 0; i < photos.length; i++) {
         const before = new Set(notebookSections(next).map(s => s.id));
-        next = appendSheet(next, after);
+        next = addSheet(next, after);
         const fresh = notebookSections(next).find(s => !before.has(s.id));
         if (!fresh) return d;
         added.push(after = fresh.id);
       }
-      next = carryFigures(next, paged, places);
+      next = carryFigures(next, owned, places);
       const starts = sheetStarts(notebookSections(next), places);
       const pages = added.map(id => starts.get(id)!);
       first = pages[0];
@@ -718,8 +720,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     };
     // What is fixed to a page goes with it. Nothing changes when the page cannot be edited so.
     const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) => commitHere(d => {
-      const before = d === doc ? paged : convertToSections(d), owned = ownSheetInk(before, places), after = next(owned);
-      return after === owned ? d : carryFigures(after, before, places, options);
+      const owned = ownSheets(d === doc ? paged : convertToSections(d), places), after = next(owned);
+      return after === owned ? d : carryFigures(after, owned, places, options);
     });
     if (edit?.kind === "paper") {
       commit(d => [...edit.ids].reduce((next, id) => setSheetBackground(next, id, edit.background), d === doc ? paged : convertToSections(d)));
@@ -742,8 +744,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const at = sheets.findIndex(s=>s.id===section.id);
     const end = places.pages.get(sheets[at+1]?.id) ?? pageCount;
     // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
-    const there = new Set(Array.from(figuresOnPaper(doc,places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
-    if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
+    const there = new Set(Array.from(figuresOnPaper(ownSheets(paged,places),places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
+    if (edit?.kind === "insert") change(d => addSheet(d, section.id));
     else if (action === "split") { if (selectedId) splitAt(selectedId, places); }
     else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
     else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
