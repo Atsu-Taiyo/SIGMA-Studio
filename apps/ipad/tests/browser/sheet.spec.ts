@@ -8,7 +8,7 @@ import { button, stylus } from "./notebook";
 const SHOTS = process.env.SHEET_SHOTS;
 const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: SHOTS + "/" + name + ".png" }); };
 /** The hint goes by itself after a while. */
-const quiet = async (page: Page) => { const close = page.getByRole("button", { name: "閉じる" }); if (await close.isVisible()) await close.click(); };
+const quiet = async (page: Page) => { const close = page.getByRole("button", { name: "閉じる", exact: true }); if (await close.isVisible()) await close.click(); };
 const layers = (page: Page) => page.locator("[data-color-sheet]");
 /** Six layers lie one over the other in the same place. */
 const layer = (page: Page) => layers(page).first();
@@ -136,8 +136,8 @@ test("画面の下で触るものは、ホームへ戻るバーの所から 24 �
   await page.mouse.up();
   expect(await end(page.locator("[data-corner=se]"))).toBeLessThanOrEqual(limit);
   await button(page, "赤シート").click();
-  // The palette of the tool, dragged down.
-  const palette = page.locator(".notebook-palette").first(), handle = (await palette.getByRole("button").first().boundingBox())!;
+  // The settings of the tool, dragged down.
+  const palette = page.locator("[data-island=tool]"), handle = (await palette.getByRole("button").first().boundingBox())!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(width / 2, height - 2, { steps: 8 });

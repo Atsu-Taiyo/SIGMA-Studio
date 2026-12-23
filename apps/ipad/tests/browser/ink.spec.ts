@@ -166,7 +166,8 @@ for (const [name, kind] of [["ボールペン", "ボールペン"], ["鉛筆", "
     await stylus(page, line(330, 480, 330, 560));
     await choose(page, kind);
     const first = (await page.locator('.editor-canvas .page-flow').first().boundingBox())!;
-    const body = { x: 60, y: first.y, width: 500, height: 520 };
+    // Below the islands, which fade while the pen writes.
+    const body = { x: 60, y: first.y + 64, width: 500, height: 456 };
     // Over the letters and over the free paper, upright and lying.
     for (const [points, tip] of [[wave(120, 195, 300), { altitude: 1.2 }], [wave(150, 520, 320, 16), { altitude: .5, azimuth: 1.2 }]] as const) {
       // A slow picture leaves the pen at rest long enough to become a straight line. No time passes for it here.

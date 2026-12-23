@@ -54,7 +54,7 @@ final class PencilControlTests: UXMeasure {
         field.typeText("Physics")
         press("閉じる"); gone("作成", after: "閉じる")
         note()
-        press("ワークスペース"); expect("編集に戻る", after: "ワークスペース")
+        press("ホーム"); expect("編集に戻る", after: "ホーム")
         press("サイドバーを閉じる"); expect("サイドバーを開く", after: "サイドバーを閉じる"); press("サイドバーを開く")
         press("新しい順"); press("名前順"); expect("名前順", after: "並べ替え")
         press("新しく作る"); press("新しいフォルダ"); expect("作成", after: "新しいフォルダ"); press("作成"); gone("作成", after: "作成")
@@ -75,7 +75,7 @@ final class PencilControlTests: UXMeasure {
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
         expect("万年筆", after: "書く"); press("万年筆"); XCTAssertTrue(isOn("万年筆"))
-        press("色 5"); press("ボールペン"); XCTAssertFalse(isOn("万年筆"))
+        press("色 4"); press("ボールペン"); XCTAssertFalse(isOn("万年筆"))
         press("色 2"); XCTAssertTrue(isOn("色 2"))
         press("太さ 6"); XCTAssertTrue(isOn("太さ 6"))
         press("消しゴム"); press("なぞった所だけ消す"); XCTAssertTrue(isOn("なぞった所だけ消す"))
@@ -88,7 +88,7 @@ final class PencilControlTests: UXMeasure {
         press("閉じる"); press("その他")
         press("方眼"); press("無地")
         // The end of the menu is under the edge of the screen: a finger brings it up.
-        if let item = shown("検索") {
+        if let item = shown("コメント") {
             let from = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
             sleep(1)
@@ -115,7 +115,9 @@ final class PencilControlTests: UXMeasure {
         for i in 1...5 {
             let y = 260+CGFloat(i)*90
             pencil([(0...30).map { CGPoint(x: 200+CGFloat($0)*8, y: y+20*sin(CGFloat($0)/3)) }])
-            press(name); app.typeText("\(i)\n"); name += "\(i)"
+            press("その他"); press("名前を変える"); expect("変更", after: "名前を変える")
+            // The name is chosen as a whole, so that typing replaces it.
+            name += "\(i)"; app.typeText(name); press("変更")
             XCTAssertFalse(any("同期に競合があります。別名で保存してください").firstMatch.waitForExistence(timeout: 2), "rename \(i)")
             expect(name, after: "the name")
         }
@@ -124,7 +126,7 @@ final class PencilControlTests: UXMeasure {
         app.terminate(); app.launch()
         expect(name, after: "opened again"); sleep(2)
         XCTAssertEqual(Double(ink(paper)), Double(written), accuracy: 40, "every stroke is in the file")
-        press("ワークスペース"); expect(name, after: "ワークスペース")
+        press("ホーム"); expect(name, after: "ホーム")
         XCTAssertNil(shown("無題のノート", within: 1), "one file, under its new name")
         shot("k-renamed-library")
     }

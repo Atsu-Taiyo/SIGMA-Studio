@@ -268,13 +268,16 @@ test.describe("握って出る弧", () => {
 
   test("道具・太さ・色の上に少しとどまると中身が開き、隣へ滑らせるとすぐ切り替わる。近づけただけでは選ばれない", async ({ page }) => {
     await open(page, note());
+    // The arc has the colors and the widths of the island, the added ones as well.
+    await button(page, "色を追加").click();
+    await button(page, "色 8").click();
     await squeeze(page);
     await over(page, item(page, "色"));
     expect(await names(page)).toEqual([]);
-    await expect.poll(() => names(page)).toEqual(["色 1", "色 2", "色 3", "色 4", "色 5"]);
+    await expect.poll(() => names(page)).toEqual(["色 1", "色 2", "色 3", "色 4", "色 8"]);
     await expect(hint(page)).toHaveText("色");
     await over(page, item(page, "太さ"));
-    expect(await names(page)).toEqual(["太さ 1.2", "太さ 2", "太さ 3.5", "太さ 6", "太さ 9"]);
+    expect(await names(page)).toEqual(["太さ 2", "太さ 3.5", "太さ 6"]);
     await over(page, item(page, "なげなわ"));
     expect(await names(page)).toEqual(["自由に囲む", "四角で囲む"]);
     await over(page, item(page, "消しゴム"));
@@ -291,7 +294,7 @@ test.describe("握って出る弧", () => {
   test("開いた中身の端へ、隣のボタンをまたいで動かしても閉じず、そこを押すと選ばれる", async ({ page }) => {
     await open(page, note());
     await squeeze(page);
-    for (const [name, last, slow] of [["色", "色 5"], ["太さ", "太さ 1.2", true], ["太さ", "太さ 9"]] as const) {
+    for (const [name, last, slow] of [["色", "色 4"], ["太さ", "太さ 2", true], ["太さ", "太さ 6"]] as const) {
       const from = await middle(item(page, name));
       await hover(page, ...from);
       await expect(item(page, last)).toBeVisible();
@@ -302,7 +305,7 @@ test.describe("握って出る弧", () => {
       await expect(item(page, last)).toHaveAttribute("aria-pressed", "true");
       await expect(arc(page)).toBeVisible();
     }
-    await expect(button(page, "書く").locator("[data-tool-ink]")).toHaveAttribute("data-tool-ink", "#8a55bc 9");
+    await expect(button(page, "書く").locator("[data-tool-ink]")).toHaveAttribute("data-tool-ink", "#22836c 6");
   });
 
   test("開いた中身から、書く種類・消しゴムの消し方・囲み方・図形をそのまま選べる", async ({ page }) => {

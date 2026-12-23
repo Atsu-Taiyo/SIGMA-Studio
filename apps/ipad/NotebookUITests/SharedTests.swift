@@ -29,7 +29,7 @@ final class SharedTests: UXMeasure {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", value, value)).firstMatch
     }
     func library() {
-        if !control("共有アイテム").waitForExistence(timeout: 6) { tap("ワークスペース", timeout: 20) }
+        if !control("共有アイテム").waitForExistence(timeout: 6) { tap("ホーム", timeout: 20) }
     }
     func openMaterial() {
         library()
