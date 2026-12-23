@@ -271,7 +271,7 @@
 [data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
 [data-graph-settings-panel] input[type=checkbox] { width:20px; height:20px; }
 /* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) [role^=menuitem] { min-height:44px; font-size:14px; }
+:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel) [role^=menuitem] { min-height:44px; font-size:14px; }
 .overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }
 .overlay-shape-context-menu-grid .compact { font-size:12px; }
 /* The kinds of a figure scroll with the menu they stand in. */

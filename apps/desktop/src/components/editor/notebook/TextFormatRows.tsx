@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Bold, ChevronDown, ChevronLeft, ChevronRight, Highlighter, Italic, Minus, PanelTop, Plus, Underline } from "lucide-react";
+import { Bold, ChevronDown, ChevronLeft, ChevronRight, Highlighter, Italic, Minus, PanelTop, Pilcrow, Plus, Underline } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Segmented } from "@/components/ui/Segmented";
 import { normalizeLineHeight, stepLineHeight } from "@/features/document";
@@ -39,10 +39,12 @@ function Stepper({ label, less, more, least = false, most = false, step, childre
  * What the toolbar of the editor of the material has for a text, for a finger. A page stays open after a choice, so
  * that another can be tried at once.
  */
-export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, recent, ribbon }: {
+export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, recent, ribbon, paragraph }: {
   format: TextFormat; page: TextPage; open(page: TextPage): void; recent: readonly string[];
   /** The whole ribbon of the editor, for everything else. Left out where it knows nothing of the text. */
   ribbon?: () => void;
+  /** What else can be done with the part of the body which is written in: columns, a new page, its frame, to delete it. */
+  paragraph?: () => void;
 }) {
   const t = useT("editor"), chrome = useT("chrome");
   const { fontFamily: font } = text, off = !text.enabled, size = text.fontSize === null || text.fontSizeMixed ? "–" : formatFontSize(text.fontSize);
@@ -109,6 +111,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
       <Button key={id} tone="ghost" iconOnly aria-label={label} title={label} aria-pressed={on} onClick={run}><Icon size={18}/></Button>)}</div>}
     {text.canBlockStyle && <Segmented fill role="group" aria-label={chrome("format.blockStyle.aria")}>{BLOCK_STYLE_OPTIONS.map(value =>
       <button key={value} type="button" aria-pressed={value === text.blockStyle} onClick={() => text.applyBlockStyle(value)}>{chrome(`format.blockStyle.${value}`)}</button>)}</Segmented>}
+    {paragraph && <Button tone="ghost" className={styles.other} onClick={paragraph}><Pilcrow size={18}/>{t("notebook.paragraphActions")}</Button>}
     {ribbon && <Button tone="ghost" className={styles.other} onClick={ribbon}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>}
   </>;
 }

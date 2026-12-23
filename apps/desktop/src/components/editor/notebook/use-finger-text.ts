@@ -29,7 +29,8 @@ function openFormula(x: number, y: number) {
  * (`useTextBoxes`), or when the keyboard is put away. It has to be called before the hooks which listen to the tools:
  * the pencil which ends the editing is heard here first.
  *
- * Returns what a tap of a finger does: whether the text there is now being edited.
+ * `tap` is what a tap of a finger does: it tells whether the text there is now being edited. `edit` edits it in any case,
+ * with the caret beside a formula there when that is not to be opened.
  */
 export function useFingerText({ canvas, doc, enabled, act }: {
   canvas: HTMLElement | null; doc: SigmaDocument; enabled: boolean; act(event: ToolEvent): unknown;
@@ -81,14 +82,18 @@ export function useFingerText({ canvas, doc, enabled, act }: {
     };
   }, [canvas, enabled]);
 
-  return (element: Element, { x, y }: ScreenPoint) => {
+  const edit = ({ x, y }: ScreenPoint, formula = true) => {
+    // At once, within the tap: only then the keyboard of the iPad comes up.
+    flushSync(() => { act({ type: "edit" }); });
+    canvas?.setAttribute(BODY_WRITING, "");
+    if (!formula || !openFormula(x, y)) caretInBody(x, y);
+  };
+  const tap = (element: Element, { x, y }: ScreenPoint) => {
     const { still, stayed } = touch.current;
     if (!canvas || !enabled || !still || stayed > TAP_MS) return false;
     if (runningRegionAt(canvas, { clientX: x, clientY: y }, doc) || !bodyTextAt(element, x, y, FINGER_REACH)) return false;
-    // At once, within the tap: only then the keyboard of the iPad comes up.
-    flushSync(() => { act({ type: "edit" }); });
-    canvas.setAttribute(BODY_WRITING, "");
-    if (!openFormula(x, y)) caretInBody(x, y);
+    edit({ x, y });
     return true;
   };
+  return { tap, edit };
 }
