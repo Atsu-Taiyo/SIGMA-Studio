@@ -58,6 +58,20 @@ test.describe("道具のヒント", () => {
     expect(await tool(page)).toBe("書く");
   });
 
+  test("一覧のまわりのボタンにも出る。狭い幅で名前が隠れた「編集に戻る」には名前を出す", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 834 });
+    await open(page, note());
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent("sigma-workspace", { detail: { local: true, chosen: "", cloud: false, root: "root", path: [], items: [] } })); });
+    await over(page, button(page, "編集に戻る"));
+    await expect(hint(page)).toHaveText("編集に戻る");
+    // Where the name is written there is nothing to add.
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await hover(page, 700, 600);
+    await over(page, button(page, "編集に戻る"));
+    await page.waitForTimeout(700);
+    await expect(hint(page)).toHaveCount(0);
+  });
+
   test("名前の見えるボタンには説明だけを出し、名前だけで分かるものは名前だけを出す", async ({ page }) => {
     await open(page, note());
     await over(page, button(page, "鉛筆"));

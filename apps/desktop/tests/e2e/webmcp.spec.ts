@@ -246,7 +246,7 @@ test("the top-left dock owns the whole web AI surface: instructions, apply, and 
   await expect(taskDock.locator(".ai-task-dock-chip--applied")).toHaveCount(1);
   await expect(taskDock.locator(".ai-task-dock-row").filter({ hasText: "WebMCP" }).first()).toContainText("適用済み");
   // 巻き戻しの裏付けがWebには無いので、そのボタンは出さない (取り消しは⌘Z)。
-  await expect(taskDock.getByRole("button", { name: "元に戻す" })).toHaveCount(0);
+  await expect(taskDock.getByRole("button", { name: "変更を戻す" })).toHaveCount(0);
   await expect(taskDock.getByRole("button", { name: "再提案" })).toHaveCount(0);
 
   await insertMarkdown("Web AI panel discarded draft");

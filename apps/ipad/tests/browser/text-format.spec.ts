@@ -190,7 +190,7 @@ test("表のセルは、編集している間に書式を変えられる。行�
   await expect(row(page, "行間")).toHaveCount(0);
   await expect(panel(page).getByRole("button", { name: "箇条書き" })).toHaveCount(0);
   await panel(page).getByRole("button", { name: "閉じる" }).tap();
-  await button(page, "完了").tap();
+  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
   const table = JSON.stringify((await one(page, "grid")).props.table);
   expect(table).toMatch(/"text":"12"[^}]*"marks":\["bold"\]|"marks":\["bold"\][^}]*"text":"12"/);
   expect(table).toContain('"align":"center"');
@@ -219,7 +219,7 @@ test("選んだ文字の「編集」でも書式を変えられ、画面のキ�
   await press(page, "斜体");
   await press(page, "番号付きリスト");
   expect(await selected(page)).toBe("求めよ");
-  await button(page, "完了").tap();
+  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
   await expect(panel(page)).toHaveCount(0);
   await expect(actions(page)).toBeVisible();
   expect((await one(page, "note")).props.blocks).toMatchObject([{ type: "list", items: [{ children: [{ text: "極限を" }, { text: "求めよ", marks: ["italic"] }] }] }]);

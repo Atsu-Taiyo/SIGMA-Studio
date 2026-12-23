@@ -472,7 +472,7 @@ test("切り抜いている写真に指を置いていても、終えた後に�
   await tap(page, [360, 450]);
   await actions(page).getByRole("button", { name: "切り抜く" }).tap();
   await rest(page, [360, 450]);
-  await actions(page).getByRole("button", { name: "完了" }).tap();
+  await actions(page).getByRole("button", { name: "閉じる" }).tap();
   await expect(actions(page).getByRole("button", { name: "切り抜く" })).toBeVisible();
   await expect(page.getByRole("menu")).toHaveCount(0);
 });

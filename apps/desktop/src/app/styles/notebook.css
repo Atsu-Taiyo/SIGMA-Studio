@@ -399,7 +399,7 @@
 .notebook-reference-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 .notebook-reference-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); color: var(--text-primary); }
 .notebook-back {
-  position: fixed; z-index: var(--z-page-floating); left: 50%; bottom: var(--bottom-room, var(--space-lg)); transform: translateX(-50%);
+  position: fixed; z-index: var(--z-page-floating); left: var(--space-lg); top: calc(var(--editor-chrome-height) + var(--space-sm));
   box-shadow: var(--shadow-floating);
 }
 
