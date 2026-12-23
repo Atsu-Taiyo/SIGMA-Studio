@@ -10,6 +10,11 @@ import { ColorButton, WidthButton } from "./InkButtons";
 
 /** After the page was moved under the actions, they are put right this much later. */
 const SETTLED_MS = 120;
+/** Where a place of the paper is on the screen. */
+function onScreen(canvas: HTMLElement, { left, top, width, height }: Area, scale: number) {
+  const paper = canvas.getBoundingClientRect();
+  return new DOMRect(paper.left + left * scale, paper.top + top * scale, width * scale, height * scale);
+}
 
 /**
  * The actions for a selection. They keep their size at any zoom, and lie close to it on the visible part of the paper
@@ -22,13 +27,11 @@ export function SelectionBar({ canvas, area, scale, label, bare = false, gap, pa
 }) {
   const bar = useRef<HTMLDivElement>(null), [side, setSide] = useState<"top" | "bottom">("top");
   const { left, top, width, height } = area;
-  /** Where that is on the screen. */
-  const seen = () => { const paper = canvas.getBoundingClientRect(); return new DOMRect(paper.left + left * scale, paper.top + top * scale, width * scale, height * scale); };
   useLayoutEffect(() => {
     const el = bar.current!, view = canvas.closest<HTMLElement>(".editor-canvas");
     if (!view) return;
     const place = () => {
-      const paper = canvas.getBoundingClientRect(), chosen = seen();
+      const paper = canvas.getBoundingClientRect(), chosen = onScreen(canvas, { left, top, width, height }, scale);
       const taken = Array.from(document.querySelectorAll(".notebook-island"), other => other.getBoundingClientRect());
       const at = placeBar(chosen, { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken, gap);
       el.style.left = (at.left - paper.left) / scale + "px";
@@ -47,7 +50,7 @@ export function SelectionBar({ canvas, area, scale, label, bare = false, gap, pa
   }, [canvas, left, top, width, height, scale, gap]);
   return <div ref={bar} className={bare ? "notebook-actions selection-action-popover selection-action-popover--card" : "notebook-actions"} data-bare={bare || undefined}
     data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
-    <TouchTools value={bare ? { side, clearOf: seen } : null}><div className="notebook-action-row">{children}</div></TouchTools>
+    <TouchTools value={bare ? { side, clearOf: () => onScreen(canvas, area, scale) } : null}><div className="notebook-action-row">{children}</div></TouchTools>
     {panel}
   </div>;
 }
