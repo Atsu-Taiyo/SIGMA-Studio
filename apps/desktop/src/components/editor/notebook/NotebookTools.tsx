@@ -72,6 +72,7 @@ import { paperPressed, showPages, usePagePanel } from "./page-panel";
 import { holdSheet } from "./hold-sheet";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
+import { MovingLines, type MovingView } from "./DragLines";
 import { FigureSketch } from "./FigureSketch";
 import { coversText, figureArea, surrounds } from "./figures";
 import { fingerTap } from "./finger-tap";
@@ -92,6 +93,7 @@ import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
+import { useSnapping } from "./use-snapping";
 import { shapePoints } from "./held-shape";
 import { FigureOptions } from "./ToolOptions";
 import { ToolHints } from "./ToolHints";
@@ -465,7 +467,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   }, [canvas, doc.docId]);
 
   const addFigure = (shape: OverlayShape) => commit(d => withInkShapes(d, [...inkShapes(d), shape]));
-  const figure = useFigureTool({ view: sketch, command: preferences.shape.command, scale, add: addFigure,
+  const movingLines = useRef<MovingView>(null);
+  const snaps = useSnapping({ canvas, doc: seen, board: !!board, selection, view: movingLines, enabled: tablet });
+  const figure = useFigureTool({ view: sketch, command: preferences.shape.command, scale, add: addFigure, snap: snaps.line,
     style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, finger ? "touch" : "pen") });
 
   useEffect(() => {
@@ -946,7 +950,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       if (preferences.rectangle) selection.lasso([start,{x:end.x,y:start.y},end,{x:start.x,y:end.y}]);
       else selection.lasso(points, points);
     },
-    moveSelection: selection.move,
+    moveSelection: selection.move, slide: snaps.slide,
     tapChosen,
     tap: (point, element, at) => {
       const before = lastTap.current;
@@ -1383,6 +1387,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       </svg>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
+      <MovingLines ref={movingLines} canvas={canvas}/>
       <RubbedFigures ref={rubbed} canvas={canvas}/>
       {photo && (() => {
         const asset = selection.assets[photo.props.assetId] as Parameters<typeof wholePicture>[1];
@@ -1397,7 +1402,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         </>;
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
-        polygon={region?.polygon} scale={scale} reshape={selection.reshape} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
+        polygon={region?.polygon} scale={scale} reshape={selection.reshape} snap={snaps.grip} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
         locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet}/>}
       <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}

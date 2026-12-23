@@ -3,22 +3,25 @@ import {
   connectorEndpoint, CORNER_RESIZE_HANDLES, dragConnectorEndpoint, EDGE_RESIZE_HANDLES, getBlockArrowHeadHandlePoint, getBlockArrowShaftHandlePoint,
   getCalloutCornerRadiusHandlePoint, getCalloutGeometry, getResizeHandleSet, getSelectionResizeFrame, getSelectionRotationPivot, getShapeRotation,
   getShapeRotationPivot, getShapeVisualBounds, getSolidPoints, isConnector, isCornerResizeHandle, isInk, isSolidShape, normalizeAngle, pagePointToUnrotatedShapePoint,
-  resizeBounds, resizeRotatedShapeToVisualBounds, resizeShapesToVisualBounds, shapePointTransform, snapAngleToStep, updateShapePoint, type PointHandle, type ResizeHandle,
+  resizeBounds, resizeRotatedShapeToVisualBounds, resizeShapesToVisualBounds, rotateShapesAround, shapePointTransform, snapAngleToStep, updateShapePoint, type PointHandle, type ResizeHandle,
 } from "@/features/drawing";
+import { getSnappablePointHandlePagePoint } from "../overlay-canvas/interaction-geometry";
 import { reshaped, scaleFigure, type Area } from "./figures";
+import type { Guides, Snapping } from "./snap";
 
 /** All that is chosen turned about its middle, in radians. `degrees` is what is shown of it: how a single figure lies then. */
 export interface Turning { turn: number; middle: OverlayPoint; degrees: number }
-/** What is dragged with a grip: one figure in a new shape, or all that is chosen in a new size. */
-type Resizing = { shape: OverlayShape } | { factor: number; origin: OverlayPoint };
+/** What is dragged with a grip: one figure in a new shape, or all that is chosen in a new size. `guides`: what it lies on now. */
+type Resizing = ({ shape: OverlayShape } | { factor: number; origin: OverlayPoint }) & { guides?: Guides };
 export type Reshaping = Resizing | Turning;
 export interface Grip {
   id: string; at: OverlayPoint; kind: "corner" | "side" | "point"; cursor?: string;
   /** One of the many points of a callout, a block arrow or a solid. Close to another grip, the nearest is taken hold of. */
   near?: boolean;
-  drag(to: OverlayPoint): Resizing;
+  /** `snap`: the other figures, which it comes to lie on. */
+  drag(to: OverlayPoint, snap?: Snapping): Resizing;
 }
-export interface TurnGrip extends Omit<Grip, "kind" | "drag"> { kind: "turn"; drag(to: OverlayPoint): Turning }
+export interface TurnGrip extends Omit<Grip, "kind" | "drag"> { kind: "turn"; drag(to: OverlayPoint, snap?: Snapping): Turning }
 /** A grip beside what is chosen: where its dot is shown, and from there to the middle of its room, on the screen. */
 export type LaidGrip = (Grip | TurnGrip) & { dot: OverlayPoint; room: OverlayPoint };
 
@@ -88,11 +91,17 @@ function pointsOf(shape: OverlayShape, all: boolean): { handle: PointHandle; at:
   return [];
 }
 const isLine = (shape: OverlayShape) => shape.type === "arrow" || (shape.type === "line" && !isInk(shape));
-/** The end of a line leaves the figure it was joined to, which would hold it there. */
-function movePoint(shape: OverlayShape, handle: PointHandle, to: OverlayPoint): OverlayShape {
+/** The end of a line leaves the figure it was joined to, which would hold it there, and is joined to the one it comes to lie on. */
+function movePoint(shape: OverlayShape, handle: PointHandle, to: OverlayPoint, snap?: Snapping): { shape: OverlayShape; guides?: Guides } {
   const end = connectorEndpoint(shape, handle);
-  return end && isConnector(shape) ? dragConnectorEndpoint(shape, end, to)
-    : updateShapePoint(shape, handle, pagePointToUnrotatedShapePoint(to, getShapeRotationPivot(shape), getShapeRotation(shape), shape.flipX, shape.flipY));
+  if (end && isConnector(shape)) {
+    const held = snap?.end(to);
+    return { shape: dragConnectorEndpoint(shape, end, held?.at ?? to), guides: held?.guides };
+  }
+  const put = (p: OverlayPoint) => updateShapePoint(shape, handle, pagePointToUnrotatedShapePoint(p, getShapeRotationPivot(shape), getShapeRotation(shape), shape.flipX, shape.flipY));
+  // What was turned or mirrored lies on nothing, as its sides do not.
+  const moved = put(to), at = getShapeRotation(shape) || shape.flipX || shape.flipY ? null : getSnappablePointHandlePagePoint(moved, handle), held = at ? snap?.point(at) : undefined;
+  return held?.guides.length ? { shape: put(held.at), guides: held.guides } : { shape: moved };
 }
 
 /** Whether these are turned by hand, as in the editor of the material: a table stands upright, and a line has its ends. */
@@ -203,7 +212,7 @@ function offer(chosen: readonly OverlayShape[], area: Area, room: Room, free: bo
   const only = chosen.length === 1 && !isInk(chosen[0]) && chosen[0].type !== "group" ? chosen[0] : undefined;
   const near = !!only && all && !pointsOf(only, false).length;
   const points = only && !free ? pointsOf(only, all).map(({ handle, at }, i): Grip => ({ id: "point-" + i, at, kind: "point", near,
-    drag: to => ({ shape: reshaped(only, movePoint(only, handle, to)) }) })) : [];
+    drag: (to, snap) => { const { shape, guides } = movePoint(only, handle, to, snap); return { shape: reshaped(only, shape), guides }; } })) : [];
   if (only && isLine(only) && points.length) return points;
   const frame = only && !isLine(only) && getSelectionResizeFrame([only], [only]);
   if (!only || !frame) {
@@ -212,7 +221,11 @@ function offer(chosen: readonly OverlayShape[], area: Area, room: Room, free: bo
       const at = place(handle, area), origin = { x: at.x === area.left ? area.left + area.width : area.left, y: at.y === area.top ? area.top + area.height : area.top };
       const dx = at.x - origin.x, dy = at.y - origin.y, length = dx * dx + dy * dy || 1;
       return { id: handle, at, kind: "corner", cursor: cursor(handle),
-        drag: to => ({ origin, factor: Math.max(SMALLEST, ((to.x - origin.x) * dx + (to.y - origin.y) * dy) / length) }) };
+        drag: (to, snap) => {
+          const factor = Math.max(SMALLEST, ((to.x - origin.x) * dx + (to.y - origin.y) * dy) / length), [w, h] = [dx, dy].map(side => Math.abs(side) * factor);
+          const held = w && h ? snap?.size({ x: Math.min(origin.x, origin.x + dx * factor), y: Math.min(origin.y, origin.y + dy * factor), w, h }, handle, true) : undefined;
+          return { origin, factor: held?.guides.length ? Math.max(SMALLEST, held.at.w / Math.abs(dx)) : factor, guides: held?.guides };
+        } };
     });
   }
   // A turned figure is pulled in its own direction. What lies opposite stays where it is.
@@ -222,15 +235,21 @@ function offer(chosen: readonly OverlayShape[], area: Area, room: Room, free: bo
     : [...visible, ...hitOnly].includes(h) && (isCornerResizeHandle(h) ? h === "se" || short >= CORNERS_FROM_PX : short >= SIDES_FROM_PX || only.type === "text");
   return [...[...CORNER_RESIZE_HANDLES, ...EDGE_RESIZE_HANDLES].filter(offered).map((handle): Grip => {
     const at = place(handle, { left: box.x, top: box.y, width: box.w, height: box.h }), corner = isCornerResizeHandle(handle);
-    return { id: handle, at: turnedPoint(at, middle, angle), kind: corner ? "corner" : "side", cursor: cursor(handle), drag: to => {
+    return { id: handle, at: turnedPoint(at, middle, angle), kind: corner ? "corner" : "side", cursor: cursor(handle), drag: (to, snap) => {
       // A picture keeps its sides in proportion. Everything else is drawn as wide and as high as it is pulled.
-      const p = turnedPoint(to, middle, -angle), next = resizeBounds(box, handle, p.x - at.x, p.y - at.y, { preserveAspect: only.type === "image" && corner && !free });
-      const sized = angle ? resizeRotatedShapeToVisualBounds(only, frame, next, handle) : resizeShapesToVisualBounds([only], frame, next, handle)[0];
-      return { shape: free ? sized : reshaped(only, sized) };
+      const p = turnedPoint(to, middle, -angle), even = only.type === "image" && corner && !free, next = resizeBounds(box, handle, p.x - at.x, p.y - at.y, { preserveAspect: even });
+      const held = angle ? undefined : snap?.size(next, handle, even);
+      const sized = angle ? resizeRotatedShapeToVisualBounds(only, frame, next, handle) : resizeShapesToVisualBounds([only], frame, held?.at ?? next, handle)[0];
+      return { shape: free ? sized : reshaped(only, sized), guides: held?.guides };
     } };
   }), ...points];
 }
 
+/** What becomes of each of the shapes which are chosen, and of nothing else. */
+export function afterReshaping(chosen: readonly OverlayShape[], change: Reshaping): (shape: OverlayShape) => OverlayShape {
+  const ids = new Set(chosen.map(s => s.id));
+  return shape => !ids.has(shape.id) ? shape : "turn" in change ? rotateShapesAround([shape], change.middle, change.turn)[0] : applyReshaping(shape, change, ids);
+}
 /** A shape after the drag. A label which hangs on a figure of the same drag keeps its place beside it, `ids` being all of them. */
 export function applyReshaping(shape: OverlayShape, change: Resizing, ids: ReadonlySet<string>): OverlayShape {
   if ("shape" in change) return change.shape.id === shape.id ? change.shape : shape;

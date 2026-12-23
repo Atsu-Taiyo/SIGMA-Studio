@@ -170,6 +170,8 @@ export function useInkGestures(options: {
   sketch(points: InkPoint[], state: "drawn" | "lifted" | "off", tapped: boolean): void;
   lasso(points: InkPoint[], tapped: boolean): void;
   moveSelection(dx: number, dy: number): void;
+  /** Where the selection goes when it is dragged this far. It may come to lie on something. Without a way the drag is over. */
+  slide(by?: { x: number; y: number }): { x: number; y: number } | undefined;
   /** The pencil or a finger went down on what is chosen and up again without moving it. */
   tapChosen(point: InkPoint, element: Element, screen: ScreenPoint, finger: boolean): void;
   /** A finger tapped the paper. */
@@ -214,6 +216,11 @@ export function useInkGestures(options: {
     const tapped = ({ type, points: [first, ...others] }: Gesture) => {
       const reach = (type === "touch" ? FINGER_TAP_PX : TAP_PX) / canvasSpace(canvas).scale;
       return others.every(p => Math.hypot(p.x - first.x, p.y - first.y) < reach);
+    };
+    /** How far the selection goes. A hand which has not moved yet pulls it nowhere. */
+    const way = (g: Gesture) => {
+      const [first] = g.points, p = g.points[g.points.length - 1], by = { x: p.x - first.x, y: p.y - first.y };
+      return tapped(g) ? by : latest.current.slide(by) ?? by;
     };
     const shift = (dx?: number, dy = 0) => {
       canvas.toggleAttribute("data-notebook-moving", dx !== undefined);
@@ -269,7 +276,7 @@ export function useInkGestures(options: {
       gesture = undefined;
       window.clearTimeout(g.timer);
       clean();
-      if (g.mode === "move") shift();
+      if (g.mode === "move") { shift(); latest.current.slide(); }
       g.live?.remove();
       g.fading?.clear();
       g.erased?.shown.restore();
@@ -369,7 +376,7 @@ export function useInkGestures(options: {
       if (!added.length) return;
       feel(g, added);
       const first = g.points[0], p = g.points[g.points.length - 1];
-      if (g.mode === "move") { shift(p.x - first.x, p.y - first.y); return; }
+      if (g.mode === "move") { const { x, y } = way(g); shift(x, y); return; }
       if (tool === "eraser") { rub(g, added); return; }
       if (tool === "shape") { latest.current.sketch(g.points, "drawn", tapped(g)); return; }
       // Moving on changes the size of the shape, or where a line ends.
@@ -398,11 +405,11 @@ export function useInkGestures(options: {
       gesture = undefined;
       window.clearTimeout(g.timer);
       clean();
-      const first = g.points[0], p = g.points[g.points.length - 1];
       if (g.mode === "move") {
-        shift();
-        if (tapped(g)) latest.current.tapChosen(first, e.target as Element, { x: e.clientX, y: e.clientY }, g.type === "touch");
-        else latest.current.moveSelection(p.x - first.x, p.y - first.y);
+        const { x, y } = way(g);
+        shift(); latest.current.slide();
+        if (tapped(g)) latest.current.tapChosen(g.points[0], e.target as Element, { x: e.clientX, y: e.clientY }, g.type === "touch");
+        else latest.current.moveSelection(x, y);
       } else if (g.erased) {
         const { rest, cuts, shown, rubbed } = g.erased;
         if (!rest.size && !cuts.size) return;

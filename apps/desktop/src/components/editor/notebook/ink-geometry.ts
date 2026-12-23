@@ -2,12 +2,13 @@ import { pageFigureBounds } from "./page-view";
 import type { InkPin, OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { notebookSections, type NotebookSection } from "@/lib/notebook";
 import type { InkFrame } from "@/lib/notebook-ink";
-import { distanceToInk, getShapeBounds, isInk, resolveInk, strokeBounds, type InkGeometry, type InkLine } from "@/features/drawing";
+import { distanceToInk, getShapeBounds, isInk, resolveConnectorEndpoints, resolveInk, strokeBounds, type InkGeometry, type InkLine } from "@/features/drawing";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
 import { PROBLEM_DISPLAY_HIDDEN_SHAPE_CLASS } from "../editor-shell/use-problem-display-editing";
 import type { SheetPlaces } from "@/lib/notebook-pages";
+import { targetsOf } from "./snap";
 
 export type CanvasSpace = ReturnType<typeof canvasSpace>;
 export function canvasSpace(canvas: HTMLElement) {
@@ -379,19 +380,27 @@ export { strokeBounds } from "@/features/drawing";
 
 /**
  * How far from its own coordinates the editor draws a figure now. One which hangs on text keeps the coordinates it had
- * when it was last moved, and is drawn where that text is.
+ * when it was last moved, and is drawn where that text is. `joined`: an end of this line lies on a figure and stays
+ * there, so that the other side of its box tells how far the line itself has gone.
  */
-function drift(canvas: HTMLElement, shape: OverlayShape): OverlayPoint | undefined {
-  const el = findOverlayShapeElement(canvas, shape.id), left = parseFloat(el?.style.left ?? ""), top = parseFloat(el?.style.top ?? "");
+function drift(canvas: HTMLElement, shape: OverlayShape, joined = false): OverlayPoint | undefined {
+  const style = findOverlayShapeElement(canvas, shape.id)?.style, [left, top, width, height] = [style?.left, style?.top, style?.width, style?.height].map(length => parseFloat(length ?? ""));
   if (Number.isNaN(left) || Number.isNaN(top)) return;
-  const { x, y } = getShapeBounds(shape);
-  return { x: left - x, y: top - y };
+  const { x, y, w, h } = getShapeBounds(shape), off = (near: number, far: number) => joined && Math.abs(near) < .01 ? far || 0 : near;
+  return { x: off(left - x, left + width - x - w), y: off(top - y, top + height - y - h) };
 }
-/** The figures of `ids` at the place where they are drawn. A group is drawn as its members. */
+/** The figures of `ids` at the place where they are drawn. A group is drawn as its members, and a line which is joined to figures from one to the other. */
 export function resolveCanvasFigures(canvas: HTMLElement, shapes: OverlayShape[], ids: ReadonlySet<string>): OverlayShape[] {
-  return shapes.map(shape => {
-    if (!ids.has(shape.id) || isInk(shape)) return shape;
-    const by = drift(canvas, shape) ?? shapes.filter(s => s.parentId === shape.id).map(s => drift(canvas, s)).find(Boolean);
-    return !by || Math.hypot(by.x, by.y) < .01 ? shape : { ...shape, x: shape.x + by.x, y: shape.y + by.y };
-  });
+  const by = (shape: OverlayShape, off: OverlayPoint | undefined) => !off || Math.hypot(off.x, off.y) < .01 ? shape : { ...shape, x: shape.x + off.x, y: shape.y + off.y };
+  const placed = shapes.map(shape => !ids.has(shape.id) || isInk(shape) || targetsOf(shape).length ? shape
+    : by(shape, drift(canvas, shape) ?? shapes.filter(s => s.parentId === shape.id).map(s => drift(canvas, s)).find(Boolean)));
+  const lines = placed.filter(shape => ids.has(shape.id) && targetsOf(shape).length);
+  if (!lines.length) return placed;
+  const known = new Map(placed.map(shape => [shape.id, shape]));
+  const run = new Map(lines.map(line => {
+    const ends = targetsOf(line).flatMap(id => known.get(id) ?? []), route = (line: OverlayShape) => resolveConnectorEndpoints([line, ...ends])[0], now = route(line);
+    const off = drift(canvas, now, true);
+    return [line.id, off && Math.hypot(off.x, off.y) >= .01 ? route(by(line, off)) : now];
+  }));
+  return placed.map(shape => run.get(shape.id) ?? shape);
 }

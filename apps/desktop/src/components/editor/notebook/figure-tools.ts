@@ -1,5 +1,5 @@
 import type { OverlayDash, OverlayPoint, OverlayShape } from "@/features/document";
-import { constrainPointToAspectFromStart, type OverlayInsertCommand } from "@/features/drawing";
+import { constrainPointToAspectFromStart, isConnector, type DrawingPoint, type OverlayInsertCommand } from "@/features/drawing";
 import type { Translate } from "@/lib/i18n";
 import { createId } from "@/lib/id";
 import { createLucideIcon } from "lucide-react";
@@ -63,10 +63,15 @@ export interface FigureStyle { color: string; size: FigureSize; dash: OverlayDas
 /** A tap leaves nothing: the size is what the pencil has drawn. */
 const SMALLEST_PX = 6;
 
-/** The figure between two points, made the way the editor of the material makes it. */
-export function drawFigure(command: OverlayInsertCommand, start: OverlayPoint, end: OverlayPoint, { color, size, dash }: FigureStyle,
-  { points, closed, id = createId("overlay_shape") }: { points?: OverlayPoint[]; closed?: boolean; id?: string } = {}): OverlayShape | undefined {
+/** The figure between two points, made the way the editor of the material makes it. `held`: its end lies on another figure, and stays there. */
+export function drawFigure(command: OverlayInsertCommand, start: DrawingPoint, end: DrawingPoint, { color, size, dash }: FigureStyle,
+  { points, closed, held, id = createId("overlay_shape") }: { points?: OverlayPoint[]; closed?: boolean; held?: boolean; id?: string } = {}): OverlayShape | undefined {
   if (!points && Math.hypot(end.x - start.x, end.y - start.y) < SMALLEST_PX) return;
-  const at = points ? end : tidyEnd(command, start, end);
-  return buildInsertShape({ kind: "insert", command }, start, at, id, points, closed, { color, size, dash }) ?? undefined;
+  const at = points || held ? end : tidyEnd(command, start, end);
+  const shape = buildInsertShape({ kind: "insert", command }, start, at, id, points, closed, { color, size, dash }) ?? undefined;
+  if (shape && isConnector(shape)) {
+    if (start.connection) shape.props.startConnection = start.connection;
+    if (end.connection) shape.props.endConnection = end.connection;
+  }
+  return shape;
 }

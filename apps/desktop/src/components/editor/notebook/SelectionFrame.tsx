@@ -4,22 +4,27 @@ import type { OverlayPoint, OverlayShape } from "@/features/document";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import type { OverlayAsset } from "../overlay-canvas/types";
+import { DragLines } from "./DragLines";
 import { figureArea, type Area } from "./figures";
-import { FRAME_ROOM, frameOf, laidGrips, nearestGrip, turnedPoint, type LaidGrip, type Reshaping } from "./grips";
+import { afterReshaping, FRAME_ROOM, frameOf, laidGrips, nearestGrip, turnedPoint, type LaidGrip, type Reshaping } from "./grips";
 import { canvasSpace } from "./ink-geometry";
+import type { Snapping } from "./snap";
 import type { ScreenPoint } from "./views";
 
 /** The angle stands this far above what is turned, or this far below the edge of the page on the screen. */
 const ANGLE_PX = 28, EDGE_PX = 24;
+const NONE: never[] = [];
 
 /**
  * What is chosen, with the grips to make it larger or smaller. While a grip is dragged the page shows the result;
  * the note changes once, when the grip is let go.
  */
-export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, tap, free, locked, edges, all, shown: show }: {
+export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, snap, tap, free, locked, edges, all, shown: show }: {
   canvas: HTMLElement; chosen: readonly OverlayShape[]; assets: Record<string, OverlayAsset>; area: Area; polygon?: readonly OverlayPoint[];
   scale: number;
   reshape(change: Reshaping): void;
+  /** Asked when a grip is taken hold of: the other figures, which it comes to lie on. */
+  snap?(): Snapping | undefined;
   /** A finger went down on a grip and up again without pulling it. What it tapped may lie beside the figure. */
   tap?(at: ScreenPoint): void;
   /** Each edge moves by itself, also of a picture: the frame of a photo being cropped. */
@@ -34,7 +39,9 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   shown?(frame: OverlayShape): OverlayShape;
 }) {
   const [change, setChange] = useState<Reshaping>();
-  const drag = useRef<{ id: number; grip: LaidGrip; from: OverlayPoint; change?: Reshaping }>(undefined);
+  /** The lines which are joined to what is chosen, as they run now. */
+  const [lines, setLines] = useState<readonly OverlayShape[]>(NONE);
+  const drag = useRef<{ id: number; grip: LaidGrip; from: OverlayPoint; snap?: Snapping; change?: Reshaping }>(undefined);
   /** The grips there were when the drag began. */
   const [kept, setKept] = useState<readonly string[]>();
   const drawn = change && "shape" in change ? (show ? show(change.shape) : change.shape) : undefined;
@@ -71,7 +78,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     return () => { for (const el of elements) for (const name of ["visibility", "translate", "scale", "rotate"]) el.style.removeProperty(name); };
   }, [canvas, change, chosen]);
 
-  const callOff = () => { drag.current = undefined; setChange(undefined); setKept(undefined); };
+  const callOff = () => { drag.current = undefined; setChange(undefined); setLines(NONE); setKept(undefined); };
   // Two fingers zoom the page, also when the first of them landed on a grip. The tools keep the second one to themselves,
   // but not its `touchstart`.
   useEffect(() => {
@@ -87,16 +94,17 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     e.preventDefault(); e.stopPropagation();
     if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
     const from = at(e);
-    drag.current = { id: e.pointerId, grip: nearestGrip(grips, inside(from), scale), from };
+    drag.current = { id: e.pointerId, grip: nearestGrip(grips, inside(from), scale), from, snap: snap?.() };
     setKept(grips.map(({ id }) => id));
   };
   const move = (e: ReactPointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
     // The grip stays where it was taken hold of, and does not jump under the tip.
-    const p = at(e), next = d.grip.drag({ x: d.grip.at.x + p.x - d.from.x, y: d.grip.at.y + p.y - d.from.y });
+    const p = at(e), next = d.grip.drag({ x: d.grip.at.x + p.x - d.from.x, y: d.grip.at.y + p.y - d.from.y }, d.snap);
     d.change = next;
     setChange(next);
+    setLines(d.snap?.follow(afterReshaping(chosen, next)).filter(line => !("shape" in next && next.shape.id === line.id)) ?? NONE);
   };
   const end = (e: ReactPointerEvent) => {
     const d = drag.current;
@@ -116,6 +124,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const box = frameOf(frame, scale, edges ? 0 : FRAME_ROOM);
   return <>
     {drawn && <div className="notebook-reshaped" data-under-ink={show ? "" : undefined}><OverlayShapeReadOnlyView shape={{ ...drawn, id: "reshaped" }} assets={assets}/></div>}
+    <DragLines canvas={canvas} guides={change && !("turn" in change) && change.guides || NONE} lines={lines}/>
     {turning && <output className="notebook-angle" style={angleAt()}>{turning.degrees}°</output>}
     <div className="notebook-selection" style={middle ? { ...box, rotate: angle + "rad", transformOrigin: `${middle.x - box.left}px ${middle.y - box.top}px` } : box} data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined} data-edges={edges ? "" : undefined}>
       <svg className="notebook-outline">{polygon && !change

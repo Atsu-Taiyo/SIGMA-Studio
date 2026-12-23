@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
-import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
+import { inkPoint, isInk, isOverlayRichTextShape, resolveConnectorEndpoints, strokeBounds, type InkLine } from "@/features/drawing";
 import { getRenderableShapesInVisualStackOrder } from "@/features/rendering/core";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { createId } from "@/lib/id";
@@ -21,6 +21,7 @@ import { figureArea, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, w
 import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
+import { withLines } from "./snap";
 import { fittedBox, followsItsText } from "./text-format";
 import { textBoxRoom } from "./use-text-boxes";
 
@@ -35,7 +36,7 @@ interface Chosen {
   ids: readonly string[];
   /** What the lasso went around, until something in it is changed. */
   region?: Area & { polygon?: readonly OverlayPoint[] };
-  /** Where the figures are drawn, from when they were chosen or changed. Ink which hangs on something is stored where it was written. */
+  /** Where the figures are drawn, from when they were chosen or changed, and what a line among them is joined to. Ink which hangs on something is stored where it was written. */
   places: ReadonlyMap<string, OverlayPoint>;
   /** A finger chose it, to move it and to size it. The pencil goes on writing (`loose` in `useInkGestures`). */
   byFinger?: boolean;
@@ -70,10 +71,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   const [{ ids, region, places, byFinger = false }, set] = useState<Chosen>(NOTHING);
   const chosenIds = useMemo(() => new Set(ids), [ids]);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, Asset>;
-  const chosen = useMemo(() => ids.length ? inkShapes(doc).filter(s => chosenIds.has(s.id)).map(s => {
-    const at = places.get(s.id);
-    return at && (at.x !== s.x || at.y !== s.y) ? { ...s, ...at } : s;
-  }) : [], [doc, ids.length, chosenIds, places]);
+  const chosen = useMemo(() => {
+    if (!ids.length) return [];
+    const all = inkShapes(doc), near = withLines(all, chosenIds);
+    return resolveConnectorEndpoints(all.filter(s => near.has(s.id)).map(s => {
+      const at = places.get(s.id);
+      return at && (at.x !== s.x || at.y !== s.y) ? { ...s, ...at } : s;
+    })).filter(s => chosenIds.has(s.id));
+  }, [doc, ids.length, chosenIds, places]);
   const area = useMemo(() => region ?? shapesArea(chosen), [region, chosen]);
   /** A locked figure is chosen to be copied or unlocked, and stays where and as it is. */
   const locked = useMemo(() => {
@@ -97,6 +102,11 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** Where shapes are drawn now. */
   const drawn = (d: SigmaDocument, shapes: OverlayShape[], of: ReadonlySet<string>) => canvas
     ? resolveCanvasFigures(canvas, resolveCanvasInk(canvas, shapes, notebookSections(d)), of) : shapes;
+  /** All that is seen besides handwriting, where it is drawn now, what is in front last. */
+  const standing = () => {
+    const all = getRenderableShapesInVisualStackOrder(inkShapes(doc).filter(s => !isInk(s)));
+    return drawn(doc, all, new Set(all.map(s => s.id)));
+  };
   /** Some of the figures where they are drawn now, those in front last. */
   const inOrder = (some: (all: OverlayShape[]) => OverlayShape[]): Figure[] => {
     const all = inkShapes(doc).filter(s => !isInk(s)), of = new Map(some(all).map(s => [s.id, s]));
@@ -106,8 +116,8 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** What a press looks through, one after the other: a locked figure is taken only where there is no other. */
   const takeable = () => [figures(), inOrder(all => lockedFigures(all, getPageMetrics(doc.pageLayout).page))];
   const choose = (next: Iterable<string>, around?: Chosen["region"], finger = false) => {
-    const taken = withGroups(inkShapes(doc), next), of = new Set(taken);
-    const places = placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of));
+    const taken = withGroups(inkShapes(doc), next), of = new Set(taken), near = withLines(inkShapes(doc), of);
+    const places = placesOf(drawn(doc, inkShapes(doc).filter(s => near.has(s.id)), near));
     // What is chosen once more, as after its text was edited, stays the finger's.
     set(now => ({ ids: taken, region: around, places, byFinger: finger || (now.byFinger && now.ids.length === of.size && now.ids.every(id => of.has(id))) }));
   };
@@ -153,15 +163,18 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** Change all that is chosen at once. `move`: it is in another place or has another size afterwards. */
   const change = (by: (shape: OverlayShape) => OverlayShape, { move = false, fixed }: { move?: boolean; fixed?: boolean } = {}) => {
     if (locked) return;
-    let next: OverlayShape[] = [];
+    let after: OverlayShape[] = [];
     const done = commit(d => {
-      const all = drawn(d, inkShapes(d), chosenIds);
-      next = all.filter(s => chosenIds.has(s.id)).map(by);
+      const near = withLines(inkShapes(d), chosenIds), all = drawn(d, inkShapes(d), near);
+      let next = all.filter(s => chosenIds.has(s.id)).map(by);
       if (move || fixed !== undefined) next = settle(next, all.filter(s => !chosenIds.has(s.id)), fixed);
       const changed = new Map(next.map(s => [s.id, s]));
-      return withInkShapes(d, all.map(s => changed.get(s.id) ?? s));
+      // Lines which are joined to a figure go along with it.
+      const shapes = resolveConnectorEndpoints(all.map(s => changed.get(s.id) ?? s));
+      after = shapes.filter(s => near.has(s.id));
+      return withInkShapes(d, shapes);
     });
-    if (done) set(now => ({ ...now, places: placesOf(next), region: move ? undefined : now.region }));
+    if (done) set(now => ({ ...now, places: placesOf(after), region: move ? undefined : now.region }));
   };
   /** Copies of shapes, with everything which belongs together among them. */
   const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, { references, videos }: { references?: CopiedReferences; videos: Readonly<Record<string, VideoRow>> }) => {
@@ -189,11 +202,12 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     const follow = request.type === "text" || request.type === "place" ? following(request.type === "text") : undefined;
     let result: ReturnType<typeof actOnFigures> = { shapes: [] };
     const done = commit(d => {
-      const all = drawn(d, inkShapes(d), chosenIds);
+      const all = drawn(d, inkShapes(d), withLines(inkShapes(d), chosenIds));
       result = actOnFigures(all, chosenIds, request);
       if (!movesFigures(request)) return withInkShapes(d, result.shapes);
       const before = new Set(all);
-      const settled = new Map(settle(result.shapes.filter(s => !before.has(s)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
+      // A line which only follows the figure it is joined to goes on hanging where it does.
+      const settled = new Map(settle(result.shapes.filter(s => !before.has(s) && chosenIds.has(s.id)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
       return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
     }, request.type === "place" && request.more ? { coalesce: true } : undefined);
     if (!done) return;
@@ -218,7 +232,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   };
 
   return {
-    chosen, chosenIds, locked, moving, area, region, byFinger, assets, figures, takeable, at, choose, clear, change, act, remake,
+    chosen, chosenIds, locked, moving, area, region, byFinger, assets, figures, takeable, standing, at, choose, clear, change, act, remake,
     /** A chart of the table which is chosen, as the editor of the material makes it. It is chosen instead of the table. */
     chart() {
       const [table] = chosen;
