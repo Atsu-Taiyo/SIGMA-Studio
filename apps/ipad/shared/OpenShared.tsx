@@ -4,6 +4,7 @@ import type { CollaborationProfile } from "@/features/collaboration/model/bridge
 import { materials } from "../materials";
 import { NoteMark } from "../NoteMark";
 import type { SharedMaterial } from "./material";
+import { copyText } from "./native";
 
 const EditorShell = lazy(async () => ({ default: (await import("@/components/editor/EditorShell")).EditorShell }));
 
@@ -25,7 +26,7 @@ export function OpenShared({ material, front, covered, user, mentions, share }: 
       <EditorShell key={material.id} sessionHost={host} loadCommentMentionCandidates={mentions}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}
         embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,
-          background: !front, share, onChange: () => {}, onSave: () => renderer.flush(), materials: materials() }}/>
+          background: !front, share, onChange: () => {}, onSave: () => renderer.flush(), copyText, materials: materials() }}/>
     </Suspense>
   </div>;
 }

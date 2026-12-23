@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ArrowLeft, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
+  ArrowLeft, ClipboardCopy, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Redo2, Save, ScanEye, ScanLine, Search, Shapes, Share, Share2, SquarePlus,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
@@ -30,13 +30,14 @@ import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
-import { insertTopLevelDocumentBlocks, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
+import { insertTopLevelDocumentBlocks, pruneUnusedDocumentOverlayAssets, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
 import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
 import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
@@ -139,7 +140,9 @@ interface Props {
   selectedId: string | null;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "inkSession" | "mark">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "inkSession" | "mark">;
+  /** The document with its pictures in it. In a shared one they are only named (`exportDocument` of its session). */
+  whole(): Promise<SigmaDocument>;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
@@ -214,7 +217,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -617,15 +620,19 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     clear();
     setStatus(t("notebook.inserted"));
   }
-  async function exportDocument() {
+  async function exportDocument(to: "export" | "share" | "copy") {
     setMenu(null);
-    // A copy of the note leaves out the references and the videos of what is gone. In the note itself an undo may bring them back.
-    const copy=ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))), json=file?.contents?.(copy) ?? JSON.stringify(copy);
-    if (notebookHost()) sendToTablet({action:"export",json});
-    else {
-      try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
-      catch { setStatus(t("notebook.saveError")); }
-    }
+    try {
+      // A copy of the note leaves out the pictures, the references and the videos of what is gone. In the note itself an undo may bring them back.
+      const copy = pruneUnusedDocumentOverlayAssets(ensurePageLayout(withoutLostVideos(withoutLostReferences(await whole()))));
+      const json = file?.contents?.(copy) ?? JSON.stringify(copy);
+      if (to === "copy") {
+        if (file?.copyText) await file.copyText(json);
+        else if (!await writeTextToClipboard(json)) throw new Error("CLIPBOARD");
+        setStatus(t("status.documentTextCopied"));
+      } else if (notebookHost()) sendToTablet({ action: to, json });
+      else await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma");
+    } catch { setStatus(t(to === "copy" ? "status.copyFailed" : "notebook.saveError")); }
   }
 
   function activeSection() {
@@ -1321,10 +1328,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       {tablet && parts && problemParts().size > 1 && item(t("notebook.problemParts"),Eye,()=>setMenu("parts"))}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))))}))}
+      {tablet && item(t("notebook.share"),Share,()=>void exportDocument("share"))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
-      {item(t("notebook.save"),Save,()=>void exportDocument())}
+      {item(t("notebook.save"),Save,()=>void exportDocument("export"))}
+      {tablet && item(chrome("appMenu.file.copyText"),ClipboardCopy,()=>void exportDocument("copy"))}
       {tablet && item(t("notebook.open"),FolderOpen,()=>sendToTablet({action:"open"}))}
       {tablet && item(t("notebook.location"),FolderOpen,()=>sendToTablet({action:"folder"}))}
       <div className="notebook-file">{toolButton(t("notebook.zoomOut"),Minus,()=>zoomTo(zoom-10))}

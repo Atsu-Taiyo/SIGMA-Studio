@@ -28,6 +28,8 @@ export interface EmbeddedEditorHost {
   background?: boolean;
   /** What a file handed to someone else contains. Without it, the document as it is. */
   contents?: (document: SigmaDocument) => string;
+  /** Puts text on the clipboard, where the page itself may not. */
+  copyText?: (text: string) => Promise<unknown>;
   /** Where the app keeps the materials of its shelf. Without it they are in the store of the browser. */
   materials?: MaterialRepository;
 }

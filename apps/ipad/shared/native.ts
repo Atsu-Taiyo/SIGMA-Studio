@@ -23,6 +23,9 @@ export async function callNative<T>(method: string, params: Record<string, unkno
   }
 }
 
+/** Only the app may write to the clipboard, not its page. */
+export const copyText = (text: string) => callNative<void>("copy", { text });
+
 /** `ai`: this build can reach SIGMA AI's gateway. */
 export interface AccountState { configured: boolean; ai?: boolean; user: CollaborationProfile | null }
 

@@ -182,7 +182,8 @@ export async function importPowerPointPptxBuffer(
 ): Promise<SigmaDocument> {
   const t = createTranslator(options.locale ?? "ja", "editor");
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  const zip = await JSZip.loadAsync(bytes);
+  // パスワード付きの PowerPoint は ZIP ではないので、壊れたファイルと同じくここで止まる。
+  const zip = await JSZip.loadAsync(bytes).catch(() => { throw new Error(t("powerPoint.import.unreadable")); });
   const presentationXml = await readZipText(zip, "ppt/presentation.xml");
   if (!presentationXml) {
     throw new Error(t("powerPoint.import.presentationMissing"));

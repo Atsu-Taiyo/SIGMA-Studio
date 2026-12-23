@@ -27,7 +27,8 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
     private var pasting: [(view: UIView, configuration: UIPasteConfiguration)] = []
     private var shownTarget: String?
     static let context = "sigma-library"
-    static let accepted: [UTType] = [.pdf, .image, .zip] + ["com.atsutaiyo.sigmastudio.document", "com.atsutaiyo.sigmastudio.goodnotes"].compactMap { UTType($0) }
+    static let accepted: [UTType] = [.pdf, .image, .zip] + ["com.atsutaiyo.sigmastudio.document", "com.atsutaiyo.sigmastudio.goodnotes",
+        "org.openxmlformats.presentationml.presentation", "org.tug.tex"].compactMap { UTType($0) }
 
     var isActive: Bool { !spots.isEmpty || area != .zero }
 

@@ -63,6 +63,15 @@ describe("pastedDocumentFile", () => {
     expect(tex.name).toBe("貼り付けた教材.tex");
   });
 
+  it("names the file after the pasted material, because its name becomes the title", () => {
+    const named = (title: unknown) => pastedDocumentFile({ kind: "sigmadoc", text: "{}", value: { metadata: { title } } }, "貼り付けた教材").name;
+
+    expect(named(" 二次関数 1.2 ")).toBe("二次関数 1.2.sigmadoc.json");
+    expect(named("  ")).toBe("貼り付けた教材.sigmadoc.json");
+    expect(named(undefined)).toBe("貼り付けた教材.sigmadoc.json");
+    expect(pastedDocumentFile({ kind: "sigmadoc", text: "[]", value: [] }, "貼り付けた教材").name).toBe("貼り付けた教材.sigmadoc.json");
+  });
+
   it("keeps the pasted text as the file content", async () => {
     const file = pastedDocumentFile({ kind: "sigmadoc", text: '{"docId":"doc_1"}', value: {} }, "material");
 

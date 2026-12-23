@@ -221,7 +221,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         if url.standardizedFileURL.path == parked?.doc.fileURL.standardizedFileURL.path { Task { await showParked() }; return }
         let scope = url.startAccessingSecurityScopedResource() ? url : nil
         let ext = url.pathExtension.lowercased()
-        if ["zip","goodnotes","pdf"].contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true {
+        if ["zip","goodnotes","pdf","pptx","tex","latex"].contains(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true {
             importNotebook(url, scope: scope)
             return
         }
@@ -486,7 +486,7 @@ extension NotebookController: UIDocumentPickerDelegate {
     func pick(pdf room: String? = nil) {
         choosingDirectory=false
         self.room = room
-        let types: [UTType] = room != nil ? [.pdf] : [.json,.zip,.pdf,.image] + ["sigma","goodnotes"].compactMap { UTType(filenameExtension: $0) }
+        let types: [UTType] = room != nil ? [.pdf] : [.json,.zip,.pdf,.image] + ["sigma","goodnotes","pptx","tex","latex"].compactMap { UTType(filenameExtension: $0) }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         picker.delegate = self
         present(picker, animated: true)

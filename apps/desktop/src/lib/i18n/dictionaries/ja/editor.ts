@@ -1239,6 +1239,7 @@ export const editor = {
   },
   powerPoint: {
     import: {
+      unreadable: "PowerPointのファイルを開けませんでした。壊れているか、パスワードが付いている可能性があります。",
       presentationMissing: "PPTX内にppt/presentation.xmlが見つかりませんでした",
       noSlides: "PPTX内にスライドが見つかりませんでした",
       fallbackTitle: "PowerPointから取り込んだ教材",
