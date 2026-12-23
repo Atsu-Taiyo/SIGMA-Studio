@@ -132,7 +132,7 @@ test("書いた直後に題名を変えても、線も題名も残る", async ({
   await button(page, "その他").click();
   await button(page, "名前を変える").click();
   await page.getByRole("textbox", { name: "名前" }).fill("極限の演習");
-  await button(page, "変更").click();
+  await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(async () => (await saved(page)).metadata.title).toBe("極限の演習");
   expect(await strokes(page)).toHaveLength(3);
   await reopen(page);
