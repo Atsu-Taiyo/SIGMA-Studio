@@ -26,7 +26,8 @@ const { readSharedNotebook }: typeof import("@/features/collaboration/model/ink-
 hook.deregister();
 
 const root = path.resolve(__dirname, "../..");
-const executablePath = createRequire(path.join(root, "package.json"))("electron") as string;
+// Linux の CI では、鍵を預かる本物の仕組みを使うために Electron を直接起動する。Mac で直接起動すると、キーチェーンのパスワードを聞く画面が出て止まる。
+const nativeKeyring = process.platform === "linux" ? { executablePath: createRequire(path.join(root, "package.json"))("electron") as string } : {};
 export const actors = [randomUUID(), randomUUID()];
 export const sharedId = randomUUID();
 
@@ -56,7 +57,7 @@ export class NotebookPeer {
     };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.SIGMA_STUDIO_DEV_SERVER_URL;
-    this.app = await electron.launch({ executablePath, args: [root], cwd: root, env });
+    this.app = await electron.launch({ ...nativeKeyring, args: [root], cwd: root, env });
     const page = this.page = await this.app.firstWindow();
     await handleSessionPrompts(page);
     await page.waitForFunction(() => Boolean(window.desktopAPI?.collaboration));
