@@ -45,6 +45,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
   useLayoutEffect(() => { latest.current = { board, background, shapes, tool, finger, moved }; });
   const active = !!board;
   const running = useRef(0);
+  const stopped = useRef(false);
 
   const view = useMemo(() => {
     const viewport = canvas?.closest<HTMLElement>(".page-canvas");
@@ -92,7 +93,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       return { zoom, panX: width / 2 - (box.x + box.w / 2) * zoom / 100, panY: height / 2 - (box.y + box.h / 2) * zoom / 100 };
     };
     return {
-      viewport, paint, settle, stop, everything, zoomTo,
+      viewport, paint, settle, stop, everything, zoomTo, stopped: () => stopped.current,
       fit: () => go(everything()),
       zoomIn: (at: ScreenPoint) => {
         const { zoom } = latest.current.board!.camera();
@@ -164,13 +165,15 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     const down = (e: PointerEvent) => {
       const { tool, board, finger } = latest.current;
       const target = e.target instanceof Element ? e.target : undefined;
-      if (!target || !viewport.contains(target) || viewport.closest("[inert]") || target.closest("[data-notebook-control]")) return;
+      // A finger on a grip of what is chosen is one of two which zoom the board.
+      if (!target || !viewport.contains(target) || viewport.closest("[inert]") || target.closest("[data-notebook-control]:not(.notebook-grip-point)")) return;
       const writing = tool === "text";
       // With the text tool the boxes take the touch. The free board between them moves, or takes a new box.
       if (writing && !fingers.size && target.closest("[data-overlay-shape-id],button,input,textarea,[contenteditable=true]")) return;
       if (writing && target.closest(".overlay-canvas-editor") && !target.closest(".overlay-canvas-bleed-surface")) return;
       if (e.pointerType !== "touch" && !writing) { release(); return; }
       if (e.button !== 0 || (e.pointerType === "touch" && (penDown || performance.now() - penAt < PALM_MS))) return;
+      if (!fingers.size) stopped.current = !!camera;
       release();
       if (writing) e.stopImmediatePropagation();
       if (!fingers.size) {

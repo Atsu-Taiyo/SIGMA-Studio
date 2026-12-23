@@ -182,13 +182,26 @@ test("selects body text by double clicking under an unselected shape", async ({ 
   await openEditor(page);
 
   const shape = await shapeGeometry(page);
-  const line = await targetLineGeometry(page);
-  // 未フォーカスの本文への最初の押下はキャレットを置くだけ (図形とは無関係な既存の挙動)。
-  await page.mouse.click(shape.centerX, line.y);
+  const letter = await page.locator(`[data-sigma-doc-id="${TARGET_BLOCK_ID}"]`).first().evaluate(p => {
+    const text = p.firstChild!;
+    const start = text.textContent!.indexOf("さ");
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, start + 1);
+    const r = range.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  expect(letter.x).toBeGreaterThan(shape.left);
+  expect(letter.x).toBeLessThan(shape.right);
+  expect(letter.y).toBeGreaterThan(shape.top);
+  expect(letter.y).toBeLessThan(shape.bottom);
+  await page.mouse.click(letter.x, letter.y);
   await clearSelection(page);
-  await page.mouse.dblclick(shape.centerX, line.y);
+  await page.mouse.dblclick(letter.x, letter.y);
 
-  await expect.poll(() => selectedText(page)).toContain("あいうえお");
+  // 日本語の単語境界はブラウザによって異なる。押した位置の文字を含む本文選択を確かめる。
+  await expect.poll(() => selectedText(page)).toContain("さ");
+  await expect(page.locator('[data-overlay-editing="true"]')).toHaveCount(0);
 });
 
 test("extends a body selection with Shift-click under an unselected shape", async ({ page }) => {

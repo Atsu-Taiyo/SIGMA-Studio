@@ -31,8 +31,7 @@ export interface OverlayPointerSelectionPort {
 export interface OverlayPointerGeometryPort {
   pagePointFromClient: (clientX: number, clientY: number, cachedRect?: { left: number; top: number; width: number; height: number; } | null) => OverlayPoint;
   getOverlaySnapThreshold: () => number;
-  getShapeAtPoint: (point: OverlayPoint, margin?: number) => OverlayShape | undefined;
-  getOpenStrokeShapeAtPoint: (point: OverlayPoint) => OverlayShape | undefined;
+  getShapeAtPoint: (point: OverlayPoint, pointerType?: string) => OverlayShape | undefined;
   clientPointFromPage: (point: OverlayPoint) => { x: number; y: number; };
   refreshAnchorMeasurements: () => AnchorMeasurements;
   createSnapGeometry: (excludedShapeIds?: Iterable<OverlayShapeId>) => OverlaySnapGeometry;

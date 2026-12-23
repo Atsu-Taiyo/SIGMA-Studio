@@ -16,10 +16,8 @@ const Bare = createContext(false);
  * without covering it. `panel` is a second row, such as the colors. `bare`: on the iPad the pictures have no words below
  * them; they are read aloud, and the hints show them (`ToolHints`).
  */
-export function SelectionBar({ canvas, area, scale, label, bare = false, panel, under = 0, children }: {
-  canvas: HTMLElement; area: Area; scale: number; label: string; bare?: boolean; panel?: ReactNode; children: ReactNode;
-  /** What is taken below the selection, on the screen: a grip hangs there. */
-  under?: number;
+export function SelectionBar({ canvas, area, scale, label, bare = false, gap, panel, children }: {
+  canvas: HTMLElement; area: Area; scale: number; label: string; bare?: boolean; gap?: number; panel?: ReactNode; children: ReactNode;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const { left, top, width, height } = area;
@@ -29,8 +27,8 @@ export function SelectionBar({ canvas, area, scale, label, bare = false, panel, 
     const place = () => {
       const paper = canvas.getBoundingClientRect();
       const taken = Array.from(document.querySelectorAll(".notebook-island"), other => other.getBoundingClientRect());
-      const at = placeBar({ left: paper.left + left * scale, top: paper.top + top * scale, width: width * scale, height: height * scale + under },
-        { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken);
+      const at = placeBar({ left: paper.left + left * scale, top: paper.top + top * scale, width: width * scale, height: height * scale },
+        { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken, gap);
       el.style.left = (at.left - paper.left) / scale + "px";
       el.style.top = (at.top - paper.top) / scale + "px";
     };
@@ -43,7 +41,7 @@ export function SelectionBar({ canvas, area, scale, label, bare = false, panel, 
     const sized = new ResizeObserver(place);
     sized.observe(el);
     return () => { sized.disconnect(); window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
-  }, [canvas, left, top, width, height, scale, under]);
+  }, [canvas, left, top, width, height, scale, gap]);
   return <div ref={bar} className="notebook-actions" data-bare={bare || undefined} data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
     <Bare value={bare}><div className="notebook-action-row">{children}</div></Bare>
     {panel}

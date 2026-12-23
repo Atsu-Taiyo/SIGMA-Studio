@@ -83,11 +83,12 @@ export function lassoTakes(polygon: readonly OverlayPoint[], shape: OverlayShape
   }));
 }
 
-/** The figure under the tip. The one in front wins, but a line hit exactly wins over a box around it. */
-export function figureAt(shapes: readonly OverlayShape[], point: OverlayPoint, margin: number): Figure | undefined {
-  const near = shapes.filter(isFigure).reverse().filter(s => hitTestShape(s, point, margin));
-  return near.find(s => figureLines(s) && onLines(s, point, margin)) ?? near[0];
-}
+/** Whether the letters under a point are not seen: a picture or a colored surface in front of the text lies there. */
+export const coversText = (shape: OverlayShape, point: OverlayPoint) => shape.stackLayer !== "background" && (shape.opacity ?? 1) === 1
+  && (shape.type === "image" || ("fill" in shape.props && shape.props.fill === "solid" && (shape.props.fillOpacity ?? 1) === 1))
+  && hitTestShape(shape, point, 0);
+export const surrounds = (around: Area, inside: Area) => around.left <= inside.left && around.top <= inside.top
+  && around.left + around.width >= inside.left + inside.width && around.top + around.height >= inside.top + inside.height;
 /** Whether the tip touches the lines, not only the empty middle of a box. */
 export function onLines(shape: OverlayShape, point: OverlayPoint, margin: number, lines = figureLines(shape)): boolean {
   if (!lines) return hitTestShape(shape, point, margin);

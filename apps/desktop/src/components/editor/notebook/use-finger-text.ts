@@ -27,13 +27,13 @@ function openFormula(x: number, y: number) {
  * A finger which taps the text of the body edits it there, whatever tool the pencil has (`visit` in `tool-state.ts`).
  * The editing ends, and the tool is back, when the pencil lands on the paper, when a finger taps beside the text
  * (`useTextBoxes`), or when the keyboard is put away. It has to be called before the hooks which listen to the tools:
- * the pencil which ends the editing is heard here first.
+ * the pencil which ends the editing is heard here first. A board has no `body`.
  *
  * `tap` is what a tap of a finger does: it tells whether the text there is now being edited. `edit` edits it in any case,
  * with the caret beside a formula there when that is not to be opened.
  */
-export function useFingerText({ canvas, doc, enabled, act }: {
-  canvas: HTMLElement | null; doc: SigmaDocument; enabled: boolean; act(event: ToolEvent): unknown;
+export function useFingerText({ canvas, doc, enabled, body, act }: {
+  canvas: HTMLElement | null; doc: SigmaDocument; enabled: boolean; body: boolean; act(event: ToolEvent): unknown;
 }) {
   const latest = useRef({ note: doc.docId, act });
   useLayoutEffect(() => { latest.current = { note: doc.docId, act }; });
@@ -88,12 +88,14 @@ export function useFingerText({ canvas, doc, enabled, act }: {
     canvas?.setAttribute(BODY_WRITING, "");
     if (!formula || !openFormula(x, y)) caretInBody(x, y);
   };
-  const tap = (element: Element, { x, y }: ScreenPoint) => {
+  /** `beside`: also when the finger only just missed the text. */
+  const tap = (element: Element, { x, y }: ScreenPoint, beside = false): boolean => {
     const { still, stayed } = touch.current;
-    if (!canvas || !enabled || !still || stayed > TAP_MS) return false;
-    if (runningRegionAt(canvas, { clientX: x, clientY: y }, doc) || !bodyTextAt(element, x, y, FINGER_REACH)) return false;
+    if (!canvas || !enabled || !body || !still || stayed > TAP_MS) return false;
+    if (runningRegionAt(canvas, { clientX: x, clientY: y }, doc) || !bodyTextAt(element, x, y, beside ? FINGER_REACH : undefined)) return false;
     edit({ x, y });
     return true;
   };
-  return { tap, edit };
+  /** `still`: the page was still when the last finger landed, and all the while it stayed. */
+  return { tap, edit, still: () => touch.current.still };
 }
