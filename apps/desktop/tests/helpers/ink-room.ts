@@ -37,7 +37,11 @@ export class InkRoom {
   held?: string;
   /** まとまりを読む要求が失敗する端末 (本文は socket で届く)。 */
   readonly withoutInk = new Set<number>();
-  versions: string[] | undefined = ["2.0", "2.1"];
+  versions: string[] | undefined = ["2.0", "2.1", "2.2"];
+  /** 移行の要求の、受け取った順の項目の名前。 */
+  readonly upgrading: string[][] = [];
+  /** 移行の要求が届いたところで、決める前に起きること。 */
+  beforeUpgrade?: () => void;
   creations = 0;
   initialized = false;
   error?: unknown;
@@ -136,6 +140,8 @@ export class InkRoom {
    * 2.1 からは版の指定だけを受けて、今の本文とまとまりを写して 2.2 にする。
    */
   private upgrade(from: number, request: UpgradeRequest, reply: (value: unknown, status?: number) => RoomAnswer): RoomAnswer | undefined {
+    this.upgrading.push(Object.keys(request));
+    this.beforeUpgrade?.();
     const room = this.remote;
     const refuse = (error: string, status = 409) => reply({ error }, status);
     const done = this.upgrades.get(request.operationId);

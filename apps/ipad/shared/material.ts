@@ -3,12 +3,14 @@ import { SETTLE_MS } from "@/components/editor/notebook/pending-ink";
 import type { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
+import type { SigmaDocVersion } from "@/features/document";
+import { isNotebookVersion, isVersionUpgrade, NEWEST_SIGMA_DOC_VERSION, requiredSigmaDocVersion } from "@/features/document/model/version";
 import type { DocumentSession } from "@/features/document-session/contracts";
 import type { InkLine } from "@/features/drawing";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { draftKeeper, hasAllOf, readDraft, withDraft, type DraftKeeper } from "./draft";
-import { materialSession, type Change } from "./session";
+import { choosesPaper, materialSession, type Change } from "./session";
 
 const t = createCurrentLocaleTranslator("workspace");
 /** A machine code only. What a material has, routes and credentials never go to the log. */
@@ -29,8 +31,9 @@ export interface MaterialView {
   readonly session: DocumentSession;
   /** Another version of it is on its way. What is written meanwhile waits for that. */
   readonly waiting?: boolean;
-  /** The question whether it moves to version 2.1 for everyone, so that it holds handwriting. */
+  /** The question whether it moves to a later version for everyone, so that it holds handwriting or a paper which was chosen. */
   readonly move?: "asked" | "moving" | "failed";
+  readonly moveFor?: "ink" | "paper";
   /** This iPad has a draft of it which can go in. */
   readonly draft?: boolean;
   /** The service does not take what was written here. */
@@ -54,13 +57,13 @@ export class SharedMaterial {
   private readonly listeners = new Set<() => void>();
   private readonly draft: DraftKeeper;
   private readonly unsubscribe: () => void;
-  /** Edits which need version 2.1, while the question stands. Strokes are not in here: they wait with the app. */
+  /** Edits which need a later version, while the question stands. Strokes are not in here: they wait with the app. */
   private wanted: Change[] = [];
   /** The draft goes in once the material has moved. */
   private draftGoesIn = false;
-  /** Whether the service takes version 2.1. Unknown until it has answered. */
-  private takes?: boolean;
-  /** The person wants it to stay as it is, or the draft to stay beside it, for as long as it is open. */
+  /** The versions which the service takes. Unknown until it has answered. */
+  private versions?: readonly string[];
+  /** The person wants it to stay without handwriting, or the draft to stay beside it, for as long as it is open. */
   private stays = false;
   private draftStays = false;
   private following?: Promise<void>;
@@ -107,10 +110,7 @@ export class SharedMaterial {
   private viewOf(info: SessionInfo): MaterialView {
     const renderer = new RendererDocumentSession(info, this.client.bridge);
     renderer.subscribeStatus(() => { if (this.current.renderer === renderer) this.heard(); });
-    return { info, renderer, session: materialSession(renderer, {
-      newer: change => this.newer(change),
-      paper: () => this.app.notice({ kind: "info", message: t("ipadShared.paperNotShared") }),
-    }) };
+    return { info, renderer, session: materialSession(renderer, change => this.newer(change)) };
   }
 
   /** Strokes are with the app until the journal of the material or its draft has them. */
@@ -124,45 +124,68 @@ export class SharedMaterial {
     saved: async () => (await Promise.all([this.draft.saved(), this.current.renderer.writesSaved()])).every(Boolean),
   };
 
-  // ---- Version 2.1
-  private get isNewer() { return this.current.renderer.project().version === "2.1"; }
+  // ---- A later version
+  private get version(): SigmaDocVersion { return this.current.renderer.project().version; }
+  private get takesInk() { return isNotebookVersion(this.version); }
   /** Whether the person can have it moved. The service says so in the end; without a connection nothing moves. */
-  private get canMove() { return !this.isNewer && Boolean(this.takes) && !this.stays && this.current.renderer.role !== "viewer"; }
-  private async learn() {
-    if (this.takes === undefined && !this.isNewer) this.takes = await this.client.takesNotebooks().catch(() => undefined);
+  private canMove(version: SigmaDocVersion) {
+    return isVersionUpgrade(this.version, version) && Boolean(this.versions?.includes(version)) && this.current.renderer.role !== "viewer";
   }
-  /** An edit which needs version 2.1. */
+  private async learn() {
+    if (!this.versions && this.version !== NEWEST_SIGMA_DOC_VERSION) this.versions = await this.client.versions().catch(() => undefined);
+  }
+  private ask(moveFor: "ink" | "paper") { if (!this.current.move) this.set({ move: "asked", moveFor }); }
+  /** An edit which needs a later version. */
   private newer(change: Change) {
-    if (!this.canMove) { this.keepInDraft(change); return; }
-    this.wanted.push(change);
-    if (!this.current.move) this.set({ move: "asked" });
+    const version = requiredSigmaDocVersion(change.after), paper = version === "2.2" || choosesPaper(change);
+    if (this.canMove(version) && (paper || !this.stays)) {
+      this.wanted.push(change);
+      this.ask(paper ? "paper" : "ink");
+    } else if (version !== "2.2") this.keepInDraft(change);
+    // Only a paper needs 2.2. It is no work which has to be kept.
+    else if (this.versions) this.app.notice({ kind: "info", message: t("ipadShared.paperNotShared") });
+    else void this.learn().then(() => { if (this.versions) this.enter(change); else this.app.notice({ message: t("webShared.actionFailed") }); });
+  }
+  /** An edit which waited goes in as the material is now. */
+  private enter(change: Change) {
+    const { renderer } = this.current, { version } = this;
+    const [before, after] = [change.before, change.after].map(document => ({ ...document, version }));
+    // Someone else may have moved the material, and not as far.
+    if (isVersionUpgrade(version, requiredSigmaDocVersion(after))) { this.newer({ before, after }); return; }
+    try { renderer.changeFromOutside(() => ({ before, after })); }
+    catch { this.keepInDraft({ before, after }); }
   }
   private keepInDraft(change: Change) {
     void this.draft.keep(change).then(kept => this.app.notice(kept ? { kind: "info", message: t("ipadShared.inkRefused"), draft: this.id }
       : { message: t("ipadShared.draftFailed") }));
   }
-  /** It stays as it is: what was written goes into the draft, also what is written after this. */
+  /** It stays as it is: what was written goes into the draft, also what is written after this. A paper is chosen again when it is wanted. */
   stay() {
-    if (this.current.move === "moving") return;
-    this.stays = true;
-    this.draftGoesIn = false;
+    const { move, moveFor } = this.current, wanted = this.wanted;
+    if (move === "moving") return;
+    this.wanted = [];
+    if (moveFor === "ink") {
+      this.stays = true;
+      this.draftGoesIn = false;
+      wanted.forEach(change => this.keepInDraft(change));
+    }
     this.set({ move: undefined });
-    this.wanted.splice(0).forEach(change => this.keepInDraft(change));
     offerKept(this.strokes);
   }
-  /** It moves to version 2.1 for everyone, and takes what was written. */
+  /** It moves to the version which what waits needs, for everyone, and takes it. */
   async move() {
     const { renderer, info: { binding: { epoch } }, move } = this.current;
+    const target = this.wanted.some(({ after }) => requiredSigmaDocVersion(after) === "2.2") ? "2.2" : "2.1";
     if (move === "moving") return;
     this.set({ move: "moving", waiting: true });
     renderer.setInputPaused(true);
     try {
       if (!await renderer.writesSaved()) throw new Error("JOURNAL_UNAVAILABLE");
       // An earlier try, or someone else, may have moved it already.
-      await this.client.upgrade(this.file).catch((error: unknown) => { if (!/EPOCH/.test(codeOf(error))) throw error; });
+      await this.client.upgrade(this.file, target).catch((error: unknown) => { if (!/EPOCH/.test(codeOf(error))) throw error; });
       if (this.current.info.binding.epoch === epoch) await this.follow();
     } catch (error) {
-      console.warn("The shared material could not be moved to version 2.1", codeOf(error));
+      console.warn("The shared material could not be moved to version " + target, codeOf(error));
       renderer.setInputPaused(false);
       this.set({ move: "failed", waiting: false });
     }
@@ -208,11 +231,7 @@ export class SharedMaterial {
   }
   /** What waited for this version goes in. */
   private putIn() {
-    const { renderer } = this.current;
-    for (const { before, after } of this.wanted.splice(0)) {
-      try { renderer.changeFromOutside(() => ({ before: { ...before, version: "2.1" }, after: { ...after, version: "2.1" } })); }
-      catch { this.keepInDraft({ before, after }); }
-    }
+    this.wanted.splice(0).forEach(change => this.enter(change));
     if (this.draftGoesIn) { this.draftGoesIn = false; void this.takeDraft(); }
     offerKept(this.strokes);
   }
@@ -229,7 +248,7 @@ export class SharedMaterial {
     if (!text) return;
     await this.learn();
     const { renderer } = this.current;
-    if (renderer.role === "viewer" || !this.isNewer && !this.canMove) return;
+    if (renderer.role === "viewer" || !this.takesInk && (this.stays || !this.canMove("2.1"))) return;
     // The app ended after the draft went in and before it was let go.
     if (hasAllOf(renderer.project(), readDraft(text))) { await this.native("draftDrop"); return; }
     if (!this.draftStays) this.set({ draft: true });
@@ -237,7 +256,7 @@ export class SharedMaterial {
   /** Not now. It is asked again when the material opens the next time. */
   leaveDraft() { this.draftStays = true; this.set({ draft: false }); }
   async takeDraft() {
-    if (!this.isNewer) { this.draftGoesIn = true; this.set({ draft: false, move: "asked" }); return; }
+    if (!this.takesInk) { this.draftGoesIn = true; this.set({ draft: false }); this.ask("ink"); return; }
     this.leaveDraft();
     try {
       const taken = await this.native<{ json: string; strokes: string[] } | null>("draftTake");
