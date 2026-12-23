@@ -59,7 +59,7 @@ test("本文の文字を押すと、今までどおり本文を直せる", async
   await page.waitForTimeout(400);
   await page.keyboard.type("X");
   await page.waitForTimeout(400);
-  expect((await body(page))[0]).toContain("X");
+  await expect.poll(async () => (await body(page))[0]).toContain("X");
   expect(await boxes(page)).toHaveLength(0);
 });
 
@@ -137,8 +137,7 @@ test("貼った文章は、本文ではなく文字の箱になる", async ({ pa
     data.setData("text/plain", "Y");
     document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   });
-  await page.waitForTimeout(400);
-  expect((await body(page))[0]).toContain("Y");
+  await expect.poll(async () => (await body(page))[0]).toContain("Y");
   expect(await boxes(page)).toHaveLength(1);
 });
 

@@ -44,7 +44,7 @@ for (const tool of ["ボールペン", "蛍光ペン", "消しゴム", "なげ�
     await expect.poll(() => writing(page)).toBe(false);
     await expect.poll(() => bar(page)).toBe(before);
     if (tool === "蛍光ペン") await expect(button(page, "蛍光ペン")).toHaveAttribute("aria-pressed", "true");
-    expect((await body(page))[0]).toBe(LONG.replace("単調性", "単X調性"));
+    await expect.poll(async () => (await body(page))[0]).toBe(LONG.replace("単調性", "単X調性"));
     expect((await body(page)).length).toBe(2);
     expect(await strokes(page)).toHaveLength(0);
   });
@@ -61,7 +61,7 @@ test("直した後、すぐにペンで書ける。ペンで紙に触れるだ�
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
   expect(await writing(page)).toBe(false);
   await expect.poll(() => bar(page)).toBe("書く");
-  expect((await body(page))[0]).toBe(LONG.replace("単調性", "単X調性"));
+  await expect.poll(async () => (await body(page))[0]).toBe(LONG.replace("単調性", "単X調性"));
   const [ink] = await strokes(page);
   expect(ink.props.points.length).toBeGreaterThan(6);
 });
@@ -100,7 +100,7 @@ test("編集している間に別の文字を押すとカーソルが移り、�
   for (const [x, y] of [[300, 700], [300, 900]]) await page.touchscreen.tap(x, y);
   await page.waitForTimeout(400);
   expect(await writing(page)).toBe(false);
-  expect(await body(page)).toEqual([LONG.replace("有界性", "有Y界性"), LONG]);
+  await expect.poll(() => body(page)).toEqual([LONG.replace("有界性", "有Y界性"), LONG]);
   expect(await strokes(page)).toHaveLength(0);
 });
 
