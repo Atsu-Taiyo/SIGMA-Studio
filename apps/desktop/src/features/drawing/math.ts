@@ -303,6 +303,11 @@ export function dragSign(value: number): 1 | -1 {
 const POINT_HANDLE_MIN_SHORT_AXIS = 24;
 const ARC_RADIUS_HANDLE_MIN_SHORT_AXIS = 40;
 
+/** A box of the page in px of the screen, at `scale` of them per px of the page. */
+export function scaleBounds({ x, y, w, h }: OverlayBounds, scale: number): OverlayBounds {
+  return { x: x * scale, y: y * scale, w: w * scale, h: h * scale };
+}
+
 export function getSelectionShortAxis(bounds: OverlayBounds): number {
   return Math.max(1, Math.min(bounds.w, bounds.h));
 }

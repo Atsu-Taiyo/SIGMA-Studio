@@ -5,7 +5,8 @@
   --bottom-room:calc(var(--safe-bottom) + var(--space-xl));
   /* The row of the tabs and the row of the tools. */
   --note-bar:92px;
-  --primary-500:var(--text-primary);
+  --primary:var(--text-primary);
+  --accent:var(--text-primary);
   --primary-600:var(--text-primary);
   --primary-50:var(--surface-soft);
   --primary-100:var(--surface-muted);
@@ -14,6 +15,11 @@
   --shadow-focus-ring:0 0 0 2px var(--border);
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
+}
+/* What is chosen on the page has the frame and the handles of the editor of the material, in their color. */
+:is(.notebook-chrome, .overlay-selection-box, .overlay-drawing-vertex-marker) {
+  --accent:var(--primary-500);
+  --shadow-focus-ring:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent);
 }
 /* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
    room to pull it out from there. Under the last page the end of the note shows; pulling it up adds a page. */
@@ -279,7 +285,7 @@
 /* A text box or a callout on the paper is written in, moved and sized like the strokes: none of the handles and the
    labels of the desktop layout, and of its toolbar only the bold, the colors and the size. */
 .tablet-editor .app-shell[data-notebook] :is(.overlay-rotate-handle, .overlay-point-handle, .overlay-resize-handle:not(.hit-only), .overlay-shape-dimension-label, .overlay-anchor-handle,
-  .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle) { display:none; }
+  .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle):not(.notebook-chrome *) { display:none; }
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }

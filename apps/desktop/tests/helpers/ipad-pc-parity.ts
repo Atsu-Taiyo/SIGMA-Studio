@@ -74,7 +74,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "立体（球・角錐・角柱）", pc: ["tool:sphere", "tool:pyramid*", "tool:prism*"], change: "yes", at: ["notebook.moreFigures"] },
     { name: "フリーハンド・蛍光ペン", pc: ["tool:freehand", "command:overlay.freehand", "command:overlay.highlight"], change: "yes", at: ["notebook.pen", "notebook.highlighter"] },
     { name: "選ぶ", pc: ["command:overlay.select"], change: "yes", at: ["notebook.lasso"] },
-    { name: "吹き出し", pc: ["tool:callout", "command:overlay.callout"], change: "yes", at: ["notebook.moreFigures", "calloutTailTip"] },
+    { name: "吹き出し", pc: ["tool:callout", "command:overlay.callout"], change: "yes", at: ["notebook.moreFigures", "getShapePointHandles"] },
     { name: "テキスト", pc: ["tool:text", "command:overlay.text", "insert:text"], change: "yes", at: ["notebook.text"] },
     { name: "画像", pc: ["tool:image", "command:overlay.image", "app:insert.image"], change: "yes", at: ["notebook.photoLibrary"] },
   ],
