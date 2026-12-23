@@ -74,35 +74,43 @@
   animation: none;
 }
 
+/* 見出しと × を1行に収める。右の余白は、16px の × の字の右端が本文の右端 (xl) にそろう幅にする。 */
 .header {
   display: flex;
   flex: 0 0 auto;
   align-items: flex-start;
   gap: var(--space-lg);
-  padding: var(--space-xl);
-  border-bottom: 1px solid var(--border-subtle);
+  /* 下の線は1px分の場所をいつも取り、出たり消えたりしても高さを変えない。 */
+  padding: var(--space-md) var(--space-lg) calc(var(--space-md) - 1px) var(--space-xl);
+  border-bottom: 1px solid transparent;
+}
+
+/* 線が出るのは、送った本文が見出しの下へ入っている間 (ModalBody が印を付ける) と、
+   余白を持たない本文 (区切った面・一覧・検索欄) の上だけ。 */
+.header:has(+ .body:is([data-scrolled], [data-padding="none"])) {
+  border-bottom-color: var(--border-subtle);
 }
 
 .heading {
-  display: grid;
   flex: 1 1 auto;
-  gap: var(--space-xs);
   min-width: 0;
 }
 
+/* 上下の余白は、1行目の中心を高さ30pxの × と操作にそろえる分。折り返しても × は1行目に残る。 */
 .title {
   margin: 0;
+  padding-block: calc(var(--space-xs) - 1px);
   color: var(--text-primary);
   font-size: 18px;
   font-weight: 650;
-  line-height: 1.35;
+  line-height: 24px;
 }
 
 .description {
   margin: 0;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 18px;
 }
 
 .actions {
@@ -110,6 +118,18 @@
   flex: 0 0 auto;
   align-items: center;
   gap: var(--space-xs);
+}
+
+/* 指とペンでも押せるように、× の押せる範囲だけを44px四方へ広げる (枠線の内側の28pxから数える)。
+   左隣の操作には重ねない。 */
+.close {
+  position: relative;
+}
+
+.close::after {
+  position: absolute;
+  inset: -8px -13px -8px -3px;
+  content: "";
 }
 
 .body {
@@ -135,6 +155,17 @@
 
 .body[data-padding="xl"] {
   padding: var(--space-xl);
+}
+
+/* 見出しの下の本文。間に線を引かず、間を詰めて左右の端を見出しにそろえる。 */
+.header + .body:not([data-padding="none"]) {
+  padding-top: var(--space-xs);
+  padding-inline: var(--space-xl);
+}
+
+/* 段落の間は Stack の gap で決める。ブラウザの既定の余白を足すと、見出しの下と段落の間が空きすぎる。 */
+:where(.body > div > p) {
+  margin: 0;
 }
 
 @keyframes backdropIn {

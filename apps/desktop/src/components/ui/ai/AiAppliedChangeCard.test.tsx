@@ -17,8 +17,7 @@ describe("AiAppliedChangeCard", () => {
     expect(html).not.toContain("Claude");
     expect(html).toContain('aria-label="実際の差分"');
     expect(html).toContain("+3行");
-    expect(html).toContain('aria-label="適用を元に戻す"');
-    expect(html).toContain("元に戻す");
+    expect(html).toContain("変更を戻す");
     expect(html).not.toContain("disabled");
   });
 
@@ -34,7 +33,7 @@ describe("AiAppliedChangeCard", () => {
     );
 
     expect(html).toContain('data-can-revert="false"');
-    expect(html).toContain('aria-label="適用を元に戻す"');
+    expect(html).toContain("変更を戻す");
     expect(html).toContain("disabled");
     expect(html).toContain("この適用には取り消しに必要な情報が記録されていないため、元に戻せません");
   });
@@ -63,6 +62,6 @@ describe("AiAppliedChangeCard", () => {
       </AiAppliedChangeCard>,
     );
 
-    expect(html).not.toContain('aria-label="適用を元に戻す"');
+    expect(html).not.toContain("変更を戻す");
   });
 });

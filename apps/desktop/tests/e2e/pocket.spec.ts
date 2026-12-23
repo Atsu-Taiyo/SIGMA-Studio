@@ -260,14 +260,14 @@ test("removes a card, undoes it, and clears everything", async ({ page }) => {
   await cards(page).first().hover();
   await pocket(page).getByRole("button", { name: "ポケットから外す" }).first().click();
   await expect(cards(page)).toHaveCount(1);
-  await pocket(page).getByRole("button", { name: "元に戻す" }).click();
+  await pocket(page).getByRole("button", { name: "ポケットに戻す" }).click();
   await expect(cards(page)).toHaveCount(2);
   // 元の並び (本文が先頭) に戻る。
   await expect(cards(page).first()).toHaveAttribute("data-kind", "blocks");
 
   await pocket(page).getByRole("button", { name: "すべて外す" }).click();
   await expect(cards(page)).toHaveCount(0);
-  await pocket(page).getByRole("button", { name: "元に戻す" }).click();
+  await pocket(page).getByRole("button", { name: "ポケットに戻す" }).click();
   await expect(cards(page)).toHaveCount(2);
 });
 
