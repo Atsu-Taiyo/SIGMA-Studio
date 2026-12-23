@@ -249,12 +249,12 @@ for (const [name, size] of [["縦", { width: 834, height: 1194 }], ["横", { wid
 test("手書きと一緒に選んでも、手書きは切れず、図形だけが書式を受ける", async ({ page }) => {
   await start(page, material([make("rectangle", "a", 90, 420, 160, 120)]));
   await button(page, "書く").tap();
-  await pencil(page, line(120, 480, 240, 500));
-  await pencil(page, line(120, 520, 240, 540));
+  const box = await shape(page, "a");
+  await pencil(page, line(box.x + 20, box.y + 40, box.x + 140, box.y + 60));
+  await pencil(page, line(box.x + 20, box.y + 80, box.x + 140, box.y + 100));
   await expect.poll(async () => (await kept(page)).filter(s => s.props.ink).length).toBe(2);
   const ink = (await kept(page)).filter(s => s.props.ink).map(s => s.id);
   await button(page, "なげなわ").tap();
-  const box = await shape(page, "a");
   await around(page, [box.x - 20, box.y - 20, box.x + box.width + 40, box.y + box.height + 30]);
   await expect(actions(page).getByRole("button")).toHaveText(["SIGMA AI に質問", "色", "塗り", "書式", "複製", "削除", "その他"]);
   await action(page, "塗り").tap();

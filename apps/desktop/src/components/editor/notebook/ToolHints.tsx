@@ -19,10 +19,10 @@ const MOVED_PX = 10;
 const TOOLS = ".notebook-tools, .notebook-pop, .notebook-side > :is(header, footer), .overlay-table-floating-toolbar";
 /** The buttons around the list of notes. Its notes and folders are dragged after a long press. */
 export const LIBRARY_BUTTONS = ".tablet-library main > header, .tablet-find, .tablet-brand";
-/** These are dragged after a long press. */
-const DRAGGED = ".note-tab, .notebook-grip";
+/** These are dragged after a long press, or have a menu of their own then. */
+const DRAGGED = ".note-tab, .notebook-grip, .notebook-held";
 /** The buttons of which the name alone does not say what they do. */
-const DESCRIBED = ["undo", "redo", "write", "eraser", "lasso", "shape", "text", "ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
+const DESCRIBED = ["home", "undo", "redo", "write", "eraser", "lasso", "shape", "text", "ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
 
 /**
  * Hints for the tools: their name and what they do, when the pencil (or a pointer) hovers over a button, or after a

@@ -52,7 +52,7 @@ final class TourTests: UXMeasure {
         try Fingers.write([curve(CGPoint(x: 290, y: 760), 330, 40, waves: 2)])
         sleep(1); shot("v-3-next-page")
 
-        tap("ワークスペース"); sleep(2)
+        tap("ホーム"); sleep(2)
         new("ホワイトボード", ["方眼"])
         tap("作成")
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
@@ -63,7 +63,7 @@ final class TourTests: UXMeasure {
         try Fingers.write([curve(CGPoint(x: 90, y: 720), 640, 60, waves: 3)])
         sleep(1); shot("v-4-board")
 
-        tap("ワークスペース"); sleep(2); shot("v-5-library")
+        tap("ホーム"); sleep(2); shot("v-5-library")
         new("PDFに書き込む", ["右に余白を足す"])
         shot("v-6-pdf-dialog")
         tap("PDFを選ぶ")
@@ -82,6 +82,6 @@ final class TourTests: UXMeasure {
         take("ボールペン"); tap("色 3")
         try Fingers.write([curve(CGPoint(x: 560, y: 330), 220, 26, waves: 2)])
         sleep(1); shot("v-8-pdf")
-        tap("ワークスペース"); sleep(2); shot("v-9-library")
+        tap("ホーム"); sleep(2); shot("v-9-library")
     }
 }

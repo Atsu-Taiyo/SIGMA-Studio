@@ -3,6 +3,7 @@ import { readCanvasPageArrangement } from "@/components/editor/page-canvas/page-
 import { pageOrigin } from "@/features/rendering/core";
 import {
   getPageMetrics,
+  mmToPx,
   normalizePageLayout,
   PAGE_GAP_PX,
   type SigmaDocument,
@@ -44,12 +45,23 @@ export function getVisibleEditorPageNumber(
   return Math.max(1, Math.floor(focusY / pageStride) * pagesPerRow + 1);
 }
 
+/**
+ * How far below the top of the view a page comes to lie. `covered` is how far down something floats over the paper: it
+ * may lie on the blank at the head of the page, and not on what is written there.
+ */
+export function pageTopInset(document: SigmaDocument, zoomScale: number, covered = 0): number {
+  const { marginsMm, header } = normalizePageLayout(document.pageLayout);
+  const blank = mmToPx(header?.enabled ? Math.min(header.offsetMm, marginsMm.top) : marginsMm.top);
+  return Math.max(PAGE_NAVIGATOR_SCROLL_PADDING_PX, covered - blank * zoomScale);
+}
+
 export function scrollEditorCanvasToPage(
   scroller: HTMLElement | null,
   document: SigmaDocument,
   zoom: number,
   pageNumber: number,
   behavior: ScrollBehavior = "smooth",
+  covered = 0,
 ): boolean {
   const canvas = scroller?.querySelector<HTMLElement>(".page-canvas");
   if (!scroller || !canvas || !Number.isFinite(pageNumber)) {
@@ -66,7 +78,7 @@ export function scrollEditorCanvasToPage(
   const pageTop = (arrangement ? pageOrigin(arrangement, pageIndex).y : pageIndex * pageStride) * zoomScale;
 
   scroller.scrollTo({
-    top: Math.max(0, canvasTopInScroller + pageTop - PAGE_NAVIGATOR_SCROLL_PADDING_PX),
+    top: Math.max(0, canvasTopInScroller + pageTop - pageTopInset(document, zoomScale, covered)),
     behavior,
   });
   return true;
