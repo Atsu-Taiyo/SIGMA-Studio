@@ -15,11 +15,14 @@ const names = (entries: readonly ShapeMenuEntry[]) => entries.map(entry => entry
 
 describe("the format of figures on the tablet", () => {
   it("has the settings which the figures have", () => {
-    const tabs = (...chosen: OverlayShape[]) => formatTabs(format(chosen)!.controls, false);
+    const tabs = (...chosen: OverlayShape[]) => formatTabs(format(chosen)!);
     expect(tabs(make("rectangle", "a"))).toEqual(["fill", "stroke", "arrange"]);
     expect(tabs(make("arrow", "a"))).toEqual(["stroke", "arrange"]);
     expect(tabs(make("arrow", "a"), make("circle", "b"))).toEqual(["fill", "stroke", "arrange"]);
-    expect(formatTabs(format([make("rectangle", "a")], { locked: true })!.controls, true)).toEqual(["arrange"]);
+    expect(tabs(make("text", "a"))).toEqual(["text", "fill", "stroke", "arrange"]);
+    expect(tabs(make("text", "a"), make("circle", "b"))).toEqual(["fill", "stroke", "arrange"]);
+    expect(formatTabs(format([make("rectangle", "a")], { locked: true })!)).toEqual(["arrange"]);
+    expect(formatTabs(format([make("text", "a")], { locked: true })!)).toEqual(["arrange"]);
     expect(format([])).toBeUndefined();
   });
 

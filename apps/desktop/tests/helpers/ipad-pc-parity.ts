@@ -24,7 +24,6 @@ export interface ParityRow {
   note?: string;
 }
 
-const TEXT_ONLY = "文字の道具は大きさ・色・太字・斜体・下線・数式だけ";
 const RIGHT_CLICK = "PC では右クリックのメニュー。iPad には開く操作が無い";
 const KEYBOARD = "キーボードやマウスのための入り口。iPad では道具の帯とメニューから同じことをする";
 const APP = "ノートの中身ではなく、PC のアプリの設定";
@@ -96,22 +95,22 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "列幅・行高・文字の大きさ", pc: ["table:columnWidth", "table:rowHeight", "table:fontSize"], change: "yes", at: ["<OverlayTableShapeEditor"] },
   ],
   "文字の書式": [
-    { name: "太字・斜体・下線", pc: ["text:toggleInline", "command:edit.bold", "command:edit.italic", "command:edit.underline"], change: "yes", at: ["text.bold", "text.italic", "text.underline"] },
+    { name: "太字・斜体・下線", pc: ["text:toggleInline", "command:edit.bold", "command:edit.italic", "command:edit.underline"], change: "yes", at: ["text.toggleInline("] },
     { name: "大きさを1段ずつ変える", pc: ["text:stepFontSize"], change: "yes", at: ["notebook.textSmaller", "notebook.textLarger"] },
-    { name: "大きさを数値で選ぶ", pc: ["text:setFontSize", "command:format.fontSize.*"], change: "ribbon" },
-    { name: "文字の色", pc: ["format:text", "text:setTextColor"], change: "part", at: ["notebook.color"], note: "ペンの色の候補だけ" },
-    { name: "文字の背景色", pc: ["text:setTextBackgroundColor"], change: "ribbon" },
-    { name: "書体", pc: ["command:format.font.*"], change: "ribbon" },
-    { name: "文字揃え", pc: ["text:applyTextAlign", "command:format.align.*"], change: "ribbon" },
-    { name: "選んだ段落の行間", pc: ["command:format.lineHeight.*"], change: "ribbon", note: "ノート全体の行間は設定にある" },
-    { name: "箇条書き・番号・引用・コード・区切り線", pc: ["text:applyBlockStructure", "command:format.block.bulletList", "command:format.block.orderedList", "command:format.block.quote", "command:format.block.code"], change: "ribbon" },
-    { name: "囲み文字", pc: ["text:toggleBoxed", "text:selectBoxedVariant", "text:setBoxedPaddingY", "text:setBoxedRoundness", "command:edit.boxedText"], change: "ribbon" },
+    { name: "大きさを数値で選ぶ", pc: ["text:setFontSize", "command:format.fontSize.*"], change: "yes", at: ["text.setFontSize("] },
+    { name: "文字の色", pc: ["format:text", "text:setTextColor"], change: "yes", at: ["text.setTextColor(", "<ColorPalette"] },
+    { name: "文字の背景色", pc: ["text:setTextBackgroundColor"], change: "yes", at: ["text.setTextBackgroundColor("] },
+    { name: "書体", pc: ["command:format.font.*"], change: "yes", at: ["<FontFamilyMenuContent"] },
+    { name: "文字揃え", pc: ["text:applyTextAlign", "command:format.align.*"], change: "yes", at: ["text.applyTextAlign("] },
+    { name: "選んだ段落の行間", pc: ["command:format.lineHeight.*"], change: "yes", at: ["LINE_HEIGHT_OPTIONS.map("], note: "表のセルには PC にも無い" },
+    { name: "箇条書き・番号・引用・コード・区切り線", pc: ["text:applyBlockStructure", "command:format.block.bulletList", "command:format.block.orderedList", "command:format.block.quote", "command:format.block.code"], change: "yes", at: ["textBlockItems("], note: "文字を書いている間だけ。表のセルには PC にも無い" },
+    { name: "囲み文字", pc: ["text:toggleBoxed", "text:selectBoxedVariant", "text:setBoxedPaddingY", "text:setBoxedRoundness", "command:edit.boxedText"], change: "yes", at: ["text.toggleBoxed", "<BoxedTextStyles"] },
     { name: "数式", pc: ["command:insert.inlineMath", "insert:math", "app:insert.math"], change: "yes", at: ["notebook.math"] },
   ],
   "本文とページ": [
-    { name: "本文・見出しに変える", pc: ["text:applyBlockStyle", "command:format.block.paragraph", "command:format.block.h1", "command:format.block.h2", "command:format.block.h3"], change: "ribbon", note: TEXT_ONLY },
+    { name: "本文・見出しに変える", pc: ["text:applyBlockStyle", "command:format.block.paragraph", "command:format.block.h1", "command:format.block.h2", "command:format.block.h3"], change: "yes", at: ["text.applyBlockStyle("] },
     { name: "本文・見出し・問題を入れる", pc: ["app:insert.paragraph", "app:insert.heading", "app:insert.problem", "command:insert.paragraph", "command:insert.heading", "command:insert.problem"], change: "ribbon" },
-    { name: "囲み枠を入れる", pc: ["text:insertBoxBlock"], change: "ribbon" },
+    { name: "囲み枠を入れる", pc: ["text:insertBoxBlock"], change: "yes", at: ['"fancybox"'] },
     { name: "囲み枠の題・設定・枠だけ外す", pc: ["box:editTitle", "box:settings", "box:copy", "box:unwrap", "box:delete", "body:boxEditTitle", "body:boxSettings", "body:boxCopy", "body:boxUnwrap", "body:boxDelete"], change: "no", note: RIGHT_CLICK },
     { name: "問題の設定・コピー・解答やヒントの追加", pc: ["body:problemSettings", "body:problemCopy", "body:problemPasteBefore", "body:problemPasteAfter", "body:addArea", "body:deleteArea"], change: "no", note: RIGHT_CLICK },
     { name: "段組みにする・段数と線の変更・解除", pc: ["body:wrapInColumns", "body:wrapSelectionInColumns", "body:columns", "body:changeColumns", "body:unwrapColumns"], change: "no", note: RIGHT_CLICK + "。用紙全体の段組みは設定にある" },
