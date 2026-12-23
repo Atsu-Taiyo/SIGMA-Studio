@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, LONG, open, reopen, sample, saved, text } from "./notebook";
+import { bodyOf, button, LONG, open, reopen, sample, saved, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", "")], [], "2.1");
 const boxes = async (page: Page) => ((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
   .filter((s: { type: string }) => s.type === "text");
 const words = (shape: { props: { blocks: { children?: { text?: string }[] }[] } }) =>
   shape.props.blocks.map(b => (b.children ?? []).map(c => c.text ?? "").join("")).join("\n");
-const body = async (page: Page) => (await saved(page)).content.map((b: { children?: { text?: string }[] }) => (b.children ?? []).map(c => c.text ?? "").join(""));
+const body = async (page: Page) => bodyOf(await saved(page)).map((b: { children?: { text?: string }[] }) => (b.children ?? []).map(c => c.text ?? "").join(""));
 
 test("テキストの道具で紙の空いた所を押すと、そこに箱ができてすぐ打てる", async ({ page }) => {
   await open(page, note());

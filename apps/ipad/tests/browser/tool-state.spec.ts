@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, pick, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, line, LONG, open, pick, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /**
@@ -100,7 +100,7 @@ test("テキストのまま閉じたノートは、ペンで開く", async ({ pa
   await reopen(page);
   expect(await pressed(page)).toEqual(["書く"]);
   await writesInk(page);
-  expect((await saved(page)).content).toHaveLength(2);
+  expect(bodyOf(await saved(page))).toHaveLength(2);
 });
 
 test("アプリには、テキストのときだけ手書きの文字入力を使わせる", async ({ page }) => {
@@ -136,7 +136,7 @@ test("書くの種類を替えても、手書きは線のままで、本文に�
     const last = (await strokes(page)).at(-1);
     expect(last.props.ink.brush, kind).toBe(brush);
   }
-  expect((await saved(page)).content).toHaveLength(2);
+  expect(bodyOf(await saved(page))).toHaveLength(2);
 });
 
 /** Landscape and portrait of an 11-inch iPad, and the narrow side of Split View. */
@@ -209,9 +209,9 @@ test("テキストの下の段で、選んだ文字の色・大きさ・太字�
   await row.getByRole("button", { name: "文字を大きく" }).click();
   await row.getByRole("button", { name: "ほかの書式" }).click();
   await page.getByRole("button", { name: "太字", exact: true }).click();
-  await expect.poll(async () => JSON.stringify((await saved(page)).content[0])).toContain("#ce4751");
-  const first = JSON.stringify((await saved(page)).content[0]);
+  await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("#ce4751");
+  const first = JSON.stringify(bodyOf(await saved(page))[0]);
   expect(first).toMatch(/bold/);
   expect(first).toMatch(/fontSize/);
-  expect(JSON.stringify((await saved(page)).content[1])).not.toContain("#ce4751");
+  expect(JSON.stringify(bodyOf(await saved(page))[1])).not.toContain("#ce4751");
 });

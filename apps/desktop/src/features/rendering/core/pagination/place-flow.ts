@@ -459,18 +459,28 @@ function fillFlow(
     return true;
   };
 
+  /** 区間の開始で改めた紙に、まだ何も置いていない。 */
+  let freshPaper = false;
   for (const item of items) {
     if (item.kind === "break" && item.sectionStart) {
       if (cursor.documentStart) continue;
       if (!advance(true)) return null;
       cursor.forced = true;
+      freshPaper = true;
       continue;
     }
     if (item.kind === "break") {
       const hasContent = cursor.placedInRegion
         || !regionAtPageTop(cursor.region)
         || (item.target === "page" && cursor.region.column > 0);
-      if (!hasContent) continue;
+      if (!hasContent) {
+        // 2.0 から変換した区間の先頭に残る改ページ。紙は増やさず、改ページの印が取る高さも紙の頭に入れない。
+        if (freshPaper) {
+          cursor.prevBottom = null;
+          cursor.forced = true;
+        }
+        continue;
+      }
       if (!advance(item.target === "page")) return null;
       cursor.forced = true;
       continue;
@@ -481,6 +491,7 @@ function fillFlow(
         ? placeBlank(item)
         : placeBand(item);
     if (!ok) return null;
+    if (item.kind !== "blank" || !item.sectionStart) freshPaper = false;
   }
 
   const endRegion = cursor.region;

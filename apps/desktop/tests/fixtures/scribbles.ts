@@ -1,11 +1,11 @@
 import type { InkStyle } from "@/features/document";
-import type { InkPoint, InkStroke } from "@/features/drawing/ink";
+import type { InkPoint, InkLine } from "@/features/drawing/ink";
 
 /**
  * Handwriting which a scribble has to take away, and handwriting which only looks like a scribble.
  * Every case is made several times, with another hand each time: size, tremor, speed and the way it is drawn differ.
  */
-export interface ScratchCase { name: string; line: InkPoint[]; under: InkStroke[] }
+export interface ScratchCase { name: string; line: InkPoint[]; under: InkLine[] }
 type Spot = [x: number, y: number];
 export type Chance = () => number;
 
@@ -17,10 +17,10 @@ export function chance(seed: number): Chance {
 const between = (next: Chance, from: number, to: number) => from + (to - from) * next();
 
 let count = 0;
-export function inkOf(spots: readonly Spot[], brush: InkStyle["brush"] = "pen", width = 3.5): InkStroke {
+export function inkOf(spots: readonly Spot[], brush: InkStyle["brush"] = "pen", width = 3.5): InkLine {
   const [x, y] = spots[0];
   return { type: "line", id: "s" + count++, x, y, stackLayer: "foreground", props: { kind: "freehand", closed: false, color: "#000", dash: "solid", size: "xl",
-    points: spots.map(([px, py]) => ({ x: px - x, y: py - y })), ink: { brush, width } } } as InkStroke;
+    points: spots.map(([px, py]) => ({ x: px - x, y: py - y })), ink: { brush, width } } } as InkLine;
 }
 /** The path of a hand at `speed` points a second, as the pencil reports it: 240 times a second and with a tremor. */
 export function drawn(next: Chance, spots: readonly Spot[], speed: number, tremor = .35): InkPoint[] {
@@ -49,7 +49,7 @@ const GLYPHS: Record<string, Spot[][]> = {
   "木": [[[0, .3], [1, .3]], [[.5, 0], [.5, 1]], [[.5, .3], [0, .9]], [[.5, .3], [1, .9]]],
   "Σ": [[[.85, .05], [.05, .05], [.5, .5], [.05, 1], [.9, 1]]],
 };
-export function written(next: Chance, text: string, x: number, y: number, size: number): InkStroke[] {
+export function written(next: Chance, text: string, x: number, y: number, size: number): InkLine[] {
   return Array.from(text).flatMap((letter, i) => GLYPHS[letter].map(spots => {
     const dx = x + i * size * .95 + (next() - .5) * 2, dy = y + (next() - .5) * 3;
     return inkOf(spots.map(([px, py]): Spot => [dx + px * size * .8, dy + py * size]));

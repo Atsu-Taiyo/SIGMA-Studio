@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { handwriting, play } from "./handwriting";
 import { filledNote, inkInApp, openAgain, openInApp, savedInApp, type InkMessage } from "./fixtures";
-import { button, givePen, line, pencil, ready, stylus, text } from "./notebook";
+import { button, givePen, line, pencil, ready, shapesOf, stylus, text } from "./notebook";
 
 type Shape = { id: string; x: number; y: number; props: { ink: { pin?: unknown } } };
 const signal = (page: Page, name: string) => page.evaluate((name) => window.dispatchEvent(new CustomEvent(name, { detail: true })), name);
@@ -46,16 +46,16 @@ test("控えに残った線は、開き直すと書いた順に元の場所へ�
   await signal(page, "sigma-flush");
   await settled(page);
   const written = await savedInApp(page);
-  const all: Shape[] = written.pageLayout.overlay.overlaySnapshot.shapes;
+  const all: Shape[] = shapesOf(written);
   expect(all).toHaveLength(8);
 
   // The app ended after the file had the first three strokes and before it let them go.
   const crashed = structuredClone(written);
-  crashed.pageLayout.overlay.overlaySnapshot.shapes = all.slice(0, 3);
+  crashed.ink.chunks[0].strokes.splice(3);
   const again = await browser.newPage({ viewport: page.viewportSize()! });
   await openInApp(again, crashed, kept);
   await expect.poll(async () => (await inkInApp(again)).length).toBe(8);
-  const back: Shape[] = (await savedInApp(again)).pageLayout.overlay.overlaySnapshot.shapes;
+  const back: Shape[] = shapesOf(await savedInApp(again));
   expect(back.map(s => s.id)).toEqual(all.map(s => s.id));
   expect(back.map(s => [Math.round(s.x), Math.round(s.y), s.props.ink.pin])).toEqual(all.map(s => [Math.round(s.x), Math.round(s.y), s.props.ink.pin]));
   // No word about it.
@@ -153,7 +153,7 @@ test("図形は控えに入らず、線として扱われない。読み直し�
   await openInApp(page, filledNote(1, 0));
   await drawFigure(page, "四角形", line(200, 420, 360, 520));
   await expect.poll(() => kinds(page)).toEqual(["geo"]);
-  const first = (await savedInApp(page)).pageLayout.overlay.overlaySnapshot.shapes;
+  const first = shapesOf(await savedInApp(page));
   // The app wrote it to the file. Another device took it away again, and the file is read again.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-saved", { detail: "保存済み" })));
   await drawFigure(page, "円", line(480, 420, 560, 480));

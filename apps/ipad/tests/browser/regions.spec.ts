@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, open, pick, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, line, open, pick, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 
 const note = () => ({ ...sample([text("p1", "三角形の面積")], [], "2.1"), metadata: { title: "図形と計量" } });
 const band = (page: Page, kind: string) => page.locator(".page-running-direct-editor." + kind + " .ProseMirror");
@@ -47,7 +47,7 @@ test("手書きで帯を通っても編集せず、テキストなら1回でヘ�
   await expect(editor).toHaveCount(0);
   await reopen(page);
   expect((await saved(page)).pageLayout.header.blocks[0].children[0]).toMatchObject({ type: "mathInline", tex: "x+1" });
-  expect((await saved(page)).content[0].children[0].text).toBe("三角形の面積");
+  expect(bodyOf(await saved(page))[0].children[0].text).toBe("三角形の面積");
   await picture(page, "math");
 });
 

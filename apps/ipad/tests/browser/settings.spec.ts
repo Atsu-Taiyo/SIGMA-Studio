@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, open, reopen, sample, saved, text } from "./notebook";
+import { bodyOf, button, open, reopen, sample, saved, sheetsOf, text } from "./notebook";
 
 async function settings(page: Page) {
   await button(page, "その他").click();
@@ -23,9 +23,10 @@ test("用紙を変更して開き直す。本文と背景の区切りを保つ",
   await dialog.locator("#page-number-start").fill("4");
   await dialog.getByRole("button", { name: "閉じる" }).click();
   expect((await saved(page)).pageLayout).toMatchObject({ orientation: "landscape", marginsMm: { left: 23 },
-    flow: { columnCount: 2 }, sections: [{ background: "grid" }], footer: { enabled: true }, pageNumberStart: 4 });
+    flow: { columnCount: 2 }, footer: { enabled: true }, pageNumberStart: 4 });
+  expect(sheetsOf(await saved(page))).toMatchObject([{ background: "grid" }]);
   await reopen(page);
-  expect((await saved(page)).content[0].children[0].text).toBe("三角形の面積");
+  expect(bodyOf(await saved(page))[0].children[0].text).toBe("三角形の面積");
   await settings(page);
   await expect(dialog.locator("#margin-left")).toHaveValue("23");
 });
@@ -72,5 +73,5 @@ test("異なる背景を既定と同じ無地にまとめて戻せる", async ({
   await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
   await dialog.getByRole("radio", { name: "無地" }).click();
   await expect(dialog.getByRole("radio", { name: "無地" })).toHaveAttribute("aria-checked", "true");
-  expect((await saved(page)).pageLayout.sections[0].background).toBeUndefined();
+  expect(sheetsOf(await saved(page))[0].background).toBeUndefined();
 });

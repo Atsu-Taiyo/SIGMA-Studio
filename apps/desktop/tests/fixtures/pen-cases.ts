@@ -1,4 +1,4 @@
-import type { InkPoint, InkStroke } from "@/features/drawing/ink";
+import type { InkPoint, InkLine } from "@/features/drawing/ink";
 import { between, hands, MM_PER_POINT, penStream, stops, type Hand, type Spot } from "./pen-motion";
 import { chance, inkOf, type Chance } from "./scribbles";
 
@@ -12,7 +12,7 @@ export interface PenCase {
   /** The shape a held stroke should become, "none" when it should stay as drawn. */
   shape?: "line" | "polyline" | "triangle" | "quadrilateral" | "ellipse" | "none";
   /** Scribbles: what lies on the page, and which of it is meant. */
-  under?: InkStroke[]; target?: Set<string>; text?: string;
+  under?: InkLine[]; target?: Set<string>; text?: string;
   hand: Hand;
 }
 

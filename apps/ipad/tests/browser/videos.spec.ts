@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openAgain, openInApp, savedInApp } from "./fixtures";
-import { button, LONG, pencil, sample, shape, stylus, text } from "./notebook";
+import { button, LONG, pencil, sample, shape, shapesOf, stylus, text } from "./notebook";
 
 /**
  * Videos: an address pasted on the paper, or typed in from the menu, becomes a grey frame. Nothing is loaded before
@@ -19,7 +19,7 @@ async function file(page: Page) {
   await page.waitForTimeout(400);
   const doc = await savedInApp(page);
   const snapshot = doc.pageLayout.overlay.overlaySnapshot;
-  return { doc, shapes: snapshot.shapes as { id: string; type: string; props: { label?: string; w: number; h: number } }[], rows: (snapshot.extensions?.["sigma.video"] ?? {}) as Record<string, Row> };
+  return { doc, shapes: shapesOf(doc) as { id: string; type: string; props: { label?: string; w: number; h: number } }[], rows: (snapshot.extensions?.["sigma.video"] ?? {}) as Record<string, Row> };
 }
 async function askFor(page: Page, url: string) {
   await button(page, "挿入").click();

@@ -91,6 +91,26 @@ describe("placeFlow", () => {
     expect(result.pageCount).toBe(3);
   });
 
+  it("keeps text at the top of its paper when the manual break of 2.0 stays at the start of a section", () => {
+    const converted = (sections: boolean): FlowItem[] => {
+      const start = (id: string, top: number): FlowItem[] => sections ? [
+        { kind: "break", key: `${id}#break`, ownerId: id, target: "page", sectionStart: true },
+        { kind: "blank", key: `${id}#section`, ownerId: id, top, height: 0, virtual: false, sectionStart: true },
+      ] : [];
+      return [
+        ...start("s0", 12),
+        // The mark of a break stands above its text, 42px high, also on the first paper.
+        { kind: "break", key: "a#break", ownerId: "a", target: "page" }, line("a", 54, 20),
+        ...start("s1", 74),
+        { kind: "break", key: "b#break", ownerId: "b", target: "page" }, line("b", 116, 20, { leadingSpace: 8 }), line("c", 140, 20),
+      ];
+    };
+    const [before, after] = [false, true].map((sections) => placeFlow(model(converted(sections)), GEOMETRY));
+    for (const key of ["a", "b", "c"]) expect(placedY(after, key)).toBe(placedY(before, key));
+    expect(placedY(after, "b")).toBe(174);
+    expect(after.pageCount).toBe(before.pageCount);
+  });
+
   it("splits blank space across pages and continues after it", () => {
     const items: FlowItem[] = [
       line("a", 10, 40),

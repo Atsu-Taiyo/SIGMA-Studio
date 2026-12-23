@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
-import { ready, sample, text } from "./notebook";
+import { ready, sample, shapesOf, stored, text } from "./notebook";
 
 /** A4 at 96 dpi, and the gap between pages of the editor. */
 const PAGE = { width: 794, height: 1123, gap: 24 };
 
-/** One stroke of a letter, the way the app keeps it: 20 points with pressure, tilt and time. */
+/** One stroke of a letter, the way the page draws it: 20 points with pressure, tilt and time. */
 function stroke(id: string, x: number, y: number, sectionId: string) {
   const points = Array.from({ length: 20 }, (_, i) => ({ x: i * 1.4, y: Math.sin(i / 3) * 4 }));
   const samples = points.flatMap((_, i) => [.5, 1.1, .8, i * 8]);
@@ -49,7 +49,7 @@ export async function openInApp(page: Page, doc: object, ink: string[] = []) {
       if (message.action === "ready") setTimeout(() => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "app", name: "速さ", ink } })));
     } };
     Object.defineProperty(window, "webkit", { value: { messageHandlers: { notebook } } });
-  }, [JSON.stringify(doc), ink] as const);
+  }, [JSON.stringify(stored(doc)), ink] as const);
   await page.goto("/");
   await ready(page);
 }
@@ -64,12 +64,12 @@ export async function openAgain(page: Page, doc: object, session: string, ink: s
     window.tablet.saved = undefined;
     window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session, name: "速さ", ink, again } }));
     if (then) window.dispatchEvent(new CustomEvent(then.event, { detail: then.detail }));
-  }, [JSON.stringify(doc), session, ink, then, again] as const);
+  }, [JSON.stringify(stored(doc)), session, ink, then, again] as const);
   await ready(page);
 }
 export const savedInApp = (page: Page) => page.evaluate(() => window.tablet.saved && JSON.parse(window.tablet.saved));
 export async function inkInApp(page: Page): Promise<{ id: string }[]> {
-  return (await savedInApp(page))?.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  return shapesOf(await savedInApp(page));
 }
 
 /** A written word: a few strokes that go up and down like letters, in one color. */

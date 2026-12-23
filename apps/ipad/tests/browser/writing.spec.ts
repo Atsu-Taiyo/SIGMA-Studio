@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, button, pick, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, text, writingSettings } from "./notebook";
+import { addPage, bodyOf, button, glyph, line, LONG, open, pencil, pick, reopen, sample, saved, shape, sheetsOf, strokes, text, writingSettings } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -88,8 +88,7 @@ test("最後のページの下を決めた長さより引いて離すと、同�
   await page.waitForTimeout(600);
   expect(await pages(page)).toBe("2/2");
   const doc = await saved(page);
-  expect(doc.pageLayout.sections).toHaveLength(2);
-  expect(doc.pageLayout.sections[1].background).toBe("lines");
+  expect(sheetsOf(doc).map(sheet => sheet.background)).toEqual(["lines", "lines"]);
   // One step of undo takes it away again.
   await button(page, "取り消す").click();
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("1");
@@ -106,7 +105,7 @@ test("決めた長さに届かずに離すと何も起きず、戻してから�
   await pull(page, [60, 100, 120, 70, 30]);
   await page.waitForTimeout(300);
   expect(await pages(page)).toBe("1/1");
-  expect((await saved(page)).pageLayout?.sections ?? []).toHaveLength(0);
+  expect(sheetsOf(await saved(page))).toHaveLength(0);
   // Sending the page down to its end makes no page either.
   await end(page);
   await page.waitForTimeout(300);
@@ -420,7 +419,7 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
   expect(await strokes(page)).toHaveLength(0);
   await button(page, "取り消す").click();
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
-  expect((await saved(page)).content.length).toBeGreaterThan(2);
+  expect(sheetsOf(await saved(page))).toHaveLength(2);
 });
 
 test("紙面に固定した線は、上で改行しても動かない", async ({ page }) => {
