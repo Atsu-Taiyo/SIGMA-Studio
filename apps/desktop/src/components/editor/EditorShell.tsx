@@ -341,6 +341,7 @@ import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas
 import { foldFigureLayer } from "./notebook/figures";
 import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { NotebookTools } from "./notebook/NotebookTools";
+import { announceReceived } from "./notebook/received";
 import { Button as NotebookButton } from "@/components/ui/Button";
 import { PenLine as NotebookPen } from "lucide-react";
 import { availableDocumentTitle } from "@/lib/library-ledger";
@@ -2290,6 +2291,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       documentObservedRevisionRef.current = 1;
       documentDirtyRevisionRef.current += 1;
       lastSavedDirtyRevisionRef.current = documentDirtyRevisionRef.current;
+      announceReceived(current, next);
       setDocument(next);
       setDocumentStateStamp(documentDirtyRevisionRef.current);
     };

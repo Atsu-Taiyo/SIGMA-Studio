@@ -9,6 +9,7 @@ import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { appendSheet, notebookSections, removeSheet } from "../../../desktop/src/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkLine, createInkStroke, inkShapes, withInkShapes } from "../../../desktop/src/lib/notebook-ink";
+import { moveSheets } from "../../../desktop/src/lib/notebook-pages";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
 import { button, line, LONG, pencil, ready, stylus, text } from "./notebook";
@@ -288,6 +289,64 @@ test("オフラインで書いたページを相手が消していたら、知�
   await expect.poll(() => names(server.document())).toHaveLength(1);
   await expect.poll(() => names(pc.session.project())).toHaveLength(1);
   expect(notebookSections(server.document())).toHaveLength(2);
+  await pc.close();
+});
+
+// A page of a material of version 2.0 begins with a page break, one of version 2.1 with a section, and has strokes.
+for (const version of ["2.0", "2.1"] as const) test(`共有の教材 (${version}) のページを並べ替えると相手側でも並び、手書きは送り直さない。相手が書いていても1回で戻せ、相手の並べ替えも届く`, async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
+  const inked = version === "2.1", body = (n: number) => text("p" + n, `紙${n}の文章`);
+  const server = room(material(version, [1, 2, 3, 4].flatMap(n => inked ? [S("s" + n), body(n)] : [{ ...body(n), ...(n > 1 && { pagination: { break: true } }) }])));
+  const { launch } = await app(page, server), pc = await other(server);
+  if (inked) for (const n of [1, 2, 3, 4]) await pc.draw("ink" + n, "s" + n);
+  await launch();
+  /** What the other one has on each page. */
+  const seen = () => {
+    const { version, content } = pc.session.project(), strokes = allInkStrokes(pc.session.project());
+    const on = (section?: string) => strokes.filter(({ pin }) => pin.type === "sheet" && pin.sectionId === section).map(({ id }) => id + " ").sort().join("");
+    return version + ": " + content.flatMap((block, i) => block.type === "pageSection" ? [] : (block.pagination?.break ? "/" : "") + on(content[i - 1]?.id) + block.id).join(", ");
+  };
+  const order = (...pages: number[]) => version + ": " + pages.map((n, i) => (inked ? `ink${n} ` : i ? "/" : "") + "p" + n).join(", ");
+  const cell = (n: number) => button(page, n + " ページ"), back = button(page, "ページの順番を戻す");
+  await button(page, "ページ一覧").click();
+  await expect.poll(() => page.locator(".notebook-side").evaluate(el => el.getAnimations().length)).toBe(0);
+  for (const n of [1, 2, 3, 4]) {
+    await expect(cell(n)).toContainText(`紙${n}の文章`);
+    await expect(cell(n).locator("[data-ink-brush]")).toHaveCount(Number(inked));
+  }
+  expect(seen()).toBe(order(1, 2, 3, 4));
+  await expect.poll(() => server.sockets.size).toBe(2);
+  const before = server.asked.length, a = (await cell(1).boundingBox())!, b = (await cell(3).boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await expect(page.locator(".notebook-lift")).toBeVisible();
+  await page.mouse.move(b.x + b.width * .8, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(seen).toBe(order(2, 3, 1, 4));
+  await expect(cell(3)).toContainText("紙1の文章");
+  await expect(cell(3).locator("[data-ink-brush]")).toHaveCount(Number(inked));
+  // The page seen on the paper is the same one, at its new place.
+  await expect(page.locator(".notebook-count")).toHaveText("3 / 4");
+  // The other one goes on writing. The order can be restored all the same, and what they wrote stays.
+  await pc.edit(document => ({ ...document, content: document.content.map(block => block.id === "p4" ? { ...block, ...text("p4", "相手が直した文章") } as typeof block : block) }));
+  if (inked) await pc.draw("later", "s2");
+  await expect(cell(4)).toContainText("相手が直した文章");
+  await expect(cell(1).locator("[data-ink-brush]")).toHaveCount(inked ? 2 : 0);
+  await back.click();
+  await expect.poll(seen).toBe(order(1, 2, 3, 4).replace("ink2", "ink2 later"));
+  await expect(cell(1)).toContainText("紙1の文章");
+  await expect(cell(4)).toContainText("相手が直した文章");
+  await expect(back).toHaveCount(0);
+  // Two changes of the body went out from here, and no handwriting.
+  expect(server.asked.slice(before).filter(request => /^0 (updates|ink\/commit)/.test(request))).toEqual(["0 updates", "0 updates"]);
+  await pc.edit(document => {
+    if (inked) return moveSheets(document, new Set(["s1"]));
+    const [first, second, ...rest] = document.content;
+    return { ...document, content: [{ ...second, pagination: undefined }, ...rest, { ...first, pagination: { break: true } }] as typeof document.content };
+  });
+  await expect(cell(4)).toContainText("紙1の文章");
+  await expect(cell(3)).toContainText("相手が直した文章");
+  await shot(page, "shared-pages-" + version);
   await pc.close();
 });
 
