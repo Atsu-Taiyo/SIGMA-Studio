@@ -14,7 +14,12 @@ const content = () => [heading("h", "数列の復習"), text("p1", "単調に増
 const menu = (page: Page, name: "本文操作" | "問題操作") => page.getByRole("menu", { name });
 const types = async (page: Page) => bodyOf(await note(page)).map(block => block.type);
 const press = async (page: Page, value: string) => { const { x, y } = await glyph(page, value); await hold(page, [x, y], "touch"); };
+/** The keyboard is put away. While text is written, a finger which rests there has the menu of the iPad. */
+const written = async (page: Page) => { await page.evaluate(() => (document.activeElement as HTMLElement).blur()); await page.waitForTimeout(450); };
 const rows = (page: Page) => page.getByRole("menuitem").allTextContents();
+/** The things in a dialog which are lower than a finger needs. A switch is pressed around it, too. */
+const small = (page: Page) => page.getByRole("dialog").last().locator("button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]")
+  .evaluateAll(all => all.filter(el => el.checkVisibility() && el.getBoundingClientRect().height < 44).map(el => el.getAttribute("aria-label") ?? el.id ?? el.textContent));
 
 test("本文を指で長押しすると、PC の右クリックと同じメニューが、指で押せる大きさで開く", async ({ page }, info) => {
   const lib = await library(page, info, [], undefined, content());
@@ -23,6 +28,8 @@ test("本文を指で長押しすると、PC の右クリックと同じメニ�
   // There is no shelf of materials here.
   expect(await rows(page)).toEqual(["書式", "下に追加", "ここを段組にする", "改ページを挿入", "この段落を削除"]);
   for (const { height } of await page.getByRole("menuitem").evaluateAll(items => items.map(i => i.getBoundingClientRect().toJSON()))) expect(height).toBeGreaterThanOrEqual(44);
+  // What it is of stays in sight.
+  expect(apart((await menu(page, "本文操作").boundingBox())!, await glyph(page, "単調に"))).toBe(true);
   await item(page, "この段落を削除").tap();
   await expect.poll(() => types(page)).toEqual(["heading", "boxBlock", "problem", "paragraph"]);
   await button(page, "取り消す").tap();
@@ -34,11 +41,16 @@ test("段組にして、段数を変え、解除できる。改ページも入�
   const lib = await library(page, info, [], undefined, content());
   const section = async () => bodyOf(await note(page)).find(block => block.type === "layoutSection");
   await press(page, "単調に");
-  await item(page, "ここを段組にする").tap(); await item(page, "2段").tap();
+  await item(page, "ここを段組にする").tap(); await item(page, "2段組").tap();
   await expect.poll(async () => (await section())?.layout.columnCount).toBe(2);
   await press(page, "単調に");
   await item(page, "段組を変更").tap(); await page.getByRole("menuitemradio", { name: "3段" }).tap();
   await expect.poll(async () => (await section())?.layout.columnCount).toBe(3);
+  await press(page, "単調に");
+  await item(page, "段間の線").tap();
+  await expect(page.getByRole("dialog", { name: "段間の線" })).toBeVisible();
+  await expect.poll(() => small(page)).toEqual([]);
+  await page.keyboard.press("Escape");
   await press(page, "単調に");
   await item(page, "段組を解除").tap();
   await expect.poll(section).toBeUndefined();
@@ -57,6 +69,7 @@ test("囲み枠は題と見た目を変えられ、枠だけ外せる。問題�
   await item(page, "タイトルを編集…").tap();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect.poll(() => small(page)).toEqual([]);
   await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.type("単調収束定理");
   await page.keyboard.press("Escape");
   await expect.poll(async () => JSON.stringify(bodyOf(await note(page)).find(block => block.type === "boxBlock")?.title)).toContain("単調収束定理");
@@ -65,8 +78,13 @@ test("囲み枠は題と見た目を変えられ、枠だけ外せる。問題�
   await expect.poll(() => types(page)).not.toContain("boxBlock");
   await press(page, "次の極限");
   await expect(menu(page, "問題操作")).toBeVisible();
-  await item(page, "ヒントを追加").tap();
-  await expect.poll(async () => bodyOf(await note(page)).find(block => block.type === "problem")?.hints.length).toBe(1);
+  await item(page, "問題の設定…").tap();
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => small(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await press(page, "次の極限");
+  await item(page, "解答を追加").tap();
+  await expect.poll(async () => bodyOf(await note(page)).find(block => block.type === "problem")?.solution.length).toBe(1);
   await press(page, "次の極限");
   await item(page, "問題をコピー").tap();
   await press(page, "次の極限");
@@ -80,10 +98,22 @@ test("押した所の下に本文・見出し・問題を足して、そのま�
   await press(page, "単調に");
   await item(page, "下に追加").tap(); await item(page, "見出し").tap();
   await page.waitForTimeout(500);
+  // The words it begins with are written over.
   await page.keyboard.type("収束の条件");
   await expect.poll(async () => bodyOf(await note(page)).slice(0, 3).map(block => [block.type, block.children?.[0]?.text])).toEqual([["heading", "数列の復習"], ["paragraph", "単調に増える数列"], ["heading", "収束の条件"]]);
-  // The pencil is back in hand as soon as it lands.
-  await page.keyboard.press("Escape");
+  await written(page);
+  await press(page, "収束の条件");
+  await item(page, "下に追加").tap(); await item(page, "問題").tap();
+  await page.waitForTimeout(500);
+  await page.keyboard.type("極限を求めよ。");
+  const added = async () => bodyOf(await note(page))[3];
+  await expect.poll(async () => { const { type, prompt } = await added(); return [type, prompt?.map((b: { children: { text: string }[] }) => b.children[0].text)]; }).toEqual(["problem", ["極限を求めよ。"]]);
+  await written(page);
+  await press(page, "単調に");
+  await item(page, "下に追加").tap(); await item(page, "本文").tap();
+  await page.waitForTimeout(500);
+  await page.keyboard.type("上に有界でもある。");
+  await expect.poll(async () => bodyOf(await note(page)).slice(1, 4).map(block => [block.type, block.children?.[0]?.text])).toEqual([["paragraph", "単調に増える数列"], ["paragraph", "上に有界でもある。"], ["heading", "収束の条件"]]);
   await lib.roundTrip();
 });
 
@@ -98,8 +128,16 @@ test("打っている間は「書式」から同じメニューが開き、選�
   await item(page, "書式").tap();
   await expect(panel(page)).toBeVisible();
   await page.waitForTimeout(250);
-  const line = await glyph(page, "単調に");
-  expect(apart((await panel(page).boundingBox())!, { x: line.x - 4, y: line.y - 8, width: 8, height: 16 })).toBe(true);
+  expect(apart((await panel(page).boundingBox())!, await glyph(page, "単調に"))).toBe(true);
+  // Two paragraphs chosen together are handled together.
+  await page.evaluate(() => {
+    const [first, last] = [..."hp"].map((_, i) => document.getElementById(["h", "p1"][i])!);
+    getSelection()!.setBaseAndExtent(first.firstChild!, 1, last.firstChild!, 3);
+  });
+  await page.waitForTimeout(300);
+  await panel(page).getByRole("button", { name: "段落の操作" }).tap();
+  await item(page, "選択範囲を段組にする").tap(); await item(page, "2段組").tap();
+  await expect.poll(async () => (await types(page))[0]).toBe("layoutSection");
   await lib.roundTrip();
 });
 

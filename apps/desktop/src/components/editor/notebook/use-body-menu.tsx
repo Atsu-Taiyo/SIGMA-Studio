@@ -31,17 +31,28 @@ function BodyMenuExtras({ format, add }: { format(): void; add(block: BodyBlock)
   </>;
 }
 
+/** The menu stands this far from the line it is of. */
+const LINE_GAP_PX = 6;
+/** The place under the line which was pressed: what the menu is of stays in sight, as far as the screen has room. */
+function belowLine(element: Element, { x, y }: ScreenPoint): ScreenPoint {
+  const range = document.createRange();
+  range.selectNodeContents(element.closest("p, h1, h2, h3, h4, h5, h6, li") ?? element);
+  const off = (rect: DOMRect) => Math.max(rect.top - y, y - rect.bottom, 0);
+  const parts = Array.from(range.getClientRects()), nearest = Math.min(...parts.map(off));
+  return { x, y: Math.max(y, ...parts.filter(rect => off(rect) === nearest).map(rect => rect.bottom)) + LINE_GAP_PX };
+}
+
 /**
  * The menu of a part of the body, for a finger: the one the editor of the material has under the second button of a
- * mouse, with what its ribbon does above. Returns what opens it for a point, there or at another place of the screen,
- * and tells whether a part of the body is there.
+ * mouse, with what its ribbon does above. Returns what opens it for a point, under its line or at another place of the
+ * screen, and tells whether a part of the body is there.
  */
 export function useBodyMenu(canvas: HTMLElement | null, actions: BodyActions) {
   const latest = useRef(actions);
   // The menu is open while the block is being selected: what is done then goes by that.
   useLayoutEffect(() => { latest.current = actions; });
-  return (at: ScreenPoint, place = at): boolean => {
+  return (at: ScreenPoint, place?: ScreenPoint): boolean => {
     const element = canvas && document.elementsFromPoint(at.x, at.y).find(el => canvas.contains(el) && getClosestBlockId(el, canvas));
-    return !!element && requestPageMenu(element, place, <BodyMenuExtras format={() => latest.current.format(at)} add={block => latest.current.add(block, at)}/>);
+    return !!element && requestPageMenu(element, place ?? belowLine(element, at), <BodyMenuExtras format={() => latest.current.format(at)} add={block => latest.current.add(block, at)}/>);
   };
 }
