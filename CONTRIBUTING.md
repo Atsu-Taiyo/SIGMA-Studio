@@ -185,7 +185,7 @@ macOSのB4 three-column PDF、SIGMA AI packaged runtime、User journeysは、mai
 ブラウザの確認範囲と結果はPRに記載してください。
 画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します。画面に届く変更の無いPRでは走りません。
 手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
-`pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=3` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
+`pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
 計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
 一部のファイルは、配布と同じビルドでも実行します (一覧は [Checks](.github/workflows/checks.yml) の「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
 CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機能確認、公開版・インストール済みアプリの確認は
