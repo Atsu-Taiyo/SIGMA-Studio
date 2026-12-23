@@ -26,6 +26,10 @@ const GRAPH3D_E2E_DOCUMENT: SigmaDocument = {
   },
 };
 
+// 図を入れた直後の Escape で直接操作を抜けられないことが、CI で一度だけあった (手元の約290回では起きず、原因は
+// 分かっていない)。また起きたときに追えるよう、この spec だけは落ちたときの記録を残す。
+test.use({ trace: "retain-on-failure" });
+
 test.beforeEach(async ({ page }) => {
   await installDesktopRuntimeMock(page, GRAPH3D_E2E_DOCUMENT);
   await page.setViewportSize({ width: 1440, height: 960 });
@@ -867,6 +871,8 @@ async function closeGraph3DSettings(page: Page): Promise<void> {
 }
 
 async function exitGraph3DDirectMode(page: Page, graph: Locator): Promise<void> {
+  // 入れた直後は最初の絵を作っている。できて保存されてから抜ける。
+  await expect.poll(async () => (await readSavedGraph3D(page))?.props.previewAssetId ?? null).not.toBeNull();
   await page.keyboard.press("Escape");
   await expect(graph.locator("canvas.graph3d-preview-canvas")).toHaveCount(0);
 }
