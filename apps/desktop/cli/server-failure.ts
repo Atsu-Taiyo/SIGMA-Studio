@@ -329,7 +329,7 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
     nextAction: ASK_AGAIN_LATER,
   },
   CATALOG_COPY_UNSUPPORTED: {
-    message: "手書きのある SigmaDoc 2.1 の教材は、まだ共有フォルダの中で複製できません。",
+    message: "手書きのある教材は、まだ共有フォルダの中で複製できません。",
     retryable: false,
     nextAction: "利用者に、アプリで開いて別名で保存してから共有するよう伝えてください。",
   },
@@ -358,12 +358,12 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
   INK_STROKE_ID_TAKEN: notSent("手書きのまとめた書き込み"),
   INK_UNPLACE_MISMATCH: notSent("手書きのまとめた書き込み"),
   OVERLAY_CONTAINER_CHANGED: {
-    message: "2.1 の共有教材では、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) を作る・置き換える・消す編集は受け付けられません。何も保存されていません。",
+    message: "2.1 以上の共有教材では、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) を作る・置き換える・消す編集は受け付けられません。何も保存されていません。",
     retryable: false,
     nextAction: "図形の一覧の中だけを変える編集にするか、利用者に伝えてください。",
   },
   MISSING_OVERLAY_SHAPE_LIST: {
-    message: "2.1 の共有教材の最初の状態に、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) がありません。",
+    message: "2.1 以上の共有教材の最初の状態に、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) がありません。",
     retryable: false,
     nextAction: "アプリを新しくしてから、共有をやり直してください。",
   },
@@ -372,13 +372,13 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
     retryable: true,
     nextAction: "教材を読み直してから、同じ編集をもう一度送ってください。",
   },
-  INK_SET_INCOMPLETE: notSent("版の復元と 2.1 への移行"),
-  ALREADY_UPGRADED: notSent("2.1 への移行"),
-  UPGRADE_CHANGES_CONTENT: notSent("2.1 への移行"),
+  INK_SET_INCOMPLETE: notSent("版の復元と 新しい形式への移行"),
+  ALREADY_UPGRADED: notSent("新しい形式への移行"),
+  UPGRADE_CHANGES_CONTENT: notSent("新しい形式への移行"),
   VERSION_UPGRADE_REQUIRED: {
-    message: "この共有教材は SigmaDoc 2.0 で、手書き・区間・罫線の紙など 2.1 の内容は書けません。",
+    message: "この変更には共有教材の形式の更新が必要です。何も保存されていません。",
     retryable: false,
-    nextAction: "2.1 の内容を使わずに編集し直すか、利用者にアプリでこの共有教材を 2.1 にしてもらってください。",
+    nextAction: "現在の形式で使える内容に編集し直すか、利用者にアプリの共有の詳細から形式を更新してもらってください。",
   },
 
   // Parts of the server this CLI never calls.

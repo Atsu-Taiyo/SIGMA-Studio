@@ -117,6 +117,18 @@ describe("Web connection to the existing shared-document protocol", () => {
     expect(journal.records.get(`alice/${id}`)!.outbox).toHaveLength(1);
     await bob.close(); remote.server.destroy();
   });
+  it("asks for an image whichever way it is named: by its content when the share began with it, or by a UUID when it was added later", async () => {
+    const remote = fixture(), asked: string[] = [];
+    vi.stubGlobal("fetch", async (address: string) => { asked.push(address); return new Response("{}", { status: 404 }); });
+    const client = new BrowserSharedClient({ actorId: "alice" }, store(), remote.request);
+    const info = await client.open(id), file = info.binding.localFileId;
+    const names = ["9f".repeat(32), "00000000-0000-4000-8000-00000000000a"];
+    for (const name of names) await expect(client.bridge.asset(file, name)).rejects.not.toThrow("INVALID_ASSET_ID");
+    expect(asked).toEqual(names.map(name => `/api/collaboration/documents/${id}/assets/${name}`));
+    for (const name of ["a/b", "..", ""]) await expect(client.bridge.asset(file, name)).rejects.toThrow("INVALID_ASSET_ID");
+    expect(asked).toHaveLength(2);
+    vi.unstubAllGlobals(); await client.close(); remote.server.destroy();
+  });
   it("finishes persisting an accepted edit when the client closes immediately", async () => {
     const remote = fixture(), journal = store();
     const client = new BrowserSharedClient({ actorId: "alice" }, journal, remote.request);

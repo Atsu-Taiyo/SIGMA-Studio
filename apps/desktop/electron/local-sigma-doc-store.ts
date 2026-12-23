@@ -1,3 +1,4 @@
+import { isSigmaDocVersion } from "@/features/document/model/version";
 import { classifyFigureIssues, hasUnknownFigures, importedFigureSource, parseStoredJson } from "@/lib/figure-compatibility";
 import { splitFileName } from "@/lib/file-name";
 import { mkdirSync, watch, type FSWatcher, type WatchEventType } from "node:fs";
@@ -733,7 +734,7 @@ export class LocalSigmaDocStore {
     if (!result.ok) return null;
     if (result.readOnlyReason) throw new Error(te("unsupportedFigures"));
     // The catalog checks server support before staging. Sessions check it again at initialization.
-    if (result.document.version !== "2.0" && result.document.version !== "2.1") throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+    if (!isSigmaDocVersion(result.document.version)) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
     return result.document;
   }
 

@@ -2,10 +2,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
-import type { SigmaDocument } from "@/features/document";
-import { appendSheet, notebookSections } from "@/lib/notebook";
+import { BrowserSharedClient } from "@/features/collaboration/browser/client";
+import type { PageBackground, SigmaDocument } from "@/features/document";
+import { appendSheet, convertToSections, notebookSections, setSheetBackground } from "@/lib/notebook";
 import { allInkStrokes, inkShapes, withInkShapes } from "@/lib/notebook-ink";
-import { InkRoom } from "../../../desktop/tests/helpers/ink-room";
+import { InkRoom, memoryStore, roomLink } from "../../../desktop/tests/helpers/ink-room";
 import { opened } from "../../sections";
 import type { NativeSide } from "../native-side";
 import { id, ipadActor, material, nativeSide, p, page, pcActor, stroke } from "./native-room";
@@ -77,15 +78,131 @@ describe("handwriting on a shared material of version 2.1", () => {
     expect(names(server.document())).toEqual(["k1", "k2"]);
   });
 
-  it("does not take the papers which are not for shared materials, and says so", async () => {
+});
+
+/** The paper of one page, as the page's menu sets it. */
+const ruled = (background: PageBackground, at = 1) => (document: SigmaDocument) => setSheetBackground(convertToSections(document), notebookSections(convertToSections(document))[at]!.id, background);
+const papers = (document: SigmaDocument) => notebookSections(document).map(section => section.background);
+/** The service has said which versions it takes. */
+const heard = (side: NativeSide) => expect.poll(() => side.room.asked.length && side.called.filter(method => method === "request").length).toBeGreaterThan(1);
+/** Someone else moves the material. */
+async function moves(server: InkRoom, target: "2.1" | "2.2") {
+  const { request, links } = roomLink(server, 1), other = new BrowserSharedClient({ actorId: pcActor }, memoryStore().store, request, links);
+  closing.push(() => other.close());
+  await other.upgrade((await other.open(id)).binding.localFileId, target);
+}
+
+describe("the papers which are drawn for one sheet, on a shared material", () => {
+  it.each(["cornell", "halves", "checklist", "staff"] as const)("asks before the material moves to 2.2 for everyone, and then puts %s on the page", async paper => {
     const server = room(), side = nativeSide(server), ipad = await launch(side);
-    const ruled = (background: "cornell" | "lines") => (document: SigmaDocument) => ({ ...document,
-      content: document.content.map(block => block.id === "s1" ? { ...block, background } as typeof block : block) });
+    await heard(side);
+    ipad.write(stroke("k1", "s0"), stroke("k2", "s1"));
+    expect(ipad.change(ruled(paper))).toBe(false);
+    expect(ipad.view).toMatchObject({ move: "asked", moveFor: "paper" });
+    expect(server.remote.epoch).toBe(1);
+    await ipad.open.move();
+    expect(ipad.view.move).toBeUndefined();
+    await settled(ipad, side);
+    expect(server.remote.epoch).toBe(2);
+    expect(server.document().version).toBe("2.2");
+    expect(papers(server.document())).toEqual([undefined, paper]);
+    expect(names(server.document())).toEqual(["k1", "k2"]);
+    // The choice is one step to undo. The material stays in 2.2, and takes these papers like any other from now on.
+    ipad.view.session.restore("undo");
+    await settled(ipad, side);
+    expect(papers(server.document())).toEqual([undefined, undefined]); expect(server.document().version).toBe("2.2");
+    expect(ipad.change(ruled("staff", 0))).toBe(true);
+    await settled(ipad, side);
+    expect(papers(server.document())).toEqual(["staff", undefined]);
+    expect(ipad.notices).toEqual([]); expect(side.draft).toBeUndefined(); expect(side.notes).toEqual([]);
+  });
+
+  it("leaves the material as it is when the person does not want that, and asks again the next time", async () => {
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
+    await heard(side);
+    ipad.change(ruled("cornell"));
+    ipad.open.stay();
+    expect(ipad.view.move).toBeUndefined();
+    ipad.write(stroke("k1", "s1"));
+    expect(ipad.change(ruled("lines"))).toBe(true);
+    await settled(ipad, side);
+    expect(server.remote.epoch).toBe(1);
+    expect(server.document().version).toBe("2.1"); expect(papers(server.document())).toEqual([undefined, "lines"]);
+    expect(names(server.document())).toEqual(["k1"]);
+    expect(ipad.notices).toEqual([]); expect(side.draft).toBeUndefined();
+    ipad.change(ruled("cornell"));
+    expect(ipad.view).toMatchObject({ move: "asked", moveFor: "paper" });
+  });
+
+  it("does not take them on a service without 2.2, and says so", async () => {
+    const server = room(), side = nativeSide(server);
+    server.versions = ["2.0", "2.1"];
+    const ipad = await launch(side);
+    await heard(side);
     expect(ipad.change(ruled("cornell"))).toBe(false);
+    expect(ipad.view.move).toBeUndefined();
     expect(ipad.notices.map(({ message }) => message)).toEqual(["この用紙は、共有の教材ではまだ使えません"]);
     expect(ipad.change(ruled("lines"))).toBe(true);
     await settled(ipad, side);
-    expect(server.document().content.find(block => block.id === "s1")).toMatchObject({ background: "lines" });
+    expect(papers(server.document())).toEqual([undefined, "lines"]);
+  });
+
+  it("asks once the service has said what it takes, and says that it could not when there is no answer", async () => {
+    const server = room(), side = nativeSide(server), first = await launch(side);
+    await settled(first, side); await first.close(); closing.pop();
+    server.disconnect(0);
+    const ipad = await launch(side);
+    expect(ipad.change(ruled("cornell"))).toBe(false);
+    await expect.poll(() => ipad.notices.map(({ message }) => message)).toEqual([expect.stringContaining("操作を完了できませんでした")]);
+    expect(ipad.view.move).toBeUndefined();
+    server.offline.clear();
+    expect(ipad.change(ruled("cornell"))).toBe(false);
+    await expect.poll(() => ipad.view.move).toBe("asked");
+    await ipad.open.move();
+    await settled(ipad, side);
+    expect(papers(server.document())).toEqual([undefined, "cornell"]);
+  });
+
+  it("goes on by itself when someone else moves it first", async () => {
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
+    await expect.poll(() => server.sockets.size).toBe(1);
+    await heard(side);
+    ipad.write(stroke("k1", "s0")); await settled(ipad, side);
+    ipad.change(ruled("halves"));
+    await moves(server, "2.2");
+    await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+    expect(ipad.view.move).toBeUndefined();
+    await settled(ipad, side);
+    expect(papers(server.document())).toEqual([undefined, "halves"]); expect(names(server.document())).toEqual(["k1"]);
+  });
+
+  it.each([["cornell", "2.2"], ["lines", "2.1"]] as const)("moves a material of version 2.0 no further than %s needs, or leaves it", async (paper, version) => {
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
+    await heard(side);
+    ipad.change(ruled(paper, 0));
+    expect(ipad.view).toMatchObject({ move: "asked", moveFor: "paper" });
+    ipad.open.stay();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(side.draft).toBeUndefined(); expect(ipad.notices).toEqual([]);
+    ipad.change(ruled(paper, 0));
+    await ipad.open.move();
+    await settled(ipad, side);
+    expect(server.remote.epoch).toBe(2);
+    expect(server.document().version).toBe(version); expect(papers(server.document())).toEqual([paper]);
+  });
+
+  it("asks again when someone else moved it, and not as far", async () => {
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
+    await expect.poll(() => server.sockets.size).toBe(1);
+    await heard(side);
+    ipad.change(ruled("cornell", 0));
+    await moves(server, "2.1");
+    await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+    await expect.poll(() => ipad.view.move).toBe("asked");
+    await ipad.open.move();
+    await settled(ipad, side);
+    expect(server.remote.epoch).toBe(3);
+    expect(papers(server.document())).toEqual(["cornell"]);
   });
 });
 
@@ -127,6 +244,17 @@ describe("a shared material of version 2.0", () => {
     await settled(ipad, side);
     expect(server.document()).toMatchObject({ version: "2.0", content: [p("a", "typed"), p("b")] });
     expect(server.remote.epoch).toBe(1);
+  });
+
+  it("asks the same for a page which 2.0 cannot hold, and keeps it in the draft", async () => {
+    const plain = material("2.0"), columns = { ...plain, pageLayout: { ...plain.pageLayout!, flow: { ...plain.pageLayout!.flow, columnCount: 2 } } } as SigmaDocument;
+    const server = room(columns), side = nativeSide(server), ipad = await launch(side);
+    await heard(side);
+    expect(ipad.change(appendSheet)).toBe(false);
+    expect(ipad.view).toMatchObject({ move: "asked", moveFor: "ink" });
+    ipad.open.stay();
+    await expect.poll(() => side.draft && notebookSections(side.draft)).toHaveLength(2);
+    expect(server.document().version).toBe("2.0");
   });
 
   it("goes on with the draft on a service without 2.1, and for a person who may not write", async () => {

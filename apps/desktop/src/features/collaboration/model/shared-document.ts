@@ -13,7 +13,8 @@ import {
   type Value,
 } from "./value";
 import { placedInChanges, type PlacedIn } from "@/features/document/model/page-section";
-import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import type { SigmaDocument } from "@/features/document/model/document";
+import { isNotebookVersion, isSigmaDocVersion, isVersionUpgrade, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { separateInsertedIds } from "./inserted-ids";
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import {
@@ -248,9 +249,9 @@ export class SharedDocument {
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
-    // 2.0 の共有教材に 2.1 の内容 (手書き・区間・罫線の紙) は書かない。教材ごと 2.1 へ移す (docs/sigma-doc-schema.md「共有」)。
-    if (after.docId === before.docId && before.version === "2.0"
-      && (after.version === "2.1" || requiredSigmaDocVersion(after as never) !== "2.0"))
+    // 版を据え置いたまま新しい内容を書くことも、epoch 内では許さない。
+    if (after.docId === before.docId && isSigmaDocVersion(before.version) && isSigmaDocVersion(after.version)
+      && isVersionUpgrade(before.version, requiredSigmaDocVersion(after as unknown as SigmaDocument)))
       throw new Error("VERSION_UPGRADE_REQUIRED");
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
@@ -494,6 +495,9 @@ export class SharedDocument {
       const current = this.project();
       if (next.docId !== current.docId || next.version !== current.version)
         throw new Error("DOCUMENT_IDENTITY_CHANGED");
+      // Older writers can keep the version field unchanged while adding a paper that the epoch cannot represent.
+      if (isNotebookVersion(next.version) && isVersionUpgrade(next.version, requiredSigmaDocVersion(next as unknown as SigmaDocument)))
+        throw new Error("VERSION_UPGRADE_REQUIRED");
       validate(next);
       return candidate;
     } catch (error) {

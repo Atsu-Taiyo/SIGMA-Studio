@@ -320,6 +320,12 @@ export class AgentClient {
   }
 
   /** Who the token speaks for, once the server is known to be compatible. Every write asks again right before it. */
+  async requirePaperSupport(): Promise<void> {
+    const contract = await readPublicRoute(this.origin, "/contract", z.object({ sigmaDocVersions: z.array(z.string()).optional() }));
+    if (!contract.sigmaDocVersions?.includes("2.2"))
+      throw new AgentCliError("AGENT_CREATION_UNSUPPORTED", "接続先のサーバーは SigmaDoc 2.2 にまだ対応していません。");
+  }
+
   whoami(): Promise<AgentIdentity> {
     return tracked(() => this.#whoami());
   }

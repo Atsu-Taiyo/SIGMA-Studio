@@ -71,11 +71,13 @@ async function authRequest(settings, route, body, fetcher) {
 /** Only the existing shared-document API is exposed (and deleting the account, above). No share creation, billing or local library uploads. */
 function permitted(path, method) {
   const id = "[a-fA-F0-9-]{36}";
+  // An image which the share began with is named by its content, and one added later by a UUID.
+  const image = "[A-Za-z0-9_-]{1,180}";
   if (method === "GET") return path === "/catalog/capabilities" || path === "/documents"
-    || new RegExp(`^/documents/${id}/(snapshot|socket|members|backups|backups/${id}|assets/${id})$`).test(path);
+    || new RegExp(`^/documents/${id}/(snapshot|socket|members|backups|backups/${id}|assets/${image})$`).test(path);
   if (method === "POST") return path === "/catalog/delta" || path === "/catalog/invitations/accept" || path === "/invitations/accept"
     || new RegExp(`^/documents/${id}/(sync|updates|presence)$`).test(path);
-  return method === "PUT" && new RegExp(`^/documents/${id}/assets/${id}$`).test(path);
+  return method === "PUT" && new RegExp(`^/documents/${id}/assets/${image}$`).test(path);
 }
 
 export async function handleRequest(request, env, fetcher = fetch) {

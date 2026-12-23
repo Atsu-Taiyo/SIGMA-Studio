@@ -20,7 +20,7 @@ import {
 } from "@/features/document";
 import { resolveShapeAnchorPositions } from "@/features/drawing";
 import { getRenderableShapesInReverseVisualStackOrder } from "@/features/rendering/core";
-import { createShapeHover, pickOnSurface } from "../overlay-canvas/pick-shape-at-point";
+import { createShapeHover, pickOnSurface, toolTakesPress } from "../overlay-canvas/pick-shape-at-point";
 import { type TextFlowBlock } from "@/features/text-editing";
 import { useT } from "@/lib/i18n/react";
 import type { CSSProperties,MouseEvent as ReactMouseEvent,PointerEvent as ReactPointerEvent } from "react";
@@ -475,7 +475,7 @@ export function RunningRegionBand({
         height: `${height}px`,
       }}
       onPointerMove={event => {
-        const hit = !event.buttons && !event.ctrlKey && !event.metaKey ? pickRunningShape(event) : undefined;
+        const hit = !event.buttons && !event.ctrlKey && !event.metaKey && !toolTakesPress(event.currentTarget) ? pickRunningShape(event) : undefined;
         hover(event.currentTarget, hit?.shape, event.target);
       }}
       onPointerLeave={() => hover()}

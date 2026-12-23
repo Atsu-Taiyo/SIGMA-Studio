@@ -51,6 +51,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const target = useMemo(() => ({ source: "local" as const, local: { kind: "document" as const, fileId: context.fileId } }), [context.fileId]);
   const [open, setOpen] = useState(false);
+  const [confirmUpgrade, setConfirmUpgrade] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<"collaboration.error" | "collaboration.newerFormatNotShareable" | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -125,6 +126,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const close = () => {
     if (!busy) {
       setOpen(false);
+      setConfirmUpgrade(false);
       setEnding(null);
       setRemoving(null);
       setKept(null);
@@ -474,6 +476,24 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     >
                       {t("collaboration.localCopy")}
                     </Button>
+                    {bridge.upgradePaper && session.role !== "viewer" && context.document.version !== "2.2" && (
+                      confirmUpgrade ? (
+                        <Stack gap="sm">
+                          <p className={styles.caption}>{t("collaboration.upgradePaperNotice")}</p>
+                          <Inline gap="sm">
+                            <Button disabled={busy} onClick={() => setConfirmUpgrade(false)}>{t("collaboration.cancel")}</Button>
+                            <Button tone="primary" disabled={busy || status !== "saved"} onClick={() => void run(async () => {
+                              await bridge.upgradePaper!(context.fileId);
+                              setConfirmUpgrade(false);
+                            })}>{t("collaboration.upgradePaper")}</Button>
+                          </Inline>
+                        </Stack>
+                      ) : (
+                        <Button disabled={busy || status !== "saved"} onClick={() => setConfirmUpgrade(true)}>
+                          {t("collaboration.upgradePaper")}
+                        </Button>
+                      )
+                    )}
                     {session.role === "owner" && (
                       // 保存した版は自動の版と同じく「過去の版」で中身を見てから戻す (#244)。
                       <Inline gap="sm" justify="between" className={styles.syncRow}>

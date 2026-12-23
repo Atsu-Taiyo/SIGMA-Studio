@@ -232,6 +232,7 @@ export interface CollaborationBridge {
   backups(fileId: string): Promise<SharedBackup[]>;
   version(fileId: string, backupId: string): Promise<SharedVersion>;
   backup(fileId: string): Promise<void>;
+  upgradePaper?(fileId: string): Promise<void>;
   restore(fileId: string, backupId: string): Promise<void>;
   canRestoreVersion?(fileId: string): boolean;
   reload(fileId: string): Promise<void>;

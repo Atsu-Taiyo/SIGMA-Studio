@@ -4,7 +4,7 @@ import type { SigmaMetadata } from "./metadata";
 import type { SigmaInk } from "./ink";
 import type { PageLayout } from "./page-layout";
 
-export type SigmaDocVersion = "2.0" | "2.1";
+export type SigmaDocVersion = "2.0" | "2.1" | "2.2";
 export type OutputProfileName = "student" | "teacher" | "answerBook";
 
 export interface SigmaDocument {

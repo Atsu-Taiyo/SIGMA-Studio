@@ -336,6 +336,7 @@ import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
 import { forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { foldFigureLayer } from "./notebook/figures";
@@ -2284,7 +2285,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       // The shared body comparison intentionally has no chunk data.
       const current = documentRef.current;
       if (areSigmaDocumentsEquivalent(current, next)
-        && (next.version !== "2.1" || areStructurallyEqual(current.ink, next.ink))) return;
+        && (next.version === "2.0" || areStructurallyEqual(current.ink, next.ink))) return;
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
       lastSyncedDocumentRef.current = next;
@@ -2338,12 +2339,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       DOCUMENT_BLOCK_OPERATION_PORTS,
     )).document;
 
-    if (!options?.settled) next = settleNotebookEdit(next, current);
+    if (!options?.settled || next !== proposed) next = settleNotebookEdit(next, current);
     if (next === current) {
       // The reducer took nothing from the surface (its target is gone, or nothing changed).
       documentWriteReport.markUnsettled();
       pendingTextHistorySelectionRef.current = undefined;
       return false;
+    }
+
+    // A paper chosen from either Page setup or the notebook menu is already part of
+    // the document when exported, even before autosave. Keep the previous version on undo.
+    if (next.version !== "2.2" && next.pageLayout?.background !== current.pageLayout?.background) {
+      next = { ...next, version: requiredSigmaDocVersion(next) };
     }
 
     // The single mutation choke point, and therefore the backstop for every
