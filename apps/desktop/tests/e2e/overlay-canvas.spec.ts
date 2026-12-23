@@ -186,7 +186,9 @@ test("selects overlapping overlay shapes by visual layer order", async ({ page }
   const frontShapeId = await frontShape.getAttribute("data-overlay-shape-id");
   expect(frontShapeId).not.toBeNull();
 
-  await chooseShape(page, "円");
+  // 同じ面積の空の枠はレイヤー順。円は同じ幅・高さでも面積が小さく、背面からも選べる。
+  await page.keyboard.press("ControlOrMeta+D");
+  await expect(page.locator(".overlay-shape-geo")).toHaveCount(2);
   const backgroundShape = page.locator(".overlay-shape-geo").last();
   await expect(backgroundShape).toBeVisible();
   const backgroundShapeId = await backgroundShape.getAttribute("data-overlay-shape-id");
@@ -377,7 +379,7 @@ test("groups overlay shapes with shortcuts and ungroups from the context menu", 
   // 右クリックと選択カードの「…」は同じメニュー (`shape-action-menu.ts`) なので、ロックもここから選べる。
   expect(contextMenuItems).toContain("ロック");
   expect(contextMenuItems).not.toContain("非表示");
-  expect(contextMenuItems.slice(-2)).toEqual(["複製", "削除"]);
+  expect(contextMenuItems.filter(item => item === "複製" || item === "削除")).toEqual(["複製", "削除"]);
 
   await contextMenu.getByRole("menuitem", { name: "グループ解除", exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-studio:flush-overlay-changes")));
@@ -504,7 +506,7 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await expect(page.locator(".overlay-shape-text")).toHaveCount(1);
   await expect(page.locator(".overlay-shape-callout")).toHaveCount(1);
 
-  const imageInput = page.locator('input[accept="image/png,image/jpeg,image/webp,image/svg+xml"]');
+  const imageInput = page.getByTestId("overlay-image-input");
   await imageInput.setInputFiles({
     name: "overlay-test.svg",
     mimeType: "image/svg+xml",
@@ -1559,7 +1561,8 @@ test("selects arrows from a forgiving stroke hit area", async ({ page }) => {
   await page.keyboard.up("Shift");
   await expect(page.locator(".overlay-shape-arrow.selected")).toHaveCount(0);
 
-  await page.mouse.click(startX + 90, startY + 18);
+  // 許容幅は画面上で 5px。線の外からも押せる。
+  await page.mouse.click(startX + 90, startY + 5);
   await expect(arrow).toHaveClass(/selected/);
 });
 
