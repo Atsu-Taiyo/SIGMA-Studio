@@ -55,6 +55,8 @@ const note = (doc: ReturnType<typeof material>) => ({ ...doc, version: "2.1" });
 
 for (const columns of [1, 2]) test(`the cutting changes nothing on the paper (${columns})`, async ({ page }) => {
   await open(page, material(columns));
+  // Again, now that the letters are there: where they come late, a figure which is not tied to the text moves by a pixel.
+  await again(page, material(columns), "教材", "r");
   const before = await layout(page);
   expect(Number(before.pages)).toBeGreaterThan(columns === 1 ? 3 : 1);
   expect(Object.keys(before.figures).sort()).toEqual(["free", "paper", "tied"]);

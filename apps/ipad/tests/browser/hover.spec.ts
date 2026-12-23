@@ -248,13 +248,18 @@ test.describe("握って出る弧", () => {
   };
   /** The tip goes there at the speed of a hand, or slowly, with a report every few points. */
   const slide = (page: Page, from: readonly [number, number], to: readonly [number, number], slow = false) => page.evaluate(async ([a, b, wait]) => {
+    // The page is told the time of the hand. On a busy machine each step takes longer, which would be a rest.
+    let now = performance.now();
+    performance.now = () => now;
     const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4);
     for (let i = 1; i <= steps; i++) {
       const clientX = a[0] + (b[0] - a[0]) * i / steps, clientY = a[1] + (b[1] - a[1]) * i / steps;
       (document.elementFromPoint(clientX, clientY) ?? document.body).dispatchEvent(new PointerEvent("pointermove",
         { pointerType: "pen", pointerId: 21, clientX, clientY, button: -1, buttons: 0, bubbles: true, composed: true }));
-      await new Promise(r => setTimeout(r, wait));
+      now += wait;
+      await new Promise(r => setTimeout(r, 8));
     }
+    delete (performance as { now?: unknown }).now;
   }, [from, to, slow ? 60 : 8] as const);
 
   test("道具・太さ・色の上に少しとどまると中身が開き、隣へ滑らせるとすぐ切り替わる。近づけただけでは選ばれない", async ({ page }) => {

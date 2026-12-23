@@ -92,6 +92,11 @@ export async function shape(page: Page, id: string) {
 }
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first();
 /** A page after the one in view, from the menu "…". */
+/** Types into the formula which has the focus. It takes the keys in a moment after they are pressed: `tex` is what it holds then. */
+export async function formula(page: Page, keys: string, tex = keys) {
+  await page.keyboard.type(keys);
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value)).toBe(tex);
+}
 export async function addPage(page: Page) {
   await button(page, "その他").click();
   await button(page, "ページを追加").click();
@@ -108,8 +113,12 @@ type Tip = { altitude?: number; azimuth?: number; pressure?: number };
 declare global { interface Window { pen(name: string, point: readonly [number, number], tip?: Tip, time?: number): void } }
 /** `pen` in the page sends what WebKit makes of an Apple Pencil. It is gone after a reload. */
 export const givePen = (page: Page) => page.evaluate(() => {
-  // A made-up pointer cannot be captured.
-  Element.prototype.setPointerCapture = () => {};
+  if (window.pen) return;
+  // A made-up pointer cannot be captured. A real one still is: else a slow page loses what the mouse drags.
+  for (const name of ["setPointerCapture", "releasePointerCapture"] as const) {
+    const real = Element.prototype[name];
+    Element.prototype[name] = function (id) { try { real.call(this, id); } catch { /* made up */ } };
+  }
   window.pen = (name, [clientX, clientY], { altitude = 1.1, azimuth = .8, pressure = .4 } = {}, time) => {
     const event = new PointerEvent(name, { pointerId: 21, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true,
       isPrimary: true, button: 0, buttons: 1, pressure });

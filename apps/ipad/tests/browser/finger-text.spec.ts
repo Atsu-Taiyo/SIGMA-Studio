@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, glyph, line, LONG, open, pencil, pick, sample, saved, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, formula, glyph, line, LONG, open, pencil, pick, sample, saved, strokes, stylus, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /**
@@ -110,9 +110,7 @@ test("本文の数式を押すと、その数式を直せる", async ({ page }) 
   await page.locator(".editor-canvas .inline-math-node").first().tap();
   const field = page.locator(".editor-canvas math-field");
   await expect(field).toBeFocused();
-  await page.keyboard.type("+1");
-  // The field takes a key in a moment after it was pressed.
-  await expect.poll(() => field.evaluate(el => (el as HTMLInputElement).value)).toBe("x=2+1");
+  await formula(page, "+1", "x=2+1");
   await page.touchscreen.tap(400, 900);
   await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("x=2+1");
   await expect.poll(() => bar(page)).toBe("書く");

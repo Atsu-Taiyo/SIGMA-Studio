@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, LONG, open, reopen, sample, saved, text } from "./notebook";
+import { bodyOf, button, formula, LONG, open, reopen, sample, saved, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", "")], [], "2.1");
 const boxes = async (page: Page) => ((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
@@ -111,11 +111,10 @@ test("数式のボタンで、打っている箱に数式を入れる", async ({
   await page.waitForTimeout(400);
   await page.keyboard.type("a ");
   await button(page, "数式").click();
-  await page.waitForTimeout(400);
-  await page.keyboard.type("x^2");
-  await page.waitForTimeout(300);
+  await expect(page.locator(".editor-canvas math-field")).toBeFocused();
+  await formula(page, "x^2");
   await page.touchscreen.tap(300, 1050);
-  await expect.poll(async () => JSON.stringify((await boxes(page))[0]?.props.blocks ?? [])).toContain("mathInline");
+  await expect.poll(async () => JSON.stringify((await boxes(page))[0]?.props.blocks ?? [])).toContain('"tex":"x^2"');
   expect(await body(page)).toEqual([LONG, ""]);
 });
 

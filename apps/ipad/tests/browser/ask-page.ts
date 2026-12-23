@@ -74,7 +74,6 @@ export async function ask(page: Page, picture?: string) {
   await button(page, "なげなわ").click();
   await page.evaluate(points => {
     const target = document.elementFromPoint(points[0][0], points[0][1])!;
-    Element.prototype.setPointerCapture = () => {};
     const send = (name: string, [clientX, clientY]: number[]) => target.dispatchEvent(new PointerEvent(name,
       { pointerId: 31, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, isPrimary: true, button: 0, buttons: 1, pressure: .5 }));
     send("pointerdown", points[0]);

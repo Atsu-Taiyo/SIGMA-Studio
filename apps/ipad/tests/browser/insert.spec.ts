@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openInApp } from "./fixtures";
-import { bodyOf, button, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, formula, givePen, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
 
 /**
  * "挿入" at the right of the bar: the parts of the editor of the material, put on the paper as things of their own and
@@ -122,10 +122,8 @@ async function insertGraph3D(page: Page) {
 }
 /** One finger on the glass, along a path, as the iPad sends it. */
 async function finger(page: Page, path: [number, number][]) {
+  await givePen(page);
   await page.evaluate(async list => {
-    // A made-up pointer cannot be captured.
-    Element.prototype.setPointerCapture = () => {};
-    Element.prototype.releasePointerCapture = () => {};
     const target = document.elementFromPoint(list[0][0], list[0][1])!;
     const send = (type: string, [x, y]: number[]) => target.dispatchEvent(new PointerEvent(type,
       { pointerId: 61, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
@@ -269,7 +267,7 @@ test("増減表の数式と空欄は編集でき、ペンで触っても線に�
   await cells.nth(2).locator(".inline-math-node").tap();
   await expect(live(page).locator("math-field, textarea.inline-math-tex-field")).toBeFocused();
   await page.keyboard.press("End");
-  await page.keyboard.type("+1");
+  await formula(page, "+1", "a+1");
   await finish(page);
   await reopen(page);
   const parts = await strokes(page);
@@ -283,7 +281,7 @@ test("数式の箱には段落のつまみが出ず、完了後は文字の選�
   await insertPart(page, "数式");
   const field = live(page).locator("math-field, textarea.inline-math-tex-field");
   await expect(field).toBeFocused();
-  await page.keyboard.type("y=2x+1");
+  await formula(page, "y=2x+1");
   await expect.soft(live(page).getByTestId("overlay-text-space-handle")).toBeHidden();
   await expect(live(page).locator(".inline-math-node.editing")).toHaveCSS("outline-style", "none");
   await finish(page);
@@ -303,7 +301,7 @@ test("数式とグラフの式の欄に入るとアプリに知らせ、ほか�
   await insertPart(page, "数式");
   await expect.poll(told).toContain(true);
   expect((await told()).at(-1)).toBe(true);
-  await page.keyboard.type("x");
+  await formula(page, "x");
   await finish(page);
   await insertGraph(page);
   await panel(page).getByRole("button", { name: "関数を追加" }).click();
@@ -320,7 +318,7 @@ test("数式は本文に入らず、文字の箱に保存される", async ({ pa
   await insertPart(page, "数式");
   const field = live(page).locator("math-field, textarea.inline-math-tex-field");
   await expect(field).toBeFocused();
-  await page.keyboard.type("x+2");
+  await formula(page, "x+2");
   await expect(page.locator(".selection-action-popover")).not.toBeVisible();
   await finish(page);
   await reopen(page);
@@ -337,8 +335,7 @@ for (const [how, leave] of [
   await open(page, note());
   await insertPart(page, "数式");
   await expect(live(page).locator("math-field, textarea.inline-math-tex-field")).toBeFocused();
-  await page.keyboard.type("x+2");
-  await expect.poll(() => live(page).locator("math-field").evaluate(field => (field as unknown as { value: string }).value)).toBe("x+2");
+  await formula(page, "x+2");
   await page.waitForTimeout(100);
   await leave(page);
   await expect(live(page)).toHaveCount(0);

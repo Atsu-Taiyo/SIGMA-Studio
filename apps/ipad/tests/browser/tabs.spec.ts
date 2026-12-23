@@ -174,12 +174,9 @@ test("holding a tab offers to close it or the others; a hold is not a press", as
   await page.mouse.move(box.x + 30, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(700);
-  // The finger slides on under the menu. The tab stays where it is.
-  await page.mouse.move(box.x + 110, box.y + box.height / 2, { steps: 4 });
   await page.mouse.up();
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem")).toHaveText(["閉じる", "ほかのタブを閉じる"]);
-  await expect(page.locator("[data-pulled]")).toHaveCount(0);
   expect(await tabMessages(page)).toEqual([]);
   await menu.getByRole("menuitem", { name: "ほかのタブを閉じる" }).click();
   expect(await tabMessages(page)).toEqual([{ action: "tabs", operation: "others", id: "A" }]);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { button, givePen, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 import { openInApp, savedInApp } from "./fixtures";
 
 /**
@@ -36,11 +36,11 @@ const around = (box: { x: number; y: number; width: number; height: number }, ro
 /** What WebKit sends for a finger. The pencil has to have been away a moment, or the finger is taken for a palm. */
 async function finger(page: Page, points: [number, number][], hold = 0) {
   await page.waitForTimeout(600);
+  await givePen(page);
   await page.evaluate(async ([list, wait]) => {
     const target = document.elementFromPoint(...list[0])!;
     const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
       { pointerId: 31, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
-    Element.prototype.setPointerCapture = () => {};
     send("pointerdown", list[0]);
     if (wait) await new Promise(r => setTimeout(r, wait));
     for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
@@ -197,9 +197,10 @@ test("落とした画像と貼り付けた画像も、同じ入り口で写真�
   const box = (await page.locator(".page-canvas").boundingBox())!;
   await page.evaluate(async ([x, y]) => {
     const canvas = document.createElement("canvas");
-    canvas.width = 3000; canvas.height = 2000;
+    // WebKit on Linux makes 3000 × 2000 a little clear in places when it draws it smaller, which would keep it a PNG.
+    canvas.width = 3200; canvas.height = 2000;
     const c = canvas.getContext("2d")!;
-    c.fillStyle = "#3a7"; c.fillRect(0, 0, 3000, 2000);
+    c.fillStyle = "#3a7"; c.fillRect(0, 0, 3200, 2000);
     const blob = await new Promise<Blob>(done => canvas.toBlob(b => done(b!), "image/png"));
     const files = new DataTransfer();
     files.items.add(new File([blob], "drop.png", { type: "image/png" }));
@@ -211,9 +212,8 @@ test("落とした画像と貼り付けた画像も、同じ入り口で写真�
   await expect.poll(async () => ((await savedInApp(page))?.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
     .filter((s: Kept) => s.type === "image").length).toBe(1);
   const doc = await savedInApp(page), assets = Object.values(doc.pageLayout.overlay.overlaySnapshot.assets) as { props: { w: number; h: number; mimeType: string } }[];
-  // Made ready as one from the library: no longer than 1600, and a JPEG, as nothing of it is clear. WebKit on Linux writes PNG only.
-  const jpeg = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").startsWith("data:image/jpeg"));
-  expect(assets[0].props).toMatchObject({ w: 1600, h: 1067, mimeType: jpeg ? "image/jpeg" : "image/png" });
+  // Made ready as one from the library: no longer than 1600, and a JPEG, as nothing of it is clear.
+  expect(assets[0].props).toMatchObject({ w: 1600, h: 1000, mimeType: "image/jpeg" });
   // Not the editor of figures of the desktop app.
   expect(await page.locator(".overlay-canvas-editor").count()).toBe(0);
 });

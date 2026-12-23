@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, open, reopen, sample, strokes, stylus, text } from "./notebook";
+import { button, givePen, glyph, line, LONG, open, reopen, sample, strokes, stylus, text } from "./notebook";
 
 /**
  * The eraser which takes only what it goes over, on figures. What is left of a figure is kept as lines, arrows and
@@ -43,8 +43,8 @@ const rub = async (page: Page, from: At, to: At, options: Parameters<typeof styl
 /** A finger, as WebKit sends it. */
 async function finger(page: Page, from: At, to: At) {
   const [a, b] = await onScreen(page, [from, to]);
+  await givePen(page);
   await page.evaluate(async list => {
-    Element.prototype.setPointerCapture = () => {};
     const target = document.elementFromPoint(...list[0])!;
     const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
       { pointerId: 11, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));

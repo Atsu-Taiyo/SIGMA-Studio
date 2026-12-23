@@ -49,6 +49,8 @@ async function fromMenu(page: Page, number: number, name: string) {
 const undo = (page: Page) => button(page, "取り消す").click();
 /** Holds a page of the list until it is lifted, and brings it over another one, `at` this part of its width. It is not let go yet. */
 async function carry(page: Page, from: number, to: number, at: number) {
+  // The list may have gone on under the page pulled before.
+  await cell(page, from).scrollIntoViewIfNeeded();
   const a = (await cell(page, from).boundingBox())!, b = (await cell(page, to).boundingBox())!;
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();

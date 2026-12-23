@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, line, open, pick, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, formula, line, open, pick, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 
 const note = () => ({ ...sample([text("p1", "三角形の面積")], [], "2.1"), metadata: { title: "図形と計量" } });
 const band = (page: Page, kind: string) => page.locator(".page-running-direct-editor." + kind + " .ProseMirror");
@@ -40,8 +40,7 @@ test("手書きで帯を通っても編集せず、テキストなら1回でヘ�
   await expect(editor).toBeFocused();
   await button(page, "数式").tap();
   await expect(editor.locator("math-field")).toBeFocused();
-  await page.keyboard.type("x+1");
-  await expect.poll(() => editor.locator("math-field").evaluate(el => (el as HTMLInputElement).value)).toBe("x+1");
+  await formula(page, "x+1");
   await page.touchscreen.tap(x, y + 340);
   await expect(editor).toHaveCount(0);
   await reopen(page);
