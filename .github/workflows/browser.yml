@@ -55,9 +55,10 @@ jobs:
           node-version: "24.22.1"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      # The production renderer with its counters on: some tests count how often the page is measured and drawn again.
+      - run: pnpm --filter @sigma-studio/desktop run perf:build
       - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
-      - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --fully-parallel --shard=${{ matrix.shard }}/4 --workers=3
+      - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=3
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
