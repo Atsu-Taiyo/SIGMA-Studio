@@ -369,14 +369,6 @@ export const workspace = {
     promptAria: "Prompt for repairing the material library index",
     reloading: "Reloading…",
   },
-  onboarding: {
-    title: "Choose your UI layout",
-    wordTitle: "Word style",
-    wordDescription: "Switch commands with the tabs at the top",
-    docsTitle: "Google Docs style",
-    docsDescription: "Puts everything in one toolbar (default)",
-    footnote: "You can switch at any time",
-  },
   webShared: {
     title: "Shared materials", login: "Sign in with Google", logout: "Sign out", loading: "Loading…", refresh: "Refresh", back: "Back to shared materials",
     loginHelp: "Sign in with the same account as the desktop app to open your shared materials.",

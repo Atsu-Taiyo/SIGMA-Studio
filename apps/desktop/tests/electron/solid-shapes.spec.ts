@@ -41,8 +41,6 @@ test("solids are inserted from the shape gallery, their vertices dragged and the
     await page.evaluate(() => localStorage.setItem("sigma-studio:ui-locale", "ja"));
     await page.reload();
     await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 60_000 });
-    const onboarding = page.locator('[data-ui-layout-choice="docs"]');
-    if (await onboarding.isVisible()) await onboarding.click();
     await expect(page.getByRole("button", { name: "図形", exact: true }).first()).toBeVisible();
     expect(await page.evaluate(() => window.desktopAPI?.isDesktop)).toBe(true);
     if (DEV_URL) expect(new URL(page.url()).origin).toBe(new URL(DEV_URL).origin);
