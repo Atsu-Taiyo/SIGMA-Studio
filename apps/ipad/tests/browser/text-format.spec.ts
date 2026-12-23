@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bodyOf, button, glyph, LONG, shape, text } from "./notebook";
-import { action, actions, apart, kept, library, make, note, one, panel, row, tab, tap, touch, type Kept } from "./material";
+import { action, actions, apart, colors, kept, library, make, note, one, panel, row, tab, tap, touch, type Kept } from "./material";
 
 /**
  * The letters: in a box chosen as a whole, in a box being written in, in the body and in a cell of a table. The
@@ -16,6 +16,12 @@ const press = (page: Page, name: string) => panel(page).getByRole("button", { na
 const settled = (page: Page) => page.waitForTimeout(250);
 const back = async (page: Page) => { await press(page, "戻る"); await settled(page); };
 const runs = (shape: Kept) => (shape.props.blocks as { children: Record<string, unknown>[] }[]).flatMap(block => block.children);
+/** The box, once the note knows how high the paper draws it. */
+async function fitted(page: Page, id: string) {
+  const drawn = () => page.locator(`.page-canvas [data-overlay-shape-id="${id}"]`).evaluate(box => (box as HTMLElement).offsetHeight);
+  await expect.poll(async () => (await one(page, id)).props.h === await drawn()).toBe(true);
+  return one(page, id);
+}
 /** Whether the caret, or what is selected, is still in the text. */
 const selected = (page: Page) => page.evaluate(() => document.activeElement?.closest("[contenteditable=true]") ? getSelection()!.toString() : null);
 const writing = (page: Page) => page.evaluate(() => { const r = document.activeElement!.closest(".notebook-shape-editor td, .notebook-shape-editor, [data-overlay-shape-id]")!.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
@@ -28,9 +34,9 @@ test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・�
   const lib = await library(page, info, [letters("note", 90, 420, "数列の極限", 92)]);
   await tap(page, "note");
   const { h } = (await one(page, "note")).props as { h: number };
-  await action(page, "色").tap();
-  await action(page, "ほかの色").tap();
-  // The other colors are at once in sight, and the way back leads to all settings of the letters.
+  await action(page, "書式").tap();
+  // All settings of the letters are at once in sight. One with many choices takes their place, and there is a way back.
+  await press(page, "文字色"); await settled(page);
   await expect(panel(page).getByRole("region", { name: "文字色" })).toBeVisible();
   await panel(page).locator(".color-palette-row .color-palette-swatch").nth(2).tap();
   const { color } = (await one(page, "note")).props;
@@ -67,9 +73,7 @@ test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・�
   await panel(page).locator(".color-palette-row .color-palette-swatch").nth(3).tap();
   await beside(page, await shape(page, "note"));
   // The note knows the height which the paper draws, also with the frames around the letters.
-  const drawn = () => page.locator('.page-canvas [data-overlay-shape-id="note"]').evaluate(box => (box as HTMLElement).offsetHeight);
-  await expect.poll(async () => (await one(page, "note")).props.h).toBe(await drawn());
-  const box = await one(page, "note");
+  const box = await fitted(page, "note");
   expect(runs(box)).toEqual([expect.objectContaining({ text: "数列の極限", marks: expect.arrayContaining(["bold", "underline", "boxed"]), boxedVariant: "double", boxedPaddingY: 2, fontSize: 24,
     fontFamily: expect.stringContaining("Noto Serif JP"), backgroundColor: expect.stringMatching(/^#/) })]);
   expect(box.props).toMatchObject({ color, fontSize: 24, blocks: [{ align: "center", lineHeight: "1.8" }] });
@@ -80,6 +84,50 @@ test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・�
   await button(page, "取り消す").tap(); await button(page, "取り消す").tap();
   expect(runs(await one(page, "note"))[0]).not.toHaveProperty("backgroundColor");
   await lib.roundTrip();
+});
+
+test("選んだ文字の箱は、帯の道具でも全部の文字を変えられ、PC でも同じに見える", async ({ page }, info) => {
+  const lib = await library(page, info, [letters("note", 200, 420, "数列の極限", 92)]);
+  await tap(page, "note");
+  for (const name of ["選択範囲を太字に", "選択範囲を斜体に", "選択範囲に下線"]) await action(page, name).tap();
+  // The bar says how the letters are now, and takes it back.
+  await expect(action(page, "選択範囲の太字を解除")).toHaveAttribute("aria-pressed", "true");
+  await action(page, "選択範囲の斜体を解除").tap();
+  await action(page, "文字色").tap();
+  await colors(page).getByRole("option", { name: "#3b6ef7" }).tap();
+  await expect(colors(page)).toHaveCount(0);
+  await action(page, "文字背景色").tap();
+  await colors(page).locator(".color-palette-row .color-palette-swatch").nth(3).tap();
+  await actions(page).getByRole("button", { name: /^囲み文字の種類/ }).tap();
+  const frames = page.getByRole("dialog", { name: "囲み文字", exact: true });
+  await frames.getByRole("group", { name: "囲み文字の種類" }).getByRole("button").nth(2).tap();
+  await frames.getByRole("button", { name: "上下余白を1px増やす" }).tap();
+  await actions(page).getByRole("button", { name: /^フォント: / }).tap();
+  const fonts = page.getByRole("menu", { name: "フォント", exact: true });
+  // The list comes without the keyboard over it.
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+  await fonts.getByRole("menuitemradio", { name: "Noto Serif JP" }).first().tap();
+  await expect(action(page, "フォント: Noto Serif JP")).toBeVisible();
+  await action(page, "フォントサイズ").tap();
+  await page.getByRole("menuitemradio", { name: "24", exact: true }).tap();
+  await action(page, "フォントサイズを大きく").tap();
+  await expect(action(page, "フォントサイズ")).toHaveText("25");
+  // It stays on one line, and the frame around it goes with it.
+  const box = await fitted(page, "note");
+  expect(box.props.w).toBeGreaterThan(150);
+  expect(box.props).toMatchObject({ color: "#3b6ef7", fontSize: 25 });
+  expect(runs(box)).toEqual([expect.objectContaining({ text: "数列の極限", marks: ["bold", "underline", "boxed"], boxedVariant: "double", boxedPaddingY: 1, fontSize: 25,
+    fontFamily: expect.stringContaining("Noto Serif JP"), backgroundColor: expect.stringMatching(/^#/) })]);
+  await lib.roundTrip();
+});
+
+test("帯の道具で変えた文字は、1つずつ取り消せる", async ({ page }, info) => {
+  await library(page, info, [letters("note", 200, 420, "数列の極限", 92)]);
+  await tap(page, "note");
+  // The height is not chosen: it is found once the page has drawn the box.
+  const chosen = async () => ({ ...(await one(page, "note")).props, h: 0 }), states = [await chosen()];
+  for (const name of ["選択範囲を太字に", "選択範囲を枠で囲む", "フォントサイズを大きく"]) { await action(page, name).tap(); states.push(await chosen()); }
+  for (const before of states.slice(0, -1).reverse()) { await button(page, "取り消す").tap(); expect(await chosen()).toEqual(before); }
 });
 
 test("吹き出しは、文字が入る間は大きさを変えず、入らなくなった分だけ伸びる", async ({ page }, info) => {

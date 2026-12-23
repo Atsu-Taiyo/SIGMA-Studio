@@ -68,7 +68,7 @@ test("選んだグラフと手書きを素材に追加し、別の所へ入れ�
   await stylus(page, line(at.x + 60, at.y + 40, at.x + 120, at.y + 70));
   await button(page, "なげなわ").tap();
   await around(page, [at.x - 14, at.y - 14, at.x + at.width + 14, at.y + at.height + 14]);
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "素材に追加").tap();
   await name(page, "グラフと線");
   await expect(page.getByText("素材として保存しました")).toBeVisible();
@@ -107,7 +107,7 @@ test("ホワイトボードには図の素材だけが並び、見えている�
   const paper = material([box()]);
   await start(page, { ...paper, content: [], pageLayout: { ...paper.pageLayout!, preset: "whiteboard", canvas: { type: "whiteboard" } } } as never);
   await tap(page, "box");
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "素材に追加").tap();
   await name(page, "枠");
   await touch(page, 60, 900);
@@ -178,7 +178,7 @@ test("素材はアプリのファイルに残り、開き直しても並ぶ。�
   await openInApp(page, material([box()]), [], app(files));
   await button(page, "なげなわ").tap();
   await tap(page, "box");
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "素材に追加").tap();
   await name(page, "枠");
   expect(files.size).toBe(2);
@@ -201,7 +201,7 @@ test("素材の図を指で動かして × で閉じると、そのまま残る"
   const lib = await library(page, info, [box(), make("diamond", "gem", 260, 420, 60, 60)], undefined, [text("p_a", LONG)]);
   const [l, t] = [await shape(page, "box"), await shape(page, "gem")];
   await around(page, [l.x - 14, l.y - 14, t.x + t.width + 14, l.y + l.height + 14]);
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "素材に追加").tap();
   await name(page, "二つ");
   await touch(page, 60, 900);
@@ -235,7 +235,7 @@ test("本文の「/」で手書きの素材を入れても、保存した教材�
   await pencil(page, line(200, 560, 330, 600));
   await button(page, "なげなわ").tap();
   await around(page, [180, 530, 350, 630]);
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "素材に追加").tap();
   await name(page, "手書きの線");
   await button(page, "テキスト・数式").tap();

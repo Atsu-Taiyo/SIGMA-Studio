@@ -142,7 +142,7 @@ test("図形・立体・グラフ・表・3D教材・数式・文字の箱・写
   await open(page, doc);
   // Inside what has an inside, and beside a line as far as a finger misses it. None of it lies under the bar of the one before.
   for (const [id, at] of [["circle", [105, 275]], ["triangle", [245, 320]], ["line", [385, 300]], ["arrow", [535, 280]], ["sphere", [675, 275]], ["graph", [110, 440]],
-    ["solid", [160, 720]], ["words", [360, 775]], ["photo", [680, 690]]] as [string, At][]) {
+    ["solid", [160, 720]], ["words", [360, 775]], ["photo", [680, 742]]] as [string, At][]) {
     await tap(page, at);
     await expectChosen(page, id);
   }
@@ -499,10 +499,10 @@ test("切り抜いている写真に指を置いていても、終えた後に�
   Object.assign(doc.pageLayout!.overlay.overlaySnapshot.assets, picture);
   await open(page, doc);
   await tap(page, [360, 450]);
-  await actions(page).getByRole("button", { name: "切り抜く" }).tap();
+  await actions(page).getByRole("button", { name: "トリミング" }).tap();
   await rest(page, [360, 450]);
   await actions(page).getByRole("button", { name: "閉じる" }).tap();
-  await expect(actions(page).getByRole("button", { name: "切り抜く" })).toBeVisible();
+  await expect(actions(page).getByRole("button", { name: "トリミング" })).toBeVisible();
   await expect(page.getByRole("menu")).toHaveCount(0);
 });
 

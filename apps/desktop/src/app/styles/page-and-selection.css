@@ -1863,6 +1863,22 @@ body.page-block-dragging * {
   border-style: dashed;
 }
 
+/* WebKit (iPad の Σigma Note と Safari) は、破線をデスクトップ版の Chromium より太く、長く、間を空けて描く。
+   そこではデスクトップ版と同じ刻み (3px の線と 1.5px の間) を背景で描く。 */
+@supports (font: -apple-system-body) {
+  .overlay-selection-box.multi {
+    --dashes: var(--accent) 0 3px, transparent 3px 4.5px;
+    border-color: transparent;
+    background:
+      repeating-linear-gradient(90deg, var(--dashes)) 0 0 / 100% 1.5px,
+      repeating-linear-gradient(90deg, var(--dashes)) 0 100% / 100% 1.5px,
+      repeating-linear-gradient(var(--dashes)) 0 0 / 1.5px 100%,
+      repeating-linear-gradient(var(--dashes)) 100% 0 / 1.5px 100%;
+    background-origin: border-box;
+    background-repeat: no-repeat;
+  }
+}
+
 .overlay-remote-presence-layer,
 .overlay-remote-presence {
   position: absolute;

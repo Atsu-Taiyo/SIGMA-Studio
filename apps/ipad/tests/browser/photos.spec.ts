@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
+import { button, line, LONG, named, open, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 import { openInApp, savedInApp } from "./fixtures";
 
 /**
@@ -114,17 +114,17 @@ test("なげなわで囲むと枠が写真の端に合い、回して、切り�
   await lasso(page, around(box));
   const frame = (await page.locator(".notebook-chrome .overlay-selection-box").boundingBox())!;
   for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(frame[side] - box[side]), side).toBeLessThan(1);
-  // Its own actions, and no colors.
-  await expect(action(page, "切り抜く")).toBeVisible();
-  await expect(action(page, "回す")).toBeVisible();
-  await expect(action(page, "色")).toHaveCount(0);
-  await action(page, "回す").click();
+  // The actions of the editor of the material for a picture, and no colors.
+  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "トリミング", "差し替え", "透明度", "コメントを追加", "書式", "複製", "削除", "その他"]);
+  await action(page, "その他").click();
+  await page.getByRole("menuitem", { name: "回転", exact: true }).click();
+  await page.getByRole("menuitem", { name: "右回りに 90° 回転", exact: true }).click();
   expect((await photosOf(page))[0].rotation).toBeCloseTo(Math.PI / 2, 5);
   await button(page, "取り消す").click();
   expect((await photosOf(page))[0].rotation).toBe(0);
 
   await lasso(page, around(await photoBox(page)));
-  await action(page, "切り抜く").click();
+  await action(page, "トリミング").click();
   await expect(action(page, "元の大きさ")).toBeDisabled();
   await expect(action(page, "閉じる")).toBeVisible();
   const grip = (await page.locator('[data-grip="nw"]').boundingBox())!;
@@ -144,7 +144,7 @@ test("なげなわで囲むと枠が写真の端に合い、回して、切り�
   await action(page, "元の大きさ").click();
   expect((await photosOf(page))[0].props.crop).toBeUndefined();
   await action(page, "閉じる").click();
-  await expect(action(page, "切り抜く")).toBeVisible();
+  await expect(action(page, "トリミング")).toBeVisible();
   await reopen(page);
   expect((await photosOf(page))[0].props.w).toBeCloseTo(cut.props.w! / (1 - cut.props.crop!.topLeft.x), 0);
 });
@@ -172,7 +172,7 @@ test("写真の上に書いた線は上に見え、指で写真を動かして�
   const middle: [number, number] = [box.x + box.width * .7, box.y + box.height * .7];
   await finger(page, [middle], 600);
   await expect(page.locator(".notebook-selection")).toHaveCount(1);
-  await expect(action(page, "切り抜く")).toBeVisible();
+  await expect(action(page, "トリミング")).toBeVisible();
   const before = (await photosOf(page))[0];
   await finger(page, line(middle[0], middle[1], middle[0], middle[1] + 120, 10));
   const moved = (await photosOf(page))[0];

@@ -17,7 +17,8 @@ final class LassoPictureTests: UXMeasure {
         pencil([(0...20).map { CGPoint(x: 60 + CGFloat($0) * 30, y: 170 + CGFloat($0) * 9) }], rest: 0.1)
         sleep(1)
         shot("lasso-1-chosen")
-        XCTAssertTrue(tap("その他の操作"))
+        // The name is that of the menu of the note as well, which comes first.
+        choose("その他")
         choose("画像にする")
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10) || app.navigationBars.firstMatch.waitForExistence(timeout: 2))

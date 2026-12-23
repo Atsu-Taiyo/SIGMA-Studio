@@ -234,7 +234,7 @@ final class PencilControlTests: UXMeasure {
         pencil([[at(520, 390), at(560, 430)]]); sleep(1)
         XCTAssertGreaterThan(ink(CGRect(x: 455, y: 400, width: 10, height: 20)), 0, "it was moved")
         XCTAssertEqual(ink(CGRect(x: 416, y: 435, width: 8, height: 20)), 0, "and is not at the old place")
-        press("線"); press("色 5"); shot("k-figure-color"); press("線")
+        press("枠線"); shot("k-figure-color"); press("#3b6ef7"); gone("#3b6ef7", after: "#3b6ef7")
         // Down here nothing is written or drawn, and the first tap lets go of the figure.
         press(at: at(700, 1000)); gone("複製", after: "a tap beside it")
         press("書く"); pencil([(0...30).map { at(150+CGFloat($0)*5, 520+12*sin(CGFloat($0)/3)) }])
@@ -242,7 +242,7 @@ final class PencilControlTests: UXMeasure {
         if !isOn("自由に囲む") { press("自由に囲む") }
         pencil([[at(110, 490), at(350, 490), at(350, 700), at(110, 700), at(110, 492)]]); sleep(1)
         expect("SIGMA AI に質問", after: "なげなわ"); shot("k-chosen-together")
-        press("その他の操作"); expect("本文に挿入", after: "その他の操作"); shot("k-chosen-more"); press(at: at(700, 1040)); sleep(1)
+        press("その他"); expect("本文に挿入", after: "その他"); shot("k-chosen-more"); press(at: at(700, 1040)); sleep(1)
         if shown("コピー", within: 1) == nil { pencil([[at(110, 490), at(350, 490), at(350, 700), at(110, 700), at(110, 492)]]); sleep(1) }
         press("コピー"); press(at: at(700, 1040)); gone("複製", after: "a tap beside it")
         press(at: at(560, 960)); expect("ペースト", after: "a tap on free paper"); shot("k-paste"); press("ペースト"); sleep(1)
