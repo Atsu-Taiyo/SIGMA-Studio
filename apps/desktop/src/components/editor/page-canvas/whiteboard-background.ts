@@ -1,4 +1,4 @@
-import { WHITEBOARD_BASE_CELL_PX, type PageBackground } from "@/features/document";
+import { WHITEBOARD_BASE_CELL_PX, type PageBackground, type SigmaDocument } from "@/features/document";
 import { isPageTemplate, paperTemplateUrl, RULED_SPACING_PX, type TemplateSheet } from "./paper-templates";
 
 export { WHITEBOARD_BASE_CELL_PX };
@@ -107,4 +107,29 @@ export function getWhiteboardBackgroundStyle({
     backgroundSize: `${spacing}px ${spacing}px`,
     backgroundPosition: `${panX}px ${panY}px`,
   };
+}
+
+/** Use the page numbers from the existing layout. A marker without a background resets to
+ * the document default. Reuse one SVG per distinct paper, even across long sections. */
+export function sheetBackgrounds(
+  content: SigmaDocument["content"], fallback: PageBackground | undefined, count: number,
+  sectionPages: Readonly<Record<string, number>>, sheet: TemplateSheet,
+) {
+  const starts = new Map<number, PageBackground | undefined>();
+  for (const block of content) {
+    if (block.type !== "pageSection") continue;
+    const index = sectionPages[block.id] ?? (block === content[0] ? 0 : undefined);
+    if (index !== undefined) starts.set(index, block.background ?? fallback);
+  }
+  const styles = new Map<PageBackground | undefined, WhiteboardBackgroundStyle | null>();
+  const pages: Array<WhiteboardBackgroundStyle | null> = [];
+  let background = fallback;
+  for (let i = 0; i < count; i++) {
+    if (starts.has(i)) background = starts.get(i);
+    if (!styles.has(background)) {
+      styles.set(background, getWhiteboardBackgroundStyle({ background, sheet, zoom: 100, panX: 0, panY: 0 }));
+    }
+    pages.push(styles.get(background) ?? null);
+  }
+  return pages;
 }

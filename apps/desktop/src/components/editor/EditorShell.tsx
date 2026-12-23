@@ -336,6 +336,7 @@ import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
 import { forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { foldFigureLayer } from "./notebook/figures";
@@ -436,6 +437,7 @@ type BlockStyleCommandValue
 import { useRequestedCommentThread } from "@/components/editor/editor-shell/use-requested-comment-thread";
 import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/use-requested-document-location";
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
+import { stepBetween, stepOfInk, type Direction, type Step } from "@/components/editor/notebook/next-step";
 import type { Board } from "@/components/editor/notebook/use-board-view";
 import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import { framePasted } from "@/components/editor/notebook/Videos";
@@ -2284,7 +2286,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       // The shared body comparison intentionally has no chunk data.
       const current = documentRef.current;
       if (areSigmaDocumentsEquivalent(current, next)
-        && (next.version !== "2.1" || areStructurallyEqual(current.ink, next.ink))) return;
+        && (next.version === "2.0" || areStructurallyEqual(current.ink, next.ink))) return;
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
       lastSyncedDocumentRef.current = next;
@@ -2338,12 +2340,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       DOCUMENT_BLOCK_OPERATION_PORTS,
     )).document;
 
-    if (!options?.settled) next = settleNotebookEdit(next, current);
+    if (!options?.settled || next !== proposed) next = settleNotebookEdit(next, current);
     if (next === current) {
       // The reducer took nothing from the surface (its target is gone, or nothing changed).
       documentWriteReport.markUnsettled();
       pendingTextHistorySelectionRef.current = undefined;
       return false;
+    }
+
+    // A paper chosen from either Page setup or the notebook menu is already part of
+    // the document when exported, even before autosave. Keep the previous version on undo.
+    if (next.version !== "2.2" && next.pageLayout?.background !== current.pageLayout?.background) {
+      next = { ...next, version: requiredSigmaDocVersion(next) };
     }
 
     // The single mutation choke point, and therefore the backstop for every
@@ -2701,6 +2709,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const redoDocumentChange = useCallback(() => {
     restoreDocumentHistory("redo");
   }, [restoreDocumentHistory]);
+
+  /** ノートの矢印に、次の取り消し・やり直しで何が変わるかを教える。 */
+  const nextHistoryStep = useCallback((direction: Direction, shown: SigmaDocument): Step | undefined => {
+    const session = documentSessionRef.current;
+    if (session) {
+      const ink = session.nextInk?.(direction);
+      return ink && stepOfInk(ink, direction);
+    }
+    const entry = documentHistory.peek(direction);
+    if (!entry || entry.metadata?.correlationIds?.length) return undefined;
+    return direction === "undo" ? stepBetween(entry.document, shown) : stepBetween(shown, entry.document);
+  }, [documentHistory]);
 
   useEffect(() => {
     // A deferred document render can lag behind documentRef. Only let state write
@@ -5347,7 +5367,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
-          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange}
+          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}

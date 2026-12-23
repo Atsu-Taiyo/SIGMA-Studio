@@ -174,11 +174,12 @@ export function flowFontCss(printFiles) {
 
 async function flowAssets(printFiles) {
   // The CLI build options and the missing-print-assets check work without a viewer checkout.
-  const { createBuildOptions } = await import("../../../packages/viewer/scripts/build-options.mjs");
+  const { createBuildOptions, runtimeAliases } = await import("../../../packages/viewer/scripts/build-options.mjs");
   const { buildViewerStyles } = await import("../../../packages/viewer/scripts/build.mjs");
   const options = createBuildOptions();
   const { outputFiles } = await build({
-    ...options, entryPoints: { flow: options.entryPoints.server }, external: [], write: false,
+    // One file for the print page, so MathLive goes in from node_modules, not as the package's `#mathlive`.
+    ...options, alias: runtimeAliases, entryPoints: { flow: options.entryPoints.server }, external: [], write: false,
     format: "iife", globalName: "SigmaFlow", splitting: false,
   });
   const styles = await buildViewerStyles();

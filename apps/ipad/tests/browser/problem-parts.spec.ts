@@ -162,6 +162,6 @@ test("隠している間は、ページを足したり消したりする入り�
 test("解答もコメントも無いノートには、入り口を出さない", async ({ page }, info) => {
   await library(page, info, [], undefined, [text("top", "はじめに"), { ...problem(1), solution: [] }]);
   await button(page, "その他").tap();
-  await expect(button(page, "ノートのコピーを送る")).toBeVisible();
+  await expect(button(page, "コピーを送る")).toBeVisible();
   await expect(button(page, "問題と解答の表示")).toHaveCount(0);
 });

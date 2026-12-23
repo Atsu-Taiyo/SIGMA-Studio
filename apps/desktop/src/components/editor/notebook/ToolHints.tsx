@@ -15,8 +15,8 @@ const GONE_MS = 1500;
 /** A hand which rests on the bar beside the pencil shows nothing. */
 const PALM_MS = 500;
 const MOVED_PX = 10;
-/** The bar with its row, what opens from it, and the buttons of the list of pages. The arc beside the tip has names of its own. */
-const TOOLS = ".notebook-tools, .notebook-pop, .notebook-side > :is(header, footer), .overlay-table-floating-toolbar";
+/** The bar with its islands, what opens from it, the bar of what is chosen, and the buttons of the list of pages. The arc beside the tip has names of its own. */
+const TOOLS = ".notebook-tools, .notebook-pop, .notebook-actions, .notebook-side > :is(header, footer), .overlay-table-floating-toolbar";
 /** The buttons around the list of notes. Its notes and folders are dragged after a long press. */
 export const LIBRARY_BUTTONS = ".tablet-library main > header, .tablet-find, .tablet-brand";
 /** These are dragged after a long press, or have a menu of their own then. */
@@ -26,11 +26,12 @@ const DESCRIBED = ["home", "undo", "redo", "write", "eraser", "lasso", "shape", 
 
 /**
  * Hints for the tools: their name and what they do, when the pencil (or a pointer) hovers over a button, or after a
- * long press. The buttons stay as they are: what is said comes from their name. iPadOS has no tips of its own.
+ * long press. The buttons stay as they are: what is said comes from their name, or from `data-hint` where the name
+ * changes. iPadOS has no tips of its own.
  */
 export function ToolHints({ on = TOOLS }: { on?: string }) {
   const t = useT("editor");
-  const details = useMemo(() => new Map<string, string>(DESCRIBED.map(key => [t(`notebook.${key}`), t(`notebook.hints.${key}`)])), [t]);
+  const details = useMemo(() => new Map<string, string>(DESCRIBED.flatMap(key => [t(`notebook.${key}`), key].map(name => [name, t(`notebook.hints.${key}`)] as const))), [t]);
   const id = useId();
   const [{ button, pen }, setShown] = useState<{ button?: HTMLElement; pen?: boolean }>({});
   const [position, setPosition] = useState<ReturnType<typeof placeTooltip> | null>(null);
@@ -108,7 +109,7 @@ export function ToolHints({ on = TOOLS }: { on?: string }) {
 /** What a button does not say itself. One which shows its name gets only what it does. A name which is hidden where there is little room is not shown. */
 function contentOf(button: HTMLElement, details: ReadonlyMap<string, string>): { name: string; detail?: string } | undefined {
   const written = button.innerText.trim(), label = button.getAttribute("aria-label") ?? written;
-  const name = button.title || label, detail = details.get(label);
+  const name = button.title || label, detail = details.get(button.dataset.hint ?? label);
   if (!written || button.title && button.title !== written) return name ? { name, detail } : undefined;
   return detail ? { name: detail } : undefined;
 }

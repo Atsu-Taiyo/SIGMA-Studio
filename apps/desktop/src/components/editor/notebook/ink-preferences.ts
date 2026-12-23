@@ -174,11 +174,14 @@ const KEYS: readonly InkKey[] = ["ballpoint", "fountain", "pencil", "highlighter
 const recolored = (preferences: InkPreferences, palette: DrawingTool, from: string, to: string): Partial<InkPreferences> =>
   Object.fromEntries(KEYS.filter(key => paletteOf(key) === palette && preferences[key].color === from).map(key => [key, { ...preferences[key], color: to }]));
 
+/** Adds a color at the end of a palette, if it is new there. */
+export const addColor = (preferences: InkPreferences, palette: DrawingTool, color: string): Partial<InkPreferences> =>
+  ownColors(preferences, palette).includes(color) ? {} : { added: { ...preferences.added, [palette]: [...preferences.added[palette], color] } };
 /** Takes a color for a kind, and adds it to its palette if it is new there: at the end, or in the place of the added color `instead`. */
 export function takeColor(preferences: InkPreferences, key: InkKey, color: string, instead?: string): Partial<InkPreferences> {
   const palette = paletteOf(key), taken = { [key]: { ...preferences[key], color } };
   const added = preferences.added[palette], known = ownColors(preferences, palette).includes(color);
-  if (instead === undefined || instead === color) return known ? taken : { ...taken, added: { ...preferences.added, [palette]: [...added, color] } };
+  if (instead === undefined || instead === color) return { ...taken, ...addColor(preferences, palette, color) };
   const others = known ? added.filter(other => other !== instead) : added.map(other => other === instead ? color : other);
   return { ...recolored(preferences, palette, instead, color), ...taken, added: { ...preferences.added, [palette]: others } };
 }

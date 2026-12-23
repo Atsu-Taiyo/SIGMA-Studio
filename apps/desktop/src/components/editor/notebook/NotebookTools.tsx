@@ -31,7 +31,7 @@ import { Button } from "@/components/ui/Button";
 import type { OverlayPoint, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
-import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
+import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
 import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
@@ -92,6 +92,7 @@ import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, re
 import { NoteSearchPanel, SearchPanel, type BodySearch } from "./SearchPanel";
 import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
+import { stepName, type Direction, type Step } from "./next-step";
 import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
 import { shapePoints } from "./held-shape";
@@ -144,6 +145,8 @@ interface Props {
   magnify(zoom: number, at?: ZoomAnchor): void;
   undo(): void;
   redo(): void;
+  /** What the next step of undo or redo changes in the note which is shown. */
+  nextStep(direction: Direction, doc: SigmaDocument): Step | undefined;
   close(): void;
   /** Puts a block into the body, below the one which is selected. `writeOver`: its first words are selected, to be written over. */
   addBlock?(block: BodyBlock, options: { writeOver: boolean }): void;
@@ -166,20 +169,21 @@ const TAP_MS = 500;
 /** An answer is never put in a box narrower than this, even under a narrow area. */
 const ANSWER_MIN_WIDTH = 240;
 
-interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean }
+interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean; /** What the tip says of it (`notebook.hints`), where its name does not stay the same. */ hint?: string }
 /** The color and width "write" leaves, as a dot at its corner. `switched` is set when the pencil chose the tool. */
 interface ToolInk { color: string; width: number }
-function ToolButton({ label, title = label, icon: Icon, action, active, disabled, expanded, ref, ink, switched }: ToolButtonOptions & {
+function ToolButton({ label, title = label, icon: Icon, action, active, disabled, expanded, hint, ref, ink, switched }: ToolButtonOptions & {
   label: string; title?: string; icon: LucideIcon; action(): void; ref?: RefObject<HTMLButtonElement | null>; ink?: ToolInk; switched?: number;
 }) {
   return <Button tone="ghost" iconOnly aria-label={label} title={title} disabled={disabled} ref={ref} key={switched}
-    aria-pressed={active} aria-expanded={expanded} onClick={action} data-switched={switched ? "" : undefined}>
+    aria-pressed={active} aria-expanded={expanded} onClick={action} data-hint={hint} data-switched={switched ? "" : undefined}>
     <Icon size={21} strokeWidth={1.8}/>
     {ink && <span className="notebook-tool-ink" data-tool-ink={ink.color + " " + ink.width} style={{ background: ink.color }}/>}
   </Button>;
 }
+/** One whose name changes keeps its place by `hint`: made anew between the touch and the click, it would lose the press. */
 const toolButton = (label: string, icon: LucideIcon, action: () => void, options: ToolButtonOptions = {}) =>
-  <ToolButton key={label} label={label} icon={icon} action={action} {...options}/>;
+  <ToolButton key={options.hint ?? label} label={label} icon={icon} action={action} {...options}/>;
 
 const PLACE_FIELDS = ["note", "shapeId", "blockId", "sectionId", "ink"] as const;
 const samePlace = (a: object, b: object) => (a as { kind?: string }).kind === "place" && (b as { kind?: string }).kind === "place"
@@ -198,7 +202,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, nextStep }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -563,7 +567,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   async function exportDocument() {
     setMenu(null);
     // A copy of the note leaves out the references and the videos of what is gone. In the note itself an undo may bring them back.
-    const copy=withoutLostVideos(withoutLostReferences(doc)), json=file?.contents?.(copy) ?? JSON.stringify(copy);
+    const copy=ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))), json=file?.contents?.(copy) ?? JSON.stringify(copy);
     if (notebookHost()) sendToTablet({action:"export",json});
     else {
       try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
@@ -1178,9 +1182,15 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   const tapeSwitch = tapes.length ? { open: revealed.size > 0,
     toggle: () => setRevealed(revealed.size ? new Set() : new Set(tapes.map(s=>s.id))) } : undefined;
+  // The arrows of the iPad say what comes back.
+  const lastSteps = useMemo(() => tablet ? { undo: nextStep("undo", doc), redo: nextStep("redo", doc) } : undefined, [tablet, nextStep, doc]);
+  const steps = !lastSteps ? { undo: t("notebook.undo"), redo: t("notebook.redo") } : {
+    undo: figure.placing ? t("notebook.steps.undo.point") : stepName(t, "undo", lastSteps.undo),
+    redo: stepName(t, "redo", lastSteps.redo),
+  };
   const historyButtons = <>
-    {toolButton(t("notebook.undo"),Undo2,undoNow)}
-    {toolButton(t("notebook.redo"),Redo2,redoNow)}
+    {toolButton(steps.undo,Undo2,undoNow,{ hint: "undo" })}
+    {toolButton(steps.redo,Redo2,redoNow,{ hint: "redo" })}
   </>;
   // "Write" is always called so, and tells the kind in hand in its tip and by the face of the kind in the row below.
   const toolButtons = BAR_TOOLS.map(id => <ToolButton key={id} label={barLooks[id][0]} icon={barLooks[id][1]}
@@ -1256,7 +1266,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       {tablet && parts && problemParts().size > 1 && item(t("notebook.problemParts"),Eye,()=>setMenu("parts"))}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(withoutLostVideos(withoutLostReferences(doc)))}))}
+      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))))}))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
       {item(t("notebook.save"),Save,()=>void exportDocument())}
@@ -1342,7 +1352,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       </>}
     </div>
     {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand}
-      undo={undoNow} redo={redoNow} looks={barLooks}/>}
+      undo={undoNow} redo={redoNow} steps={steps} looks={barLooks}/>}
     {tablet && <ToolHints/>}
     {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
     {scans && <ModalFrame open size="sm" onDismiss={()=>setScans(undefined)}>
@@ -1423,7 +1433,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
-      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
+      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={tablet ? { preferences, change: prefer } : undefined} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}

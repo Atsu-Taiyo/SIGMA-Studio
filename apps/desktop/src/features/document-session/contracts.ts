@@ -1,4 +1,4 @@
-import type { SigmaDocument } from "@/features/document";
+import type { InkStroke, SigmaDocument } from "@/features/document";
 export interface SessionTextPoint {
   blockId: string;
   offset: number;
@@ -75,6 +75,10 @@ export interface DocumentSession {
    */
   change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean; historyGroup?: string }): SigmaDocument;
   restore(direction: "undo" | "redo"): SigmaDocument | null;
+  /** The strokes which the last undone or not yet undone step changed, when it is known to have changed nothing else. */
+  nextInk?(direction: "undo" | "redo"): {
+    added: InkStroke[]; removed: InkStroke[]; changed: { before: InkStroke; after: InkStroke }[];
+  } | undefined;
   restoreOperations?(operationIds: string[]): Promise<boolean>;
   /**
    * Calls the listener with the proposal ids of this user's approval as soon as the session has applied

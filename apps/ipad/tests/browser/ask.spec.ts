@@ -1,9 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { button, line, pencil, stylusTap, text } from "./notebook";
-import { alice, ask, DOT, open, PRO, sent } from "./ask-page";
+import { alice, ask, askChosen, DOT, lassoLines, open, PRO, sent } from "./ask-page";
 
 const shots = process.env.SIGMA_ASK_SHOTS;
 for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 }], ["portrait", { width: 834, height: 1194 }]] as const) {
+  test(`the buttons which ask SIGMA AI are true circles (${orientation})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await open(page);
+    /** The face of a button: what it paints is as wide as it is high, and round. */
+    const face = (at: Locator) => at.evaluate(el => {
+      const { width, height } = el.getBoundingClientRect(), style = getComputedStyle(el), inside = style.backgroundClip === "content-box" ? 2 * parseFloat(style.paddingLeft) : 0;
+      return { press: [width, height], painted: [width - inside, height - inside].map(Math.round), round: parseFloat(style.borderRadius) >= width / 2, color: style.backgroundColor };
+    });
+    await lassoLines(page);
+    const row = page.locator(".notebook-actions").getByRole("button");
+    expect(await face(row.first())).toEqual({ press: [44, 44], painted: [40, 40], round: true, color: "rgb(17, 17, 17)" });
+    const panel = await askChosen(page);
+    await panel.getByRole("textbox").fill("この式は？");
+    expect(await face(panel.getByRole("button", { name: "送る" }))).toEqual({ press: [44, 44], painted: [44, 44], round: true, color: "rgb(17, 17, 17)" });
+    // Everything in the panel can be pressed with a finger, and no button with a picture alone is an ellipse.
+    const small = await panel.getByRole("button").evaluateAll(all => all.map(el => ({ name: el.getAttribute("aria-label") ?? el.textContent, box: el.getBoundingClientRect(), alone: el.getAttribute("data-icon-only") === "true" }))
+      .filter(({ box, alone }) => box.height < 44 || box.width < 44 || alone && box.width !== box.height).map(({ name, box }) => `${name} ${box.width}×${box.height}`));
+    expect(small).toEqual([]);
+    if (shots) await page.screenshot({ path: `${shots}/${orientation}-0-circles.png` });
+  });
+
   test(`asks SIGMA AI beside the page (${orientation}), and pastes the answer as text and math`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await open(page);

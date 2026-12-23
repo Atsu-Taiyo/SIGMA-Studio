@@ -1,5 +1,6 @@
 import type { InkPin, OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
 import { isPageSection } from "@/features/document/model/page-section";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { isInk, isPlainInk, type InkLine } from "@/features/drawing";
 import { formatHex6, parseHexColor } from "@/lib/color";
 import { inkOpacity, withInkShapes } from "@/lib/notebook-ink";
@@ -29,7 +30,7 @@ export function fromTrial(file: unknown): unknown {
   }
   const content = sheets(doc, Array.isArray(sections) ? sections.filter(isRecord) : []);
   const cut: SigmaDocument = { ...doc, content };
-  if (content.some(isPageSection)) cut.version = "2.1";
+  if (content.some(isPageSection)) cut.version = requiredSigmaDocVersion(cut);
   if (content !== doc.content) cut.pageLayout = keepOnPaper(doc.pageLayout, new Set(content.flatMap((block, i) => i > 1 && isPageSection(content[i - 1]) ? [block.id] : [])));
   const shapes = shapesOf(cut.pageLayout);
   if (!shapes.some(isInk)) return cut;

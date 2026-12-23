@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { action, actions, apart, around, edge, hold, item, kept, library, make, material, one, panel, row, start, tab, tap, touch, type Kept } from "./material";
-import { button, line, pencil, shape, stylus } from "./notebook";
+import { button, line, named, pencil, shape, stylus } from "./notebook";
 
 /**
  * The look and the place of figures, with the settings of the editor of the material: a few in the bar, all of them in
@@ -10,7 +10,7 @@ import { button, line, pencil, shape, stylus } from "./notebook";
 test("塗り・線・太さはバーから、残りの書式はパネルから変えられ、PC のコードで開いても同じに見える", async ({ page }, info) => {
   const lib = await library(page, info, [make("rectangle", "box", 90, 420, 180, 120), make("arrow", "arrow", 90, 700, 150, 90), make("rectangle", "plain", 90, 250, 120, 90)]);
   await tap(page, "box");
-  await expect(actions(page).getByRole("button")).toHaveText(["SIGMA AI に質問", "塗り", "線", "書式", "複製", "削除", "その他"]);
+  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "複製", "削除", "その他の操作"]);
   // The bar has more rows for the lines than for the inside, and covers the figure with neither.
   const free = async () => expect(apart((await actions(page).boundingBox())!, await shape(page, "box"))).toBe(true);
   await action(page, "塗り").tap();
@@ -112,9 +112,9 @@ test("長押しのメニューにすべての操作が並び、順序・整列�
   // A finger on a figure which is not chosen: it is chosen, and the menu opens beside it.
   await hold(page, await edge(page, "b"), "touch");
   await expect(page.getByRole("menu")).toBeVisible();
-  const bar = await actions(page).locator(".notebook-action-row button").allTextContents(), all = await page.getByRole("menuitem").allTextContents();
-  expect(all).toEqual(expect.arrayContaining(bar.filter(name => name !== "その他")));
-  expect(all).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "PDFを書き出す", "SVGで保存", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "この場所をコピー", "選択範囲にコメント"]);
+  const bar = await named(actions(page).locator(".notebook-action-row")), all = await page.getByRole("menuitem").allTextContents();
+  expect(all).toEqual(expect.arrayContaining(bar.filter(name => name !== "その他の操作")));
+  expect(all).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "PDFを書き出す", "SVGで保存", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "場所をコピー", "コメント"]);
   const menu = (await page.getByRole("menu").boundingBox())!, chosen = await shape(page, "b");
   expect(apart(menu, chosen)).toBe(true);
   for (const { height } of await page.getByRole("menuitem").evaluateAll(items => items.map(i => i.getBoundingClientRect().toJSON()))) expect(height).toBeGreaterThanOrEqual(44);
@@ -185,7 +185,7 @@ test("ロックした図形は動かず、消えず、押すとロック解除�
   await action(page, "その他の操作").tap();
   await item(page, "ロック").tap();
   expect((await one(page, "a")).locked).toBe(true);
-  await expect(actions(page).getByRole("button")).toHaveText(["SIGMA AI に質問", "ロック解除", "その他"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "ロック解除", "その他の操作"]);
   await expect(page.locator("[data-grip]")).toHaveCount(0);
   const before = await shape(page, "a"), middle: [number, number] = [before.x + before.width / 2, before.y + before.height / 2];
   await stylus(page, line(middle[0], middle[1], middle[0] + 80, middle[1] + 60));
@@ -256,7 +256,7 @@ test("手書きと一緒に選んでも、手書きは切れず、図形だけ�
   const ink = (await kept(page)).filter(s => s.props.ink).map(s => s.id);
   await button(page, "なげなわ").tap();
   await around(page, [box.x - 20, box.y - 20, box.x + box.width + 40, box.y + box.height + 30]);
-  await expect(actions(page).getByRole("button")).toHaveText(["SIGMA AI に質問", "色", "塗り", "書式", "複製", "削除", "その他"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "色", "塗り", "書式", "複製", "削除", "その他の操作"]);
   await action(page, "塗り").tap();
   await action(page, "色 10").tap();
   await action(page, "その他の操作").tap();

@@ -43,6 +43,16 @@ it("edits an iPad note through the MCP tools and keeps its sections and ink", as
   expect(after.ink).toEqual(before.ink);
 });
 
+it.each(["2.1", "2.2"])("saves %s template notes as 2.2 with ink intact", async version => {
+  const file = path.join(directory, "用紙.sigma");
+  const note = await readJson(fileURLPath(fixture));
+  note.version = version;
+  note.pageLayout.background = "staff";
+  await writeFile(file, JSON.stringify(note));
+  expect(await append(file, "追記")).toMatchObject({ output: { ok: true } });
+  expect(await readJson(file)).toMatchObject({ version: "2.2", pageLayout: { background: "staff" }, ink: note.ink });
+});
+
 it("keeps a material it creates and edits at 2.0", async () => {
   const file = path.join(directory, "教材.sigma");
   await local("create", file, "--title", "検査");
@@ -53,7 +63,7 @@ it("keeps a material it creates and edits at 2.0", async () => {
 
 it("says a newer app is needed for a later version, and leaves the file as it is", async () => {
   const file = path.join(directory, "新しい版.sigma");
-  const bytes = JSON.stringify({ ...(await readJson(fileURLPath(fixture))), version: "2.2" });
+  const bytes = JSON.stringify({ ...(await readJson(fileURLPath(fixture))), version: "2.3" });
   await writeFile(file, bytes);
   await expect(local("check", file)).rejects.toMatchObject({ code: "DOCUMENT_UNSUPPORTED", message: expect.stringContaining("新しい版") });
   await expect(append(file, "追記")).rejects.toMatchObject({ code: "DOCUMENT_UNSUPPORTED" });

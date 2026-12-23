@@ -44,9 +44,14 @@ class UXMeasure: XCTestCase {
         if control("書く").value as? String != "1" { tap("書く") }
         if control(kind).value as? String != "1" { tap(kind) }
     }
+    /// The arrows are named after what comes back, as 「書いた線を戻す」, so they are found by how the name ends.
+    static func named(_ name: String) -> NSPredicate {
+        let end = ["取り消す": "を戻す", "やり直す": "をやり直す"][name]
+        return NSPredicate(format: end == nil ? "label == %@" : "label ENDSWITH %@", end ?? name)
+    }
     /// A picture to choose from. WebKit gives a radio button inside a page no kind of its own.
     func choose(_ name: String) {
-        let items = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name))
+        let items = app.descendants(matching: .any).matching(Self.named(name))
         XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 6), name)
         guard let item = items.allElementsBoundByIndex.last(where: \.isHittable) else { XCTFail(name); return }
         item.tap()
@@ -72,8 +77,8 @@ class UXMeasure: XCTestCase {
     static let menus = ["新しく作る", "新しい順"]
     func control(_ name: String) -> XCUIElement {
         let kinds = Self.menus.contains(name) || name.hasSuffix("の操作") ? Self.kinds + [.other] : Self.kinds
-        return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name,
-            kinds.map { NSNumber(value: $0.rawValue) })).firstMatch
+        return app.descendants(matching: .any).matching(NSCompoundPredicate(andPredicateWithSubpredicates: [Self.named(name),
+            NSPredicate(format: "elementType IN %@", kinds.map { NSNumber(value: $0.rawValue) })])).firstMatch
     }
     /// Controls that stay on screen while writing. One snapshot instead of a query per element.
     func visibleControls() -> [String] {
@@ -210,7 +215,7 @@ final class UXTaskTests: UXMeasure {
         record("色を替える（よく使う3色）", taps)
         begin()
         shot("t-06-options"); tap("太さ 13")
-        record("太さを選ぶ（下の段）", taps)
+        record("太さを選ぶ（島）", taps)
 
         begin()
         tap("その他"); tap("指で書く")

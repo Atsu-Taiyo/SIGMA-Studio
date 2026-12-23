@@ -7,6 +7,7 @@ import { CollaborationHttpError } from "@/features/collaboration/client/transpor
 import { MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
 import { isRepeatedIdError } from "@/features/collaboration/model/repeated-references";
 import { repairIdsForSharing } from "@/features/collaboration/model/shareable-ids";
+import { withOverlayContainer } from "@/features/collaboration/model/ink-units";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { isObject, stableValue, type ObjectValue, type Value } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
@@ -93,7 +94,10 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
   const file = path.join(directory, (operationId ?? request) + ".json");
   // Waiting for the lock, for a reply and for the images to be sent takes time, in which the server can be
   // deployed again or the grant withdrawn. So this runs right before each reservation, and again before the material.
-  const confirm = async () => assertCreationAllowed(await client.whoami());
+  const confirm = async () => {
+    assertCreationAllowed(await client.whoami());
+    if (doc?.version === "2.2") await client.requirePaperSupport();
+  };
   const lock = await acquireFileLock(file + ".lock", { op: "agent-create" });
   try {
     const raw = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
@@ -126,7 +130,7 @@ export async function createShared(client: AgentClient, identity: AgentIdentity,
     const prepared = await prepareSharedAssets(doc ?? parseSigmaDocument(intent.blank), async (id, image) => { images.set(id, image); })
       .catch(() => { throw invalid("教材に埋め込んだ画像の形式と容量を確認してください。"); });
     // As on desktop, repair figure IDs and references deterministically for every retry.
-    const original = prepared as unknown as ObjectValue;
+    const original = (prepared.version === "2.2" ? withOverlayContainer(prepared) : prepared) as unknown as ObjectValue;
     const { document } = repairIdsForSharing(original);
     const json = JSON.stringify(document);
     if (Buffer.byteLength(json) > MAX_DOCUMENT_BYTES) throw invalid("教材が 16 MiB を超えています。");

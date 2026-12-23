@@ -29,6 +29,8 @@ export interface PageLayoutSnapshot {
   unitPieces: Record<string, FlowUnitPiece[]>;
   gaps: Record<string, number>;
   paginationMarkerLayouts: Record<string, FlowUnitLayout>;
+  /** 区間の開始を置いたページ (0 始まり)。本文のない用紙も含む。 */
+  sectionPages: Record<string, number>;
   pageCount: number;
   problemAreaColumnLayouts: Record<string, ProblemAreaColumnLayout>;
   revision: number;

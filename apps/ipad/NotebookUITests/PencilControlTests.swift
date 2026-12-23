@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class PencilControlTests: UXMeasure {
     private func any(_ name: String) -> XCUIElementQuery {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name))
+        app.descendants(matching: .any).matching(Self.named(name))
     }
     private func shown(_ name: String, within timeout: TimeInterval = 5) -> XCUIElement? {
         guard any(name).firstMatch.waitForExistence(timeout: timeout) else { return nil }
@@ -115,9 +115,9 @@ final class PencilControlTests: UXMeasure {
         for i in 1...5 {
             let y = 260+CGFloat(i)*90
             pencil([(0...30).map { CGPoint(x: 200+CGFloat($0)*8, y: y+20*sin(CGFloat($0)/3)) }])
-            press("その他"); press("名前を変える"); expect("変更", after: "名前を変える")
+            press("その他"); press("名前を変える"); expect("閉じる", after: "名前を変える")
             // The name is chosen as a whole, so that typing replaces it.
-            name += "\(i)"; app.typeText(name); press("変更")
+            name += "\(i)"; app.typeText(name); press("閉じる")
             XCTAssertFalse(any("同期に競合があります。別名で保存してください").firstMatch.waitForExistence(timeout: 2), "rename \(i)")
             expect(name, after: "the name")
         }

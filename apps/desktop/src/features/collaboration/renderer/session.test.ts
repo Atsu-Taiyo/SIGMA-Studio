@@ -74,6 +74,26 @@ it("refuses with a reason to make a shared 2.0 material 2.1 (handwriting, sectio
   } finally { peer.destroy(); }
 });
 
+it("declines a template on a 2.1 shared note before sending either body or ink", async () => {
+  const note = { ...createBlankDocument(), version: "2.1" };
+  const peer = new SharedDocument();
+  peer.initialize(JSON.parse(JSON.stringify(note)), { sharedDocumentId: "shared", epoch: 1 });
+  const bridge = { update: vi.fn(), queueInk: vi.fn(), inkState: vi.fn(async () => ({ chunks: [], pending: [], stash: [] })), presence: vi.fn() };
+  const session = new RendererDocumentSession(
+    { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: note.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+    bridge as unknown as CollaborationBridge,
+  );
+  sessions.push(session);
+  await vi.waitFor(() => expect(session.writable).toBe(true));
+  const before = session.project();
+  expect(() => session.change(before, { ...before, pageLayout: { ...before.pageLayout!, background: "staff" } }))
+    .toThrow(createTranslator("ja", "chrome")("collaboration.newerFormatInSharedMaterial"));
+  expect(session.project()).toEqual(before);
+  expect(bridge.update).not.toHaveBeenCalled();
+  expect(bridge.queueInk).not.toHaveBeenCalled();
+  peer.destroy();
+});
+
 it("follows local forward/reverse selections through peer edits, queued composition and echoes", () => {
   const document = createBlankDocument();
   document.content = [{ type: "paragraph", id: "p1", children: [{ type: "text", text: "abcDEFghi" }] }];
