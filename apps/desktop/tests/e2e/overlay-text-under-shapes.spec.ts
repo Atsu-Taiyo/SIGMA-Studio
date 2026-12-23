@@ -245,7 +245,7 @@ test("edits the text under an image when the double-click arrives at the body-mo
 
 test("edits the text under a rectangle", async ({ page }) => {
   const point = await overlapPoint(page, TEXT_UNDER_RECT, COVER_RECT);
-  await grabTopmost(page, point, COVER_RECT);
+  await grabTopmost(page, point, TEXT_UNDER_RECT);
 
   await page.mouse.dblclick(point.x, point.y);
 

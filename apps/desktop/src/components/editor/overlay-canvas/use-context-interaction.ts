@@ -8,7 +8,6 @@ import {
 } from "@/components/editor/Graph3DSettingsPanel";
 import type { OverlayFlipAxis } from "@/features/drawing";
 import {
-  hitTestShape,
   isOverlayRichTextShape
 } from "@/features/drawing";
 import type {
@@ -48,9 +47,6 @@ import {
   type ShapeTypeChangeCommand
 } from "./shape-type-change";
 import {
-  isOpenStrokeShape
-} from "./style-patch";
-import {
   resolveDoubleClickTarget
 } from "./double-click-target";
 import type {
@@ -58,7 +54,6 @@ import type {
   OverlayShape,
   OverlayShapeId
 } from "./types";
-const OPEN_STROKE_POINTER_HIT_MARGIN = 14;
 
 interface Dependencies {
   shapesRef: RefObject<OverlayShape[]>;
@@ -85,8 +80,7 @@ interface Dependencies {
   setSelectedShapeIds: (ids: OverlayShapeId[]) => void;
   selectShape: (id: OverlayShapeId) => void;
   modeRef: RefObject<OverlayInteractionMode>;
-  getShapeAtPoint: (point: OverlayPoint, margin?: number) => OverlayShape | undefined;
-  getOpenStrokeShapeAtPoint: (point: OverlayPoint) => OverlayShape | undefined;
+  getShapeAtPoint: (point: OverlayPoint, pointerType?: string) => OverlayShape | undefined;
   /** 点の下にある、編集に入れる文章の図形のうち一番手前のもの (一番手前が別の図形でも拾う)。 */
   getEditableTextShapeAtPoint: (point: OverlayPoint) => OverlayShape | undefined;
   setContextMenu: Dispatch<SetStateAction<OverlayContextMenuState | null>>;
@@ -121,7 +115,6 @@ export function useOverlayContextInteraction({
   selectShape,
   modeRef,
   getShapeAtPoint,
-  getOpenStrokeShapeAtPoint,
   getEditableTextShapeAtPoint,
   setContextMenu,
   settleSelectPointRequest,
@@ -220,7 +213,7 @@ export function useOverlayContextInteraction({
     };
   }, [applyQuickTransformToSelectedShapes, changeSelectedShapeType, createChartFromTable, extendedActionRunnerRef, requestImageReplacement, resetImageCrop, restoreImageNaturalSize, selectedIdsRef, shapesRef, startImageCrop, transitionMode]);
 
-  const handleShapeDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>, targetShape: OverlayShape) => {
+  const handleShapeDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     if (handleCurveDrawingDoubleClick(event)) {
       return;
     }
@@ -235,17 +228,11 @@ export function useOverlayContextInteraction({
       return;
     }
 
-    // 押下と同じ規約: DIV に当たっただけでは足りず、インクに当たっていること。
-    // `handleCanvasDoubleClick` は幾何で解決した図形を渡してくるので、そちらは素通りする。
     const doubleClickPoint = pagePointFromClient(event.clientX, event.clientY);
-    const doubleClickMargin = targetShape.type === "graph2dShape"
-      ? 0
-      : isOpenStrokeShape(targetShape)
-        ? OPEN_STROKE_POINTER_HIT_MARGIN
-        : 8;
-    if (!hitTestShape(targetShape, doubleClickPoint, doubleClickMargin)) {
-      return;
-    }
+    const targetShape = getShapeAtPoint(doubleClickPoint);
+    if (!targetShape) return;
+    event.preventDefault();
+    event.stopPropagation();
 
     // 一番手前が文字を直さない図形 (画像・図・グラフ・四角形など) でも、その下に隠れた文章の図形が
     // あれば、そちらの編集に入る。覆っている図形は触らない。下に無ければ従来どおり
@@ -301,7 +288,7 @@ export function useOverlayContextInteraction({
         detail: { shapeId: editTarget.id },
       }));
     }
-  }, [editChemistry, focusedGroupIdRef, getEditableTextShapeAtPoint, graphFillPickShapeId, handleCurveDrawingDoubleClick, pagePointFromClient, selectShape, setFocusedGroupId, setSelectedShapeIds, shapesRef, suppressNextShapeDoubleClickRef, transitionMode]);
+  }, [editChemistry, getShapeAtPoint, focusedGroupIdRef, getEditableTextShapeAtPoint, graphFillPickShapeId, handleCurveDrawingDoubleClick, pagePointFromClient, selectShape, setFocusedGroupId, setSelectedShapeIds, shapesRef, suppressNextShapeDoubleClickRef, transitionMode]);
 
   const handleCanvasDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) {
@@ -313,16 +300,8 @@ export function useOverlayContextInteraction({
       return;
     }
 
-    const point = pagePointFromClient(event.clientX, event.clientY);
-    const shape = getShapeAtPoint(point, 8) ?? getOpenStrokeShapeAtPoint(point);
-    if (!shape) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    handleShapeDoubleClick(event, shape);
-  }, [getOpenStrokeShapeAtPoint, getShapeAtPoint, handleCurveDrawingDoubleClick, handleShapeDoubleClick, modeRef, pagePointFromClient]);
+    handleShapeDoubleClick(event);
+  }, [handleCurveDrawingDoubleClick, handleShapeDoubleClick, modeRef]);
 
   const handleCanvasContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -341,7 +320,7 @@ export function useOverlayContextInteraction({
     settleSelectPointRequest();
 
     const point = pagePointFromClient(event.clientX, event.clientY);
-    const shape = getShapeAtPoint(point, 8) ?? getOpenStrokeShapeAtPoint(point);
+    const shape = getShapeAtPoint(point);
     if (!shape) {
       setContextMenu(null);
       return;
@@ -372,7 +351,7 @@ export function useOverlayContextInteraction({
       y: clamp(event.clientY, 8, Math.max(8, window.innerHeight - 360)),
       shapeId: shapeSelectionIds[0] ?? shape.id,
     });
-  }, [focusOverlayCanvas, focusedGroupIdRef, getOpenStrokeShapeAtPoint, getShapeAtPoint, pagePointFromClient, selectedIdsRef, setContextMenu, setFocusedGroupId, setSelectedShapeIds, settleSelectPointRequest, shapesRef, transitionMode]);
+  }, [focusOverlayCanvas, focusedGroupIdRef, getShapeAtPoint, pagePointFromClient, selectedIdsRef, setContextMenu, setFocusedGroupId, setSelectedShapeIds, settleSelectPointRequest, shapesRef, transitionMode]);
 
   const runContextMenuAction = useCallback((action: () => void) => {
     action();
