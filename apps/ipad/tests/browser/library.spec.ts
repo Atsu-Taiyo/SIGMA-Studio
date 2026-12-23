@@ -227,7 +227,7 @@ test("the note and its file have one name, and it hands over a picture of its fi
   await button(page, "その他").click();
   await button(page, "名前を変える").click();
   await page.getByRole("textbox", { name: "名前" }).fill("極限");
-  await button(page, "変更").click();
+  await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(async () => (await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace", operation: "rename", name: "極限" });
   // A new note can be started from here as well.
   await button(page, "その他").click();
