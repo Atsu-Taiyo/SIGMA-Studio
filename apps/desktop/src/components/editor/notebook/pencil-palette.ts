@@ -11,13 +11,14 @@ export interface Bounds { left: number; top: number; right: number; bottom: numb
 /** "Write" (with the kind in hand, or the last one), the eraser and the lasso. Figures and text stay on the bar. */
 const CORE_TOOLS = ["write", "eraser", "lasso"] as const satisfies readonly BarTool[];
 export type PaletteItem = "undo" | "redo" | BarTool | "width" | "color";
-/** The items with a second arc outside of them. */
-export type OuterArc = "color" | "width";
+/** The items with a second arc outside of them, which holds what can be chosen for them. */
+export type OuterArc = Exclude<PaletteItem, "undo" | "redo" | "text">;
+export const opens = (item: PaletteItem): item is OuterArc => item !== "undo" && item !== "redo" && item !== "text";
 
 /**
  * From the end near the hand to the far end: undo and redo, the tools, then the width and the color of the tool in
- * hand. The color is last so that its outer arc opens where nothing else is. A tool in hand which is not one of
- * the three takes the place after them, so the tool in hand is always on the arc.
+ * hand. A tool in hand which is not one of the three takes the place after them, so the tool in hand is always on
+ * the arc.
  */
 export function paletteItems(hand: Hand): PaletteItem[] {
   const tools: BarTool[] = [...CORE_TOOLS];
@@ -56,13 +57,30 @@ const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 export function itemPoints(layout: ArcLayout): Point[] {
   return layout.angles.map(angle => at(layout.center, layout.radius, angle));
 }
-/** The outer arc opens around the angle of its item, `count` places along the same turn. */
-export function outerAngles(layout: ArcLayout, index: number, count: number): number[] {
-  const radius = layout.radius + ARC.outer, step = ARC.step / radius;
-  return Array.from({ length: count }, (_, i) => layout.angles[index] + layout.turn * step * (i - (count - 1) / 2));
+/** How far a point is outside of the screen, with the room of a button around it. */
+const outside = (p: Point, b: Bounds) => Math.max(0, b.left + ARC.margin - p.x, p.x - b.right + ARC.margin) + Math.max(0, b.top + ARC.margin - p.y, p.y - b.bottom + ARC.margin);
+/** The outer arc turns by steps of this size to stay on the screen. */
+const SLIDE = Math.PI / 60;
+/**
+ * The outer arc opens around the angle of its item, `count` places along the same turn. Where that would leave the
+ * screen (`bounds`) it slides along its circle, no further than it has to, toward the middle of the arc if it can.
+ */
+export function outerAngles(layout: ArcLayout, index: number, count: number, bounds?: Bounds): number[] {
+  const { angles, center, turn } = layout, radius = layout.radius + ARC.outer, step = ARC.step / radius;
+  const around = (middle: number) => Array.from({ length: count }, (_, i) => middle + turn * step * (i - (count - 1) / 2));
+  const natural = around(angles[index]);
+  if (!bounds) return natural;
+  const out = (list: number[]) => list.reduce((sum, angle) => sum + outside(at(center, radius, angle), bounds), 0);
+  let best = natural, least = out(natural);
+  const inward = index > (angles.length - 1) / 2 ? -turn : turn;
+  for (let k = 1; least > 1e-6 && k * SLIDE <= Math.PI; k++) for (const sign of [inward, -inward]) {
+    const next = around(angles[index] + sign * k * SLIDE), left = out(next);
+    if (left < least - 1e-6) { best = next; least = left; }
+  }
+  return best;
 }
-export function outerPoints(layout: ArcLayout, index: number, count: number): Point[] {
-  return outerAngles(layout, index, count).map(angle => at(layout.center, layout.radius + ARC.outer, angle));
+export function outerPoints(layout: ArcLayout, index: number, count: number, bounds?: Bounds): Point[] {
+  return outerAngles(layout, index, count, bounds).map(angle => at(layout.center, layout.radius + ARC.outer, angle));
 }
 
 /**
@@ -111,7 +129,7 @@ export function placeArc(options: { tip: Point; hand: Point; count: number; boun
   return best!.layout;
 }
 
-/** The button the hovering tip is over, if any. Only to make it larger: hovering never chooses. */
+/** The button the hovering tip is over, if any. Hovering never chooses. */
 export function nearestItem(points: readonly Point[], tip: Point | undefined): number {
   if (!tip) return -1;
   let found = -1, closest: number = ARC.near;
@@ -120,6 +138,41 @@ export function nearestItem(points: readonly Point[], tip: Point | undefined): n
     if (distance < closest) { closest = distance; found = i; }
   });
   return found;
+}
+
+/** The tip has to rest this long on a button before it opens. From then on the next button opens at once. */
+export const DWELL_MS = 250;
+/** The way of the tip is read again each time it has gone this far. */
+const WAY_PX = 4;
+/** The share of a way which has to lead outward before it is taken to lead to the outer arc. */
+const OUTWARD = .3;
+/** The hovering tip. `on` is the button in effect: its name is shown, and what it opens is open. */
+export interface HoverState {
+  on?: PaletteItem;
+  /** The button under the tip, and since when. */
+  rest?: { item: PaletteItem; since: number };
+  from?: Point;
+  outward?: boolean;
+}
+/**
+ * What the hovering tip opens. `item` is the item of the arc under the tip, unless an entry of the outer arc is nearer;
+ * without `tip` the pencil is on the glass or has gone. What is open stays open until the tip is on another button: the
+ * way to an entry at the side of the outer arc crosses the button beside its own, so a tip which moves outward there is
+ * on its way, however slowly it goes, and opens that button only when it stops on it.
+ */
+export function hoverStep(state: HoverState, { tip, item, center, time }: { tip?: Point; item?: PaletteItem; center: Point; time: number }): HoverState {
+  const { on } = state;
+  if (!tip) return { on };
+  const away = (p: Point) => Math.hypot(p.x - center.x, p.y - center.y);
+  let from = state.from ?? tip, outward = state.outward ?? false;
+  const way = Math.hypot(tip.x - from.x, tip.y - from.y), goes = way >= WAY_PX;
+  if (goes) { outward = away(tip) - away(from) > OUTWARD * way; from = tip; }
+  if (!item) return { on, from, outward };
+  // The way outward begins on a button. A tip which comes from the middle is not on it.
+  const leaves = on !== undefined && outward && away(tip) > ARC.radius - ARC.step / 4;
+  const rest = state.rest?.item === item && !(leaves && goes) ? state.rest : { item, since: time };
+  const opened = item !== on && (time - rest.since >= DWELL_MS || (on !== undefined && !leaves));
+  return { on: opened ? item : on, rest, from, outward };
 }
 
 /** An SVG path along the arc from the first item to the last. Its round ends hold the buttons at the ends. */

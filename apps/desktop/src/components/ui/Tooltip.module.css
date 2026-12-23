@@ -35,6 +35,17 @@
   white-space: nowrap;
 }
 
+.text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.detail {
+  max-width: 260px;
+  color: color-mix(in srgb, var(--background) 76%, transparent);
+}
+
 .shortcut {
   display: inline-flex;
   flex: 0 0 auto;

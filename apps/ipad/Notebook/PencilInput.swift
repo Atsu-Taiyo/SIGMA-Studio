@@ -69,6 +69,7 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
         redo.numberOfTouchesRequired = 3
         undo.addTarget(self, action: #selector(stepBack))
         redo.addTarget(self, action: #selector(stepForward))
+        NotificationCenter.default.addObserver(self, selector: #selector(tellPreview), name: UIApplication.didBecomeActiveNotification, object: nil)
         for recognizer in [pinch, undo, redo] { recognizer.allowedTouchTypes = direct }
         for recognizer in [watch, pinch, undo, redo] {
             recognizer.cancelsTouchesInView = false
@@ -89,7 +90,10 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
         page = rect ?? .zero
         guide()
         scribble(body["scribble"] as? Bool ?? true)
+        tellPreview()
     }
+    /// Settings > Apple Pencil: whether the tool is shown on the paper where the pencil hovers. The page draws it.
+    @objc private func tellPreview() { owner?.dispatch("sigma-hover-preview", UIPencilInteraction.prefersHoverToolPreview) }
 
     /// Scribble turns the pencil into text wherever the page could be edited. With a tool which draws, the page
     /// says so and the web view loses it until the text tool comes back.

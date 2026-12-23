@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { pencilAction, type PencilChoice } from "./ink-preferences";
 import {
-  ARC, handDirection, itemPoints, nearestItem, outerPoints, paletteItems, placeArc, squeezeStep,
-  type Bounds, type Point, type SqueezePhase, type SqueezeState,
+  ARC, DWELL_MS, handDirection, hoverStep, itemPoints, nearestItem, opens, outerPoints, paletteItems, placeArc, squeezeStep,
+  type Bounds, type HoverState, type Point, type SqueezePhase, type SqueezeState,
 } from "./pencil-palette";
 import { barOf, WRITE_KINDS, type Hand, type PencilAction } from "./tool-state";
 
@@ -133,6 +133,103 @@ describe("where the arc opens", () => {
     expect(nearestItem(points, { x: points[3].x + 5, y: points[3].y - 4 })).toBe(3);
     expect(nearestItem(points, { x: 417, y: 650 })).toBe(-1);
     expect(nearestItem(points, undefined)).toBe(-1);
+  });
+});
+
+describe("what an item opens", () => {
+  it("is on the screen as a whole, wherever the arc is, and as near to its item as the edge lets it", () => {
+    for (const bounds of Object.values(SCREENS)) for (const hand of [RIGHT, LEFT])
+      for (const x of [bounds.left + 5, (bounds.left + bounds.right) / 2, bounds.right - 5]) for (const y of [bounds.top + 5, (bounds.top + bounds.bottom) / 2, bounds.bottom - 5]) {
+        const { items, layout, points } = place({ x, y }, bounds, hand, "shape");
+        items.forEach((item, i) => {
+          if (!opens(item)) return;
+          for (const count of [2, 5, 6]) {
+            const outer = outerPoints(layout, i, count, bounds);
+            for (const p of outer) {
+              expect(inside(p, bounds)).toBe(true);
+              for (const q of points) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(44);
+            }
+            const natural = outerPoints(layout, i, count);
+            if (natural.every(p => inside(p, bounds))) expect(outer).toEqual(natural);
+          }
+        });
+      }
+  });
+  it("nothing for undo, redo and the text", () => {
+    expect((["undo", "redo", "write", "eraser", "lasso", "shape", "text", "width", "color"] as const).filter(opens)).toEqual(["write", "eraser", "lasso", "shape", "width", "color"]);
+  });
+});
+
+describe("hovering over the arc", () => {
+  const { items, layout, points } = place({ x: 600, y: 600 }, SCREENS["13 landscape"]);
+  const at = (name: string) => points[items.indexOf(name as never)];
+  const entries = (name: string, count = 5) => outerPoints(layout, items.indexOf(name as never), count);
+  const mix = (a: Point, b: Point, k: number): Point => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+  /** Moves the tip along the places, 8 ms and at most `pace` points a step (5: a hand which knows where it goes), with the entries of what is open on the screen. */
+  function hover(places: Point[], from: { state?: HoverState; time?: number } = {}, pace = 5) {
+    let state = from.state ?? {}, time = from.time ?? 0;
+    const seen: HoverState["on"][] = [];
+    const step = (tip: Point) => {
+      const open = state.on && opens(state.on) ? entries(state.on) : [];
+      const near = nearestItem([...points, ...open], tip);
+      state = hoverStep(state, { tip, item: items[near], center: layout.center, time });
+      if (seen.at(-1) !== state.on) seen.push(state.on);
+      time += 8;
+    };
+    places.forEach((to, i) => {
+      const start = places[i - 1] ?? to, steps = Math.max(1, Math.ceil(Math.hypot(to.x - start.x, to.y - start.y) / pace));
+      for (let k = 1; k <= steps; k++) step(mix(start, to, k / steps));
+    });
+    return {
+      get state() { return state; }, get time() { return time; }, get seen() { return seen.filter(Boolean); },
+      rest: (ms: number) => { const until = time + ms; while (time < until) step(places[places.length - 1]); return state.on; },
+    };
+  }
+
+  it("a button opens after the tip has rested on it, not before", () => {
+    const tip = hover([layout.center, at("write")]);
+    expect(tip.seen).toEqual([]);
+    // It was under the tip for the last 30 points already.
+    expect(tip.rest(DWELL_MS - 80)).toBeUndefined();
+    expect(tip.rest(80)).toBe("write");
+  });
+  it("crossing the arc opens nothing", () => {
+    expect(hover([layout.center, mix(layout.center, at("eraser"), 2.4)]).seen).toEqual([]);
+  });
+  it("sliding on to the next button opens that one at once, one after the other", () => {
+    const first = hover([at("write")]);
+    first.rest(DWELL_MS + 20);
+    const next = hover([at("write"), at("eraser"), at("lasso"), at("width")], first);
+    expect(next.seen).toEqual(["write", "eraser", "lasso", "width"]);
+    // Back again, to a button which opens nothing.
+    expect(hover([at("width"), at("lasso"), at("eraser"), at("write"), at("redo")], next).state.on).toBe("redo");
+  });
+  it("on the way to what is open nothing else opens, not even to the last entry", () => {
+    for (const name of ["write", "eraser", "lasso", "width", "color"]) {
+      const first = hover([at(name)]);
+      expect(first.rest(DWELL_MS + 20)).toBe(name);
+      for (const [i, entry] of entries(name).entries()) {
+        // Straight, and in a curve which leaves the button sideways.
+        for (const way of [[at(name), entry], [at(name), mix(at(name), entry, .5), entry]]) for (const pace of [5, 1, .3]) {
+          const there = hover(way, first, pace);
+          expect([name, i, pace, there.state.on]).toEqual([name, i, pace, name]);
+          expect(there.rest(600)).toBe(name);
+        }
+      }
+    }
+  });
+  it("a tip which stops on the way opens the button it has stopped on", () => {
+    const first = hover([at("width")]);
+    first.rest(DWELL_MS + 20);
+    const beside = hover([at("width"), mix(at("lasso"), layout.center, -.1)], first);
+    expect(beside.rest(DWELL_MS + 20)).toBe("lasso");
+  });
+  it("what is open stays when the tip leaves the arc, and while the pencil is on the glass", () => {
+    const first = hover([at("eraser")]);
+    first.rest(DWELL_MS + 20);
+    const away = hover([at("eraser"), layout.center], first);
+    expect(away.rest(1000)).toBe("eraser");
+    expect(hoverStep(away.state, { center: layout.center, time: away.time }).on).toBe("eraser");
   });
 });
 
