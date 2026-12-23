@@ -206,9 +206,11 @@ function App() {
   // Only the tabs of the account signed in now are drawn, even before the app has taken the others away.
   const actor = user?.actorId;
   const barTabs = useMemo(() => {
-    const shown = tabs.filter(tab => !tab.actor || tab.actor === actor);
-    return shown.length > 1 ? (placement: "row" | "bar") => <NoteTabs tabs={shown} front={front} placement={placement}/> : undefined;
-  }, [tabs, front, actor]);
+    const listed = tabs.filter(tab => !tab.actor || tab.actor === actor);
+    // Without a word of the app about its tabs, the note on the screen is the one there is.
+    const open = listed.length || !shown ? listed : [{ id: shown.key, name: shown.opened.name ?? doc?.metadata.title ?? "", session: front }];
+    return <NoteTabs tabs={open} front={front}/>;
+  }, [tabs, front, actor, shown, doc?.metadata.title]);
   return <AiAccount.Provider value={sigma.account}><BarTabs.Provider value={barTabs}>
     {error && !library && <div className="tablet-empty" role="alert">{error}
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>

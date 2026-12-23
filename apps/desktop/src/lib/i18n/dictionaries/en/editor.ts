@@ -70,7 +70,8 @@ export const editor = {
     fileDiscussion: "Comments are saved in the notebook. No notifications are sent.",
     discussRegion: "Comment on selection",
     ballpoint: "Ballpoint pen",
-    workspace: "Workspace",
+    home: "Home",
+    history: "Undo and redo",
     movePalette: "Drag to move, tap to put back",
     freehand: "Freehand selection",
     openInk: "Handwriting tools",
@@ -199,6 +200,7 @@ export const editor = {
     fingerHint: "Apple Pencil writes. A finger moves the page.",
     /** Shown beside the name when the pencil hovers over a button, or after a long press. Not for names which say it all. */
     hints: {
+      home: "Back to the list of notes",
       undo: "Or tap with two fingers",
       redo: "Or tap with three fingers",
       write: "Write in the pen, width and color you choose",

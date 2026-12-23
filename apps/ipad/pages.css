@@ -10,9 +10,8 @@
   color:var(--text-primary); background:var(--surface); border-right:1px solid var(--border-subtle);
 }
 .notebook-side:not([data-open],[data-leaving]) { display:none; }
-/* The button which opens the list and closes it. */
-.notebook-tools[data-tablet] .notebook-file .notebook-count { min-width:44px; padding:0 var(--space-sm); border:2px solid transparent; background-clip:padding-box; }
-.notebook-tools[data-tablet] .notebook-file .notebook-count[aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
+/* Beside the list, not over it, what floats over the paper. */
+.app-shell[data-notebook]:has(> .notebook-side[data-open]) .notebook-islands { left:var(--pages-side); }
 .notebook-side[data-form=over] { box-shadow:var(--shadow-floating); }
 .app-shell[data-notebook]:has(> .notebook-side[data-form=beside][data-open]) > main.workspace { margin-left:var(--pages-side); }
 @media (min-width:600px) {

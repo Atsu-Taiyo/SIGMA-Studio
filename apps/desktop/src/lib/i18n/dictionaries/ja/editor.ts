@@ -68,7 +68,8 @@ export const editor = {
     fileDiscussion: "コメントはノートに保存されます。相手への通知は送られません。",
     discussRegion: "選択範囲にコメント",
     ballpoint: "ボールペン",
-    workspace: "ワークスペース",
+    home: "ホーム",
+    history: "取り消しとやり直し",
     movePalette: "ドラッグして移動、タップで元の場所に戻す",
     freehand: "自由に囲む",
     openInk: "手書きツール",
@@ -197,6 +198,7 @@ export const editor = {
     fingerHint: "Apple Pencilで書けます。指では紙が動きます。",
     /** ペンを近づけるか長押ししたときの補足。名前だけで分かるものには付けない。 */
     hints: {
+      home: "ノートの一覧に戻る",
       undo: "2本指のタップでも取り消せる",
       redo: "3本指のタップでもやり直せる",
       write: "種類・太さ・色を選んで書く",
