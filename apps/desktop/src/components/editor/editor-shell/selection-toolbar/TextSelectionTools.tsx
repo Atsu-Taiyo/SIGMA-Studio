@@ -162,7 +162,58 @@ export function TextSelectionTools({
             <ChevronDown size={14} />
           </EditorToolbarMenuButton>
           <ToolPopover id="boxed" openId={openId} onClose={onClose} buttonRef={boxedRef} className="shape-menu boxed-text-menu" ariaLabel={t("format.boxedText.menu")}>
-            <BoxedTextOptions text={text} />
+            <BoxedTextStyles text={text} />
+            <div className="boxed-text-padding-stepper">
+              <span className="boxed-text-padding-label">{t("format.boxedText.padding")}</span>
+              <button
+                type="button"
+                title={t("format.boxedText.paddingDecrease")}
+                aria-label={t("format.boxedText.paddingDecrease")}
+                disabled={text.boxedPaddingY <= MIN_BOXED_TEXT_PADDING_Y}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => text.setBoxedPaddingY(text.boxedPaddingY - 1)}
+              >
+                <Minus size={14} />
+              </button>
+              <output aria-live="polite">{text.boxedPaddingY}px</output>
+              <button
+                type="button"
+                title={t("format.boxedText.paddingIncrease")}
+                aria-label={t("format.boxedText.paddingIncrease")}
+                disabled={text.boxedPaddingY >= MAX_BOXED_TEXT_PADDING_Y}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => text.setBoxedPaddingY(text.boxedPaddingY + 1)}
+              >
+                <PlusCircle size={14} />
+              </button>
+            </div>
+            {/* 丸め具合は角丸だけが読む。他の種類の角は尖っている。並びは上下余白と同じ。 */}
+            {text.boxedVariant === "oval" ? (
+              <div className="boxed-text-padding-stepper" data-boxed-text-stepper="roundness">
+                <span className="boxed-text-padding-label">{t("format.boxedText.roundness")}</span>
+                <button
+                  type="button"
+                  title={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
+                  aria-label={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
+                  disabled={text.boxedRoundness <= MIN_BOXED_TEXT_ROUNDNESS}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => text.setBoxedRoundness(text.boxedRoundness - BOXED_TEXT_ROUNDNESS_STEP)}
+                >
+                  <Minus size={14} />
+                </button>
+                <output aria-live="polite">{text.boxedRoundness}%</output>
+                <button
+                  type="button"
+                  title={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
+                  aria-label={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
+                  disabled={text.boxedRoundness >= MAX_BOXED_TEXT_ROUNDNESS}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => text.setBoxedRoundness(text.boxedRoundness + BOXED_TEXT_ROUNDNESS_STEP)}
+                >
+                  <PlusCircle size={14} />
+                </button>
+              </div>
+            ) : null}
           </ToolPopover>
         </div>}
 
@@ -366,10 +417,10 @@ export function TextSelectionTools({
   );
 }
 
-/** 囲み文字の種類・上下の余白・角の丸み。iPad の「書式」のパネル (`notebook/TextFormatRows`) も同じものを並べる。 */
-export function BoxedTextOptions({ text }: { text: SelectionToolbarTextBinding }) {
+/** 囲み文字の種類。iPad の「書式」のパネル (`notebook/TextFormatRows`) も同じものを並べる。 */
+export function BoxedTextStyles({ text }: { text: SelectionToolbarTextBinding }) {
   const t = useT("chrome");
-  return <>
+  return (
     <div className="boxed-text-style-options" role="group" aria-label={t("format.boxedText.styles")}>
       {BOXED_TEXT_STYLE_OPTIONS.map((option) => {
         const selected = text.boxedVariant === option.variant;
@@ -391,58 +442,7 @@ export function BoxedTextOptions({ text }: { text: SelectionToolbarTextBinding }
         );
       })}
     </div>
-    <div className="boxed-text-padding-stepper">
-      <span className="boxed-text-padding-label">{t("format.boxedText.padding")}</span>
-      <button
-        type="button"
-        title={t("format.boxedText.paddingDecrease")}
-        aria-label={t("format.boxedText.paddingDecrease")}
-        disabled={text.boxedPaddingY <= MIN_BOXED_TEXT_PADDING_Y}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => text.setBoxedPaddingY(text.boxedPaddingY - 1)}
-      >
-        <Minus size={14} />
-      </button>
-      <output aria-live="polite">{text.boxedPaddingY}px</output>
-      <button
-        type="button"
-        title={t("format.boxedText.paddingIncrease")}
-        aria-label={t("format.boxedText.paddingIncrease")}
-        disabled={text.boxedPaddingY >= MAX_BOXED_TEXT_PADDING_Y}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => text.setBoxedPaddingY(text.boxedPaddingY + 1)}
-      >
-        <PlusCircle size={14} />
-      </button>
-    </div>
-    {/* 丸め具合は角丸だけが読む。他の種類の角は尖っている。並びは上下余白と同じ。 */}
-    {text.boxedVariant === "oval" ? (
-      <div className="boxed-text-padding-stepper" data-boxed-text-stepper="roundness">
-        <span className="boxed-text-padding-label">{t("format.boxedText.roundness")}</span>
-        <button
-          type="button"
-          title={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-          aria-label={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-          disabled={text.boxedRoundness <= MIN_BOXED_TEXT_ROUNDNESS}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => text.setBoxedRoundness(text.boxedRoundness - BOXED_TEXT_ROUNDNESS_STEP)}
-        >
-          <Minus size={14} />
-        </button>
-        <output aria-live="polite">{text.boxedRoundness}%</output>
-        <button
-          type="button"
-          title={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-          aria-label={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-          disabled={text.boxedRoundness >= MAX_BOXED_TEXT_ROUNDNESS}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => text.setBoxedRoundness(text.boxedRoundness + BOXED_TEXT_ROUNDNESS_STEP)}
-        >
-          <PlusCircle size={14} />
-        </button>
-      </div>
-    ) : null}
-  </>;
+  );
 }
 
 export interface TextBlockItem {

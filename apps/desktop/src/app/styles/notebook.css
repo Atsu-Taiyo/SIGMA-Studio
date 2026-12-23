@@ -166,6 +166,10 @@
 }
 /* The figure which a tap of the hovering pencil takes, marked like the one under the pointer in the editor of the material. */
 .editor-canvas[data-notebook]:not([data-notebook-picture] *) [data-shape-hover] { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+/* A figure under the eraser is gone, or only its line while its surface stays. What is left of the line is drawn beside it (`RubbedFigures.tsx`). */
+[data-rubbed=whole] { visibility: hidden; }
+[data-rubbed=line] > svg > :not(defs, text) { stroke-opacity: 0; marker: none; }
+.notebook-rubbed { display: contents; }
 /* A rectangle is drawn whole as it is pulled: its edges solid and its corners marked, the paper inside it tinted. */
 .notebook-loop[data-rectangle] { stroke-dasharray: none; fill: var(--primary-surface); fill-opacity: .2; }
 .notebook-loop-corner { fill: var(--background); fill-opacity: 1; stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; }
