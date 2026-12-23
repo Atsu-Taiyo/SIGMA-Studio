@@ -1,18 +1,19 @@
-import { canvasSpace } from "./ink-geometry";
+import type { NotebookSection } from "@/lib/notebook";
+import { canvasSpace, findSectionElement } from "./ink-geometry";
 
 /** The paper takes a few frames to lay out other pages. */
 const SETTLE_MS = 800;
 
 /**
- * Pages come, go and move before the one which is seen. The sheet `id` stays, or comes, where the page `page` (from 0)
+ * Pages come, go and move before the one which is seen. The sheet stays, or comes, where the page `page` (from 0)
  * was on the screen before the `change`, until the paper is laid out or a hand takes hold of something.
  */
-export function holdSheet(canvas: HTMLElement, id: string, page: number, change: () => boolean) {
+export function holdSheet(canvas: HTMLElement, sheet: NotebookSection, page: number, change: () => boolean) {
   const scroller = canvas.closest<HTMLElement>(".editor-canvas"), start = scroller?.scrollTop ?? 0;
   if (!change() || !scroller) return;
   let frame = 0, until = 0;
   const hold = () => {
-    const head = canvas.querySelector(`[data-page-section-id="${CSS.escape(id)}"]`);
+    const head = findSectionElement(canvas, sheet);
     if (!head) return;
     const { box, stride, scale } = canvasSpace(canvas);
     const top = start + (Math.floor((box(head.getBoundingClientRect()).y + .5) / stride) - page) * stride * scale;

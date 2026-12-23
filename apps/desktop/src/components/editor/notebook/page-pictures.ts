@@ -1,13 +1,14 @@
 import { createOverlayReferenceScope, type OverlayShape, type PageBackground, type PageLayout, type SigmaDocument, type SigmaTableSpec } from "@/features/document";
 import { notebookSections } from "@/lib/notebook";
+import { sheetLengths } from "@/lib/notebook-pages";
 import type { ResolvedOverlayView } from "../overlay-canvas/view-cache";
-import { canvasSpace, locateSheets } from "./ink-geometry";
+import { canvasSpace, sheetPlaces } from "./ink-geometry";
 import { onPageView, pageViewOf } from "./page-view";
 import { isWriting } from "./pencil-down";
 
 /** The note as it is now. `paged`: the same with sections, which a material without them gets with its first edit. */
 export interface PagedNote { doc: SigmaDocument; paged: SigmaDocument; count: number }
-export interface PageEntry { key: string; background?: PageBackground; /** The section, when each page is one: only then pages can be changed. */ id?: string }
+export interface PageEntry { key: string; background?: PageBackground; /** The sheet it is on. The pages of one sheet, on which its text goes on, are changed together. */ id?: string }
 /** What all pages have in common. It stays the same object while strokes are written. */
 export interface PagePaper { width: number; height: number; stride: number; layout?: PageLayout; title: string }
 export interface PlacedBlock { source: HTMLElement; version: number; x: number; y: number; w: number }
@@ -43,6 +44,13 @@ const sameBlocks = (a: readonly PlacedBlock[], b: readonly PlacedBlock[]) => a.l
   block.source === b[i].source && block.version === b[i].version && near(block.x, b[i].x) && near(block.y, b[i].y) && near(block.w, b[i].w));
 const sameMarks = (a: PageLook, b: PageLook, layer: "under" | "over") => a[layer].length === b[layer].length && a[layer].every(({ shape, table }, i) =>
   shape === b[layer][i].shape && table === b[layer][i].table && (shape.type !== "image" || a.assets[shape.props.assetId] === b.assets[shape.props.assetId]));
+
+/** How many pages each sheet has in the list. */
+function lengthsOf(pages: readonly PageEntry[]) {
+  const lengths = new Map<string, number>();
+  for (const { id } of pages) if (id) lengths.set(id, (lengths.get(id) ?? 0) + 1);
+  return lengths;
+}
 
 /** The same look when nothing on the page changed, and else what did not change of it. */
 export function keepLook(before: PageLook | undefined, after: PageLook): PageLook {
@@ -117,7 +125,11 @@ export class PagePictures {
     this.note = note;
     this.current = current;
     if (this.asleep || (before.doc === note.doc && before.count === note.count)) return;
-    if (this.structure(note) === this.structure(before) && note.count === before.count) this.later(); else this.soon();
+    if (this.structure(note) === this.structure(before) && note.count === before.count) { this.later(); return; }
+    // Sheets which only changed places have the pages they had. The list shows it at once, and the paper a moment later.
+    const lengths = lengthsOf(this.shown.pages);
+    if (notebookSections(note.paged).every(({ id }) => lengths.has(id))) this.show({ pages: this.entries(lengths), paper: this.paper() });
+    this.soon();
   }
   private structure({ paged, doc }: PagedNote) {
     return notebookSections(paged).map(s => s.id + ":" + (s.background ?? "")).join() + "|" + (doc.pageLayout?.background ?? "");
@@ -138,10 +150,15 @@ export class PagePictures {
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      if (isWriting(this.canvas)) { this.later(); return; }
-      const next = this.arrange();
-      // One page each before and not now: the paper is still being laid out.
-      if (!next.editable && this.shown.editable && performance.now() < until) { this.soon(until); return; }
+      const early = performance.now() < until;
+      // The pencil which has just let go of a page may still count as on the glass.
+      if (isWriting(this.canvas)) { if (early) this.soon(until); else this.later(); return; }
+      const next = this.arrange(), before = lengthsOf(this.shown.pages);
+      // Sheets are missing, or have other pages than before: the paper is still being laid out.
+      if (early && ((this.shown.editable && !next.editable) || [...lengthsOf(next.pages)].some(([id, length]) => length !== (before.get(id) ?? length)))) {
+        this.soon(until);
+        return;
+      }
       this.look(next);
     });
   }
@@ -159,19 +176,27 @@ export class PagePictures {
   /** The pages as the paper has them. What did not change is the same object as before. */
   private arrange(): PagesShown {
     const { canvas, note: { doc, paged, count }, shown } = this;
-    const space = canvasSpace(canvas), sections = locateSheets(canvas, notebookSections(paged), space);
-    const editable = sections.length === count && sections.every((s, i) => s.page === i);
-    const pages = Array.from({ length: count }, (_, i): PageEntry => {
-      const section = editable ? sections[i] : sections.findLast(s => s.page !== undefined && s.page <= i);
-      const background = section?.background ?? doc.pageLayout?.background;
-      return { key: editable ? sections[i].id : String(i), ...(background && { background }), ...(editable && { id: sections[i].id }) };
+    const places = sheetPlaces(canvas, paged, count), lengths = sheetLengths(paged, places), sections = notebookSections(paged);
+    const pages = lengths ? this.entries(lengths) : Array.from({ length: count }, (_, i): PageEntry => {
+      const background = sections.findLast(({ id }) => (places.pages.get(id) ?? count) <= i)?.background ?? doc.pageLayout?.background;
+      return { key: String(i), ...(background && { background }) };
     });
+    return { editable: !!lengths, looks: shown?.looks ?? new Map(), pages: this.same(pages), paper: this.paper() };
+  }
+  private entries(lengths: ReadonlyMap<string, number>) {
+    const { doc, paged } = this.note;
+    return this.same(notebookSections(paged).flatMap(({ id, background = doc.pageLayout?.background }) =>
+      Array.from({ length: lengths.get(id)! }, (_, leaf): PageEntry => ({ key: leaf ? id + ":" + leaf : id, id, ...(background && { background }) }))));
+  }
+  private same(pages: readonly PageEntry[]) {
+    const old = this.shown?.pages;
+    return old?.length === pages.length && pages.every(({ key, id, background }, i) => key === old[i].key && id === old[i].id && background === old[i].background) ? old : pages;
+  }
+  private paper(): PagePaper {
+    const { canvas, note: { doc }, shown } = this, { stride } = canvasSpace(canvas);
     const width = parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth, height = Number(canvas.dataset.pageHeight) || width * 1.414;
-    const paper: PagePaper = { width, height, stride: space.stride, layout: doc.pageLayout, title: doc.metadata.title };
-    const old = shown?.paper, samePages = shown?.pages.length === count && pages.every((page, i) =>
-      page.key === shown.pages[i].key && page.id === shown.pages[i].id && page.background === shown.pages[i].background);
-    return { editable, looks: shown?.looks ?? new Map(), pages: samePages ? shown.pages : pages,
-      paper: old && old.width === width && old.height === height && old.stride === paper.stride && old.title === paper.title && samePaper(old.layout, paper.layout) ? old : paper };
+    const paper: PagePaper = { width, height, stride, layout: doc.pageLayout, title: doc.metadata.title }, old = shown?.paper;
+    return old && old.width === width && old.height === height && old.stride === stride && old.title === paper.title && samePaper(old.layout, paper.layout) ? old : paper;
   }
   private measure({ pages, paper: { stride } }: PagesShown): PlacedBlock[][] {
     const space = canvasSpace(this.canvas), placed = pages.map(() => [] as PlacedBlock[]);

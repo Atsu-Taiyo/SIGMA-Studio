@@ -1,28 +1,30 @@
-import { Check, CircleCheck, Copy, FileText, ImageIcon, Plus, SquarePlus, StickyNote, Trash2 } from "lucide-react";
+import { Check, CircleCheck, Copy, FileText, ImageIcon, Plus, SquarePlus, StickyNote, Trash2, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton } from "@/components/ui/Button";
-import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { ContextMenu, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { Toast } from "@/components/ui/Toast";
 import type { PageBackground, SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { notebookHost } from "./host";
 import { PageCell, THUMB_WIDTH } from "./PageList";
 import { PageOutput, type PaperOutput } from "./PageOutput";
 import { PageThumb } from "./PageThumb";
 import { PagePictures, type PageEntry, type PageLook, type PagePaper } from "./page-pictures";
-import { onPaperPress, type PagePanel } from "./page-panel";
+import { onPaperPress, onPressOutside, showPages, type PagePanel } from "./page-panel";
 import { PaperChoice } from "./PaperPicture";
+import { UndoPageOrder } from "./UndoPageOrder";
 import { usePageDrag } from "./use-page-drag";
 import { ROOM_EASE, ROOM_MS, still } from "./views";
 
 /** Pages just changed from the list get other numbers. For this long the list stays with them, and does not go to the page seen. */
 const SETTLE_MS = 1500;
 
-/** A change of pages from the list, each one step of undo. */
+/** A change of sheets from the list, each one step of undo. The pages on which the text of a sheet goes on are changed with it. */
 export type PageEdit =
-  | { kind: "move"; id: string; to: string; after: boolean }
+  | { kind: "move"; ids: ReadonlySet<string>; /** The sheet they go in front of, or none for the end. */ before?: string }
   | { kind: "insert"; id: string }
   | { kind: "duplicate" | "remove"; ids: ReadonlySet<string> }
   | { kind: "paper"; ids: ReadonlySet<string>; background: PageBackground };
@@ -36,16 +38,21 @@ interface Pages {
   go(page: number, behavior?: ScrollBehavior): void;
   /** A new page after the one seen now. */
   add(): void;
-  edit(action: PageEdit): void;
+  /** The press on the paper which goes on now has ended something here. It does nothing else there. */
+  spent(): void;
+  /** Whether the note changed. */
+  edit(action: PageEdit): boolean | void;
+  undo(): void;
 }
 
 /**
  * The list of pages at the left of the paper, two in a row. Beside the paper it takes its room and the paper goes on
  * being written on; over it, a press outside closes it. Closed, it is kept as it was left, and does nothing.
  */
-export const PageSidebar = memo(function PageSidebar({ panel, close, ...pages }: Pages & { panel: PagePanel; close(): void }) {
+export const PageSidebar = memo(function PageSidebar({ panel, ...pages }: Pages & { panel: PagePanel }) {
   const t = useT("editor");
-  const { open, form } = panel, { canvas } = pages;
+  const { open, form } = panel, { canvas, spent } = pages;
+  const close = useStableCallback(() => { spent(); showPages(false); });
   const side = useRef<HTMLElement>(null);
   const [used, use] = useState(open);
   if (open && !used) use(true);
@@ -80,7 +87,10 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, look, pa
   </PageCell>;
 });
 
-function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add, edit }: Pages & { open: boolean }) {
+/** The sheets of these pages, each once. */
+const sheetsOf = (pages: readonly PageEntry[]) => [...new Set(pages.flatMap(({ id }) => id ? [id] : []))];
+
+function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add, spent, edit, undo }: Pages & { open: boolean }) {
   const t = useT("editor");
   const list = useRef<HTMLDivElement>(null);
   const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count }));
@@ -97,12 +107,23 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
   const anchor = useRef<HTMLElement>(null);
   const [output, exportPages] = useState<PaperOutput>();
   const [failed, fail] = useState(false);
+  /** How often pages went to another place. */
+  const [moves, setMoves] = useState(0);
   const [was, setWas] = useState(open);
-  if (was !== open) { setWas(open); choose(undefined); showMenu(undefined); showPapers(undefined); }
+  if (was !== open) { setWas(open); choose(undefined); showMenu(undefined); showPapers(undefined); setMoves(0); }
   useEffect(() => menu || papers ? onPaperPress(canvas, () => { showMenu(undefined); showPapers(undefined); }) : undefined, [menu, papers, canvas]);
   const selecting = editable && !!choice;
   /** Those chosen which are still there, in the order they have now. */
-  const chosen = selecting ? pages.flatMap(({ id }) => id && choice.has(id) ? [id] : []) : [];
+  const chosen = selecting ? sheetsOf(pages.filter(({ id }) => id && choice.has(id))) : [];
+  const ended = useStableCallback(spent);
+  // Choosing ends with a press anywhere else, or with Escape.
+  useEffect(() => {
+    if (!selecting || papers) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); choose(undefined); } };
+    const forget = onPressOutside(canvas, list.current!.parentElement!, () => { ended(); choose(undefined); });
+    document.addEventListener("keydown", escape, true);
+    return () => { forget(); document.removeEventListener("keydown", escape, true); };
+  }, [selecting, papers, canvas, ended]);
 
   /** Scrolls no further than it takes to see the page. */
   const reveal = (index: number, middle = false) => {
@@ -125,11 +146,10 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
   /** The page a change is seen at, once the paper has it. */
   const seek = useRef<{ id: string; next: boolean }>(undefined);
   useLayoutEffect(() => {
-    const at = seek.current ? pages.findIndex(page => page.id === seek.current!.id) : -1;
-    if (at < 0) return;
-    const { next } = seek.current!;
+    const { id, next } = seek.current ?? {}, at = id ? next ? pages.findLastIndex(page => page.id === id) + 1 : pages.findIndex(page => page.id === id) : -1;
+    if (at < Number(!!next)) return;
     seek.current = undefined;
-    reveal(Math.min(at + Number(next), pages.length - 1));
+    reveal(Math.min(at, pages.length - 1));
   }, [pages]);
 
   useLayoutEffect(() => {
@@ -146,7 +166,12 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
   }, [pages, pictures]);
 
   const cellOf = (id: string) => list.current!.querySelector<HTMLElement>(`[data-sheet="${CSS.escape(id)}"]`);
-  const act = (action: PageEdit, at?: { id: string; next: boolean }) => { seek.current = at; edited.current = performance.now(); choose(undefined); edit(action); };
+  const act = useStableCallback((action: PageEdit, at?: { id: string; next: boolean }) => {
+    seek.current = at;
+    edited.current = performance.now();
+    choose(undefined);
+    return edit(action);
+  });
   const duplicate = (ids: string[]) => act({ kind: "duplicate", ids: new Set(ids) }, { id: ids.at(-1)!, next: true });
   const remove = (ids: string[]) => act({ kind: "remove", ids: new Set(ids) });
   const send = (ids: string[], format: PaperOutput["format"]) => {
@@ -161,7 +186,14 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
     enabled: editable && !output,
     // In a narrow window the menu has room beside neither side of the finger.
     menu: (id, x = 0, y = 0) => showMenu(id && !selecting ? { id, x: Math.min(x, innerWidth - 216), y } : undefined),
-    drop: (id, to, after) => act({ kind: "move", id, to, after }, { id, next: false }),
+    carried: id => new Set(chosen.includes(id) ? chosen : [id]),
+    drop: (ids, before) => {
+      if (!act({ kind: "move", ids, before })) return;
+      setMoves(moves + 1);
+      // The pages which stay in front of them. The list has as many as before, and the place is there already.
+      const others = pages.filter(({ id }) => !ids.has(id!));
+      reveal(before ? others.findIndex(({ id }) => id === before) : others.length);
+    },
   });
   function press(event: ReactMouseEvent) {
     const cell = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-index]") : null;
@@ -176,16 +208,22 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
 
   const total = paper.layout?.header?.enabled || paper.layout?.footer?.enabled ? pages.length : 0;
   const inApp = !!notebookHost(), none = !chosen.length;
+  const held = menu ? pages.flatMap(({ id }, i) => id === menu.id ? [i + 1] : []) : [];
+  const heldLabel = held.length > 1 ? t("notebook.pageRange", { from: held[0], to: held[held.length - 1] }) : t("notebook.page", { value: held[0] ?? 0 });
   return <>
-    {editable && <header>
-      {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: chosen.length })}</strong>
-        : <IconButton tone="ghost" label={t("notebook.add")} onClick={add}><Plus size={18}/></IconButton>}
-      <Button tone="ghost" onClick={() => choose(selecting ? undefined : new Set())}>{t(selecting ? "notebook.finish" : "notebook.selectPage")}</Button>
-    </header>}
+    <header>
+      {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: pages.filter(({ id }) => chosen.includes(id!)).length })}</strong>
+        : editable && <>
+          <IconButton tone="ghost" label={t("notebook.add")} onClick={add}><Plus size={18}/></IconButton>
+          <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>
+        </>}
+      <IconButton tone="ghost" label={t(selecting ? "notebook.clear" : "aria.closePageList")} onClick={() => { if (selecting) choose(undefined); else showPages(false); }}><X size={18}/></IconButton>
+    </header>
     <div className="notebook-thumbs" ref={list} onClick={press}>
       {pages.map((entry, i) => <Cell key={entry.key} index={i} count={total} entry={entry} current={i + 1 === current}
         chosen={selecting ? choice.has(entry.id!) : undefined} look={looks.get(entry.key)} paper={paper}/>)}
     </div>
+    {moves > 0 && !selecting && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
     {output && <progress/>}
     {selecting && <footer inert={!!output}>
       <Button tone="ghost" disabled={none} onClick={() => duplicate(chosen)}><Copy size={18}/>{t("notebook.duplicate")}</Button>
@@ -194,8 +232,8 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
       {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "pdf")}><FileText size={18}/>PDF</Button>}
       <Button tone="danger" disabled={none} onClick={() => remove(chosen)}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
     </footer>}
-    {menu && <ContextMenu className="tablet-menu" aria-label={t("notebook.page", { value: pages.findIndex(page => page.id === menu.id) + 1 })}
-      point={menu} targetKey={menu.id} onClose={() => showMenu(undefined)}>
+    {menu && <ContextMenu className="tablet-menu" aria-label={heldLabel} point={menu} targetKey={menu.id} onClose={() => showMenu(undefined)}>
+      {held.length > 1 && <ContextMenuLabel>{heldLabel}</ContextMenuLabel>}
       <ContextMenuItem icon={<SquarePlus size={16}/>} onSelect={() => act({ kind: "insert", id: menu.id }, { id: menu.id, next: true })}>{t("notebook.insertAfter")}</ContextMenuItem>
       <ContextMenuItem icon={<Copy size={16}/>} onSelect={() => duplicate([menu.id])}>{t("notebook.duplicate")}</ContextMenuItem>
       <ContextMenuItem icon={<StickyNote size={16}/>} onSelect={() => { anchor.current = cellOf(menu.id); showPapers(new Set([menu.id])); }}>{t("notebook.paper")}</ContextMenuItem>
