@@ -1,0 +1,66 @@
+name: Temporary reproduction
+on:
+  push:
+    branches: [Atsu-Taiyo/shared-duplicate-quit]
+permissions:
+  contents: read
+jobs:
+  repro:
+    name: quit ${{ matrix.load }} ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        load: [plain, busy]
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    # Includes the static build plus the growing persistence suite. A recent run
+    # reached only test 14/80 before the old 20-minute job limit canceled it.
+    # The first shard also opens two notebook profiles and verifies crash recovery.
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: node scripts/check-desktop-runtime-lock.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lockfile:check
+      - run: pnpm run dependencies:check
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
+      - name: Build the static desktop renderer and actual main/preload
+        run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Allow the installed Electron binary to create its Linux sandbox
+        # Ubuntu restricts unprivileged user namespaces by executable path. The
+        # Node runtime has no system package profile; keep the host restriction
+        # and permit only this job's Electron, as packaged Electron apps do.
+        run: |
+          # Electron may download its binary on first require and log to stdout.
+          # Keep that install output separate from the executable path.
+          electron_path_file="$RUNNER_TEMP/sigma-electron-path"
+          node -e 'require("node:fs").writeFileSync(process.argv[1], require("electron"))' "$electron_path_file"
+          electron_binary="$(cat "$electron_path_file")"
+          test -x "$electron_binary"
+          profile="$RUNNER_TEMP/sigma-electron.apparmor"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile sigma-electron-ci "$electron_binary" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser --replace "$profile"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes gnome-keyring
+          if [ "${{ matrix.load }}" = busy ]; then for i in 1 2 3; do (nohup sh -c 'while :; do :; done' > /dev/null 2>&1 &); done; fi
+          export QUIT_ONLY=1
+          xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
+            printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
+            export XDG_CURRENT_DESKTOP=GNOME
+            pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/shared-duplicate.spec.ts --grep "duplicates shared" --repeat-each=30'

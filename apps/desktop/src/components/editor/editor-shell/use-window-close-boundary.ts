@@ -76,8 +76,10 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
     } finally {
       if (timeoutId !== undefined) { window.clearTimeout(timeoutId); closeTimeoutsRef.current.delete(timeoutId); }
     }
+    console.warn("[quit-page]", "after save", disposedRef.current, attemptGeneration, windowCloseAttemptGenerationRef.current);
     if (disposedRef.current || attemptGeneration !== windowCloseAttemptGenerationRef.current) return;
 
+    console.warn("[quit-page]", "saved", JSON.stringify({ saveResult, timedOut }));
     const outcome = resolveWindowCloseOutcome({
       saveOk: saveResult.ok,
       saveError: saveResult.error,
@@ -88,6 +90,7 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
     });
     if (outcome === "ready") {
       const cleanup = await cleanupUntouchedDraftsBeforeClose();
+      console.warn("[quit-page]", "cleaned", disposedRef.current, attemptGeneration, windowCloseAttemptGenerationRef.current);
       if (disposedRef.current || attemptGeneration !== windowCloseAttemptGenerationRef.current) return;
       if (!cleanup.ok) {
         setWindowCloseSaveDialog({ error: cleanup.error ?? tE("windowCloseSave.unknownError"), saving: false });
@@ -105,6 +108,7 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
   }, [attemptBoundarySave, cleanupUntouchedDraftsBeforeClose, finishWindowCloseSave, isCurrentDocumentDirty, tE]);
 
   const attemptWindowClose = useCallback(() => {
+    console.warn("[quit-page]", "requested", disposedRef.current);
     const desktopApp = getDesktopBridge()?.app;
     if (!desktopApp?.notifyCloseReady) return;
     const acknowledgement = desktopApp.acknowledgeCloseRequest?.();
@@ -158,6 +162,7 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
     const timers = closeTimeoutsRef.current;
     return () => {
       disposedRef.current = true;
+      console.warn("[quit-page]", "disposed");
       windowCloseAttemptGenerationRef.current += 1;
       for (const timeoutId of timers) window.clearTimeout(timeoutId);
       timers.clear();

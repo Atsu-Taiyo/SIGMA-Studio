@@ -288,10 +288,15 @@ test("duplicates shared materials with their images, explains failures, and retr
       : {};
     app = await electron.launch({ ...nativeKeyring, args: [root], cwd: root, env });
     const page = await app.firstWindow();
+    const keep = (text: string) => said.push(...text.split("\n").filter((line) => line.includes("[quit")));
+    app.process().stderr?.on("data", (d) => keep(String(d)));
+    app.process().stdout?.on("data", (d) => keep(String(d)));
+    page.on("console", (m) => keep("page: " + m.text()));
     await handleSessionPrompts(page);
     await page.waitForFunction(() => Boolean(window.desktopAPI?.collaboration));
     return page;
   };
+  const said: string[] = [];
   const body = (page: Page) => page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first();
   const imageShown = (page: Page) => page.locator("img.overlay-image-shape").first()
     .evaluate((element) => (element as HTMLImageElement).complete && (element as HTMLImageElement).naturalWidth > 0)
@@ -391,8 +396,13 @@ test("duplicates shared materials with their images, explains failures, and retr
     expect(privateCopy.sharing).toBeUndefined();
     expect(createRequests.length).toBe(2);
 
-    // 5. After a restart both copies keep their content and images; the originals are unchanged.
-    await app!.close(); app = undefined;
+    said.length = 0;
+    const child = app!.process();
+    const closed = await Promise.race([app!.close().then(() => true), new Promise<false>((r) => setTimeout(() => r(false), 45_000))]);
+    if (!closed) { console.log("HUNG\n" + said.join("\n")); child.kill("SIGKILL"); }
+    app = undefined;
+    expect(closed).toBe(true);
+    if (process.env.QUIT_ONLY) return;
     page = await launch();
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const copyFile = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.sharing?.target.catalogNodeId === copyNode.id)!;

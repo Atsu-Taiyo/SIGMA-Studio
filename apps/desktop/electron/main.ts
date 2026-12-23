@@ -639,12 +639,14 @@ function createWindow() {
       if (!win.isDestroyed()) win.webContents.send("app:close-requested");
     },
     finishClose: () => {
+      console.error("[quit]", Date.now() % 1000000, "finishClose", { quitAfterMainWindowClose });
       allowMainWindowClose = true;
       if (installUpdateAfterMainWindowClose) appUpdateController.quitAndInstall();
       else if (quitAfterMainWindowClose) app.quit();
       else if (!win.isDestroyed()) win.close();
     },
     onCancel: () => {
+      console.error("[quit]", Date.now() % 1000000, "cancel");
       if (DEV_SERVER_URL) process.stdout.write("[desktop] close-cancelled\n");
       quitAfterMainWindowClose = false;
       installUpdateAfterMainWindowClose = false;
@@ -1906,9 +1908,11 @@ function registerIpc() {
   ipcMain.handle("problems:library-facets", (_event, request: unknown) => fetchLibraryFacets(request, collaborationSessions.auth));
   ipcMain.handle("problems:library-get", (_event, request: unknown) => fetchLibraryProblem(request, collaborationSessions.auth, applicationFontStore));
   ipcMain.handle("app:close-ack", (event) => {
+    console.error("[quit]", Date.now() % 1000000, "ack");
     return activeWindowCloseHandshake?.acknowledge(event.sender) ?? false;
   });
   ipcMain.handle("app:close-ready", (event) => {
+    console.error("[quit]", Date.now() % 1000000, "ready");
     return activeWindowCloseHandshake?.notifyReady(event.sender) ?? false;
   });
   ipcMain.handle("app:close-cancel", (event) => {
@@ -2139,6 +2143,7 @@ let workspaceRecordQuitWait: Promise<unknown> | undefined;
 let servicesStoppedForQuit = false;
 let quitServicesStop: Promise<void> | undefined;
 app.on("before-quit", (event) => {
+  console.error("[quit]", Date.now() % 1000000, "before-quit", { win: Boolean(mainWindow && !mainWindow.isDestroyed()), allowMainWindowClose, workspaceRecordsSettledForQuit, authoringStyleFlushedForQuit, servicesStoppedForQuit });
   if (mainWindow && !mainWindow.isDestroyed() && !allowMainWindowClose) {
     event.preventDefault();
     quitAfterMainWindowClose = true;
@@ -2168,7 +2173,7 @@ app.on("before-quit", (event) => {
   if (!servicesStoppedForQuit) {
     event.preventDefault();
     // 監視中に始まった台帳更新もロック解放まで待ってから終了する。
-    quitServicesStop ??= Promise.allSettled([dshHarnessClient.dispose(), stopLocalStoreWatch?.()]).then(() => {
+    quitServicesStop ??= Promise.allSettled([dshHarnessClient.dispose().then(() => console.error("[quit]", Date.now() % 1000000, "dsh disposed")), stopLocalStoreWatch?.().then(() => console.error("[quit]", Date.now() % 1000000, "store watch stopped"))]).then(() => {
       stopLocalStoreWatch = null;
       servicesStoppedForQuit = true;
       app.quit();
@@ -2242,7 +2247,10 @@ function stopAiRenderBridgeServer(): void {
   void localAiRenderBridgeStore.clear();
 }
 
+app.on("will-quit", () => console.error("[quit]", Date.now() % 1000000, "will-quit"));
+app.on("quit", () => console.error("[quit]", Date.now() % 1000000, "quit"));
 app.on("window-all-closed", () => {
+  console.error("[quit]", Date.now() % 1000000, "window-all-closed");
   if (process.platform !== "darwin") {
     app.quit();
   }
