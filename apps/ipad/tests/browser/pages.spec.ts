@@ -439,6 +439,24 @@ test("複製の参照先、途中への追加と削除、取り消し、保存�
   await expect(cell(page, 4)).toContainText("2　数列");
 });
 
+test("ページを削除した直後は「削除したページを戻す」で戻せ、ほかのことを書くと消える", async ({ page }) => {
+  const notice = page.locator("[data-toast]:not([data-toast=empty])");
+  await open(page, written(3, 1));
+  await fromMenu(page, 2, "削除");
+  await expect(notice).toContainText("ページを削除しました");
+  expect(sheetsOf(await saved(page))).toHaveLength(2);
+  await button(page, "削除したページを戻す").click();
+  await expect(notice).toHaveCount(0);
+  expect(sheetsOf(await saved(page))).toHaveLength(3);
+  // After something else was done, the button would take that back instead.
+  await fromMenu(page, 2, "削除");
+  await expect(notice).toBeVisible();
+  await page.waitForTimeout(700);
+  await stylus(page, line(420, 500, 560, 520));
+  await expect(notice).toHaveCount(0);
+  expect(sheetsOf(await saved(page))).toHaveLength(2);
+});
+
 test("離れたページをまとめて複製・削除し、全削除も各1回で取り消せる", async ({ page }) => {
   await open(page, illustrated());
   const checkCount = (n:number) => expect(page.locator(".notebook-count")).toHaveText(new RegExp("/ " + n + "$"));

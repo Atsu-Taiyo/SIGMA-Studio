@@ -444,7 +444,7 @@ test("applied chat result shows the real diff and reverts the apply in one click
   await expect(appliedCard).toContainText("+1行");
   await expect(appliedCard).not.toContainText("本文を更新");
   await expect(appliedCard).not.toContainText("E2E疑似編集案");
-  const revertButton = appliedCard.getByRole("button", { name: "適用を元に戻す" });
+  const revertButton = appliedCard.getByRole("button", { name: "変更を戻す" });
   await expect(revertButton).toBeVisible();
 
   await revertButton.click();

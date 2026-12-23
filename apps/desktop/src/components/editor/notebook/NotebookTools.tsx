@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
+  ArrowLeft, ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Pencil, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
@@ -143,6 +143,8 @@ interface Props {
 
 const HINT_KEY = "sigma-notebook-pencil-hint";
 const DOUBLE_TAP_MS = 350;
+/** How long a page which was removed can be brought back from its message, and what the note may still settle after it went. */
+const REMOVED_MS = 8000, REMOVED_SETTLES_MS = 600;
 /** A finger which taps is gone within this time. */
 const TAP_MS = 500;
 /** A figure is taken by a tap this close to its lines, on the screen. */
@@ -233,6 +235,20 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const [pasteAt, setPasteAt] = useState<OverlayPoint>();
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
+  /** A page was just removed. Until something else is changed, one press brings it back: an undo takes back the last change. */
+  const [removed, setRemoved] = useState(false);
+  const removedAt = useRef(0);
+  const pageRemoved = () => {
+    if (!tablet) { setStatus(t("notebook.pageRemoved")); return; }
+    removedAt.current = performance.now();
+    setRemoved(true);
+  };
+  useEffect(() => { if (performance.now() - removedAt.current > REMOVED_SETTLES_MS) setRemoved(false); }, [doc]);
+  useEffect(() => {
+    if (!removed) return;
+    const timer = window.setTimeout(() => setRemoved(false), REMOVED_MS);
+    return () => window.clearTimeout(timer);
+  }, [removed]);
   const [hint, setHint] = useState(false);
   const [omitTape, setOmitTape] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -681,7 +697,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       });
       if (changed && edit.kind === "remove") {
         clear();
-        setStatus(t("notebook.pageRemoved"));
+        pageRemoved();
       }
       return;
     }
@@ -702,7 +718,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     } else if (action === "remove") {
       change(d=>removeSheet(d,section.id,there));
       clear();
-      setStatus(t("notebook.pageRemoved"));
+      pageRemoved();
     }
     // The list at the left of the paper stays: the next page is moved or copied there as well.
     if (!edit) setMenu(null);
@@ -1207,6 +1223,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     if (!value || value === name) return;
     commit(d => ({...d, metadata:{...d.metadata,title:value}}));
     file?.rename?.(value);
+    if (tablet) window.dispatchEvent(new CustomEvent("sigma-renamed", { detail: { from: name, to: value } }));
   };
   const title = rename ? <input autoFocus defaultValue={name} aria-label={t("notebook.title")} onKeyDown={e => {
       if (e.nativeEvent.isComposing) return;
@@ -1282,12 +1299,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     </ModalFrame>}
     {canvas && pull > 0 && <PullMark canvas={canvas} progress={pull}/>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
-    {back && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><Undo2 size={16}/>{t("notebook.goBack")}</Button>}
+    {removed && !status && <Toast kind="success" onClose={()=>setRemoved(false)}
+      action={<Button size="sm" onClick={()=>{ setRemoved(false); undoNow(); }}>{t("notebook.bringPageBack")}</Button>}>{t("notebook.pageGone")}</Toast>}
+    {back && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><ArrowLeft size={16}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}
       add={row => { commit(d => addReference(withOwner(d, linking), linking.owner, row)); setLinking({ owner: linking.owner }); }}
       remove={key => commit(d => removeReference(d, key))} close={() => setLinking(undefined)}/>}
-    {hint && !status && <Toast kind="info" onClose={()=>setHint(false)}
+    {hint && !status && !removed && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
     {tablet && fileParts}
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}

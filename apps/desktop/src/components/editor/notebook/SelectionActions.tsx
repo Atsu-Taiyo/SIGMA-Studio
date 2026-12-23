@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, RotateCw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, RotateCw, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint } from "@/features/document";
@@ -150,10 +150,10 @@ export function CropActions({ canvas, scale, area, done, whole, cropped }: {
   /** Some of the picture is left out now. */
   cropped: boolean;
 }) {
-  const t = useT("editor");
+  const t = useT("editor"), common = useT("common");
   return <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.crop")}>
     <BarButton label={t("notebook.wholePhoto")} icon={<Expand size={18}/>} act={whole} disabled={!cropped}/>
-    <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={done}/>
+    <BarButton label={common("actions.close")} icon={<X size={18}/>} act={done}/>
   </SelectionBar>;
 }
 

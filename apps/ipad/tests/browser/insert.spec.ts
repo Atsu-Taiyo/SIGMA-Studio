@@ -196,7 +196,7 @@ test("置いた3D教材は、もう一度押すか「編集」で設定が開く
 });
 
 const live = (page: Page) => page.locator(".notebook-shape-editor");
-const finish = (page: Page) => page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "完了" }).tap();
+const finish = (page: Page) => page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
 async function insertPart(page: Page, name: string) {
   await button(page, "挿入").tap();
   await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name, exact: true }).tap();
@@ -276,7 +276,7 @@ test("増減表の数式と空欄は編集でき、ペンで触っても線に�
   await expect(page.locator(".editor-canvas td").nth(1)).toContainText("区間");
 });
 
-test("数式の箱には段落のつまみが出ず、完了後は文字の選択が外れてすべての選択操作を押せる", async ({ page }) => {
+test("数式の箱には段落のつまみが出ず、閉じた後は文字の選択が外れてすべての選択操作を押せる", async ({ page }) => {
   await open(page, sample([text("p_a", "増減表の読み方")], [], "2.1"));
   await insertPart(page, "数式");
   const field = live(page).locator("math-field, textarea.inline-math-tex-field");

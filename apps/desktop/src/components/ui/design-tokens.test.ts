@@ -226,6 +226,24 @@ describe("design tokens", () => {
     expect(globalCss).not.toMatch(/\.ai-chat-room-dialog-backdrop[^{}]*\{[^}]*z-index:/);
   });
 
+  it("keeps every dialog header compact, in one place", () => {
+    const modalCss = readFileSync(new URL("./Modal.module.css", import.meta.url), "utf8");
+    const header = rulesOf(modalCss, ".header")[0].body;
+
+    // 上下12px (下は線の1pxを含む) + 30px の × = 54px。見出しの行と × を同じ1行にそろえる。
+    expect(header).toContain("padding: var(--space-md) var(--space-lg) calc(var(--space-md) - 1px) var(--space-xl);");
+    expect(header).toContain("align-items: flex-start;");
+    expect(rulesOf(modalCss, ".title")[0].body).toContain("line-height: 24px;");
+    // 線の場所はいつも取り、見えるのは本文を送っている間と、余白を持たない本文の上だけ。
+    expect(header).toContain("border-bottom: 1px solid transparent;");
+    expect(rulesOf(modalCss, '.header:has(+ .body:is([data-scrolled], [data-padding="none"]))')[0].body).toContain("border-bottom-color: var(--border-subtle);");
+    // × の見た目は30px (枠線の内側は28px) のまま、押せる範囲を44px四方にする。
+    const [top, right, bottom, left] = /inset: -(\d+)px -(\d+)px -(\d+)px -(\d+)px;/.exec(rulesOf(modalCss, ".close::after")[0].body)!.slice(1).map(Number);
+    expect([28 + left + right, 28 + top + bottom]).toEqual([44, 44]);
+    // 画面ごとの見出しの上書きを残さない。
+    expect(appCss()).not.toMatch(/(?:dialog|modal)[^{},]*(?:-head\b|> header)[^{}]*\{/u);
+  });
+
   it("keeps cards left floating over the page below dialogs opened later", () => {
     // 固定した AI の実行中カードやヘッダーの設定カードを紙面に残したまま用紙設定などを開いても、
     // ダイアログ (共通の Modal は --z-modal) と画面全体を覆う画像の拡大表示がカードを覆う。
