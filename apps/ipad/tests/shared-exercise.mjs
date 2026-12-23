@@ -41,7 +41,7 @@ async function type(text) {
   await sleep(2500);
 }
 async function account(item) {
-  if (!find("共有アイテム")) await tap("ワークスペース", 1500);
+  if (!find("共有アイテム")) await tap("ホーム", 1500);
   press(await until(() => [...document.querySelectorAll("aside button")].find(b => b.getAttribute("aria-label")?.endsWith("のアカウント"))));
   await sleep(600);
   await tap(item, 1500);

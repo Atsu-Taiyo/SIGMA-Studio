@@ -41,7 +41,7 @@ for (const [name, viewport] of [["縦", { width: 834, height: 1194 }], ["横", {
     // Where the hidden figure and stroke would be, nothing is taken, rubbed out or joined.
     await button(page, "なげなわ").tap();
     const paper = (await page.locator(".page-canvas").first().boundingBox())!;
-    await around(page, [paper.x + 4, paper.y + 4, paper.x + paper.width - 4, Math.min(paper.y + paper.height, viewport.height) - 90]);
+    await around(page, [paper.x + 4, paper.y + 60, paper.x + paper.width - 4, Math.min(paper.y + paper.height, viewport.height) - 90]);
     await action(page, "削除").tap();
     await expect.poll(async () => (await kept(page)).map(s => s.id).sort()).toEqual(before.map(s => s.id).filter(id => id === "by-answer" || id === before.filter(s => s.type === "line")[1].id).sort());
     await button(page, "取り消す").tap();
@@ -154,7 +154,6 @@ test("隠している間は、ページを足したり消したりする入り�
   await expect(side.getByRole("button", { name: "1 ページ" })).toBeVisible();
   await chip(page).getByRole("button", { name: "すべて表示に戻す" }).tap();
   await expect(chip(page)).toHaveCount(0);
-  await button(page, "その他").tap();
   await button(page, "検索").tap();
   await page.getByRole("searchbox").fill("書き込み");
   await expect(page.locator(".notebook-pop [role=status]")).toHaveText("2 件");
@@ -163,6 +162,6 @@ test("隠している間は、ページを足したり消したりする入り�
 test("解答もコメントも無いノートには、入り口を出さない", async ({ page }, info) => {
   await library(page, info, [], undefined, [text("top", "はじめに"), { ...problem(1), solution: [] }]);
   await button(page, "その他").tap();
-  await expect(button(page, "検索")).toBeVisible();
+  await expect(button(page, "ノートのコピーを送る")).toBeVisible();
   await expect(button(page, "問題と解答の表示")).toHaveCount(0);
 });

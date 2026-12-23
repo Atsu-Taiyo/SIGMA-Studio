@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createTableShapeProps } from "../../../desktop/src/components/editor/overlay-canvas/shapes/table";
 import { getChartBoundsForTable } from "../../../desktop/src/components/editor/overlay-canvas/shapes/chart";
-import { action, apart, item, kept, library, tap, type Kept } from "./material";
+import { action, apart, item, kept, library, tap, touch, type Kept } from "./material";
 import { button, shape } from "./notebook";
 
 /** A chart of a table, made and set as in the editor of the material: it follows its table, and keeps the last data. */
@@ -80,6 +80,9 @@ test("表を直すとグラフと覚えている値も変わり、表を消し�
   await expect.poll(async () => (await charts(page)).length).toBe(1);
   const [{ id }] = await charts(page), before = await drawn(page, id).innerHTML();
 
+  // The bar of the chart lies on the table until the chart is let go.
+  await touch(page, 700, 900);
+  await expect(page.locator(".notebook-selection")).toHaveCount(0);
   await tap(page, "table");
   await action(page, "編集").tap();
   await write(page, 4, "30");

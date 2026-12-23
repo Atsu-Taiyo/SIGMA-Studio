@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { filledNote } from "./fixtures";
 import { button, line, shapesOf, stylus } from "./notebook";
 
@@ -41,8 +41,7 @@ async function twoNotes(page: Page) {
   await open(page, A, "a1", "数学");
   await tabs(page, [{ id: "A", name: "数学", session: "a1" }], "a1");
   await expect(shown(page).locator(".editor-canvas .page-canvas")).toBeVisible();
-  // One note: no row of tabs.
-  await expect(page.locator(".note-tabs")).toHaveCount(0);
+  await expect(page.locator(".note-tabs").getByRole("tab")).toHaveText(["数学"]);
   await page.waitForTimeout(700);
   await stylus(page, line(260, 420, 420, 440));
   await expect.poll(() => strokesIn(page, "a1")).toBe(1);
@@ -107,11 +106,12 @@ test("the list of pages is open or closed for all tabs, and shows the note in fr
   await twoNotes(page);
   const front = (session: string) => tabs(page, [{ id: "A", name: "数学", session: "a1" }, { id: "B", name: "英語", session: "b1" }], session);
   const list = shown(page).locator(".notebook-side");
-  /** Where the paper lies once it has come to rest. */
+  /** Where the paper lies once it has come to rest. How much of its blank edge is under the islands follows from its size. */
   const paper = async () => {
     await expect.poll(() => shown(page).locator(".page-stack").evaluate(el => el.style.transform + el.getAnimations().length)).toBe("0");
     await page.waitForTimeout(80);
-    return (await shown(page).locator(".page-canvas").boundingBox())!;
+    const { x, width } = (await shown(page).locator(".page-canvas").boundingBox())!;
+    return { x, width };
   };
   const wide = await paper();
   await shown(page).locator(".notebook-count").click();
@@ -153,11 +153,9 @@ test("tabs close by their ×, move along the row, and a note without a screen is
   await page.mouse.move(from.x + 80, from.y + from.height / 2, { steps: 4 });
   await page.mouse.move(to.x + to.width - 10, to.y + to.height / 2, { steps: 8 });
   await page.mouse.up();
-  await row.getByRole("button", { name: "ノートをタブで開く" }).click();
   expect(await tabMessages(page)).toEqual([
     { action: "tabs", operation: "close", id: "B" },
     { action: "tabs", operation: "order", ids: ["B", "A"] },
-    { action: "tabs", operation: "new" },
   ]);
   // A third note opens: the app keeps 英語 behind it and lets 数学 go.
   await open(page, note("doc_tab_physics"), "c1", "物理", { keep: "b1" });
@@ -189,7 +187,7 @@ test("tabs narrow before the row scrolls, and a long name is cut short", async (
   const many = Array.from({ length: 12 }, (_, i) => ({ id: "T" + i, name: i === 3 ? "とても長い名前のノート、二学期の期末試験の復習" : "ノート" + i }));
   await tabs(page, [{ id: "A", name: "数学", session: "a1" }, ...many], "a1");
   const widths = await page.locator(".note-tab").evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().width));
-  expect(Math.min(...widths)).toBeGreaterThanOrEqual(96);
+  expect(Math.min(...widths)).toBeGreaterThanOrEqual(104);
   expect(Math.max(...widths)).toBeLessThan(150);
   const row = page.locator(".note-tabs");
   expect(await row.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
@@ -199,15 +197,90 @@ test("tabs narrow before the row scrolls, and a long name is cut short", async (
   await expect(row.getByRole("tab", { name: many[3].name })).toHaveAttribute("title", many[3].name);
 });
 
-test("the tabs take the place of the name on the bar, and a row above it where there is less room", async ({ page }) => {
+/** Landscape and portrait of an 11-inch iPad, both of a smaller one, and the narrow sides of Split View and Slide Over. */
+const WINDOWS = [[1194, 834], [834, 1194], [1133, 744], [744, 1133], [375, 834], [320, 834]] as const;
+/** What a row shows, from left to right: its name, and whether it has words. */
+const buttons = (row: Locator) => row.getByRole("button").evaluateAll(all => all.map(el => {
+  const { left, right, top, bottom } = el.getBoundingClientRect();
+  return { name: el.getAttribute("aria-label")!, words: el.textContent!.trim(), left, right, top, bottom };
+}).sort((a, b) => a.left - b.left));
+
+test("one tab looks like one of two, and its × closes it", async ({ page }) => {
+  await start(page);
+  await open(page, A, "a1", "数学");
+  const one: Tab[] = [{ id: "A", name: "数学", session: "a1" }];
+  await tabs(page, one, "a1");
+  await expect(shown(page).locator(".editor-canvas .page-canvas")).toBeVisible();
+  const tab = page.locator(".note-tab").first(), row = page.locator(".note-tabs");
+  const look = () => tab.evaluate(el => {
+    const box = (part: Element) => { const { x, y, width, height } = part.getBoundingClientRect(); return [x, y, width, height].map(Math.round); };
+    const face = getComputedStyle(el, "::before"), { fontSize, fontWeight, color } = getComputedStyle(el.querySelector("[role=tab]")!);
+    return { boxes: [el, ...el.querySelectorAll("button")].map(box), background: face.backgroundColor, border: face.borderColor, fontSize, fontWeight, color };
+  });
+  for (const [width, height] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    await tabs(page, one, "a1");
+    await expect(row.getByRole("tab")).toHaveCount(1);
+    const single = await look();
+    await tabs(page, [...one, { id: "B", name: "英語" }], "a1");
+    await expect(row.getByRole("tab")).toHaveCount(2);
+    const { boxes: [[x, y, , h]], ...rest } = await look();
+    // In a narrow window two tabs share the row; nothing else of the first one changes.
+    if (width >= 600) expect(await look(), String(width)).toEqual(single);
+    else expect({ x, y, h, ...rest }, String(width)).toEqual({ x: single.boxes[0][0], y: single.boxes[0][1], h: single.boxes[0][3], background: single.background, border: single.border, fontSize: single.fontSize, fontWeight: single.fontWeight, color: single.color });
+  }
+  await tabs(page, one, "a1");
+  await row.getByRole("button", { name: "数学を閉じる" }).click();
+  expect(await tabMessages(page)).toEqual([{ action: "tabs", operation: "close", id: "A" }]);
+  // Held, it offers another name and to close it. There are no others to close.
+  await row.getByRole("tab", { name: "数学" }).click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText(["名前を変える", "閉じる"]);
+});
+
+test("the upper row has the logo, the tabs and the search, the lower one the tools as pictures", async ({ page }) => {
+  await twoNotes(page);
+  const bar = shown(page).locator(".notebook-tools"), top = bar.locator(".notebook-top"), tools = bar.locator(":scope > .notebook-file");
+  for (const [width, height] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    // The name is on the tab, and nowhere else on the bar.
+    await expect(bar.locator(".notebook-title")).toHaveCount(0);
+    await expect.poll(async () => (await buttons(top)).map(b => b.name)).toEqual(["ホーム", "数学を閉じる", "英語を閉じる", "検索"]);
+    const narrow = width < 600, slim = width < 360;
+    await expect.poll(async () => (await buttons(tools)).map(b => b.name), { message: String(width) }).toEqual(["ページ一覧", "書く", "消しゴム", "なげなわ", "図形", "テキスト・数式",
+      ...(slim ? [] : ["挿入"]), ...(narrow ? [] : ["赤シート"]), "その他"]);
+    const upper = await buttons(top), lower = await buttons(tools);
+    // Only the number of the page is written out.
+    expect([...upper, ...lower].filter(b => b.words && b.name !== "ページ一覧")).toEqual([]);
+    expect(lower[0].words.replaceAll(" ", "")).toBe("1/2");
+    for (const row of [upper, lower]) for (const [i, b] of row.entries()) {
+      expect(b.right - b.left, `${width} ${b.name}`).toBeGreaterThanOrEqual(44);
+      expect(b.bottom - b.top, `${width} ${b.name}`).toBeGreaterThanOrEqual(44);
+      expect(b.left, `${width} ${b.name}`).toBeGreaterThanOrEqual(i ? row[i - 1].right - .5 : 0);
+      expect(b.right, `${width} ${b.name}`).toBeLessThanOrEqual(width);
+    }
+    // The tools are right below the tabs, and the logo and the search are at the ends.
+    expect(Math.min(...lower.map(b => b.top)) - Math.max(...upper.map(b => b.bottom))).toBeLessThanOrEqual(8);
+    expect(upper[0].left).toBeLessThanOrEqual(8);
+    expect(upper.at(-1)!.right).toBeGreaterThanOrEqual(width - 8);
+    await page.screenshot({ path: test.info().outputPath(`bar-${width}.png`) });
+  }
+});
+
+test("the logo leads home, the search opens under its button, and the note gets another name from its tab", async ({ page }) => {
   await page.setViewportSize({ width: 1194, height: 834 });
   await twoNotes(page);
   const bar = shown(page).locator(".notebook-tools"), row = page.locator(".note-tabs");
-  // The name is on the tab, and nowhere else on the bar.
-  await expect(bar.locator(".notebook-start .note-tabs")).toBeVisible();
-  await expect(bar.locator(".notebook-title")).toHaveCount(0);
-  const tools = await bar.locator(".notebook-primary-tools").boundingBox();
-  await page.screenshot({ path: test.info().outputPath("bar.png") });
+  await bar.getByRole("button", { name: "ホーム", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.app.sent.filter(m => m.action === "workspace"))).toEqual([{ action: "workspace" }]);
+  const search = bar.getByRole("button", { name: "検索", exact: true });
+  await search.click();
+  const field = page.locator('.notebook-pop[data-menu="search"]');
+  await expect(field.getByRole("searchbox")).toBeFocused();
+  const [at, list] = [(await search.boundingBox())!, (await field.boundingBox())!];
+  expect(list.y).toBeGreaterThanOrEqual(at.y + at.height);
+  expect(Math.abs(list.x + list.width - (at.x + at.width))).toBeLessThanOrEqual(8);
+  await search.click();
+  await expect(field).toHaveCount(0);
   // Another name, from the menu of the tab in front.
   await row.getByRole("tab", { name: "英語" }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "名前を変える" }).click();
@@ -215,26 +288,9 @@ test("the tabs take the place of the name on the bar, and a row above it where t
   await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(() => page.evaluate(() => window.app.sent.filter(m => m.operation === "rename"))).toEqual([{ action: "workspace", operation: "rename", name: "英文法" }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(window.app.saves["b1"] ?? "{}").metadata?.title)).toBe("英文法");
-
-  const top = async () => (await shown(page).locator(".editor-canvas").boundingBox())!.y;
-  for (const [width, height, chrome] of [[834, 1194, 152], [375, 834, 200]]) {
-    await page.setViewportSize({ width, height });
-    await expect(bar.locator(".notebook-above .note-tabs")).toBeVisible();
-    await expect(bar.locator(".notebook-title")).toHaveCount(0);
-    // The paper begins where the bar ends.
-    await expect.poll(top).toBe(chrome);
-    expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(chrome);
-    await page.screenshot({ path: test.info().outputPath(`row-${width}.png`) });
-  }
-  // One note left: its name is back, and the tools are where they were.
-  await page.setViewportSize({ width: 1194, height: 834 });
-  await tabs(page, [{ id: "B", name: "英語", session: "b1" }], "b1");
-  await expect(row).toHaveCount(0);
-  await expect(bar.locator(".notebook-title")).toBeVisible();
-  expect((await bar.locator(".notebook-primary-tools").boundingBox())!.x).toBe(tools!.x);
 });
 
-test("with the row of tabs, a long menu ends above the edge of the screen and leaves its own button in sight", async ({ page }) => {
+test("a long menu ends above the edge of the screen and leaves its own button in sight", async ({ page }) => {
   await page.setViewportSize({ width: 834, height: 700 });
   await twoNotes(page);
   const more = shown(page).locator(".notebook-tools").getByRole("button", { name: "その他", exact: true });

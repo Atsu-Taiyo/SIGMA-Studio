@@ -14,7 +14,6 @@ const opened = (page: Page) => page.locator(".notebook-pop[data-menu=search]");
 const count = (page: Page) => opened(page).getByRole("status");
 const press = (page: Page, name: string) => opened(page).getByRole("button", { name, exact: true }).tap();
 const search = async (page: Page, words: string) => {
-  await button(page, "その他").tap();
   await button(page, "検索").tap();
   await page.getByRole("searchbox").fill(words);
 };
