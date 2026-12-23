@@ -34,8 +34,6 @@ export async function open(page: Page, doc: object) {
   await page.goto("/");
   await ready(page);
 }
-/** The page of `SIGMA_NOTE_TEST_SLOW` (`late.js`). How fast it is, and what each of its frames shows, says nothing about the app. */
-export const slowPage = !!process.env.SIGMA_NOTE_TEST_SLOW;
 /** The tools take a stroke once they have found the page, and figures settle a moment after opening. */
 export async function ready(page: Page) {
   // A note in a tab behind keeps a screen of its own, hidden.

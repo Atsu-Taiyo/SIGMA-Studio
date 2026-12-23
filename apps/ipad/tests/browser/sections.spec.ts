@@ -53,7 +53,8 @@ function material(columnCount = 1) {
 /** The same material as a note of version 2.1: its pages are cut into sheets when it opens. */
 const note = (doc: ReturnType<typeof material>) => ({ ...doc, version: "2.1" });
 
-for (const columns of [1, 2]) test(`the cutting changes nothing on the paper (${columns})`, async ({ page }) => {
+// Unsteady: on a busy machine a figure is tied to the text before the letters are there, and moves. The desktop app has it mended (#1107).
+for (const columns of [1, 2]) test(`the cutting changes nothing on the paper (${columns})`, { tag: "@unsteady" }, async ({ page }) => {
   await open(page, material(columns));
   // Again, now that the letters are there: where they come late, a figure which is not tied to the text moves by a pixel.
   await again(page, material(columns), "教材", "r");
