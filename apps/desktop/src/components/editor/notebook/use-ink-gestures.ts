@@ -28,8 +28,6 @@ const sliver = (piece: InkLine) => {
 /** A pencil which stays within this many points of the screen has tapped, and a finger, which rolls, within these. */
 export const TAP_PX = 6;
 const FINGER_TAP_PX = 10;
-/** The pencil takes a grip at its dot. The room around it is for a finger. */
-const TIP_PX = 10;
 /** How far a marker goes before the page is asked again whether a picture lies under it. */
 const LOOK_PX = 12;
 /** How often a stroke which may be a scribble asks what it would take away. */
@@ -107,11 +105,18 @@ export const isPaper = (canvas: HTMLElement, target: EventTarget | null): target
   target instanceof Element && surfaceOf(canvas).contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
 /** Where something lands on the paper: in the frame of what is chosen, on one of its grips, or beside it. */
 export function landsOn(canvas: HTMLElement, { target, pointerType, clientX: x, clientY: y }: PointerEvent): "paper" | "frame" | "grip" | undefined {
-  const grip = target instanceof Element && !canvas.closest("[inert]") ? target.closest<HTMLElement>(".notebook-selection .notebook-grip-point") : undefined;
-  if (!grip) return !isPaper(canvas, target) ? undefined : target.closest(".notebook-selection") ? "frame" : "paper";
-  const dot = grip.getBoundingClientRect(), frame = grip.closest(".notebook-selection")!.getBoundingClientRect();
-  if (pointerType !== "pen" || Math.hypot(x - dot.left - dot.width / 2, y - dot.top - dot.height / 2) <= TIP_PX) return "grip";
-  return x >= frame.left && x <= frame.right && y >= frame.top && y <= frame.bottom ? "frame" : "paper";
+  const grips = target instanceof Element && !canvas.closest("[inert]") ? target.closest(".notebook-grips") : undefined;
+  if (!grips) return !isPaper(canvas, target) ? undefined : target.closest(".notebook-selection") ? "frame" : "paper";
+  // A finger has a room around each of them. The tip of the pencil and a mouse take hold of the handle which is seen,
+  // and go on beside it as if there were no room.
+  const here = document.elementsFromPoint(x, y), own = here.filter((el): el is HTMLElement => grips.contains(el) && el !== grips);
+  if (own.some(el => pointerType === "touch" ? el.matches("[data-room], [data-grip]:not([data-fine])") : el.matches("[data-grip]") && onHandle(el, x, y))) return "grip";
+  return here.includes(grips.parentElement!) ? "frame" : "paper";
+}
+/** Whether the tip is on a handle. All but those along the sides are round, which WebKit looks up only to the next point of the screen. */
+function onHandle(handle: HTMLElement, x: number, y: number) {
+  const { left, top, width, height } = handle.getBoundingClientRect();
+  return handle.dataset.kind === "side" || Math.hypot(x - left - width / 2, y - top - height / 2) <= handle.offsetWidth / 2;
 }
 /** The eraser at the tip, as large as it is. */
 export function placeRing(ring: HTMLElement | null, { x, y }: { x: number; y: number }, radius: number) {
@@ -220,8 +225,8 @@ export function useInkGestures(options: {
     };
     const shift = (dx?: number, dy = 0) => {
       canvas.toggleAttribute("data-notebook-moving", dx !== undefined);
-      const region = canvas.querySelector<HTMLElement>(".notebook-selection");
-      for (const el of [region, ...latest.current.selection.map(id => shapeElement(canvas, id))]) {
+      const frame = canvas.querySelectorAll<HTMLElement>(".notebook-selection, .notebook-chrome");
+      for (const el of [...frame, ...latest.current.selection.map(id => shapeElement(canvas, id))]) {
         if (dx === undefined) el?.style.removeProperty("translate"); else if (el) el.style.translate = dx + "px " + dy + "px";
       }
     };

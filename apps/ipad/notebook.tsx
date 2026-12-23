@@ -257,8 +257,8 @@ function App() {
     const listed = tabs.filter(tab => !tab.actor || tab.actor === actor);
     // Without a word of the app about its tabs, the note on the screen is the one there is.
     const open = listed.length || !shown ? listed : [{ id: shown.key, name: shown.opened.name ?? doc?.metadata.title ?? "", session: front }];
-    return <NoteTabs tabs={open} front={front}/>;
-  }, [tabs, front, actor, shown, doc?.metadata.title]);
+    return <NoteTabs tabs={open} front={front} materials={sigma.materials}/>;
+  }, [tabs, front, actor, shown, doc?.metadata.title, sigma.materials]);
   return <AiAccount.Provider value={sigma.account}><BarTabs.Provider value={barTabs}>
     {error && !library && <div className="tablet-empty" role="alert">{error}
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
@@ -266,7 +266,7 @@ function App() {
     </div>}
     {/* Only the materials of the account signed in now: in the moment after another signs in, the last one's are not drawn. */}
     {user && sigma.materials.filter(material => material.actorId === user.actorId).map(material => <OpenShared key={material.id} material={material} user={user}
-      front={!error && material === openedShared} covered={!!library} mentions={sigma.mentionCandidates} share={name => setSharing({ name, shared: material.id })}/>)}
+      front={!error && material === openedShared} covered={!!library} share={name => setSharing({ name, shared: material.id })}/>)}
     {/* Behind a shared material or a message, the notes keep their screens: coming back shows them as they were left. */}
     {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !sharedFront && note.opened.session === front}
       covered={!!library} events={events} share={sigma.account.configured ? name => setSharing({ name, screen: note.key }) : undefined}/>)}

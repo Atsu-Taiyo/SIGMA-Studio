@@ -60,7 +60,9 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             return previews
         case "fonts": return try await FontBridge.shared.handle(body, owner: owner)
-        case "account": return account.page
+        case "account":
+            People.shared.refresh()
+            return account.page
         case "signIn":
             _ = try await account.signIn(from: owner?.view.window)
             announce()
@@ -86,6 +88,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "socketSend":
             try await sockets[body["id"] as? String ?? ""]?.send(body["data"] as? String ?? "")
             return NSNull()
+        case "socketPing": sockets[body["id"] as? String ?? ""]?.ping(); return NSNull()
         case "socketClose":
             if let id = body["id"] as? String, let socket = sockets.removeValue(forKey: id) { socket.close(code: body["code"] as? Int) }
             return NSNull()
@@ -246,12 +249,14 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             ai.reset()
             announce()
         }
+        if ["/profile", "/profile/avatar"].contains(route), (200...299).contains(http.statusCode) { Task { await People.shared.take(bytes) } }
         var result: [String: Any] = ["status": http.statusCode, "type": contentType]
         if let retry = http.value(forHTTPHeaderField: "Retry-After") { result["retryAfter"] = retry }
         if method == "GET" && route.contains("/assets/") && (200...299).contains(http.statusCode) {
             result["data"] = bytes.base64EncodedString()
         } else {
-            result["body"] = String(data: bytes, encoding: .utf8) ?? ""
+            let body = String(data: bytes, encoding: .utf8) ?? ""
+            result["body"] = route.hasPrefix("/profile") ? People.shared.forPage(body) : body
         }
         return result
     }
@@ -275,6 +280,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard generation == self.account.generation else { return }
             var detail = event
             detail["id"] = id
+            if let message = event["data"] as? String { detail["data"] = People.shared.forPage(message) }
             self.owner?.dispatch("sigma-shared-socket", detail)
         }
         sockets[id] = socket
@@ -342,6 +348,13 @@ final class SharedSocket: NSObject, URLSessionWebSocketDelegate {
     func send(_ text: String) async throws {
         guard let task, !closed else { return }
         try await task.send(.string(text))
+    }
+    /// The service's network closes a connection on which nothing moves. The answer can be told more than once, or never.
+    func ping() {
+        guard !closed else { return }
+        task?.sendPing { [weak self] error in
+            if error != nil { Task { @MainActor in self?.finish(1006) } }
+        }
     }
     func close(code: Int?) {
         guard !closed else { return }

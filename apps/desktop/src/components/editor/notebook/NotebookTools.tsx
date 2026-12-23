@@ -87,7 +87,7 @@ import { isGraph } from "./graph-crop";
 import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
 import { preparePhoto } from "./prepare-photo";
-import { cropped, isPhoto, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture, type Photo } from "./photos";
+import { cropped, isPhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture, type Photo } from "./photos";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -422,6 +422,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc: seen, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
+  /** What a question, a picture and a comment are about: all that the lasso went around, and else what is chosen. */
+  const about = region ?? area;
   const scale = zoom / 100;
   const sketch = useRef<SketchView>(null);
   /** The references of what is chosen, open in their dialog. `strokes`: handwriting which becomes a group with its first row. */
@@ -1196,12 +1198,12 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   }
 
   async function query() {
-    if (!area || !canvas) return;
+    if (!about || !canvas) return;
     const { screen, scale } = canvasSpace(canvas);
-    const p = screen({ x:area.left, y:area.top });
-    const rect = { x:p.x, y:p.y, width:area.width*scale, height:area.height*scale };
+    const p = screen({ x:about.left, y:about.top });
+    const rect = { x:p.x, y:p.y, width:about.width*scale, height:about.height*scale };
     const polygon = region?.polygon?.map(screen);
-    asked.current = { x: area.left, y: area.top, w: area.width, h: area.height };
+    asked.current = { x: about.left, y: about.top, w: about.width, h: about.height };
     setRevealed(new Set());
     clear();
     islands.current?.dock();
@@ -1224,14 +1226,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
    * asked about.
    */
   async function picture() {
-    if (!area || !canvas) return;
+    if (!about || !canvas) return;
     const { screen, scale } = canvasSpace(canvas);
-    const p = screen({ x:area.left, y:area.top });
-    const rect = { x:p.x, y:p.y, width:area.width*scale, height:area.height*scale };
+    const p = screen({ x:about.left, y:about.top });
+    const rect = { x:p.x, y:p.y, width:about.width*scale, height:about.height*scale };
     const polygon = region?.polygon?.map(screen);
     await onlyThePage();
-    sendToTablet({ action:"picture", rect, ...(polygon && {polygon}), width:pictureWidth(area),
-      pages:pagesUnder(area, Number(canvas.dataset.pageStride)) });
+    sendToTablet({ action:"picture", rect, ...(polygon && {polygon}), width:pictureWidth(about),
+      pages:pagesUnder(about, Number(canvas.dataset.pageStride)) });
   }
 
   const tapeSwitch = tapes.length ? { open: revealed.size > 0,
@@ -1474,17 +1476,17 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         const crop = (frame: OverlayShape) => selection.change(s => isPhoto(s) ? cropped(s, asset, frame) : s, { move: true });
         return <>
           <div className="notebook-reshaped notebook-crop-whole"><OverlayShapeReadOnlyView shape={{ ...uncropped(photo, asset), id: "crop-whole" }} assets={selection.assets}/></div>
-          <SelectionFrame key="crop" canvas={canvas} chosen={[photo]} assets={selection.assets} area={figureArea(photo)} scale={scale} free edges
-            shown={frame => cropped(photo, asset, frame)} reshape={change => { if ("shape" in change) crop(change.shape); }}/>
+          <SelectionFrame key="crop" canvas={canvas} chosen={[photo]} assets={selection.assets} area={figureArea(photo)} scale={scale} free
+            shown={frame => cropped(photo, asset, frame)} reshape={change => { if ("shapes" in change) crop(change.shapes[0]); }}/>
           <CropActions canvas={canvas} scale={scale} photo={photo} done={() => setCropping(undefined)}
             whole={() => selection.change(s => isPhoto(s) ? uncropped(s, asset) : s, { move: true })} cropped={!!photo.props.crop}/>
         </>;
       })()}
       {plot && <NotebookGraphCrop key={plot.id} graph={plot} canvas={canvas} scale={scale} drawn={() => selection.onPage().filter(s => selection.moving.includes(s.id))}
         crop={change => selection.act({ type: "graphCrop", ...change })} close={() => setCropping(undefined)}/>}
-      {area && !photo && !plot && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
+      {area && !photo && !plot && !inline && <SelectionFrame canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
-        locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet} edge={selection.edge?.index}/>}
+        locked={selection.locked} edge={selection.edge?.index}/>}
       <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
@@ -1497,13 +1499,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         picture={notebookHost() ? () => void picture() : undefined}
         keep={keepable}
         comment={tablet && !discussion.pendingAnchor ? () => {
-          discussion.onStartThread({type:"canvasRegion",bounds:{x:area.left,y:area.top,w:area.width,h:area.height}});
+          if (about) discussion.onStartThread({type:"canvasRegion",bounds:{x:about.left,y:about.top,w:about.width,h:about.height}});
           clear(); setFilter("all"); setMenu("comments");
         } : undefined}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
     {canvas && inline &&
-      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
+      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}

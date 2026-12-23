@@ -88,8 +88,8 @@ export function useHoverMark(options: {
     const move = (e: PointerEvent) => {
       if (e.pointerType !== "pen") return;
       // What is chosen already is moved by the pencil, unless it is loose. Nothing is written there.
-      const place = landsOn(canvas, e);
-      if (e.buttons || down || performance.now() - writtenAt < AFTER_MS || (place !== "paper" && !(place === "frame" && latest.current.loose))) { if (at) off(); return; }
+      const free = () => { const place = landsOn(canvas, e); return place === "paper" || (place === "frame" && latest.current.loose); };
+      if (e.buttons || down || performance.now() - writtenAt < AFTER_MS || !free()) { if (at) off(); return; }
       at = { x: e.clientX, y: e.clientY };
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(show);

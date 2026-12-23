@@ -183,11 +183,14 @@ export function getDefaultCurvePoints(start: OverlayPoint, end: OverlayPoint): O
  *
  * Never returns index 0. `points[0]` is the shape's origin — `shape.x/y` are stored relative to it
  * — so inserting there would move the whole figure.
+ *
+ * `scale`: px of the screen per px of the page, where the handles keep their size on the screen.
  */
 export function getLineInsertHandlePoints(
   points: OverlayPoint[],
   kind: OverlayLineKind | undefined,
   closed: boolean,
+  scale = 1,
 ): Array<{ index: number; point: OverlayPoint }> {
   if (!isEditableLineKind(kind) || points.length < 2) {
     return [];
@@ -204,7 +207,7 @@ export function getLineInsertHandlePoints(
 
   const handles: Array<{ index: number; point: OverlayPoint }> = [];
   for (const segment of segments) {
-    if (Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y) < INSERT_HANDLE_MIN_SEGMENT) {
+    if (Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y) * scale < INSERT_HANDLE_MIN_SEGMENT) {
       // Too short: the midpoint handle would sit under the vertex handles and neither would be
       // grabbable. Better to offer nothing than to offer something that cannot be hit.
       continue;

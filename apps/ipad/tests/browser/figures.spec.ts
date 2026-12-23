@@ -13,6 +13,8 @@ type Kept = { id: string; type: string; x: number; y: number; anchor?: { type: s
 const kept = async (page: Page): Promise<Kept[]> => strokes(page);
 const figures = async (page: Page) => (await kept(page)).filter(s => !s.props.ink);
 const actions = (page: Page) => page.locator(".notebook-actions");
+/** The frame which is seen around all that is chosen. */
+const frame = (page: Page) => page.locator(".notebook-chrome .overlay-selection-box").last();
 const action = (page: Page, name: string) => actions(page).getByRole("button", { name, exact: true });
 const more = async (page: Page, name: string) => { await action(page, "その他の操作").click(); await page.getByRole("menuitem", { name }).click(); };
 const tool = async (page: Page, figure?: string) => {
@@ -234,10 +236,10 @@ test("メニューは囲んだものに重ならず、囲んだ所のすぐ近�
   await pencil(page, line(100, 230, 160, 260)); await pencil(page, line(600, 800, 760, 830)); await pencil(page, line(300, 420, 640, 960));
   for (const area of [[80, 215, 180, 275], [580, 780, 780, 850], [280, 400, 660, 980]] as [number, number, number, number][]) {
     await lasso(page, area);
-    const bar = (await actions(page).boundingBox())!, box = (await page.locator(".notebook-outline > *").boundingBox())!;
+    const bar = (await actions(page).boundingBox())!, box = (await frame(page).boundingBox())!;
     const apart = Math.max(box.x - bar.x - bar.width, bar.x - box.x - box.width, box.y - bar.y - bar.height, bar.y - box.y - box.height);
     // The grips of a small one reach further out, and the menu leaves them free.
-    expect(apart, String(area)).toBeGreaterThan(0); expect(apart, String(area)).toBeLessThan(area[3] - area[1] < 88 ? 40 : 24);
+    expect(apart, String(area)).toBeGreaterThan(0); expect(apart, String(area)).toBeLessThan(area[3] - area[1] < 88 ? 44 : 24);
     for (const one of await page.locator(".notebook-island").all()) { const p = (await one.boundingBox())!; expect(bar.y >= p.y + p.height || bar.y + bar.height <= p.y || bar.x >= p.x + p.width || bar.x + bar.width <= p.x).toBe(true); }
     const seen = page.viewportSize()!;
     expect(bar.x).toBeGreaterThan(0); expect(bar.x + bar.width).toBeLessThan(seen.width); expect(bar.y + bar.height).toBeLessThan(seen.height);
@@ -265,7 +267,7 @@ test("「その他」は、囲んだものに重ならずに開く", async ({ pa
   await pencil(page, line(260, 700, 360, 720));
   await lasso(page, [220, 660, 440, 760]);
   await action(page, "その他の操作").click();
-  const list = (await page.getByRole("menu").boundingBox())!, chosen = (await page.locator(".notebook-outline > *").boundingBox())!;
+  const list = (await page.getByRole("menu").boundingBox())!, chosen = (await frame(page).boundingBox())!;
   expect(list.x).toBeGreaterThan(chosen.x + chosen.width);
 });
 

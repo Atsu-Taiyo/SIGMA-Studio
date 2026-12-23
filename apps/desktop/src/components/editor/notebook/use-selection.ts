@@ -79,7 +79,8 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     const at = places.get(s.id);
     return at && (at.x !== s.x || at.y !== s.y) ? { ...s, ...at } : s;
   }) : [], [doc, ids.length, chosenIds, places]);
-  const area = useMemo(() => region ?? shapesArea(chosen), [region, chosen]);
+  /** The frame lies around what was chosen, also when the lasso went around more. Where it took nothing, around all it went around. */
+  const area = useMemo(() => shapesArea(chosen) ?? region, [region, chosen]);
   /** A locked figure is chosen to be copied or unlocked, and stays where and as it is. */
   const locked = useMemo(() => {
     const units = chosenUnits(chosen, chosenIds);

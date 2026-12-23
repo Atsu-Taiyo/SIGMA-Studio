@@ -75,8 +75,8 @@ describe("a photo once it is in", () => {
     const shape = photo();
     const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "nw")!;
     const change = grip.drag({ x: grip.at.x + 160, y: grip.at.y + 120 });
-    if (!("shape" in change)) throw new Error("a frame");
-    const cut = cropped(shape, asset, change.shape);
+    if (!("shapes" in change)) throw new Error("a frame");
+    const cut = cropped(shape, asset, change.shapes[0]);
     expect(cut).toMatchObject({ x: 260, y: 420, props: { w: 480, h: 360 } });
     expect(cut.props.crop!.topLeft.x).toBeCloseTo(0.25, 9);
     expect(cut.props.crop!.topLeft.y).toBeCloseTo(0.25, 9);
@@ -97,8 +97,8 @@ describe("a photo once it is in", () => {
     const shape = turned(photo());
     const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "e")!;
     const change = grip.drag({ x: grip.at.x - 160 * Math.cos(Math.PI / 2), y: grip.at.y - 160 });
-    if (!("shape" in change)) throw new Error("a frame");
-    const cut = cropped(shape, asset, change.shape);
+    if (!("shapes" in change)) throw new Error("a frame");
+    const cut = cropped(shape, asset, change.shapes[0]);
     expect(cut.rotation).toBeCloseTo(Math.PI / 2, 9);
     expect(cut.props.w).toBeCloseTo(480, 6);
     expect(cut.props.crop!.bottomRight.x).toBeCloseTo(0.75, 6);

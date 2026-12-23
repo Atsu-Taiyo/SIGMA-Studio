@@ -166,7 +166,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       const { tool, board, finger } = latest.current;
       const target = e.target instanceof Element ? e.target : undefined;
       // A finger on a grip of what is chosen is one of two which zoom the board.
-      if (!target || !viewport.contains(target) || viewport.closest("[inert]") || target.closest("[data-notebook-control]:not(.notebook-grip-point)")) return;
+      if (!target || !viewport.contains(target) || viewport.closest("[inert]") || target.closest("[data-notebook-control]:not(.notebook-grips)")) return;
       const writing = tool === "text";
       // With the text tool the boxes take the touch. The free board between them moves, or takes a new box.
       if (writing && !fingers.size && target.closest("[data-overlay-shape-id],button,input,textarea,[contenteditable=true]")) return;

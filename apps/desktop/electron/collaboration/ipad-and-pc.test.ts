@@ -59,7 +59,7 @@ const pages = (document: SigmaDocument) => notebookSections(document).map(sectio
 
 async function service(document = material("2.1")) {
   vi.stubEnv("SIGMA_COLLABORATION_URL", "");
-  const server = new HttpInkRoom(document, id, [ipadActor, pcActor]);
+  const server = new HttpInkRoom(document, id, [ipadActor, pcActor], new Map([[pcActor, { providerDisplayName: "山田 花子", avatarVersion: 3 }]]));
   await server.listen();
   closing.push(() => server.close());
   return server;
@@ -292,6 +292,31 @@ describe("an iPad and a PC with the same shared material", () => {
     expect(pages(server.document())).toHaveLength(3);
     expect(allInkStrokes(server.document())).toHaveLength(2);
     expect([it.ipad.view.renderer.stashCount, it.pc.session.stashCount]).toEqual([0, 0]);
+  });
+
+  it("each sees the other, with the name, the picture and what is chosen, as long as both are connected", async () => {
+    const it = await both(), { server } = it, ipad = it.ipad.view.renderer, { session: pc } = it.pc;
+    const others = () => [ipad, pc].map(session => session.roster().map(({ profile }) => profile.displayName ?? profile.email));
+    const together = [["山田 花子"], ["a1@example.test"]];
+    await expect.poll(others).toEqual(together);
+    it.ipad.write(stroke("ipad1", "s0")); await it.agree();
+    pc.setOverlayPresence({ selectedShapeIds: ["ipad1"] });
+    await expect.poll(() => ipad.remoteOverlayPresence()).toMatchObject([{ actorId: pcActor, displayName: "山田 花子", selectedShapeIds: ["ipad1"],
+      avatarSource: `sigma-collaboration-profile://avatar?user=${pcActor}&v=3` }]);
+    ipad.setOverlayPresence({ selectedShapeIds: ["ipad1"] });
+    await expect.poll(() => pc.remoteOverlayPresence()).toMatchObject([{ actorId: ipadActor, displayName: "a1@example.test", selectedShapeIds: ["ipad1"] }]);
+    // Another tab is in front on the iPad: it is not there any more, and knows of nobody.
+    it.ipad.behind();
+    await expect.poll(others).toEqual([[], []]);
+    expect(ipad.remoteOverlayPresence()).toEqual([]);
+    it.ipad.inFront();
+    await expect.poll(others).toEqual(together);
+    server.disconnect(IPAD);
+    await expect.poll(others).toEqual([[], []]);
+    await it.online();
+    await expect.poll(others).toEqual(together);
+    // What was chosen before is told over the new connection.
+    await expect.poll(() => pc.remoteOverlayPresence()).toMatchObject([{ selectedShapeIds: ["ipad1"] }]);
   });
 
   it("the iPad moves a material of version 2.0 to 2.1, and the PC goes on in it", async () => {

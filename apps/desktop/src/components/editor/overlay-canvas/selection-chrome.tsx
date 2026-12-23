@@ -4,7 +4,8 @@ import {
   getShapeRotationPivot,
   getShapeVisualBounds,
   getShapesVisualBounds,
-  isSolidShape
+  isSolidShape,
+  scaleBounds
 } from "@/features/drawing";
 import type { PageArrangement } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
@@ -194,10 +195,18 @@ export function AnchorLeaderLine({ leader, state }: { leader: AnchorLeader; stat
   );
 }
 
+/**
+ * The frame of what is chosen, with its handles. The canvas of the material and the paper of a note draw it with this
+ * one component: how it looks is decided here and in `page-and-selection.css`. The paper only lays rooms for a finger
+ * over the handles (`notebook/grips.ts`).
+ */
 export function SelectionBox({
   shapes,
   allShapes,
   bounds,
+  scale = 1,
+  mirrored = false,
+  handwriting = false,
   resizable,
   rotatable,
   cropShape,
@@ -215,6 +224,15 @@ export function SelectionBox({
   /** Every shape on the canvas, so a selected group can be expanded to the members it draws. */
   allShapes: OverlayShape[];
   bounds: OverlayBounds;
+  /**
+   * Px of the screen per px of the page, where the frame is laid out in px of the screen: its lines and handles are as
+   * large at every zoom. Left out, they grow with the page.
+   */
+  scale?: number;
+  /** The points of a mirrored figure lie where it is drawn, and not where it was before it was mirrored. */
+  mirrored?: boolean;
+  /** Handwriting is chosen as well, or alone. It is one with the rest whatever its number of strokes, and none has a frame of its own. */
+  handwriting?: boolean;
   resizable: boolean;
   rotatable: boolean;
   cropShape: Extract<OverlayShape, { type: "image" }> | null;
@@ -235,17 +253,18 @@ export function SelectionBox({
   /** ポインタの下にある辺の番号。 */
   solidHoverEdge: number | null;
 }) {
-  const onlyShape = shapes.length === 1 ? shapes[0] : null;
+  const onlyShape = shapes.length === 1 && !handwriting ? shapes[0] : null;
+  const frame = scaleBounds(bounds, scale);
   const rotation = onlyShape ? getShapeRotation(onlyShape) : 0;
-  const transformOrigin = onlyShape && rotation ? getSelectionTransformOrigin(onlyShape, bounds) : undefined;
+  const transformOrigin = onlyShape && rotation ? getSelectionTransformOrigin(onlyShape, bounds, scale) : undefined;
   const pointOnly = onlyShape ? hasPointOnlySelection(onlyShape) : false;
   // どの持ち手を出すかは「その図形が動かせる軸」で決まる (`getResizeHandleSet`)。
   // 図中テキストは幅だけなので左右のみ — 高さは内容から決まるので、上下や角をドラッグしても
   // 次の計測で戻ってしまう。小さい図形では持ち手が図形を覆うので描かない (掴む範囲は残る)。
-  const resizeHandles = fitResizeHandlesToFrame(getResizeHandleSet(shapes), bounds);
-  const multi = shapes.length > 1;
+  const resizeHandles = fitResizeHandlesToFrame(getResizeHandleSet(onlyShape ? [onlyShape] : []), frame);
+  const multi = shapes.length > 1 || handwriting;
   const outerTranslate = dragTranslate && shapes.every((shape) => movingShapeIds?.has(shape.id)) ? dragTranslate : null;
-  const handleStyle = getAdaptiveSelectionHandleStyle(bounds, pointOnly);
+  const handleStyle = getAdaptiveSelectionHandleStyle(frame, pointOnly);
   return (
     <>
       {multi && shapes.map((shape) => {
@@ -257,18 +276,19 @@ export function SelectionBox({
           : getShapeVisualBounds(shape);
         const shapeRotation = getShapeRotation(shape);
         const shapeTransformOrigin = shapeRotation
-          ? getSelectionTransformOrigin(shape, shapeBounds)
+          ? getSelectionTransformOrigin(shape, shapeBounds, scale)
           : undefined;
+        const shapeFrame = scaleBounds(shapeBounds, scale);
         const shapeTranslate = movingShapeIds?.has(shape.id) ? dragTranslate : null;
         return (
           <div
             key={`item-${shape.id}`}
             className={`overlay-selection-box ${hasPointOnlySelection(shape) ? "point-only" : ""}`}
             style={{
-              left: shapeBounds.x,
-              top: shapeBounds.y,
-              width: shapeBounds.w,
-              height: shapeBounds.h,
+              left: shapeFrame.x,
+              top: shapeFrame.y,
+              width: shapeFrame.w,
+              height: shapeFrame.h,
               transform: composeShapeTransform(shapeRotation, shapeTranslate),
               transformOrigin: shapeTransformOrigin,
             }}
@@ -279,10 +299,10 @@ export function SelectionBox({
       <div
         className={`overlay-selection-box ${pointOnly ? "point-only" : ""} ${multi ? "multi" : ""} ${cropShape ? "image-cropping" : ""} ${resizeHandles.grabOutside ? "resize-grab-outside" : ""}`}
         style={{
-          left: bounds.x,
-          top: bounds.y,
-          width: bounds.w,
-          height: bounds.h,
+          left: frame.x,
+          top: frame.y,
+          width: frame.w,
+          height: frame.h,
           transform: composeShapeTransform(rotation, outerTranslate),
           transformOrigin,
           ...handleStyle,
@@ -298,15 +318,17 @@ export function SelectionBox({
           </div>
         )}
         {onlyShape && !cropShape && solidHoverEdge !== null && solidHoverEdge !== solidEdge && isSolidShape(onlyShape) && (
-          <SolidEdgeHighlight shape={onlyShape} bounds={bounds} edge={solidHoverEdge} hover />
+          <SolidEdgeHighlight shape={onlyShape} bounds={bounds} scale={scale} edge={solidHoverEdge} hover />
         )}
         {onlyShape && !cropShape && solidEdge !== null && isSolidShape(onlyShape) && (
-          <SolidEdgeHighlight shape={onlyShape} bounds={bounds} edge={solidEdge} />
+          <SolidEdgeHighlight shape={onlyShape} bounds={bounds} scale={scale} edge={solidEdge} />
         )}
         {onlyShape && !cropShape && (
           <PointHandles
             shape={onlyShape}
             bounds={bounds}
+            scale={scale}
+            mirrored={mirrored}
             onPointPointerDown={onPointPointerDown}
             onLineInsertPointerDown={onLineInsertPointerDown}
           />
@@ -314,7 +336,7 @@ export function SelectionBox({
         {cropShape && (
           <ImageCropHandles
             shape={cropShape}
-            bounds={bounds}
+            bounds={frame}
             onPointerDown={onImageCropResizePointerDown}
           />
         )}
@@ -328,7 +350,7 @@ export function SelectionBox({
                 key={handle}
                 className={`overlay-resize-handle ${handle} ${hitOnly ? "hit-only" : ""}`}
                 // Corners are placed by CSS; edges have to be sized to the box, unless they sit outside it.
-                style={isCornerResizeHandle(handle) || resizeHandles.grabOutside ? undefined : getEdgeResizeHandleStyle(handle, bounds)}
+                style={isCornerResizeHandle(handle) || resizeHandles.grabOutside ? undefined : getEdgeResizeHandleStyle(handle, frame)}
                 onPointerDown={(event) => onResizePointerDown(event, handle)}
               />
             ))}
@@ -412,10 +434,10 @@ export function getAdaptiveEdgeHandleLength(axisLength: number): number {
   return Math.round(clamp(axisLength * 0.24, minLength, maxLength));
 }
 
-export function getSelectionTransformOrigin(shape: OverlayShape, selectionBounds: OverlayBounds): string {
-  return getSelectionTransformOriginFromPivot(getShapeRotationPivot(shape), selectionBounds);
+export function getSelectionTransformOrigin(shape: OverlayShape, selectionBounds: OverlayBounds, scale = 1): string {
+  return getSelectionTransformOriginFromPivot(getShapeRotationPivot(shape), selectionBounds, scale);
 }
 
-export function getSelectionTransformOriginFromPivot(pivot: OverlayPoint, selectionBounds: OverlayBounds): string {
-  return `${pivot.x - selectionBounds.x}px ${pivot.y - selectionBounds.y}px`;
+export function getSelectionTransformOriginFromPivot(pivot: OverlayPoint, selectionBounds: OverlayBounds, scale = 1): string {
+  return `${(pivot.x - selectionBounds.x) * scale}px ${(pivot.y - selectionBounds.y) * scale}px`;
 }

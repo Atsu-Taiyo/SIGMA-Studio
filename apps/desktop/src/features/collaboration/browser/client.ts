@@ -32,6 +32,8 @@ export async function webRequest<T>(path: string, body?: unknown, actorId?: stri
 export interface SharedSocketLike {
   readonly readyState: number;
   send(data: string): void;
+  /** Keeps the connection from being taken for an idle one, without waking the service. A socket of a page has none. */
+  ping?(): void;
   close(code?: number): void;
   onopen: (() => void) | null;
   onmessage: ((message: { data: unknown }) => void) | null;
@@ -53,7 +55,10 @@ export interface SharedLinks {
   /** An address the page can load the image from by itself. Without one, the client fetches it and says when it is ready. */
   assetUrl?(sharedDocumentId: string, id: string): string | undefined;
   account(actorId: string): AccountDeletionTransport;
+  /** The names and pictures of people, on a host which can show the pictures. */
+  people?: SharedPeople;
 }
+export type SharedPeople = Required<Pick<CollaborationBridge, "profile" | "updateProfile" | "setAvatar" | "clearAvatar" | "profiles">>;
 type InkOptions = { kind?: "manual" | "undo" | "redo"; pairedBody?: string };
 type Entry = {
   shared: SharedDocument; record: BrowserSharedRecord; info: SessionInfo;
@@ -66,6 +71,8 @@ type Entry = {
   heard?: SharedSocketLike;
   /** The handwriting is the copy of an earlier visit. It is read whole: the body's edits since are not in it. */
   fromCopy?: boolean;
+  /** What the others have been told of the selection here, and over which socket. */
+  told?: { socket: SharedSocketLike; presence: string };
   /** The copy was written a moment ago (`keepInk`). `behind`: the server has taken more since. */
   keeping?: { timer: ReturnType<typeof setTimeout>; behind?: boolean };
   following?: Promise<SessionInfo>;
@@ -156,8 +163,12 @@ export class BrowserSharedClient {
       canRestoreVersion: () => false,
       view: async file => this.visible(file), visibleFiles: async files => this.visible(files[0] ?? null),
       presence: async (file, state) => {
-        const entry = this.entry(file);
-        if (entry.socket?.readyState === SOCKET_OPEN) entry.socket.send(JSON.stringify({ type: "awareness", state }));
+        const entry = this.entry(file), { socket, told } = entry, presence = JSON.stringify({ type: "awareness", state });
+        if (socket?.readyState !== SOCKET_OPEN) return;
+        // The session tells of it again every few seconds. What has not changed only keeps the connection.
+        if (socket.ping && told?.socket === socket && told.presence === presence) { socket.ping(); return; }
+        socket.send(presence);
+        entry.told = { socket, presence };
       },
       end: async () => unavailable(), copy: async () => unavailable(),
       asset: (file, id, source) => this.asset(file, id, source),
@@ -173,6 +184,7 @@ export class BrowserSharedClient {
         preview: actor => previewAccountDeletion(this.links.account(actor)),
         delete: (actor, consent) => deleteAccount(this.links.account(actor), consent),
       },
+      ...links.people,
       ...(store.ink && {
         inkState: async (file: string) => this.inkState(file),
         queueInk: (file: string, intent: unknown, options?: InkOptions) => this.queueInk(file, parseInkIntent(intent), options),
@@ -661,6 +673,8 @@ export class BrowserSharedClient {
     socket.onclose = event => {
       if (!current()) return;
       entry.socket = undefined;
+      // Who else is there is not known until the next connection.
+      this.emit({ type: "roster", fileId: file, ownClientId: "", participants: [] });
       this.keptInk(entry);
       if (event.code === 4409 || event.code === 4403) {
         entry.stopped = event.code === 4409 ? "epoch-error" : "permission-error";

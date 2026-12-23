@@ -17,6 +17,8 @@ export class TabletApp {
   readonly notes = new Map<string, string>();
   readonly trash: string[] = [];
   readonly clipboard: string[] = [];
+  /** Pictures which the person signed in has chosen, as they were sent. */
+  readonly pictures: { type: string; data: string }[] = [];
   /** Strokes which wait for the file of an open note. */
   private readonly waiting = new Map<string, Map<string, string>>();
   private handles = new Map<string, string>();
@@ -35,6 +37,14 @@ export class TabletApp {
   emit(name: string, detail: unknown) {
     return this.page.evaluate(([name, detail]) => { window.dispatchEvent(new CustomEvent(name as string, { detail })); }, [name, detail] as const);
   }
+
+  /** The account for the page, with the name and the picture which the service has (`People.swift`). */
+  private get account() {
+    const { displayName, providerDisplayName, avatarVersion, providerAvatarUrl } = this.service.people.get(this.user?.actorId ?? "") ?? {}, name = displayName ?? providerDisplayName;
+    const user = this.user && { ...this.user, ...(name ? { displayName: name } : {}), ...(avatarVersion ? { avatarVersion } : providerAvatarUrl ? { avatarUrl: providerAvatarUrl } : {}) };
+    return { configured: true, ai: true, user };
+  }
+  tellAccount() { return this.emit("sigma-account", this.account); }
 
   async start() {
     await this.page.exposeFunction("notebookSide", (message: Message) => this.hear(message));
@@ -126,11 +136,15 @@ export class TabletApp {
   }
   private async answer(method: string, message: Record<string, unknown>): Promise<unknown> {
     switch (method) {
-      case "account": return { configured: true, ai: true, user: this.user };
-      case "signIn":
-        this.user = this.signsInAs;
-        await this.emit("sigma-account", { configured: true, ai: true, user: this.user });
-        return { configured: true, ai: true, user: this.user };
+      case "account": return this.account;
+      case "signIn": this.user = this.signsInAs; await this.tellAccount(); return this.account;
+      case "signOut": this.user = null; await this.tellAccount(); return this.account;
+      // The app takes the service's answer, and tells the page of the new name or picture.
+      case "asset": if (message.route !== "/profile/avatar") break;
+        this.pictures.push({ type: message.type as string, data: message.data as string });
+        setTimeout(() => { void this.tellAccount(); });
+        return { status: 200, type: "application/json", body: JSON.stringify(this.service.avatar(0).body) };
+      case "request": if (String(message.route).startsWith("/profile") && message.httpMethod !== "GET") setTimeout(() => { void this.tellAccount(); }); break;
       case "sharedVisit": case "sharedPreviews": case "libraryIndex": case "libraryCover": case "libraryCoverStop": return null;
       case "journalList": return [...this.side.files.keys()].flatMap(name => /^journal\/[^/]+\/([0-9a-f-]{36})$/.exec(name)?.[1] ?? []);
       case "copy": this.clipboard.push(message.text as string); return null;

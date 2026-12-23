@@ -1,4 +1,5 @@
 import type { CollaborationProfileRecord } from "../../src/features/collaboration/model/bridge";
+import { profileLookupIds } from "../../src/features/collaboration/model/profile-avatar";
 import { profileImageResponse, sanitizeGoogleAvatarUrl } from "./auth";
 import { readResponseJson } from "./transport";
 
@@ -20,7 +21,6 @@ export const AVATAR_UPLOAD_TYPES = ["image/webp", "image/png", "image/jpeg"] as 
 const MAX_AVATAR_RESPONSE_BYTES = 1024 * 1024;
 const LOOKUP_TTL_MS = 60_000;
 const MINE_TTL_MS = 5 * 60_000;
-const MAX_LOOKUP_IDS = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class CollaborationProfiles {
@@ -91,7 +91,7 @@ export class CollaborationProfiles {
       this.visible.clear();
       this.visibleOwner = viewer;
     }
-    const ids = [...new Set(userIds.filter((id) => UUID.test(id)).map((id) => id.toLowerCase()))].slice(0, MAX_LOOKUP_IDS);
+    const ids = profileLookupIds(userIds);
     const now = Date.now();
     const missing = ids.filter((id) => {
       const entry = this.visible.get(id);

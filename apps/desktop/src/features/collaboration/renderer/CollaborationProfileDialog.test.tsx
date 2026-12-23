@@ -148,6 +148,43 @@ describe("avatar crop dialog", () => {
   });
 });
 
+describe("avatar crop dialog with two fingers", () => {
+  const at = (type: string, pointerId: number, x: number, y: number) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, button: 0, clientX: x, clientY: y });
+  const finger = async (type: string, pointerId: number, x: number, y: number) => { await act(async () => { stage().dispatchEvent(at(type, pointerId, x, y)); }); };
+
+  it("grows and shrinks the picture between the fingers, and goes on as a drag with the one which stays", async () => {
+    act(() => root.render(<CollaborationAvatarCropDialog source={landscape} onCancel={vi.fn()} onApply={vi.fn()} />));
+    layOutFrame();
+    // 枠 (左上 100,100、240px 四方) の真ん中を挟んで 60px ずつ離し、120px ずつまで広げる → 2 倍。真ん中は動かない。
+    await finger("pointerdown", 1, 160, 220);
+    await finger("pointerdown", 2, 280, 220);
+    await finger("pointermove", 1, 100, 220);
+    await finger("pointermove", 2, 340, 220);
+    expectPlacement({ left: -100, top: -50, width: 300, height: 200 });
+    // 3 本目の指は数えない。
+    await finger("pointerdown", 3, 200, 300);
+    await finger("pointermove", 3, 300, 340);
+    expectPlacement({ left: -100, top: -50, width: 300, height: 200 });
+    // 幅を変えずに 24px 右へ: 枠の 1/10 だけ動く。
+    await finger("pointermove", 1, 124, 220);
+    await finger("pointermove", 2, 364, 220);
+    expectPlacement({ left: -90, top: -50, width: 300, height: 200 });
+    // 1 本を離しても飛ばず、残った指で動かせる。
+    await finger("pointerup", 2, 364, 220);
+    expectPlacement({ left: -90, top: -50, width: 300, height: 200 });
+    await finger("pointermove", 1, 124, 244);
+    expectPlacement({ left: -90, top: -40, width: 300, height: 200 });
+    expect(stage().dataset.dragging).toBe("true");
+    await finger("pointerup", 1, 124, 244);
+    expect(stage().dataset.dragging).toBe("false");
+    // 狭めても、枠いっぱいより小さくはならない。
+    await finger("pointerdown", 1, 160, 220);
+    await finger("pointerdown", 2, 280, 220);
+    await finger("pointermove", 2, 170, 220);
+    expect([placement().width, placement().height]).toEqual(["150%", "100%"]);
+  });
+});
+
 describe("profile dialog picture", () => {
   const user = { actorId: "me", email: "me@example.test", displayName: "Me", avatarUrl: "https://lh3.googleusercontent.com/a/me", avatarVersion: 3 };
   function mockBridge() {
@@ -236,6 +273,24 @@ describe("profile dialog picture", () => {
     await click(button("保存"));
     expect(bridge.setAvatar).toHaveBeenCalledWith(bytes, "image/webp");
     expect(bridge.clearAvatar).not.toHaveBeenCalled();
+  });
+
+  it("uses the services it was given where there is no desktop bridge", async () => {
+    vi.spyOn(bridgeModule, "getDesktopBridge").mockReturnValue(undefined as unknown as ReturnType<typeof bridgeModule.getDesktopBridge>);
+    const record = { userId: "me", displayName: "花子", avatarVersion: 0 };
+    const services = { profile: vi.fn(async () => record), updateProfile: vi.fn(async () => record), setAvatar: vi.fn(async () => record), clearAvatar: vi.fn(async () => record) };
+    const onClose = vi.fn();
+    act(() => root.render(<CollaborationProfileDialog user={{ actorId: "me" }} services={services} onClose={onClose} onSaved={vi.fn(async () => {})} />));
+    await settle();
+    expect(document.querySelector<HTMLInputElement>("input:not([type=file])")!.value).toBe("花子");
+    await choose(landscape);
+    const bytes = new Uint8Array([7]);
+    avatarImage.renderAvatarImage.mockResolvedValueOnce({ bytes, type: "image/png", previewUrl: "blob:cropped-3" });
+    await click(button("適用"));
+    await click(button("保存"));
+    expect(services.setAvatar).toHaveBeenCalledWith(bytes, "image/png");
+    expect(services.updateProfile).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("reports a picture that cannot be read without opening the crop", async () => {
