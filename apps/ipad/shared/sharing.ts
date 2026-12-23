@@ -47,13 +47,12 @@ export interface SharingApp {
   /** Who is signed in now, and their connection once there is one. */
   now(): { account: AccountState; client: BrowserSharedClient | null };
   end(target: SharedTargetRef, action: "stop" | "delete" | "leave"): Promise<void>;
-  notes: SharingServices["notes"];
 }
 /**
  * What the sharing dialog of the desktop app asks of this iPad. The iPad keeps no catalogue of its own, so each answer is the
  * service's, for the account which is signed in now.
  */
-export function sharingServices({ now, end, notes }: SharingApp) {
+export function sharingServices({ now, end }: SharingApp) {
   const listeners = new Set<(status: SharedCatalogStatus) => void>();
   let capabilities: ServerCollaborationCapabilities | undefined, revision = 0, begun: string | undefined;
   const signedIn = () => {
@@ -73,7 +72,7 @@ export function sharingServices({ now, end, notes }: SharingApp) {
     } catch (error) { return { state: syncFailureStatus(error) === "offline" ? "offline" : "error", actorId, revision, capabilities }; }
   };
   const services: SharingServices = {
-    notes, copy: text => callNative("copy", { text }),
+    copy: text => callNative("copy", { text }),
     auth: {
       info: async () => ({ configured: now().account.configured, user: now().account.user, sessions: [], restrictedFileIds: [] }),
       signInWithGoogle: () => callNative("signIn"),

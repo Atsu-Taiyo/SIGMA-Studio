@@ -11,6 +11,8 @@ final class NotebookLibrary {
     // Search results can be opened but must never be accepted as handles for a move or a deletion.
     private var lookups = [String: URL]()
     private var localOnly = false
+    /// The last note which the app wrote by itself (`keep`).
+    private var kept: URL?
     private var bookmarks: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: "notebook-bookmarks") ?? []) }
         set { UserDefaults.standard.set(Array(newValue), forKey: "notebook-bookmarks") }
@@ -323,6 +325,7 @@ final class NotebookLibrary {
         func write(into folder: URL) throws -> URL {
             let next = free(name, folder: false, in: folder)
             try note.write(to: next, options: .withoutOverwriting)
+            kept = next
             return next
         }
         do { return try write(into: owner.notesFolder) } catch { return try write(into: owner.local) }
@@ -348,9 +351,13 @@ final class NotebookLibrary {
     func openNote(docId: String, in owner: NotebookController) {
         guard !docId.isEmpty, docId.count <= 200, !docId.contains("\"") else { return }
         if owner.document.map({ Self.docId(of: $0.bytes) == docId }) == true { owner.dispatch("sigma-return", true); return }
-        let folders = Array(Set([owner.local.standardizedFileURL, owner.notesFolder.standardizedFileURL]))
+        let folders = Array(Set([owner.local.standardizedFileURL, owner.notesFolder.standardizedFileURL])), kept = kept
         Task { [weak owner] in
-            let found = await Task.detached(priority: .userInitiated) { Self.find(docId, in: folders) }.value
+            let found = await Task.detached(priority: .userInitiated) { () -> URL? in
+                // The one which was asked for just now, often.
+                if let kept, Self.docId(of: Self.head(of: kept)) == docId { return kept.standardizedFileURL }
+                return Self.find(docId, in: folders)
+            }.value
             guard let owner else { return }
             if let found { owner.requestOpen(found) } else { owner.status("ノートが見つかりません") }
         }
@@ -360,15 +367,17 @@ final class NotebookLibrary {
             guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey],
                                                             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             for case let url as URL in files where url.pathExtension.lowercased() == "sigma" {
-                guard (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true,
-                      let handle = try? FileHandle(forReadingFrom: url) else { continue }
-                // The docId is written near the start of the file.
-                let head = try? handle.read(upToCount: 4096)
-                try? handle.close()
-                if docId(of: head) == wanted { return url.standardizedFileURL }
+                guard (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { continue }
+                if docId(of: head(of: url)) == wanted { return url.standardizedFileURL }
             }
         }
         return nil
+    }
+    /// The docId is written near the start of the file.
+    private nonisolated static func head(of url: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        return try? handle.read(upToCount: 4096)
     }
     private nonisolated static func docId(of data: Data?) -> String? {
         guard let data else { return nil }

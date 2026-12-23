@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import {
   ArrowLeft, AtSign, Circle, CircleCheck, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Clock3, CloudDownload, LayoutGrid, List, RefreshCw, Users, Copy, Folder,
-  FolderInput, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Tablet, Trash2, X,
+  FolderInput, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Share2, Tablet, Trash2, X,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { SearchField } from "@/components/ui/SearchField";
@@ -19,6 +19,7 @@ import type { NewKind } from "./new-note";
 import { useT } from "@/lib/i18n/react";
 import { scrollCovers, WorkspaceCover } from "./WorkspaceCover";
 import { AccountMenu } from "./shared/SharedWorkspace";
+import type { SharingItem } from "./shared/sharing";
 import type { Shared } from "./shared/useShared";
 import { callNative } from "./shared/native";
 import { sorted, useWorkspaceData, type Item } from "./workspace-data";
@@ -112,8 +113,8 @@ function useDragState() {
   return {lifted,target,taps};
 }
 
-export function Workspace({ data, back, note, create, shared, sharedView=false, showShared }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void;
-  shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void}) {
+export function Workspace({ data, back, note, create, shared, sharedView=false, showShared, share }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void;
+  shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void; share?(item:SharingItem):void}) {
   const counts = discussionCounts(note?.comments);
   function openDiscussion(filter: NotebookDiscussion) {
     if (!back) return;
@@ -122,7 +123,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   }
   useEffect(()=>()=>{ void callNative("libraryCoverStop").catch(()=>{}); },[]);
   const [query, search] = useState("");
-  const t = useT("workspace");
+  const t = useT("workspace"), chrome = useT("chrome");
   const [section, setSection] = useState<"folder"|"bookmarks"|"recent">("folder");
   const [list, setList] = useState(false);
   const compact = useNarrow(700);
@@ -197,21 +198,25 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     onClick={event=>{ anchor.current = event.currentTarget; setActionItem(item); }}><MoreHorizontal size={18}/></IconButton>;
   // A single, anchored menu avoids constructing hundreds of identical trees before a note can open.
   const actionMenu = (item:Entry) => {
-    const others = targets.filter(target=>target.id!==item.id);
+    const others = targets.filter(target=>target.id!==item.id), {name,node} = item;
     return <Menu anchorRef={anchor} open returnFocusToAnchor onOpenChange={open=>{ if (!open) setActionItem(undefined); }}>
       <MenuContent align="end" className="tablet-menu">
-        <MenuItem icon={<Pencil size={16}/>} onSelect={()=>ask({kind:"rename",item})}>名前を変える</MenuItem>
-        {!item.folder && <MenuItem icon={<Copy size={16}/>} onSelect={()=>send("duplicate",{id:item.id})}>複製</MenuItem>}
-        {others.length>0 && <MenuSub>
-          <MenuSubTrigger icon={<FolderInput size={16}/>}>移動</MenuSubTrigger>
-          <MenuSubContent className="tablet-menu">
-            {others.map(target=><MenuItem key={target.id} icon={<Folder size={16}/>} onSelect={()=>send("move",{id:item.id,to:target.id})}>{target.name}</MenuItem>)}
-          </MenuSubContent>
-        </MenuSub>}
-        <MenuItem icon={item.starred ? <BookmarkMinus size={16}/> : <BookmarkPlus size={16}/>} onSelect={()=>send("bookmark",{id:item.id})}>
-          {item.starred ? "ブックマークを外す" : "ブックマークに追加"}</MenuItem>
-        <MenuSeparator/>
-        <MenuItem danger icon={<Trash2 size={16}/>} onSelect={()=>ask({kind:"remove",item})}>削除</MenuItem>
+        {!item.folder && shared?.account.configured && <MenuItem icon={<Share2 size={16}/>}
+          onSelect={()=>share?.(node ? {name,shared:node.sharedDocumentId!} : {name,note:item.id})}>{chrome("collaboration.shareAction")}</MenuItem>}
+        {!node && <>
+          <MenuItem icon={<Pencil size={16}/>} onSelect={()=>ask({kind:"rename",item})}>名前を変える</MenuItem>
+          {!item.folder && <MenuItem icon={<Copy size={16}/>} onSelect={()=>send("duplicate",{id:item.id})}>複製</MenuItem>}
+          {others.length>0 && <MenuSub>
+            <MenuSubTrigger icon={<FolderInput size={16}/>}>移動</MenuSubTrigger>
+            <MenuSubContent className="tablet-menu">
+              {others.map(target=><MenuItem key={target.id} icon={<Folder size={16}/>} onSelect={()=>send("move",{id:item.id,to:target.id})}>{target.name}</MenuItem>)}
+            </MenuSubContent>
+          </MenuSub>}
+          <MenuItem icon={item.starred ? <BookmarkMinus size={16}/> : <BookmarkPlus size={16}/>} onSelect={()=>send("bookmark",{id:item.id})}>
+            {item.starred ? "ブックマークを外す" : "ブックマークに追加"}</MenuItem>
+          <MenuSeparator/>
+          <MenuItem danger icon={<Trash2 size={16}/>} onSelect={()=>ask({kind:"remove",item})}>削除</MenuItem>
+        </>}
       </MenuContent>
     </Menu>;
   };
@@ -241,7 +246,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
             {showLocation && item.location && <span>{item.location}</span>}<time>{active ? "編集中" : date}</time></span>
         </span>
       </Button>
-      {canEdit && (selecting ? mark(item) : actions(item))}
+      {canEdit && selecting ? mark(item) : (canEdit || node && !mini) && actions(item)}
     </article>;
   };
   return <div ref={root} className="tablet-library" data-collapsed={collapsed} data-notebook-control="">

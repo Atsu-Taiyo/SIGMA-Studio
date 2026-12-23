@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import type { CatalogNode, SharedTargetRef } from "@/features/collaboration/model/catalog";
+import type { SigmaDocument } from "@/features/document";
 import type { CommentMentionCandidate } from "@/components/editor/comment-mentions";
 import { useT } from "@/lib/i18n/react";
 import { callNative, nativeLinks, nativeRequest, nativeStore, sharedChannel, type AccountState } from "./native";
@@ -21,7 +22,7 @@ const unsettled = (error: unknown) => console.warn("The share which was begun wa
  * The one behind is not connected: what was written there is sent when it goes behind, and it catches up with
  * the others' changes when it comes to the front again.
  */
-export function useShared({ notice, shown, ended }: { notice(notice: Notice): void; shown?(id: string): void; ended?(id: string): void }) {
+export function useShared({ notice, shown, ended }: { notice(notice: Notice): void; shown?(id: string): void; ended?(id: string, note?: string): void }) {
   const t = useT("workspace");
   const [account, setAccount] = useState<AccountState>({ configured: false, user: null });
   const [connection, setClient] = useState<BrowserSharedClient | null>(null);
@@ -193,8 +194,8 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   }, [actor, client, notice, openShared, refresh]);
   /** The person does not try again what could not be shared: the service lets go of what it has of it. */
   const settle = useCallback(() => { void client?.settleStart().catch(unsettled); }, [client]);
-  /** Written before the service was asked to end the sharing. A second try does not write the same again. */
-  const kept = useRef<{ json: string; title: string }>(undefined);
+  /** The note which was written before the service was asked to end the sharing. A second try does not write the same again. */
+  const kept = useRef<string>(undefined);
   /** The sharing of a material ends. One which goes from the service is a note of this iPad first. */
   const end = useCallback(async ({ catalogNodeId, sharedDocumentId: id }: SharedTargetRef, action: "stop" | "delete" | "leave") => {
     if (!client || !actor || !id) throw new Error("AUTH_REQUIRED");
@@ -203,20 +204,25 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
     const screen = materialsRef.current.find(material => material.id === id);
     await screen?.flush();
     const request = nativeRequest(actor), node = `/catalog/nodes/${catalogNodeId}`;
+    let note: SigmaDocument | undefined;
     if (action === "leave") await request(`${node}/leave`, {});
     else {
       const info = await client.open(id);
       try {
-        const note = await ownNoteOf(client, info), json = JSON.stringify(note);
-        if (kept.current?.json !== json) kept.current = { json, title: await callNative<string>("noteKeep", { actorId: actor, name: note.metadata.title, json }) };
+        note = await ownNoteOf(client, info);
+        const json = JSON.stringify(note);
+        if (kept.current !== json) await callNative("noteKeep", { actorId: actor, name: note.metadata.title, json });
+        kept.current = json;
         await request(`${node}/stop`, { delete: action === "delete" });
-        notice({ kind: "success", message: t("ipadShared.ended", { title: kept.current.title }), note: note.docId });
-        kept.current = undefined;
       } finally { if (!screen) await client.release(info.binding.localFileId); }
     }
-    app.current.ended?.(id);
+    // A draft beside it could not be opened any more.
+    if (await callNative("draftGet", { actorId: actor, id })) {
+      await callNative("draftKeep", { actorId: actor, id, name: t("ipadShared.draftTitle", { title: screen?.name ?? note?.metadata.title ?? "" }) });
+    }
+    app.current.ended?.(id, note?.docId);
     await refresh();
-  }, [actor, client, notice, refresh, t]);
+  }, [actor, client, refresh, t]);
   /** Which material is on the screen, if one is. */
   const show = useCallback((id: string | undefined) => setFront(id), []);
   // The app brings a tab to the front whose material has no screen yet: after a launch, or one which was let go.
