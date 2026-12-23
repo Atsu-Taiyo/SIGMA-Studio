@@ -295,6 +295,8 @@
   transition:opacity 120ms ease;
 }
 .notebook-island[data-island=history] { margin-right:var(--space-sm); }
+.notebook-island[data-island=back] { grid-row:2; grid-column:1 / -1; margin-top:var(--space-sm); }
+.notebook-tools[data-tablet] .notebook-island[data-island=back] > button { gap:var(--space-xs); height:44px; padding:0 var(--space-md); border:2px solid transparent; border-radius:var(--radius-round); background-clip:padding-box; }
 .notebook-island[data-moved] { position:fixed; }
 [data-writing] > .notebook-island, .notebook-island[data-away] { pointer-events:none; }
 .notebook-island[data-away] { opacity:.12; }

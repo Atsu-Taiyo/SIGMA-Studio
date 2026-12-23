@@ -1287,7 +1287,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
             {moreButton}
           </div>
         </div>
-        <Islands control={islands} history={historyButtons} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
+        <Islands control={islands} history={historyButtons}
+          back={back && <Button tone="ghost" onClick={goBack}><ArrowLeft size={18}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
           settings={tool === "text" && !textTools ? undefined : settings}
           spare={isWriteKind(hand) ? room => { const sight = sightOf(hand, preferences, room, tapeButton ? 1 : 0); return sight.widest - sight.width; } : undefined}/>
       </> : <>
@@ -1318,7 +1319,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {removed && !status && <Toast kind="success" onClose={()=>setRemoved(false)}
       action={<Button size="sm" onClick={()=>{ setRemoved(false); undoNow(); }}>{t("notebook.bringPageBack")}</Button>}>{t("notebook.pageGone")}</Toast>}
-    {back && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><ArrowLeft size={16}/>{t("notebook.goBack")}</Button>}
+    {back && !tablet && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><ArrowLeft size={16}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}
       add={row => { commit(d => addReference(withOwner(d, linking), linking.owner, row)); setLinking({ owner: linking.owner }); }}
