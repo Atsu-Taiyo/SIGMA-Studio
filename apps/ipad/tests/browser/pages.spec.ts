@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { compare, drawn, handwriting, play, quantiles } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
-import { bodyOf, button, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, stylus, text } from "./notebook";
+import { bodyOf, button, glyph, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, stylus, text } from "./notebook";
 
 const LANDSCAPE = { width: 1194, height: 834 }, PORTRAIT = { width: 834, height: 1194 };
 
@@ -147,6 +147,21 @@ test("縦向きは紙を縮めずに上に重なり、外を押すと閉じる�
   await expect(side(page)).toHaveCount(0);
   await page.setViewportSize(LANDSCAPE);
   await expect(side(page)).toBeVisible();
+});
+
+test("重なった一覧の外を指で押すと閉じるだけで、下の文字の編集は始まらない", async ({ page }) => {
+  await page.setViewportSize(PORTRAIT);
+  await open(page, sample([text("p_a", LONG)], [], "2.1"));
+  await show(page);
+  const at = await glyph(page, "有界性"), editing = () => page.evaluate(() => !!document.activeElement?.closest(".ProseMirror"));
+  expect(at.x).toBeGreaterThan(280);
+  const tap = () => page.touchscreen.tap(at.x + at.width - 1, at.y + at.height / 2);
+  await tap();
+  await expect(side(page)).toHaveCount(0);
+  await page.waitForTimeout(600);
+  expect(await editing()).toBe(false);
+  await tap();
+  await expect.poll(editing).toBe(true);
 });
 
 test("Split View の細い幅では「…」から開き、ページを選ぶとそこへ移って閉じる", async ({ page }) => {

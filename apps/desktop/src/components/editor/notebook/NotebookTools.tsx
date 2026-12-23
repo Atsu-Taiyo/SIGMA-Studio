@@ -132,6 +132,8 @@ interface Props {
 
 const HINT_KEY = "sigma-notebook-pencil-hint";
 const DOUBLE_TAP_MS = 350;
+/** A finger which taps is gone within this time. */
+const TAP_MS = 500;
 /** A figure is taken by a tap this close to its lines, on the screen. */
 const TOUCH_PX = 14;
 /** An answer is never put in a box narrower than this, even under a narrow area. */
@@ -301,6 +303,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   };
   const arc = useRef<PencilPaletteControl>(null);
   const lastTap = useRef<ScreenPoint & { time: number }>(undefined);
+  /** When a press outside put the list over the paper away. */
+  const putAway = useRef(-Infinity);
 
   /** The strokes at the place where the editor draws them now. */
   const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(doc),sections) : inkShapes(doc);
@@ -847,6 +851,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     tap: (point, element, at, byFinger) => {
       const before = lastTap.current;
       lastTap.current = undefined;
+      // The tap which puts the list away does nothing else.
+      if (at.time - putAway.current < TAP_MS) return;
       const edits = byFinger && !finger;
       if (area) {
         if (!element.closest(".notebook-selection") && !(takesFigures && selection.tap(point, TOUCH_PX / scale)) && !(edits && !region && editText(element, at))) clear();
@@ -1239,7 +1245,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
-    {tablet && !board && canvas && <PageSidebar panel={pagePanel} close={()=>showPages(false)} canvas={canvas} doc={doc} paged={paged} count={pageCount}
+    {tablet && !board && canvas && <PageSidebar panel={pagePanel} close={()=>{ putAway.current = performance.now(); showPages(false); }} canvas={canvas} doc={doc} paged={paged} count={pageCount}
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage}
       go={(page,behavior)=>{ go(page,behavior); if (barWidth === "narrow") showPages(false); }}/>}
     {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
