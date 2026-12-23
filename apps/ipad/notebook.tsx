@@ -3,7 +3,8 @@ import { OpenNote, type NoteEvents, type Opened } from "./OpenNote";
 import { NoteTabs, type Tab } from "./NoteTabs";
 import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
-import { NameDialog, Workspace, type Listing } from "./Workspace";
+import { Workspace, type Listing } from "./Workspace";
+import { keepTypedName, RenameDialog, typedName } from "./NameDialogs";
 import { NotebookPreferences } from "@/components/editor/notebook/NotebookPreferences";
 import { AiAccount } from "./ai/AiSettings";
 import { Settings } from "./Settings";
@@ -18,6 +19,7 @@ import { setAppLocale, UI_LOCALE_STORAGE_KEY } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
 import { BarTabs } from "@/components/editor/notebook/bar-tabs";
+import { LIBRARY_BUTTONS, ToolHints } from "@/components/editor/notebook/ToolHints";
 import { openJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
@@ -33,6 +35,9 @@ async function openArchive(event: Event) {
   return converter.openArchive(event);
 }
 
+/** The note in front gets another name, by the way of its own page. */
+const renameFront = (name: string) => window.dispatchEvent(new CustomEvent("sigma-rename-note", { detail: name }));
+
 function App() {
   const [library, setLibrary] = useState<Listing>();
   const [status, setStatus] = useState("");
@@ -46,7 +51,7 @@ function App() {
   const [doc, setDoc] = useState<SigmaDocument>();
   const [error, setError] = useState("");
   const [apart, setApart] = useState<{ from: string; to: string }>();
-  const [renaming, setRenaming] = useState<string>();
+  const [renaming, setRenaming] = useState<{ name: string; typed?: string }>();
   const [creating, create] = useState<{ kind?: NewKind }>();
   const [notice, setNotice] = useState<Notice>();
   const sigma = useShared({ notice: setNotice,
@@ -55,13 +60,9 @@ function App() {
   const sigmaRef = useRef(sigma);
   sigmaRef.current = sigma;
   const [sharedView, showShared] = useState(false);
-  /** A move or an import in the library, which one press takes back. */
-  const [undoable, setUndoable] = useState<{ message: string; token: string }>();
-  useEffect(() => {
-    const done = (event: Event) => setUndoable((event as CustomEvent<{ message: string; token: string }>).detail);
-    window.addEventListener("sigma-undoable", done);
-    return () => window.removeEventListener("sigma-undoable", done);
-  }, []);
+  /** What was just done and one press takes back: in the library by the app (`token`), in the note in front its name (`name`). */
+  const [undoable, setUndoable] = useState<{ message: string; undo: string } & ({ token: string } | { name: string; doc: string })>();
+  const takingBack = useRef(false);
   useEffect(() => {
     if (!undoable) return;
     const timer = window.setTimeout(() => setUndoable(undefined), 8000);
@@ -118,8 +119,6 @@ function App() {
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
     const saved = ()=>setStatus("");
     const start = ()=>create({});
-    // The note in front gets another name, from the menu of its tab or from "…".
-    const rename = (e:Event)=>setRenaming((e as CustomEvent<string>).detail);
     // The file of a note went away. Without a session, the one in front.
     const closed = (e:Event)=>{
       const session = (e as CustomEvent<string | boolean>).detail;
@@ -130,7 +129,6 @@ function App() {
     };
     window.addEventListener("sigma-tabs",listTabs);
     window.addEventListener("sigma-create",start);
-    window.addEventListener("sigma-rename",rename);
     window.addEventListener("sigma-closed",closed);
     window.addEventListener("sigma-saved",saved);
     window.addEventListener("sigma-status",message);
@@ -143,7 +141,6 @@ function App() {
     return () => {
       window.removeEventListener("sigma-tabs",listTabs);
       window.removeEventListener("sigma-create",start);
-      window.removeEventListener("sigma-rename",rename);
       window.removeEventListener("sigma-closed",closed);
       window.removeEventListener("sigma-saved",saved);
       window.removeEventListener("sigma-status",message);
@@ -195,7 +192,7 @@ function App() {
     const catalog = openedShared && sigma.nodes?.find(node => node.sharedDocumentId === openedShared.id)?.id;
     if (catalog && sharedDocument) noteOpenedAs(`catalog_${catalog}`, sharedDocument.docId);
   },[openedShared, sharedDocument, sigma.nodes]);
-  const user = sigma.account.user;
+  const user = sigma.account.user, actor = user?.actorId;
   useEffect(()=>{
     if (!status) return;
     const timer = window.setTimeout(()=>setStatus(""),6000);
@@ -205,8 +202,34 @@ function App() {
   // A note which is not open any more is not counted in the library.
   useEffect(() => { if (!shown) setDoc(undefined); }, [shown]);
   const editing = !!shown && !error && !sharedFront;
+  const frontNote = openedShared ? sharedDocument : doc, frontDoc = frontNote?.docId;
+  useEffect(() => {
+    const done = (event: Event) => setUndoable((event as CustomEvent<{ message: string; undo: string; token: string }>).detail);
+    // The note in front got another name, from the dialog or on the bar.
+    const renamed = (event: Event) => {
+      const { from, to } = (event as CustomEvent<{ from: string; to: string }>).detail;
+      // The app names the tab of a note after its file. A shared material has none here.
+      if (openedShared && actor) sendToTablet({ action: "tabs", operation: "shared", shared: openedShared.id, actor, name: to });
+      setUndoable(takingBack.current || !frontDoc ? undefined : { message: "名前を変えました", undo: "前の名前に戻す", name: from, doc: frontDoc });
+    };
+    window.addEventListener("sigma-undoable", done);
+    window.addEventListener("sigma-renamed", renamed);
+    return () => { window.removeEventListener("sigma-undoable", done); window.removeEventListener("sigma-renamed", renamed); };
+  }, [frontDoc, openedShared, actor]);
+  // The note in front gets another name, from the menu of its tab or from "…". Another note in front ends the dialog without
+  // a word of it going there. The app or this page went away while a name was typed: the dialog comes back with it when the
+  // note is in front again.
+  const frontName = openedShared ? sharedDocument?.metadata.title : shown?.opened.name || doc?.metadata.title;
+  const nameNow = useRef(frontName);
+  nameNow.current = frontName;
+  useEffect(() => {
+    const typed = frontDoc && typedName(frontDoc);
+    setRenaming(typed ? { name: nameNow.current ?? "", typed } : undefined);
+    const rename = (event: Event) => setRenaming({ name: (event as CustomEvent<string>).detail });
+    window.addEventListener("sigma-rename", rename);
+    return () => window.removeEventListener("sigma-rename", rename);
+  }, [frontDoc]);
   // Only the tabs of the account signed in now are drawn, even before the app has taken the others away.
-  const actor = user?.actorId;
   const barTabs = useMemo(() => {
     const shown = tabs.filter(tab => !tab.actor || tab.actor === actor);
     return shown.length > 1 ? (placement: "row" | "bar") => <NoteTabs tabs={shown} front={front} placement={placement}/> : undefined;
@@ -225,6 +248,7 @@ function App() {
     {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : doc}
       back={openedShared || editing ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
       shared={sigma} sharedView={sharedView} showShared={showShared}/>}
+    {library && <ToolHints on={LIBRARY_BUTTONS}/>}
     {/* What was drawn is kept: nothing went wrong, but what to do next is one press away. */}
     {notice && <Toast kind={notice.kind ?? "error"} onClose={()=>setNotice(undefined)} action={(notice.draft || notice.note) && <Button size="sm" onClick={() => {
       setNotice(undefined);
@@ -233,13 +257,17 @@ function App() {
     {openedShared && !library && !error && <SharedNotices material={openedShared} quiet={!!notice || !!status || !!apart}/>}
     {/* It stays until it is read: later saves clear the other messages. */}
     {apart && <Toast kind="warning" onClose={()=>setApart(undefined)}>元の「{apart.from}」は変えずに残しています。書き込みは「{apart.to}」に保存しています。</Toast>}
-    {undoable && library && !status && <Toast kind="success" onClose={() => setUndoable(undefined)}
-      action={<Button size="sm" onClick={() => { sendToTablet({ action: "workspace", operation: "undo", token: undoable.token }); setUndoable(undefined); }}>取り消す</Button>}>
-      {undoable.message}</Toast>}
+    {undoable && ("token" in undoable ? library : !library && undoable.doc === frontDoc) && !status && <Toast kind="success" onClose={() => setUndoable(undefined)}
+      action={<Button size="sm" onClick={() => {
+        setUndoable(undefined);
+        if ("token" in undoable) { sendToTablet({ action: "workspace", operation: "undo", token: undoable.token }); return; }
+        takingBack.current = true;
+        renameFront(undoable.name);
+        takingBack.current = false;
+      }}>{undoable.undo}</Button>}>{undoable.message}</Toast>}
     {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
-    {renaming !== undefined && <NameDialog title="名前を変える" name={renaming} confirm="変更" close={()=>setRenaming(undefined)}
-      submit={name=>window.dispatchEvent(new CustomEvent("sigma-rename-note",{detail:name.trim()}))}/>}
+    {renaming && frontDoc && <RenameDialog {...renaming} keep={name => keepTypedName(frontDoc, name)} submit={renameFront} close={() => setRenaming(undefined)}/>}
     <NotebookDialogs account={sigma.account}/>
   </BarTabs.Provider></AiAccount.Provider>;
 }

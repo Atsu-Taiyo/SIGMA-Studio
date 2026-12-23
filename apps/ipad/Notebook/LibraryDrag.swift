@@ -297,7 +297,7 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
         guard !made.isEmpty else { return }
         let message = (made.count == 1 ? "「\(made[0].shownName(folder: made[0].hasDirectoryPath))」を" : "\(made.count)件を") + "読み込みました"
             + (skipped > 0 ? "（\(skipped)件は読み込めませんでした）" : "")
-        owner.library.undoable(message, in: owner) { [weak owner] in
+        owner.library.undoable(message, undo: made.count == 1 ? "読み込んだノートを消す" : "読み込んだ\(made.count)件を消す", in: owner) { [weak owner] in
             guard let owner else { return }
             await owner.library.discard(made, in: owner)
         }

@@ -1,14 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import {
-  AtSign, Check, Circle, CircleCheck, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Clock3, CloudDownload, LayoutGrid, List, RefreshCw, Users, Copy, Folder,
-  FolderInput, MessageSquare, MoreHorizontal, PanelLeft, Pencil, PenLine, Tablet, Trash2, X,
+  ArrowLeft, AtSign, Circle, CircleCheck, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Clock3, CloudDownload, LayoutGrid, List, RefreshCw, Users, Copy, Folder,
+  FolderInput, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Tablet, Trash2, X,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { SearchField } from "@/components/ui/SearchField";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
-import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
-import { TextField } from "@/components/ui/TextField";
-import { Inline, Stack } from "@/components/ui/layout";
 import { NoteMark } from "./NoteMark";
 import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmDialog";
 import { useWorkspaceViewPreference } from "@/lib/workspace-view-preferences";
@@ -17,6 +14,7 @@ import type { SigmaDocument } from "@/features/document";
 import { discussionCounts, type NotebookDiscussion } from "@/components/editor/notebook/comments";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { KINDS } from "./CreateDialog";
+import { NewFolderDialog, RenameDialog } from "./NameDialogs";
 import type { NewKind } from "./new-note";
 import { useT } from "@/lib/i18n/react";
 import { scrollCovers, WorkspaceCover } from "./WorkspaceCover";
@@ -25,6 +23,7 @@ import type { Shared } from "./shared/useShared";
 import { callNative } from "./shared/native";
 import { sorted, useWorkspaceData, type Item } from "./workspace-data";
 import { CreateMenu, SortMenu } from "./WorkspaceMenus";
+import { useNarrow } from "./use-narrow";
 
 type Entry = Item;
 export interface Listing {
@@ -36,7 +35,7 @@ export interface Listing {
   items: Entry[];
 }
 type Asked = { kind:"folder" } | { kind:"rename" | "remove"; item:Entry };
-const send = (operation:"enter"|"default"|"local"|"bookmark"|"duplicate"|"remove"|"move"|"rename", more:{id?:string; ids?:string[]; to?:string; name?:string} = {}) =>
+const send = (operation:"enter"|"default"|"local"|"bookmark"|"duplicate"|"remove"|"move"|"rename"|"naming", more:{id?:string; ids?:string[]; to?:string; name?:string} = {}) =>
   sendToTablet({action:"workspace",operation,...more});
 
 const box = (rect:DOMRect) => ({x:rect.x,y:rect.y,width:rect.width,height:rect.height});
@@ -113,22 +112,6 @@ function useDragState() {
   return {lifted,target,taps};
 }
 
-export function NameDialog({title,name:initial,confirm,submit,close}:{title:string;name:string;confirm:string;submit(name:string):void;close():void}) {
-  const [name,setName] = useState(initial);
-  return <ModalFrame open size="sm" onDismiss={close}>
-    <ModalHeader title={title} onClose={close}/>
-    <ModalBody><form onSubmit={event=>{ event.preventDefault(); if (name.trim()) { submit(name.trim()); close(); } }}>
-      <Stack gap="lg">
-        <TextField data-modal-initial-focus aria-label="名前" enterKeyHint="done" value={name} onFocus={event=>event.target.select()} onChange={event=>setName(event.target.value)}/>
-        <Inline justify="end" gap="sm">
-          <Button tone="secondary" onClick={close}>キャンセル</Button>
-          <Button type="submit" tone="primary" disabled={!name.trim()}>{confirm}</Button>
-        </Inline>
-      </Stack>
-    </form></ModalBody>
-  </ModalFrame>;
-}
-
 export function Workspace({ data, back, note, create, shared, sharedView=false, showShared }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void;
   shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void}) {
   const counts = discussionCounts(note?.comments);
@@ -142,14 +125,9 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const t = useT("workspace");
   const [section, setSection] = useState<"folder"|"bookmarks"|"recent">("folder");
   const [list, setList] = useState(false);
-  const [compact, setCompact] = useState(()=>matchMedia("(max-width:700px)").matches);
+  const compact = useNarrow(700);
   const [drawer, setDrawer] = useState(false);
-  useEffect(()=>{
-    const media = matchMedia("(max-width:700px)");
-    const resize = ()=>{ setCompact(media.matches); setDrawer(false); };
-    media.addEventListener("change",resize);
-    return ()=>media.removeEventListener("change",resize);
-  },[]);
+  useEffect(()=>setDrawer(false),[compact]);
   const [view, setView] = useWorkspaceViewPreference();
   const [asked, ask] = useState<Asked>();
   const [selecting, setSelecting] = useState(false);
@@ -278,11 +256,11 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     </aside>
     <main inert={compact && drawer}>
       <header>
+        {back && <Button tone="ghost" aria-label="編集に戻る" className="tablet-back" onClick={back}><ArrowLeft size={18}/><span>編集に戻る</span></Button>}
         <IconButton label={collapsed ? "サイドバーを開く" : "サイドバーを閉じる"} tone="ghost"
           onClick={()=>compact ? setDrawer(!drawer) : setView({sidebarCollapsed:!collapsed})}><PanelLeft size={18}/></IconButton>
         <SearchField className="tablet-search" size="lg" aria-label="すべてを検索" placeholder="すべてを検索" value={query}
           onChange={value=>{ search(value); setSelecting(false); }}/>
-        {back && <Button tone="ghost" aria-label="編集に戻る" className="tablet-back" onClick={back}><PenLine size={18}/><span>編集に戻る</span></Button>}
         {back && counts.all>0 && <Menu>
           <MenuTrigger asChild><IconButton tone="ghost" label="コメント"><MessageSquare size={18}/></IconButton></MenuTrigger>
           <MenuContent className="tablet-menu">
@@ -306,7 +284,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
             {moveTargets.map(to=><MenuItem key={to.id} icon={<Folder size={16}/>} onSelect={()=>{ send("move",{ids:chosen.map(item=>item.id),to:to.id}); setSelecting(false); }}>{to.name}</MenuItem>)}
           </MenuContent>
         </Menu>
-        <Button tone="primary" onClick={()=>setSelecting(false)}><Check size={18}/>完了</Button>
+        <IconButton tone="ghost" label="選択解除" onClick={()=>setSelecting(false)}><X size={18}/></IconButton>
       </div> : <div className="tablet-find">
         <nav aria-label="現在のフォルダ">
           {folderView && path.slice(0,-1).map(folder=><div key={folder.id}>
@@ -349,10 +327,10 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
       </div>
     </main>
     {actionItem && actionMenu(actionItem)}
-    {asked?.kind==="folder" && <NameDialog title="新しいフォルダ" name="新しいフォルダ" confirm="作成" close={()=>ask(undefined)}
+    {asked?.kind==="folder" && <NewFolderDialog close={()=>ask(undefined)}
       submit={name=>{go("folder"); sendToTablet({action:"workspace",operation:"create",folder:true,name});}}/>}
-    {asked?.kind==="rename" && <NameDialog title="名前を変える" name={asked.item.name} confirm="変更" close={()=>ask(undefined)}
-      submit={name=>send("rename",{id:asked.item.id,name})}/>}
+    {asked?.kind==="rename" && <RenameDialog name={asked.item.name} keep={name=>send("naming",{id:asked.item.id,name})}
+      submit={name=>send("rename",{id:asked.item.id,name})} close={()=>ask(undefined)}/>}
     {asked?.kind==="remove" && <WorkspaceConfirmDialog title={asked.item.folder ? "フォルダを削除" : "ノートを削除"} itemLabel={asked.item.name} saving={false}
       warning={(asked.item.folder ? "中のノートもまとめて削除します。" : "")+"「ファイル」アプリの「最近削除した項目」から元に戻せます。"}
       onClose={()=>ask(undefined)} onConfirm={()=>{ send("remove",{id:asked.item.id}); ask(undefined); }}/>}
