@@ -3,7 +3,7 @@ import {getDefaultPageLayout, getPageMetrics, MIN_PAGE_BODY_HEIGHT_MM, PAGE_GAP_
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { withImportedInk } from "@/lib/notebook-ink-import";
 import { archive, archiveBudget, contents, sources, type ArchiveBudget } from "./archive";
 import { Message } from "./binary";
 import { element, image, stackTexts, type Sheet } from "./elements";
@@ -160,7 +160,7 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
   // The source file stays intact at its original URL. Do not copy deleted records into shared notes.
   document.pageLayout.overlay!.overlaySnapshot!.extensions={"sigma.import":{path,schema:schema??null,drawn,warnings}};
   // The strokes were collected as lines. The document keeps them as ink chunks and layers.
-  return {path,document:parseSigmaDocument(withInkShapes(document,shapes)),warnings};
+  return {path,document:parseSigmaDocument(withImportedInk(document,shapes)),warnings};
 }
 
 /** A note of this app goes in as it is. */
