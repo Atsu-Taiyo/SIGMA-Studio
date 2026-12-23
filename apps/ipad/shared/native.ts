@@ -39,11 +39,15 @@ export function nativeRequest(actorId: string, channel = sharedChannel()) {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, channel);
     const response = replyResponse(reply);
     if (!response.ok) throw await responseError(response);
-    return readResponseJson<T>(response, 24 * 1024 * 1024);
+    // Several parts of a written page come in one answer (`SharedRoutes.maxResponse`).
+    return readResponseJson<T>(response, (route.endsWith("/chunks") ? 32 : 24) * 1024 * 1024);
   };
 }
 
-/** Journals are files of the app, per account (`Application Support/Shared/<account>/<material>.json`). */
+/**
+ * Journals are files of the app, per account (`Application Support/Shared/<account>/<material>.json`). The handwriting of a material
+ * is in a folder beside its journal, one file for each text (`SharedInkFiles.swift`).
+ */
 export function nativeStore(channel = sharedChannel()): SharedBrowserStore {
   return {
     async get(actorId, id) {
@@ -57,6 +61,15 @@ export function nativeStore(channel = sharedChannel()): SharedBrowserStore {
       await callNative("journalAcquire", { actorId, id }, channel);
       return () => { void callNative("journalRelease", { actorId, id }, channel).catch(() => {}); };
     },
+    ink(actorId, id, epoch) {
+      const files = <T>(method: string, rest: Record<string, unknown> = {}) => callNative<T>(method, { actorId, id, epoch, ...rest }, channel);
+      return {
+        names: () => files<string[]>("inkNames"),
+        read: async name => await files<string | null>("inkRead", { name }) ?? undefined,
+        write: (name, text) => files<void>("inkWrite", { name, text }),
+        remove: name => files<void>("inkRemove", { name }),
+      };
+    },
   };
 }
 
@@ -64,6 +77,8 @@ type SocketEvent = { id: string; event: "open" | "message" | "close"; data?: str
 const sockets = new Map<string, NativeSocket>();
 /** Events which came before the page learned the socket's id. */
 const early = new Map<string, SocketEvent[]>();
+/** Sockets the page has closed. The native side may still have sent something of them. */
+const gone = new Set<string>();
 let listening = false;
 function listen() {
   if (listening) return;
@@ -71,10 +86,13 @@ function listen() {
   window.addEventListener("sigma-shared-socket", event => {
     const detail = (event as CustomEvent<SocketEvent>).detail;
     const socket = sockets.get(detail.id);
+    // None is left out: what follows a stroke which was not heard would be read as if it had been.
     if (socket) socket.deliver(detail);
-    else early.set(detail.id, [...early.get(detail.id) ?? [], detail].slice(-64));
+    else if (!gone.has(detail.id)) early.set(detail.id, [...early.get(detail.id) ?? [], detail]);
   });
 }
+
+function forget(id: string) { sockets.delete(id); early.delete(id); gone.add(id); }
 
 /** A WebSocket which the native side opened with this device's sign-in, relayed frame by frame. */
 export class NativeSocket implements SharedSocketLike {
@@ -87,7 +105,7 @@ export class NativeSocket implements SharedSocketLike {
   constructor(actorId: string, sharedDocumentId: string, private readonly channel = sharedChannel()) {
     listen();
     void callNative<string>("socketOpen", { actorId, sharedDocumentId }, channel).then(id => {
-      if (this.readyState === 3) { void callNative("socketClose", { id }, channel).catch(() => {}); return; }
+      if (this.readyState === 3) { forget(id); void callNative("socketClose", { id }, channel).catch(() => {}); return; }
       this.id = id;
       sockets.set(id, this);
       for (const event of early.get(id) ?? []) this.deliver(event);
@@ -100,7 +118,7 @@ export class NativeSocket implements SharedSocketLike {
     else if (event.event === "message") this.onmessage?.({ data: event.data });
     else {
       this.readyState = 3;
-      if (this.id) sockets.delete(this.id);
+      if (this.id) forget(this.id);
       if (event.code === 1006) this.onerror?.();
       this.onclose?.({ code: event.code ?? 1006 });
     }
@@ -112,7 +130,7 @@ export class NativeSocket implements SharedSocketLike {
   close(code?: number) {
     if (this.readyState === 3) return;
     this.readyState = 3;
-    if (this.id) { sockets.delete(this.id); void callNative("socketClose", { id: this.id, ...(code ? { code } : {}) }, this.channel).catch(() => {}); }
+    if (this.id) { forget(this.id); void callNative("socketClose", { id: this.id, ...(code ? { code } : {}) }, this.channel).catch(() => {}); }
   }
 }
 

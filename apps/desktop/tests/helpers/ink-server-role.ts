@@ -32,8 +32,9 @@ export class InkServer {
   /** はっきり消された線 (その線を見た端末が消した)。 */
   erased = new Set<string>();
   bodyUpdates: string[] = [];
-  /** 本文の更新を、この理由で断る (本文の検査で断られた場合の代わり)。 */
+  /** 本文の更新、まとめた書き込みを、この理由で断る (中身の検査で断られた場合の代わり)。 */
   refuseUpdates?: string;
+  refuseCommits?: string;
 
   constructor(document: SigmaDocument, id = "shared") {
     this.id = id;
@@ -77,6 +78,23 @@ export class InkServer {
     };
   }
 
+  /** `POST chunks` の、持っているまとまりとの差の形 ({ have })。層の無いものも含む、今のすべてのまとまり。 */
+  changes({ have, after = "", maxBytes = 8 * 1024 * 1024 }: { have: { id: string; vector?: string }[]; after?: string; maxBytes?: number }) {
+    const held = new Map(have.map(({ id, vector }) => [id, vector]));
+    const chunks: { id: string; revision: number; strokes: number; state?: string; update?: string }[] = [];
+    let size = 0;
+    let next: string | undefined;
+    for (const [id, { doc, seq }] of [...this.units].sort(([a], [b]) => a < b ? -1 : 1)) {
+      if (id <= after) continue;
+      if (size >= maxBytes && chunks.length) { next = chunks.at(-1)!.id; break; }
+      const vector = held.get(id);
+      const data = toBase64(vector ? doc.difference(fromBase64(vector)) : doc.snapshot());
+      size += data.length;
+      chunks.push({ id, revision: seq, strokes: this.strokesOf(id).length, [vector ? "update" : "state"]: data });
+    }
+    return { protocol: 1, epoch: this.epoch, revision: this.bodySeq, chunks, unchanged: [], ...(next ? { next } : {}) };
+  }
+
   placed(): string[] {
     return placedChunkIds(this.body.project() as unknown as SigmaDocument);
   }
@@ -118,6 +136,7 @@ export class InkServer {
   private decide(request: InkCommitRequest): InkCommitResponse {
     const refuse = (error: string, chunkIds?: string[]): InkCommitResponse => ({ status: "refused", error, chunkIds });
     if (request.epoch !== this.epoch) return refuse("EPOCH_CHANGED");
+    if (this.refuseCommits) return refuse(this.refuseCommits);
     if (request.chunks.length > 64) return refuse("INK_COMMIT_LIMIT");
     const body = new SharedDocument(this.body.snapshot());
     if (request.body) body.applyUpdate(fromBase64(request.body, MAX_DOCUMENT_BYTES));

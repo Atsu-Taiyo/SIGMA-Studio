@@ -14,8 +14,9 @@ import { removeSheet, settleMergedNotebook, settleNotebookEdit } from "@/lib/not
 import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkServer } from "../../tests/helpers/ink-server-role";
-import { InkSession } from "./ink-session";
-import type { InkCommitTransport } from "./ink-outbox";
+import { InkSession } from "@/features/collaboration/client/ink-session";
+import type { InkCommitTransport } from "@/features/collaboration/client/ink-outbox";
+import { inkFolder } from "./ink-folder";
 
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map((p) => fs.rm(p, { recursive: true, force: true }))); });
@@ -48,12 +49,12 @@ describe("the ink side of a shared 2.1 session in main", () => {
   it("retains an erase of a still-unsent line across restart", async () => {
     const server = new InkServer(material());
     const directory = await folder();
-    const session = await InkSession.open(directory, server.fetch(), transport(server));
+    const session = await InkSession.open(inkFolder(directory), server.fetch(), transport(server));
     const before = read(session.accepted);
     const drawn = addInkStrokes(before, [at("k1", "s0", 0)]);
     await session.queue(inkIntentOf(before, drawn), null);
     await session.queue(inkIntentOf(drawn, before), null);
-    const reopened = await InkSession.open(directory, server.fetch(), transport(server));
+    const reopened = await InkSession.open(inkFolder(directory), server.fetch(), transport(server));
     expect(await reopened.flush(() => false)).toEqual({ status: "idle" });
     expect(ids(server.check())).toEqual([]);
     expect(reopened.pending()).toEqual([]);
@@ -61,7 +62,7 @@ describe("the ink side of a shared 2.1 session in main", () => {
 
   it("sends an ink write after the body updates made before it, and keeps the accepted state without unsent body updates", async () => {
     const server = new InkServer(material());
-    const session = await InkSession.open(await folder(), server.fetch(), transport(server));
+    const session = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
     // 本文の更新 b1 (送信待ち) のあとに描いた。
     const before = read(session.accepted);
     const drawn = inkIntentOf(before, addInkStrokes(before, [at("k1", "s0", 0)]));
@@ -80,12 +81,12 @@ describe("the ink side of a shared 2.1 session in main", () => {
   it("sends a write again with the same operation ID after the answer was lost and the app restarted, without doubling it", async () => {
     const server = new InkServer(material());
     const directory = await folder();
-    const first = await InkSession.open(directory, server.fetch(), transport(server, 1));
+    const first = await InkSession.open(inkFolder(directory), server.fetch(), transport(server, 1));
     const before = read(first.accepted);
     const stored = await first.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s0", 0)])), null);
     expect(await first.flush(() => false)).toEqual({ status: "lost" });
     // 起動し直す: 受け付けられた状態はサーバーから取り直す。
-    const again = await InkSession.open(directory, server.fetch(), transport(server));
+    const again = await InkSession.open(inkFolder(directory), server.fetch(), transport(server));
     expect(again.list().map((item) => item.request.operationId)).toEqual([stored!.request.operationId]);
     expect(await again.flush(() => false)).toEqual({ status: "idle" });
     expect(ids(server.check())).toEqual(["k1"]);
@@ -94,7 +95,7 @@ describe("the ink side of a shared 2.1 session in main", () => {
 
   it("puts back a page's layer and strokes when the page removal paired with it is refused", async () => {
     const server = new InkServer(material());
-    const session = await InkSession.open(await folder(), server.fetch(), transport(server));
+    const session = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
     let before = read(session.accepted);
     await session.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s1", 0), at("k2", "s0", 0)])), null);
     await session.flush(() => false);
@@ -125,8 +126,8 @@ describe("the ink side of a shared 2.1 session in main", () => {
 
   it("takes the other device's chunk updates into the accepted state", async () => {
     const server = new InkServer(material());
-    const a = await InkSession.open(await folder(), server.fetch(), transport(server));
-    const b = await InkSession.open(await folder(), server.fetch(), transport(server));
+    const a = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
+    const b = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
     let before = read(a.accepted);
     await a.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s0", 0)])), null);
     await a.flush(() => false);

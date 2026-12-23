@@ -8,7 +8,7 @@ import { settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkServer } from "../../tests/helpers/ink-server-role";
-import { applyInkUpdate, readLatestNotebook } from "./ink-sync";
+import { applyInkUpdate, readLatestNotebook } from "@/features/collaboration/client/ink-sync";
 
 const material = () => parseSigmaDocument({
   ...createBlankDocument("手書き"), docId: "doc_ink_sync", version: "2.1",

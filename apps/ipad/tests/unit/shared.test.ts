@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
-import type { SigmaDocument } from "@/features/document";
+import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
@@ -10,7 +10,8 @@ import type { ObjectValue } from "@/features/collaboration/model/value";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import { callNative, nativeLinks, nativeRequest, nativeStore } from "../../shared/native";
-import { draftKeeper, draftWith, guardSharedSession } from "../../shared/draft";
+import { draftKeeper, draftWith, hasAllOf, withDraft } from "../../shared/draft";
+import { materialSession } from "../../shared/session";
 
 // Run from apps/desktop: pnpm exec vitest run --root ../ipad --config vitest.config.ts tests/unit
 const id = "00000000-0000-4000-8000-000000000001";
@@ -196,18 +197,22 @@ describe("handwriting on a shared material of 2.0", () => {
   const material = () => { const doc = createBlankDocument("Lecture"); doc.content = paragraph("Body"); return { ...doc, version: "2.0" as const }; };
   const stroke = (id: string) => ({ ...createInkLine([{ x: 10, y: 10 }, { x: 40, y: 30 }], "pen", "#111111", 2), id });
   const written = (doc: SigmaDocument, ids: string[]) => withInkShapes(doc, [...inkShapes(doc), ...ids.map(stroke)]);
+  const draftFile = () => {
+    const files = new Map<string, string>(), writes: string[] = [];
+    return { files, writes, read: async () => files.get("draft") ?? null, write: async (json: string) => { writes.push(json); files.set("draft", json); },
+      asset: async () => "data:image/png;base64,AAAA" };
+  };
 
-  it("is refused by the material and kept in the draft, stroke after stroke", async () => {
-    const files = new Map<string, string>();
-    const keeper = draftKeeper(async () => files.get("draft") ?? null, async json => { files.set("draft", json); }, name => `${name} (draft)`, () => {});
-    const changes: SigmaDocument[] = [];
-    const session = guardSharedSession({ change: (_before: SigmaDocument, after: SigmaDocument) => { changes.push(after); return after; } } as never,
-      keeper, () => "kept in the draft");
+  it("is refused by the material and kept in the draft, stroke after stroke, in one write", async () => {
+    const file = draftFile(), keeper = draftKeeper(file, "Lecture (draft)"), changes: SigmaDocument[] = [];
+    const session = materialSession({ change: (_before: SigmaDocument, after: SigmaDocument) => { changes.push(after); return after; } } as never,
+      { newer: change => { void keeper.keep(change); }, paper: () => {} });
     const doc = material();
     expect(() => session.change(doc, written(doc, ["s1"]))).toThrow(DocumentChangeRefused);
-    expect(() => session.change(doc, written(doc, ["s2"]))).toThrow("kept in the draft");
-    await keeper.pending();
-    const draft = JSON.parse(files.get("draft")!) as SigmaDocument;
+    expect(() => session.change(doc, written(doc, ["s2"]))).toThrow(DocumentChangeRefused);
+    await expect(keeper.saved()).resolves.toBe(true);
+    const draft = JSON.parse(file.files.get("draft")!) as SigmaDocument;
+    expect(file.writes).toHaveLength(1);
     expect(draft.version).toBe("2.1");
     expect(draft.docId).not.toBe(doc.docId);
     expect(draft.metadata.title).toBe("Lecture (draft)");
@@ -221,10 +226,24 @@ describe("handwriting on a shared material of 2.0", () => {
 
   it("replaces a changed stroke in the draft instead of adding it twice", () => {
     const doc = material();
-    const first = draftWith(undefined, doc, written(doc, ["s1"]), name => name);
+    const first = draftWith(undefined, { before: doc, after: written(doc, ["s1"]) }, "Lecture");
     const moved = withInkShapes(doc, [{ ...stroke("s1"), x: 99 }]);
-    const next = draftWith(first, doc, moved, name => name);
+    const next = draftWith(first, { before: doc, after: moved }, "Lecture");
     expect(inkShapes(next)).toHaveLength(1);
     expect(inkShapes(next)[0]).toMatchObject({ id: "s1", x: 99 });
+  });
+
+  it("has the images of the material inside the draft, and says so when it cannot be written", async () => {
+    const file = draftFile(), keeper = draftKeeper(file, "Lecture"), doc = material();
+    const picture = { id: "picture", type: "image", x: 0, y: 0, props: { w: 10, h: 10, src: `sigma-doc-storage://${assetId}` } } as unknown as OverlayShape;
+    const shown = withInkShapes(doc, [picture]);
+    await keeper.keep({ before: shown, after: written(shown, ["s1"]) });
+    const draft = JSON.parse(file.files.get("draft")!) as SigmaDocument;
+    expect(inkShapes(draft).find(shape => shape.id === "picture")).toMatchObject({ props: { src: "data:image/png;base64,AAAA" } });
+    // The material names what the draft has inside: nothing of it is new.
+    expect(hasAllOf(withDraft({ ...shown, version: "2.1" }, draft), draft)).toBe(true);
+    const full = draftKeeper({ ...file, write: async () => { throw new Error("JOURNAL_UNAVAILABLE"); } }, "Lecture");
+    await expect(full.keep({ before: doc, after: written(doc, ["s2"]) })).resolves.toBe(false);
+    await expect(full.saved()).resolves.toBe(false);
   });
 });
