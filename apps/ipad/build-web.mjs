@@ -3,14 +3,15 @@ import { resolve } from "node:path";
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createBuildOptions } from "../../packages/editor/scripts/build-options.mjs";
 import { copyImportMetaUrlAssets, assertImportMetaUrlAssetsExist } from "../../packages/editor/scripts/import-meta-url-assets.mjs";
-import { packTexFonts } from "./tex-fonts.mjs";
+import { prepareTexProjectFonts } from "../desktop/scripts/tex-project-fonts.mjs";
 
 const outdir = resolve(import.meta.dirname, "Web");
 const options = createBuildOptions();
 await mkdir(outdir, { recursive: true });
 await copyFile(resolve(import.meta.dirname, "../desktop/src/lib/goodnotes/OBLYX-LICENSE.txt"),
   resolve(outdir, "OBLYX-LICENSE.txt"));
-await packTexFonts(resolve(outdir, "tex-fonts.zip"));
+// The fonts of a TeX project, and the list of their characters, as the desktop app has them.
+await prepareTexProjectFonts(resolve(outdir, "tex-fonts"));
 const { metafile } = await build({
   ...options,
   entryPoints: { notebook: resolve(import.meta.dirname, "notebook.tsx") },
