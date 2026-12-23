@@ -97,12 +97,13 @@ describe("Web connection to the existing shared-document protocol", () => {
     for (const state of [null, null, chosen, chosen, chosen, null]) await client.bridge.presence(file, state);
     expect(sent[0]).toEqual([told(null), told(chosen), told(null)]);
     expect(pings[0]).toBe(3);
-    // Another connection knows of nothing yet. A socket of a web page has no ping.
+    // Another connection knows of nothing yet. A socket of a web page has no ping, and says the same again.
     client.visible(null); client.visible(file);
     await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    await client.bridge.presence(file, null);
     sockets[1].ping = undefined;
-    for (const state of [null, null]) await client.bridge.presence(file, state);
-    expect(sent[1]).toEqual([told(null)]);
+    await client.bridge.presence(file, null);
+    expect([sent[1], pings[1]]).toEqual([[told(null), told(null)], 0]);
     await client.close(); remote.server.destroy();
   });
   it("knows of nobody once the connection has ended", async () => {
