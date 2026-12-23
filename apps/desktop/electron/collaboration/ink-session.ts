@@ -3,14 +3,14 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { InkStroke, SigmaDocument } from "../../src/features/document";
 import {
-  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
+  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, landingIn, prepareInkCommit, seenInkRevisions,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
 } from "../../src/features/collaboration/model/ink-commit";
 import { MAX_UPDATE_BYTES, fromBase64 } from "../../src/features/collaboration/model/protocol";
 import type { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { settleMergedNotebook, settleNotebookEdit } from "../../src/lib/notebook";
 import type { InkChunkChoice } from "../../src/lib/notebook-ink";
-import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../../src/features/collaboration/model/ink-units";
+import { INK_CHUNK_SWITCH_BYTES, placedChunkIds, type SharedInkChunk } from "../../src/features/collaboration/model/ink-units";
 import { InkOutbox, sendFirstInkCommit, type InkCommitTransport, type StoredInkCommit } from "./ink-outbox";
 import { applyInkUpdate } from "./ink-sync";
 import { durableWrite } from "./journal";
@@ -110,6 +110,18 @@ export class InkSession {
     this.accepted = await this.transport.latest();
   }
 
+  /**
+   * 一度送ろうとして届かなかった書き込みの線の置き場所 (ページや段落) が、その間に消えた。同じ要求のまま送ると、線は残った
+   * ページに紛れるので、作り直して控えに入れる。受け付けられていて応答だけが届かなかったものは、線が写しにあるので作り直さない。
+   */
+  private outOfPlace({ intent: { added } }: StoredInkCommit): boolean {
+    const { body, units } = this.accepted;
+    const lands = landingIn(body.project() as unknown as SigmaDocument);
+    if (added.every(({ stroke }) => lands(stroke.pin))) return false;
+    const mine = new Set(added.map(({ stroke }) => stroke.id));
+    return ![...units.values()].some((unit) => (unit.project() as unknown as SharedInkChunk).strokes.some(({ id }) => mine.has(id)));
+  }
+
   /** 本文の更新をここまで送ってよい: 送信待ちの最初の手書きの変更の `after`。手書きの送信待ちが無ければ undefined (制限なし)。 */
   bodyLimit(): string | null | undefined {
     const first = this.outbox.list()[0];
@@ -164,8 +176,8 @@ export class InkSession {
       const first = this.outbox.list()[0];
       if (!first) return { status: "idle" };
       if (first.after && bodyPending(first.after)) return { status: "waiting", for: first.after };
-      if (first.deferred) {
-        const prepared = await this.prepare(first.intent, first.request.kind, first.request.operationId);
+      if (first.deferred || this.outOfPlace(first)) {
+        const prepared = await this.prepare(first.intent, first.request.kind, first.deferred && first.request.operationId);
         if (!prepared) {
           await this.outbox.remove(first.request.operationId);
           continue;
