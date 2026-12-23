@@ -1,0 +1,155 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { ask, open as openToAsk } from "./ask-page";
+import { filledNote } from "./fixtures";
+import { button, KINDS, line, open, pick, sample, saved, shapesOf, stylus, text } from "./notebook";
+
+/** Undo and redo, and the settings of the tool in hand, in islands over the paper. */
+const history = (page: Page) => page.locator("[data-island=history]"), island = (page: Page) => page.locator("[data-island=tool]");
+const box = async (at: Locator) => (await at.boundingBox())!;
+const note = () => sample([text("p_a", "等差数列の和"), text("p_b", "初項 a、公差 d の数列")]);
+/** Landscape and portrait of an 11 inch iPad, of the mini, of the owner's, and the narrow windows beside another app. */
+const WINDOWS = [[1194, 834], [834, 1194], [820, 1180], [1133, 744], [744, 1133], [507, 834], [375, 834], [320, 834]] as const;
+const TOOLS = ["書く", "消しゴム", "なげなわ", "図形", "テキスト・数式"];
+
+/** What is wrong with the islands as they are: too small, beyond the window or its island, on another one, without a name or a hint. */
+const faults = (page: Page) => page.evaluate(() => {
+  const found: string[] = [], seen = (el: Element) => el.getClientRects().length > 0;
+  const islands = Array.from(document.querySelectorAll<HTMLElement>(".notebook-island"));
+  const boxes = islands.map(el => el.getBoundingClientRect()), bar = document.querySelector(".notebook-file")!.getBoundingClientRect();
+  if (boxes.length !== 2) found.push(`${boxes.length} islands`);
+  if (boxes[1].left < boxes[0].right + 4) found.push("one island on the other");
+  islands.forEach((el, i) => {
+    const own = boxes[i];
+    if (own.left < 4 || own.right > innerWidth - 4) found.push(`${el.dataset.island} beyond the window: ${own.left}–${own.right}`);
+    if (own.top < bar.bottom + 4 || own.height !== 48) found.push(`${el.dataset.island} at ${own.top}, ${own.height} high`);
+    let last = own.left - 1;
+    for (const one of Array.from(el.querySelectorAll<HTMLElement>("button")).filter(seen)) {
+      const { left, right, width, height } = one.getBoundingClientRect(), name = one.getAttribute("aria-label");
+      // The grip is reached from the edge of the island as well (`::before`).
+      if (height < 44 || width < (one.matches(".notebook-grip") ? 28 : 44)) found.push(`${name}: ${width}×${height}`);
+      if (left < last - .5 || right > own.right + .5) found.push(`${name}: ${left}–${right} after ${last}, in ${own.left}–${own.right}`);
+      if (!name || one.textContent!.trim() && !one.matches(".notebook-text-size")) found.push(`${name || "?"}: shows “${one.textContent}”`);
+      last = right;
+    }
+  });
+  return found;
+});
+
+for (const [width, height] of WINDOWS) test(`${width}×${height}: the settings of every tool are in one line, inside the window, as pictures with a name`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await open(page, note());
+  // With a tape on the paper there is a button more for it.
+  await pick(page, "マスキングテープ");
+  await stylus(page, line(120, 420, 260, 420));
+  await expect(page.getByRole("button", { name: "テープをすべて開く" })).toBeVisible();
+  const first = () => island(page).locator(".notebook-row button").first();
+  const start = (await box(first())).x;
+  for (const kind of KINDS) {
+    await pick(page, kind);
+    expect(await faults(page), kind).toEqual([]);
+    expect((await box(first())).x, kind).toBeCloseTo(start, 0);
+  }
+  for (const name of TOOLS) { await pick(page, name); expect(await faults(page), name).toEqual([]); }
+  // The paper goes on under the islands.
+  expect((await box(page.locator(".editor-canvas"))).y).toBeLessThan((await box(history(page))).y);
+});
+
+test("the settings fold to one button and stay so, for every tool and the next time as well, until they are opened", async ({ page }) => {
+  await open(page, note());
+  await button(page, "設定を閉じる").click();
+  await expect(island(page).getByRole("button")).toHaveCount(1);
+  const small = await box(island(page));
+  expect([small.width, small.height]).toEqual([48, 48]);
+  await pick(page, "消しゴム");
+  await expect(island(page).getByRole("button")).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
+  await button(page, "設定を開く").click();
+  await expect(island(page).locator('[data-row="eraser"]')).toBeVisible();
+});
+
+test("the island is dragged by its grip, stays in the window and off undo, and goes back with a press or beside its place", async ({ page }) => {
+  await open(page, note());
+  const { width, height } = page.viewportSize()!, home = await box(island(page));
+  const drag = async (to: [number, number], by = page.locator(".notebook-grip")) => {
+    const at = await box(by);
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag([width * .4, height * .6]);
+  const lower = await box(island(page));
+  expect(lower.y).toBeGreaterThan(height * .5);
+  await page.locator(".notebook-grip").click();
+  expect(await box(island(page))).toEqual(home);
+  await drag([-50, -50]);
+  const undo = await box(history(page)), beside = await box(island(page));
+  expect(beside.x >= undo.x + undo.width || beside.y >= undo.y + undo.height).toBe(true);
+  expect(beside.x).toBeGreaterThanOrEqual(0);
+  // Folded, its one button moves it: it is not opened by that.
+  await page.locator(".notebook-grip").click();
+  await button(page, "設定を閉じる").click();
+  await drag([width - 60, height * .7], button(page, "設定を開く"));
+  await expect(button(page, "設定を開く")).toBeVisible();
+  expect((await box(island(page))).x).toBeGreaterThan(width - 120);
+  // Opened at the edge, it grows into the window.
+  await button(page, "設定を開く").click();
+  const open_ = await box(island(page));
+  expect(open_.x + open_.width).toBeLessThanOrEqual(width);
+  expect(open_.width).toBeGreaterThan(300);
+  // Let go beside its place, it is back in it.
+  await drag([home.x + 40, home.y + 40]);
+  expect(await box(island(page))).toEqual(home);
+});
+
+for (const [name, width, height] of [["landscape", 1194, 834], ["portrait", 834, 1194]] as const) test(`${name}: the islands lie beside the list of pages and beside the questions to SIGMA AI`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  const beside = async (panel: Locator) => {
+    const own = await box(panel);
+    for (const one of [history(page), island(page)]) {
+      const at = await box(one);
+      expect(at.x >= own.x + own.width || at.x + at.width <= own.x || at.y >= own.y + own.height || at.y + at.height <= own.y).toBe(true);
+    }
+    expect(await faults(page)).toEqual([]);
+  };
+  await openToAsk(page);
+  const asked = await ask(page);
+  await beside(asked);
+  await asked.getByRole("button", { name: "閉じる" }).click();
+  await button(page, "ページ一覧").click();
+  await expect(page.locator(".notebook-side[data-open]")).toBeVisible();
+  await pick(page, "書く");
+  await expect.poll(async () => (await box(history(page))).x).toBeGreaterThan(100);
+  await beside(page.locator(".notebook-side[data-open]"));
+});
+
+test("while the pencil writes, an island beside it turns faint and none takes a touch; they come back after it", async ({ page }) => {
+  await open(page, note());
+  const own = await box(island(page)), y = own.y + own.height + 24;
+  const opacity = (at: Locator) => at.evaluate(el => Number(getComputedStyle(el).opacity));
+  await stylus(page, line(own.x + 60, y, own.x + 200, y), { lift: false });
+  await expect.poll(() => opacity(island(page))).toBeLessThan(.2);
+  expect(await island(page).evaluate(el => getComputedStyle(el).pointerEvents)).toBe("none");
+  // A stroke goes on below it.
+  await stylus(page, line(own.x + 200, y, own.x + 260, own.y + 20), { down: false });
+  await expect.poll(async () => shapesOf(await saved(page)).length).toBe(1);
+  await expect.poll(() => opacity(island(page))).toBe(1);
+  // Far from it, nothing changes but that it takes no touch.
+  await stylus(page, line(own.x + 60, y + 500, own.x + 200, y + 500), { lift: false });
+  await page.waitForTimeout(250);
+  expect(await opacity(island(page))).toBe(1);
+  expect(await island(page).evaluate(el => getComputedStyle(el).pointerEvents)).toBe("none");
+  await stylus(page, [[own.x + 200, y + 500]], { down: false });
+  expect(await island(page).evaluate(el => getComputedStyle(el).pointerEvents)).toBe("auto");
+});
+
+test("a page begins under the islands with its blank edge, and can be pulled out from under them", async ({ page }) => {
+  await open(page, filledNote(3, 0));
+  const bar = await box(page.locator(".notebook-tools")), paper = await box(page.locator(".page-canvas").first());
+  expect(paper.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  const undo = await box(history(page));
+  expect(paper.y).toBeLessThan(undo.y + undo.height);
+  await page.locator(".editor-canvas").evaluate(el => el.scrollTo(0, 0));
+  await expect.poll(async () => (await box(page.locator(".page-canvas").first())).y).toBeGreaterThan(undo.y + undo.height + 8);
+});

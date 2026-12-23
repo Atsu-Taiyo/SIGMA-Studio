@@ -29,7 +29,7 @@ final class LibraryDragTests: UXMeasure {
             tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
             XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
             sleep(1)
-            tap("ワークスペース", timeout: 10)
+            tap("ホーム", timeout: 10)
         }
         tap("新しく作る", timeout: 10); choose("新しいフォルダ")
         let field = app.textFields.firstMatch

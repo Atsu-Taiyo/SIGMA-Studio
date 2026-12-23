@@ -19,7 +19,7 @@ describe("the room of an island", () => {
     }
     expect(foldedGroups(room, [2, 3, 5]).reduce((sum, folded, i) => sum + (folded ? 1 : [2, 3, 5][i]) * 44, 18)).toBeLessThanOrEqual(room);
     const text = textSight(room, 10);
-    expect(141 + (text.number ? 32 : 0) + text.colors * 44).toBeLessThanOrEqual(room);
+    expect((3 + (text.arrows ? 2 : 0) + (text.marks ? 3 : 0) + (text.math ? 1 : 0) + text.colors) * 44 + 18).toBeLessThanOrEqual(room);
   });
 
   it("shows everything in landscape, and in portrait the kinds with four colors at least", () => {
@@ -38,13 +38,25 @@ describe("the room of an island", () => {
 
   it("gives every kind of the same tool as many kinds and widths", () => {
     for (const window of WINDOWS) {
-      const most = inkSight(roomIn(window), pen);
-      for (const [colors, beside] of [[6, 0], [5, 0], [5, 1]]) {
-        const own = inkSight(most.width, { ...pen, colors }, beside, most);
-        expect([own.lead, own.widths]).toEqual([most.lead, most.widths]);
-        expect(own.width).toBeLessThanOrEqual(most.width + beside * 44);
+      // The tape has a button more: every kind leaves its place free.
+      for (const tapes of [0, 1]) {
+        const most = inkSight(roomIn(window), pen, tapes);
+        expect(most.width).toBeLessThanOrEqual(roomIn(window));
+        for (const [colors, beside] of [[10, 0], [6, 0], [5, tapes]]) {
+          const own = inkSight(most.width, { ...pen, colors }, beside, most);
+          expect([own.lead, own.widths]).toEqual([most.lead, most.widths]);
+          expect(own.width).toBeLessThanOrEqual(most.width);
+        }
       }
     }
+  });
+
+  it("takes from the text what is in its panel as well, one after the other", () => {
+    expect(textSight(roomIn(1194), 10)).toEqual({ arrows: true, colors: 10, marks: true, math: true });
+    expect(textSight(roomIn(834), 10)).toEqual({ arrows: true, colors: 5, marks: true, math: true });
+    expect(textSight(roomIn(744), 10)).toEqual({ arrows: true, colors: 6, marks: false, math: true });
+    expect(textSight(roomIn(375), 10)).toEqual({ arrows: false, colors: 0, marks: false, math: true });
+    expect(textSight(roomIn(320), 10)).toEqual({ arrows: false, colors: 0, marks: false, math: false });
   });
 
   it("has a grip only where there is room for it", () => {

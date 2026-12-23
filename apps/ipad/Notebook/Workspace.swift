@@ -277,6 +277,22 @@ final class NotebookLibrary {
         let back = free(isFolder ? old.lastPathComponent : old.shownName, folder: isFolder, in: old.deletingLastPathComponent())
         try? await move(item, to: back, in: owner)
     }
+    /// A note which the app writes by itself, beside the others: on this iPad when the chosen folder cannot take it.
+    func keep(_ note: Data, as name: String, in owner: NotebookController) throws -> URL {
+        func write(into folder: URL) throws -> URL {
+            let next = free(name, folder: false, in: folder)
+            try note.write(to: next, options: .withoutOverwriting)
+            return next
+        }
+        do { return try write(into: owner.notesFolder) } catch { return try write(into: owner.local) }
+    }
+    /// A file which the app kept for itself becomes a note among the others. Its tab and the strokes waiting for it go along.
+    func adopt(_ file: URL, as name: String, in owner: NotebookController) async throws -> URL {
+        let next = free(name, folder: false, in: owner.notesFolder), strokes = owner.inkKey(file)
+        try await move(file, to: next, in: owner)
+        owner.inkMoved(strokes, to: owner.inkKey(next))
+        return next
+    }
     /// Files which were brought in, taken out again into the trash.
     func discard(_ items: [URL], in owner: NotebookController) async {
         for item in items { try? await remove(item, in: owner) }

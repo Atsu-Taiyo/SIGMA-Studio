@@ -28,8 +28,11 @@ export function NoteTabs({ tabs, front }: { tabs: Tab[]; front: string }) {
   /** The menu of a held tab, where it was held. */
   const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
   const frontTab = tabs.find(tab => tab.session && tab.session === front)?.id;
+  // At once, and again whenever the row gets another width.
   useEffect(() => {
-    row.current?.querySelector("[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const el = row.current!, size = new ResizeObserver(() => el.querySelector("[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    size.observe(el);
+    return () => size.disconnect();
   }, [frontTab]);
 
   const down = (tab: Tab, event: ReactPointerEvent) => {

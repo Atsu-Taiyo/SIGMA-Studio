@@ -1,19 +1,23 @@
 import type { OverlayPoint, OverlayShape } from "@/features/document";
 import {
-  alignShapes, distributeShapes, flipShapesAround, getSelectionRotationPivot, getShapeSelectionBounds, isInk, mergeShapesById, rotateShapesAround, strokeBounds, type InkLine,
+  alignShapes, distributeShapes, flipShapesAround, getSelectionRotationPivot, getShapeSelectionBounds, isInk, isOverlayRichTextShape, mergeShapesById, rotateShapesAround, strokeBounds, type InkLine,
 } from "@/features/drawing";
 import { applySelectionUnitTransforms, getStyleTargetIds, unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { createOverlayGroupId } from "../overlay-canvas/ids";
 import { getUnlockedTransformShapes, groupOverlayShapes, isShapeLockedInTree, normalizeOverlayGroups, ungroupOverlayShapes } from "../overlay-canvas/grouping";
 import { reorderShapes, type OverlayArrangeAction } from "../overlay-canvas/reorder-shapes";
 import { applyStylePatchToShape } from "../overlay-canvas/style-patch";
+import { formatTextShape, type TextShapeCommand } from "../overlay-canvas/text-format";
 import type { OverlayActionRequestInput } from "../page-overlay-types";
+import { colored } from "./figures";
 import { turnedInk } from "./photos";
 
+/** The letters of a whole box, in the words of the toolbar of the editor of the material. */
+interface TextRequest { type: "text"; command: TextShapeCommand; value?: string }
 /** What the editor of the material does with figures, asked for in its own words (`shape-action-menu.ts`). */
-export type FigureRequest = Extract<OverlayActionRequestInput,
+export type FigureRequest = TextRequest | Extract<OverlayActionRequestInput,
   { type: "style" | "arrange" | "align" | "distribute" | "group" | "ungroup" | "toggleLock" | "transform" }>;
-const REQUESTS = new Set<string>(["style", "arrange", "align", "distribute", "group", "ungroup", "toggleLock", "transform"] satisfies FigureRequest["type"][]);
+const REQUESTS = new Set<string>(["text", "style", "arrange", "align", "distribute", "group", "ungroup", "toggleLock", "transform"] satisfies FigureRequest["type"][]);
 export const isFigureRequest = (request: { type: string }): request is FigureRequest => REQUESTS.has(request.type);
 /** These put figures in other places. What they hang on follows from there, as after a move by hand. */
 export const movesFigures = ({ type }: FigureRequest) => type === "align" || type === "distribute" || type === "transform";
@@ -52,6 +56,11 @@ export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRe
     case "style": {
       const targets = getStyleTargetIds(shapes, unitIds, NONE);
       return { shapes: normalizeOverlayGroups(shapes.map(s => targets.has(s.id) && !isInk(s) ? styled(s, request.style) : s)) };
+    }
+    case "text": {
+      const { command, value } = request, own = new Set(free);
+      return { shapes: shapes.map(s => !own.has(s) || !isOverlayRichTextShape(s) ? s : command === "color" && value ? colored(s, value)
+        : { ...s, props: { ...s.props, ...formatTextShape(s, command, value) } } as OverlayShape) };
     }
     case "arrange":
       return { shapes: reorderAmongInk(shapes, free.map(s => s.id), request.action) };

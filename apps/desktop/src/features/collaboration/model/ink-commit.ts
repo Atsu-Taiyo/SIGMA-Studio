@@ -1,6 +1,6 @@
-import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
+import type { InkPin, InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
 import { isPageSection } from "@/features/document/model/page-section";
-import { addInkStrokes, allInkStrokes, inkSectionOf, mapInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
+import { addInkStrokes, allInkStrokes, inkOwners, mapInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
 import { createId } from "@/lib/id";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -8,6 +8,7 @@ import {
   inkChunkSharedId, joinInkFromSharing, placedChunkIds, planInkWrites, sharedTextPositions, splitInkForSharing, type SharedInkChunk,
 } from "./ink-units";
 import { COLLABORATION_PROTOCOL, fromBase64, MAX_UPDATE_BYTES, toBase64 } from "./protocol";
+import { untilChanged } from "./read-cache";
 import { SharedDocument } from "./shared-document";
 import type { ObjectValue } from "./value";
 
@@ -68,10 +69,44 @@ export function emptiedInkChunks(read: SigmaDocument, next: SigmaDocument): stri
   return planInkWrites(read, next).emptied;
 }
 
+/** まとまりの中身。1 本書くたびに全部のまとまりを読み直さない。 */
+export const sharedChunkOf = untilChanged((unit) => unit.project() as unknown as SharedInkChunk);
+/** 本文の文字の位置。同じ文字に固定した線は多いので、本文が変わるまで答えを覚える。 */
+const positionsIn = untilChanged((body) => {
+  const { at, resolve } = sharedTextPositions(body);
+  const known = new Map<string, ReturnType<typeof resolve>>();
+  return { at, resolve: (position: string) => {
+    if (!known.has(position)) known.set(position, resolve(position));
+    return known.get(position);
+  } };
+});
+
 /** 共有の手書きを教材にする (置かれた、線のあるまとまりだけを層の順に結ぶ)。 */
 export function readSharedNotebook(shared: Pick<SharedNotebook, "body" | "units">): SigmaDocument {
-  const units = [...shared.units.values()].map((unit) => unit.project() as unknown as SharedInkChunk);
-  return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, units, undefined, sharedTextPositions(shared.body));
+  return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, [...shared.units.values()].map(sharedChunkOf), undefined, positionsIn(shared.body));
+}
+
+/** 本文に層があるのに、まだ届いていないまとまりを空で補う。読むためだけで、書いたり送ったりしない。 */
+export function withMissingChunks({ body, units }: Pick<SharedNotebook, "body" | "units">): Pick<SharedNotebook, "body" | "units"> {
+  const all = new Map(units);
+  for (const id of placedChunkIds(body.project() as unknown as SigmaDocument)) if (!all.has(id)) {
+    const unit = new SharedDocument();
+    unit.initialize({ id, strokes: [] }, { sharedDocumentId: id, epoch: 1 });
+    all.set(id, unit);
+  }
+  return { body, units: all };
+}
+
+/** どの線もそのままのまとまりは、両方で 1 本だけにする (変わったまとまりを探すのに、全部の線を比べない)。 */
+function withoutSameStrokes(read: SigmaDocument, next: SigmaDocument): [SigmaDocument, SigmaDocument] {
+  const before = new Map((read.ink?.chunks ?? []).map((chunk) => [chunk.id, chunk.strokes]));
+  const same = new Set((next.ink?.chunks ?? []).filter(({ id, strokes }) => {
+    const old = before.get(id);
+    return old?.length === strokes.length && strokes.every((stroke, index) => stroke === old[index]);
+  }).map(({ id }) => id));
+  const brief = (document: SigmaDocument) => document.ink ? { ...document, ink: { chunks: document.ink.chunks.map((chunk) =>
+    same.has(chunk.id) ? { ...chunk, strokes: chunk.strokes.slice(0, 1) } : chunk) } } : document;
+  return [brief(read), brief(next)];
 }
 
 /**
@@ -91,17 +126,18 @@ export function prepareInkCommit(shared: SharedNotebook, read: SigmaDocument, ne
   const placed = new Set(placedChunkIds(sharedBody));
   const unplace = [...new Set(options.unplace ?? [])];
   for (const id of unplace) if (!placed.has(id)) throw new Error("INK_UNPLACE_MISMATCH");
-  const plan = planInkWrites(read, next, sharedBody);
+  const plan = planInkWrites(...withoutSameStrokes(read, next), sharedBody);
   const bodyValue = withoutLayers(plan.body, new Set(unplace));
   const body = new SharedDocument((options.bodyFrom ?? shared.body).snapshot());
   const units = new Map<string, SharedDocument>();
   try {
     body.change(body.project(), json(bodyValue));
-    const { units: values } = splitInkForSharing(next, sharedTextPositions(body), [...shared.units.values()].map((unit) => unit.project() as unknown as SharedInkChunk));
+    const touched = [...plan.chunks, ...plan.emptied.filter((id) => !unplace.includes(id))];
+    const written = { ...next, ink: { chunks: (next.ink?.chunks ?? []).filter((chunk) => touched.includes(chunk.id)) } };
+    const { units: values } = splitInkForSharing(written, sharedTextPositions(body), [...shared.units.values()].map(sharedChunkOf));
     const byId = new Map(values.map((unit) => [unit.id, unit]));
     const after = new Set(placedChunkIds(body.project() as unknown as SigmaDocument));
     const chunks: InkCommitRequest["chunks"] = [];
-    const touched = [...plan.chunks, ...plan.emptied.filter((id) => !unplace.includes(id))];
     for (const id of touched) {
       const value = byId.get(id) ?? { id, strokes: [] };
       const old = shared.units.get(id);
@@ -304,7 +340,8 @@ export function inkIntentOf(read: SigmaDocument, next: SigmaDocument, options: r
       chunkId: nextChunkOf.get(stroke.id)!,
       stroke: moved.has(stroke.id) ? { ...stroke, id: createId(prefixOf(stroke.id)) } : stroke,
     })),
-    changed: after.filter((stroke) => before.has(stroke.id) && !moved.has(stroke.id) && JSON.stringify(stroke) !== JSON.stringify(before.get(stroke.id)))
+    changed: after.filter((stroke) => before.has(stroke.id) && stroke !== before.get(stroke.id) && !moved.has(stroke.id)
+      && JSON.stringify(stroke) !== JSON.stringify(before.get(stroke.id)))
       .map((stroke) => ({ before: before.get(stroke.id)!, after: stroke })),
     removed: [...before.values()].filter((stroke) => !afterIds.has(stroke.id) || moved.has(stroke.id)).map((stroke) => ({ chunkId: readChunkOf.get(stroke.id)!, stroke })),
     placed: [...nextLayers.values()].filter((placement) => !readLayers.has(placement.chunkId)),
@@ -385,7 +422,7 @@ export function inkIntentBase(shared: Pick<SharedNotebook, "body" | "units">): I
   const body = shared.body.project() as unknown as SigmaDocument;
   const placed = new Set(placedChunkIds(body));
   const kept = new Map([...shared.units].filter(([id]) => !placed.has(id))
-    .map(([id, unit]) => [id, (unit.project() as unknown as SharedInkChunk).strokes.map(({ pin, ...rest }) => ({ ...rest, pin: plainPinOf(pin) }))] as const));
+    .map(([id, unit]) => [id, sharedChunkOf(unit).strokes.map(({ pin, ...rest }) => ({ ...rest, pin: plainPinOf(pin) }))] as const));
   return { document: readSharedNotebook(shared), placed, layers: layerPlacements(body), kept };
 }
 
@@ -411,9 +448,10 @@ export function applyInkIntent(base: InkIntentBase, intent: InkIntent, choice?: 
   const placements = new Map(intent.placed.map((placement) => [placement.chunkId, placement]));
   const stash: InkStroke[] = [];
   const groups = new Map<string, InkStroke[]>();
+  let lands: ReturnType<typeof landingIn> | undefined;
   for (const { chunkId, stroke } of intent.added) {
     if (present.get(stroke.id) === chunkId) continue;
-    if (!lands(stroke, next)) {
+    if (!(lands ??= landingIn(next))(stroke.pin)) {
       stash.push(stroke);
       continue;
     }
@@ -517,13 +555,23 @@ export function reapplyInkCommit(latest: SharedNotebook, pending: Pick<PendingIn
   return { read: base.document, next: applied.document, unplace, bodyFrom, stash: applied.stash };
 }
 
-/** 線の置き場所が今の教材にあるか (ページ・段落・図形が消えていないか)。 */
-function lands(stroke: InkStroke, document: SigmaDocument): boolean {
-  if (stroke.pin.type === "free") return true;
-  if (inkSectionOf(stroke, document) !== undefined) return true;
-  // 区間の無い教材では、置き場所の相手があるかだけを見る。
-  if (document.content.some(isPageSection)) return false;
-  return stroke.pin.type === "sheet";
+/**
+ * 線の置き場所が今の教材にあるか (ページ・段落・数式・図形が消えていないか)。区間の無い教材でも、区間に属さない図形
+ * (本文に付けていない写真など) でも、相手があればよい。
+ */
+export function landingIn(document: SigmaDocument): (pin: InkPin) => boolean {
+  const { sectionOfNode } = inkOwners({ content: [{ type: "pageSection", id: "whole" }, ...document.content] });
+  const sections = new Set(document.content.filter(isPageSection).map(({ id }) => id));
+  const shapes = new Set((document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map(({ id }) => id));
+  return (pin) => {
+    switch (pin.type) {
+      case "free": return true;
+      case "sheet": return !sections.size || sections.has(pin.sectionId);
+      case "text": return sectionOfNode.has(pin.blockId);
+      case "formula": return sectionOfNode.has(pin.mathInlineId);
+      case "figure": return shapes.has(pin.shapeId);
+    }
+  };
 }
 
 /** 教材の層の置き場所 (まとまりごと)。 */

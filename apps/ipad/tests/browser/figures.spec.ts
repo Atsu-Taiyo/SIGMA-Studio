@@ -237,8 +237,7 @@ test("メニューは囲んだものに重ならず、囲んだ所のすぐ近�
     const bar = (await actions(page).boundingBox())!, box = (await page.locator(".notebook-outline > *").boundingBox())!;
     const apart = Math.max(box.x - bar.x - bar.width, bar.x - box.x - box.width, box.y - bar.y - bar.height, bar.y - box.y - box.height);
     expect(apart, String(area)).toBeGreaterThan(0); expect(apart, String(area)).toBeLessThan(24);
-    const palette = page.locator(".notebook-palette:not([hidden])");
-    if (await palette.count()) { const p = (await palette.boundingBox())!; expect(bar.y >= p.y + p.height || bar.y + bar.height <= p.y || bar.x >= p.x + p.width || bar.x + bar.width <= p.x).toBe(true); }
+    for (const one of await page.locator(".notebook-island").all()) { const p = (await one.boundingBox())!; expect(bar.y >= p.y + p.height || bar.y + bar.height <= p.y || bar.x >= p.x + p.width || bar.x + bar.width <= p.x).toBe(true); }
     const seen = page.viewportSize()!;
     expect(bar.x).toBeGreaterThan(0); expect(bar.x + bar.width).toBeLessThan(seen.width); expect(bar.y + bar.height).toBeLessThan(seen.height);
     await stylus(page, [[760, 1100]]);

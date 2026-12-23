@@ -19,12 +19,14 @@ import {
   Square,
   Bold,
   Underline,
+  type LucideIcon,
 } from "lucide-react";
 import { useRef } from "react";
 
 import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { FontFamilyMenuContent } from "@/components/editor/editor-shell/FontFamilyMenuContent";
 import { BoxedTextIcon, BoxedTextStylePreview } from "@/components/editor/editor-shell/formatting-icons";
+import type { Translate } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
 
 import {
@@ -35,6 +37,7 @@ import {
   MIN_BOXED_TEXT_PADDING_Y,
   MIN_BOXED_TEXT_ROUNDNESS,
   TEXT_ALIGN_OPTIONS,
+  type BlockStructureOptionValue,
 } from "../constants";
 import type { SelectionToolbarTextBinding } from "./binding";
 import {
@@ -159,27 +162,7 @@ export function TextSelectionTools({
             <ChevronDown size={14} />
           </EditorToolbarMenuButton>
           <ToolPopover id="boxed" openId={openId} onClose={onClose} buttonRef={boxedRef} className="shape-menu boxed-text-menu" ariaLabel={t("format.boxedText.menu")}>
-            <div className="boxed-text-style-options" role="group" aria-label={t("format.boxedText.styles")}>
-              {BOXED_TEXT_STYLE_OPTIONS.map((option) => {
-                const selected = text.boxedVariant === option.variant;
-                const applied = text.boxed && selected;
-                const label = t(`format.boxedText.variant.${option.variant}`);
-                return (
-                  <button
-                    key={option.variant}
-                    type="button"
-                    className={`boxed-text-style-option ${selected ? "selected" : ""} ${applied ? "applied" : ""}`}
-                    aria-pressed={applied}
-                    title={label}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => text.selectBoxedVariant(option.variant)}
-                  >
-                    <BoxedTextStylePreview variant={option.variant} />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <BoxedTextStyles text={text} />
             <div className="boxed-text-padding-stepper">
               <span className="boxed-text-padding-label">{t("format.boxedText.padding")}</span>
               <button
@@ -424,27 +407,62 @@ export function TextSelectionTools({
             <MoreHorizontal size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </EditorToolbarMenuButton>
           <ToolMenu id="more" openId={openId} onClose={onClose} buttonRef={moreRef} ariaLabel={t("format.blockStructure.more")}>
-            <MenuCheckboxItem icon={<List size={16} />} checked={text.blockStructure.listType === "bullet"} onSelect={() => text.applyBlockStructure("bulletList")}>
-              {t("format.blockStructure.bulletList")}
-            </MenuCheckboxItem>
-            <MenuCheckboxItem icon={<ListOrdered size={16} />} checked={text.blockStructure.listType === "ordered"} onSelect={() => text.applyBlockStructure("orderedList")}>
-              {t("format.blockStructure.orderedList")}
-            </MenuCheckboxItem>
-            <MenuItem icon={<Quote size={16} />} onSelect={() => text.applyBlockStructure("quote")}>
-              {text.blockStructure.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote")}
-            </MenuItem>
-            <MenuItem icon={<Code size={16} />} onSelect={() => text.applyBlockStructure("code")}>
-              {text.blockStructure.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code")}
-            </MenuItem>
-            <MenuItem icon={<SeparatorHorizontal size={16} />} onSelect={() => text.applyBlockStructure("divider")}>
-              {text.blockStructure.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider")}
-            </MenuItem>
-            <MenuItem icon={<Square size={16} />} onSelect={() => text.insertBoxBlock()}>
-              {t("format.blockStructure.fancybox")}
-            </MenuItem>
+            {textBlockItems(text, t).map(({ id, icon: Icon, label, on, run }) => id === "bulletList" || id === "orderedList"
+              ? <MenuCheckboxItem key={id} icon={<Icon size={16} />} checked={on} onSelect={run}>{label}</MenuCheckboxItem>
+              : <MenuItem key={id} icon={<Icon size={16} />} onSelect={run}>{label}</MenuItem>)}
           </ToolMenu>
         </div>}
       </div>
     </>
   );
+}
+
+/** 囲み文字の種類。iPad の「書式」のパネル (`notebook/TextFormatRows`) も同じものを並べる。 */
+export function BoxedTextStyles({ text }: { text: SelectionToolbarTextBinding }) {
+  const t = useT("chrome");
+  return (
+    <div className="boxed-text-style-options" role="group" aria-label={t("format.boxedText.styles")}>
+      {BOXED_TEXT_STYLE_OPTIONS.map((option) => {
+        const selected = text.boxedVariant === option.variant;
+        const applied = text.boxed && selected;
+        const label = t(`format.boxedText.variant.${option.variant}`);
+        return (
+          <button
+            key={option.variant}
+            type="button"
+            className={`boxed-text-style-option ${selected ? "selected" : ""} ${applied ? "applied" : ""}`}
+            aria-pressed={applied}
+            title={label}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => text.selectBoxedVariant(option.variant)}
+          >
+            <BoxedTextStylePreview variant={option.variant} />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface TextBlockItem {
+  id: BlockStructureOptionValue | "divider" | "fancybox";
+  icon: LucideIcon;
+  label: string;
+  /** キャレットがその中にある。もう一度選ぶと解除になる。 */
+  on: boolean;
+  run: () => void;
+}
+
+/** 文字を入れるブロック。上部ツールバーの「その他のブロック」と同じ集合で、iPad のパネルも同じものを並べる。 */
+export function textBlockItems(text: SelectionToolbarTextBinding, t: Translate<"chrome">): TextBlockItem[] {
+  const { blockStructure: at, applyBlockStructure: apply } = text;
+  return [
+    { id: "bulletList", icon: List, label: t("format.blockStructure.bulletList"), on: at.listType === "bullet", run: () => apply("bulletList") },
+    { id: "orderedList", icon: ListOrdered, label: t("format.blockStructure.orderedList"), on: at.listType === "ordered", run: () => apply("orderedList") },
+    { id: "quote", icon: Quote, label: at.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote"), on: at.inQuoteBlock, run: () => apply("quote") },
+    { id: "code", icon: Code, label: at.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code"), on: at.inCodeBlock, run: () => apply("code") },
+    { id: "divider", icon: SeparatorHorizontal, label: at.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider"), on: at.onDivider, run: () => apply("divider") },
+    { id: "fancybox", icon: Square, label: t("format.blockStructure.fancybox"), on: false, run: () => text.insertBoxBlock() },
+  ];
 }

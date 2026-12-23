@@ -311,6 +311,10 @@
 .notebook-tools .notebook-row button:not([aria-pressed=true]) { color:var(--text-secondary); }
 .notebook-tools .notebook-row button:is(.notebook-color,.notebook-size) { color:var(--text-primary); }
 .notebook-tools .notebook-row .notebook-color > span { width:22px; height:22px; }
+/* In an island, and in what opens from it, the chosen one has the round face of the bar: it follows the end of the island. */
+:is(.notebook-island,.notebook-pop[data-menu=folded]) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true][aria-pressed=true]:not(.notebook-erases > *) {
+  padding:2px; color:var(--text-primary); background-color:var(--surface-muted); background-clip:content-box; border-color:transparent; border-radius:var(--radius-round); box-shadow:none;
+}
 /* The three sizes of the eraser, drawn as large as they are. */
 .notebook-tools .notebook-row button.notebook-eraser-size { width:44px; height:44px; color:var(--text-secondary); }
 .notebook-eraser-face { display:block; flex:none; border:1.5px solid currentColor; border-radius:var(--radius-round); }

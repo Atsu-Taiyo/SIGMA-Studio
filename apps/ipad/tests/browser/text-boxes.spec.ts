@@ -110,7 +110,6 @@ test("数式のボタンで、打っている箱に数式を入れる", async ({
   await page.touchscreen.tap(200, 700);
   await page.waitForTimeout(400);
   await page.keyboard.type("a ");
-  await button(page, "ほかの書式").click();
   await button(page, "数式").click();
   await page.waitForTimeout(400);
   await page.keyboard.type("x^2");
@@ -152,7 +151,6 @@ test("ノートの検索は、箱の文字も見つけて選ぶ", async ({ page 
   await page.keyboard.type("hidden word");
   await page.touchscreen.tap(300, 1100);
   await page.waitForTimeout(400);
-  await button(page, "その他").click();
   await button(page, "検索").click();
   await page.getByRole("searchbox").fill("hidden");
   await page.getByRole("searchbox").press("Enter");

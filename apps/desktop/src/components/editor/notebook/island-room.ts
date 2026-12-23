@@ -42,21 +42,26 @@ export function inkSight(room: number, all: InkCounts, beside = 0, like?: InkCou
     const colors = Math.min(all.colors, Math.floor((room - of(lead, widths, 0, true).width) / BUTTON));
     return colors >= least ? of(lead, widths, colors, true) : undefined;
   };
-  if (like) return fitting(like.lead, like.widths, 1) ?? of(like.lead, like.widths, 1, true);
+  if (like) return fitting(like.lead, like.widths, 1) ?? of(like.lead, like.widths, 0, true);
   for (const lead of new Set([all.lead, 1])) for (const widths of new Set([all.widths, Math.min(3, all.widths), 1])) {
     const found = fitting(lead, widths, Math.min(COLORS_FIRST, all.colors));
     if (found) return found;
   }
-  return fitting(1, 1, 1) ?? of(1, 0, 1, true);
+  return fitting(1, 1, 1) ?? fitting(1, 0, 1) ?? of(1, 0, 0, true);
 }
 
-/** The number between the arrows of the size of text. */
-const NUMBER = 32;
-/** The size of text between its two arrows, then colors, then "more". Few colors are no choice: then only the one in hand, or none. */
-export function textSight(room: number, all: number): { number: boolean; colors: number } {
-  const beside = 3 * BUTTON + LINE, fit = Math.floor((room - beside - NUMBER) / BUTTON);
-  if (fit >= COLORS_FIRST) return { number: true, colors: Math.min(all, fit) };
-  return { number: fit >= 1, colors: room >= beside + BUTTON ? 1 : 0 };
+export interface TextSight { arrows: boolean; colors: number; marks: boolean; math: boolean }
+/**
+ * The size of text, its color and the button for all settings are always there. As the room gets smaller, first bold,
+ * italic and underline go, then the colors but the one in hand, then the arrows of the size and the formula: all of
+ * them are in the panel as well.
+ */
+export function textSight(room: number, all: number): TextSight {
+  for (const [arrows, marks, math, least] of [[true, true, true, COLORS_FIRST], [true, false, true, COLORS_FIRST], [true, false, true, 0], [false, false, true, 0]] as const) {
+    const buttons = 3 + (arrows ? 2 : 0) + (marks ? 3 : 0) + (math ? 1 : 0), colors = Math.min(all, Math.floor((room - buttons * BUTTON - 2 * LINE) / BUTTON));
+    if (colors >= least) return { arrows, colors: colors < COLORS_FIRST ? 0 : colors, marks, math };
+  }
+  return { arrows: false, colors: 0, marks: false, math: false };
 }
 
 /** Which groups of buttons are under one button each, from the last to the first, until all fit in `room`. */

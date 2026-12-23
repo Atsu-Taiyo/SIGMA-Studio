@@ -4,6 +4,7 @@ import {
   GRAPH_SETTINGS_PANEL_GAP_PX,
   GRAPH_SETTINGS_PANEL_MARGIN_PX,
   GRAPH_SETTINGS_PANEL_WIDTH_PX,
+  getGraphSettingsPanelAnchor,
   getGraphSettingsPanelPlacement,
 } from "./graph-settings-panel-placement";
 
@@ -164,5 +165,24 @@ describe("縮められる幅を持つパネル", () => {
     expect(place(1194, 2000)).toMatchObject({ top: 116, maxHeight: 1194 - 108 - 16 });
     expect(place(1194, 300).top).toBe(300);
     expect(place(480, 2000)).toMatchObject({ top: 8, maxHeight: 480 - 16 });
+  });
+});
+
+describe("道具の帯", () => {
+  const panel = { width: 340, minWidth: 280, height: 320 };
+  const cell = { left: 180, top: 600, width: 490, height: 40 };
+
+  it("重なる置き場所になるときは、帯の横に置く", () => {
+    const viewport = { width: 1194, height: 834, top: 108 };
+    const bar = { left: 160, top: 530, width: 540, height: 50 };
+    expect(getGraphSettingsPanelPlacement(cell, panel, viewport, null).left).toBeLessThan(700);
+    expect(getGraphSettingsPanelPlacement(getGraphSettingsPanelAnchor(cell, bar, panel, viewport), panel, viewport, null).left).toBeGreaterThanOrEqual(700);
+  });
+
+  it("重ならないとき、帯が無いとき、合わせるとどこにも置けないときは、グラフだけを避ける", () => {
+    const viewport = { width: 1194, height: 834, top: 108 };
+    expect(getGraphSettingsPanelAnchor(cell, { left: 160, top: 300, width: 540, height: 50 }, panel, viewport)).toBe(cell);
+    expect(getGraphSettingsPanelAnchor(cell, null, panel, viewport)).toBe(cell);
+    expect(getGraphSettingsPanelAnchor(cell, { left: 20, top: 700, width: 1160, height: 100 }, panel, viewport)).toBe(cell);
   });
 });
