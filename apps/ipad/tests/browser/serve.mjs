@@ -5,7 +5,6 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { web as root } from "./own-build.mjs";
 
-// A test which does not wait for what it needs falls on the slow page every time, and not only now and then in CI.
 const late = process.argv[3] === "slow" && fileURLToPath(new URL("./late.js", import.meta.url));
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 createServer(async (request, response) => {
