@@ -15,7 +15,7 @@ export interface StrokeChange {
   changed: readonly { before: InkStroke; after: InkStroke }[];
 }
 
-const NAMED: Partial<Record<OverlayShape["type"], Thing>> = { image: "photo", graph2dShape: "graph", graph3dShape: "graph", tableShape: "table", text: "text" };
+const NAMED: Partial<Record<OverlayShape["type"], Thing>> = { image: "photo", graph2dShape: "graph", graph3dShape: "graph", chartShape: "graph", tableShape: "table", text: "text" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 /** Of all of them, or the word for things of several kinds. */
 const common = <T extends string>(all: readonly T[], several: T): T => all.every(one => one === all[0]) ? all[0] ?? several : several;

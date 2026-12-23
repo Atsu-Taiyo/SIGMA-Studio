@@ -32,7 +32,7 @@ import { useDocumentPrintController } from "./editor-shell/use-document-print-co
 import { useShapeSelectionPdfExport } from "./editor-shell/shape-selection-pdf-export";
 import { useFigureCompatibility } from "./editor-shell/use-figure-compatibility";
 import { useDocumentRecovery } from "./editor-shell/use-document-recovery";
-import { scrollToMatch,useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
+import { useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
 import { useProblemDisplayEditing } from "./editor-shell/use-problem-display-editing";
 import { OutlineDock } from "./OutlineDock";
 import { AI_USAGE_SETTINGS_ENTRY_ID } from "./settings-catalog";
@@ -441,7 +441,6 @@ import { stepBetween, stepOfInk, type Direction, type Step } from "@/components/
 import type { Board } from "@/components/editor/notebook/use-board-view";
 import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import { framePasted } from "@/components/editor/notebook/Videos";
-import { useNoteSearch } from "@/components/editor/notebook/use-note-search";
 import {
 panCamera,
 resetCamera,
@@ -972,6 +971,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const captureMeasuredBodyBlockRects = useCallback((blockRects: ReadonlyMap<string, MeasuredBlock>) => {
     measuredBodyBlockRectsRef.current = blockRects;
   }, []);
+  const measuredBlocksNow = useCallback(() => [...measuredBodyBlockRectsRef.current.values()], []);
   const { aiInlineRunAnchor, setAiInlineRunAnchor, aiInlineRunAnchorCanvas, setAiInlineRunAnchorCanvas, aiInlineRunPortal, aiInlineRunAnchorRef, handleInlineRunAnchorChange, handleInlineRunPortalReady } = useAiInlineGeometry(zoom, AI_INLINE_ANCHOR_OFFSET_Y);
   const metadataByFileId = useMemo(() => {
     return new Map(documentMetadatas.map((metadata) => [metadata.fileId, metadata]));
@@ -3966,20 +3966,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
 
   const { findNext, findPrevious, replaceNext, replaceAll, searchMatchCount } = useDocumentSearchCommands({ document, selectedId, searchQuery, replaceText, hiddenBlockIds: aiResultOnlyTargets.blockIds, skippedBlockIds: problemDisplayEditing.hiddenBlockIds, setSelectedId, setStatusMessage, commitDocumentChange });
-  // iPad のノートの検索は、紙の上の文字の箱も探す (PC の本文の検索と目次は変えない)。
-  const noteSearch = useNoteSearch({
-    enabled: !!embeddedHost?.notebook && !isWhiteboardDocument,
-    doc: document,
-    canvas: editorCanvasElement,
-    body: { query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount },
-    showBlock: id => { setSelectedId(id); scrollToMatch(id, searchQuery); },
-    showBox: id => {
-      requestOverlayAction({ type: "selectShapes", ids: [id] });
-      const box = editorCanvasElement?.querySelector<HTMLElement>(`[data-overlay-shape-id="${CSS.escape(id)}"]`);
-      if (box) scrollToShownElement(box);
-    },
-  });
-
   const replaceTextFlow = useCallback((
     previousIds: string[],
     nextBlocks: TextFlowBlock[],
@@ -5380,12 +5366,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {paneFocused && (notebookActive ?
         <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
-          search={noteSearch}
+          search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
           tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => setWriting(false)} addBlock={addBlock}
+          close={() => setWriting(false)} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined}
+          parts={problemDisplayAvailable ? { filter: problemDisplay, toggle: toggleProblemDisplay, hidden: problemDisplayEditing.hiddenShapeIds, blocks: measuredBlocksNow } : undefined}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
             written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,
             math: () => insertInlineMath("", getActiveTextTarget()) }} />
@@ -5520,7 +5507,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           )}
           {/* 見出し・節・問題の一覧。AI タスクの入口の真下に同じ作法で置く (畳んだ間はアイコンだけ)。
               見出しも問題も無い教材と、本文を持たないホワイトボードでは出さない。 */}
-          {!versionHistoryPreviewActive && workspaceReady && !activeDocumentOpenFailure && !isWhiteboardDocument && outlineItems.length > 0 && (
+          {!versionHistoryPreviewActive && workspaceReady && !activeDocumentOpenFailure && !isWhiteboardDocument && outlineItems.length > 0
+            // iPad のノートでは、指で押せるページ一覧の中に同じ行を出す (`NotebookOutline`)。
+            && !(notebookActive && embeddedHost?.notebook) && (
             <OutlineDock
               items={outlineItems}
               selectedId={selectedId}
@@ -5531,7 +5520,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           {problemDisplayActive && pageEditorMounted && (
             // 高さを持たない sticky の台に、紙面の上部中央へ重ねる小さなチップを載せる (紙面を押し下げない。
             // ポケットの畳んだチップと同じ見た目)。隠している領域があることを、ホバーを待たず常に示す。
-            <div className="problem-display-chip-root" data-problem-display-chip="true">
+            <div className="problem-display-chip-root" data-problem-display-chip="true" data-notebook-control="">
               <div className="problem-display-chip">
                 <Eye size={14} aria-hidden="true" />
                 <span className="problem-display-chip-text" role="status">{t("problemDisplay.viewing", {

@@ -1,4 +1,4 @@
-import { listItemBody, listItemContinuationInlineNodes } from "@/features/document";
+import { listItemBodyBlocks, listItemContinuationInlineNodes, PROBLEM_AREA_ORDER, withListItemBody } from "@/features/document";
 import type {
   BoxBlockChildBlock,
   BoxBlockNode,
@@ -13,6 +13,7 @@ import type {
   SigmaBlock,
   SigmaDocument,
 } from "@/features/document";
+import { findInlineTextMatches, type InlineTextMatch } from "../model";
 
 export interface DocumentTextMutationOptions {
   now?: () => string;
@@ -246,13 +247,17 @@ export function updateInlineMathTexInDocument(
     : document;
 }
 
-export interface ReplaceInDocumentOptions extends DocumentTextMutationOptions {
+export interface ReplaceTextOptions {
   /**
    * 紙面に描かれていないブロック (設定 > 表示 で隠した問題の領域など)。そのブロックと中は置き換えない:
    * 検索の件数 (`countTextMatches` の `hiddenBlockIds`) に入らない箇所を、見えないまま書き換えない。
    */
   skipBlockIds?: ReadonlySet<string>;
+  /** 換えるのはこの 1 つだけ (`findInlineTextMatches` が返した位置)。`replaceAll` より強い。 */
+  only?: { blockId: string; offset: number };
 }
+
+export type ReplaceInDocumentOptions = DocumentTextMutationOptions & ReplaceTextOptions;
 
 export function replaceInDocument(
   document: SigmaDocument,
@@ -261,189 +266,113 @@ export function replaceInDocument(
   replaceAll: boolean,
   options: ReplaceInDocumentOptions = {},
 ): SigmaDocument {
+  const content = replaceInBlocks(document.content, query, replacement, replaceAll, options);
+  return content === document.content
+    ? document
+    : { ...document, content, updatedAt: (options.now ?? defaultDocumentTextClock)() };
+}
+
+/**
+ * 検索 (`searchableLines` + `findInlineTextMatches`) が見つけた文字を換える。数式の中と、数式にかかる所は変えない。
+ * 換える所が無ければ、渡された配列をそのまま返す。換えなかったブロックも元のまま返す。
+ */
+export function replaceInBlocks(
+  blocks: SigmaBlock[],
+  query: string,
+  replacement: string,
+  replaceAll: boolean,
+  { skipBlockIds, only }: ReplaceTextOptions = {},
+): SigmaBlock[] {
   const normalizedQuery = query.trim();
   if (!normalizedQuery) {
-    return document;
+    return blocks;
   }
-  const skipBlockIds = options.skipBlockIds;
-  const isSkipped = (block: { id: string }) => skipBlockIds?.has(block.id) === true;
+  let replaced = 0;
+  const shouldReplace = () => replaceAll || only !== undefined || replaced === 0;
 
-  let replaced = false;
-  const shouldReplace = () => replaceAll || !replaced;
-
-  const replaceInlineNodes = (children: InlineNode[]): InlineNode[] =>
-    children.map((child) => {
-      if (child.type !== "text" || !shouldReplace() || !child.text.includes(normalizedQuery)) {
-        return child;
-      }
-
-      replaced = true;
-      return {
-        ...child,
-        text: replaceAll
-          ? child.text.split(normalizedQuery).join(replacement)
-          : child.text.replace(normalizedQuery, replacement),
-      };
-    });
-
-  const replaceRichBlock = <T extends ProblemAreaBlock>(block: T): T => {
-    if (isSkipped(block)) {
+  const replaceInline = (children: InlineNode[], blockId: string): InlineNode[] => {
+    if (!shouldReplace() || (only && only.blockId !== blockId)) {
+      return children;
+    }
+    const matches = findInlineTextMatches(children, normalizedQuery).filter((match) => match.offset !== undefined);
+    const chosen = only ? matches.filter((match) => match.offset === only.offset) : replaceAll ? matches : matches.slice(0, 1);
+    replaced += chosen.length;
+    return replaceMatches(children, chosen, replacement);
+  };
+  // 「最初の 1 つだけ換える」は紙に描く順で数える (`searchableLines` と同じ順に辿る)。
+  const replaceContent = (block: SigmaBlock): SigmaBlock => {
+    switch (block.type) {
+      case "section":
+        return { ...block, title: replaceInline([{ type: "text", text: block.title }], block.id).map(textOf).join("") };
+      case "heading":
+      case "paragraph":
+      case "codeBlock":
+        return { ...block, children: replaceInline(block.children, block.id) };
+      case "quote":
+        return { ...block, blocks: block.blocks.map(replaceBlock) };
+      case "list":
+        return { ...block, items: block.items.map(replaceListItem) };
+      case "layoutSection":
+        return { ...block, children: block.children.map(replaceBlock) };
+      case "boxBlock":
+        return {
+          ...block,
+          ...(block.title ? { title: replaceInline(block.title, block.id) } : {}),
+          blocks: block.blocks.map(replaceBlock),
+        };
+      case "problem":
+        return { ...block, ...Object.fromEntries(PROBLEM_AREA_ORDER.map((area) => [area, block[area].map(replaceBlock)])) };
+      default:
+        return block;
+    }
+  };
+  const replaceBlock = <T extends SigmaBlock>(block: T): T => {
+    if (skipBlockIds?.has(block.id)) {
       return block;
     }
-    if (block.type === "layoutSection") {
-      return {
-        ...block,
-        children: block.children.map(replaceLayoutSectionChild),
-      } as T;
-    }
-    if (block.type === "list" && shouldReplace()) {
-      return {
-        ...block,
-        items: block.items.map(replaceListItem),
-      } as T;
-    }
-
-    if ((block.type === "paragraph" || block.type === "heading") && shouldReplace()) {
-      return { ...block, children: replaceInlineNodes(block.children) } as T;
-    }
-
-    return block;
+    const before = replaced;
+    const next = replaceContent(block);
+    return replaced === before ? block : next as T;
   };
   const replaceListItem = (item: ListItemNode): ListItemNode => {
-    if (!shouldReplace()) {
-      return item;
-    }
-
-    // 「最初の 1 つだけ置き換える」は描く順で数える (入れ子のリストの後の続きの文は入れ子より後)。
-    const children = replaceInlineNodes(item.children);
-    const continuations = item.continuations ? [...item.continuations] : undefined;
-    const nested = item.nested ? [...item.nested] : undefined;
-    for (const entry of listItemBody(item)) {
-      if (entry.kind === "nested") {
-        nested![entry.index] = replaceListBlock(entry.block);
-      } else if (entry.block.type !== "divider") {
-        continuations![entry.index] = { ...entry.block, children: replaceInlineNodes(entry.block.children) };
-      }
-    }
-    return {
-      ...item,
-      children,
-      ...(continuations ? { continuations } : {}),
-      ...(nested ? { nested } : {}),
-    };
+    const before = replaced;
+    const children = replaceInline(item.children, item.id);
+    const body = listItemBodyBlocks(item).map(replaceBlock);
+    return replaced === before ? item : withListItemBody({ ...item, children }, body);
   };
-  const replaceListBlock = (list: ListNode): ListNode => ({
-    ...list,
-    items: list.items.map(replaceListItem),
-  });
-  const replaceLayoutSectionChild = (
-    block: LayoutSectionChildBlock,
-  ): LayoutSectionChildBlock => {
-    if (block.type === "section") {
-      if (!shouldReplace() || !block.title.includes(normalizedQuery)) {
-        return block;
+
+  const next = blocks.map(replaceBlock);
+  return replaced ? next : blocks;
+}
+
+const textOf = (node: InlineNode): string => node.type === "text" ? node.text : node.tex;
+
+/** 書式の切れ目をまたぐ所 (語の半分だけ太字など) は、始まりの文字の書式で換える。文字が残らなければ、その書式の空の文字を残す。 */
+function replaceMatches(children: InlineNode[], matches: readonly InlineTextMatch[], replacement: string): InlineNode[] {
+  if (matches.length === 0) {
+    return children;
+  }
+  let end = 0;
+  const next = children.flatMap((child): InlineNode[] => {
+    const start = end;
+    end += child.type === "text" ? child.text.length : child.tex.length;
+    const inside = matches.filter((match) => match.from < end && match.to > start);
+    if (child.type !== "text" || inside.length === 0) {
+      return [child];
+    }
+    let text = "";
+    let at = start;
+    for (const match of inside) {
+      text += child.text.slice(at - start, Math.max(match.from, start) - start);
+      if (match.from >= start) {
+        text += replacement;
       }
-      replaced = true;
-      return {
-        ...block,
-        title: replaceAll
-          ? block.title.split(normalizedQuery).join(replacement)
-          : block.title.replace(normalizedQuery, replacement),
-      };
+      at = Math.min(match.to, end);
     }
-    if (block.type === "divider") {
-      return block;
-    }
-    if (block.type === "boxBlock") {
-      return replaceBoxBlock(block);
-    }
-    return replaceRichBlock(block);
-  };
-  const replaceBoxBlockChild = (block: BoxBlockChildBlock): BoxBlockChildBlock => {
-    if (block.type === "problem") return { ...block,
-      lead: block.lead.map(replaceRichBlock),
-      prompt: block.prompt.map(replaceRichBlock),
-      hints: block.hints.map(replaceRichBlock),
-      solution: block.solution.map(replaceRichBlock),
-    };
-    if (block.type === "layoutSection") {
-      return {
-        ...block,
-        children: block.children.map(replaceLayoutSectionChild),
-      };
-    }
-    return replaceLayoutSectionChild(block);
-  };
-  const replaceBoxBlock = (box: BoxBlockNode): BoxBlockNode => ({
-    ...box,
-    title: shouldReplace() && box.title ? replaceInlineNodes(box.title) : box.title,
-    blocks: shouldReplace() ? box.blocks.map(replaceBoxBlockChild) : box.blocks,
+    text += child.text.slice(at - start);
+    return text ? [{ ...child, text }] : [];
   });
-
-  const content = document.content.map((block): SigmaBlock => {
-    if (block.type === "section" && shouldReplace() && block.title.includes(normalizedQuery)) {
-      replaced = true;
-      return {
-        ...block,
-        title: replaceAll
-          ? block.title.split(normalizedQuery).join(replacement)
-          : block.title.replace(normalizedQuery, replacement),
-      };
-    }
-
-    if ((block.type === "heading" || block.type === "paragraph") && shouldReplace()) {
-      return { ...block, children: replaceInlineNodes(block.children) };
-    }
-
-    if (block.type === "list" && shouldReplace()) {
-      return replaceListBlock(block);
-    }
-
-    if (block.type === "problem" && shouldReplace() && !isSkipped(block)) {
-      return {
-        ...block,
-        lead: block.lead.map(replaceRichBlock),
-        prompt: block.prompt.map(replaceRichBlock),
-        solution: block.solution.map(replaceRichBlock),
-        hints: block.hints.map(replaceRichBlock),
-      };
-    }
-
-    if (block.type === "boxBlock" && shouldReplace()) {
-      return replaceBoxBlock(block);
-    }
-
-    if (block.type === "layoutSection" && shouldReplace()) {
-      return {
-        ...block,
-        children: block.children.map((child) => {
-          if (child.type === "section" && shouldReplace() && child.title.includes(normalizedQuery)) {
-            replaced = true;
-            return {
-              ...child,
-              title: replaceAll
-                ? child.title.split(normalizedQuery).join(replacement)
-                : child.title.replace(normalizedQuery, replacement),
-            };
-          }
-          if (child.type === "section" || child.type === "divider") {
-            return child;
-          }
-          return child.type === "boxBlock" ? replaceBoxBlock(child) : replaceRichBlock(child);
-        }),
-      };
-    }
-
-    return block;
-  });
-
-  return replaced
-    ? {
-        ...document,
-        content,
-        updatedAt: (options.now ?? defaultDocumentTextClock)(),
-      }
-    : document;
+  return next.length > 0 ? next : [{ ...children[0], text: "" } as InlineNode];
 }
 
 function defaultDocumentTextClock(): string {

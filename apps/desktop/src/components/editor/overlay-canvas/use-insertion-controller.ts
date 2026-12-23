@@ -16,6 +16,7 @@ import {
 import {
   type OverlayChangeOptions
 } from "../page-overlay-types";
+import { chartInsertForTable } from "./chart-shape-edits";
 import {
   getGroupShape,
   normalizeOverlayGroups
@@ -25,12 +26,8 @@ import {
   type InsertTool,
   type OverlayInteractionAction
 } from "./interaction-mode";
-import {
-  clamp
-} from "./math";
 import { rememberCalloutCornerRadius } from "./remembered-callout-radius";
 import { readRememberedShapeStyle } from "./remembered-shape-style";
-import { createChartShapeProps, getChartBoundsForTable } from "./shapes/chart";
 import {
   buildInsertShape
 } from "./shapes/create-shape";
@@ -199,34 +196,8 @@ export function useOverlayInsertionController({
     if (tableShape?.type !== "tableShape") {
       return;
     }
-    const bounds = getChartBoundsForTable({
-      x: tableShape.x,
-      y: tableShape.y,
-      w: tableShape.props.w,
-      h: tableShape.props.h,
-    });
-    const x = clamp(bounds.x, 0, Math.max(0, canvasWidthRef.current - bounds.w));
-    const y = clamp(bounds.y, 0, Math.max(0, canvasHeightRef.current - bounds.h));
-    const props = createChartShapeProps(
-      tableShape.props.table,
-      tableShapeId,
-      bounds.w,
-      bounds.h,
-    );
-
-    const shapeId = createShapeFromInsertDrag(
-      {
-        kind: "insert",
-        command: "chart",
-        chart: {
-          sourceTableShapeId: tableShapeId,
-          spec: props.spec,
-          dataSnapshot: props.dataSnapshot,
-        },
-      },
-      { x, y },
-      { x: x + bounds.w, y: y + bounds.h },
-    );
+    const { tool, start, end } = chartInsertForTable(tableShape, { width: canvasWidthRef.current, height: canvasHeightRef.current });
+    const shapeId = createShapeFromInsertDrag(tool, start, end);
     if (shapeId) {
       // Selected, not opened for editing: a chart is configured from its floating panel, and the
       // author's next move is normally to place it rather than to change its settings.

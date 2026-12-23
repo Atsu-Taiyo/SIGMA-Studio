@@ -143,7 +143,7 @@ test("貼った文章は、本文ではなく文字の箱になる", async ({ pa
   expect(await boxes(page)).toHaveLength(1);
 });
 
-test("ノートの検索は、箱の文字も見つけて選ぶ", async ({ page }) => {
+test("ノートの検索は、箱の文字も見つけて印を付ける", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
   await page.touchscreen.tap(200, 900);
@@ -154,7 +154,13 @@ test("ノートの検索は、箱の文字も見つけて選ぶ", async ({ page 
   await button(page, "検索").click();
   await page.getByRole("searchbox").fill("hidden");
   await page.getByRole("searchbox").press("Enter");
-  await expect(page.locator(".editor-canvas .overlay-selection-box").first()).toBeAttached();
+  const mark = page.locator(".page-canvas > .notebook-found[data-now]");
+  await expect(mark).toHaveCount(1);
+  // The paper scrolls there smoothly.
+  await expect.poll(async () => {
+    const word = (await shown(page, "hidden word").boundingBox())!, box = (await mark.boundingBox())!;
+    return Math.max(Math.abs(box.y + box.height / 2 - (word.y + word.height / 2)), Math.abs(box.x - word.x));
+  }).toBeLessThan(6);
 });
 
 test("テキストの道具の間、本文は押した所の文字のほかは書き込めない（Scribble も箱にだけ入る）", async ({ page }) => {

@@ -8,10 +8,12 @@ export {
   type StandaloneTextFlowBlock,
 } from "./document-text-flow";
 export {
+  replaceInBlocks,
   replaceInDocument,
   updateInlineMathTexInDocument,
   type DocumentTextMutationOptions,
   type ReplaceInDocumentOptions,
+  type ReplaceTextOptions,
 } from "./document-text-mutations";
 export {
   canInsertManualPageBreakAfterBlock,

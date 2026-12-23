@@ -124,6 +124,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     else if (id === "exportSvg") files.svg();
     else if (id === "exportPdf") files.pdf();
     else if (id === "placement") format!("arrange", "numbers");
+    else if (id === "chartFromTable") selection.chart();
     else if (isFigureRequest(action)) selection.act(action);
   };
   const laid = laidGrips(chosen, area, scale, { all: tablet });

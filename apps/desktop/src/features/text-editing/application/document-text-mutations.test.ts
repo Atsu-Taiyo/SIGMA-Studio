@@ -8,7 +8,9 @@ import type {
 } from "@/features/document";
 import {
   countTextMatches,
+  findInlineTextMatches,
   replaceInDocument,
+  searchableLines,
   updateInlineMathTexInDocument,
 } from "@/features/text-editing";
 
@@ -211,6 +213,78 @@ describe("document text mutations", () => {
       prompt: [{ children: [{ text: "target" }] }],
       solution: [{ children: [{ text: "done target" }] }],
     });
+  });
+
+  it("replaces a word whose format changes in the middle, with the format it begins with", () => {
+    const original = documentWith([
+      paragraph("mixed", [
+        { type: "text", text: "a tar", marks: ["bold"] },
+        { type: "text", text: "get, tar" },
+        { type: "text", text: "g" },
+        { type: "text", text: "et", marks: ["italic"] },
+      ]),
+    ]);
+
+    expect(countTextMatches(original.content, "target")).toBe(2);
+    expect(replaceInDocument(original, "target", "goal", true).content[0]).toMatchObject({
+      children: [
+        { type: "text", text: "a goal", marks: ["bold"] },
+        { type: "text", text: ", goal" },
+      ],
+    });
+    // 文字がすべて無くなっても、書いていた文字の書式は残る。
+    expect(replaceInDocument(documentWith([paragraph("only", [
+      { type: "text", text: "tar", fontSize: 20 },
+      { type: "text", text: "get" },
+    ])]), "target", "", true).content[0]).toMatchObject({ children: [{ type: "text", text: "", fontSize: 20 }] });
+  });
+
+  it("writes the replacement as it is, also with the signs of a pattern", () => {
+    const original = documentWith([paragraph("price", [{ type: "text", text: "cost cost" }])]);
+    for (const all of [true, false]) {
+      expect(replaceInDocument(original, "cost", "$& $$1", all).content[0]).toMatchObject({
+        children: [{ text: all ? "$& $$1 $& $$1" : "$& $$1 cost" }],
+      });
+    }
+  });
+
+  it("replaces only the one it is told, and leaves what lies next to a formula alone", () => {
+    const original = documentWith([
+      paragraph("first", [{ type: "text", text: "x and x" }]),
+      paragraph("second", [
+        { type: "text", text: "x\nx" },
+        { id: "math", type: "mathInline", tex: "x", display: "inline" },
+        { type: "text", text: "x" },
+      ]),
+    ]);
+
+    // 改行と数式は数えない。
+    expect(findInlineTextMatches((original.content[1] as ParagraphNode).children, "x").map((match) => match.offset))
+      .toEqual([0, 1, undefined, 2]);
+    const next = replaceInDocument(original, "x", "y", false, { only: { blockId: "second", offset: 2 } });
+    expect(next.content[0]).toBe(original.content[0]);
+    expect(next.content[1]).toMatchObject({ children: [{ text: "x\nx" }, { tex: "x" }, { text: "y" }] });
+    expect(replaceInDocument(original, "x", "y", false, { only: { blockId: "second", offset: 3 } })).toBe(original);
+    expect(findInlineTextMatches([{ type: "text", text: "si" }, { id: "n", type: "mathInline", tex: "n", display: "inline" }], "sin"))
+      .toEqual([{ from: 0, to: 3, offset: undefined }]);
+  });
+
+  it("finds and replaces in quotes and code, in the order of the paper", () => {
+    const original = documentWith([
+      { id: "quote", type: "quote", blocks: [paragraph("quoted", [{ type: "text", text: "target" }])] },
+      { id: "code", type: "codeBlock", children: [{ type: "text", text: "let target;\ntarget()" }] },
+      {
+        id: "q", type: "problem", tags: [], lead: [], prompt: [],
+        solution: [paragraph("answer", [{ type: "text", text: "target" }])],
+        hints: [paragraph("comment", [{ type: "text", text: "target" }])],
+      },
+    ]);
+
+    expect(searchableLines(original.content).map((line) => line.id)).toEqual(["quoted", "code", "comment", "answer"]);
+    expect(countTextMatches(original.content, "target")).toBe(5);
+    const done = replaceInDocument(original, "target", "done", true);
+    expect(countTextMatches(done.content, "target")).toBe(0);
+    expect(done.content[1]).toMatchObject({ children: [{ text: "let done;\ndone()" }] });
   });
 
   it("preserves the document reference and does not read the clock when nothing changes", () => {
