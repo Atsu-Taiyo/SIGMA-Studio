@@ -1,6 +1,6 @@
 import type { InkPin, InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
 import { isPageSection } from "@/features/document/model/page-section";
-import { addInkStrokes, allInkStrokes, inkOwners, mapInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
+import { addInkStrokes, allInkStrokes, inkOwners, inkSectionOf, mapInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
 import { createId } from "@/lib/id";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -72,6 +72,17 @@ export function emptiedInkChunks(read: SigmaDocument, next: SigmaDocument): stri
 export function readSharedNotebook(shared: Pick<SharedNotebook, "body" | "units">): SigmaDocument {
   const units = [...shared.units.values()].map((unit) => unit.project() as unknown as SharedInkChunk);
   return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, units, undefined, sharedTextPositions(shared.body));
+}
+
+/** 本文に層があるのに、まだ届いていないまとまりを空で補う。読むためだけで、書いたり送ったりしない。 */
+export function withMissingChunks({ body, units }: Pick<SharedNotebook, "body" | "units">): Pick<SharedNotebook, "body" | "units"> {
+  const all = new Map(units);
+  for (const id of placedChunkIds(body.project() as unknown as SigmaDocument)) if (!all.has(id)) {
+    const unit = new SharedDocument();
+    unit.initialize({ id, strokes: [] }, { sharedDocumentId: id, epoch: 1 });
+    all.set(id, unit);
+  }
+  return { body, units: all };
 }
 
 /**
@@ -395,7 +406,8 @@ export function inkIntentBase(shared: Pick<SharedNotebook, "body" | "units">): I
  * - 足した線は、まとまりが置かれていればそこへ、自分が置いた層ならその位置に層を置いて入れる。ほかの人が層を外した
  *   まとまりの線は、新しいまとまりへ入れる。置き場所 (ページなど) が無くなった線は控え (`stash`) に入れる。
  * - ほかのまとまりにある ID の線は、新しい ID で足す。
- * - 外す層は、今も置かれているものだけ外す (`unplace`)。
+ * - 外す層は、今も置かれているものだけ外す (`unplace`)。その間にほかの人が残るページに書いた線がまとまりにあれば、層は
+ *   外さず、消したページの線だけを消す。消した人が見ていない線は控えに入れる。
  */
 export function applyInkIntent(base: InkIntentBase, intent: InkIntent, choice?: InkChunkChoice): { document: SigmaDocument; unplace: string[]; stash: InkStroke[] } {
   const removed = new Set(intent.removed.map(({ stroke }) => stroke.id));
@@ -430,7 +442,17 @@ export function applyInkIntent(base: InkIntentBase, intent: InkIntent, choice?: 
       next = withLayerAt(next, placement, [...(base.kept?.get(chunkId) ?? []), ...strokes]);
     } else next = addInkStrokes(next, strokes, chunkId ? { chunkId, choice } : { choice });
   }
-  const unplace = intent.unplace.map(({ chunkId }) => chunkId).filter((id) => base.placed.has(id));
+  const unplace: string[] = [];
+  for (const { chunkId } of intent.unplace) {
+    if (!base.placed.has(chunkId)) continue;
+    const { stay, along } = unseenStrokes(base.document, chunkId, intent);
+    if (!stay.length) {
+      unplace.push(chunkId);
+      continue;
+    }
+    stash.push(...along);
+    next = mapInkStrokes(next, (stroke) => (along.some(({ id }) => id === stroke.id) ? null : stroke));
+  }
   if (unplace.length) {
     const gone = new Set(unplace);
     const without = withoutLayers(next, gone);
@@ -439,6 +461,20 @@ export function applyInkIntent(base: InkIntentBase, intent: InkIntent, choice?: 
     if (!next.ink) delete next.ink;
   }
   return { document: next, unplace, stash };
+}
+
+/** 外すまとまりの線のうち、消した人が見ていないもの: 消したページの線 (`along`) と、ほかの線 (`stay`)。 */
+function unseenStrokes(document: SigmaDocument, chunkId: string, intent: InkIntent): { stay: InkStroke[]; along: InkStroke[] } {
+  const mine = intent.removed.filter((item) => item.chunkId === chunkId).map(({ stroke }) => stroke);
+  const seen = new Set(mine.map(({ id }) => id));
+  const unseen = (document.ink?.chunks.find(({ id }) => id === chunkId)?.strokes ?? []).filter(({ id }) => !seen.has(id));
+  if (!unseen.length) return { stay: [], along: [] };
+  const owners = inkOwners(document);
+  // 本文に無いページは、消したページとは限らない。足されたページの本文は、その線より後に届くことがある。
+  const pageOf = (stroke: InkStroke) => stroke.pin.type === "sheet" ? stroke.pin.sectionId : inkSectionOf(stroke, document, owners);
+  const gone = new Set(mine.map(pageOf));
+  const goes = (stroke: InkStroke) => { const page = pageOf(stroke); return page !== undefined && gone.has(page); };
+  return { stay: unseen.filter((stroke) => !goes(stroke)), along: unseen.filter(goes) };
 }
 
 /**
@@ -499,7 +535,7 @@ export interface ReappliedInkCommit {
  * 断られた書き込みを、最新 (`latest`) に当て直す。`pending` は断られた要求と、その手書きの変更。
  * - 本文: 要求に本文の更新があれば最新の本文に当てる (Yjs の更新は、ほかの端末の更新と合流する)。自分が置いた層は
  *   手書きの変更 (`placed`) から置き直すので、読むときは外す。
- * - 線と層: `applyInkIntent`。外す層は、最新の revision で送り直す (その間に書かれた線も一緒に消える)。
+ * - 線と層: `applyInkIntent`。外す層は、最新の revision で送り直す (消したページにその間に書かれた線も一緒に消える)。
  */
 export function reapplyInkCommit(latest: SharedNotebook, pending: Pick<PendingInkCommit, "request" | "intent">, choice?: InkChunkChoice): ReappliedInkCommit {
   const { intent } = pending;
@@ -508,14 +544,18 @@ export function reapplyInkCommit(latest: SharedNotebook, pending: Pick<PendingIn
   const merged = bodyFrom.project() as unknown as SigmaDocument;
   const known = new Set(latest.units.keys());
   const ownNew = new Set(placedChunkIds(merged).filter((id) => !known.has(id)));
-  const view = withBody(bodyFrom, withoutLayers(merged, ownNew));
+  const placedLatest = layerPlacements(latest.body.project() as unknown as SigmaDocument);
+  // 本文の更新が層を外していても、サーバーではまだ置かれている。外すかどうかは、最新のまとまりを見て決め直す。
+  let latestView = withoutLayers(merged, ownNew);
+  for (const { chunkId } of intent.unplace) {
+    const placement = placedLatest.get(chunkId);
+    if (placement && !hasLayer(latestView, chunkId)) latestView = withLayerShape(latestView, placement);
+  }
+  const view = withBody(bodyFrom, latestView);
   const base = inkIntentBase({ body: view, units: latest.units });
   view.destroy();
-  const placedLatest = new Set(placedChunkIds(latest.body.project() as unknown as SigmaDocument));
   const applied = applyInkIntent({ ...base, placed: new Set([...base.placed].filter((id) => placedLatest.has(id) || !ownNew.has(id))) }, intent, choice);
-  // 本文の更新が層を外していても、サーバーではまだ置かれているので、外す層は最新の本文で決める。
-  const unplace = intent.unplace.map(({ chunkId }) => chunkId).filter((id) => placedLatest.has(id));
-  return { read: base.document, next: applied.document, unplace, bodyFrom, stash: applied.stash };
+  return { read: base.document, next: applied.document, unplace: applied.unplace, bodyFrom, stash: applied.stash };
 }
 
 /**

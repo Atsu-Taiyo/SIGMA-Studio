@@ -3,7 +3,7 @@ import { createId } from "@/lib/id";
 import { settleMergedNotebook } from "@/lib/notebook";
 import type { SharedInkState } from "../model/bridge";
 import {
-  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, parseInkIntent, splitInkEdit, type InkIntent,
+  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, parseInkIntent, splitInkEdit, withMissingChunks, type InkIntent,
 } from "../model/ink-commit";
 import { placedChunkIds, splitInkForSharing } from "../model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "../model/protocol";
@@ -38,10 +38,10 @@ export class InkView {
     this.ready = true;
   }
 
-  project(body: SharedDocument): SigmaDocument | undefined {
-    // A socket body update can precede its chunk. Keep the last complete view until both arrive.
-    if (placedChunkIds(body.project() as unknown as SigmaDocument).some(id => !this.units.has(id))) return;
-    const base = inkIntentBase({ body, units: this.units });
+  /** Undefined while a chunk that the body places is not here. `partial` shows the others. */
+  project(body: SharedDocument, partial = false): SigmaDocument | undefined {
+    if (!partial && placedChunkIds(body.project() as unknown as SigmaDocument).some(id => !this.units.has(id))) return;
+    const base = inkIntentBase(withMissingChunks({ body, units: this.units }));
     return settleMergedNotebook(applyInkIntents(base, [...this.pending, ...this.saving]).document);
   }
 

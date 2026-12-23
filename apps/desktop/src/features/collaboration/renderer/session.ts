@@ -145,6 +145,8 @@ export class RendererDocumentSession implements DocumentSession {
   private composing = false;
   private drawingNow = false;
   private ink?: InkView;
+  /** The view has the ink of every layer, and every edit made here. */
+  private inkShown = false;
   private readonly inkHistory = new InkHistory();
   private inkRead = 0;
   private refreshDeferred = false;
@@ -242,6 +244,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.shared.doc.on("update", (update: Uint8Array, origin: unknown) => {
       this.projectionVersion += 1;
       if (origin !== LOCAL_ORIGIN && origin !== this.undo) return;
+      this.inkShown = false;
       if (this.together) this.together.push(update);
       else this.send(update);
     });
@@ -286,14 +289,18 @@ export class RendererDocumentSession implements DocumentSession {
   }
   project(): SigmaDocument {
     if (this.projectedVersion !== this.projectionVersion || !this.projection) {
-      this.projection = measurePerformance("DocumentSession.project", () => shareProjection(
-        this.projection,
-        this.ink ? this.ink.project(this.shared) ?? this.projection ?? parseSigmaDocument(this.shared.project())
-          : parseSigmaDocument(this.shared.project()),
-      ));
+      this.projection = measurePerformance("DocumentSession.project", () => shareProjection(this.projection, this.readDocument()));
       this.projectedVersion = this.projectionVersion;
     }
     return this.projection;
+  }
+  private readDocument(): SigmaDocument {
+    if (!this.ink?.ready) return parseSigmaDocument(this.shared.project());
+    const whole = this.ink.project(this.shared);
+    this.inkShown ||= Boolean(whole);
+    // The body can come before a chunk that it places. The last whole view stays until both are here, or until an edit made here
+    // has to be seen. At first, without a connection, there may be none: what is here is shown.
+    return whole ?? (this.inkShown ? this.projection! : this.ink.project(this.shared, true)!);
   }
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
   change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup }: { derived?: boolean; historyGroup?: string } = {}): SigmaDocument {
@@ -335,6 +342,7 @@ export class RendererDocumentSession implements DocumentSession {
     const file = this.info.binding.localFileId;
     const pairedBody = intent.unplace.length ? this.sentBody : undefined;
     ink.saving.push(intent);
+    this.inkShown = false;
     this.projectionVersion++;
     this.status = "local-saving";
     this.notifyStatus();
