@@ -53,7 +53,8 @@ describe("前の版の iPad で書いたノート", () => {
   it("区間も線も持たないノートと、教材でないものはそのまま返す", () => {
     for (const file of [trial(), trial({ version: "2.0" }), null, 3, [], {}, { pageLayout: {} }]) expect(fromTrial(file)).toBe(file);
     // An empty list says nothing.
-    expect(fromTrial(trial({ sections: [] }))).toEqual(trial());
+    const plain = trial();
+    expect(fromTrial({ ...plain, pageLayout: { ...(plain as SigmaDocument).pageLayout, sections: [] } })).toEqual(plain);
   });
 
   it("紙の始まりを本文に置き、始まりの印だった改ページは外す。ほかの改ページと用紙は残す", () => {

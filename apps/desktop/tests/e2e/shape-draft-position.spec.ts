@@ -66,7 +66,7 @@ test("ノートのペンは角の丸みも離す前と同じ", async ({ page }) 
   await page.mouse.down();
   await page.mouse.move(x + 260, y + 320, { steps: 6 });
   await page.mouse.move(x + 340, y + 280, { steps: 6 });
-  const draft = await screenPoints(canvas.locator(".notebook-preview path[d]"));
+  const draft = await screenPoints(canvas.locator(".notebook-live path[d]"));
   await page.mouse.up();
   await expectSameStroke(canvas.locator('.overlay-shape[data-ink-brush="pen"] path'), draft);
 });

@@ -1,3 +1,4 @@
+import { sameValue } from "@/features/collaboration/model/value";
 import type { PageBackground, ParagraphNode, SigmaDocument } from "@/features/document";
 import { sectionsOf } from "@/features/document/model/page-section";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
@@ -43,8 +44,10 @@ export function printsTitle({ pageLayout }: SigmaDocument): boolean {
  */
 export function anchoredOnly(next: SigmaDocument, before: SigmaDocument): boolean {
   if (next.content !== before.content || next.metadata !== before.metadata || next.comments !== before.comments) return false;
-  const rest = (doc: SigmaDocument) => JSON.stringify(doc.pageLayout, function (key, value) {
-    return key === "updatedAt" && this === doc.pageLayout?.overlay || key === "anchor" ? undefined : value;
-  });
-  return rest(next) === rest(before);
+  const rest = ({ ink, pageLayout }: SigmaDocument) => {
+    const { overlay, ...paper } = pageLayout ?? {};
+    const shapes = overlay?.overlaySnapshot?.shapes.map(shape => ({ ...shape, anchor: undefined }));
+    return { ink, paper, overlay: { ...overlay, updatedAt: undefined, overlaySnapshot: { ...overlay?.overlaySnapshot, shapes } } };
+  };
+  return sameValue(rest(next), rest(before));
 }

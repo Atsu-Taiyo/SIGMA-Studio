@@ -25,6 +25,8 @@ const layout = (page: Page) => page.evaluate(() => {
   const lines: string[] = [], figures: Record<string, string> = {};
   const texts = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
+    // The mark of a break is on the screen only.
+    if (texts.currentNode.parentElement!.closest("[data-page-break-marker]")) continue;
     const range = document.createRange();
     range.selectNodeContents(texts.currentNode);
     for (const rect of range.getClientRects()) if (rect.width) lines.push(texts.currentNode.textContent!.slice(0, 12) + " " + place(rect));
