@@ -8,7 +8,7 @@ import { button, line, shape, stylus } from "./notebook";
  * same frame, its own size, an SVG as figures, and what is chosen as an SVG or a PDF. The app hands the files over.
  */
 const image = (id: string, x: number, y: number, w: number, h: number, props = {}) => ({ id, type: "image", x, y, rotation: 0, props: { assetId: "asset_" + id, w, h, ...props } });
-const asset = (id: string, w: number, h: number, mimeType: string, src: string) => ({ ["asset_" + id]: { id: "asset_" + id, type: "image", props: { w, h, name: id, isAnimated: false, mimeType, src } } });
+const asset = (id: string, w: number, h: number, mimeType: string, src: string) => ({ ["asset_" + id]: { id: "asset_" + id, type: "image", props: { w, h, name: id, isAnimated: false, mimeType, src, fileSize: src.length } } });
 /** A picture of one color, as the page can make it. */
 const paint = (page: Page, w: number, h: number, color: string, type = "image/png") => page.evaluate(([w, h, color, type]) => {
   const canvas = document.createElement("canvas");
@@ -19,6 +19,7 @@ const paint = (page: Page, w: number, h: number, color: string, type = "image/pn
 }, [w, h, color, type] as const);
 const FIGURE = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect x="20" y="30" width="100" height="60" fill="#dde6f5" stroke="#334455"/><circle cx="210" cy="90" r="40" fill="none" stroke="#aa3333"/><text x="40" y="160" font-size="20">三角形</text></svg>`;
 const svg = (source: string) => "data:image/svg+xml," + encodeURIComponent(source);
+const kind = (s: Kept) => s.type === "geo" ? s.props.geo as string : s.type;
 const menu = async (page: Page, name: string) => { await action(page, "その他の操作").tap(); await item(page, name).tap(); };
 const assetsOf = async (page: Page) => Object.values((await note(page) as SigmaDocument).pageLayout!.overlay!.overlaySnapshot!.assets) as { id: string; props: { w: number; h: number; mimeType: string; src: string } }[];
 const sent = (page: Page, name: string) => page.evaluate(name => window.tablet.sent.find(m => m.action === name), name) as Promise<Record<string, never> | undefined>;
@@ -72,16 +73,17 @@ test("SVGの画像を図形に変換でき、部品を1つずつ直せる", asyn
   await expect(page.getByText(/3個の図形に変換しました/)).toBeVisible();
   const parts = await kept(page), group = parts.find(s => s.type === "group")!;
   expect(group.id).toBe("figure");
-  expect(parts.filter(s => s.parentId === "figure").map(s => s.type).sort()).toEqual(["ellipse", "rectangle", "text"]);
+  expect(parts.filter(s => s.parentId === "figure").map(kind).sort()).toEqual(["ellipse", "rectangle", "text"]);
   expect(await assetsOf(page)).toHaveLength(0);
   // The figures are chosen as one, and can be taken apart.
   await expect(page.locator(".notebook-selection")).toBeVisible();
   await menu(page, "グループ解除");
-  await tap(page, (await kept(page)).find(s => s.type === "rectangle")!.id);
+  await tap(page, (await kept(page)).find(s => kind(s) === "rectangle")!.id);
   await action(page, "塗り").tap();
-  await page.locator(".notebook-actions").getByRole("button", { name: "赤", exact: true }).first().tap();
+  await action(page, "色 9").tap();
   const own = await lib.roundTrip();
-  expect(own.map(s => s.type).sort()).toEqual(["ellipse", "rectangle", "text"]);
+  expect(own.map(kind).sort()).toEqual(["ellipse", "rectangle", "text"]);
+  expect(own.find(s => kind(s) === "rectangle")!.props).toMatchObject({ fill: "solid", fillColor: "#a5cf3a" });
 });
 
 test("変換は1回の取り消しで元の画像に戻る", async ({ page }, info) => {
@@ -99,7 +101,7 @@ test("選んだものだけを、SVGとPDFのファイルにしてアプリへ�
   // A line written on it goes along.
   await button(page, "書く").tap();
   const { x, y, width, height } = await shape(page, "box");
-  await stylus(page, line([x + 30, y + 30], [x + width - 30, y + 40]));
+  await stylus(page, line(x + 30, y + 30, x + width - 30, y + 40));
   await button(page, "なげなわ").tap();
   await around(page, [x - 16, y - 16, x + width + 16, y + height + 16]);
   const written = (await kept(page)).find((s: Kept) => s.props.ink)!;
@@ -107,9 +109,10 @@ test("選んだものだけを、SVGとPDFのファイルにしてアプリへ�
   await expect.poll(() => sent(page, "file"), { timeout: 20_000 }).toMatchObject({ name: "SIGMA.svg" });
   const { data } = (await sent(page, "file"))!;
   const source = Buffer.from(data, "base64").toString();
-  expect(source).toContain('data-overlay-shape-id="box"');
-  expect(source).toContain(`data-overlay-shape-id="${written.id}"`);
-  expect(source).not.toContain('data-overlay-shape-id="other"');
+  // The box and the line on it, and not the other figure.
+  expect(source).toMatch(/<rect[^>]* width="200" height="100"/);
+  expect(source.match(/<path/g)).toHaveLength(1);
+  expect(source).not.toContain("<ellipse");
   const size = await page.evaluate(async data => {
     const picture = new Image();
     picture.src = "data:image/svg+xml;base64," + data;
