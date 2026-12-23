@@ -6,11 +6,11 @@ import type { InkStroke, SigmaDocument } from "@/features/document";
 import {
   emptiedInkChunks, inkIntentOf, readSharedNotebook, splitInkEdit, type SharedNotebook,
 } from "@/features/collaboration/model/ink-commit";
-import { splitInkForSharing } from "@/features/collaboration/model/ink-units";
+import { placedChunkIds, splitInkForSharing } from "@/features/collaboration/model/ink-units";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { createBlankDocument } from "@/lib/blank-document";
-import { removeSheet, settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
+import { appendSheet, removeSheet, settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkServer } from "../../tests/helpers/ink-server-role";
@@ -122,6 +122,53 @@ describe("the ink side of a shared 2.1 session in main", () => {
     expect(document.content.some((block) => block.id === "s1")).toBe(true);
     expect(allInkStrokes(document)).toHaveLength(2);
     expect(await session.bodyRefused("body-remove-s1", null)).toBe(false);
+  });
+
+  it("keeps a write made while the ink of a layer someone just placed is on its way, and sends it when that ink is here", async () => {
+    const server = new InkServer(material());
+    const directory = await folder();
+    let online = true;
+    const peer: InkCommitTransport = { ...transport(server), async latest() { if (!online) throw new TypeError("network lost"); return server.fetch(); } };
+    const a = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
+    const b = await InkSession.open(inkFolder(directory), server.fetch(), peer);
+    let before = read(a.accepted);
+    await a.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s0", 0)])), null);
+    await a.flush(() => false);
+    // 本文 (層) だけが届いた。
+    online = false;
+    before = read(b.accepted);
+    b.applyBody(server.body.snapshot());
+    expect(placedChunkIds(b.accepted.body.project() as unknown as SigmaDocument)).toHaveLength(1);
+    expect(b.accepted.units.size).toBe(0);
+    await b.queue(inkIntentOf(before, addInkStrokes(before, [at("b1", "s0", 20)])), null);
+    await expect(b.flush(() => false)).rejects.toThrow("network lost");
+    expect(ids(b.project(b.accepted.body, true))).toEqual(["b1"]);
+    // 起動し直しても残っていて、つながったら送る。
+    online = true;
+    const again = await InkSession.open(inkFolder(directory), server.fetch(), peer);
+    expect(await again.flush(() => false)).toEqual({ status: "idle" });
+    expect(ids(server.check())).toEqual(["b1", "k1"]);
+    expect(ids(read(again.accepted))).toEqual(["b1", "k1"]);
+  });
+
+  it("does not set aside a stroke on a page which the copy of an earlier visit does not have yet", async () => {
+    const server = new InkServer(material());
+    const directory = await folder();
+    const old = server.fetch();
+    const before = read(old), grown = appendSheet(before), added = grown.content.at(-1)!.id;
+    const local = new SharedDocument(server.body.snapshot());
+    const vector = local.vector();
+    local.change(local.project(), json(splitInkForSharing(grown).document));
+    expect(server.updates(local.difference(vector))).toBeUndefined();
+    // つながらないまま開き直した。写しは、ページを足す前のもの。
+    const session = await InkSession.open(inkFolder(directory), old, transport(server));
+    await session.queue(inkIntentOf(grown, addInkStrokes(grown, [at("k1", added, 0)])), null);
+    expect(ids(session.project(local, true))).toEqual(["k1"]);
+    expect(session.stash()).toEqual([]);
+    await session.refresh();
+    expect(await session.flush(() => false)).toEqual({ status: "idle" });
+    expect(session.stash()).toEqual([]);
+    expect(ids(server.check())).toEqual(["k1"]);
   });
 
   it("takes the other device's chunk updates into the accepted state", async () => {
