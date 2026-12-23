@@ -5,6 +5,7 @@ import { useMathRenderEnvironment } from "@/features/rendering/adapters/react";
 import { type TextFlowBoxFragmentSourceLayout } from "@/components/editor/TextFlowEditor";
 import type { PageMetrics,SigmaDocument } from "@/features/document";
 import { normalizeOverlaySnapshot,PAGE_GAP_PX,type OverlaySnapshot,type PageOverlay } from "@/features/document";
+import { isNotebookVersion } from "@/features/document/model/version";
 import { getRotatedShapeVisualBounds } from "@/features/drawing";
 import { EDITOR_ZOOM_CHANGE_EVENT } from "@/features/rendering/adapters/editor-zoom-event";
 import {
@@ -555,6 +556,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
     let textPageCount = 1;
     let nextGaps = layoutViewStateRef.current.gaps;
+    const sectionPages: Record<string, number> = Object.create(null);
     const nextLayouts: Record<string, FlowUnitLayout> = {};
     const nextBlockLayouts: Record<string, TextFlowColumnBlockLayout> = {};
     let nextBoxBlockFragmentLayouts: Record<string, EditorBoxBlockFragmentLayout[]> = {};
@@ -602,6 +604,10 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         columnWidth: isColumnPage ? metrics.flow.columnWidthPx : metrics.content.widthPx,
         columnGap: isColumnPage ? metrics.flow.columnGapPx : 0,
       });
+      // 空の区間には本文の矩形がない。組版が置いた高さ 0 の印から直接読む。
+      for (const piece of placement.blanks) {
+        if (built.blanks.get(piece.key)?.sectionStart) sectionPages[piece.ownerId] = placement.regions[piece.regionIndex].page;
+      }
       // 印刷・PDF の面は改ページの印を描かないので、印の場所で入れ物の片を切らない。
       // 描く指示はページの並びのずらしを含む (1 列では model と同じ)。
       const { display: flowPlan, model: modelPlan } = planArrangedFlowRender(
@@ -696,7 +702,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     ));
 
     // A picture as large as the paper can end a little below it, as it hangs on the text. That takes no page of its own.
-    const over = maxShapeBottom - pageHeightPx - (pageDocument.version === "2.1" ? TEXT_INSET_PX : 0);
+    const over = maxShapeBottom - pageHeightPx - (isNotebookVersion(pageDocument.version) ? TEXT_INSET_PX : 0);
     const shapePageCount = over > 0 ? Math.ceil(over / pageStride) + 1 : 1;
     const nextPageCount = Math.max(textPageCount, shapePageCount);
 
@@ -706,6 +712,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         current.input === layoutInput &&
         current.fontRevision === fontRevisionRef.current &&
         current.pageCount === nextPageCount &&
+        sameNumberMap(current.sectionPages, sectionPages) &&
         current.totalHeight === nextTotalHeight &&
         sameUnitLayouts(current.boxLayoutSectionSideNoteLayouts, nextBoxLayoutSectionSideNoteLayouts) &&
         sameEditorBoxBlockFragmentLayouts(current.boxBlockFragmentLayouts, nextBoxBlockFragmentLayouts) &&
@@ -743,6 +750,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         unitPieces: nextUnitPieces,
         gaps: nextGaps,
         paginationMarkerLayouts: nextMarkerLayouts,
+        sectionPages,
         pageCount: nextPageCount,
         problemAreaColumnLayouts: nextAreaLayouts,
         revision: current.revision + 1,

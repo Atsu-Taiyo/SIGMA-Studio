@@ -22,6 +22,7 @@ process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
 
 export default defineConfig({
   testDir: "./tests/electron",
+  globalSetup: "./tests/electron/secret-key-setup.ts",
   timeout: 120_000,
   // One baseline image for every OS: saved PDFs are meant to look the same everywhere, and the
   // images from the macOS and Windows runners were byte-identical. A difference between OSes is

@@ -24,7 +24,7 @@ test("握るとペン先のそばに弧が開き、いまの道具だけに面�
   await squeeze(page);
   await expect(arc(page)).toBeVisible();
   const names = await arc(page).getByRole("button").evaluateAll(els => els.map(el => el.getAttribute("aria-label")));
-  expect(names).toEqual(["取り消す", "やり直す", "書く", "消しゴム", "なげなわ", "太さ", "色"]);
+  expect(names).toEqual(["直前の操作を戻す", "戻した操作をやり直す", "書く", "消しゴム", "なげなわ", "太さ", "色"]);
   expect(await arc(page).locator("[aria-pressed=true]").evaluateAll(els => els.map(el => el.getAttribute("aria-label")))).toEqual(["書く"]);
   // Every button is near the tip, away from the hand (lower right), and on the screen.
   const view = page.viewportSize()!;

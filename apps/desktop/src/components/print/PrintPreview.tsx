@@ -1,6 +1,7 @@
 "use client";
 
 import { collectFixedLines, withFixedLineAnchorTops } from "@/components/editor/page-canvas/fixed-lines";
+import { sheetBackgrounds } from "@/components/editor/page-canvas/whiteboard-background";
 import { probeFlow } from "@/components/editor/page-canvas/flow-probe";
 import { buildRenderUnits } from "@/components/editor/page-canvas/render-units";
 import { PageRunningRegionView } from "@/components/editor/PageRunningRegionView";
@@ -273,6 +274,17 @@ export function SigmaDocPrintSurface({
     activePages?.length ?? 1,
     getOverlayPageCount(resolvedOverlay, metrics.page.heightPx, pageStride),
   );
+  // The static viewer uses the section markers already placed by the print plan. Blank
+  // sections have a zero-height shell, and a continuation inherits its section's paper.
+  const papers = useMemo(() => {
+    const sectionPages: Record<string, number> = Object.create(null);
+    for (const [index, pieces] of (activePages ?? []).entries()) {
+      for (const piece of pieces) if (piece.kind === "shell") sectionPages[piece.unitId] = index;
+    }
+    return sheetBackgrounds(printable.content, layout.background, pageCount, sectionPages, {
+      width: metrics.page.widthPx, height: metrics.page.heightPx,
+    });
+  }, [activePages, layout.background, metrics, pageCount, printable.content]);
   const pageStyle = {
     "--print-page-width": `${metrics.page.widthMm}mm`,
     "--print-page-height": `${metrics.page.heightMm}mm`,
@@ -409,7 +421,7 @@ export function SigmaDocPrintSurface({
           <section
             key={page.id}
             className="print-a4-page"
-            style={pageStyle}
+            style={papers[index] ? { ...pageStyle, ...papers[index], backgroundOrigin: "border-box", printColorAdjust: "exact" } : pageStyle}
           >
             <PageColumnRules metrics={metrics} pageNumber={page.number} />
             <PageRunningRegionView

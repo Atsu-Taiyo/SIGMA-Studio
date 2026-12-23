@@ -64,6 +64,7 @@ describe("前の版の iPad で書いたノート", () => {
     }));
     expect(doc.content.map(block => block.id)).toEqual(["s1", "a", "b", "s2", "c", "s3", "d"]);
     expect(notebookSections(doc).map(s => s.background)).toEqual([undefined, "dots", "cornell"]);
+    expect(doc.version).toBe("2.2");
     const breaks = Object.fromEntries(doc.content.map(block => [block.id, (block as { pagination?: { break?: boolean } }).pagination?.break]));
     expect(breaks).toMatchObject({ b: true, c: undefined, d: undefined });
   });

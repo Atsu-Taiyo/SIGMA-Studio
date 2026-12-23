@@ -70,6 +70,23 @@ describe("開いたノートの紙の区切り", () => {
     expect(notebookSections(doc)).toHaveLength(1);
     expect(opened(file(doc))).toEqual(doc);
   });
+
+  it.each(["cornell", "halves", "checklist", "staff"] as const)("%s の紙のノートは 2.2 で持つ。前の版の iPad が 2.1 で書いたものも、開くと 2.2 になる", paper => {
+    const doc = newDocument("ノート", { ...storedChoices(), kind: "note", paper });
+    expect(doc).toMatchObject({ version: "2.2", pageLayout: { background: paper } });
+    expect(notebookSections(doc)).toHaveLength(1);
+    expect(opened(file(doc))).toEqual(doc);
+    expect(opened(file({ ...doc, version: "2.1" }))).toEqual(doc);
+    expect(setSheetBackground(note(material()), notebookSections(note(material()))[0].id, paper).version).toBe("2.2");
+    // Taking the paper away does not make it readable for an earlier version again.
+    expect(opened(file({ ...doc, pageLayout: { ...doc.pageLayout!, background: "lines" } })).version).toBe("2.2");
+  });
+
+  it("2.2 のノートも、開くと紙の始まりを持つ", () => {
+    const doc = opened({ ...material(), version: "2.2" });
+    expect(doc.version).toBe("2.2");
+    expect(starts(doc)).toEqual(["a", "c", "d"]);
+  });
 });
 
 describe("2.0 の元のファイルへの保存", () => {

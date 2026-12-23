@@ -291,8 +291,8 @@ test.describe("握って出る弧", () => {
     expect(await opened(page, "なげなわ")).toEqual(["自由に囲む", "四角で囲む"]);
     expect(await opened(page, "消しゴム")).toEqual(["線ごと消す", "なぞった所だけ消す", "消しゴムの大きさ 4", "消しゴムの大きさ 8", "消しゴムの大きさ 16"]);
     expect(await opened(page, "書く")).toEqual(["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"]);
-    expect(await opened(page, "取り消す")).toEqual([]);
-    await expect(hint(page)).toHaveText("取り消す");
+    expect(await opened(page, "直前の操作を戻す")).toEqual([]);
+    await expect(hint(page)).toHaveText("直前の操作を戻す");
     expect(await tool(page)).toBe("書く");
     await expect(arc(page)).toBeVisible();
   });

@@ -68,7 +68,8 @@ export const sent = (page: Page, key: "action" | "method", value: string) => pag
   (window as unknown as { sent: Record<string, unknown>[] }).sent.filter(m => m[k] === v), [key, value] as const);
 
 /** Writes on the page, circles it with the lasso and asks: the app answers with the selection's picture. */
-export async function ask(page: Page, picture?: string) {
+/** Writes two lines and goes around them with the lasso. */
+export async function lassoLines(page: Page) {
   await pencil(page, line(200, 420, 360, 420));
   await pencil(page, line(200, 450, 330, 450));
   await button(page, "なげなわ").click();
@@ -80,6 +81,9 @@ export async function ask(page: Page, picture?: string) {
     for (const p of points.slice(1)) send("pointermove", p);
     send("pointerup", points.at(-1)!);
   }, [[180, 390], [390, 390], [390, 480], [180, 480], [180, 392]]);
+}
+/** Asks about what is chosen: the app hands over its picture, and the panel opens. */
+export async function askChosen(page: Page, picture?: string) {
   await button(page, "SIGMA AI に質問").click();
   await expect.poll(async () => (await sent(page, "action", "question")).length).toBe(1);
   await page.evaluate(image => {
@@ -97,5 +101,9 @@ export async function ask(page: Page, picture?: string) {
     window.dispatchEvent(new CustomEvent("sigma-question", { detail: { id: "selection-1", image, available: false } }));
   }, picture);
   return page.getByRole("dialog", { name: "SIGMA AI に質問" });
+}
+export async function ask(page: Page, picture?: string) {
+  await lassoLines(page);
+  return askChosen(page, picture);
 }
 

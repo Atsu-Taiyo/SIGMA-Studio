@@ -16,7 +16,6 @@ import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { LINE_HEIGHT_PRESETS } from "@/features/document/application/line-height";
 import { notebookSections } from "@/lib/notebook";
 import { newDocument, storedChoices, storeChoices } from "./new-note";
-import { PAPERS_OF_2_0 } from "./sections";
 import { AiSettings } from "./ai/AiSettings";
 import { ExtensionsPanel } from "./Extensions";
 import { Reading, Writing } from "./Writing";
@@ -40,7 +39,7 @@ function Background({ doc, commit, paper, setPaper, firstPage, lastPage }: Noteb
     commit(current => {
       const next = { ...current, pageLayout: { ...normalizePageLayout(current.pageLayout), background },
         content: current.content.map(b => isPageSection(b) && b.background ? { type: b.type, id: b.id } : b) };
-      return { ...next, version: PAPERS_OF_2_0.includes(background) ? requiredSigmaDocVersion(next) : "2.1" };
+      return { ...next, version: requiredSigmaDocVersion(next) };
     });
   };
   return <SettingsSection>

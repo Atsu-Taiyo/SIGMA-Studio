@@ -1,15 +1,15 @@
 import { sameValue } from "@/features/collaboration/model/value";
 import type { PageBackground, ParagraphNode, SigmaDocument } from "@/features/document";
 import { sectionsOf } from "@/features/document/model/page-section";
-import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import { isNotebookVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { ensureEditableBody } from "@/lib/document-tree";
 import { convertToSections } from "@/lib/notebook";
 
 /**
- * What the app opens. A note of version 2.1 gets its sections at once, so that what is written on its paper is fixed
+ * What the app opens. A note of version 2.1 or 2.2 gets its sections at once, so that what is written on its paper is fixed
  * to the sheet and goes with it. A material of version 2.0 stays as it is until its pages are changed.
  */
-export const opened = (doc: SigmaDocument): SigmaDocument => doc.version === "2.1" ? convertToSections(ensureEditableBody(doc).document) : doc;
+export const opened = (doc: SigmaDocument): SigmaDocument => isNotebookVersion(doc.version) ? convertToSections(ensureEditableBody(doc).document) : doc;
 
 /** The papers a file of version 2.0 can name. The desktop app refuses a file with any other. */
 export const PAPERS_OF_2_0: readonly PageBackground[] = ["none", "grid", "dots"];

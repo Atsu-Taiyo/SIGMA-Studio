@@ -8,7 +8,7 @@ import type { InkStroke, SigmaDocument } from "@/features/document";
 import { derivedSectionId } from "@/features/document/model/page-section";
 import type { CollaborationBridge, CollaborationEvent } from "@/features/collaboration/model/bridge";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
-import { appendSheet, notebookSections, removeSheet, settleNotebookEdit } from "@/lib/notebook";
+import { appendSheet, notebookSections, removeSheet, setSheetBackground, settleNotebookEdit } from "@/lib/notebook";
 import { allInkStrokes, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { id, ipadActor, material, nativeSide, p, page, pcActor, stroke } from "../../../ipad/tests/unit/native-room";
 import { HttpInkRoom } from "../../tests/helpers/ink-http-room";
@@ -98,6 +98,13 @@ async function openPc(server: HttpInkRoom, directory: string) {
   });
   let settled = false;
   const stop = bridge.onEvent(event => {
+    // Asked to stop, the window says when all that was written in it has reached main (`DesktopEditor`).
+    if (event.type === "input") {
+      const { fileId, pauseId, paused } = event;
+      session!.setInputPaused(paused);
+      if (paused) void session!.writesSaved().then(saved => bridge.inputPaused!(fileId, pauseId, saved));
+      return;
+    }
     if (event.type === "reset") { settled = false; const mine = read(); void mine.then(() => { settled = reading === mine; }); }
     else if (settled) session!.receive(event); else held.push(event);
   });
@@ -303,6 +310,39 @@ describe("an iPad and a PC with the same shared material", () => {
     it.pc.erase("ipad1"); it.pc.write(stroke("pc1", first)); it.ipad.write(stroke("ipad2", first)); it.ipad.change(appendSheet);
     await it.agree();
     expect(names(server.document())).toEqual(["ipad2", "pc1"]);
+  });
+
+  it.each(["ipad", "pc"] as const)("the %s moves a material of version 2.1 to 2.2 for a paper, with all that both have written, and both go on in it", async name => {
+    const it = await both(), { server } = it;
+    const cornell = (document: SigmaDocument) => setSheetBackground(document, "s1", "cornell");
+    it.ipad.write(stroke("ipad1", "s0")); it.pc.write(stroke("pc1", "s1"));
+    await it.agree();
+    // This one is on its way when the material moves.
+    it[name].write(stroke("last", "s1"));
+    if (name === "ipad") {
+      it.ipad.change(cornell);
+      expect(it.ipad.view).toMatchObject({ move: "asked", moveFor: "paper" });
+      await it.ipad.open.move();
+      await expect.poll(() => it.pc.session.status).toBe("epoch-error");
+      await it.pc.bridge.reload(file);
+    } else {
+      expect(() => it.pc.change(cornell)).toThrow();
+      await it.pc.bridge.upgradePaper!(file);
+      // The iPad goes on by itself. On the PC the paper is chosen again.
+      await expect.poll(() => it.ipad.view.info.binding.epoch).toBe(2);
+      await expect.poll(() => it.pc.session.writable).toBe(true);
+      it.pc.change(cornell);
+    }
+    await it.agree();
+    const papers = () => notebookSections(server.document()).map(section => section.background);
+    expect(server.document().version).toBe("2.2"); expect(papers()).toEqual([undefined, "cornell"]);
+    expect(names(server.document())).toEqual(["ipad1", "last", "pc1"]);
+    it.pc.erase("ipad1"); it.pc.write(stroke("pc2", "s0")); it.ipad.write(stroke("ipad2", "s1"));
+    it.ipad.change(document => setSheetBackground(document, "s0", "staff"));
+    await it.agree();
+    expect(papers()).toEqual(["staff", "cornell"]);
+    expect(names(server.document())).toEqual(["ipad2", "last", "pc1", "pc2"]);
+    expect([server.refused, it.ipad.notices, it.side.notes]).toEqual([[], [], []]);
   });
 
   it("does not take a stroke on another page along with a removed page", async () => {

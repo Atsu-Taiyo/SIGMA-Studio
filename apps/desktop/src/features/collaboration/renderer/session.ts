@@ -5,7 +5,7 @@ import { inverseInkIntent, isEmptyInkIntent, type InkIntent } from "../model/ink
 import { placeStrokesOnNewSheet } from "@/lib/ink-stash";
 import type { InkStroke, SigmaDocument } from "@/features/document";
 import { DocumentChangeRefused } from "@/features/document-session/contracts";
-import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import { isNotebookVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type {
   DocumentSession,
@@ -229,7 +229,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.syncDetail = info.detail;
     this.inputPaused = Boolean(info.inputPaused);
     this.undo = this.trackReplica();
-    if (bridge.inkState && bridge.queueInk && this.shared.project().version === "2.1") {
+    if (bridge.inkState && bridge.queueInk && isNotebookVersion(this.shared.project().version)) {
       this.ink = new InkView();
       this.firstInk = this.refreshInk();
     }
@@ -307,8 +307,7 @@ export class RendererDocumentSession implements DocumentSession {
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
   change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup }: { derived?: boolean; historyGroup?: string } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
-    // 共有中の 2.0 の教材を手書きや区間で 2.1 にする変更は、
-    // 2.0 として書いて落とさず、理由を言って断る (共有の文書も VERSION_UPGRADE_REQUIRED で書かない)。
+    // 新しい版を要する操作は、本文と筆跡を分ける前に断る。
     if (after.version !== before.version || requiredSigmaDocVersion(after) !== before.version) throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.newerFormatInSharedMaterial"));
     const { selection } = this;
     const addedAssetIds: string[] = [];
@@ -669,6 +668,12 @@ export class RendererDocumentSession implements DocumentSession {
     }
     this.undo.stopCapturing();
     return item;
+  }
+  nextInk(direction: "undo" | "redo") {
+    const step = this.ink && this.inkHistory.next(direction, this.undo.undoStack.length);
+    if (!step || step.body) return undefined;
+    const { added, removed, changed } = step.intent, strokes = (items: typeof added) => items.map(item => item.stroke);
+    return { added: strokes(added), removed: strokes(removed), changed };
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;

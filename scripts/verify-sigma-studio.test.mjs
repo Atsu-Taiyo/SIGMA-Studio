@@ -1187,6 +1187,44 @@ test("own-files.mjs writes only inside tmp/verify, through real folders, to file
   assert.equal(own.checkOwnTarget(path.join(evidence, "fresh.png")), path.join(evidence, "fresh.png"));
 });
 
+test("a file own-files.mjs replaces is never seen empty or half written", async (t) => {
+  // launch polls state.json while its driver replaces it. The file was cut to nothing first and written
+  // after, so a launch that read in between failed with "Unexpected end of JSON input" (CI of #1077).
+  const fixture = checkout(t);
+  const run = fixture.runRoot("mine");
+  mkdirSync(run, { recursive: true });
+  const file = path.join(run, "state.json");
+  const done = path.join(run, "done");
+  const writer = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { writeOwnFile } from ${JSON.stringify(pathToFileURL(path.join(fixture.scripts, "own-files.mjs")).href)};
+    const [file, done] = process.argv.slice(1);
+    for (let i = 0; i < 2000; i += 1) writeOwnFile(file, JSON.stringify({ i, text: "x".repeat(i % 2 ? 10 : 5000) }));
+    writeOwnFile(done, "");
+  `, file, done], { stdio: ["ignore", "ignore", "pipe"] });
+  let errors = "";
+  writer.stderr.on("data", (chunk) => { errors += chunk; });
+  let ended = false;
+  const exit = once(writer, "exit").finally(() => { ended = true; });
+  let reads = 0;
+  try {
+    while (!ended && !existsSync(done)) {
+      for (let i = 0; i < 200; i += 1) {
+        if (!existsSync(file)) continue;
+        const text = readFileSync(file, "utf8");
+        assert.doesNotThrow(() => JSON.parse(text), `read ${reads} saw ${text.length} characters`);
+        reads += 1;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } finally {
+    if (!existsSync(done)) writer.kill();
+    await exit;
+  }
+  assert.equal(writer.exitCode, 0, errors);
+  assert.ok(reads > 0);
+  assert.deepEqual(readdirSync(run).sort(), ["done", "state.json"], "a temporary file was left behind");
+});
+
 // ---------- What the scripts import, read as syntax ----------
 
 const ts = createRequire(import.meta.url)("typescript-compiler-api");
@@ -1354,7 +1392,7 @@ test("every file write goes through own-files.mjs: the skill's scripts take noth
   assert.deepEqual(fsBeyond(uses["stub-problem-library.mjs"], []), []);
   // own-files.mjs takes exactly what it needs to write safely.
   assert.deepEqual(uses["own-files.mjs"].filter((use) => isFs(use.module)).map((use) => [use.module, use.whole, use.names.join(",")]),
-    [["node:fs", false, "closeSync,constants,fstatSync,ftruncateSync,lstatSync,mkdirSync,openSync,realpathSync,rmSync,writeSync"]]);
+    [["node:fs", false, "closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,realpathSync,renameSync,rmSync,writeFileSync,writeSync"]]);
   assert.deepEqual(fsBeyond(uses["own-files.mjs"].filter((use) => !isFs(use.module)), FS_READS), []);
 
   const exported = [];
