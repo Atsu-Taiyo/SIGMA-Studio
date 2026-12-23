@@ -34,6 +34,7 @@ import {
   isWhiteboardPageLayout,
   normalizePageLayout,
   normalizePageNumberStart,
+  PAGE_BACKGROUNDS,
   getDefaultPageLayout,
 } from "@/features/document";
 import { FONT_SIZE_UNIT_PT, pxToPt } from "@/lib/font-size-units";
@@ -48,7 +49,7 @@ import {
 } from "@/features/document/custom-frame";
 import { getUndrawableFormulaIssues, getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
-import { isNewerSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
+import { KNOWN_VERSIONS, isSigmaDocVersion, isNewerSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { getNotebookIssues, repairInkLayers } from "@/features/document/model/notebook-validation";
 import { settleSections } from "@/features/document/model/page-section";
 import { decodeInkData } from "@/features/drawing/ink-data";
@@ -611,7 +612,7 @@ const LayoutSectionNodeSchema: z.ZodType<LayoutSectionNode> = z.lazy(() => BaseN
 const PageSectionBlockSchema = z.object({
   type: z.literal("pageSection"),
   id: z.string().min(1),
-  background: z.enum(["grid", "dots", "lines", "none"]).optional(),
+  background: z.enum(PAGE_BACKGROUNDS).optional(),
 });
 
 export const SIGMA_BLOCK_SCHEMA_MEMBERS = [
@@ -704,7 +705,7 @@ const PageLayoutSchema = z
     footer: PageRunningRegionSchema.optional(),
     overlay: PageOverlaySchema.optional(),
     // zod の既定は unknown key を strip する。ここに足さないと保存 → 読み直しで背景が消える。
-    background: z.enum(["grid", "dots", "lines", "none"]).optional(),
+    background: z.enum(PAGE_BACKGROUNDS).optional(),
     // 範囲外・小数・文字は、教材を開けなくするより既定 (1) へ戻す。既定は `normalizePageLayout` が持たない。
     pageNumberStart: z.unknown().transform(normalizePageNumberStart).optional(),
   })
@@ -751,7 +752,7 @@ const InkSchema = z.object({
 });
 
 const SigmaDocumentInputSchema = z.object({
-  version: z.enum(["2.0", "2.1"]),
+  version: z.enum(KNOWN_VERSIONS),
   docId: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -1470,7 +1471,7 @@ function createRecoveryIssue(
 }
 
 function normalizeFontSizeUnits(input: unknown): unknown {
-  if (!isRecord(input) || (input.version !== "2.0" && input.version !== "2.1")) {
+  if (!isRecord(input) || !isSigmaDocVersion(input.version)) {
     return input;
   }
   const metadata = isRecord(input.metadata) ? input.metadata : {};

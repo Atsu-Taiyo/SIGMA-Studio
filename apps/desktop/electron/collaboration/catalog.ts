@@ -580,12 +580,12 @@ export class DesktopSharedCatalog {
       }
       // Check the contract once per selection, before staging any siblings. A 2.0-only
       // selection keeps the existing path and needs no contract request.
-      let support: Promise<boolean> | undefined;
+      let support: Promise<unknown> | undefined;
       const preflight = async (fileId: string) => {
         const document = await this.local.loadDocumentForSharing(fileId);
-        if (document?.version === "2.1") {
-          support ??= this.sessions.request("/contract").then(notebookSharingEnabled);
-          if (!await support) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+        if (document && document.version !== "2.0") {
+          support ??= this.sessions.request("/contract");
+          if (!notebookSharingEnabled(await support, document.version)) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
         }
         return document;
       };

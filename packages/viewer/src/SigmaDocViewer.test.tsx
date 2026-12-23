@@ -30,6 +30,24 @@ afterEach(async () => {
 });
 
 describe("SigmaDocViewer", () => {
+  it("renders the four notebook papers, including blank sections and a return to the default", async () => {
+    const doc = createDocument({ bodyText: "本文" });
+    const content = [
+      { type: "pageSection", id: "s0" }, ...doc.content,
+      { type: "pageSection", id: "s1", background: "halves" },
+      { type: "pageSection", id: "s2", background: "checklist" },
+      { type: "pageSection", id: "s3", background: "staff" },
+      { type: "pageSection", id: "s4" },
+    ];
+    const note = parseSigmaDocument({ ...doc, version: "2.2", content, pageLayout: { ...doc.pageLayout, background: "cornell" } });
+    const { container } = await renderViewer(<SigmaDocViewer document={note} />);
+    const pages = Array.from(container.querySelectorAll<HTMLElement>(".print-a4-page"), page => page.style.backgroundImage);
+    expect(pages).toHaveLength(5);
+    for (const image of pages) expect(image).toContain("data:image/svg+xml");
+    expect(new Set(pages).size).toBe(4);
+    expect(pages[4]).toBe(pages[0]);
+  });
+
   it("renders a stable loading shell during SSR", () => {
     const html = renderToStaticMarkup(
       <SigmaDocViewer document={createDocument({ bodyText: "SSR_DOCUMENT" })} />,
