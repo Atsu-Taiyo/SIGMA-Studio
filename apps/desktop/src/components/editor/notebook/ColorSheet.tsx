@@ -48,7 +48,7 @@ export function ColorSheet({ host }: { host: Element }) {
   const [hint, setHint] = useState(() => !preferences.told);
   const [draft, setDraft] = useState<string>();
   const grip = useRef<HTMLButtonElement>(null);
-  const press = useRef<{ id: number; x: number; y: number; edge: SheetEdge; from: SheetRect; moved: boolean; timer: number } | undefined>(undefined);
+  const press = useRef<{ id: number; x: number; y: number; edge: SheetEdge; from: SheetRect; moved: boolean; timer: number; at?: SheetRect } | undefined>(undefined);
   const part = preferences.mode === "part";
   const ink = draft ?? preferences.ink;
   const layers = useMemo(() => sheetLayers(sheetLook({ ink, density: preferences.density })), [ink, preferences.density]);
@@ -86,15 +86,17 @@ export function ColorSheet({ host }: { host: Element }) {
     if (!p.moved && peek) return;
     p.moved = true;
     clearTimeout(p.timer);
-    if (part) setRect(dragSheet(p.from, p.edge, dx, dy, screenBounds()));
+    if (part) setRect(p.at = dragSheet(p.from, p.edge, dx, dy, screenBounds()));
   }
   function up(e: ReactPointerEvent<HTMLElement>, cancelled = false) {
     const p = press.current;
     if (!p || p.id !== e.pointerId) return;
     press.current = undefined;
     clearTimeout(p.timer);
+    // The last move may not have been drawn yet: then `rect` is still the place before it.
+    const end = p.at ?? rect;
     if (peek) setPeek(false);
-    else if (p.moved && rect) change({ rect });
+    else if (p.moved && end) change({ rect: end });
     else if (!cancelled && p.edge === "move") setChoices(open => !open);
   }
   const cancel = (e: ReactPointerEvent<HTMLElement>) => up(e, true);

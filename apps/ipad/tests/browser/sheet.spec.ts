@@ -116,6 +116,27 @@ test("一部のシートは取っ手で動き、角で大きさが変わり、�
   await expect(page.locator("[data-corner=se]")).toBeInViewport();
 });
 
+test("動かしてすぐ指を離しても、次に見えていた所に出る", async ({ page }) => {
+  await openInApp(page, colorSheetNote());
+  await button(page, "赤シート").click();
+  await grip(page).click();
+  await page.getByRole("button", { name: "一部", exact: true }).click();
+  await expect(layer(page)).toHaveAttribute("data-color-sheet", "part");
+  await page.keyboard.press("Escape");
+  const first = (await layer(page).boundingBox())!;
+  // The last move and the lift come in one go, as on a busy screen: nothing is drawn between them.
+  await grip(page).evaluate((el, { x, y }) => {
+    const send = (type: string, dx: number, dy: number, buttons: number) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, buttons, clientX: x + dx, clientY: y + dy }));
+    send("pointerdown", 0, 0, 1); send("pointermove", -20, 20, 1); send("pointermove", -60, 80, 1); send("pointerup", -60, 80, 0);
+  }, await center(page));
+  const placed = { ...first, x: first.x - 60, y: first.y + 80 };
+  await expect.poll(() => layer(page).boundingBox()).toEqual(placed);
+  await page.reload();
+  await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
+  await button(page, "赤シート").click();
+  await expect.poll(() => layer(page).boundingBox()).toEqual(placed);
+});
+
 test("画面の下で触るものは、ホームへ戻るバーの所から 24 以上離れている", async ({ page }) => {
   await openInApp(page, colorSheetNote());
   // As on an iPad without a home button, where the bar takes 20 at the bottom.
