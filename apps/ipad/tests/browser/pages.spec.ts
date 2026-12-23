@@ -556,6 +556,29 @@ test("ペンで書いている手が一覧に載っても、押したことに�
   expect(await rest()).toEqual({ scrolls: true, lifted: true });
 });
 
+test("紙に近づけたままのペンは、紙の動きも小さい絵も待たせない", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await open(page, written(6, 2));
+  await stylus(page, line(500, 400, 700, 460));
+  // Above the glass the tip is never quite still, and what it would write is on the paper all the time.
+  await page.evaluate(() => {
+    let i = 0;
+    setInterval(() => {
+      const at = { clientX: 700 + i++ % 5, clientY: 600 };
+      document.elementFromPoint(at.clientX, at.clientY)!.dispatchEvent(new PointerEvent("pointermove",
+        { ...at, pointerType: "pen", pointerId: 21, button: -1, buttons: 0, bubbles: true, composed: true }));
+    }, 50);
+  });
+  const mark = page.locator(".notebook-live[data-hover]");
+  await expect(mark).toHaveCount(1);
+  await show(page);
+  await settled(page);
+  await expect(cell(page, 1).locator("[data-ink-brush]")).toHaveCount(3);
+  await undo(page);
+  await expect(cell(page, 1).locator("[data-ink-brush]")).toHaveCount(2);
+  await expect(mark).toHaveCount(1);
+});
+
 test("前のページが増えても減っても、見ている紙は動かず、一覧は直した所に留まる", async ({ page }) => {
   await page.setViewportSize(LANDSCAPE);
   await open(page, written(30, 2));

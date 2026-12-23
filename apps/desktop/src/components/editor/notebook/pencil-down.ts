@@ -10,5 +10,5 @@ if (typeof window !== "undefined") window.addEventListener("sigma-writing", even
 
 /** A finger which touches now is the hand beside the pencil. */
 export const besidePencil = () => down || performance.now() - at < PALM_MS;
-/** A stroke is being drawn, or waits to be taken into the note. What takes long waits until then. */
-export const isWriting = (canvas: HTMLElement) => down || !!canvas.querySelector(".notebook-live");
+/** A stroke is being drawn, or waits to be taken into the note. What takes long waits until then, but not for the mark under a hovering pencil. */
+export const isWriting = (canvas: HTMLElement) => down || !!canvas.querySelector(".notebook-live:not([data-hover])");
