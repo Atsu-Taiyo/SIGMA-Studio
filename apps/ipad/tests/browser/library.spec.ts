@@ -22,6 +22,29 @@ const made = async (page: Page) => {
   return { name, doc: JSON.parse(json as string) };
 };
 
+test("the root is a single heading and only child folders have a path back", async ({ page }) => {
+  await library(page);
+  const nav = page.getByRole("navigation", { name: "現在のフォルダ" });
+  const heading = nav.getByRole("heading");
+  const root = { id: "root", name: "このiPad内" };
+  await expect(heading).toHaveText(root.name);
+  await expect(nav.getByRole("button")).toHaveCount(0);
+
+  // Some listings include the root in the path as well as in the root field.
+  await list(page, [], { path: [root] });
+  await expect(nav).toHaveText(root.name);
+  await expect(nav.getByRole("button")).toHaveCount(0);
+
+  const child = { id: "child", name: root.name };
+  await list(page, [], { path: [root, child, { id: "lesson", name: "数学" }] });
+  await expect(heading).toHaveText("数学");
+  await expect(nav.getByRole("button")).toHaveText([root.name, child.name]);
+  await nav.getByRole("button").first().click();
+  expect((await sent(page, "workspace")).at(-1)).toMatchObject({ operation: "enter", id: root.id });
+  await list(page, []);
+  await expect(nav).toHaveText(root.name);
+});
+
 test("a new note starts on the chosen paper, and the choice is kept", async ({ page }) => {
   await library(page);
   await button(page, "ノート").click();

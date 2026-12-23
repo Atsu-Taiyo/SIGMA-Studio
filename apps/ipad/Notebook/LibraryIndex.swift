@@ -75,6 +75,18 @@ enum LibraryIndex {
         let urls = try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles])
         return urls.compactMap(entry)
     }
+    /// The folders from the place of the notes down to this one, without the place itself.
+    static func trail(to folder: URL, from base: URL) -> [URL] {
+        // The same place may be given with /private in front of it or without.
+        func place(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path }
+        let top = place(base) + "/"
+        var folders: [URL] = [], parent = folder
+        while place(parent).hasPrefix(top) {
+            folders.insert(parent, at: 0)
+            parent.deleteLastPathComponent()
+        }
+        return folders
+    }
     static func entry(_ url: URL) -> Entry? {
         guard let meta = try? url.resourceValues(forKeys:keys), meta.isSymbolicLink != true, meta.isPackage != true else { return nil }
         let directory = meta.isDirectory == true
