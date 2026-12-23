@@ -110,6 +110,29 @@ export function dragGraphCropBox({ start, handle, dx, dy, plot, expand }: DragGr
   return next;
 }
 
+/**
+ * 掴んだ辺のうち、プロットの縁を `rest` 未満だけ越えたものを縁へ戻す。⌥ の無い指とペンでは枠がいつでも外へ
+ * 広がるので、元の端で止められるようにする。
+ */
+export function restGraphCropBoxAtPlot(
+  box: GraphSvgCropBox,
+  handle: string,
+  plot: GraphCropPlotRect,
+  rest: { x: number; y: number },
+): GraphSvgCropBox {
+  const whole = handle === "center";
+  const over = (side: string, distance: number, reach: number) => (
+    (whole || handle.includes(side)) && distance > 0 && distance < reach ? distance : 0
+  );
+  const l = over("l", plot.left - box.left, rest.x);
+  const r = over("r", box.left + box.width - plot.right, rest.x);
+  const t = over("t", plot.top - box.top, rest.y);
+  const b = over("b", box.top + box.height - plot.bottom, rest.y);
+  return whole
+    ? { ...box, left: box.left + l - r, top: box.top + t - b }
+    : { left: box.left + l, top: box.top + t, width: box.width - l - r, height: box.height - t - b };
+}
+
 /** 枠がプロット領域の外へはみ出している (= 描画範囲を拡大している) か。 */
 export function graphCropBoxExtendsBeyondPlot(box: GraphSvgCropBox, plot: GraphCropPlotRect): boolean {
   return box.left < plot.left - EPSILON

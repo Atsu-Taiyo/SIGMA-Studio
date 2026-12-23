@@ -15,6 +15,7 @@ import {
   getGraphCropShadowRects,
   graphCropBoxExtendsBeyondPlot,
   intersectGraphCropBoxWithPlot,
+  restGraphCropBoxAtPlot,
   type GraphCropPlotRect,
 } from "./graph-crop-box";
 
@@ -81,6 +82,35 @@ describe("dragGraphCropBox", () => {
 
     const beyond = dragGraphCropBox({ start: small, handle: "center", dx: 2000, dy: -2000, plot, expand: true });
     expect(beyond).toMatchObject({ left: 850 - 150, top: 20 - 200, width: 150, height: 80 });
+  });
+});
+
+describe("restGraphCropBoxAtPlot", () => {
+  const rest = { x: 8, y: 10 };
+  const pulled = (handle: string, dx: number, dy: number, start = fullBox) =>
+    restGraphCropBoxAtPlot(dragGraphCropBox({ start, handle, dx, dy, plot, expand: true }), handle, plot, rest);
+
+  it("holds a pulled edge at the plot until it is pulled further, and never inside", () => {
+    expect(pulled("r", 7, 0)).toEqual(fullBox);
+    expect(pulled("r", 9, 0)).toMatchObject({ left: 50, width: 409 });
+    expect(pulled("tl", -7, -9)).toEqual(fullBox);
+    expect(pulled("tl", -7, -11)).toMatchObject({ left: 50, top: 9, width: 400, height: 211 });
+    expect(pulled("b", 0, -3)).toMatchObject({ top: 20, height: 197 });
+  });
+
+  it("finds the edge again from outside as well", () => {
+    const wide = { left: 50, top: 20, width: 520, height: 200 };
+    expect(pulled("r", -115, 0, wide)).toEqual(fullBox);
+    expect(pulled("r", -125, 0, wide)).toMatchObject({ width: 395 });
+  });
+
+  it("leaves the edges alone which are not pulled, and keeps the size of a box moved as a whole", () => {
+    const above = { left: 100, top: 15, width: 200, height: 100 };
+    expect(pulled("r", 20, 0, above)).toEqual({ ...above, width: 220 });
+    const small = { left: 100, top: 60, width: 150, height: 80 };
+    expect(pulled("center", 205, 0, small)).toEqual({ ...small, left: 300 });
+    expect(pulled("center", -55, -45, small)).toEqual({ ...small, left: 50, top: 20 });
+    expect(pulled("center", 220, 0, small)).toEqual({ ...small, left: 320 });
   });
 });
 

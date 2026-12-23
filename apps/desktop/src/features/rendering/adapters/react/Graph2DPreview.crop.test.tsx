@@ -623,3 +623,90 @@ describe("widening the drawing range with the modifier key", () => {
     expect(committed(m).spec.width).toBeCloseTo(480 + 30, 6);
   });
 });
+
+describe("cropping with the finger and the pencil", () => {
+  /** 画面に触れた指の数。 */
+  async function touch(fingers: number) {
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event("touchstart"), { touches: Array.from({ length: fingers }) }));
+    });
+  }
+
+  it("writes the result whenever the frame is let go, and nothing more when it is left", async () => {
+    const m = await mount({ autoStartCrop: true, cropTouchRadius: 30 });
+    expect(handleEl(m, "r").getAttribute("r")).toBe("30");
+    // キーの案内は出さない。
+    expect(m.host.querySelector(".graph2d-crop-hint")).toBeNull();
+
+    await dragTo(m, "r", -150, 0);
+    expect(m.onSpecChange).not.toHaveBeenCalled();
+    await release(m, "r");
+    expect(committed(m).spec.width).toBeCloseTo(SPEC_WIDTH - 150, 6);
+
+    // どの回も、始める前のグラフから切り取る。
+    await dragTo(m, "r", 100, 0);
+    await release(m, "r");
+    expect(m.onSpecChange).toHaveBeenCalledTimes(2);
+    expect((m.onSpecChange.mock.calls[1] as [Graph2DSpec])[0].width).toBeCloseTo(SPEC_WIDTH - 50, 6);
+
+    await pressOutsideTheBox(m);
+    expect(m.onCropEnd).toHaveBeenCalledTimes(1);
+    expect(m.onSpecChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes nothing for a tap on a handle, nor for leaving a frame which was not moved", async () => {
+    const m = await mount({ autoStartCrop: true, cropTouchRadius: 30 });
+    await dragTo(m, "r", 0, 0);
+    await release(m, "r");
+    await m.rerender({ autoStartCrop: false });
+    expect(isCropping(m)).toBe(false);
+    expect(m.onSpecChange).not.toHaveBeenCalled();
+  });
+
+  it("widens without a key, and stops at the edge of the plot on the way", async () => {
+    const m = await mount({ autoStartCrop: true, cropTouchRadius: 30 });
+    m.setScale(0.5);
+    // 画面の 7px (図で 14) までは元の端に留まる。
+    await dragTo(m, "r", 7, 0);
+    expect(box(m).width).toBeCloseTo(PLOT_WIDTH, 6);
+    await release(m, "r");
+    expect(m.onSpecChange).not.toHaveBeenCalled();
+
+    await dragTo(m, "r", 60, 0);
+    expect(box(m).width).toBeCloseTo(PLOT_WIDTH + 120, 6);
+    expect(expansion(m)).not.toBeNull();
+    await release(m, "r");
+    expect(committed(m).spec.width).toBeCloseTo(SPEC_WIDTH + 120, 6);
+  });
+
+  it("puts the frame back when a second finger comes down or the drag is taken away", async () => {
+    const m = await mount({ autoStartCrop: true, cropTouchRadius: 30 });
+    await dragTo(m, "r", -150, 0);
+    // 掴んでいる指そのもの。
+    await touch(1);
+    expect(box(m).width).toBeCloseTo(PLOT_WIDTH - 150, 6);
+    await touch(2);
+    expect(box(m).width).toBe(PLOT_WIDTH);
+    await fire(handleEl(m, "r"), "pointermove", { clientX: 100, clientY: 120 });
+    await release(m, "r");
+    expect(box(m).width).toBe(PLOT_WIDTH);
+
+    await dragTo(m, "b", 0, -80);
+    await fire(handleEl(m, "b"), "pointercancel");
+    expect(box(m).height).toBe(PLOT_HEIGHT);
+    expect(m.onSpecChange).not.toHaveBeenCalled();
+    expect(isCropping(m)).toBe(true);
+  });
+
+  it("leaves the frame with the finger which took it first", async () => {
+    const m = await mount({ autoStartCrop: true, cropTouchRadius: 30 });
+    await dragTo(m, "r", -150, 0);
+    await fire(handleEl(m, "l"), "pointerdown", { pointerId: 2, clientX: 0, clientY: 0 });
+    await fire(handleEl(m, "l"), "pointermove", { pointerId: 2, clientX: 90, clientY: 0 });
+    await fire(handleEl(m, "l"), "pointerup", { pointerId: 2 });
+    expect(box(m)).toMatchObject({ left: PLOT_LEFT, width: PLOT_WIDTH - 150 });
+    expect(m.onSpecChange).not.toHaveBeenCalled();
+    await release(m, "r");
+    expect(m.onSpecChange).toHaveBeenCalledTimes(1);
+  });
+});
