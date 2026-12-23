@@ -148,6 +148,7 @@ export async function installDesktopBridgeMock(page: Page, options: DesktopBridg
         acknowledgeCloseRequest: async () => true,
         notifyCloseReady: async () => true,
         cancelCloseRequest: async () => true,
+        keepDrawing: async () => undefined,
       },
       shell: {
         openExternal: async () => ({ ok: true }),
