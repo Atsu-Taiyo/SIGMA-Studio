@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class PencilControlTests: UXMeasure {
     private func any(_ name: String) -> XCUIElementQuery {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name))
+        app.descendants(matching: .any).matching(Self.named(name))
     }
     private func shown(_ name: String, within timeout: TimeInterval = 5) -> XCUIElement? {
         guard any(name).firstMatch.waitForExistence(timeout: timeout) else { return nil }

@@ -242,7 +242,7 @@
 .notebook-actions button.notebook-action:not(:disabled):active { background: var(--surface-muted); }
 .notebook-actions button.notebook-action:is([aria-pressed=true],[aria-expanded=true]) { color: var(--accent); background: var(--primary-surface-selected); }
 /* On the iPad: pictures alone, with the round faces of the islands (below). */
-.notebook-actions[data-bare] { padding: 1px; border-radius: 24px; }
+.notebook-actions[data-bare] { padding: 1px; border-radius: var(--radius-dialog); }
 .notebook-actions[data-bare] .notebook-action-row > i { align-self: center; height: 22px; margin: 0 var(--space-xs); background: var(--border); }
 .notebook-actions[data-bare] button.notebook-action {
   flex: none; width: 44px; min-width: 44px; height: 44px; padding: 2px; border-color: transparent; border-radius: var(--radius-round); background-clip: content-box;

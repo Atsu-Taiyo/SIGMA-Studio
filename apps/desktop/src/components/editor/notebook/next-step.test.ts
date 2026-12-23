@@ -11,7 +11,7 @@ const PEN = { color: "#1e263b", size: "m", dash: "solid" } as const;
 const box = (id: string, x = 0): OverlayShape => ({ ...drawFigure("rectangle", { x, y: 0 }, { x: x + 40, y: 30 }, PEN)!, id });
 const stroke = (id: string, x = 0, brush: "pen" | "tape" = "pen") =>
   ({ ...createInkLine([{ x, y: 0 }, { x: x + 20, y: 10 }, { x: x + 60, y: 10 }], brush, "#000000", 3), id });
-const letters = (id: string, text: string) => ({ type: "paragraph", id, children: text ? [{ type: "text", id: `${id}_t`, text }] : [] }) as SigmaBlock;
+const letters = (id: string, text: string) => ({ type: "paragraph", id, children: text ? [{ type: "text", text }] : [] }) as SigmaBlock;
 const sheet = (id: string, background?: object) => ({ type: "pageSection", id, ...(background && { background }) }) as SigmaBlock;
 const paper: SigmaDocument = { version: "2.1", docId: "d", content: [sheet("s1"), letters("p1", "はじめ"), sheet("s2"), letters("p2", "")] } as unknown as SigmaDocument;
 const put = (doc: SigmaDocument, ...shapes: OverlayShape[]) => withInkShapes(doc, [...inkShapes(doc), ...shapes]);
