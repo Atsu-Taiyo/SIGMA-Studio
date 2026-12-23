@@ -11,7 +11,8 @@ import { removeSheet, settleMergedNotebook, settleNotebookEdit } from "@/lib/not
 import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkServer } from "../../tests/helpers/ink-server-role";
-import { InkOutbox, sendFirstInkCommit, type InkCommitTransport } from "./ink-outbox";
+import { InkOutbox, sendFirstInkCommit, type InkCommitTransport } from "@/features/collaboration/client/ink-outbox";
+import { inkFolder } from "./ink-folder";
 
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map((p) => fs.rm(p, { recursive: true, force: true }))); });
@@ -66,17 +67,17 @@ describe("the unsent combined ink writes kept on the device", () => {
     const directory = await folder();
     const server = new InkServer(material());
     const write = pending(server.fetch(), (document) => addInkStrokes(document, [at("k1", "s0", 0)]));
-    await (await InkOutbox.open(directory)).add(write, "op-body-1");
+    await (await InkOutbox.open(inkFolder(directory))).add(write, "op-body-1");
     // 起動し直す。
-    const outbox = await InkOutbox.open(directory);
+    const outbox = await InkOutbox.open(inkFolder(directory));
     expect(outbox.list()).toEqual([{ ...write, sequence: 1, after: "op-body-1" }]);
     const lossy = transport(server, 1);
     expect(await sendFirstInkCommit(outbox, lossy)).toEqual({ status: "lost" });
     expect(outbox.list()).toHaveLength(1);
     // 受け付け済みの要求をもう一度送ると同じ答え (replayed) が返り、送信待ちから外れる。
-    const result = await sendFirstInkCommit(await InkOutbox.open(directory), lossy);
+    const result = await sendFirstInkCommit(await InkOutbox.open(inkFolder(directory)), lossy);
     expect(result).toMatchObject({ status: "accepted", accepted: { replayed: true }, reapplied: false });
-    expect((await InkOutbox.open(directory)).list()).toEqual([]);
+    expect((await InkOutbox.open(inkFolder(directory))).list()).toEqual([]);
     expect(ids(server.check())).toEqual(["k1"]);
   });
 
@@ -85,14 +86,14 @@ describe("the unsent combined ink writes kept on the device", () => {
     const server = new InkServer(material());
     other(server, (document) => addInkStrokes(document, [at("k0", "s0", 0)]));
     const write = pending(server.fetch(), (document) => addInkStrokes(document, [at("k1", "s0", 20)]));
-    await (await InkOutbox.open(directory)).add(write, "op-body-1");
-    expect(await sendFirstInkCommit(await InkOutbox.open(directory), transport(server, 1))).toEqual({ status: "lost" });
+    await (await InkOutbox.open(inkFolder(directory))).add(write, "op-body-1");
+    expect(await sendFirstInkCommit(await InkOutbox.open(inkFolder(directory)), transport(server, 1))).toEqual({ status: "lost" });
     // 答えを待つ間に、ほかの端末が同じまとまりに書く。
     other(server, (document) => addInkStrokes(document, [at("b1", "s0", 40)]));
     // 起動し直して送り直す: 同じ要求なので、サーバーは前の答えを返し、線は増えない。
-    const result = await sendFirstInkCommit(await InkOutbox.open(directory), transport(server));
+    const result = await sendFirstInkCommit(await InkOutbox.open(inkFolder(directory)), transport(server));
     expect(result).toMatchObject({ status: "accepted", accepted: { replayed: true } });
-    expect((await InkOutbox.open(directory)).list()).toEqual([]);
+    expect((await InkOutbox.open(inkFolder(directory))).list()).toEqual([]);
     expect(allInkStrokes(server.check()).map((stroke) => stroke.id)).toEqual(expect.arrayContaining(["k0", "k1", "b1"]));
     expect(allInkStrokes(server.check())).toHaveLength(3);
   });
@@ -101,7 +102,7 @@ describe("the unsent combined ink writes kept on the device", () => {
     const directory = await folder();
     const server = new InkServer(material());
     other(server, (document) => addInkStrokes(document, [at("k1", "s0", 0), at("k2", "s1", 0)]));
-    const outbox = await InkOutbox.open(directory);
+    const outbox = await InkOutbox.open(inkFolder(directory));
     await outbox.add(pending(server.fetch(), (document) => addInkStrokes(document, [at("a1", "s0", 10), at("a2", "s1", 10)])), null);
     const second = await outbox.add(pending(server.fetch(), (document) => addInkStrokes(document, [at("a3", "s0", 30)])), null);
     // 送る前に、ほかの端末が s1 を消し、s0 の線も消して層を外した。
@@ -110,18 +111,18 @@ describe("the unsent combined ink writes kept on the device", () => {
     expect(result).toMatchObject({ status: "accepted", reapplied: true });
     expect(ids(server.check())).toEqual(["a1"]);
     // 控えは起動し直しても残る。
-    const reopened = await InkOutbox.open(directory);
+    const reopened = await InkOutbox.open(inkFolder(directory));
     expect(reopened.stash().map((stroke) => stroke.id)).toEqual(["a2"]);
     // 2 つ目は順のまま残る。
     expect(reopened.list().map((item) => [item.sequence, item.request.operationId])).toEqual([[2, second.request.operationId]]);
     expect((await reopened.takeStash()).map((stroke) => stroke.id)).toEqual(["a2"]);
-    expect((await InkOutbox.open(directory)).stash()).toEqual([]);
+    expect((await InkOutbox.open(inkFolder(directory))).stash()).toEqual([]);
   });
 
   it("keeps concurrent strokes unseen by the person removing the layer, even across a restart", async () => {
     const server = new InkServer(material());
     const directory = await folder();
-    const outbox = await InkOutbox.open(directory);
+    const outbox = await InkOutbox.open(inkFolder(directory));
     other(server, d => addInkStrokes(d, [at("seen", "s1", 0)]));
     const removal = pending(server.fetch(), d => mapInkStrokes(d, () => null), true);
     await outbox.add(removal, null);
@@ -129,13 +130,13 @@ describe("the unsent combined ink writes kept on the device", () => {
     const peer = transport(server);
     expect(await sendFirstInkCommit(outbox, peer)).toMatchObject({ status: "accepted", reapplied: true });
     expect(peer.posts).toBe(2);
-    expect((await InkOutbox.open(directory)).stash().map(s => s.id)).toEqual(["other"]);
+    expect((await InkOutbox.open(inkFolder(directory))).stash().map(s => s.id)).toEqual(["other"]);
   });
 
   it("stops with the reason when the server refuses for something it cannot reapply", async () => {
     const directory = await folder();
     const server = new InkServer(material());
-    const outbox = await InkOutbox.open(directory);
+    const outbox = await InkOutbox.open(inkFolder(directory));
     await outbox.add(pending(server.fetch(), (document) => addInkStrokes(document, [at("k1", "s0", 0)])), null);
     const readOnly: InkCommitTransport = { async post() { return { status: "refused", error: "READ_ONLY" }; }, async latest() { return server.fetch(); } };
     expect(await sendFirstInkCommit(outbox, readOnly)).toEqual({ status: "stopped", error: "READ_ONLY" });
@@ -145,9 +146,9 @@ describe("the unsent combined ink writes kept on the device", () => {
   it("does not read a file torn while it was written", async () => {
     const directory = await folder();
     const server = new InkServer(material());
-    const outbox = await InkOutbox.open(directory);
+    const outbox = await InkOutbox.open(inkFolder(directory));
     const kept = await outbox.add(pending(server.fetch(), (document) => addInkStrokes(document, [at("k1", "s0", 0)])), null);
     await fs.writeFile(path.join(directory, `000000000002-${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}.json`), "{\"version\":1,\"seq");
-    expect((await InkOutbox.open(directory)).list()).toEqual([kept]);
+    expect((await InkOutbox.open(inkFolder(directory))).list()).toEqual([kept]);
   });
 });

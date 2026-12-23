@@ -3,13 +3,17 @@ import type { OverlayShape } from "@/features/document";
 import { getShapeSelectionBounds, isInk } from "@/features/drawing";
 import { createInkLine } from "@/lib/notebook-ink";
 import { reorderShapes } from "../overlay-canvas/reorder-shapes";
+import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { actOnFigures, chosenUnits, lockedFigures, type FigureRequest } from "./figure-actions";
 import { drawFigure, type FigureStyle } from "./figure-tools";
 import { withGroups } from "./figures";
 
 const PEN: FigureStyle = { color: "#1e263b", size: "m", dash: "solid" };
 const box = (id: string, x: number, y = 0, w = 40, h = 30): OverlayShape => ({ ...drawFigure("rectangle", { x, y }, { x: x + w, y: y + h }, PEN)!, id });
+const drawText = (id: string) => buildInsertShape({ kind: "insert", command: "text" }, { x: 0, y: 0 }, { x: 100, y: 40 }, id)!;
 const stroke = (id: string, x: number, y = 0) => ({ ...createInkLine([{ x, y }, { x: x + 20, y: y + 10 }], "pen", "#000000", 3), id });
+const run = (text: string, more: object = {}) => ({ type: "text" as const, id: text, text, ...more });
+const letters = (id: string, children: object[]): OverlayShape => ({ ...drawText(id), props: { ...drawText(id).props, blocks: [{ type: "paragraph", id: "p", children }] } } as OverlayShape);
 const order = (shapes: OverlayShape[]) => shapes.map(s => s.id).join(" ");
 const act = (shapes: OverlayShape[], ids: string[], request: FigureRequest) => actOnFigures(shapes, new Set(withGroups(shapes, ids)), request);
 const at = (shapes: OverlayShape[], id: string) => { const { x, y } = shapes.find(s => s.id === id)!; return [x, y].map(v => Math.round(v * 100) / 100); };
@@ -27,6 +31,18 @@ describe("the settings of the editor of the material, on figures chosen with the
     const thin = { ...box("a", 0), props: { ...box("a", 0).props, strokeScale: .2 } } as OverlayShape;
     expect(act([thin], ["a"], { type: "style", style: { color: "#c40000" } }).shapes[0].props).toMatchObject({ color: "#c40000", strokeScale: .2 });
     expect(act([thin], ["a"], { type: "style", style: { size: "xl" } }).shapes[0].props).not.toHaveProperty("strokeScale");
+  });
+  it("gives all letters of a box what is chosen, and its formulas the color too", () => {
+    const text = letters("t", [run("赤", { color: "#ff0000", fontSize: 18 }), { type: "mathInline", id: "m", tex: "x^2" }, run("普通")]);
+    const inside = (shapes: OverlayShape[]) => shapes[0].props as { color: string; fontSize?: number; blocks: { align?: string; children: { color?: string; marks?: string[]; fontSize?: number }[] }[] };
+    const colored = inside(act([text, box("a", 0)], ["t", "a"], { type: "text", command: "color", value: "#112233" }).shapes);
+    expect([colored.color, ...colored.blocks[0].children.map(c => c.color)]).toEqual(["#112233", undefined, undefined, undefined]);
+    expect(inside(act([text], ["t"], { type: "text", command: "bold" }).shapes).blocks[0].children.map(c => c.marks)).toEqual([["bold"], undefined, ["bold"]]);
+    expect(inside(act([text], ["t"], { type: "text", command: "textAlign", value: "center" }).shapes).blocks[0].align).toBe("center");
+    const larger = inside(act([{ ...text, props: { ...text.props, fontSize: 12 } } as OverlayShape], ["t"], { type: "text", command: "fontSizeStep", value: "1" }).shapes);
+    expect([larger.fontSize, larger.blocks[0].children[0].fontSize]).toEqual([13, 19]);
+    const locked = act([text], ["t"], { type: "toggleLock" }).shapes;
+    expect(act(locked, ["t"], { type: "text", command: "bold" }).shapes).toEqual(locked);
   });
   it("leaves a locked figure as it is, until it is unlocked", () => {
     const locked = act([box("a", 0), box("b", 60)], ["a"], { type: "toggleLock" }).shapes;

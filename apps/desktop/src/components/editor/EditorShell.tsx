@@ -4628,7 +4628,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // ページ編集面が実際に描かれる条件。ステータスバーのページ数もこれを見る
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
-  const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && !documentWriteBlocked && !versionHistoryPreviewActive;
+  const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && (!documentWriteBlocked || !!embeddedHost?.waiting)
+    && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,
@@ -5363,9 +5364,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
           close={() => setWriting(false)}
-          textTools={{ size: activeTextFontSize, color: textColor, step: direction => applyInlineFormat("fontSizeStep", String(direction)),
-            setColor: color => { setTextColor(color); applyInlineFormat("color", color); },
-            bold: boldActive, italic: italicActive, underline: underlineActive, format: runEditCommand,
+          textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
+            written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,
             math: () => insertInlineMath("", getActiveTextTarget()) }} />
         : <EditorChromeSlot chrome={chrome} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !documentWriteBlocked
