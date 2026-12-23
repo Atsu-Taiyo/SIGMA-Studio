@@ -1,4 +1,5 @@
 "use client";
+import { saveUntilClean } from "@/components/editor/editor-shell/boundary-save-policy";
 import { type DocumentOpenFailure } from "@/components/editor/editor-shell/document-open-failure";
 import {
 recordSuccessfulDocumentSave,
@@ -296,8 +297,12 @@ export function useDocumentSaveBoundary({
 
 
   const attemptBoundarySave = useCallback((origin: "tab-switch" | "app-close") => {
-    return saveCurrentDocumentBoundary(origin);
-  }, [saveCurrentDocumentBoundary]);
+    const fileId = activeFileIdRef.current;
+    return saveUntilClean(() => saveCurrentDocumentBoundary(origin), () => {
+      flushPendingEdits();
+      return activeFileIdRef.current === fileId && isCurrentDocumentDirty();
+    });
+  }, [activeFileIdRef, flushPendingEdits, isCurrentDocumentDirty, saveCurrentDocumentBoundary]);
   useEffect(() => {
     if (!workspaceReady || ledgerFailure || isUnsupportedFile?.(activeFileId)) {
       return;

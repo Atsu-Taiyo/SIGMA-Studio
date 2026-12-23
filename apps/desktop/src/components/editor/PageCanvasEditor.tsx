@@ -966,6 +966,7 @@ const {
     textMeasurements,
     layoutViewState,
     layoutViewStateRef,
+    linesAreSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,
@@ -3986,6 +3987,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   blockAnchorScopeElement={flowElement}
                   bodyBlockRects={blockRects}
                   bodyAnchorableBlocks={layoutViewState.blockAnchorable}
+                  bodyLinesAreSettled={linesAreSettled}
                   visiblePageRange={visiblePageRange}
                   pageHeightPx={pageHeightPx}
                   pageGapPx={PAGE_GAP_PX}

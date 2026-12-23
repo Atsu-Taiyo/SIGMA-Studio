@@ -1,4 +1,5 @@
 import type { BlockExtent, MeasuredBlock, MeasuredLine } from "../overlay-canvas/anchor";
+import type { MeasuredFonts } from "../text-flow/measured-fonts";
 import type { TextFlowBoxFragmentSourceLayout, TextFlowColumnBlockLayout } from "../text-flow/types";
 import type { SigmaDocument } from "@/features/document";
 import { pageIndexForModelY, pageShift, type FlowDisplacement, type FlowColumnRulePiece, type FlowUnitPiece, type PageArrangement } from "@/features/rendering/core";
@@ -18,6 +19,10 @@ export interface PageLayoutSnapshot {
   columnRulePieces?: Record<string, FlowColumnRulePiece[]>;
   input: PageLayoutInput | null;
   fontRevision: number;
+  /** この計測のときの字体。いまと違えば、行の位置は古い (`measuredFontsHold`)。 */
+  fonts: MeasuredFonts;
+  /** この計測のときに描かれていたページ割りのずらし (`readFlowDisplacementSignature`)。いまと違えば、行の位置は古い。 */
+  drawnOffsets: string;
   blockAnchorable: MeasuredBlock[];
   blockExtents: Map<string, BlockExtent>;
   blockRects: Map<string, MeasuredBlock>;
