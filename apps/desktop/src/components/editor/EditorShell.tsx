@@ -437,6 +437,7 @@ type BlockStyleCommandValue
 import { useRequestedCommentThread } from "@/components/editor/editor-shell/use-requested-comment-thread";
 import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/use-requested-document-location";
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
+import { stepBetween, stepOfInk, type Direction, type Step } from "@/components/editor/notebook/next-step";
 import type { Board } from "@/components/editor/notebook/use-board-view";
 import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import { framePasted } from "@/components/editor/notebook/Videos";
@@ -2708,6 +2709,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const redoDocumentChange = useCallback(() => {
     restoreDocumentHistory("redo");
   }, [restoreDocumentHistory]);
+
+  /** ノートの矢印に、次の取り消し・やり直しで何が変わるかを教える。 */
+  const nextHistoryStep = useCallback((direction: Direction, shown: SigmaDocument): Step | undefined => {
+    const session = documentSessionRef.current;
+    if (session) {
+      const ink = session.nextInk?.(direction);
+      return ink && stepOfInk(ink, direction);
+    }
+    const entry = documentHistory.peek(direction);
+    if (!entry || entry.metadata?.correlationIds?.length) return undefined;
+    return direction === "undo" ? stepBetween(entry.document, shown) : stepBetween(shown, entry.document);
+  }, [documentHistory]);
 
   useEffect(() => {
     // A deferred document render can lag behind documentRef. Only let state write
@@ -5368,7 +5381,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={noteSearch}
-          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange}
+          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
