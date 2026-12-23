@@ -1,0 +1,167 @@
+import type { Page } from "@playwright/test";
+import type { ShareService } from "../../../desktop/tests/helpers/share-service";
+import type { SigmaDocument } from "../../../desktop/src/features/document";
+import { NativeSide } from "../native-side";
+
+interface Tab { id: string; name: string; session?: string; shared?: string; actor?: string }
+type Message = Record<string, string> & { action: string; operation?: string; ids?: string[] };
+type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; sent: Message[] };
+export interface Account { actorId: string; email: string; displayName: string }
+
+/**
+ * The app of an iPad around its page: notes in one folder, their tabs and the shared service, as `Workspace.swift`, `Tabs.swift`,
+ * `Document.swift` and `NoteSharing.swift` have them. It outlives the page (`launch`).
+ */
+export class TabletApp {
+  /** The files of the folder, by name. */
+  readonly notes = new Map<string, string>();
+  readonly trash: string[] = [];
+  readonly clipboard: string[] = [];
+  /** Strokes which wait for the file of an open note. */
+  private readonly waiting = new Map<string, Map<string, string>>();
+  private handles = new Map<string, string>();
+  private listings = 0;
+  tabs: Tab[] = [];
+  front = "";
+  /** Runs before a method is answered. It can keep the answer back, or fail it. */
+  before: (method: string, message: Record<string, unknown>) => unknown = () => {};
+  readonly side: NativeSide<ShareService>;
+
+  constructor(private readonly page: Page, readonly service: ShareService, public user: Account | null, private readonly signsInAs = user) {
+    this.side = new NativeSide(service, (name, detail) => { void this.emit(name, detail).catch(() => {}); }, (user ?? signsInAs)!.actorId);
+  }
+  put(note: SigmaDocument) { this.notes.set(note.metadata.title, JSON.stringify(note)); }
+  note(name: string) { const text = this.notes.get(name); return text ? JSON.parse(text) as SigmaDocument : undefined; }
+  emit(name: string, detail: unknown) {
+    return this.page.evaluate(([name, detail]) => { window.dispatchEvent(new CustomEvent(name as string, { detail })); }, [name, detail] as const);
+  }
+
+  async start() {
+    await this.page.exposeFunction("notebookSide", (message: Message) => this.hear(message));
+    await this.page.exposeFunction("nativeSide", async (message: Record<string, unknown>) => {
+      try { await this.before(message.method as string, message); return { value: await this.answer(message.method as string, message) ?? null }; }
+      catch (error) { return { refused: (error as Error).message }; }
+    });
+    await this.page.addInitScript(() => {
+      const host = window as unknown as Host;
+      host.sent = [];
+      Object.assign(window, { webkit: { messageHandlers: {
+        notebook: { postMessage: (message: Message) => { host.sent.push(message); void host.notebookSide(message); } },
+        sigmaShared: { postMessage: async (message: object) => {
+          const { value, refused } = await host.nativeSide(message);
+          if (refused) throw new Error(refused);
+          return value;
+        } },
+      } } });
+    });
+    await this.launch();
+  }
+  /** The app starts, with its library in front. */
+  async launch() {
+    this.side.restart();
+    this.tabs = []; this.front = "";
+    await this.page.goto("/");
+    await this.page.waitForFunction(() => (window as unknown as Host).sent.some(message => message.action === "ready"));
+    await this.list();
+  }
+
+  list() {
+    this.handles = new Map([...this.notes.keys()].map((name, i) => [`h${this.listings}_${i}`, name]));
+    this.listings++;
+    return this.emit("sigma-workspace", { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }],
+      items: [...this.handles].map(([id, name]) => ({ id, name, folder: false, modified: 1, active: this.tabs.some(tab => tab.name === name && tab.session === this.front) })) });
+  }
+  private publish() {
+    return this.emit("sigma-tabs", { tabs: this.tabs, front: this.front, live: this.tabs.flatMap(({ session }) => session ?? []) });
+  }
+  async open(name: string) {
+    const known = this.tabs.find(tab => !tab.shared && tab.name === name);
+    if (known) { this.front = known.session!; await this.emit("sigma-return", true); return this.publish(); }
+    const session = crypto.randomUUID();
+    this.tabs.push({ id: "tab_" + session, name, session });
+    this.front = session;
+    await this.emit("sigma-open", { json: this.notes.get(name), session, name, ink: [], keep: this.tabs.at(-2)?.session });
+    await this.publish();
+  }
+  private async hear(message: Message) {
+    const { action, operation, id, session } = message;
+    if (action === "ink" && session.startsWith("shared:")) this.side.hear(message);
+    else if (action === "ink") {
+      const strokes = this.waiting.get(session) ?? new Map<string, string>();
+      if (operation === "add") strokes.set(id, message.json);
+      if (operation === "drop") message.ids!.forEach(stroke => strokes.delete(stroke));
+      this.waiting.set(session, strokes);
+    }
+    if (action === "save") { const name = this.tabs.find(tab => tab.session === session)?.name; if (name && this.notes.has(name)) this.notes.set(name, message.json); }
+    if (action === "workspace" && operation === "enter") await this.open(this.handles.get(id)!);
+    if (action === "workspace" && (!operation || operation === "default" || operation === "local")) await this.list();
+    if (action === "reference" && operation === "note") {
+      const found = [...this.notes].find(([, json]) => (JSON.parse(json) as SigmaDocument).docId === id);
+      if (found) await this.open(found[0]);
+    }
+    if (action === "tabs") await this.tab(message);
+  }
+  private async tab({ operation, id, shared, actor, name }: Message) {
+    if (operation === "shared") {
+      const session = "shared:" + shared;
+      if (!this.tabs.some(tab => tab.session === session)) this.tabs.push({ id: "tab_" + shared, name, session, shared, actor });
+      this.front = session;
+    }
+    if (operation === "switch") this.front = this.tabs.find(tab => tab.id === id)!.session!;
+    if (operation === "close" || operation === "ended") {
+      const at = this.tabs.findIndex(tab => tab.id === id), wasFront = this.tabs[at]?.session === this.front;
+      if (at < 0) return;
+      this.tabs.splice(at, 1);
+      if (wasFront) this.front = this.tabs.at(-1)?.session ?? "";
+      if (wasFront && !this.front && operation === "close") await this.list();
+    }
+    await this.publish();
+  }
+
+  /** The file, with the strokes which wait for it (`NotebookController.contents`). */
+  private async contents(name: string) {
+    const tab = this.tabs.find(tab => !tab.shared && tab.name === name);
+    if (tab) await this.emit("sigma-flush", true);
+    return { json: this.notes.get(name)!, strokes: [...this.waiting.get(tab?.session ?? "")?.values() ?? []] };
+  }
+  private async answer(method: string, message: Record<string, unknown>): Promise<unknown> {
+    switch (method) {
+      case "account": return { configured: true, ai: true, user: this.user };
+      case "signIn":
+        this.user = this.signsInAs;
+        await this.emit("sigma-account", { configured: true, ai: true, user: this.user });
+        return { configured: true, ai: true, user: this.user };
+      case "sharedVisit": case "sharedPreviews": case "libraryIndex": case "libraryCover": case "libraryCoverStop": return null;
+      case "journalList": return [...this.side.files.keys()].flatMap(name => /^journal\/[^/]+\/([0-9a-f-]{36})$/.exec(name)?.[1] ?? []);
+      case "copy": this.clipboard.push(message.text as string); return null;
+      case "noteRead": {
+        const name = message.session ? this.tabs.find(tab => tab.session === message.session)?.name : this.handles.get(message.id as string);
+        if (!name || !this.notes.has(name)) throw new Error("NOT_FOUND");
+        const { json, strokes } = await this.contents(name);
+        return { json, strokes, name, mark: JSON.stringify({ name, json, strokes }) };
+      }
+      case "noteShared": {
+        const { name, ...was } = JSON.parse(message.mark as string) as { name: string; json: string; strokes: string[] };
+        if (!this.notes.has(name)) return true;
+        const { json, strokes } = await this.contents(name);
+        if (json !== was.json || strokes.some(stroke => !was.strokes.includes(stroke))) return false;
+        this.notes.delete(name); this.trash.push(name);
+        const tab = this.tabs.find(tab => !tab.shared && tab.name === name);
+        if (tab) {
+          this.tabs = this.tabs.filter(other => other !== tab);
+          if (this.front === tab.session) this.front = this.tabs.at(-1)?.session ?? "";
+          await this.emit("sigma-closed", tab.session);
+          await this.publish();
+        }
+        return true;
+      }
+      case "noteKeep": {
+        let name = message.name as string;
+        for (let i = 2; this.notes.has(name); i++) name = `${message.name as string} ${i}`;
+        this.notes.set(name, message.json as string);
+        return name;
+      }
+    }
+    return this.side.answer(method, message);
+  }
+}

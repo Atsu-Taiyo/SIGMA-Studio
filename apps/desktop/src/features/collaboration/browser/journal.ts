@@ -2,6 +2,7 @@ import type { SigmaDocument } from "@/features/document";
 import type { InkStore } from "../client/ink-store";
 import type { InkIntent } from "../model/ink-commit";
 import type { MemberRole, OperationIdentity } from "../model/protocol";
+import type { ShareStarts } from "./start";
 
 export interface BrowserSharedRecord {
   actorId: string;
@@ -27,6 +28,8 @@ export interface SharedBrowserStore {
    * the document outlives the app. A host without it does not open a material whose unsent edits belong to an earlier version.
    */
   keepCopy?(document: SigmaDocument): Promise<void>;
+  /** A host whose own notes can become shared materials (`start.ts`). The web site has none. */
+  starts?(actor: string): ShareStarts;
 }
 
 /** A separate, account-scoped Yjs journal. Never reads the browser's local-only SigmaDoc library. */

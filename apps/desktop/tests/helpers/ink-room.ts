@@ -53,6 +53,8 @@ export class InkRoom {
     this.remote = new InkServer(document, id);
   }
 
+  /** この部屋の教材は1つだけ。教材ごとの部屋を持つのは `ShareService`。 */
+  readonly room: (id: string) => InkRoom = () => this;
   /** 要求 1 つの答え。`undefined` は、サーバーは受け付けたが答えが端末に届かない。 */
   answer(from: number, route: string, body: Record<string, unknown> = {}): RoomAnswer | undefined {
     const reply = (value: unknown, status = 200): RoomAnswer => ({ status, body: value });
@@ -292,10 +294,10 @@ class RoomSocket implements SharedSocketLike {
 }
 
 /** 端末 1 台のつなぎ (`BrowserSharedClient` の request と links)。つながらない間は、答えではなく失敗になる。 */
-export function roomLink(room: InkRoom, index: number) {
+export function roomLink(service: Pick<InkRoom, "answer" | "offline" | "room">, index: number) {
   const request = async <T>(route: string, body?: unknown): Promise<T> => {
-    const answer = room.offline.has(index) ? undefined
-      : room.answer(index, route, body === undefined ? undefined : JSON.parse(JSON.stringify(body)) as Record<string, unknown>);
+    const answer = service.offline.has(index) ? undefined
+      : service.answer(index, route, body === undefined ? undefined : JSON.parse(JSON.stringify(body)) as Record<string, unknown>);
     await Promise.resolve();
     if (!answer) throw new TypeError("network lost");
     const response = new Response(JSON.stringify(answer.body), { status: answer.status, headers: { "content-type": "application/json" } });
@@ -303,15 +305,15 @@ export function roomLink(room: InkRoom, index: number) {
     return readResponseJson<T>(response, 48 * 1024 * 1024);
   };
   const links: SharedLinks = {
-    socket: () => new RoomSocket(room, index),
-    getAsset: async (_shared, id) => {
-      const source = room.offline.has(index) ? undefined : room.assets.get(id);
+    socket: shared => new RoomSocket(service.room(shared), index),
+    getAsset: async (shared, id) => {
+      const source = service.offline.has(index) ? undefined : service.room(shared).assets.get(id);
       if (!source) throw new Error("NOT_FOUND");
       return source;
     },
-    putAsset: async (_shared, id, source) => {
-      if (room.offline.has(index)) throw new TypeError("network lost");
-      room.assets.set(id, source);
+    putAsset: async (shared, id, source) => {
+      if (service.offline.has(index)) throw new TypeError("network lost");
+      service.room(shared).assets.set(id, source);
     },
     account: () => async () => { throw new Error("NOT_FOUND"); },
   };
