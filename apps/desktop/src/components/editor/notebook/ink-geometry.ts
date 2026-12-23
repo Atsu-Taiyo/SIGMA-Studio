@@ -19,6 +19,13 @@ export function canvasSpace(canvas: HTMLElement) {
   return { rect, point, screen, box, scale, stride };
 }
 
+/** What is seen of the canvas, on the screen: beside the list of pages, and below `top`. */
+export function seenPaper(canvas: HTMLElement, top = 0) {
+  const paper = canvas.getBoundingClientRect(), room = canvas.closest(".editor-canvas")?.getBoundingClientRect() ?? paper;
+  return { left: Math.max(paper.left, room.left, 0), top: Math.max(paper.top, room.top, top),
+    right: Math.min(paper.right, room.right, innerWidth), bottom: Math.min(paper.bottom, room.bottom, innerHeight) };
+}
+
 /** The start of a section is drawn as a marker (`data-page-section-id`), also when the section is empty. */
 export function findSectionElement(canvas: HTMLElement, section: NotebookSection) {
   return canvas.querySelector<HTMLElement>('[data-page-section-id="'+CSS.escape(section.id)+'"]')
@@ -26,8 +33,10 @@ export function findSectionElement(canvas: HTMLElement, section: NotebookSection
 }
 
 export function locateSheets(canvas: HTMLElement, sections: NotebookSection[], space = canvasSpace(canvas)) {
+  // Asked for at every change of a note: one look through the page, not one for each of its sheets.
+  const heads = new Map(Array.from(canvas.querySelectorAll<HTMLElement>("[data-page-section-id]")).reverse().map(el => [el.dataset.pageSectionId, el]));
   return sections.map((section, index) => {
-    const head = findSectionElement(canvas, section);
+    const head = heads.get(section.id) ?? findSectionElement(canvas, section);
     const y = head && space.box(head.getBoundingClientRect()).y;
     // A zero-margin PDF starts exactly at the stride. WebKit rounds the block's top
     // to a layout subpixel, sometimes just inside the gap above its sheet.

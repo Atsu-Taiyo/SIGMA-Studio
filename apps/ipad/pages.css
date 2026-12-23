@@ -1,0 +1,72 @@
+/*
+ * ノートのページ一覧。紙の左に、2列で並べる。広い画面では紙の横に場所を取り、狭い画面では紙の上に重ねる
+ * (`page-panel.ts`)。帯と、浮かせた道具の列はこの上に、色のシートはこの下に出る。
+ */
+.tablet-editor { --pages-side:min(280px,calc(100vw - 44px)); }
+.notebook-side {
+  --between:calc(var(--pages-side) - 2 * 116px - 2 * var(--space-lg));
+  position:absolute; z-index:calc(var(--z-page-floating) - 3); top:var(--editor-chrome-height); bottom:0; left:0; width:var(--pages-side);
+  display:flex; flex-direction:column; contain:strict; user-select:none;
+  color:var(--text-primary); background:var(--surface); border-right:1px solid var(--border-subtle);
+}
+.notebook-side:not([data-open],[data-leaving]) { display:none; }
+/* The button which opens the list and closes it. */
+.notebook-tools[data-tablet] .notebook-file .notebook-count { min-width:44px; padding:0 var(--space-sm); border:2px solid transparent; background-clip:padding-box; }
+.notebook-tools[data-tablet] .notebook-file .notebook-count[aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
+.notebook-side[data-form=over] { box-shadow:var(--shadow-floating); }
+.app-shell[data-notebook]:has(> .notebook-side[data-form=beside][data-open]) > main.workspace { margin-left:var(--pages-side); }
+@media (min-width:600px) {
+  .app-shell:has(> .notebook-side[data-open]) > [data-toast] { inset-inline-start:calc(var(--pages-side) + var(--space-lg)); }
+}
+
+.notebook-side > header { display:flex; flex:none; align-items:center; justify-content:space-between; height:52px; padding:0 var(--space-xs); }
+.notebook-side > header strong { padding-left:var(--space-md); font-size:14px; font-weight:650; }
+.notebook-side :is(header, footer) button { min-width:44px; min-height:44px; font-size:14px; touch-action:manipulation; }
+.notebook-side > progress { flex:none; width:100%; height:4px; accent-color:var(--text-primary); }
+
+.notebook-side > .notebook-thumbs {
+  position:relative; flex:1; grid-template-columns:repeat(2,116px); grid-auto-rows:max-content; align-content:start; gap:0 var(--between);
+  padding:0 var(--space-lg) var(--bottom-room); overflow:hidden auto; overscroll-behavior:contain; scrollbar-width:none;
+}
+.notebook-side > .notebook-thumbs:first-child { padding-top:var(--space-sm); }
+.notebook-side .notebook-thumbs > button {
+  position:relative; min-width:0; border:0; color:var(--text-secondary); background:transparent; font-weight:500; line-height:1.4;
+  touch-action:manipulation; -webkit-touch-callout:none;
+}
+.notebook-side .notebook-thumbs > button[aria-current=page] { color:var(--text-primary); font-weight:700; }
+.notebook-side .notebook-thumbs > button:active > .notebook-thumb { opacity:.72; }
+/* While pages are chosen their frames tell which ones, and the page seen now has a line under its number. */
+.notebook-side .notebook-thumbs > [aria-pressed] > .notebook-thumb { outline:1px solid var(--border); }
+.notebook-side .notebook-thumbs > [aria-pressed=true] > .notebook-thumb { outline:2px solid var(--text-primary); }
+.notebook-side .notebook-thumbs > [aria-pressed][aria-current=page] > :last-child { text-decoration:underline; text-underline-offset:3px; }
+.notebook-page-tick {
+  position:absolute; z-index:3; right:var(--space-xs); bottom:var(--space-xs); display:grid; place-items:center; width:22px; height:22px;
+  border:1px solid var(--border-strong); border-radius:var(--radius-round); background:var(--background);
+}
+[aria-pressed=true] > .notebook-thumb > .notebook-page-tick { color:var(--background); border-color:var(--text-primary); background:var(--text-primary); }
+
+/* Where the page goes: a line between two pictures of the row, as high as they are. */
+.notebook-side [data-destination]::after {
+  content:""; position:absolute; top:var(--space-sm); bottom:calc(var(--space-sm) + var(--space-xs) + 1lh); width:3px;
+  border-radius:var(--radius-round); background:var(--text-primary);
+}
+.notebook-side [data-destination=before]::after { left:calc(var(--between) / -2 - 1.5px); }
+.notebook-side [data-destination=after]::after { right:calc(var(--between) / -2 - 1.5px); }
+.notebook-side [data-lifted] { opacity:.25; }
+.notebook-lift { position:fixed; z-index:var(--z-page-floating); top:0; left:0; box-shadow:var(--shadow-floating); pointer-events:none; transition:scale 140ms ease-out; }
+.notebook-lift[data-pulled] { scale:.6; }
+@media (prefers-reduced-motion:reduce) { .notebook-lift { transition:none; } }
+
+.notebook-side > footer { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); flex:none; padding:var(--space-xs) var(--space-xs) var(--bottom-room); border-top:1px solid var(--border-subtle); }
+.notebook-side > footer button[data-tone] { flex-direction:column; min-width:0; min-height:52px; padding:0; gap:var(--space-xs); border-color:transparent; background:transparent; font-size:11px; }
+
+/* The picture of a page is written in the type of the paper, not in that of the button around it. */
+:is(.notebook-side, .notebook-lift) .notebook-thumb-page {
+  color:var(--text-primary); white-space:normal; font-size:var(--editor-font-size,12pt); font-weight:400; font-variant-numeric:normal; line-height:normal;
+}
+.notebook-page-pattern { position:absolute; inset:0; opacity:.55; }
+.notebook-page-text { position:absolute; inset:0; z-index:1; }
+.notebook-page-marks { position:absolute; left:0; z-index:1; }
+.notebook-page-marks[data-front] { z-index:2; }
+/* Pages on their way to a picture or a PDF are laid out where nobody sees them. */
+.notebook-page-output { position:fixed; inset:0; overflow:hidden; pointer-events:none; opacity:0; }
