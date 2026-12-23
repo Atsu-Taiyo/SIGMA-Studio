@@ -1717,6 +1717,11 @@ body.page-block-dragging * {
   cursor: crosshair;
 }
 
+/* 道具を構えている間の押下は、選んだままの図形のつまみの上でも新しい図形を描き始める。 */
+.overlay-canvas-editor.inserting :is(.overlay-selection-box, .overlay-anchor-handle) * {
+  pointer-events: none;
+}
+
 /* The input area may extend beyond a header/footer without changing the canvas's origin or
    dimensions. It exists only while inserting, so ordinary text clicks keep their owner. */
 .overlay-insertion-surface {
