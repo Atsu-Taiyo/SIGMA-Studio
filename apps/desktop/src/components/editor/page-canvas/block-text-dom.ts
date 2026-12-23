@@ -11,8 +11,8 @@ export function textRuns(block: Element): Text[] {
   return result;
 }
 
-export function glyphRect(text: Text, index: number): DOMRect {
-  const range = text.ownerDocument.createRange();
+/** Pass one `range` to read many characters: the browser keeps every range up to date with each change of the page, long after its last use. */
+export function glyphRect(text: Text, index: number, range = text.ownerDocument.createRange()): DOMRect {
   range.setStart(text, index);
   range.setEnd(text, index + 1);
   return range.getBoundingClientRect();

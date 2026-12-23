@@ -219,11 +219,11 @@ function wordsOf(block: HTMLElement, anchor: BlockAnchor, figure: OverlayBounds,
   const lines = linesOf(block, zoomFactor);
   const line = lines.find(item => item.index === anchor.line!.index) ?? (settled ? undefined : lines.at(-1));
   if (!line) return;
-  const origin = block.getBoundingClientRect();
+  const origin = block.getBoundingClientRect(), range = block.ownerDocument.createRange();
   let offset = 0, distance = Infinity, start: number | undefined, near = 0;
   for (const text of textRuns(block)) {
     for (let i = 0; i < text.length; i++) {
-      const rect = glyphRect(text, i);
+      const rect = glyphRect(text, i, range);
       const middle = ((rect.top + rect.bottom)/2 - origin.top)/zoomFactor;
       if (!rect.width || middle < line.top || middle > line.top + line.height) continue;
       start ??= offset + i;
