@@ -1,3 +1,4 @@
+import type { OverlayPoint } from "@/features/document";
 import type { InkLine } from "@/features/drawing";
 import { inkMarkup } from "@/features/rendering/adapters/react";
 
@@ -27,6 +28,11 @@ export class LiveInk {
     if (this.svg.parentNode !== parent) parent.append(this.svg);
     this.svg.dataset.brush = stroke.props.ink.brush;
     draw(this.svg, stroke, this.id);
+  }
+  /** The mark under a hovering pencil is drawn once and only moves from then on. It is not part of the note. */
+  moveTo({ x, y }: OverlayPoint) {
+    this.svg.dataset.hover = "";
+    this.svg.style.transform = `translate(${x}px, ${y}px)`;
   }
   remove() { this.svg.remove(); }
   /** Stay until the page draws the stroke itself. An observer runs before the next picture, so nothing blinks or doubles. */

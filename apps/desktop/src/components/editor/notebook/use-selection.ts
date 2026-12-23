@@ -144,6 +144,11 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       if (photos && onePhoto(shapes)) { choose(taken); return; }
       choose(taken, { left, top, width: Math.max(...line.map(p => p.x)) - left, height: Math.max(...line.map(p => p.y)) - top, polygon });
     },
+    /** All which a tap there takes: the figure under the tip, and its group. */
+    under(point: OverlayPoint, margin: number, among: readonly Figure[] = figures()): string[] {
+      const hit = figureAt(among, point, margin);
+      return hit ? withGroups(inkShapes(doc), [hit.id]) : [];
+    },
     /** A tap takes the figure under the tip. Anywhere else it lets go of what is chosen. */
     tap(point: OverlayPoint, margin: number): boolean {
       const hit = figureAt(figures(), point, margin);

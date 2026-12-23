@@ -59,13 +59,13 @@ test("色を押すと外側に色の弧が開き、続けて色と太さを変�
   await squeeze(page);
   await stylusTap(page, item(page, "色"));
   const colors = arc(page).locator(".notebook-arc-choice");
-  await expect(colors).toHaveCount(3);
+  await expect(colors).toHaveCount(5);
   await stylusTap(page, colors.nth(1));
   await expect(colors.nth(1)).toHaveAttribute("aria-pressed", "true");
   if (shots) await page.screenshot({ path: `${shots}/colors.png` });
   await stylusTap(page, colors.nth(2));
   await stylusTap(page, item(page, "太さ"));
-  await stylusTap(page, arc(page).locator(".notebook-arc-choice").nth(0));
+  await stylusTap(page, item(page, "太さ 2"));
   await expect(arc(page)).toBeVisible();
   // The bar shows the same ink, and so does the line which is written next.
   const ink = await page.locator(".notebook-primary-tools [aria-pressed=true] .notebook-tool-ink").getAttribute("data-tool-ink");
