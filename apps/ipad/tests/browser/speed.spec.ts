@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { compare, drawn, handwriting, play, quantiles, type Played } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
+import { slowPage } from "./notebook";
 
 /** Where `SIGMA_STATE_LABEL` puts the measurements of each kind of note. */
 const OUT = resolve(__dirname, "../../../../tmp/ipad/state") + "/";
@@ -61,7 +62,7 @@ for (const kind of Object.keys(notes) as (keyof typeof notes)[]) {
       .toEqual({ missing: 0, joined: 0, short: 0, extra: 0, saved: 300 });
     // The next stroke does not wait for the ones before it to be taken in. Loose bounds: a busy machine is slower.
     // The machines of the CI draw without a graphics card, so their speed says nothing about an iPad.
-    if (process.env.CI) return;
+    if (process.env.CI || slowPage) return;
     expect(result.nextStroke.median).toBeLessThan(50);
     expect(result.nextStroke.p95).toBeLessThan(250);
   });

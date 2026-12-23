@@ -194,7 +194,7 @@ test("素材はアプリのファイルに残り、開き直しても並ぶ。�
   await act(page, "枠", "削除");
   await page.getByRole("dialog").last().getByRole("button", { name: "削除する" }).tap();
   await expect.poll(() => [...files.keys()]).toEqual(["damaged.json"]);
-  expect(await cards(page)).not.toContain("枠");
+  await expect.poll(() => cards(page)).not.toContain("枠");
 });
 
 test("素材の図を指で動かして × で閉じると、そのまま残る", async ({ page }, info) => {

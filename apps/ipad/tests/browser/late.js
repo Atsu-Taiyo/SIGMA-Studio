@@ -6,7 +6,8 @@
   let waiting = new Map(), due = new Map(), booked = false, last = 0;
   const draw = now => {
     [due, waiting, booked] = [waiting, new Map(), false];
-    for (const run of due.values()) run(now);
+    // One which fails leaves the others alone.
+    for (const run of due.values()) try { run(now); } catch (error) { reportError(error); }
   };
   window.requestAnimationFrame = run => {
     if (!booked) timer(() => frame(draw), 100);

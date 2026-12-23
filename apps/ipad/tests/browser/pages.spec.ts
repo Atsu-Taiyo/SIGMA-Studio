@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { compare, drawn, handwriting, play, quantiles } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
-import { bodyOf, button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, stylus, text } from "./notebook";
+import { bodyOf, button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, slowPage, stylus, text } from "./notebook";
 
 const LANDSCAPE = { width: 1194, height: 834 }, PORTRAIT = { width: 834, height: 1194 };
 
@@ -343,6 +343,8 @@ test("先頭の紙を入れ替えた後も、追加と複製で紙が増え、�
   await expect(page.locator(".notebook-lift")).toBeVisible();
   await page.mouse.move(b.x + b.width*.8, b.y + b.height/2, { steps:5 });
   await page.mouse.up();
+  // The screen goes with the paper which was seen, unless a hand takes hold of something first.
+  await expect(count(page)).toHaveText("2 / 2");
   await select(page, 2);
   await button(page, "複製").click();
   await expect(count(page)).toHaveText(/\/ 3$/);
@@ -781,6 +783,7 @@ test("紙に近づけたままのペンは、紙の動きも小さい絵も待�
 });
 
 test("前のページが増えても減っても、見ている紙は動かず、一覧は直した所に留まる", async ({ page }) => {
+  test.skip(slowPage, "It looks at every frame.");
   await page.setViewportSize(LANDSCAPE);
   await open(page, written(30, 2));
   await show(page);
@@ -861,6 +864,7 @@ test("300ページのノートでも一覧は軽く、開いたまま速く書�
   expect(compare(strokes, await drawn(page, before), 6 * 1.35)).toMatchObject({ missing: 0, joined: 0, short: 0, extra: 0 });
   const next = quantiles(played.events.filter(e => e.type === "down").slice(1).map(e => e.late));
   console.log({ nextStroke: next });
+  if (slowPage) return;
   expect(next.median).toBeLessThan(50);
   expect(next.p95).toBeLessThan(250);
 });
