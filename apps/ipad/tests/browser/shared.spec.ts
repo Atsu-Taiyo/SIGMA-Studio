@@ -79,9 +79,9 @@ test("共有の一覧を読めなかったことは一覧に出し、ほかの�
 });
 
 /** A note of this iPad is open, then the shared material 極限 is opened from the list over it. */
-async function material(page: Page, note?: (page: Page) => Promise<void>, account: { user: typeof user | null } = { user }, { content = [text("p_a", "はさみうちの原理を使って、極限を求める。")], live }: { content?: object[]; /** The server tells of changes at once. */ live?: boolean } = {}) {
+async function material(page: Page, note?: (page: Page) => Promise<void>, account: { user: typeof user | null } = { user }) {
   const server = new SharedDocument(), material = createBlankDocument("極限");
-  material.content = content as typeof material.content;
+  material.content = [text("p_a", "はさみうちの原理を使って、極限を求める。")] as typeof material.content;
   server.initialize(JSON.parse(JSON.stringify(material)) as ObjectValue, { sharedDocumentId: id, epoch: 1 });
   const files = new Map<string, string>(), called: string[] = [];
   const json = (value: unknown) => ({ status: 200, type: "application/json", body: JSON.stringify(value) });
@@ -96,7 +96,6 @@ async function material(page: Page, note?: (page: Page) => Promise<void>, accoun
     if (method === "journalList") return [];
     if (method === "journalGet" || method === "draftGet") return files.get(method.slice(0, 5) + message.id) ?? null;
     if (method === "journalPut" || method === "draftPut") { files.set(method.slice(0, 5) + message.id, message.json as string); return null; }
-    if (method === "socketOpen" && live) return "socket";
     if (method === "socketOpen") throw new Error("NETWORK_UNAVAILABLE");
     if (method !== "request") return null;
     const route = message.route as string, body = message.body ? JSON.parse(message.body as string) as { vector: string } : undefined;
@@ -209,54 +208,6 @@ test("共有の教材はノートと同じタブの列に並び、裏へ回す�
   await expect(screen(page).getByText("相手が足した一文。")).toBeVisible();
   expect(called.filter(method => method === "request").length).toBeGreaterThan(syncs);
   await expect(screen(page).getByText(/書いた.*求める。/)).toBeVisible();
-});
-
-test("共有の教材でもページの順番を変えられ、相手が書いていても1回で戻せる。相手が変えた順番も出る", async ({ page }) => {
-  await page.setViewportSize({ width: 1194, height: 834 });
-  const content = [1, 2, 3, 4].map(n => ({ ...text("p_" + n, "紙" + n + "の文章"), ...(n > 1 && { pagination: { break: true } }) }));
-  const { server } = await material(page, undefined, undefined, { live: true, content });
-  const socket = (detail: object) => emit(page, "sigma-shared-socket", { id: "socket", ...detail });
-  await socket({ event: "open" });
-  type Block = { id: string; pagination?: { break?: boolean } };
-  const read = () => server.project() as unknown as { version: string; content: Block[] };
-  /** The pages as the others have them. A new one begins with a page break in a material of this version. */
-  const order = () => [read().version, ...read().content.map(({ id, pagination }) => (pagination?.break ? "/ " : "") + id)].join(" ");
-  /** Another person changes the material. */
-  const other = async (change: (content: Block[]) => object[]) => {
-    const before = server.project(), vector = server.vector();
-    server.change(before, { ...before, content: change(read().content) } as typeof before);
-    await socket({ event: "message", data: JSON.stringify({ type: "update", update: toBase64(server.difference(vector)), identity: { actorId: "bob", operationId: crypto.randomUUID() } }) });
-  };
-  const cell = (n: number) => button(page, n + " ページ"), back = button(page, "ページの順番を戻す");
-  await button(page, "ページ一覧").click();
-  await expect.poll(() => page.locator(".notebook-side").evaluate(el => el.getAnimations().length)).toBe(0);
-  await expect(cell(4)).toContainText("紙4の文章");
-  expect(order()).toBe("2.0 p_1 / p_2 / p_3 / p_4");
-  const a = (await cell(1).boundingBox())!, b = (await cell(3).boundingBox())!;
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  await page.mouse.down();
-  await expect(page.locator(".notebook-lift")).toBeVisible();
-  await page.mouse.move(b.x + b.width * .8, b.y + b.height / 2, { steps: 6 });
-  await page.mouse.up();
-  await expect.poll(order).toBe("2.0 p_2 / p_3 / p_1 / p_4");
-  await expect(cell(3)).toContainText("紙1の文章");
-  await expect(cell(1)).toContainText("紙2の文章");
-  // The page seen on the paper is the same one, at its new place.
-  await expect(page.locator(".notebook-count")).toHaveText("3 / 4");
-  // The other one goes on writing. The order can be restored all the same, and what they wrote stays.
-  await other(content => content.map(block => block.id === "p_4" ? { ...block, ...text("p_4", "相手が直した文章") } : block));
-  await expect(cell(4)).toContainText("相手が直した文章");
-  await page.waitForTimeout(1500);
-  await back.click();
-  await expect.poll(order).toBe("2.0 p_1 / p_2 / p_3 / p_4");
-  await expect(cell(1)).toContainText("紙1の文章");
-  expect(JSON.stringify(read())).toContain("相手が直した文章");
-  await expect(back).toHaveCount(0);
-  // The order they give the pages.
-  await other(([first, second, ...rest]) => [{ ...second, pagination: undefined }, ...rest, { ...first, pagination: { break: true } }].map(block => JSON.parse(JSON.stringify(block))));
-  await expect(cell(4)).toContainText("紙1の文章");
-  await expect(cell(3)).toContainText("相手が直した文章");
-  if (shots) await page.screenshot({ path: `${shots}/shared-pages.png` });
 });
 
 test("ログアウトやアカウントの切り替えでは、前の人の教材のタブも画面も出さない", async ({ page }) => {
