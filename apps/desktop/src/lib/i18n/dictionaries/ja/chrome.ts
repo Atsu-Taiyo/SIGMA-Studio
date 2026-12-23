@@ -130,6 +130,12 @@ export const chrome = {
     startUnavailable: "この項目の共有を開始できません",
     linkedMaterialsNotShareable: "公開サイトのリンクから開いた教材が入るワークスペースと、その中のフォルダは共有できません。教材は1件ずつ共有できます。共有したい教材を開き、「共有」を選んでください。",
     newerFormatNotShareable: "接続先のサーバーは、この教材の形式にまだ対応していません",
+    tooLargeToShare: "この教材は大きすぎるため共有できません",
+    /** 料金と購入を出さないアプリ (iPad) での、無料プランの上限の言い方。 */
+    limits: {
+      documentLimit: "無料プランで同時に共有できる教材は1件です。共有中の教材を停止すると、この教材を共有できます。",
+      participantLimit: "無料プランで招待できるのは、所有者以外に閲覧者を含め1人までです。",
+    },
     newerFormatInSharedMaterial: "この変更には共有教材の形式の更新が必要です。変更を取り消しました。共有の詳細から更新できます。",
     upgradePaper: "用紙4種を使うために2.2に更新",
     upgradePaperNotice: "全員の共有教材を更新します。古いアプリでは開けなくなります。更新後に用紙を選び直してください。",

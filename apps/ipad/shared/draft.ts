@@ -79,6 +79,13 @@ function onSheet(line: InkLine, sectionId?: string): InkLine {
   return { ...line, parentId: undefined, props: { ...line.props, ink: { ...ink, pin } } };
 }
 
+/** With the strokes which the app still holds for it (`InkJournal.swift`), in the order they were written. */
+export function withKept(note: SigmaDocument, strokes: readonly string[]): SigmaDocument {
+  const shapes = inkShapes(note), known = new Set(shapes.map(({ id }) => id));
+  const late = strokes.map(json => JSON.parse(json) as InkLine).filter(({ id }) => !known.has(id));
+  return late.length ? withInkShapes(isNotebookVersion(note.version) ? note : { ...note, version: "2.1" }, [...shapes, ...late]) : note;
+}
+
 /** The draft as its file has it, also from an earlier version of the app. */
 export const readDraft = (text: string) => fromTrial(JSON.parse(text)) as SigmaDocument;
 

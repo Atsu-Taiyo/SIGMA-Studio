@@ -10,7 +10,8 @@ import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
-import type { CatalogMember, CatalogSharingDetails, LibrarySharingTarget, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
+import type { CatalogMember, CatalogSharingDetails, LibrarySharingTarget, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
+import type { CollaborationBridge } from "@/features/collaboration/model/bridge";
 import {
   collaborationPlanState,
   freeParticipantSeatTaken,
@@ -28,14 +29,24 @@ const REMOVE = "remove";
 
 /** The captured target is immutable for the lifetime of this dialog, including OAuth. */
 /** Shares the app refuses before anything is sent, with what the dialog says instead (the error code main raises). */
-type RefusedShare = "linkedMaterialsNotShareable" | "newerFormatNotShareable";
+type RefusedShare = "linkedMaterialsNotShareable" | "newerFormatNotShareable" | "tooLargeToShare";
 const REFUSED_SHARES: ReadonlyArray<readonly [string, RefusedShare]> = [
   ["LINKED_MATERIALS_NOT_SHAREABLE", "linkedMaterialsNotShareable"],
   // 共有を始める前に、選んだ教材の版を接続先が受け付けるか確かめる。
   ["NEWER_FORMAT_NOT_SHAREABLE", "newerFormatNotShareable"],
+  ["TOO_LARGE_TO_SHARE", "tooLargeToShare"],
 ];
 
-export function WorkspaceSharingDialog({ target, name, onClose, onChanged, startTarget, onOpenDetails, notShareable = false }: {
+/** What an app without the desktop app's bridge does for this dialog. */
+export interface SharingServices {
+  catalog: Pick<SharedCatalogBridge, "status" | "refresh" | "details" | "invite" | "changeMember" | "revokeInvitation" | "end" | "onChange">;
+  auth: Pick<CollaborationBridge, "info" | "signInWithGoogle" | "cancelSignIn">;
+  copy(text: string): Promise<void>;
+}
+/** An app with services of its own shows no plans. It says these limits in words, without a price or a way to buy. */
+const saidInWords = (reason: PlanPaywallReason | null) => reason === "documentLimit" || reason === "participantLimit" ? reason : null;
+
+export function WorkspaceSharingDialog({ target, name, onClose, onChanged, startTarget, onOpenDetails, notShareable = false, services }: {
   target: LibrarySharingTarget;
   name: string;
   onClose: () => void;
@@ -44,11 +55,14 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   onOpenDetails?: () => void;
   /** The workspace for materials opened from public links, or a folder in it: it cannot be shared. */
   notShareable?: boolean;
+  /** Without these, the desktop app's bridge. */
+  services?: SharingServices;
 }) {
   const t = useT("chrome");
   const [desktop] = useState(getDesktopBridge);
-  const catalog = desktop?.sharedCatalog;
-  const auth = desktop?.collaboration;
+  const catalog = services?.catalog ?? desktop?.sharedCatalog;
+  const auth = services?.auth ?? desktop?.collaboration;
+  const copy = (text: string) => services ? services.copy(text) : navigator.clipboard.writeText(text);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [status, setStatus] = useState<SharedCatalogStatus | null>(null);
   const [details, setDetails] = useState<CatalogSharingDetails | null>(null);
@@ -115,14 +129,14 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
    */
   const run = async (action: () => Promise<unknown>, attempted?: Attempt) => {
     if (busy) return;
-    setBusy(true); setError(false);
+    setBusy(true); setError(false); setPaywall(null);
     try { await action(); if (alive.current) { await refresh(); onChanged(); } }
     catch (cause) {
       if (!alive.current || (cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) return;
       const refusal = cause instanceof Error ? REFUSED_SHARES.find(([code]) => cause.message.includes(code)) : undefined;
       if (refusal) { setRefused(refusal[1]); return; }
       const reason = attempted ? planPaywallReasonFromError(cause, attempted) : null;
-      if (reason) setPaywall(reason); else setError(true);
+      if (services ? saidInWords(reason) : reason) setPaywall(reason); else setError(true);
     }
     finally { if (alive.current) setBusy(false); }
   };
@@ -148,7 +162,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   const plan = collaborationPlanState(status?.capabilities);
   const isDocument = target.source === "local" ? target.local.kind === "document" : details?.target.kind === "document";
   // Free owners see the admin role as a Pro option; choosing it opens the paywall.
-  const adminLocked = !capabilities?.appointAdmin && details?.sharing.role === "owner" && plan === "free";
+  const adminLocked = !services && !capabilities?.appointAdmin && details?.sharing.role === "owner" && plan === "free";
   const roleOptions: SelectOption[] = [
     ...(capabilities?.appointAdmin ? [{ value: "admin", label: t("collaboration.admin") }] : []),
     ...(adminLocked ? [{ value: "admin", label: t("collaboration.admin"), content: <ProOption label={t("collaboration.admin")} badge={t("collaboration.proBadge")} /> }] : []),
@@ -185,7 +199,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   };
   const startSharing = () => {
     if (needsUpgrade) { setPaywall(startReason); return; }
-    void run(async () => { if (startTarget) await startTarget(); else if (target.source === "local") await catalog!.start(target.local); }, startAttempt);
+    void run(async () => { if (startTarget) await startTarget(); else if (target.source === "local") await desktop!.sharedCatalog!.start(target.local); }, startAttempt);
   };
 
   // Trying to share what the plan does not allow opens the paywall directly.
@@ -194,10 +208,11 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   const refusedReason: RefusedShare | null = details ? null : notShareable ? "linkedMaterialsNotShareable" : refused;
   const shareRefused = refusedReason !== null;
   const blockedStart = loaded && !details && !unavailable && !confirmation && needsUpgrade && paywallPlan !== null && !shareRefused;
-  if (blockedStart && paywallPlan) {
+  if (blockedStart && paywallPlan && !services) {
     return <CollaborationPlanDialog billingAvailable={status?.capabilities?.billingAvailable} plan={paywallPlan} reason={startReason} onClose={onClose} />;
   }
 
+  const limit = services ? saidInWords(blockedStart ? startReason : paywall) : null;
   const title = t("collaboration.shareTitle", { name: details?.name ?? name });
   const body = shareRefused ? <p role="status" className={styles.message}>{t(`collaboration.${refusedReason!}`)}</p>
     : !catalog || !auth || configured === false ? <p className={styles.message}>{t("collaboration.unconfigured")}</p>
@@ -231,8 +246,8 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       <section className={styles.section} aria-label={t("collaboration.itemLink")}>
         <h3 className={styles.sectionTitle}>{t("collaboration.itemLink")}</h3>
         <div className={styles.codeRow}>
-          <a className={styles.itemLink} href={createShareLink(details.target)}>{details.name}</a>
-          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
+          {services ? <span className={styles.itemLink}>{details.name}</span> : <a className={styles.itemLink} href={createShareLink(details.target)}>{details.name}</a>}
+          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await copy(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
         </div>
         <span className={styles.caption}>{t("collaboration.itemLinkDescription")}</span>
       </section>
@@ -247,7 +262,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         {invite && <Stack gap="xs">
           <div className={styles.codeRow}>
             <TextField className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} readOnly value={createShareLink(details.target, invite.token)} onFocus={(event) => event.currentTarget.select()} />
-            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
+            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await copy(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
             <IconButton size="sm" tone="ghost" label={t("collaboration.revokeInvitation")} disabled={busy || !online} onClick={() => void run(async () => { await catalog.revokeInvitation(details.target, invite.tokenHash); setInvite(null); })}><X size={14} /></IconButton>
           </div>
           <span className={styles.caption}>{t("collaboration.expires")}</span>
@@ -283,7 +298,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         {target.source === "local" && target.local.kind !== "document" && <span className={styles.caption}>{t("collaboration.confirmStartDescription")}</span>}
       </div>
       {status?.state === "offline" && <p role="status" className={styles.notice}>{t("collaboration.offlineHierarchy")}</p>}
-      <Button tone="primary" size="lg" className={styles.wide} disabled={busy || !online || (!canStart && !needsUpgrade)} onClick={startSharing}>{t("collaboration.start")}</Button>
+      {!limit && <Button tone="primary" size="lg" className={styles.wide} disabled={busy || !online || (!canStart && !needsUpgrade)} onClick={startSharing}>{t("collaboration.start")}</Button>}
       {online && !canStart && !needsUpgrade && <p className={styles.caption}>{t("collaboration.startUnavailable")}</p>}
     </Stack>;
 
@@ -291,10 +306,11 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
     <ModalHeader title={title} onClose={dismiss} />
     <ModalBody><Stack gap="lg">
       {body}
+      {limit && <p role="status" className={styles.notice}>{t(`collaboration.limits.${limit}`)}</p>}
       {error && <p role="alert" className={styles.error}>{t("collaboration.error")}</p>}
     </Stack></ModalBody>
   </ModalFrame>
-  {paywall && paywallPlan && <CollaborationPlanDialog billingAvailable={status?.capabilities?.billingAvailable} plan={paywallPlan} reason={paywall} layer="nested" onClose={() => setPaywall(null)} />}
+  {paywall && paywallPlan && !services && <CollaborationPlanDialog billingAvailable={status?.capabilities?.billingAvailable} plan={paywallPlan} reason={paywall} layer="nested" onClose={() => setPaywall(null)} />}
   </>;
 }
 

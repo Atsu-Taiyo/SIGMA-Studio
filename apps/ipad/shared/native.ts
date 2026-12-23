@@ -3,6 +3,7 @@ import { readAccountDeletionFetchResponse } from "@/features/collaboration/model
 import { readResponseJson, responseError } from "@/features/collaboration/client/transport";
 import type { SharedLinks, SharedSocketLike } from "@/features/collaboration/browser/client";
 import type { BrowserSharedRecord, SharedBrowserStore } from "@/features/collaboration/browser/journal";
+import type { StartedShare } from "@/features/collaboration/browser/start";
 
 /**
  * The iPad's native side holds the sign-in and talks to the shared service. The page names a route and the
@@ -44,6 +45,8 @@ export function nativeRequest(actorId: string, channel = sharedChannel()) {
   };
 }
 
+/** Beside the journals of the materials, whose names are ids: the share which this iPad has begun. */
+const STARTED = "started-share";
 /**
  * Journals are files of the app, per account (`Application Support/Shared/<account>/<material>.json`). The handwriting of a material
  * is in a folder beside its journal, one file for each text (`SharedInkFiles.swift`).
@@ -70,6 +73,14 @@ export function nativeStore(channel = sharedChannel()): SharedBrowserStore {
         remove: name => files<void>("inkRemove", { name }),
       };
     },
+    starts: actorId => ({
+      async read() {
+        const text = await callNative<string | null>("journalGet", { actorId, id: STARTED }, channel);
+        return text ? JSON.parse(text) as StartedShare | null ?? undefined : undefined;
+      },
+      async write(share) { await callNative("journalPut", { actorId, id: STARTED, json: JSON.stringify(share ?? null) }, channel); },
+      letGo: ({ mark }) => callNative<boolean>("noteShared", { actorId, mark }, channel),
+    }),
   };
 }
 

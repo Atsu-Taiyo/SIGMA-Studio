@@ -7,10 +7,9 @@ import { RendererDocumentSession } from "@/features/collaboration/renderer/sessi
 import type { SigmaDocVersion } from "@/features/document";
 import { isNotebookVersion, isVersionUpgrade, NEWEST_SIGMA_DOC_VERSION, requiredSigmaDocVersion } from "@/features/document/model/version";
 import type { DocumentSession } from "@/features/document-session/contracts";
-import type { InkLine } from "@/features/drawing";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
-import { draftKeeper, readDraft, withDraft, type DraftKeeper } from "./draft";
+import { inkShapes } from "@/lib/notebook-ink";
+import { draftKeeper, readDraft, withDraft, withKept, type DraftKeeper } from "./draft";
 import { choosesPaper, materialSession, type Change } from "./session";
 
 const t = createCurrentLocaleTranslator("workspace");
@@ -262,11 +261,7 @@ export class SharedMaterial {
     try {
       const taken = await this.native<{ json: string; strokes: string[] } | null>("draftTake");
       if (!taken) return;
-      const read = readDraft(taken.json), known = new Set(inkShapes(read).map(({ id }) => id));
-      // Strokes which its file does not have yet.
-      const late = taken.strokes.map(json => JSON.parse(json) as InkLine).filter(({ id }) => !known.has(id));
-      const draft = late.length ? withInkShapes(read, [...inkShapes(read), ...late]) : read;
-      const { renderer } = this.current;
+      const { renderer } = this.current, draft = withKept(readDraft(taken.json), taken.strokes);
       renderer.changeFromOutside(before => ({ before, after: withDraft(before, draft) }));
       if (!await renderer.writesSaved()) throw new Error("JOURNAL_UNAVAILABLE");
       if (hasAllOf(renderer.project(), draft)) await this.native("draftDrop");
