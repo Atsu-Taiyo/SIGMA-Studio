@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import type { OverlayShape } from "@/features/document";
+import { getShapeSelectionBounds, isInk } from "@/features/drawing";
+import { createInkLine } from "@/lib/notebook-ink";
+import { reorderShapes } from "../overlay-canvas/reorder-shapes";
+import { actOnFigures, chosenUnits, lockedFigures, type FigureRequest } from "./figure-actions";
+import { drawFigure, type FigureStyle } from "./figure-tools";
+import { withGroups } from "./figures";
+
+const PEN: FigureStyle = { color: "#1e263b", size: "m", dash: "solid" };
+const box = (id: string, x: number, y = 0, w = 40, h = 30): OverlayShape => ({ ...drawFigure("rectangle", { x, y }, { x: x + w, y: y + h }, PEN)!, id });
+const stroke = (id: string, x: number, y = 0) => ({ ...createInkLine([{ x, y }, { x: x + 20, y: y + 10 }], "pen", "#000000", 3), id });
+const order = (shapes: OverlayShape[]) => shapes.map(s => s.id).join(" ");
+const act = (shapes: OverlayShape[], ids: string[], request: FigureRequest) => actOnFigures(shapes, new Set(withGroups(shapes, ids)), request);
+const at = (shapes: OverlayShape[], id: string) => { const { x, y } = shapes.find(s => s.id === id)!; return [x, y].map(v => Math.round(v * 100) / 100); };
+/** Two boxes in a group, as the editor makes it, and the name of the group. */
+const grouped = (...shapes: OverlayShape[]) => { const done = act(shapes, shapes.map(s => s.id), { type: "group" }); return { shapes: done.shapes, id: done.ids![0] }; };
+
+describe("the settings of the editor of the material, on figures chosen with the pencil", () => {
+  it("fills the figures, the members of a group among them, and never the handwriting", () => {
+    const { shapes, id } = grouped(box("a", 0), box("b", 60)), ink = stroke("i", 0);
+    const next = act([...shapes, ink, box("c", 200)], [id, "i"], { type: "style", style: { fill: "solid", fillColor: "#a5cf3a" } }).shapes;
+    expect(next.filter(s => (s.props as { fillColor?: string }).fillColor === "#a5cf3a").map(s => s.id)).toEqual(["a", "b"]);
+    expect(next.find(isInk)).toBe(ink);
+  });
+  it("gives a figure from outside the width which is chosen", () => {
+    const thin = { ...box("a", 0), props: { ...box("a", 0).props, strokeScale: .2 } } as OverlayShape;
+    expect(act([thin], ["a"], { type: "style", style: { color: "#c40000" } }).shapes[0].props).toMatchObject({ color: "#c40000", strokeScale: .2 });
+    expect(act([thin], ["a"], { type: "style", style: { size: "xl" } }).shapes[0].props).not.toHaveProperty("strokeScale");
+  });
+  it("leaves a locked figure as it is, until it is unlocked", () => {
+    const locked = act([box("a", 0), box("b", 60)], ["a"], { type: "toggleLock" }).shapes;
+    expect(locked.map(s => !!s.locked)).toEqual([true, false]);
+    for (const request of [{ type: "style", style: { fill: "solid" } }, { type: "arrange", action: "front" }, { type: "transform", action: "horizontal" }] as const)
+      expect(act(locked, ["a"], request).shapes).toEqual(locked);
+    expect(act(locked, ["a"], { type: "toggleLock" }).shapes[0].locked).toBe(false);
+  });
+
+  it("moves a figure past all that was written at once, and cuts nothing apart", () => {
+    const shapes = [box("a", 0), stroke("1", 5), stroke("2", 10), stroke("3", 15), box("b", 20), stroke("4", 10)];
+    expect(order(act(shapes, ["a"], { type: "arrange", action: "forward" }).shapes)).toBe("1 2 3 a b 4");
+    expect(order(act(shapes, ["a"], { type: "arrange", action: "front" }).shapes)).toBe("1 2 3 b 4 a");
+    expect(order(act(shapes, ["b"], { type: "arrange", action: "backward" }).shapes)).toBe("a b 1 2 3 4");
+    const back = act(shapes, ["b"], { type: "arrange", action: "back" }).shapes;
+    expect(order(back)).toBe("b a 1 2 3 4");
+    // Every stroke is the very one there was.
+    expect(back.filter(isInk)).toEqual(shapes.filter(isInk));
+    expect(back.filter(isInk).every(s => shapes.includes(s))).toBe(true);
+  });
+  it("puts a group before the others as one", () => {
+    const { shapes, id } = grouped(box("a", 0), box("b", 10));
+    const all = [...shapes, box("c", 5)];
+    expect(order(act(all, [id], { type: "arrange", action: "front" }).shapes)).toBe(`c ${id} a b`);
+    // The editor of the material orders without handwriting between them. The same comes out here.
+    expect(act(all, ["c"], { type: "arrange", action: "backward" }).shapes).toEqual(reorderShapes(all, ["c"], "backward"));
+  });
+
+  it("lines figures up and spreads them, a group as one", () => {
+    const { shapes, id } = grouped(box("a", 100, 40), box("b", 150, 80));
+    const top = act([box("c", 0, 10), ...shapes], ["c", id], { type: "align", action: "top" }).shapes;
+    // The upper edge of the group comes to the upper edge of the other, and its parts keep their distance.
+    expect([at(top, "c"), at(top, "a"), at(top, "b")]).toEqual([[0, 10], [100, 10], [150, 50]]);
+    const spread = act([box("1", 0), box("2", 45), box("3", 160)], ["1", "2", "3"], { type: "distribute", axis: "horizontal" }).shapes;
+    expect(["1", "2", "3"].map(name => at(spread, name)[0])).toEqual([0, 80, 160]);
+    const alone = [box("1", 0), box("2", 45, 20)];
+    expect(act(alone, ["1"], { type: "align", action: "top" }).shapes).toBe(alone);
+  });
+  it("does not line up a label with the figure it hangs on", () => {
+    const label = { ...box("label", 10, 60, 10, 10), anchor: { type: "shape", shapeId: "a", dx: 10, dy: 60 } } as OverlayShape;
+    const next = act([box("a", 0), box("b", 100, 20), label], ["a", "b", "label"], { type: "align", action: "bottom" }).shapes;
+    expect(at(next, "a")).toEqual([0, 20]);
+    expect(next.find(s => s.id === "label")).toBe(label);
+  });
+
+  it("groups figures, chooses the group, and takes it apart again", () => {
+    const shapes = [box("a", 0), stroke("1", 0), box("b", 60)];
+    const made = act(shapes, ["a", "b", "1"], { type: "group" }), [id] = made.ids!;
+    expect(chosenUnits(made.shapes, new Set(withGroups(made.shapes, [id]))).map(s => s.id)).toEqual([id]);
+    expect(made.shapes.filter(s => s.parentId === id).map(s => s.id)).toEqual(["a", "b"]);
+    expect(made.shapes.filter(isInk)).toEqual([shapes[1]]);
+    const apart = act(made.shapes, [id], { type: "ungroup" });
+    expect(apart.ids!.toSorted()).toEqual(["a", "b"]);
+    expect(apart.shapes.some(s => s.type === "group" || s.parentId)).toBe(false);
+  });
+
+  it("turns and mirrors handwriting together with the figure it was chosen with", () => {
+    // The middle of the box is (20, 15).
+    const shapes = [box("a", 0), stroke("1", 40, 15)], ids = ["a", "1"];
+    const line = (all: OverlayShape[]) => { const s = all.find(isInk)!; return s.props.points.map(p => [Math.round(s.x + p.x), Math.round(s.y + p.y)]); };
+    expect(line(act(shapes, ids, { type: "transform", action: "rotateClockwise" }).shapes)).toEqual([[20, 35], [10, 55]]);
+    expect(line(act(shapes, ids, { type: "transform", action: "rotateCounterclockwise" }).shapes)).toEqual([[20, -5], [30, -25]]);
+    expect(line(act(shapes, ids, { type: "transform", action: "horizontal" }).shapes)).toEqual([[0, 15], [-20, 25]]);
+    expect(line(act(shapes, ids, { type: "transform", action: "vertical" }).shapes)).toEqual([[40, 15], [60, 5]]);
+    // Four quarter turns bring everything back.
+    let turned = shapes;
+    for (let i = 0; i < 4; i++) turned = act(turned, ids, { type: "transform", action: "rotateClockwise" }).shapes;
+    expect(line(turned)).toEqual(line(shapes));
+    expect(getShapeSelectionBounds(turned[0])).toEqual(getShapeSelectionBounds(shapes[0]));
+  });
+});
+
+describe("a press on what is locked", () => {
+  it("finds a locked figure and a member of a locked group, but not the page of a PDF", () => {
+    const { shapes, id } = grouped(box("a", 0), box("b", 60)), page = { widthPx: 600, heightPx: 800 };
+    const paper = { ...box("page", 0, 0, 600, 420), stackLayer: "background", locked: true } as OverlayShape;
+    const all = [paper, ...shapes.map(s => s.id === id ? { ...s, locked: true } as OverlayShape : s), { ...box("c", 200), locked: true } as OverlayShape, box("d", 300), stroke("1", 0)];
+    const found = lockedFigures(all, page);
+    expect(found.map(s => s.id)).toEqual(["a", "b", "c"]);
+    expect(found.some(s => s.locked)).toBe(false);
+  });
+});

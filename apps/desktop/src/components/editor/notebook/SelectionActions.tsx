@@ -1,26 +1,35 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, BringToFront, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, Palette, Pencil, Pin, Plus, RotateCw, SendToBack, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDownToLine, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, RotateCw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
-import { Menu, MenuContent, MenuItem, MenuSeparator } from "@/components/ui/Menu";
+import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint } from "@/features/document";
 import type { Area } from "./figures";
 import { isInk } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
+import { shapeMenuItemAction, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
+import { isFigureRequest } from "./figure-actions";
+import { figureFormat, tabletMenu } from "./figure-format";
+import { FigureColors } from "./FigureColors";
+import { FigureMenu, menuPlace } from "./FigureMenu";
+import { FormatPanel, formatTabs, type FormatTab } from "./FormatPanel";
+import { useRecentColors } from "./recent-colors";
 import { hasStyle, hasWidths, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
 import type { Selection } from "./use-selection";
 import { isPhoto, onePhoto } from "./photos";
+import { StylePreview } from "./StylePreview";
 
-/** What is done with photos among what is chosen. */
-export interface PhotoActions { crop(id: string): void; turn(): void; arrange(to: "front" | "back"): void }
+/** What is done with photos among what is chosen. `whole` takes the crop back. */
+export interface PhotoActions { crop(id: string): void; turn(): void; whole(id: string): void }
 
 const SMALLER = .85;
 
 /**
- * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the rest is
- * behind the dots. Without anything chosen (the lasso went around the body of the note) only the question is left.
+ * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the menu behind
+ * the dots, which a long press opens as well, has everything, and all settings are in the panel. Without anything
+ * chosen (the lasso went around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references, edit, picture }: {
+export function SelectionActions({ selection, canvas, scale, tablet, board, ask, insert, comment, copied, photos, references, edit, picture, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   ask(): void; insert(): void; copied(): void;
   photos?: PhotoActions;
@@ -32,63 +41,93 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   comment?: () => void;
   /** Left out where nothing chosen can have references. `paste` is there while a place is copied. */
   references?: { open(): void; copyPlace(): void; paste?: () => void };
+  /** Where on the screen the menu was asked for. */
+  menuAt?: OverlayPoint; openMenu(at?: OverlayPoint): void;
 }) {
   const t = useT("editor");
-  const [styling, setStyling] = useState(false), [more, setMore] = useState<"top" | "bottom">();
+  const [row, setRow] = useState<"color" | "fill" | "stroke">();
+  const [tab, setTab] = useState<FormatTab>(), [colors, setColors] = useState(false);
+  const [recent, colorUsed] = useRecentColors();
   const dots = useRef<HTMLButtonElement>(null);
-  const { chosen, area } = selection;
+  const { chosen, area, locked } = selection;
   if (!area) return null;
-  const ink = chosen.filter(isInk), some = chosen.length > 0;
-  const pictures = photos ? chosen.filter(isPhoto) : [], figures = chosen.length > ink.length;
+  const ink = chosen.filter(isInk), some = chosen.length > 0, free = some && !locked;
+  const pictures = photos ? chosen.filter(isPhoto) : [];
   /** One photo, maybe with lines on it: its color is not offered, and it is turned from the row. */
   const photo = photos ? onePhoto(chosen) : undefined;
-  const palette = !photo && hasStyle(chosen) ? paletteOf(chosen) : undefined;
+  const figures = tablet ? figureFormat(selection, colorUsed) : undefined;
+  const has = (control: "fill" | "stroke" | "lineStyle") => free && !!figures?.controls.has(control);
+  /** The letters of a text, and writing together with figures, take a color as before. A figure has one inside and one for its lines. */
+  const letters = chosen.length === 1 && chosen[0].type === "text";
+  const inside = has("fill") && !letters, lines = has("stroke") && !letters && !ink.length;
+  const palette = free && !photo && !lines && hasStyle(chosen) ? paletteOf(chosen) : undefined;
   const pinned = ink.length > 0 && ink.every(s => s.props.ink.pin?.type === "sheet");
   const resize = (factor: number) => selection.reshape({ factor, origin: { x: area.left, y: area.top } });
-  /** The list opens away from what is chosen. */
-  const openMore = () => {
-    setStyling(false);
-    const above = dots.current!.getBoundingClientRect().top < canvas.getBoundingClientRect().top + area.top * scale;
-    setMore(more ? undefined : above ? "top" : "bottom");
-  };
-  const items = [
-    some && <MenuItem key="smaller" icon={<Minus size={16}/>} onSelect={() => resize(SMALLER)}>{t("notebook.smaller")}</MenuItem>,
-    some && <MenuItem key="larger" icon={<Plus size={16}/>} onSelect={() => resize(1 / SMALLER)}>{t("notebook.larger")}</MenuItem>,
-    !photo && pictures.length > 0 && <MenuItem key="turn" icon={<RotateCw size={16}/>} onSelect={photos!.turn}>{t("notebook.turn")}</MenuItem>,
-    photos && figures && <MenuItem key="front" icon={<BringToFront size={16}/>} onSelect={() => photos.arrange("front")}>{t("notebook.front")}</MenuItem>,
-    photos && figures && <MenuItem key="back" icon={<SendToBack size={16}/>} onSelect={() => photos.arrange("back")}>{t("notebook.back")}</MenuItem>,
+  const flip = (name: typeof row) => setRow(row === name ? undefined : name);
+  /** All settings, beginning with these. */
+  const format = figures && ((name: FormatTab = formatTabs(figures.controls, locked)[0], more = false) => { setRow(undefined); setTab(name); setColors(more); });
+  const copy = () => { selection.copy(); copied(); };
+  const askLabel = tablet ? t("notebook.askSigma") : t("notebook.ask");
+
+  const before = <>
+    <MenuItem icon={tablet ? <SigmaAiMark size={16}/> : <Sparkles size={16}/>} onSelect={ask}>{askLabel}</MenuItem>
+    {edit && <MenuItem icon={<Pencil size={16}/>} onSelect={edit}>{t("notebook.edit")}</MenuItem>}
+    {palette && <MenuItem icon={<Palette size={16}/>} onSelect={() => { setTab(undefined); setRow("color"); }}>{t("notebook.style")}</MenuItem>}
+    {has("fill") && <MenuItem icon={<PaintBucket size={16}/>} onSelect={() => format!("fill")}>{t("notebook.fill")}</MenuItem>}
+    {(has("stroke") || has("lineStyle")) && <MenuItem icon={<PenLine size={16}/>} onSelect={() => format!("stroke")}>{t("notebook.line")}</MenuItem>}
+    {free && format && <MenuItem icon={<SlidersHorizontal size={16}/>} onSelect={() => format()}>{t("notebook.format")}</MenuItem>}
+    {some && <MenuItem icon={<Copy size={16}/>} onSelect={copy}>{t("notebook.copy")}</MenuItem>}
+  </>;
+  const after = [
+    free && <MenuItem key="smaller" icon={<Minus size={16}/>} onSelect={() => resize(SMALLER)}>{t("notebook.smaller")}</MenuItem>,
+    free && <MenuItem key="larger" icon={<Plus size={16}/>} onSelect={() => resize(1 / SMALLER)}>{t("notebook.larger")}</MenuItem>,
     !board && ink.length > 0 && <MenuItem key="pin" icon={pinned ? <Move size={16}/> : <Pin size={16}/>}
       onSelect={() => { selection.change(s => s, { fixed: !pinned }); selection.clear(); }}>{pinned ? t("notebook.follow") : t("notebook.pin")}</MenuItem>,
     !board && ink.length > 0 && <MenuItem key="insert" icon={<ArrowDownToLine size={16}/>} onSelect={insert}>{t("notebook.insert")}</MenuItem>,
     picture && <MenuItem key="picture" icon={<ImageDown size={16}/>} onSelect={picture}>{t("notebook.picture")}</MenuItem>,
-    references && some && <MenuSeparator key="references-line"/>,
     references && <MenuItem key="references" icon={<Link2 size={16}/>} onSelect={references.open}>{t("notebook.references")}</MenuItem>,
     references && <MenuItem key="copy-place" icon={<MapPin size={16}/>} onSelect={references.copyPlace}>{t("notebook.copyPlace")}</MenuItem>,
     references?.paste && <MenuItem key="paste-place" icon={<MapPinned size={16}/>} onSelect={references.paste}>{t("notebook.pastePlace")}</MenuItem>,
-    comment && (some || references) && <MenuSeparator key="line"/>,
     comment && <MenuItem key="comment" icon={<MessageSquarePlus size={16}/>} onSelect={comment}>{t("notebook.discussRegion")}</MenuItem>,
+    // With figures these stand in the menu of the editor of the material.
+    some && !figures && <MenuItem key="duplicate" icon={<CopyPlus size={16}/>} onSelect={selection.duplicate}>{t("notebook.duplicate")}</MenuItem>,
+    some && !figures && <MenuItem key="delete" icon={<Trash2 size={16}/>} danger onSelect={selection.remove}>{t("notebook.delete")}</MenuItem>,
   ].filter(Boolean);
-  return <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.selection")} panel={styling && palette && <SelectionStyle palette={palette}
-    {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)}
-    setColor={value => selection.change(s => withColor(s, palette, value))} setWidth={step => selection.change(s => withWidth(s, palette, step))}/>}>
-    <BarButton label={tablet ? t("notebook.askSigma") : t("notebook.ask")} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
-    {some && <>
-      <i/>
-      {edit && <BarButton label={t("notebook.edit")} icon={<Pencil size={18}/>} act={edit}/>}
-      {palette && <BarButton label={t("notebook.style")} icon={<Palette size={18}/>} pressed={styling} act={() => setStyling(!styling)}/>}
-      {pictures.length === 1 && <BarButton label={t("notebook.crop")} icon={<Crop size={18}/>} act={() => photos!.crop(pictures[0].id)}/>}
-      {photo && <BarButton label={t("notebook.turn")} icon={<RotateCw size={18}/>} act={photos!.turn}/>}
-      <BarButton label={t("notebook.copy")} icon={<Copy size={18}/>} act={() => { selection.copy(); copied(); }}/>
-      <BarButton label={t("notebook.duplicate")} icon={<CopyPlus size={18}/>} act={selection.duplicate}/>
-      <BarButton label={t("notebook.delete")} icon={<Trash2 size={18}/>} act={selection.remove}/>
-    </>}
-    {items.length > 0 && <>
-      <BarButton ref={dots} label={t("notebook.more")} aria-label={t("notebook.moreActions")} icon={<MoreHorizontal size={18}/>} pressed={!!more} aria-haspopup="menu" aria-expanded={!!more} act={openMore}/>
-      <Menu open={!!more} onOpenChange={open => { if (!open) setMore(undefined); }} anchorRef={dots}>
-        <MenuContent side={more} align="end" className="notebook-menu" aria-label={t("notebook.moreActions")}>{items}</MenuContent>
-      </Menu>
-    </>}
-  </SelectionBar>;
+  const select = (id: Exclude<ShapeMenuItemId, "changeShapeType">) => {
+    const action = shapeMenuItemAction(id);
+    if (action.type === "duplicate") selection.duplicate();
+    else if (action.type === "delete") selection.remove();
+    else if (id === "imageCrop") photos?.crop(pictures[0].id);
+    else if (id === "imageResetCrop") photos?.whole(pictures[0].id);
+    else if (isFigureRequest(action)) selection.act(action);
+  };
+  const paper = canvas.getBoundingClientRect(), edges = { left: paper.left + area.left * scale, right: paper.left + (area.left + area.width) * scale, top: Math.max(0, paper.top + area.top * scale) };
+  return <>
+    {figures && <StylePreview canvas={canvas} shapes={figures.shape.selection.selectedShapes} assets={selection.assets}/>}
+    {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} setTab={setTab} colors={colors} recent={recent} close={() => setTab(undefined)}/>
+      : <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.selection")} panel={
+        row === "color" && palette ? <SelectionStyle palette={palette} {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)}
+          setColor={value => selection.change(s => withColor(s, palette, value))} setWidth={step => selection.change(s => withWidth(s, palette, step))}/>
+          : (row === "fill" && inside) || (row === "stroke" && lines) ? <FigureColors key={row} kind={row} shape={figures!.shape} recent={recent} more={() => format!(row, true)}/> : undefined}>
+        <BarButton label={askLabel} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
+        {some && <i/>}
+        {locked && <BarButton label={t("selectionToolbar.unlock")} icon={<LockOpen size={18}/>} act={() => selection.act({ type: "toggleLock" })}/>}
+        {edit && <BarButton label={t("notebook.edit")} icon={<Pencil size={18}/>} act={edit}/>}
+        {palette && <BarButton label={t("notebook.style")} icon={<Palette size={18}/>} pressed={row === "color"} act={() => flip("color")}/>}
+        {free && pictures.length === 1 && <BarButton label={t("notebook.crop")} icon={<Crop size={18}/>} act={() => photos!.crop(pictures[0].id)}/>}
+        {photo && <BarButton label={t("notebook.turn")} icon={<RotateCw size={18}/>} act={photos!.turn}/>}
+        {inside && <BarButton label={t("notebook.fill")} icon={<PaintBucket size={18}/>} pressed={row === "fill"} act={() => flip("fill")}/>}
+        {lines && <BarButton label={t("notebook.line")} icon={<PenLine size={18}/>} pressed={row === "stroke"} act={() => flip("stroke")}/>}
+        {free && format && <BarButton label={t("notebook.format")} icon={<SlidersHorizontal size={18}/>} act={() => format()}/>}
+        {free && !figures && <BarButton label={t("notebook.copy")} icon={<Copy size={18}/>} act={copy}/>}
+        {free && <BarButton label={t("notebook.duplicate")} icon={<CopyPlus size={18}/>} act={selection.duplicate}/>}
+        {free && <BarButton label={t("notebook.delete")} icon={<Trash2 size={18}/>} act={selection.remove}/>}
+        <BarButton ref={dots} label={t("notebook.more")} aria-label={t("notebook.moreActions")} icon={<MoreHorizontal size={18}/>} aria-haspopup="menu" aria-expanded={!!menuAt}
+          act={() => { setRow(undefined); const { left, bottom } = dots.current!.getBoundingClientRect(); openMenu({ x: left, y: bottom }); }}/>
+      </SelectionBar>}
+    {menuAt && <FigureMenu at={menuPlace(edges, window.innerWidth, menuAt)} entries={figures ? tabletMenu(figures.entries) : []} before={before}
+      after={after.length > 0 && <><MenuSeparator/>{after}</>} select={select} close={() => openMenu()}/>}
+  </>;
 }
 
 /** While a photo is cropped: its frame is moved by the grips, and the whole picture is seen around it. */

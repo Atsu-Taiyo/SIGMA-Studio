@@ -17,7 +17,7 @@ export function SelectionBar({ canvas, area, scale, label, panel, children }: {
   canvas: HTMLElement; area: Area; scale: number; label: string; panel?: ReactNode; children: ReactNode;
 }) {
   const bar = useRef<HTMLDivElement>(null);
-  const { left, top, width, height } = area, open = !!panel;
+  const { left, top, width, height } = area;
   useLayoutEffect(() => {
     const el = bar.current!, view = canvas.closest<HTMLElement>(".editor-canvas");
     if (!view) return;
@@ -34,8 +34,11 @@ export function SelectionBar({ canvas, area, scale, label, panel, children }: {
     const scrolled = () => { window.clearTimeout(timer); timer = window.setTimeout(place, SETTLED_MS); };
     view.addEventListener("scroll", scrolled, { passive: true });
     window.addEventListener("resize", scrolled);
-    return () => { window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
-  }, [canvas, left, top, width, height, scale, open]);
+    // The second row is not equally high for each thing it offers.
+    const sized = new ResizeObserver(place);
+    sized.observe(el);
+    return () => { sized.disconnect(); window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
+  }, [canvas, left, top, width, height, scale]);
   return <div ref={bar} className="notebook-actions" data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
     <div className="notebook-action-row">{children}</div>
     {panel}
