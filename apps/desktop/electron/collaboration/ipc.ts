@@ -224,6 +224,7 @@ export function registerCollaborationIpc(
     sessions.version(fileId.parse(id), uuid.parse(backupId)),
   );
   handle("backup", (id) => sessions.backup(fileId.parse(id)));
+  handle("upgrade-paper", (id) => sessions.upgradePaper(fileId.parse(id)));
   handle("restore", (id, backupId) =>
     sessions.restore(fileId.parse(id), uuid.parse(backupId)),
   );

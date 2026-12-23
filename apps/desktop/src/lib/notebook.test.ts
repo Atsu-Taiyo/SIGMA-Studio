@@ -4,14 +4,14 @@ import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { isInk, resolveInk, type InkLine } from "@/features/drawing";
 import { decodeInkData } from "@/features/drawing/ink-data";
 import {
-  allInkStrokes, createInkLine, createInkStroke, eraseInk, eraseInkLine, expandInkOverlay, foldInkOverlay, forTapeExport, inkShapes, mapInkStrokes, settleInk,
+  addInkStrokes, allInkStrokes, createInkLine, createInkStroke, eraseInk, eraseInkLine, expandInkOverlay, foldInkOverlay, forTapeExport, inkShapes, mapInkStrokes, settleInk,
   withBodyShapes, withInkShapes,
 } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 import { tiptapNodesToInlineNodes } from "./tiptap-adapter";
 import { placeStrokesOnNewSheet } from "./ink-stash";
-import { insertInk, settleNotebookEdit } from "./notebook";
+import { convertToSections, insertInk, settleNotebookEdit } from "./notebook";
 
 /*
  * 編集面の線 (InkLine) と保存される手書き (`ink` のまとまりと `inkLayer` 図形) の行き来。
@@ -31,7 +31,7 @@ const lines = (doc: SigmaDocument) => inkShapes(doc).filter(isInk);
 const layers = (doc: SigmaDocument) => (doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter((s) => s.type === "inkLayer");
 const figure = (id: string): OverlayShape => ({
   id, type: "geo", x: 300, y: 100,
-  props: { geo: "rectangle", w: 100, h: 50, fill: "none", color: "#000000", dash: "solid", size: "m" },
+  props: { geo: "rectangle", w: 100, h: 50, fill: "none", color: "#000000", labelColor: "#000000", dash: "solid", size: "m" },
 } as OverlayShape);
 /** What a line looks like after it is folded and expanded again (its layer and chunk are filled in). */
 const plain = (line: OverlayShape) => {
@@ -43,6 +43,26 @@ const plain = (line: OverlayShape) => {
 };
 
 describe("handwriting in the editor", () => {
+  it("keeps 2.2 even without a template through sections, ink, figures and text", () => {
+    const original = { ...note(), version: "2.2" as const };
+    const sections = convertToSections(original);
+    const inked = addInkStrokes(sections, [createInkStroke(path, "pen", "#222222", 2)]);
+    const figures = withBodyShapes(inked, [...inked.pageLayout!.overlay!.overlaySnapshot!.shapes, figure("box")]);
+    const written = settleNotebookEdit({ ...figures, content: [...figures.content,
+      { type: "paragraph", id: "extra", children: [{ type: "text", text: "追加" }] },
+    ] }, figures);
+    for (const doc of [sections, inked, figures, written]) {
+      expect(doc.version).toBe("2.2");
+      expect(reopen(doc).version).toBe("2.2");
+    }
+    const saved = reopen(written);
+    expect(saved.content[0].type).toBe("pageSection");
+    expect(saved.content.at(-1)?.id).toBe("extra");
+    expect(allInkStrokes(saved)).toEqual(allInkStrokes(inked));
+    expect(inkShapes(saved).some(shape => shape.id === "box")).toBe(true);
+    expect(settleNotebookEdit({ ...original, content: [] }, original).content).toMatchObject([{ type: "pageSection" }]);
+  });
+
   it("removes a chunk together with its layer when its last stroke is erased, on every path", () => {
     // 不透明度の違う線は別の層になる。
     const two = withInkShapes(note(), [createInkLine(path, "pen", "#111111", 2), { ...createInkLine(path, "pen", "#222222", 2), opacity: 0.5 }]);

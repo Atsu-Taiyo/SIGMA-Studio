@@ -1,5 +1,6 @@
 import type { InkPin, OverlayShape, SigmaDocument } from "@/features/document";
 import { bodyBlocks, isPageSection } from "@/features/document/model/page-section";
+import { isNotebookVersion } from "@/features/document/model/version";
 import { landingIn } from "@/features/collaboration/model/ink-commit";
 import { withAssets } from "@/features/collaboration/model/shared-images";
 import { sameValue } from "@/features/collaboration/model/value";
@@ -11,9 +12,9 @@ import { opened } from "../sections";
 import { fromTrial } from "../trial-notes";
 import type { Change } from "./session";
 
-/** A note of one's own with what a shared material has now (another `docId`), version 2.1. It is never sent anywhere. */
+/** A note of one's own with what a shared material has now (another `docId`), which takes handwriting. It is never sent anywhere. */
 export const ownNote = (material: SigmaDocument, title: string): SigmaDocument => withInkShapes(
-  { ...material, version: "2.1", docId: createId("doc"), metadata: { ...material.metadata, title } }, inkShapes(material));
+  { ...material, version: isNotebookVersion(material.version) ? material.version : "2.1", docId: createId("doc"), metadata: { ...material.metadata, title } }, inkShapes(material));
 
 /**
  * The note beside a shared material which takes what the material cannot hold yet: handwriting, and papers of version 2.1.

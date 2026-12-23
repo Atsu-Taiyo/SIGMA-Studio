@@ -853,7 +853,7 @@ export declare function getCommentAnchorKey(anchor: SigmaCommentAnchor | null | 
  */
 export declare function getCommentAnchorCandidateKey(anchor: SigmaCommentAnchor | null | undefined): string;
 
-export type SigmaDocVersion = "2.0" | "2.1";
+export type SigmaDocVersion = "2.0" | "2.1" | "2.2";
 
 export type OutputProfileName = "student" | "teacher" | "answerBook";
 
@@ -1530,10 +1530,19 @@ export type PageOrientation = "portrait" | "landscape";
  * 投影するため。**用紙プリセットでも保持されなければならないフィールド**であって、
  * ホワイトボード専用ではない。
  */
-export type PageBackground = "grid" | "dots" | "lines" | "none" | PageTemplate;
+export type PageBackground = typeof PAGE_BACKGROUNDS[number];
 
 /** 用紙の大きさに合わせて 1 枚ごとに引く紙面。端の無いホワイトボードには敷けない。 */
-export type PageTemplate = "cornell" | "halves" | "checklist" | "staff";
+declare const PAGE_TEMPLATES: readonly [
+    "cornell",
+    "halves",
+    "checklist",
+    "staff"
+];
+
+export type PageTemplate = typeof PAGE_TEMPLATES[number];
+
+export declare function isPageTemplate(background: PageBackground | undefined): background is PageTemplate;
 
 /** 保存形式で使える下地のすべて。スキーマと正規化はここだけを見る。 */
 export declare const PAGE_BACKGROUNDS: readonly [

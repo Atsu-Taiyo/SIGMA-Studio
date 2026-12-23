@@ -26,7 +26,7 @@ import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import type { OverlayPoint, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
-import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
+import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
 import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
@@ -518,7 +518,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   async function exportDocument() {
     setMenu(null);
     // A copy of the note leaves out the references and the videos of what is gone. In the note itself an undo may bring them back.
-    const copy=withoutLostVideos(withoutLostReferences(doc)), json=file?.contents?.(copy) ?? JSON.stringify(copy);
+    const copy=ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))), json=file?.contents?.(copy) ?? JSON.stringify(copy);
     if (notebookHost()) sendToTablet({action:"export",json});
     else {
       try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
@@ -1185,7 +1185,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(withoutLostVideos(withoutLostReferences(doc)))}))}
+      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(ensurePageLayout(withoutLostVideos(withoutLostReferences(doc))))}))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
       {item(t("notebook.save"),Save,()=>void exportDocument())}

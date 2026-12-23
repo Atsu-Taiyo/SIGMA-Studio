@@ -4,6 +4,7 @@ import { peopleInNotebook } from "@/components/editor/notebook/comments";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
 import { closeJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { NoteMark } from "./NoteMark";
 import { newDocument, NEW_NOTE } from "./new-note";
 import { anchoredOnly, for20, opened as openedNote, printsTitle } from "./sections";
@@ -60,9 +61,9 @@ export function OpenNote({ opened, front, covered, events }: { opened: Opened; f
   /** A material of the desktop app stays readable there: 2.0 for as long as its content allows. */
   const filing = useCallback((next: SigmaDocument) => {
     const plain = shared.current ? for20(next) : undefined;
-    // Pen strokes need 2.1. They go into a note next to the material, which stays as it is.
+    // Pen strokes and some papers need a later version. They go into a note next to the material, which stays as it is.
     const separate = shared.current && !plain;
-    return { json: JSON.stringify(plain ?? (separate ? { ...next, version: "2.1" } : next)), separate };
+    return { json: JSON.stringify(plain ?? (separate ? { ...next, version: requiredSigmaDocVersion(next) } : next)), separate };
   }, []);
   const contents = useCallback((next: SigmaDocument) => filing(next).json, [filing]);
   const sessionRef = useRef(session);

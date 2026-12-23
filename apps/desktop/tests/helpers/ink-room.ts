@@ -131,18 +131,38 @@ export class InkRoom {
     return reply(result.accepted);
   }
 
-  /** 2.0 の教材を、送られた状態で 2.1 の新しい世代にする (docs/sigmadoc-21-server-changes.md「5」)。 */
+  /**
+   * 教材を新しい世代にする (docs/sigma-doc-schema.md「共有」)。2.0 からは送られた状態で 2.1 か 2.2 にし、
+   * 2.1 からは版の指定だけを受けて、今の本文とまとまりを写して 2.2 にする。
+   */
   private upgrade(from: number, request: UpgradeRequest, reply: (value: unknown, status?: number) => RoomAnswer): RoomAnswer | undefined {
     const room = this.remote;
+    const refuse = (error: string, status = 409) => reply({ error }, status);
     const done = this.upgrades.get(request.operationId);
-    if (done !== undefined) return done === room.epoch ? reply({ epoch: done, revision: 0 }) : reply({ error: "EPOCH_CHANGED" }, 409);
-    if (request.epoch !== room.epoch + 1) return reply({ error: "EPOCH_CHANGED" }, 409);
-    if (room.body.project().version === "2.1") return reply({ error: "ALREADY_UPGRADED" }, 409);
-    if (request.fromRevision !== room.bodySeq) return reply({ error: "REVISION_MISMATCH" }, 409);
-    const body = new SharedDocument(fromBase64(request.state, MAX_DOCUMENT_BYTES));
-    const same = areSigmaDocumentsEquivalent(parseSigmaDocument({ ...body.project(), version: "2.0" }), parseSigmaDocument(room.body.project()));
-    if (!same || request.chunks.length) return reply({ error: "UPGRADE_CHANGES_CONTENT" }, 409);
-    this.replace(body, from);
+    if (done !== undefined) return done === room.epoch ? reply({ epoch: done, revision: 0 }) : refuse("EPOCH_CHANGED");
+    if (request.epoch !== room.epoch + 1) return refuse("EPOCH_CHANGED");
+    const { version } = room.body.project(), sent = "state" in request;
+    if (version === "2.2" || version === "2.1" && sent) return refuse("ALREADY_UPGRADED");
+    if (version === "2.0" && !sent) return refuse("INVALID_REQUEST", 400);
+    if (request.fromRevision !== room.bodySeq) return refuse("REVISION_MISMATCH");
+    if (sent) {
+      const body = new SharedDocument(fromBase64(request.state, MAX_DOCUMENT_BYTES));
+      if (!this.versions?.includes(String(body.project().version))) return refuse("SCHEMA_MISMATCH");
+      const same = areSigmaDocumentsEquivalent(parseSigmaDocument({ ...body.project(), version: "2.0" }), parseSigmaDocument(room.body.project()));
+      if (!same || request.chunks.length) return refuse("UPGRADE_CHANGES_CONTENT");
+      this.replace(body);
+    } else {
+      if (!this.versions?.includes(request.version)) return refuse("INVALID_REQUEST", 400);
+      /** その世代の写し。履歴ごと写すので、文字に固定した線の相対位置は同じ文字を指したまま。 */
+      const moved = (doc: SharedDocument) => {
+        const copy = new SharedDocument(doc.snapshot());
+        copy.doc.getMap("header").set("epoch", request.epoch);
+        return copy;
+      };
+      const body = moved(room.body);
+      body.doc.getMap("document").set("version", "2.2");
+      this.replace(body, new Map(room.placed().map(id => [id, moved(room.units.get(id)!.doc)])));
+    }
     this.upgrades.set(request.operationId, room.epoch);
     if (this.holdReply === from) {
       this.held = request.operationId;
@@ -151,16 +171,23 @@ export class InkRoom {
     return reply({ epoch: room.epoch, revision: 0 });
   }
 
-  /** 新しい世代に切り替える (移行、過去の版に戻す)。つながっている socket は、始めた端末を除いて 4409 で閉じる。 */
-  replace(body: SharedDocument, from = -1) {
+  /**
+   * 新しい世代に切り替える (移行、過去の版に戻す)。つながっている socket は、始めた端末のものも 4409 で閉じる。
+   * `units`: 写したまとまり。前の世代で受け付けた線が、すべてその中にあるはずのとき。
+   */
+  replace(body: SharedDocument, units?: ReadonlyMap<string, SharedDocument>) {
     const room = this.remote;
     room.body.destroy();
     for (const unit of room.units.values()) unit.doc.destroy();
     room.body = body;
-    for (const kept of [room.units, room.owner, room.receipts, room.accepted, room.erased]) kept.clear();
+    for (const kept of [room.units, room.owner, room.receipts, ...(units ? [] : [room.accepted, room.erased])]) kept.clear();
+    for (const [id, doc] of units ?? []) {
+      room.units.set(id, { doc, seq: 0 });
+      for (const stroke of room.strokesOf(id)) room.owner.set(stroke, id);
+    }
     room.bodySeq = 0;
     room.epoch = Number(body.identity().epoch);
-    for (const [socket, index] of [...this.sockets]) if (index !== from) socket.end(4409);
+    for (const socket of [...this.sockets.keys()]) socket.end(4409);
   }
 
   disconnect(peer: number) {
