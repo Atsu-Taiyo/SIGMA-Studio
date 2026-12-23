@@ -40,7 +40,7 @@ const test = base.extend<{ material: Material }>({
     try {
       const page = await app.firstWindow();
       await page.waitForFunction(() => Boolean(window.desktopAPI));
-      await (await app.browserWindow(page)).evaluate((win) => win.setContentSize(1900, 1000));
+      await (await app.browserWindow(page)).evaluate((win) => win.setContentSize(1400, 1000));
       let fileId = "";
       const saved = async () => (await page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId))!;
       await run({
@@ -105,12 +105,24 @@ async function expectShown(material: Material, wanted: Thing[], message: string)
   }), { message }).toEqual(wanted);
 }
 
-/** 本文・図形・手書き。ページの操作を取り消すと、すべて元と同じになる。 */
-async function contents({ page, saved }: Material) {
-  // 図形の層は 250ms 後に書く。取り消しの後に余計な変更を書かないことも、この間に見る。
-  await page.waitForTimeout(800);
-  const { content, pageLayout, ink } = await saved();
-  return JSON.stringify({ content, shapes: pageLayout?.overlay?.overlaySnapshot?.shapes, ink });
+/** ファイルにある本文・図形・手書き。 */
+async function contents({ saved }: Material) {
+  const document = await saved();
+  return JSON.stringify({ content: document.content, shapes: shapesOf(document), ink: document.ink });
+}
+/** 書き終わるまで待ってから読む。図形の層は 250ms 後に書くので、しばらく変わらなくなるまで。 */
+async function settled(material: Material) {
+  for (let last = await contents(material); ;) {
+    await material.page.waitForTimeout(800);
+    const now = await contents(material);
+    if (now === last) return now;
+    last = now;
+  }
+}
+/** ファイルが同じ中身になり、その後に余計な変更を書かない。 */
+async function expectSaved(material: Material, wanted: string, message: string) {
+  await expect.poll(async () => await contents(material) === wanted, { message }).toBe(true);
+  expect(await settled(material) === wanted, `${message} (待った後)`).toBe(true);
 }
 
 async function openTools(page: Page) {
@@ -206,23 +218,24 @@ test("a page takes its boxes, figures and ink with it, and undo and redo give ba
   await page.keyboard.press("Escape");
   await openTools(page);
   await expect.poll(async () => (await material.shown()).map(({ kind, page }) => `${page} ${kind}`)).toEqual(["1 stroke", "2 geo", "2 stroke", "2 text"]);
-  const start = await contents(material);
+  const start = await settled(material);
   const things = await material.shown();
 
   for (const [number, action] of [[1, "後ろへ"], [1, "削除"], [2, "複製"]] as const) {
     const step = `${number}ページ目を${action}`;
     await act(page, number, action);
     await expectShown(material, after(things, number, action), step);
-    const changed = await contents(material);
+    await expect.poll(async () => await contents(material) === start, { message: `${step}: ファイルに入る` }).toBe(false);
+    const changed = await settled(material);
     await button(page, "取り消す").click();
     await expectShown(material, things, `${step}: 取り消し`);
-    expect(await contents(material) === start, `${step}: 取り消すと元の教材`).toBe(true);
+    await expectSaved(material, start, `${step}: 取り消すと元の教材`);
     await button(page, "やり直す").click();
     await expectShown(material, after(things, number, action), `${step}: やり直し`);
-    expect(await contents(material) === changed, `${step}: やり直すと同じ教材`).toBe(true);
+    await expectSaved(material, changed, `${step}: やり直すと同じ教材`);
     await button(page, "取り消す").click();
     await expectShown(material, things, `${step}: もう一度取り消し`);
-    expect(await contents(material) === start, `${step}: もう一度取り消すと元の教材`).toBe(true);
+    await expectSaved(material, start, `${step}: もう一度取り消すと元の教材`);
   }
 
   // 書いている箱も、ページが消えると一緒に消える。線も残らない。
@@ -252,12 +265,12 @@ test("a box without a connection, on a page without text, stays on its page", as
   ), [stroke("first", 200), stroke("empty", 240), stroke("third", 280)], { layer: {} }));
   await openTools(page);
   await expect.poll(async () => (await material.shown()).map(({ kind, page }) => `${page} ${kind}`)).toEqual([1, 2, 3].flatMap((number) => [`${number} stroke`, `${number} text`]));
-  await contents(material);
+  await settled(material);
   const things = await material.shown();
   for (const [number, action] of [[1, "後ろへ"], [1, "削除"], [2, "複製"]] as const) {
     await act(page, number, action);
     await expectShown(material, after(things, number, action), `${number}ページ目を${action}`);
-    await contents(material);
+    await settled(material);
     await expectShown(material, after(things, number, action), `${number}ページ目を${action}した後`);
     await button(page, "取り消す").click();
     await expectShown(material, things, `${number}ページ目を${action}: 取り消し`);
@@ -272,6 +285,8 @@ test("with two pages side by side, ink goes on the page it was written on", asyn
   await expect(canvas).toHaveAttribute("data-page-arrangement", "spread");
   // 3 ページ目を見ている所で道具を開くと、縦に1列になり、同じページが見えたままになる。
   await spot(page, 3, 300, 400);
+  // 見ているページの番号は、画面が動いた次のコマで変わる。
+  await page.evaluate(async () => { for (let frame = 0; frame < 4; frame += 1) await new Promise(requestAnimationFrame); });
   await openTools(page);
   await expect(canvas).not.toHaveAttribute("data-page-arrangement", "spread");
   await expect(count(page)).toHaveText("3 / 3");
