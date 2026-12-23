@@ -1,4 +1,5 @@
 import type { ColumnRule } from "./column-rule";
+import type { PageBackground } from "./page-layout";
 import type { InlineNode, LineHeight, TextAlign } from "./rich-text";
 import type { TikzImageSource } from "./tikz";
 
@@ -22,7 +23,7 @@ export type SigmaBlock =
 export interface PageSectionBlock extends BaseNode {
   type: "pageSection";
   /** この区間の紙の模様。無ければ pageLayout.background。 */
-  background?: "none" | "lines" | "grid" | "dots";
+  background?: PageBackground;
 }
 
 /** 区間の開始を除いた本文ブロック。入れ物の子はこれだけ。 */

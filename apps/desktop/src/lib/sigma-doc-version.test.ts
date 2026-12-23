@@ -46,6 +46,17 @@ describe("SigmaDoc version", () => {
     expect(reopen(used).version).toBe("2.1");
   });
 
+  it.each(["cornell", "halves", "checklist", "staff"] as const)("keeps %s only in 2.1, for the default and for one section", background => {
+    const original = base();
+    const used = { ...original, pageLayout: { ...original.pageLayout!, background } };
+    expect(ensurePageLayout(used).version).toBe("2.1");
+    expect(reopen(used)).toMatchObject({ version: "2.1", pageLayout: { background } });
+    const content = [{ type: "pageSection" as const, id: "s", background }, ...original.content];
+    expect(reopen({ ...original, content })).toMatchObject({ version: "2.1", content });
+    expect(original.version).toBe("2.0");
+    expect(() => reopen({ ...original, pageLayout: { ...original.pageLayout, background: background + "?" } })).toThrow();
+  });
+
   it("never lowers a 2.1 document to 2.0", () => {
     const doc = { ...base(), version: "2.1" as const };
     expect(requiredSigmaDocVersion(doc)).toBe("2.1");

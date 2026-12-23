@@ -1,4 +1,5 @@
 import { normalizeColumnRule, type ColumnRule } from "../model/column-rule";
+import { isPageTemplate, PAGE_BACKGROUNDS } from "../model/page-layout";
 import type {
   BoxBlockChildBlock,
   InlineNode,
@@ -185,8 +186,6 @@ export function getPageSizeForPreset(
   };
 }
 
-const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "lines", "none"];
-
 function normalizePageBackground(value: unknown): PageBackground | undefined {
   return PAGE_BACKGROUNDS.includes(value as PageBackground) ? value as PageBackground : undefined;
 }
@@ -227,7 +226,7 @@ export function normalizePageLayout(input?: PageLayoutInput): PageLayout {
       flow: { type: "columns", columnCount: 1, columnGapMm: 0 },
       overlay: normalizePageOverlay(input?.overlay),
       // 未知の値も、フィールドが無い既存の教材も「点」に倒す (現状の見た目を維持する)。
-      background: normalizePageBackground(input?.background) ?? "dots",
+      background: isPageTemplate(input?.background) ? "dots" : normalizePageBackground(input?.background) ?? "dots",
     };
   }
 

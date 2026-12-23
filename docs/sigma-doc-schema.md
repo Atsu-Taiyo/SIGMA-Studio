@@ -2,7 +2,7 @@
 
 ## Current Version
 
-保存形式は SigmaDoc 2.0 と 2.1 です。2.1 は、2.0 しか読めない版に開かれると拒否されるか、黙って意味を落とされる内容 (区間・手書き・横罫・文字に追従する図形・段落の固定行) を守るための版です。それ以外の教材は 2.0 のまま保存します (「## 版の決め方」)。
+保存形式は SigmaDoc 2.0 と 2.1 です。2.1 は、2.0 しか読めない版に開かれると拒否されるか、黙って意味を落とされる内容 (区間・手書き・横罫と用紙4種・文字に追従する図形・段落の固定行) を守るための版です。それ以外の教材は 2.0 のまま保存します (「## 版の決め方」)。
 
 `SigmaDoc` は教材データの正本です。Tiptap JSON、HTML、TeX全文、SVG、PDF、編集UIの一時状態は正本にしません。通常の検証と保存は `src/lib/sigma-doc-schema.ts` の `parseSigmaDocument` を使い、ファイル読み込みだけは `recoverSigmaDocument` で局所的に壊れた要素を除外した後、最後に同じ厳格schemaを通します。編集・保存前には `src/lib/page-layout.ts` の `ensurePageLayout` で `pageLayout` を正規化します。
 
@@ -27,7 +27,7 @@
 | --- | --- |
 | 本文の `pageSection` (区間の開始) | 本文要素の種類が不明で、その要素が落ちる (区間が消え、紙の境目が無くなる) |
 | 文書の `ink` と図形の `inkLayer` (手書き) | 知らない項目・図形として落ちる |
-| `pageLayout.background` と `pageSection.background` の `"lines"` (横罫) | 値が不明で読み込みに失敗する |
+| `pageLayout.background` と `pageSection.background` の `"lines"` (横罫)・`"cornell"` (コーネル)・`"halves"` (左右2分割)・`"checklist"` (やること)・`"staff"` (五線譜) | 値が不明で読み込みに失敗する |
 | 図形の固定の `follow: "text"` (文字に追従する図形) | 知らない項目として落ち、図形の置き方が変わる |
 | 段落の `fixedLine` (固定行) | 知らない項目として落ち、行の改行位置と位置が変わる |
 
@@ -48,7 +48,7 @@ interface PageSectionBlock {
   type: "pageSection";
   id: string;
   /** この区間の紙の模様。無ければ pageLayout.background。 */
-  background?: "none" | "lines" | "grid" | "dots";
+  background?: "none" | "lines" | "grid" | "dots" | "cornell" | "halves" | "checklist" | "staff";
 }
 ```
 
@@ -317,7 +317,7 @@ interface SigmaDocument {
 
 | field | required | role |
 | --- | --- | --- |
-| `version` | yes | 保存形式。通常は `"2.0"`、区間・手書き・横罫・文字に追従する図形・段落の固定行を使うと `"2.1"` (「版の決め方」) |
+| `version` | yes | 保存形式。通常は `"2.0"`、区間・手書き・横罫と用紙4種・文字に追従する図形・段落の固定行を使うと `"2.1"` (「版の決め方」) |
 | `docId` | yes | 文書ID。空文字不可 |
 | `metadata` | yes | 文書メタデータ。現行では `title` のみ |
 | `content` | yes | 本文ブロックの論理順 |

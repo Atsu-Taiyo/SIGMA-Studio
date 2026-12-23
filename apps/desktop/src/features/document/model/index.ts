@@ -9,7 +9,7 @@ export type * from "./graph3d";
 export type * from "./ink";
 export type * from "./metadata";
 export type * from "./page-layout";
-export { WHITEBOARD_BASE_CELL_PX } from "./page-layout";
+export { isPageTemplate, PAGE_BACKGROUNDS, WHITEBOARD_BASE_CELL_PX } from "./page-layout";
 export type * from "./rich-text";
 export type * from "./table-formula";
 export type * from "./table-grid";

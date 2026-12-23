@@ -336,6 +336,7 @@ import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
 import { expandInkOverlay, foldInkOverlay, forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { NotebookTools } from "./notebook/NotebookTools";
@@ -2343,6 +2344,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       documentWriteReport.markUnsettled();
       pendingTextHistorySelectionRef.current = undefined;
       return false;
+    }
+
+    // A paper chosen from either Page setup or the notebook menu is already part of
+    // the document when exported, even before autosave. Keep the previous version on undo.
+    if (next.version === "2.0" && next.pageLayout?.background !== current.pageLayout?.background) {
+      next = { ...next, version: requiredSigmaDocVersion(next) };
     }
 
     // The single mutation choke point, and therefore the backstop for every

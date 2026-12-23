@@ -1,6 +1,5 @@
-import type { SigmaBlock } from "./blocks";
 import type { SigmaDocVersion, SigmaDocument } from "./document";
-import type { PageOverlay } from "./page-layout";
+import { isPageTemplate, type PageOverlay } from "./page-layout";
 
 /** The newest SigmaDoc version this app reads. A later one needs a newer app. */
 export const NEWEST_SIGMA_DOC_VERSION: SigmaDocVersion = "2.1";
@@ -34,16 +33,6 @@ function hasFixedLine(value: unknown): boolean {
   return Object.values(record).some((child) => child !== null && typeof child === "object" && hasFixedLine(child));
 }
 
-function usesSections(content: readonly SigmaBlock[] | undefined): { sections: boolean; lines: boolean } {
-  let sections = false, lines = false;
-  for (const block of content ?? []) {
-    if (block.type !== "pageSection") continue;
-    sections = true;
-    if (block.background === "lines") lines = true;
-  }
-  return { sections, lines };
-}
-
 /**
  * 保存する版 (docs/sigma-doc-schema.md「版の決め方」)。2.0 しか読めない版が開くと、拒否するか黙って意味を落とす
  * 内容があるときだけ 2.1。表に無い教材は入力の版を保ち、2.1 から 2.0 へは自動で戻さない。
@@ -54,12 +43,10 @@ export function requiredSigmaDocVersion(
 ): SigmaDocVersion {
   if (document.version === "2.1") return "2.1";
   const layout = document.pageLayout;
-  const { sections, lines } = usesSections(document.content);
-  const usesNewerFeatures = sections
-    || lines
+  const usesNewerFeatures = document.content?.some(block => block.type === "pageSection")
     || document.ink !== undefined
     || hasInkLayer(layout?.overlay)
-    || layout?.background === "lines"
+    || layout?.background === "lines" || isPageTemplate(layout?.background)
     || followsText(layout?.overlay) || followsText(layout?.header?.overlay) || followsText(layout?.footer?.overlay)
     || hasFixedLine(document.content);
   return usesNewerFeatures ? "2.1" : "2.0";

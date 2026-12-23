@@ -4,7 +4,6 @@ import { flushSync } from "react-dom";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { expandInkOverlay } from "@/lib/notebook-ink";
 import { FLOW_SECTION_START_ATTRIBUTE, FLOW_SPAN_ATTRIBUTE } from "./page-canvas/flow-probe";
-import { sectionsOf } from "@/features/document/model/page-section";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
@@ -279,7 +278,7 @@ import { usePageCanvasRunningRegions } from "./page-canvas/use-page-canvas-regio
 import { usePageCanvasSelectionActions } from "./page-canvas/use-page-canvas-selection";
 import { usePageCanvasViewport } from "./page-canvas/use-page-canvas-viewport";
 import { getVisiblePageIndexes } from "./page-canvas/virtualization";
-import { getWhiteboardBackgroundStyle } from "./page-canvas/whiteboard-background";
+import { getWhiteboardBackgroundStyle, sheetBackgrounds } from "./page-canvas/whiteboard-background";
 import { WhiteboardBackgroundControl } from "./page-canvas/WhiteboardBackgroundControl";
 import type {
   OverlayActionRequest,
@@ -988,6 +987,7 @@ const {
     boxBlockFragmentLayouts,
     boxFragmentSourceLayouts,
     frameFragmentLayouts,
+    sectionPages,
     pageCount,
     problemAreaColumnLayouts,
     totalHeight,
@@ -3037,26 +3037,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
    * inline は個別プロパティで渡す — `background` ショートハンドにすると
    * `.a4-page-sheet` の `background: #ffffff` を巻き添えで消してしまう。
    */
-  const pagePatterns = useMemo(()=>{
-    const starts=new Map<number,typeof visibleLayout.background>();
-    for (const [i,{section,blocks}] of sectionsOf(pageDocument.content).entries()) {
-      const y=blockRects.get(section.id)?.top ?? (blocks[0] && blockRects.get(blocks[0].id)?.top);
-      if (i===0 || y!==undefined) starts.set(i===0 ? 0 : Math.max(0,Math.floor((y??0)/(pageHeightPx+PAGE_GAP_PX))),
-        section.background??visibleLayout.background);
-    }
-    const patterns: Array<typeof visibleLayout.background> = [];
-    for (let i = 0; i < pageCount; i++) {
-      patterns.push(starts.has(i) ? starts.get(i) : patterns[i-1] ?? visibleLayout.background);
-    }
-    return patterns;
-  },[visibleLayout,blockRects,pageHeightPx,pageCount,pageDocument.content]);
-  const sheetBackgroundStyle = (index:number) => {
-    const pattern = getWhiteboardBackgroundStyle({
-      background: pagePatterns[index],
-      zoom: 100,
-      panX: 0,
-      panY: 0,
-    });
+  const pagePatterns = useMemo(() => sheetBackgrounds(
+    pageDocument.content, visibleLayout.background, pageCount, sectionPages, { width: pageWidthPx, height: pageHeightPx },
+  ), [pageDocument.content, visibleLayout.background, pageCount, sectionPages, pageWidthPx, pageHeightPx]);
+  const sheetBackgroundStyle = (index: number) => {
+    const pattern = pagePatterns[index];
     if (!pattern) {
       return null;
     }

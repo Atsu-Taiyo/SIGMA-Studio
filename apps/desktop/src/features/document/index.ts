@@ -73,7 +73,7 @@ export {
 } from "./overlay-validation";
 export { OVERLAY_ARROWHEADS } from "./overlay-model";
 export type * from "./model";
-export { WHITEBOARD_BASE_CELL_PX } from "./model";
+export { isPageTemplate, PAGE_BACKGROUNDS, WHITEBOARD_BASE_CELL_PX } from "./model";
 export type * from "./overlay-model";
 
 export { DEFAULT_COLUMN_RULE, normalizeColumnRule } from "./model/column-rule";

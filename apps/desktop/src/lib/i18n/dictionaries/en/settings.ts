@@ -208,6 +208,7 @@ export const settings = {
   },
   page: {
     title: "Page setup",
+    paperBackground: "Default paper background",
     paperSize: "Paper size",
     custom: "Custom",
     whiteboard: "Infinite canvas",

@@ -102,7 +102,7 @@ export const editor = {
     pinAlways: "Pin new strokes to the page",
     nextSheet: "Next page",
     paper: "Paper",
-    papers: { none: "Blank", lines: "Ruled", grid: "Grid", dots: "Dots" },
+    papers: { none: "Blank", lines: "Ruled", grid: "Grid", dots: "Dots", cornell: "Cornell", halves: "Two columns", checklist: "To-do list", staff: "Music staff" },
     fitWidth: "Fit to width",
     removePage: "Delete",
     pageRemoved: "Page deleted. Undo brings it back.",

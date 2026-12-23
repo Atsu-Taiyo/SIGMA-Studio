@@ -34,6 +34,7 @@ import {
   isWhiteboardPageLayout,
   normalizePageLayout,
   normalizePageNumberStart,
+  PAGE_BACKGROUNDS,
   getDefaultPageLayout,
 } from "@/features/document";
 import { FONT_SIZE_UNIT_PT, pxToPt } from "@/lib/font-size-units";
@@ -611,7 +612,7 @@ const LayoutSectionNodeSchema: z.ZodType<LayoutSectionNode> = z.lazy(() => BaseN
 const PageSectionBlockSchema = z.object({
   type: z.literal("pageSection"),
   id: z.string().min(1),
-  background: z.enum(["grid", "dots", "lines", "none"]).optional(),
+  background: z.enum(PAGE_BACKGROUNDS).optional(),
 });
 
 export const SIGMA_BLOCK_SCHEMA_MEMBERS = [
@@ -704,7 +705,7 @@ const PageLayoutSchema = z
     footer: PageRunningRegionSchema.optional(),
     overlay: PageOverlaySchema.optional(),
     // zod の既定は unknown key を strip する。ここに足さないと保存 → 読み直しで背景が消える。
-    background: z.enum(["grid", "dots", "lines", "none"]).optional(),
+    background: z.enum(PAGE_BACKGROUNDS).optional(),
     // 範囲外・小数・文字は、教材を開けなくするより既定 (1) へ戻す。既定は `normalizePageLayout` が持たない。
     pageNumberStart: z.unknown().transform(normalizePageNumberStart).optional(),
   })
