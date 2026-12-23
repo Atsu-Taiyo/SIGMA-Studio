@@ -231,7 +231,6 @@ export function useOverlayExternalRequests({
     } else if (request.type === "closeShapeMenu") {
       closeButtonShapeContextMenu?.();
     } else if (request.type === "writeTextAtPoint") {
-      (globalThis as any).note?.("write there " + String(!!getEditableTextShapeAtPoint(request.point)));
       // The text there is written in where it is. Only on free paper a new box begins.
       const there = getEditableTextShapeAtPoint(request.point);
       // The editor of a box written in before may be gone already.

@@ -2282,7 +2282,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (!documentSession) return;
     const apply = () => {
       const next = documentSession.project();
-      (globalThis as any).note?.("session " + (next.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map((s) => s.type[0] + s.id.slice(-4)).join());
       // An existing layer receives strokes independently of its placement and the body.
       // The shared body comparison intentionally has no chunk data.
       const current = documentRef.current;

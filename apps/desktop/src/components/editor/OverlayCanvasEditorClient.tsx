@@ -682,7 +682,6 @@ export default function OverlayCanvasEditorClient({
   }, [focusedGroupId, shapes]);
 
   const transitionMode = useCallback((action: OverlayInteractionAction) => {
-    (globalThis as any).note?.("mode " + action.type + " " + ((action as any).shapeId ?? "").slice(-4) + " " + (new Error().stack ?? "").split("\n").slice(1, 6).map(l => l.replace(/@.*?([^/]*)$/, "@$1").slice(0, 60)).join(" < "));
     // Single choke point: every interaction-mode transition that would start
     // editing a shape (move/resize/rotate/anchor-drag/point-edit/image-crop/
     // text-edit/graph-edit/table-edit/origin-or-fill-pick) goes through here,

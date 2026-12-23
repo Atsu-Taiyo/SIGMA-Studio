@@ -90,42 +90,6 @@ jobs:
           path: test-results/ipad-browser/
           retention-days: 7
 
-  # TEMPORARY: looks for the moment in which a box loses the keyboard.
-  probe:
-    name: Probe (${{ matrix.shard }}/2)
-    needs: scope
-    if: ${{ needs.scope.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
-    # WebKit needs 140 MB of packages which are not on the runner, and their mirror is at times so slow that a job ran out of time.
-    container:
-      image: mcr.microsoft.com/playwright:v1.66.0-resolute
-      options: --ipc=host
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11.1.2
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24.22.1"
-      - run: pnpm install --frozen-lockfile
-      - run: node apps/ipad/build-web.mjs
-      # Nothing to do, unless Playwright is newer than the image.
-      - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
-      # A test tagged @picture looks at single points of a picture, as measured on a Mac. Linux draws lines and their edges another way.
-      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts zz-shared.spec.ts --repeat-each=50 --workers=3
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: ipad-probe-${{ matrix.shard }}
-          path: test-results/ipad-browser/
-          retention-days: 7
-
   # One result for all of it, also when nothing of the iPad app changed. This is the check to make required.
   ipad-tests:
     name: iPad tests
