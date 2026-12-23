@@ -223,18 +223,20 @@ actor SessionKeeper {
 /// materials of version 2.1, and deleting the account. No sharing, inviting, billing or uploads of local notes.
 enum SharedRoutes {
     static let id = "[a-fA-F0-9-]{36}"
+    /// An image which was in a note before it was shared has its content's name (SHA-256) and not a UUID.
+    private static let asset = "[A-Za-z0-9_-]{1,180}"
     static func permitted(_ route: String, method: String) -> Bool {
         guard !route.contains(".."), !route.contains("//"), !route.contains("?"), !route.contains("#") else { return false }
         func matches(_ pattern: String) -> Bool { route.range(of: "^\(pattern)$", options: .regularExpression) != nil }
         switch method {
         case "GET":
             return route == "/catalog/capabilities" || route == "/contract" || route == "/documents" || route == "/account/deletion"
-                || matches("/documents/\(id)/(snapshot|members|backups|backups/\(id)|assets/\(id))")
+                || matches("/documents/\(id)/(snapshot|members|backups|backups/\(id)|assets/\(asset))")
         case "POST":
             return route == "/catalog/delta" || route == "/account/delete"
                 || matches("/documents/\(id)/(sync|updates|presence|chunks|ink/commit|upgrade)")
         case "PUT":
-            return matches("/documents/\(id)/assets/\(id)")
+            return matches("/documents/\(id)/assets/\(asset)")
         default:
             return false
         }

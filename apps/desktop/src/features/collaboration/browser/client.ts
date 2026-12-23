@@ -6,7 +6,7 @@ import type { CollaborationBridge, CollaborationEvent, CollaborationProfile, Pre
 import type { CatalogDelta, CatalogNode } from "../model/catalog";
 import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
-import { CollaborationHttpError, isServerRejection, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
+import { ASSET_ID, CollaborationHttpError, isServerRejection, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
 import { encodedState, InkCopy } from "../client/ink-copy";
 import { hasUnsentInk, type InkCommitTransport } from "../client/ink-outbox";
@@ -649,7 +649,7 @@ export class BrowserSharedClient {
     }, () => { this.fetching.set(key, Date.now()); });
   }
   private async asset(file: string, id: string, source?: string): Promise<string> {
-    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error("INVALID_ASSET_ID");
+    if (!ASSET_ID.test(id)) throw new Error("INVALID_ASSET_ID");
     const entry = this.entry(file);
     if (source) {
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
