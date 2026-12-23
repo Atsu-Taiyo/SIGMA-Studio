@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { ensurePageLayout,getPageMetrics,type OverlayShape,type PageOverlay } from "@/features/document";
+import { ensurePageLayout,getPageMetrics,PAGE_GAP_PX,type OverlayShape,type PageOverlay } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { act,StrictMode,useLayoutEffect } from "react";
 import { createRoot,type Root } from "react-dom/client";
@@ -283,5 +283,31 @@ describe("connecting figures to the lines of the body", () => {
     expect(lineOf("loose")).toBeUndefined();
     await flushFrames();
     expect(lineOf("loose")).toEqual({ index: 0, dy: 5 });
+  });
+
+  it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {
+    const page = inputs.geometry.metrics.page.heightPx + PAGE_GAP_PX;
+    /** 本文と図形が、同じ一度の描画で変わる。 */
+    const show = async (content: typeof inputs.content.pageDocument.content, ...shapes: OverlayShape[]) => {
+      inputs = { ...inputs, content: { ...inputs.content, units: [], pageDocument: { ...inputs.content.pageDocument, content }, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } } } };
+      await act(async () => render());
+    };
+    await open(); await quiet(); commit.mockClear();
+    const { content } = inputs.content.pageDocument;
+    // 本文は1ページ目、図形は本文のない2ページ目にある。
+    await show(content, { ...figure("alone"), y: page + 105 }); await flushFrames();
+    // ページが入れ替わる。図形は、さっきまで本文があった1ページ目に来る。
+    await show(structuredClone(content), figure("alone"));
+    expect(commit).not.toHaveBeenCalled();
+    sent = page; await flushFrames();
+    expect(owner.layoutViewState.blockRects.get("body")?.top).toBe(90 + page);
+    expect(commit).not.toHaveBeenCalled();
+
+    // 本文の隣に入った図形は、行が動かなくても、いまの本文を測ったところで繋ぐ。
+    await show(structuredClone(content), figure("alone"), { ...figure("beside"), y: page + 105 });
+    expect(lineOf("beside")).toBeUndefined();
+    await flushFrames();
+    expect(lineOf("beside")).toEqual({ index: 0, dy: 5 });
+    expect(lineOf("alone")).toBeUndefined();
   });
 });
