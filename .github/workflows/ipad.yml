@@ -30,7 +30,7 @@ jobs:
           run=true
           if [ -n "$PR_NUMBER" ]; then
             gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
-            grep -E '^(apps/ipad/|apps/desktop/src/|apps/desktop/electron/local-sigma-doc-store|apps/desktop/tests/(helpers|fixtures)/|packages/editor/|pnpm-lock\.yaml$|\.github/workflows/ipad\.yml$)' files.txt \
+            grep -E '^(apps/ipad/|apps/desktop/(src/|electron/local-|mcp/sigma-doc-mcp-insert-schemas|tests/(helpers|fixtures)/|(tsconfig|vitest\.config)[^/]*$)|packages/editor/|pnpm-lock\.yaml$|\.github/workflows/ipad\.yml$)' files.txt \
               | grep -vE '^apps/desktop/src/.*\.test\.tsx?$|\.(swift|md)$' || run=false
           fi
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
