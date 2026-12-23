@@ -588,6 +588,8 @@ test("300ページのノートでも一覧は軽く、開いたまま速く書�
   console.log({ opened });
   await settled(page);
   expect(await page.locator(".notebook-thumb-page").count()).toBeLessThan(30);
+  // WebKit goes through whatever sticks out of the paper in each frame of a stroke: 300 of these made it four times as slow.
+  await expect(page.locator(".text-flow-side-selection-gutter").first()).toBeHidden();
   const before = new Set(doc.pageLayout.overlay.overlaySnapshot.shapes.map(s => s.id));
   const { strokes, steps } = handwriting(24, { left: 420 });
   const played = await play(page, steps);
