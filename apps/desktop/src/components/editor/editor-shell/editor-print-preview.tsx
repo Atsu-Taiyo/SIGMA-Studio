@@ -14,6 +14,7 @@ interface EditorPrintPreviewProps {
   format: "pdf" | "tex";
   previewOpen: boolean;
   document: SigmaDocument;
+  /** Which parts of the problems show, where the editor offers the choice for its output: the desktop app and the iPad app, not a host's page. */
   problemDisplay?: ComponentProps<typeof PagedRenderSurface>["problemDisplay"];
   renderState: Pick<PagedRenderStateSnapshot, "state" | "pageCount" | "problems">;
   pdfExporting: boolean;
@@ -66,7 +67,7 @@ export function EditorPrintPreview({ format, previewOpen, document, problemDispl
         <PagedRenderSurface
           document={document}
           profile="teacher"
-          problemDisplay={isDesktopApp && !isEmbedded ? problemDisplay : undefined}
+          problemDisplay={problemDisplay}
           onRenderStateChange={onRenderStateChange}
         />
       </div>
