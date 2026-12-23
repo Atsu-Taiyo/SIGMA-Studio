@@ -55,6 +55,14 @@ describe("MathLive's SSR build judges TeX like the browser build the screen uses
     expect(judge(ssr, tex)).toEqual(judge(browser, tex));
   });
 
+  it.each([
+    String.raw`={}_{2n}\mathrm{C}_n`, String.raw`=_{n}\mathrm{P}_{r}`, String.raw`\frac{1}{2}{}_{5}\mathrm{C}_{2}`, String.raw`1+{}^{14}_{6}\mathrm{C}`,
+  ])("and draws left scripts the same: %s", (tex) => {
+    // どちらの版にも `scripts/patch-mathlive.mjs` の直しが入っている。
+    const options = { defaultMode: "math" } as const;
+    expect(ssr.convertLatexToMarkup(tex, options)).toBe(browser.convertLatexToMarkup(tex, options));
+  });
+
   it("is not comparing a build with itself", () => {
     expect(browser.validateLatex).not.toBe(ssr.validateLatex);
   });

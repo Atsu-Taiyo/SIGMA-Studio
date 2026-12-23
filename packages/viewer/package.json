@@ -64,7 +64,6 @@
   },
   "dependencies": {
     "katex": "^0.19.1",
-    "mathlive": "^0.111.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -72,6 +71,7 @@
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
+    "mathlive": "^0.111.4",
     "postcss": "^8.5.35",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

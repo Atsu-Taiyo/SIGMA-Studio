@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const packageJson = JSON.parse(
   await readFile(resolve(import.meta.dirname, "../package.json"), "utf8"),
@@ -8,6 +9,10 @@ const packageNames = [
   ...Object.keys(packageJson.dependencies ?? {}),
   ...Object.keys(packageJson.peerDependencies ?? {}),
 ];
+// MathLive goes into the bundle: this repository fixes it in place (scripts/patch-mathlive.mjs), and a
+// consumer's own install would draw left scripts such as `{}_nC_r` with the unfixed spacing. The DOM-free
+// build has everything the viewer calls, and `server` runs without a DOM.
+const mathLive = fileURLToPath(import.meta.resolve("mathlive/ssr"));
 const external = packageNames.flatMap((packageName) => [packageName, `${packageName}/*`]);
 const desktopSource = resolve(import.meta.dirname, "../../../apps/desktop/src");
 export const runtimeAliases = {
@@ -39,7 +44,7 @@ export function createBuildOptions() {
       server: resolve(import.meta.dirname, "../src/server.ts"),
     },
     outdir: resolve(import.meta.dirname, "../dist"),
-    alias: runtimeAliases,
+    alias: { ...runtimeAliases, mathlive: mathLive },
     bundle: true,
     define: browserDefines,
     entryNames: "[name]",

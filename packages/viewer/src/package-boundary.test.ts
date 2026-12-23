@@ -15,8 +15,8 @@ const FORBIDDEN_BUNDLE_INPUTS = [
   { label: "AI implementation", pattern: /(?:^|\/)apps\/desktop\/src\/(?:lib\/ai|components\/ai)(?:\/|$)/u },
 ];
 
-// Chemical structures use "electrons" for the dots around an atom.
-const FORBIDDEN_BUNDLE_TEXT = /apps\/desktop|desktopAPI|contenteditable=["']?true|@tiptap|prosemirror|\belectron(?!s\b)|modelcontextprotocol|process\.env/u;
+// Chemical structures use "electrons" for the dots around an atom, and MathLive's \ce parser has an "electron dot".
+const FORBIDDEN_BUNDLE_TEXT = /apps\/desktop|desktopAPI|contenteditable=["']?true|@tiptap|prosemirror|\belectron(?!s\b| dot\b)|modelcontextprotocol|process\.env/u;
 
 describe("viewer package boundary", () => {
   it("distinguishes Electron runtime references from the electrons field in Unicode mode", () => {
@@ -24,7 +24,7 @@ describe("viewer package boundary", () => {
     for (const text of ["electron", "electron/main", "window.electronAPI"]) {
       expect(text).toMatch(FORBIDDEN_BUNDLE_TEXT);
     }
-    for (const text of ["e.electrons", "electrons:{top:2}"]) {
+    for (const text of ["e.electrons", "electrons:{top:2}", 'case"electron dot":']) {
       expect(text).not.toMatch(FORBIDDEN_BUNDLE_TEXT);
     }
   });
@@ -46,6 +46,14 @@ describe("viewer package boundary", () => {
     expect(javascriptOutputs.length).toBeGreaterThan(0);
     const bundledJavaScript = javascriptOutputs.map((output) => output.text).join("\n");
     expect(bundledJavaScript).not.toMatch(FORBIDDEN_BUNDLE_TEXT);
+  });
+
+  it("ships MathLive with this repository's fixes instead of importing the consumer's copy", async () => {
+    const result = await build({ ...createBuildOptions(), logLevel: "silent", write: false });
+    const javascript = result.outputFiles.filter((output) => output.path.endsWith(".js")).map((output) => output.text).join("\n");
+    // Named in scripts/patch-mathlive.mjs.
+    expect(javascript).toContain("sigmaIsPrescript");
+    expect(javascript).not.toMatch(/from\s*["']mathlive/u);
   });
 
   it("ships the browser viewer and the DOM-free HTML renderer as two entries over one shared chunk", async () => {
