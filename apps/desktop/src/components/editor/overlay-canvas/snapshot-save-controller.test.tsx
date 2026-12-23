@@ -33,7 +33,7 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
     const canvasRef = useRef<HTMLDivElement | null>(null);
     const [mode, setMode] = useState(createInitialOverlayInteractionMode); const modeRef = useRef(mode);
     const transitionMode = useCallback((action: OverlayInteractionAction) => { modeRef.current = overlayInteractionModeReducer(modeRef.current, action); setMode(modeRef.current); }, []);
-    const save = useOverlaySaveController({ ...state, graph3DPictureRequests: requests, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []), modeRef, mode });
+    const save = useOverlaySaveController({ ...state, graph3DPictureRequests: requests, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), bodyLinesAreSettled: useCallback(() => true, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []), modeRef, mode });
     const [selectedIds, setSelectedIds] = useState<string[]>([]); const selectedIdsRef = useRef(selectedIds);
     const [, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string> } | null>(null);
     const [, setAppliedSnapshotRevision] = useState(0); const [, setRegionSelection] = useState<{ documentId: string | undefined; revision: number; bounds: { x: number; y: number; w: number; h: number } } | null>(null);
