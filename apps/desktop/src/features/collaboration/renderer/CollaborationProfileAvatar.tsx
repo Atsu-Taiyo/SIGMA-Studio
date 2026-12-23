@@ -1,7 +1,7 @@
 "use client";
 
 import { UserRound } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { CollaborationProfile } from "../model/bridge";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import styles from "./sharing.module.css";
@@ -16,24 +16,32 @@ export function CollaborationProfileAvatar({
   profile,
   label,
   size = "md",
+  initials = false,
 }: {
   profile: CollaborationProfile;
   label?: string;
   size?: "sm" | "md";
+  /** 画像が無いとき・届くまでの間に、人の印の代わりに名前の頭文字を出す (iPad)。 */
+  initials?: boolean;
 }) {
   const source = collaborationAvatarSource(profile);
   const accessibleLabel = label ?? collaborationProfileLabel(profile);
+  const initial = initials ? <span aria-hidden="true">{[...collaborationProfileLabel(profile).trim()][0]?.toLocaleUpperCase()}</span> : undefined;
   return (
     <span className={`${styles.avatar} ${styles[`avatar_${size}`]}`} title={accessibleLabel} aria-label={accessibleLabel}>
-      {source ? <ProfileImage key={source} source={source} /> : <UserRound aria-hidden="true" />}
+      {source ? <ProfileImage key={source} source={source} initial={initial} /> : initial ?? <UserRound aria-hidden="true" />}
     </span>
   );
 }
 
-function ProfileImage({ source }: { source: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <UserRound aria-hidden="true" />;
-  // Custom Electron protocol URLs are already bounded and cached by main; Next Image cannot load them.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={source} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+function ProfileImage({ source, initial }: { source: string; initial?: ReactNode }) {
+  const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
+  if (state === "failed") return initial ?? <UserRound aria-hidden="true" />;
+  const waiting = state === "loading" && initial;
+  return <>
+    {waiting}
+    {/* Custom protocol URLs are already bounded and cached by the app around the page; Next Image cannot load them. */}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src={source} alt="" hidden={Boolean(waiting)} referrerPolicy="no-referrer" onLoad={() => setState("shown")} onError={() => setState("failed")} />
+  </>;
 }

@@ -220,7 +220,7 @@ actor SessionKeeper {
 }
 
 /// The routes of the shared service the page may reach: reading and changing shared materials, sharing a note, inviting to it and
-/// ending that, and deleting the account. No billing.
+/// ending that, the names and pictures of the people who share, and deleting the account. No billing.
 enum SharedRoutes {
     static let id = "[a-fA-F0-9-]{36}"
     /// An image which was in a note before it was shared has its content's name (SHA-256) and not a UUID.
@@ -230,15 +230,19 @@ enum SharedRoutes {
         func matches(_ pattern: String) -> Bool { route.range(of: "^\(pattern)$", options: .regularExpression) != nil }
         switch method {
         case "GET":
-            return route == "/catalog/capabilities" || route == "/contract" || route == "/documents" || route == "/account/deletion"
+            return ["/catalog/capabilities", "/contract", "/documents", "/account/deletion", "/profile"].contains(route)
                 || matches("/documents/\(id)/(snapshot|members|backups|backups/\(id)|assets/\(asset))")
                 || matches("/catalog/nodes/\(id)/members")
         case "POST":
-            return ["/catalog/delta", "/account/delete", "/documents", "/catalog/invitations/revoke"].contains(route)
+            return ["/catalog/delta", "/account/delete", "/documents", "/catalog/invitations/revoke", "/profiles/lookup"].contains(route)
                 || matches("/documents/\(id)/(initialize|sync|updates|presence|chunks|ink/commit|upgrade)")
                 || matches("/catalog/nodes/\(id)/(members|invitations|leave|stop)")
         case "PUT":
-            return matches("/documents/\(id)/assets/\(asset)")
+            return route == "/profile/avatar" || matches("/documents/\(id)/assets/\(asset)")
+        case "PATCH":
+            return route == "/profile"
+        case "DELETE":
+            return route == "/profile/avatar"
         default:
             return false
         }

@@ -60,7 +60,9 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             return previews
         case "fonts": return try await FontBridge.shared.handle(body, owner: owner)
-        case "account": return account.page
+        case "account":
+            People.shared.refresh()
+            return account.page
         case "signIn":
             _ = try await account.signIn(from: owner?.view.window)
             announce()
@@ -244,12 +246,14 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             ai.reset()
             announce()
         }
+        if ["/profile", "/profile/avatar"].contains(route), (200...299).contains(http.statusCode) { Task { await People.shared.take(bytes) } }
         var result: [String: Any] = ["status": http.statusCode, "type": contentType]
         if let retry = http.value(forHTTPHeaderField: "Retry-After") { result["retryAfter"] = retry }
         if method == "GET" && route.contains("/assets/") && (200...299).contains(http.statusCode) {
             result["data"] = bytes.base64EncodedString()
         } else {
-            result["body"] = String(data: bytes, encoding: .utf8) ?? ""
+            let body = String(data: bytes, encoding: .utf8) ?? ""
+            result["body"] = route.hasPrefix("/profile") ? People.shared.forPage(body) : body
         }
         return result
     }
@@ -273,6 +277,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard generation == self.account.generation else { return }
             var detail = event
             detail["id"] = id
+            if let message = event["data"] as? String { detail["data"] = People.shared.forPage(message) }
             self.owner?.dispatch("sigma-shared-socket", detail)
         }
         sockets[id] = socket

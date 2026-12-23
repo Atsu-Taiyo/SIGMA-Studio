@@ -20,6 +20,8 @@
   border-radius: var(--radius-round);
   background: var(--surface-muted);
   color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 650;
 }
 .avatar img,
 .avatar svg {
