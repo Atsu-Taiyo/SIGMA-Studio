@@ -103,7 +103,7 @@ final class PencilControlTests: UXMeasure {
         pencil([[CGPoint(x: 420, y: 900), CGPoint(x: 420, y: 400)]]); sleep(1)
         XCTAssertNotEqual(above, XCUIScreen.main.screenshot().pngRepresentation, "the pencil scrolls what is not paper")
         press("閉じる"); gone("PDF保存", after: "閉じる")
-        press("ページ一覧"); expect("2 ページ", after: "ページを追加"); press("1 ページ"); gone("2 ページ", after: "1 ページ")
+        press("ページ一覧"); expect("2 ページ", after: "ページを追加"); press("1 ページ"); press("ページ一覧"); gone("2 ページ", after: "ページ一覧")
         XCTAssertEqual(ink(paper), 0, "nothing was drawn on the paper under the menus")
     }
 

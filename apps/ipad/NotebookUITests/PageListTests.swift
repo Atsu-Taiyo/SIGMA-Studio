@@ -1,8 +1,8 @@
 import XCTest
 
-/// All the pages of a note: held and moved, chosen, copied and handed to the share sheet.
+/// The list of pages at the left of the paper: held and moved, chosen, copied and handed to the share sheet.
 @MainActor
-final class OverviewTests: UXMeasure {
+final class PageListTests: UXMeasure {
     func testPagesAreMovedCopiedAndShared() {
         start()
         makeNote()
@@ -18,8 +18,8 @@ final class OverviewTests: UXMeasure {
         let first = control("1 ページ").frame, second = control("2 ページ").frame
         point(first.midX, first.midY).press(forDuration: 0.8, thenDragTo: point(second.maxX + 6, second.midY), withVelocity: 300, thenHoldForDuration: 0.5)
         sleep(2)
-        // The list stays, also when the change is taken back and done again from it.
-        XCTAssertTrue(control("ページ一覧を閉じる").exists)
+        // The list stays, also when the change is taken back and done again.
+        XCTAssertTrue(control("選ぶ").exists)
         shot("pages-2-moved")
         // Only the paper: the number of the page stands below it.
         let paper = { (cell: CGRect) in CGRect(x: cell.minX + 14, y: cell.minY + 14, width: cell.width - 28, height: cell.height*0.7) }
@@ -30,7 +30,6 @@ final class OverviewTests: UXMeasure {
         XCTAssertGreaterThan(ink(paper(first)), 20, "the written page is the first again")
         choose("やり直す"); sleep(2)
         XCTAssertGreaterThan(ink(paper(second)), 20, "and the second again")
-        XCTAssertTrue(control("ページ一覧を閉じる").exists)
         tap("選ぶ"); tap("2 ページ"); sleep(1)
         shot("pages-3-chosen")
         XCTAssertTrue(tap("複製")); sleep(2)
@@ -46,10 +45,11 @@ final class OverviewTests: UXMeasure {
             shot("pages-5-\(n)")
             point(36, 83).tap()
             XCTAssertTrue(save.waitForNonExistence(timeout: 8), "the picker closes")
-            XCTAssertTrue(control("ページ一覧を閉じる").waitForExistence(timeout: 5), "and the list is still there")
+            XCTAssertTrue(control("1 ページ").waitForExistence(timeout: 5), "and the list is still there")
         }
-        tap("ページ一覧を閉じる"); sleep(1)
-        XCTAssertTrue(control("書く").exists)
+        // Upright, the list lies over the paper. A press beside it closes it.
+        point(700, 700).tap(); sleep(1)
+        XCTAssertFalse(control("1 ページ").exists)
         shot("pages-6-closed")
     }
 }
