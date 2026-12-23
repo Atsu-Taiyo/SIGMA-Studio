@@ -261,7 +261,8 @@ test("着いた瞬間にまだ測れていない筆圧は、測れた最初の�
   await stylus(page, line(200, 620, 300, 620), { pressure: 0 });
   const [late, never] = (await strokes(page)).map((s: { props: { ink: { samples: number[] } } }) => s.props.ink.samples.filter((_, i) => i % 4 === 0));
   expect(new Set(late.map((p: number) => p.toFixed(2)))).toEqual(new Set(["0.22"]));
-  expect(new Set(never)).toEqual(new Set([.5]));
+  // Kept to one part in 255.
+  for (const pressure of never) expect(pressure).toBeCloseTo(.5, 2);
 });
 
 test("PDFにする紙面でも、すべての道具の線が編集画面と同じ形で描かれる", async ({ page }) => {

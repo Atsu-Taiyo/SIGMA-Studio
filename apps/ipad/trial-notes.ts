@@ -3,6 +3,7 @@ import { isPageSection } from "@/features/document/model/page-section";
 import { isInk, isPlainInk, type InkLine } from "@/features/drawing";
 import { formatHex6, parseHexColor } from "@/lib/color";
 import { inkOpacity, withInkShapes } from "@/lib/notebook-ink";
+import { TEXT_INSET_PX, withoutBreak } from "@/lib/notebook-pages";
 
 /**
  * Notes written by the first builds for testers, 1.0 (1) to 1.0 (12).
@@ -26,9 +27,11 @@ export function fromTrial(file: unknown): unknown {
   for (const key of ["header", "footer"] as const) {
     if (shapesOf(layout[key]).some(isInk)) doc.pageLayout = { ...doc.pageLayout!, [key]: withShapes(layout[key], shape => isInk(shape) ? asLine(shape) : shape) };
   }
-  const cut: SigmaDocument = { ...doc, content: sheets(doc, Array.isArray(sections) ? sections.filter(isRecord) : []) };
-  if (cut.content.some(isPageSection)) cut.version = "2.1";
-  const shapes = shapesOf(layout);
+  const content = sheets(doc, Array.isArray(sections) ? sections.filter(isRecord) : []);
+  const cut: SigmaDocument = { ...doc, content };
+  if (content.some(isPageSection)) cut.version = "2.1";
+  if (content !== doc.content) cut.pageLayout = keepOnPaper(doc.pageLayout, new Set(content.flatMap((block, i) => i > 1 && isPageSection(content[i - 1]) ? [block.id] : [])));
+  const shapes = shapesOf(cut.pageLayout);
   if (!shapes.some(isInk)) return cut;
   const groups = new Set(shapes.flatMap(shape => shape.type === "group" ? [shape.id] : []));
   const papers = new Set(cut.content.flatMap(block => isPageSection(block) ? [block.id] : []));
@@ -77,10 +80,17 @@ function sheets(doc: SigmaDocument, sections: Json[]): SigmaBlock[] {
   })];
 }
 
-function withoutBreak(block: SigmaBlock): SigmaBlock {
-  if (isPageSection(block) || !block.pagination) return block;
-  const { pagination: { break: _break, ...pagination }, ...rest } = block;
-  return (Object.keys(pagination).length ? { ...rest, pagination } : rest) as SigmaBlock;
+/**
+ * The text of a sheet after the first one began at the very top of the paper, and starts a little lower now. What was
+ * laid on the paper there, as the page of a PDF or a box from Goodnotes, is held by the first block and stays.
+ */
+function keepOnPaper(layout: SigmaDocument["pageLayout"], first: ReadonlySet<string>): SigmaDocument["pageLayout"] {
+  const higher = (shape: OverlayShape): OverlayShape => {
+    const { anchor } = shape;
+    return anchor?.type === "block" && anchor.reserveSpace === false && first.has(anchor.blockId)
+      ? { ...shape, anchor: { ...anchor, dy: anchor.dy - TEXT_INSET_PX } } : shape;
+  };
+  return shapesOf(layout).some(shape => higher(shape) !== shape) ? withShapes(layout, higher) as SigmaDocument["pageLayout"] : layout;
 }
 
 /** The stroke as an ordinary line, where it was drawn. */
