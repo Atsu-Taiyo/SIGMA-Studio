@@ -1,19 +1,31 @@
 import type { OverlayPoint, OverlayShape } from "@/features/document";
 import {
-  CORNER_RESIZE_HANDLES, EDGE_RESIZE_HANDLES, getResizeHandleSet, getShapeRotation, getShapeSelectionBounds, isCornerResizeHandle, isInk,
-  resizeBounds, resizeShapesToBounds, updateShapePoint, type PointHandle, type ResizeHandle,
+  CORNER_RESIZE_HANDLES, EDGE_RESIZE_HANDLES, getBlockArrowHeadHandlePoint, getBlockArrowShaftHandlePoint, getCalloutCornerRadiusHandlePoint, getCalloutGeometry,
+  getResizeHandleSet, getSelectionRotationPivot, getShapeRotation, getShapeSelectionBounds, getSolidPoints, isCornerResizeHandle, isInk, isSolidShape, normalizeAngle,
+  resizeBounds, resizeShapesToBounds, snapAngleToStep, updateShapePoint, type PointHandle, type ResizeHandle,
 } from "@/features/drawing";
 import { reshaped, scaleFigure, type Area } from "./figures";
 
+/** All that is chosen turned about its middle, in radians. `degrees` is what is shown of it: how a single figure lies then. */
+export interface Turning { turn: number; middle: OverlayPoint; degrees: number }
 /** What is dragged with a grip: one figure in a new shape, or all that is chosen in a new size. */
-export type Reshaping = { shape: OverlayShape } | { factor: number; origin: OverlayPoint };
-export interface Grip { id: string; at: OverlayPoint; kind: "corner" | "side" | "point"; cursor?: string; drag(to: OverlayPoint): Reshaping }
+type Resizing = { shape: OverlayShape } | { factor: number; origin: OverlayPoint };
+export type Reshaping = Resizing | Turning;
+export interface Grip { id: string; at: OverlayPoint; kind: "corner" | "side" | "point"; cursor?: string; drag(to: OverlayPoint): Resizing }
+export interface TurnGrip extends Omit<Grip, "kind" | "drag"> { kind: "turn"; drag(to: OverlayPoint): Turning }
 
 /** On the screen, a selection has room for grips on its sides above the first of these, and on all corners above the second. */
 const SIDES_FROM_PX = 88, CORNERS_FROM_PX = 40;
 /** A line with more points than this is changed as a whole. */
 const MOST_POINTS = 12;
 const SMALLEST = .1;
+/** The grip which turns lies this far below what is chosen, on the screen. */
+const TURN_PX = 36;
+/** All the room it takes there. */
+export const TURN_ROOM_PX = TURN_PX + 16;
+const DEGREE = Math.PI / 180;
+/** There is no Shift key beside a pencil: this close to a step of 15° the step is taken. */
+const NEAR_STEP = 3 * DEGREE;
 
 const place = (handle: ResizeHandle, { left, top, width, height }: Area): OverlayPoint => ({
   x: handle.includes("w") ? left : handle.includes("e") ? left + width : left + width / 2,
@@ -21,8 +33,8 @@ const place = (handle: ResizeHandle, { left, top, width, height }: Area): Overla
 });
 const cursor = (handle: ResizeHandle) => handle + "-resize";
 
-/** The ends and the corners of a line, and the tip of a triangle: moved by themselves. */
-function pointsOf(shape: OverlayShape): { handle: PointHandle; at: OverlayPoint }[] {
+/** The ends and the corners of a line, and the tip of a triangle: moved by themselves. `all`: also the mouth of a callout and the like. */
+function pointsOf(shape: OverlayShape, all: boolean): { handle: PointHandle; at: OverlayPoint }[] {
   if (getShapeRotation(shape) || shape.flipX || shape.flipY) return [];
   const on = (p: OverlayPoint) => ({ x: shape.x + p.x, y: shape.y + p.y });
   if (shape.type === "arrow") return (["start", "end"] as const).map(endpoint => ({ handle: { type: "arrow", endpoint }, at: on(shape.props[endpoint]) }));
@@ -36,6 +48,18 @@ function pointsOf(shape: OverlayShape): { handle: PointHandle; at: OverlayPoint 
       const angle = shape.props[endpoint === "start" ? "startAngle" : "endAngle"];
       return { handle: { type: "arc", endpoint }, at: on({ x: rx + rx * Math.cos(angle), y: ry + ry * Math.sin(angle) }) };
     });
+  }
+  if (!all) return [];
+  if (shape.type === "callout") {
+    const { tip, baseStart, baseEnd } = getCalloutGeometry(shape);
+    return [{ handle: { type: "calloutTailBase", endpoint: "start" }, at: on(baseStart) }, { handle: { type: "calloutTailBase", endpoint: "end" }, at: on(baseEnd) },
+      { handle: { type: "calloutCornerRadius" }, at: on(getCalloutCornerRadiusHandlePoint(shape)) }, { handle: { type: "calloutTailTip" }, at: on(tip) }];
+  }
+  if (shape.type === "geo" && shape.props.geo === "blockArrow") {
+    return [{ handle: { type: "blockArrowHead" }, at: on(getBlockArrowHeadHandlePoint(shape)) }, { handle: { type: "blockArrowShaft" }, at: on(getBlockArrowShaftHandlePoint(shape)) }];
+  }
+  if (shape.type === "geo" && isSolidShape(shape) && shape.props.geo !== "sphere") {
+    return getSolidPoints(shape).map((p, index) => ({ handle: { type: "solidVertex", index }, at: on(p) }));
   }
   return [];
 }
@@ -66,10 +90,28 @@ function edgesOf(shape: OverlayShape, scale: number): Grip[] {
   });
 }
 
-export function gripsOf(chosen: readonly OverlayShape[], area: Area, scale: number, { free = false } = {}): Grip[] {
+/** Whether these are turned by hand, as in the editor of the material: a table stands upright, and a line has its ends. */
+export function canTurn(chosen: readonly OverlayShape[]): boolean {
+  const own = chosen.filter(s => !isInk(s) && s.type !== "group");
+  return own.length > 0 && !own.some(s => s.type === "tableShape") && !(own.length === 1 && isLine(own[0]));
+}
+/** The grip which turns all that is chosen, below its middle: the actions lie above it. */
+export function turnGrip(chosen: readonly OverlayShape[], area: Area, scale: number): TurnGrip | undefined {
+  const own = chosen.filter(s => !isInk(s) && s.type !== "group"), middle = canTurn(chosen) && getSelectionRotationPivot(own, chosen);
+  if (!middle) return;
+  const at = { x: area.left + area.width / 2, y: area.top + area.height + TURN_PX / scale };
+  const angle = (p: OverlayPoint) => Math.atan2(p.y - middle.y, p.x - middle.x), from = angle(at), start = own.length === 1 ? getShapeRotation(own[0]) : 0;
+  return { id: "turn", at, kind: "turn", drag: to => {
+    const lies = start + normalizeAngle(angle(to) - from), step = snapAngleToStep(lies);
+    const next = Math.abs(step - lies) <= NEAR_STEP ? step : Math.round(lies / DEGREE) * DEGREE;
+    return { turn: normalizeAngle(next - start), middle, degrees: Math.round(normalizeAngle(next) / DEGREE) };
+  } };
+}
+
+export function gripsOf(chosen: readonly OverlayShape[], area: Area, scale: number, { free = false, all = false } = {}): Grip[] {
   const only = chosen.length === 1 && !isInk(chosen[0]) ? chosen[0] : undefined;
   if (only && free) return edgesOf(only, scale);
-  const points = only ? pointsOf(only).map(({ handle, at }, i): Grip => ({ id: "point-" + i, at, kind: "point",
+  const points = only ? pointsOf(only, all).map(({ handle, at }, i): Grip => ({ id: "point-" + i, at, kind: "point",
     drag: to => ({ shape: reshaped(only, updateShapePoint(only, handle, to)) }) })) : [];
   if (only && isLine(only) && points.length) return points;
   const short = Math.min(area.width, area.height) * scale;
@@ -97,7 +139,7 @@ export function gripsOf(chosen: readonly OverlayShape[], area: Area, scale: numb
 }
 
 /** A shape after the drag. A label which hangs on a figure of the same drag keeps its place beside it, `ids` being all of them. */
-export function applyReshaping(shape: OverlayShape, change: Reshaping, ids: ReadonlySet<string>): OverlayShape {
+export function applyReshaping(shape: OverlayShape, change: Resizing, ids: ReadonlySet<string>): OverlayShape {
   if ("shape" in change) return change.shape.id === shape.id ? change.shape : shape;
   const { factor, origin } = change, next = scaleFigure(shape, factor, origin), { anchor } = shape;
   return anchor?.type === "shape" && ids.has(anchor.shapeId) ? { ...next, anchor: { ...anchor, dx: anchor.dx * factor, dy: anchor.dy * factor } } : next;

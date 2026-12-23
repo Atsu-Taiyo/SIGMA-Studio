@@ -273,6 +273,9 @@
 :is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) [role^=menuitem] { min-height:44px; font-size:14px; }
 .overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }
 .overlay-shape-context-menu-grid .compact { font-size:12px; }
+/* The kinds of a figure scroll with the menu they stand in. */
+.overlay-shape-context-menu .overlay-shape-type-picker { max-height:none; }
+.overlay-shape-context-menu .overlay-shape-type-grid { grid-template-columns:repeat(5,44px); }
 [role=menu]:has(.endpoint-size-grid) [role=menuitemradio] { min-height:44px; }
 /*
  * 開いているノートのタブ。2冊以上のときだけ、上の帯の中に出す。横向きはノートの名前の場所 (bar)、

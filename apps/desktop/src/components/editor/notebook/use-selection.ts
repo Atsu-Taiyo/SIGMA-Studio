@@ -9,12 +9,13 @@ import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/o
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
+import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { measuredShapeHeight } from "../overlay-canvas/text-shape-measure";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
-import { anchorInk, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
+import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
 import { followsItsText } from "./text-format";
 import { textBoxRoom } from "./use-text-boxes";
@@ -156,7 +157,8 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
-    const [box] = chosen, follow = request.type === "text" && canvas && isOverlayRichTextShape(box) ? followsItsText(canvas, box) : undefined;
+    const [box] = chosen, asText = request.type === "text";
+    const follow = canvas && (asText || (request.type === "place" && chosen.length === 1)) && isOverlayRichTextShape(box) ? followsItsText(canvas, box, asText) : undefined;
     let result: ReturnType<typeof actOnFigures> = { shapes: [] };
     const done = commit(d => {
       const all = drawn(d, inkShapes(d), chosenIds);
@@ -165,7 +167,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       const before = new Set(all);
       const settled = new Map(settle(result.shapes.filter(s => !before.has(s)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
       return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
-    });
+    }, request.type === "place" && request.more ? { coalesce: true } : undefined);
     if (!done) return;
     // In the same step of undo.
     follow?.(size => commit(d => {
@@ -176,13 +178,19 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       return w === now.props.w && h === now.props.h ? d
         : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
     }, { coalesce: true }));
-    const { shapes, ids: units } = result, stays = request.type === "text" || request.type === "style" || request.type === "arrange";
+    const { shapes, ids: units } = result, stays = ["text", "style", "arrange", "kind"].includes(request.type);
     const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
     set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined }));
   };
 
   return {
     chosen, chosenIds, locked, moving, area, region, assets, figures, figureUnder, choose, clear, change, act,
+    /** The sheet these figures lie on, from whose edges numbers are measured. A board has none. */
+    sheetOf(shapes: OverlayShape[]) {
+      if (board || !canvas) return;
+      const { stride } = canvasSpace(canvas), page = Math.max(0, Math.floor((selectionBox(shapes).y + .5) / stride));
+      return placementArea(getPageMetrics(doc.pageLayout), { x: 0, y: page * stride });
+    },
     /** What the line of the lasso takes. `polygon` is left out for a rectangle, which needs no picture of its own. */
     lasso(line: readonly OverlayPoint[], polygon?: readonly OverlayPoint[]) {
       const left = Math.min(...line.map(p => p.x)), top = Math.min(...line.map(p => p.y));
@@ -203,7 +211,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       return true;
     },
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
-    reshape: (by: Reshaping) => change(s => applyReshaping(s, by, chosenIds), { move: true }),
+    reshape: (by: Reshaping) => "turn" in by ? act({ type: "turn", by: by.turn }) : change(s => applyReshaping(s, by, chosenIds), { move: true }),
     remove() { if (locked) return; commit(d => withoutShapes(d, ids)); clear(); },
     duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }, { references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }),
     copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from, references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }; },

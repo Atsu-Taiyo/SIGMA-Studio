@@ -17,6 +17,12 @@ import type { TextFormat } from "./text-format";
 /** All settings of a text in rows, or one of them with many choices in the place of the rows. */
 export type TextPage = "all" | "font" | "size" | "lineHeight" | "color" | "background" | "boxed";
 
+/** Above a setting which stands in the place of the rows: its name, and the way back to them. */
+export function FormatPageHeader({ title, back }: { title: string; back(): void }) {
+  const common = useT("common");
+  return <header><Button tone="ghost" onClick={back}><ChevronLeft size={18}/>{common("actions.back")}</Button><strong>{title}</strong></header>;
+}
+
 /**
  * What the toolbar of the editor of the material has for a text, for a finger. A page stays open after a choice, so
  * that another can be tried at once.
@@ -26,7 +32,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
   /** The whole ribbon of the editor, for everything else. Left out where it knows nothing of the text. */
   ribbon?: () => void;
 }) {
-  const t = useT("editor"), chrome = useT("chrome"), common = useT("common");
+  const t = useT("editor"), chrome = useT("chrome");
   const { fontFamily: font } = text, off = !text.enabled, size = text.fontSize === null || text.fontSizeMixed ? "–" : formatFontSize(text.fontSize);
   const names: Record<TextPage, string> = {
     all: t("notebook.format"), font: chrome("format.font.aria"), size: chrome("format.fontSize.aria"), lineHeight: chrome("format.lineHeight.label"),
@@ -37,7 +43,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     const current = page === "background" ? text.textBackgroundColor : text.textColor;
     const choose = (color: string | null) => { if (page === "background") text.setTextBackgroundColor(color); else if (color) text.setTextColor(color); };
     return <section className={styles.page} aria-label={names[page]}>
-      <header><Button tone="ghost" onClick={() => open("all")}><ChevronLeft size={18}/>{common("actions.back")}</Button><strong>{names[page]}</strong></header>
+      <FormatPageHeader title={names[page]} back={() => open("all")}/>
       {page === "font" && <div className={"shape-menu font-family-menu " + styles.menu}><FontFamilyMenuContent font={font} onClose={() => {}} tablet/></div>}
       {page === "boxed" && <div className={"shape-menu boxed-text-menu " + styles.menu}><BoxedTextOptions text={text}/></div>}
       {page === "size" && <div className={styles.values}>{FONT_SIZE_PRESETS.map(value =>
