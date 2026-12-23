@@ -1,7 +1,7 @@
 "use client";
 
 import { useT } from "@/lib/i18n/react";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
   ArrowLeft, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
@@ -46,6 +46,7 @@ import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { createTextShapeFromBlocks } from "../overlay-canvas/clipboard-overlay-payload";
+import { prepareOverlayShapesForPaste, type PrepareOverlayShapesForPasteInput } from "../overlay-canvas/paste-shapes";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
 import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, pinFrames, resolveCanvasInk, sameLetter, seenPaper, sheetPlaces, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { PendingInk, type PendingStroke } from "./pending-ink";
@@ -112,11 +113,13 @@ import { captureRegionImage, waitForNextPaint } from "../region-capture/region-c
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
+const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
+
 type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert" | "parts";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
-const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "chartShape", "tableShape", "text", "callout"]);
+const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "chartShape", "tableShape", "text", "callout", "chemicalStructureShape"]);
 
 interface Props {
   /**
@@ -238,7 +241,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** What is open of the settings of the text being written. */
   const [textPage, setTextPage] = useState<TextPage>();
   /** What was just put on the paper, to be chosen once it is in the note. */
-  const placed = useRef<string>(undefined);
+  const placed = useRef<readonly string[]>(undefined);
+  /** The templates of structural formulas are open. */
+  const [structures, setStructures] = useState(false);
   const looks: Record<NotebookTool, [string, LucideIcon]> = {
     pen: [t("notebook.pen"), PenLine], highlighter: [t("notebook.highlighter"), Highlighter], tape: [t("notebook.tape"), ScanLine],
     shape: [t("notebook.shape"), Shapes], eraser: [t("notebook.eraser"), Eraser], lasso: [t("notebook.lasso"), Lasso], text: [t("notebook.text"), Type],
@@ -312,7 +317,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const undoNow = () => { if (figure.back()) return; pending().flush(); clear({ stay: tablet && selection.stay() }); recordUndo(); undo(); };
   const redoNow = () => { figure.finish(); pending().flush(); clear({ stay: tablet && selection.stay() }); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
-  const clear = ({ stay = false } = {}) => { if (!stay) selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setMenuAt(undefined); };
+  const clear = ({ stay = false } = {}) => { if (!stay) selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setStructures(false); setMenuAt(undefined); };
   /** A figure whose points are being placed ends as it is before the tool draws another one. */
   const prefer = (next: Partial<InkPreferences>) => {
     if (next.shape) figure.finish();
@@ -530,6 +535,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     // The app brings photos from there, made ready, back to `sigma-photos`.
     photo: source => sendToTablet({ action: "photo", source }),
     video: () => setAskVideo(true),
+    chemistry() { clear(); setStructures(true); },
     chooseShape() { choose("shape"); setMenu("options"); },
     place(shapes) {
       const middle = seenMiddle(), first = shapes[0];
@@ -537,16 +543,30 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       const box = getShapeBounds(first);
       setMenu(null); clear();
       if (!commit(d => insertFigures(d, shapes, {}, { x: Math.max(0, middle.x - box.w / 2), y: Math.max(0, middle.y - box.h / 2) }))) return;
-      placed.current = first.id;
+      placed.current = [first.id];
       if (SETTINGS.has(first.type)) setEditing(first.id);
     },
   };
   useEffect(() => {
-    const id = placed.current;
-    if (!id || !inkShapes(doc).some(s => s.id === id)) return;
+    const ids = placed.current;
+    if (!ids || !inkShapes(doc).some(s => ids.includes(s.id))) return;
     placed.current = undefined;
-    selection.choose([id]);
+    selection.choose(ids);
   }, [doc, selection]);
+  /** Figures as the editor of the material lays out what it inserts: around the middle of what is seen, inside the page there. */
+  function lay(payload: PrepareOverlayShapesForPasteInput["payload"]) {
+    const middle = seenMiddle();
+    if (!canvas || !middle) return;
+    const canvasWidth = canvas.offsetWidth, canvasHeight = canvas.offsetHeight, pageHeightPx = getPageMetrics(doc.pageLayout).page.heightPx;
+    return prepareOverlayShapesForPaste({ payload, canvasWidth, canvasHeight, ...(board ? { centerAt: middle, unbounded: true }
+      : { pointerPlacement: { point: middle, layout: { canvasWidth, canvasHeight, pageHeightPx, pageGapPx: canvasSpace(canvas).stride - pageHeightPx } } }) });
+  }
+  /** Puts them on the paper and chooses them: one step of undo. */
+  function put(payload: Parameters<typeof lay>[0]) {
+    const made = lay(payload);
+    clear();
+    if (made && commit(d => addShapes(d, made.shapes, made.assets))) placed.current = made.selectedIds;
+  }
   /** The settings of what is chosen, as a double click opens them in the editor of the material. */
   const editable = !selection.locked && selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
   const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
@@ -1457,6 +1477,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     {editing && editingType === "chartShape" && <NotebookChartSettings key={editing} doc={doc} shapeId={editing} commit={commit} close={() => setEditing(undefined)}/>}
     {editing && canvas && editingType === "graph3dShape" && <NotebookGraph3DSettings key={editing} doc={doc} shapeId={editing} canvas={canvas}
       commit={commit} drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)} undo={undoNow} redo={redoNow} touch={tablet}
-      chosen={id => { setEditing(undefined); placed.current = id; }}/>}
+      chosen={id => { setEditing(undefined); placed.current = [id]; }}/>}
+    {(structures || editingType === "chemicalStructureShape") && <Suspense fallback={null}>
+      <NotebookChemistry key={editing} doc={doc} shapeId={editing} commit={commit} lay={lay} put={put}
+        close={id => { setEditing(undefined); setStructures(false); if (id) placed.current = [id]; }}/>
+    </Suspense>}
   </>;
 }

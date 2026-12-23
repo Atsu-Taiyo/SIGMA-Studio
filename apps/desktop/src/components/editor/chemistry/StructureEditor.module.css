@@ -110,6 +110,11 @@
   overflow: auto;
 }
 
+/* 指で押すボタンは背が高い。その分を引いて、下の原子団まで隠さずに収める。 */
+.viewport[data-touch] {
+  height: clamp(235px, 36vh, 380px);
+}
+
 .canvas { touch-action: none; }
 circle.guide { cursor: pointer; }
 circle.guide:hover, circle.guide:focus-visible { fill: var(--primary-500); }

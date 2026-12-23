@@ -2,6 +2,7 @@ import { useCallback, useState, type RefObject } from "react";
 import type { ChemicalStructureSpec, OverlayShape } from "@/features/document";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 import { isShapeEditPolicyLockedInTree, isShapeLockedInTree } from "../overlay-canvas/grouping";
+import { withStructure } from "./insertion";
 import { StructureEditor } from "./StructureEditor";
 
 interface Ports {
@@ -40,7 +41,7 @@ export function useStructureEditor({ documentId, writable, shapes, shapesRef, lo
     if (!draft || draft.documentId !== documentId) return;
     const current = editable(shapesRef.current, draft.id);
     if (!current || !areStructurallyEqual(current.props.spec, draft.initial)) return;
-    const next = shapesRef.current.map(s => s === current ? { ...current, props: { ...current.props, spec } } : s);
+    const next = shapesRef.current.map(s => s === current ? withStructure(current, spec) : s);
     shapesRef.current = next;
     explicitlySavedShapeStatesRef.current.add(next);
     setShapes(next);

@@ -84,7 +84,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "グラフの範囲を切り抜く", pc: ["menu:graphCrop"], change: "yes", at: ["graphCrop: true", "<NotebookGraphCrop"], note: "PC と同じ枠。外へ引くと範囲が広がる" },
     { name: "3D教材を入れる・設定", pc: ["command:overlay.graph3d", "insert:graph3d", "app:insert.graph3d", "menu:graph3dSettings"], change: "yes", at: ["<Graph3DSettingsPanel"], note: "PC と同じ設定の画面" },
     { name: "表からグラフを作る・そのグラフの設定", pc: ["menu:chartFromTable", "menu:chartSettings", "table:createChart"], change: "yes", at: ["chartFromTable: true", "<ChartSettingsPanel"], note: "表を直すとグラフも変わる" },
-    { name: "化学構造式", pc: ["insert:chemistry", "menu:editChemistry"], change: "no" },
+    { name: "化学構造式", pc: ["insert:chemistry", "menu:editChemistry"], change: "yes", at: ["<ChemicalStructureDialog", "<StructureEditor"], note: "PC と同じひな形と画面。1手ごとに残り、「適用」は無い" },
     { name: "実験装置", pc: ["insert:apparatus"], change: "no", note: "PC では素材の検索から入れる" },
     { name: "画像の切り抜き・元に戻す", pc: ["menu:imageCrop", "menu:imageResetCrop"], change: "yes", at: ["notebook.crop", "notebook.wholePhoto"] },
     { name: "画像の置き換え", pc: ["menu:imageReplace"], change: "yes", at: ["imageReplace: true"] },
