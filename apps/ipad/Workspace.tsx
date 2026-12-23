@@ -195,7 +195,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const open = (item:Item) => {
     if (selecting && writable(item)) { choose(item); return; }
     if (item.node) {
-      if (item.node.sharedDocumentId === shared?.opened?.info.binding.sharedDocumentId && back) back();
+      if (item.node.sharedDocumentId === shared?.opened?.id && back) back();
       else void shared?.open(item.node);
       return;
     }
@@ -247,7 +247,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     const {node,name,modified} = item;
     const canEdit = !mini && writable(item);
     const viewer = node && (node.role==="viewer" || !node.capabilities.editDocument);
-    const active = node ? shared?.opened?.info.binding.sharedDocumentId===node.sharedDocumentId : item.active && !shared?.opened;
+    const active = node ? shared?.opened?.id===node.sharedDocumentId : item.active && !shared?.opened;
     const stamp = mini || recent ? item.opened : modified;
     const date = stamp ? formatDateTime(new Date(stamp).toISOString(),"ja") : "";
     const key = node ? shared?.account.user?.actorId+":"+node.id : item.id;

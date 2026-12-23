@@ -1,15 +1,13 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import type { InkStroke } from "../../src/features/document";
+import type { InkStroke } from "@/features/document";
 import {
   afterInkCommit, inkIntentOf, prepareInkCommit, readSharedNotebook, reapplyInkCommit, type InkCommitAccepted, type InkCommitRequest,
   type InkCommitResponse, type PendingInkCommit, type SharedNotebook,
-} from "../../src/features/collaboration/model/ink-commit";
-import { rehomeRefusedStrokes, type InkChunkChoice } from "../../src/lib/notebook-ink";
-import { durableWrite } from "./journal";
+} from "../model/ink-commit";
+import { rehomeRefusedStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
+import type { InkStore } from "./ink-store";
 
 /**
- * 送る前の手書きのまとめた書き込み (ink/commit) と控え。共有教材の記録のフォルダの `ink/` に、書き込みごとに 1 つの
+ * 送る前の手書きのまとめた書き込み (ink/commit) と控え。端末の置き場所 (`InkStore`) に、書き込みごとに 1 つの
  * ファイルで残す (docs/sigmadoc-21-server-changes.md「3」)。アプリを閉じても、同じ `operationId` で送り直す。
  *
  * - 順番: `after` は、この書き込みを作ったときに本文の記録で最後に送信待ちだった更新の operationId。本文の更新と
@@ -30,22 +28,21 @@ const STASH = "stash.json";
 
 export class InkOutbox {
   private constructor(
-    readonly directory: string,
+    readonly store: InkStore,
     private readonly items: StoredInkCommit[],
     private strokes: InkStroke[],
   ) {}
 
-  /** `directory` (共有教材の記録のフォルダの `ink/`) を開く。書きかけで読めないファイルは読まない。 */
-  static async open(directory: string): Promise<InkOutbox> {
-    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  /** `store` (端末のこの共有教材の置き場所) を開く。書きかけで読めないファイルは読まない。 */
+  static async open(store: InkStore): Promise<InkOutbox> {
     const items: StoredInkCommit[] = [];
-    for (const name of (await fs.readdir(directory)).sort()) {
+    for (const name of (await store.names()).sort()) {
       if (!PENDING.test(name)) continue;
-      const value = parseStored(await fs.readFile(path.join(directory, name), "utf8").catch(() => ""));
+      const value = parseStored(await store.read(name).catch(() => undefined) ?? "");
       if (value) items.push(value);
     }
-    const stash = await fs.readFile(path.join(directory, STASH), "utf8").then((raw) => JSON.parse(raw) as unknown).catch(() => []);
-    return new InkOutbox(directory, items, Array.isArray(stash) ? stash as InkStroke[] : []);
+    const stash = await store.read(STASH).then((raw) => JSON.parse(raw ?? "[]") as unknown).catch(() => []);
+    return new InkOutbox(store, items, Array.isArray(stash) ? stash as InkStroke[] : []);
   }
 
   /** 送る順の送信待ち。 */
@@ -57,7 +54,7 @@ export class InkOutbox {
   async add(pending: PendingInkCommit & { deferred?: true }, after: string | null): Promise<StoredInkCommit> {
     const sequence = (this.items.at(-1)?.sequence ?? 0) + 1;
     const item: StoredInkCommit = { ...structuredClone(pending), sequence, after };
-    await durableWrite(this.file(item), JSON.stringify(item));
+    await this.store.write(nameOf(item), JSON.stringify(item));
     this.items.push(item);
     return structuredClone(item);
   }
@@ -68,8 +65,8 @@ export class InkOutbox {
     if (index < 0) throw new Error("INK_COMMIT_UNKNOWN");
     const old = this.items[index];
     const item: StoredInkCommit = { ...structuredClone(pending), sequence: old.sequence, after: old.after };
-    await durableWrite(this.file(item), JSON.stringify(item));
-    if (item.request.operationId !== old.request.operationId) await fs.rm(this.file(old), { force: true });
+    await this.store.write(nameOf(item), JSON.stringify(item));
+    if (item.request.operationId !== old.request.operationId) await this.store.remove(nameOf(old));
     this.items[index] = item;
     return structuredClone(item);
   }
@@ -78,7 +75,7 @@ export class InkOutbox {
   async remove(operationId: string): Promise<void> {
     const index = this.items.findIndex((item) => item.request.operationId === operationId);
     if (index < 0) return;
-    await fs.rm(this.file(this.items[index]), { force: true });
+    await this.store.remove(nameOf(this.items[index]));
     this.items.splice(index, 1);
   }
 
@@ -92,22 +89,20 @@ export class InkOutbox {
     const added = strokes.filter(stroke => !known.has(stroke.id));
     if (!added.length) return;
     const next = [...this.strokes, ...structuredClone(added)];
-    await durableWrite(path.join(this.directory, STASH), JSON.stringify(next));
+    await this.store.write(STASH, JSON.stringify(next));
     this.strokes = next;
   }
 
   /** 控えを空にして、空にする前の控えを返す (新しいページに入れた、または捨てた)。 */
   async takeStash(): Promise<InkStroke[]> {
     const taken = this.strokes;
-    await fs.rm(path.join(this.directory, STASH), { force: true });
+    await this.store.remove(STASH);
     this.strokes = [];
     return taken;
   }
-
-  private file(item: StoredInkCommit): string {
-    return path.join(this.directory, `${String(item.sequence).padStart(12, "0")}-${item.request.operationId}.json`);
-  }
 }
+
+const nameOf = (item: StoredInkCommit) => `${String(item.sequence).padStart(12, "0")}-${item.request.operationId}.json`;
 
 function parseStored(raw: string): StoredInkCommit | undefined {
   try {
@@ -118,6 +113,11 @@ function parseStored(raw: string): StoredInkCommit | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** 送っていない手書きがあるか (教材は開かずに見る)。`stash` は、教材に戻せなかった線の控えも数える。 */
+export async function hasUnsentInk(store: InkStore, { stash = false } = {}): Promise<boolean> {
+  return (await store.names()).some((name) => PENDING.test(name) || (stash && name === STASH));
 }
 
 /** 送る先と、最新の取り直し。 */
@@ -169,15 +169,15 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
     const choice = transport.choice?.(latest);
     // Reapplying an unplacement removes the whole layer, including strokes this editor never saw.
     // Save those before advancing the seen revision. A repeated refusal must not duplicate them.
+    // Nothing is awaited until the request is made: a peer's stroke that came in between would be missing from it, and be erased.
+    let unseen: InkStroke[] = [];
     if (error === "INK_CHUNK_CHANGED" && item.intent.unplace.length) {
       const removing = new Set(item.intent.unplace.map(layer => layer.chunkId));
       const seen = new Set(item.intent.removed.map(entry => entry.stroke.id));
-      const unseen = readSharedNotebook(latest).ink?.chunks.flatMap(chunk =>
+      unseen = readSharedNotebook(latest).ink?.chunks.flatMap(chunk =>
         removing.has(chunk.id) ? chunk.strokes.filter(stroke => !seen.has(stroke.id)) : []) ?? [];
-      await outbox.addStash(unseen);
     }
     const again = reapplyInkCommit(latest, item, choice);
-    await outbox.addStash(again.stash);
     let next = again.next;
     if (action === "rehome" && response.status === "refused")
       for (const chunkId of response.chunkIds ?? []) next = rehomeRefusedStrokes(again.read, next, chunkId, choice);
@@ -185,6 +185,7 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
     prepared.body.destroy();
     for (const unit of prepared.units.values()) unit.destroy();
     again.bodyFrom.destroy();
+    await outbox.addStash([...unseen, ...again.stash]);
     reapplied = true;
     if (!prepared.request.body && !prepared.request.chunks.length && !prepared.request.unplace?.length) {
       await outbox.remove(item.request.operationId);

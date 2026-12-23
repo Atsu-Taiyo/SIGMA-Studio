@@ -139,7 +139,9 @@ test("共有の教材にペンで書くと、下書きに残したことを1行�
   if (shots) await page.screenshot({ path: `${shots}/shared-draft.png` });
   expect(lines, texts.join(" | ")).toEqual(lines.map(() => 1));
   await expect.poll(() => files.has("draft" + id)).toBe(true);
-  expect(await page.evaluate(() => (window as unknown as { sent: { action: string }[] }).sent.filter(message => message.action === "ink"))).toEqual([]);
+  // It was with the app until the draft had it, under the name of the material and never under the note of before.
+  const kept = await page.evaluate(() => (window as unknown as { sent: Record<string, string>[] }).sent.filter(message => message.action === "ink"));
+  expect(kept.map(message => [message.operation, message.session])).toEqual([["add", `shared:${alice}/${id}`], ["drop", `shared:${alice}/${id}`]]);
   // The page shows what the material holds: the stroke is in the draft, not here.
   await expect.poll(() => page.evaluate(() => document.querySelectorAll(".editor-canvas [data-ink-brush]").length)).toBe(0);
   await page.waitForTimeout(400);

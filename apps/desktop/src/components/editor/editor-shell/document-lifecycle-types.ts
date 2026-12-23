@@ -11,8 +11,13 @@ export interface EmbeddedEditorHost {
   rename?: (name: string) => void;
   onChange: (document: SigmaDocument) => void;
   onSave?: (document: SigmaDocument) => void | Promise<void>;
-  /** The opening of a note whose strokes the app keeps until the file has them. A shared material has none. */
+  /** Names the strokes which the app keeps until the file of the note has them (`ink-journal.ts`). */
   inkSession?: string;
+  /**
+   * Another version of the document is on its way, and nothing can be written until it is here. The tools stay as they
+   * are for that moment. What the pencil writes waits (`StrokeKeeper.waits`).
+   */
+  waiting?: boolean;
   /**
    * Open in a tab behind another note. It stays as it was, its history of changes included, but is not shown and
    * takes no input, like an unfocused pane of the desktop app. Its pencil tools are put away.

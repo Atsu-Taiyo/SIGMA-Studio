@@ -2,27 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import type { CatalogNode } from "@/features/collaboration/model/catalog";
-import type { SessionInfo } from "@/features/collaboration/model/bridge";
-import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
-import type { DocumentSession } from "@/features/document-session/contracts";
 import type { CommentMentionCandidate } from "@/components/editor/comment-mentions";
 import { useT } from "@/lib/i18n/react";
 import { callNative, nativeLinks, nativeRequest, nativeStore, sharedChannel, type AccountState } from "./native";
-import { draftKeeper, guardSharedSession } from "./draft";
+import { ownNote } from "./draft";
+import { codeOf, SharedMaterial, type Notice } from "./material";
 import { sendToTablet } from "@/components/editor/notebook/host";
 
-export interface OpenedShared {
-  info: SessionInfo;
-  name: string;
-  /** What the editor writes to: the material, with handwriting kept out of it. */
-  session: DocumentSession;
-  renderer: RendererDocumentSession;
-}
 /** The screen of a shared material among the tabs. A note's screen is a session id of the app. */
 export const sharedScreen = (id: string) => "shared:" + id;
-const idOf = (material: OpenedShared) => material.info.binding.sharedDocumentId;
-/** A machine code only. Catalog data, routes and credentials never go to the log. */
-const code = (error: unknown) => error instanceof Error && /^[A-Z][A-Z0-9_]*$/.test(error.message) ? error.message : "UNKNOWN_ERROR";
 
 /**
  * The SIGMA account of this iPad and the shared materials it can open. Signing in is never required.
@@ -30,7 +18,7 @@ const code = (error: unknown) => error instanceof Error && /^[A-Z][A-Z0-9_]*$/.t
  * The one behind is not connected: what was written there is sent when it goes behind, and it catches up with
  * the others' changes when it comes to the front again.
  */
-export function useShared({ notice, shown }: { notice(message: string, draft?: string): void; shown?(id: string): void }) {
+export function useShared({ notice, shown }: { notice(notice: Notice): void; shown?(id: string): void }) {
   const t = useT("workspace");
   const [account, setAccount] = useState<AccountState>({ configured: false, user: null });
   const [connection, setClient] = useState<BrowserSharedClient | null>(null);
@@ -40,12 +28,12 @@ export function useShared({ notice, shown }: { notice(message: string, draft?: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   /** The materials which have a screen, and the one in front, by its shared id. */
-  const [materials, setMaterials] = useState<OpenedShared[]>([]);
+  const [materials, setMaterials] = useState<SharedMaterial[]>([]);
   const [front, setFront] = useState<string>();
   const materialsRef = useRef(materials);
   materialsRef.current = materials;
   // Never one of the account which was signed in before.
-  const opened = client ? materials.find(material => idOf(material) === front && material.info.actorId === client.user.actorId) : undefined;
+  const opened = client ? materials.find(material => material.id === front && material.actorId === client.user.actorId) : undefined;
   const openedRef = useRef(opened);
   openedRef.current = opened;
   const shownRef = useRef(shown);
@@ -54,6 +42,9 @@ export function useShared({ notice, shown }: { notice(message: string, draft?: s
   useLayoutEffect(() => { currentClient.current = client; }, [client]);
   /** Sending what earlier visits left unsent. Opening a material waits for it, so that one journal has one writer. */
   const sending = useRef<Promise<void>>(Promise.resolve());
+  /** Materials on their way to a screen, and those whose screen is gone, until their journals are free. */
+  const opening = useRef(new Map<string, Promise<void>>());
+  const leaving = useRef(new Map<string, Promise<void>>());
   /** A material the app asked to open before the account was ready. */
   const asked = useRef<{ shared: string; actor: string; name: string }>(undefined);
 
@@ -76,42 +67,44 @@ export function useShared({ notice, shown }: { notice(message: string, draft?: s
   }, []);
 
   const actor = account.user?.actorId;
+  const tell = useRef({ notice, t });
+  useLayoutEffect(() => { tell.current = { notice, t }; }, [notice, t]);
   useEffect(() => {
     const user = account.user;
     if (!user) return;
-    const next = new BrowserSharedClient(user, nativeStore(), nativeRequest(user.actorId), nativeLinks(user.actorId));
+    const next = new BrowserSharedClient(user, { ...nativeStore(),
+      // This iPad's version of a material, when the service went on without what was written here.
+      async keepCopy(document) {
+        const { t, notice } = tell.current, note = ownNote(document, t("duplicatedTitle", { title: document.metadata.title }));
+        const title = await callNative<string>("noteKeep", { actorId: user.actorId, name: note.metadata.title, json: JSON.stringify(note) });
+        notice({ kind: "warning", message: t("ipadShared.keptCopy", { title }), note: note.docId });
+      },
+    }, nativeRequest(user.actorId), nativeLinks(user.actorId));
     setClient(next);
     setCatalog(undefined);
     const sendPending = async () => {
       // Edits made before, offline or by this account before a sign-out, go out now without opening anything.
       const ids = await callNative<string[]>("journalList", { actorId: user.actorId }).catch(() => []);
       for (const id of ids) {
-        if (materialsRef.current.some(material => idOf(material) === id)) continue;
-        const record = await nativeStore().get(user.actorId, id).catch(() => undefined);
-        if (!record?.outbox.length) continue;
+        if (materialsRef.current.some(material => material.id === id) || !await next.unsent(id).catch(() => false)) continue;
         try {
           const info = await next.open(id);
           try { await next.flush(info.binding.localFileId, true); }
           finally { await next.release(info.binding.localFileId); }
-        } catch (error) { console.warn("Unsent shared edits wait for the next try", code(error)); }
+        } catch (error) { console.warn("Unsent shared edits wait for the next try", codeOf(error)); }
       }
     };
     const run = () => { sending.current = sending.current.then(sendPending, sendPending); };
     run();
     window.addEventListener("online", run);
-    // Every screen of a material hears what the service says of it.
-    const unsubscribe = next.bridge.onEvent(event => materialsRef.current.forEach(material => material.renderer.receive(event)));
     return () => {
       window.removeEventListener("online", run);
-      unsubscribe();
       // Another account, or none: what was open closes. Its unsent edits stay in this account's journal.
       const current = materialsRef.current;
       setMaterials([]); setFront(undefined); setClient(null); setCatalog(undefined);
       void (async () => {
-        for (const material of current) {
-          try { await material.renderer.flush(); } catch { /* It is in the journal or it is gone with the account. */ }
-          material.renderer.destroy();
-        }
+        // What was written is in the journal, or it is gone with the account.
+        for (const material of current) await material.close(false).catch(() => {});
         await next.close();
       })();
     };
@@ -119,14 +112,14 @@ export function useShared({ notice, shown }: { notice(message: string, draft?: s
   }, [actor]);
 
   /** `tell`: the list of shared materials shows its own errors. What starts elsewhere says so where the person is. */
-  const run = useCallback(async (action: () => Promise<void>, failed = "webShared.actionFailed", tell: (message: string) => void = setError) => {
+  const run = useCallback(async (action: () => Promise<void>, failed = "webShared.actionFailed", tell: (notice: Notice) => void = ({ message }) => setError(message)) => {
     setBusy(true); setError("");
     try { await action(); }
     catch (error) {
-      const reason = code(error);
+      const reason = codeOf(error);
       if (reason === "AUTH_CANCELLED") return;
       console.error("Shared request failed", reason);
-      tell(t(reason === "DOCUMENT_ALREADY_OPEN" ? "ipadShared.alreadyOpen" : /EPOCH/.test(reason) ? "webShared.epochChanged" : failed as "webShared.actionFailed"));
+      tell({ message: t(reason === "DOCUMENT_ALREADY_OPEN" ? "ipadShared.alreadyOpen" : failed as "webShared.actionFailed") });
     } finally { setBusy(false); }
   }, [t]);
 
@@ -136,60 +129,48 @@ export function useShared({ notice, shown }: { notice(message: string, draft?: s
     if (currentClient.current === client) setCatalog({ client, nodes });
   }, "webShared.loadFailed"), [client, run]);
   const signIn = useCallback(() => run(async () => { setAccount(await callNative<AccountState>("signIn")); }, "ipadShared.signInFailed", notice), [notice, run]);
-  /** A material whose tab closed, or which is no longer kept behind: what was written goes to its journal first. */
-  const letGo = useCallback(async (material: OpenedShared) => {
-    if (!client) return;
-    setMaterials(list => list.filter(item => item !== material));
-    try { await material.renderer.flush(); } finally {
-      material.renderer.destroy();
-      await client.release(material.info.binding.localFileId).catch(() => {});
-    }
-  }, [client]);
-  /** The app says which screens it keeps. */
+  /** The app says which screens it keeps. A material whose tab closed, or which is no longer kept behind, writes its journal first. */
   const keep = useCallback((live: string[]) => {
-    for (const material of materialsRef.current) if (!live.includes(sharedScreen(idOf(material)))) void letGo(material);
-  }, [letGo]);
+    for (const material of materialsRef.current) {
+      const { id } = material;
+      if (live.includes(sharedScreen(id)) || leaving.current.has(id)) continue;
+      // Its tools hand over the last strokes as they go away.
+      flushSync(() => setMaterials(list => list.filter(item => item !== material)));
+      leaving.current.set(id, material.close(true).catch(() => {}).finally(() => { leaving.current.delete(id); }));
+    }
+  }, []);
   const signOut = useCallback(() => run(async () => {
     // What was written reaches the journal first. It is sent if it can be, and kept for this account if not.
-    if (client) for (const material of materialsRef.current) {
-      await material.renderer.flush();
-      await client.flush(material.info.binding.localFileId, true).catch(() => {});
-    }
+    for (const material of materialsRef.current) await material.flush();
     setAccount(await callNative<AccountState>("signOut"));
-  }, undefined, notice), [client, notice, run]);
+  }, undefined, notice), [notice, run]);
   const accountDeleted = useCallback(async () => {
     setAccount(await callNative<AccountState>("account").catch(() => ({ configured: true, user: null })));
   }, []);
 
   /** Opens a material in a tab, or brings its tab to the front. `tell` says where a failure shows. */
-  const openShared = useCallback((id: string, name: string, tell?: (message: string) => void) => run(async () => {
+  const openShared = useCallback((id: string, name: string, tell?: (notice: Notice) => void) => run(async () => {
     if (!client || !actor) return;
-    if (!materialsRef.current.some(material => idOf(material) === id)) {
+    const load = async () => {
       await sending.current;
+      await leaving.current.get(id);
       // Someone else signed in while it was waiting.
       if (client !== currentClient.current) return;
-      const info = await client.open(id);
+      const material = await SharedMaterial.open(client, id, name, { native: callNative, notice });
+      if (client !== currentClient.current) { void material.close(false).catch(() => {}); return; }
+      materialsRef.current = [...materialsRef.current, material];
+      setMaterials(materialsRef.current);
+    };
+    if (!materialsRef.current.some(material => material.id === id)) {
+      if (!opening.current.has(id)) opening.current.set(id, load().finally(() => { opening.current.delete(id); }));
+      await opening.current.get(id);
       if (client !== currentClient.current) return;
-      const renderer = new RendererDocumentSession(info, client.bridge);
-      const draftName = t("ipadShared.draftTitle", { title: name });
-      const keeper = draftKeeper(
-        () => callNative<string | null>("draftGet", { actorId: actor, id }),
-        json => callNative("draftPut", { actorId: actor, id, json }),
-        () => draftName,
-        () => notice(t("ipadShared.draftFailed")),
-      );
-      const session = guardSharedSession(renderer, { keep: async (before, after) => {
-        await keeper.keep(before, after);
-        notice(t("ipadShared.inkRefused"), id);
-      } }, () => t("ipadShared.inkRefused"));
-      const material = { info, name, session, renderer };
-      setMaterials(list => [...list.filter(item => idOf(item) !== id), material]);
     }
     setFront(id);
     shownRef.current?.(id);
     sendToTablet({ action: "tabs", operation: "shared", shared: id, actor, name });
     void callNative("sharedVisit", { actorId: actor, id }).catch(() => {});
-  }, undefined, tell), [actor, client, notice, run, t]);
+  }, undefined, tell), [actor, client, notice, run]);
   const open = useCallback((node: CatalogNode) => node.sharedDocumentId ? openShared(node.sharedDocumentId, node.name) : Promise.resolve(),
     [openShared]);
   /** Which material is on the screen, if one is. */
@@ -214,34 +195,13 @@ export function useShared({ notice, shown }: { notice(message: string, draft?: s
     await callNative("draftOpen", { actorId: actor, id });
   }, undefined, notice), [actor, notice, run]);
 
-  // The material in front: the socket, the composition of text, and the journal before the app goes away. One which
-  // goes behind sends what was written on it, and is not connected until it is in front again.
-  useEffect(() => {
-    if (!client) return;
-    const current = opened;
-    const file = current?.info.binding.localFileId ?? null;
-    const visible = () => client.visible(document.visibilityState === "hidden" ? null : file);
-    visible();
-    if (!current || !file) return;
-    const away = () => { void current.renderer.flush().catch(() => {}); client.visible(null); };
-    const compositionStart = () => current.renderer.composition(true);
-    const compositionEnd = () => current.renderer.composition(false);
-    document.addEventListener("visibilitychange", visible); window.addEventListener("online", visible);
-    window.addEventListener("sigma-background", away); window.addEventListener("pagehide", away);
-    window.addEventListener("compositionstart", compositionStart, true); window.addEventListener("compositionend", compositionEnd, true);
-    return () => {
-      client.visible(null);
-      document.removeEventListener("visibilitychange", visible); window.removeEventListener("online", visible);
-      window.removeEventListener("sigma-background", away); window.removeEventListener("pagehide", away);
-      window.removeEventListener("compositionstart", compositionStart, true); window.removeEventListener("compositionend", compositionEnd, true);
-      void current.renderer.flush().then(() => client.flush(file)).catch(() => {});
-    };
-  }, [client, opened]);
+  // The one which goes behind sends what was written on it, and is not connected until it is in front again.
+  useEffect(() => opened?.front(), [opened]);
 
   const mentionCandidates = useCallback(async (): Promise<CommentMentionCandidate[]> => {
     const current = openedRef.current;
     if (!client || !current) return [];
-    const members = await client.bridge.members(current.info.binding.localFileId);
+    const members = await client.bridge.members(current.view.info.binding.localFileId);
     return members.filter(member => member.user_id !== actor)
       .map(member => ({ userId: member.user_id, name: member.email || member.user_id, ...(member.email ? { email: member.email } : {}) }));
   }, [actor, client]);

@@ -4630,7 +4630,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // ページ編集面が実際に描かれる条件。ステータスバーのページ数もこれを見る
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
-  const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && !documentWriteBlocked && !versionHistoryPreviewActive;
+  const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && (!documentWriteBlocked || !!embeddedHost?.waiting)
+    && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,

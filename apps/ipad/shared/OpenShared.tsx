@@ -1,8 +1,8 @@
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import type { CommentMentionCandidate } from "@/components/editor/comment-mentions";
 import type { CollaborationProfile } from "@/features/collaboration/model/bridge";
 import { NoteMark } from "../NoteMark";
-import type { OpenedShared } from "./useShared";
+import type { SharedMaterial } from "./material";
 
 const EditorShell = lazy(async () => ({ default: (await import("@/components/editor/EditorShell")).EditorShell }));
 
@@ -10,21 +10,21 @@ const EditorShell = lazy(async () => ({ default: (await import("@/components/edi
  * One shared material which is open in a tab. Only the one in front is shown and takes input; the one behind keeps
  * its place, zoom and history of changes, as a note behind does.
  */
-export function OpenShared({ material, front, covered, user, mentions }: { material: OpenedShared; front: boolean; covered: boolean;
+export function OpenShared({ material, front, covered, user, mentions }: { material: SharedMaterial; front: boolean; covered: boolean;
   user: CollaborationProfile; mentions(): Promise<CommentMentionCandidate[]> }) {
-  const file = material.info.binding.localFileId;
+  const { info, renderer, session, waiting } = useSyncExternalStore(material.subscribe, () => material.view);
+  const file = info.binding.localFileId;
   const host = useMemo(() => ({
-    get: (id: string) => id === file ? material.session : undefined,
+    get: (id: string) => id === file ? session : undefined,
     isReadOnly: (id: string) => id !== file,
-  }), [file, material.session]);
-  const document = useMemo(() => material.renderer.project(), [material.renderer]);
-  return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-shared-actor={user.actorId}
-    data-shared-screen={material.info.binding.sharedDocumentId}>
+  }), [file, session]);
+  const document = useMemo(() => session.project(), [session]);
+  return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-shared-actor={user.actorId} data-shared-screen={material.id}>
     <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
-      <EditorShell key={material.info.binding.sharedDocumentId} sessionHost={host} loadCommentMentionCandidates={mentions}
+      <EditorShell key={material.id} sessionHost={host} loadCommentMentionCandidates={mentions}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId }}
-        embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, name: material.name, background: !front,
-          onChange: () => {}, onSave: () => material.renderer.flush() }}/>
+        embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, name: material.name, inkSession: material.strokes, waiting,
+          background: !front, onChange: () => {}, onSave: () => renderer.flush() }}/>
     </Suspense>
   </div>;
 }
