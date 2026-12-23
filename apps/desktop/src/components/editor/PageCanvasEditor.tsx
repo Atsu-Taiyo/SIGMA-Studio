@@ -19,14 +19,13 @@ import {
   cancelCaretKeeperWindow,
   finishCaretKeeperWindow,
   flushPendingCaret,
-  requestCaret,
+  keepCaretThroughChange,
   requestCaretKeeperReanchor,
   setFragmentTables,
   startCaretKeeperWindow,
   subscribeCaretKeeperTarget,
 } from "@/components/editor/text-flow/caret-router";
 import { mergeLargePasteDeferredBlockIds } from "@/components/editor/text-flow/large-text-paste";
-import { shouldRestoreTextFlowSelectionAfterChange } from "@/components/editor/text-flow/text-run-replacement";
 import {
   clearTextRunSpanOnOutsidePointerDown,
   clearTextRunSpanForCanvas,
@@ -2216,10 +2215,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     // 本文ユニットの id は先頭ブロックの id (`text-run-chunking.ts`)。打鍵で位置が動くのは
     // このユニット以降だけなので、次の計測はここから始めれば足りる。
     markUnitMeasureDirty(previousIds[0]);
-    const selection = context?.selection;
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     // 段組みでは新しいブロックの位置を decoration (次の計測の答え) が決める。遅延計測に
     // 載せると「配置の無いブロック」が 1〜2 フレーム描かれ、その間の打鍵でブラウザ自身の
     // キャレット追従が紙面を 1 ページ目の原点 (潰れた編集面 root) へ飛ばす。新しいブロック
@@ -2258,7 +2254,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
       paginateBeforePaintRef.current = true;
     }
-    const selection = context?.selection;
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "problemArea",
       targetId: problemId,
@@ -2266,9 +2261,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       previousIds,
       nextBlocks,
     });
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     onChange(transition.targetId, transition.reduce, context);
   });
 
@@ -2280,16 +2273,13 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
-    const selection = context?.selection;
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
       previousIds,
       nextBlocks,
     });
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     onChange(transition.targetId, transition.reduce, context);
   });
 
@@ -2477,7 +2467,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       }
       // キャレットは区切りの後ろ (次のページの先頭)。本文エディタが変更と一緒に予約した位置は
       // 新しいユニットの登録時に配られるが、開発時の StrictMode の付け外しで焦点が落ちることが
-      // あるので、描き直しが落ち着いた後にもう一度同じ住所へ配る。
+      // あるので、描き直しが落ち着いた後に、届いていなければ同じ住所へ配る。
       if (detail.focusBlockId) {
         onSelect(detail.focusBlockId);
       }
