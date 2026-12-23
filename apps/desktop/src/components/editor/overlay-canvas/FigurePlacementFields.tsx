@@ -27,19 +27,19 @@ const alignments = [
 
 /**
  * Where figures lie on the sheet, how large they are and how they are turned, in numbers. The dialog changes a draft
- * with them. On a tablet they stand in the panel beside the figures, and each changes the figures at once.
+ * with them. On a tablet they stand in the panel beside the figures, one to a row, and each changes the figures at once.
  */
-export function FigurePlacementFields({ shapes, area, footer = false, lengthStep = 0.1, angleStep = 0.1, onChange }: {
+export function FigurePlacementFields({ shapes, area, footer = false, tablet = false, onChange }: {
   shapes: OverlayShape[];
   area: ReturnType<typeof placementArea>;
   footer?: boolean;
-  /** What − and + change: millimeters, and degrees. */
-  lengthStep?: number;
-  angleStep?: number;
+  tablet?: boolean;
   onChange: (shapes: OverlayShape[]) => void;
 }) {
   const t = useT("shape");
   const id = useId();
+  // Of a millimeter, or of a degree. A finger presses − and + for large steps, and types the small ones.
+  const step = tablet ? 1 : 0.1;
   const one = shapes.length === 1 ? shapes[0] : undefined;
   const [target, setTarget] = useState<Target>(shapes.length > 1 ? "selection" : "page");
   const [ratio, setRatio] = useState(one?.type === "image");
@@ -59,7 +59,7 @@ export function FigurePlacementFields({ shapes, area, footer = false, lengthStep
   const box = one && one.type !== "line" && one.type !== "arrow" && one.type !== "group" && one.type !== "tableShape";
   const automatic = one?.type === "text";
   function length(key: string, label: string, px: number, change: (value: number) => void, minPx?: number) {
-    return <SettingsNumberField key={key} id={id + key} label={label} unit="mm" step={lengthStep}
+    return <SettingsNumberField key={key} id={id + key} label={label} unit="mm" step={step}
       min={minPx === undefined ? -10000 : Math.ceil(minPx / MM_TO_PX * 10) / 10} max={10000}
       value={px / MM_TO_PX} onChange={(mm) => {
         // Tabbing through a field must not round the untouched source coordinate.
@@ -68,7 +68,7 @@ export function FigurePlacementFields({ shapes, area, footer = false, lengthStep
       }} />;
   }
   return <>
-    <div className={styles.fields}>
+    <div className={styles.fields} data-tablet={tablet || undefined}>
       <Select variant="field" aria-label={t("placement.axes") + " X"} value={edges.horizontal}
         options={["left", "right"].map((value) => ({ value, label: t(value === "left" ? "placement.left" : "placement.right") }))}
         onChange={(value) => setEdges({ ...edges, horizontal: value === "left" ? "left" : "right" })} />
@@ -93,14 +93,14 @@ export function FigurePlacementFields({ shapes, area, footer = false, lengthStep
       ])}
       {one && one.type !== "group" && one.type !== "tableShape" &&
         <SettingsNumberField id={id + "angle"} label={t("placement.angle")} unit="°"
-          min={-360} max={360} step={angleStep} value={getShapeRotation(one) * 180 / Math.PI}
+          min={-360} max={360} step={step} value={getShapeRotation(one) * 180 / Math.PI}
           onChange={(degrees) => {
             const rounded = Math.round(degrees * 10) / 10;
             if (rounded !== Math.round(getShapeRotation(one) * 1800 / Math.PI) / 10) {
               onChange([changeSize(one, { degrees: rounded }, edges)]);
             }
           }} />}
-      {box && !automatic && <Inline justify="end">
+      {box && !automatic && <Inline justify={tablet ? "between" : "end"}>
         <span>{t("placement.ratio")}</span>
         <Switch label={t("placement.ratio")} checked={ratio} onCheckedChange={setRatio} />
       </Inline>}
@@ -114,9 +114,9 @@ export function FigurePlacementFields({ shapes, area, footer = false, lengthStep
           ...(one ? [] : [{ value: "selection" as const, label: t("placement.selection"), icon: Group }]),
         ]} />
     </SettingsField>
-    <Inline justify="between" wrap>
+    <Inline justify="between" gap={tablet ? "none" : undefined} wrap>
       {alignments.map(([action, label, Icon]) => (
-        <IconButton key={action} size="sm" label={t(label)}
+        <IconButton key={action} size="sm" tone={tablet ? "ghost" : undefined} label={t(label)}
           onClick={() => onChange(alignPlacement(shapes, target === "selection" ? bounds : area[target], action))}>
           <Icon size={16} aria-hidden />
         </IconButton>

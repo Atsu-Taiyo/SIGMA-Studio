@@ -100,7 +100,7 @@ export function FormatPanel({ format, canvas, area, scale, tab, page, show, shee
       </>}
       {sheet && <section className={styles.page} aria-label={labels.placement} onBlur={() => { written.current = null; }}>
         <FormatPageHeader title={labels.placement} back={() => show("arrange")}/>
-        <FigurePlacementFields key={units.map(s => s.id).join(" ")} shapes={units} area={sheet} lengthStep={1} angleStep={1} onChange={shapes => {
+        <FigurePlacementFields key={units.map(s => s.id).join(" ")} shapes={units} area={sheet} tablet onChange={shapes => {
           const field = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
           format.place!(shapes, !!field && field === written.current);
           written.current = field;

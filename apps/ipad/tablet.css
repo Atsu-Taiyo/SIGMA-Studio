@@ -265,6 +265,7 @@
    A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). */
 [data-graph-settings-panel] :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
 [data-graph-settings-panel] :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch]) { min-width:44px; }
+[data-graph-settings-panel] { --number-field-step:44px; }
 [data-graph-settings-panel] [role=switch] { position:relative; z-index:1; }
 [data-graph-settings-panel] [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 [data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }

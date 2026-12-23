@@ -5,7 +5,7 @@ import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import { figureArea, type Area } from "./figures";
-import { gripsOf, turnGrip, type Grip, type Reshaping, type TurnGrip } from "./grips";
+import { gripsOf, turnedBox, turnedPoint, turnGrip, type Grip, type Reshaping, type TurnGrip } from "./grips";
 import { canvasSpace } from "./ink-geometry";
 
 const ROOM_PX = 4;
@@ -40,10 +40,13 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const shown: Area = !change || "turn" in change ? area : "shape" in change ? figureArea(change.shape) : {
     left: change.origin.x + (area.left - change.origin.x) * change.factor, top: change.origin.y + (area.top - change.origin.y) * change.factor,
     width: area.width * change.factor, height: area.height * change.factor };
-  const grips = useMemo(() => locked ? [] : gripsOf(change && "shape" in change ? [change.shape] : chosen, shown, scale, { free, all }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `shown` follows from these.
-    [chosen, change, area, scale, free, locked, all]);
-  const turner = all && !locked && !free ? turnGrip(chosen, shown, scale) : undefined;
+  const now = change && "shape" in change ? [change.shape] : chosen;
+  const held = useMemo(() => {
+    if (locked) return [];
+    const turner = all && !free && turnGrip(now, shown, scale);
+    return [...gripsOf(now, shown, scale, { free, all }), ...(turner ? [turner] : [])];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `now` and `shown` follow from these.
+  }, [chosen, change, area, scale, free, locked, all]);
 
   // The page keeps drawing what the note holds. Until the grip is let go that is hidden, or drawn in the new size.
   useLayoutEffect(() => {
@@ -66,11 +69,13 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   }, [canvas, change, chosen]);
 
   const at = (e: ReactPointerEvent) => canvasSpace(canvas).point(e.clientX, e.clientY);
-  const start = (grip: Grip | TurnGrip) => (e: ReactPointerEvent<HTMLSpanElement>) => {
+  const start = (e: ReactPointerEvent<HTMLSpanElement>) => {
     if (e.button !== 0 || drag.current) return;
     e.preventDefault(); e.stopPropagation();
     if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { id: e.pointerId, grip, from: at(e) };
+    // Two of them may lie closer together than a finger is wide. The one in front does not cover the other.
+    const from = at(e), far = (grip: Grip | TurnGrip) => Math.hypot(grip.at.x - from.x, grip.at.y - from.y);
+    drag.current = { id: e.pointerId, grip: held.reduce((nearest, grip) => far(grip) < far(nearest) ? grip : nearest), from };
   };
   const move = (e: ReactPointerEvent) => {
     const d = drag.current;
@@ -88,24 +93,27 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     if (e.type === "pointerup" && d.change) reshape(d.change);
   };
 
-  const wide = Math.max(shown.width, HOLD_PX / scale), high = Math.max(shown.height, HOLD_PX / scale);
+  // A lasso is drawn as it went. Everything else has a frame, which lies as the figure does.
+  const lies = polygon && !change ? undefined : turnedBox(now), frame = lies?.area ?? shown, middle = lies?.middle ?? turning?.middle, angle = (lies?.angle ?? 0) + (turning?.turn ?? 0);
+  const inside = (p: OverlayPoint) => lies ? turnedPoint(p, lies.middle, -lies.angle) : p;
+  const wide = Math.max(frame.width, HOLD_PX / scale), high = Math.max(frame.height, HOLD_PX / scale);
   const room = edges ? 0 : ROOM_PX;
   /** Where the angle stands: above what is turned in every position, and on the page as far as it is seen. */
   const angleAt = () => {
     const { middle } = turning!, high = Math.hypot(shown.width, shown.height) / 2, view = canvas.closest(".editor-canvas")?.getBoundingClientRect().top ?? 0;
     return { left: middle.x, top: Math.max(middle.y - high - ANGLE_PX / scale, canvasSpace(canvas).point(0, view).y + EDGE_PX / scale), transform: `translate(-50%,-50%) scale(${1 / scale})` };
   };
-  const box = { left: shown.left - (wide - shown.width) / 2 - room, top: shown.top - (high - shown.height) / 2 - room, width: wide + 2 * room, height: high + 2 * room };
+  const box = { left: frame.left - (wide - frame.width) / 2 - room, top: frame.top - (high - frame.height) / 2 - room, width: wide + 2 * room, height: high + 2 * room };
   return <>
     {drawn && <div className="notebook-reshaped" data-under-ink={show ? "" : undefined}><OverlayShapeReadOnlyView shape={{ ...drawn, id: "reshaped" }} assets={assets}/></div>}
     {turning && <output className="notebook-angle" style={angleAt()}>{turning.degrees}°</output>}
-    <div className="notebook-selection" style={turning ? { ...box, rotate: turning.turn + "rad", transformOrigin: `${turning.middle.x - box.left}px ${turning.middle.y - box.top}px` } : box} data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined} data-edges={edges ? "" : undefined}>
+    <div className="notebook-selection" style={middle ? { ...box, rotate: angle + "rad", transformOrigin: `${middle.x - box.left}px ${middle.y - box.top}px` } : box} data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined} data-edges={edges ? "" : undefined}>
       <svg className="notebook-outline">{polygon && !change
         ? <polygon points={polygon.map(p => `${p.x - box.left},${p.y - box.top}`).join(" ")} fillRule="evenodd"/>
         : <rect width="100%" height="100%"/>}</svg>
-      {[...grips, ...(turner ? [turner] : [])].map(grip => <span key={grip.id} className="notebook-grip-point" data-notebook-control="" data-grip={grip.id} data-kind={grip.kind}
-        style={{ left: grip.at.x - box.left, top: grip.at.y - box.top, cursor: grip.cursor, transform: `translate(-50%,-50%) scale(${1 / scale})` }}
-        onPointerDown={start(grip)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>{grip.kind === "turn" && <RotateCw size={16} aria-hidden="true"/>}</span>)}
+      {held.map(grip => { const { x, y } = inside(grip.at); return <span key={grip.id} className="notebook-grip-point" data-notebook-control="" data-grip={grip.id} data-kind={grip.kind}
+        style={{ left: x - box.left, top: y - box.top, cursor: grip.cursor, transform: `translate(-50%,-50%) scale(${1 / scale})` }}
+        onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>{grip.kind === "turn" && <RotateCw size={16} aria-hidden="true"/>}</span>; })}
     </div>
   </>;
 }
