@@ -164,12 +164,14 @@
   border: 1px solid color-mix(in srgb, var(--text-muted) 70%, transparent); border-radius: var(--radius-round);
   background: color-mix(in srgb, var(--text-muted) 12%, transparent);
 }
+/* The figure which a tap of the hovering pencil takes, marked like the one under the pointer in the editor of the material. */
+.editor-canvas[data-notebook]:not([data-notebook-picture] *) [data-shape-hover] { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 /* A rectangle is drawn whole as it is pulled: its edges solid and its corners marked, the paper inside it tinted. */
 .notebook-loop[data-rectangle] { stroke-dasharray: none; fill: var(--primary-surface); fill-opacity: .2; }
 .notebook-loop-corner { fill: var(--background); fill-opacity: 1; stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; }
 /* While the app takes a picture of what the lasso went around, only the page is seen: the colored sheet is not part of
    the note, and each of its layers has `data-color-sheet`. */
-[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-loop, .notebook-ring, .notebook-menu, .notebook-video, .notebook-reference-mark) {
+[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-loop, .notebook-ring, .notebook-live[data-hover], .notebook-menu, .notebook-video, .notebook-reference-mark) {
   visibility: hidden !important;
 }
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
@@ -347,12 +349,13 @@
   transition:transform 120ms ease, background 120ms ease;
 }
 .notebook-arc button[data-icon-only=true][aria-pressed=true]:not(.notebook-arc-choice) { color:var(--accent); background-color:var(--background); }
-/* A hovering tip makes the button under it a little larger. Hovering never chooses. */
+/* A hovering tip makes the button under it a little larger, and after a rest opens what can be chosen there. It never chooses. */
 .notebook-arc button[data-icon-only=true] > svg { width:18px; height:18px; }
 .notebook-arc button[data-icon-only=true][data-near] { transform:translate(-50%,-50%) scale(1.18); }
 .notebook-arc-color, .notebook-arc-width { display:block; pointer-events:none; border-radius:var(--radius-round); }
 .notebook-arc-color { width:20px; height:20px; border:1px solid color-mix(in srgb, var(--text-primary) 16%, transparent); }
 .notebook-arc-width { width:20px; background:var(--text-primary); }
+.notebook-arc-size { display:block; pointer-events:none; border:1.5px solid currentColor; border-radius:var(--radius-round); }
 /* As on the bar, a small dot below says which color or width is chosen. */
 .notebook-arc button.notebook-arc-choice[data-icon-only=true][aria-pressed=true] { background-color:transparent; border-color:transparent; }
 .notebook-arc-choice[aria-pressed=true]::after {
