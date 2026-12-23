@@ -63,7 +63,7 @@
 .tablet-library[data-collapsed=true] { grid-template-columns:0 minmax(0,1fr); }
 .tablet-library button, .tablet-ask button { touch-action:manipulation; min-height:44px; }
 /* Dialogs stand outside of the screen they belong to. The × of the header is made larger to press by the header itself. */
-[data-modal-backdrop] [data-padding] :is(button:not([role=switch], [role=radio]), input:not([type=checkbox], [type=range])) { min-height:44px; touch-action:manipulation; }
+:is([data-modal-backdrop] [data-padding], .material-add-actions) :is(button:not([role=switch], [role=radio]), input:not([type=checkbox], [type=range])) { min-height:44px; touch-action:manipulation; }
 [data-modal-backdrop] [data-padding] button[data-icon-only=true] { min-width:44px; }
 .notebook-comments :is(.comment-dock-header button, button[data-size=md]) { min-width:44px; min-height:44px; }
 .notebook-comments .comment-reply-summary { min-height:44px; }
@@ -294,7 +294,7 @@
 .color-palette { width:min(344px, calc(100vw - 24px)); }
 .color-palette-section-action { width:44px; height:44px; }
 /* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */
-:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel) [role^=menuitem] { min-height:44px; font-size:14px; }
+:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel, .material-action-menu) [role^=menuitem] { min-height:44px; font-size:14px; }
 .overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }
 .overlay-shape-context-menu-grid .compact { font-size:12px; }
 /* The kinds of a figure scroll with the menu they stand in. */

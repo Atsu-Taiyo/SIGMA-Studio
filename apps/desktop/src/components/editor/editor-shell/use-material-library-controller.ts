@@ -404,7 +404,7 @@ export function useMaterialLibraryController({
     updateMaterialEditingContent(cloneMaterialContentForEditing(material.content));
   }, [materialEditingPictureRequests, tEditor, updateMaterialEditingContent]);
 
-  const renameMaterial = useCallback(async (material: MaterialItem) => {
+  const renameMaterial = useCallback(async (material: MaterialItem, draft = materialEditingDraft) => {
     // The canvas writes what it still holds, and then the pictures it owes for it.
     window.dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT));
     const read = () => materialEditingContentRef.current?.overlaySnapshot;
@@ -420,7 +420,7 @@ export function useMaterialLibraryController({
     return updateLibraryMaterial(material, () => {
       window.dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT));
       return {
-        draft: materialEditingDraft,
+        draft,
         content: materialEditingContentRef.current ?? materialEditingContent ?? material.content,
       };
     }, {

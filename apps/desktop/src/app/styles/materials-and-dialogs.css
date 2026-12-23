@@ -415,6 +415,9 @@
 }
 
 .material-edit-overlay-layer {
+  /* 紙面の外へのはみ出しは無い。単位の無い 0 だと、描く面 (.overlay-canvas-bleed-surface) の inset が無効になり、大きさが 0 になる。 */
+  --overlay-bleed-x: 0px;
+  --overlay-bleed-top: 0px;
   position: absolute;
   top: 0;
   left: 0;

@@ -30,6 +30,13 @@ interface MaterialEditDialogProps {
   content: MaterialContent;
   draft: MaterialMetadataDraft;
   saving: boolean;
+  /** 保存できなかった理由。 */
+  error?: string | null;
+  /**
+   * 指で使う画面。閉じるときに `onClose` が保存するので、「保存」のボタンは出さない。画面のキーボードを出さないように、
+   * 名前の欄へ初めの焦点も置かない。
+   */
+  touch?: boolean;
   graph3DPictureRequests: Graph3DPictureRequests;
   onContentChange: (content: MaterialContent) => void;
   onDraftChange: (value: MaterialMetadataDraft) => void;
@@ -39,7 +46,7 @@ interface MaterialEditDialogProps {
 }
 
 /**
- * 素材の編集。閉じる・Esc・背面の押下はどれも同じ `onClose` (保存していない変更は捨てる)。
+ * 素材の編集。閉じる・Esc・背面の押下はどれも同じ `onClose` (保存していない変更は捨てる。`touch` では保存する)。
  * 本文と図を編集する面 (道具のツールバーと紙面) の中の Esc は面が使う (`MaterialEditSurface` の `data-owns-escape`)
  * ので、ダイアログは閉じない。
  */
@@ -48,6 +55,8 @@ export function MaterialEditDialog({
   content,
   draft,
   saving,
+  error,
+  touch = false,
   graph3DPictureRequests,
   onContentChange,
   onDraftChange,
@@ -64,9 +73,12 @@ export function MaterialEditDialog({
         description={t("asset.editDescription")}
         onClose={onClose}
         actions={(
-          <IconButton label={t("asset.aiInfo")} tone="ghost" size="sm" onClick={onOpenInfo}>
-            <HelpCircle size={16} aria-hidden="true" />
-          </IconButton>
+          <>
+            {touch && saving && <Loader2 className="save-state-spinner" size={16} aria-hidden="true" />}
+            <IconButton label={t("asset.aiInfo")} tone="ghost" size="sm" onClick={onOpenInfo}>
+              <HelpCircle size={16} aria-hidden="true" />
+            </IconButton>
+          </>
         )}
       />
       <ModalBody className="material-edit-main" padding="none" scroll="hidden">
@@ -85,19 +97,22 @@ export function MaterialEditDialog({
                 onChange={onDraftChange}
                 nameLabel={t("asset.nameLabel")}
                 compact
-                initialFocusName
+                initialFocusName={!touch}
                 onSubmit={onSave}
               />
+              {error && <p className="material-library-error" role="alert">{error}</p>}
             </section>
           )}
         />
       </ModalBody>
-      <footer className="material-add-actions">
-        <Button tone="primary" disabled={saving || !draft.name.trim()} onClick={onSave}>
-          {saving ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
-          {t("action.save")}
-        </Button>
-      </footer>
+      {!touch && (
+        <footer className="material-add-actions">
+          <Button tone="primary" disabled={saving || !draft.name.trim()} onClick={onSave}>
+            {saving ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+            {t("action.save")}
+          </Button>
+        </footer>
+      )}
     </ModalFrame>
   );
 }

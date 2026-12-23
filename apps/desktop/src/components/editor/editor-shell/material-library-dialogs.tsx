@@ -17,7 +17,10 @@ import type { MaterialLibraryController } from "./use-material-library-controlle
 /** 素材 UI の表示とイベント接続。文書や repository の所有は controller に委ねる。 */
 export function MaterialLibraryDialogs({ controller, touch = false, saveSelection = true }: {
   controller: MaterialLibraryController;
-  /** 指で使う画面。開いただけで画面のキーボードを出さないように、欄へ初めの焦点を置かない。 */
+  /**
+   * 指で使う画面。開いただけで画面のキーボードを出さないように、欄へ初めの焦点を置かない。編集は閉じると保存し
+   * (`closeMaterialEditing` を包む側が保存する)、やめるのはどれも右上の × にする。
+   */
   touch?: boolean;
   /** 「選択範囲を素材として保存」を出す。 */
   saveSelection?: boolean;
@@ -198,6 +201,8 @@ export function MaterialLibraryDialogs({ controller, touch = false, saveSelectio
           content={materialEditingContent}
           draft={materialEditingDraft}
           saving={materialsLoading}
+          error={materialError}
+          touch={touch}
           graph3DPictureRequests={materialEditingPictureRequests}
           onContentChange={updateMaterialEditingContent}
           onDraftChange={setMaterialEditingDraft}
@@ -255,9 +260,11 @@ export function MaterialLibraryDialogs({ controller, touch = false, saveSelectio
           )}
         </ModalBody>
         <footer className="material-add-actions">
-          <Button tone="secondary" onClick={closeMaterialAddDialog}>
-            {tE("common.cancel")}
-          </Button>
+          {!touch && (
+            <Button tone="secondary" onClick={closeMaterialAddDialog}>
+              {tE("common.cancel")}
+            </Button>
+          )}
           <Button tone="primary" disabled={materialsLoading} onClick={() => void confirmMaterialAddDialog()}>
             {materialsLoading ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <PlusCircle size={14} aria-hidden="true" />}
             {tE("material.add")}
