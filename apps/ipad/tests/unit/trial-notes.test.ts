@@ -50,6 +50,14 @@ describe("前の版の iPad で書いたノート", () => {
     expect(JSON.stringify(file)).toBe(before);
   });
 
+  it("何千本も書いたノートも、書いた順のまま、読むたびに同じになる", () => {
+    const many = (from: number, count: number) => Array.from({ length: count }, (_, i) => stroke(`s${from + i}`, undefined, { x: 20 + i % 40 * 10, y: 30 + Math.floor(i / 40) * 10 }));
+    const shapes = [...many(0, 1_300), rect("r"), ...many(1_300, 1_100)], file = trial({ shapes }), doc = read(file);
+    expect(inkShapes(doc).map(shape => shape.id)).toEqual(shapes.map(shape => shape.id));
+    expect(doc.ink!.chunks.map(chunk => chunk.strokes.length)).toEqual([1_000, 300, 1_000, 100]);
+    expect(fromTrial(file)).toEqual(fromTrial(file));
+  });
+
   it("区間も線も持たないノートと、教材でないものはそのまま返す", () => {
     for (const file of [trial(), trial({ version: "2.0" }), null, 3, [], {}, { pageLayout: {} }]) expect(fromTrial(file)).toBe(file);
     // An empty list says nothing.

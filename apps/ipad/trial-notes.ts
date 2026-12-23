@@ -3,7 +3,8 @@ import { isPageSection } from "@/features/document/model/page-section";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { isInk, isPlainInk, type InkLine } from "@/features/drawing";
 import { formatHex6, parseHexColor } from "@/lib/color";
-import { inkOpacity, withInkShapes } from "@/lib/notebook-ink";
+import { inkOpacity } from "@/lib/notebook-ink";
+import { withImportedInk } from "@/lib/notebook-ink-import";
 import { TEXT_INSET_PX, withoutBreak } from "@/lib/notebook-pages";
 
 /**
@@ -46,7 +47,7 @@ export function fromTrial(file: unknown): unknown {
     return named;
   });
   // The names of the chunks come from the note, so that it is the same each time it is read.
-  return withInkShapes(cut, lines, undefined, { reuse: lines.map((_, i) => `ink_chunk_${cut.docId}_${i}`) });
+  return withImportedInk(cut, lines, lines.map((_, i) => `ink_chunk_${cut.docId}_${i}`));
 }
 
 type Json = Record<string, unknown>;
