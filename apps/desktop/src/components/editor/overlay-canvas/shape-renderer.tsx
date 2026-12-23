@@ -47,6 +47,7 @@ import {
   getTextShapeRenderedLineHeightPx,
   graphOwnsOriginLabel,
   isPlainInk,
+  type InkLine,
   isSolidShape,
   MIN_TEXT_SHAPE_WIDTH,
   trimPolylinePoints,
@@ -246,6 +247,11 @@ export function OverlayShapeReadOnlyView({
       onTextMeasuredHeight={richTextShape ? handleTextMeasuredHeight : undefined}
     />
   );
+}
+
+function drawInk({ id, x, y, props }: InkLine, width: number) {
+  const markup = inkMarkup({ ...props.ink, width }, props.points, { id, color: props.color, opacity: props.strokeOpacity, x, y });
+  return { markup, drawing: <g data-ink="" dangerouslySetInnerHTML={{ __html: markup }} /> };
 }
 
 export function composeShapeTransform(
@@ -632,7 +638,7 @@ export function ShapeBody({
     const plan = getShapeArrowheadPlan(shape);
     const drawnPoints = trimPolylinePoints(points, plan.start.trimPx, plan.end.trimPx);
     const sketch = sketchLine(shape, closed ? points : drawnPoints, closed);
-    const ink = isPlainInk(shape) && { ...shape.props.ink, width: strokeWidth };
+    const ink = isPlainInk(shape) ? drawInk(shape, strokeWidth) : undefined;
     const markerStart = markerUrl(shape.id, "start", plan.start.spec?.kind);
     const markerEnd = markerUrl(shape.id, "end", plan.end.spec?.kind);
     const patternId = `fill-${shape.id}`;
@@ -643,6 +649,9 @@ export function ShapeBody({
       : "none";
     return (
       <svg
+        // Another drawing is another element. When a path changes inside one, WebKit clears only to its bare edge
+        // and a row of the old line stays on the paper. When the element goes, all it reaches is cleared (tablet.css).
+        key={ink?.markup}
         className="overlay-vector-svg"
         viewBox={ink ? undefined : `0 0 ${bounds.w} ${bounds.h}`}
         aria-hidden="true"
@@ -652,7 +661,9 @@ export function ShapeBody({
           strokeDasharray: dashToStrokeDasharray(shape.props.dash, shape.props.dashPattern),
           // The browser moves each drawing to whole pixels of the screen. Drawn from the corner of the page like the stroke
           // under the pencil, handwriting stays exactly where it was written.
-          ...(ink && { position: "absolute", left: -bounds.x, top: -bounds.y, width: 1, height: 1 }),
+          // The box stays small: a large one would take clicks and, turned with its stroke, make the page scroll.
+          ...(ink && { position: "absolute", left: -bounds.x, top: -bounds.y, width: 1, height: 1,
+            "--ink-reach": `${Math.ceil(Math.max(0, bounds.x + bounds.w, bounds.y + bounds.h) + strokeWidth)}px` }),
         }}
       >
         <defs>
@@ -676,8 +687,7 @@ export function ShapeBody({
             </pattern>
           )}
         </defs>
-        {ink ? <g data-ink="" dangerouslySetInnerHTML={{ __html: inkMarkup(ink, shape.props.points,
-          { id: shape.id, color: shape.props.color, opacity: shape.props.strokeOpacity, x: shape.x, y: shape.y }) }} /> : sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
+        {ink ? ink.drawing : sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
           markerStart={markerStart} markerEnd={markerEnd} /> : closed ? (
           <polygon
             points={getLinePolylinePoints(points)}

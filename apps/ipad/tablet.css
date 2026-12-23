@@ -313,8 +313,9 @@
 .overlay-table-floating-toolbar { max-width:calc(100vw - 16px); overflow-x:auto; }
 
 /* What WebKit draws again when a figure goes ends at half a pixel, and a hair of its line stays on the paper.
-   An outline which is not seen makes that area larger. */
-.page-canvas .overlay-vector-svg { outline:2px solid transparent; }
+   An outline which is not seen makes that area larger. Handwriting is drawn from the corner of the page, in a box of one
+   pixel there: its outline has to go out as far as the line does. */
+.page-canvas .overlay-vector-svg { outline:2px solid transparent; outline-offset:var(--ink-reach, 0px); }
 
 .tablet-extensions p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
 .tablet-extensions button:not([role=switch]), .tablet-font-switch {
