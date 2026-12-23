@@ -17,6 +17,8 @@ import { usePageCanvasSelectionActions } from "./use-page-canvas-selection";
 
 const shape = { id: "shape-1", type: "geo", x: 300, y: 400, props: { w: 100, h: 50, geo: "rectangle" } } as unknown as OverlayShape;
 const selection = { selectedCount: 1, selectedShapeIds: ["shape-1"], selectedShapes: [shape] } as unknown as OverlaySelectionSummary;
+/** 図形の真上の回転ハンドル (ズーム 100%)。 */
+const ROTATE_HANDLE = { x: 329, y: 358, w: 42, h: 42 };
 const extension: PageCanvasSelectionExtension = { createAction: () => ({ key: "ai", render: () => null }) };
 const document_ = createBlankDocument();
 
@@ -88,16 +90,16 @@ afterEach(async () => { await act(async () => root.unmount()); });
 it("gives floating content the shape popover's area only while the popover is shown", async () => {
   await render({ suppressed: false });
   expect(owner.selectionActionPopover).not.toBeNull();
-  expect(owner.selectionControlsRect).toMatchObject({ y: 400 - 80, h: 80 });
+  expect(owner.selectionControlsRects).toMatchObject([{ y: 400 - 80, h: 80 }, ROTATE_HANDLE]);
 
   // ⌘K を開いている間 (ポップオーバーを出さない) は、見えない帯を避けない。
   await render({ suppressed: true });
   expect(owner.selectionActionPopover).toBeNull();
-  expect(owner.selectionControlsRect).toBeNull();
+  expect(owner.selectionControlsRects).toEqual([]);
 
   // 画像の切り抜き中もポップオーバーは出ない。
   await render({ suppressed: false, status: { id: "overlay.imageCropping" } as OverlayModeStatus });
-  expect(owner.selectionControlsRect).toBeNull();
+  expect(owner.selectionControlsRects).toEqual([]);
 });
 
 /** 図形のカードを置いたマウスの位置 (公開の型は left/top だけなので、中身を読む)。 */
@@ -116,10 +118,11 @@ it.each([true, false])("anchors the shape menu to the bounds on whiteboards and 
     await render({ isWhiteboard, suppressed: false, selected: { ...selection, selectedShapeIds: ["shape-1", "pointer"] } });
     if (isWhiteboard) {
       expect(pointerOf()).toBeUndefined();
-      expect(owner.selectionControlsRect).toMatchObject({ y: 320, h: 80 });
+      expect(owner.selectionControlsRects).toMatchObject([{ y: 320, h: 80 }, ROTATE_HANDLE]);
     } else {
       expect(owner.selectionActionPopover?.position).toMatchObject({ pointer: { x: 330, y: 420 }, left: 342, top: 436 });
-      expect(owner.selectionControlsRect).toMatchObject({ x: 342, y: 436 });
+      // カードはマウスのそばに出る。図形の上に残る回転ハンドルも、別に避ける。
+      expect(owner.selectionControlsRects).toMatchObject([{ x: 342, y: 436 }, ROTATE_HANDLE]);
     }
 
     // 用紙だけは、離した点へカードが移る。
@@ -146,7 +149,7 @@ it.each([true, false])("anchors the shape menu to the bounds on whiteboards and 
     await new Promise((resolve) => setTimeout(resolve, 600));
     await render({ isWhiteboard, suppressed: false });
     expect(pointerOf()).toBeUndefined();
-    expect(owner.selectionControlsRect).toMatchObject({ y: 400 - 80, h: 80 });
+    expect(owner.selectionControlsRects).toMatchObject([{ y: 400 - 80, h: 80 }, ROTATE_HANDLE]);
   } finally {
     target.remove();
     canvas.remove();
@@ -158,13 +161,13 @@ it("projects the placed card's full bounds through zoom and pan and keeps the sa
   await render(props);
   const bounds = { left: 300, top: 240, width: 360, height: 125 };
   await act(async () => owner.onOverlayCardBoundsChange?.(bounds));
-  const first = owner.selectionControlsRect;
-  expect(first).toEqual({ x: 144, y: 130, w: 180, h: 62.5 });
+  const first = owner.selectionControlsRects;
+  expect(first[0]).toEqual({ x: 144, y: 130, w: 180, h: 62.5 });
 
   // 選択の要約が作り直されても (同じ図形・同じ位置)、同じ矩形を渡す。
   await render({ ...props, selected: { ...selection } });
   await act(async () => owner.onOverlayCardBoundsChange?.(bounds));
-  expect(owner.selectionControlsRect).toBe(first);
+  expect(owner.selectionControlsRects).toBe(first);
 });
 
 it("reanchors selected math after a committed layout changes position without changing height", async () => {
