@@ -109,6 +109,30 @@ test("位置・大きさ・角度を数値で決められ、打った桁はひ�
   await lib.roundTrip();
 });
 
+test("横のつまみで幅を変えた文字の箱は、行が増えた分だけ高くなる", async ({ page }, info) => {
+  const note = make("text", "note", 90, 300, 320, 60) as unknown as Kept;
+  const long = "三角形の内角の和は180度であることを、平行線の錯角を使って説明しなさい。";
+  const lib = await library(page, info, [{ ...note, props: { ...note.props, blocks: [text("note-1", long)] } }, callout("say", 200, 560, long)]);
+  const height = async (id: string) => (await one(page, id)).props.h as number;
+  for (const id of ["note", "say"]) {
+    await tap(page, id);
+    const { props: { w } } = await one(page, id);
+    await drag(page, "e", ([x, y]) => [x - 110, y]);
+    expect((await one(page, id)).props.w).toBeLessThan(w as number - 90);
+    // What is written has room, and the frame goes around all of it.
+    const lines = () => page.locator(`.page-canvas [data-overlay-shape-id="${id}"] .overlay-text-shape-content`).first().evaluate(el => (el as HTMLElement).scrollHeight);
+    if (id === "note") await expect.poll(async () => Math.abs(await height(id) - await lines())).toBeLessThanOrEqual(2);
+    else await expect.poll(async () => await height(id) - await lines()).toBeGreaterThanOrEqual(23);
+    const narrow = await height(id);
+    // Both are one step back.
+    await button(page, "取り消す").tap();
+    await expect.poll(async () => (await one(page, id)).props.w).toBe(w);
+    await button(page, "やり直す").tap();
+    await expect.poll(() => height(id)).toBe(narrow);
+  }
+  await lib.roundTrip();
+});
+
 test("図形の種類を、場所と書式を残したまま変えられる", async ({ page }, info) => {
   const lib = await library(page, info, [make("rectangle", "box", 120, 420, 180, 120)]);
   await tap(page, "box");

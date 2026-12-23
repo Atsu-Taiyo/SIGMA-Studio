@@ -11,7 +11,7 @@ import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
 import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
-import { measuredShapeHeight } from "../overlay-canvas/text-shape-measure";
+import { measuredShapeHeight, overlayTextBoxHeightForContent } from "../overlay-canvas/text-shape-measure";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
@@ -171,7 +171,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       const now = inkShapes(d).find(s => s.id === box.id);
       if (!now || !isOverlayRichTextShape(now)) return d;
       const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
-      const h = size.height ? measuredShapeHeight(now, size.height) : now.props.h;
+      const h = size.height ? measuredShapeHeight(now, overlayTextBoxHeightForContent(now, size.height)) : now.props.h;
       return w === now.props.w && h === now.props.h ? d
         : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
     }, { coalesce: true }));

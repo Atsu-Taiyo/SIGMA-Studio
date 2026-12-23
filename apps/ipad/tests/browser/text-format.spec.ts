@@ -82,6 +82,26 @@ test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・�
   await lib.roundTrip();
 });
 
+test("吹き出しは、文字が入る間は大きさを変えず、入らなくなった分だけ伸びる", async ({ page }, info) => {
+  const box = make("callout", "note", 200, 420, 240, 140) as unknown as Kept;
+  const lib = await library(page, info, [{ ...box, props: { ...box.props, blocks: [text("note-1", "三角形の内角の和は？")] } }]);
+  await tap(page, "note");
+  const { h } = (await one(page, "note")).props as { h: number };
+  await action(page, "書式").tap();
+  await press(page, "太字");
+  // Its height is found after the page has drawn it: the tail is not a part of it.
+  await page.waitForTimeout(700);
+  expect((await one(page, "note")).props.h).toBe(h);
+  await panel(page).getByRole("button", { name: /^フォントサイズ: / }).tap();
+  await press(page, "48");
+  await expect.poll(async () => (await one(page, "note")).props.h as number).toBeGreaterThan(h);
+  const { props } = await one(page, "note");
+  // As much as the lines need, and the space around them.
+  const lines = await page.locator('.page-canvas [data-overlay-shape-id="note"] .overlay-text-shape-content').first().evaluate(el => (el as HTMLElement).scrollHeight);
+  expect(Math.abs(props.h as number - lines - 24)).toBeLessThanOrEqual(2);
+  await lib.roundTrip();
+});
+
 test("文字の道具で書いている間、選んだ範囲とキャレットを残したまま書式を変えられ、パネルは箱を隠さない", async ({ page }, info) => {
   const lib = await library(page, info, []);
   await button(page, "テキスト・数式").tap();
