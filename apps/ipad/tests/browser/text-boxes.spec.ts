@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, LONG, open, reopen, sample, saved, text } from "./notebook";
+import { bodyOf, button, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", "")], [], "2.1");
 const boxes = async (page: Page) => ((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
@@ -49,6 +49,26 @@ test("何も打たずに離れると箱は残らず、箱を押すとその文�
   await page.waitForTimeout(300);
   await expect.poll(async () => words((await boxes(page))[0])).toBe("abcd");
   expect(await body(page)).toEqual([LONG, ""]);
+});
+
+test("何も打たずにペンへ持ち替えると箱は消え、続けて書いた線が見え、消した線は残らない", async ({ page }) => {
+  const line = page.locator(".page-canvas .overlay-shape-line"), box = page.locator(".page-canvas :is(.overlay-shape-text, .overlay-selection-box)");
+  await open(page, note());
+  await pencil(page, across(300, 420, 600, 440));
+  await expect(line).toHaveCount(1);
+  await button(page, "テキスト・数式").click();
+  await page.touchscreen.tap(300, 800);
+  await expect(box).not.toHaveCount(0);
+  await expect.poll(async () => (await boxes(page)).length).toBe(1);
+  await button(page, "書く").click();
+  await expect(box).toHaveCount(0);
+  await pencil(page, across(300, 620, 600, 640));
+  await expect(line).toHaveCount(2);
+  await button(page, "消しゴム").click();
+  await pencil(page, across(450, 380, 450, 480));
+  await expect(line).toHaveCount(1);
+  expect(await boxes(page)).toHaveLength(0);
+  expect(await strokes(page)).toHaveLength(1);
 });
 
 test("本文の文字を押すと、今までどおり本文を直せる", async ({ page }) => {
