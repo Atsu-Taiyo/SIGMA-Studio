@@ -1,12 +1,13 @@
 import { useLayoutEffect, useState } from "react";
 import { readRenderedTextFontSize, type SelectionFontSize } from "@/components/tiptap/text-format-font-size";
 import { getOverlayTextFormatState, overlayTextBlockInlineRuns, type OverlayShape, type OverlayTextBlock, type TextAlign } from "@/features/document";
+import { getShapeRotation } from "@/features/drawing";
 import { BASE_EDITOR_LINE_HEIGHT } from "../editor-shell/constants";
 import { fontFamilyFormatValue } from "../editor-shell/FontFamilyMenuContent";
 import type { SelectionToolbarTextBinding } from "../editor-shell/selection-toolbar/binding";
 import { clampBoxedTextPaddingY, clampBoxedTextRoundness, getFontFamilyLabel, normalizeToolbarFontFamily } from "../editor-shell/toolbar-formatting";
 import type { TextShapeCommand } from "../overlay-canvas/text-format";
-import { measureOverlayTextNaturalWidth } from "../overlay-canvas/text-shape-measure";
+import { measureOverlayTextContentHeight, measureOverlayTextNaturalWidth } from "../overlay-canvas/text-shape-measure";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 
 export type TextBox = Extract<OverlayShape, { type: "text" | "callout" }>;
@@ -87,12 +88,14 @@ export function useBoxSize(canvas: HTMLElement, box?: TextBox): SelectionFontSiz
   return measured && measured.id === box?.id ? measured.size : { fontSize: null, fontSizeMixed: false };
 }
 
-/** How high the paper draws a box, once that no longer changes: the frames around letters find their place a little later. */
-function drawnHeight(canvas: HTMLElement, id: string, then: (height: number) => void) {
+/** How high the text of a box is drawn, once that no longer changes: the frames around letters find their place a little later. */
+function drawnHeight(canvas: HTMLElement, box: TextBox, then: (height: number) => void) {
+  const rotated = getShapeRotation(box) !== 0;
   let height = 0, same = 0, frames = 0;
   const look = () => {
-    const now = findOverlayShapeElement(canvas, id)?.offsetHeight;
-    if (!now) return;
+    const content = contentOf(canvas, box.id);
+    if (!content) return;
+    const now = measureOverlayTextContentHeight(content, { rotated });
     same = now === height ? same + 1 : 0; height = now;
     if (same === STILL_FRAMES || ++frames === MOST_FRAMES) then(height); else requestAnimationFrame(look);
   };
@@ -103,7 +106,7 @@ const STILL_FRAMES = 4, MOST_FRAMES = 40;
 /**
  * A box follows its letters. The paper finds the new height by itself, but the note has to know it: the frame around
  * what is chosen goes by it. A box as wide as its text, as the text tool makes it, stays so: else the last letter would
- * go to a new line at the first step. Asked before the change; after it `fit` is told the width, and then the height.
+ * go to a new line at the first step. Asked before the change; after it `fit` is told the width, and then the height of the text.
  */
 export function followsItsText(canvas: HTMLElement, box: TextBox): ((fit: (size: { width?: number; height?: number }) => void) => void) | undefined {
   const content = contentOf(canvas, box.id), { w } = box.props;
@@ -112,6 +115,6 @@ export function followsItsText(canvas: HTMLElement, box: TextBox): ((fit: (size:
   return fit => requestAnimationFrame(() => requestAnimationFrame(() => {
     const now = tight && contentOf(canvas, box.id), width = now && measureOverlayTextNaturalWidth(now);
     if (width && width > w) fit({ width: Math.ceil(width) + 2 });
-    drawnHeight(canvas, box.id, height => fit({ height }));
+    drawnHeight(canvas, box, height => fit({ height }));
   }));
 }
