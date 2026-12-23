@@ -22,10 +22,11 @@
   --shadow-focus-ring:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent);
 }
 /* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
-   room to pull it out from there. Under the last page the end of the note shows; pulling it up adds a page. */
+   room to pull it out from there. Under the last page the end of the note shows; pulling it up adds a page. Only here:
+   the pages of a PDF are copied out of their preview (`Output.swift`) and must not depend on where they are. */
 .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
-.tablet-editor .app-shell[data-notebook] .page-stack:not(.whiteboard-page-stack) {
+.tablet-editor .app-shell[data-notebook] .editor-canvas .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
   padding-top:calc((var(--space-lg) + 52px) / var(--editor-zoom,1));
   padding-bottom:calc(72px / var(--editor-zoom,1));
