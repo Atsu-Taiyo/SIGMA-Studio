@@ -599,8 +599,10 @@
 /*
  * 両端揃えの見出し: 難易度の印 (書体 SigmaMarks の run の塊) を帯の右端へ。印が無ければ最後の部分を寄せる。
  * 編集面の末尾の補助ノードは数えない。
+ * 先頭の `:where(…)` は当たり方を変えない。見出しの外の要素をここで外さないと、WebKit は `:nth-last-child(1 of …)` のために
+ * どの要素でも後ろの兄弟を全部数える (線が5千本あるノートを開く時間の6割がこれだった)。
  */
-:is(.box-frame--title-ends, .box-frame--title-ends > .sigma-doc-box-content) > :is(.sigma-doc-box-title, .print-box-title):not(:is(.sigma-doc-box-subtitle, .print-box-subtitle)) > :is([style*="SigmaMarks"]:not([style*="SigmaMarks"] + *), :nth-last-child(1 of :not(br, .ProseMirror-separator)):not([style*="SigmaMarks"], :has(~ [style*="SigmaMarks"]))) {
+:is(.box-frame--title-ends, .box-frame--title-ends > .sigma-doc-box-content) > :is(.sigma-doc-box-title, .print-box-title):not(:is(.sigma-doc-box-subtitle, .print-box-subtitle)) > :where(.sigma-doc-box-title > *, .print-box-title > *):is([style*="SigmaMarks"]:not([style*="SigmaMarks"] + *), :nth-last-child(1 of :not(br, .ProseMirror-separator)):not([style*="SigmaMarks"], :has(~ [style*="SigmaMarks"]))) {
   margin-left: auto;
   padding-left: var(--doc-box-title-ends-gap);
 }
