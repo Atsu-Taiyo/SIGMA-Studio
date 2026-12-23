@@ -75,7 +75,6 @@ export const ai = {
     noMessages: "まだメッセージはありません",
     showHistory: "履歴を表示 ({{count}}件)",
     showHistoryRunning: "履歴を表示 ({{count}}件・実行中{{running}}件)",
-    roomCount: "{{count}}件",
     copyReply: "返答をコピー",
     copied: "コピーしました",
     openPast: "過去のチャットを開く",
@@ -239,9 +238,8 @@ export const ai = {
     },
     title: "適用した変更",
     autoTitle: "自動適用した変更",
-    revert: "元に戻す",
-    revertAria: "適用を元に戻す",
-    revertTooltip: "この適用を取り消す",
+    revert: "変更を戻す",
+    revertTooltip: "AIが変更する前の内容に戻します",
   },
   /** AI が触っている間の編集ロック。 */
   lock: {

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
-import { Inset } from "@/components/ui/layout";
 import { searchChemicalTemplates, templateName } from "@/features/chemistry/catalog";
 import type { ChemicalStructureSpec } from "@/features/document";
 import { ChemicalStructureView } from "@/features/rendering/adapters/react";
@@ -33,7 +32,7 @@ export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
       }}>
       <ModalHeader title={t("insert.chemistry.title")} onClose={onClose}
         actions={<Button size="sm" onClick={() => setDrawing(true)}>{t("chemistryEditor.reset")}</Button>} />
-      <Inset className={styles.search}>
+      <div className={styles.search}>
         <SearchField
           data-modal-initial-focus=""
           aria-label={tShape("chemistry.search")}
@@ -51,8 +50,8 @@ export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
         <Button tone="primary" disabled={!choice} onClick={() => choice && onInsert(choice.spec)}>
           {tShape("chemistry.add")}
         </Button>
-      </Inset>
-      <ModalBody padding="lg" key={query}>
+      </div>
+      <ModalBody key={query}>
         <div className={styles.label} role="status">
           {query.trim() ? results.length ? tShape("chemistry.results") : tShape("chemistry.empty") : tShape("chemistry.templates")}
         </div>

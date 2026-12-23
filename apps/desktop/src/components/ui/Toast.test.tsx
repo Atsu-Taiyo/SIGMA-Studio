@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { readStylesheet } from "../../../tests/helpers/read-stylesheet";
 import { Toast } from "./Toast";
 
 describe("Toast", () => {
@@ -10,6 +11,17 @@ describe("Toast", () => {
     expect(html).toContain('data-toast="error"');
     expect(html).toContain("lucide-triangle-alert");
     expect(html).toContain('aria-label="閉じる"');
+  });
+
+  it("gives every ghost button on the dark surface its light colour, and not only the close button", () => {
+    const css = readStylesheet(new URL("./Toast.module.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const ghosts = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body.trim()])
+      .filter(([selector]) => selector.includes('[data-tone="ghost"]'));
+    expect(ghosts).toEqual([
+      ['.toast[data-toast] [data-tone="ghost"]', "color: inherit;"],
+      ['.toast[data-toast] [data-tone="ghost"]:hover:not(:disabled)', "background: color-mix(in srgb, var(--background) 16%, transparent);"],
+      ['.toast[data-toast] [data-tone="ghost"]:focus-visible', "outline-color: var(--background);"],
+    ]);
   });
 
   it("keeps progress and success polite, without a close button", () => {

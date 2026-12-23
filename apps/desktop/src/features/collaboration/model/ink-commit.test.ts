@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { InkStroke, SigmaDocument } from "@/features/document";
+import type { InkPin, InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/lib/notebook-ink";
 import { appendSheet, removeSheet, settleMergedNotebook as settleInk, settleNotebookEdit } from "@/lib/notebook";
@@ -246,6 +246,21 @@ describe("the combined ink write (ink/commit)", () => {
     // s1 はもう無いので、a2 は教材に戻さず控えに残す。
     expect(a.stash.map((stroke) => stroke.id)).toEqual(["a2"]);
     expect(server.placed()).toHaveLength(1);
+  });
+
+  it("keeps a stroke where its paragraph or figure still is, also without page starts, and sets it aside when that is gone", () => {
+    const photo = { id: "photo", type: "image", x: 10, y: 10, props: { w: 40, h: 30, src: "data:image/png;base64,AA==" } } as unknown as OverlayShape;
+    const pinned = (id: string, pin: InkPin) => ({ chunkId: "c", stroke: { ...at(id, "s0", 0), pin } });
+    const text = (blockId: string): InkPin => ({ type: "text", blockId, offset: 0, dx: 0, dy: 0 });
+    const figure = (shapeId: string): InkPin => ({ type: "figure", shapeId, rx: 0, ry: 0 });
+    const added = [pinned("on_text", text("a")), pinned("on_photo", figure("photo")), pinned("on_paper", { type: "free" }),
+      pinned("text_gone", text("b")), pinned("figure_gone", figure("other"))];
+    for (const content of [[p("a")], [S("s0"), p("a")]]) {
+      const plain = note(content), document = { ...plain, pageLayout: { ...plain.pageLayout, overlay: { overlaySnapshot: { shapes: [photo] } } } } as SigmaDocument;
+      const applied = applyInkIntent({ document, placed: new Set() }, { added, changed: [], removed: [], placed: [], unplace: [] });
+      expect(ids(applied.document)).toEqual(["on_paper", "on_photo", "on_text"]);
+      expect(applied.stash.map((stroke) => stroke.id)).toEqual(["text_gone", "figure_gone"]);
+    }
   });
 
   it("gives a moved stroke a new ID, and the server refuses a stroke ID that another chunk holds", () => {
