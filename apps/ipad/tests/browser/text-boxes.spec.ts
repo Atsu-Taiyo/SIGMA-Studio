@@ -169,6 +169,7 @@ test("テキストの道具の間、本文は押した所の文字のほかは�
   await expect.poll(modify).toBe("read-only");
   const line = (await page.locator(".editor-canvas .page-canvas .ProseMirror p").first().boundingBox())!;
   await page.touchscreen.tap(line.x + 40, line.y + 8);
+  await expect(page.locator(".page-flow .ProseMirror").first()).toBeFocused();
   await expect.poll(modify).not.toBe("read-only");
   await page.touchscreen.tap(300, 1050);
   await expect.poll(modify).toBe("read-only");

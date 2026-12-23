@@ -32,6 +32,7 @@ export async function library(page: Page, info: TestInfo, shapes: object[], asse
     /** Saved by the app, read again with the code of the desktop app, and shown: nothing looks different. */
     async roundTrip(): Promise<Kept[]> {
       await page.waitForTimeout(300);
+      await settled(page);
       const seen = await looks(page);
       await kept(page);
       const note = await savedInApp(page) as SigmaDocument;
@@ -40,7 +41,7 @@ export async function library(page: Page, info: TestInfo, shapes: object[], asse
       const own = shapesOf(back) as Kept[];
       expect(own).toEqual(shapesOf(note));
       await openAgain(page, back, "desktop");
-      expect(await looks(page)).toEqual(seen);
+      await expect.poll(() => looks(page)).toEqual(seen);
       return own;
     },
   };

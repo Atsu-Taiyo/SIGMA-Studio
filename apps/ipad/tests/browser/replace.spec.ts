@@ -91,9 +91,14 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   await expect(count(page)).toHaveText("10 件");
   // In the boxes all of them are marked, as in the body.
   await expect.poll(async () => (await marked(page, false)).map(m => [m.box, m.words])).toEqual(["tight", "wide", "wide", "wide", "locked"].map(id => [id, "関数"]));
-  await press(page, "置換を開く");
-  await other(page).fill("とても長い名前の関数");
-  await press(page, "すべて置換");
+  const replaceAll = async (words: string) => { await press(page, "置換を開く"); await other(page).fill(words); await press(page, "すべて置換"); };
+  // How high a box is, the app measures and writes a moment after its words have changed.
+  const own = (all: Kept[]) => all.map(({ id, props: { h, ...props } }) => ({ id, props }));
+  const original = async () => {
+    await expect.poll(async () => own(await kept(page))).toEqual(own(before));
+    expect(await body(page)).toEqual(text);
+  };
+  await replaceAll("とても長い名前の関数");
   await expect(page.getByText("8件を置き換えました")).toBeVisible();
   await expect.poll(() => words(page, "wide")).toEqual(["とても長い名前の関数", "ととても長い名前の関数ととても長い名前の関数"]);
   expect((await body(page))[0]).toBe("とても長い名前の関数のとても長い名前の関数");
@@ -104,16 +109,20 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   // The note knows how high the box is now.
   await expect.poll(async () => { const { props } = await one(page, "wide"); return Math.abs((props.h as number) - (await page.locator('[data-overlay-shape-id="wide"]').first().evaluate(el => (el as HTMLElement).offsetHeight))); }).toBeLessThanOrEqual(2);
 
+  await button(page, "取り消す").tap();
+  await original();
+
+  // Another way back is offered for some seconds, and only until something else is written: it is taken at once.
+  await search(page, "関数");
+  await replaceAll("とても長い名前の関数");
   await page.getByRole("button", { name: "置き換える前に戻す" }).tap();
-  await expect.poll(async () => (await kept(page)).map(({ id, props }) => ({ id, props }))).toEqual(before.map(({ id, props }) => ({ id, props })));
+  await expect.poll(() => words(page, "wide")).toEqual(["関数", "と関数と関数"]);
   expect(await body(page)).toEqual(text);
   await expect(page.getByText("8件を置き換えました")).toHaveCount(0);
 
   // The same again, kept and opened with the code of the desktop app.
   await search(page, "関数");
-  await press(page, "置換を開く");
-  await other(page).fill("函数");
-  await press(page, "すべて置換");
+  await replaceAll("函数");
   await expect.poll(() => words(page, "tight")).toEqual(["函数の箱"]);
   await page.waitForTimeout(500);
   await touch(page, 20, 700);

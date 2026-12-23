@@ -103,7 +103,7 @@ test("一部のシートは取っ手で動き、角で大きさが変わり、�
   await page.reload();
   await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
   await button(page, "赤シート").click();
-  expect(await layer(page).boundingBox()).toEqual(placed);
+  await expect.poll(() => layer(page).boundingBox()).toEqual(placed);
 
   // Zooming moves the page, not the sheet. Turned to landscape, the sheet stays whole on the screen.
   await button(page, "その他").click();
