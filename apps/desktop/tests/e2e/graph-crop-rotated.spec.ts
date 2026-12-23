@@ -98,9 +98,13 @@ async function dragAlongGraphAxes(
   options: { alt?: boolean } = {},
 ) {
   const order = ["tl", "tr", "bl", "br", "t", "b", "l", "r"];
-  const { x, y } = await visibleSpotOf(
-    page.locator(".graph2d-container.cropping circle[fill='transparent']").nth(order.indexOf(handle)),
-  );
+  const grip = page.locator(".graph2d-container.cropping circle[fill='transparent']").nth(order.indexOf(handle));
+  const gripCenter = async () => {
+    const box = (await grip.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const { x, y } = await visibleSpotOf(grip);
+  const from = await gripCenter();
   const cos = Math.cos(rotation);
   const sin = Math.sin(rotation);
   const screenDx = localDx * cos - localDy * sin;
@@ -111,6 +115,11 @@ async function dragAlongGraphAxes(
   await page.mouse.move(x + screenDx, y + screenDy, { steps: 10 });
   await page.mouse.up();
   if (options.alt) await page.keyboard.up("Alt");
+  // 切った結果が描かれると、ほかのハンドルも動く。ここで待たないと、次のドラッグが動く前の位置を押す。
+  await expect.poll(async () => {
+    const to = await gripCenter();
+    return Math.hypot(to.x - from.x - screenDx, to.y - from.y - screenDy);
+  }, { message: "ハンドルが、放した位置まで動いて描かれるまで待つ" }).toBeLessThan(1);
 }
 
 async function finish(page: Page) {

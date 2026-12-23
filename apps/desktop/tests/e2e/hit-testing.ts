@@ -79,12 +79,21 @@ export async function openSpotOnShape(page: Page, shape: Locator, near: PagePoin
   return spot!;
 }
 
-/** つまみの、見えているところ。図形を選ぶと出る操作の札がつまみの一部を覆うことがあり、人は見えている側を掴む。 */
+/**
+ * つまみの、見えているところ。図形を選ぶと出る操作の札がつまみの一部を覆うことがあり、人は見えている側を掴む。
+ *
+ * 前の操作の結果が描かれると、つまみは動く。続く2コマで位置が変わらなくなってから決める。
+ */
 export async function visibleSpotOf(handle: Locator): Promise<PagePoint> {
   let spot: PagePoint | null = null;
   await expect.poll(async () => {
-    spot = await handle.evaluate((element) => {
+    spot = await handle.evaluate(async (element) => {
       const { left, top, width, height } = element.getBoundingClientRect();
+      for (let frame = 0; frame < 2; frame += 1) {
+        await new Promise(requestAnimationFrame);
+        const now = element.getBoundingClientRect();
+        if (now.left !== left || now.top !== top || now.width !== width || now.height !== height) return null;
+      }
       const center = { x: left + width / 2, y: top + height / 2 };
       const steps = Array.from({ length: 9 }, (_, index) => 0.1 + index * 0.1);
       return steps.flatMap((fx) => steps.map((fy) => ({ x: left + width * fx, y: top + height * fy })))
@@ -92,7 +101,7 @@ export async function visibleSpotOf(handle: Locator): Promise<PagePoint> {
         .find(({ x, y }) => element.contains(document.elementFromPoint(x, y))) ?? null;
     });
     return spot !== null;
-  }, { message: "つまみのどこかが見えるまで待つ" }).toBe(true);
+  }, { message: "つまみのどこかが見えて、動かなくなるまで待つ" }).toBe(true);
   return spot!;
 }
 
