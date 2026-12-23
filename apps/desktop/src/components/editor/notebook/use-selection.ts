@@ -164,10 +164,21 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     set({ ids: placed.map(s => s.id), places: placesOf(placed) });
   };
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
+  /** Asked before one box with text is changed. Afterwards it becomes as high as its lines are then, in the same step of undo. */
+  const following = (asText = false) => {
+    const [box] = chosen, follow = canvas && (asText || chosen.length === 1) && isOverlayRichTextShape(box) ? followsItsText(canvas, box, asText) : undefined;
+    return () => follow?.(size => commit(d => {
+      const now = inkShapes(d).find(s => s.id === box.id);
+      if (!now || !isOverlayRichTextShape(now)) return d;
+      const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
+      const h = size.height ? measuredShapeHeight(now, size.height) : now.props.h;
+      return w === now.props.w && h === now.props.h ? d
+        : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
+    }, { coalesce: true }));
+  };
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
-    const [box] = chosen, asText = request.type === "text";
-    const follow = canvas && (asText || (request.type === "place" && chosen.length === 1)) && isOverlayRichTextShape(box) ? followsItsText(canvas, box, asText) : undefined;
+    const follow = request.type === "text" || request.type === "place" ? following(request.type === "text") : undefined;
     let result: ReturnType<typeof actOnFigures> = { shapes: [] };
     const done = commit(d => {
       const all = drawn(d, inkShapes(d), chosenIds);
@@ -178,15 +189,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
     }, request.type === "place" && request.more ? { coalesce: true } : undefined);
     if (!done) return;
-    // In the same step of undo.
-    follow?.(size => commit(d => {
-      const now = inkShapes(d).find(s => s.id === box.id);
-      if (!now || !isOverlayRichTextShape(now)) return d;
-      const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
-      const h = size.height ? measuredShapeHeight(now, size.height) : now.props.h;
-      return w === now.props.w && h === now.props.h ? d
-        : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
-    }, { coalesce: true }));
+    follow?.();
     const { shapes, ids: units } = result, stays = ["text", "style", "arrange", "kind"].includes(request.type);
     const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
     set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined }));
@@ -220,7 +223,12 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       return true;
     },
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
-    reshape: (by: Reshaping) => "turn" in by ? act({ type: "turn", by: by.turn }) : change(s => applyReshaping(s, by, chosenIds), { move: true }),
+    reshape(by: Reshaping) {
+      if ("turn" in by) { act({ type: "turn", by: by.turn }); return; }
+      const follow = following();
+      change(s => applyReshaping(s, by, chosenIds), { move: true });
+      follow();
+    },
     /** Before a step back or forward: figures stay chosen, with their settings open. Handwriting is let go. */
     stay: () => again.current = chosen.length > 0 && !chosen.some(isInk),
     remove() { if (locked) return; commit(d => withoutShapes(d, ids)); clear(); },
