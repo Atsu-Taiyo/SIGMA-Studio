@@ -1,6 +1,7 @@
 import { closeJournal, offerKept, openJournal, type StrokeKeeper } from "@/components/editor/notebook/ink-journal";
 import { SETTLE_MS } from "@/components/editor/notebook/pending-ink";
 import type { BrowserSharedClient } from "@/features/collaboration/browser/client";
+import { hasAllOf } from "@/features/collaboration/client/has-all-of";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
 import type { SigmaDocVersion } from "@/features/document";
@@ -9,7 +10,7 @@ import type { DocumentSession } from "@/features/document-session/contracts";
 import type { InkLine } from "@/features/drawing";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
-import { draftKeeper, hasAllOf, readDraft, withDraft, type DraftKeeper } from "./draft";
+import { draftKeeper, readDraft, withDraft, type DraftKeeper } from "./draft";
 import { choosesPaper, materialSession, type Change } from "./session";
 
 const t = createCurrentLocaleTranslator("workspace");

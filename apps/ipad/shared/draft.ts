@@ -1,9 +1,7 @@
 import type { InkPin, OverlayShape, SigmaDocument } from "@/features/document";
-import { bodyBlocks, isPageSection } from "@/features/document/model/page-section";
 import { isNotebookVersion } from "@/features/document/model/version";
 import { landingIn } from "@/features/collaboration/model/ink-commit";
 import { withAssets } from "@/features/collaboration/model/shared-images";
-import { sameValue } from "@/features/collaboration/model/value";
 import { isInk, type InkLine } from "@/features/drawing";
 import { createId } from "@/lib/id";
 import { appendSheet, notebookSections } from "@/lib/notebook";
@@ -79,19 +77,6 @@ function onSheet(line: InkLine, sectionId?: string): InkLine {
   const { ink } = line.props, { dx, dy } = ink.pin && "dx" in ink.pin ? ink.pin : { dx: 0, dy: 0 };
   const pin: InkPin = sectionId ? { type: "sheet", sectionId, leaf: 0, dx, dy } : { type: "free" };
   return { ...line, parentId: undefined, props: { ...line.props, ink: { ...ink, pin } } };
-}
-
-/** Whether the material has everything of the draft. A draft can be edited like any note: with other text it is one. */
-export function hasAllOf(material: SigmaDocument, draft: SigmaDocument): boolean {
-  const shapes = new Map(inkShapes(material).map(shape => [shape.id, shape])), blocks = new Map(bodyBlocks(material.content).map(block => [block.id, block]));
-  // The draft has its images inside, and the material names them.
-  const drawn = (shape?: OverlayShape) => shape?.type === "image" ? { ...shape, props: { ...shape.props, src: "" } } : shape;
-  const papers = ({ content, pageLayout }: SigmaDocument) => [pageLayout?.background ?? "none", ...content.map(block => isPageSection(block) ? block.background : undefined)];
-  const have = new Set([undefined, ...papers(material)]);
-  return inkShapes(draft).every(shape => isInk(shape) ? shapes.has(shape.id) : sameValue(drawn(shapes.get(shape.id)), drawn(shape)))
-    && bodyBlocks(draft.content).every(block => sameValue(blocks.get(block.id), block))
-    && papers(draft).every(paper => have.has(paper))
-    && (draft.comments ?? []).every(({ id }) => material.comments?.some(comment => comment.id === id));
 }
 
 /** The draft as its file has it, also from an earlier version of the app. */
