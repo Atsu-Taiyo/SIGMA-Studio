@@ -10,6 +10,7 @@ import { trustSigmaKatexMacro } from "@/lib/math-macros";
 // `memo` は本セッションの追加 (グラフは打鍵で変わらないので再描画を止める)。
 import  {
   memo,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -53,6 +54,7 @@ import {
   getGraphCropExpansionClipPath,
   getGraphCropShadowRects,
   graphCropBoxExtendsBeyondPlot,
+  restGraphCropBoxAtPlot,
 } from "@/lib/graph-crop-box";
 import { countPerformanceEvent, measurePerformance } from "@/lib/performance";
 
@@ -85,6 +87,11 @@ interface Graph2DPreviewProps {
   disableCropInteraction?: boolean;
   /** Called when crop mode ends (confirm or cancel). */
   onCropEnd?: () => void;
+  /**
+   * 指とペンで切り取る。値はハンドルを掴める半径 (図の座標)。⌥ が無いので枠はいつでもプロットの外へ広げられ、
+   * 結果は枠を離すたびに書く (抜けるときに書き残しが無いので、どの操作で抜けてもよい)。
+   */
+  cropTouchRadius?: number;
   /**
    * グラフが原点の名前 (O) の文字図形を持っている。原点の真下に来る横軸の「0」の目盛り数字は
    * O と重なるので出さない (縦軸の「0」は左の余白にあり重ならないので残す)。
@@ -320,8 +327,10 @@ function Graph2DPreviewComponent({
   autoStartCrop,
   disableCropInteraction,
   onCropEnd,
+  cropTouchRadius,
   originLabeled = false,
 }: Graph2DPreviewProps) {
+  const cropByTouch = cropTouchRadius !== undefined;
   countPerformanceEvent("Graph2DPreview.render");
   const mathEnvironment = useMathEnvironment();
   // State for interactive cropping
@@ -331,6 +340,7 @@ function Graph2DPreviewComponent({
   // snapshot so the crop box stays meaningful even as we live-update the parent spec.
   const [originalSpec, setOriginalSpec] = useState<Graph2DSpec | null>(null);
   const dragStartRef = useRef<{
+    pointerId: number;
     x: number;
     y: number;
     box: GraphSvgCropBox;
@@ -447,7 +457,7 @@ function Graph2DPreviewComponent({
 
   const enterCropMode = (source: Graph2DSpec) => {
     const nextCropBox = getCropBoxForSpec(source);
-    cropCommittedRef.current = false;
+    cropCommittedRef.current = cropByTouch;
     cropBoxRef.current = nextCropBox;
     originalSpecRef.current = source;
     setCropBox(nextCropBox);
@@ -509,7 +519,7 @@ function Graph2DPreviewComponent({
   useEffect(() => {
     if (autoStartCrop && !isCropping && onSpecChange && !staticMode) {
       const nextCropBox = getCropBoxForSpec(propSpec);
-      cropCommittedRef.current = false;
+      cropCommittedRef.current = cropByTouch;
       cropBoxRef.current = nextCropBox;
       originalSpecRef.current = propSpec;
       setCropBox(nextCropBox);
@@ -529,14 +539,33 @@ function Graph2DPreviewComponent({
   }, [autoStartCrop]);
   /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
+  /** 画面の操作 (拡大縮小、アプリの切り替えなど) に取られたドラッグは、始める前へ戻す。 */
+  const callOffDrag = useCallback(() => {
+    const start = dragStartRef.current;
+    if (!start) return;
+    dragStartRef.current = null;
+    cropBoxRef.current = start.box;
+    setCropBox(start.box);
+  }, []);
+  // 2本目の指が触れたら、紙面の拡大縮小になる。
+  useEffect(() => {
+    if (!cropByTouch || !isCropping) return;
+    const joined = (event: TouchEvent) => { if (event.touches.length > 1) callOffDrag(); };
+    window.addEventListener("touchstart", joined, { capture: true, passive: true });
+    return () => window.removeEventListener("touchstart", joined, true);
+  }, [cropByTouch, isCropping, callOffDrag]);
+
   const handlePointerDown = (e: React.PointerEvent, handle: string) => {
     if (!isCropping || !cropBox) return;
     e.preventDefault();
     e.stopPropagation();
+    // 枠を掴んでいる間に触れた、もう1本の指。
+    if (dragStartRef.current && cropByTouch) return;
 
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
 
     dragStartRef.current = {
+      pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
       box: { ...cropBox },
@@ -545,7 +574,7 @@ function Graph2DPreviewComponent({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!isCropping || !cropBox || !dragStartRef.current) return;
+    if (!isCropping || !cropBox || dragStartRef.current?.pointerId !== e.pointerId) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -561,26 +590,38 @@ function Graph2DPreviewComponent({
 
     // Alt (⌥) を押している間だけ、プロットの外へ広げられる = 描画範囲の拡大。縮尺は変えず、
     // 広げた分だけ範囲と図形の大きさが増える (確定は `commitFinalCropBox`)。
-    const newBox = dragGraphCropBox({
+    const dragged = dragGraphCropBox({
       start: start.box,
       handle: start.handle,
       dx,
       dy,
       plot: cropPlotRect,
-      expand: e.altKey,
+      expand: e.altKey || cropByTouch,
     });
+    const newBox = cropByTouch
+      ? restGraphCropBoxAtPlot(dragged, start.handle, cropPlotRect, getSvgReach(svg, spec, CROP_REST_PX))
+      : dragged;
 
     cropBoxRef.current = newBox;
     setCropBox(newBox);
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (!isCropping || !dragStartRef.current) return;
+    const start = dragStartRef.current;
+    if (!isCropping || start?.pointerId !== e.pointerId) return;
     e.preventDefault();
     e.stopPropagation();
 
     (e.target as HTMLElement).releasePointerCapture(e.pointerId);
     dragStartRef.current = null;
+    if (cropByTouch && cropBoxRef.current && !sameCropBox(cropBoxRef.current, start.box)) {
+      cropCommittedRef.current = false;
+      commitFinalCropBox(cropBoxRef.current);
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent) => {
+    if (dragStartRef.current?.pointerId === e.pointerId) callOffDrag();
   };
 
   if (!range || !graphRange) {
@@ -694,6 +735,7 @@ function Graph2DPreviewComponent({
         preserveAspectRatio="none"
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={cropByTouch ? handlePointerCancel : undefined}
         style={{ touchAction: isCropping ? "none" : "auto" }}
       >
         <title>{description}</title>
@@ -1086,7 +1128,7 @@ function Graph2DPreviewComponent({
                 <circle
                   cx={h.x}
                   cy={h.y}
-                  r={14}
+                  r={cropTouchRadius ?? 14}
                   fill="transparent"
                   style={{ cursor: h.cursor, pointerEvents: "all" }}
                   onPointerDown={(e) => handlePointerDown(e, h.name)}
@@ -1096,7 +1138,7 @@ function Graph2DPreviewComponent({
           </>
         )}
       </svg>
-      {isCropping && (
+      {isCropping && !cropByTouch && (
         <div className="graph2d-crop-hint" role="note">
           {tShape("graphPreview.cropExpandHint")}
         </div>
@@ -1104,6 +1146,13 @@ function Graph2DPreviewComponent({
     </div>
   );
 }
+
+function sameCropBox(a: GraphSvgCropBox, b: GraphSvgCropBox): boolean {
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+}
+
+/** 指やペンで掴んだ辺が、元の端に留まる幅 (画面の px)。 */
+const CROP_REST_PX = 8;
 
 function getSvgPointerDelta(
   svg: SVGSVGElement,
@@ -1121,6 +1170,15 @@ function getSvgPointerDelta(
     return null;
   }
   return { x: (clientDx * spec.width) / rect.width, y: (clientDy * spec.height) / rect.height };
+}
+
+/** 画面の `px` が、図の横と縦でどれだけに当たるか。 */
+function getSvgReach(svg: SVGSVGElement, spec: Graph2DSpec, px: number): { x: number; y: number } {
+  const across = getSvgPointerDelta(svg, spec, px, 0);
+  const down = getSvgPointerDelta(svg, spec, 0, px);
+  return across && down
+    ? { x: Math.hypot(across.x, down.x), y: Math.hypot(across.y, down.y) }
+    : { x: 0, y: 0 };
 }
 
 /** 切り取り枠をプロットの外へ広げたとき、確定後に足される部分の下見 (原本の座標系へ置くための平行移動つき)。 */

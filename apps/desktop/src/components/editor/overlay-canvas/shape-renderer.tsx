@@ -43,10 +43,10 @@ import {
   getShapeRotationPivot,
   getSolidFillPolygon,
   getSolidStrokes,
+  getStrokeInflation,
   getTextShapeFontSizePt,
   getTextShapeRenderedLineHeightPx,
   graphOwnsOriginLabel,
-  inkReach,
   isPlainInk,
   type InkLine,
   isSolidShape,
@@ -250,9 +250,17 @@ export function OverlayShapeReadOnlyView({
   );
 }
 
-function drawInk({ id, x, y, props }: InkLine, width: number) {
-  const markup = inkMarkup({ ...props.ink, width }, props.points, { id, color: props.color, opacity: props.strokeOpacity, x, y });
-  return { markup, reach: `${inkReach({ x, y, props })}px`, drawing: <g data-ink="" dangerouslySetInnerHTML={{ __html: markup }} /> };
+const drawingKeys = new WeakMap<object, number>();
+let drawings = 0;
+/**
+ * Another drawing of a stroke is another element. When a path changes inside one, WebKit clears only to its bare edge and a row
+ * of the old line stays on the paper. When the element goes, its box is cleared with the outline round it (tablet.css).
+ */
+function drawingKey(shape: InkLine): number {
+  const known = drawingKeys.get(shape.props);
+  if (known) return known;
+  drawingKeys.set(shape.props, ++drawings);
+  return drawings;
 }
 
 export function composeShapeTransform(
@@ -290,6 +298,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   onDoubleClick,
   onGraphSpecChange,
   onGraphCropEnd,
+  graphCropTouchRadius,
   diffClassName,
   decoration,
   editorRenderers,
@@ -329,6 +338,8 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   onDoubleClick: (event: ReactMouseEvent<HTMLDivElement>, shape: OverlayShape) => void;
   onGraphSpecChange: (shapeId: OverlayShapeId, spec: Graph2DSpec, meta?: GraphSpecChangeMeta) => void;
   onGraphCropEnd: () => void;
+  /** A graph is cropped with the finger and the pencil (`cropTouchRadius` of `Graph2DPreview`): so far around a handle it is taken hold of. */
+  graphCropTouchRadius?: number;
 }) {
   countPerformanceEvent("OverlayShapeView.render");
   const imagePreview = useContext(OverlayImagePreviewContext);
@@ -349,6 +360,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
 
   return (
     <div
+      key={isPlainInk(shape) ? drawingKey(shape) : undefined}
       data-overlay-shape-id={shape.id}
       data-ink-brush={shape.type === "line" ? shape.props.ink?.brush : undefined}
       className={className}
@@ -365,6 +377,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         // hit test; their rectangular DIV must not cover enclosed text/math.
         ...((shape.type === "geo" || shape.type === "line") && shape.props.hitTestMode === "stroke"
           ? { pointerEvents: "none" as const } : {}),
+        ...(isPlainInk(shape) && { "--ink-spread": `${Math.ceil(getStrokeInflation(shape))}px` }),
       }}
       onPointerDown={(event) => onPointerDown(event, shape)}
       onDoubleClickCapture={(event) => {
@@ -406,6 +419,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         originPickPreview={originPickPreview}
         onGraphSpecChange={onGraphSpecChange}
         onGraphCropEnd={onGraphCropEnd}
+        graphCropTouchRadius={graphCropTouchRadius}
         editorRenderers={editorRenderers}
         onTextMeasuredHeight={onTextMeasuredHeight}
       />
@@ -517,6 +531,7 @@ export function ShapeBody({
   originPickPreview,
   onGraphSpecChange,
   onGraphCropEnd,
+  graphCropTouchRadius,
   editorRenderers,
   onTextMeasuredHeight: measureTextHeight,
 }: {
@@ -538,6 +553,7 @@ export function ShapeBody({
   originPickPreview: OriginPickPreview | null;
   onGraphSpecChange: (shapeId: OverlayShapeId, spec: Graph2DSpec, meta?: GraphSpecChangeMeta) => void;
   onGraphCropEnd: () => void;
+  graphCropTouchRadius?: number;
 }) {
   if (shape.type === "geo") {
     const strokeWidth = overlayStrokeWidth(shape.props.size, shape.props.strokeScale);
@@ -639,7 +655,7 @@ export function ShapeBody({
     const plan = getShapeArrowheadPlan(shape);
     const drawnPoints = trimPolylinePoints(points, plan.start.trimPx, plan.end.trimPx);
     const sketch = sketchLine(shape, closed ? points : drawnPoints, closed);
-    const ink = isPlainInk(shape) ? drawInk(shape, strokeWidth) : undefined;
+    const ink = isPlainInk(shape) && { ...shape.props.ink, width: strokeWidth };
     const markerStart = markerUrl(shape.id, "start", plan.start.spec?.kind);
     const markerEnd = markerUrl(shape.id, "end", plan.end.spec?.kind);
     const patternId = `fill-${shape.id}`;
@@ -650,9 +666,6 @@ export function ShapeBody({
       : "none";
     return (
       <svg
-        // Another drawing is another element. When a path changes inside one, WebKit clears only to its bare edge
-        // and a row of the old line stays on the paper. When the element goes, all it reaches is cleared (tablet.css).
-        key={ink?.markup}
         className="overlay-vector-svg"
         viewBox={ink ? undefined : `0 0 ${bounds.w} ${bounds.h}`}
         aria-hidden="true"
@@ -663,8 +676,7 @@ export function ShapeBody({
           // The browser moves each drawing to whole pixels of the screen. Drawn from the corner of the page like the stroke
           // under the pencil, handwriting stays exactly where it was written.
           // The box stays small: a large one would take clicks and, turned with its stroke, make the page scroll.
-          ...(ink && { position: "absolute", left: -bounds.x, top: -bounds.y, width: 1, height: 1,
-            "--ink-reach": ink.reach }),
+          ...(ink && { position: "absolute", left: -bounds.x, top: -bounds.y, width: 1, height: 1 }),
         }}
       >
         <defs>
@@ -688,7 +700,8 @@ export function ShapeBody({
             </pattern>
           )}
         </defs>
-        {ink ? ink.drawing : sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
+        {ink ? <g data-ink="" dangerouslySetInnerHTML={{ __html: inkMarkup(ink, shape.props.points,
+          { id: shape.id, color: shape.props.color, opacity: shape.props.strokeOpacity, x: shape.x, y: shape.y }) }} /> : sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
           markerStart={markerStart} markerEnd={markerEnd} /> : closed ? (
           <polygon
             points={getLinePolylinePoints(points)}
@@ -831,6 +844,7 @@ export function ShapeBody({
           disableCropInteraction={disableGraphCrop}
           onSpecChange={(nextSpec, meta) => onGraphSpecChange(shape.id, nextSpec, meta)}
           onCropEnd={onGraphCropEnd}
+          cropTouchRadius={graphCropTouchRadius && graphCropTouchRadius / Math.min(layout.scaleX, layout.scaleY)}
         />
         {originPickPreview && (
           <div

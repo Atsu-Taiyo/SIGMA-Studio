@@ -367,7 +367,7 @@ export function mainPiece({ pieces }: FigureRest): OverlayShape | undefined {
   return pieces.length ? pieces.reduce((a, b) => size(b) > size(a) ? b : a) : undefined;
 }
 /** Where a point lies in the box of a figure as the page draws it, turned with the figure. */
-function shareOf(shape: OverlayShape, point: OverlayPoint) {
+export function shareOf(shape: OverlayShape, point: OverlayPoint) {
   const { x, y, w, h } = getShapeBounds(shape), turn = shapePointTransform(shape);
   const corners = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }].map(turn);
   const left = Math.min(...corners.map(p => p.x)), top = Math.min(...corners.map(p => p.y));

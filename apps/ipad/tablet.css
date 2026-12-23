@@ -340,9 +340,12 @@
 .overlay-table-floating-toolbar { max-width:calc(100vw - 16px); overflow-x:auto; }
 
 /* What WebKit draws again when a figure goes ends at half a pixel, and a hair of its line stays on the paper.
-   An outline which is not seen makes that area larger. Handwriting is drawn from the corner of the page, in a box of one
-   pixel there: its outline has to go out as far as the line does. */
-.page-canvas .overlay-vector-svg { outline:2px solid transparent; outline-offset:var(--ink-reach, 0px); }
+   An outline which is not seen makes that area larger. Handwriting is drawn from the corner of the page, so the outline
+   goes round the box of the stroke itself. Boxes which reached from the corner would all lie over each other, and on a full
+   page the next stroke would wait for them. A marker has none: it is mixed with the page over its whole box, and with
+   a larger one its edges would change when the pencil is lifted. */
+.page-canvas :is(.overlay-shape:not([data-ink-brush]) > .overlay-vector-svg, .notebook-live) { outline:2px solid transparent; }
+:where(.page-canvas [data-ink-brush]:not([data-ink-brush=highlighter])) { outline:2px solid transparent; outline-offset:var(--ink-spread, 0px); }
 
 .tablet-extensions p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
 .tablet-extensions button:not([role=switch]), .tablet-font-switch {

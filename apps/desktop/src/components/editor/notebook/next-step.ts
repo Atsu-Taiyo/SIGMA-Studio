@@ -64,7 +64,11 @@ function ofFigures(before: readonly OverlayShape[], after: readonly OverlayShape
   // The layers of the handwriting are told by their strokes.
   const figures = (shapes: readonly OverlayShape[]) => shapes.filter(shape => shape.type !== "inkLayer" && shape.type !== "group");
   const { added, removed, changed } = compare(figures(before), figures(after));
-  const nameOf = (shapes: readonly OverlayShape[]) => common(shapes.map(shape => NAMED[shape.type] ?? "figure"), "figure");
+  const nameOf = (shapes: readonly OverlayShape[]) => {
+    // What hangs on another one of them goes with it, such as the names of the axes with their graph.
+    const ids = new Set(shapes.map(shape => shape.id)), own = shapes.filter(({ anchor }) => anchor?.type !== "shape" || !ids.has(anchor.shapeId));
+    return common(own.map(shape => NAMED[shape.type] ?? "figure"), "figure");
+  };
   if (added.length || removed.length) {
     return { did: !removed.length ? "added" : !added.length ? "removed" : "changed", what: nameOf([...added, ...removed]) };
   }

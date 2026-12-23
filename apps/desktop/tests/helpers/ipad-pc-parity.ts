@@ -41,7 +41,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "角の丸み", pc: ["style:rounded"], change: "yes", at: ["<LineStyleRows"] },
     { name: "線の端の形（矢印・丸など19種類）", pc: ["format:lineEndpoints", "style:arrowheadStart", "style:arrowheadEnd", "command:overlay.arrowhead.start.*", "command:overlay.arrowhead.end.*"], change: "yes", at: ["<LineEndpointRows all"] },
     { name: "図形全体の透明度", pc: ["format:opacity", "style:opacity"], change: "yes", at: ["<OpacityRow"] },
-    { name: "立体の辺ごとの線", pc: ["code:setSolidEdgeDash"], change: "no" },
+    { name: "立体の辺ごとの線", pc: ["code:setSolidEdgeDash"], change: "yes", at: ["takeEdge("], note: "選んだ立体の辺をもう一度押して選ぶ" },
   ],
   "図形の操作": [
     { name: "複製", pc: ["menu:duplicate", "command:overlay.duplicate"], change: "yes", at: ["notebook.duplicate"] },
@@ -81,7 +81,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   "部品の設定": [
     { name: "グラフを入れる・設定", pc: ["command:overlay.graph", "insert:graph", "app:insert.graph", "menu:graphSettings"], change: "yes", at: ["<GraphSettingsPanel"], note: "PC と同じ設定の画面" },
     { name: "グラフの原点・塗る所を選ぶ", pc: ["menu:graphOriginPick", "menu:graphFillPick"], change: "yes", at: ["<NotebookGraphSettings"] },
-    { name: "グラフの範囲を切り抜く", pc: ["menu:graphCrop"], change: "no" },
+    { name: "グラフの範囲を切り抜く", pc: ["menu:graphCrop"], change: "yes", at: ["graphCrop: true", "<NotebookGraphCrop"], note: "PC と同じ枠。外へ引くと範囲が広がる" },
     { name: "3D教材を入れる・設定", pc: ["command:overlay.graph3d", "insert:graph3d", "app:insert.graph3d", "menu:graph3dSettings"], change: "yes", at: ["<Graph3DSettingsPanel"], note: "PC と同じ設定の画面" },
     { name: "表からグラフを作る・そのグラフの設定", pc: ["menu:chartFromTable", "menu:chartSettings", "table:createChart"], change: "yes", at: ["chartFromTable: true", "<ChartSettingsPanel"], note: "表を直すとグラフも変わる" },
     { name: "化学構造式", pc: ["insert:chemistry", "menu:editChemistry"], change: "no" },

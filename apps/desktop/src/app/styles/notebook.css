@@ -265,7 +265,7 @@
 .notebook-action-style > div > div { display: flex; }
 .notebook-action-style button[data-icon-only=true] { position: relative; width: 44px; height: 44px; }
 .notebook-action-style button[aria-pressed=true] { background: transparent; border-color: transparent; }
-[data-notebook-moving] .notebook-actions, .notebook-selection[data-changing] ~ .notebook-actions { visibility: hidden; }
+[data-notebook-moving] .notebook-actions, :is(.notebook-selection, .notebook-graph-crop)[data-changing] ~ .notebook-actions { visibility: hidden; }
 /* What only a note has is listed in the menu of the figures as its other items are. */
 .overlay-menu-format:has(> [role=menuitem]) { display: grid; gap: 0; }
 .notebook-menu { min-width: 210px; }
@@ -454,6 +454,9 @@
 @media print { .notebook-video { display: none; } }
 /* While the origin or a region of a graph is picked, a tap on the graph is that pick, and not a line or a move of the paper. */
 .notebook-graph-pick { position: absolute; z-index: var(--z-page-floating); cursor: crosshair; touch-action: none; }
+/* The frame which crops a graph, over the graph and its handles. A finger pulls the frame there and not the paper. */
+.notebook-graph-crop { position: absolute; z-index: calc(var(--z-page-floating) - 2); touch-action: none; }
+.notebook-graph-crop > div { position: absolute; }
 /* The live view of a 3D figure whose settings are open, over its still picture: a finger turns it, as the mouse does on
    the Mac, and the paper does not move. Once the settings are closed it only waits for its picture, and lets touches by. */
 .notebook-graph3d-live.overlay-graph3d-shape { position: absolute; z-index: var(--z-page-floating); touch-action: none; }

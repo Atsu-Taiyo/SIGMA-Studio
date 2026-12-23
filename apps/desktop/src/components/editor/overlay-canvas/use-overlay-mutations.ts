@@ -31,19 +31,13 @@ import {
   type OverlayInteractionAction,
   type OverlayInteractionMode
 } from "./interaction-mode";
+import { setGraphSpec } from "./graph-shape-edits";
 import {
   syncMovedOverlayShapeAnchor
 } from "./reanchor-model";
 import {
   AnchorMeasurements
 } from "./selection-handles";
-import {
-  GRAPH_SHAPE_TYPE,
-  getGraphShapeSizeForSpec
-} from "./shapes/graph";
-import {
-  syncGraphOwnedLabelTextShapePositions
-} from "./shapes/graph-labels";
 import type {
   OverlayBounds,
   OverlayGraphShape,
@@ -205,35 +199,13 @@ export function useOverlayMutations({
       commit?: boolean;
     } = {},
   ) => {
-    const buildNext = (current: OverlayShape[]): OverlayShape[] => {
-      const graphShape = current.find((shape): shape is OverlayGraphShape => (
-        shape.id === shapeId && shape.type === GRAPH_SHAPE_TYPE
-      ));
-      if (!graphShape) {
-        return current;
-      }
-
-      const nextSize = getGraphShapeSizeForSpec(graphShape, spec);
-      const nextGraph: OverlayGraphShape = {
-        ...graphShape,
-        ...patch,
-        props: {
-          ...graphShape.props,
-          spec,
-          boundsMode: "plot",
-          w: nextSize.w,
-          h: nextSize.h,
-        },
-      };
-      const anchoredNextGraph =
-        patch.x !== undefined || patch.y !== undefined
-          ? syncMovedOverlayShapeAnchor(nextGraph, graphShape, current, anchorMeasurementsRef.current.rects)
-          : nextGraph;
-      const nextBeforeAxisSync = current.map((shape) => (shape.id === shapeId ? anchoredNextGraph : shape));
-      return syncGraphOwnedLabelTextShapePositions(nextBeforeAxisSync, anchoredNextGraph, {
-        preserveExistingPositions: options.preserveGraphOwnedLabelPositions === true,
-      });
-    };
+    const buildNext = (current: OverlayShape[]): OverlayShape[] => setGraphSpec(current, shapeId, spec, {
+      patch,
+      keepLabels: options.preserveGraphOwnedLabelPositions === true,
+      anchored: (graph, before) => (patch.x !== undefined || patch.y !== undefined
+        ? syncMovedOverlayShapeAnchor(graph, before, current, anchorMeasurementsRef.current.rects)
+        : graph),
+    });
 
     if (options.commit) {
       const next = buildNext(shapesRef.current);

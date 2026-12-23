@@ -24,7 +24,7 @@ import { isPhoto, onePhoto } from "./photos";
 import type { useFigureFiles } from "./use-figure-files";
 import { StylePreview } from "./StylePreview";
 
-/** What is done with photos among what is chosen. `whole` takes the crop back. */
+/** What is done with photos among what is chosen. `whole` takes the crop back. A graph is cropped as well. */
 export interface PhotoActions { crop(id: string): void; turn(): void; whole(id: string): void }
 /** What the editor of the material does with a picture, and the files it makes (`use-figure-files.tsx`). */
 type FigureFiles = Omit<ReturnType<typeof useFigureFiles>, "element">;
@@ -118,6 +118,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     else if (action.type === "delete") selection.remove();
     else if (id === "imageCrop") photos?.crop(pictures[0].id);
     else if (id === "imageResetCrop") photos?.whole(pictures[0].id);
+    else if (id === "graphCrop") photos?.crop(figures!.units[0].id);
     else if (id === "imageReplace") files.replace(pictures[0].id);
     else if (id === "imageNaturalSize") files.natural(pictures[0].id);
     else if (id === "svgConvert") files.convert(pictures[0].id);
@@ -142,6 +143,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
         {edit && <BarButton label={t("notebook.edit")} icon={<Pencil size={18}/>} act={edit}/>}
         {palette && <BarButton label={t("notebook.style")} icon={<Palette size={18}/>} pressed={row === "color"} act={() => flip("color")}/>}
         {free && pictures.length === 1 && <BarButton label={t("notebook.crop")} icon={<Crop size={18}/>} act={() => photos!.crop(pictures[0].id)}/>}
+        {free && photos && figures?.entries.some(entry => entry.kind === "item" && entry.id === "graphCrop") && <BarButton label={t("notebook.crop")} icon={<Crop size={18}/>} act={() => photos.crop(figures.units[0].id)}/>}
         {photo && <BarButton label={t("notebook.turn")} icon={<RotateCw size={18}/>} act={photos!.turn}/>}
         {inside && <BarButton label={t("notebook.fill")} icon={<PaintBucket size={18}/>} pressed={row === "fill"} act={() => flip("fill")}/>}
         {lines && <BarButton label={t("notebook.line")} icon={<PenLine size={18}/>} pressed={row === "stroke"} act={() => flip("stroke")}/>}
