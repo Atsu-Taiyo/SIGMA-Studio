@@ -96,8 +96,8 @@ final class PencilControlTests: UXMeasure {
         }
         press("拡大"); press("縮小")
         press("検索"); expect("次を検索", after: "検索"); shot("k-search")
-        // It lies over "…" until it is closed.
-        press("検索"); gone("次を検索", after: "検索")
+        // It lies over "…" until it is closed. The field in it has the same name as the button.
+        let search = app.switches["検索"].firstMatch.frame; press(at: CGPoint(x: search.midX, y: search.midY)); gone("次を検索", after: "検索")
         press("その他"); press("コメント"); expect("コメントを追加", after: "コメント"); press("コメントを閉じる")
         press("その他"); press("ページを追加"); sleep(1)
         press("その他"); press("PDFにする"); expect("PDF保存", after: "PDFにする"); sleep(2); shot("k-pdf")
