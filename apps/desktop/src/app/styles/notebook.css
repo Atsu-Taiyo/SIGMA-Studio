@@ -209,6 +209,9 @@
 :is([data-ink-brush=tape],.notebook-live[data-brush=tape]) { z-index: 10; }
 /* A pencil near the glass would bring up the handles and the insertion line of the text, and Scribble would write into it. */
 .editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-block-affordance-layer { display: none; }
+/* The strips beside the text, for selecting lines, stick out of the paper. Where it fills its room, WebKit would go
+   through those of all pages in each frame of a stroke. */
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) .text-flow-side-selection-gutter { display: none; }
 .editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-canvas [contenteditable]:not(.notebook-shape-editor *) { -webkit-user-modify: read-only !important; }
 .editor-canvas[data-notebook] [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
 .editor-canvas[data-notebook] [data-ink-brush] { pointer-events: none; }

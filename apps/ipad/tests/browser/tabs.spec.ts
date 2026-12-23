@@ -102,6 +102,36 @@ test("a stroke written just before the switch goes into its own note", async ({ 
   expect(await strokesIn(page, "b1")).toBe(0);
 });
 
+test("the list of pages is open or closed for all tabs, and shows the note in front beside a paper of the same width", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
+  await twoNotes(page);
+  const front = (session: string) => tabs(page, [{ id: "A", name: "数学", session: "a1" }, { id: "B", name: "英語", session: "b1" }], session);
+  const list = shown(page).locator(".notebook-side");
+  /** Where the paper lies once it has come to rest. */
+  const paper = async () => {
+    await expect.poll(() => shown(page).locator(".page-stack").evaluate(el => el.style.transform + el.getAnimations().length)).toBe("0");
+    await page.waitForTimeout(80);
+    return (await shown(page).locator(".page-canvas").boundingBox())!;
+  };
+  const wide = await paper();
+  await shown(page).locator(".notebook-count").click();
+  await expect(list.locator(".notebook-thumb-page")).toHaveCount(2);
+  await expect(list.locator("[data-ink-brush]")).toHaveCount(0);
+  const beside = await paper();
+  expect(beside.width).toBeLessThan(wide.width - 100);
+  // 数学 was behind when the list opened: its paper has made room as well, and its stroke is in the list.
+  await front("a1");
+  await expect(list.locator("[data-ink-brush]")).toHaveCount(1);
+  await expect.poll(paper).toEqual(beside);
+  await stylus(page, line(500, 560, 660, 580));
+  await expect(list.locator("[data-ink-brush]")).toHaveCount(2);
+  await shown(page).locator(".notebook-count").click();
+  await expect(list).toBeHidden();
+  await front("b1");
+  await expect(list).toBeHidden();
+  await expect.poll(paper).toEqual(wide);
+});
+
 test("a note behind is read again when its file changes, and stays behind", async ({ page }) => {
   await twoNotes(page);
   const changed = { ...A, metadata: { ...A.metadata, title: "数学（直した）" } };

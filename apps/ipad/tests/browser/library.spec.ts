@@ -158,7 +158,6 @@ for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 51
     // The next page takes the place of the first one, and nothing is left behind.
     await button(page, "ページ一覧").click();
     await button(page, "1 ページ").click();
-    await button(page, "ページ一覧").click();
     await expect(button(page, "2 ページ").locator(".overlay-shape-image")).toHaveCount(1);
     await expect(button(page, "選ぶ")).toBeVisible();
     await button(page, "選ぶ").click();

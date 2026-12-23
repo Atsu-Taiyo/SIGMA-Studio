@@ -1,130 +1,154 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
+import { besidePencil } from "./pencil-down";
 
-/** A short swipe still scrolls the native list. Only take it over after a stationary hold. */
-export function usePageDrag(list: RefObject<HTMLDivElement | null>, enabled: boolean, drop: (from: string, to: string, after: boolean) => void) {
-  const move = useStableCallback(drop);
-  // The press which ends a drag arrives while the paper is laid out again, and nothing can be dragged. It is never one on a page.
-  const suppressClick = useRef(false);
+/** Resting this long on a page lifts it. A shorter swipe scrolls the list. */
+const LIFT_MS = 420;
+/** Resting on without moving opens the menu of the page. Letting go before that opens it as well. */
+const MENU_MS = 330;
+const MOVE_PX = 10;
+/** Close to the top and the bottom the list goes on, faster the closer the finger is to its edge. */
+const EDGE_PX = 76, SPEED = 2.4;
+/** Pulled this far out of the list, the page goes back to its place. */
+const AWAY_PX = 44;
+
+export interface PagePress {
+  /** The pages can be moved, and have a menu. */
+  enabled: boolean;
+  /** Where the menu of the page opens, or nothing when a page is pulled away under it. */
+  menu(id?: string, x?: number, y?: number): void;
+  drop(from: string, to: string, after: boolean): void;
+}
+
+/** The presses on a list of pages in columns: held, a page opens its menu, and pulled then, it goes to another place. */
+export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePress) {
+  const enabled = useStableCallback(() => press.enabled), menu = useStableCallback(press.menu), drop = useStableCallback(press.drop);
   useLayoutEffect(() => {
     const root = list.current;
     if (!root) return;
-    function click(event: MouseEvent) {
-      if (suppressClick.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
-      suppressClick.current = false;
-    }
-    root.addEventListener("click", click, true);
-    return () => root.removeEventListener("click", click, true);
-  }, [list]);
-  useLayoutEffect(() => {
-    const root = list.current;
-    if (!root || !enabled) return;
-    let timer = 0, frame = 0;
-    let start: PointerEvent | undefined, source: HTMLElement | undefined, target: HTMLElement | null = null;
-    let ghost: HTMLElement | undefined;
-    let x = 0, y = 0, left = 0, top = 0;
+    let timer = 0, frame = 0, last = 0;
+    let start: PointerEvent | undefined, source: HTMLElement | undefined, target: HTMLElement | undefined, ghost: HTMLElement | undefined;
+    let x = 0, y = 0, left = 0, top = 0, moved = false, open = false;
+    /** The click which ends a hold, or comes from a hand beside the pencil, is not one on a page. */
+    let swallow = false;
 
     function reset() {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       cancelAnimationFrame(frame);
       ghost?.remove();
       delete source?.dataset.lifted;
       delete target?.dataset.destination;
-      ghost = source = start = undefined;
-      target = null;
+      ghost = source = target = start = undefined;
+      moved = open = false;
     }
-    // A gap may have two visual positions at a line break. Keep the side of the
-    // actual cell under the pointer for both the marker and the eventual drop.
-    function destination(px: number, py: number) {
-      if (!root || !source) return;
-      const bounds = root.getBoundingClientRect();
-      if (px < bounds.left || px > bounds.right || py < bounds.top || py > bounds.bottom) return;
-      const hit = (at: number) => document.elementFromPoint(at, py)?.closest<HTMLElement>("[data-sheet]");
-      const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
-      const cell = hit(px) ?? hit(px - gap) ?? hit(px + gap);
-      if (!cell || !root.contains(cell)) return;
-      const box = cell.getBoundingClientRect();
-      const after = px >= box.left + box.width / 2;
-      const slot = Number(cell.dataset.index) + Number(after);
-      const from = Number(source.dataset.index);
-      if (slot === from || slot === from + 1) return;
-      return { cell, after };
+    /** All cells have one size and lie in rows: the place is found by the numbers, also between two of them. */
+    function destination() {
+      const cells = root!.querySelectorAll<HTMLElement>("[data-sheet]"), bounds = root!.getBoundingClientRect();
+      if (!source || !cells.length || x < bounds.left - AWAY_PX || x > bounds.right + AWAY_PX || y < bounds.top - AWAY_PX || y > bounds.bottom + AWAY_PX) return;
+      const columns = getComputedStyle(root!).gridTemplateColumns.split(" ").length;
+      const first = cells[0].getBoundingClientRect(), beside = cells[1]?.getBoundingClientRect(), below = cells[columns]?.getBoundingClientRect();
+      const step = columns > 1 && beside ? beside.left - first.left : first.width, pitch = below ? below.top - first.top : first.height;
+      const column = Math.min(columns - 1, Math.max(0, Math.floor((x - first.left + (step - first.width) / 2) / step)));
+      const row = Math.max(0, Math.floor((y - first.top + (pitch - first.height) / 2) / pitch));
+      const index = Math.min(cells.length - 1, row * columns + column), cell = cells[index], box = cell.getBoundingClientRect();
+      const after = row * columns + column >= cells.length || x >= box.left + box.width / 2;
+      const slot = index + Number(after), from = Number(source.dataset.index);
+      return slot === from || slot === from + 1 ? undefined : { cell, after };
     }
-    function track() {
-      if (!ghost || !root) return;
-      const bounds = root.getBoundingClientRect();
-      const dy = y < bounds.top + 52 ? -12 : y > bounds.bottom - 52 ? 12 : 0;
-      if (dy) root.scrollTop += dy;
-      ghost.style.transform = `translate(${x-left}px, ${y-top}px) rotate(-3deg)`;
-      const next = destination(x, y);
-      if (target !== next?.cell) {
-        delete target?.dataset.destination;
-        target = next?.cell ?? null;
-      }
-      if (target) {
-        const side = next?.after ? "after" : "before";
-        if (target.dataset.destination !== side) target.dataset.destination = side;
-      }
+    function track(now: number) {
+      const bounds = root!.getBoundingClientRect(), passed = Math.min(50, now - (last || now));
+      last = now;
+      const up = Math.min(1, Math.max(0, (bounds.top + EDGE_PX - y) / EDGE_PX)), down = Math.min(1, Math.max(0, (y - bounds.bottom + EDGE_PX) / EDGE_PX));
+      if (moved && (up || down)) root!.scrollTop += (down * down - up * up) * SPEED * passed;
+      ghost!.style.translate = `${x - left}px ${y - top}px`;
+      const next = moved ? destination() : undefined;
+      if (target !== next?.cell) { delete target?.dataset.destination; target = next?.cell; }
+      const side = next?.after ? "after" : "before";
+      if (target && target.dataset.destination !== side) target.dataset.destination = side;
       frame = requestAnimationFrame(track);
+    }
+    function lift() {
+      const cell = source!, paper = cell.querySelector<HTMLElement>(".notebook-thumb"), id = cell.dataset.sheet, { pointerId, isTrusted } = start!;
+      if (!paper || !cell.isConnected) { reset(); return; }
+      swallow = true;
+      const box = paper.getBoundingClientRect();
+      left = x - box.left;
+      top = y - box.top;
+      ghost = paper.cloneNode(true) as HTMLElement;
+      ghost.classList.add("notebook-lift");
+      ghost.style.transformOrigin = `${left}px ${top}px`;
+      ghost.inert = true;
+      (root!.closest(".app-shell") ?? document.body).append(ghost);
+      cell.dataset.lifted = "";
+      if (isTrusted) try { cell.setPointerCapture(pointerId); } catch { /* It has left the glass already. */ }
+      last = 0;
+      track(performance.now());
+      timer = window.setTimeout(() => { open = true; menu(id, x, y); }, MENU_MS);
     }
     function down(event: PointerEvent) {
       reset();
-      suppressClick.current = false;
-      if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
-      const cell = event.target.closest<HTMLElement>("[data-sheet]");
-      if (!cell) return;
+      swallow = event.pointerType === "touch" && besidePencil();
+      if (swallow || !enabled() || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
+      source = event.target.closest<HTMLElement>("[data-sheet]") ?? undefined;
+      if (!source) return;
       start = event;
       x = event.clientX;
       y = event.clientY;
-      timer = window.setTimeout(() => {
-        const paper = cell.querySelector<HTMLElement>(".notebook-thumb");
-        if (!paper || !cell.isConnected) return;
-        source = cell;
-        suppressClick.current = true;
-        const box = paper.getBoundingClientRect();
-        left = x - box.left;
-        top = y - box.top;
-        ghost = paper.cloneNode(true) as HTMLElement;
-        ghost.classList.add("notebook-lift");
-        ghost.inert = true;
-        root?.parentElement?.append(ghost);
-        cell.dataset.lifted = "true";
-        if (event.isTrusted) cell.setPointerCapture(event.pointerId);
-        track();
-      }, 420);
+      timer = window.setTimeout(lift, LIFT_MS);
     }
-    function drag(event: PointerEvent) {
+    function move(event: PointerEvent) {
       if (!start || event.pointerId !== start.pointerId) return;
       x = event.clientX;
       y = event.clientY;
-      if (!ghost && Math.hypot(x-start.clientX, y-start.clientY) > 10) reset();
+      if (moved || Math.hypot(x - start.clientX, y - start.clientY) <= MOVE_PX) return;
+      if (!ghost) { reset(); return; }
+      moved = true;
+      // Smaller on its way, it leaves the place it goes to in sight.
+      ghost.dataset.pulled = "";
+      window.clearTimeout(timer);
+      if (open) { open = false; menu(); }
     }
     function up(event: PointerEvent) {
       if (!start || event.pointerId !== start.pointerId) return;
-      const from = source?.dataset.sheet;
-      const end = destination(event.clientX, event.clientY);
-      const to = end?.cell.dataset.sheet;
+      x = event.clientX;
+      y = event.clientY;
+      const from = source?.dataset.sheet, end = moved ? destination() : undefined, to = end?.cell.dataset.sheet;
+      const resting = ghost && !moved && !open;
       reset();
-      if (from && end && to && from !== to) {
-        event.preventDefault();
-        move(from, to, end.after);
-      }
+      if (resting) menu(from, x, y);
+      else if (from && end && to) drop(from, to, end.after);
     }
-    function touch(event: TouchEvent) { if (ghost && event.cancelable) event.preventDefault(); }
+    function cancel(event: Event) { if (!(event instanceof PointerEvent) || event.pointerId === start?.pointerId) reset(); }
+    function click(event: MouseEvent) {
+      if (swallow && event.detail) { event.preventDefault(); event.stopPropagation(); }
+      swallow = false;
+    }
+    /** The second button of a mouse or a trackpad opens the menu at once. A finger opens it by resting. */
+    function context(event: MouseEvent) {
+      event.preventDefault();
+      const id = event.target instanceof Element && event.target.closest<HTMLElement>("[data-sheet]")?.dataset.sheet;
+      if (id && enabled() && !start) menu(id, event.clientX, event.clientY);
+    }
+    /** The list does not scroll with a page which is pulled, nor under a hand beside the pencil. */
+    const hold = (event: TouchEvent) => { if ((ghost || swallow) && event.cancelable) event.preventDefault(); };
     root.addEventListener("pointerdown", down);
-    root.addEventListener("touchmove", touch, { passive: false });
-    window.addEventListener("pointermove", drag);
+    root.addEventListener("click", click, true);
+    root.addEventListener("contextmenu", context);
+    root.addEventListener("touchmove", hold, { passive: false });
+    window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", reset);
-    window.addEventListener("blur", reset);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
     return () => {
       reset();
       root.removeEventListener("pointerdown", down);
-      root.removeEventListener("touchmove", touch);
-      window.removeEventListener("pointermove", drag);
+      root.removeEventListener("click", click, true);
+      root.removeEventListener("contextmenu", context);
+      root.removeEventListener("touchmove", hold);
+      window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", reset);
-      window.removeEventListener("blur", reset);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
     };
-  }, [list, enabled, move]);
+  }, [list, enabled, menu, drop]);
 }

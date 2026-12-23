@@ -4,7 +4,7 @@ import { createId } from "@/lib/id";
 import { inlineNodesToPlainText, removeShapes, type OverlayShape, type PageLayout, type SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
-import { canvasSpace } from "./ink-geometry";
+import { canvasSpace, seenPaper } from "./ink-geometry";
 import { notebookRegionAt } from "./use-notebook-regions";
 
 /** What the editor offers for the text boxes on the paper. */
@@ -126,9 +126,7 @@ export function textBoxPastePoint(canvas: HTMLElement | null, target: EventTarge
     const rect = range!.getBoundingClientRect();
     if (rect.width || rect.height || rect.left || rect.top) return { x: rect.left, y: rect.top };
   }
-  const seen = canvas.getBoundingClientRect();
-  const left = Math.max(seen.left, 0), right = Math.min(seen.right, window.innerWidth);
-  const top = Math.max(seen.top, 0), bottom = Math.min(seen.bottom, window.innerHeight);
+  const { left, right, top, bottom } = seenPaper(canvas);
   return { x: (left + right) / 2, y: (top + bottom) / 2 };
 }
 

@@ -1,0 +1,217 @@
+import { Check, CircleCheck, Copy, FileText, ImageIcon, Plus, SquarePlus, StickyNote, Trash2 } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { Button, IconButton } from "@/components/ui/Button";
+import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { Toast } from "@/components/ui/Toast";
+import type { PageBackground, SigmaDocument } from "@/features/document";
+import { useT } from "@/lib/i18n/react";
+import { ToolbarPopover } from "../ToolbarPopover";
+import { notebookHost } from "./host";
+import { PageCell, THUMB_WIDTH } from "./PageList";
+import { PageOutput, type PaperOutput } from "./PageOutput";
+import { PageThumb } from "./PageThumb";
+import { PagePictures, type PageEntry, type PageLook, type PagePaper } from "./page-pictures";
+import { onPaperPress, type PagePanel } from "./page-panel";
+import { PaperChoice } from "./PaperPicture";
+import { usePageDrag } from "./use-page-drag";
+import { ROOM_EASE, ROOM_MS, still } from "./views";
+
+/** Pages just changed from the list get other numbers. For this long the list stays with them, and does not go to the page seen. */
+const SETTLE_MS = 1500;
+
+/** A change of pages from the list, each one step of undo. */
+export type PageEdit =
+  | { kind: "move"; id: string; to: string; after: boolean }
+  | { kind: "insert"; id: string }
+  | { kind: "duplicate" | "remove"; ids: ReadonlySet<string> }
+  | { kind: "paper"; ids: ReadonlySet<string>; background: PageBackground };
+
+interface Pages {
+  canvas: HTMLElement; doc: SigmaDocument;
+  /** The same note with sections (`convertToSections`). */
+  paged: SigmaDocument;
+  count: number; current: number;
+  omitTape: boolean;
+  go(page: number, behavior?: ScrollBehavior): void;
+  /** A new page after the one seen now. */
+  add(): void;
+  edit(action: PageEdit): void;
+}
+
+/**
+ * The list of pages at the left of the paper, two in a row. Beside the paper it takes its room and the paper goes on
+ * being written on; over it, a press outside closes it. Closed, it is kept as it was left, and does nothing.
+ */
+export const PageSidebar = memo(function PageSidebar({ panel, close, ...pages }: Pages & { panel: PagePanel; close(): void }) {
+  const t = useT("editor");
+  const { open, form } = panel, { canvas } = pages;
+  const side = useRef<HTMLElement>(null);
+  const [used, use] = useState(open);
+  if (open && !used) use(true);
+  const before = useRef<PagePanel>(undefined);
+  useLayoutEffect(() => {
+    const el = side.current!, was = before.current;
+    before.current = panel;
+    if (!was || was.form !== panel.form || was.open === panel.open || still()) return;
+    const away = { transform: "translateX(-100%)" }, here = { transform: "none" };
+    // Closed, it is seen until it has gone.
+    el.toggleAttribute("data-leaving", !panel.open);
+    const glide = el.animate(panel.open ? [away, here] : [here, away], { duration: ROOM_MS, easing: ROOM_EASE });
+    const end = () => el.removeAttribute("data-leaving");
+    glide.onfinish = end;
+    return () => { end(); glide.cancel(); };
+  }, [panel]);
+  useEffect(() => open && form === "over" ? onPaperPress(canvas, close) : undefined, [open, form, canvas, close]);
+  const shell = canvas.closest(".app-shell");
+  return shell && createPortal(<aside ref={side} className="notebook-side" data-form={form} data-open={open || undefined} inert={!open} aria-label={t("notebook.panel")} data-notebook-control=""
+    onKeyDown={e => { if (e.key === "Escape" && form === "over" && e.currentTarget.contains(e.target as Node)) close(); }}>
+    {used && <PageGrid {...pages} open={open}/>}
+  </aside>, shell);
+}, (before, after) => !before.panel.open && !after.panel.open && before.panel.form === after.panel.form);
+
+const Cell = memo(function Cell({ index, count, entry, current, chosen, look, paper }: {
+  index: number; count: number; entry: PageEntry; current: boolean; chosen?: boolean; look?: PageLook; paper: PagePaper;
+}) {
+  return <PageCell page={index + 1} current={current} data-index={index} data-key={entry.key} data-sheet={entry.id} aria-pressed={chosen}>
+    <PageThumb look={look} page={index} count={count} width={THUMB_WIDTH} background={entry.background} paper={paper}>
+      {chosen !== undefined && <span className="notebook-page-tick">{chosen && <Check size={14}/>}</span>}
+    </PageThumb>
+  </PageCell>;
+});
+
+function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add, edit }: Pages & { open: boolean }) {
+  const t = useT("editor");
+  const list = useRef<HTMLDivElement>(null);
+  const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count }));
+  if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count }));
+  useEffect(() => pictures.watch(), [pictures]);
+  useEffect(() => open ? pictures.start() : undefined, [open, pictures]);
+  useLayoutEffect(() => pictures.update({ doc, paged, count }, current - 1), [pictures, doc, paged, count, current]);
+  const { pages, editable, looks, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);
+
+  const [choice, choose] = useState<ReadonlySet<string>>();
+  const [menu, showMenu] = useState<{ id: string; x: number; y: number }>();
+  /** The pages whose paper is being chosen, and what the choices open beside. */
+  const [papers, showPapers] = useState<ReadonlySet<string>>();
+  const anchor = useRef<HTMLElement>(null);
+  const [output, exportPages] = useState<PaperOutput>();
+  const [failed, fail] = useState(false);
+  const [was, setWas] = useState(open);
+  if (was !== open) { setWas(open); choose(undefined); showMenu(undefined); showPapers(undefined); }
+  useEffect(() => menu || papers ? onPaperPress(canvas, () => { showMenu(undefined); showPapers(undefined); }) : undefined, [menu, papers, canvas]);
+  const selecting = editable && !!choice;
+  /** Those chosen which are still there, in the order they have now. */
+  const chosen = selecting ? pages.flatMap(({ id }) => id && choice.has(id) ? [id] : []) : [];
+
+  /** Scrolls no further than it takes to see the page. */
+  const reveal = (index: number, middle = false) => {
+    const root = list.current!, cell = root.children[index];
+    if (!(cell instanceof HTMLElement) || !root.clientHeight) return;
+    const above = cell.offsetTop, below = above + cell.offsetHeight - root.clientHeight;
+    const to = middle ? (above + below) / 2 : above < root.scrollTop ? above : below > root.scrollTop ? below : root.scrollTop;
+    if (Math.abs(to - root.scrollTop) < 1) return;
+    root.scrollTo({ top: to, behavior: middle || still() || Math.abs(to - root.scrollTop) > root.clientHeight ? "instant" : "smooth" });
+  };
+  const seen = useRef<{ open: boolean; current: number }>(undefined), edited = useRef(-Infinity);
+  useLayoutEffect(() => {
+    const last = seen.current;
+    seen.current = { open, current };
+    if (!open) return;
+    if (!last?.open) reveal(current - 1, true);
+    // The page seen on the paper stays in sight. Else the list stays where the hand left it.
+    else if (last.current !== current && performance.now() - edited.current > SETTLE_MS) reveal(current - 1);
+  }, [open, current]);
+  /** The page a change is seen at, once the paper has it. */
+  const seek = useRef<{ id: string; next: boolean }>(undefined);
+  useLayoutEffect(() => {
+    const at = seek.current ? pages.findIndex(page => page.id === seek.current!.id) : -1;
+    if (at < 0) return;
+    const { next } = seek.current!;
+    seek.current = undefined;
+    reveal(Math.min(at + Number(next), pages.length - 1));
+  }, [pages]);
+
+  useLayoutEffect(() => {
+    const root = list.current!, wanted = new Set<string>();
+    const observer = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        const key = (target as HTMLElement).dataset.key!;
+        if (isIntersecting) wanted.add(key); else wanted.delete(key);
+      }
+      pictures.want(wanted);
+    }, { root, rootMargin: "160px 0px" });
+    for (const cell of root.children) observer.observe(cell);
+    return () => observer.disconnect();
+  }, [pages, pictures]);
+
+  const cellOf = (id: string) => list.current!.querySelector<HTMLElement>(`[data-sheet="${CSS.escape(id)}"]`);
+  const act = (action: PageEdit, at?: { id: string; next: boolean }) => { seek.current = at; edited.current = performance.now(); choose(undefined); edit(action); };
+  const duplicate = (ids: string[]) => act({ kind: "duplicate", ids: new Set(ids) }, { id: ids.at(-1)!, next: true });
+  const remove = (ids: string[]) => act({ kind: "remove", ids: new Set(ids) });
+  const send = (ids: string[], format: PaperOutput["format"]) => {
+    fail(false);
+    exportPages({ doc, count, format, pages: pages.flatMap(({ id }, i) => id && ids.includes(id) ? [i] : []) });
+  };
+  const paperOf = (ids: ReadonlySet<string>) => {
+    const kinds = new Set(pages.flatMap(({ id, background }) => id && ids.has(id) ? [background ?? "none"] : []));
+    return kinds.size === 1 ? [...kinds][0] : "mixed";
+  };
+  usePageDrag(list, {
+    enabled: editable && !output,
+    // In a narrow window the menu has room beside neither side of the finger.
+    menu: (id, x = 0, y = 0) => showMenu(id && !selecting ? { id, x: Math.min(x, innerWidth - 216), y } : undefined),
+    drop: (id, to, after) => act({ kind: "move", id, to, after }, { id, next: false }),
+  });
+  function press(event: ReactMouseEvent) {
+    const cell = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-index]") : null;
+    if (!cell) return;
+    const page = Number(cell.dataset.index) + 1, id = cell.dataset.sheet;
+    // Turning to the next page is seen. To a page far away the paper goes at once, without passing all between.
+    if (!selecting || !id) { go(page, still() || Math.abs(page - current) > 1 ? "instant" : "smooth"); return; }
+    const next = new Set(chosen);
+    if (!next.delete(id)) next.add(id);
+    choose(next);
+  }
+
+  const total = paper.layout?.header?.enabled || paper.layout?.footer?.enabled ? pages.length : 0;
+  const inApp = !!notebookHost(), none = !chosen.length;
+  return <>
+    {editable && <header>
+      {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: chosen.length })}</strong>
+        : <IconButton tone="ghost" label={t("notebook.add")} onClick={add}><Plus size={18}/></IconButton>}
+      <Button tone="ghost" onClick={() => choose(selecting ? undefined : new Set())}>{t(selecting ? "notebook.finish" : "notebook.selectPage")}</Button>
+    </header>}
+    <div className="notebook-thumbs" ref={list} onClick={press}>
+      {pages.map((entry, i) => <Cell key={entry.key} index={i} count={total} entry={entry} current={i + 1 === current}
+        chosen={selecting ? choice.has(entry.id!) : undefined} look={looks.get(entry.key)} paper={paper}/>)}
+    </div>
+    {output && <progress/>}
+    {selecting && <footer inert={!!output}>
+      <Button tone="ghost" disabled={none} onClick={() => duplicate(chosen)}><Copy size={18}/>{t("notebook.duplicate")}</Button>
+      <Button tone="ghost" disabled={none} onClick={e => { anchor.current = e.currentTarget; showPapers(new Set(chosen)); }}><StickyNote size={18}/>{t("notebook.paper")}</Button>
+      {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "png")}><ImageIcon size={18}/>{t("notebook.pageImage")}</Button>}
+      {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "pdf")}><FileText size={18}/>PDF</Button>}
+      <Button tone="danger" disabled={none} onClick={() => remove(chosen)}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
+    </footer>}
+    {menu && <ContextMenu className="tablet-menu" aria-label={t("notebook.page", { value: pages.findIndex(page => page.id === menu.id) + 1 })}
+      point={menu} targetKey={menu.id} onClose={() => showMenu(undefined)}>
+      <ContextMenuItem icon={<SquarePlus size={16}/>} onSelect={() => act({ kind: "insert", id: menu.id }, { id: menu.id, next: true })}>{t("notebook.insertAfter")}</ContextMenuItem>
+      <ContextMenuItem icon={<Copy size={16}/>} onSelect={() => duplicate([menu.id])}>{t("notebook.duplicate")}</ContextMenuItem>
+      <ContextMenuItem icon={<StickyNote size={16}/>} onSelect={() => { anchor.current = cellOf(menu.id); showPapers(new Set([menu.id])); }}>{t("notebook.paper")}</ContextMenuItem>
+      {inApp && <ContextMenuItem icon={<ImageIcon size={16}/>} onSelect={() => send([menu.id], "png")}>{t("notebook.pageImage")}</ContextMenuItem>}
+      {inApp && <ContextMenuItem icon={<FileText size={16}/>} onSelect={() => send([menu.id], "pdf")}>PDF</ContextMenuItem>}
+      <ContextMenuItem icon={<CircleCheck size={16}/>} onSelect={() => choose(new Set([menu.id]))}>{t("notebook.selectPage")}</ContextMenuItem>
+      <ContextMenuSeparator/>
+      <ContextMenuItem danger icon={<Trash2 size={16}/>} onSelect={() => remove([menu.id])}>{t("notebook.removePage")}</ContextMenuItem>
+    </ContextMenu>}
+    {papers && <ToolbarPopover open anchorRef={anchor} placement={selecting ? "top" : "right"} zIndex={250} ariaLabel={t("notebook.paper")} onClose={() => showPapers(undefined)}>
+      <div className="notebook-pop" data-notebook-control=""><PaperChoice label={t("notebook.paper")} value={paperOf(papers)}
+        change={background => edit({ kind: "paper", ids: papers, background })}/></div>
+    </ToolbarPopover>}
+    {(output || failed) && createPortal(<>
+      {output && <PageOutput output={output} omitTape={omitTape} done={error => { exportPages(undefined); fail(error); }}/>}
+      {failed && <Toast kind="error" onClose={() => fail(false)}>{t("notebook.pageOutputFailed")}</Toast>}
+    </>, canvas.closest(".app-shell")!)}
+  </>;
+}
