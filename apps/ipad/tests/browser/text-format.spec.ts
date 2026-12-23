@@ -57,6 +57,11 @@ test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・�
   await expect(panel(page).getByRole("button", { name: "フォント: Noto Serif JP" })).toBeVisible();
   await press(page, "囲み文字の種類"); await settled(page);
   await panel(page).getByRole("group", { name: "囲み文字の種類" }).getByRole("button").nth(2).tap();
+  const padding = panel(page).getByRole("group", { name: "上下余白" });
+  await expect(padding.getByRole("status")).toHaveText("0px");
+  await press(page, "上下余白を1px増やす"); await press(page, "上下余白を1px増やす");
+  await expect(padding.getByRole("status")).toHaveText("2px");
+  await expect(panel(page).getByRole("group", { name: "角の丸み" })).toHaveCount(0);
   await back(page);
   await press(page, "文字背景色"); await settled(page);
   await panel(page).locator(".color-palette-row .color-palette-swatch").nth(3).tap();
@@ -65,7 +70,7 @@ test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・�
   const drawn = () => page.locator('.page-canvas [data-overlay-shape-id="note"]').evaluate(box => (box as HTMLElement).offsetHeight);
   await expect.poll(async () => (await one(page, "note")).props.h).toBe(await drawn());
   const box = await one(page, "note");
-  expect(runs(box)).toEqual([expect.objectContaining({ text: "数列の極限", marks: expect.arrayContaining(["bold", "underline", "boxed"]), boxedVariant: "double", fontSize: 24,
+  expect(runs(box)).toEqual([expect.objectContaining({ text: "数列の極限", marks: expect.arrayContaining(["bold", "underline", "boxed"]), boxedVariant: "double", boxedPaddingY: 2, fontSize: 24,
     fontFamily: expect.stringContaining("Noto Serif JP"), backgroundColor: expect.stringMatching(/^#/) })]);
   expect(box.props).toMatchObject({ color, fontSize: 24, blocks: [{ align: "center", lineHeight: "1.8" }] });
   // It is a figure as well, with an inside and a frame.
