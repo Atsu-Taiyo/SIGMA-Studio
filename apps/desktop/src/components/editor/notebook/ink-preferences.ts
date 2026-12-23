@@ -22,14 +22,11 @@ export const erasableOf = (brush: string): Erasable => brush === "pencil" || bru
 export type PencilChoice = "system" | PencilAction;
 export type PencilGesture = "tap" | "squeeze";
 
-/**
- * The color and width of one kind. `colors` is the whole palette in the order it is shown: where the bar has no
- * room for all of them, a color chosen under "more" takes the place of the current one (`chooseColor`).
- */
+/** The color of one kind, and its widths: three are within reach, and `at` is the place of the one in hand (`widthOf`). */
 export interface InkChoices {
-  colors: string[];
-  color: number;
-  width: number;
+  color: string;
+  widths: readonly number[];
+  at: number;
 }
 /** Figures take the colors of the pen, and a width at the same place in their own list (`figureSize`). */
 export interface ShapeChoices extends InkChoices { command: OverlayInsertCommand; dash: Extract<OverlayDash, "solid" | "dashed"> }
@@ -37,6 +34,8 @@ export interface ShapeChoices extends InkChoices { command: OverlayInsertCommand
 export type InkKey = WriteKind | "shape";
 export interface InkPreferences extends Record<WriteKind, InkChoices> {
   shape: ShapeChoices;
+  /** The colors someone added after the basic ones (`ownColors`). Whatever shares the palette of the pen shares those as well. */
+  added: Record<DrawingTool, readonly string[]>;
   eraser: EraserMode;
   eraserSize: EraserSize;
   erases: Record<Erasable, boolean>;
@@ -80,31 +79,53 @@ export const INK_WIDTHS: Record<DrawingTool, readonly number[]> = {
   tape: [13, 21, 30, 42, 60],
 };
 
+/** So many of a palette are the basic colors: always there, on the iPad with those someone added, on the PC with the rest. */
+const BASIC: Record<DrawingTool, number> = { pen: 4, highlighter: 3, tape: 3 };
+/** How finely and how far a width can be set. The figures have the five widths of the pen (`figureSize`). */
+export const WIDTH_RANGE: Record<DrawingTool, { min: number; max: number; step: number }> = {
+  pen: { min: .5, max: 12, step: .1 }, highlighter: { min: 4, max: 60, step: 1 }, tape: { min: 8, max: 80, step: 1 },
+};
+
 /** The palette of colors and widths of a kind: a ballpoint, a fountain pen, a pencil and the figures share the pen's. */
 export const paletteOf = (key: InkKey): DrawingTool => key === "highlighter" || key === "tape" ? key : "pen";
-export const figureSize = ({ width }: InkChoices): FigureSize => FIGURE_SIZES[Math.max(0, INK_WIDTHS.pen.indexOf(width))];
+export const widthOf = ({ widths, at }: InkChoices): number => widths[at];
+export const figureSize = (shape: InkChoices): FigureSize => FIGURE_SIZES[Math.max(0, INK_WIDTHS.pen.indexOf(widthOf(shape)))];
 
-const choices = (key: InkKey, width: number): InkChoices => ({ colors: [...INK_COLORS[paletteOf(key)]], color: 0, width });
+const choices = (key: InkKey): InkChoices => ({ color: INK_COLORS[paletteOf(key)][0], widths: INK_WIDTHS[paletteOf(key)].slice(1, 4), at: 1 });
 
 export const DEFAULT_INK_PREFERENCES: InkPreferences = {
-  ballpoint: choices("ballpoint", 3.5), fountain: choices("fountain", 3.5), pencil: choices("pencil", 3.5),
-  highlighter: choices("highlighter", 21), tape: choices("tape", 21),
-  shape: { ...choices("shape", 3.5), command: "line", dash: "solid" },
+  ballpoint: choices("ballpoint"), fountain: choices("fountain"), pencil: choices("pencil"),
+  highlighter: choices("highlighter"), tape: choices("tape"),
+  shape: { ...choices("shape"), command: "line", dash: "solid" },
+  added: { pen: [], highlighter: [], tape: [] },
   eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
   folded: false,
 };
 
 const STORAGE_KEY = "sigma-notebook-inks";
 
-function readChoices(value: unknown, key: InkKey, fallback: InkChoices = DEFAULT_INK_PREFERENCES[key]): InkChoices {
-  const stored = value as Partial<InkChoices> | undefined, palette = paletteOf(key);
-  const all = INK_COLORS[palette];
-  // The same colors in another order, each once.
-  const colors = Array.isArray(stored?.colors) && stored.colors.length === all.length && all.every(c => stored.colors!.includes(c))
-    ? stored.colors as string[] : fallback.colors;
-  const color = Number.isInteger(stored?.color) && stored!.color! >= 0 && stored!.color! < colors.length ? stored!.color! : fallback.color;
-  const width = INK_WIDTHS[palette].includes(stored?.width as number) ? stored!.width! : fallback.width;
-  return { colors, color, width };
+const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
+
+function readChoices(value: unknown, key: InkKey): InkChoices {
+  // Before colors could be added, `color` was a place in `colors`, and `width` was the one width of the kind.
+  const stored = value as { color?: unknown; colors?: unknown; widths?: unknown; at?: unknown; width?: unknown } | undefined;
+  const { min, max } = WIDTH_RANGE[paletteOf(key)], base = choices(key);
+  const fits = (width: unknown): width is number => typeof width === "number" && (key === "shape" ? INK_WIDTHS.pen.includes(width) : width >= min && width <= max);
+  const color = Array.isArray(stored?.colors) ? stored.colors[stored.color as number] : stored?.color;
+  const own = { ...base, ...(isColor(color) && { color }) };
+  if (fits(stored?.width)) return withWidth(own, stored.width);
+  if (!Array.isArray(stored?.widths) || stored.widths.length !== base.widths.length || !stored.widths.every(fits)) return own;
+  return { ...own, widths: stored.widths, at: stored.widths[stored.at as number] === undefined ? base.at : stored.at as number };
+}
+
+/** Every color in hand is one of its palette: what a kind was left with is added where it is not there. */
+function readAdded(value: unknown, kinds: readonly (readonly [InkKey, InkChoices])[]): InkPreferences["added"] {
+  const of = (palette: DrawingTool) => {
+    const stored = (value as Partial<Record<DrawingTool, unknown>> | undefined)?.[palette];
+    const all = [...(Array.isArray(stored) ? stored.filter(isColor) : []), ...kinds.filter(([key]) => paletteOf(key) === palette).map(([, { color }]) => color)];
+    return [...new Set(all)].filter(color => !basicColors(palette).includes(color));
+  };
+  return { pen: of("pen"), highlighter: of("highlighter"), tape: of("tape") };
 }
 
 /** Unknown values fall back one by one, so a damaged entry never keeps the tools from opening. */
@@ -113,10 +134,12 @@ export function readInkPreferences(json: string | null): InkPreferences {
   try { stored = (json && JSON.parse(json)) || {}; } catch { /* Use the defaults. */ }
   const base = DEFAULT_INK_PREFERENCES;
   const one = <T,>(value: unknown, allowed: readonly T[], other: T) => allowed.includes(value as T) ? value as T : other;
+  const ballpoint = readChoices(stored.ballpoint, "ballpoint"), fountain = readChoices(stored.fountain, "fountain"), pencil = readChoices(stored.pencil, "pencil");
+  const highlighter = readChoices(stored.highlighter, "highlighter"), tape = readChoices(stored.tape, "tape"), shape = readChoices(stored.shape, "shape");
   return {
-    ballpoint: readChoices(stored.ballpoint, "ballpoint"), fountain: readChoices(stored.fountain, "fountain"),
-    pencil: readChoices(stored.pencil, "pencil"), highlighter: readChoices(stored.highlighter, "highlighter"), tape: readChoices(stored.tape, "tape"),
-    shape: { ...readChoices(stored.shape, "shape", base.shape), dash: one(stored.shape?.dash, ["solid", "dashed"], base.shape.dash),
+    ballpoint, fountain, pencil, highlighter, tape,
+    added: readAdded(stored.added, [["ballpoint", ballpoint], ["fountain", fountain], ["pencil", pencil], ["highlighter", highlighter], ["tape", tape], ["shape", shape]]),
+    shape: { ...shape, dash: one(stored.shape?.dash, ["solid", "dashed"], base.shape.dash),
       command: isFigureCommand(stored.shape?.command) ? stored.shape.command : base.shape.command },
     // "Only the highlighter" was a third way to erase before the eraser could choose what it takes.
     eraser: one(stored.eraser, ["partial", "stroke"], base.eraser),
@@ -131,19 +154,42 @@ export function readInkPreferences(json: string | null): InkPreferences {
   };
 }
 
-/**
- * Chooses a color. One of the first `shown` (those in sight on the bar) is simply chosen; one from further on
- * ("more") changes places with the current one, so that it is in sight from then on.
- */
-export function chooseColor(current: InkChoices, value: string, shown = current.colors.length): InkChoices {
-  const at = current.colors.indexOf(value);
-  if (at < 0) return current;
-  if (at < shown) return { ...current, color: at };
-  const colors = [...current.colors];
-  [colors[at], colors[current.color]] = [colors[current.color], colors[at]];
-  return { ...current, colors };
+export const basicColors = (palette: DrawingTool): readonly string[] => INK_COLORS[palette].slice(0, BASIC[palette]);
+/** The basic colors, then the added ones. */
+export const ownColors = ({ added }: Pick<InkPreferences, "added">, palette: DrawingTool): readonly string[] => [...basicColors(palette), ...added[palette]];
+/** The first `count` of them. The one in hand takes the last place if it comes further on. */
+export function colorsInSight(own: readonly string[], color: string, count: number): string[] {
+  const shown = own.slice(0, count);
+  if (count > 0 && own.indexOf(color) >= count) shown[count - 1] = color;
+  return shown;
 }
-export const currentColor = (choices: InkChoices) => choices.colors[choices.color];
+
+const KEYS: readonly InkKey[] = ["ballpoint", "fountain", "pencil", "highlighter", "tape", "shape"];
+/** Every kind of the palette which has the color `from` in hand goes on with `to`. */
+const recolored = (preferences: InkPreferences, palette: DrawingTool, from: string, to: string): Partial<InkPreferences> =>
+  Object.fromEntries(KEYS.filter(key => paletteOf(key) === palette && preferences[key].color === from).map(key => [key, { ...preferences[key], color: to }]));
+
+/** Takes a color for a kind, and adds it to its palette if it is new there: at the end, or in the place of the added color `instead`. */
+export function takeColor(preferences: InkPreferences, key: InkKey, color: string, instead?: string): Partial<InkPreferences> {
+  const palette = paletteOf(key), taken = { [key]: { ...preferences[key], color } };
+  const added = preferences.added[palette], known = ownColors(preferences, palette).includes(color);
+  if (instead === undefined || instead === color) return known ? taken : { ...taken, added: { ...preferences.added, [palette]: [...added, color] } };
+  const others = known ? added.filter(other => other !== instead) : added.map(other => other === instead ? color : other);
+  return { ...recolored(preferences, palette, instead, color), ...taken, added: { ...preferences.added, [palette]: others } };
+}
+/** Takes an added color away. What had it in hand goes on with the first one. */
+export const dropColor = (preferences: InkPreferences, palette: DrawingTool, color: string): Partial<InkPreferences> => ({
+  ...recolored(preferences, palette, color, INK_COLORS[palette][0]),
+  added: { ...preferences.added, [palette]: preferences.added[palette].filter(other => other !== color) },
+});
+
+/** Sets the width in hand finely: the one of the three it was taken from is that from now on. */
+export const fineWidth = <T extends InkChoices>(current: T, width: number): T => ({ ...current, widths: current.widths.map((other, i) => i === current.at ? width : other) });
+/** Takes a width by its size. One which is not among the three takes the place of the nearest. */
+export function withWidth<T extends InkChoices>(current: T, width: number): T {
+  const away = current.widths.map(other => Math.abs(other - width)), at = away.indexOf(Math.min(...away));
+  return fineWidth({ ...current, at }, width);
+}
 
 export function storedInkPreferences(): InkPreferences {
   try { return readInkPreferences(localStorage.getItem(STORAGE_KEY)); } catch { return DEFAULT_INK_PREFERENCES; }

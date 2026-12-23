@@ -5,7 +5,7 @@ import { Button, type ButtonProps } from "@/components/ui/Button";
 import type { Area } from "./figures";
 import { INK_COLORS, INK_WIDTHS, type DrawingTool } from "./ink-preferences";
 import { placeBar } from "./bar-place";
-import { ColorButton, WidthButton } from "./ToolRow";
+import { ColorButton, WidthButton } from "./InkButtons";
 
 /** After the page was moved under the actions, they are put right this much later. */
 const SETTLED_MS = 120;

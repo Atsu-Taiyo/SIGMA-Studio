@@ -4,8 +4,10 @@ import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n/react";
 import { formatFontSize } from "../editor-shell/toolbar-formatting";
 import { ToolbarPopover } from "../ToolbarPopover";
-import { barWidth, widthsInSight, type BarWidth } from "./bar-items";
-import { chooseColor, currentColor, ERASABLE, ERASER_SIZES, INK_COLORS, INK_WIDTHS, paletteOf, type Erasable, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
+import { barWidth, type BarWidth } from "./bar-items";
+import { basicColors, colorsInSight, ERASABLE, ERASER_SIZES, INK_COLORS, INK_WIDTHS, ownColors, paletteOf, widthOf, withWidth, type Erasable, type InkKey, type InkPreferences } from "./ink-preferences";
+import { ColorButton, WidthButton } from "./InkButtons";
+import { IslandInks } from "./IslandInks";
 import { FIRST_FIGURES } from "./figure-tools";
 import { foldedGroups, inkSight, textSight, type InkSight } from "./island-room";
 import { FigureChoices } from "./ToolOptions";
@@ -36,17 +38,6 @@ export function useBarWidth(): BarWidth {
   return width;
 }
 
-export function ColorButton({ value, label, selected, disabled, choose }: { value: string; label: string; selected: boolean; disabled?: boolean; choose(): void }) {
-  return <Button tone="ghost" iconOnly className="notebook-color" disabled={disabled} aria-label={label} title={label}
-    aria-pressed={selected} onClick={choose}><span style={{ background: value }}/></Button>;
-}
-export function WidthButton({ palette, value, selected, choose }: { palette: "pen" | "highlighter" | "tape"; value: number; selected: boolean; choose(): void }) {
-  const t = useT("editor");
-  const height = palette === "pen" ? Math.max(1, value) : Math.max(3, value / 3);
-  return <Button tone="ghost" iconOnly className="notebook-size" aria-label={t("notebook.width", { value })}
-    aria-pressed={selected} onClick={choose}><span style={{ height: Math.min(8, height) }}/></Button>;
-}
-
 /** Their buttons: the figures needed most, and the one for all others (`FigureChoices`). */
 const FIGURES = FIRST_FIGURES.length + 1;
 /**
@@ -55,42 +46,24 @@ const FIGURES = FIRST_FIGURES.length + 1;
  * is taken. `beside`: other buttons at the end, which only the tape has.
  */
 export function sightOf(inkKey: InkKey, preferences: InkPreferences, room: number, beside = 0): InkSight & { widest: number } {
-  const counts = (key: InkKey) => ({ lead: key === "shape" ? FIGURES : WRITE_KINDS.length, widths: INK_WIDTHS[paletteOf(key)].length, colors: preferences[key].colors.length });
+  const counts = (key: InkKey) => ({ lead: key === "shape" ? FIGURES : WRITE_KINDS.length, widths: preferences[key].widths.length,
+    basic: basicColors(paletteOf(key)).length, colors: ownColors(preferences, paletteOf(key)).length });
   const all = counts(inkKey);
   if (inkKey === "shape") { const sight = inkSight(room, all); return { ...sight, widest: sight.width }; }
-  const most = inkSight(room, { ...all, colors: Math.max(...WRITE_KINDS.map(kind => counts(kind).colors)) }, beside);
+  const most = inkSight(room, WRITE_KINDS.map(counts).reduce((one, other) => other.colors > one.colors ? other : one), beside);
   return { ...inkSight(most.width, all, inkKey === "tape" ? beside : 0, most), widest: most.width };
 }
 
-/** The widths and colors of a kind (or of the figures): those in sight, and the rest under "more". On the PC all are in sight. */
-function Inks({ inkKey, preferences, change, sight }: { inkKey: InkKey; preferences: InkPreferences; change: Change; sight?: InkSight }) {
-  const t = useT("editor");
-  const current = preferences[inkKey], palette = paletteOf(inkKey), all = INK_WIDTHS[palette];
-  const set = (next: InkChoices) => change({ [inkKey]: inkKey === "shape" ? { ...preferences.shape, ...next } : next });
-  const shownColors = sight?.colors === 1 ? [current.color] : current.colors.slice(0, sight?.colors).map((_, i) => i);
-  const shownWidths = sight ? widthsInSight(all, current.width, sight.widths) : all;
-  const more = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const colorLabel = (value: string) => t("notebook.color", { value: current.colors.indexOf(value) + 1 });
-  const rest = shownColors.length < current.colors.length || shownWidths.length < all.length;
+/** All widths and colors of a kind (or of the figures) on the bar of the PC. */
+function Inks({ inkKey, preferences, change }: { inkKey: InkKey; preferences: InkPreferences; change: Change }) {
+  const t = useT("editor"), current = preferences[inkKey], palette = paletteOf(inkKey);
   return <>
-    {shownWidths.length > 0 && <i/>}
-    {shownWidths.map(value => <WidthButton key={value} palette={palette} value={value} selected={value === current.width}
-      choose={() => set({ ...current, width: value })}/>)}
     <i/>
-    {shownColors.map(i => <ColorButton key={current.colors[i]} value={current.colors[i]} label={colorLabel(current.colors[i])}
-      selected={i === current.color} choose={() => set({ ...current, color: i })}/>)}
-    {rest && <Button tone="ghost" iconOnly ref={more} aria-label={t("notebook.moreInks")} title={t("notebook.moreInks")}
-      aria-expanded={open} onClick={() => setOpen(!open)}><ChevronDown size={18}/></Button>}
-    {open && <ToolbarPopover open anchorRef={more} onClose={() => setOpen(false)} align="right" ariaLabel={t("notebook.moreInks")} zIndex={250}>
-      <div className="notebook-pop" data-menu="inks" data-notebook-control="">
-        {shownWidths.length < all.length && <div className="notebook-swatches">{all.map(value => <WidthButton key={value} palette={palette} value={value}
-          selected={value === current.width} choose={() => set({ ...current, width: value })}/>)}</div>}
-        <div className="notebook-swatches" data-count={current.colors.length}>{current.colors.map(value =>
-          <ColorButton key={value} value={value} label={colorLabel(value)} selected={value === currentColor(current)}
-            choose={() => { set(chooseColor(current, value, shownColors.length === 1 ? current.colors.length : shownColors.length)); setOpen(false); }}/>)}</div>
-      </div>
-    </ToolbarPopover>}
+    {INK_WIDTHS[palette].map(value => <WidthButton key={value} palette={palette} value={value} selected={value === widthOf(current)}
+      choose={() => change({ [inkKey]: withWidth(current, value) })}/>)}
+    <i/>
+    {INK_COLORS[palette].map((value, i) => <ColorButton key={value} value={value} label={t("notebook.color", { value: i + 1 })}
+      selected={value === current.color} choose={() => change({ [inkKey]: { ...current, color: value } })}/>)}
   </>;
 }
 
@@ -136,7 +109,7 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room
     const Face = KIND_ICONS[kind];
     return <div className="notebook-row" data-row="write">
       {sight?.lead === 1 ? <Folded label={t("notebook.penKind", { name: labels[kind] })} face={<Face size={18}/>}>{close => <div className="notebook-swatches">{kinds(close)}</div>}</Folded> : kinds()}
-      <Inks inkKey={kind} preferences={preferences} change={change} sight={sight}/>
+      {sight ? <IslandInks key={kind} inkKey={kind} preferences={preferences} change={change} sight={sight}/> : <Inks inkKey={kind} preferences={preferences} change={change}/>}
       {kind === "tape" && tapes}
     </div>;
   }
@@ -164,10 +137,10 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room
     const sight = island ? sightOf("shape", preferences, room) : undefined;
     return <div className="notebook-row" data-row="shape">
       <FigureChoices preferences={preferences} change={change} more={moreFigures} folded={sight?.lead === 1}/>
-      <Inks inkKey="shape" preferences={preferences} change={change} sight={sight}/>
+      {sight ? <IslandInks inkKey="shape" preferences={preferences} change={change} sight={sight}/> : <Inks inkKey="shape" preferences={preferences} change={change}/>}
     </div>;
   }
-  return text ? <TextRow text={text} room={room}/> : null;
+  return text ? <TextRow text={text} room={room} own={ownColors(preferences, "pen")}/> : null;
 }
 
 /** The size of the eraser, drawn as large as it is. */
@@ -208,14 +181,15 @@ export interface NotebookText extends TextFormat {
  * Size and color in sight; bold, italic, underline and math as well on the tablet, as far as there is room, where all the
  * rest is in the panel. The text keeps its selection.
  */
-function TextRow({ text: { text, math, ribbon, panel }, room }: { text: NotebookText; room?: number }) {
+function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: NotebookText; room?: number; own: readonly string[] }) {
   const t = useT("editor");
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false), [page, setPage] = useState<TextPage>();
-  const sight = room === undefined ? undefined : textSight(room, INK_COLORS.pen.length), off = !!panel && !text.enabled;
+  const sight = room === undefined ? undefined : textSight(room, own.length), off = !!panel && !text.enabled;
   const size = text.fontSize === null ? "–" : formatFontSize(text.fontSize);
-  const colors = INK_COLORS.pen.slice(0, sight?.colors).map((value, i) => <ColorButton key={value} value={value} label={t("notebook.color", { value: i + 1 })}
-    selected={!off && value.toLowerCase() === text.textColor.toLowerCase()} disabled={off} choose={() => text.setTextColor(value)}/>);
+  const now = text.textColor.toLowerCase();
+  const colors = (sight ? colorsInSight(own, now, sight.colors) : INK_COLORS.pen).map(value => <ColorButton key={value} value={value}
+    label={t("notebook.color", { value: INK_COLORS.pen.indexOf(value) + 1 || value })} selected={!off && value === now} disabled={off} choose={() => text.setTextColor(value)}/>);
   const marks = ([["bold", Bold], ["italic", Italic], ["underline", Underline]] as const).map(([mark, Icon]) =>
     <Button key={mark} tone="ghost" iconOnly className="notebook-kind-icon" disabled={off} aria-label={t(`notebook.${mark}`)} title={t(`notebook.${mark}`)}
       aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon size={18}/></Button>);

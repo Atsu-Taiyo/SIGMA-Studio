@@ -67,8 +67,8 @@
 .notebook-tools button.notebook-kind { min-height: 40px; }
 .notebook-tools button.notebook-color, .notebook-tools button.notebook-size { width: 32px; }
 /* A dot below says which color and which width is chosen, and nothing else does: it is seen under a white ink as well. */
-:is(.notebook-tools,.notebook-pop[data-menu=options]) button:is(.notebook-color,.notebook-size)[aria-pressed=true] { background: transparent; border-color: transparent; }
-:is(.notebook-tools,.notebook-pop[data-menu=options]) button:is(.notebook-color,.notebook-size) { position: relative; color: var(--text-primary); }
+:is(.notebook-tools,.notebook-pop:is([data-menu=options],[data-menu=inks])) button:is(.notebook-color,.notebook-size)[aria-pressed=true] { background: transparent; border-color: transparent; }
+:is(.notebook-tools,.notebook-pop:is([data-menu=options],[data-menu=inks])) button:is(.notebook-color,.notebook-size) { position: relative; color: var(--text-primary); }
 :is(.notebook-color,.notebook-size)[aria-pressed=true]::after {
   content: ""; position: absolute; left: calc(50% - 2.5px); bottom: 1px; width: 5px; height: 5px;
   border-radius: var(--radius-round); background: currentColor;
@@ -117,7 +117,6 @@
 .notebook-kinds { display:flex; gap:var(--space-xs); }
 .notebook-kinds button { min-height:40px; }
 .notebook-swatches { display:grid; grid-template-columns:repeat(5,44px); }
-.notebook-swatches[data-count="6"] { grid-template-columns:repeat(6,44px); }
 .notebook-pop .notebook-swatches button[data-icon-only=true] { width:44px; height:44px; }
 .notebook-paper { display:block; flex:none; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
 [aria-checked=true] > .notebook-paper { outline:2px solid var(--accent); outline-offset:1px; }
@@ -337,6 +336,18 @@
 .notebook-erases button.notebook-kind-icon[aria-pressed=false] > svg { opacity:.45; }
 .notebook-text-size { min-width:32px; text-align:center; font-size:14px; font-variant-numeric:tabular-nums; color:var(--text-primary); }
 .notebook-pop[data-menu=inks] { width:max-content; gap:var(--space-sm); padding:var(--space-sm); }
+.notebook-pop[data-menu=inks] hr { width:100%; margin:0; }
+/* A free color is made in the same place, not on a card beside it. */
+.notebook-pop .color-picker-dialog { position:static; max-height:none; padding:0; border:0; background:transparent; box-shadow:none; }
+/* An added color, which has a menu when it is held down. */
+.notebook-held { display:contents; }
+/* "＋" after the colors: the place of one more. */
+.notebook-add-color > span { display:grid; place-items:center; width:22px; height:22px; border:1px dashed currentColor; border-radius:var(--radius-round); }
+/* The width in hand, as thick as on a page in its own size, and the slider for it. */
+.notebook-width-line { display:grid; place-items:center; }
+.notebook-width-line > span { width:160px; border-radius:var(--radius-round); }
+.notebook-width-fine { display:grid; grid-template-columns:1fr 32px; align-items:center; gap:var(--space-sm); min-height:44px; padding:0 var(--space-xs); }
+.notebook-width-fine > span { text-align:right; font-size:14px; font-variant-numeric:tabular-nums; }
 /* The arc of tools beside the tip of the pencil (PencilPalette.tsx). Only the buttons take touches: a stroke
    which begins on the band goes onto the paper, and closes the arc. */
 .notebook-arc { position:fixed; inset:0; z-index:calc(var(--z-page-floating) + 1); pointer-events:none; user-select:none; }

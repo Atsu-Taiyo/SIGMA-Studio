@@ -302,14 +302,15 @@ test("蛍光ペンは文字の下に入り、1本の中では濃さが変わら�
   expect(letters).toBeLessThan(45);
 });
 
-test("書くの種類は下の段で選ぶとすぐ効き、種類ごとの色と太さが開き直しても残る", async ({ page }) => {
+test("書くの種類は島で選ぶとすぐ効き、種類ごとの色と太さが開き直しても残る", async ({ page }) => {
   await open(page, note());
   await expect(button(page, "万年筆")).toBeVisible();
   await button(page, "万年筆").click();
   await button(page, "色 4").click();
-  // Portrait shows three widths; the rest are under "ほか".
-  await button(page, "ほかの色と太さ").click();
-  await button(page, "太さ 9").click();
+  // The width in hand, pressed again, is set to any other.
+  await button(page, "太さ 6").click();
+  await button(page, "太さ 6").click();
+  await page.getByRole("slider", { name: "太さを細かく変える" }).fill("9");
   await page.keyboard.press("Escape");
   // Writing goes on without closing the settings first.
   await pencil(page, line(200, 600, 300, 620));

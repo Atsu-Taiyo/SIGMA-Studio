@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { chooseColor, currentColor, DEFAULT_INK_PREFERENCES, INK_COLORS, readInkPreferences } from "./ink-preferences";
+import { colorsInSight, DEFAULT_INK_PREFERENCES, dropColor, figureSize, fineWidth, INK_COLORS, ownColors, readInkPreferences, takeColor, widthOf, withWidth, type InkPreferences } from "./ink-preferences";
 import type { InkStyle } from "@/features/document";
 import type { InkPoint } from "@/features/drawing";
 import { recognizeShape, shapePoints } from "./held-shape";
 
 describe("tools as they were left", () => {
   it("reads back what was chosen, for each kind on its own", () => {
-    const left = { ...DEFAULT_INK_PREFERENCES, finger: true,
-      fountain: { ...chooseColor(DEFAULT_INK_PREFERENCES.fountain, INK_COLORS.pen[4]), width: 9 } };
+    const inked = { ...DEFAULT_INK_PREFERENCES, ...takeColor(DEFAULT_INK_PREFERENCES, "fountain", INK_COLORS.pen[4]) };
+    const left = { ...inked, finger: true, fountain: withWidth(inked.fountain, 9) };
     const read = readInkPreferences(JSON.stringify(left));
     expect(read).toEqual(left);
     expect(read.ballpoint).toEqual(DEFAULT_INK_PREFERENCES.ballpoint);
@@ -15,8 +15,15 @@ describe("tools as they were left", () => {
   it("falls back for each damaged value alone", () => {
     expect(readInkPreferences("{")).toEqual(DEFAULT_INK_PREFERENCES);
     expect(readInkPreferences(null)).toEqual(DEFAULT_INK_PREFERENCES);
-    const damaged = readInkPreferences(JSON.stringify({ finger: "yes", ballpoint: { colors: ["red"], color: 2, width: 7 } }));
-    expect(damaged).toEqual({ ...DEFAULT_INK_PREFERENCES, ballpoint: { ...DEFAULT_INK_PREFERENCES.ballpoint, color: 2 } });
+    const damaged = readInkPreferences(JSON.stringify({ finger: "yes", ballpoint: { color: "red", widths: [2, 3.5, 6], at: 2 }, pencil: { color: "#255fd7", widths: [2, "3", 6], at: 0 }, added: { pen: ["blue", "#112233"], tape: 3 } }));
+    expect(damaged).toEqual({ ...DEFAULT_INK_PREFERENCES, ballpoint: { ...DEFAULT_INK_PREFERENCES.ballpoint, at: 2 }, pencil: { ...DEFAULT_INK_PREFERENCES.pencil, color: "#255fd7" },
+      added: { pen: ["#112233"], highlighter: [], tape: [] } });
+  });
+  it("keeps the color and the width from before colors could be added", () => {
+    const old = readInkPreferences(JSON.stringify({ ballpoint: { colors: INK_COLORS.pen, color: 4, width: 9 }, shape: { colors: INK_COLORS.pen, color: 1, width: 1.2, command: "line", dash: "solid" } }));
+    expect(old.ballpoint).toEqual({ color: INK_COLORS.pen[4], widths: [2, 3.5, 9], at: 2 });
+    expect(old.added.pen).toEqual([INK_COLORS.pen[4]]);
+    expect([old.shape.color, figureSize(old.shape)]).toEqual([INK_COLORS.pen[1], "xs"]);
   });
   it("the eraser keeps its size and what it takes; “only the highlighter” becomes that choice", () => {
     expect(DEFAULT_INK_PREFERENCES).toMatchObject({ eraser: "stroke", eraserSize: 8,
@@ -27,14 +34,50 @@ describe("tools as they were left", () => {
       erases: { pen: false, pencil: false, highlighter: true, tape: false, shape: false } });
     expect(readInkPreferences(JSON.stringify({ eraserSize: 5, erases: "all" }))).toMatchObject({ eraserSize: 8, erases: DEFAULT_INK_PREFERENCES.erases });
   });
-  it("a color in sight is chosen; one from “more” takes the place of the current one", () => {
-    const pen = { ...DEFAULT_INK_PREFERENCES.ballpoint, color: 1 };
-    expect(chooseColor(pen, pen.colors[3], 6)).toEqual({ ...pen, color: 3 });
-    const swapped = chooseColor(pen, pen.colors[8], 6);
-    expect(swapped.color).toBe(1);
-    expect(currentColor(swapped)).toBe(pen.colors[8]);
-    expect(swapped.colors[8]).toBe(pen.colors[1]);
-    expect([...swapped.colors].sort()).toEqual([...pen.colors].sort());
+});
+
+describe("colors and widths of one’s own", () => {
+  const base = DEFAULT_INK_PREFERENCES, take = (from: InkPreferences, ...args: [Parameters<typeof takeColor>[1], string, string?]): InkPreferences => ({ ...from, ...takeColor(from, ...args) });
+  const drop = (from: InkPreferences, color: string): InkPreferences => ({ ...from, ...dropColor(from, "pen", color) });
+  const PINK = "#d6569b", OWN = "#123456";
+
+  it("begins with four colors of a pen, three of a marker and of a tape, and with three widths", () => {
+    expect([ownColors(base, "pen").length, ownColors(base, "highlighter").length, ownColors(base, "tape").length]).toEqual([4, 3, 3]);
+    expect(base.ballpoint.widths).toEqual([2, 3.5, 6]);
+    expect(widthOf(base.ballpoint)).toBe(3.5);
+  });
+  it("adds a color after the others, once, for whatever has the same palette; the kinds keep their own in hand", () => {
+    let now = take(take(base, "ballpoint", PINK), "ballpoint", OWN);
+    expect(ownColors(now, "pen").slice(4)).toEqual([PINK, OWN]);
+    expect([now.ballpoint.color, now.fountain.color]).toEqual([OWN, INK_COLORS.pen[0]]);
+    now = take(take(now, "shape", PINK), "ballpoint", INK_COLORS.pen[1]);
+    expect(now.added).toEqual({ pen: [PINK, OWN], highlighter: [], tape: [] });
+    expect(readInkPreferences(JSON.stringify(now))).toEqual(now);
+  });
+  it("replaces and takes away an added color; what had it in hand goes on with the new or the first one", () => {
+    const now = take(take(take(base, "ballpoint", PINK), "ballpoint", OWN), "pencil", PINK);
+    const replaced = take(now, "ballpoint", "#abcdef", PINK);
+    expect(replaced.added.pen).toEqual(["#abcdef", OWN]);
+    expect([replaced.pencil.color, replaced.ballpoint.color]).toEqual(["#abcdef", "#abcdef"]);
+    // With one which is there already, only the place goes.
+    expect(take(now, "ballpoint", OWN, PINK).added.pen).toEqual([OWN]);
+    const dropped = drop(now, PINK);
+    expect(dropped.added.pen).toEqual([OWN]);
+    expect([dropped.pencil.color, dropped.ballpoint.color]).toEqual([INK_COLORS.pen[0], OWN]);
+  });
+  it("shows the color in hand in the last place where it has no room", () => {
+    const own = ["a", "b", "c", "d", "e"];
+    expect(colorsInSight(own, "b", 3)).toEqual(["a", "b", "c"]);
+    expect(colorsInSight(own, "e", 3)).toEqual(["a", "b", "e"]);
+    expect(colorsInSight(own, "e", 1)).toEqual(["e"]);
+    expect(colorsInSight(own, "of a text", 3)).toEqual(["a", "b", "c"]);
+    expect(colorsInSight(own, "a", 0)).toEqual([]);
+  });
+  it("sets the width in hand finely, and leaves the two others", () => {
+    const fine = fineWidth(fineWidth(base.ballpoint, 4.2), 6);
+    expect([fine.widths, widthOf(fine)]).toEqual([[2, 6, 6], 6]);
+    expect(withWidth(base.ballpoint, 1.2)).toEqual({ ...base.ballpoint, widths: [1.2, 3.5, 6], at: 0 });
+    expect(withWidth(base.ballpoint, 6)).toEqual({ ...base.ballpoint, at: 2 });
   });
 });
 

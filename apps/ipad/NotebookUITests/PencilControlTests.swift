@@ -76,7 +76,7 @@ final class PencilControlTests: UXMeasure {
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
         expect("万年筆", after: "書く"); press("万年筆"); XCTAssertTrue(isOn("万年筆"))
-        press("色 5"); press("ボールペン"); XCTAssertFalse(isOn("万年筆"))
+        press("色 4"); press("ボールペン"); XCTAssertFalse(isOn("万年筆"))
         press("色 2"); XCTAssertTrue(isOn("色 2"))
         press("太さ 6"); XCTAssertTrue(isOn("太さ 6"))
         press("消しゴム"); press("なぞった所だけ消す"); XCTAssertTrue(isOn("なぞった所だけ消す"))

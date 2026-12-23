@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ask, open as openToAsk } from "./ask-page";
 import { filledNote } from "./fixtures";
-import { button, KINDS, line, open, pick, sample, saved, shapesOf, stylus, text } from "./notebook";
+import { hold } from "./material";
+import { button, KINDS, line, open, pick, reopen, sample, saved, shapesOf, strokes, stylus, text } from "./notebook";
 
 /** Undo and redo, and the settings of the tool in hand, in islands over the paper. */
 const history = (page: Page) => page.locator("[data-island=history]"), island = (page: Page) => page.locator("[data-island=tool]");
@@ -49,6 +50,9 @@ for (const [width, height] of WINDOWS) test(`${width}×${height}: the settings o
     expect(await faults(page), kind).toEqual([]);
     expect((await box(first())).x, kind).toBeCloseTo(start, 0);
   }
+  // Three added colors take the place of widths or kinds, and never reach beyond the window.
+  await pick(page, "ボールペン");
+  for (const added of ["色 6", "色 8", "色 10"]) { await button(page, "色を追加").click(); await pop(page, added).click(); expect(await faults(page), added).toEqual([]); }
   for (const name of TOOLS) { await pick(page, name); expect(await faults(page), name).toEqual([]); }
   // The paper goes on under the islands.
   expect((await box(page.locator(".editor-canvas"))).y).toBeLessThan((await box(history(page))).y);
@@ -101,6 +105,80 @@ test("the island is dragged by its grip, stays in the window and off undo, and g
   // Let go beside its place, it is back in it.
   await drag([home.x + 40, home.y + 40]);
   expect(await box(island(page))).toEqual(home);
+});
+
+/** The colors in the island, the one in hand with a star. */
+const colors = (page: Page) => island(page).locator(".notebook-color").evaluateAll(all => all.map(el => el.getAttribute("aria-label")! + (el.getAttribute("aria-pressed") === "true" ? "*" : "")));
+const widths = (page: Page) => island(page).locator(".notebook-size").evaluateAll(all => all.map(el => el.getAttribute("aria-label")! + (el.getAttribute("aria-pressed") === "true" ? "*" : "")));
+const pop = (page: Page, name: string) => page.locator(".notebook-pop").getByRole("button", { name, exact: true });
+/** A finger rests on a color of the island until its menu opens. */
+const menuOf = async (page: Page, name: string, item: string) => {
+  const at = await box(island(page).getByRole("button", { name, exact: true }));
+  await hold(page, [at.x + 22, at.y + 22], "touch");
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+};
+
+test("a few basic colors are there; one is added with ＋, stays, and is replaced or taken away from its menu", async ({ page }) => {
+  await open(page, note());
+  expect(await colors(page)).toEqual(["色 1*", "色 2", "色 3", "色 4"]);
+  await button(page, "色を追加").click();
+  await expect(page.locator(".notebook-pop .notebook-color")).toHaveCount(10);
+  await pop(page, "色 7").click();
+  await expect(page.locator(".notebook-pop")).toHaveCount(0);
+  expect(await colors(page)).toEqual(["色 1", "色 2", "色 3", "色 4", "色 7*"]);
+  await stylus(page, line(200, 500, 320, 500));
+  expect((await strokes(page)).at(-1).props.color).toBe("#8a5a3c");
+  // The other pens have it too, and keep what they had in hand. The marker has colors of its own.
+  await pick(page, "万年筆");
+  expect(await colors(page)).toEqual(["色 1*", "色 2", "色 3", "色 4", "色 7"]);
+  await pick(page, "蛍光ペン");
+  expect(await colors(page)).toEqual(["色 1*", "色 2", "色 3"]);
+  await pick(page, "ボールペン");
+  await reopen(page);
+  expect(await colors(page)).toEqual(["色 1", "色 2", "色 3", "色 4", "色 7*"]);
+
+  await menuOf(page, "色 7", "入れ替える");
+  await page.getByRole("dialog", { name: "色を入れ替える" }).getByRole("button", { name: "色 9", exact: true }).click();
+  expect(await colors(page)).toEqual(["色 1", "色 2", "色 3", "色 4", "色 9*"]);
+  // A free color, from the same button.
+  await button(page, "色を追加").click();
+  await pop(page, "自由な色").click();
+  const picker = page.locator(".notebook-pop .color-picker-dialog");
+  const seen = await box(picker), window_ = page.viewportSize()!;
+  expect(seen.x >= 0 && seen.x + seen.width <= window_.width && seen.y + seen.height <= window_.height).toBe(true);
+  await picker.locator(".color-picker-field-hex input").fill("#123456");
+  await picker.getByRole("button", { name: "OK" }).click();
+  expect((await colors(page)).at(-1)).toBe("色 #123456*");
+  await stylus(page, line(200, 560, 320, 560));
+  expect((await strokes(page)).at(-1).props.color).toBe("#123456");
+  await menuOf(page, "色 #123456", "削除");
+  expect(await colors(page)).toEqual(["色 1*", "色 2", "色 3", "色 4", "色 9"]);
+  // A basic color has no menu: held down, it says its name like the other buttons.
+  const basic = await box(island(page).getByRole("button", { name: "色 2", exact: true }));
+  await hold(page, [basic.x + 22, basic.y + 22], "touch");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+});
+
+test("three widths are there; the one in hand is set finely when it is pressed again, and stays so", async ({ page }) => {
+  await open(page, note());
+  expect(await widths(page)).toEqual(["太さ 2", "太さ 3.5*", "太さ 6"]);
+  await button(page, "太さ 2").click();
+  await expect(page.locator(".notebook-pop")).toHaveCount(0);
+  await button(page, "太さ 2").click();
+  await page.getByRole("slider", { name: "太さを細かく変える" }).fill("1.4");
+  expect(await widths(page)).toEqual(["太さ 1.4*", "太さ 3.5", "太さ 6"]);
+  await page.keyboard.press("Escape");
+  await stylus(page, line(200, 500, 320, 500));
+  expect((await strokes(page)).at(-1).props.ink.width).toBe(1.4);
+  await reopen(page);
+  expect(await widths(page)).toEqual(["太さ 1.4*", "太さ 3.5", "太さ 6"]);
+  // The lines of figures have five widths, as on the PC.
+  await pick(page, "図形");
+  await button(page, "太さ 3.5").click();
+  await page.getByRole("slider", { name: "太さを細かく変える" }).fill("4");
+  await page.keyboard.press("Escape");
+  await stylus(page, line(200, 560, 420, 560));
+  await expect.poll(async () => shapesOf(await saved(page)).at(-1).props.size).toBe("xl");
 });
 
 for (const [name, width, height] of [["landscape", 1194, 834], ["portrait", 834, 1194]] as const) test(`${name}: the islands lie beside the list of pages and beside the questions to SIGMA AI`, async ({ page }) => {

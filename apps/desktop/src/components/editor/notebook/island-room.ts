@@ -10,7 +10,9 @@ export const ISLANDS_REACH = 60;
 const EDGE = 4, GRIP = 28, FOLD = BUTTON;
 /** With less than this the grip is not worth its place. The button which folds the island moves it as well. */
 const GRIP_FROM = 360;
-/** This many colors are in sight before the kinds and the widths are. */
+/** With this many added colors in sight the kinds and the widths still have all their buttons. More of them take the place of the widths. */
+const ADDED_FIRST = 2;
+/** This many colors of a text are in sight, or only the one in hand. */
 const COLORS_FIRST = 4;
 
 /** What is left for the settings of a tool in `space`, from one end of the island to the other. */
@@ -21,33 +23,25 @@ export function islandRoom(space: number): { grip: boolean; room: number } {
 
 /** How many of each there are, or are in sight. `lead` is the kinds of "write", or the figures. */
 export interface InkCounts { lead: number; widths: number; colors: number }
-export interface InkSight extends InkCounts {
-  /** What is not in sight is under "more". The kinds have a button of their own when only one is in sight. */
-  more: boolean;
-  /** How far the island reaches. */
-  width: number;
-}
+/** `width`: how far the island reaches. */
+export interface InkSight extends InkCounts { width: number }
 
 /**
- * The kinds, the widths and the colors of an ink in `room`. As it gets smaller, first the widths go, then the kinds,
- * then the colors; the ones in hand stay in sight as long as there is room for them. `beside`: other buttons.
- * `like`: with as many kinds and widths as the sight of another ink, so that they stay in their places.
+ * The kinds, the widths and the colors of an ink in `room`, and after them "＋", which has all other colors, and the
+ * widths where none is in sight. As the room gets smaller, first the widths go under the one in hand, then the kinds;
+ * the `basic` colors stay as long as there is room for them. `beside`: other buttons. `like`: with as many kinds and
+ * widths as the sight of another ink, so that they stay in their places.
  */
-export function inkSight(room: number, all: InkCounts, beside = 0, like?: InkCounts): InkSight {
-  const of = (lead: number, widths: number, colors: number, more: boolean): InkSight => ({ lead, widths, colors, more,
-    width: (lead + widths + colors + beside + (more ? 1 : 0)) * BUTTON + (widths ? 2 : 1) * LINE });
+export function inkSight(room: number, all: InkCounts & { basic: number }, beside = 0, like?: InkCounts): InkSight {
+  const of = (lead: number, widths: number, colors: number): InkSight => ({ lead, widths, colors,
+    width: (lead + widths + colors + 1 + beside) * BUTTON + (widths ? 2 : 1) * LINE });
   const fitting = (lead: number, widths: number, least: number) => {
-    const whole = of(lead, widths, all.colors, false);
-    if (widths === all.widths && whole.width <= room) return whole;
-    const colors = Math.min(all.colors, Math.floor((room - of(lead, widths, 0, true).width) / BUTTON));
-    return colors >= least ? of(lead, widths, colors, true) : undefined;
+    const colors = Math.min(all.colors, Math.floor((room - of(lead, widths, 0).width) / BUTTON));
+    return colors >= Math.min(least, all.colors) ? of(lead, widths, colors) : undefined;
   };
-  if (like) return fitting(like.lead, like.widths, 1) ?? of(like.lead, like.widths, 0, true);
-  for (const lead of new Set([all.lead, 1])) for (const widths of new Set([all.widths, Math.min(3, all.widths), 1])) {
-    const found = fitting(lead, widths, Math.min(COLORS_FIRST, all.colors));
-    if (found) return found;
-  }
-  return fitting(1, 1, 1) ?? fitting(1, 0, 1) ?? of(1, 0, 0, true);
+  if (like) return fitting(like.lead, like.widths, 1) ?? of(like.lead, like.widths, 0);
+  return fitting(all.lead, all.widths, all.basic + ADDED_FIRST) ?? fitting(all.lead, 1, all.basic) ?? fitting(1, all.widths, all.basic)
+    ?? fitting(1, 1, 1) ?? fitting(1, 0, 1) ?? of(1, 0, 0);
 }
 
 export interface TextSight { arrows: boolean; colors: number; marks: boolean; math: boolean }

@@ -17,8 +17,8 @@ const PALM_MS = 500;
 const MOVED_PX = 10;
 /** The bar with its row, what opens from it, and the buttons of the list of pages. The arc beside the tip has names of its own. */
 const TOOLS = ".notebook-tools, .notebook-pop, .notebook-side > :is(header, footer)";
-/** These are dragged after a long press. */
-const DRAGGED = ".note-tab, .notebook-grip";
+/** These are dragged after a long press, or have a menu of their own then. */
+const DRAGGED = ".note-tab, .notebook-grip, .notebook-held";
 /** The buttons of which the name alone does not say what they do. */
 const DESCRIBED = ["home", "undo", "redo", "write", "eraser", "lasso", "shape", "text", "ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
 

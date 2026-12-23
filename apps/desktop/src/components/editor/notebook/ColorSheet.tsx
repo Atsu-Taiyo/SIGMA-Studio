@@ -10,7 +10,7 @@ import { cssColor, sheetLayers, sheetLook } from "@/lib/color-sheet";
 import { ColorPickerDialog } from "../ColorPickerDialog";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { INK_COLORS } from "./ink-preferences";
-import { ColorButton } from "./ToolRow";
+import { ColorButton } from "./InkButtons";
 import { bottomRoom, topRoom } from "./bottom-room";
 import { dragSheet, placeSheet, SHEET_INKS, useSheetPreferences, type SheetBounds, type SheetEdge, type SheetRect } from "./sheet-preferences";
 import styles from "./ColorSheet.module.css";

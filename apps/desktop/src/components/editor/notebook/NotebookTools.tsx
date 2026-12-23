@@ -35,7 +35,7 @@ import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
-import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, ownSheetInk, removeSheet, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
+import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, moveSheets, ownSheetInk, removeSheet, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
@@ -46,7 +46,7 @@ import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheet
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
-import { SHAPE_DELAY, currentColor, figureSize, pencilAction, useInkPreferences, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
+import { SHAPE_DELAY, figureSize, pencilAction, useInkPreferences, widthOf, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
 import { BAR_END, isNarrow, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
@@ -251,8 +251,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const brush = isWriteKind(hand) ? brushOf(hand) : drawing;
   /** The colors and widths of the kind in hand, of the figures, or else of the kind last written with. */
   const inkKey: InkKey = isWriteKind(hand) ? hand : tool === "shape" ? "shape" : kind;
-  const color = currentColor(preferences[inkKey]), width = preferences[inkKey].width;
-  const writeInk = { color: currentColor(preferences[kind]), width: preferences[kind].width };
+  const { color } = preferences[inkKey], width = widthOf(preferences[inkKey]);
+  const writeInk = { color: preferences[kind].color, width: widthOf(preferences[kind]) };
   const tapes = useMemo(()=>inkShapes(doc).filter(isTape),[doc]);
   /** Strokes on the page which are not in the material yet (`pending-ink.ts`). */
   const pendingRef = useRef<PendingInk>(null);
@@ -648,21 +648,22 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     if (notebookHost()) sendToTablet({ action: "video", operation: "open", link });
     else window.open(link, "_blank", "noopener,noreferrer");
   }
-  function actOnPage(action: PageAction | PageEdit) {
+  function actOnPage(action: PageAction | PageEdit): boolean | void {
     const edit = typeof action === "object" ? action : undefined;
     if (action === "add") { addPage(); return; }
     if (!canvas) return;
-    const live = edit && locateSheets(canvas, sheets);
-    // Recheck against the current layout, including after a remote edit during a long press.
-    if (live && (!sheets.length || live.length !== pageCount || live.some((s, i) => s.page !== i))) return;
     const places = sheetPlaces(canvas,paged,pageCount);
+    // Recheck against the current layout, including after a remote edit during a long press.
+    if (edit && !sheetLengths(paged, places)) return;
+    const live = edit && locateSheets(canvas, sheets);
     const gone = edit?.kind === "remove" ? edit.ids : undefined, seenPage = Math.min(currentPage,pageCount) - 1;
-    /** The page seen, or the one which takes its place. */
-    const seen = live && (live.slice(seenPage).find(s => !gone?.has(s.id)) ?? live.slice(0,seenPage).findLast(s => !gone?.has(s.id)));
+    /** The sheet seen, or the one which takes its place. */
+    const on = live?.findLastIndex(s => s.page! <= seenPage) ?? -1;
+    const seen = live && (live.slice(on).find(s => !gone?.has(s.id)) ?? live.slice(0,on).findLast(s => !gone?.has(s.id)));
     const commitHere: Change = change => {
       let changed = false;
       const run = () => changed = commit(change);
-      if (seen) holdSheet(canvas,seen.id,seenPage,run); else run();
+      if (seen) holdSheet(canvas,seen,seen === live[on] ? seen.page! : seenPage,run); else run();
       return changed;
     };
     // What is fixed to a page goes with it. Nothing changes when the page cannot be edited so.
@@ -674,6 +675,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       commit(d => [...edit.ids].reduce((next, id) => setSheetBackground(next, id, edit.background), d === doc ? paged : convertToSections(d)));
       return;
     }
+    if (edit?.kind === "move") return change(d => moveSheets(d, edit.ids, edit.before));
     if (edit && "ids" in edit) {
       const changed = commitHere(d => {
         const before = d === doc ? paged : convertToSections(d), after = editSelectedPages(before, places, edit.ids, edit.kind);
@@ -691,14 +693,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const end = places.pages.get(sheets[at+1]?.id) ?? pageCount;
     // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
     const there = new Set(Array.from(figuresOnPaper(doc,places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
-    if (edit?.kind === "move") {
-      const to = sheets.findIndex(s => s.id === edit.to);
-      if (to < 0 || to === at) return;
-      const gap = to + (edit.after ? 1 : 0);
-      const delta = gap - (at < gap ? 1 : 0) - at;
-      if (delta) change(d => moveSheet(d, section.id, delta));
-      else return;
-    } else if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
+    if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
     else if (action === "split") { if (selectedId) splitAt(selectedId, places); }
     else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
     else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
@@ -1297,8 +1292,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
-    {tablet && !board && canvas && <PageSidebar panel={pagePanel} close={()=>{ putAway.current = performance.now(); showPages(false); }} canvas={canvas} doc={doc} paged={paged} count={pageCount}
-      current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage}
+    {tablet && !board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={doc} paged={paged} count={pageCount}
+      current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }}/>}
     {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
