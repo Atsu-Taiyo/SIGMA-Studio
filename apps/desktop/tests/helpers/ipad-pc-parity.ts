@@ -132,7 +132,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "ノートの新規作成・複製・削除・読み込み", pc: ["command:document.new", "command:document.duplicate", "command:document.library", "app:file.duplicate", "app:file.delete", "app:file.import"], change: "yes", at: ["notebook.create", "notebook.open"] },
     { name: "PowerPoint・テキストの取り込み", pc: ["app:file.importOther", "app:file.importText"], change: "part", at: ["notebook.open"], note: "PDF・写真・GoodNotes は読み込める" },
     { name: "拡大・縮小", pc: ["command:view.zoomIn", "command:view.zoomOut", "command:view.zoomReset"], change: "yes", at: ["notebook.zoomIn", "notebook.zoomOut"] },
-    { name: "見出しの一覧", pc: ["command:view.toggleOutline", "command:view.outlineDialog"], change: "no", note: "ページの一覧はある" },
+    { name: "見出しの一覧", pc: ["command:view.toggleOutline", "command:view.outlineDialog"], change: "yes", at: ["<NotebookOutline"], note: "ページの一覧と同じ場所で切り替える" },
     { name: "AI に質問する・範囲を画像にして聞く", pc: ["command:ai.chat", "app:ai.openChat", "command:view.regionCapture"], change: "yes", at: ["notebook.askSigma"] },
     { name: "問題・解答の表示の切り替え", pc: ["app:settings.display", "app:settings.displayProblem", "app:settings.displaySolution", "app:settings.displayHints", "app:problems"], change: "no" },
     { name: "拡張機能", pc: ["app:extensions.manage", "app:settings.extensions"], change: "yes", at: ["<ExtensionsPanel"] },

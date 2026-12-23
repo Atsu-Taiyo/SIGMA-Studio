@@ -45,6 +45,15 @@
 }
 [aria-pressed=true] > .notebook-thumb > .notebook-page-tick { color:var(--background); border-color:var(--text-primary); background:var(--text-primary); }
 
+/* The headings and the problems in the place of the pages. */
+.notebook-side > .notebook-thumbs[hidden] { display:none; }
+.notebook-side > header [role=group] { display:flex; margin-right:var(--space-sm); }
+.notebook-side > header [role=group] > button { padding:2px; border-color:transparent; border-radius:var(--radius-round); background-clip:content-box; }
+.notebook-side > header [role=group] > [aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
+.notebook-side > nav { align-content:start; padding:0 var(--space-sm) var(--bottom-room); overscroll-behavior:contain; scrollbar-width:none; }
+.notebook-side > nav > button { align-items:center; min-height:44px; font-size:14px; touch-action:manipulation; }
+.notebook-side > nav > button[aria-current] { background:var(--surface-strong); }
+
 /* Where the page goes: a line between two pictures of the row, as high as they are. */
 .notebook-side [data-destination]::after {
   content:""; position:absolute; top:var(--space-sm); bottom:calc(var(--space-sm) + var(--space-xs) + 1lh); width:4px;

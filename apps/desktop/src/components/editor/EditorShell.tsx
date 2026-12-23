@@ -5365,7 +5365,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => setWriting(false)} addBlock={addBlock}
+          close={() => setWriting(false)} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
             written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,
             math: () => insertInlineMath("", getActiveTextTarget()) }} />
@@ -5500,7 +5500,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           )}
           {/* 見出し・節・問題の一覧。AI タスクの入口の真下に同じ作法で置く (畳んだ間はアイコンだけ)。
               見出しも問題も無い教材と、本文を持たないホワイトボードでは出さない。 */}
-          {!versionHistoryPreviewActive && workspaceReady && !activeDocumentOpenFailure && !isWhiteboardDocument && outlineItems.length > 0 && (
+          {!versionHistoryPreviewActive && workspaceReady && !activeDocumentOpenFailure && !isWhiteboardDocument && outlineItems.length > 0
+            // iPad のノートでは、指で押せるページ一覧の中に同じ行を出す (`NotebookOutline`)。
+            && !(notebookActive && embeddedHost?.notebook) && (
             <OutlineDock
               items={outlineItems}
               selectedId={selectedId}

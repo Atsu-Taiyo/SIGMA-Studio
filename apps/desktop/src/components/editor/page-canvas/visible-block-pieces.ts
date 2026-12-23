@@ -82,21 +82,25 @@ export function blockPieceRects(root: ParentNode, blockId: string): DOMRect[] {
     : shownClientRects(element);
 }
 
+/** 上へ送るときに、頭の上に残す分 (窓の高さに対する割合)。 */
+const START_ROOM_RATIO = 0.12;
+
 /**
- * 要素が見えている所を、本文の窓の中ほどへ送る。窓より高ければ上端に揃える。`scrollIntoView` は、
- * 分かれたブロックの隠れた自然配置の位置へ送ってしまう。
+ * 要素が見えている所を、本文の窓の中ほど (`start` なら上のほう) へ送る。窓より高ければ上端に揃える。
+ * `scrollIntoView` は、分かれたブロックの隠れた自然配置の位置へ送ってしまう。
  */
-export function scrollToShownElement(element: HTMLElement, behavior: ScrollBehavior = "smooth"): void {
+export function scrollToShownElement(element: HTMLElement, behavior: ScrollBehavior = "smooth", block: "center" | "start" = "center"): void {
   if (isUndrawnElement(element, element.getBoundingClientRect())) return;
   const scroller = element.closest<HTMLElement>(".editor-canvas");
   if (!scroller) {
-    element.scrollIntoView({ block: "center", inline: "nearest", behavior });
+    element.scrollIntoView({ block, inline: "nearest", behavior });
     return;
   }
   const shown = element.hasAttribute("data-flow-unit-id") ? flowUnitPieces([element])[0].rect : shownClientRects(element)[0];
   const view = scroller.getBoundingClientRect();
   const left = shown.left < view.left ? shown.left - view.left : Math.max(0, Math.min(shown.right - view.right, shown.left - view.left));
-  const top = shown.height > view.height ? shown.top - view.top : (shown.top + shown.bottom - view.top - view.bottom) / 2;
+  const top = block === "start" ? shown.top - view.top - view.height * START_ROOM_RATIO
+    : shown.height > view.height ? shown.top - view.top : (shown.top + shown.bottom - view.top - view.bottom) / 2;
   scroller.scrollBy({ top, left, behavior });
 }
 

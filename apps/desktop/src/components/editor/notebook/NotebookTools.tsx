@@ -37,6 +37,7 @@ import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBa
 import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, moveSheets, ownSheetInk, removeSheet, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
+import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { createTextShapeFromBlocks } from "../overlay-canvas/clipboard-overlay-payload";
@@ -136,6 +137,8 @@ interface Props {
   close(): void;
   /** Puts a block into the body, below the one which is selected. `writeOver`: its first words are selected, to be written over. */
   addBlock?(block: BodyBlock, options: { writeOver: boolean }): void;
+  /** Its headings and problems, for the list at the left of the paper. */
+  outline?: readonly OutlineNavigationItem[];
   /** The size, color and other formats of the text, for the row of the text tool. */
   textTools?: Omit<NotebookText, "ribbon" | "panel">;
   print(mode:"cover"|"omit"): void;
@@ -183,7 +186,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, textTools }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -1295,7 +1298,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {tablet && !board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={doc} paged={paged} count={pageCount}
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
-      go={(page,behavior)=>{ go(page,behavior); if (barWidth === "narrow") showPages(false); }}/>}
+      go={(page,behavior)=>{ go(page,behavior); if (barWidth === "narrow") showPages(false); }} outline={outline} went={()=>{ if (barWidth === "narrow") showPages(false); }}/>}
     {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
