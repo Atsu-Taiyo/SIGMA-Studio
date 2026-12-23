@@ -96,7 +96,9 @@ final class PencilControlTests: UXMeasure {
         }
         press("拡大"); press("縮小")
         press("検索"); expect("次を検索", after: "検索"); shot("k-search")
-        press("その他"); sleep(1); shot("k-more-after-search"); press("コメント"); expect("コメントを追加", after: "コメント"); press("コメントを閉じる")
+        // It lies over "…" until it is closed.
+        press("検索"); gone("次を検索", after: "検索")
+        press("その他"); press("コメント"); expect("コメントを追加", after: "コメント"); press("コメントを閉じる")
         press("その他"); press("ページを追加"); sleep(1)
         press("その他"); press("PDFにする"); expect("PDF保存", after: "PDFにする"); sleep(2); shot("k-pdf")
         let above = XCUIScreen.main.screenshot().pngRepresentation
