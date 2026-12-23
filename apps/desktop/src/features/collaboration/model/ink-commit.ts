@@ -1,6 +1,6 @@
-import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
+import type { InkPin, InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
 import { isPageSection } from "@/features/document/model/page-section";
-import { addInkStrokes, allInkStrokes, inkSectionOf, mapInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
+import { addInkStrokes, allInkStrokes, inkOwners, mapInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
 import { createId } from "@/lib/id";
 import { createBlankDocument } from "@/lib/blank-document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -448,9 +448,10 @@ export function applyInkIntent(base: InkIntentBase, intent: InkIntent, choice?: 
   const placements = new Map(intent.placed.map((placement) => [placement.chunkId, placement]));
   const stash: InkStroke[] = [];
   const groups = new Map<string, InkStroke[]>();
+  let lands: ReturnType<typeof landingIn> | undefined;
   for (const { chunkId, stroke } of intent.added) {
     if (present.get(stroke.id) === chunkId) continue;
-    if (!lands(stroke, next)) {
+    if (!(lands ??= landingIn(next))(stroke.pin)) {
       stash.push(stroke);
       continue;
     }
@@ -554,13 +555,23 @@ export function reapplyInkCommit(latest: SharedNotebook, pending: Pick<PendingIn
   return { read: base.document, next: applied.document, unplace, bodyFrom, stash: applied.stash };
 }
 
-/** 線の置き場所が今の教材にあるか (ページ・段落・図形が消えていないか)。 */
-function lands(stroke: InkStroke, document: SigmaDocument): boolean {
-  if (stroke.pin.type === "free") return true;
-  if (inkSectionOf(stroke, document) !== undefined) return true;
-  // 区間の無い教材では、置き場所の相手があるかだけを見る。
-  if (document.content.some(isPageSection)) return false;
-  return stroke.pin.type === "sheet";
+/**
+ * 線の置き場所が今の教材にあるか (ページ・段落・数式・図形が消えていないか)。区間の無い教材でも、区間に属さない図形
+ * (本文に付けていない写真など) でも、相手があればよい。
+ */
+function landingIn(document: SigmaDocument): (pin: InkPin) => boolean {
+  const { sectionOfNode } = inkOwners({ content: [{ type: "pageSection", id: "whole" }, ...document.content] });
+  const sections = new Set(document.content.filter(isPageSection).map(({ id }) => id));
+  const shapes = new Set((document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).map(({ id }) => id));
+  return (pin) => {
+    switch (pin.type) {
+      case "free": return true;
+      case "sheet": return !sections.size || sections.has(pin.sectionId);
+      case "text": return sectionOfNode.has(pin.blockId);
+      case "formula": return sectionOfNode.has(pin.mathInlineId);
+      case "figure": return shapes.has(pin.shapeId);
+    }
+  };
 }
 
 /** 教材の層の置き場所 (まとまりごと)。 */
