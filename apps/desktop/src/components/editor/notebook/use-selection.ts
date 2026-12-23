@@ -96,7 +96,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     return drawn(doc, own, new Set(own.map(s => s.id))).filter(isFigure);
   };
   /** The figure under the tip; one which is locked only when there is no other. */
-  const under = (point: OverlayPoint, margin: number): Figure | undefined => {
+  const figureUnder = (point: OverlayPoint, margin: number): Figure | undefined => {
     const own = lockedFigures(inkShapes(doc), getPageMetrics(doc.pageLayout).page);
     return figureAt(figures(), point, margin) ?? figureAt(drawn(doc, own, new Set(own.map(s => s.id))), point, margin);
   };
@@ -182,7 +182,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   };
 
   return {
-    chosen, chosenIds, locked, moving, area, region, assets, figures, under, choose, clear, change, act,
+    chosen, chosenIds, locked, moving, area, region, assets, figures, figureUnder, choose, clear, change, act,
     /** What the line of the lasso takes. `polygon` is left out for a rectangle, which needs no picture of its own. */
     lasso(line: readonly OverlayPoint[], polygon?: readonly OverlayPoint[]) {
       const left = Math.min(...line.map(p => p.x)), top = Math.min(...line.map(p => p.y));
@@ -191,9 +191,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       if (photos && onePhoto(shapes)) { choose(taken); return; }
       choose(taken, { left, top, width: Math.max(...line.map(p => p.x)) - left, height: Math.max(...line.map(p => p.y)) - top, polygon });
     },
+    /** All which a tap there takes: the figure under the tip, and its group. */
+    under(point: OverlayPoint, margin: number, among: readonly Figure[] = figures()): string[] {
+      const hit = figureAt(among, point, margin);
+      return hit ? withGroups(inkShapes(doc), [hit.id]) : [];
+    },
     /** A tap takes the figure under the tip. Anywhere else it lets go of what is chosen. */
     tap(point: OverlayPoint, margin: number): boolean {
-      const hit = under(point, margin);
+      const hit = figureUnder(point, margin);
       if (hit) choose([hit.id]); else if (area) clear(); else return false;
       return true;
     },
