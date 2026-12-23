@@ -153,9 +153,10 @@ export type SharingServerControls = {
 /**
  * Opens a shared material served by a fake sharing server (in this process), with a figure proposed by the
  * local MCP server and waiting to be approved. With `proposal: "chat"`, nothing is proposed yet: the chat's
- * provider is stood in for (`installChatProvider`), for the test to propose from the chat.
+ * provider is stood in for (`installChatProvider`), for the test to propose from the chat. With
+ * `proposal: "none"` there is no AI at all. `content` replaces the body, and must keep a block `p_body`.
  */
-export async function withSharedMaterial(name: string, run: (material: SharedMaterial) => Promise<void>, options: { proposal?: "mcp" | "chat" } = {}): Promise<void> {
+export async function withSharedMaterial(name: string, run: (material: SharedMaterial) => Promise<void>, options: { proposal?: "mcp" | "chat" | "none"; content?: SigmaDocument["content"] } = {}): Promise<void> {
   const root = path.resolve(__dirname, "../..");
   const profile = await seedProfile();
   const sharedId = "77777777-7777-4777-8777-777777777777";
@@ -244,7 +245,7 @@ export async function withSharedMaterial(name: string, run: (material: SharedMat
   try {
     const document: SigmaDocument = {
       ...createBlankDocument("共有教材の承認"),
-      content: [{ type: "paragraph", id: "p_body", children: [{ type: "text", text: "共有教材の本文" }] }],
+      content: options.content ?? [{ type: "paragraph", id: "p_body", children: [{ type: "text", text: "共有教材の本文" }] }],
       pageLayout: getDefaultPageLayout(),
     };
     let page: Page = await launch();
@@ -297,7 +298,7 @@ export async function withSharedMaterial(name: string, run: (material: SharedMat
     const body = page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first();
     await expect(body).toBeVisible();
     await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
-    if (options.proposal !== "chat") await proposeFigure(app!, page, client, root, profile, seeded.fileId);
+    if ((options.proposal ?? "mcp") === "mcp") await proposeFigure(app!, page, client, root, profile, seeded.fileId);
     const controls: SharingServerControls = {
       holdApprovalAnswers: () => {
         let markWritten!: () => void;

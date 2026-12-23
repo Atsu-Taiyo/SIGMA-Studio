@@ -380,14 +380,6 @@ export const workspace = {
     promptAria: "教材ライブラリの索引を直すためのプロンプト",
     reloading: "もう一度読み込んでいます…",
   },
-  onboarding: {
-    title: "UIの表示を選ぶ",
-    wordTitle: "Word風",
-    wordDescription: "上部のタブでコマンドを切り替えます。",
-    docsTitle: "Googleドキュメント風",
-    docsDescription: "1段のツールバーにまとめます（既定）。",
-    footnote: "あとからいつでも切り替えられます。",
-  },
   webShared: {
     title: "共有教材", login: "Googleでログイン", logout: "ログアウト", loading: "読み込み中…", refresh: "更新", back: "共有教材に戻る",
     loginHelp: "Electron版と同じアカウントでログインすると、共有済みの教材を開けます。",

@@ -309,14 +309,6 @@
       "count": 3
     }
   },
-  "src/components/onboarding/UiLayoutOnboardingDialog.module.css": {
-    "design-system/radius-token": {
-      "count": 1
-    },
-    "design-system/shadow-token": {
-      "count": 1
-    }
-  },
   "src/components/ui/Button.module.css": {
     "design-system/color-token": {
       "count": 2

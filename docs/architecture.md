@@ -392,7 +392,7 @@ Viewerはhostから渡されたSigmaDocを検証し、新しいdocumentオブジ
 - `renderDocsComposition` / `renderRibbonComposition`（`chrome-composition.tsx`）は、**生成済みのelementを並べるだけ**です。ラッパ（`<header>` / `.menubar-row` / `EditorToolbar` / リボンのタブバーと本体）しか作らず、コントロールのJSXは一切作りません。
 - **クロームのJSXを複数の関数や子コンポーネントに分割してはいけません。** 分割するとoverlay（図形）のスタイル指定が描画へ届かなくなります。機序は未解明で、実測のみで確認されています（純関数への分割・単一の子コンポーネント化のいずれでも `arrowhead-kinds.spec.ts` が落ち、単一関数 + ローカル `const` 共有では落ちません）。共有したいものが増えたときは、関数を増やさずローカル `const` を細かく割ってください。
 - **状態の所有権は `EditorShell` から動きません。** クロームはpropsとして受け取った値バケットを読むだけで、SigmaDocの書き込みや選択状態を持ちません。リボン固有の状態（開いているタブ、Backstageの開閉とセクション、リボンの折りたたみ）も `EditorShell` が持ち、遷移規則だけが純関数 `ribbon-tabs.ts` / `ribbon-backstage.ts` にあります。どちらも「変化が無いときは同じオブジェクトを返す」ことでReactのbail-outを効かせます（`EditorShell` は毎キーストローク再レンダーされるため）。
-- レイアウトの選択は `src/lib/ui-layout-preference.ts`（localStorage、既定はGoogleドキュメント風）で、初回起動時のUI選択画面は `src/components/onboarding/` にあります。オンボーディングは `app/page.tsx` から描かれるため、`packages/editor` のバンドルには入りません。リボンの折りたたみ状態（`ribbonCollapsed`）も同じ設定に永続します（per-fieldガードなので、保存済みの値に無くても既定で読めます）。
+- レイアウトの選択は `src/lib/ui-layout-preference.ts`（localStorage、既定はGoogleドキュメント風）にあります。Word風リボンは再検討まで画面に出しません。切り替える入口は無く、保存済みの値が `word` でも、`EditorShell` が値を消さずに表示だけGoogleドキュメント風にします。リボンの折りたたみ状態（`ribbonCollapsed`）も同じ設定に永続します（per-fieldガードなので、保存済みの値に無くても既定で読めます）。
 
 Word風クロームは Word 365 の画面構成に倣って5つの面を持ちます。いずれも `renderEditorChrome` 内のローカル `const` として作り、`renderRibbonComposition` は並べるだけです。
 
