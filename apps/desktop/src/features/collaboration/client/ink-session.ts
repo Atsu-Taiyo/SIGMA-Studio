@@ -1,22 +1,19 @@
-import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import type { InkStroke, SigmaDocument } from "../../src/features/document";
+import type { InkStroke, SigmaDocument } from "@/features/document";
 import {
   acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
-} from "../../src/features/collaboration/model/ink-commit";
-import { MAX_UPDATE_BYTES, fromBase64 } from "../../src/features/collaboration/model/protocol";
-import type { SharedDocument } from "../../src/features/collaboration/model/shared-document";
-import { settleMergedNotebook, settleNotebookEdit } from "../../src/lib/notebook";
-import type { InkChunkChoice } from "../../src/lib/notebook-ink";
-import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../../src/features/collaboration/model/ink-units";
+} from "../model/ink-commit";
+import { MAX_UPDATE_BYTES, fromBase64 } from "../model/protocol";
+import type { SharedDocument } from "../model/shared-document";
+import { settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
+import type { InkChunkChoice } from "@/lib/notebook-ink";
+import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../model/ink-units";
 import { InkOutbox, sendFirstInkCommit, type InkCommitTransport, type StoredInkCommit } from "./ink-outbox";
 import { applyInkUpdate } from "./ink-sync";
-import { durableWrite } from "./journal";
+import type { InkStore } from "./ink-store";
 
 /**
- * 共有の 2.1 の教材の手書きを送る main の側 (docs/sigmadoc-21-server-changes.md「3」)。
+ * 共有の 2.1 の教材の手書きを送る側 (docs/sigmadoc-21-server-changes.md「3」)。PC は main が、iPad は `BrowserSharedClient` が使う。
  *
  * - `accepted`: サーバーが受け付けた状態の写し (本文とまとまり)。自分の `/updates` は受け取りが済んでから、相手の更新は
  *   届いたときに、まとめた書き込みは受け付けられたときに当てる。送っていない本文の更新は入らない。
@@ -43,10 +40,10 @@ export class InkSession {
     private pairs: Record<string, InkIntent>,
   ) {}
 
-  /** `directory` (共有教材の記録のフォルダの `ink/`) を開く。`accepted` は、サーバーから取った今の状態。 */
-  static async open(directory: string, accepted: SharedNotebook, transport: InkCommitTransport): Promise<InkSession> {
-    const outbox = await InkOutbox.open(directory);
-    const pairs = await fs.readFile(path.join(directory, PAIRS), "utf8").then((raw) => JSON.parse(raw) as Record<string, InkIntent>).catch(() => ({}));
+  /** `store` (端末のこの共有教材の置き場所) を開く。`accepted` は、サーバーから取った今の状態。 */
+  static async open(store: InkStore, accepted: SharedNotebook, transport: InkCommitTransport): Promise<InkSession> {
+    const outbox = await InkOutbox.open(store);
+    const pairs = await store.read(PAIRS).then((raw) => JSON.parse(raw ?? "{}") as Record<string, InkIntent>).catch(() => ({}));
     return new InkSession(outbox, accepted, transport, pairs);
   }
 
@@ -79,7 +76,7 @@ export class InkSession {
     // Persist the intent now. Only a request built after those edits can name their Yjs items.
     const pending = after || this.outbox.list().length
       ? { version: 1 as const, deferred: true as const, intent, request: {
-        protocol: 1 as const, epoch: this.accepted.epoch, operationId: randomUUID(), kind: options.kind ?? "manual" as const, chunks: [],
+        protocol: 1 as const, epoch: this.accepted.epoch, operationId: crypto.randomUUID(), kind: options.kind ?? "manual" as const, chunks: [],
       } }
       : await this.prepare(intent, options.kind);
     if (!pending) return;
@@ -190,7 +187,7 @@ export class InkSession {
   }
 
   private async writePairs(pairs: Record<string, InkIntent>): Promise<void> {
-    await durableWrite(path.join(this.outbox.directory, PAIRS), JSON.stringify(pairs));
+    await this.outbox.store.write(PAIRS, JSON.stringify(pairs));
     this.pairs = pairs;
   }
 }

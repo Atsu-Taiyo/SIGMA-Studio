@@ -1,6 +1,6 @@
-import type { SharedNotebook } from "../../src/features/collaboration/model/ink-commit";
-import { fromBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "../../src/features/collaboration/model/protocol";
-import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
+import type { SharedNotebook } from "../model/ink-commit";
+import { fromBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "../model/protocol";
+import { SharedDocument } from "../model/shared-document";
 
 /**
  * 共有の 2.1 の教材の本文と手書きのまとまりを、共有サーバーから読む (docs/sigmadoc-21-server-changes.md「3」「4」)。
