@@ -3,6 +3,7 @@ import { isInk, isOverlayRichTextShape } from "@/features/drawing";
 import { DEFAULT_FILL_OPACITY } from "@/lib/fill-opacity";
 import { isSvgImageAsset } from "@/lib/svg-to-sigma";
 import type { SelectionToolbarShapeBinding } from "../editor-shell/selection-toolbar/binding";
+import type { OverlaySolidEdgeSelection } from "../page-overlay-types";
 import { canPlaceSelection } from "../overlay-canvas/grouping";
 import { buildShapeActionMenu, type FormatControl, type ShapeMenuEntry, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
 import { canShapeStyleFill, canShapeStyleLine, canShapeStyleLineEndpoints, canShapeStyleStroke, sharedArrowhead, sharedFill } from "../overlay-canvas/style-patch";
@@ -25,8 +26,8 @@ export interface FigureFormat {
   place?(shapes: OverlayShape[], more: boolean): void;
 }
 
-export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
-  chosen: OverlayShape[]; chosenIds: ReadonlySet<string>; locked: boolean; assets: Record<string, OverlayAsset>; act(request: FigureRequest): void;
+export function figureFormat({ chosen, chosenIds, locked, assets, edge, act }: {
+  chosen: OverlayShape[]; chosenIds: ReadonlySet<string>; locked: boolean; assets: Record<string, OverlayAsset>; edge?: OverlaySolidEdgeSelection; act(request: FigureRequest): void;
 }, colorUsed: (color: string) => void, { board = false, app = false } = {}): FigureFormat | undefined {
   const units = chosenUnits(chosen, chosenIds);
   if (!units.length) return;
@@ -54,7 +55,7 @@ export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
         locked, hidden: false, grouped: units.some(s => s.type === "group"), canAlign: units.length > 1, canDistribute: units.length > 2,
         canStyleStroke: own.some(canShapeStyleStroke), canStyleFill: own.some(canShapeStyleFill),
         canStyleLine: own.some(canShapeStyleLine), canStyleLineEndpoints: own.some(canShapeStyleLineEndpoints),
-        arrowheadStart: sharedArrowhead(own, "start"), arrowheadEnd: sharedArrowhead(own, "end"), fill,
+        arrowheadStart: sharedArrowhead(own, "start"), arrowheadEnd: sharedArrowhead(own, "end"), fill, solidEdge: edge,
       },
       strokeColor: null,
       fillColor: solid?.fillColor ?? null,
@@ -83,7 +84,7 @@ export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
   "distribute.horizontal": true, "distribute.vertical": true,
   // "Edit" opens these.
   graphSettings: false, graph3dSettings: false, chartSettings: false,
-  chartFromTable: true, editChemistry: false, graphCrop: false, graphOriginPick: false, graphFillPick: false,
+  chartFromTable: true, editChemistry: false, graphCrop: true, graphOriginPick: false, graphFillPick: false,
   svgConvert: true, imageReplace: true, imageNaturalSize: true, exportPdf: true, exportSvg: true,
   // "Make a picture" sends all that is seen there, and its window copies as well.
   exportPng: false, copyImage: false,

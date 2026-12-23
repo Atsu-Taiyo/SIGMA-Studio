@@ -268,8 +268,12 @@ test("区間のない教材は、続くページを全部まとめて1枚の紙�
   const all = await page.locator("[data-index]").count(), before = await order(page);
   await cell(page, 2).click({ button: "right" });
   await expect(page.getByRole("menu", { name: `1〜${all} ページ` })).toBeVisible();
+  // To delete it would delete the whole note. That is done at home.
+  await expect(page.getByRole("menuitem", { name: "削除", exact: true })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "選ぶ", exact: true }).click();
   await expect(page.getByText(all + "枚選択中")).toBeVisible();
+  await expect(button(page, "複製")).toBeEnabled();
+  await expect(button(page, "削除")).toHaveCount(0);
   await expect(page.locator("[data-index][aria-pressed=true]")).toHaveCount(all);
   // There is no other place for it.
   await carry(page, 2, 1, .1);
@@ -457,7 +461,7 @@ test("ページを削除した直後は「削除したページを戻す」で�
   expect(sheetsOf(await saved(page))).toHaveLength(2);
 });
 
-test("離れたページをまとめて複製・削除し、全削除も各1回で取り消せる", async ({ page }) => {
+test("離れたページをまとめて複製・削除し、各1回で取り消せる。全部を選ぶと「削除」は出ない", async ({ page }) => {
   await open(page, illustrated());
   const checkCount = (n:number) => expect(page.locator(".notebook-count")).toHaveText(new RegExp("/ " + n + "$"));
   const original = await saved(page);
@@ -489,12 +493,21 @@ test("離れたページをまとめて複製・削除し、全削除も各1回�
   expect(shapesOf(reduced)).toHaveLength(8);
   await undone();
   await select(page, 1);
-  for (let n=2; n<=6; n++) await button(page,n+" ページ").click();
+  for (let n=2; n<=5; n++) await button(page,n+" ページ").click();
+  await expect(button(page, "削除")).toBeEnabled();
+  const place = await button(page, "複製").boundingBox();
+  await cell(page, 6).click();
+  await expect(button(page, "削除")).toHaveCount(0);
+  expect(await button(page, "複製").boundingBox()).toEqual(place);
+  await cell(page, 6).click();
   await button(page, "削除").click();
   await checkCount(1);
-  const blank = await saved(page);
-  expect(blank.content).toMatchObject([{ type:"pageSection" }]);
-  expect(shapesOf(blank)).toHaveLength(0);
+  expect(bodyOf(await saved(page)).map(b => b.id)).toEqual(["p_5"]);
+  // The one which is left has nothing to be deleted for either.
+  await cell(page, 1).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "選ぶ", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "削除", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await undone();
   await reopen(page);
   await checkCount(6);

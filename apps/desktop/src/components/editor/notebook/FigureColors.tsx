@@ -35,11 +35,11 @@ export function Recent(props: Parameters<typeof RecentColors>[0]) {
 /** The colors for the inside or for the lines of the figures, one press away. All the others are in the panel (`more`). */
 export function FigureColors({ kind, shape, recent, more }: { kind: "fill" | "stroke"; shape: SelectionToolbarShapeBinding; recent: readonly string[]; more(): void }) {
   const t = useT("editor"), chrome = useT("chrome");
-  const { selection: { selectedShapes, fill }, applyStyle } = shape, inside = kind === "fill";
+  const { selection: { selectedShapes, fill, solidEdge }, applyStyle } = shape, inside = kind === "fill";
   const opacity = readSharedStrokeOpacity(selectedShapes), none = inside ? fill.kind === "none" : opacity === 0;
   const current = none ? null : inside ? shape.fillColor : readSharedStrokeColor(selectedShapes);
   const choose = (color: string) => applyStyle(inside ? shape.fillColorPatch(color) : strokeColorPatch(color, opacity));
-  const size = getSharedOverlayLineSize(selectedShapes);
+  const size = getSharedOverlayLineSize(selectedShapes, solidEdge);
   const nothing = chrome(inside ? "shapeStyle.fill.transparent" : "shapeStyle.stroke.transparent");
   return <div className="notebook-action-style">
     <div>

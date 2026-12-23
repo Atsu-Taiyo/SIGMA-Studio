@@ -66,8 +66,8 @@ import type { InkStroke } from "@/features/document";
 import type { SharedInkState } from "@/features/collaboration/model/bridge";
 import { isNotebookVersion, isSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { afterUpgrade, prepareUpgrade, type UpgradeRequest } from "@/features/collaboration/model/upgrade";
-import { notebookSharingEnabled, serverVersions } from "../../src/features/collaboration/client/notebook-start";
-import { acceptInkCommit, initialNotebookBody, nextStartInkCommit, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
+import { notebookSharingEnabled, sendStartingInk, serverVersions } from "../../src/features/collaboration/client/notebook-start";
+import { initialNotebookBody, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
 import { InkSession, inkChoiceOf } from "../../src/features/collaboration/client/ink-session";
 import { readLatestNotebook, type InkChunksPage } from "../../src/features/collaboration/client/ink-sync";
 import { inkFolder } from "./ink-folder";
@@ -1542,27 +1542,9 @@ export class CollaborationSessions {
     if (target.docId !== journal.binding.docId) throw new Error("SESSION_IDENTITY_MISMATCH");
     return target;
   }
-  /** On restart read the accepted set first, including any batch whose response was lost. */
-  private async finishNotebookStart(fileId: string, prefix: string, target: SigmaDocument) {
+  private finishNotebookStart(fileId: string, prefix: string, target: SigmaDocument) {
     const { sharedDocumentId, epoch } = this.require(fileId).journal.binding;
-    let accepted = await readLatestNotebook(sharedDocumentId, epoch, body => this.ownRequest<InkChunksPage>(fileId, `${prefix}/chunks`, body));
-    try {
-      for (;;) {
-        const made = nextStartInkCommit(accepted, target);
-        if (!made) break;
-        try {
-          const ack = await this.ownRequest<InkCommitAccepted>(fileId, `${prefix}/ink/commit`, made.request);
-          accepted = acceptInkCommit(accepted, made, ack);
-        } catch (error) {
-          made.body.destroy();
-          for (const unit of made.units.values()) unit.destroy();
-          throw error;
-        }
-      }
-    } finally {
-      accepted.body.destroy();
-      for (const unit of accepted.units.values()) unit.destroy();
-    }
+    return sendStartingInk(target, sharedDocumentId, epoch, (route, body) => this.ownRequest(fileId, `${prefix}/${route}`, body));
   }
   /**
    * Opens the ink of a shared 2.1 material: the accepted state read from the server (`POST chunks`) and the unsent

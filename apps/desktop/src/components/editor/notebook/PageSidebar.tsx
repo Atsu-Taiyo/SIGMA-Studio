@@ -185,6 +185,8 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
   });
   const duplicate = (ids: string[]) => act({ kind: "duplicate", ids: new Set(ids) }, { id: ids.at(-1)!, next: true });
   const remove = (ids: string[]) => act({ kind: "remove", ids: new Set(ids) });
+  /** Whether other pages stay without these. A note is deleted as a whole on the home screen only. */
+  const leaves = (ids: readonly string[]) => sheetsOf(pages).length > ids.length;
   const send = (ids: string[], format: PaperOutput["format"]) => {
     fail(false);
     exportPages({ doc, count, format, pages: pages.flatMap(({ id }, i) => id && ids.includes(id) ? [i] : []) });
@@ -248,7 +250,8 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
       <Button tone="ghost" disabled={none} onClick={e => { anchor.current = e.currentTarget; showPapers(new Set(chosen)); }}><StickyNote size={18}/>{t("notebook.paper")}</Button>
       {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "png")}><ImageIcon size={18}/>{t("notebook.pageImage")}</Button>}
       {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "pdf")}><FileText size={18}/>PDF</Button>}
-      <Button tone="danger" disabled={none} onClick={() => remove(chosen)}><Trash2 size={18}/>{t("notebook.removePage")}</Button>
+      {/* Its place stays, so that the others do not move under the finger. */}
+      {leaves(chosen) ? <Button tone="danger" disabled={none} onClick={() => remove(chosen)}><Trash2 size={18}/>{t("notebook.removePage")}</Button> : <span/>}
     </footer>}
     {menu && <ContextMenu className="tablet-menu" aria-label={heldLabel} point={menu} targetKey={menu.id} onClose={() => showMenu(undefined)}>
       {held.length > 1 && <ContextMenuLabel>{heldLabel}</ContextMenuLabel>}
@@ -258,8 +261,10 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
       {inApp && <ContextMenuItem icon={<ImageIcon size={16}/>} onSelect={() => send([menu.id], "png")}>{t("notebook.pageImage")}</ContextMenuItem>}
       {inApp && <ContextMenuItem icon={<FileText size={16}/>} onSelect={() => send([menu.id], "pdf")}>PDF</ContextMenuItem>}
       <ContextMenuItem icon={<CircleCheck size={16}/>} onSelect={() => choose(new Set([menu.id]))}>{t("notebook.selectPage")}</ContextMenuItem>
-      <ContextMenuSeparator/>
-      <ContextMenuItem danger icon={<Trash2 size={16}/>} onSelect={() => remove([menu.id])}>{t("notebook.removePage")}</ContextMenuItem>
+      {leaves([menu.id]) && <>
+        <ContextMenuSeparator/>
+        <ContextMenuItem danger icon={<Trash2 size={16}/>} onSelect={() => remove([menu.id])}>{t("notebook.removePage")}</ContextMenuItem>
+      </>}
     </ContextMenu>}
     {papers && <ToolbarPopover open anchorRef={anchor} placement={selecting ? "top" : "right"} zIndex={250} ariaLabel={t("notebook.paper")} onClose={() => showPapers(undefined)}>
       <div className="notebook-pop" data-notebook-control=""><PaperChoice label={t("notebook.paper")} value={paperOf(papers)}

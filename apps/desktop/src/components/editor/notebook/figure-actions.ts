@@ -7,10 +7,11 @@ import { createOverlayGroupId } from "../overlay-canvas/ids";
 import { canPlaceSelection, getUnlockedTransformShapes, groupOverlayShapes, isShapeLockedInTree, normalizeOverlayGroups, ungroupOverlayShapes } from "../overlay-canvas/grouping";
 import { reorderShapes, type OverlayArrangeAction } from "../overlay-canvas/reorder-shapes";
 import { changeOverlayShapeType, type ShapeTypeChangeCommand } from "../overlay-canvas/shape-type-change";
-import { applyStylePatchToShape } from "../overlay-canvas/style-patch";
+import { applyStylePatchToSelected } from "../overlay-canvas/style-patch";
 import { formatTextShape, type TextShapeCommand } from "../overlay-canvas/text-format";
-import type { OverlayActionRequestInput } from "../page-overlay-types";
+import type { OverlayActionRequestInput, OverlaySolidEdgeSelection } from "../page-overlay-types";
 import { colored } from "./figures";
+import { cropGraph, type GraphCrop } from "./graph-crop";
 import { turnedInk } from "./photos";
 
 /** The letters of a whole box, in the words of the toolbar of the editor of the material. */
@@ -21,13 +22,15 @@ interface KindRequest { type: "kind"; command: ShapeTypeChangeCommand }
 interface PlaceRequest { type: "place"; shapes: OverlayShape[]; more?: boolean }
 /** Turned by hand about the middle of all, in radians. */
 interface TurnRequest { type: "turn"; by: number }
+/** Another part of a graph is seen. All with the same `group` are one step of undo. */
+interface GraphCropRequest extends GraphCrop { type: "graphCrop"; group: string }
 /** What the editor of the material does with figures, asked for in its own words (`shape-action-menu.ts`). */
-export type FigureRequest = TextRequest | KindRequest | PlaceRequest | TurnRequest | Extract<OverlayActionRequestInput,
+export type FigureRequest = TextRequest | KindRequest | PlaceRequest | TurnRequest | GraphCropRequest | Extract<OverlayActionRequestInput,
   { type: "style" | "arrange" | "align" | "distribute" | "group" | "ungroup" | "toggleLock" | "transform" }>;
-const REQUESTS = new Set<string>(["text", "kind", "place", "turn", "style", "arrange", "align", "distribute", "group", "ungroup", "toggleLock", "transform"] satisfies FigureRequest["type"][]);
+const REQUESTS = new Set<string>(["text", "kind", "place", "turn", "graphCrop", "style", "arrange", "align", "distribute", "group", "ungroup", "toggleLock", "transform"] satisfies FigureRequest["type"][]);
 export const isFigureRequest = (request: { type: string }): request is FigureRequest => REQUESTS.has(request.type);
 /** These put figures in other places. What they hang on follows from there, as after a move by hand. */
-export const movesFigures = ({ type }: FigureRequest) => ["align", "distribute", "transform", "place", "turn"].includes(type);
+export const movesFigures = ({ type }: FigureRequest) => ["align", "distribute", "transform", "place", "turn", "graphCrop"].includes(type);
 
 type Ids = ReadonlySet<string>;
 const NONE: Ids = new Set();
@@ -52,17 +55,17 @@ export const chosenUnits = (shapes: readonly OverlayShape[], ids: Ids): OverlayS
 /**
  * One operation on the figures among `ids`, with the functions the editor of the material uses, so that both do the
  * same. `shapes` are all shapes of the note where they are drawn. Handwriting is not styled, lined up or grouped: one
- * stroke alone means nothing. It only turns together with the figures it was chosen with. `ids` in the answer is set
- * when other shapes are chosen afterwards.
+ * stroke alone means nothing. It only turns together with the figures it was chosen with. Of the one solid with a
+ * chosen `edge` only that edge gets another line. `ids` in the answer is set when other shapes are chosen afterwards.
  */
-export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRequest): { shapes: OverlayShape[]; ids?: string[] } {
+export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRequest, edge?: OverlaySolidEdgeSelection): { shapes: OverlayShape[]; ids?: string[] } {
   const units = chosenUnits(shapes, ids), unitIds = units.map(s => s.id);
   if (!units.length) return { shapes };
   const free = units.filter(s => !isShapeLockedInTree(shapes, s));
   switch (request.type) {
     case "style": {
       const targets = getStyleTargetIds(shapes, unitIds, NONE);
-      return { shapes: normalizeOverlayGroups(shapes.map(s => targets.has(s.id) && !isInk(s) ? styled(s, request.style) : s)) };
+      return { shapes: normalizeOverlayGroups(shapes.map(s => targets.has(s.id) && !isInk(s) ? styled(s, request.style, edge) : s)) };
     }
     case "text": {
       const { command, value } = request, own = new Set(free);
@@ -89,6 +92,8 @@ export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRe
       // A group moves its members as one. Another size and the ends of a line are changes of one figure.
       return { shapes: normalizeOverlayGroups(units.length === 1 && units[0].type !== "group" ? mergeShapesById(shapes, to) : applySelectionUnitTransforms(shapes, units, to)) };
     }
+    case "graphCrop":
+      return { shapes: units.length === 1 && free[0]?.id === request.id ? cropGraph(shapes, request) : shapes };
     case "turn":
     case "transform": {
       const turning = getUnlockedTransformShapes(shapes, unitIds).filter(s => !isInk(s));
@@ -117,10 +122,10 @@ export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRe
   }
 }
 
-function styled(shape: OverlayShape, style: Extract<FigureRequest, { type: "style" }>["style"]): OverlayShape {
-  const next = applyStylePatchToShape(shape, style);
+function styled(shape: OverlayShape, style: Extract<FigureRequest, { type: "style" }>["style"], edge?: OverlaySolidEdgeSelection): OverlayShape {
+  const next = applyStylePatchToSelected(shape, style, edge);
   // A picture from outside keeps its own weight until a width is chosen here.
-  if (style.size === undefined || !("strokeScale" in next.props)) return next;
+  if (edge || style.size === undefined || !("strokeScale" in next.props)) return next;
   const props = { ...next.props };
   delete props.strokeScale;
   return { ...next, props } as OverlayShape;

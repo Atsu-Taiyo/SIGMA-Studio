@@ -11,12 +11,9 @@ import {
   fitShapesWithinPage,
   flipShapesAround,
   getSelectionRotationPivot,
-  isSolidShape,
   mergeShapesById,
   rotateShapesAround,
   sameOverlayShapeReferences,
-  setSolidEdgeDash,
-  setSolidEdgeSize,
   type OverlayAlignAction,
   type OverlayDistributeAxis,
   type OverlayFlipAxis
@@ -74,7 +71,7 @@ import {
   getExistingGraphLabelTextShapeIds
 } from "./shapes/graph-labels";
 import {
-  applyStylePatchToShape
+  applyStylePatchToSelected
 } from "./style-patch";
 import type {
   OverlayAsset,
@@ -443,32 +440,13 @@ export function useOverlaySelectionCommands({
     if (isOverlaySelectionBlockedByEditPolicy(shapesRef.current, selectedIdsRef.current, editPolicyLockedShapeIdsRef.current)) {
       notifyEditPolicyBlocked();
     }
-    // 立体の辺を選んでいる間の線種・線の太さは、その辺だけに効く。ほかの項目 (色など) は図形全体のまま。
-    const selectedEdge = solidEdgeRef.current;
-    const edgeDash = selectedEdge && style.dash !== undefined ? style.dash : undefined;
-    const edgeSize = selectedEdge && style.size !== undefined ? style.size : undefined;
-    const shapeStyle = edgeDash === undefined && edgeSize === undefined
-      ? style
-      : {
-        ...style,
-        ...(edgeDash === undefined ? {} : { dash: undefined }),
-        ...(edgeSize === undefined ? {} : { size: undefined }),
-      };
     // Anchor measurement and request completion can run before React evaluates a
     // queued updater. Publish the new snapshot first so they cannot restore old styles.
     const current = shapesRef.current;
     const idSet = getStyleTargetIds(current, selectedIdsRef.current, editPolicyLockedShapeIdsRef.current);
-    const next = normalizeOverlayGroups(current.map((shape) => {
-      if (!idSet.has(shape.id)) {
-        return shape;
-      }
-      const styled = applyStylePatchToShape(shape, shapeStyle);
-      if (selectedEdge?.shapeId !== shape.id || !isSolidShape(styled)) {
-        return styled;
-      }
-      const dashed = edgeDash === undefined ? styled : setSolidEdgeDash(styled, selectedEdge.index, edgeDash);
-      return edgeSize === undefined ? dashed : setSolidEdgeSize(dashed, selectedEdge.index, edgeSize);
-    }));
+    const next = normalizeOverlayGroups(current.map((shape) => (
+      idSet.has(shape.id) ? applyStylePatchToSelected(shape, style, solidEdgeRef.current) : shape
+    )));
     shapesRef.current = next;
     setShapes(next);
   }, [editPolicyLockedShapeIdsRef, notifyEditPolicyBlocked, selectedIdsRef, setShapes, shapesRef, solidEdgeRef]);

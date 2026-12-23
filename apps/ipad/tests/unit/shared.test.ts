@@ -9,8 +9,9 @@ import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
+import { hasAllOf } from "@/features/collaboration/client/has-all-of";
 import { callNative, nativeLinks, nativeRequest, nativeStore } from "../../shared/native";
-import { draftKeeper, draftWith, hasAllOf, withDraft } from "../../shared/draft";
+import { draftKeeper, draftWith, withDraft } from "../../shared/draft";
 import { materialSession } from "../../shared/session";
 
 // Run from apps/desktop: pnpm exec vitest run --root ../ipad --config vitest.config.ts tests/unit

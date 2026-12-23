@@ -27,6 +27,8 @@ import { sharedScreen, useShared } from "./shared/useShared";
 import type { Notice } from "./shared/material";
 import { OpenShared } from "./shared/OpenShared";
 import { SharedNotices } from "./shared/SharedNotices";
+import { SharingDialog } from "./shared/SharingDialog";
+import type { NotePlace, SharingItem } from "./shared/sharing";
 import { forgetWaitingNote, noteOpenedAs } from "@/components/editor/notebook/reference-places";
 
 // Loading the library does not need the Goodnotes converter.
@@ -54,12 +56,33 @@ function App() {
   const [renaming, setRenaming] = useState<{ name: string; typed?: string }>();
   const [creating, create] = useState<{ kind?: NewKind }>();
   const [notice, setNotice] = useState<Notice>();
+  /** What the sharing dialog is open for, and the material whose sharing has ended while it has a tab. */
+  const [sharing, setSharing] = useState<SharingItem>();
+  const [ended, setEnded] = useState<string>();
   const sigma = useShared({ notice: setNotice,
     // A shared material which was opened is shown at once, in front of the notes.
-    shown: useCallback((id: string) => { setFront(sharedScreen(id)); setLibrary(undefined); }, []) });
+    shown: (id: string) => { setFront(sharedScreen(id)); setLibrary(undefined); },
+    ended(id, note) {
+      const tab = tabs.find(tab => tab.shared === id);
+      if (library) { showShared(sharedView && !note); sendToTablet({ action: "workspace" }); }
+      // On the screen, the note which it is now takes its place.
+      else if (note) sendToTablet({ action: "reference", operation: "note", id: note });
+      else if (tab) sendToTablet({ action: "tabs", operation: "close", id: tab.id });
+      setEnded(id);
+    } });
   const sigmaRef = useRef(sigma);
   sigmaRef.current = sigma;
   const [sharedView, showShared] = useState(false);
+  useEffect(() => {
+    const tab = ended && tabs.find(tab => tab.shared === ended);
+    if (tab && (library || front && front !== sharedScreen(ended))) sendToTablet({ action: "tabs", operation: "ended", id: tab.id });
+  }, [ended, tabs, front, library]);
+  /** Where the app has the note now. A listing has new handles each time, and a note which is read again has a new screen. */
+  const placeOf = (item: SharingItem): NotePlace => {
+    if ("screen" in item) return { session: notes.find(({ key }) => key === item.screen)?.opened.session ?? "" };
+    const id = "note" in item ? item.note : "", files = library?.items.filter(({ folder }) => !folder);
+    return { id: files?.some(file => file.id === id) ? id : files?.find(({ name }) => name === item.name)?.id ?? id };
+  };
   /** What was just done and one press takes back: in the library by the app (`token`), in the note in front its name (`name`). */
   const [undoable, setUndoable] = useState<{ message: string; undo: string } & ({ token: string } | { name: string; doc: string })>();
   const takingBack = useRef(false);
@@ -243,13 +266,13 @@ function App() {
     </div>}
     {/* Only the materials of the account signed in now: in the moment after another signs in, the last one's are not drawn. */}
     {user && sigma.materials.filter(material => material.actorId === user.actorId).map(material => <OpenShared key={material.id} material={material} user={user}
-      front={!error && material === openedShared} covered={!!library} mentions={sigma.mentionCandidates}/>)}
+      front={!error && material === openedShared} covered={!!library} mentions={sigma.mentionCandidates} share={name => setSharing({ name, shared: material.id })}/>)}
     {/* Behind a shared material or a message, the notes keep their screens: coming back shows them as they were left. */}
     {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !sharedFront && note.opened.session === front}
-      covered={!!library} events={events}/>)}
+      covered={!!library} events={events} share={sigma.account.configured ? name => setSharing({ name, screen: note.key }) : undefined}/>)}
     {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : doc}
       back={openedShared || editing ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
-      shared={sigma} sharedView={sharedView} showShared={showShared}/>}
+      shared={sigma} sharedView={sharedView} showShared={showShared} share={setSharing}/>}
     {library && <ToolHints on={LIBRARY_BUTTONS}/>}
     {/* What was drawn is kept: nothing went wrong, but what to do next is one press away. */}
     {notice && <Toast kind={notice.kind ?? "error"} onClose={()=>setNotice(undefined)} action={(notice.draft || notice.note) && <Button size="sm" onClick={() => {
@@ -270,6 +293,8 @@ function App() {
     {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
     {renaming && frontDoc && <RenameDialog {...renaming} keep={name => keepTypedName(frontDoc, name)} submit={renameFront} close={() => setRenaming(undefined)}/>}
+    {sharing && <SharingDialog item={sharing} shared={sigma} place={placeOf} close={() => setSharing(undefined)}
+      moved={() => { showShared(true); sendToTablet({ action: "workspace" }); }}/>}
     <NotebookDialogs account={sigma.account}/>
   </BarTabs.Provider></AiAccount.Provider>;
 }

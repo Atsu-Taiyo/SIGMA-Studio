@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { RotateCw } from "lucide-react";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
+import { isSolidShape } from "@/features/drawing";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
+import { SolidEdgeHighlight } from "../overlay-canvas/selection-handles";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import { figureArea, type Area } from "./figures";
 import { FRAME_ROOM, frameOf, laidGrips, nearestGrip, turnedPoint, type LaidGrip, type Reshaping } from "./grips";
@@ -16,7 +18,7 @@ const ANGLE_PX = 28, EDGE_PX = 24;
  * What is chosen, with the grips to make it larger or smaller. While a grip is dragged the page shows the result;
  * the note changes once, when the grip is let go.
  */
-export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, tap, free, locked, edges, all, shown: show }: {
+export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, tap, free, locked, edges, all, edge, shown: show }: {
   canvas: HTMLElement; chosen: readonly OverlayShape[]; assets: Record<string, OverlayAsset>; area: Area; polygon?: readonly OverlayPoint[];
   scale: number;
   reshape(change: Reshaping): void;
@@ -30,6 +32,8 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   edges?: boolean;
   /** All that is moved by hand in the editor of the material: more points of some figures, and a grip which turns. */
   all?: boolean;
+  /** The edge of the one solid whose line is changed by itself. */
+  edge?: number;
   /** What the dragged frame becomes on the page, when that is not the frame itself (the part of a photo it crops). */
   shown?(frame: OverlayShape): OverlayShape;
 }) {
@@ -121,6 +125,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
       <svg className="notebook-outline">{polygon && !change
         ? <polygon points={polygon.map(inside).map(p => `${p.x - box.left},${p.y - box.top}`).join(" ")} fillRule="evenodd"/>
         : <rect width="100%" height="100%"/>}</svg>
+      {edge !== undefined && isSolidShape(now[0]) && <SolidEdgeHighlight shape={now[0]} bounds={{ x: box.left, y: box.top, w: box.width, h: box.height }} edge={edge}/>}
       {grips.map(grip => <span key={grip.id} className="notebook-grip-point" data-notebook-control="" data-grip={grip.id} data-kind={grip.kind}
         style={{ left: grip.dot.x - box.left, top: grip.dot.y - box.top, cursor: grip.cursor, transform: `translate(-50%,-50%) scale(${1 / scale})`,
           "--room-x": grip.room.x + "px", "--room-y": grip.room.y + "px" } as CSSProperties}
