@@ -5,7 +5,7 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDocumentTabMock } from "./document-tab-mock";
-import { visibleSpotOnText } from "./hit-testing";
+import { clickAfterLastLetter, visibleSpotOnText } from "./hit-testing";
 import { waitForSteadyLayout } from "./open-editor";
 
 /**
@@ -127,8 +127,9 @@ async function selectRectangle(page: Page): Promise<void> {
 /** 本文へ戻す。オーバーレイ編集中のままタブを増やすと、切り替えが間に合わないことがある。 */
 async function exitOverlayEditing(page: Page): Promise<void> {
   // ポケットが開くと、その高さのぶん紙面が動く。止まってから、操作の札に覆われていない文字の上を押す。
+  // 札は選んだ文のすぐ下に出て、次の段落を丸ごと覆うことがある (札の高さは OS の書体で変わる)。
   await waitForSteadyLayout(page);
-  const spot = await visibleSpotOnText(page.locator('[data-sigma-doc-id="pocket_other"]').first());
+  const spot = await visibleSpotOnText(page.locator('[data-sigma-doc-id="pocket_body"]').first());
   await page.mouse.click(spot.x, spot.y);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
 }
@@ -197,9 +198,7 @@ test("puts selected body text in the pocket, previews it, and keeps the clipboar
   expect((await pageFitsViewport(page)).overflow).toBeLessThanOrEqual(0);
 
   await exitOverlayEditing(page);
-  const other = await page.locator('[data-sigma-doc-id="pocket_other"]').first().boundingBox();
-  await page.mouse.click(other!.x + other!.width - 4, other!.y + other!.height / 2);
-  await page.keyboard.press("End");
+  await clickAfterLastLetter(page, page.locator('[data-sigma-doc-id="pocket_other"]').first());
   await page.keyboard.press("ControlOrMeta+V");
 
   // ⌘V が貼るのは通常のコピー (本文)。ポケットに入れた図形ではない。

@@ -207,6 +207,8 @@ test("does not roll the defaults back with an undo", async ({ page }) => {
 
   await chooseLineTool(page, "線");
   await dragInsert(page);
+  // Changes made within a quarter of a second are saved, and undone, as one.
+  await expect.poll(async () => (await savedShapes(page)).map((shape) => shape.props?.size)).toEqual(["m"]);
   await chooseFromToolbarMenu(page, "線幅", "極太");
   await expect.poll(async () => rememberedStyle(page)).toMatchObject({ size: "xl" });
 

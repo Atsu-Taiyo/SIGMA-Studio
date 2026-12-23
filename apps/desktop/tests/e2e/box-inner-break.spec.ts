@@ -296,6 +296,8 @@ test("a long box automatically continues onto the next page", async ({ page }) =
 
 test("a text selection can cross every page of a continued box", async ({ page }) => {
   test.setTimeout(120_000);
+  // Both pages are in view. Near the edge of the window the page scrolls during the drag, and the line it ends on changes.
+  await page.setViewportSize({ width: 1280, height: 1500 });
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
   await openEditor(page);
 
