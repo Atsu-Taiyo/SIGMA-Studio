@@ -4,11 +4,9 @@ import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import { figureArea, type Area } from "./figures";
-import { FINGER_PX, gripsOf, layGrips, type Grip, type LaidGrip, type Reshaping } from "./grips";
+import { FRAME_ROOM, frameOf, gripsOf, layGrips, type Grip, type LaidGrip, type Reshaping } from "./grips";
 import { canvasSpace } from "./ink-geometry";
 import type { ScreenPoint } from "./views";
-
-const ROOM_PX = 4;
 
 /**
  * What is chosen, with the grips to make it larger or smaller. While a grip is dragged the page shows the result;
@@ -89,10 +87,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     if (d.change) reshape(d.change); else if (e.pointerType === "touch") tap?.({ x: e.clientX, y: e.clientY });
   };
 
-  // A flat line and a small figure have to be wide enough to be taken hold of.
-  const wide = Math.max(shown.width, FINGER_PX / scale), high = Math.max(shown.height, FINGER_PX / scale);
-  const room = edges ? 0 : ROOM_PX;
-  const box = { left: shown.left - (wide - shown.width) / 2 - room, top: shown.top - (high - shown.height) / 2 - room, width: wide + 2 * room, height: high + 2 * room };
+  const box = frameOf(shown, scale, edges ? 0 : FRAME_ROOM);
   return <>
     {drawn && <div className="notebook-reshaped" data-under-ink={show ? "" : undefined}><OverlayShapeReadOnlyView shape={{ ...drawn, id: "reshaped" }} assets={assets}/></div>}
     <div className="notebook-selection" style={box} data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined} data-edges={edges ? "" : undefined}>

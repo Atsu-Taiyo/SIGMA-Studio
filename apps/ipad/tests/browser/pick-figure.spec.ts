@@ -317,8 +317,11 @@ test("どんな大きさの図形でも、つまみは 44pt で、ほかのつ�
     }
     expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.matches(".notebook-selection"), middle), id).toBe(true);
     await expect(actions(page)).toBeVisible();
-    const bar = (await actions(page).boundingBox())!;
-    for (const r of rooms) expect(r.left < bar.x + bar.width && r.right > bar.x && r.top < bar.y + bar.height && r.bottom > bar.y, id).toBe(false);
+    // The bar keeps clear of the grips, and does not touch the frame which is seen.
+    const bar = (await actions(page).boundingBox())!, { x, y, width, height } = (await frame(page).boundingBox())!;
+    for (const r of [...rooms, { left: x - 6, right: x + width + 6, top: y - 6, bottom: y + height + 6 }]) {
+      expect(r.left < bar.x + bar.width && r.right > bar.x && r.top < bar.y + bar.height && r.bottom > bar.y, id).toBe(false);
+    }
   }
 });
 

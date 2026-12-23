@@ -3,8 +3,8 @@ import { ArrowDownToLine, Check, ClipboardPaste, Copy, CopyPlus, Crop, Expand, I
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
-import { figureArea } from "./figures";
-import { gripRoom, gripsOf, layGrips } from "./grips";
+import { figureArea, type Area } from "./figures";
+import { FRAME_ROOM, frameOf, gripRoom, gripsOf, layGrips, type LaidGrip } from "./grips";
 import { isInk } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { shapeMenuItemAction, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
@@ -24,8 +24,11 @@ import { StylePreview } from "./StylePreview";
 export interface PhotoActions { crop(id: string): void; turn(): void; whole(id: string): void }
 
 const SMALLER = .85;
-/** The room of the grips already keeps the bar away from what is chosen. */
-const BESIDE_GRIPS_PX = 2;
+/** The bar stays this far from the frame, which is seen, and from the rooms of the grips, which are not. */
+const BESIDE_FRAME_PX = 8, BESIDE_GRIPS_PX = 2;
+/** What the bar goes beside (`BESIDE_GRIPS_PX`): the frame of what is chosen and the rooms of its grips. */
+const kept = (grips: readonly LaidGrip[], area: Area, scale: number) =>
+  gripRoom(grips, frameOf(area, scale, FRAME_ROOM + (BESIDE_FRAME_PX - BESIDE_GRIPS_PX) / scale), scale);
 
 /**
  * What can be done with what is chosen. The row has what is needed most, each a picture with a word; the menu behind
@@ -109,7 +112,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, board, ask,
   return <>
     {figures && <StylePreview canvas={canvas} shapes={figures.shape.selection.selectedShapes} assets={selection.assets}/>}
     {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} setTab={setTab} colors={colors} recent={recent} close={() => setTab(undefined)}/>
-      : <SelectionBar canvas={canvas} area={gripRoom(grips, area, scale)} gap={grips.length ? BESIDE_GRIPS_PX : undefined} scale={scale} label={t("notebook.selection")} panel={
+      : <SelectionBar canvas={canvas} area={kept(grips, area, scale)} gap={BESIDE_GRIPS_PX} scale={scale} label={t("notebook.selection")} panel={
         row === "color" && palette ? <SelectionStyle palette={palette} {...sharedStyle(chosen, palette)} widths={hasWidths(chosen)}
           setColor={value => selection.change(s => withColor(s, palette, value))} setWidth={step => selection.change(s => withWidth(s, palette, step))}/>
           : (row === "fill" && inside) || (row === "stroke" && lines) ? <FigureColors key={row} kind={row} shape={figures!.shape} recent={recent} more={() => format!(row, true)}/> : undefined}>
@@ -141,7 +144,7 @@ export function CropActions({ canvas, scale, photo, done, whole, cropped }: {
   cropped: boolean;
 }) {
   const t = useT("editor"), area = figureArea(photo);
-  return <SelectionBar canvas={canvas} area={gripRoom(layGrips(gripsOf([photo], area, scale, { free: true }), area, scale, { fixed: true }), area, scale)} gap={BESIDE_GRIPS_PX}
+  return <SelectionBar canvas={canvas} area={kept(layGrips(gripsOf([photo], area, scale, { free: true }), area, scale, { fixed: true }), area, scale)} gap={BESIDE_GRIPS_PX}
     scale={scale} label={t("notebook.crop")}>
     <BarButton label={t("notebook.wholePhoto")} icon={<Expand size={18}/>} act={whole} disabled={!cropped}/>
     <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={done}/>

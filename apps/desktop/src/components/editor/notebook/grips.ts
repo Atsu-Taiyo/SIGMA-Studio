@@ -14,6 +14,8 @@ export interface LaidGrip extends Grip { dot: OverlayPoint; room: OverlayPoint }
 /** A finger takes hold of a grip in a room as wide and as high as this, on the screen. */
 export const FINGER_PX = 44;
 const REACH_PX = FINGER_PX / 2;
+/** The frame is drawn this far outside what is chosen. */
+export const FRAME_ROOM = 4;
 /** The dot of a grip lies at least this far inside its room. */
 const INSIDE_PX = 10;
 
@@ -115,6 +117,11 @@ export function layGrips(grips: readonly Grip[], area: Area, scale: number, { fi
     if (kept.every(other => { const taken = center(other); return Math.max(Math.abs(own.x - taken.x), Math.abs(own.y - taken.y)) >= FINGER_PX - .01; })) kept.push(grip);
   }
   return kept;
+}
+/** The frame around what is chosen, `room` outside it. A flat line and a small figure have to be wide enough to be taken hold of. */
+export function frameOf(area: Area, scale: number, room = FRAME_ROOM): Area {
+  const width = Math.max(area.width, FINGER_PX / scale) + 2 * room, height = Math.max(area.height, FINGER_PX / scale) + 2 * room;
+  return { left: area.left - (width - area.width) / 2, top: area.top - (height - area.height) / 2, width, height };
 }
 /** What is chosen with the rooms of its grips around it, which nothing else may cover. */
 export function gripRoom(grips: readonly LaidGrip[], area: Area, scale: number): Area {
