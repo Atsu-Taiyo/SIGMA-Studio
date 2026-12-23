@@ -92,6 +92,8 @@ interface Graph2DPreviewProps {
    * 結果は枠を離すたびに書く (抜けるときに書き残しが無いので、どの操作で抜けてもよい)。
    */
   cropTouchRadius?: number;
+  /** 切り取りの枠の線とハンドルを描く倍率。紙面を拡大しても画面で同じ大きさに描く面が渡す。省くと紙面と一緒に大きくなる。 */
+  cropFrameScale?: number;
   /**
    * グラフが原点の名前 (O) の文字図形を持っている。原点の真下に来る横軸の「0」の目盛り数字は
    * O と重なるので出さない (縦軸の「0」は左の余白にあり重ならないので残す)。
@@ -328,6 +330,7 @@ function Graph2DPreviewComponent({
   disableCropInteraction,
   onCropEnd,
   cropTouchRadius,
+  cropFrameScale = 1,
   originLabeled = false,
 }: Graph2DPreviewProps) {
   const cropByTouch = cropTouchRadius !== undefined;
@@ -1107,8 +1110,8 @@ function Graph2DPreviewComponent({
               height={cropBox.height}
               fill="none"
               stroke="#2563eb"
-              strokeWidth="2"
-              strokeDasharray="4 3"
+              strokeWidth={2 * cropFrameScale}
+              strokeDasharray={`${4 * cropFrameScale} ${3 * cropFrameScale}`}
               style={{ cursor: "move", pointerEvents: "all" }}
               onPointerDown={(e) => handlePointerDown(e, "center")}
             />
@@ -1119,10 +1122,10 @@ function Graph2DPreviewComponent({
                 <circle
                   cx={h.x}
                   cy={h.y}
-                  r={5}
+                  r={5 * cropFrameScale}
                   fill="#2563eb"
                   stroke="#ffffff"
-                  strokeWidth="1.5"
+                  strokeWidth={1.5 * cropFrameScale}
                   style={{ pointerEvents: "none" }}
                 />
                 <circle

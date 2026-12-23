@@ -85,6 +85,7 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
         didSet {
             if oldValue?.id != user?.id {
                 CoverCache.device.retainShared(actor: user?.id)
+                People.shared.open(user?.id)
                 FontBridge.shared.accountChanged()
                 NotificationCenter.default.post(name: Self.changed, object: self)
             }
@@ -130,11 +131,12 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
         user = stored?.user
         super.init()
         CoverCache.device.retainShared(actor: user?.id)
+        People.shared.open(user?.id)
     }
 
     var page: [String: Any] {
         ["configured": config != nil, "ai": config != nil && SigmaAIService.gateway != nil,
-         "user": user.map { $0.page as Any } ?? NSNull()]
+         "user": user.map { ($0.page as [String: Any]).merging(People.shared.page) { _, own in own } as Any } ?? NSNull()]
     }
 
     func signIn(from window: UIWindow?) async throws -> AccountUser {
@@ -159,6 +161,7 @@ final class AccountStore: NSObject, ASWebAuthenticationPresentationContextProvid
         let next = try await keeper.signIn(code: SignInFlow.code(from: returned), verifier: verifier)
         if next.id != user?.id { generation += 1 }
         user = next
+        People.shared.refresh()
         return next
     }
 

@@ -8,7 +8,7 @@ import { Inline, Stack } from "@/components/ui/layout";
 import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useT } from "@/lib/i18n/react";
-import type { CollaborationProfile, CollaborationProfileRecord } from "../model/bridge";
+import type { CollaborationBridge, CollaborationProfile, CollaborationProfileRecord } from "../model/bridge";
 import type { AvatarCrop } from "../model/avatar-crop";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import { loadAvatarSource, renderAvatarImage, type AvatarImageError, type AvatarSource, type PreparedAvatarImage } from "./avatar-image";
@@ -16,6 +16,8 @@ import { CollaborationAvatarCropDialog } from "./CollaborationAvatarCropDialog";
 import styles from "./sharing.module.css";
 
 const MAX_DISPLAY_NAME_LENGTH = 60;
+
+export type ProfileServices = Pick<CollaborationBridge, "profile" | "updateProfile" | "setAvatar" | "clearAvatar">;
 
 type AvatarChoice =
   | { kind: "keep" }
@@ -29,13 +31,15 @@ type AvatarChoice =
  * 画像を選ぶと、どこをアイコンにするかを決める画面 (`CollaborationAvatarCropDialog`) を重ねて開き、
  * 決めた範囲を 256px 四方に縮めて見本に出す。キャンセルしたら、それまでの選択 (今のアイコンなど) のまま。
  */
-export function CollaborationProfileDialog({ user, onClose, onSaved }: {
+export function CollaborationProfileDialog({ user, onClose, onSaved, services }: {
   user: CollaborationProfile;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  /** デスクトップ版の橋を持たないアプリ (iPad) の口。 */
+  services?: ProfileServices;
 }) {
   const t = useT("chrome");
-  const bridge = getDesktopBridge()?.collaboration;
+  const bridge = services ?? getDesktopBridge()?.collaboration;
   const nameId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const [record, setRecord] = useState<CollaborationProfileRecord | null>(null);

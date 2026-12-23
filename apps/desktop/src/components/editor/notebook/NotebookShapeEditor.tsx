@@ -17,7 +17,8 @@ import { formatTextEditor } from "../overlay-canvas/text-format";
 import { OverlayTextShapeEditor } from "../overlay-canvas/text-shape-editor";
 import { measuredShapeHeight } from "../overlay-canvas/text-shape-measure";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
-import { reshaped } from "./figures";
+import { figureArea, reshaped } from "./figures";
+import { SelectionChrome } from "./SelectionFrame";
 import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
 import type { TextFormat } from "./text-format";
@@ -34,8 +35,8 @@ function writtenBox(shape: Part) {
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options: { historyGroup: string } | { coalesce: true }) => boolean;
 
 /** The paper and the live editor share the canvas transform. Only the editor receives touches. */
-export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, chart }: {
-  shape: Part; canvas: HTMLElement; commit: Change; close(): void;
+export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, close, chart }: {
+  shape: Part; canvas: HTMLElement; scale: number; commit: Change; close(): void;
   /** Makes a chart of the table instead of writing in it. */
   chart(): void;
   /** What the toolbar of the editor knows of the text at the caret, which it hears of from here as well. */
@@ -150,7 +151,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, cha
   const box = writtenBox(shape), pivot = getShapeRotationPivot(shape);
   return <>{toolbar && page && <TextFormatPanel canvas={canvas} toolbar={toolbar} cell={shape.type === "tableShape"} page={page} open={setPage} close={() => setPage(undefined)}
       send={(command, value) => { if (active.current && !active.current.isDestroyed) formatTextEditor(active.current, command, value); }}/>}
-    {createPortal(
+    {createPortal(<>
     <div className="notebook-shape-editor" data-shape={formula ? "formula" : shape.type} data-notebook-control="" ref={layer}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h,
         transform: composeShapeTransform(getShapeRotation(shape), null, shape.flipX, shape.flipY),
@@ -166,7 +167,6 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, cha
             props: { ...s.props, w, h, table },
           }) : s)}/>
       ) : <>
-        {shape.type === "text" && <svg className="notebook-outline" aria-hidden="true"><rect width="100%" height="100%"/></svg>}
         <OverlayTextShapeEditor shape={shape} editing showSpaceHandle={false} externalRevision={0} onFocus={focus} onCancel={finish}
           onChange={(_, blocks) => change(s => s.type === "tableShape" ? s : { ...s, props: { ...s.props, blocks } } as Part)}
           onMeasuredHeight={(_, height, options) => {
@@ -180,5 +180,7 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close, cha
           <IconButton tone="ghost" label={common("actions.close")} onClick={finish}><X size={18}/></IconButton>
         </FloatingEditorToolbar>
       </>}
-    </div>, canvas)}</>;
+    </div>
+    <SelectionChrome chosen={[shape]} area={figureArea(shape)} scale={scale} locked/>
+    </>, canvas)}</>;
 }

@@ -11,10 +11,11 @@
 5. 図形は「図形」の道具で引きます。直線、矢印、四角形、円、三角形、座標軸は紙の上の島にあり、多角形、立体、円弧、折れ線、曲線、吹き出しは「…」に入っています。ペンで1本引くと大きさが決まります（円は中心から）。折れ線、曲線、3点円弧は点を順にタップし、最後の点をもう一度タップするか「完了」で終わります。始めの点をタップすると閉じます。図形の形式はパソコン版と同じです。
     - 図形・写真・表・グラフ・数式・文字の箱は、「書く」や消しゴムを持っていても、指で1回押すと選ばれ、つまみとメニューが出ます（「テキスト・数式」のときは12のとおりです）。中を引けば動き、つまみで大きさや端の位置が変わります。塗りのない枠は内側を押しても選べます。重なっている所では、手前に描かれているもの、線の近く、いちばん小さい枠の順に選びます。パソコン版と同じ判定（`pickShapeAtPoint`）です。
     - 手書きの線は指では選ばれず、下にある図形が選ばれます。本文の文字の上では、文字を直すほうが先です。選んだ図形の上にもペンはそのまま書け、書き始めると選択が外れます。ペンで選べるのは「図形」と「なげなわ」を持っているときです。
-    - つまみは、指で押せる 44pt 四方の場所を1つずつ持ちます。小さい図形では外側へずれ、互いに重なりません。入りきらないつまみは、拡大すると出ます（`layGrips`）。吹き出しのように点が多い図形では、押した所にいちばん近い点が動きます。
+    - 選んだものの枠・つまみ・大きさの数字は、パソコン版と同じ部品（`SelectionBox`）が描きます。色も線の種類も形も数も同じです。iPad だけの違いは2つで、指で押せる場所がつまみごとに 44pt 四方あることと、拡大しても縮小しても画面での太さと大きさが変わらないことです。
+    - 指で押せる場所（`layGrips`）は、小さい図形では外側へずれ、真ん中は動かすために空きます。場所が重なる所では、押した所にいちばん近いつまみが動きます。ペンとマウスは、見えているつまみだけを動かします。画面で短い辺が 40pt より小さい図形には辺の、24pt より小さい図形には角のつまみも出ないので、拡大して使います。
     - バーの「塗り」「線」で、色と太さをすぐ変えられます。「書式」を押すと、選んだものに重ならない所にパネルが開き、パソコン版と同じ設定が並びます（色・自由に作る色・濃さ・太さ・線の種類・手描き風・角・線の端の形・重なりの順・整列・回転と反転・グループ・ロック・透明度）。開いたまま別の図形を選べます。最近使った色は、どちらにも出ます。
     - 選んだ図形を指で長押しするか「その他」を押すと、その図形にできることがすべて並んだメニューが開きます。「図形」か「なげなわ」を持っていれば、選んでいない図形の長押しでも開きます。なげなわなら、ペンの長押しでも開きます。ペンや消しゴムを持っているときは、紙に置いた手と区別が付かないので、選んでいない図形を長押ししても開きません。
-    - 下の丸い矢印のつまみを回すと、好きな角度になります。角度は図形の上に出て、15度ごとの近くで止まります。回した図形も、自分の向きのまま、辺のつまみで幅や高さを変えられます。線と矢印は、端のつまみで向きを変えます。
+    - 上の丸いつまみを回すと、好きな角度になります。角度は図形の上に出て、15度ごとの近くで止まります。回した図形も、自分の向きのまま、辺のつまみで幅や高さを変えられます。線と矢印は、端のつまみで向きを変えます。
     - 立体は、選んでから辺をもう一度押すと、その辺だけの太さと線の種類（実線・破線・点線など）を「線」と「書式」で変えられます。色は立体の全体で変わります。
     - 「その他」の「位置とサイズ」で、用紙の端からの位置、幅と高さ、角度を数値で決められます。「図形の種類を変更」では、場所と書式を残したまま別の形になります。
     - 吹き出しは、ペンで1本引くとできます。選んで「編集」を押すか、文字の道具で押すと、中に書けます。しっぽの先と付け根、角の丸みは、つまみで動かします。
@@ -173,11 +174,15 @@
 
 ## SIGMA の共有教材
 
-ログインは任意です。しなくても今までどおり使えます。一覧の左の欄の「SIGMAにログイン」から Google のアカウントで入ると、「共有アイテム」に PC や Web で共有している教材が出ます。開くと、手書き・文字・数式・図形・コメントを直し、ページを足す・消すことができ、直した分はすぐ共有に届きます。オフラインで直した分はこの iPad に残り、つながったとき（アプリを次に開いたときを含む）に送ります。左の欄のアカウント名から、ログアウトとアカウントの削除ができます。iPad では購入の画面も外の決済へのリンクも出しません。
+ログインは任意です。しなくても今までどおり使えます。一覧の左の欄の「SIGMAにログイン」から Google のアカウントで入ると、「共有アイテム」に PC や Web で共有している教材が出ます。開くと、手書き・文字・数式・図形・コメントを直し、ページを足す・消すことができ、直した分はすぐ共有に届きます。オフラインで直した分はこの iPad に残り、つながったとき（アプリを次に開いたときを含む）に送ります。左の欄のアカウント名から、名前とアイコンの変更、ログアウト、アカウントの削除ができます。iPad では購入の画面も外の決済へのリンクも出しません。
+
+アカウントのアイコンは PC と同じで、自分で設定した画像、Google の写真、名前の頭文字の順に選びます。教材のタブの印は、ほかの人が同じ教材を開いている間、その人たちのアイコンに替わります。相手が選んでいる所には、紙の上に枠と名前が出ます。コメントにも書いた人のアイコンが付きます。
 
 自分のノートは、一覧の「…」か開いたノートの「…」の「共有する」から共有を始めます。画面・言葉・権限は PC の共有と同じで、共有を始めたあとに招待リンクを作って渡します。共有したノートは「共有アイテム」に移り、このiPadのノートからは無くなります（「ファイル」アプリの「最近削除した項目」に入ります）。1冊を同期するのは iCloud か SIGMA のどちらか一方です。共有アイテムの「…」か開いた教材の「…」の「共有する」で同じ画面を開くと、権限を変える・招待を取り消す・共有を停止する・抜けることができます。停止すると、ほかの人が書いた分も入ったノートが一覧に戻ります。
 
-- ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは、共有教材を読む・直す、共有を始める・招待する・終える、アカウントを削除するためのものに限ります（`AccountCore.swift` の `SharedRoutes`）。
+- ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には、アカウントの ID・メール・名前・アイコンの印だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは、共有教材を読む・直す、共有を始める・招待する・終える、名前とアイコンを読む・変える、アカウントを削除するためのものに限ります（`AccountCore.swift` の `SharedRoutes`）。
+- アイコンの画像は Swift が取りにいきます（`Notebook/People.swift`・`PeopleBridge.swift`）。Google の写真の URL はページに渡さず、代わりの名前で答えます。写真を取るときに、ログインの鍵は送りません。取れるまでは頭文字を出し、一度取れた画像は `Caches/People/<アカウント>/` に置いて、電波が無くても出します。ログアウト・アカウントの切り替え・削除で消します。
+- 開いている人は、共有サーバーが WebSocket で知らせます。PC と同じく、選んでいる所が変わったときだけ送り、変わらない間は ping で接続を保ちます。
 - キーチェーンはアプリを消しても残るので、入れ直した後の最初の起動で、前のアプリのログインを消します（`AccountCore.swift` の `Installation`）。更新では残ります。入れ直しかどうかは、アプリを消すと一緒に消える設定の印と、Web ビューのデータがあるかで見分けます。
 - 次に開くノートは、ノート置き場の中の場所とノートの id（`docId`）で覚えます（`Notebook/LastNote.swift`）。iPadOS のブックマークは、ファイルに付いた番号からたどります。保存のたびに番号の違う新しいファイルになり、システムのファイル提供サービスが起動し直した後（iPad の再起動など）はたどれないので、ノート置き場の外のファイルにだけ使います。
 - 共有のしくみは Web と同じ `BrowserSharedClient` です。手書きの送り方は PC と同じ部品（`features/collaboration/client/` の `InkSession`・`InkOutbox`）を使います。教材1つの開く・送る・版が変わる・閉じるは `shared/material.ts` の `SharedMaterial` が持ちます。
@@ -244,12 +249,15 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `SIGMA_GOODNOTES_SAMPLES` に [公開の10冊](https://github.com/franzthiemann/goodparse/tree/9aa333ee8146d8ed055d456f0d3feb5f53235e09/samples) を配置したディレクトリの絶対パスを指定すると変換テストに加わります。PDFKit と RTF の処理は iPad 側でも確認します。大きな文書のモデル検証には `SIGMA_NOTEBOOK_VOLUME=1` を設定します。
 - `tests/exercise.mjs` と `tests/reflow.mjs` はシミュレータでの画面収録用です。配布用の Web バンドルに含めません。専用のテストコピーでエディタのボタンを操作し、画面のイベントに座標列を渡します。
 - `tests/browser/` は、同梱する Web の画面を Playwright の WebKit で動かす検査です。ペン・指・手のひらの扱い、曲がったマーカー、書いている間と離した後の見た目、ぐちゃぐちゃに書いて消す動き、ページの追加、改行後に線が付いていく先、保存を確かめます。`build-web.mjs` のあと `mise exec -- pnpm --dir apps/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts` で実行します。検査用のサーバーのポートは作業ツリーごとに決まり、`SIGMA_NOTE_TEST_PORT` で変えられます。そのポートで別のビルドのサーバーが動いていれば、その画面は使わずに止まります。CI の [iPad](../../.github/workflows/ipad.yml) は、アプリの画面が読み込むファイルを変えた PR で、`tests/unit` とこの検査を Linux で流します。2枚の絵を比べる検査（`@picture`）だけは、線の縁の描き方が違う Linux では流さないので、線の見た目を変えたら手元の Mac で流します。CI の機械は混むと画面が遅れ、必要なことを待たない検査はときどき落ちます。`SIGMA_NOTE_TEST_SLOW=1` を付けると、描画と時計をわざと遅らせた画面で流れ、待ち方の誤りがすぐに出ます。検査を足したら一度流してください。速さを測る検査（`speed.spec.ts` や、`pages.spec.ts` の「300ページのノートでも…」）は、この画面では正しくても落ちます。`build-web.mjs` は、QA 用の台本（`tests/*exercise.mjs`・`reflow.mjs`）とその表示がバンドルに入っていたら失敗します。
+- `tests/browser/same-selection.spec.ts` は、同じ図形をパソコン版の編集画面と iPad の画面で選び、枠・つまみ・大きさの数字の場所と、計算後のスタイルを比べます。1つでも違うと落ちます。パソコン版の画面は、流すたびに `pc-page/` から作ります。部品どうしの比較は `apps/desktop/src/components/editor/notebook/same-selection.test.tsx` にあり、CI でも動きます。比べる図形はどちらも `apps/desktop/tests/helpers/chosen-figures.ts` です。枠の見た目を変えるときは、パソコン版の `selection-chrome.tsx` と `page-and-selection.css` を直すと、iPad も同じように変わります。
 - `NotebookUITests` は、ペンの線が画面から保存まで届くこと、指で動かすときに書かれないこと、書いた直後に終了しても残ることをシミュレータで確かめます。シミュレータにはペンがないので、Debug ビルドの `SimulatorPencil.swift` が、`SIGMA_PENCIL_FILE` で渡したファイルの座標・筆圧・傾きを本物のペンの入力として流します（配布版には入りません）。握る操作とダブルタップも、手順の `squeeze-began`・`squeeze-ended`・`tap` で、`PencilInput` が送るのと同じ形でページに届きます。`"outside": n` を足すと、書いている間に別の書き手として開いているファイルへ段落を n 回足します。`node --no-warnings apps/ipad/tests/reload-sim.mjs <シミュレータ>` は、Debug ビルドで休まず300画を書きながら外から30回書き換え、線が全部1回ずつ残り、外からの変更も残ることを約1分で確かめます。`PencilControlTests` は、一覧・ダイアログ・メニュー・道具の帯をペンだけで押します。`UXTaskTests` は日常の操作のタップ数を数えます。個人のノートが入っていない専用のシミュレータで実行してください。
 - `tests/AccountTest.swift` は、PKCE・戻り先の検査・トークンの更新を1本にまとめること・キーチェーンに書く前に使わないこと・許可するルートの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/tests/AccountTest.swift -o tmp/ipad/account-test && tmp/ipad/account-test` で実行します。
 - `tests/SharedInkFilesTest.swift` は、共有の手書きのファイルの読み書きと名前の検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/Notebook/SharedInkFiles.swift apps/ipad/tests/SharedInkFilesTest.swift -o tmp/ipad/shared-ink-test && tmp/ipad/shared-ink-test` で実行します。
 - `tests/unit/shared.test.ts` は、ネイティブ側の口を模して `BrowserSharedClient` を動かし、オフラインの編集・再起動・アカウントの切り替え・画像・ソケット・手書きの下書きを確かめます。
 - `tests/unit/shared-material.test.ts` と `tests/browser/shared-ink.spec.ts` は、アプリ側の役（`tests/native-side.ts`）を PC のテストと同じ共有サーバーの役（`apps/desktop/tests/helpers/ink-room.ts`）につなぎます。書く・取り消す・オフライン・強制終了・タブを閉じる・2.1 への移行・下書き・過去の版への復元・断られた線・消えたページを、サーバーに入った線まで確かめます。
 - `tests/browser/sharing.spec.ts` は、共有の開始から招待・停止までを、画面とアプリの役（`tests/browser/tablet-app.ts`）と、教材をいくつも持つ共有サービスの役（`apps/desktop/tests/helpers/share-service.ts`）を通して確かめます。無料の上限、ログインから始めるとき、電波が切れて続きから送るとき、途中でやめる・終わるとき、ほかの人の教材から抜けるときも含みます。ノートの読み方と、停止した教材をノートに戻すところは `tests/unit/sharing.test.ts` です。
+- `tests/PeopleTest.swift` は、写真の URL をページに渡さないこと、画像を取る順番、電波が無いときの画像、別の人に替わったときに消えることの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/Notebook/People.swift apps/ipad/tests/PeopleTest.swift -o tmp/ipad/people-test && tmp/ipad/people-test` で実行します。
+- `tests/browser/people.spec.ts` は、左の欄・教材のタブ・紙の上・コメントに出る人と、名前とアイコンの変更を、画面と共有サービスの役を通して確かめます。
 - `tests/NoteHandoverTest.swift` は、送ったノートと今のノートが同じかを見分けることの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/LastNote.swift apps/ipad/Notebook/NoteHandover.swift apps/ipad/tests/NoteHandoverTest.swift -o tmp/ipad/note-handover-test && tmp/ipad/note-handover-test` で実行します。
 - `apps/desktop/electron/collaboration/ipad-and-pc.test.ts` は、同じ部品でつないだ iPad 1台と PC 1台で、同時の編集とオフラインの編集の後に、両方とサーバーが同じ教材になることを確かめます。PC の側のテストなので CI でも動きます。
 - `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。

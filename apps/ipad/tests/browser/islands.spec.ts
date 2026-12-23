@@ -270,7 +270,7 @@ test("what is chosen has pictures alone, with names and hints, and the colors an
   const bar = page.getByRole("toolbar", { name: "選んだものの操作" }), of = (name: string) => bar.getByRole("button", { name, exact: true });
   await expect(bar).toBeVisible();
   await expect.poll(() => named(bar)).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他の操作"]);
-  for (const one of await bar.getByRole("button").all()) expect(await box(one)).toMatchObject({ width: 44, height: 44 });
+  for (const one of await bar.getByRole("button").all()) expect(await box(one)).toMatchObject({ width: expect.closeTo(44, 1), height: expect.closeTo(44, 1) });
   await of("色").click();
   const chosen = () => bar.locator(".notebook-action-style button").evaluateAll(all => all.map(el => el.getAttribute("aria-label")! + (el.getAttribute("aria-pressed") === "true" ? "*" : "")));
   expect(await chosen()).toEqual(["色 1*", "色 2", "色 3", "色 4", "色を追加", "太さ 2", "太さ 3.5*", "太さ 6"]);

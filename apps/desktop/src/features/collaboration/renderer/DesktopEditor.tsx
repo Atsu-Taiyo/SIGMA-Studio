@@ -13,7 +13,8 @@ import { RendererDocumentSession } from "./session";
 import { SelectionLinkButton } from "./SelectionLinkButton";
 import { SharingControls } from "./SharingControls";
 import { CollaborationAccountControl } from "./CollaborationAccountControl";
-import { collaborationAvatarSource, collaborationProfileFromRecord } from "../model/profile-avatar";
+import { commentMembers, commentPeople } from "./comment-people";
+import { collaborationAvatarSource } from "../model/profile-avatar";
 import type { CollaborationBridge, CollaborationEvent, CollaborationInfo, SessionInfo } from "../model/bridge";
 
 export async function readCollaborationInfo(
@@ -262,34 +263,14 @@ export function DesktopEditor() {
     name: user.displayName || user.email || user.actorId,
     avatarUrl: collaborationAvatarSource(user),
   } : undefined, [user]);
-  // 名前とアイコンは、本人が決めたもの (共有サーバーに保存) → Google のもの → メールの順。
   const loadCommentPeople = useCallback(async (userIds: string[]) => {
     const bridge = getDesktopBridge()?.collaboration;
-    if (!bridge?.profiles || !user || userIds.length === 0) return [];
-    const records = await bridge.profiles(userIds);
-    return records.flatMap((record) => {
-      const profile = collaborationProfileFromRecord(record);
-      return profile.displayName
-        ? [{ userId: record.userId, name: profile.displayName, avatarUrl: collaborationAvatarSource(profile) }]
-        : [];
-    });
+    return bridge && user ? commentPeople(bridge, userIds) : [];
   }, [user]);
   const loadCommentMentionCandidates = useCallback(async (fileId: string) => {
     const bridge = getDesktopBridge()?.collaboration;
-    if (!bridge || !user || !sessions.current.has(fileId)) return [];
-    const members = (await bridge.members(fileId)).filter((member) => member.user_id !== user.actorId);
-    const people = new Map((await loadCommentPeople(members.map((member) => member.user_id)).catch(() => []))
-      .map((person) => [person.userId, person]));
-    return members.map((member) => {
-      const person = people.get(member.user_id);
-      return {
-        userId: member.user_id,
-        name: person?.name || member.email || member.user_id,
-        email: member.email || undefined,
-        ...(person?.avatarUrl ? { avatarUrl: person.avatarUrl } : {}),
-      };
-    });
-  }, [loadCommentPeople, user]);
+    return bridge && user && sessions.current.has(fileId) ? commentMembers(bridge, fileId, user.actorId) : [];
+  }, [user]);
   if (bootError) throw bootError;
   if (!info) return null;
   return (

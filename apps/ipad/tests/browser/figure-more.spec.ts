@@ -32,7 +32,7 @@ const callout = (id: string, x: number, y: number, value: string) => { const mad
 const letters = ({ props }: Kept) => (props.blocks as { children: { text?: string }[] }[]).map(({ children }) => children.map(c => c.text).join("")).join("\n");
 const MM = 96 / 25.4;
 
-test("下のつまみで好きな角度に回せ、回した図形は自分の向きのまま大きさを変えられる", async ({ page }, info) => {
+test("上のつまみで好きな角度に回せ、回した図形は自分の向きのまま大きさを変えられる", async ({ page }, info) => {
   const lib = await library(page, info, [make("rectangle", "box", 300, 420, 200, 100), make("line", "line", 90, 700, 150, 60)]);
   await tap(page, "box");
   const middle = await middleOf(page, "box");
@@ -174,11 +174,11 @@ test("吹き出しを描いて中に書け、しっぽの先と角の丸みも�
   expect((await one(page, id)).props.blocks).toMatchObject([{ children: [{ text: "ここに注目", marks: ["bold"] }] }]);
 
   const before = await one(page, id);
-  await drag(page, "point-3", ([x, y]) => [x + 90, y + 40]);
+  await drag(page, "point-1", ([x, y]) => [x + 90, y + 40]);
   const tail = await one(page, id);
   expect(tail.props.tail).not.toEqual(before.props.tail); expect([tail.x, tail.props.w]).toEqual([before.x, before.props.w]);
   // The point of the corner lies close to that of the frame. Each is taken where the tip meets it.
-  await drag(page, "point-2", ([x, y]) => [x + 20, y + 20]);
+  await drag(page, "point-0", ([x, y]) => [x + 20, y + 20]);
   const round = await one(page, id);
   expect(round.props.radius).toBeGreaterThan(before.props.radius as number); expect(round.props.w).toBe(before.props.w);
   await drag(page, "nw", ([x, y]) => [x - 30, y - 20]);

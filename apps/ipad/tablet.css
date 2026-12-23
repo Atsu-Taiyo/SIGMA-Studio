@@ -5,7 +5,8 @@
   --bottom-room:calc(var(--safe-bottom) + var(--space-xl));
   /* The row of the tabs and the row of the tools. */
   --note-bar:92px;
-  --primary-500:var(--text-primary);
+  --primary:var(--text-primary);
+  --accent:var(--text-primary);
   --primary-600:var(--text-primary);
   --primary-50:var(--surface-soft);
   --primary-100:var(--surface-muted);
@@ -14,6 +15,11 @@
   --shadow-focus-ring:0 0 0 2px var(--border);
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
+}
+/* What is chosen on the page has the frame and the handles of the editor of the material, in their color. */
+:is(.notebook-chrome, .overlay-selection-box, .overlay-drawing-vertex-marker) {
+  --accent:var(--primary-500);
+  --shadow-focus-ring:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent);
 }
 /* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
    room to pull it out from there. Under the last page the end of the note shows; pulling it up adds a page. */
@@ -85,6 +91,8 @@
 .tablet-library aside button[aria-pressed=true] { color:var(--text-primary); border-color:transparent; box-shadow:none; background:var(--surface-muted); font-weight:650; }
 .tablet-library aside .tablet-profile { margin-top:auto; }
 .tablet-profile svg:last-child, .tablet-brand button { margin-left:auto; }
+/* A picture is wider than the marks above it. It stands on the same line with them, and the name with the other names. */
+.tablet-profile > :first-child:not(svg) { margin-inline:-5px; }
 .tablet-library [data-icon-only=true] { min-width:44px; padding:0; }
 .tablet-library main { grid-column:2; display:flex; flex-direction:column; min-width:0; min-height:0; container-type:inline-size; }
 .tablet-library main > header { display:flex; flex:none; align-items:center; gap:var(--space-sm); height:80px; padding:0 var(--gutter) 0 calc(var(--gutter) - var(--space-sm)); }
@@ -277,7 +285,7 @@
 /* A text box or a callout on the paper is written in, moved and sized like the strokes: none of the handles and the
    labels of the desktop layout, and of its toolbar only the bold, the colors and the size. */
 .tablet-editor .app-shell[data-notebook] :is(.overlay-rotate-handle, .overlay-point-handle, .overlay-resize-handle:not(.hit-only), .overlay-shape-dimension-label, .overlay-anchor-handle,
-  .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle) { display:none; }
+  .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle):not(.notebook-chrome *) { display:none; }
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover) { display:none; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }
@@ -311,6 +319,10 @@
 /* Its face is lower than the tab itself, which a finger presses over the whole height of the row. */
 .note-tab::before { content:""; position:absolute; inset:var(--space-xs) 0; border:1px solid transparent; border-radius:var(--radius-control); }
 .note-tab[data-front] { color:var(--text-primary); }
+/* The people who have it open too take the place of its mark, and none of the name's. */
+.note-tab:has([role=group]) { flex-shrink:0; }
+.note-tab [role=group] { padding-left:0; }
+.note-tab [role=group] > * { color:var(--text-secondary); }
 .note-tab[data-front]::before { background:var(--background); border-color:var(--border-subtle); }
 .note-tab[data-pulled] { z-index:1; transition:none; }
 .note-tab[data-pulled]::before { background:var(--background); box-shadow:var(--shadow-floating); }

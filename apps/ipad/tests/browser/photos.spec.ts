@@ -112,9 +112,8 @@ test("なげなわで囲むと枠が写真の端に合い、回して、切り�
   await give(page, [await picture(page, 1200, 900)]);
   const box = await photoBox(page);
   await lasso(page, around(box));
-  const frame = (await page.locator(".notebook-selection").boundingBox())!;
-  expect(Math.abs(frame.x - box.x)).toBeLessThan(1.5);
-  expect(Math.abs(frame.width - box.width)).toBeLessThan(3);
+  const frame = (await page.locator(".notebook-chrome .overlay-selection-box").boundingBox())!;
+  for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(frame[side] - box[side]), side).toBeLessThan(1);
   // Its own actions, and no colors.
   await expect(action(page, "切り抜く")).toBeVisible();
   await expect(action(page, "回す")).toBeVisible();

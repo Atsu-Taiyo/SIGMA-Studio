@@ -1,5 +1,5 @@
 import { arrowheadMarkerId } from "@/features/rendering/core";
-import { getArcDrawnAngles, getArcMidAngle, getArcRadii } from "@/features/drawing";
+import { getArcDrawnAngles, getArcMidAngle, getArcPointAtAngle, getArcRadii } from "@/features/drawing";
 
 import { normalizePositiveAngle } from "./math";
 import type { OverlayArrowhead, OverlayDash, OverlayPoint, OverlayShape, OverlayShapeId } from "./types";
@@ -22,25 +22,7 @@ export function dashToStrokeDasharray(dash: OverlayDash, pattern?: readonly numb
 
 export { getGeoPolygonPoints } from "@/features/drawing/polygon-points";
 
-/**
- * Where an arc's stored endpoint is, in shape-local coordinates.
- *
- * Deliberately the stored angle and never the drawn one: the angle handles and the radius handle
- * are positioned from this, and an arc trimmed for its arrow head would leave them floating off
- * the end of the ink the author is dragging.
- */
-export function getArcEndpoint(shape: Extract<OverlayShape, { type: "arc" }>, endpoint: "start" | "end"): OverlayPoint {
-  const angle = endpoint === "start" ? shape.props.startAngle : shape.props.endAngle;
-  return getArcPointAtAngle(shape, angle);
-}
-
-export function getArcPointAtAngle(shape: Extract<OverlayShape, { type: "arc" }>, angle: number): OverlayPoint {
-  const { rx, ry } = getArcRadii(shape);
-  return {
-    x: rx + Math.cos(angle) * rx,
-    y: ry + Math.sin(angle) * ry,
-  };
-}
+export { getArcEndpoint } from "@/features/drawing";
 
 /** 半径ハンドルの表示位置(弧の中間角上の弧上の点)。shape ローカル座標。 */
 export function getArcRadiusHandlePoint(shape: Extract<OverlayShape, { type: "arc" }>): OverlayPoint {

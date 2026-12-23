@@ -10,15 +10,16 @@ import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { figureArea, joinAreas } from "./figures";
 import { isGraph, type GraphCrop } from "./graph-crop";
 import { BarButton, SelectionBar } from "./SelectionBar";
+import { SelectionChrome } from "./SelectionFrame";
 
 /** So far around a handle of the frame a finger takes hold of it. */
 const GRAB_PX = 22;
 const NO_ASSETS = {};
 
 /**
- * The frame which crops a graph in the editor of the material, over the graph on the paper. The graph is seen in it as it
- * was when the frame was opened, with all it can be cropped from. Each pull is written once it is let go; all of them are
- * one step of undo. A press beside the frame ends it.
+ * The frame which crops a graph in the editor of the material, over the graph on the paper, which stays marked as chosen.
+ * The graph is seen in it as it was when the frame was opened, with all it can be cropped from. Each pull is written once
+ * it is let go; all of them are one step of undo. A press beside the frame ends it.
  */
 export function NotebookGraphCrop({ graph, canvas, scale, drawn, crop, close }: {
   graph: OverlayGraphShape; canvas: HTMLElement; scale: number;
@@ -51,7 +52,7 @@ export function NotebookGraphCrop({ graph, canvas, scale, drawn, crop, close }: 
       onPointerDownCapture={() => setPulling(true)} onPointerUpCapture={() => setPulling(false)} onPointerCancelCapture={() => setPulling(false)}>
       <div style={{ left: -box.left, top: -box.top }}>
         <OverlayShapeView shape={seen} assets={NO_ASSETS} externalRevision={0} selected={false} editing disableGraphCrop={false} hideGraphAxes={false}
-          originPickPreview={null} dragTranslate={null} graphCropTouchRadius={reach}
+          originPickPreview={null} dragTranslate={null} graphCropTouchRadius={reach} graphCropFrameScale={1 / scale}
           onPointerDown={noopShapePointerDown} onDoubleClick={noopShapeDoubleClick} onGraphCropEnd={close}
           onGraphSpecChange={(_, next, meta) => {
             if (!meta) return;
@@ -60,6 +61,7 @@ export function NotebookGraphCrop({ graph, canvas, scale, drawn, crop, close }: 
           }}/>
       </div>
     </div>
+    <SelectionChrome chosen={[graph]} area={figureArea(graph)} scale={scale} locked/>
     <SelectionBar bare canvas={canvas} area={box} scale={scale} label={t("notebook.crop")}>
       <BarButton label={common("actions.close")} icon={<X size={18}/>} act={close}/>
     </SelectionBar>

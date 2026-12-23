@@ -1,27 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
-import { flipShapesAround, getSelectionRotationPivot, getShapeBounds, getShapeRotationPivot, rotateShapesAround, shapePointTransform } from "@/features/drawing";
+import {
+  flipShapesAround, getSelectionResizeFrame, getSelectionRotationPivot, getShapeBounds, getShapeRotationPivot, resizeShapesToVisualBounds, rotateShapesAround, shapePointTransform,
+} from "@/features/drawing";
 import { createInkLine } from "@/lib/notebook-ink";
 import { figureArea, joinAreas } from "./figures";
 import { drawFigure } from "./figure-tools";
-import { applyReshaping, canTurn, FINGER_PX, gripRoom, gripsOf, laidGrips, layGrips, nearestGrip, turnGrip, type LaidGrip } from "./grips";
+import { applyReshaping, canTurn, FINGER_PX, gripRoom, gripsOf, inFrame, laidGrips, nearestGrip, turnGrip } from "./grips";
 
 const style = { color: "#1e263b", size: "m", dash: "solid" } as const;
 const draw = (command: Parameters<typeof drawFigure>[0]) => drawFigure(command, { x: 100, y: 100 }, { x: 300, y: 260 }, style)!;
 const areaOf = (shapes: OverlayShape[]) => joinAreas(shapes.map(figureArea))!;
-const grips = (shapes: OverlayShape[], scale = 1, all = false) => gripsOf(shapes, areaOf(shapes), scale, { all });
+const grips = (shapes: OverlayShape[], scale = 1) => gripsOf(shapes, areaOf(shapes), scale);
 const sized = (command: Parameters<typeof drawFigure>[0], w: number, h: number) => drawFigure(command, { x: 100, y: 100 }, { x: 100 + w, y: 100 + h }, style)!;
-/** The rooms of the grips on the screen, and the dots in them. */
-const rooms = (laid: readonly LaidGrip[], scale: number) => laid.map(({ id, dot, room }) => ({ id, dot: { x: dot.x * scale, y: dot.y * scale },
-  left: dot.x * scale + room.x - FINGER_PX / 2, top: dot.y * scale + room.y - FINGER_PX / 2 }));
-const pull = (shape: OverlayShape, id: string, x: number, y: number, all = false) => {
-  const grip = grips([shape], 1, all).find(g => g.id === id)!;
+const pull = (shape: OverlayShape, id: string, x: number, y: number) => {
+  const grip = grips([shape]).find(g => g.id === id)!;
   return applyReshaping(shape, grip.drag({ x: grip.at.x + x, y: grip.at.y + y }), new Set([shape.id]));
 };
 
 describe("the grips of what is chosen", () => {
-  it("moves one end of a line and leaves the other", () => {
-    expect(grips([draw("line")]).map(g => g.kind)).toEqual(["point", "point"]);
+  it("moves one end of a line and leaves the other, and pulls another point out between them", () => {
+    expect(grips([draw("line")]).map(g => g.kind)).toEqual(["point", "point", "insert"]);
+    expect(pull(draw("line"), "insert-1", 0, 30).props).toMatchObject({ points: [{ x: 0, y: 0 }, { x: 100, y: 110 }, { x: 200, y: 160 }] });
     expect(pull(draw("line"), "point-1", 40, -20)).toMatchObject({ x: 100, y: 100, props: { points: [{ x: 0, y: 0 }, { x: 240, y: 140 }] } });
     expect(pull(draw("arrow"), "point-0", 10, 10).props).toMatchObject({ start: { x: 10, y: 10 }, end: { x: 200, y: 160 } });
   });
@@ -42,9 +42,19 @@ describe("the grips of what is chosen", () => {
     expect(ink.props).toMatchObject({ ink: { width: 4 } });
     expect(ink.x - area.left).toBeCloseTo((120 - area.left) * 2, 5);
   });
-  it("leaves room to take hold of a small selection", () => {
-    expect(grips([draw("rectangle")], .2).map(g => g.id)).toEqual(["se"]);
+  it("has as many of them as the editor of the material shows at this size", () => {
     expect(grips([draw("rectangle")], 1)).toHaveLength(8);
+    expect(grips([draw("rectangle")], .2).map(g => g.id)).toEqual(["nw", "ne", "sw", "se"]);
+    // There none is seen any more. One is still there, beside the figure.
+    expect(grips([draw("rectangle")], .1)).toMatchObject([{ id: "se", hidden: true }]);
+    expect(grips([draw("table")]).map(g => g.id)).toEqual(["nw", "ne", "sw", "se"]);
+  });
+  it("makes several wider or higher from a side, as the editor of the material does", () => {
+    const all = [draw("rectangle"), { ...draw("ellipse"), id: "e", x: 400, y: 200 }], from = getSelectionResizeFrame(all, all)!;
+    const change = grips(all).find(g => g.id === "e")!.drag({ x: from.visual.x + from.visual.w + 100, y: 999 });
+    const there = resizeShapesToVisualBounds(all, from, { ...from.visual, w: from.visual.w + 100 }, "e");
+    expect(all.map(s => getShapeBounds(applyReshaping(s, change, new Set(all.map(one => one.id)))))).toEqual(there.map(getShapeBounds));
+    expect(getShapeBounds(there[1]).w).toBeGreaterThan(getShapeBounds(all[1]).w);
   });
   it("pulls a turned figure in its own direction, and what lies opposite stays", () => {
     const angle = Math.PI / 6, [turned] = rotateShapesAround([draw("rectangle")], getShapeRotationPivot(draw("rectangle")), angle);
@@ -67,11 +77,10 @@ describe("the grips of what is chosen", () => {
     const arrow = draw("arrow"), joined = { ...arrow, props: { ...arrow.props, startConnection: { shapeId: "a", rx: 1, ry: .5 }, endConnection: { shapeId: "b", rx: 0, ry: 0 } } } as OverlayShape;
     expect(pull(joined, "point-1", 40, 0).props).toEqual({ ...joined.props, end: { x: 240, y: 160 }, endConnection: undefined });
   });
-  it("has the other points of a figure where all of them are asked for", () => {
-    const points = (command: Parameters<typeof drawFigure>[0], all: boolean) => grips([draw(command)], 1, all).filter(g => g.kind === "point").length;
-    expect((["callout", "blockArrow", "prism3", "pyramid4", "triangle", "rectangle"] as const).map(command => [points(command, false), points(command, true)]))
-      .toEqual([[0, 4], [0, 2], [0, 6], [0, 5], [1, 1], [0, 0]]);
-    const callout = draw("callout") as Extract<OverlayShape, { type: "callout" }>, moved = pull(callout, "point-3", 60, 40, true) as typeof callout;
+  it("has every point of a figure which moves by itself", () => {
+    const points = (command: Parameters<typeof drawFigure>[0]) => grips([draw(command)]).filter(g => g.kind === "point").length;
+    expect((["callout", "blockArrow", "prism3", "pyramid4", "triangle", "rectangle"] as const).map(points)).toEqual([4, 2, 6, 5, 1, 0]);
+    const callout = draw("callout") as Extract<OverlayShape, { type: "callout" }>, moved = pull(callout, "point-1", 60, 40) as typeof callout;
     // Its tail points to another place, and its box is the same.
     expect(moved).toMatchObject({ x: callout.x, y: callout.y, props: { w: callout.props.w, h: callout.props.h } });
     expect(moved.props.tail).not.toEqual(callout.props.tail);
@@ -89,13 +98,13 @@ describe("the grip which turns", () => {
     expect([[draw("rectangle")], [draw("rectangle"), ink], [draw("line"), draw("arrow")], [draw("callout")]].map(canTurn)).toEqual([true, true, true, true]);
     expect([[draw("line")], [ink], [draw("table")], [draw("rectangle"), draw("table")], []].map(canTurn)).toEqual([false, false, false, false, false]);
   });
-  it("lies below the figure, as far on the screen at every zoom, and below a turned one too", () => {
+  it("lies above the figure, as far on the screen at every zoom, and turns with it", () => {
     const box = draw("rectangle");
-    expect(turnGrip([box], areaOf([box]), 1)!.at).toEqual({ x: 200, y: 296 });
-    expect(turnGrip([box], areaOf([box]), 2)!.at).toEqual({ x: 200, y: 278 });
+    expect(turnGrip([box], areaOf([box]), 1)!.at).toEqual({ x: 200, y: 76.5 });
+    expect(turnGrip([box], areaOf([box]), 2)!.at).toEqual({ x: 200, y: 88.25 });
     for (const degrees of [30, 80, 135, 180, 270, 320]) {
-      const [turned] = rotateShapesAround([box], getShapeRotationPivot(box), degrees * Math.PI / 180), { at } = turnGrip([turned], areaOf([turned]), 1)!;
-      expect(at.y).toBeGreaterThan(getShapeRotationPivot(turned).y + 60);
+      const by = degrees * Math.PI / 180, middle = getShapeRotationPivot(box), [turned] = rotateShapesAround([box], middle, by), { at } = turnGrip([turned], areaOf([turned]), 1)!;
+      expect(at.x).toBeCloseTo(middle.x + 103.5 * Math.sin(by), 6); expect(at.y).toBeCloseTo(middle.y - 103.5 * Math.cos(by), 6);
     }
   });
   it("turns by whole degrees, and rests at every 15 of them", () => {
@@ -113,78 +122,84 @@ describe("the grip which turns", () => {
 });
 
 describe("the rooms in which a finger takes hold of the grips", () => {
-  const all = (["rectangle", "triangle", "arrow", "line", "graph"] as const).flatMap(command =>
-    [[8, 8], [12, 12], [20, 60], [44, 44], [60, 24], [90, 90], [130, 40], [240, 180]].flatMap(([w, h]) => [.5, 1, 2.5].map(scale => [command, w, h, scale] as const)));
-  it.each(all)("share no place around a %s of %d by %d at %d, and leave its middle free", (command, w, h, scale) => {
-    const figure = sized(command, w, h), area = figureArea(figure), laid = layGrips(gripsOf([figure], area, scale), area, scale), taken = rooms(laid, scale);
+  const commands = ["rectangle", "triangle", "arrow", "line", "callout", "blockArrow", "prism3", "graph", "table"] as const, measures = [[12, 12], [20, 60], [44, 44], [60, 24], [90, 90], [130, 40], [240, 180]] as const;
+  const all = commands.flatMap(command => measures.flatMap(([w, h]) => [.5, 1, 2.5].flatMap(scale => [0, .4, Math.PI / 2].map(angle => [command, w, h, scale, angle] as const))));
+  const layAround = (figure: OverlayShape, scale: number) => laidGrips([figure], areaOf([figure]), scale);
+  const holds = ({ left, top, width, height }: ReturnType<typeof areaOf>, { x, y }: { x: number; y: number }) => x >= left && x <= left + width && y >= top && y <= top + height;
+
+  it.each(all)("around a %s of %d by %d at %d, turned by %d, hold the handle which is meant and leave the middle free", (command, w, h, scale, rotation) => {
+    const { grips: laid } = layAround({ ...sized(command, w, h), ...(rotation && command !== "table" && { rotation }) }, scale), taken = laid.filter(g => g.room);
     expect(taken.length).toBeGreaterThan(0);
-    for (const [i, a] of taken.entries()) {
-      for (const b of taken.slice(i + 1)) expect(Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top)), a.id + " " + b.id).toBeGreaterThanOrEqual(FINGER_PX - .02);
-      // The dot shows where the room is.
-      expect(Math.min(a.dot.x - a.left, a.left + FINGER_PX - a.dot.x, a.dot.y - a.top, a.top + FINGER_PX - a.dot.y), a.id).toBeGreaterThanOrEqual(0);
-      const x = (area.left + area.width / 2) * scale, y = (area.top + area.height / 2) * scale;
-      expect(Math.abs(x - a.left - FINGER_PX / 2) < FINGER_PX / 2 - .01 && Math.abs(y - a.top - FINGER_PX / 2) < FINGER_PX / 2 - .01, a.id).toBe(false);
+    // Where some of them share a place, it belongs to the handle which is nearest.
+    for (const { dot, id } of laid) {
+      const { id: found, dot: there } = nearestGrip(laid, dot);
+      expect(Math.hypot(there.x - dot.x, there.y - dot.y), `${id} is ${found}`).toBeLessThan(laid.find(g => g.id === id)!.room ? 1e-6 : 44);
     }
-    // What lies beside it stays clear of all of them.
-    const around = gripRoom(laid, area, scale);
-    for (const { left, top } of taken) {
-      expect(left / scale).toBeGreaterThanOrEqual(around.left - .01); expect((left + FINGER_PX) / scale).toBeLessThanOrEqual(around.left + around.width + .01);
-      expect(top / scale).toBeGreaterThanOrEqual(around.top - .01); expect((top + FINGER_PX) / scale).toBeLessThanOrEqual(around.top + around.height + .01);
+    for (const { id, kind, room } of taken) {
+      // Points lie as near to each other as the figure has them. All the others have the whole width of a finger.
+      const least = kind === "point" && command !== "line" && command !== "arrow" ? 20 : FINGER_PX;
+      expect(Math.min(room!.width, room!.height), id).toBeGreaterThanOrEqual(least - 1e-6);
     }
+    // Every handle on the frame leaves the middle, to move the figure by.
+    for (const { id, kind, room, handle } of taken) if (kind !== "point" && kind !== "insert") for (const at of [room!, handle]) expect(holds(at, { x: 0, y: 0 }), id).toBe(false);
   });
   it("lie on the corners of a large figure, and further out beside a small one", () => {
-    const [large, small] = [sized("rectangle", 300, 200), sized("rectangle", 20, 20)].map(figure => {
-      const area = figureArea(figure);
-      return { area, se: layGrips(gripsOf([figure], area, 1), area, 1).find(g => g.id === "se")! };
+    const [large, small] = [sized("rectangle", 300, 200), sized("rectangle", 20, 20)].map(figure => layAround(figure, 1).grips.find(g => g.id === "se")!);
+    expect(large).toMatchObject({ dot: { x: 150, y: 100 }, room: { left: 128, top: 78, width: FINGER_PX, height: FINGER_PX } });
+    // The whole of the small one is under a finger, which moves it. What makes it larger begins beside its middle.
+    expect(small.dot.x).toBeGreaterThan(10); expect(small.room!.left).toBeGreaterThanOrEqual(10); expect(small.room!.top).toBeGreaterThanOrEqual(10);
+  });
+  it("share no place where the figure is as large as two fingers", () => {
+    for (const command of ["rectangle", "graph", "table"] as const) for (const [w, h] of [[88, 88], [90, 240], [300, 200]]) {
+      // The one which turns lies close over the upper side, as in the editor of the material. The rest of it is its own.
+      const laid = layAround(sized(command, w, h), 1).grips.filter(g => g.kind !== "turn");
+      laid.forEach((a, i) => laid.slice(i + 1).forEach(b => expect(Math.max(Math.abs(a.room!.left - b.room!.left), Math.abs(a.room!.top - b.room!.top)), `${a.id} and ${b.id} of ${command} ${w}×${h}`)
+        .toBeGreaterThanOrEqual(FINGER_PX - 1e-6)));
+    }
+  });
+  it("turn with a figure, as its frame does", () => {
+    const upright = sized("rectangle", 200, 100), turned = { ...upright, rotation: .4 }, [a, b] = [upright, turned].map(s => layAround(s, 1));
+    b.grips.forEach(({ id, dot, room }, i) => {
+      expect(id).toBe(a.grips[i].id); expect(dot.x).toBeCloseTo(a.grips[i].dot.x, 6); expect(dot.y).toBeCloseTo(a.grips[i].dot.y, 6);
+      for (const side of ["left", "top", "width", "height"] as const) expect(room![side]).toBeCloseTo(a.grips[i].room![side], 6);
     });
-    expect(large.se).toMatchObject({ dot: { x: large.area.left + large.area.width, y: large.area.top + large.area.height }, room: { x: 0, y: 0 } });
-    const middle = small.area.left + small.area.width / 2;
-    expect(small.se.dot.x - middle).toBeCloseTo(FINGER_PX / 2); expect(small.se.dot.x + small.se.room.x - middle).toBeGreaterThanOrEqual(FINGER_PX / 2);
+    // Each of them is found where it lies on the page.
+    for (const { id, at } of b.grips) expect(nearestGrip(b.grips, inFrame(at, b.frame, 1, b.lies)).id).toBe(id);
   });
-  it("stay on the edges of a photo which is cropped", () => {
-    const photo = sized("rectangle", 30, 30), area = figureArea(photo), laid = layGrips(gripsOf([photo], area, 1, { free: true }), area, 1, { fixed: true });
-    expect(laid.length).toBeGreaterThan(0);
-    for (const { at, dot } of laid) { expect(dot.x).toBeCloseTo(at.x); expect(dot.y).toBeCloseTo(at.y); }
+  it("are on all sides of a photo which is cropped, however small it is", () => {
+    const photo = sized("rectangle", 30, 30), laid = laidGrips([photo], areaOf([photo]), 1, { free: true }).grips;
+    expect(laid.map(g => g.id).toSorted()).toEqual(["e", "n", "ne", "nw", "s", "se", "sw", "w"]);
+    for (const { id, dot } of laid) expect(dot, id).toEqual({ x: id.includes("w") ? -15 : id.includes("e") ? 15 : 0, y: id.includes("n") ? -15 : id.includes("s") ? 15 : 0 });
   });
-  it("are all there until the drag which began with them is over", () => {
-    const before = sized("rectangle", 240, 180), ids = grips([before]).map(g => g.id), after = sized("rectangle", 8, 6), area = figureArea(after);
-    expect(ids).toHaveLength(8);
-    expect(layGrips(gripsOf([after], area, 1, { kept: ids }), area, 1, { all: true }).map(g => g.id).toSorted()).toEqual(ids.toSorted());
-    // A figure which was small has no more of them while it grows.
-    expect(gripsOf([before], figureArea(before), 1, { kept: ["se"] }).map(g => g.id)).toEqual(["se"]);
+  it("leave a pencil and a mouse the handle which is seen", () => {
+    const { grips: laid } = layAround(sized("rectangle", 300, 200), 1), se = laid.find(g => g.id === "se")!;
+    expect(se.handle).toEqual({ left: 140, top: 90, width: 20, height: 20 });
+    // The side of it is as long as its bar.
+    expect(laid.find(g => g.id === "e")!.handle).toEqual({ left: 140, top: -24, width: 20, height: 48 });
+    for (const { handle, room } of laid) expect(handle.width * handle.height).toBeLessThan(room!.width * room!.height);
+  });
+  it("have one for another point of a line only where a finger still finds the line itself", () => {
+    const inserts = (length: number) => layAround(sized("line", length, 0), 1).grips.filter(g => g.kind === "insert").map(g => !!g.room);
+    expect(inserts(100)).toEqual([false]); expect(inserts(240)).toEqual([true]);
+  });
+  it("are the place which nothing else may cover, with the size below the figure", () => {
+    for (const shape of [sized("rectangle", 200, 100), { ...sized("rectangle", 200, 100), rotation: .4 }]) {
+      const { grips: laid, frame, lies } = layAround(shape, 1), around = gripRoom(laid, frame, 1, lies), own = areaOf([shape]);
+      expect(around.top + around.height).toBeGreaterThanOrEqual(own.top + own.height + 16);
+      for (const { id, at } of laid) expect(holds(around, at), id).toBe(true);
+      const inner = { left: around.left, top: around.top, right: around.left + around.width, bottom: around.top + around.height };
+      if (!lies) for (const { id, room } of laid) {
+        const left = frame.left + frame.width / 2 + room!.left, top = frame.top + frame.height / 2 + room!.top;
+        expect(left >= inner.left && top >= inner.top && left + room!.width <= inner.right && top + room!.height <= inner.bottom, id).toBe(true);
+      }
+    }
   });
 });
 
-describe("the rooms of the grips of a figure which turns", () => {
-  const middleOf = ({ left, top, width, height }: ReturnType<typeof areaOf>) => ({ x: left + width / 2, y: top + height / 2 });
-
-  it.each([.5, 1, 2])("keeps them apart, with the one which turns beyond them, at %f", scale => {
-    for (const [w, h] of [[20, 20], [60, 30], [200, 12], [300, 200]]) for (const rotation of [0, .4, Math.PI / 2, 2.5]) {
-      const shape = { ...sized("rectangle", w, h), rotation }, laid = laidGrips([shape], areaOf([shape]), scale, { all: true }), taken = rooms(laid.grips, scale);
-      expect(taken.map(r => r.id)).toContain("turn");
-      taken.forEach((a, i) => taken.slice(i + 1).forEach(b => {
-        expect(Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top)), `${a.id} and ${b.id} of ${w}×${h}, turned ${rotation}`).toBeGreaterThanOrEqual(FINGER_PX - .1);
-      }));
-    }
-  });
-
-  it("turns by as much as the finger goes around the middle, also where the grip lies further out", () => {
-    const shape = sized("rectangle", 20, 20), area = areaOf([shape]), middle = middleOf(area);
-    const grip = laidGrips([shape], area, 1, { all: true }).grips.find(g => g.kind === "turn")!;
-    expect(grip.at.y - middle.y).toBeGreaterThan(turnGrip([shape], area, 1)!.at.y - middle.y);
+describe("the grip which turns, around a small figure", () => {
+  it("turns by as much as the finger goes around the middle", () => {
+    const shape = sized("rectangle", 20, 20), area = areaOf([shape]), middle = { x: area.left + area.width / 2, y: area.top + area.height / 2 };
+    const grip = laidGrips([shape], area, 1).grips.find(g => g.kind === "turn")!;
     expect(grip.drag({ x: middle.x - (grip.at.y - middle.y), y: middle.y + (grip.at.x - middle.x) })).toMatchObject({ degrees: 90 });
-  });
-
-  it("leaves the place of the turned frame and of the grip which turns to them", () => {
-    const shape = { ...sized("rectangle", 200, 100), rotation: .4 }, area = areaOf([shape]), { grips, frame, lies } = laidGrips([shape], area, 1, { all: true });
-    const taken = gripRoom(grips, frame, 1, lies), turner = grips.find(g => g.kind === "turn")!;
-    expect(taken.top + taken.height).toBeGreaterThanOrEqual(turner.at.y + FINGER_PX / 2);
-    expect(taken.left).toBeLessThanOrEqual(area.left);
-  });
-
-  it("offers every point of a callout, of which the nearest is meant", () => {
-    const shape = sized("callout", 240, 120), { grips } = laidGrips([shape], areaOf([shape]), 1, { all: true }), points = grips.filter(g => g.kind === "point");
-    expect(points).toHaveLength(4);
-    for (const point of points) expect(nearestGrip(grips, point.dot, 1).id).toBe(point.id);
   });
 });
