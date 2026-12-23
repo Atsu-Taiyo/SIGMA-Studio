@@ -25,8 +25,11 @@ const sliver = (piece: InkLine) => {
   for (let i = 1; i < points.length && length < SLIVER; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   return length < SLIVER;
 };
-/** A pencil which stays within this many points of the screen has tapped. */
+/** A pencil which stays within this many points of the screen has tapped, and a finger, which rolls, within these. */
 export const TAP_PX = 6;
+const FINGER_TAP_PX = 10;
+/** The pencil takes a grip at its dot. The room around it is for a finger. */
+const TIP_PX = 10;
 /** How far a marker goes before the page is asked again whether a picture lies under it. */
 const LOOK_PX = 12;
 /** How often a stroke which may be a scribble asks what it would take away. */
@@ -102,6 +105,14 @@ export const surfaceOf = (canvas: HTMLElement) => canvas.closest<HTMLElement>(".
 /** On the paper itself: not on what is laid over it, and not while a dialog is open. */
 export const isPaper = (canvas: HTMLElement, target: EventTarget | null): target is Element =>
   target instanceof Element && surfaceOf(canvas).contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
+/** Where something lands on the paper: in the frame of what is chosen, on one of its grips, or beside it. */
+export function landsOn(canvas: HTMLElement, { target, pointerType, clientX: x, clientY: y }: PointerEvent): "paper" | "frame" | "grip" | undefined {
+  const grip = target instanceof Element && !canvas.closest("[inert]") ? target.closest<HTMLElement>(".notebook-selection .notebook-grip-point") : undefined;
+  if (!grip) return !isPaper(canvas, target) ? undefined : target.closest(".notebook-selection") ? "frame" : "paper";
+  const dot = grip.getBoundingClientRect(), frame = grip.closest(".notebook-selection")!.getBoundingClientRect();
+  if (pointerType !== "pen" || Math.hypot(x - dot.left - dot.width / 2, y - dot.top - dot.height / 2) <= TIP_PX) return "grip";
+  return x >= frame.left && x <= frame.right && y >= frame.top && y <= frame.bottom ? "frame" : "paper";
+}
 /** The eraser at the tip, as large as it is. */
 export function placeRing(ring: HTMLElement | null, { x, y }: { x: number; y: number }, radius: number) {
   if (!ring) return;
@@ -139,13 +150,15 @@ export function useInkGestures(options: {
   record?: boolean;
   /** What moves when the selection is dragged. */
   selection: readonly string[];
+  /** A finger chose it while the pencil writes or erases: the pencil goes on with that, also inside the frame. */
+  loose: boolean;
   /** The note on the screen. A stroke goes on in the next screen of the same note. */
   note?: string;
   /** Current strokes at the place where they are drawn. */
   strokes(): InkLine[];
   /** Figures the eraser takes, where they are drawn. */
   figures(): Figure[];
-  begin(): void;
+  begin(finger: boolean): void;
   /** The stroke these points become. It is asked for on each move as well as at the end. */
   stroke(request: StrokeRequest): InkLine | undefined;
   /** Returns the ID the stroke will have on the page. `live` is its picture, which is then looked after there. */
@@ -158,8 +171,9 @@ export function useInkGestures(options: {
   lasso(points: InkPoint[], tapped: boolean): void;
   moveSelection(dx: number, dy: number): void;
   /** The pencil or a finger went down on what is chosen and up again without moving it. */
-  tapChosen?(): void;
-  tap(point: InkPoint, element: Element, screen: ScreenPoint & { time: number }, finger: boolean): void;
+  tapChosen(point: InkPoint, element: Element, screen: ScreenPoint, finger: boolean): void;
+  /** A finger tapped the paper. */
+  tap(point: InkPoint, element: Element, screen: ScreenPoint & { time: number }): void;
   fingerMoved(): void;
   /** The photo at a place on the page, which a finger resting there chooses. */
   photoAt?(point: InkPoint): string | undefined;
@@ -177,7 +191,7 @@ export function useInkGestures(options: {
     let gesture: Gesture | undefined;
     let penAt = -Infinity, workedAt = -Infinity;
     const fingersDown = new Set<number>();
-    let together = false, lastType = "";
+    let together = false;
     /** A finger which rests on a photo, until it has rested long enough to choose it. */
     let resting: { id: number; x: number; y: number; timer: number } | undefined;
     /** The click which ends a hold does not take away what it chose. */
@@ -197,8 +211,8 @@ export function useInkGestures(options: {
       if (latest.current.ring.current) latest.current.ring.current.hidden = true;
     };
     const onPage = (target: EventTarget | null): target is Element => isPaper(canvas, target);
-    const tapped = ({ points: [first, ...others] }: Gesture) => {
-      const reach = TAP_PX / canvasSpace(canvas).scale;
+    const tapped = ({ type, points: [first, ...others] }: Gesture) => {
+      const reach = (type === "touch" ? FINGER_TAP_PX : TAP_PX) / canvasSpace(canvas).scale;
       return others.every(p => Math.hypot(p.x - first.x, p.y - first.y) < reach);
     };
     const shift = (dx?: number, dy = 0) => {
@@ -297,12 +311,17 @@ export function useInkGestures(options: {
       recordStroke({ points: g.points, brush, scale: canvasSpace(canvas).scale, held: held?.shape, heldAt }, latest.current.strokes, erased);
     };
     const start = (e: PointerEvent) => {
-      if (!onPage(e.target) || e.button !== 0) return;
+      const place = landsOn(canvas, e), touch = e.pointerType === "touch";
+      if (!place || e.button !== 0) return;
+      if (place === "grip") {
+        // The frame hears it, but not the second one of two fingers which zoom the page.
+        if (touch) fingersDown.add(e.pointerId);
+        if (touch && fingersDown.size > 1) { e.stopPropagation(); if (gesture?.type === "touch") cancel(); }
+        return;
+      }
       // The body under the paper is not being edited with this tool.
       e.stopImmediatePropagation();
-      const { finger, selection, begin } = latest.current;
-      const touch = e.pointerType === "touch";
-      lastType = e.pointerType;
+      const { finger, selection, loose, begin } = latest.current;
       if (touch) {
         fingersDown.add(e.pointerId);
         together = fingersDown.size > 1;
@@ -310,9 +329,11 @@ export function useInkGestures(options: {
         // More fingers move or zoom the page or undo, and a palm beside the pencil is ignored.
         if (fingersDown.size > 1 || gesture) { if (gesture?.type === "touch") cancel(); return; }
         if (penDown.current || performance.now() - penAt < PALM_MS) return;
+        // The click which comes now is of this finger, and no more the end of what it moved before.
+        workedAt = -Infinity;
       } else { cancel(); penAt = performance.now(); }
-      begin();
-      const held = !!selection.length && !!e.target.closest(".notebook-selection");
+      begin(touch);
+      const held = !!selection.length && place === "frame" && (touch || !loose);
       if (touch && !finger && !held) {
         const photo = latest.current.heldPhoto && latest.current.photoAt?.(position(e));
         if (photo) resting = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => {
@@ -380,7 +401,7 @@ export function useInkGestures(options: {
       const first = g.points[0], p = g.points[g.points.length - 1];
       if (g.mode === "move") {
         shift();
-        if (tapped(g)) latest.current.tapChosen?.();
+        if (tapped(g)) latest.current.tapChosen(first, e.target as Element, { x: e.clientX, y: e.clientY }, g.type === "touch");
         else latest.current.moveSelection(p.x - first.x, p.y - first.y);
       } else if (g.erased) {
         const { rest, cuts, shown, rubbed } = g.erased;
@@ -406,7 +427,7 @@ export function useInkGestures(options: {
       // Two fingers which zoom or undo end with a click as well.
       if (e.type === "click" && chose) { chose = false; return; }
       if (e.type === "click" && !gesture && !together && performance.now() - workedAt > PALM_MS && !penDown.current && performance.now() - penAt > PALM_MS) {
-        latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target, { x: e.clientX, y: e.clientY, time: performance.now() }, lastType === "touch");
+        latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target, { x: e.clientX, y: e.clientY, time: performance.now() });
       }
     };
     const pointer = [["pointerdown", start], ["pointermove", move], ["pointerup", end], ["pointercancel", end]] as const;

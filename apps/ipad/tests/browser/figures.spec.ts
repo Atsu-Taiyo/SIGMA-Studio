@@ -236,7 +236,8 @@ test("メニューは囲んだものに重ならず、囲んだ所のすぐ近�
     await lasso(page, area);
     const bar = (await actions(page).boundingBox())!, box = (await page.locator(".notebook-outline > *").boundingBox())!;
     const apart = Math.max(box.x - bar.x - bar.width, bar.x - box.x - box.width, box.y - bar.y - bar.height, bar.y - box.y - box.height);
-    expect(apart, String(area)).toBeGreaterThan(0); expect(apart, String(area)).toBeLessThan(24);
+    // The grips of a small one reach further out, and the menu leaves them free.
+    expect(apart, String(area)).toBeGreaterThan(0); expect(apart, String(area)).toBeLessThan(area[3] - area[1] < 88 ? 40 : 24);
     const palette = page.locator(".notebook-palette:not([hidden])");
     if (await palette.count()) { const p = (await palette.boundingBox())!; expect(bar.y >= p.y + p.height || bar.y + bar.height <= p.y || bar.x >= p.x + p.width || bar.x + bar.width <= p.x).toBe(true); }
     const seen = page.viewportSize()!;

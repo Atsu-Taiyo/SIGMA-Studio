@@ -2651,8 +2651,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     problemAreaColumnLayouts,
   ]);
 
-  /** `hit` is the shape under a right click. A long press asks for the body: figures have a menu of their own there. */
-  const handlePageContextMenu = useCallback((event: PageMenuPress, hit?: ReturnType<typeof pickBodyShape>) => {
+  const handlePageContextMenu = useCallback((event: ReactMouseEvent<HTMLElement> | PageMenuPress) => {
     if (isOverlayEditing) {
       return;
     }
@@ -2660,6 +2659,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".page-column-rule-control")) return;
     const canvas = canvasRef.current;
+    // Asked for by the notebook (`requestPageMenu`), it is the menu of the body. No figure takes its place.
+    const hit = "nativeEvent" in event ? pickBodyShape(event) : undefined;
     const contextShape = hit?.route === "overlayShape" ? hit.shape : undefined;
     if (canvas && contextShape) {
       event.preventDefault();
@@ -2769,6 +2770,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     isOverlayEditing,
     isPagedRender,
     metrics,
+    pickBodyShape,
     requestOverlayPreviewSelection,
     runningRegionEditKind,
     onSelect,
@@ -3206,7 +3208,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               "--whiteboard-canvas-width": "20000px",
               "--whiteboard-canvas-height": "20000px",
             } as CSSProperties}
-            onContextMenuCapture={event => handlePageContextMenu(event, pickBodyShape(event))}
+            onContextMenuCapture={handlePageContextMenu}
             onDragOver={handlePageDragOver}
             onDrop={handlePageDrop}
             onPointerMove={updateLastPagePointerPoint}
@@ -3390,7 +3392,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           data-page-height={pageHeightPx}
           data-page-stride={pageHeightPx + PAGE_GAP_PX}
           {...getCanvasArrangementAttributes(arrangement)}
-          onContextMenuCapture={event => handlePageContextMenu(event, pickBodyShape(event))}
+          onContextMenuCapture={handlePageContextMenu}
           onDragOver={handlePageDragOver}
           onDrop={handlePageDrop}
           onPointerMove={updateLastPagePointerPoint}
