@@ -45,6 +45,15 @@
   pointer-events: none;
 }
 
+/* 指で押す端末では、つまみの押せる高さだけを広げる (見た目と並びは同じ)。 */
+@media (pointer: coarse) {
+  .zoom {
+    box-sizing: content-box;
+    margin-block: calc(-1 * var(--space-md));
+    padding-block: var(--space-md);
+  }
+}
+
 /* 表示する大きさの見本。ダイアログの見本 (64px) とヘッダー (28px) に揃える。 */
 .preview {
   position: relative;
@@ -61,4 +70,8 @@
 .preview_sm {
   width: 28px;
   height: 28px;
+}
+/* 狭い画面で見本の下に回っても、右に置く。 */
+.actions {
+  margin-left: auto;
 }
