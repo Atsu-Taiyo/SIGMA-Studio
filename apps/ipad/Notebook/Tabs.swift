@@ -114,6 +114,12 @@ extension NotebookController {
             if id == sharedBehind, let material = tab.material { Task { await showShared(material) } }
             else { open(tab) }
         case "close": Task { await closeTab(id) }
+        // The sharing of a material has ended. Another screen is over it, or the library.
+        case "ended":
+            if id == sharedBehind { sharedBehind = nil }
+            tabs.close(id)
+            if id == sharedFront { leaveShared() }
+            publishTabs()
         case "others": Task { await closeOthers(id) }
         case "order":
             tabs.order(body["ids"] as? [String] ?? [])
@@ -277,18 +283,19 @@ extension NotebookController {
         guard !gone.isEmpty else { return }
         if let behind = sharedBehind, tabs.tab(behind) == nil { sharedBehind = nil }
         guard let front = sharedFront, tabs.tab(front) == nil else { publishTabs(); return }
+        leaveShared()
+        publishTabs()
+        if document != nil { dispatch("sigma-return", true) } else { library.handle([:], in: self) }
+    }
+
+    /// The shared material in front is gone. The note behind it takes its place, if there is one.
+    private func leaveShared() {
         sharedFront = nil
-        if let behind = parked {
-            parked = nil
-            document = behind.doc
-            session = behind.session
-            scoped = behind.scope
-            tabs.show(behind.doc.fileURL)
-            publishTabs()
-            dispatch("sigma-return", true)
-        } else {
-            publishTabs()
-            library.handle([:], in: self)
-        }
+        guard let behind = parked else { return }
+        parked = nil
+        document = behind.doc
+        session = behind.session
+        scoped = behind.scope
+        tabs.show(behind.doc.fileURL)
     }
 }

@@ -10,6 +10,8 @@ export interface EmbeddedEditorHost {
   /** The name of its file, where that is another than the title the document prints. */
   name?: string;
   rename?: (name: string) => void;
+  /** Opens the sharing of the document under this name, where the app around the editor has it. */
+  share?: (name: string) => void;
   onChange: (document: SigmaDocument) => void;
   onSave?: (document: SigmaDocument) => void | Promise<void>;
   /** Names the strokes which the app keeps until the file of the note has them (`ink-journal.ts`). */

@@ -127,6 +127,13 @@ export const chrome = {
     startUnavailable: "Sharing cannot be started for this item.",
     linkedMaterialsNotShareable: "The workspace for materials opened from public site links and its folders cannot be shared. You can share materials individually. Open the material you want to share and select Share.",
     newerFormatNotShareable: "This server does not yet support this material format.",
+    tooLargeToShare: "This material is too large to share",
+    syncConflictNotShareable: "This material has a sync conflict and can’t be shared",
+    /** The limits of the Free plan in an app which shows neither prices nor a purchase (the iPad app). */
+    limits: {
+      documentLimit: "The Free plan shares one material at a time. Stop sharing the other material to share this one.",
+      participantLimit: "The Free plan allows one participant besides the owner, including viewers.",
+    },
     newerFormatInSharedMaterial: "This change was undone because the shared material needs a newer format. Update it in sharing details.",
     upgradePaper: "Upgrade to 2.2 for four new paper styles",
     upgradePaperNotice: "This updates the shared material for everyone. Older apps will no longer open it. Choose the paper again after upgrading.",

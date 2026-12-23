@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
-import type { CatalogNode } from "@/features/collaboration/model/catalog";
+import type { CatalogNode, SharedTargetRef } from "@/features/collaboration/model/catalog";
+import type { SigmaDocument } from "@/features/document";
 import type { CommentMentionCandidate } from "@/components/editor/comment-mentions";
 import { useT } from "@/lib/i18n/react";
 import { callNative, nativeLinks, nativeRequest, nativeStore, sharedChannel, type AccountState } from "./native";
 import { ownNote } from "./draft";
 import { codeOf, SharedMaterial, type Notice } from "./material";
+import { ownNoteOf, readNote, type NotePlace } from "./sharing";
 import { sendToTablet } from "@/components/editor/notebook/host";
 
 /** The screen of a shared material among the tabs. A note's screen is a session id of the app. */
 export const sharedScreen = (id: string) => "shared:" + id;
+
+const unsettled = (error: unknown) => console.warn("The share which was begun waits for the next try", codeOf(error));
 
 /**
  * The SIGMA account of this iPad and the shared materials it can open. Signing in is never required.
@@ -18,7 +22,7 @@ export const sharedScreen = (id: string) => "shared:" + id;
  * The one behind is not connected: what was written there is sent when it goes behind, and it catches up with
  * the others' changes when it comes to the front again.
  */
-export function useShared({ notice, shown }: { notice(notice: Notice): void; shown?(id: string): void }) {
+export function useShared({ notice, shown, ended }: { notice(notice: Notice): void; shown?(id: string): void; ended?(id: string, note?: string): void }) {
   const t = useT("workspace");
   const [account, setAccount] = useState<AccountState>({ configured: false, user: null });
   const [connection, setClient] = useState<BrowserSharedClient | null>(null);
@@ -36,8 +40,8 @@ export function useShared({ notice, shown }: { notice(notice: Notice): void; sho
   const opened = client ? materials.find(material => material.id === front && material.actorId === client.user.actorId) : undefined;
   const openedRef = useRef(opened);
   openedRef.current = opened;
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
+  const app = useRef({ shown, ended });
+  app.current = { shown, ended };
   const currentClient = useRef(client);
   useLayoutEffect(() => { currentClient.current = client; }, [client]);
   /** Sending what earlier visits left unsent. Opening a material waits for it, so that one journal has one writer. */
@@ -83,6 +87,7 @@ export function useShared({ notice, shown }: { notice(notice: Notice): void; sho
     setClient(next);
     setCatalog(undefined);
     const sendPending = async () => {
+      await next.settleStart().catch(unsettled);
       // Edits made before, offline or by this account before a sign-out, go out now without opening anything.
       const ids = await callNative<string[]>("journalList", { actorId: user.actorId }).catch(() => []);
       for (const id of ids) {
@@ -167,12 +172,57 @@ export function useShared({ notice, shown }: { notice(notice: Notice): void; sho
       if (client !== currentClient.current) return;
     }
     setFront(id);
-    shownRef.current?.(id);
+    app.current.shown?.(id);
     sendToTablet({ action: "tabs", operation: "shared", shared: id, actor, name });
     void callNative("sharedVisit", { actorId: actor, id }).catch(() => {});
   }, undefined, tell), [actor, client, notice, run]);
   const open = useCallback((node: CatalogNode) => node.sharedDocumentId ? openShared(node.sharedDocumentId, node.name) : Promise.resolve(),
     [openShared]);
+  /** A note of this iPad becomes a shared material (`browser/start.ts`). One on a screen opens in its place. */
+  const start = useCallback(async (place: NotePlace) => {
+    if (!client || !actor) throw new Error("AUTH_REQUIRED");
+    const note = await readNote(actor, place);
+    const { sharedDocumentId: id, localFileId } = (await client.start(note)).binding;
+    await client.release(localFileId);
+    await refresh();
+    if ("session" in place) {
+      await openShared(id, note.document.metadata.title, notice);
+      // The tab of the note is gone.
+      if (!materialsRef.current.some(material => material.id === id)) sendToTablet({ action: "workspace" });
+    }
+    return id;
+  }, [actor, client, notice, openShared, refresh]);
+  /** The person does not try again what could not be shared: the service lets go of what it has of it. */
+  const settle = useCallback(() => { void client?.settleStart().catch(unsettled); }, [client]);
+  /** The note which was written before the service was asked to end the sharing. A second try does not write the same again. */
+  const kept = useRef<string>(undefined);
+  /** The sharing of a material ends. One which goes from the service is a note of this iPad first. */
+  const end = useCallback(async ({ catalogNodeId, sharedDocumentId: id }: SharedTargetRef, action: "stop" | "delete" | "leave") => {
+    if (!client || !actor || !id) throw new Error("AUTH_REQUIRED");
+    await sending.current;
+    await leaving.current.get(id);
+    const screen = materialsRef.current.find(material => material.id === id);
+    await screen?.flush();
+    const request = nativeRequest(actor), node = `/catalog/nodes/${catalogNodeId}`;
+    let note: SigmaDocument | undefined;
+    if (action === "leave") await request(`${node}/leave`, {});
+    else {
+      const info = await client.open(id);
+      try {
+        note = await ownNoteOf(client, info);
+        const json = JSON.stringify(note);
+        if (kept.current !== json) await callNative("noteKeep", { actorId: actor, name: note.metadata.title, json });
+        kept.current = json;
+        await request(`${node}/stop`, { delete: action === "delete" });
+      } finally { if (!screen) await client.release(info.binding.localFileId); }
+    }
+    // A draft beside it could not be opened any more.
+    if (await callNative("draftGet", { actorId: actor, id })) {
+      await callNative("draftKeep", { actorId: actor, id, name: t("ipadShared.draftTitle", { title: screen?.name ?? note?.metadata.title ?? "" }) });
+    }
+    app.current.ended?.(id, note?.docId);
+    await refresh();
+  }, [actor, client, refresh, t]);
   /** Which material is on the screen, if one is. */
   const show = useCallback((id: string | undefined) => setFront(id), []);
   // The app brings a tab to the front whose material has no screen yet: after a launch, or one which was let go.
@@ -207,7 +257,7 @@ export function useShared({ notice, shown }: { notice(notice: Notice): void; sho
   }, [actor, client]);
 
   return useMemo(() => ({ account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft,
-    mentionCandidates, clearError: () => setError("") }),
-  [account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft, mentionCandidates]);
+    start, settle, end, mentionCandidates, clearError: () => setError("") }),
+  [account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft, start, settle, end, mentionCandidates]);
 }
 export type Shared = ReturnType<typeof useShared>;

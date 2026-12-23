@@ -127,6 +127,20 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             else { throw SharedFailure("INVALID_REQUEST") }
             do { return try owner.library.keep(Data(text.utf8), as: name, in: owner).shownName }
             catch { throw SharedFailure("JOURNAL_UNAVAILABLE") }
+        // A note of the library which is to be shared, and one which is a shared material now.
+        case "noteRead":
+            _ = try current(actor)
+            guard let owner else { throw SharedFailure("INVALID_REQUEST") }
+            return try await owner.noteToShare(id: body["id"] as? String, screen: body["session"] as? String)
+        case "noteShared":
+            _ = try current(actor)
+            guard let owner, let id = body["id"] as? String, let handover = (body["mark"] as? String).flatMap(NoteHandover.init(text:))
+            else { throw SharedFailure("INVALID_REQUEST") }
+            return try await owner.noteShared(handover, cover: CoverCache.sharedKey(actor: actor, id: id))
+        // The page of an app may not write to the clipboard.
+        case "copy":
+            UIPasteboard.general.string = body["text"] as? String
+            return NSNull()
         case "strokes":
             _ = try current(actor)
             guard let key = SharedRoutes.strokes("shared:\(actor)/\(body["id"] as? String ?? "")") else { throw SharedFailure("INVALID_REQUEST") }

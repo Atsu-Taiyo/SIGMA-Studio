@@ -179,13 +179,19 @@
 
 ログインは任意です。しなくても今までどおり使えます。一覧の左の欄の「SIGMAにログイン」から Google のアカウントで入ると、「共有アイテム」に PC や Web で共有している教材が出ます。開くと、手書き・文字・数式・図形・コメントを直し、ページを足す・消すことができ、直した分はすぐ共有に届きます。オフラインで直した分はこの iPad に残り、つながったとき（アプリを次に開いたときを含む）に送ります。左の欄のアカウント名から、ログアウトとアカウントの削除ができます。iPad では購入の画面も外の決済へのリンクも出しません。
 
-- ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは Web の中継（`apps/web/worker.mjs`）と同じものとアカウントの削除に限ります。
+自分のノートは、一覧の「…」か開いたノートの「…」の「共有する」から共有を始めます。画面・言葉・権限は PC の共有と同じで、共有を始めたあとに招待リンクを作って渡します。共有したノートは「共有アイテム」に移り、このiPadのノートからは無くなります（「ファイル」アプリの「最近削除した項目」に入ります）。1冊を同期するのは iCloud か SIGMA のどちらか一方です。共有アイテムの「…」か開いた教材の「…」の「共有する」で同じ画面を開くと、権限を変える・招待を取り消す・共有を停止する・抜けることができます。停止すると、ほかの人が書いた分も入ったノートが一覧に戻ります。
+
+- ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には アカウントの ID・メール・名前だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは、共有教材を読む・直す、共有を始める・招待する・終える、アカウントを削除するためのものに限ります（`AccountCore.swift` の `SharedRoutes`）。
 - キーチェーンはアプリを消しても残るので、入れ直した後の最初の起動で、前のアプリのログインを消します（`AccountCore.swift` の `Installation`）。更新では残ります。入れ直しかどうかは、アプリを消すと一緒に消える設定の印と、Web ビューのデータがあるかで見分けます。
 - 次に開くノートは、ノート置き場の中の場所とノートの id（`docId`）で覚えます（`Notebook/LastNote.swift`）。iPadOS のブックマークは、ファイルに付いた番号からたどります。保存のたびに番号の違う新しいファイルになり、システムのファイル提供サービスが起動し直した後（iPad の再起動など）はたどれないので、ノート置き場の外のファイルにだけ使います。
 - 共有のしくみは Web と同じ `BrowserSharedClient` です。手書きの送り方は PC と同じ部品（`features/collaboration/client/` の `InkSession`・`InkOutbox`）を使います。教材1つの開く・送る・版が変わる・閉じるは `shared/material.ts` の `SharedMaterial` が持ちます。
 - 送っていない編集は、アカウントごとに `Application Support/Shared/<アカウント>/<教材>.json` に残ります。手書きは、書き込みごとのファイルと、電波が無くても開くための写しを、同じ場所の `<教材>.ink/<世代>/` に置きます（`SharedInkFiles.swift`）。ログアウトしても消えません。別の人がログインしても見えず、同じ人が入り直すと送ります。
 - 書いたページを相手が消していた線は、「新しいページに入れる」か「捨てる」を選ぶまで控えに残します。サーバーが受け取らない編集と、相手が過去の版に戻したときに送れていなかった編集は、この iPad のノートに残し、画面はサーバーの版へ進みます。
 - 2.0 の教材に 2.1 の内容（手書き・ページの追加・横罫など）を足すときは、古い版の SIGMA では開けなくなることを知らせ、2.1 に移すかを聞きます。移さないとき、見るだけの人のとき、サーバーが 2.1 を受け付けないとき（`GET /contract` の `sigmaDocVersions`）は、共有に送らず、`Application Support/Drafts/<アカウント>/<教材>.sigma`（2.1、別の docId）に残します。「下書きを開く」で開けます。
+- 共有の開始は、PC と同じ部品と順番で送ります（`features/collaboration/browser/start.ts`）。教材の場所を作り、画像・本文・手書きの順に送り、開き直して全部入っていることを確かめてから、ノートを「最近削除した項目」に移します。それまでノートは変わらず、共有アイテムにも出ません。途中で電波が切れたときは、同じ画面でもう一度押すと続きから送ります。画面を閉じるか、アプリが途中で終わったら、送った分をサーバーから消して元に戻します。
+- 送っている間に書き足されたノート（`Notebook/NoteHandover.swift` が中身で見分けます）と、iCloud の同期に競合があるノートは移しません。共有できるのはノート置き場の中のノートだけです。
+- 共有を停止するときは、ほかの人の変更をすべて受け取り、画像も入れたノートを先に保存してから、サーバーへ停止を頼みます。つながっていないときは停止できません。
+- 無料プランで共有できる件数と人数は PC と同じで、サーバーが決めます。上限のときは、PC のプランの画面の代わりに、同じ内容を1文で出します。
 - 下書きのある教材を開くと、教材に入れるか、ノートに残すかを聞きます。入れるときは、教材に無いページの分だけ新しいページを足します。同じ線は二重に入れません。
 - 用紙のうちコーネル・左右2分割・やること・五線譜は 2.2 の内容です。共有の教材で選ぶと、古い版では開けなくなることを知らせ、2.2 に移すかを聞きます。移す順は PC と同じです（書いた分をすべて送ってから、サーバーが版を上げ、全員が新しい版を開き直す）。移さないときは用紙を変えません。サーバーが 2.2 を受け付けないときは、使えないことだけを知らせます。
 - 接続先はビルド設定 `SIGMA_COLLABORATION_URL`・`SIGMA_SUPABASE_URL`・`SIGMA_SUPABASE_ANON_KEY` から Info.plist に入ります。ソースには書きません。どれかが無いビルドにはログインが出ません。値はデスクトップ版と同じ参照ファイルから渡します（Release は「TestFlight 向けの準備」の `release.mjs`、Debug は `envrun -f <参照ファイル> -- xcodebuild …`）。公開鍵だけを受け付け、Release は https だけです。Debug は `127.0.0.1` のローカルバックエンドにもつなげます。
@@ -247,6 +253,8 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/SharedInkFilesTest.swift` は、共有の手書きのファイルの読み書きと名前の検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/Notebook/SharedInkFiles.swift apps/ipad/tests/SharedInkFilesTest.swift -o tmp/ipad/shared-ink-test && tmp/ipad/shared-ink-test` で実行します。
 - `tests/unit/shared.test.ts` は、ネイティブ側の口を模して `BrowserSharedClient` を動かし、オフラインの編集・再起動・アカウントの切り替え・画像・ソケット・手書きの下書きを確かめます。
 - `tests/unit/shared-material.test.ts` と `tests/browser/shared-ink.spec.ts` は、アプリ側の役（`tests/native-side.ts`）を PC のテストと同じ共有サーバーの役（`apps/desktop/tests/helpers/ink-room.ts`）につなぎます。書く・取り消す・オフライン・強制終了・タブを閉じる・2.1 への移行・下書き・過去の版への復元・断られた線・消えたページを、サーバーに入った線まで確かめます。
+- `tests/browser/sharing.spec.ts` は、共有の開始から招待・停止までを、画面とアプリの役（`tests/browser/tablet-app.ts`）と、教材をいくつも持つ共有サービスの役（`apps/desktop/tests/helpers/share-service.ts`）を通して確かめます。無料の上限、ログインから始めるとき、電波が切れて続きから送るとき、途中でやめる・終わるとき、ほかの人の教材から抜けるときも含みます。ノートの読み方と、停止した教材をノートに戻すところは `tests/unit/sharing.test.ts` です。
+- `tests/NoteHandoverTest.swift` は、送ったノートと今のノートが同じかを見分けることの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/LastNote.swift apps/ipad/Notebook/NoteHandover.swift apps/ipad/tests/NoteHandoverTest.swift -o tmp/ipad/note-handover-test && tmp/ipad/note-handover-test` で実行します。
 - `apps/desktop/electron/collaboration/ipad-and-pc.test.ts` は、同じ部品でつないだ iPad 1台と PC 1台で、同時の編集とオフラインの編集の後に、両方とサーバーが同じ教材になることを確かめます。PC の側のテストなので CI でも動きます。
 - `NotebookUITests/SharedTests` は、ローカルのバックエンドとテスト用アカウントで、ログイン → 開く → 直す → オフライン → 強制終了 → 送る → 手書き → ログアウト → 別の人 → アカウント削除 を通します。`SIGMA_SHARED_FLAGS` などを渡す実行役が要り、無ければ飛ばします。Debug のシミュレータでは `SIGMA_UI_SESSION` にローカルの Auth が発行したセッションの JSON を置くと、その人でログインした状態になります（読んだら消します。製品にこの入口はありません）。
 - `tests/shared-exercise.mjs` は同じ流れを画面の中から1段ずつ動かします。シミュレータで UI テストの実行役が使えないときに、QA 用に複製したバンドルの `Web/` へ置き、`step.js` で段（`edit`・`edit-offline`・`ink`・`offline-logout`・`list`・`delete`）を選んで起動します。製品のバンドルには入れません。

@@ -17,7 +17,9 @@ import { runUpgrade, type UpgradeTarget } from "../client/upgrade-run";
 import { parseInkIntent, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "../model/ink-commit";
 import { withAssets } from "../model/shared-images";
 import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
+import { hasAllOf } from "../client/has-all-of";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
+import { startShare, takeBack, type OwnNote, type StartedShare, type StartHost } from "./start";
 
 export async function webRequest<T>(path: string, body?: unknown, actorId?: string): Promise<T> {
   const response = await fetch(path, { method: body === undefined ? "GET" : "POST", credentials: "same-origin", redirect: "error",
@@ -214,8 +216,52 @@ export class BrowserSharedClient {
   async catalog(): Promise<CatalogNode[]> {
     const value = await this.request<CatalogDelta>("/catalog/delta", { since: 0, knownIds: [] });
     validateCatalogDelta(value);
+    // A share which is not complete yet is still a note of this device.
+    const started = await this.store.starts?.(this.user.actorId).read();
     if (this.closed) throw new Error("ACCOUNT_CHANGED");
-    return value.nodes.filter(node => node.state === "active" && node.capabilities.read);
+    return value.nodes.filter(node => node.state === "active" && node.capabilities.read
+      && (!started || started.complete || node.sharedDocumentId !== started.id));
+  }
+  /** One at a time for the account. */
+  private starting: Promise<unknown> = Promise.resolve();
+  private oneStart<T>(run: (host: StartHost) => Promise<T>): Promise<T> {
+    const starts = this.store.starts?.(this.user.actorId) ?? unavailable();
+    const next = this.starting.catch(() => {}).then(() => {
+      if (this.closed) throw new Error("ACCOUNT_CHANGED");
+      return run({ ...starts, request: this.request, putAsset: this.links.putAsset });
+    });
+    this.starting = next;
+    return next;
+  }
+  /**
+   * Makes a note of the person's own a shared material (`start.ts`). It resolves with the material open, once the service has all of it
+   * and the note is gone from this device. Until then the note is untouched, and the shared items do not show it.
+   */
+  start(note: OwnNote): Promise<SessionInfo> {
+    return this.oneStart(async host => {
+      const { share, id, epoch, state, document, images } = await startShare(host, note);
+      await this.store.put({ actorId: this.user.actorId, sharedDocumentId: id, epoch, state, role: "owner", outbox: [],
+        assets: Object.fromEntries([...images].map(([image, source]) => [image, { source, pending: false }])) });
+      const info = await this.open(id), complete: StartedShare = { ...share, complete: true };
+      try {
+        const all = hasAllOf(this.document(info), document);
+        if (all) await host.write(complete);
+        if (all && await host.letGo(complete)) { await host.write(undefined); return info; }
+        // The note stays, and nothing of it is shared.
+        await takeBack(host, share);
+        throw new Error(all ? "NOTE_CHANGED" : "SHARE_INCOMPLETE");
+      } catch (error) { await this.release(info.binding.localFileId); throw error; }
+    });
+  }
+  /**
+   * What the app ended in the middle of: the note goes if the service has all of it. If not, it stays, and nothing of it is shared.
+   * A note which was written on since then stays too, beside the material: neither of the two can stand for the other any more.
+   */
+  settleStart(): Promise<void> {
+    return this.oneStart(async host => {
+      const share = await host.read();
+      if (share?.complete) { await host.letGo(share); await host.write(undefined); } else if (share) await takeBack(host, share);
+    });
   }
   async open(id: string): Promise<SessionInfo> {
     if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error("INVALID_DOCUMENT_ID");
@@ -688,5 +734,9 @@ export class BrowserSharedClient {
     this.entries.delete(file); entry.shared.destroy();
     this.leases.get(entry.record.sharedDocumentId)?.(); this.leases.delete(entry.record.sharedDocumentId);
   }
-  document(info: SessionInfo): SigmaDocument { return parseSigmaDocument(this.entry(info.binding.localFileId).shared.project()); }
+  /** The material as this device has it, with its handwriting on a host which keeps that. */
+  document(info: SessionInfo): SigmaDocument {
+    const { shared, ink } = this.entry(info.binding.localFileId);
+    return ink ? ink.project(shared, true) : parseSigmaDocument(shared.project());
+  }
 }

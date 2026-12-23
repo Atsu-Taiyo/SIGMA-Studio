@@ -155,10 +155,17 @@ enum AccountTest {
                                 ("GET", "/account/deletion"), ("POST", "/account/delete"),
                                 // The handwriting of materials of version 2.1.
                                 ("GET", "/contract"), ("POST", "/documents/\(id)/chunks"), ("POST", "/documents/\(id)/ink/commit"),
-                                ("POST", "/documents/\(id)/upgrade")] {
+                                ("POST", "/documents/\(id)/upgrade"),
+                                // Sharing a note of the person's own, who takes part in it, and the end of it.
+                                ("GET", "/catalog/capabilities"), ("POST", "/documents"), ("POST", "/documents/\(id)/initialize"),
+                                ("GET", "/catalog/nodes/\(id)/members"), ("POST", "/catalog/nodes/\(id)/members"),
+                                ("POST", "/catalog/nodes/\(id)/invitations"), ("POST", "/catalog/invitations/revoke"),
+                                ("POST", "/catalog/nodes/\(id)/leave"), ("POST", "/catalog/nodes/\(id)/stop")] {
             precondition(SharedRoutes.permitted(route, method: method), "\(method) \(route)")
         }
-        for (method, route) in [("POST", "/documents"), ("POST", "/documents/\(id)/members"), ("POST", "/billing/checkout"),
+        for (method, route) in [("POST", "/documents/\(id)/members"), ("POST", "/billing/checkout"), ("POST", "/billing/portal"),
+                                ("POST", "/catalog/nodes"), ("GET", "/catalog/nodes/\(id)/stop"), ("POST", "/catalog/nodes/\(id)/title"),
+                                ("POST", "/catalog/nodes/a/stop"),
                                 ("GET", "/documents/\(id)/socket"), ("GET", "/documents/../agent-tokens"), ("GET", "/documents/\(id)/snapshot?x=1"),
                                 ("DELETE", "/documents/\(id)/assets/\(id)"), ("GET", "/documents/\(id)/assets/a.b"),
                                 ("GET", "/documents/\(id)/assets/\(String(repeating: "a", count: 181))"), ("POST", "/agent-tokens"), ("GET", "//evil.example.com/documents"),
@@ -169,7 +176,9 @@ enum AccountTest {
         // 8 MiB of handwriting and a whole material fit, in base64. A plain request stays small and short.
         let encoded = 8 * 1024 * 1024 * 4 / 3
         precondition(SharedRoutes.maxBody("/documents/\(id)/ink/commit", method: "POST") > encoded + 64 * 1024)
-        precondition(SharedRoutes.maxBody("/documents/\(id)/upgrade", method: "POST") >= 2 * encoded)
+        for route in ["/documents/\(id)/upgrade", "/documents/\(id)/initialize"] {
+            precondition(SharedRoutes.maxBody(route, method: "POST") >= 2 * encoded && SharedRoutes.patience(route, method: "POST") == 60, route)
+        }
         precondition(SharedRoutes.maxBody("/documents/\(id)/updates", method: "POST") == 4 * 1024 * 1024)
         precondition(SharedRoutes.maxResponse("/documents/\(id)/chunks") > SharedRoutes.maxResponse("/documents/\(id)/snapshot"))
         precondition(SharedRoutes.patience("/documents/\(id)/ink/commit", method: "POST") == 60)

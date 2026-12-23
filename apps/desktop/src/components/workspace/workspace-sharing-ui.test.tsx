@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { WorkspaceItemList } from "./WorkspaceItemList";
 import { WorkspaceFileActionMenu } from "./WorkspaceContextMenus";
-import { WorkspaceSharingDialog } from "./WorkspaceSharingDialog";
+import { WorkspaceSharingDialog, type SharingServices } from "./WorkspaceSharingDialog";
 import type { CatalogSharingDetails, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import * as bridgeModule from "@/lib/desktop-bridge";
 import { createTranslator } from "@/lib/i18n";
@@ -390,6 +390,78 @@ describe("Pro paywall entry", () => {
     expect(button("共有を開始").disabled).toBe(true);
     expect(document.body.textContent).toContain("この項目の共有を開始できません");
     expect(dialogs()).toHaveLength(1);
+  });
+});
+
+describe("an app without plans (the iPad app)", () => {
+  const free = { canStartDocumentShare: true, documentShareSource: "free" as const, hierarchySharingEnabled: true, canStartHierarchyShare: false, hierarchyShareSource: "none" as const, participantLimit: 1, billingAvailable: true };
+  const owner = { userId: "owner", email: "owner@example.test", role: "owner", direct: true, directRole: "owner", inheritanceSources: [], hasHiddenInheritance: false };
+  const details = { target: { kind: "document", catalogNodeId: "node", sharedDocumentId: "shared" }, name: "問題", sharing: { role: "owner", placement: "owned", capabilities: { invite: true, manageEditorViewer: true, appointAdmin: false, stopRootShare: true, deleteRootShare: true } },
+    members: [owner, { ...owner, userId: "editor", email: "editor@example.test", role: "editor", directRole: "editor" }] } as unknown as CatalogSharingDetails;
+  const local = { source: "local" as const, local: { kind: "document" as const, fileId: "d" } };
+  /** `getDesktopBridge` has nothing: all of it goes through what the app gives. */
+  function app(capabilities: SharedCatalogStatus["capabilities"] = free) {
+    vi.spyOn(bridgeModule, "getDesktopBridge").mockReturnValue(null);
+    const catalog = { status: vi.fn(async () => ({ state: "ready" as const, actorId: "owner", revision: 1, capabilities })), refresh: vi.fn(), details: vi.fn(async () => null as CatalogSharingDetails | null),
+      invite: vi.fn(async () => ({ token: "token", tokenHash: "hash" })), changeMember: vi.fn(), revokeInvitation: vi.fn(), end: vi.fn(async () => {}), onChange: vi.fn(() => () => {}) };
+    const auth = { info: vi.fn(async () => ({ configured: true, user: null, sessions: [], restrictedFileIds: [] })), signInWithGoogle: vi.fn(), cancelSignIn: vi.fn() };
+    return { catalog, auth, copy: vi.fn(async () => {}) } as unknown as SharingServices & { catalog: typeof catalog };
+  }
+  const show = async (services: SharingServices, props: Partial<ComponentProps<typeof WorkspaceSharingDialog>> = {}) => {
+    act(() => root.render(<WorkspaceSharingDialog target={local} name="問題" onClose={vi.fn()} onChanged={vi.fn()} services={services} {...props} />));
+    await settle();
+  };
+  const shown = () => document.querySelector('[role="dialog"]')!.textContent;
+  const sold = /Pro|プロ|\$|円|アップグレード|トライアル/;
+
+  it("says in words that the free share is used, without a plan, a price or a way to buy", async () => {
+    await show(app({ ...free, canStartDocumentShare: false }));
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("無料プランで同時に共有できる教材は1件です。共有中の教材を停止すると、この教材を共有できます。");
+    expect(Array.from(document.querySelectorAll("button")).map(item => item.textContent)).not.toContain("共有を開始");
+    expect(shown()).not.toMatch(sold);
+  });
+  it("says the same when the server refuses, and tells apart what is too large or in conflict", async () => {
+    const services = app();
+    const startTarget = vi.fn(async () => { throw new Error("FREE_DOCUMENT_LIMIT"); });
+    await show(services, { startTarget });
+    await click(button("共有を開始"));
+    expect(shown()).toContain("無料プランで同時に共有できる教材は1件です。");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    act(() => root.render(null));
+    startTarget.mockImplementation(async () => { throw new Error("TOO_LARGE_TO_SHARE"); });
+    await show(services, { startTarget });
+    await click(button("共有を開始"));
+    expect(shown()).toContain("この教材は大きすぎるため共有できません");
+    act(() => root.render(null));
+    startTarget.mockImplementation(async () => { throw new Error("NOTE_IN_CONFLICT"); });
+    await show(services, { startTarget });
+    await click(button("共有を開始"));
+    expect(shown()).toContain("この教材は同期に競合があるため共有できません");
+  });
+  it("offers the roles a free owner can give, and stops a second invitation with the same words", async () => {
+    const services = app();
+    services.catalog.details.mockResolvedValue(details);
+    await show(services, { target: { source: "shared", shared: details.target } });
+    await click(document.querySelector('[aria-label="招待する人の権限"]')!);
+    expect(Array.from(document.querySelectorAll('[role="option"]')).map(option => option.textContent)).toEqual(["編集者", "閲覧者"]);
+    await click(button("招待リンクを作成"));
+    expect(services.catalog.invite).not.toHaveBeenCalled();
+    expect(shown()).toContain("無料プランで招待できるのは、所有者以外に閲覧者を含め1人までです");
+    expect(shown()).not.toMatch(sold);
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  });
+  it("copies through the app, shows no link which the app cannot open, and ends the sharing there", async () => {
+    const services = app({ ...free, participantLimit: 5 });
+    services.catalog.details.mockResolvedValue(details);
+    await show(services, { target: { source: "shared", shared: details.target } });
+    expect(document.querySelector("a")).toBeNull();
+    await click(button("招待リンクを作成"));
+    await click(button("招待リンクをコピー"));
+    expect(services.copy).toHaveBeenCalledWith(expect.stringMatching(/^sigma-studio:\/\/share\/document\/node#invitation=token$/));
+    await click(button("共有を停止"));
+    await click(button("共有を停止"));
+    expect(services.catalog.end).toHaveBeenCalledWith(details.target, "stop");
   });
 });
 
