@@ -4,22 +4,24 @@ import { getPageMetrics } from "@/features/document/application/page-layout";
 import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
 import { getRenderableShapesInVisualStackOrder } from "@/features/rendering/core";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
+import { createId } from "@/lib/id";
 import { notebookSections } from "@/lib/notebook";
 import { addShapes } from "@/lib/notebook-pages";
 import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/object-references";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
+import { chartInsertForTable } from "../overlay-canvas/chart-shape-edits";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
 import { pickOnSurface } from "../overlay-canvas/pick-shape-at-point";
 import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
-import { measuredShapeHeight, overlayTextBoxHeightForContent } from "../overlay-canvas/text-shape-measure";
+import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
 import { figureArea, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
-import { followsItsText } from "./text-format";
+import { fittedBox, followsItsText } from "./text-format";
 import { textBoxRoom } from "./use-text-boxes";
 
 type Commit = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coalesce: true }) => boolean;
@@ -180,14 +182,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** Asked before one box with text is changed. Afterwards it becomes as high as its lines are then, in the same step of undo. */
   const following = (asText = false) => {
     const [box] = chosen, follow = canvas && (asText || chosen.length === 1) && isOverlayRichTextShape(box) ? followsItsText(canvas, box, asText) : undefined;
-    return () => follow?.(size => commit(d => {
-      const now = inkShapes(d).find(s => s.id === box.id);
-      if (!now || !isOverlayRichTextShape(now)) return d;
-      const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
-      const h = size.height ? measuredShapeHeight(now, overlayTextBoxHeightForContent(now, size.height)) : now.props.h;
-      return w === now.props.w && h === now.props.h ? d
-        : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
-    }, { coalesce: true }));
+    return () => follow?.(size => commit(d => fittedBox(d, new Map([[box.id, size]]), x => board ? Infinity : textBoxRoom(x, d.pageLayout)), { coalesce: true }));
   };
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
@@ -224,6 +219,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
 
   return {
     chosen, chosenIds, locked, moving, area, region, byFinger, assets, figures, takeable, at, choose, clear, change, act, remake,
+    /** A chart of the table which is chosen, as the editor of the material makes it. It is chosen instead of the table. */
+    chart() {
+      const [table] = chosen;
+      if (chosen.length !== 1 || table.type !== "tableShape" || !canvas) return;
+      const { tool, start, end } = chartInsertForTable(table, { width: canvas.offsetWidth, height: canvas.offsetHeight });
+      const made = buildInsertShape(tool, start, end, createId("overlay_shape"));
+      if (made && commit(d => addShapes(d, [made], {}))) set({ ids: [made.id], places: placesOf([made]) });
+    },
     /** Everything on the page, where it is drawn now. */
     onPage: () => drawn(doc, inkShapes(doc), new Set(inkShapes(doc).map(s => s.id))),
     /** The sheet these figures lie on, from whose edges numbers are measured. A board has none. */

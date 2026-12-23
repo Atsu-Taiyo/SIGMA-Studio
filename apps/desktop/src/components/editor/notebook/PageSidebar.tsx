@@ -1,4 +1,4 @@
-import { Check, CircleCheck, Copy, FileText, ImageIcon, Plus, SquarePlus, StickyNote, Trash2, X } from "lucide-react";
+import { Check, CircleCheck, Copy, FileText, ImageIcon, LayoutGrid, Plus, SquarePlus, StickyNote, TableOfContents, Trash2, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -6,9 +6,11 @@ import { ContextMenu, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } 
 import { Toast } from "@/components/ui/Toast";
 import type { PageBackground, SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { notebookHost } from "./host";
+import { NotebookOutline } from "./NotebookOutline";
 import { PageCell, THUMB_WIDTH } from "./PageList";
 import { PageOutput, type PaperOutput } from "./PageOutput";
 import { PageThumb } from "./PageThumb";
@@ -36,6 +38,13 @@ interface Pages {
   count: number; current: number;
   omitTape: boolean;
   go(page: number, behavior?: ScrollBehavior): void;
+  /** Its headings and problems. A note without any has only pages to list. */
+  outline?: readonly OutlineNavigationItem[];
+  /** Of the problems only some parts are on the paper, and `hidden` with the others. The pages can then be seen, and not changed. */
+  partial?: boolean;
+  hidden?: ReadonlySet<string>;
+  /** A heading was pressed, and the paper is there. */
+  went(): void;
   /** A new page after the one seen now. */
   add(): void;
   /** The press on the paper which goes on now has ended something here. It does nothing else there. */
@@ -90,14 +99,16 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, look, pa
 /** The sheets of these pages, each once. */
 const sheetsOf = (pages: readonly PageEntry[]) => [...new Set(pages.flatMap(({ id }) => id ? [id] : []))];
 
-function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add, spent, edit, undo }: Pages & { open: boolean }) {
+function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, omitTape, go, outline, went, add, spent, edit, undo }: Pages & { open: boolean }) {
   const t = useT("editor");
   const list = useRef<HTMLDivElement>(null);
-  const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count }));
-  if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count }));
+  const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count, partial, hidden }));
+  if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count, partial, hidden }));
   useEffect(() => pictures.watch(), [pictures]);
-  useEffect(() => open ? pictures.start() : undefined, [open, pictures]);
-  useLayoutEffect(() => pictures.update({ doc, paged, count }, current - 1), [pictures, doc, paged, count, current]);
+  const [headings, showHeadings] = useState(false);
+  const listing = headings && !!outline?.length, seesPages = open && !listing;
+  useEffect(() => seesPages ? pictures.start() : undefined, [seesPages, pictures]);
+  useLayoutEffect(() => pictures.update({ doc, paged, count, partial, hidden }, current - 1), [pictures, doc, paged, count, partial, hidden, current]);
   const { pages, editable, looks, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);
 
   const [choice, choose] = useState<ReadonlySet<string>>();
@@ -137,12 +148,12 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
   const seen = useRef<{ open: boolean; current: number }>(undefined), edited = useRef(-Infinity);
   useLayoutEffect(() => {
     const last = seen.current;
-    seen.current = { open, current };
-    if (!open) return;
+    seen.current = { open: seesPages, current };
+    if (!seesPages) return;
     if (!last?.open) reveal(current - 1, true);
     // The page seen on the paper stays in sight. Else the list stays where the hand left it.
     else if (last.current !== current && performance.now() - edited.current > SETTLE_MS) reveal(current - 1);
-  }, [open, current]);
+  }, [seesPages, current]);
   /** The page a change is seen at, once the paper has it. */
   const seek = useRef<{ id: string; next: boolean }>(undefined);
   useLayoutEffect(() => {
@@ -213,17 +224,24 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
   return <>
     <header>
       {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: pages.filter(({ id }) => chosen.includes(id!)).length })}</strong>
-        : editable && <>
-          <IconButton tone="ghost" label={t("notebook.add")} onClick={add}><Plus size={18}/></IconButton>
-          <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>
+        : <>
+          {!!outline?.length && <div role="group" aria-label={t("notebook.panel")}>
+            <IconButton tone="ghost" label={t("notebook.pages")} aria-pressed={!listing} onClick={() => showHeadings(false)}><LayoutGrid size={18}/></IconButton>
+            <IconButton tone="ghost" label={t("outline.title")} aria-pressed={listing} onClick={() => showHeadings(true)}><TableOfContents size={18}/></IconButton>
+          </div>}
+          {editable && !listing && <>
+            <IconButton tone="ghost" label={t("notebook.add")} onClick={add}><Plus size={18}/></IconButton>
+            <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>
+          </>}
         </>}
       <IconButton tone="ghost" label={t(selecting ? "notebook.clear" : "aria.closePageList")} onClick={() => { if (selecting) choose(undefined); else showPages(false); }}><X size={18}/></IconButton>
     </header>
-    <div className="notebook-thumbs" ref={list} onClick={press}>
+    {listing && open && <NotebookOutline items={outline!} canvas={canvas} went={went}/>}
+    <div className="notebook-thumbs" ref={list} onClick={press} hidden={listing}>
       {pages.map((entry, i) => <Cell key={entry.key} index={i} count={total} entry={entry} current={i + 1 === current}
         chosen={selecting ? choice.has(entry.id!) : undefined} look={looks.get(entry.key)} paper={paper}/>)}
     </div>
-    {moves > 0 && !selecting && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
+    {moves > 0 && !selecting && !listing && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
     {output && <progress/>}
     {selecting && <footer inert={!!output}>
       <Button tone="ghost" disabled={none} onClick={() => duplicate(chosen)}><Copy size={18}/>{t("notebook.duplicate")}</Button>

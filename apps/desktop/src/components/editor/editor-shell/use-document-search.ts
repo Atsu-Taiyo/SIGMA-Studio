@@ -44,7 +44,7 @@ export function useDocumentSearchState() {
  * 見つけた文字が描かれている行へ送る。印の付かない所 (数式など) はブロックの始まりへ送る。
  * 印は打鍵から少し遅れて付くので、すぐに次へ進むと前の検索語の印が残っている。先に今の検索語を知らせる。
  */
-export function scrollToMatch(blockId: string, query: string): void {
+function scrollToMatch(blockId: string, query: string): void {
   window.dispatchEvent(new CustomEvent(SEARCH_QUERY_EVENT, { detail: { query } }));
   const block = window.document.getElementById(blockId);
   const target = block?.querySelector<HTMLElement>(".search-match-highlight") ?? block;

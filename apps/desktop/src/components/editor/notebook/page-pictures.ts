@@ -7,7 +7,13 @@ import { onPageView, pageViewOf } from "./page-view";
 import { isWriting } from "./pencil-down";
 
 /** The note as it is now. `paged`: the same with sections, which a material without them gets with its first edit. */
-export interface PagedNote { doc: SigmaDocument; paged: SigmaDocument; count: number }
+export interface PagedNote {
+  doc: SigmaDocument; paged: SigmaDocument; count: number;
+  /** Only some parts of the problems are on the paper, so its pages are not those of the note and cannot be changed. */
+  partial?: boolean;
+  /** The figures and strokes hidden with the other parts. */
+  hidden?: ReadonlySet<string>;
+}
 export interface PageEntry { key: string; background?: PageBackground; /** The sheet it is on. The pages of one sheet, on which its text goes on, are changed together. */ id?: string }
 /** What all pages have in common. It stays the same object while strokes are written. */
 export interface PagePaper { width: number; height: number; stride: number; layout?: PageLayout; title: string }
@@ -124,7 +130,7 @@ export class PagePictures {
     const before = this.note;
     this.note = note;
     this.current = current;
-    if (this.asleep || (before.doc === note.doc && before.count === note.count)) return;
+    if (this.asleep || (before.doc === note.doc && before.count === note.count && before.hidden === note.hidden && before.partial === note.partial)) return;
     if (this.structure(note) === this.structure(before) && note.count === before.count) { this.later(); return; }
     // Sheets which only changed places have the pages they had. The list shows it at once, and the paper a moment later.
     const lengths = lengthsOf(this.shown.pages);
@@ -175,8 +181,8 @@ export class PagePictures {
 
   /** The pages as the paper has them. What did not change is the same object as before. */
   private arrange(): PagesShown {
-    const { canvas, note: { doc, paged, count }, shown } = this;
-    const places = sheetPlaces(canvas, paged, count), lengths = sheetLengths(paged, places), sections = notebookSections(paged);
+    const { canvas, note: { doc, paged, count, partial }, shown } = this;
+    const places = sheetPlaces(canvas, paged, count), lengths = partial ? undefined : sheetLengths(paged, places), sections = notebookSections(paged);
     const pages = lengths ? this.entries(lengths) : Array.from({ length: count }, (_, i): PageEntry => {
       const background = sections.findLast(({ id }) => (places.pages.get(id) ?? count) <= i)?.background ?? doc.pageLayout?.background;
       return { key: String(i), ...(background && { background }) };
@@ -211,7 +217,7 @@ export class PagePictures {
     const { view, blocks } = this.taken!;
     const marks = (layer: "background" | "foreground") => (view?.pageSlicesByLayer[layer].find(slice => slice.pageIndex === page)?.shapeIds ?? []).flatMap((id): PageMark[] => {
       const shape = view!.shapeById.get(id);
-      if (!shape) return [];
+      if (!shape || this.note.hidden?.has(id)) return [];
       const read = shape.type === "chartShape" ? shape.props.sourceTableShapeId : undefined;
       return [{ shape, table: read ? (this.taken!.tables ??= createOverlayReferenceScope(view!.shapes).tablesById).get(read) ?? null : null }];
     });

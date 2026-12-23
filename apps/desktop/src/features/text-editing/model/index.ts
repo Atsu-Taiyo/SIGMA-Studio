@@ -98,6 +98,10 @@ export {
 export {
   countTextMatches,
   findFirstBlockWithText,
+  findInlineTextMatches,
+  searchableLines,
+  type InlineTextMatch,
+  type SearchableLine,
 } from "./document-search";
 export {
   idPrefixForTextNode,
