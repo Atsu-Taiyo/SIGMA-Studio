@@ -194,6 +194,7 @@ final class UXTaskTests: UXMeasure {
         begin()
         tap("ページ一覧"); sleep(1); shot("t-05-pages"); tap("1 ページ")
         record("ページを探す（一覧から1ページへ）", taps)
+        tap("ページ一覧")
         sleep(1)
 
         begin()
@@ -242,7 +243,7 @@ final class UXTaskTests: UXMeasure {
         sleep(2)
         let has = { (page: Int) -> Bool in
             self.tap("ページ一覧")
-            defer { self.tap("ページ一覧を閉じる"); sleep(1) }
+            defer { self.tap("ページ一覧"); sleep(1) }
             return self.control("\(page) ページ").waitForExistence(timeout: 3)
         }
         for _ in 0..<4 { app.swipeUp(velocity: .fast); app.swipeUp() }

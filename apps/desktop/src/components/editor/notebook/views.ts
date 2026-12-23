@@ -29,3 +29,5 @@ export interface NotebookView {
 
 export const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const ZOOM_MS = 200;
+/** What takes room beside the paper comes and goes together with it. */
+export const ROOM_MS = 200, ROOM_EASE = "cubic-bezier(.2, 0, 0, 1)";

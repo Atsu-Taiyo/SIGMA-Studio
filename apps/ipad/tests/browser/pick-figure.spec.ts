@@ -470,6 +470,22 @@ test("切り抜いている写真に指を置いていても、終えた後に�
   await expect(page.getByRole("menu")).toHaveCount(0);
 });
 
+test("紙に重なったページ一覧を、選んだ文字の箱を押して閉じても、箱は開かない", async ({ page }) => {
+  await open(page, note(words("words", [440, 360], [140, 30], "箱の文字")));
+  await tap(page, [500, 375]);
+  await expectChosen(page, "words");
+  const list = page.getByRole("complementary", { name: "ページ一覧" }), editor = page.locator(".notebook-shape-editor");
+  await button(page, "ページ一覧").click();
+  await expect.poll(() => list.evaluate(node => node.getAnimations().length)).toBe(0);
+  await tap(page, [500, 375]);
+  await expect(list).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await expect(editor).toHaveCount(0);
+  await expectChosen(page, "words");
+  await tap(page, [500, 375]);
+  await expect(editor).toHaveCount(1);
+});
+
 test("ホワイトボードでも、ペンのまま指で図形を選んで動かせる。空いた所では紙が動く", async ({ page }) => {
   const doc = { ...sample([], [], "2.1"), pageLayout: { preset: "whiteboard", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 }, marginsMm: { top: 18, right: 17, bottom: 18, left: 17 },
     canvas: { type: "whiteboard" }, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [geo("box", "rectangle", [240, 360], [200, 140])] } } } };

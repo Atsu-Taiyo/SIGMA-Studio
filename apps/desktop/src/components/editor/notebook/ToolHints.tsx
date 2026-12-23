@@ -15,10 +15,10 @@ const GONE_MS = 1500;
 /** A hand which rests on the bar beside the pencil shows nothing. */
 const PALM_MS = 500;
 const MOVED_PX = 10;
-/** The bar with its row, and what opens from it. The arc beside the tip has names of its own. */
-const TOOLS = ".notebook-tools, .notebook-pop";
+/** The bar with its row, what opens from it, and the buttons of the list of pages. The arc beside the tip has names of its own. */
+const TOOLS = ".notebook-tools, .notebook-pop, .notebook-side > :is(header, footer)";
 /** These are dragged after a long press. */
-const DRAGGED = ".note-tab, .notebook-grip, .notebook-overview";
+const DRAGGED = ".note-tab, .notebook-grip";
 /** The buttons of which the name alone does not say what they do. */
 const DESCRIBED = ["undo", "redo", "write", "eraser", "lasso", "shape", "text", "ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
 
