@@ -514,13 +514,21 @@ extension NotebookController: UIDocumentPickerDelegate {
             present(picker, animated: true)
         } catch { status("書き出せませんでした") }
     }
+    private func temporaryFile(_ data: Data, name: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent((name as NSString).lastPathComponent)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+    /// A file made on the page goes to the place which the person chooses.
+    func saveFile(_ data: Data, name: String) throws {
+        present(UIDocumentPickerViewController(forExporting: [try temporaryFile(data, name: name)], asCopy: false), animated: true)
+    }
     /// A file made on the page goes to the share sheet under a name of its own, never the name of the note.
     func shareFile(_ data: Data, name: String) {
         do {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent((name as NSString).lastPathComponent)
-            try data.write(to: url, options: .atomic)
+            let url = try temporaryFile(data, name: name)
             let sheet=UIActivityViewController(activityItems:[url],applicationActivities:nil)
             sheet.popoverPresentationController?.sourceView=web
             sheet.popoverPresentationController?.sourceRect=CGRect(x:web.bounds.width-45,y:12,width:36,height:36)

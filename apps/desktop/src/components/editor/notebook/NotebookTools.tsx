@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ArrowLeft, ClipboardCopy, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
+  ArrowLeft, ClipboardCopy, Download, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Redo2, Save, ScanEye, ScanLine, Search, Shapes, Share, Share2, SquarePlus,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
@@ -142,7 +142,7 @@ interface Props {
   selectedId: string | null;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "inkSession" | "mark">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "exportTex" | "inkSession" | "mark">;
   /** The document with its pictures in it. In a shared one they are only named (`exportDocument` of its session). */
   whole(): Promise<SigmaDocument>;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
@@ -173,7 +173,7 @@ interface Props {
   textTools?: Omit<NotebookText, "ribbon" | "panel">;
   /** The shelf of materials, whose dialogs are shown here (`NotebookMaterials`). */
   materials?: MaterialLibraryController;
-  print(mode:"cover"|"omit"): void;
+  print(mode:"cover"|"omit", format?:"pdf"|"tex"): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
 
@@ -1336,6 +1336,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       <hr/>
       {tablet && item(t("notebook.share"),Share,()=>void exportDocument("share"))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
+      {file?.exportTex && item(chrome("appMenu.file.exportTex"),Download,()=>print(omitTape?"omit":"cover","tex"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
       {item(t("notebook.save"),Save,()=>void exportDocument("export"))}
       {tablet && item(chrome("appMenu.file.copyText"),ClipboardCopy,()=>void exportDocument("copy"))}

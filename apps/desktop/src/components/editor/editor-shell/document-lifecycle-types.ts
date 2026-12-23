@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { SigmaDocument } from "@/features/document";
 import type { MaterialRepository } from "@/lib/runtime/types";
-import type { DesktopStorageChangeEvent } from "@/types/desktop";
+import type { DesktopPageExportPayload, DesktopStorageChangeEvent } from "@/types/desktop";
 export interface EmbeddedEditorHost {
   notebook?: boolean;
   /** The mark of the app around the editor, in place of the one of SIGMA Studio. */
@@ -30,6 +30,8 @@ export interface EmbeddedEditorHost {
   contents?: (document: SigmaDocument) => string;
   /** Puts text on the clipboard, where the page itself may not. */
   copyText?: (text: string) => Promise<unknown>;
+  /** Writes the print preview as a TeX project, where the app around the editor can. The person chooses there where it goes. */
+  exportTex?: (output: DesktopPageExportPayload) => Promise<void>;
   /** Where the app keeps the materials of its shelf. Without it they are in the store of the browser. */
   materials?: MaterialRepository;
 }

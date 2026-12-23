@@ -47,6 +47,22 @@ extension NotebookController {
         return message
     }
 
+    /// The screen stays as it is, and nothing on it can be pressed, while the page shows its sheets for a TeX project (`tex-output.ts`).
+    func holdScreen() async {
+        guard let picture = try? await web.takeSnapshot(configuration: nil) else { return }
+        releaseScreen()
+        let view = UIImageView(image: picture)
+        view.frame = web.frame
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.isUserInteractionEnabled = true
+        stage.addSubview(view)
+        heldScreen = view
+    }
+    func releaseScreen() {
+        heldScreen?.removeFromSuperview()
+        heldScreen = nil
+    }
+
     // Render the public print surface one page at a time, including its own
     // pagination and visible layers. Rasterize to keep masked text out of PDF extraction.
     func saveOutput(_ selected: PageOutput? = nil) async {

@@ -14,13 +14,16 @@ export interface TexPageRun {
   bottom: number;
 }
 
-/** Runs inside the inert PDF window. Measure everything before removing ink from the artwork copy. */
-export function extractTexPageRuns(): TexPageRun[] {
-  const page = document.querySelector<HTMLElement>("#sigma-pdf-export-root > .paged-surface-page")!;
+/**
+ * Runs where one page is shown alone: in the inert PDF window, which gets this function as text (it may use nothing
+ * outside itself), or over the preview of the iPad app, there drawn at `scale`. Measure everything before removing
+ * ink from the artwork copy.
+ */
+export function extractTexPageRuns(page = document.querySelector<HTMLElement>("#sigma-pdf-export-root > .paged-surface-page")!, scale = 1): TexPageRun[] {
   const paper = page.getBoundingClientRect();
   const canvas = document.createElement("canvas").getContext("2d")!;
   const hitTesting = document.createElement("style");
-  hitTesting.textContent = "#sigma-pdf-export-root * { pointer-events: auto !important }";
+  hitTesting.textContent = `#${page.parentElement!.id} * { pointer-events: auto !important }`;
   document.head.append(hitTesting);
   const runs: TexPageRun[] = [];
   const textToHide: Text[] = [];
@@ -45,9 +48,9 @@ export function extractTexPageRuns(): TexPageRun[] {
   };
   function record(kind: TexPageRun["kind"], source: string, rect: DOMRect, baseline: number, owner: Element) {
     const style = getComputedStyle(owner);
-    runs.push({ kind, source, x: rect.left - paper.left, baseline: baseline - paper.top,
-      width: rect.width, fontSize: parseFloat(style.fontSize), family: style.fontFamily,
-      weight: Number(style.fontWeight), italic: style.fontStyle !== "normal", color: style.color, top: rect.top - paper.top, bottom: rect.bottom - paper.top });
+    runs.push({ kind, source, x: (rect.left - paper.left) / scale, baseline: (baseline - paper.top) / scale,
+      width: rect.width / scale, fontSize: parseFloat(style.fontSize), family: style.fontFamily,
+      weight: Number(style.fontWeight), italic: style.fontStyle !== "normal", color: style.color, top: (rect.top - paper.top) / scale, bottom: (rect.bottom - paper.top) / scale });
   }
   const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
@@ -98,7 +101,7 @@ export function extractTexPageRuns(): TexPageRun[] {
       }
       const rect = range.getBoundingClientRect();
       const source = node.data.slice(start, end);
-      if (source.trim() && onPage(rect, owner)) record("text", source, rect, rect.top + ascent, owner);
+      if (source.trim() && onPage(rect, owner)) record("text", source, rect, rect.top + ascent * scale, owner);
       start = end;
     }
     if (runs.length > before) textToHide.push(node);

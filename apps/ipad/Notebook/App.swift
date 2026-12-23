@@ -93,6 +93,8 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var reloadWaiting: NotebookDocument?
     /// Where the chosen PDF leaves room to write.
     var room: String?
+    /// A picture of the page over the page, while that shows its sheets one after another (`holdScreen`).
+    var heldScreen: UIView?
     let coverRenderer = LibraryCoverRenderer()
 
     override func viewDidLoad() {

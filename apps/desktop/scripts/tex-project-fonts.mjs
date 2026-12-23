@@ -14,16 +14,20 @@ const TEX_CHARACTERS_FILE = 'characters.json';
 // Visible characters and the two spaces a run keeps. Marks, controls and other spaces stay in the reference.
 const TYPESET = /^[\p{L}\p{N}\p{P}\p{S} \u3000]$/u;
 
+const FACES = [
+  ['m-plus-1p', 'japanese', [400, 500, 700]],
+  ['noto-serif-jp', 'japanese', [400, 500, 700]],
+  ['noto-sans-symbols', 'symbols', [400]],
+  ['stix-two-math', 'latin', [400]],
+];
+/** Their packages, `@fontsource/<family>`. */
+export const TEX_FONT_FAMILIES = FACES.map(([family]) => family);
+
 /** Unpack the editor's existing web fonts to OpenType files readable by LuaLaTeX. */
 export async function prepareTexProjectFonts(directory) {
   await mkdir(directory, { recursive: true });
   const characters = {};
-  for (const [family, subset, weights] of [
-    ['m-plus-1p', 'japanese', [400, 500, 700]],
-    ['noto-serif-jp', 'japanese', [400, 500, 700]],
-    ['noto-sans-symbols', 'symbols', [400]],
-    ['stix-two-math', 'latin', [400]],
-  ]) {
+  for (const [family, subset, weights] of FACES) {
     const root = path.dirname(require.resolve(`@fontsource/${family}/package.json`));
     await cp(path.join(root, 'LICENSE'), path.join(directory, `${family}-LICENSE.txt`));
     for (const weight of weights) {

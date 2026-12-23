@@ -586,7 +586,7 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
 }
 
 /**
- * `characters` are the ones each family's fonts have (see `readTexCharacters`). A formula is checked
+ * `characters` are the ones each family's fonts have (see `texCharacters`). A formula is checked
  * with its document macros expanded, as LaTeX typesets it.
  */
 export function createNativeTexMath(preamble: string, characters: TexCharacters) {
