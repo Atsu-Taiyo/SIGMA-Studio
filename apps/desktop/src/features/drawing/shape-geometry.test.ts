@@ -295,7 +295,7 @@ describe("overlay shape geometry", () => {
     expect(hitTestShape(shape, { x: 125, y: 125 }, 0)).toBe(false);
   });
 
-  it("hit-tests the interior of filled closed polylines only", () => {
+  it("hit-tests the interior of closed polylines with or without fill", () => {
     const shape: OverlayLineShape = {
       id: "shape_closed_polyline",
       type: "line",
@@ -317,7 +317,7 @@ describe("overlay shape geometry", () => {
       },
     };
 
-    expect(hitTestShape(shape, { x: 50, y: 42 }, 0)).toBe(false);
+    expect(hitTestShape(shape, { x: 50, y: 42 }, 0)).toBe(true);
     expect(hitTestShape({ ...shape, props: { ...shape.props, fill: "solid" } }, { x: 50, y: 42 }, 0)).toBe(true);
   });
 

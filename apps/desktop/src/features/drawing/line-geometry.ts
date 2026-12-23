@@ -304,7 +304,7 @@ type LinePathSegment =
   | { readonly kind: "line"; readonly from: OverlayPoint; readonly to: OverlayPoint }
   | { readonly kind: "quad"; readonly from: OverlayPoint; readonly control: OverlayPoint; readonly to: OverlayPoint };
 
-function getLinePathSegments(points: OverlayPoint[], kind: OverlayLineKind | undefined): LinePathSegment[] {
+export function getLinePathSegments(points: OverlayPoint[], kind: OverlayLineKind | undefined): LinePathSegment[] {
   if (points.length < 2) {
     return [];
   }
@@ -484,7 +484,7 @@ function splitSegment(segment: LinePathSegment, t: number): { head: LinePathSegm
   };
 }
 
-function quadraticAt(segment: Extract<LinePathSegment, { kind: "quad" }>, t: number): OverlayPoint {
+export function quadraticAt(segment: Extract<LinePathSegment, { kind: "quad" }>, t: number): OverlayPoint {
   const inverse = 1 - t;
   return {
     x: inverse * inverse * segment.from.x + 2 * inverse * t * segment.control.x + t * t * segment.to.x,

@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
 import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
+import { getRenderableShapesInVisualStackOrder } from "@/features/rendering/core";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { createId } from "@/lib/id";
 import { notebookSections } from "@/lib/notebook";
@@ -11,11 +12,12 @@ import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { chartInsertForTable } from "../overlay-canvas/chart-shape-edits";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
+import { pickOnSurface } from "../overlay-canvas/pick-shape-at-point";
 import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
-import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
+import { figureArea, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
@@ -35,6 +37,8 @@ interface Chosen {
   region?: Area & { polygon?: readonly OverlayPoint[] };
   /** Where the figures are drawn, from when they were chosen or changed. Ink which hangs on something is stored where it was written. */
   places: ReadonlyMap<string, OverlayPoint>;
+  /** A finger chose it, to move it and to size it. The pencil goes on writing (`loose` in `useInkGestures`). */
+  byFinger?: boolean;
 }
 const NOTHING: Chosen = { ids: [], places: new Map() };
 const DUPLICATE_PX = 24;
@@ -63,7 +67,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** The ink on the page, that written a moment ago included. */
   allInk(): InkLine[];
 }) {
-  const [{ ids, region, places }, set] = useState<Chosen>(NOTHING);
+  const [{ ids, region, places, byFinger = false }, set] = useState<Chosen>(NOTHING);
   const chosenIds = useMemo(() => new Set(ids), [ids]);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, Asset>;
   const chosen = useMemo(() => ids.length ? inkShapes(doc).filter(s => chosenIds.has(s.id)).map(s => {
@@ -93,19 +97,28 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** Where shapes are drawn now. */
   const drawn = (d: SigmaDocument, shapes: OverlayShape[], of: ReadonlySet<string>) => canvas
     ? resolveCanvasFigures(canvas, resolveCanvasInk(canvas, shapes, notebookSections(d)), of) : shapes;
-  /** All figures where they are drawn now. */
-  const figures = (): Figure[] => {
-    const all = inkShapes(doc), own = all.filter(s => isFigure(s) && !(s.parentId && isShapeLockedInTree(all, s)));
-    return drawn(doc, own, new Set(own.map(s => s.id))).filter(isFigure);
+  /** Some of the figures where they are drawn now, those in front last. */
+  const inOrder = (some: (all: OverlayShape[]) => OverlayShape[]): Figure[] => {
+    const all = inkShapes(doc).filter(s => !isInk(s)), of = new Map(some(all).map(s => [s.id, s]));
+    return drawn(doc, getRenderableShapesInVisualStackOrder(all).flatMap(s => of.get(s.id) ?? []), new Set(of.keys())).filter(isFigure);
   };
-  /** The figure under the tip; one which is locked only when there is no other. */
-  const figureUnder = (point: OverlayPoint, margin: number): Figure | undefined => {
-    const own = lockedFigures(inkShapes(doc), getPageMetrics(doc.pageLayout).page);
-    return figureAt(figures(), point, margin) ?? figureAt(drawn(doc, own, new Set(own.map(s => s.id))), point, margin);
-  };
-  const choose = (next: Iterable<string>, around?: Chosen["region"]) => {
+  const figures = () => inOrder(all => all.filter(s => isFigure(s) && !(s.parentId && isShapeLockedInTree(all, s))));
+  /** What a press looks through, one after the other: a locked figure is taken only where there is no other. */
+  const takeable = () => [figures(), inOrder(all => lockedFigures(all, getPageMetrics(doc.pageLayout).page))];
+  const choose = (next: Iterable<string>, around?: Chosen["region"], finger = false) => {
     const taken = withGroups(inkShapes(doc), next), of = new Set(taken);
-    set({ ids: taken, region: around, places: placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of)) });
+    const places = placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of));
+    // What is chosen once more, as after its text was edited, stays the finger's.
+    set(now => ({ ids: taken, region: around, places, byFinger: finger || (now.byFinger && now.ids.length === of.size && now.ids.every(id => of.has(id))) }));
+  };
+  /** The figure which a press takes, judged as in the editor of the material. Handwriting is never taken. */
+  const at = (point: OverlayPoint, pointerType: string, among: readonly (readonly Figure[])[] = takeable(), eligible?: (shape: OverlayShape) => boolean): Figure | undefined => {
+    if (!canvas) return;
+    const space = canvasSpace(canvas);
+    for (const some of among) {
+      const hit = pickOnSurface(canvas, some.slice().reverse(), point, space.screen(point), { pointerType, includeInk: false, scale: space.scale, eligible });
+      if (hit && isFigure(hit)) return hit;
+    }
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
   /** A step back or forward comes. What is still there after it is chosen again, where it is drawn then. */
@@ -148,7 +161,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       const changed = new Map(next.map(s => [s.id, s]));
       return withInkShapes(d, all.map(s => changed.get(s.id) ?? s));
     });
-    if (done) set(now => ({ ids: now.ids, places: placesOf(next), region: move ? undefined : now.region }));
+    if (done) set(now => ({ ...now, places: placesOf(next), region: move ? undefined : now.region }));
   };
   /** Copies of shapes, with everything which belongs together among them. */
   const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, { references, videos }: { references?: CopiedReferences; videos: Readonly<Record<string, VideoRow>> }) => {
@@ -163,7 +176,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     const placed = board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
     // The copies have the references and the videos of what they were copied from.
     commit(d => copyVideos(copyReferences(addShapes(d, placed, copy.assets), references, renamed), videos, renamed));
-    set({ ids: placed.map(s => s.id), places: placesOf(placed) });
+    set(now => ({ ids: placed.map(s => s.id), places: placesOf(placed), byFinger: now.byFinger }));
   };
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
   /** Asked before one box with text is changed. Afterwards it becomes as high as its lines are then, in the same step of undo. */
@@ -187,7 +200,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     follow?.();
     const { shapes, ids: units } = result, stays = ["text", "style", "arrange", "kind"].includes(request.type);
     const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
-    set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined }));
+    set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined, byFinger: now.byFinger }));
   };
 
   /** What the editor of the material makes of one figure and the pictures of the note. It stays chosen. */
@@ -205,7 +218,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   };
 
   return {
-    chosen, chosenIds, locked, moving, area, region, assets, figures, figureUnder, choose, clear, change, act, remake,
+    chosen, chosenIds, locked, moving, area, region, byFinger, assets, figures, takeable, at, choose, clear, change, act, remake,
     /** A chart of the table which is chosen, as the editor of the material makes it. It is chosen instead of the table. */
     chart() {
       const [table] = chosen;
@@ -231,14 +244,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       choose(taken, { left, top, width: Math.max(...line.map(p => p.x)) - left, height: Math.max(...line.map(p => p.y)) - top, polygon });
     },
     /** All which a tap there takes: the figure under the tip, and its group. */
-    under(point: OverlayPoint, margin: number, among: readonly Figure[] = figures()): string[] {
-      const hit = figureAt(among, point, margin);
+    under(point: OverlayPoint, pointerType: string, among?: readonly (readonly Figure[])[]): string[] {
+      const hit = at(point, pointerType, among);
       return hit ? withGroups(inkShapes(doc), [hit.id]) : [];
     },
     /** A tap takes the figure under the tip. Anywhere else it lets go of what is chosen. */
-    tap(point: OverlayPoint, margin: number): boolean {
-      const hit = figureUnder(point, margin);
-      if (hit) choose([hit.id]); else if (area) clear(); else return false;
+    tap(point: OverlayPoint, pointerType: string): boolean {
+      const hit = at(point, pointerType);
+      if (hit) choose([hit.id], undefined, pointerType === "touch"); else if (area) clear(); else return false;
       return true;
     },
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),

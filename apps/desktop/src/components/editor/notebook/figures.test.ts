@@ -4,7 +4,7 @@ import { getShapeBounds, isInk } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { createInkLine, inkShapes, withBodyShapes, withInkShapes } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
-import { colored, figureAt, figureArea, figureLines, foldFigureLayer, isFigure, lassoTakes, lined, reshaped, scaleFigure, shiftFigure, withGroups, withoutShapes } from "./figures";
+import { colored, coversText, figureArea, figureLines, foldFigureLayer, isFigure, lassoTakes, lined, reshaped, scaleFigure, shiftFigure, withGroups, withoutShapes } from "./figures";
 
 const make = (command: Parameters<typeof buildInsertShape>[0]["command"], from = [100, 100], to = [300, 220], id: string = command) =>
   buildInsertShape({ kind: "insert", command } as Parameters<typeof buildInsertShape>[0], { x: from[0], y: from[1] }, { x: to[0], y: to[1] }, id)!;
@@ -30,13 +30,19 @@ describe("the figures which the pencil takes", () => {
     const page = { ...make("rectangle"), locked: true } as OverlayShape;
     expect(isFigure(page)).toBe(false);
     expect(lassoTakes(box(0, 0, 900, 900), page)).toBe(false);
-    expect(figureAt([page], { x: 100, y: 150 }, 8)).toBeUndefined();
   });
-  it("finds the line under the tip before the box around it", () => {
-    const line = make("line", [150, 160], [250, 160]), around = make("rectangle");
-    expect(figureAt([line, around], { x: 200, y: 163 }, 8)?.id).toBe("line");
-    expect(figureAt([line, around], { x: 102, y: 110 }, 8)?.id).toBe("rectangle");
-    expect(figureAt([line, around], { x: 600, y: 600 }, 8)).toBeUndefined();
+  it("covers the letters under it only with a surface in front of them", () => {
+    const over = (more: object, props: object = {}) => {
+      const shape = make("circle");
+      return coversText({ ...shape, ...more, props: { ...shape.props, ...props } } as OverlayShape, { x: 200, y: 160 });
+    };
+    expect(over({}, { fill: "solid" })).toBe(true);
+    expect(over({}, { fill: "none" })).toBe(false);
+    expect(over({}, { fill: "solid", fillOpacity: .4 })).toBe(false);
+    expect(over({ stackLayer: "background" }, { fill: "solid" })).toBe(false);
+    // Beside the round edge the letters are seen.
+    const circle = make("circle"), { left, top } = figureArea(circle);
+    expect(coversText({ ...circle, props: { ...circle.props, fill: "solid" } } as OverlayShape, { x: left + 4, y: top + 4 })).toBe(false);
   });
   it("takes a group as one", () => {
     const shapes = [{ ...make("rectangle", undefined, undefined, "group"), type: "group", props: { w: 1, h: 1 } } as OverlayShape,
