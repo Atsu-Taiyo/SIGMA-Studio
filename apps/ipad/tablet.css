@@ -77,7 +77,7 @@
 .tablet-library aside button[aria-pressed=true] { color:var(--text-primary); border-color:transparent; box-shadow:none; background:var(--surface-muted); font-weight:650; }
 .tablet-library aside .tablet-profile { margin-top:auto; }
 .tablet-profile svg:last-child, .tablet-brand button { margin-left:auto; }
-.tablet-library [data-icon-only=true], .tablet-ask [data-icon-only=true] { min-width:44px; padding:0; }
+.tablet-library [data-icon-only=true] { min-width:44px; padding:0; }
 .tablet-library main { grid-column:2; display:flex; flex-direction:column; min-width:0; min-height:0; container-type:inline-size; }
 .tablet-library main > header { display:flex; flex:none; align-items:center; gap:var(--space-sm); height:80px; padding:0 var(--gutter) 0 calc(var(--gutter) - var(--space-sm)); }
 .tablet-library header button, .tablet-find button { flex:none; font-size:14px; }

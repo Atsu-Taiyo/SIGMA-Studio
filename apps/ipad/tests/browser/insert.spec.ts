@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openInApp } from "./fixtures";
-import { bodyOf, button, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, LONG, named, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
 
 /**
  * "挿入" at the right of the bar: the parts of the editor of the material, put on the paper as things of their own and
@@ -288,8 +288,8 @@ test("数式の箱には段落のつまみが出ず、閉じた後は文字の�
   await expect.soft(live(page).getByTestId("overlay-text-space-handle")).toBeHidden();
   await expect(live(page).locator(".inline-math-node.editing")).toHaveCSS("outline-style", "none");
   await finish(page);
-  const actions = page.locator(".notebook-action-row").getByRole("button");
-  await expect(actions).toHaveText(["SIGMA AI に質問", "編集", "色", "書式", "複製", "削除", "その他"]);
+  const bar = page.locator(".notebook-action-row"), actions = bar.getByRole("button");
+  await expect.poll(() => named(bar)).toEqual(["SIGMA AI に質問", "編集", "色", "書式", "複製", "削除", "その他の操作"]);
   expect(await page.evaluate(() => window.getSelection()?.rangeCount)).toBe(0);
   await expect(page.locator(".editor-canvas .inline-math-node.text-selected")).toHaveCount(0);
   await expect(page.locator(".selection-action-popover")).toBeHidden();
