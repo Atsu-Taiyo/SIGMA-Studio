@@ -208,8 +208,24 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined, byFinger: now.byFinger }));
   };
 
+  /** What the editor of the material makes of one figure and the pictures of the note. It stays chosen. */
+  const remake = (id: string, by: (shapes: OverlayShape[], assets: Record<string, Asset>) => { shapes: OverlayShape[]; assets: Record<string, Asset> }) => {
+    let made: ReturnType<typeof by> = { shapes: [], assets: {} };
+    const done = commit(d => {
+      const all = drawn(d, inkShapes(d), new Set([id]));
+      if (!all.some(s => s.id === id)) return d;
+      made = by(all, (d.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, Asset>);
+      const next = withInkShapes(d, made.shapes), overlay = next.pageLayout!.overlay!;
+      return { ...next, pageLayout: { ...next.pageLayout!, overlay: { ...overlay, overlaySnapshot: { ...overlay.overlaySnapshot!, assets: made.assets } } } };
+    });
+    if (done) set({ ids: withGroups(made.shapes, [id]), places: placesOf(made.shapes) });
+    return done;
+  };
+
   return {
-    chosen, chosenIds, locked, moving, area, region, byFinger, assets, figures, takeable, at, choose, clear, change, act,
+    chosen, chosenIds, locked, moving, area, region, byFinger, assets, figures, takeable, at, choose, clear, change, act, remake,
+    /** Everything on the page, where it is drawn now. */
+    onPage: () => drawn(doc, inkShapes(doc), new Set(inkShapes(doc).map(s => s.id))),
     /** The sheet these figures lie on, from whose edges numbers are measured. A board has none. */
     sheetOf(shapes: OverlayShape[]) {
       if (board || !canvas) return;
