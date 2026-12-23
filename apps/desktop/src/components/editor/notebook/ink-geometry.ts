@@ -3,8 +3,10 @@ import type { InkPin, OverlayPoint, OverlayShape, SigmaDocument } from "@/featur
 import { notebookSections, type NotebookSection } from "@/lib/notebook";
 import type { InkFrame } from "@/lib/notebook-ink";
 import { distanceToInk, isInk, resolveInk, strokeBounds, type InkGeometry, type InkLine } from "@/features/drawing";
+import { displayRectToModel, displayToModel, modelToDisplay } from "@/features/rendering/core";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
+import { readCanvasPageArrangement } from "../page-canvas/page-arrangement-dom";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
 import type { SheetPlaces } from "@/lib/notebook-pages";
 
@@ -13,9 +15,23 @@ export function canvasSpace(canvas: HTMLElement) {
   const rect = canvas.getBoundingClientRect();
   const scale = rect.width / (parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth || rect.width) || 1;
   const stride = Number(canvas.dataset.pageStride) || rect.height / scale || 1;
-  const point = (x: number, y: number) => ({ x: (x-rect.left)/scale, y: (y-rect.top)/scale });
-  const box = (r: DOMRect) => ({ ...point(r.left, r.top), w: r.width/scale, h: r.height/scale });
-  const screen = (p: OverlayPoint) => ({ x: p.x*scale+rect.left, y: p.y*scale+rect.top });
+  // Two pages side by side are only shown so. The note has its places in one column.
+  const spread = readCanvasPageArrangement(canvas);
+  const point = (x: number, y: number) => {
+    const p = { x: (x-rect.left)/scale, y: (y-rect.top)/scale };
+    if (!spread) return p;
+    const at = displayToModel(spread, p);
+    return { x: at.x, y: at.y };
+  };
+  const box = (r: DOMRect) => {
+    const p = { left: (r.left-rect.left)/scale, top: (r.top-rect.top)/scale, width: r.width/scale, height: r.height/scale };
+    const at = spread ? displayRectToModel(spread, p) : p;
+    return { x: at.left, y: at.top, w: at.width, h: at.height };
+  };
+  const screen = (p: OverlayPoint) => {
+    const at = spread ? modelToDisplay(spread, p) : p;
+    return { x: at.x*scale+rect.left, y: at.y*scale+rect.top };
+  };
   return { rect, point, screen, box, scale, stride };
 }
 
