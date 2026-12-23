@@ -1,10 +1,12 @@
 import { useRef, useState, type RefObject } from "react";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
-import type { OverlayInsertCommand } from "@/features/drawing";
+import type { DrawingPoint, OverlayInsertCommand } from "@/features/drawing";
+import { isPointSnappedClickDrawingTool, isPointSnappedInsertDragTool } from "../overlay-canvas/shapes/create-shape";
 import { drawFigure, isPlaced, tidyEnd, type FigureStyle } from "./figure-tools";
+import type { Guides, Held, Snapping } from "./snap";
 
-/** What is shown while a figure is drawn: the figure so far, and its points when they are placed one by one. */
-export interface SketchView { show(shape?: OverlayShape, points?: readonly OverlayPoint[]): void }
+/** What is shown while a figure is drawn: the figure so far, its points when they are placed one by one, and what its end lies on. */
+export interface SketchView { show(shape?: OverlayShape, points?: readonly OverlayPoint[], guides?: Guides): void }
 /** A tap this close to the first or the last point on the screen ends a line which is placed point by point. */
 const END_PX = 16;
 /** The figure on its way is not in the note, and has no name anyone could find. */
@@ -13,24 +15,30 @@ const SKETCH_ID = "figure-sketch";
 /**
  * A figure is drawn with one line of the pencil, as in the editor of the material: from corner to corner, and a circle
  * from its middle. A polyline, a curve and an arc through three points go on from tap to tap (or line to line), until
- * the last point is tapped again, or the first one to close it.
+ * the last point is tapped again, or the first one to close it. The points of a line come to lie on the other figures,
+ * and its ends are joined to them.
  */
-export function useFigureTool({ view, command, style, scale, add, tap }: {
+export function useFigureTool({ view, command, style, scale, add, tap, snap }: {
   view: RefObject<SketchView | null>; command: OverlayInsertCommand; style: FigureStyle; scale: number;
   add(shape: OverlayShape): void;
   /** A tap where nothing is being drawn. Tells whether it was for something else. */
   tap(point: OverlayPoint): boolean;
+  /** Asked when a line starts: the other figures, which it comes to lie on. */
+  snap(): Snapping | undefined;
 }) {
-  const placed = useRef<OverlayPoint[]>([]);
+  const placed = useRef<DrawingPoint[]>([]);
   const [placing, setPlacing] = useState(false);
-  const byPoints = isPlaced(command);
-  const through = (points: readonly OverlayPoint[], closed: boolean, id?: string) => {
+  const byPoints = isPlaced(command), insert = { kind: "insert", command } as const, joins = isPointSnappedInsertDragTool(insert) || isPointSnappedClickDrawingTool(insert);
+  const others = useRef<Snapping>(undefined);
+  /** Where a point comes to lie. */
+  const held = (at: OverlayPoint): Held<DrawingPoint> => (joins ? others.current ??= snap() : undefined)?.end(at) ?? { at, guides: [] };
+  const through = (points: readonly DrawingPoint[], closed: boolean, id?: string) => {
     if (points.length < 2) return;
     // An arc needs three points. With two of them it is a line.
     const line = command === "threePointArc" && points.length < 3;
     return drawFigure(line ? "line" : command, points[0], points[points.length - 1], style, { ...(!line && { points: points.slice() }), closed, id });
   };
-  const preview = (points: readonly OverlayPoint[], closed = false) => view.current?.show(through(points, closed, SKETCH_ID), points);
+  const preview = (points: readonly DrawingPoint[], closed = false, guides?: Guides) => view.current?.show(through(points, closed, SKETCH_ID), points, guides);
   const near = (a: OverlayPoint | undefined, b: OverlayPoint) => !!a && Math.hypot(a.x - b.x, a.y - b.y) * scale < END_PX;
   /** Take what was placed so far. One point alone is nothing. */
   const finish = (closed = false): boolean => {
@@ -45,10 +53,10 @@ export function useFigureTool({ view, command, style, scale, add, tap }: {
   const place = (points: readonly OverlayPoint[], state: "drawn" | "lifted" | "off", tapped: boolean) => {
     const before = placed.current, tip = points[points.length - 1];
     if (state === "off") { preview(before); return; }
-    const start = before.length ? before : tapped ? [] : [points[0]], last = start[start.length - 1];
-    const next = last && !tapped ? tidyEnd("line", last, tip) : tip;
+    const start = before.length ? before : tapped ? [] : [held(points[0]).at], last = start[start.length - 1];
+    const { at, guides } = held(tip), next = last && !tapped && at === tip ? tidyEnd("line", last, tip) : at;
     const closes = command !== "threePointArc" && start.length > 2 && near(start[0], tip);
-    if (state === "drawn") { preview(closes ? start : [...start, next], closes); return; }
+    if (state === "drawn") { preview(closes ? start : [...start, next], closes, closes ? undefined : guides); return; }
     if (!before.length && tapped && tap(tip)) return;
     if (closes || (before.length > 1 && near(last, tip))) { finish(closes); return; }
     if (before.length === 1 && near(last, tip)) return;
@@ -61,13 +69,14 @@ export function useFigureTool({ view, command, style, scale, add, tap }: {
     placing,
     /** The line of the pencil so far. */
     sketch(points: readonly OverlayPoint[], state: "drawn" | "lifted" | "off", tapped: boolean) {
-      if (byPoints) { place(points, state, tapped); return; }
-      const start = points[0], end = points[points.length - 1];
-      if (state === "drawn") { view.current?.show(tapped ? undefined : drawFigure(command, start, end, style, { id: SKETCH_ID })); return; }
+      if (byPoints) { place(points, state, tapped); if (state !== "drawn") others.current = undefined; return; }
+      const tip = points[points.length - 1], start = held(points[0]).at, { at: end, guides } = held(tip), as = { held: end !== tip };
+      if (state === "drawn") { if (tapped) view.current?.show(); else view.current?.show(drawFigure(command, start, end, style, { ...as, id: SKETCH_ID }), [], guides); return; }
       view.current?.show();
+      others.current = undefined;
       if (state === "off") return;
-      if (tapped) { tap(end); return; }
-      const shape = drawFigure(command, start, end, style);
+      if (tapped) { tap(tip); return; }
+      const shape = drawFigure(command, start, end, style, as);
       if (shape) add(shape);
     },
     finish,

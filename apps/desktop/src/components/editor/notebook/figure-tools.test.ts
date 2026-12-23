@@ -39,6 +39,19 @@ describe("the figures of the notebook", () => {
     const circle = drawFigure("circle", from, { x: 150, y: 148 }, style)!;
     expect(circle.props).toMatchObject({ w: 100, h: 100 });
   });
+  it("leaves an end where a figure holds it, and keeps what it is joined to", () => {
+    const connection = { shapeId: "box", rx: 0, ry: 0.5 }, near = { x: 300, y: 106 };
+    // On its own the line would be made level.
+    expect(drawFigure("line", from, near, style)!.props).toMatchObject({ points: [{ x: 0, y: 0 }, { x: 200, y: 0 }] });
+    for (const command of ["line", "arrow"] as const) {
+      const shape = drawFigure(command, { ...from, connection }, near, style, { held: true })!;
+      expect(shape.props).toMatchObject({ startConnection: connection, ...(command === "line" ? { points: [{ x: 0, y: 0 }, { x: 200, y: 6 }] } : { end: { x: 200, y: 6 } }) });
+      expect(shape.props).not.toHaveProperty("endConnection");
+      expect(drawFigure(command, from, { ...near, connection }, style, { held: true })!.props).toMatchObject({ endConnection: connection });
+    }
+    // A figure which is no line is joined to nothing.
+    expect(drawFigure("rectangle", { ...from, connection }, to, style)!.props).not.toHaveProperty("startConnection");
+  });
   it("draws through the points which are placed one by one", () => {
     const points = [from, { x: 200, y: 60 }, to];
     expect(drawFigure("polyline", from, to, style, { points, closed: true })!.props).toMatchObject({ closed: true, points: [{ x: 0, y: 0 }, { x: 100, y: -40 }, { x: 160, y: 90 }] });

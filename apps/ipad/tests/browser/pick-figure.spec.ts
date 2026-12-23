@@ -120,7 +120,8 @@ for (const tool of ["ボールペン", "蛍光ペン", "消しゴム", "なげ�
     const before = await inHand(page), first = await shape(page, "box");
     await tap(page, [300, 410]);
     await expectChosen(page, "box");
-    await expectMoved(page, "box", [300, 410], [360, 480]);
+    // To a place where no edge or middle of the paper is near enough to hold it.
+    await expectMoved(page, "box", [300, 410], [370, 490]);
     const moved = await shape(page, "box");
     const { x, y } = await room(page, "se");
     await drag(page, line(x, y, x + 50, y + 30));
@@ -380,7 +381,7 @@ test("小さい図形も指で動かせ、つまみで大きくも小さくも�
   const side = await room(page, "e");
   await drag(page, line(side.x, side.y, side.x - 170, side.y, 30));
   expect((await shape(page, "box")).width).toBeLessThan(36);
-  await expectMoved(page, "box", [255, 630], [355, 660]);
+  await expectMoved(page, "box", [255, 630], [315, 660]);
 });
 
 test("指で書くとき、紙を動かしたとき、動いている紙を止めたとき、手のひらでは、図形は選ばれない", async ({ page }) => {
