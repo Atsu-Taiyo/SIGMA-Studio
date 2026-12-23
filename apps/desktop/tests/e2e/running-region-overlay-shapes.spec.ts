@@ -70,6 +70,8 @@ async function reselectPreviewShapeAndDrag(
   await expect(previewRect).toBeVisible();
   const previewBox = await requiredBox(previewRect);
 
+  await page.mouse.move(previewBox.x + previewBox.width / 2, previewBox.y + previewBox.height / 2);
+  await expect(previewRect).toHaveAttribute("data-shape-hover", "");
   await page.mouse.click(previewBox.x + previewBox.width / 2, previewBox.y + previewBox.height / 2);
 
   const selectedShape = band.locator("[data-overlay-shape-id].selected");

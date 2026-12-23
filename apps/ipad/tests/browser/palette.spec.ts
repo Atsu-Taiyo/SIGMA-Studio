@@ -59,7 +59,7 @@ test("色を押すと外側に色の弧が開き、続けて色と太さを変�
   await squeeze(page);
   await stylusTap(page, item(page, "色"));
   const colors = arc(page).locator(".notebook-arc-choice");
-  await expect(colors).toHaveCount(5);
+  await expect(colors).toHaveCount(4);
   await stylusTap(page, colors.nth(1));
   await expect(colors.nth(1)).toHaveAttribute("aria-pressed", "true");
   if (shots) await page.screenshot({ path: `${shots}/colors.png` });

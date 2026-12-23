@@ -104,6 +104,8 @@ test("書いた直後にほかのページへ移っても、線は書いた所�
 test("書いた直後に途中へページを足しても、次のページの図は自分の紙と一緒に動く", async ({ page }) => {
   // It lies on the second sheet and is fixed to the paper, as the pages of a PDF are.
   await open(page, sheets([{ ...box("figure", 300, 1147 + 700), anchor: { type: "page" }, locked: true }]));
+  // A note begins with its blank edge under the islands. The place is measured from the very top.
+  await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 0; });
   const before = (await shape(page, "figure")).y;
   const sheet = await page.locator(".editor-canvas .page-canvas").evaluate((el: HTMLElement) =>
     Number(el.dataset.pageStride) * el.getBoundingClientRect().width / el.offsetWidth);
@@ -129,9 +131,10 @@ test("書いた直後にPDFの画面を開いても、書いたばかりの線�
 test("書いた直後に題名を変えても、線も題名も残る", async ({ page }) => {
   await open(page, note());
   expect(await dash(page, three)).toBe(0);
-  await page.locator(".notebook-title").click();
-  await page.locator(".notebook-tools input").fill("極限の演習");
-  await page.keyboard.press("Enter");
+  await button(page, "その他").click();
+  await button(page, "名前を変える").click();
+  await page.getByRole("textbox", { name: "名前" }).fill("極限の演習");
+  await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(async () => (await saved(page)).metadata.title).toBe("極限の演習");
   expect(await strokes(page)).toHaveLength(3);
   await reopen(page);

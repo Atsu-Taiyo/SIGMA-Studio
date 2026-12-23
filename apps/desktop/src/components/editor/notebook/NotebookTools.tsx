@@ -4,11 +4,12 @@ import { useT } from "@/lib/i18n/react";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  ArrowLeft, ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso, LayoutGrid,
-  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Pencil, PenLine, Plus, Redo2, Save, ScanLine, Search, Shapes, Share,
+  ArrowLeft, ChevronLeft, ChevronRight, Eraser, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
+  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Redo2, Save, ScanEye, ScanLine, Search, Shapes, Share, SquarePlus,
   Settings, Type, Undo2, Video, X, type LucideIcon,
 } from "lucide-react";
-import { FloatingPalette } from "./FloatingPalette";
+import { ISLANDS_REACH } from "./island-room";
+import { Islands, type IslandsControl } from "./Islands";
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
 import type { SqueezePhase } from "./pencil-palette";
 import { ColorSheet } from "./ColorSheet";
@@ -25,6 +26,7 @@ import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import type { OverlayPoint, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
+import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
@@ -44,11 +46,11 @@ import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheet
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
-import { SHAPE_DELAY, currentColor, figureSize, pencilAction, useInkPreferences, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
+import { SHAPE_DELAY, figureSize, pencilAction, useInkPreferences, widthOf, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
-import { BAR_END, type BarEnd } from "./bar-items";
+import { BAR_END, isNarrow, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
-import { KIND_ICONS, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
+import { KIND_ICONS, sightOf, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
 import { useBodyMenu, type BodyBlock } from "./use-body-menu";
 import { useFigureFiles } from "./use-figure-files";
 import { useFingerText } from "./use-finger-text";
@@ -69,7 +71,8 @@ import { holdSheet } from "./hold-sheet";
 import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { FigureSketch } from "./FigureSketch";
-import { figureArea, figureAt } from "./figures";
+import { coversText, figureArea, surrounds } from "./figures";
+import { fingerTap } from "./finger-tap";
 import { mainPiece, withPieces, type FigureRest } from "./cut-figure";
 import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
@@ -120,7 +123,7 @@ interface Props {
   selectedId: string | null;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "contents" | "inkSession">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "contents" | "inkSession" | "mark">;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
@@ -128,7 +131,8 @@ interface Props {
   discussion: CommentDockProps["panel"];
   search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
   zoom: number;
-  go(page: number, behavior?: ScrollBehavior): void;
+  /** `covered`: how far down something floats over the paper. */
+  go(page: number, behavior?: ScrollBehavior, covered?: number): void;
   magnify(zoom: number, at?: ZoomAnchor): void;
   undo(): void;
   redo(): void;
@@ -147,8 +151,6 @@ const DOUBLE_TAP_MS = 350;
 const REMOVED_MS = 8000, REMOVED_SETTLES_MS = 600;
 /** A finger which taps is gone within this time. */
 const TAP_MS = 500;
-/** A figure is taken by a tap this close to its lines, on the screen. */
-const TOUCH_PX = 14;
 /** An answer is never put in a box narrower than this, even under a narrow area. */
 const ANSWER_MIN_WIDTH = 240;
 
@@ -184,7 +186,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, textTools }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -193,13 +195,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const { finger, paperOnly } = preferences;
   const store = toolStore();
   const { tool, hand, kind, visit } = useSyncExternalStore(store.subscribe, store.get, store.get);
-  const barWidth = useBarWidth();
+  const barWidth = useBarWidth(), narrow = isNarrow(barWidth);
+  /** A button of the bar which has no room there. It is in "…" instead. */
+  const folded = (name: BarEnd) => tablet && !BAR_END[barWidth].includes(name);
   const tabs = useContext(BarTabs);
   const kindLabels = useKindLabels();
   const mode = inputMode(tool);
   /** Set when the pencil changed the tool, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
   const optionsAnchor = useRef<HTMLButtonElement>(null);
+  const searchAnchor = useRef<HTMLButtonElement>(null);
   const pagePanel = usePagePanel();
   const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
@@ -268,8 +273,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const brush = isWriteKind(hand) ? brushOf(hand) : drawing;
   /** The colors and widths of the kind in hand, of the figures, or else of the kind last written with. */
   const inkKey: InkKey = isWriteKind(hand) ? hand : tool === "shape" ? "shape" : kind;
-  const color = currentColor(preferences[inkKey]), width = preferences[inkKey].width;
-  const writeInk = { color: currentColor(preferences[kind]), width: preferences[kind].width };
+  const { color } = preferences[inkKey], width = widthOf(preferences[inkKey]);
+  const writeInk = { color: preferences[kind].color, width: widthOf(preferences[kind]) };
   const tapes = useMemo(()=>inkShapes(doc).filter(isTape),[doc]);
   /** Strokes on the page which are not in the material yet (`pending-ink.ts`). */
   const pendingRef = useRef<PendingInk>(null);
@@ -305,7 +310,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     figure.finish(); pending().flush(); clear(); setMenu(null); setTextPage(undefined); setStatus("");
     if (event.type === "pencil") setSwitched(n => n+1); else setSwitched(0);
   };
-  const choose = (next: BarTool) => act({ type: "choose", tool: next });
+  const choose = (next: BarTool) => {
+    // The tool in hand, pressed once more, shows its settings again.
+    if (next === barOf(hand) && preferences.folded) setPreferences({ folded: false });
+    act({ type: "choose", tool: next });
+  };
   const takeHand = (next: Hand) => act({ type: "hand", hand: next });
   // Opening the tools, or coming back to them from the editor of the material, starts with a tool of the pencil.
   useLayoutEffect(() => { toolStore().dispatch({ type: "resume" }); }, []);
@@ -323,7 +332,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     } catch { return; }
     setHint(true);
   };
-  const pageView = useNotebookView({ canvas, docId: doc.docId, zoom, magnify, enabled: tablet && !board });
+  const go = (page: number, behavior?: ScrollBehavior) => goToPage(page, behavior, tablet ? ISLANDS_REACH : 0);
+  const pageView = useNotebookView({ canvas, docId: doc.docId, zoom, magnify, enabled: tablet && !board, inset: scale => pageTopInset(doc, scale, ISLANDS_REACH) });
   const boardView = useBoardView({ board, canvas, docId: doc.docId, background: doc.pageLayout?.background, shapes: () => inkShapes(doc), tool, finger, moved: showHint });
   const view = board ? boardView : pageView;
   const togglePages = () => {
@@ -332,7 +342,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     // Over the paper the list takes nothing from it.
     if (pageView && pagePanel.form === "beside") pageView.makeRoom(change); else change();
   };
-  const arc = useRef<PencilPaletteControl>(null);
+  const arc = useRef<PencilPaletteControl>(null), islands = useRef<IslandsControl>(null);
   const lastTap = useRef<ScreenPoint & { time: number }>(undefined);
   /** When a press outside put the list over the paper away. */
   const putAway = useRef(-Infinity);
@@ -370,7 +380,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
 
-  const fingerText = useFingerText({ canvas, doc, enabled: tablet && !board, act });
+  const fingerText = useFingerText({ canvas, doc, enabled: tablet, body: !board, act });
   const writing = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
     leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc, board: !!board, paperOnly, commit, allInk, photos: tablet });
@@ -448,7 +458,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   const addFigure = (shape: OverlayShape) => commit(d => withInkShapes(d, [...inkShapes(d), shape]));
   const figure = useFigureTool({ view: sketch, command: preferences.shape.command, scale, add: addFigure,
-    style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, TOUCH_PX / scale) });
+    style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, finger ? "touch" : "pen") });
 
   useEffect(() => {
     const sync = () => setCanvas(canvasIn(surface));
@@ -856,39 +866,64 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       ids => late.current.drop(ids));
   }, [canvas, journal]);
 
-  /** With these tools a tap takes a figure, with the pencil as well as with a finger. */
+  /** With these tools a tap of the pencil takes a figure. A finger takes one with any tool. */
   const takesFigures = tool === "shape" || tool === "lasso";
+  /** What a finger chose is not in the way of the pencil, which goes on writing or erasing there. */
+  const loose = selection.byFinger && !cropping && (isDrawingTool(tool) || tool === "eraser");
+  const pressed = (point: OverlayPoint, element: Element, at: ScreenPoint, inside: boolean) => fingerTap({ point, at, element }, {
+    selection, text: fingerText, inside, seen: photoPlace()?.seen,
+    tape: p => { const tape = tapeAt(p); if (!tape) return false; if (!inside) clear(); flip(tape.id); return true; },
+    open: editable ? () => setEditing(editable) : undefined,
+    take: figure => { clear(); selection.choose([figure.id], undefined, true); },
+  });
+  const tapChosen = (point: OverlayPoint, element: Element, at: ScreenPoint, byFinger: boolean) => {
+    // The tap which puts the list of pages away does nothing else. The pencil goes on with its work.
+    if (byFinger && performance.now() - putAway.current < TAP_MS) return;
+    // What the lasso took stays together, and a photo stays while it is cropped.
+    const fixed = !!region || !!cropping || selection.chosen.some(isInk);
+    if (byFinger && !finger && !fixed) {
+      const seen = photoPlace()?.seen;
+      // Its edges are out of sight, so that there is no place beside it.
+      if (!pressed(point, element, at, true) && area && seen && surrounds(area, seen)) clear();
+      return;
+    }
+    const hit = fixed ? undefined : selection.at(point, byFinger ? "touch" : "pen");
+    if (hit && !selection.chosenIds.has(hit.id)) selection.choose([hit.id]); else if (editable) setEditing(editable);
+  };
   const openBodyMenu = useBodyMenu(tablet && !board ? canvas : null, {
     format: at => { fingerText.edit(at); setTextPage("all"); },
     add: (block, at) => { fingerText.edit(at, false); addBlock?.(block, { writeOver: true }); },
   });
   useHeldMenu(tablet ? canvas : null, tool, ({ point, element, pencil, at }) => {
-    if (!(area && element.closest(".notebook-selection"))) {
-      // The pencil draws with the other tool, also when it rests first.
-      const held = tool === "lasso" || (tool === "shape" && !pencil) ? selection.figureUnder(point, TOUCH_PX / scale) : undefined;
+    // A photo which is being cropped shows no menu.
+    if (area && element.closest(".notebook-selection")) { if (cropping) return false; }
+    else {
+      const under = selection.at(point, pencil ? "pen" : "touch");
+      // What draws with the other tool rests first at times. With a pen a hand rests there, and only a tap chooses.
+      const held = tool === "lasso" || (tool === "shape" && !pencil && !finger) ? under : undefined;
       if (!held) {
         // The body lies under the figures. While it is being written in, a long press is one of the iPad.
-        const body = (pencil ? tool === "lasso" : !finger) && !writing && !selection.figureUnder(point, 0) && openBodyMenu(at);
+        const body = (pencil ? tool === "lasso" : !finger) && !writing && !(under && coversText(under, point)) && openBodyMenu(at);
         if (body) clear();
         return body;
       }
-      setCropping(undefined); selection.choose([held.id]);
+      setCropping(undefined); selection.choose([held.id], undefined, !pencil);
     }
     setMenuAt(at);
     return true;
   });
   const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
   const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
-  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? preferences.eraserSize : undefined, figures: selection.figures,
-    takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, TOUCH_PX / scale, figures).filter(id => !selection.chosenIds.has(id)) : undefined });
+  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? preferences.eraserSize : undefined, figures: selection.takeable,
+    takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, "pen", figures).filter(id => !selection.chosenIds.has(id)) : undefined, loose });
   useInkGestures({
-    canvas, loop, ring, rubbed, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving,
+    canvas, loop, ring, rubbed, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving, loose,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
     // The frame of a video is a box in the material, and a picture on the paper.
     figures: () => selection.figures().filter(s => !videoOf(doc, s.id)),
-    begin: () => { paperPressed(canvas); if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },
+    begin: byFinger => { paperPressed(canvas); if (loose && !byFinger) clear(); if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },
     stroke: strokeOf,
     write,
     straightened: () => sendToTablet({ action:"straight" }),
@@ -899,34 +934,33 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     },
     lasso: (points, tapped) => {
       const start = points[0], end = points[points.length-1];
-      if (tapped) { if (!selection.tap(start, TOUCH_PX / scale) && hasCopied()) setPasteAt(start); return; }
+      if (tapped) { if (!selection.tap(start, finger ? "touch" : "pen") && hasCopied()) setPasteAt(start); return; }
       if (preferences.rectangle) selection.lasso([start,{x:end.x,y:start.y},end,{x:start.x,y:end.y}]);
       else selection.lasso(points, points);
     },
     moveSelection: selection.move,
-    tapChosen: () => { if (editable) setEditing(editable); },
-    tap: (point, element, at, byFinger) => {
+    tapChosen,
+    tap: (point, element, at) => {
       const before = lastTap.current;
       lastTap.current = undefined;
       // The tap which puts the list away does nothing else.
       if (at.time - putAway.current < TAP_MS) return;
-      const edits = byFinger && !finger;
-      if (area) {
-        if (!element.closest(".notebook-selection") && !(takesFigures && selection.tap(point, TOUCH_PX / scale)) && !(edits && !region && fingerText.tap(element, at))) clear();
-        return;
-      }
+      // A finger which stops the page means nothing there. The buttons on the paper (a video, a reference) hear it themselves.
+      // What is chosen hears it as well (`tapChosen`), unless it is locked.
+      const inside = !!element.closest(".notebook-selection");
+      if ((tablet && (!fingerText.still() || view?.stopped?.())) || element.closest("button") || (inside && !selection.locked)) return;
       if (pasteAt) { setPasteAt(undefined); return; }
-      if (takesFigures && selection.tap(point, TOUCH_PX / scale)) return;
-      const tape = tapeAt(point);
-      if (tape) { flip(tape.id); return; }
+      if (region) { selection.tap(point, "touch"); return; }
       // Where a finger writes, two taps are two dots.
-      if (!edits || fingerText.tap(element, at)) return;
+      if (finger || pressed(point, element, at, inside)) return;
+      if (area) { clear(); return; }
       if (before && at.time - before.time < DOUBLE_TAP_MS && Math.hypot(at.x - before.x, at.y - before.y) < 40) view?.zoomIn(at);
       else lastTap.current = at;
     },
     fingerMoved: showHint,
-    photoAt: point => figureAt(selection.figures().filter(isPhoto), point, 0)?.id,
-    heldPhoto: tablet ? id => { setCropping(undefined); selection.choose([id]); } : undefined,
+    photoAt: point => { const hit = selection.at(point, "touch", [selection.figures()]); return hit && isPhoto(hit) ? hit.id : undefined; },
+    heldPhoto: tablet ? id => { setCropping(undefined); selection.choose([id], undefined, true); } : undefined,
+    works: at => islands.current?.draws(at),
   });
 
   const events = useRef<Record<string, (detail: unknown) => void>>({});
@@ -1093,7 +1127,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     asked.current = { x: area.left, y: area.top, w: area.width, h: area.height };
     setRevealed(new Set());
     clear();
-    if (tablet) window.dispatchEvent(new Event("sigma-dock-palette"));
+    islands.current?.dock();
     if (notebookHost()) {
       await onlyThePage();
       sendToTablet({action:"question", rect, ...(polygon && {polygon})});
@@ -1134,18 +1168,23 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     title={id === "write" ? barLooks.write[0] + " (" + kindLabels[kind] + ")" : undefined} action={() => choose(id)}
     active={id === barOf(hand)} expanded={id === "shape" && menu === "options"} ref={id === "shape" ? optionsAnchor : undefined}
     ink={id === "write" ? writeInk : undefined} switched={id === barOf(hand) ? switched : undefined}/>);
-  const pagesOpen = tablet ? pagePanel.open : menu === "pages";
+  const pagesOpen = tablet ? pagePanel.open : menu === "pages", pageSeen = Math.min(currentPage,pageCount);
   const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={t("notebook.panel")} title={t("notebook.panel")}
-    aria-expanded={pagesOpen} aria-pressed={pagesOpen} onClick={()=>tablet ? togglePages() : toggle("pages")}>{Math.min(currentPage,pageCount)} / {pageCount}</Button>;
-  const tapeButton = hand === "tape" && tapeSwitch &&
-    <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeSwitch.open ? t("notebook.cover") : t("notebook.reveal")}</Button>;
+    aria-expanded={pagesOpen} aria-pressed={pagesOpen} onClick={()=>tablet ? togglePages() : toggle("pages")}>
+    {tablet && !narrow && <PanelLeft size={18} aria-hidden="true"/>}
+    <span>{!tablet || !narrow ? `${pageSeen} / ${pageCount}` : pageCount < 100 ? `${pageSeen}/${pageCount}` : pageSeen}</span></Button>;
+  const tapeLabel = tapeSwitch?.open ? t("notebook.cover") : t("notebook.reveal");
+  const tapeButton = tapeSwitch && (tablet
+    ? <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><ScanEye size={18}/></Button>
+    : <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button>);
   // With nothing written on a page there is nothing to set, though the toolbar would go on with the first paragraph.
   const textNow = textTools && tablet && !board && !writing
     ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
-  const row = <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
-    width={tablet ? barWidth : "wide"} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
-      view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} extra={tapeButton}/>;
-  /** The buttons at the right end of the bar, in the order of `BAR_END` (`bar-items.ts`). */
+  /** What belongs to the tool in hand: in an island over the paper as wide as `room`, or in the bar of the PC. */
+  const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
+    room={room} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
+      view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}/>;
+  /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
     insert: inserts.length > 0 && <ToolButton key="insert" label={chrome("appMenu.insert.label")} icon={Plus} action={()=>toggle("insert")}
@@ -1167,7 +1206,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const fitLabel = board ? t("notebook.fitBoard") : t("notebook.fitWidth");
 
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
-    options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer}/>,
+    options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
     insert: () => inserts.map(entry => <Button key={entry.id} tone="ghost" onClick={()=>{setMenu(null);entry.run(inserting);}}>
       <entry.icon size={18}/>{entry.label(chrome as (key: string) => string, t as (key: string) => string)}</Button>),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
@@ -1193,12 +1232,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       <hr/>
       <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
-      {tablet && !board && barWidth === "narrow" && item(t("notebook.panel"),LayoutGrid,togglePages)}
+      {folded("insert") && inserts.length > 0 && item(chrome("appMenu.insert.label"),SquarePlus,()=>setMenu("insert"))}
+      {folded("sheet") && item(t("notebook.sheet"),EyeOff,()=>setSheet(on=>!on))}
       {tablet && !board && item(t("notebook.add"),Plus,()=>addPage())}
-      {tablet && (tabs || barWidth === "narrow") && item(t("notebook.rename"),Pencil,()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
+      {tablet && item(t("notebook.rename"),Pencil,()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
       {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
       {!tablet && item(t("notebook.video"),Video,()=>setAskVideo(true))}
-      {item(chrome("search.find"),Search,()=>setMenu("search"))}
+      {!tablet && item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       <hr/>
       {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(withoutLostVideos(withoutLostReferences(doc)))}))}
@@ -1255,23 +1295,24 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div ref={bar} className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
-        <div className="notebook-above" data-slot="tabs">{barWidth !== "wide" && tabs?.("row")}</div>
+        <div className="notebook-top">
+          <Button tone="ghost" iconOnly className="notebook-home" aria-label={t("notebook.home")} title={t("notebook.home")}
+            onClick={()=>{setMenu(null); sendToTablet({action:"workspace"});}}>{file?.mark}</Button>
+          {tabs}
+          <ToolButton label={chrome("search.find")} icon={Search} action={()=>toggle("search")} active={menu==="search"} expanded={menu==="search"} ref={searchAnchor}/>
+        </div>
         <div className="notebook-file" data-width={barWidth}>
-          <div className="notebook-start">
-            {toolButton(t("notebook.workspace"),LayoutGrid,()=>{setMenu(null); sendToTablet({action:"workspace"});})}
-            {tabs ? barWidth === "wide" && tabs("bar") : barWidth !== "narrow" && title}
-            {!board && barWidth !== "narrow" && pagesButton}
-            {historyButtons}
-          </div>
+          <div className="notebook-start">{!board && pagesButton}</div>
           <div className="notebook-primary-tools">{toolButtons}</div>
           <div className="notebook-end">
-            {BAR_END.map(name => endButtons[name])}
+            {BAR_END[barWidth].map(name => endButtons[name])}
             {moreButton}
           </div>
         </div>
-        <FloatingPalette hidden={!row}>
-          {row}
-        </FloatingPalette>
+        <Islands control={islands} history={historyButtons}
+          back={back && <Button tone="ghost" onClick={goBack}><ArrowLeft size={18}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
+          settings={tool === "text" && !textTools ? undefined : settings}
+          spare={isWriteKind(hand) ? room => { const sight = sightOf(hand, preferences, room, tapeButton ? 1 : 0); return sight.widest - sight.width; } : undefined}/>
       </> : <>
         <div className="notebook-file">
           {title}
@@ -1281,7 +1322,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           {toolButton(t("notebook.exit"),X,close)}
         </div>
         <div className="notebook-pens">
-          {historyButtons}<i/>{toolButtons}{row && <><i/>{row}</>}
+          {historyButtons}<i/>{toolButtons}<i/>{settings()}
         </div>
       </>}
     </div>
@@ -1300,7 +1341,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {removed && !status && <Toast kind="success" onClose={()=>setRemoved(false)}
       action={<Button size="sm" onClick={()=>{ setRemoved(false); undoNow(); }}>{t("notebook.bringPageBack")}</Button>}>{t("notebook.pageGone")}</Toast>}
-    {back && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><ArrowLeft size={16}/>{t("notebook.goBack")}</Button>}
+    {back && !tablet && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><ArrowLeft size={16}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}
       add={row => { commit(d => addReference(withOwner(d, linking), linking.owner, row)); setLinking({ owner: linking.owner }); }}
@@ -1313,8 +1354,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {tablet && !board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={doc} paged={paged} count={pageCount}
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
-      go={(page,behavior)=>{ go(page,behavior); if (barWidth === "narrow") showPages(false); }}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" ? insertAnchor : moreAnchor} onClose={event=>{
+      go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }}/>}
+    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
@@ -1354,12 +1395,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           <div className="notebook-reshaped notebook-crop-whole"><OverlayShapeReadOnlyView shape={{ ...uncropped(photo, asset), id: "crop-whole" }} assets={selection.assets}/></div>
           <SelectionFrame key="crop" canvas={canvas} chosen={[photo]} assets={selection.assets} area={figureArea(photo)} scale={scale} free edges
             shown={frame => cropped(photo, asset, frame)} reshape={change => { if ("shape" in change) crop(change.shape); }}/>
-          <CropActions canvas={canvas} scale={scale} area={figureArea(photo)} done={() => setCropping(undefined)}
+          <CropActions canvas={canvas} scale={scale} photo={photo} done={() => setCropping(undefined)}
             whole={() => selection.change(s => isPhoto(s) ? uncropped(s, asset) : s, { move: true })} cropped={!!photo.props.crop}/>
         </>;
       })()}
       {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
-        polygon={region?.polygon} scale={scale} reshape={selection.reshape} locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet}/>}
+        polygon={region?.polygon} scale={scale} reshape={selection.reshape} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
+        locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet}/>}
       <VideoFrames canvas={canvas} doc={doc} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>

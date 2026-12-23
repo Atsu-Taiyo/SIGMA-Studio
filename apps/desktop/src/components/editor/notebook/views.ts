@@ -23,6 +23,8 @@ export interface NotebookView {
   fit(): void;
   /** Two taps of a finger: closer at that place, and back again. */
   zoomIn(at: ScreenPoint): void;
+  /** The last finger landed on a board which was still gliding, and stopped it. */
+  stopped?(): boolean;
 }
 
 export const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;

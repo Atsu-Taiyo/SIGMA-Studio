@@ -118,9 +118,6 @@ extension NotebookController {
         case "order":
             tabs.order(body["ids"] as? [String] ?? [])
             publishTabs()
-        case "new":
-            // The library, where the next note is chosen. It opens in a tab of its own.
-            Task { await takeCover(); library.handle([:], in: self) }
         case "shared":
             guard let actor = body["actor"] as? String, actor == AccountStore.shared.user?.id, let document = body["shared"] as? String,
                   SharedRoutes.safeName(document) else { publishTabs(); return }

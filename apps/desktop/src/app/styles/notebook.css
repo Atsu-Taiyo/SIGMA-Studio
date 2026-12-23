@@ -53,7 +53,6 @@
 .notebook-figures > span { display: block; padding: var(--space-xs) 0; font-size: 12px; color: var(--text-secondary); }
 .notebook-figures > div { display: grid; grid-template-columns: repeat(7, 40px); }
 .notebook-pop[data-menu=options] hr { margin: 0; }
-.notebook-palette[hidden] { display: none; }
 .notebook-pens > i { flex: 0 0 1px; height: 22px; background: var(--border); margin: 0 var(--space-xs); }
 .notebook-tools button, .notebook-pop button {
   touch-action: manipulation;
@@ -68,8 +67,8 @@
 .notebook-tools button.notebook-kind { min-height: 40px; }
 .notebook-tools button.notebook-color, .notebook-tools button.notebook-size { width: 32px; }
 /* A dot below says which color and which width is chosen, and nothing else does: it is seen under a white ink as well. */
-:is(.notebook-tools,.notebook-pop[data-menu=options]) button:is(.notebook-color,.notebook-size)[aria-pressed=true] { background: transparent; border-color: transparent; }
-:is(.notebook-tools,.notebook-pop[data-menu=options]) button:is(.notebook-color,.notebook-size) { position: relative; color: var(--text-primary); }
+:is(.notebook-tools,.notebook-pop:is([data-menu=options],[data-menu=inks])) button:is(.notebook-color,.notebook-size)[aria-pressed=true] { background: transparent; border-color: transparent; }
+:is(.notebook-tools,.notebook-pop:is([data-menu=options],[data-menu=inks])) button:is(.notebook-color,.notebook-size) { position: relative; color: var(--text-primary); }
 :is(.notebook-color,.notebook-size)[aria-pressed=true]::after {
   content: ""; position: absolute; left: calc(50% - 2.5px); bottom: 1px; width: 5px; height: 5px;
   border-radius: var(--radius-round); background: currentColor;
@@ -118,7 +117,6 @@
 .notebook-kinds { display:flex; gap:var(--space-xs); }
 .notebook-kinds button { min-height:40px; }
 .notebook-swatches { display:grid; grid-template-columns:repeat(5,44px); }
-.notebook-swatches[data-count="6"] { grid-template-columns:repeat(6,44px); }
 .notebook-pop .notebook-swatches button[data-icon-only=true] { width:44px; height:44px; }
 .notebook-paper { display:block; flex:none; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
 [aria-checked=true] > .notebook-paper { outline:2px solid var(--accent); outline-offset:1px; }
@@ -164,8 +162,12 @@
   border: 1px solid color-mix(in srgb, var(--text-muted) 70%, transparent); border-radius: var(--radius-round);
   background: color-mix(in srgb, var(--text-muted) 12%, transparent);
 }
-/* The figure which a tap of the hovering pencil takes, marked like the one under the pointer in the editor of the material. */
-.editor-canvas[data-notebook]:not([data-notebook-picture] *) [data-shape-hover] { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+/* The editor of the material marks the figure which a click takes. With a tool of the pencil a press there is not its
+   own, and neither mark is part of a picture. */
+.editor-canvas[data-notebook]:is([data-notebook-picture] *, :not([data-notebook-tool=text])) .overlay-shape[data-shape-hover] { outline: none; }
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) [data-shape-cursor] { cursor: inherit; }
+/* The figure which a tap of the hovering pencil takes. */
+.editor-canvas[data-notebook]:not([data-notebook-picture] *) .overlay-shape[data-notebook-takes] { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 /* A figure under the eraser is gone, or only its line while its surface stays. What is left of the line is drawn beside it (`RubbedFigures.tsx`). */
 [data-rubbed=whole] { visibility: hidden; }
 [data-rubbed=line] > svg > :not(defs, text) { stroke-opacity: 0; marker: none; }
@@ -194,9 +196,9 @@
 }
 .notebook-selection[data-locked] { cursor: default; }
 .notebook-selection .notebook-grip-point { touch-action: none; }
-/* The dot is small to leave the figure in sight. It is taken hold of from as far as a finger needs: 44pt. */
+/* The dot is small to leave the figure in sight. A finger takes hold of it in a room of 44pt, which shares no place with another one (`layGrips`). */
 .notebook-selection .notebook-grip-point::after {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: -50% -50%; border-radius: var(--radius-round);
+  content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; translate: calc(-50% + var(--room-x, 0px)) calc(-50% + var(--room-y, 0px));
 }
 .notebook-reshaped { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 3); }
 /* While a photo is cropped, the rest of the picture is seen faintly around its frame. Both lie over the photos and
@@ -259,56 +261,58 @@
 .notebook-file span[role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notebook-file .notebook-title { flex-shrink: 1; }
 
-/* The tablet keeps one light bar: the tools above, and below them what belongs to the tool in hand (案4).
-   The row below can be dragged off by its grip and floats over the paper until it is brought back. */
-/* Each part keeps its own height, so that the row of tabs above takes room only when it is there. */
+/* The tablet has a light bar of two rows: the way home, the tabs and the search, and below them the tools. Undo and redo
+   and the settings of the tool in hand float over the paper (`Islands.tsx`). */
 .notebook-tools[data-tablet] {
   position:relative; grid-template-rows:none; grid-auto-rows:auto; background:var(--surface); color:var(--text-secondary);
 }
-.notebook-tools[data-tablet] > .notebook-above { min-width:0; }
-.notebook-tools[data-tablet] > .notebook-above:empty { display:none; }
+.notebook-top { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:var(--space-xs); height:44px; padding:0 var(--space-xs); }
 .notebook-tools[data-tablet] > .notebook-file {
-  display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:var(--space-xs);
-  height:56px; padding:0 var(--space-sm); border:0;
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:0;
+  box-sizing:border-box; height:48px; padding:0 var(--space-xs); border-bottom:1px solid var(--border-subtle);
 }
-.notebook-start, .notebook-end { display:flex; align-items:center; gap:0; min-width:0; }
+.notebook-start, .notebook-end { display:flex; align-items:center; gap:0; }
 .notebook-end { justify-content:flex-end; }
-.notebook-tools[data-tablet] .notebook-file button { color:var(--text-secondary); }
-.notebook-tools[data-tablet] .notebook-file button[data-icon-only=true] {
+.notebook-tools[data-tablet] :is(.notebook-top,.notebook-file,.notebook-island) > button, .notebook-tools[data-tablet] .notebook-file > div > button { color:var(--text-secondary); }
+.notebook-tools[data-tablet] :is(.notebook-top,.notebook-island) > button[data-icon-only=true], .notebook-tools[data-tablet] .notebook-file > div > button[data-icon-only=true] {
   width:44px; height:44px; padding:2px; border-color:transparent; background-clip:content-box;
 }
-.notebook-tools[data-tablet] .notebook-file button:not(:disabled,[aria-pressed=true]):is(:hover,:focus-visible) { background-color:var(--surface-muted); }
+.notebook-tools[data-tablet] :is(.notebook-top,.notebook-start,.notebook-primary-tools,.notebook-end,.notebook-island) > button:not(:disabled,[aria-pressed=true]):is(:hover,:focus-visible) { background-color:var(--surface-muted); }
 /* The tool in hand: a dark round face with a white picture. */
 .notebook-tools[data-tablet] .notebook-primary-tools button:not(:disabled)[aria-pressed=true] { background-color:var(--text-primary); color:var(--background); }
 /* Open menus and panels: a gray round face. */
-.notebook-tools[data-tablet] .notebook-end button:not(:disabled)[aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
-.notebook-tools[data-tablet] .notebook-title { font-size:14px; font-weight:650; color:var(--text-primary); padding:0 var(--space-xs); flex:0 1 auto; max-width:22vw; }
+.notebook-tools[data-tablet] :is(.notebook-top,.notebook-start,.notebook-end) > button:not(:disabled)[aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
+.notebook-tools[data-tablet] .notebook-top > .notebook-home[data-icon-only=true] { color:var(--text-primary); }
+.notebook-home > svg { width:24px; height:24px; }
 .notebook-title span { overflow:hidden; text-overflow:ellipsis; }
-.notebook-tools[data-tablet] .notebook-count { min-width:0; height:44px; padding:0 var(--space-sm) 0 0; font-size:12px; color:var(--text-muted); }
-.notebook-tools[data-tablet] .notebook-file input {
-  width:22vw; border-radius:var(--radius-control); padding:var(--space-sm);
-  font-size:16px; color:var(--text-primary); background:var(--background);
+.notebook-tools[data-tablet] .notebook-count {
+  gap:var(--space-xs); min-width:44px; height:44px; padding:0 var(--space-sm); border:2px solid transparent; border-radius:var(--radius-round); background-clip:padding-box; font-size:12px;
 }
-.notebook-primary-tools { display:flex; gap:var(--space-xs); }
+.notebook-primary-tools { display:flex; }
 
-/* The row below: docked under the bar, the whole width, without a shadow. */
-.notebook-palette {
-  display:flex; box-sizing:border-box; height:52px; align-items:center; justify-content:center; gap:0;
-  background:var(--surface); border-bottom:1px solid var(--border-subtle);
-  padding:var(--space-xs) var(--space-sm);
+/* What floats over the paper, below the bar: undo and redo at the left, the settings of the tool in the middle, and
+   after them where the left has more room. Only the islands take touches, and none does while the pencil writes. */
+.notebook-islands { position:absolute; top:100%; left:0; right:0; display:grid; grid-template-columns:1fr auto 1fr; padding:var(--space-sm); pointer-events:none; }
+.notebook-island {
+  display:flex; justify-self:start; align-items:center; box-sizing:border-box; height:48px; padding:0 1px; pointer-events:auto;
+  background:var(--background); border:1px solid var(--border-subtle); border-radius:var(--radius-round); box-shadow:var(--shadow-floating);
+  transition:opacity 120ms ease;
 }
-.notebook-palette[data-moved] {
-  position:absolute; width:max-content; max-width:calc(100vw - 24px); margin:0; z-index:1;
-  background:var(--background); border:1px solid var(--border-subtle); border-radius:var(--radius-round);
-  box-shadow:var(--shadow-floating); padding:var(--space-xs) var(--space-sm) var(--space-xs) var(--space-xs);
-}
-.notebook-palette button.notebook-grip { width:28px; height:44px; cursor:grab; touch-action:none; color:var(--text-muted); }
-.notebook-palette button.notebook-grip:active { cursor:grabbing; }
+.notebook-island[data-island=history] { margin-right:var(--space-sm); }
+.notebook-island[data-island=back] { grid-row:2; grid-column:1 / -1; margin-top:var(--space-sm); }
+.notebook-tools[data-tablet] .notebook-island[data-island=back] > button { gap:var(--space-xs); height:44px; padding:0 var(--space-md); border:2px solid transparent; border-radius:var(--radius-round); background-clip:padding-box; }
+.notebook-island[data-moved] { position:fixed; }
+[data-writing] > .notebook-island, .notebook-island[data-away] { pointer-events:none; }
+.notebook-island[data-away] { opacity:.12; }
+@media (prefers-reduced-motion: reduce) { .notebook-island { transition:none; } }
+.notebook-tools[data-tablet] .notebook-island > button:is(.notebook-grip,.notebook-fold) { cursor:grab; touch-action:none; color:var(--text-muted); }
+.notebook-tools[data-tablet] .notebook-island > button.notebook-grip[data-icon-only=true] { width:28px; }
+.notebook-tools[data-tablet] .notebook-island > button:is(.notebook-grip,.notebook-fold):active { cursor:grabbing; }
+/* It is taken hold of from the edge of the island as well, and from a little beyond it. */
+.notebook-grip::before { content:""; position:absolute; inset:0 0 0 calc(-1 * var(--space-sm)); }
+.notebook-grip { position:relative; }
 .notebook-row { display:flex; align-items:center; gap:0; min-width:0; }
-.notebook-row > i { flex:0 0 9px; align-self:center; height:22px; background:linear-gradient(var(--border),var(--border)) center / 1px 100% no-repeat; margin:0; }
-/* The kinds of "write" start at the same place whatever is chosen: the row is as wide as its widest contents. */
-.notebook-row[data-row=write][data-width=wide] { width:898px; }
-.notebook-row[data-row=write][data-width=medium] { width:678px; }
+.notebook-row > i { flex:none; width:9px; align-self:center; height:22px; background:linear-gradient(var(--border),var(--border)) center / 1px 100% no-repeat; margin:0; }
 .notebook-tools .notebook-row button[data-icon-only=true] { width:44px; height:44px; }
 .notebook-pop button.notebook-kind-icon[aria-pressed=true],
 .notebook-tools .notebook-row button.notebook-kind-icon[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; border-radius:var(--radius-control); }
@@ -317,9 +321,18 @@
 .notebook-tools .notebook-row button:not([aria-pressed=true]) { color:var(--text-secondary); }
 .notebook-tools .notebook-row button:is(.notebook-color,.notebook-size) { color:var(--text-primary); }
 .notebook-tools .notebook-row .notebook-color > span { width:22px; height:22px; }
+/* In an island, and in what opens from it, the chosen one has the round face of the bar: it follows the end of the island. */
+:is(.notebook-island,.notebook-pop[data-menu=folded]) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true][aria-pressed=true]:not(.notebook-erases > *) {
+  padding:2px; color:var(--text-primary); background-color:var(--surface-muted); background-clip:content-box; border-color:transparent; border-radius:var(--radius-round); box-shadow:none;
+}
 /* The three sizes of the eraser, drawn as large as they are. */
 .notebook-tools .notebook-row button.notebook-eraser-size { width:44px; height:44px; color:var(--text-secondary); }
-.notebook-eraser-size > span { display:block; border:1.5px solid currentColor; border-radius:var(--radius-round); }
+.notebook-eraser-face { display:block; flex:none; border:1.5px solid currentColor; border-radius:var(--radius-round); }
+/* What opens the buttons which have no room: the picture of what is chosen, and a small arrow. */
+.notebook-tools .notebook-row button.notebook-folded[data-icon-only=true] { gap:0; padding:0; color:var(--text-primary); }
+.notebook-folded > svg:last-child { color:var(--text-muted); }
+.notebook-pop[data-menu=folded] { width:max-content; }
+.notebook-pop[data-menu=folded] .notebook-swatches { display:flex; }
 .notebook-tools .notebook-row button.notebook-eraser-size[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; border-radius:var(--radius-control); }
 .notebook-erases { display:flex; align-items:center; }
 /* Several of them are on at once: on is a plain dark picture, off a faint one, so a row of them is not a row of boxes. */
@@ -334,17 +347,18 @@
 .notebook-erases button.notebook-kind-icon[aria-pressed=false] > svg { opacity:.45; }
 .notebook-text-size { min-width:32px; text-align:center; font-size:14px; font-variant-numeric:tabular-nums; color:var(--text-primary); }
 .notebook-pop[data-menu=inks] { width:max-content; gap:var(--space-sm); padding:var(--space-sm); }
-
-/* A narrow window: three rows. The tools spread over the second, and the row below shows only what fits. */
-@media (max-width: 599px) {
-  .app-shell[data-notebook] { --editor-chrome-height:156px; }
-  .notebook-tools[data-tablet] > .notebook-file { height:104px; grid-template-columns:1fr auto; grid-template-rows:56px 48px; padding:0 var(--space-xs); }
-  .notebook-tools[data-tablet] .notebook-primary-tools { grid-row:2; grid-column:1 / -1; justify-content:space-around; }
-  .notebook-tools[data-tablet] .notebook-end { grid-row:1; grid-column:2; }
-  .notebook-palette { padding:var(--space-xs); }
-  .notebook-palette:not([data-moved]) button.notebook-grip { display:none; }
-  .notebook-row > i { flex-basis:1px; }
-}
+.notebook-pop[data-menu=inks] hr { width:100%; margin:0; }
+/* A free color is made in the same place, not on a card beside it. */
+.notebook-pop .color-picker-dialog { position:static; max-height:none; padding:0; border:0; background:transparent; box-shadow:none; }
+/* An added color, which has a menu when it is held down. */
+.notebook-held { display:contents; }
+/* "＋" after the colors: the place of one more. */
+.notebook-add-color > span { display:grid; place-items:center; width:22px; height:22px; border:1px dashed currentColor; border-radius:var(--radius-round); }
+/* The width in hand, as thick as on a page in its own size, and the slider for it. */
+.notebook-width-line { display:grid; place-items:center; }
+.notebook-width-line > span { width:160px; border-radius:var(--radius-round); }
+.notebook-width-fine { display:grid; grid-template-columns:1fr 32px; align-items:center; gap:var(--space-sm); min-height:44px; padding:0 var(--space-xs); }
+.notebook-width-fine > span { text-align:right; font-size:14px; font-variant-numeric:tabular-nums; }
 /* The arc of tools beside the tip of the pencil (PencilPalette.tsx). Only the buttons take touches: a stroke
    which begins on the band goes onto the paper, and closes the arc. */
 .notebook-arc { position:fixed; inset:0; z-index:calc(var(--z-page-floating) + 1); pointer-events:none; user-select:none; }

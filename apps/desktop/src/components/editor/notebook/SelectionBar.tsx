@@ -5,7 +5,7 @@ import { Button, type ButtonProps } from "@/components/ui/Button";
 import type { Area } from "./figures";
 import { INK_COLORS, INK_WIDTHS, type DrawingTool } from "./ink-preferences";
 import { placeBar } from "./bar-place";
-import { ColorButton, WidthButton } from "./ToolRow";
+import { ColorButton, WidthButton } from "./InkButtons";
 
 /** After the page was moved under the actions, they are put right this much later. */
 const SETTLED_MS = 120;
@@ -14,10 +14,8 @@ const SETTLED_MS = 120;
  * The actions for a selection. They keep their size at any zoom, and lie close to it on the visible part of the paper
  * without covering it. `panel` is a second row, such as the colors.
  */
-export function SelectionBar({ canvas, area, scale, label, panel, under = 0, children }: {
-  canvas: HTMLElement; area: Area; scale: number; label: string; panel?: ReactNode; children: ReactNode;
-  /** What is taken below the selection, on the screen: a grip hangs there. */
-  under?: number;
+export function SelectionBar({ canvas, area, scale, label, gap, panel, children }: {
+  canvas: HTMLElement; area: Area; scale: number; label: string; gap?: number; panel?: ReactNode; children: ReactNode;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const { left, top, width, height } = area;
@@ -26,9 +24,9 @@ export function SelectionBar({ canvas, area, scale, label, panel, under = 0, chi
     if (!view) return;
     const place = () => {
       const paper = canvas.getBoundingClientRect();
-      const taken = Array.from(document.querySelectorAll(".notebook-palette:not([hidden])"), other => other.getBoundingClientRect());
-      const at = placeBar({ left: paper.left + left * scale, top: paper.top + top * scale, width: width * scale, height: height * scale + under },
-        { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken);
+      const taken = Array.from(document.querySelectorAll(".notebook-island"), other => other.getBoundingClientRect());
+      const at = placeBar({ left: paper.left + left * scale, top: paper.top + top * scale, width: width * scale, height: height * scale },
+        { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken, gap);
       el.style.left = (at.left - paper.left) / scale + "px";
       el.style.top = (at.top - paper.top) / scale + "px";
     };
@@ -41,7 +39,7 @@ export function SelectionBar({ canvas, area, scale, label, panel, under = 0, chi
     const sized = new ResizeObserver(place);
     sized.observe(el);
     return () => { sized.disconnect(); window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
-  }, [canvas, left, top, width, height, scale, under]);
+  }, [canvas, left, top, width, height, scale, gap]);
   return <div ref={bar} className="notebook-actions" data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
     <div className="notebook-action-row">{children}</div>
     {panel}

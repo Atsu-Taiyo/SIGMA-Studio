@@ -151,7 +151,9 @@ for (const [name, size] of [["横", { width: 1194, height: 834 }], ["縦", { wid
       return { name: el.getAttribute("aria-label"), x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
     }).filter(b => !/^色|ほか/.test(b.name ?? "")));
     const first = await places();
-    expect(first.slice(0, 5).map(b => b.name)).toEqual(Object.keys(BRUSHES));
+    // In a narrow window all kinds are under one button, with the picture and the name of the one in hand.
+    const kinds = size.width < 600 ? 1 : 5;
+    expect(first.slice(0, kinds).map(b => b.name)).toEqual(kinds === 1 ? ["ペンの種類 ボールペン"] : Object.keys(BRUSHES));
     for (const b of first) {
       expect(b.width).toBeGreaterThanOrEqual(44); expect(b.height).toBeGreaterThanOrEqual(44);
       expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(size.width);
@@ -159,16 +161,16 @@ for (const [name, size] of [["横", { width: 1194, height: 834 }], ["縦", { wid
     for (const kind of [...Object.keys(BRUSHES).slice(1), "ボールペン"]) {
       await pick(page, kind);
       const now = await places();
-      expect(now.slice(0, 5), kind).toEqual(first.slice(0, 5));
-      expect(now.slice(5).map(({ x, y }) => ({ x, y })), kind).toEqual(first.slice(5).map(({ x, y }) => ({ x, y })));
+      if (kinds > 1) expect(now.slice(0, 5), kind).toEqual(first.slice(0, 5));
+      expect(now.map(({ x, y }) => ({ x, y })), kind).toEqual(first.map(({ x, y }) => ({ x, y })));
     }
-    // The bar and the row below take the room above the paper, and every button of a row is on the screen.
+    // The two rows of the bar take the room above the paper, and every button of an island is on the screen.
     for (const tool of ["消しゴム", "なげなわ", "書く"]) {
       await pick(page, tool);
-      const edges = await page.locator(".notebook-palette button:visible").evaluateAll(els => els.map(el => el.getBoundingClientRect().right));
+      const edges = await page.locator(".notebook-island button:visible").evaluateAll(els => els.map(el => el.getBoundingClientRect().right));
       expect(Math.max(...edges), tool).toBeLessThanOrEqual(size.width);
       const bar = (await page.locator(".notebook-tools").boundingBox())!;
-      expect(bar.height, tool).toBe(size.width < 600 ? 156 : 108);
+      expect(bar.height, tool).toBe(92);
       expect((await page.locator(".editor-canvas .page-canvas").first().boundingBox())!.y).toBeGreaterThan(bar.height);
     }
     // Nothing on the bar scrolls sideways.

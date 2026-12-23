@@ -85,7 +85,6 @@ interface Dependencies {
     | "clientPointFromPage"
     | "getOverlaySnapThreshold"
     | "getShapeAtPoint"
-    | "getOpenStrokeShapeAtPoint"
     | "refreshAnchorMeasurements"
   >;
   drawing: Pick<OverlayPointerDrawingPort, "getSnappedDrawingPoint" | "getSnappedInsertDragPoint" | "createShapeFromInsertDrag">;
@@ -102,6 +101,7 @@ interface Dependencies {
   autoScrollViewportElement: HTMLElement | null;
   originPickShapeId: string | null;
   updateOriginPickPreviewFromEvent: (event: Pick<ReactPointerEvent<HTMLDivElement>, "clientX" | "clientY">) => void;
+  hoverShape?: (root: Element, shape: OverlayShape | undefined, target: EventTarget) => void;
   setHoverSolidEdge: Dispatch<SetStateAction<OverlaySolidEdgeSelection | null>>;
   mode: OverlayInteractionMode;
   cancelTablePlacement: () => void;
@@ -132,6 +132,7 @@ export function useOverlayPointerLifecycle({
   originPickShapeId,
   updateOriginPickPreviewFromEvent,
   setHoverSolidEdge,
+  hoverShape,
   mode,
   cancelTablePlacement,
   restoreTransientInteraction,
@@ -163,7 +164,6 @@ export function useOverlayPointerLifecycle({
     clientPointFromPage,
     getOverlaySnapThreshold,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     refreshAnchorMeasurements,
   } = geometry;
   const { getSnappedDrawingPoint, getSnappedInsertDragPoint, createShapeFromInsertDrag } = drawing;
@@ -338,14 +338,19 @@ export function useOverlayPointerLifecycle({
       ctrlKey: event.ctrlKey,
       shiftKey: event.shiftKey,
     };
+    const idle = hoverShape && !event.buttons && modeRef.current.id === "overlay.select" && !originPickShapeId &&
+      !(event.target instanceof Element && event.target.closest('[class*="-handle"], button, [contenteditable=true]'));
+    const hoverPoint = idle ? pagePointFromClient(event.clientX, event.clientY) : undefined;
+    const hovered = hoverPoint ? getShapeAtPoint(hoverPoint, event.pointerType) : undefined;
+    hoverShape?.(event.currentTarget, hovered, event.target);
     // 立体を 1 つだけ選んでいるときは、ポインタの下の辺をうっすら示す。ドラッグ中は出さない。
     const soleShape = selectedIdsRef.current.length === 1
       ? shapesRef.current.find((shape) => shape.id === selectedIdsRef.current[0])
       : undefined;
-    if (soleShape && isSolidShape(soleShape) && !soleShape.locked && event.buttons === 0 && modeRef.current.id === "overlay.select") {
+    if (hoverPoint && soleShape && hovered?.id === soleShape.id && isSolidShape(soleShape) && !soleShape.locked) {
       const edge = hitTestSolidEdgeAtPagePoint(
         soleShape,
-        pagePointFromClient(event.clientX, event.clientY),
+        hoverPoint,
         getOverlaySnapThreshold() * 0.75,
       );
       setHoverSolidEdge((current) => (
@@ -373,7 +378,7 @@ export function useOverlayPointerLifecycle({
     } else {
       stopDragAutoScroll();
     }
-  }, [advanceInteractionFromClient, dragPointerRef, getOverlaySnapThreshold, lastPointerModifiersRef, modeRef, originPickShapeId, pagePointFromClient, selectedIdsRef, setHoverSolidEdge, shapesRef, stopDragAutoScroll, updateDragAutoScroll, updateOriginPickPreviewFromEvent]);
+  }, [advanceInteractionFromClient, dragPointerRef, getOverlaySnapThreshold, getShapeAtPoint, hoverShape, lastPointerModifiersRef, modeRef, originPickShapeId, pagePointFromClient, selectedIdsRef, setHoverSolidEdge, shapesRef, stopDragAutoScroll, updateDragAutoScroll, updateOriginPickPreviewFromEvent]);
 
   useEffect(() => {
     if (!isDragAutoScrollInteraction(mode)) {
@@ -546,7 +551,7 @@ export function useOverlayPointerLifecycle({
       if (Math.hypot(marqueeBounds.w, marqueeBounds.h) < 3) {
         if (interaction.selectOnClick) {
           const clickPoint = pagePointFromClient(event.clientX, event.clientY);
-          const hitShape = getShapeAtPoint(clickPoint, 8) ?? getOpenStrokeShapeAtPoint(clickPoint);
+          const hitShape = getShapeAtPoint(clickPoint, event.pointerType);
           if (hitShape) {
             selectShape(hitShape.id);
           } else {
@@ -640,7 +645,7 @@ export function useOverlayPointerLifecycle({
     } else if (shouldSaveOverlay) {
       queueOverlaySave();
     }
-  }, [dragPointerRef, stopDragAutoScroll, modeRef, pagePointFromClient, clearSnapGuides, bleedSurfaceRef, transitionMode, refreshAnchorMeasurements, shapesRef, setShapes, queueOverlaySave, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, documentId, getShapeAtPoint, getOpenStrokeShapeAtPoint, selectShape, setSelectedShapeIds, onRequestTextMode, focusedGroupIdRef, selectedIdsRef, retainEmptySelection, setRegionSelection, externalRevision, onRequestTextSelection, clientPointFromPage, getSnappedInsertDragPoint, createShapeFromInsertDrag, queueDirtyImageCropSave]);
+  }, [dragPointerRef, stopDragAutoScroll, modeRef, pagePointFromClient, clearSnapGuides, bleedSurfaceRef, transitionMode, refreshAnchorMeasurements, shapesRef, setShapes, queueOverlaySave, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, documentId, getShapeAtPoint, selectShape, setSelectedShapeIds, onRequestTextMode, focusedGroupIdRef, selectedIdsRef, retainEmptySelection, setRegionSelection, externalRevision, onRequestTextSelection, clientPointFromPage, getSnappedInsertDragPoint, createShapeFromInsertDrag, queueDirtyImageCropSave]);
   // Layout cleanup restores a transient preview before passive save cleanup can flush it.
   // External snapshot adoption remains the owner of the next document's shapes/selection.
   useLayoutEffect(() => {

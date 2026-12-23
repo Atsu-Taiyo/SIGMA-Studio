@@ -84,9 +84,17 @@ export async function addPage(page: Page) {
 }
 /** The kinds of "書く", in the row below the bar while "書く" is in hand. */
 export const KINDS = ["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"];
-/** Takes a tool of the bar, or a kind of "書く" ("書く", then the kind in the row below). */
+/** Takes a tool of the bar, or a kind of "書く" ("書く", then the kind in the island; where that has no room, all kinds open from the one in hand). */
 export async function pick(page: Page, name: string) {
-  if (KINDS.includes(name)) await pick(page, "書く");
+  if (KINDS.includes(name)) {
+    await pick(page, "書く");
+    const folded = page.locator("[data-island=tool] [data-row=write] > .notebook-folded");
+    if (await folded.count()) {
+      if ((await folded.getAttribute("aria-label"))!.endsWith(name)) return;
+      await folded.click();
+      return page.locator(".notebook-pop[data-menu=folded]").getByRole("button", { name, exact: true }).click();
+    }
+  }
   if (await button(page, name).getAttribute("aria-pressed") !== "true") await button(page, name).click();
 }
 
@@ -94,8 +102,11 @@ type Tip = { altitude?: number; azimuth?: number; pressure?: number };
 declare global { interface Window { pen(name: string, point: readonly [number, number], tip?: Tip, time?: number): void } }
 /** `pen` in the page sends what WebKit makes of an Apple Pencil. It is gone after a reload. */
 export const givePen = (page: Page) => page.evaluate(() => {
-  // A made-up pointer cannot be captured.
-  Element.prototype.setPointerCapture = () => {};
+  // A made-up pointer cannot be captured. The mouse and the finger of the browser are, as in the app: else a grip loses them when the page draws late.
+  if (!window.pen) {
+    const capture = Element.prototype.setPointerCapture;
+    Element.prototype.setPointerCapture = function (id) { try { capture.call(this, id); } catch { /* made up */ } };
+  }
   window.pen = (name, [clientX, clientY], { altitude = 1.1, azimuth = .8, pressure = .4 } = {}, time) => {
     const event = new PointerEvent(name, { pointerId: 21, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true,
       isPrimary: true, button: 0, buttons: 1, pressure });

@@ -6,3 +6,8 @@ export function bottomRoom(): number {
   const tools = document.querySelector(".notebook-tools");
   return (tools && Number.parseFloat(getComputedStyle(tools).scrollMarginBottom)) || 8;
 }
+
+/** Where on the screen the paper is free for what lies beside a selection: below the bar, and below the islands which lie under it. */
+export function topRoom(): number {
+  return Math.max(0, ...Array.from(document.querySelectorAll(".notebook-tools, .notebook-island:not([data-moved])"), el => el.getBoundingClientRect().bottom));
+}
