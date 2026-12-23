@@ -410,7 +410,7 @@ test("拡大した紙でセルがずれず、キーボードの上で変換を�
   expect(edit.x).toBeCloseTo(paper.x, 0);
   expect(edit.y).toBeCloseTo(paper.y, 0);
   expect(edit.width).toBeCloseTo(paper.width, 0);
-  await page.keyboard.press("ControlOrMeta+a");
+  await editor.selectText();
   await page.keyboard.insertText("変換");
   await editor.dispatchEvent("compositionend", { data: "変換" });
   await finish(page);

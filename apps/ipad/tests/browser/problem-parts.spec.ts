@@ -116,6 +116,7 @@ test("解答を隠している間に書いた文字の箱と、その前から�
   await button(page, "テキスト・数式").tap();
   const ask = await glyph(page, "第2問");
   await touch(page, ask.x + 240, ask.y + 8);
+  await expect(page.locator(".page-canvas [data-overlay-shape-id] .ProseMirror")).toBeFocused();
   await page.keyboard.type("memo");
   await touch(page, 300, 1000);
   await expect.poll(async () => (await kept(page)).find(s => s.type === "text")).toMatchObject({ anchor: { type: "block" } });

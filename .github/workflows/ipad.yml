@@ -60,6 +60,10 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
+    # WebKit needs 140 MB of packages which are not on the runner, and their mirror is at times so slow that a job ran out of time.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -73,10 +77,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24.22.1"
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node apps/ipad/build-web.mjs
-      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
+      # Nothing to do, unless Playwright is newer than the image.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
       # A test tagged @picture compares two pictures, with bounds measured on a Mac. Linux draws edges another way.
       - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3
       - uses: actions/upload-artifact@v7

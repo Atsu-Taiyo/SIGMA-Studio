@@ -75,9 +75,9 @@ test("囲み枠は題と見た目を変えられ、枠だけ外せる。問題�
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect.poll(() => small(page)).toEqual([]);
-  await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.type("単調収束定理");
+  await dialog.locator(".ProseMirror").selectText(); await page.keyboard.type("単調収束定理");
   await page.keyboard.press("Escape");
-  await expect.poll(async () => JSON.stringify(bodyOf(await note(page)).find(block => block.type === "boxBlock")?.title)).toContain("単調収束定理");
+  await expect.poll(async () => JSON.stringify(bodyOf(await note(page)).find(block => block.type === "boxBlock")?.title)).toContain('"単調収束定理"');
   await press(page, "上に有界");
   await item(page, "枠だけ外す").tap();
   await expect.poll(() => types(page)).not.toContain("boxBlock");
