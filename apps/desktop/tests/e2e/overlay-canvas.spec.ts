@@ -307,7 +307,8 @@ test("selects a body-mode overlay shape from the portion outside the paper", asy
     y: movedBox!.y + movedBox!.height / 2,
   };
 
-  await clickTextBlockPlainText(page, page.locator('[data-sigma-doc-id="p_ab_intro"]').first());
+  // 用紙左の図形の選択ツールバーが解答行を覆うので、上の問題文を押す。
+  await clickTextBlockPlainText(page, page.locator('[data-sigma-doc-id="p_problem_statement"]').first());
   await expectTextFlowFocused(page);
 
   await grabShapeFromBody(page, outsidePaperPoint);
@@ -1243,7 +1244,8 @@ test("table placement creates a 2 by 2 grid and a second click re-enters editing
   const surface = page.locator(".overlay-canvas-editor").first();
   const surfaceBox = await surface.boundingBox();
   expect(surfaceBox).not.toBeNull();
-  await page.mouse.click(surfaceBox!.x + 20, surfaceBox!.y + 20);
+  // セルのフォーカスで上端が画面外へスクロールしても、表示中の余白を押す。
+  await page.mouse.click(surfaceBox!.x + 20, Math.max(0, surfaceBox!.y) + 320);
   // Leaving overlay editing unmounts the whole overlay editor (see the sibling table test): the
   // idle table is the static `.page-overlay-preview` render, which carries neither
   // `.overlay-table-shape` nor an `editing` class to lose.
