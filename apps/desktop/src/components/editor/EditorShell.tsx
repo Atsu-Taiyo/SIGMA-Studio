@@ -5957,7 +5957,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         />
       )}
 
-      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={printDocument} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => notebookHost() && printFormat === "pdf" ? sendToTablet({action:"pdf"}) : void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => { setPreviewOpen(false);setTapeExport("cover"); }} tE={tE} />
+      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={printDocument} problemDisplay={problemDisplayActive && (embeddedHost?.notebook || (isDesktopApp && !isEmbedded)) ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => notebookHost() && printFormat === "pdf" ? sendToTablet({action:"pdf"}) : void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => { setPreviewOpen(false);setTapeExport("cover"); }} tE={tE} />
 
       {selectionPdfExport}
       {exportedFile && <PdfExportSuccessDialog format={printFormat} file={exportedFile} onClose={() => setExportedFile(null)} />}

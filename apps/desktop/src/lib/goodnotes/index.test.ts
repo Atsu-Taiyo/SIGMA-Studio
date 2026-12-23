@@ -46,6 +46,24 @@ describe("Goodnotes",()=>{
       ["授業/数列.sigma","2.0"],["壊れた.sigma",expect.stringContaining("開けない")],["1.goodnotes","2.1"],["メモ.txt",expect.stringContaining("対応していない形式")]]);
     if ("document" in results[0]) expect(results[0].document).toEqual(note);
   });
+  it("keeps thousands of strokes in their order, with what lies between them",async()=>{
+    const message=(field:number,...parts:number[][])=>{ const b=parts.flat(); return [field*8+2,b.length,...b]; };
+    const float=(field:number,value:number)=>[field*8+5,...new Uint8Array(new Float32Array([value]).buffer)];
+    const place=(x:number,y:number)=>[message(1,float(1,x),float(2,y)),message(2,float(1,20),float(2,10))];
+    const entry=(...content:number[][])=>{ const b=content.flat(); return [b.length,...b]; };
+    const strokes=(from:number,count:number)=>Array.from({length:count},(_,i)=>entry(message(7,message(9,message(3,...place((from+i)%40*30,Math.floor((from+i)/40)*20))))));
+    const area=entry(message(9,message(2,...place(5,5)),message(4),message(7,float(1,1),float(4,.5))));
+    const zip=await JSZip.loadAsync(await blank());
+    zip.file("notes/p",new Uint8Array([...strokes(0,1_500),area,...strokes(1_500,1_200)].flat()));
+    const [result]=await Array.fromAsync(importNotebooks("1.goodnotes",await zip.generateAsync({type:"uint8array"})));
+    if (!("document" in result)) throw new Error(result.error);
+    const shapes=inkShapes(result.document), lines=shapes.filter(s=>s.type==="line");
+    expect(shapes.map(s=>s.type).indexOf("geo")).toBe(1_500);
+    expect(result.document.ink!.chunks.map(c=>c.strokes.length)).toEqual([1_000,500,1_000,200]);
+    // Each stroke lies to the right of the one before, or on a new row.
+    expect(lines.every((s,i)=>!i || (i%40 ? s.x>lines[i-1].x : s.y>lines[i-1].y))).toBe(true);
+    expect(lines).toHaveLength(2_700);
+  });
   it("limits malformed binary data",()=>{
     expect(()=>new Message(Uint8Array.of(10,255,0))).toThrow();
     expect(()=>unpack(Uint8Array.of(98,118,52,49,255,255,255,255))).toThrow();

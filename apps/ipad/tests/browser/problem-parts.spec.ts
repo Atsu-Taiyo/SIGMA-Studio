@@ -159,6 +159,35 @@ test("隠している間は、ページを足したり消したりする入り�
   await expect(page.locator(".notebook-pop [role=status]")).toHaveText("2 件");
 });
 
+test("解答を隠している間のPDFのプレビューにも、解答とそこに書いた線と図形は出ない", async ({ page }, info) => {
+  await library(page, info, [figure("by-ask", "ask1", 560, 130, 0), figure("by-answer", "answer1", 560, 210, 0)], undefined, content());
+  await button(page, "書く").tap();
+  const ask = await glyph(page, "第1問"), answer = await glyph(page, "答え1");
+  await stylus(page, line(ask.x, ask.y + ask.height + 2, ask.x + 90, ask.y + ask.height + 2));
+  await stylus(page, line(answer.x, answer.y + answer.height + 2, answer.x + 90, answer.y + answer.height + 2));
+  await expect.poll(() => strokes(page)).toHaveLength(2);
+  const paper = page.locator(".preview-drawer .paged-surface-page").first();
+  const preview = async () => { await button(page, "その他").tap(); await button(page, "PDFにする").tap(); await expect(paper).toContainText("おわり"); };
+  const drawn = () => paper.evaluate(el => ["[data-ink-brush]", '[data-overlay-shape-id="by-ask"]', '[data-overlay-shape-id="by-answer"]'].map(one => [...el.querySelectorAll(one)].filter(node => getComputedStyle(node).visibility === "visible").length > 0));
+  const written = () => paper.locator("[data-ink-brush]").count();
+
+  await parts(page);
+  await part(page, "解答").tap();
+  await touch(page, 20, 700);
+  await preview();
+  await expect(paper).toContainText("第2問");
+  await expect(paper).not.toContainText("答え");
+  await expect.poll(drawn).toEqual([true, true, false]);
+  expect(await written()).toBe(1);
+
+  await page.getByRole("dialog", { name: "PDFプレビュー" }).getByRole("button", { name: "閉じる" }).tap();
+  await chip(page).getByRole("button", { name: "すべて表示に戻す" }).tap();
+  await preview();
+  await expect(paper).toContainText("答え1");
+  await expect.poll(drawn).toEqual([true, true, true]);
+  expect(await written()).toBe(2);
+});
+
 test("解答もコメントも無いノートには、入り口を出さない", async ({ page }, info) => {
   await library(page, info, [], undefined, [text("top", "はじめに"), { ...problem(1), solution: [] }]);
   await button(page, "その他").tap();
