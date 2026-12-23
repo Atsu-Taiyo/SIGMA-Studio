@@ -82,6 +82,14 @@ async function rest(page: Page, at: At) {
   }, [x, y] as const);
 }
 const move = async (page: Page, from: At, to: At) => { const [a, b] = await onScreen(page, [from, to]); await drag(page, line(...a, ...b)); };
+/** Moves a figure with a finger. When the letters of the body come in late, it is drawn a little beside its saved place, and goes on from there. */
+async function expectMoved(page: Page, id: string, from: At, to: At) {
+  const [x, y] = await el(page, id).evaluate(({ style }: HTMLElement) => [parseFloat(style.left), parseFloat(style.top)]);
+  await move(page, from, to);
+  const moved = [expect.closeTo(x + to[0] - from[0], 0), expect.closeTo(y + to[1] - from[1], 0)];
+  expect(await place(page, id), id).toEqual(moved);
+  return moved;
+}
 /** Where a finger takes hold of a grip: all of its room, on the screen. */
 const room = (page: Page, grip: string) => page.locator(`[data-grip="${grip}"]`).evaluate(node => {
   const dot = node.getBoundingClientRect(), own = (x: number, y: number) => document.elementFromPoint(x, y) === node;
@@ -110,8 +118,7 @@ for (const tool of ["ボールペン", "蛍光ペン", "消しゴム", "なげ�
     const before = await inHand(page), first = await shape(page, "box");
     await tap(page, [300, 410]);
     await expectChosen(page, "box");
-    await move(page, [300, 410], [360, 480]);
-    expect(await place(page, "box")).toEqual([expect.closeTo(300, 0), expect.closeTo(430, 0)]);
+    await expectMoved(page, "box", [300, 410], [360, 480]);
     const moved = await shape(page, "box");
     const { x, y } = await room(page, "se");
     await drag(page, line(x, y, x + 50, y + 30));
@@ -135,9 +142,9 @@ test("図形・立体・グラフ・表・3D教材・数式・文字の箱・写
     photo("photo", [540, 640], [160, 120]));
   Object.assign(doc.pageLayout!.overlay.overlaySnapshot.assets, picture);
   await open(page, doc);
-  // Inside what has an inside, and beside a line as far as a finger misses it.
+  // Inside what has an inside, and beside a line as far as a finger misses it. None of it lies under the bar of the one before.
   for (const [id, at] of [["circle", [105, 275]], ["triangle", [245, 320]], ["line", [385, 300]], ["arrow", [535, 280]], ["sphere", [675, 275]], ["graph", [110, 440]],
-    ["solid", [160, 720]], ["words", [360, 775]], ["photo", [600, 690]]] as [string, At][]) {
+    ["solid", [160, 720]], ["words", [360, 775]], ["photo", [680, 690]]] as [string, At][]) {
     await tap(page, at);
     await expectChosen(page, id);
   }
@@ -329,8 +336,7 @@ test("小さい図形も指で動かせ、つまみで大きくも小さくも�
   await open(page, note(geo("dot", "ellipse", [300, 400], [16, 16]), geo("box", "rectangle", [240, 560], [200, 140])));
   await tap(page, [308, 408]);
   await expectChosen(page, "dot");
-  await move(page, [308, 408], [368, 448]);
-  expect(await place(page, "dot")).toEqual([expect.closeTo(360, 0), expect.closeTo(440, 0)]);
+  await expectMoved(page, "dot", [308, 408], [368, 448]);
   const { x, y } = await room(page, "se");
   await drag(page, line(x, y, x + 40, y + 40));
   expect((await shape(page, "dot")).width).toBeGreaterThan(50);
@@ -340,9 +346,7 @@ test("小さい図形も指で動かせ、つまみで大きくも小さくも�
   const side = await room(page, "e");
   await drag(page, line(side.x, side.y, side.x - 170, side.y, 30));
   expect((await shape(page, "box")).width).toBeLessThan(36);
-  await move(page, [255, 630], [355, 660]);
-  const [left, top] = await place(page, "box");
-  expect(left).toBeCloseTo(340, 0); expect(top).toBeCloseTo(590, 0);
+  await expectMoved(page, "box", [255, 630], [355, 660]);
 });
 
 test("指で書くとき、紙を動かしたとき、動いている紙を止めたとき、手のひらでは、図形は選ばれない", async ({ page }) => {
@@ -523,7 +527,7 @@ test("選んで消し、取り消すと戻り、開き直しても残る", async
   await button(page, "取り消す").click();
   await expect.poll(async () => (await figures(page)).map(s => s.id)).toEqual(["box", "other"]);
   await tap(page, [300, 410]);
-  await move(page, [300, 410], [320, 430]);
+  const moved = await expectMoved(page, "box", [300, 410], [320, 430]);
   await reopen(page);
-  expect(await place(page, "box")).toEqual([expect.closeTo(260, 0), expect.closeTo(380, 0)]);
+  expect(await place(page, "box")).toEqual(moved);
 });
