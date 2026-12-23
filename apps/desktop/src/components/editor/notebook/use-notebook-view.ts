@@ -47,6 +47,8 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
     const scroller = canvas?.closest<HTMLElement>(".editor-canvas");
     const stack = canvas?.closest<HTMLElement>(".page-stack");
     if (!canvas || !scroller || !stack || !enabled) return;
+    /** The paper rests in another place or size. What floats beside a figure follows it as after scrolling, which this may do without. */
+    const moved = () => { scroller.dispatchEvent(new Event("scroll")); };
     /** Draw the page once at its new size, with the held point where it is now, and glide there. */
     const settle = (next: number, held: Required<ZoomAnchor> | null, duration: number) => {
       const before = canvas.getBoundingClientRect();
@@ -54,15 +56,15 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
       stack.style.removeProperty("will-change");
       if (next !== latest.current.zoom) flushSync(() => latest.current.magnify(next, held ?? undefined));
       if (held) releasePaper(scroller, held);
-      if (still()) return;
+      if (still()) { moved(); return; }
       const after = canvas.getBoundingClientRect(), frame = stack.getBoundingClientRect();
       const width = pageWidth(canvas), small = before.width / width, full = after.width / width;
       const x = before.left - frame.left - (after.left - frame.left) / full * small;
       const y = before.top - frame.top - (after.top - frame.top) / full * small;
-      if (Math.abs(before.left - after.left) + Math.abs(before.top - after.top) + Math.abs(before.width - after.width) < 1) return;
+      if (Math.abs(before.left - after.left) + Math.abs(before.top - after.top) + Math.abs(before.width - after.width) < 1) { moved(); return; }
       const free = keepRoom(scroller, stack);
       stack.animate([{ transform: `translate(${x}px, ${y}px) scale(${small})` }, { transform: `scale(${full})` }],
-        { duration, easing: "cubic-bezier(.2, 0, 0, 1)" }).finished.then(free, free);
+        { duration, easing: "cubic-bezier(.2, 0, 0, 1)" }).finished.then(() => { free(); moved(); }, free);
     };
     const zoomTo = (next: number, at?: ScreenPoint) => {
       gliding.current?.();

@@ -221,6 +221,32 @@ test("拡大した紙は、一覧を開いて閉じても見ている所に留�
   expect(Math.abs((await seen()).x - before.x)).toBeLessThan(1.5);
 });
 
+test("開いたままの「書式」は、一覧が紙を動かしても、つまんで大きさが変わっても、選んだ図形を覆わない", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await open(page, sample([text("p_a", "文章")], [{ id: "box", type: "geo", x: 80, y: 240,
+    props: { geo: "rectangle", w: 180, h: 160, fill: "none", color: "#2563eb", labelColor: "#2563eb", dash: "solid", size: "m" } }], "2.1"));
+  await button(page, "なげなわ").click();
+  const figure = () => boxOf(page, '.editor-canvas [data-overlay-shape-id="box"]'), at = await figure();
+  await page.touchscreen.tap(at.x + 2, at.y + at.height / 2);
+  await page.locator(".notebook-actions").getByRole("button", { name: "書式", exact: true }).tap();
+  const free = () => expect.poll(async () => {
+    const a = await figure(), b = (await page.getByRole("dialog", { name: "書式" }).boundingBox())!;
+    return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  }).toBe(true);
+  await free();
+  await show(page);
+  await settled(page);
+  expect((await figure()).x).toBeGreaterThan(at.x + 100);
+  await free();
+  await hide(page);
+  await settled(page);
+  await free();
+  await pinch(page, [["began", 1, 300], ["changed", .8, 300], ["changed", .6, 300], ["ended", .6, 300]]);
+  await settled(page);
+  expect((await figure()).width).toBeLessThan(at.width * .7);
+  await free();
+});
+
 test("区間のない教材も、自動で次の紙に流れる教材も、閲覧と移動だけ", async ({ page }) => {
   const doc = sample(Array.from({ length: 32 }, (_, i) => text("p_"+i, LONG.repeat(2))));
   await open(page, doc);
