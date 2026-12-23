@@ -24,7 +24,7 @@ import { onePhoto } from "./photos";
 import { fittedBox, followsItsText } from "./text-format";
 import { textBoxRoom } from "./use-text-boxes";
 
-type Commit = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coalesce: true }) => boolean;
+type Commit = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coalesce: true } | { historyGroup: string }) => boolean;
 type Asset = Parameters<typeof createOverlayClipboardPayload>[1][string];
 
 /** What was copied in this app. It stays for the next note as well. */
@@ -216,7 +216,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       const before = new Set(all);
       const settled = new Map(settle(result.shapes.filter(s => !before.has(s)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
       return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
-    }, request.type === "place" && request.more ? { coalesce: true } : undefined);
+    }, request.type === "graphCrop" ? { historyGroup: request.group } : request.type === "place" && request.more ? { coalesce: true } : undefined);
     if (!done) return;
     follow?.();
     const { shapes, ids: units } = result, stays = ["text", "style", "arrange", "kind"].includes(request.type);

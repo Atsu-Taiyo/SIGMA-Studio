@@ -20,6 +20,7 @@ import { INSERT_ITEMS, type InsertContext } from "./insert-items";
 import { NotebookChartSettings } from "./NotebookChartSettings";
 import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
 import { isWritten, NotebookShapeEditor } from "./NotebookShapeEditor";
+import { NotebookGraphCrop } from "./NotebookGraphCrop";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
 import { CommentThreadsPanel } from "../CommentThreadsPanel";
 import type { CommentDockProps } from "../CommentDock";
@@ -78,6 +79,7 @@ import { FigureSketch } from "./FigureSketch";
 import { coversText, figureArea, surrounds } from "./figures";
 import { fingerTap } from "./finger-tap";
 import { mainPiece, withPieces, type FigureRest } from "./cut-figure";
+import { isGraph } from "./graph-crop";
 import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
 import { preparePhoto } from "./prepare-photo";
@@ -226,7 +228,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const moreAnchor = useRef<HTMLButtonElement>(null);
   /** Scanned pages which wait for the choice where they go. */
   const [scans, setScans] = useState<Photo[]>();
-  /** The photo whose frame is being cropped. */
+  /** The photo or the graph whose frame is being cropped. */
   const [cropping, setCropping] = useState<string>();
   const insertAnchor = useRef<HTMLButtonElement>(null);
   /** The part whose settings are open. */
@@ -642,7 +644,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     if (first !== undefined) { const page = first; setTimeout(() => go(page + 1, "instant"), 220); }
   }
   const photoActions: PhotoActions = {
-    // Only the photo stays chosen while it is cropped.
+    // Only the photo or the graph stays chosen while it is cropped.
     crop: id => { selection.choose([id]); setCropping(id); },
     // The lines chosen with one photo turn with it, about its middle.
     turn: () => {
@@ -1303,7 +1305,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
-  const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined;
+  const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined, plot = isGraph(cropped$) ? cropped$ : undefined;
 
   const settingsSheet = settingsOpen && !board ? activeSection() : undefined;
   const nextSheet = settingsSheet && sheets[sheets.findIndex(s => s.id === settingsSheet.id) + 1];
@@ -1426,7 +1428,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
             whole={() => selection.change(s => isPhoto(s) ? uncropped(s, asset) : s, { move: true })} cropped={!!photo.props.crop}/>
         </>;
       })()}
-      {area && !photo && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
+      {plot && <NotebookGraphCrop key={plot.id} graph={plot} canvas={canvas} scale={scale} drawn={() => selection.onPage().filter(s => selection.moving.includes(s.id))}
+        crop={change => selection.act({ type: "graphCrop", ...change })} close={() => setCropping(undefined)}/>}
+      {area && !photo && !plot && !inline && <SelectionFrame key={region ? "region" : "chosen"} canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
         locked={selection.locked} edges={tablet && !region && !!onePhoto(selection.chosen)} all={tablet} edge={selection.edge?.index}/>}
       <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
@@ -1434,7 +1438,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
-      {area && !photo && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={tablet ? { preferences, change: prefer } : undefined} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
+      {area && !photo && !plot && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={tablet ? { preferences, change: prefer } : undefined} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
