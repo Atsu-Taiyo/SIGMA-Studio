@@ -47,7 +47,7 @@ test("追加・更新・有効無効・削除と、PCで選んだ書体の復元
     await (await choose).setFiles({ name: file + ".ttf", mimeType: "font/ttf", buffer: font });
   };
   await pick("ファイルを選択", "等幅");
-  await button(page, "やり直す").click();
+  await page.getByRole("dialog").getByRole("button", { name: "やり直す", exact: true }).click();
   const toggle = page.getByRole("switch", { name: "等幅" });
   await expect(toggle).toHaveAttribute("aria-checked","true");
   await toggle.click();
