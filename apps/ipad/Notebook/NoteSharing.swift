@@ -14,8 +14,8 @@ extension NotebookController {
     }
 
     /// The service has the note. True when it is gone from the library, into the trash or before. False when it holds more than the
-    /// service was sent, or cannot be put into the trash: then it stays.
-    func noteShared(_ handover: NoteHandover) async throws -> Bool {
+    /// service was sent, or cannot be put into the trash: then it stays. `cover`: where the shared items look for theirs.
+    func noteShared(_ handover: NoteHandover, cover: String) async throws -> Bool {
         let place = handover.place, roots = roots
         var found = place.here(in: roots)
         if found == nil { found = await Task.detached { place.elsewhere(in: roots) }.value }
@@ -30,6 +30,7 @@ extension NotebookController {
             await closeDocument(under: url)
             guard try await same() else { return false }
         }
+        if let key = library.key(url, in: self) { CoverCache.device.move(key, to: cover, copy: true) }
         return await library.putAway(url, in: self)
     }
 
@@ -41,6 +42,8 @@ extension NotebookController {
             guard !open.documentState.contains(.inConflict) else { throw SharedFailure("NOTE_IN_CONFLICT") }
             note = open.waiting ?? open.bytes
         } else {
+            // What another device wrote at the same time would go with the file. The note says so when it is open.
+            guard NSFileVersion.unresolvedConflictVersionsOfItem(at: url)?.isEmpty != false else { throw SharedFailure("NOTE_IN_CONFLICT") }
             // One which is only in iCloud arrives first.
             note = try await Task.detached {
                 var refused: NSError?, result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))

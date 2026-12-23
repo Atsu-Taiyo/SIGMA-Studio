@@ -79,7 +79,7 @@ export function nativeStore(channel = sharedChannel()): SharedBrowserStore {
         return text ? JSON.parse(text) as StartedShare | null ?? undefined : undefined;
       },
       async write(share) { await callNative("journalPut", { actorId, id: STARTED, json: JSON.stringify(share ?? null) }, channel); },
-      letGo: ({ mark }) => callNative<boolean>("noteShared", { actorId, mark }, channel),
+      letGo: ({ id, mark }) => callNative<boolean>("noteShared", { actorId, id, mark }, channel),
     }),
   };
 }

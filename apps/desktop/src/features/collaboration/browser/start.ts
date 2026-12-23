@@ -43,7 +43,7 @@ export interface ShareStarts {
   read(): Promise<StartedShare | undefined>;
   write(share: StartedShare | undefined): Promise<void>;
   /** The note goes from this device. False: its file is not what `mark` says any more, and it stays. One which is gone already is true. */
-  letGo(note: Pick<StartedShare, "docId" | "mark">): Promise<boolean>;
+  letGo(note: Pick<StartedShare, "docId" | "mark" | "id">): Promise<boolean>;
 }
 export interface StartHost extends ShareStarts {
   request<T>(route: string, body?: unknown): Promise<T>;

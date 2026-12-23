@@ -140,7 +140,7 @@ test("無料の人の上限では、PC と同じ理由を伝えて始めず、�
   await share(page, "極限");
   await expect(sharing(page, "極限").getByRole("listitem")).toHaveCount(2);
   await sharing(page, "極限").getByRole("button", { name: "招待リンクを作成" }).click();
-  await expect(sharing(page, "極限").getByRole("status")).toHaveText("無料プランで招待できるのは、所有者以外に閲覧者を含め1人までです。");
+  await expect(sharing(page, "極限").getByRole("status")).toHaveText("無料プランで招待できるのは、所有者以外に閲覧者を含め1人までです");
   await shot(page, "sharing-people");
   await sharing(page, "極限").getByRole("button", { name: "閉じる" }).click();
 

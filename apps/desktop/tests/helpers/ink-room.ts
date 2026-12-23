@@ -54,7 +54,7 @@ export class InkRoom {
   }
 
   /** この部屋の教材は1つだけ。教材ごとの部屋を持つのは `ShareService`。 */
-  room(_id: string): InkRoom { return this; }
+  readonly room: (id: string) => InkRoom = () => this;
   /** 要求 1 つの答え。`undefined` は、サーバーは受け付けたが答えが端末に届かない。 */
   answer(from: number, route: string, body: Record<string, unknown> = {}): RoomAnswer | undefined {
     const reply = (value: unknown, status = 200): RoomAnswer => ({ status, body: value });

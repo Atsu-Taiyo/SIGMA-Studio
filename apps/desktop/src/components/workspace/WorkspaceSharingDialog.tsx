@@ -29,12 +29,13 @@ const REMOVE = "remove";
 
 /** The captured target is immutable for the lifetime of this dialog, including OAuth. */
 /** Shares the app refuses before anything is sent, with what the dialog says instead (the error code main raises). */
-type RefusedShare = "linkedMaterialsNotShareable" | "newerFormatNotShareable" | "tooLargeToShare";
+type RefusedShare = "linkedMaterialsNotShareable" | "newerFormatNotShareable" | "tooLargeToShare" | "syncConflictNotShareable";
 const REFUSED_SHARES: ReadonlyArray<readonly [string, RefusedShare]> = [
   ["LINKED_MATERIALS_NOT_SHAREABLE", "linkedMaterialsNotShareable"],
   // 共有を始める前に、選んだ教材の版を接続先が受け付けるか確かめる。
   ["NEWER_FORMAT_NOT_SHAREABLE", "newerFormatNotShareable"],
   ["TOO_LARGE_TO_SHARE", "tooLargeToShare"],
+  ["NOTE_IN_CONFLICT", "syncConflictNotShareable"],
 ];
 
 /** What an app without the desktop app's bridge does for this dialog. */

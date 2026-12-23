@@ -134,8 +134,9 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await owner.noteToShare(id: body["id"] as? String, screen: body["session"] as? String)
         case "noteShared":
             _ = try current(actor)
-            guard let owner, let handover = (body["mark"] as? String).flatMap(NoteHandover.init(text:)) else { throw SharedFailure("INVALID_REQUEST") }
-            return try await owner.noteShared(handover)
+            guard let owner, let id = body["id"] as? String, let handover = (body["mark"] as? String).flatMap(NoteHandover.init(text:))
+            else { throw SharedFailure("INVALID_REQUEST") }
+            return try await owner.noteShared(handover, cover: CoverCache.sharedKey(actor: actor, id: id))
         // The page of an app may not write to the clipboard.
         case "copy":
             UIPasteboard.general.string = body["text"] as? String

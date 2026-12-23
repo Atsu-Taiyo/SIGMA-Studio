@@ -60,7 +60,7 @@ export function sharingServices({ now, end }: SharingApp) {
     if (!client || client.user.actorId !== account.user?.actorId) throw new Error("AUTH_REQUIRED");
     return client;
   };
-  const ask = <T>(route: string, body?: unknown) => nativeRequest(signedIn().user.actorId)<T>(route, body);
+  const ask = async <T>(route: string, body?: unknown) => nativeRequest(signedIn().user.actorId)<T>(route, body);
   const status = async (): Promise<SharedCatalogStatus> => {
     const { account, client } = now(), actorId = account.user?.actorId ?? null;
     if (!actorId) return { state: "signed-out", actorId, revision };

@@ -253,7 +253,10 @@ export class BrowserSharedClient {
       } catch (error) { await this.release(info.binding.localFileId); throw error; }
     });
   }
-  /** What the app ended in the middle of: the note goes if the service has all of it. If not, it stays, and nothing of it is shared. */
+  /**
+   * What the app ended in the middle of: the note goes if the service has all of it. If not, it stays, and nothing of it is shared.
+   * A note which was written on since then stays too, beside the material: neither of the two can stand for the other any more.
+   */
   settleStart(): Promise<void> {
     return this.oneStart(async host => {
       const share = await host.read();
