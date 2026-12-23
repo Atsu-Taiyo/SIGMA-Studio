@@ -60,7 +60,6 @@ async function tap(page: Page, at: At) {
 async function drag(page: Page, points: readonly At[], end: "pointerup" | "pointercancel" = "pointerup") {
   await page.waitForTimeout(550);
   await page.evaluate(async ([list, last]) => {
-    Element.prototype.setPointerCapture = () => {};
     const target = document.elementFromPoint(...list[0])!;
     const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
       { pointerId: 11, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
@@ -75,7 +74,6 @@ async function rest(page: Page, at: At) {
   const [[x, y]] = await onScreen(page, [at]);
   await page.waitForTimeout(600);
   await page.evaluate(async ([x, y]) => {
-    Element.prototype.setPointerCapture = () => {};
     const target = document.elementFromPoint(x, y)!, send = (name: string) => target.dispatchEvent(new PointerEvent(name,
       { pointerId: 12, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
     send("pointerdown");
@@ -260,7 +258,6 @@ test("つまみに触れた指ともう1本で、紙を拡げようとしても�
   const before = await figures(page), { x, y } = await room(page, "se");
   await page.waitForTimeout(550);
   await page.evaluate(async ([x, y]) => {
-    Element.prototype.setPointerCapture = () => {};
     const targets = new Map<number, Element>();
     const send = async (name: string, pointerId: number, clientX: number, clientY: number) => {
       if (name === "pointerdown") targets.set(pointerId, document.elementFromPoint(clientX, clientY)!);
@@ -449,6 +446,16 @@ test("指で選んだ図形は、長押しでメニューが開く。選んで�
   await stylus(page, line(...a, ...b));
   await expect(frame(page)).toHaveCount(0);
   expect(await ink(page)).toHaveLength(1);
+});
+
+test("写真の長押しは、その所で手前に見えている写真だけを選ぶ", async ({ page }) => {
+  const doc = note(photo("photo", [240, 360], [240, 180]), geo("cover", "rectangle", [240, 360], [100, 180], { fill: "solid", fillColor: "#ffe08a" }));
+  Object.assign(doc.pageLayout!.overlay.overlaySnapshot.assets, picture);
+  await open(page, doc);
+  await rest(page, [290, 450]);
+  await expect(frame(page)).toHaveCount(0);
+  await rest(page, [420, 450]);
+  await expectChosen(page, "photo");
 });
 
 test("切り抜いている写真に指を置いていても、終えた後にメニューが開かない", async ({ page }) => {

@@ -890,7 +890,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       else lastTap.current = at;
     },
     fingerMoved: showHint,
-    photoAt: point => selection.at(point, "touch", [selection.figures().filter(isPhoto)])?.id,
+    photoAt: point => { const hit = selection.at(point, "touch", [selection.figures()]); return hit && isPhoto(hit) ? hit.id : undefined; },
     heldPhoto: tablet ? id => { setCropping(undefined); selection.choose([id], undefined, true); } : undefined,
   });
 
