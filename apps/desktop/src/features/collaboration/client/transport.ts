@@ -94,7 +94,8 @@ function documentAction(route: string | undefined): string | undefined {
   return action || undefined;
 }
 
-const ASSET_ID = /^[A-Za-z0-9_-]{1,180}$/;
+/** The name of a shared image: its content (SHA-256) when the share began with it, or a UUID when it was added later. */
+export const ASSET_ID = /^[A-Za-z0-9_-]{1,180}$/;
 function boundedIds(value: unknown, pattern: RegExp): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && pattern.test(item)).slice(0, 100) : undefined;
 }
