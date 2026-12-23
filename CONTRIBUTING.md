@@ -111,8 +111,8 @@ pnpm --filter @sigma-studio/desktop exec playwright install chromium
 pnpm --filter @sigma-studio/desktop run test:e2e tests/e2e/body-block-paste.spec.ts
 ```
 
-通常はテスト設定が開発サーバーを起動します。別のサーバーを検査する場合は
-`SIGMA_STUDIO_E2E_BASE_URL` にURLを指定します。永続化や印刷を変えた場合は、
+通常はテスト設定が開発サーバーを起動します。ポートは作業ツリーごとに決まり、そこで別のサーバーが動いていれば止まります。
+動いているサーバーを検査する場合は `SIGMA_STUDIO_E2E_BASE_URL` にURLを指定します。永続化や印刷を変えた場合は、
 表示だけでなく保存されたSigmaDoc、再読込、印刷結果まで確認します。
 
 ## 共有教材専用のWeb版

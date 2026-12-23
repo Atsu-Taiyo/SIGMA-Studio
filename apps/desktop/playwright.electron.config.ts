@@ -8,8 +8,7 @@ import { defineConfig } from "@playwright/test";
  * 緑のままだった。それが今回のバグを長期化させた主因なので、検証手段を別に置く。
  *
  * `webServer` を持たないのが肝。ブラウザ側の設定は `next dev` を起こすが、Electron は
- * `out/index.html` を `file://` で読むので dev サーバは要らないし、起こすと port 3000 の
- * 取り合いになる。
+ * `out/index.html` を `file://` で読むので dev サーバは要らない。
  *
  * 実行前に `pnpm run electron:prepare` が要る (spec 側で存在確認して skip する)。
  * 既定の `pnpm test` / `pnpm run test:e2e` には**入れない** — 実ビルドを前提にするため。
