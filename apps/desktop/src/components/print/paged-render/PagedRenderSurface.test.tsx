@@ -265,6 +265,59 @@ describe("PagedRenderSurface", () => {
     });
   });
 
+  describe("in the desktop app, whose window draws nothing while it is hidden", () => {
+    const keepDrawing = vi.fn(async (keep: boolean) => { void keep; });
+    const asked = () => keepDrawing.mock.calls.map(([keep]) => keep);
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const render = () => act(async () => {
+      root.render(<PagedRenderSurface document={{ pageLayout: { paperSize: "a4", orientation: "portrait" }, outputProfiles: {} } as unknown as SigmaDocument} profile="teacher" />);
+      await Promise.resolve();
+    });
+    beforeEach(() => {
+      keepDrawing.mockClear();
+      Object.assign(window, { desktopAPI: { app: { keepDrawing } } });
+      vi.mocked(readCanvasLayoutSignature).mockReturnValue("same");
+      vi.mocked(readPagedCanvasMetrics).mockReturnValue({ pageCount: 1, pageWidthPx: 700, pageHeightPx: 970, pageStridePx: 1006 });
+      vi.mocked(buildPageWindows).mockReturnValue(1);
+    });
+    afterEach(async () => {
+      await wait(2_000);
+      Reflect.deleteProperty(window, "desktopAPI");
+    });
+
+    it("keeps the window drawing until the pages are ready, and again when they are made anew", async () => {
+      await render();
+      expect(asked()).toEqual([true]);
+      await wait(1_000);
+      expect(container.querySelector('[data-paged-surface-state="ready"]')).not.toBeNull();
+      await wait(2_000);
+      expect(asked()).toEqual([true, false]);
+
+      vi.mocked(readCanvasLayoutSignature).mockReturnValue("decorated later");
+      await act(async () => { container.querySelector(".page-canvas")!.setAttribute("data-late", "1"); await Promise.resolve(); });
+      expect(asked()).toEqual([true, false, true]);
+      await wait(1_000);
+      await wait(2_000);
+      expect(asked()).toEqual([true, false, true, false]);
+    });
+
+    it("lets the window rest when the pages cannot be made, or are no longer wanted", async () => {
+      canvasMockState.settled = false;
+      await render();
+      await wait(PRINT_PREPARATION_TIMEOUT_MS);
+      expect(container.querySelector('[data-paged-surface-state="stalled"]')).not.toBeNull();
+      await wait(2_000);
+      expect(asked()).toEqual([true, false]);
+
+      await act(async () => { container.querySelector<HTMLButtonElement>(".paged-surface-stalled button")!.click(); await Promise.resolve(); });
+      expect(asked()).toEqual([true, false, true]);
+      await act(async () => root.unmount());
+      await wait(2_000);
+      expect(asked()).toEqual([true, false, true, false]);
+      root = createRoot(container);
+    });
+  });
+
   it("tells whoever exports the pages which figures do not print as authored", async () => {
     canvasMockState.problems = JSON.stringify(["前に保存した絵のままです。"]);
     vi.mocked(readCanvasLayoutSignature).mockReturnValue("settled");

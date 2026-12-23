@@ -31,6 +31,9 @@ function lesson(): SigmaDocument {
 test("描画が来ない間は、組み終わっていない紙面を PDF にさせない", async () => {
   test.setTimeout(120_000);
   const session = await openForParity(lesson(), "p0"), { app, page } = session;
+  const appWindow = await app.browserWindow(page);
+  /** 隠れたときに描画を止めてよいか。 */
+  const mayRest = () => appWindow.evaluate((window) => window.webContents.getBackgroundThrottling());
   const folder = mkdtempSync(path.join(tmpdir(), "sigma-late-frames-"));
   try {
     const pages = Number(await page.locator(".editor-canvas .page-canvas").first().getAttribute("data-page-count"));
@@ -68,10 +71,13 @@ test("描画が来ない間は、組み終わっていない紙面を PDF にさ
     // 落ち着いたと決めるのにかかるのは 0.6 秒。
     await page.waitForTimeout(3_000);
     expect(await frames.evaluate(({ ready }) => ready)).toEqual([]);
+    // Playwright で起動したアプリは、隠しても描画が止まらない。止めないように頼んであることを確かめる。
+    expect(await mayRest()).toBe(false);
 
     await frames.evaluate(({ release }) => release());
     await expect(surface).toHaveAttribute("data-paged-surface-state", "ready", { timeout: 60_000 });
     expect(await frames.evaluate(({ ready }) => ready)).toEqual([pages]);
+    await expect.poll(mayRest).toBe(true);
     const output = path.join(folder, "late-frames.pdf");
     await savePdfFromPreview(app, page, output);
     expect((await PDFDocument.load(readFileSync(output))).getPageCount()).toBe(pages);

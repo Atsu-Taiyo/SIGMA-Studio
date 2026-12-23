@@ -25,6 +25,7 @@ import {
 } from "@/features/document";
 import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
 import { readFigureProblems, type FigureProblem, type ReportedFigureProblem } from "@/lib/figure-problems";
+import { keepWindowDrawing } from "@/lib/keep-window-drawing";
 import { getPrintableDocument, hidesContent } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
@@ -333,6 +334,7 @@ export function PagedRenderSurface({
   }, [printable, retryRevision, measurementOnly]);
 
   const displayState = renderedDocument === printable ? state : "pending";
+  useEffect(() => displayState === "pending" ? keepWindowDrawing() : undefined, [displayState]);
   const reported = useMemo(
     () => (displayState === "ready" ? figureProblems : NO_PROBLEMS).map(({ page, lastPage, place, message }): ReportedFigureProblem => {
       const figure = place
