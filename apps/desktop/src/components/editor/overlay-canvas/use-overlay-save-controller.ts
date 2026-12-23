@@ -39,8 +39,10 @@ export interface Dependencies {
   canvasHeightRef: RefObject<number>;
   canvasWidthRef: RefObject<number>;
   getBlockAnchorScope: () => ParentNode | null;
-  /** The last block measurement in overlay coordinates (where a block now folded away was drawn). */
+  /** The last block measurement in overlay coordinates (the shapes' x/y come from it). */
   getLastDrawnBlockRects: () => ReadonlyMap<string, MeasuredBlock> | null;
+  /** Whether the lines of the body stay where they are drawn now (`usePageCanvasMeasurement`). */
+  bodyLinesAreSettled: () => boolean;
   /** Shapes the save's re-anchor leaves as stored (`OverlayEditPolicy.preservedShapeIds`). */
   getPreservedShapeIds: () => ReadonlySet<string> | undefined;
   suppressNextSaveRef: RefObject<boolean>;
@@ -70,6 +72,7 @@ export function useOverlaySaveController({
   canvasWidthRef,
   getBlockAnchorScope,
   getLastDrawnBlockRects,
+  bodyLinesAreSettled,
   getPreservedShapeIds,
   suppressNextSaveRef,
   setShapes,
@@ -115,6 +118,7 @@ export function useOverlaySaveController({
         getBlockAnchorScope(),
         getLastDrawnBlockRects(),
         getPreservedShapeIds(),
+        { base: overlayBaseRef.current.shapes, linesAreSettled: bodyLinesAreSettled() },
       ))
       : normalizeOverlayGroups(shapesRef.current);
     // Refresh chart snapshots at the single point every edit funnels through, rather than hooking
@@ -175,7 +179,7 @@ export function useOverlaySaveController({
       }
     }
     imageCropDirtyRef.current = false;
-  }, [aheadOfDocumentRef, assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, documentWriteReport, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, getShapeDrag, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setFailedWrites, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
+  }, [aheadOfDocumentRef, assetsRef, bodyLinesAreSettled, canvasHeightRef, canvasRef, canvasWidthRef, documentWriteReport, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, getShapeDrag, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setFailedWrites, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
 
   const clearQueuedOverlaySave = useCallback(() => {
     if (saveTimeoutRef.current) {

@@ -7,11 +7,11 @@ import { areOverlayAnchorsEqual, withAncestorGroupIds } from "../overlay-canvas/
 import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
 
 /**
- * 紙面が落ち着いたとみなすまでの静けさ。開いた直後の計測は、ページ割りの変位を描く前・字体が載る前の
- * 位置を返すことがある (MISS.md R25 と同じ穴)。その位置で錨のずれを測ると、落ち着いた後に図形がずれる。
+ * 開いた直後は計測が続けて変わる。最後の変化からこれだけ静かなら、紙面を組み終えたとみなす。計測した行の位置で
+ * 繋いでよいかは、時間では決めない (`linesAreSettled`)。
  */
 const OPEN_SETTLE_MS = 300;
-/** 字体の読み込みや本文の描き込みを待つ上限 (回数 × `OPEN_SETTLE_MS`)。越えたら今回は繋がない。 */
+/** 本文の描き込みを待つ上限 (回数 × `OPEN_SETTLE_MS`)。越えたら今回は繋がない。 */
 const MAX_SETTLE_ATTEMPTS = 20;
 
 interface ConnectUnanchoredOnOpenInputs {
@@ -26,6 +26,8 @@ interface ConnectUnanchoredOnOpenInputs {
   flowRef: RefObject<HTMLDivElement | null>;
   /** 図形が繋げるブロック (入れ子を含む) の実測。本文の幾何が動くたびに新しい配列になる。 */
   blocks: MeasuredBlock[];
+  /** `blocks` の行が、いま描かれている位置にあるか。だめなら測り直され、新しい `blocks` が来る。 */
+  linesAreSettled: () => boolean;
   band: BodyPageBand;
   overlayRef: RefObject<PageOverlay>;
   onReanchorOverlayRef: RefObject<(overlay: PageOverlay, base: OverlaySnapshot) => void>;
@@ -50,6 +52,7 @@ export function useConnectUnanchoredOnOpen({
   paused,
   flowRef,
   blocks,
+  linesAreSettled,
   band,
   overlayRef,
   onReanchorOverlayRef,
@@ -92,15 +95,16 @@ export function useConnectUnanchoredOnOpen({
         return;
       }
       const flow = flowRef.current;
-      const fonts = typeof window === "undefined" ? undefined : window.document.fonts;
-      const settled = flow !== null && isTextFlowMeasurementReady(flow) && (!fonts || fonts.status === "loaded");
-      if (!settled) {
+      if (flow === null || !isTextFlowMeasurementReady(flow)) {
         attempts += 1;
         if (attempts < MAX_SETTLE_ATTEMPTS) {
           timer = window.setTimeout(attempt, OPEN_SETTLE_MS);
         } else {
           pass.gaveUp = true;
         }
+        return;
+      }
+      if (!linesAreSettled()) {
         return;
       }
       pass.done = true;
@@ -150,7 +154,7 @@ export function useConnectUnanchoredOnOpen({
         window.clearTimeout(timer);
       }
     };
-  }, [blocks, contentHeightPx, contentTopPx, docId, enabled, flowRef, onReanchorOverlayRef, overlayRef, pageStridePx, paused, untouchableShapeIdsRef]);
+  }, [blocks, contentHeightPx, contentTopPx, docId, enabled, flowRef, linesAreSettled, onReanchorOverlayRef, overlayRef, pageStridePx, paused, untouchableShapeIdsRef]);
 
   return useCallback(() => {
     const pass = passRef.current;
