@@ -1,5 +1,6 @@
-// The page of `SIGMA_NOTE_TEST_SLOW=1` (`serve.mjs`): its frames come 100 ms late and its timers 60 ms, as they may on a
-// busy machine. What a test does comes at the usual time, so one which does not wait for what it needs falls every time.
+// The page of `SIGMA_NOTE_TEST_SLOW=1` (`serve.mjs`): its frames come 100 ms late, and its timers and what React draws
+// after a move or a timer 60 ms, as they may on a busy machine. What a test does comes at the usual time, so one which does
+// not wait for what it needs falls every time, and so does an app which reads what is not drawn yet.
 (() => {
   const frame = requestAnimationFrame.bind(window), timer = setTimeout.bind(window);
   let waiting = new Map(), due = new Map(), booked = false, last = 0;
@@ -15,4 +16,12 @@
   };
   window.cancelAnimationFrame = id => { waiting.delete(id); due.delete(id); };
   window.setTimeout = (run, ms = 0, ...rest) => timer(run, ms + 60, ...rest);
+  // React sends itself a message when it has something to draw.
+  window.MessageChannel = class extends MessageChannel {
+    constructor() {
+      super();
+      const port = this.port2, post = port.postMessage.bind(port);
+      port.postMessage = (...message) => timer(post, 60, ...message);
+    }
+  };
 })();
