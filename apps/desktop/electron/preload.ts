@@ -153,6 +153,9 @@ const desktopAPI = {
     captureRegion(request: unknown): Promise<unknown> {
       return ipcRenderer.invoke("app:capture-region", request);
     },
+    keepDrawing(keep: boolean): Promise<void> {
+      return ipcRenderer.invoke("app:keep-drawing", keep);
+    },
   },
 
   updater: {
