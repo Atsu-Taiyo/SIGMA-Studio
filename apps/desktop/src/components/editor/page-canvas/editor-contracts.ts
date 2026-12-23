@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { type CommentThreadsPanelProps } from "@/components/editor/CommentThreadsPanel";
 import { type EditorExtensionContextValue } from "@/components/editor/editor-extension-context";
 import {
@@ -197,6 +198,8 @@ export interface PageCanvasEditorProps {
    * clone of this DOM — see docs/pdf-parity-architecture.md.
    */
   presentation?: "edit" | "paged";
+  /** 紙面を組み終えたかを答える関数を置く所。用紙に切る側 (`PagedRenderSurface`) が、切る直前に聞く。 */
+  layoutSettledRef?: Ref<() => boolean>;
   /**
    * ページの並び (表示だけの設定。文書には書かない)。`"spread"` は 2 ページずつ横に並べる。
    * 座標・ページ割り・保存する値は 1 列のときと同じモデル座標のまま、描くときだけ動かす

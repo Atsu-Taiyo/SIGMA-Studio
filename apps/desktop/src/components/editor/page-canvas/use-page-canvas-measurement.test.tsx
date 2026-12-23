@@ -170,6 +170,35 @@ it("measures the window at paper scale even at 67% and restores the zoom when me
   }
 });
 
+// PDF とプレビューは、これが真になってから用紙に切る。
+it("calls the layout settled only when the drawn one is the newest, of this document and with the fonts in use", async () => {
+  fonts.status = "loaded";
+  // 本文は、教材が替わっても、同期されるまで前の教材を映している。
+  expectTextFlowContent(editor, "first"); acknowledgeTextFlowContent(editor, "first");
+  expectTextFlowContent(editor, "paper");
+  inputs = { ...inputs, geometry: { ...inputs.geometry, isPagedRender: true }, content: { ...inputs.content, pageDocument: { ...inputs.content.pageDocument, docId: "paper" } } };
+  await act(async () => render()); await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(false);
+  await act(async () => acknowledgeTextFlowContent(editor, "paper"));
+  expect(owner.isLayoutSettled()).toBe(false);
+  await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(true);
+
+  const live = observers.find(observer => !observer.disconnected)!;
+  await act(async () => live.callback([], live as unknown as ResizeObserver));
+  expect(owner.isLayoutSettled()).toBe(false);
+  await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(true);
+
+  // 字体が載った知らせが届かなくても、聞かれた時点で測り直しを頼む。
+  Object.assign(fonts, { status: "loading", ready: new Promise<void>(() => undefined) });
+  expect(owner.isLayoutSettled()).toBe(false);
+  fonts.status = "loaded";
+  expect(owner.isLayoutSettled()).toBe(false);
+  await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(true);
+});
+
 // 図形の繋ぎ方は教材へ書かれる。計測した行が、いま描かれている行と同じ位置にないあいだは繋がない。
 describe("connecting figures to the lines of the body", () => {
   let paragraph: HTMLElement;
