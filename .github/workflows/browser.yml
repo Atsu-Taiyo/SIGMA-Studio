@@ -40,7 +40,11 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The packages and fonts Chromium needs are not on the runner, and their mirror is at times so slow that they took five minutes.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -53,11 +57,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24.22.1"
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The production renderer with its counters on: some tests count how often the page is measured and drawn again.
       - run: pnpm --filter @sigma-studio/desktop run perf:build
-      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
+      # Nothing to do, unless Playwright is newer than the image.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install chromium
       - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4
       - uses: actions/upload-artifact@v7
         if: failure()
