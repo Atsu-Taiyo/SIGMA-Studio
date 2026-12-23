@@ -72,8 +72,11 @@ export function inputMode(tool: NotebookTool): InputMode {
  * `hand` is what is in hand and `tool` the tool the page draws with (always `toolOf(hand)`). `kind` is the last
  * kind written with, which "write" takes up again and which the bar shows on it. `previous` is the pencil tool to
  * go back to; the text is never one of them.
+ *
+ * `visit`: a finger tapped the text of the body, and the text is in hand only while that is edited. The pencil still
+ * has its tool (`previous`), which comes back by itself afterwards.
  */
-export interface ToolState { hand: Hand; tool: NotebookTool; kind: WriteKind; previous: PencilHand }
+export interface ToolState { hand: Hand; tool: NotebookTool; kind: WriteKind; previous: PencilHand; visit?: true }
 
 /**
  * What the side of an Apple Pencil asked for, after the settings of the app and of the iPad. `palette` opens the
@@ -88,6 +91,10 @@ export type ToolEvent =
   /** A kind of the row below the bar, or a tool of the arc. */
   | { type: "hand"; hand: Hand }
   | { type: "pencil"; action: PencilAction }
+  /** A finger tapped the text of the body, whatever is in hand: it is edited there. */
+  | { type: "edit" }
+  /** That editing has ended. */
+  | { type: "edited" }
   /** A note was opened, or the tools came back from the editor of the material. The pencil writes again. */
   | { type: "resume" };
 
@@ -100,7 +107,7 @@ function settle(hand: Hand, previous: PencilHand, kind: WriteKind): ToolState {
   const back = previous !== hand ? previous : isWriteKind(hand) ? "eraser" : kind;
   return { hand, tool: toolOf(hand), kind: isWriteKind(hand) ? hand : kind, previous: back };
 }
-const take = (state: ToolState, hand: Hand): ToolState => hand === state.hand ? state
+const take = (state: ToolState, hand: Hand): ToolState => hand === state.hand ? (state.visit ? settle(hand, state.previous, state.kind) : state)
   : settle(hand, isPencilHand(state.hand) ? state.hand : state.previous, state.kind);
 /** Back to the pencil tool before. From the text it is the last pencil tool, and the text is left behind. */
 const back = (state: ToolState): ToolState => isPencilHand(state.hand) ? take(state, state.previous) : settle(state.previous, state.previous, state.kind);
@@ -113,6 +120,10 @@ export function nextToolState(state: ToolState, event: ToolEvent): { state: Tool
       return { state: take(state, event.tool) };
     case "hand":
       return { state: take(state, event.hand) };
+    case "edit":
+      return { state: isPencilHand(state.hand) ? { ...take(state, "text"), visit: true } : state };
+    case "edited":
+      return { state: state.visit ? back(state) : state };
     case "resume":
       return { state: isPencilHand(state.hand) ? state : back(state) };
     case "pencil":

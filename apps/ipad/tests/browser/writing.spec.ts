@@ -189,10 +189,12 @@ test("指1本では書かず、道具を選んだまま紙が動く", async ({ p
   expect(await strokes(page)).toHaveLength(0);
 });
 
-test("指で本文に触れても、書く道具のままなら選択もキーボードも出ない", async ({ page }) => {
+test("ペンで本文に触れても、書く道具のままなら選択もキーボードも出ない", async ({ page }) => {
   await open(page, note());
   const at = await glyph(page, "単調性");
+  await emit(page, "sigma-writing", true);
   await page.touchscreen.tap(at.x + 4, at.y + 6);
+  await emit(page, "sigma-writing", false);
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => document.activeElement?.closest(".page-canvas") !== null && document.activeElement !== document.body)).toBe(false);
   await button(page, "テキスト・数式").click();
