@@ -78,13 +78,35 @@ jobs:
       - run: node apps/ipad/build-web.mjs
       - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
       # A test tagged @picture compares two pictures, with bounds measured on a Mac. Linux draws edges another way.
-      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3 ${{ github.ref_name == 'Atsu-Taiyo/ipad-page-sidebar' && '--repeat-each=4' || '' }}
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert '@picture|linux diag' --shard=${{ matrix.shard }}/4 --workers=3 ${{ github.ref_name == 'Atsu-Taiyo/ipad-page-sidebar' && '--repeat-each=2' || '' }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ipad-webkit-${{ matrix.shard }}
           path: test-results/ipad-browser/
           retention-days: 7
+
+  # TEMPORARY
+  diag:
+    name: Linux probe
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/ipad/build-web.mjs
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps webkit
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep 'linux diag. (photo|free)' --repeat-each=2 --workers=3 --reporter=line
+      - run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep 'linux diag. (grip|tabs)' --repeat-each=40 --workers=4 --reporter=line
 
   # One result for all of it, also when nothing of the iPad app changed. This is the check to make required.
   ipad-tests:
