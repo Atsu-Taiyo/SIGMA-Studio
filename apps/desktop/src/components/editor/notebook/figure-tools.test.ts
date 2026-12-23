@@ -12,10 +12,10 @@ const all = [...FIRST_FIGURES, ...rest.map(i => i.command)];
 const from = { x: 100, y: 100 }, to = { x: 260, y: 190 };
 
 describe("the figures of the notebook", () => {
-  it("offers each figure of the editor once, and none which needs the keyboard", () => {
+  it("offers each figure of the editor once, and none which another tool makes", () => {
     expect(new Set(all).size).toBe(all.length);
     expect(all).toEqual(expect.arrayContaining(["polyline", "curve", "arc", "sector", "sphere", "pyramid4", "prism6", "hexagon", "diamond", "blockArrow"]));
-    for (const other of ["text", "callout", "table", "freehand"]) expect(all).not.toContain(other);
+    for (const other of ["text", "table", "freehand"]) expect(all).not.toContain(other);
     expect(rest.every(i => i.label)).toBe(true);
   });
   it.each(all.filter(c => !isPlaced(c)))("draws a %s with one line of the pencil, in the form which is kept", command => {
@@ -24,7 +24,8 @@ describe("the figures of the notebook", () => {
     const doc = JSON.parse(JSON.stringify(withInkShapes(createBlankDocument("図形"), [shape])));
     expect(inkShapes(parseSigmaDocument(doc))).toEqual(JSON.parse(JSON.stringify([shape])));
     expect(getShapeBounds(shape).w).toBeGreaterThan(40);
-    if (command !== "graph") expect(shape.props).toMatchObject({ color: "#255fd7", size: "m" });
+    // The bubble of a callout is black in the editor of the material as well.
+    if (command !== "graph" && command !== "callout") expect(shape.props).toMatchObject({ color: "#255fd7", size: "m" });
   });
   it("leaves nothing after a tap", () => {
     expect(drawFigure("rectangle", from, { x: 103, y: 102 }, style)).toBeUndefined();

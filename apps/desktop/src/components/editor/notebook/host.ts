@@ -1,5 +1,7 @@
+import { blobToBase64, downloadGeneratedFile } from "@/lib/download-file";
+
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture" | "field";
+  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture" | "field" | "file";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename"
     /** The name typed so far for a note or folder of the library, kept until the dialog closes. Without a name, none is. */
     | "naming" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo" | "switch" | "new" | "order" | "others" | "shared"
@@ -34,6 +36,8 @@ export type NotebookMessage = {
   name?: string;
   folder?: boolean;
   json?: string;
+  /** `file`: what a file made on the page holds, in base64. It goes to the share sheet as `name`. */
+  data?: string;
   /** Strokes by their ids, or notes and folders of the library moved together. */
   ids?: string[];
   report?: string;
@@ -61,4 +65,8 @@ export function notebookHost() {
 }
 export function sendToTablet(message: NotebookMessage) {
   notebookHost()?.postMessage(message);
+}
+/** A file made on the page goes to the share sheet of the iPad, or is downloaded in a browser. */
+export async function shareFile(blob: Blob, name: string) {
+  if (notebookHost()) sendToTablet({ action: "file", name, data: await blobToBase64(blob) }); else await downloadGeneratedFile(blob, name);
 }

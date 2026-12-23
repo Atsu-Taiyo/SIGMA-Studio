@@ -107,11 +107,12 @@ const STILL_FRAMES = 4, MOST_FRAMES = 40;
  * A box follows its letters. The paper finds the new height by itself, but the note has to know it: the frame around
  * what is chosen goes by it. A box as wide as its text, as the text tool makes it, stays so: else the last letter would
  * go to a new line at the first step. Asked before the change; after it `fit` is told the width, and then the height of the text.
+ * `widens`: left out for a width chosen by hand, which stays.
  */
-export function followsItsText(canvas: HTMLElement, box: TextBox): ((fit: (size: { width?: number; height?: number }) => void) => void) | undefined {
+export function followsItsText(canvas: HTMLElement, box: TextBox, widens = true): ((fit: (size: { width?: number; height?: number }) => void) => void) | undefined {
   const content = contentOf(canvas, box.id), { w } = box.props;
   if (!content) return;
-  const tight = box.type === "text" && (measureOverlayTextNaturalWidth(content) ?? Infinity) <= w + 1;
+  const tight = widens && box.type === "text" && (measureOverlayTextNaturalWidth(content) ?? Infinity) <= w + 1;
   return fit => requestAnimationFrame(() => requestAnimationFrame(() => {
     const now = tight && contentOf(canvas, box.id), width = now && measureOverlayTextNaturalWidth(now);
     if (width && width > w) fit({ width: Math.ceil(width) + 2 });

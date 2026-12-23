@@ -1,11 +1,9 @@
 import { _electron as electron, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire, registerHooks } from "node:module";
 import path from "node:path";
-import { WebSocketServer } from "ws";
 import type { SigmaDocument } from "@/features/document";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
@@ -14,7 +12,6 @@ import { SharedDocumentJournal } from "../../electron/collaboration/journal";
 import { CatalogCache } from "../../electron/collaboration/catalog-cache";
 import { handleSessionPrompts } from "../electron/session-prompts";
 import { openMaterial } from "../electron/open-material";
-import type { RoomSocketEnd } from "./ink-room";
 // Playwright transpiles tests to require(). Resolve the same DOM-free MathLive
 // entry that the desktop main bundle selects through the node/import conditions.
 const hook = registerHooks({
@@ -23,7 +20,7 @@ const hook = registerHooks({
   },
 });
 const load = createRequire(__filename);
-const { InkRoom }: typeof import("./ink-room") = load("./ink-room");
+const { HttpInkRoom }: typeof import("./ink-http-room") = load("./ink-http-room");
 const { readSharedNotebook }: typeof import("@/features/collaboration/model/ink-commit") =
   load("../../src/features/collaboration/model/ink-commit");
 hook.deregister();
@@ -33,49 +30,11 @@ const executablePath = createRequire(path.join(root, "package.json"))("electron"
 export const actors = [randomUUID(), randomUUID()];
 export const sharedId = randomUUID();
 
-export class NotebookRoom extends InkRoom {
-  endpoint = "";
+export class NotebookRoom extends HttpInkRoom {
   protected readonly echo = false;
-  private readonly ws = new WebSocketServer({ noServer: true });
-  private readonly http = createServer(async (request, response) => {
-    const from = actors.findIndex(id => request.headers.authorization === "Bearer " + id);
-    const parts: Buffer[] = [];
-    for await (const part of request) parts.push(Buffer.from(part));
-    const answer = this.answer(from, request.url ?? "", parts.length ? JSON.parse(Buffer.concat(parts).toString()) : undefined);
-    if (answer) response.writeHead(answer.status, { "Content-Type": "application/json" }).end(JSON.stringify(answer.body));
-  });
 
   constructor(empty: SigmaDocument) {
     super(empty, sharedId, actors);
-  }
-
-  async listen() {
-    this.http.on("upgrade", (request, socket, head) => {
-      const index = actors.findIndex(id => request.headers.authorization === "Bearer " + id);
-      if (index < 0 || this.offline.has(index)) return socket.destroy();
-      this.ws.handleUpgrade(request, socket, head, client => {
-        const end: RoomSocketEnd = {
-          get readyState() { return client.readyState; },
-          send: data => client.send(data),
-          end: code => { if (code === 1006) client.terminate(); else client.close(code); },
-        };
-        this.sockets.set(end, index);
-        client.on("close", () => this.sockets.delete(end));
-      });
-    });
-    await new Promise<void>(resolve => this.http.listen(0, "127.0.0.1", resolve));
-    const address = this.http.address();
-    if (!address || typeof address === "string") throw new Error("FIXTURE_PORT_REQUIRED");
-    this.endpoint = "http://127.0.0.1:" + address.port;
-  }
-
-  async close() {
-    for (const socket of this.sockets.keys()) socket.end(1006);
-    this.ws.close();
-    this.http.closeAllConnections();
-    await new Promise<void>(resolve => this.http.close(() => resolve()));
-    this.remote.body.destroy();
-    for (const unit of this.remote.units.values()) unit.doc.destroy();
   }
 }
 

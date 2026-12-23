@@ -11,6 +11,11 @@ export interface EditorBlockFocusOptions {
    * ときに全選択のままにすると、次の 1 打鍵でその文章が消える (引用ボタンで実際に踏んだ)。
    */
   collapseToEnd?: boolean;
+  /**
+   * 中の文字を選んだままにする。新しいブロックに入れておいた仮の文字 (「新しい見出し」など) を、
+   * 次に打つ文字で置き換えるとき (iPad) だけに使う。
+   */
+  writeOver?: boolean;
   /** A command owner may invalidate delayed focus after switching or disposal. */
   isCurrent?: () => boolean;
   /**
@@ -61,7 +66,7 @@ export function scheduleEditorBlockFocus(
       // **畳んでから**張る。全選択のまま残すと、次に打った文字がブロックごと置き換わる
       // (`docs/caret-behavior-spec.md` が禁止する回帰そのもの)。`collapseToEnd` の指定が
       // 無ければ先頭へ畳む。
-      range.collapse(!options.collapseToEnd);
+      if (!options.writeOver) range.collapse(!options.collapseToEnd);
       selection.removeAllRanges();
       selection.addRange(range);
       // `scrollIntoView` は祖先のスクロール可能な箱 (断片の viewport) まで動かしてしまう。

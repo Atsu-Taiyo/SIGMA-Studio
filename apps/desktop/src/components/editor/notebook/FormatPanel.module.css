@@ -21,6 +21,7 @@
 .well > i { width: 20px; height: 4px; border: 1px solid var(--border); border-radius: var(--radius-round); }
 .format button.other { justify-content: flex-start; color: var(--text-secondary); }
 .page { display: grid; gap: var(--space-md); }
+.page > span { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 .page > header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
 .page > header > button { justify-self: start; padding: 0 var(--space-sm) 0 0; }
 .page > header > strong { font-size: 13px; }

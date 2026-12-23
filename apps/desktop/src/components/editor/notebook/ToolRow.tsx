@@ -164,7 +164,7 @@ export interface NotebookText extends TextFormat {
   /** The whole ribbon of the editor, for everything else. */
   ribbon(): void;
   /** All settings, in a panel beside the text (on the tablet). Without it the other formats are under "more". */
-  panel?(page: TextPage, open: (page?: TextPage) => void): ReactNode;
+  panel?: { page?: TextPage; open(page?: TextPage): void; view: ReactNode };
 }
 /**
  * Size and color in sight; bold, italic, underline and math as well on the tablet, where all the rest is in the panel.
@@ -173,7 +173,7 @@ export interface NotebookText extends TextFormat {
 function TextRow({ text: { text, math, ribbon, panel }, width }: { text: NotebookText; width: BarWidth }) {
   const t = useT("editor");
   const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false), [page, setPage] = useState<TextPage>();
+  const [open, setOpen] = useState(false);
   const colors = INK_COLORS.pen.slice(0, width === "narrow" ? 1 : IN_SIGHT[width].colors === Infinity ? INK_COLORS.pen.length : 6);
   const shown = width === "narrow" ? [text.textColor] : colors, off = !!panel && !text.enabled;
   const size = text.fontSize === null ? "–" : formatFontSize(text.fontSize);
@@ -185,18 +185,18 @@ function TextRow({ text: { text, math, ribbon, panel }, width }: { text: Noteboo
   const keep = (e: { preventDefault(): void }) => e.preventDefault();
   return <div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>
     <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.stepFontSize(-1)}><AArrowDown size={18}/></Button>
-    {panel ? <Button tone="ghost" iconOnly className="notebook-text-size" disabled={off} aria-label={`${t("notebook.textSize")} ${size}`} title={t("notebook.textSize")} onClick={() => setPage("size")}>{size}</Button>
+    {panel ? <Button tone="ghost" iconOnly className="notebook-text-size" disabled={off} aria-label={`${t("notebook.textSize")} ${size}`} title={t("notebook.textSize")} onClick={() => panel.open("size")}>{size}</Button>
       : <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{size}</span>}
     <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.stepFontSize(1)}><AArrowUp size={18}/></Button>
     <i/>
     {shown.map(color)}
     {panel ? <>
-      <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={() => setPage("color")}><Palette size={18}/></Button>
+      <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={() => panel.open("color")}><Palette size={18}/></Button>
       <i/>
       {width !== "narrow" && marks}
       <Button tone="ghost" iconOnly aria-label={t("notebook.math")} title={t("notebook.math")} onClick={math}><Sigma size={18}/></Button>
-      <Button tone="ghost" className="notebook-kind" aria-pressed={!!page} onClick={() => setPage(page ? undefined : "all")}><SlidersHorizontal size={18}/>{t("notebook.format")}</Button>
-      {page && panel(page, setPage)}
+      <Button tone="ghost" className="notebook-kind" aria-pressed={!!panel.page} onClick={() => panel.open(panel.page ? undefined : "all")}><SlidersHorizontal size={18}/>{t("notebook.format")}</Button>
+      {panel.view}
     </> : <>
       <Button tone="ghost" iconOnly ref={anchor} aria-label={t("notebook.moreText")} title={t("notebook.moreText")} aria-expanded={open}
         onClick={() => setOpen(!open)}><ChevronDown size={18}/></Button>

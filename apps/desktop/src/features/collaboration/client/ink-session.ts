@@ -76,7 +76,9 @@ export class InkSession {
     if (isEmptyInkIntent(intent)) return undefined;
     // An erase can target a still-unsent stroke, and an addition a still-unsent page.
     // Persist the intent now. Only a request built after those edits can name their Yjs items.
-    const pending = after || this.outbox.list().length
+    // Nor can a request be built while a chunk that someone just placed is on its way, or from the copy of an earlier visit which
+    // does not have the page yet.
+    const pending = after || this.outbox.list().length || !this.whole() || !this.lands(intent)
       ? { version: 1 as const, deferred: true as const, intent, request: {
         protocol: 1 as const, epoch: this.accepted.epoch, operationId: crypto.randomUUID(), kind: options.kind ?? "manual" as const, chunks: [],
       } }
@@ -108,8 +110,19 @@ export class InkSession {
   }
 
   /** 受け付けられた状態をサーバーから取り直す (知らないまとまりの更新が来た、つなぎ直した)。 */
-  async refresh(): Promise<void> {
-    this.take(await this.transport.latest());
+  async refresh(): Promise<SharedNotebook> {
+    // A layer placed while this is read can come without its chunk.
+    for (let read = 0; read < 3; read++) {
+      this.take(await this.transport.latest());
+      if (this.whole()) break;
+    }
+    return this.accepted;
+  }
+
+  /** 本文が置いているまとまりが、全部ある。相手が新しく置いた層は、本文が先に、まとまりが後から届く。 */
+  private whole(): boolean {
+    const { body, units } = this.accepted;
+    return placedIn(body).every((id) => units.has(id));
   }
 
   /** 受け付けられた状態を、持っているものとの差だけで新しくする。本文は先に `/sync` で新しくしておく。 */
@@ -121,11 +134,11 @@ export class InkSession {
    * サーバーから取った状態を写しにする。取っている間に届いた更新や受け付けられた書き込みは答えに無いことがあるので、
    * 今の写しと合わせる (同じ世代の中で、共有の文書は減らない)。層の無いまとまりは、サーバーと同じく手放す。
    */
-  private take(latest: SharedNotebook): SharedNotebook {
+  private take(latest: SharedNotebook): void {
     const { body, units, revisions } = this.accepted;
     latest.body.applyUpdate(body.snapshot());
     body.destroy();
-    const placed = new Set(placedChunkIds(latest.body.project() as unknown as SigmaDocument));
+    const placed = new Set(placedIn(latest.body));
     const [merged, seen] = [new Map(latest.units), new Map(latest.revisions)];
     for (const [id, unit] of units) {
       const read = merged.get(id);
@@ -137,18 +150,22 @@ export class InkSession {
       if (merged.has(id)) seen.set(id, Math.max(seen.get(id) ?? 0, revisions.get(id) ?? 0));
       if (merged.get(id) !== unit) unit.destroy();
     }
-    return this.accepted = { ...latest, units: merged, revisions: seen };
+    this.accepted = { ...latest, units: merged, revisions: seen };
   }
 
   /**
    * 一度送ろうとして届かなかった書き込みの線の置き場所 (ページや段落) が、その間に消えた。同じ要求のまま送ると、線は残った
    * ページに紛れるので、作り直して控えに入れる。受け付けられていて応答だけが届かなかったものは、線が写しにあるので作り直さない。
    */
-  private outOfPlace({ intent: { added } }: StoredInkCommit): boolean {
-    const { body, units } = this.accepted;
-    if (added.every(({ stroke }) => landing(body)(stroke.pin))) return false;
-    const mine = new Set(added.map(({ stroke }) => stroke.id));
-    return ![...units.values()].some((unit) => sharedChunkOf(unit).strokes.some(({ id }) => mine.has(id)));
+  private outOfPlace({ intent }: StoredInkCommit): boolean {
+    if (this.lands(intent)) return false;
+    const mine = new Set(intent.added.map(({ stroke }) => stroke.id));
+    return ![...this.accepted.units.values()].some((unit) => sharedChunkOf(unit).strokes.some(({ id }) => mine.has(id)));
+  }
+
+  /** 足した線の置き場所が、受け付けられた本文にある。 */
+  private lands({ added }: InkIntent): boolean {
+    return added.every(({ stroke }) => landing(this.accepted.body)(stroke.pin));
   }
 
   /** 本文の更新をここまで送ってよい: 送信待ちの最初の手書きの変更の `after`。手書きの送信待ちが無ければ undefined (制限なし)。 */
@@ -205,6 +222,7 @@ export class InkSession {
       const first = this.outbox.list()[0];
       if (!first) return { status: "idle" };
       if (first.after && bodyPending(first.after)) return { status: "waiting", for: first.after };
+      if (!this.whole()) await this.refresh();
       if (first.deferred || this.outOfPlace(first)) {
         const prepared = await this.prepare(first.intent, first.request.kind, first.deferred && first.request.operationId);
         if (!prepared) {
@@ -215,7 +233,7 @@ export class InkSession {
       }
       const result = await sendFirstInkCommit(this.outbox, {
         post: (request) => this.transport.post(request),
-        latest: async () => this.take(await this.transport.latest()),
+        latest: () => this.refresh(),
         choice: this.transport.choice?.bind(this.transport),
       });
       if (!result) return { status: "idle" };
@@ -250,10 +268,11 @@ export function bodyUpdateBytes(update: string): Uint8Array {
  * まとまりは使い直す (`sharedInkChoice` と同じ決まりを、今の状態の大きさで)。
  */
 export function inkChoiceOf({ body, units }: SharedNotebook): InkChunkChoice {
-  const placed = placedChunkIds(body.project() as unknown as SigmaDocument);
+  const placed = placedIn(body);
   const full = new Set([...units].filter(([, unit]) => stateBytes(unit) > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
   const reuse = placed.filter((id) => !full.has(id) && units.has(id) && sharedChunkOf(units.get(id)!).strokes.length === 0);
   return { full, reuse, renewMoved: true };
 }
 const stateBytes = untilChanged((unit) => unit.snapshot().byteLength);
+const placedIn = untilChanged((body) => placedChunkIds(body.project() as unknown as SigmaDocument));
 const landing = untilChanged((body) => landingIn(body.project() as unknown as SigmaDocument));

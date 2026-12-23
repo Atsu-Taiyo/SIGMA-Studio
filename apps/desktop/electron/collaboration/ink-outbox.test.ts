@@ -133,6 +133,20 @@ describe("the unsent combined ink writes kept on the device", () => {
     expect((await InkOutbox.open(inkFolder(directory))).stash().map(s => s.id)).toEqual(["other"]);
   });
 
+  it("takes only the strokes of the removed page when someone wrote on another page of the layer meanwhile", async () => {
+    const server = new InkServer(material());
+    const directory = await folder();
+    const outbox = await InkOutbox.open(inkFolder(directory));
+    other(server, d => addInkStrokes(d, [at("seen", "s1", 0)]));
+    const [layer] = server.placed();
+    await outbox.add(pending(server.fetch(), d => removeSheet(d, "s1"), true), null);
+    other(server, d => addInkStrokes(d, [at("stays", "s0", 12), at("goes", "s1", 12)]));
+    expect(await sendFirstInkCommit(outbox, transport(server))).toMatchObject({ status: "accepted", reapplied: true });
+    expect(server.placed()).toEqual([layer]);
+    expect(ids(server.check())).toEqual(["stays"]);
+    expect((await InkOutbox.open(inkFolder(directory))).stash().map(s => s.id)).toEqual(["goes"]);
+  });
+
   it("stops with the reason when the server refuses for something it cannot reapply", async () => {
     const directory = await folder();
     const server = new InkServer(material());
