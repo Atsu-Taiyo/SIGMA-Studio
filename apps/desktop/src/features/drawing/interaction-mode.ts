@@ -26,7 +26,10 @@ export type PointHandle =
   | { type: "calloutTailBase"; endpoint: "start" | "end" }
   | { type: "calloutCornerRadius" };
 
-export type InsertTool = Extract<OverlayTool, { kind: "insert" }>;
+export type InsertTool = Extract<OverlayTool, { kind: "insert" }> & {
+  /** Reserved at the first pointer down. Sketch outlines use the shape ID as their seed. */
+  draftShapeId?: OverlayShapeId;
+};
 
 export type OverlayInteractionMode =
   | { id: "overlay.select"; tool: OverlayTool }
