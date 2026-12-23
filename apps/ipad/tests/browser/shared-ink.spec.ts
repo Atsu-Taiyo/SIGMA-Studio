@@ -1,0 +1,240 @@
+import { expect, test, type Page } from "@playwright/test";
+import "../../../desktop/tests/electron/node-mathlive";
+import { InkRoom, memoryStore, roomLink } from "../../../desktop/tests/helpers/ink-room";
+import { BrowserSharedClient } from "../../../desktop/src/features/collaboration/browser/client";
+import { SharedDocument } from "../../../desktop/src/features/collaboration/model/shared-document";
+import type { ObjectValue } from "../../../desktop/src/features/collaboration/model/value";
+import { RendererDocumentSession } from "../../../desktop/src/features/collaboration/renderer/session";
+import type { SigmaDocument } from "../../../desktop/src/features/document";
+import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
+import { appendSheet, notebookSections } from "../../../desktop/src/lib/notebook";
+import { addInkStrokes, allInkStrokes, createInkLine, createInkStroke, inkShapes, withInkShapes } from "../../../desktop/src/lib/notebook-ink";
+import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
+import { NativeSide } from "../native-side";
+import { button, line, LONG, pencil, ready, stylus, text } from "./notebook";
+
+/** What the hand writes on a shared material of the iPad, all the way to the shared service of the desktop app's tests. */
+const id = "00000000-0000-4000-8000-000000000021";
+const alice = "00000000-0000-4000-8000-0000000000a1", bob = "00000000-0000-4000-8000-0000000000b2";
+const user = { actorId: alice, email: "alice@example.test", displayName: "alice" };
+const shots = process.env.SIGMA_SHARED_SHOTS;
+const S = (section: string) => ({ type: "pageSection", id: section });
+const material = (version: "2.0" | "2.1", content: object[] = version === "2.1" ? [S("s0"), text("p_a", LONG), S("s1"), text("p_b", "2枚目の本文。")] : [text("p_a", LONG)]) =>
+  parseSigmaDocument({ ...createBlankDocument("極限"), docId: "doc_shared_ink", version, content });
+const names = (document?: SigmaDocument) => document && allInkStrokes(document).map(stroke => stroke.id).sort();
+const room = (document: SigmaDocument) => new InkRoom(document, id, [alice, bob]);
+
+type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; sent: { action: string }[] };
+/** The app of this iPad around the page. `launch` starts the page again, as after the app was ended, with the material in its tab. */
+async function app(page: Page, server: InkRoom) {
+  const side = new NativeSide(server, (name, detail) => {
+    void page.evaluate(([name, detail]) => window.dispatchEvent(new CustomEvent(name as string, { detail })), [name, detail] as const).catch(() => {});
+  }, alice);
+  await page.exposeFunction("notebookSide", (message: Parameters<NativeSide["hear"]>[0]) => side.hear(message));
+  await page.exposeFunction("nativeSide", async (message: Record<string, unknown>) => {
+    try {
+      const method = message.method as string;
+      if (method === "account") return { value: { configured: true, ai: true, user } };
+      if (["sharedVisit", "sharedPreviews", "journalList"].includes(method)) return { value: method === "journalList" ? [] : null };
+      return { value: side.answer(method, message) ?? null };
+    } catch (error) { return { refused: (error as Error).message }; }
+  });
+  await page.addInitScript(() => {
+    const host = window as unknown as Host;
+    host.sent = [];
+    Object.assign(window, { webkit: { messageHandlers: {
+      notebook: { postMessage: (message: { action: string }) => { host.sent.push(message); void host.notebookSide(message); } },
+      sigmaShared: { postMessage: async (message: object) => {
+        const { value, refused } = await host.nativeSide(message);
+        if (refused) throw new Error(refused);
+        return value;
+      } },
+    } } });
+  });
+  const launch = async () => {
+    side.restart();
+    await page.goto("/");
+    await page.waitForFunction(() => (window as unknown as Host).sent.some(message => message.action === "ready"));
+    await page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-shared-open", { detail })), { shared: id, actor: alice, name: "極限" });
+    await page.locator("[data-shared-screen]").waitFor();
+    await ready(page);
+  };
+  return { side, launch };
+}
+const drawn = (page: Page) => page.locator("[data-shared-screen] .editor-canvas [data-ink-brush]");
+const toast = (page: Page) => page.locator("[data-toast]:not([data-toast=empty])");
+const dialog = (page: Page) => page.getByRole("dialog", { name: "この教材に手書きを入れますか？" });
+const shot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+const write = async (page: Page) => { await button(page, "書く").click(); };
+
+/** The other person, on a device of their own. */
+async function other(server: InkRoom) {
+  const { request, links } = roomLink(server, 1), client = new BrowserSharedClient({ actorId: bob }, memoryStore().store, request, links);
+  const info = await client.open(id), file = info.binding.localFileId, session = new RendererDocumentSession(info, client.bridge);
+  client.bridge.onEvent(event => session.receive(event));
+  client.visible(file);
+  await expect.poll(() => session.writable).toBe(true);
+  const edit = async (change: (document: SigmaDocument) => SigmaDocument) => {
+    const before = session.project();
+    session.change(before, change(before));
+    await session.writesSaved(); await client.flush(file, true);
+  };
+  const stroke = (name: string, section: string, dy = 300) => ({ ...createInkStroke(Array.from({ length: 12 }, (_, k) => ({ x: k * 12, y: k % 3, pressure: 0.6, time: k * 8 })), "pen", "#222222", 3,
+    { type: "sheet", sectionId: section, leaf: 0, dx: 120, dy }), id: name });
+  return { session, edit, draw: (name: string, section = "s0", dy?: number) => edit(document => addInkStrokes(document, [stroke(name, section, dy)])), close: () => client.close() };
+}
+/** The material on the service is an earlier version of it now, as after someone put one back. */
+function restore(server: InkRoom, document: SigmaDocument) {
+  const body = new SharedDocument(), kept = room({ ...document, ink: undefined }).remote.body.project();
+  body.initialize(JSON.parse(JSON.stringify(kept)) as ObjectValue, { sharedDocumentId: id, epoch: server.remote.epoch + 1 });
+  server.replace(body);
+}
+
+test("共有の教材にペンで書いた線は、下書きではなくサーバーに入り、相手の線も画面に出る", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await write(page);
+  await pencil(page, line(200, 420, 360, 420));
+  await expect(drawn(page)).toHaveCount(1);
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  await expect.poll(() => side.strokes.size).toBe(0);
+  await expect.poll(() => names(pc.session.project())).toEqual(names(server.document()));
+  await pc.draw("from_pc");
+  await expect(drawn(page)).toHaveCount(2);
+  await shot(page, "shared-ink");
+  expect(side.draft).toBeUndefined();
+  await expect(toast(page)).toHaveCount(0);
+  // Undone here: only the own stroke goes, also for the others.
+  await button(page, "取り消す").click();
+  await expect.poll(() => names(server.document())).toEqual(["from_pc"]);
+  await expect(drawn(page)).toHaveCount(1);
+  await pc.close();
+});
+
+test("書いた直後にアプリが落ちても、電波が無くても、線は失われず、つながると送る", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server);
+  await launch();
+  await write(page);
+  await expect.poll(() => server.sockets.size).toBe(1);
+  server.disconnect(0);
+  await pencil(page, line(200, 420, 360, 420));
+  await expect.poll(() => side.strokes.size).toBe(0);
+  // This one is ended with the page before the tools have taken it in.
+  await pencil(page, line(200, 480, 360, 480), { step: 1 });
+  expect(side.strokes.size).toBe(1);
+  await launch();
+  await expect(drawn(page)).toHaveCount(2);
+  await expect.poll(() => side.strokes.size).toBe(0);
+  expect(names(server.document())).toEqual([]);
+  server.offline.clear();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => names(server.document())).toHaveLength(2);
+  expect(side.notes).toEqual([]); expect(side.draft).toBeUndefined();
+});
+
+test("2.0 の教材に書くと、形式が変わることを知らせて選べ、入れると全員の教材に線が入る", async ({ page }) => {
+  const server = room(material("2.0")), { side, launch } = await app(page, server);
+  await launch();
+  await write(page);
+  await pencil(page, line(200, 420, 360, 420));
+  await expect(dialog(page)).toBeVisible();
+  await shot(page, "shared-move");
+  expect(server.remote.epoch).toBe(1);
+  await dialog(page).getByRole("button", { name: "手書きを入れる" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(drawn(page)).toHaveCount(1);
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  expect(server.document().version).toBe("2.1");
+  await expect.poll(() => side.strokes.size).toBe(0);
+  // The next one goes in without a question.
+  await pencil(page, line(200, 480, 360, 480));
+  await expect(drawn(page)).toHaveCount(2);
+  await expect.poll(() => names(server.document())).toHaveLength(2);
+  await expect(toast(page)).toHaveCount(0);
+  await shot(page, "shared-moved");
+  expect(side.draft).toBeUndefined(); expect(side.notes).toEqual([]);
+});
+
+test("2.0 の教材をそのままにすると、線は iPad の下書きに残り、あとで教材に入れられる", async ({ page }) => {
+  const server = room(material("2.0")), { side, launch } = await app(page, server);
+  await launch();
+  await write(page);
+  await pencil(page, line(200, 420, 360, 420));
+  await dialog(page).getByRole("button", { name: "このiPadに残す" }).click();
+  await expect(toast(page)).toContainText("下書き");
+  await expect.poll(() => names(side.draft)).toHaveLength(1);
+  await pencil(page, line(200, 480, 360, 480));
+  await expect.poll(() => names(side.draft)).toHaveLength(2);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(() => side.strokes.size).toBe(0);
+  expect(server.document().version).toBe("2.0");
+
+  await launch();
+  await expect(toast(page)).toContainText("共有していない手書き");
+  await shot(page, "shared-draft-waits");
+  await toast(page).getByRole("button", { name: "教材に入れる" }).click();
+  await dialog(page).getByRole("button", { name: "手書きを入れる" }).click();
+  await expect(drawn(page)).toHaveCount(2);
+  await expect.poll(() => names(server.document())).toHaveLength(2);
+  await expect.poll(() => side.draft).toBeUndefined();
+  await expect(toast(page)).toHaveCount(0);
+});
+
+test("前の版が残した下書きは、教材に無いページの線も新しいページに入れられる", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server);
+  const paged = appendSheet(material("2.1")), added = notebookSections(paged).at(-1)!.id;
+  const stroke = (name: string, sectionId: string) => ({ ...createInkLine(Array.from({ length: 12 }, (_, k) => ({ x: 120 + k * 12, y: 300 + k % 3, pressure: 0.6, time: k * 8 })), "pen", "#222222", 3,
+    { type: "sheet", sectionId, leaf: 0, dx: 120, dy: 300 }), id: name });
+  side.files.set(`draft/${alice}/${id}`, JSON.stringify({ ...withInkShapes(paged, [...inkShapes(paged), stroke("d1", "s0"), stroke("d2", added)]), docId: "doc_draft" }));
+  await launch();
+  await toast(page).getByRole("button", { name: "教材に入れる" }).click();
+  await expect.poll(() => names(server.document())).toEqual(["d1", "d2"]);
+  expect(notebookSections(server.document())).toHaveLength(3);
+  await expect(drawn(page)).toHaveCount(2);
+  await shot(page, "shared-draft-in");
+  await expect.poll(() => side.draft).toBeUndefined();
+});
+
+test("書いている途中に相手が過去の版へ戻しても、道具はそのままで、書いた線は新しい版に入る", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server);
+  await launch();
+  await write(page);
+  await expect.poll(() => server.sockets.size).toBe(1);
+  await pencil(page, line(200, 420, 360, 420));
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  await expect.poll(() => side.strokes.size).toBe(0);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-shared-screen] button[aria-label="書く"]')) seen.push("no tools");
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    (window as unknown as { seen: string[] }).seen = seen;
+  });
+  await stylus(page, line(200, 480, 360, 480), { lift: false });
+  restore(server, material("2.1", [S("s0"), text("p_a", "戻した版の本文。")]));
+  await expect(page.locator("[data-shared-screen]").getByText("戻した版の本文。")).toBeVisible();
+  await stylus(page, line(360, 480, 420, 480), { down: false });
+  await expect(drawn(page)).toHaveCount(1);
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  expect(server.remote.epoch).toBe(2);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+  expect(side.notes).toEqual([]);
+});
+
+test("共有の教材で使えない用紙は、選んでも変わらず、理由を1行で知らせる", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server);
+  await launch();
+  const papers = () => { const { content, pageLayout } = server.document(); return [pageLayout?.background, ...content.map(block => block.type === "pageSection" ? block.background : undefined)]; };
+  await button(page, "その他").click();
+  await page.getByRole("radio", { name: "コーネル" }).click();
+  await expect(toast(page)).toContainText("共有の教材ではまだ使えません");
+  await shot(page, "shared-paper");
+  await toast(page).getByRole("button", { name: "閉じる" }).click();
+  // The ones which every version of 2.1 knows go to everyone.
+  if (!await page.getByRole("radio", { name: "横罫" }).isVisible()) await button(page, "その他").click();
+  await page.getByRole("radio", { name: "横罫" }).click();
+  await expect.poll(papers).toContain("lines");
+  expect(papers()).not.toContain("cornell");
+  await expect(toast(page)).toHaveCount(0);
+  expect(side.draft).toBeUndefined();
+});

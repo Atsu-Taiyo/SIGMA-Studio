@@ -7,7 +7,8 @@ import { appendSheet, notebookSections } from "@/lib/notebook";
 import { allInkStrokes, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { InkRoom } from "../../../desktop/tests/helpers/ink-room";
 import { opened } from "../../sections";
-import { id, ipadActor, material, NativeSide, p, page, pcActor, stroke } from "./native-room";
+import type { NativeSide } from "../native-side";
+import { id, ipadActor, material, nativeSide, p, page, pcActor, stroke } from "./native-room";
 
 const room = (document = material("2.1")) => new InkRoom(document, id, [ipadActor, pcActor]);
 const names = (document?: SigmaDocument) => document && allInkStrokes(document).map(line => line.id).sort();
@@ -34,7 +35,7 @@ async function settled(ipad: Awaited<ReturnType<typeof page>>, side: NativeSide)
 
 describe("handwriting on a shared material of version 2.1", () => {
   it("goes to the service, and the app lets the strokes go once the journal has them", async () => {
-    const server = room(), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
     ipad.write(stroke("k1", "s0"), stroke("k2", "s1"));
     expect([...side.strokes.keys()]).toEqual(["k1", "k2"]);
     await settled(ipad, side);
@@ -47,7 +48,7 @@ describe("handwriting on a shared material of version 2.1", () => {
   });
 
   it("writes nothing by looking, and brings the starts of the pages with the first edit", async () => {
-    const server = room(material("2.1", [p("a"), p("b")])), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(material("2.1", [p("a"), p("b")])), side = nativeSide(server), ipad = await launch(side);
     const sheet = notebookSections(ipad.document)[0]!.id;
     await settled(ipad, side);
     expect(notebookSections(server.document())).toEqual([]);
@@ -58,7 +59,7 @@ describe("handwriting on a shared material of version 2.1", () => {
   });
 
   it("keeps what was written without a connection through the end of the app, and sends it later", async () => {
-    const server = room(), side = new NativeSide(server), first = await page(side);
+    const server = room(), side = nativeSide(server), first = await page(side);
     await settled(first, side);
     server.disconnect(0);
     first.write(stroke("k1", "s0"));
@@ -77,7 +78,7 @@ describe("handwriting on a shared material of version 2.1", () => {
   });
 
   it("does not take the papers which are not for shared materials, and says so", async () => {
-    const server = room(), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
     const ruled = (background: "cornell" | "lines") => (document: SigmaDocument) => ({ ...document,
       content: document.content.map(block => block.id === "s1" ? { ...block, background } as typeof block : block) });
     expect(ipad.change(ruled("cornell"))).toBe(false);
@@ -90,7 +91,7 @@ describe("handwriting on a shared material of version 2.1", () => {
 
 describe("a shared material of version 2.0", () => {
   it("asks once before it moves, and then takes what was written and chosen", async () => {
-    const server = room(material("2.0")), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => side.called.filter(method => method === "request").length).toBeGreaterThan(1);
     ipad.write(stroke("k1"), stroke("k2"));
     expect(ipad.view.move).toBe("asked");
@@ -110,7 +111,7 @@ describe("a shared material of version 2.0", () => {
   });
 
   it("stays as it is when the person says so, and the handwriting goes into the draft", async () => {
-    const server = room(material("2.0")), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => side.called.filter(method => method === "request").length).toBeGreaterThan(1);
     ipad.write(stroke("k1"));
     ipad.open.stay();
@@ -129,7 +130,7 @@ describe("a shared material of version 2.0", () => {
   });
 
   it("goes on with the draft on a service without 2.1, and for a person who may not write", async () => {
-    const server = room(material("2.0")), side = new NativeSide(server);
+    const server = room(material("2.0")), side = nativeSide(server);
     server.versions = undefined;
     const ipad = await launch(side);
     await expect.poll(() => side.called.filter(method => method === "request").length).toBeGreaterThan(1);
@@ -144,7 +145,7 @@ describe("a shared material of version 2.0", () => {
   });
 
   it("says that it could not move, and tries again", async () => {
-    const server = room(material("2.0")), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => side.called.filter(method => method === "request").length).toBeGreaterThan(1);
     ipad.write(stroke("k1"));
     server.disconnect(0);
@@ -158,7 +159,7 @@ describe("a shared material of version 2.0", () => {
   });
 
   it("goes on by itself when someone else moves it, and the question goes away", async () => {
-    const server = room(material("2.0")), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => server.sockets.size).toBe(1);
     await expect.poll(() => ipad.view.renderer.status).toBe("saved");
     await expect.poll(() => side.called.filter(method => method === "request").length).toBeGreaterThan(1);
@@ -182,7 +183,7 @@ describe("the draft of an earlier time", () => {
   const file = `draft/${ipadActor}/${id}`;
 
   it("goes into the material when the person wants it, on pages of its own where its page is not there", async () => {
-    const server = room(), side = new NativeSide(server);
+    const server = room(), side = nativeSide(server);
     side.files.set(file, JSON.stringify(draft()));
     const ipad = await launch(side);
     await expect.poll(() => ipad.view.draft).toBe(true);
@@ -196,7 +197,7 @@ describe("the draft of an earlier time", () => {
   });
 
   it("asks a material of 2.0 to move first", async () => {
-    const server = room(material("2.0")), side = new NativeSide(server);
+    const server = room(material("2.0")), side = nativeSide(server);
     const plain = opened({ ...material("2.0"), version: "2.1" });
     side.files.set(file, JSON.stringify({ ...withInkShapes(plain, [stroke("d1", notebookSections(plain)[0]!.id)]), docId: "doc_draft" }));
     const ipad = await launch(side);
@@ -209,7 +210,7 @@ describe("the draft of an earlier time", () => {
   });
 
   it("becomes a note when it is to stay on this iPad, or when it has more than handwriting", async () => {
-    const server = room(), side = new NativeSide(server);
+    const server = room(), side = nativeSide(server);
     side.files.set(file, JSON.stringify(draft()));
     const ipad = await launch(side);
     await expect.poll(() => ipad.view.draft).toBe(true);
@@ -231,7 +232,7 @@ describe("the draft of an earlier time", () => {
   });
 
   it("is let go quietly when all of it is in the material already", async () => {
-    const server = room(), side = new NativeSide(server);
+    const server = room(), side = nativeSide(server);
     const known = opened(material("2.1"));
     side.files.set(file, JSON.stringify({ ...withInkShapes(known, [stroke("d1", "s0")]), docId: "doc_draft" }));
     server.seed(withInkShapes(known, [stroke("d1", "s0")]));
@@ -243,7 +244,7 @@ describe("the draft of an earlier time", () => {
 
 describe("a shared material whose version changes under the iPad", () => {
   it("follows it, and keeps what was not sent as a note", async () => {
-    const server = room(), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => server.sockets.size).toBe(1);
     ipad.write(stroke("k1", "s0"));
     await settled(ipad, side);
@@ -261,7 +262,7 @@ describe("a shared material whose version changes under the iPad", () => {
   });
 
   it("holds the strokes which are written while the new version is on its way", async () => {
-    const server = room(), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => server.sockets.size).toBe(1);
     await settled(ipad, side);
     // The pencil writes in the moment in which the screen waits.
@@ -281,7 +282,7 @@ describe("a shared material whose version changes under the iPad", () => {
   });
 
   it("keeps what the service refuses as a note when the person says so", async () => {
-    const server = room(), side = new NativeSide(server), ipad = await launch(side);
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
     await settled(ipad, side);
     server.remote.refuseUpdates = "SHARED_DOCUMENT_INVALID";
     ipad.change(document => ({ ...document, content: document.content.map(block => block.id === "a" ? p("a", "refused") : block) as SigmaDocument["content"] }));
