@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { normalizeOverlaySnapshot, type OverlayAnchor, type OverlayBounds, type OverlayShape, type OverlaySnapshot, type PageOverlay, type SigmaDocument } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing";
+import { areStructurallyEqual } from "@/lib/structural-equality";
 import { followText, type TextPosition } from "@/lib/text-positions";
 import { measureElementLineBoxes, type MeasuredBlock } from "../overlay-canvas/anchor";
-import { glyphRect, textRuns } from "./block-text-dom";
+import { areOverlayAnchorsEqual } from "../overlay-canvas/reanchor-model";
+import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
+import { glyphRect, keepBlock, textRuns } from "./block-text-dom";
 import { findBlockElement } from "./comment-geometry";
 
 type BlockAnchor = Extract<OverlayAnchor, { type: "block" }>;
@@ -15,11 +18,31 @@ export function noteLocalEdit(content: Content) { written.add(content); }
 export function noteRestoredBody(content: Content) { written.delete(content); }
 
 /** The characters of the line that a figure hangs from: its first one, and the one beside the figure. */
-interface Mark {
-  anchor: BlockAnchor; width: number | undefined; fontRevision: number; start: TextPosition; near: TextPosition;
+interface Words {
+  start: TextPosition; near: TextPosition;
   /** The figure is drawn on the text (a ring around a word), so it stays with that word when the line wraps. */
   touching: boolean;
 }
+type Edit = ReturnType<typeof followText>;
+
+interface Mark {
+  anchor: BlockAnchor;
+  /** All the anchors that the figure got for these words. Undo and redo may bring any of them back. */
+  given: BlockAnchor[];
+  width: number | undefined; fontRevision: number;
+  /** While its fonts load nobody knows the words of a line: they are read later, from a copy of the paragraph. */
+  words: (now: Input, settled: boolean) => Words | undefined;
+  /** The edits since, which the figure has not followed yet. */
+  edits: readonly Edit[];
+}
+
+/** The figures that still had edits to follow in a body. Undo and redo bring it back without the anchors they got later. */
+interface Waiting { content: Content; marks: ReadonlyMap<string, Mark> }
+/** A shared session makes the body anew, and may bring a part of an anchor back only: each part is an entry of its own there. */
+const isGiven = ({ given }: Mark, anchor: BlockAnchor) => Object.entries(anchor).every(([part, value]) => (
+  given.some(known => areStructurallyEqual(known[part as keyof BlockAnchor], value))));
+const waitingIn = (bodies: readonly Waiting[], content: Content) => bodies.find(body => (
+  body.content === content || !written.has(content) && areStructurallyEqual(body.content, content)))?.marks;
 
 interface Input {
   enabled: boolean;
@@ -33,16 +56,22 @@ interface Input {
   overlayRef: RefObject<PageOverlay>;
   commitRef: RefObject<(overlay: PageOverlay, base: OverlaySnapshot) => void>;
   preservedShapeIdsRef: RefObject<ReadonlySet<string>>;
+  /** Whether the fonts of the text on the screen are there. If not, a new measurement comes once they are. */
+  fontsAreLoaded: () => boolean;
 }
 
 /**
  * An anchor names its line by number. Once text is typed, split or joined above it, the same number is another
  * line, so the figure would stay behind (or jump) while its words move. Remember the words of the line while the
  * page is at rest, and after an edit put the number of the line that now holds them into the anchor.
+ *
+ * Another font breaks the lines elsewhere. So nothing is tied, and nothing written, until the text on the screen is
+ * the edited one and its fonts are there. The edit itself does not wait, and is saved with the anchors from before.
  */
 export function useFiguresFollowText(input: Input) {
   const { enabled, docId, content, blockRects, overlay, fontRevision } = input;
   const marks = useRef(new Map<string, Mark>());
+  const waiting = useRef<readonly Waiting[]>([]);
   const body = useRef<{ docId: string; content: Content } | null>(null);
   const inputRef = useRef(input);
   useLayoutEffect(() => { inputRef.current = input; });
@@ -51,12 +80,23 @@ export function useFiguresFollowText(input: Input) {
     const before = body.current;
     body.current = { docId, content };
     if (before?.content === content) return;
-    if (!enabled || before?.docId !== docId || !written.has(content)) { marks.current.clear(); return; }
-    follow(inputRef.current, before.content, marks.current);
+    if (before?.docId !== docId) waiting.current = [];
+    if (!enabled || before?.docId !== docId) { marks.current.clear(); return; }
+    let place: Edit | undefined;
+    const edit: Edit = at => (place ??= followText(before.content, content))(at);
+    const here = written.has(content), restored = !here && waitingIn(waiting.current, content);
+    for (const [id, mark] of marks.current) {
+      if (here || (mark.edits.length && !restored)) marks.current.set(id, { ...mark, edits: [...mark.edits, edit] });
+      else marks.current.delete(id);
+    }
   }, [enabled, docId, content]);
 
   useLayoutEffect(() => {
-    if (enabled) remember(inputRef.current, marks.current);
+    if (!enabled) return;
+    remember(inputRef.current, marks.current, waitingIn(waiting.current, content));
+    follow(inputRef.current, marks.current);
+    const left = [...marks.current].filter(([, mark]) => mark.edits.length);
+    if (left.length) waiting.current = [...waiting.current.filter(body => body.content !== content), { content, marks: new Map(left) }];
   }, [enabled, docId, content, overlay.overlaySnapshot, blockRects, fontRevision]);
 }
 
@@ -76,27 +116,44 @@ function rootOf(shape: OverlayShape, byId: ReadonlyMap<string, OverlayShape>): O
   return root;
 }
 
-function follow(input: Input, before: Content, marks: Map<string, Mark>) {
-  const { content, flowRef, overlayRef, commitRef, preservedShapeIdsRef, zoomFactor } = input;
+/** The words after an edit. Undefined once they are deleted. */
+function carry(words: Words | undefined, edit: Edit): Words | undefined {
+  const start = words && edit(words.start), near = words && edit(words.near);
+  // The words of the figure went to another paragraph while the beginning of its line stayed.
+  const to = near && !near.removed && (words.touching || start?.removed || near.blockId !== start?.blockId) ? near : start;
+  return start && near && to && !to.removed ? { ...words, start: to, near } : undefined;
+}
+
+/** Ties the figures with edits to follow to the line that now holds their words. */
+function follow(input: Input, marks: Map<string, Mark>) {
+  const { flowRef, overlayRef, commitRef, preservedShapeIdsRef, zoomFactor, fontsAreLoaded } = input;
+  const waiting = [...marks].filter(([, mark]) => mark.edits.length);
   const flow = flowRef.current, snapshot = overlayRef.current.overlaySnapshot;
-  if (!flow || !snapshot || !marks.size) return;
+  if (!flow || !snapshot || !waiting.length) return;
+  const settled = isTextFlowMeasurementReady(flow) && fontsAreLoaded();
   const normalized = normalizeOverlaySnapshot(snapshot);
   const byId = new Map(normalized.shapes.map(shape => [shape.id, shape]));
-  const place = followText(before, content);
-  const targets = new Map<string, { blockId: string; index: number; dy: number } | null>();
+  const targets = new Map<string, { blockId: string; index: number; dy: number }>();
 
-  for (const [id, mark] of marks) {
-    const root = byId.get(id), anchor = root && lineAnchor(root);
-    if (!anchor || !sameLine(anchor, mark.anchor)) { marks.delete(id); continue; }
-    const start = place(mark.start), near = place(mark.near);
-    // The words of the figure went to another paragraph while the beginning of its line stayed.
-    const to = near && !near.removed && (mark.touching || start?.removed || near.blockId !== start?.blockId) ? near : start;
-    // Its text was deleted: the figure takes the place of the deleted lines (`reanchorAfterDeletion`).
-    if (!to || to.removed || !start || !near) { marks.delete(id); continue; }
-    const line = lineOf(flow, to, zoomFactor);
-    if (!line) { marks.delete(id); continue; }
-    marks.set(id, { ...mark, start: to === near ? near : start, near, anchor: { ...mark.anchor, blockId: to.blockId, line: { index: line.index, dy: mark.anchor.line!.dy } } });
-    targets.set(id, to.blockId === mark.anchor.blockId && line.index === mark.anchor.line!.index ? null : { blockId: to.blockId, ...line });
+  for (const [id, mark] of waiting) {
+    const { anchor } = mark, shape = byId.get(id);
+    if (!shape) { marks.delete(id); continue; }
+    // The figure would be left at an old place without its paragraph: that one is tied at once, and again with the others.
+    if (!settled && findBlockElement(flow, anchor.blockId)) continue;
+    const words = mark.edits.reduce(carry, mark.words(input, settled));
+    const line = words && lineOf(flow, words.start, zoomFactor);
+    if (!line) {
+      // Its text was deleted: the figure takes the place of the deleted lines (`reanchorAfterDeletion`), or stays at its line.
+      const next = settled ? markOf(input, shape, anchor, true) : undefined;
+      if (next) marks.set(id, next);
+      else marks.delete(id);
+      continue;
+    }
+    const target = { blockId: words.start.blockId, ...line };
+    const moved = target.blockId !== anchor.blockId || line.index !== anchor.line!.index;
+    const tied = moved ? tiedTo(anchor, target) : anchor;
+    if (moved) { targets.set(id, target); mark.given.push(tied); }
+    marks.set(id, { ...mark, anchor: tied, ...(settled ? { words: () => words, edits: [] } : {}) });
   }
 
   let changed = false;
@@ -105,7 +162,7 @@ function follow(input: Input, before: Content, marks: Map<string, Mark>) {
     const target = targets.get(root.id), rootAnchor = lineAnchor(root);
     if (!anchor || !target || !rootAnchor || !sameLine(anchor, rootAnchor) || preservedShapeIdsRef.current.has(shape.id)) return shape;
     changed = true;
-    return { ...shape, anchor: { ...anchor, blockId: target.blockId, dy: target.dy + anchor.line!.dy, line: { ...anchor.line!, index: target.index } } };
+    return { ...shape, anchor: tiedTo(anchor, target) };
   });
   if (!changed) return;
   const next = { ...overlayRef.current, overlaySnapshot: { ...normalized, shapes }, updatedAt: new Date().toISOString() };
@@ -113,25 +170,43 @@ function follow(input: Input, before: Content, marks: Map<string, Mark>) {
   commitRef.current(next, normalized);
 }
 
-function remember(input: Input, marks: Map<string, Mark>) {
-  const { flowRef, overlayRef, blockRects, fontRevision } = input;
+const tiedTo = (anchor: BlockAnchor, { blockId, index, dy }: { blockId: string; index: number; dy: number }): BlockAnchor => (
+  { ...anchor, blockId, dy: dy + anchor.line!.dy, line: { ...anchor.line!, index } });
+
+/** Keeps the marks that belong to the anchors of the document, and reads the words of the other figures. */
+function remember(input: Input, marks: Map<string, Mark>, waiting: ReadonlyMap<string, Mark> | undefined) {
+  const { flowRef, overlayRef, blockRects, fontRevision, fontsAreLoaded } = input;
   const flow = flowRef.current, shapes = overlayRef.current.overlaySnapshot?.shapes;
   if (!flow || !shapes) { marks.clear(); return; }
   const byId = new Map(shapes.map(shape => [shape.id, shape]));
   for (const id of marks.keys()) if (!byId.has(id)) marks.delete(id);
+  // Until the text of an undo or a remote edit is on the screen, its lines cannot be read. A measurement follows it.
+  const readable = isTextFlowMeasurementReady(flow), loaded = readable && fontsAreLoaded();
   for (const shape of shapes) {
     const anchor = lineAnchor(shape);
     if (!anchor || rootOf(shape, byId) !== shape) { marks.delete(shape.id); continue; }
-    const block = blockRects.get(anchor.blockId);
-    const known = marks.get(shape.id);
-    if (known && sameLine(known.anchor, anchor) && known.fontRevision === fontRevision
-      && Math.abs((known.width ?? 0) - (block?.width ?? known.width ?? 0)) < 0.5) continue;
-    marks.delete(shape.id);
-    const bounds = getShapeBounds(shape);
-    const x = (anchor.dx ?? shape.x - (block?.left ?? 0)) + bounds.x - shape.x, y = anchor.line!.dy + bounds.y - shape.y;
-    const found = wordsOf(flow, anchor, { ...bounds, x, y }, input.zoomFactor);
-    if (found) marks.set(shape.id, { anchor, width: block?.width, fontRevision, ...found });
+    const width = blockRects.get(anchor.blockId)?.width;
+    const known = [marks.get(shape.id), waiting?.get(shape.id)].find(mark => mark && (mark.edits.length ? isGiven(mark, anchor)
+      : areOverlayAnchorsEqual(mark.anchor, anchor) && mark.fontRevision === fontRevision && Math.abs((mark.width ?? 0) - (width ?? mark.width ?? 0)) < 0.5));
+    const mark = known ? { ...known, anchor } : readable ? markOf(input, shape, anchor, loaded) : undefined;
+    if (mark) marks.set(shape.id, mark);
+    else marks.delete(shape.id);
   }
+}
+
+/** Reads the words that the figure hangs from, or keeps the paragraph to read them once its fonts are there. */
+function markOf(input: Input, shape: OverlayShape, anchor: BlockAnchor, loaded: boolean): Mark | undefined {
+  const { flowRef, blockRects, fontRevision, zoomFactor } = input;
+  const flow = flowRef.current!, block = findBlockElement(flow, anchor.blockId), rect = blockRects.get(anchor.blockId), bounds = getShapeBounds(shape);
+  if (!block) return;
+  const figure = { ...bounds, x: (anchor.dx ?? shape.x - (rect?.left ?? 0)) + bounds.x - shape.x, y: anchor.line!.dy + bounds.y - shape.y };
+  const mark = { anchor, given: [anchor], width: rect?.width, fontRevision, edits: [] };
+  if (loaded) {
+    const words = wordsOf(block, anchor, figure, zoomFactor, true);
+    return words && { ...mark, words: () => words };
+  }
+  const withCopy = keepBlock(flow, block);
+  return { ...mark, words: (now, settled) => withCopy(now.flowRef.current!, copy => wordsOf(copy, anchor, figure, now.zoomFactor, settled)) };
 }
 
 /** The line boxes of a block, numbered as anchors number them, relative to its top left corner. */
@@ -139,11 +214,11 @@ function linesOf(block: Element, zoomFactor: number) {
   return measureElementLineBoxes(block, block.getBoundingClientRect(), 1/zoomFactor, 1/zoomFactor);
 }
 
-/** `figure` is relative to the left of the block and the top of the line. */
-function wordsOf(flow: HTMLElement, anchor: BlockAnchor, figure: OverlayBounds, zoomFactor: number) {
-  const block = findBlockElement(flow, anchor.blockId);
-  const line = block && linesOf(block, zoomFactor).find(item => item.index === anchor.line!.index);
-  if (!block || !line) return;
+/** `figure` is relative to the left of the block and the top of the line. In a font that is not the final one the block may have fewer lines. */
+function wordsOf(block: HTMLElement, anchor: BlockAnchor, figure: OverlayBounds, zoomFactor: number, settled: boolean): Words | undefined {
+  const lines = linesOf(block, zoomFactor);
+  const line = lines.find(item => item.index === anchor.line!.index) ?? (settled ? undefined : lines.at(-1));
+  if (!line) return;
   const origin = block.getBoundingClientRect();
   let offset = 0, distance = Infinity, start: number | undefined, near = 0;
   for (const text of textRuns(block)) {

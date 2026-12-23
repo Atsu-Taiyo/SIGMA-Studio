@@ -419,6 +419,13 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     return false;
   }, [flowRef, isDrawnAsMeasured]);
 
+  /** いま描かれている字体で、行の折り返しが決まるか。まだなら、載ったところで新しい計測が届く。 */
+  const fontsAreLoaded = useCallback(() => {
+    const fonts = readMeasuredFonts();
+    if (!fonts.loaded) remeasureWithFonts(fonts);
+    return fonts.loaded;
+  }, [remeasureWithFonts]);
+
   // 開いたときに 1 回だけ、本文と繋がっていない図形 (ページに固定・錨なし) を、
   // その図形がある高さの本文へ繋ぐ。紙面が落ち着くまで待つ。
   const isOpenPassPending = useConnectUnanchoredOnOpen({
@@ -470,7 +477,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     enabled: !isWhiteboard && !isPagedRender && !layoutFiltered,
     docId: pageDocument.docId, content: pageDocument.content, zoomFactor: zoom / 100,
     fontRevision: layoutViewState.fontRevision, blockRects: layoutViewState.blockRects,
-    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef,
+    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef, fontsAreLoaded,
   });
 
   // When a content block is deleted, re-anchor figures glued to it and move them

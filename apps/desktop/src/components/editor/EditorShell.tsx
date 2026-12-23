@@ -2376,7 +2376,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const followPictures = options?.coalesce ? followGraph3DPictures(current, next) : null;
     if (session) {
       const written = writeToSession(session, current, next, {
-        derived: followPictures !== null,
+        derived: followPictures !== null, coalesce: options?.coalesce,
         ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : {}),
         report: documentWriteReport,
         // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
