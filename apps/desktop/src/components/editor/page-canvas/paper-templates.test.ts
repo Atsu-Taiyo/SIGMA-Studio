@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PAGE_BACKGROUNDS } from "@/features/document";
 import { isPageTemplate, paperTemplateUrl, RULED_SPACING_PX } from "./paper-templates";
-import { getWhiteboardBackgroundStyle } from "./whiteboard-background";
+import { getWhiteboardBackgroundStyle, sheetBackgrounds } from "./whiteboard-background";
 
 const A4 = { width: 794, height: 1123 };
 const svg = (url: string) => decodeURIComponent(url.slice('url("data:image/svg+xml,'.length, -2));
@@ -42,6 +42,16 @@ describe("用紙ごとに引く紙面", () => {
     const at = { zoom: 100, panX: 0, panY: 0 };
     expect(getWhiteboardBackgroundStyle({ background: "cornell", ...at })).toBeNull();
     expect(getWhiteboardBackgroundStyle({ background: "cornell", ...at, sheet: A4 })?.backgroundSize).toBe("100% 100%");
+  });
+
+  it("続きのページと空の区間はその区間の用紙を使い、無指定の区間は既定に戻る", () => {
+    const pages = sheetBackgrounds([
+      { type: "pageSection", id: "first", background: "staff" },
+      { type: "pageSection", id: "blank", background: "none" },
+      { type: "pageSection", id: "last" },
+    ], "cornell", 5, { first: 0, blank: 2, last: 3 }, A4);
+    const staff = paperTemplateUrl("staff", A4), cornell = paperTemplateUrl("cornell", A4);
+    expect(pages.map(page => page?.backgroundImage)).toEqual([staff, staff, undefined, cornell, cornell]);
   });
 
   it("横罫の間隔は手書きの 1 行に合わせた広さを保つ", () => {

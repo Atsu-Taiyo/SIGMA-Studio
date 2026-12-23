@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-in
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkServer } from "../../tests/helpers/ink-server-role";
 import { InkSession } from "@/features/collaboration/client/ink-session";
-import type { InkCommitTransport } from "@/features/collaboration/client/ink-outbox";
+import { InkOutbox, type InkCommitTransport } from "@/features/collaboration/client/ink-outbox";
 import { inkFolder } from "./ink-folder";
 
 const directories: string[] = [];
@@ -91,6 +91,46 @@ describe("the ink side of a shared 2.1 session in main", () => {
     expect(await again.flush(() => false)).toEqual({ status: "idle" });
     expect(ids(server.check())).toEqual(["k1"]);
     expect(allInkStrokes(read(again.accepted))).toHaveLength(1);
+  });
+
+  it("sets a stroke aside when its page was removed before a write that had not arrived is sent again", async () => {
+    const server = new InkServer(material());
+    let connected = false;
+    const session = await InkSession.open(inkFolder(await folder()), server.fetch(), { ...transport(server),
+      async post(request) { if (!connected) throw new Error("socket hang up"); return server.commit(request); } });
+    const before = read(session.accepted);
+    await session.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s1", 0)])), null);
+    expect(await session.flush(() => false)).toEqual({ status: "lost" });
+    // つながらない間に、ほかの人がページ s1 を消した。
+    const other = new SharedDocument(server.body.snapshot());
+    const vector = other.vector();
+    other.change(other.project(), json(splitInkForSharing(settleNotebookEdit(removeSheet(before, "s1"), before)).document));
+    expect(server.updates(other.difference(vector))).toBeUndefined();
+    connected = true;
+    await session.refresh();
+    expect(await session.flush(() => false)).toEqual({ status: "idle" });
+    // 同じ要求のまま送ると、消えたページの線が残ったページの上に出る。
+    expect(ids(server.check())).toEqual([]);
+    expect(session.stash().map(({ id }) => id)).toEqual(["k1"]);
+    expect(session.pending()).toEqual([]);
+  });
+
+  it("does not set a stroke aside when only the answer to its write was lost", async () => {
+    const server = new InkServer(material());
+    const session = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server, 1));
+    const before = read(session.accepted);
+    await session.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s1", 0)])), null);
+    expect(await session.flush(() => false)).toEqual({ status: "lost" });
+    // この線を見ていない人が、ページ s1 を消した。
+    const other = new SharedDocument(server.body.snapshot());
+    const vector = other.vector();
+    const without = settleNotebookEdit(removeSheet(before, "s1"), before);
+    other.change(other.project(), json({ ...other.project(), content: without.content }));
+    expect(server.updates(other.difference(vector))).toBeUndefined();
+    await session.refresh();
+    expect(await session.flush(() => false)).toEqual({ status: "idle" });
+    expect(ids(server.check())).toEqual(["k1"]);
+    expect(session.stash()).toEqual([]);
   });
 
   it("puts back a page's layer and strokes when the page removal paired with it is refused", async () => {
@@ -169,6 +209,69 @@ describe("the ink side of a shared 2.1 session in main", () => {
     expect(await session.flush(() => false)).toEqual({ status: "idle" });
     expect(session.stash()).toEqual([]);
     expect(ids(server.check())).toEqual(["k1"]);
+  });
+
+  it("does not erase a stroke which arrives while the strokes without a place are written to the disk", async () => {
+    const server = new InkServer(material());
+    const a = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
+    const b = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
+    let before = read(b.accepted);
+    await b.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s0", 0)])), null);
+    await b.flush(() => false);
+    await a.refresh();
+    before = read(a.accepted);
+    // 本文の更新 b1 を待つ間に、置き場所のページが消えた。
+    await a.queue(inkIntentOf(before, addInkStrokes(before, [at("a1", "s0", 10), at("a2", "s1", 10)])), "b1");
+    const local = new SharedDocument(server.body.snapshot()), vector = local.vector();
+    local.change(local.project(), json(splitInkForSharing(removeSheet(before, "s1")).document));
+    expect(server.updates(local.difference(vector))).toBeUndefined();
+    await a.refresh();
+    const setAside = InkOutbox.prototype.addStash;
+    const writing = vi.spyOn(InkOutbox.prototype, "addStash").mockImplementation(async function (this: InkOutbox, strokes) {
+      if (strokes.length) {
+        // その間に、相手の線が socket で届く。
+        await b.refresh();
+        const now = read(b.accepted), [chunkId] = server.placed(), known = a.accepted.units.get(chunkId)!.vector();
+        await b.queue(inkIntentOf(now, addInkStrokes(now, [at("theirs", "s0", 40)])), null);
+        await b.flush(() => false);
+        const { doc, seq } = server.units.get(chunkId)!;
+        expect(a.applyChunk({ chunkId, update: Buffer.from(doc.difference(known)).toString("base64"), seq })).toBe(true);
+      }
+      return setAside.call(this, strokes);
+    });
+    expect(await a.flush(() => false)).toEqual({ status: "idle" });
+    writing.mockRestore();
+    expect(a.stash().map(({ id }) => id)).toEqual(["a2"]);
+    expect(ids(server.check())).toEqual(["a1", "k1", "theirs"]);
+  });
+
+  it("keeps what arrives while the accepted state is read again", async () => {
+    const server = new InkServer(material());
+    const b = await InkSession.open(inkFolder(await folder()), server.fetch(), transport(server));
+    let before = read(b.accepted);
+    await b.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s0", 0)])), null);
+    await b.flush(() => false);
+    const [chunkId] = server.placed(), answer = Promise.withResolvers<void>();
+    let slow = false;
+    const a = await InkSession.open(inkFolder(await folder()), server.fetch(), { ...transport(server), async latest() {
+      const made = server.fetch();
+      if (slow) await answer.promise;
+      return made;
+    } });
+    slow = true;
+    const reading = a.refresh();
+    // 答えはもう作られていて、その後に書かれた線が先に socket で届く。
+    const known = server.units.get(chunkId)!.doc.vector(), body = server.body.vector();
+    before = read(b.accepted);
+    await b.queue(inkIntentOf(before, addInkStrokes(before, [at("theirs", "s0", 40)])), null);
+    await b.flush(() => false);
+    const { doc, seq } = server.units.get(chunkId)!;
+    a.applyChunk({ chunkId, update: Buffer.from(doc.difference(known)).toString("base64"), seq });
+    a.applyBody(server.body.difference(body));
+    answer.resolve();
+    await reading;
+    expect(ids(read(a.accepted))).toEqual(["k1", "theirs"]);
+    expect(a.accepted.revisions.get(chunkId)).toBe(seq);
   });
 
   it("takes the other device's chunk updates into the accepted state", async () => {

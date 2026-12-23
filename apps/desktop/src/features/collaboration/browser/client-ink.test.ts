@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { appendSheet, convertToSections, notebookSections, removeSheet, settleNotebookEdit } from "@/lib/notebook";
+import { appendSheet, convertToSections, notebookSections, removeSheet, setSheetBackground, settleNotebookEdit } from "@/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkRoom, memoryStore, roomLink } from "../../../../tests/helpers/ink-room";
@@ -36,7 +36,7 @@ async function device(room: InkRoom, index = 0, kept = memoryStore()) {
   const edit = (change: (document: SigmaDocument) => SigmaDocument) => {
     const before = session.project();
     const next = change(before);
-    session.change(before, before.version === "2.1" ? settleNotebookEdit(next, before) : next);
+    session.change(before, before.version === "2.0" ? next : settleNotebookEdit(next, before));
   };
   return {
     kept, client, get session() { return session; }, file, info, edit,
@@ -312,8 +312,8 @@ describe("a shared material whose version changes", () => {
     await expect.poll(() => server.sockets.size).toBe(1);
     expect(ipad.session.project().version).toBe("2.0");
     ipad.type("written before");
-    await expect(ipad.client.takesNotebooks()).resolves.toBe(true);
-    await ipad.client.upgrade(ipad.file);
+    await expect(ipad.client.versions()).resolves.toContain("2.1");
+    await ipad.client.upgrade(ipad.file, "2.1");
     expect((await ipad.follow()).binding.epoch).toBe(2);
     expect(ipad.session.project()).toMatchObject({ version: "2.1", content: [p("a", "written before"), p("b")] });
     ipad.edit(convertToSections);
@@ -331,7 +331,7 @@ describe("a shared material whose version changes", () => {
   it("moves it once when the answer is lost, or when two people do it together", async () => {
     const server = room(plain()), ipad = await opened(server), pc = await opened(server, 1);
     server.holdReply = 0;
-    await Promise.all([ipad.client.upgrade(ipad.file), pc.client.upgrade(pc.file)]);
+    await Promise.all([ipad.client.upgrade(ipad.file, "2.1"), pc.client.upgrade(pc.file, "2.1")]);
     server.holdReply = undefined;
     await ipad.follow(); await pc.follow();
     expect(server.remote.epoch).toBe(2);
@@ -342,10 +342,108 @@ describe("a shared material whose version changes", () => {
   it("does not move it on a service that takes 2.0 only", async () => {
     const server = room(plain()), ipad = await opened(server);
     server.versions = undefined;
-    await expect(ipad.client.takesNotebooks()).resolves.toBe(false);
-    await expect(ipad.client.upgrade(ipad.file)).rejects.toThrow("SERVER_UPGRADE_REQUIRED");
+    await expect(ipad.client.versions()).resolves.toEqual([]);
+    await expect(ipad.client.upgrade(ipad.file, "2.1")).rejects.toThrow("SERVER_UPGRADE_REQUIRED");
     expect(server.remote.epoch).toBe(1);
     ipad.type("still 2.0"); await ipad.sent();
+  });
+
+  it("moves a 2.1 material to 2.2 when all of this device is sent, and the service copies text and handwriting itself", async () => {
+    const server = room(), ipad = await opened(server), pc = await opened(server, 1);
+    pc.draw("theirs", "s1"); await pc.sent(); await ipad.sent();
+    pc.client.visible(pc.file);
+    await expect.poll(() => server.sockets.size).toBe(1);
+    ipad.draw("k1"); ipad.type("written before"); ipad.draw("k2", "s1");
+    const cornell = (document: SigmaDocument) => setSheetBackground(document, "s1", "cornell");
+    // Before that the paper does not go in, whatever the service takes.
+    expect(() => ipad.edit(cornell)).toThrow();
+    ipad.session.setInputPaused(true);
+    await ipad.session.writesSaved();
+    await ipad.client.upgrade(ipad.file, "2.2");
+    expect(server.upgrading).toEqual([["protocol", "operationId", "fromRevision", "epoch", "version"]]);
+    expect((await ipad.follow()).binding.epoch).toBe(2);
+    expect(ipad.session.project()).toMatchObject({ version: "2.2" });
+    expect(ids(ipad.session.project())).toEqual(["k1", "k2", "theirs"]);
+    expect(ipad.session.project().content.find(block => block.id === "a")).toMatchObject(p("a", "written before"));
+    ipad.edit(cornell); ipad.draw("k3", "s1");
+    await ipad.sent();
+    await expect.poll(() => pc.session.status).toBe("epoch-error");
+    await pc.follow();
+    await pc.sent();
+    expect(pc.session.project()).toEqual(ipad.session.project());
+    expect(notebookSections(pc.session.project()).map(section => section.background)).toEqual([undefined, "cornell"]);
+    expect(ids(pc.session.project())).toEqual(["k1", "k2", "k3", "theirs"]);
+    expect([...ipad.kept.copies, ...pc.kept.copies]).toEqual([]);
+  });
+
+  it("moves a 2.0 material to 2.2 at once", async () => {
+    const server = room(plain()), ipad = await opened(server);
+    ipad.type("written before");
+    await ipad.client.upgrade(ipad.file, "2.2");
+    expect((await ipad.follow()).binding.epoch).toBe(2);
+    ipad.edit(document => setSheetBackground(convertToSections(document), pages(convertToSections(document))[0]!, "staff"));
+    ipad.draw("k1", pages(ipad.session.project())[0]!);
+    await ipad.sent();
+    expect(server.document()).toMatchObject({ version: "2.2", content: [{ background: "staff" }, p("a", "written before"), p("b")] });
+  });
+
+  it("moves it to 2.2 once when the answer is lost, when others write meanwhile, or when two people do it together", async () => {
+    const server = room(), ipad = await opened(server), pc = await opened(server, 1);
+    ipad.draw("k1"); await ipad.sent(); pc.draw("theirs", "s1"); await pc.sent();
+    server.holdReply = 0;
+    // The text on the service changes between the last read and the request.
+    server.beforeUpgrade = () => { server.beforeUpgrade = undefined; server.remote.bodySeq++; };
+    await Promise.all([ipad.client.upgrade(ipad.file, "2.2"), pc.client.upgrade(pc.file, "2.2")]);
+    server.holdReply = undefined;
+    await ipad.follow(); await pc.follow();
+    expect(server.remote.epoch).toBe(2);
+    expect(ids(server.document())).toEqual(["k1", "theirs"]);
+    await ipad.sent(); await pc.sent();
+    expect([...ipad.kept.copies, ...pc.kept.copies]).toEqual([]);
+    // It is there already: nothing is asked of the service again.
+    const asked = server.upgrading.length;
+    await ipad.client.upgrade(ipad.file, "2.2");
+    expect(server.upgrading).toHaveLength(asked); expect(server.remote.epoch).toBe(2);
+  });
+
+  it("does not move it to 2.2 on a service without it, without a connection, or while strokes wait for a page", async () => {
+    const server = room(), ipad = await opened(server), pc = await opened(server, 1);
+    server.versions = ["2.0", "2.1"];
+    await expect(ipad.client.upgrade(ipad.file, "2.2")).rejects.toThrow("SERVER_UPGRADE_REQUIRED");
+    server.versions.push("2.2");
+    ipad.draw("k1");
+    server.disconnect(0);
+    await expect(ipad.client.upgrade(ipad.file, "2.2")).rejects.toThrow();
+    // The page goes elsewhere while this device writes on it.
+    ipad.draw("k2", "s1");
+    await ipad.session.writesSaved();
+    pc.edit(document => removeSheet(document, "s1")); await pc.sent();
+    server.offline.clear();
+    await ipad.client.flush(ipad.file, true);
+    await expect.poll(() => ipad.session.stashCount).toBe(1);
+    await expect(ipad.client.upgrade(ipad.file, "2.2")).rejects.toThrow("DOCUMENT_BUSY");
+    expect(server.remote.epoch).toBe(1);
+    await ipad.session.resolveStash(true);
+    await ipad.client.upgrade(ipad.file, "2.2");
+    await ipad.follow();
+    expect(allInkStrokes(server.document())).toHaveLength(2);
+    expect(ipad.kept.copies).toEqual([]);
+  });
+
+  it("goes on in 2.2 after someone else moved it there, and keeps what was not sent in a document of its own", async () => {
+    const server = room(), ipad = await opened(server), pc = await opened(server, 1);
+    ipad.draw("k1"); await ipad.sent(); await pc.sent();
+    server.disconnect(0);
+    ipad.draw("k2");
+    await ipad.session.writesSaved();
+    await pc.client.upgrade(pc.file, "2.2");
+    server.offline.clear();
+    await expect(ipad.client.flush(ipad.file, true)).rejects.toThrow("EPOCH_CHANGED");
+    await ipad.follow();
+    expect(ids(ipad.kept.copies[0]!)).toEqual(["k1", "k2"]);
+    expect(ipad.session.project().version).toBe("2.2");
+    ipad.draw("k3"); await ipad.sent();
+    expect(ids(server.document())).toEqual(["k1", "k3"]);
   });
 
   /** 共有の過去の版に戻された: 同じ教材の、新しい世代。 */

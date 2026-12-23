@@ -146,10 +146,12 @@ enum AccountTest {
         precondition(signed.id == user && bearer == "Bearer a")
 
         // The routes of the web site's own forwarding, and account deletion. Nothing else.
-        let id = "00000000-0000-4000-8000-000000000001"
+        let id = "00000000-0000-4000-8000-000000000001", content = String(repeating: "0a", count: 32)
         for (method, route) in [("POST", "/catalog/delta"), ("GET", "/documents/\(id)/snapshot"), ("POST", "/documents/\(id)/sync"),
                                 ("POST", "/documents/\(id)/updates"), ("GET", "/documents/\(id)/members"), ("GET", "/documents/\(id)/backups/\(id)"),
                                 ("GET", "/documents/\(id)/assets/\(id)"), ("PUT", "/documents/\(id)/assets/\(id)"),
+                                // An image named by its content, as in a material whose sharing began on a computer.
+                                ("GET", "/documents/\(id)/assets/\(content)"), ("PUT", "/documents/\(id)/assets/\(content)"),
                                 ("GET", "/account/deletion"), ("POST", "/account/delete"),
                                 // The handwriting of materials of version 2.1.
                                 ("GET", "/contract"), ("POST", "/documents/\(id)/chunks"), ("POST", "/documents/\(id)/ink/commit"),
@@ -158,7 +160,8 @@ enum AccountTest {
         }
         for (method, route) in [("POST", "/documents"), ("POST", "/documents/\(id)/members"), ("POST", "/billing/checkout"),
                                 ("GET", "/documents/\(id)/socket"), ("GET", "/documents/../agent-tokens"), ("GET", "/documents/\(id)/snapshot?x=1"),
-                                ("DELETE", "/documents/\(id)/assets/\(id)"), ("POST", "/agent-tokens"), ("GET", "//evil.example.com/documents"),
+                                ("DELETE", "/documents/\(id)/assets/\(id)"), ("GET", "/documents/\(id)/assets/a.b"),
+                                ("GET", "/documents/\(id)/assets/\(String(repeating: "a", count: 181))"), ("POST", "/agent-tokens"), ("GET", "//evil.example.com/documents"),
                                 ("POST", "/documents/\(id)/restore"), ("POST", "/catalog/invitations/accept"),
                                 ("GET", "/documents/\(id)/chunks"), ("POST", "/contract"), ("POST", "/documents/\(id)/ink/other")] {
             precondition(!SharedRoutes.permitted(route, method: method), "refused \(method) \(route)")

@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { pickShapeAtPoint } from "@/features/drawing";
+import { toolTakesPress } from "./pick-shape-at-point";
 import type { OverlayShape } from "./types";
 
 const text = (id: string, x: number, w: number): OverlayShape => ({
@@ -20,5 +22,21 @@ describe("pickShapeAtPoint", () => {
   });
   it("does not promote an ineligible direct hit", () => {
     expect(pickShapeAtPoint([prose, label], { x: 437.9, y: 578.66 }, { eligible: s => s.id !== "label" })?.id).toBe("prose");
+  });
+});
+
+describe("toolTakesPress", () => {
+  const page = (attributes: string) => {
+    document.body.innerHTML = `<main data-notebook="true"><div class="editor-canvas" ${attributes}><div class="page-canvas"></div></div></main>`;
+    return document.querySelector(".page-canvas")!;
+  };
+  it("gives the page every press outside a note, and with the text tool of one", () => {
+    expect(toolTakesPress(page(""))).toBe(false);
+    expect(toolTakesPress(page('data-notebook="true" data-notebook-tool="text"'))).toBe(false);
+  });
+  it("keeps them for the other tools of a note, so the page marks no figure under the pointer", () => {
+    for (const tool of ["pen", "eraser", "lasso", "shape"]) {
+      expect(toolTakesPress(page(`data-notebook="true" data-notebook-tool="${tool}"`))).toBe(true);
+    }
   });
 });

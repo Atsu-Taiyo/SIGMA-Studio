@@ -49,7 +49,7 @@ import {
 } from "@/features/document/custom-frame";
 import { getUndrawableFormulaIssues, getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
-import { isNewerSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
+import { KNOWN_VERSIONS, isSigmaDocVersion, isNewerSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { getNotebookIssues, repairInkLayers } from "@/features/document/model/notebook-validation";
 import { settleSections } from "@/features/document/model/page-section";
 import { decodeInkData } from "@/features/drawing/ink-data";
@@ -752,7 +752,7 @@ const InkSchema = z.object({
 });
 
 const SigmaDocumentInputSchema = z.object({
-  version: z.enum(["2.0", "2.1"]),
+  version: z.enum(KNOWN_VERSIONS),
   docId: z.string().min(1),
   metadata: z.object({
     title: z.string(),
@@ -1471,7 +1471,7 @@ function createRecoveryIssue(
 }
 
 function normalizeFontSizeUnits(input: unknown): unknown {
-  if (!isRecord(input) || (input.version !== "2.0" && input.version !== "2.1")) {
+  if (!isRecord(input) || !isSigmaDocVersion(input.version)) {
     return input;
   }
   const metadata = isRecord(input.metadata) ? input.metadata : {};

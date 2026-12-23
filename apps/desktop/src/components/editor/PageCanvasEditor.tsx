@@ -7,7 +7,6 @@ import { useNotebookRegions } from "./notebook/use-notebook-regions";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { FLOW_SECTION_START_ATTRIBUTE, FLOW_SPAN_ATTRIBUTE } from "./page-canvas/flow-probe";
-import { sectionsOf } from "@/features/document/model/page-section";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
@@ -276,7 +275,7 @@ import {
 import { assignTextRunGroupIds } from "./page-canvas/text-run-groups";
 import type { RenderUnit } from "./page-canvas/types";
 import { useBlockDrag } from "./page-canvas/use-block-drag";
-import { createShapeHover, overBodyText, pickOnSurface } from "./overlay-canvas/pick-shape-at-point";
+import { createShapeHover, overBodyText, pickOnSurface, toolTakesPress } from "./overlay-canvas/pick-shape-at-point";
 import { useOverlayPreviewHandoff } from "./page-canvas/use-overlay-preview-handoff";
 import { usePageCanvasCommentGeometry } from "./page-canvas/use-page-canvas-comments";
 import { usePageCanvasMeasurement } from "./page-canvas/use-page-canvas-measurement";
@@ -284,7 +283,7 @@ import { usePageCanvasRunningRegions } from "./page-canvas/use-page-canvas-regio
 import { usePageCanvasSelectionActions } from "./page-canvas/use-page-canvas-selection";
 import { usePageCanvasViewport } from "./page-canvas/use-page-canvas-viewport";
 import { getVisiblePageIndexes } from "./page-canvas/virtualization";
-import { getWhiteboardBackgroundStyle } from "./page-canvas/whiteboard-background";
+import { getWhiteboardBackgroundStyle, sheetBackgrounds } from "./page-canvas/whiteboard-background";
 import { WhiteboardBackgroundControl } from "./page-canvas/WhiteboardBackgroundControl";
 import type {
   OverlayActionRequest,
@@ -1006,6 +1005,7 @@ const {
     boxBlockFragmentLayouts,
     boxFragmentSourceLayouts,
     frameFragmentLayouts,
+    sectionPages,
     pageCount,
     problemAreaColumnLayouts,
     totalHeight,
@@ -1515,7 +1515,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const updateLastPagePointerPoint = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     lastPagePointerPointRef.current = getOverlayPointFromClient(event.clientX, event.clientY);
     updateBlockAffordanceHover(event.clientX, event.clientY, event.target);
-    const hit = event.buttons || isWhiteboard ? undefined : pickBodyShape(event);
+    const hit = event.buttons || isWhiteboard || toolTakesPress(event.currentTarget) ? undefined : pickBodyShape(event);
     hoverShape(event.currentTarget, hit?.route === "overlayShape" ? hit.shape : undefined, event.target);
   }, [getOverlayPointFromClient, updateBlockAffordanceHover, hoverShape, isWhiteboard, pickBodyShape]);
 
@@ -3070,27 +3070,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
    * inline は個別プロパティで渡す — `background` ショートハンドにすると
    * `.a4-page-sheet` の `background: #ffffff` を巻き添えで消してしまう。
    */
-  const pagePatterns = useMemo(()=>{
-    const starts=new Map<number,typeof visibleLayout.background>();
-    for (const [i,{section,blocks}] of sectionsOf(pageDocument.content).entries()) {
-      const y=blockRects.get(section.id)?.top ?? (blocks[0] && blockRects.get(blocks[0].id)?.top);
-      if (i===0 || y!==undefined) starts.set(i===0 ? 0 : Math.max(0,Math.floor((y??0)/(pageHeightPx+PAGE_GAP_PX))),
-        section.background??visibleLayout.background);
-    }
-    const patterns: Array<typeof visibleLayout.background> = [];
-    for (let i = 0; i < pageCount; i++) {
-      patterns.push(starts.has(i) ? starts.get(i) : patterns[i-1] ?? visibleLayout.background);
-    }
-    return patterns;
-  },[visibleLayout,blockRects,pageHeightPx,pageCount,pageDocument.content]);
-  const sheetBackgroundStyle = (index:number) => {
-    const pattern = getWhiteboardBackgroundStyle({
-      background: pagePatterns[index],
-      zoom: 100,
-      panX: 0,
-      panY: 0,
-      sheet: { width: pageWidthPx, height: pageHeightPx },
-    });
+  const pagePatterns = useMemo(() => sheetBackgrounds(
+    pageDocument.content, visibleLayout.background, pageCount, sectionPages, { width: pageWidthPx, height: pageHeightPx },
+  ), [pageDocument.content, visibleLayout.background, pageCount, sectionPages, pageWidthPx, pageHeightPx]);
+  const sheetBackgroundStyle = (index: number) => {
+    const pattern = pagePatterns[index];
     if (!pattern) {
       return null;
     }

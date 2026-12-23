@@ -33,6 +33,12 @@ export function overBodyText(point: OverlayPoint, target?: Element | null): bool
   return false;
 }
 
+/** With every tool of a note but the one for text, a press belongs to the tool. The page takes no figure then, and marks none. */
+export function toolTakesPress(surface: Element): boolean {
+  const tool = surface.closest("[data-notebook-tool]")?.getAttribute("data-notebook-tool");
+  return !!tool && tool !== "text";
+}
+
 export function pickOnSurface(
   root: Element | null, shapes: readonly OverlayShape[], point: OverlayPoint, client: OverlayPoint,
   options: ShapePickOptions,

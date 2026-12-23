@@ -31,7 +31,7 @@ test("参照先を付けると印が出て、押すと名前と場所が出て�
   await open(page, note());
   // The place to point at: copied from the figure on the third page.
   await choose(page, "box_b");
-  await more(page, "この場所をコピー");
+  await more(page, "場所をコピー");
   await scroller(page).evaluate(el => el.scrollTo({ top: 0 }));
   await choose(page, "box_a");
   await more(page, "参照先に貼る");
@@ -123,7 +123,7 @@ test("参照先は、欄に打ったまま閉じても付く。リンクでな�
 test("複製に参照先が付いて行き、相手を消すと「見つかりません」になり、元に戻すと戻る", async ({ page }) => {
   await open(page, note());
   await choose(page, "box_b");
-  await more(page, "この場所をコピー");
+  await more(page, "場所をコピー");
   await scroller(page).evaluate(el => el.scrollTo({ top: 0 }));
   await choose(page, "box_a");
   await more(page, "参照先に貼る");

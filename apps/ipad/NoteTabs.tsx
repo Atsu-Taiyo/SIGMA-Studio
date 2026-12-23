@@ -98,7 +98,7 @@ export function NoteTabs({ tabs, front }: { tabs: Tab[]; front: string }) {
       {menu.id === frontTab && <ContextMenuItem icon={<Pencil size={16}/>} onSelect={() =>
         window.dispatchEvent(new CustomEvent("sigma-rename", { detail: tabs.find(tab => tab.id === menu.id)?.name ?? "" }))}>名前を変える</ContextMenuItem>}
       <ContextMenuItem icon={<X size={16}/>} onSelect={() => send("close", { id: menu.id })}>閉じる</ContextMenuItem>
-      {tabs.length > 1 && <ContextMenuItem onSelect={() => send("others", { id: menu.id })}>ほかのタブを閉じる</ContextMenuItem>}
+      {tabs.length > 1 && <ContextMenuItem onSelect={() => send("others", { id: menu.id })}>ほかを閉じる</ContextMenuItem>}
     </ContextMenu>}
   </div>;
 }

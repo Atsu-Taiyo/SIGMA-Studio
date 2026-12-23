@@ -1,4 +1,4 @@
-import type { PageBackground, PageTemplate } from "@/features/document";
+import type { PageTemplate } from "@/features/document";
 
 /**
  * 用紙 1 枚ごとに引く紙面。**純関数のみ・DOM 非依存**。
@@ -18,9 +18,7 @@ export const RULED_SPACING_PX = 32;
 
 const TEMPLATES: Record<PageTemplate, (sheet: TemplateSheet) => Lines> = { cornell, halves, checklist, staff };
 
-export function isPageTemplate(background: PageBackground | undefined): background is PageTemplate {
-  return background !== undefined && Object.hasOwn(TEMPLATES, background);
-}
+export { isPageTemplate } from "@/features/document";
 
 /** 書くための薄い線と、区切りの濃い線。どちらも SVG の path。 */
 interface Lines { light: string; dark: string }
@@ -69,9 +67,15 @@ function staff({ width, height }: TemplateSheet): Lines {
 }
 
 export function paperTemplateUrl(template: PageTemplate, sheet: TemplateSheet): string {
+  return 'url("' + paperTemplateImage(template, sheet) + '")';
+}
+
+export function paperTemplateImage(template: PageTemplate, sheet: TemplateSheet): string {
+  // Custom pages have no upper limit. Bound the number of rules even for an oversized imported sheet.
+  if (sheet.height > 32768) sheet = { ...sheet, height: 32768 };
   const { light, dark } = TEMPLATES[template](sheet);
   const { width, height, stroke = 1 } = sheet;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" fill="none" stroke="#555" stroke-width="${stroke}">`
     + `<path stroke-opacity=".24" d="${light}"/><path stroke-opacity=".5" d="${dark}"/></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }

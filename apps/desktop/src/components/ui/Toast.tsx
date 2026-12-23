@@ -46,7 +46,6 @@ export function Toast({ kind, children, action, onClose, closeLabel, className, 
       {action}
       {onClose && (
         <IconButton
-          className={styles.close}
           label={closeName}
           tooltip={{ label: closeName }}
           size="sm"

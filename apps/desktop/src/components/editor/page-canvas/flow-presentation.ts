@@ -186,6 +186,7 @@ export function createInitialPageLayoutSnapshot(pageHeightPx: number): PageLayou
     unitPieces: {},
     gaps: {},
     paginationMarkerLayouts: {},
+    sectionPages: {},
     pageCount: 1,
     problemAreaColumnLayouts: {},
     revision: 0,
