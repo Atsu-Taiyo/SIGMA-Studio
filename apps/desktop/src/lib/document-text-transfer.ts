@@ -55,15 +55,17 @@ export function classifyPastedDocumentText(input: string): PastedDocumentText {
 /**
  * 貼り付けテキストを取り込み経路へ渡す File にする。
  *
- * `importDocumentFile` は拡張子で形式を判定するので、見立てに合う拡張子を必ず付ける。
- * `baseName` は取り込み後の教材名の既定値にもなる (JSON 側にタイトルがあればそちらが勝つ)。
+ * `importDocumentFile` は拡張子で形式を判定し、拡張子を除いたファイル名を教材名にする。貼り付けにはファイル名が
+ * 無いので、JSON に題名があればそれを、無ければ `baseName` をファイル名にする。
  */
 export function pastedDocumentFile(
   pasted: Extract<PastedDocumentText, { kind: "sigmadoc" | "tex" }>,
   baseName: string,
 ): File {
-  const extension = pasted.kind === "tex" ? ".tex" : ".sigmadoc.json";
-  return new File([pasted.text], `${baseName}${extension}`, {
-    type: pasted.kind === "tex" ? "text/plain" : "application/json",
-  });
+  if (pasted.kind === "tex") {
+    return new File([pasted.text], `${baseName}.tex`, { type: "text/plain" });
+  }
+  const { metadata } = (pasted.value ?? {}) as { metadata?: { title?: unknown } | null };
+  const title = typeof metadata?.title === "string" ? metadata.title.trim() : "";
+  return new File([pasted.text], `${title || baseName}.sigmadoc.json`, { type: "application/json" });
 }
