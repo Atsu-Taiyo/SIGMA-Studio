@@ -475,7 +475,8 @@ describe("キャレットの配送", () => {
     expect(targets).toEqual(["not_mounted"]);
   });
 
-  it("整定中の再アンカーを frame ごとに 1 回へ畳む", () => {
+  // 次の frame へ送ると、段階的な hydrate の間ずっと 1 段前の位置が描かれる。
+  it("整定中の再アンカーは、同じ commit の分を 1 回に畳んで、描かれる前に済ませる", async () => {
     const runNextFrame = mockAnimationFrames();
     const editor = createEditor("本文");
     const ensureCaretVisible = vi.fn();
@@ -493,8 +494,10 @@ describe("キャレットの配送", () => {
 
     requestCaretKeeperReanchor();
     requestCaretKeeperReanchor();
-    runNextFrame();
+    await Promise.resolve();
 
+    expect(ensureCaretVisible).toHaveBeenCalledTimes(1);
+    runNextFrame();
     expect(ensureCaretVisible).toHaveBeenCalledTimes(1);
   });
 
@@ -503,8 +506,7 @@ describe("キャレットの配送", () => {
     ["touch", () => window.dispatchEvent(new Event("touchstart"))],
     ["click", () => window.dispatchEvent(new Event("pointerdown"))],
     ["navigation key", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }))],
-  ])("手動 %s 後は再アンカーしない", (_label, navigate) => {
-    const runNextFrame = mockAnimationFrames();
+  ])("手動 %s 後は再アンカーしない", async (_label, navigate) => {
     const editor = createEditor("本文");
     const ensureCaretVisible = vi.fn();
     register(editor, {
@@ -521,7 +523,7 @@ describe("キャレットの配送", () => {
     requestCaretKeeperReanchor();
 
     navigate();
-    runNextFrame();
+    await Promise.resolve();
 
     expect(ensureCaretVisible).not.toHaveBeenCalled();
   });

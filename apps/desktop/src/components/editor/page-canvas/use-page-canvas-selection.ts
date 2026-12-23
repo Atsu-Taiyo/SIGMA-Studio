@@ -30,6 +30,7 @@ import {
   createTextCommentAnchorFromRange,
   getClosestBlockId,
   getCommentOffsetText,
+  getOverlayRotateHandleCanvasRect,
   getOverlaySelectionActionPopoverPosition,
   getOverlaySelectionControlsCanvasRect,
   getOverlaySelectionPointer,
@@ -188,8 +189,8 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
 
   const selectionActionPopover = bodySelectionActionPopover ?? overlaySelectionActionPopover;
 
-  // 図形の選択ポップオーバーが実際に出ている間だけ、その帯 (と回転ハンドル) を紙面に浮かべる部品が
-  // 避ける矩形にする (紙面の座標)。出ていなければ `null`。
+  // 図形の選択ポップオーバーが実際に出ている間だけ、その帯と回転ハンドルを、紙面に浮かべる部品が
+  // 避ける矩形にする (紙面の座標)。ポップオーバーは図形から離れたマウスのそばにも出るので、2つに分ける。
   const overlaySelectionPopoverShown = !bodySelectionActionPopover && overlaySelectionActionPopover !== null;
   const [placedCard, setPlacedCard] = useState<{
     position: SelectionActionPopoverPosition;
@@ -213,7 +214,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         : { position: overlaySelectionPopoverPosition, rect }
     ));
   }, [canvasRef, isWhiteboard, overlaySelectionPopoverPosition, whiteboardPanX, whiteboardPanY, zoom]);
-  const selectionControls = useMemo(
+  const popoverRect = useMemo(
     () => overlaySelectionPopoverShown
       ? (placedCard && placedCard.position === overlaySelectionPopoverPosition
           ? placedCard.rect
@@ -221,13 +222,15 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       : null,
     [overlaySelection, overlaySelectionPointer, overlaySelectionPopoverPosition, overlaySelectionPopoverShown, placedCard, zoom],
   );
-  // 値が同じなら同じ矩形を渡す (選択の要約が作り直されても、紙面の浮かぶ部品を作り直さない)。
-  const [controlsX, controlsY, controlsW, controlsH] = selectionControls
-    ? [selectionControls.x, selectionControls.y, selectionControls.w, selectionControls.h]
-    : [Number.NaN, Number.NaN, Number.NaN, Number.NaN];
-  const selectionControlsRect = useMemo(
-    () => Number.isNaN(controlsX) ? null : { x: controlsX, y: controlsY, w: controlsW, h: controlsH },
-    [controlsH, controlsW, controlsX, controlsY],
+  const rotateHandleRect = useMemo(
+    () => overlaySelectionPopoverShown ? getOverlayRotateHandleCanvasRect(overlaySelection, zoom) : null,
+    [overlaySelection, overlaySelectionPopoverShown, zoom],
+  );
+  const stablePopoverRect = useStableRect(popoverRect);
+  const stableRotateHandleRect = useStableRect(rotateHandleRect);
+  const selectionControlsRects = useMemo(
+    () => [stablePopoverRect, stableRotateHandleRect].filter((rect) => rect !== null),
+    [stablePopoverRect, stableRotateHandleRect],
   );
 
   useLayoutEffect(() => {
@@ -608,7 +611,13 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     };
   }, [blockHandleSelected, commentAnchorOwnershipRevision, document, hasCommentAnchorRequest, isOverlayEditing, selectionExtension, selectedId, selectedInlineMath, totalHeight, layoutRevision, zoom, canvasRef]);
   const onOverlayCardBoundsChange = overlaySelectionPopoverShown ? updateOverlayCardBounds : undefined;
-  return { overlaySelectionKey, selectionActionPopover, selectionControlsRect, onOverlayCardBoundsChange };
+  return { overlaySelectionKey, selectionActionPopover, selectionControlsRects, onOverlayCardBoundsChange };
+}
+
+/** 値が同じなら同じ矩形を渡す (選択の要約が作り直されても、紙面の浮かぶ部品を作り直さない)。 */
+function useStableRect(rect: { x: number; y: number; w: number; h: number } | null) {
+  const { x, y, w, h } = rect ?? { x: Number.NaN, y: Number.NaN, w: Number.NaN, h: Number.NaN };
+  return useMemo(() => Number.isNaN(x) ? null : { x, y, w, h }, [h, w, x, y]);
 }
 
 /** 本文の選択の位置に、右下の角 (AI・コメントの入力欄を開く場所) を添える (図形の選択には添えない)。 */

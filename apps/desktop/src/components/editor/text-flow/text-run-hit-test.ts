@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 
 import type { TextRunPointerHit } from "@/components/editor/page-canvas/text-run-selection";
+import { flowUnitPieces } from "@/components/editor/page-canvas/visible-block-pieces";
 import { visibleBlockClientRect } from "@/components/editor/page-canvas/visible-block-rect";
 
 import { fragmentReplicasOf } from "./box-fragment-selection";
@@ -67,19 +68,46 @@ export function textRunTargetAtPoint(
  * 文字の無い所の点を、見えている一番近い行に直す。先にブロック、次にその中の行を選ぶ。
  *
  * - ブロック: 点の真上か真下にあるブロック (同じ用紙の中) があれば、縦に一番近いもの。段組みの短い段の下の
- *   空きは、隣の段ではなくその段の最後の行になる。無ければ (左右の余白・段の間) 一番近いもの。
+ *   空きは、隣の段ではなくその段の最後の行になる。無ければ (左右の余白・段の間) 一番近いもの。問題の領域は、
+ *   枠の余白まで含めて先に 1 つのブロックとして選び、その中でもう一度選ぶ。
  * - 行: 同じ高さの行、無ければ縦に一番近い行。左右の余白は横の行、行や段落の間は上下の近い行になる。
  */
 function nearestDrawnLine(runEditors: readonly TextRunEditorHandle[], x: number, y: number): DrawnLine | null {
   const blocks = blocksInColumnAt(runEditors.flatMap(drawnBlocks), x, y);
   const sheet = sheetAt(runEditors[0]?.editor.view.dom, y);
-  const above = blocks.filter(({ rect }) => (
+  const block = blocks.find(({ rect }) => distanceTo(rect, x, y) === 0)
+    ?? nearestPlace(nearestPlace(drawnPlaces(blocks), x, y, sheet)?.blocks ?? [], x, y, sheet);
+  return block ? nearest(drawnLines(block, x, y), ({ rect }) => [verticalDistance(rect, y), horizontalDistance(rect, x)]) : null;
+}
+
+/** 点の真上か真下にあるもの (同じ用紙の中) があれば、縦に一番近いもの。無ければ一番近いもの。 */
+function nearestPlace<T extends { rect: DrawnRect }>(places: readonly T[], x: number, y: number, sheet: DrawnRect | null): T | null {
+  const above = places.filter(({ rect }) => (
     x >= rect.left && x <= rect.right && (!sheet || (rect.bottom > sheet.top && rect.top < sheet.bottom))
   ));
-  const block = above.length > 0
+  return above.length > 0
     ? nearest(above, ({ rect }) => [verticalDistance(rect, y)])
-    : nearest(blocks, ({ rect }) => [distanceTo(rect, x, y)]);
-  return block ? nearest(drawnLines(block, x, y), ({ rect }) => [verticalDistance(rect, y), horizontalDistance(rect, x)]) : null;
+    : nearest(places, ({ rect }) => [distanceTo(rect, x, y)]);
+}
+
+/**
+ * ブロックを、問題の領域ごとにまとめる。領域の中の行は、枠の余白と番号のぶん外の段落より幅が狭い。行の幅のままで
+ * 比べると、枠の余白や用紙の左右の余白の点が、同じ高さの行ではなく、上下にある幅の広い段落の行になる。
+ */
+function drawnPlaces(blocks: readonly DrawnBlock[]): Array<{ rect: DrawnRect; blocks: DrawnBlock[] }> {
+  const blocksByArea = new Map<HTMLElement, DrawnBlock[]>();
+  return blocks.flatMap((block) => {
+    const area = block.handle.editor.view.dom.closest<HTMLElement>("[data-problem-area]");
+    if (!area) return [{ rect: block.rect, blocks: [block] }];
+    const known = blocksByArea.get(area);
+    if (known) {
+      known.push(block);
+      return [];
+    }
+    const owned = [block];
+    blocksByArea.set(area, owned);
+    return flowUnitPieces([area]).map(({ rect }) => ({ rect, blocks: owned }));
+  });
 }
 
 /** 点のある用紙。用紙の間なら null。 */

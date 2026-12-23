@@ -65,6 +65,8 @@ export function inheritGroupAnchorsForMembers(
     onlyUnanchored?: boolean;
     /** `onlyUnanchored` でも、ページに固定された (本文と繋がっていない) メンバーはグループの錨を継ぐ。 */
     rebindPageAnchoredMembers?: boolean;
+    /** 継がせずに残すメンバー。`anchor` は、継ぐとしたらの錨。 */
+    leaves?: (member: OverlayShape, anchor: OverlayAnchor, group: OverlayShape) => boolean;
   } = {},
 ): OverlayShape[] {
   const groupIds = getGroupIds(shapes);
@@ -98,7 +100,7 @@ export function inheritGroupAnchorsForMembers(
       const anchor = keepsOwnAnchor
         ? null
         : getInheritedMemberAnchor(member, group.anchor, blockById, reserveSpaceGaps);
-      const next = anchor && !areOverlayAnchorsEqual(member.anchor, anchor)
+      const next = anchor && !areOverlayAnchorsEqual(member.anchor, anchor) && !options.leaves?.(member, anchor, group)
         ? { ...member, anchor } as OverlayShape
         : member;
       if (next !== member) {
@@ -271,18 +273,30 @@ export function keepPreservedShapes(
   return differs ? restored : original;
 }
 
+/**
+ * 図形の層が書くときに、図形の位置から錨を計算し直す。計算し直すのは `touchedShapeIds` だけで、ほかの図形は繋いだ先が
+ * ある限り錨を残す。図形の位置は前の計測の行から出した写しなので、いま描かれている行から錨を計算すると、その間に行が
+ * 動いた分だけ (字体が載れば数 px、ページ割りが変われば次のページまで)、触っていない図形がずれて保存される。
+ */
 export function reanchorShapesAgainstMeasuredBlocks(
   shapes: OverlayShape[],
   orderedBlocks: MeasuredBlock[],
   reserveSpaceGaps: OverlayBlockGapMap = {},
   /** 書き換えない図形 (`keepPreservedShapes`)。 */
   preservedShapeIds?: ReadonlySet<OverlayShapeId>,
+  { touchedShapeIds, linesAreSettled = true }: {
+    /** この層が前に書いてから変えた図形と、それを含むグループ。無ければ、全部を変えたとみなす。 */
+    touchedShapeIds?: ReadonlySet<OverlayShapeId>;
+    /** 本文の行が、いま測っても動かないか。違う間は、まだ繋がっていない図形を繋がない (後で本文側が繋ぐ)。 */
+    linesAreSettled?: boolean;
+  } = {},
 ): OverlayShape[] {
   if (orderedBlocks.length === 0) {
     return shapes;
   }
 
   const groupIds = getGroupIds(shapes);
+  const isUntouched = (shape: OverlayShape) => touchedShapeIds !== undefined && !touchedShapeIds.has(shape.id);
   let changed = false;
   const blockAnchored = shapes.map((shape) => {
     if (isInk(shape) || shape.anchor?.type === "page" || shape.anchor?.type === "shape") {
@@ -291,6 +305,10 @@ export function reanchorShapesAgainstMeasuredBlocks(
 
     // The group picks for the whole unit; its members take that anchor below.
     if (isGroupMember(shape, groupIds)) {
+      return shape;
+    }
+
+    if (!shape.anchor && (isUntouched(shape) || !linesAreSettled)) {
       return shape;
     }
 
@@ -319,6 +337,9 @@ export function reanchorShapesAgainstMeasuredBlocks(
       !existingBlock.derived &&
       isPickableAnchorBlock(existingBlock) &&
       (!existingBlockAnchor?.line || anchorLineExistsInBlock(existingBlockAnchor, existingBlock));
+    if (canKeepExistingBlockAnchor && isUntouched(shape)) {
+      return shape;
+    }
     const anchor = canKeepExistingBlockAnchor
       ? pickBlockAnchor(bounds.y, shape.y, [existingBlock], bounds.x + bounds.w / 2, shape.x)
       : pickBlockAnchor(bounds.y, shape.y, anchorBlocks, bounds.x + bounds.w / 2, shape.x);
@@ -335,10 +356,19 @@ export function reanchorShapesAgainstMeasuredBlocks(
     return { ...shape, anchor: nextAnchor };
   });
 
+  // An untouched member of a changed group stays only on the line its group hangs from: on two lines, the next edit
+  // between them would tear the figure apart.
+  const leaves = (member: OverlayShape, anchor: OverlayAnchor, group: OverlayShape) => (
+    member.anchor?.type !== "block" && !linesAreSettled
+  ) || (isUntouched(member) && (isUntouched(group) || (
+    member.anchor?.type === "block" && anchor.type === "block" &&
+    member.anchor.blockId === anchor.blockId && member.anchor.line?.index === anchor.line?.index
+  )));
   return keepPreservedShapes(shapes, resolveShapeAnchorPositions(inheritGroupAnchorsForMembers(
     changed ? blockAnchored : shapes,
     orderedBlocks,
     reserveSpaceGaps,
+    { leaves },
   )), preservedShapeIds);
 }
 
