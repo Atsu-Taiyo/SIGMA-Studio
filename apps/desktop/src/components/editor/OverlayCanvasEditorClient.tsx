@@ -70,7 +70,6 @@ import {
   createOverlaySnapGeometry,
   resolveConnectorEndpoints,
   getShapeSelectionBounds,
-  hitTestShape,
   isOverlayRichTextShape,
   getShapeBounds,
   mergeShapesById,
@@ -97,8 +96,7 @@ import {
   type MeasuredBlock
 } from "./overlay-canvas/anchor";
 import { isOverlayActionBlockedByEditPolicy, isOverlayShapeUnselectable, pruneUnselectableSelection } from "./overlay-canvas/edit-policy";
-import { hasRenderedGraphInk } from "./overlay-canvas/graph-ink-hit-test";
-import { pickShapeAtPoint } from "./overlay-canvas/pick-shape-at-point";
+import { pickOnSurface, createShapeHover, overBodyText } from "./overlay-canvas/pick-shape-at-point";
 import { findEditableTextShapeAtPoint } from "./overlay-canvas/double-click-target";
 import { EMPTY_OVERLAY_EDIT_POLICY, type OverlayEditPolicy, type OverlayShapeDecoration } from "./overlay-canvas/editor-extension";
 import { focusOverlaySurface } from "./overlay-canvas/focus-overlay-surface";
@@ -151,9 +149,6 @@ import {
   DEFAULT_TABLE_COLUMN_WIDTH,
   DEFAULT_TABLE_ROW_HEIGHT
 } from "./overlay-canvas/shapes/table";
-import {
-  isOpenStrokeShape
-} from "./overlay-canvas/style-patch";
 import type {
   OverlayBounds,
   OverlayPoint,
@@ -182,7 +177,6 @@ export {
 } from "./overlay-canvas/shape-editors";
 export { OverlayShapeReadOnlyView } from "./overlay-canvas/shape-renderer";
 
-const OPEN_STROKE_POINTER_HIT_MARGIN = 14;
 const OVERLAY_SNAP_THRESHOLD_PX = 8;
 const IMAGE_INSERT_GAP = 16;
 const EMPTY_ANCHOR_MEASUREMENTS: AnchorMeasurements = { rects: new Map(), ordered: [] };
@@ -1169,35 +1163,20 @@ export default function OverlayCanvasEditorClient({
     return () => window.removeEventListener("resize", refreshAnchorMeasurements);
   }, [refreshAnchorMeasurements]);
 
-  const getShapeAtPoint = useCallback((point: OverlayPoint, margin = 8): OverlayShape | undefined => {
-    let emptyGraph: OverlayShape | undefined;
+  const hoverShape = useMemo(() => createShapeHover(), []);
+  const getShapeAtPoint = useCallback((point: OverlayPoint, pointerType = "mouse"): OverlayShape | undefined => {
     const client = clientPointFromPage(point);
-    const picked = pickShapeAtPoint(getRenderableShapesInReverseVisualStackOrder(shapesRef.current), point, margin, (shape) => {
-      if (isOverlayShapeUnselectable(shape.id, editPolicyUnselectableShapeIdsRef.current)) {
-        return false;
-      }
-      if (shape.type === "graph2dShape" && !hasRenderedGraphInk(canvasRef.current, shape.id, client)) {
-        emptyGraph ??= shape;
-        return false;
-      }
-      return true;
+    const scale = OVERLAY_SNAP_THRESHOLD_PX / getOverlaySnapThreshold();
+    const shape = pickOnSurface(canvasRef.current, getRenderableShapesInReverseVisualStackOrder(shapesRef.current), point, client, {
+      scale, pointerType,
+      eligible: item => !isOverlayShapeUnselectable(item.id, editPolicyUnselectableShapeIdsRef.current),
     });
-
-    return picked ?? emptyGraph;
-  }, [clientPointFromPage, shapesRef]);
-
-  const getOpenStrokeShapeAtPoint = useCallback((point: OverlayPoint): OverlayShape | undefined => {
-    for (const shape of getRenderableShapesInReverseVisualStackOrder(shapesRef.current)) {
-      if (!isOpenStrokeShape(shape) || isOverlayShapeUnselectable(shape.id, editPolicyUnselectableShapeIdsRef.current)) {
-        continue;
-      }
-      if (hitTestShape(shape, point, OPEN_STROKE_POINTER_HIT_MARGIN)) {
-        return shape;
-      }
-    }
-
-    return undefined;
-  }, [shapesRef]);
+    // A selected frame stays draggable even where it crosses a body line.
+    if (shape && syncBlockAnchors && !selectedIdsRef.current.includes(shape.id) &&
+      (shape.type === "callout" || ((shape.type === "geo" || shape.type === "line" || shape.type === "arc") &&
+        (shape.props.fill !== "solid" || shape.props.fillOpacity === 0))) && overBodyText(client)) return undefined;
+    return shape;
+  }, [clientPointFromPage, getOverlaySnapThreshold, shapesRef, syncBlockAnchors]);
 
   /** ダブルクリックで下に隠れた文章の図形を直すための探索。選択は一番手前のまま (`double-click-target.ts`)。 */
   const getEditableTextShapeAtPoint = useCallback((point: OverlayPoint): OverlayShape | undefined => (
@@ -1300,7 +1279,6 @@ export default function OverlayCanvasEditorClient({
     focusOverlayCanvas,
     onSelectPointHandled,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     getEditableTextShapeAtPoint,
     focusedGroupIdRef,
     setShapes,
@@ -1415,7 +1393,6 @@ export default function OverlayCanvasEditorClient({
     pagePointFromClient,
     getOverlaySnapThreshold,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     clientPointFromPage,
     refreshAnchorMeasurements,
     createSnapGeometry,
@@ -1424,7 +1401,6 @@ export default function OverlayCanvasEditorClient({
     pagePointFromClient,
     getOverlaySnapThreshold,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     clientPointFromPage,
     refreshAnchorMeasurements,
     createSnapGeometry,
@@ -1590,6 +1566,7 @@ export default function OverlayCanvasEditorClient({
     originPickShapeId,
     updateOriginPickPreviewFromEvent,
     setHoverSolidEdge,
+    hoverShape: graphFillPickShapeId ? undefined : hoverShape,
     mode,
     cancelTablePlacement,
     restoreTransientInteraction,
@@ -1727,7 +1704,6 @@ export default function OverlayCanvasEditorClient({
     selectShape,
     modeRef,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     getEditableTextShapeAtPoint,
     setContextMenu,
     settleSelectPointRequest,
@@ -1846,6 +1822,7 @@ export default function OverlayCanvasEditorClient({
       onPointerMove={handlePointerMove}
       onPointerCancel={handlePointerCancel}
       onPointerLeave={() => {
+        hoverShape();
         setHoverSolidEdge(null);
         if (mode.id === "overlay.select") clearSnapGuides();
         if (originPickShapeId) {
