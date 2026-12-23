@@ -3,7 +3,7 @@ import { createId } from "@/lib/id";
 import { settleMergedNotebook } from "@/lib/notebook";
 import type { SharedInkState } from "../model/bridge";
 import {
-  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, parseInkIntent, splitInkEdit, type InkIntent,
+  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, parseInkIntent, splitInkEdit, withMissingChunks, type InkIntent,
 } from "../model/ink-commit";
 import { placedChunkIds, splitInkForSharing } from "../model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "../model/protocol";
@@ -12,6 +12,7 @@ import { SharedDocument } from "../model/shared-document";
 /** Only the body is edited by this window. Chunk replicas are read-only and replaced together. */
 export class InkView {
   private units = new Map<string, SharedDocument>();
+  private states = new Map<string, string>();
   private revisions = new Map<string, number>();
   private pending: InkIntent[] = [];
   readonly saving: InkIntent[] = [];
@@ -19,29 +20,42 @@ export class InkView {
   stashCount = 0;
   ready = false;
 
-  replace(state: SharedInkState) {
+  /** False when the handwriting it shows is the same as before. */
+  replace(state: SharedInkState): boolean {
     const pending = state.pending.map(parseInkIntent);
     const units = new Map<string, SharedDocument>();
+    const leave = (some: Map<string, SharedDocument>, others: Map<string, SharedDocument>) => {
+      for (const [id, unit] of some) if (others.get(id) !== unit) unit.destroy();
+    };
     try {
-      for (const chunk of state.chunks) units.set(chunk.id, new SharedDocument(fromBase64(chunk.state, MAX_DOCUMENT_BYTES)));
+      for (const { id, state: text } of state.chunks) {
+        // One stroke changes one chunk. The others stay as they were read.
+        const known = this.states.get(id) === text && this.units.get(id);
+        units.set(id, known || new SharedDocument(fromBase64(text, MAX_DOCUMENT_BYTES)));
+      }
     } catch (error) {
-      for (const unit of units.values()) unit.destroy();
+      leave(units, this.units);
       throw error;
     }
-    this.destroy();
+    const shown = [...this.pending, ...this.saving];
+    const same = units.size === this.units.size && [...units].every(([id, unit]) => this.units.get(id) === unit);
+    leave(this.units, units);
     this.units = units;
+    this.states = new Map(state.chunks.map(chunk => [chunk.id, chunk.state]));
     this.revisions = new Map(state.chunks.map(chunk => [chunk.id, chunk.revision]));
     this.pending = pending;
     this.saving.splice(0, this.saved);
     this.saved = 0;
     this.stashCount = state.stash.length;
+    const changed = !this.ready || !same || JSON.stringify(shown) !== JSON.stringify([...pending, ...this.saving]);
     this.ready = true;
+    return changed;
   }
 
-  project(body: SharedDocument): SigmaDocument | undefined {
-    // A socket body update can precede its chunk. Keep the last complete view until both arrive.
-    if (placedChunkIds(body.project() as unknown as SigmaDocument).some(id => !this.units.has(id))) return;
-    const base = inkIntentBase({ body, units: this.units });
+  /** Undefined while a chunk that the body places is not here. `partial` shows the others. */
+  project(body: SharedDocument, partial = false): SigmaDocument | undefined {
+    if (!partial && placedChunkIds(body.project() as unknown as SigmaDocument).some(id => !this.units.has(id))) return;
+    const base = inkIntentBase(withMissingChunks({ body, units: this.units }));
     return settleMergedNotebook(applyInkIntents(base, [...this.pending, ...this.saving]).document);
   }
 
@@ -57,6 +71,7 @@ export class InkView {
   destroy() {
     for (const unit of this.units.values()) unit.destroy();
     this.units.clear();
+    this.states.clear();
   }
 }
 

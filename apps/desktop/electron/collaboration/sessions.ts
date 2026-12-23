@@ -64,10 +64,11 @@ import {
 import type { DeviceProtocolAction, DeviceProtocolMove } from "@/features/collaboration/model/sync-protocol";
 import type { InkStroke } from "@/features/document";
 import type { SharedInkState } from "@/features/collaboration/model/bridge";
-import { notebookSharingEnabled } from "./notebook-start";
+import { notebookSharingEnabled } from "../../src/features/collaboration/client/notebook-start";
 import { acceptInkCommit, initialNotebookBody, nextStartInkCommit, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
-import { InkSession, inkChoiceOf } from "./ink-session";
-import { readLatestNotebook, type InkChunksPage } from "./ink-sync";
+import { InkSession, inkChoiceOf } from "../../src/features/collaboration/client/ink-session";
+import { readLatestNotebook, type InkChunksPage } from "../../src/features/collaboration/client/ink-sync";
+import { inkFolder } from "./ink-folder";
 import {
   inkChunkSharedId, joinInkFromSharing, matchesInkSet, placedChunkIds, sharedTextPositions, type InkSet, type SharedInkChunk,
 } from "@/features/collaboration/model/ink-units";
@@ -1569,7 +1570,7 @@ export class CollaborationSessions {
     if (session.ink) return session.ink;
     const { sharedDocumentId, epoch } = session.journal.binding;
     const latest = () => readLatestNotebook(sharedDocumentId, epoch, (body) => this.ownRequest<InkChunksPage>(fileId, `${prefix}/chunks`, body));
-    const ink = await InkSession.open(path.join(session.journal.directory, "ink"), cached ?? await latest(), {
+    const ink = await InkSession.open(inkFolder(path.join(session.journal.directory, "ink")), cached ?? await latest(), {
       post: async (request) => {
         try {
           return { status: "ok", accepted: await this.ownRequest<InkCommitAccepted>(fileId, `${prefix}/ink/commit`, request) };

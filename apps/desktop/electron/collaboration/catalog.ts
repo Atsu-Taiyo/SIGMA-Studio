@@ -1,7 +1,7 @@
 import { normalizeNewFileName, splitFileName } from "@/lib/file-name";
 import { availableDocumentTitle } from "@/lib/library-ledger";
 import { retryDelay } from "./transport";
-import { notebookSharingEnabled } from "./notebook-start";
+import { notebookSharingEnabled } from "../../src/features/collaboration/client/notebook-start";
 import { validateCatalogDelta } from "./response-validation";
 import { normalizeWorkspaceLayout } from "@/lib/workspace-tab-groups";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";

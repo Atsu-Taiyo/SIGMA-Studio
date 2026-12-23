@@ -219,8 +219,8 @@ actor SessionKeeper {
     }
 }
 
-/// The routes of the shared service the page may reach, as the web site forwards them (`apps/web/worker.mjs`),
-/// and deleting the account. No sharing, inviting, billing or uploads of local notes.
+/// The routes of the shared service the page may reach: those the web site forwards (`apps/web/worker.mjs`), the handwriting of
+/// materials of version 2.1, and deleting the account. No sharing, inviting, billing or uploads of local notes.
 enum SharedRoutes {
     static let id = "[a-fA-F0-9-]{36}"
     static func permitted(_ route: String, method: String) -> Bool {
@@ -228,11 +228,11 @@ enum SharedRoutes {
         func matches(_ pattern: String) -> Bool { route.range(of: "^\(pattern)$", options: .regularExpression) != nil }
         switch method {
         case "GET":
-            return route == "/catalog/capabilities" || route == "/documents" || route == "/account/deletion"
+            return route == "/catalog/capabilities" || route == "/contract" || route == "/documents" || route == "/account/deletion"
                 || matches("/documents/\(id)/(snapshot|members|backups|backups/\(id)|assets/\(id))")
         case "POST":
             return route == "/catalog/delta" || route == "/account/delete"
-                || matches("/documents/\(id)/(sync|updates|presence)")
+                || matches("/documents/\(id)/(sync|updates|presence|chunks|ink/commit|upgrade)")
         case "PUT":
             return matches("/documents/\(id)/assets/\(id)")
         default:
@@ -242,13 +242,30 @@ enum SharedRoutes {
     static func socket(_ sharedDocumentId: String) -> String? {
         sharedDocumentId.range(of: "^\(id)$", options: .regularExpression) == nil ? nil : "/documents/\(sharedDocumentId)/socket"
     }
-    /// Largest body the page may send: an image, or a JSON request.
-    static func maxBody(_ route: String, method: String) -> Int { method == "PUT" ? 20 * 1024 * 1024 : 4 * 1024 * 1024 }
-    /// Largest answer: a whole document is 16 MiB, in base64 within JSON.
-    static let maxResponse = 24 * 1024 * 1024
+    private static let mebibyte = 1024 * 1024
+    /// Largest body the page may send: an image, a material as it moves to version 2.1, 8 MiB of handwriting in base64, or another
+    /// JSON request.
+    static func maxBody(_ route: String, method: String) -> Int {
+        if method == "PUT" { return 20 * mebibyte }
+        if route.hasSuffix("/upgrade") { return 24 * mebibyte }
+        return (route.hasSuffix("/ink/commit") ? 12 : 4) * mebibyte
+    }
+    /// Largest answer: a whole document is 16 MiB, in base64 within JSON. Handwriting comes with the document and one part more.
+    static func maxResponse(_ route: String) -> Int { (route.hasSuffix("/chunks") ? 32 : 24) * mebibyte }
+    /// How long an answer may take: what is large on the way there or back gets longer than a plain request.
+    static func patience(_ route: String, method: String) -> TimeInterval {
+        method == "PUT" || route.hasPrefix("/account/") || ["/chunks", "/ink/commit", "/upgrade"].contains(where: route.hasSuffix) ? 60 : 20
+    }
     /// A file name for a journal or a draft. Ids come from the page, so they are checked before they touch a path.
     static func safeName(_ value: String) -> Bool {
         value.range(of: "^[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil
+    }
+    /// The strokes of a shared material which `InkJournal` keeps belong to an account and a material, not to a file. The screen
+    /// of the material names both: `shared:<account>/<material>`.
+    static func strokes(_ screen: String) -> String? {
+        let parts = screen.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, parts[0].hasPrefix("shared:"), safeName(String(parts[0].dropFirst(7))), safeName(parts[1]) else { return nil }
+        return screen
     }
 }
 
