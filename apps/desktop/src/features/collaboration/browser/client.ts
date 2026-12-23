@@ -1,5 +1,6 @@
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/features/document";
+import { placeStrokesOnNewSheet } from "@/lib/ink-stash";
 import type { CollaborationBridge, CollaborationEvent, CollaborationProfile, PresenceParticipant, SessionInfo, SharedBackup, SharedInkState, SharedVersion } from "../model/bridge";
 import type { CatalogDelta, CatalogNode } from "../model/catalog";
 import { SharedDocument } from "../model/shared-document";
@@ -7,10 +8,12 @@ import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type Member
 import { CollaborationHttpError, isServerRejection, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
 import { encodedState, InkCopy } from "../client/ink-copy";
-import { hasUnsentInk } from "../client/ink-outbox";
+import { hasUnsentInk, type InkCommitTransport } from "../client/ink-outbox";
 import { InkSession, inkChoiceOf } from "../client/ink-session";
 import { readLatestNotebook, type InkChangesPage, type InkChunksPage } from "../client/ink-sync";
-import { parseInkIntent, type InkCommitAccepted, type InkCommitRequest, type InkIntent } from "../model/ink-commit";
+import { runUpgrade, takesNotebooks, type SharingContract } from "../client/upgrade-run";
+import { parseInkIntent, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "../model/ink-commit";
+import { withAssets } from "../model/shared-images";
 import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
 
@@ -58,7 +61,9 @@ type Entry = {
   heard?: SharedSocketLike;
   /** The handwriting is the copy of an earlier visit. It is read whole: the body's edits since are not in it. */
   fromCopy?: boolean;
+  following?: Promise<SessionInfo>;
 };
+type Snapshot = { state: string; role: MemberRole; epoch: number };
 // A restored document or revoked subscription invalidates this open record.
 // Late HTTP responses must not promote the old epoch to a writable "saved" state.
 function requireCurrentRecord(entry: Entry) {
@@ -221,18 +226,22 @@ export class BrowserSharedClient {
       return info;
     } catch (error) { release?.(); throw error; }
   }
-  private async openRecord(id: string): Promise<SessionInfo> {
+  private async snapshot(id: string): Promise<Snapshot> {
+    const snapshot = await this.request<Snapshot>(`/documents/${id}/snapshot`);
+    if (this.closed) throw new Error("ACCOUNT_CHANGED");
+    validateSnapshot(snapshot, id);
+    return snapshot;
+  }
+  /** `from`: the server's version, to go on with whatever this device has of the material. */
+  private async openRecord(id: string, from?: Snapshot): Promise<SessionInfo> {
     const cached = await this.store.get(this.user.actorId, id);
     if (cached && (cached.actorId !== this.user.actorId || cached.sharedDocumentId !== id)) throw new Error("ACCOUNT_CHANGED");
-    const snapshot = await this.request<{ state: string; role: MemberRole; epoch: number }>(`/documents/${id}/snapshot`).catch((error: unknown) => {
+    const snapshot = from ?? await this.snapshot(id).catch((error: unknown) => {
       if (this.store.ink && cached && unreachable(error)) return undefined;
       throw error;
     });
-    if (this.closed) throw new Error("ACCOUNT_CHANGED");
-    if (snapshot) validateSnapshot(snapshot, id);
-    if (snapshot && cached && cached.epoch !== snapshot.epoch && await this.hasUnsent(cached)) throw new Error("EPOCH_CHANGED");
     const { epoch, role, state } = snapshot ?? cached!;
-    const kept = cached?.epoch === epoch ? cached : undefined;
+    const kept = !from && cached?.epoch === epoch ? cached : undefined;
     const shared = new SharedDocument(fromBase64(state, MAX_DOCUMENT_BYTES));
     if (snapshot && kept) shared.applyUpdate(fromBase64(kept.state, MAX_DOCUMENT_BYTES));
     if (shared.identity().sharedDocumentId !== id || shared.identity().epoch !== epoch) { shared.destroy(); throw new Error("INVALID_SNAPSHOT_RESPONSE"); }
@@ -240,52 +249,123 @@ export class BrowserSharedClient {
     const file = document.docId;
     const record: BrowserSharedRecord = { actorId: this.user.actorId, sharedDocumentId: id, epoch, state: "", role,
       outbox: kept?.outbox ?? [], assets: cached?.assets ?? {} };
-    const handwriting = document.version === "2.1" ? await this.openInk(record, Boolean(snapshot)) : {};
+    const read = document.version === "2.1" && this.store.ink ? await this.readInk(record, Boolean(snapshot)) : undefined;
+    if (cached && !kept) await this.keepApart(cached);
+    const handwriting = read && { ...read, ink: await this.openInk(record, read.accepted) };
     // The strokes are read after the body: what the body has since goes with them.
-    if (handwriting.ink && !handwriting.fromCopy) shared.applyUpdate(handwriting.ink.accepted.body.snapshot());
+    if (read && !read.fromCopy) shared.applyUpdate(read.accepted.body.snapshot());
     record.state = toBase64(shared.snapshot());
     await this.store.put(record);
     if (this.closed) { shared.destroy(); throw new Error("ACCOUNT_CHANGED"); }
     const info: SessionInfo = { binding: { sharedDocumentId: id, localFileId: file, docId: document.docId, epoch: record.epoch, protocol: 1 }, state: record.state, role: record.role,
-      status: record.outbox.length || handwriting.ink?.list().length ? "local-saved" : snapshot ? "saved" : "offline",
+      status: record.outbox.length || handwriting?.ink.list().length ? "local-saved" : snapshot ? "saved" : "offline",
       actorId: this.user.actorId, assets: Object.fromEntries(Object.entries(record.assets).map(([id, value]) => [id, value.source])) };
     this.entries.get(file)?.shared.destroy();
-    this.entries.set(file, { shared, record, info, tail: Promise.resolve(), visible: false, failures: 0, ...handwriting });
+    const entry: Entry = { shared, record, info, tail: Promise.resolve(), visible: false, failures: 0,
+      ink: handwriting?.ink, copy: handwriting?.copy, fromCopy: handwriting?.fromCopy };
+    this.entries.set(file, entry);
+    if (!entry.fromCopy) this.keepInk(entry);
     return info;
+  }
+  /**
+   * What a record of another version holds that was never sent goes into a document of the person's own, with its images. The server
+   * goes on without it: the edits were made on a version which it no longer has, or it refuses them.
+   */
+  private async keepApart(record: BrowserSharedRecord) {
+    const { actorId, sharedDocumentId: id, epoch } = record;
+    const store = this.store.ink?.(actorId, id, epoch);
+    if (record.outbox.length || store && await hasUnsentInk(store, { stash: true })) {
+      if (!this.store.keepCopy) throw new Error("EPOCH_CHANGED");
+      const shared = new SharedDocument(fromBase64(record.state, MAX_DOCUMENT_BYTES));
+      try {
+        let document = parseSigmaDocument(shared.project());
+        if (store && document.version === "2.1") {
+          const accepted = await new InkCopy(store).read(id, epoch)
+            ?? { sharedDocumentId: id, epoch, body: new SharedDocument(shared.snapshot()), units: new Map(), revisions: new Map() };
+          const ink = await this.openInk(record, accepted);
+          document = placeStrokesOnNewSheet(ink.project(shared, true), ink.stash());
+        }
+        await this.store.keepCopy(await withAssets(document, asset => record.assets[asset]?.source ?? this.links.getAsset(id, asset)));
+      } finally { shared.destroy(); }
+    }
+    for (const name of await store?.names() ?? []) await store!.remove(name);
   }
   private async hasUnsent({ actorId, sharedDocumentId, epoch, outbox }: BrowserSharedRecord): Promise<boolean> {
     return outbox.length > 0 || Boolean(this.store.ink && await hasUnsentInk(this.store.ink(actorId, sharedDocumentId, epoch)));
   }
-  /**
-   * The handwriting of a 2.1 material, with the parts the desktop app sends it with. An edit that takes a page away is queued here again
-   * when the app stopped before its handwriting was.
-   */
-  private async openInk(record: BrowserSharedRecord, online: boolean): Promise<Pick<Entry, "ink" | "copy" | "fromCopy">> {
-    const { actorId, sharedDocumentId: id, epoch } = record;
-    const store = this.store.ink?.(actorId, id, epoch);
-    if (!store) return {};
-    const copy = new InkCopy(store);
-    const latest = () => readLatestNotebook(id, epoch, body => this.request<InkChunksPage>(`/documents/${id}/chunks`, body));
-    let fromCopy = !online;
-    const accepted = await (online ? latest() : Promise.reject(new Error("NETWORK_UNAVAILABLE"))).catch(async (error: unknown) => {
-      const kept = unreachable(error) && await copy.read(id, epoch);
-      if (!kept) throw error;
-      fromCopy = true;
-      return kept;
-    });
-    const ink = await InkSession.open(store, accepted, {
-      latest, choice: inkChoiceOf,
-      post: async (request: InkCommitRequest) => {
+  /** Edits of an earlier visit which the server has not taken. */
+  async unsent(id: string): Promise<boolean> {
+    const record = await this.store.get(this.user.actorId, id);
+    return Boolean(record && await this.hasUnsent(record));
+  }
+  private inkTransport({ sharedDocumentId: id, epoch }: BrowserSharedRecord): InkCommitTransport {
+    return {
+      latest: () => readLatestNotebook(id, epoch, body => this.request<InkChunksPage>(`/documents/${id}/chunks`, body)),
+      choice: inkChoiceOf,
+      post: async request => {
         try { return { status: "ok", accepted: await this.request<InkCommitAccepted>(`/documents/${id}/ink/commit`, request) }; }
         catch (error) {
           if (!isServerRejection(error)) throw error;
           return { status: "refused", error: error.message, chunkIds: error.details.chunkIds };
         }
       },
-    });
+    };
+  }
+  /** The handwriting that the server has taken. Without a connection, the copy of the last visit. */
+  private async readInk(record: BrowserSharedRecord, online: boolean) {
+    const { actorId, sharedDocumentId: id, epoch } = record;
+    const copy = new InkCopy(this.store.ink!(actorId, id, epoch));
+    const kept = async (error: unknown) => {
+      const accepted = unreachable(error) && await copy.read(id, epoch);
+      if (!accepted) throw error;
+      return { accepted, copy, fromCopy: true };
+    };
+    return online ? this.inkTransport(record).latest().then(accepted => ({ accepted, copy, fromCopy: false }), kept)
+      : kept(new Error("NETWORK_UNAVAILABLE"));
+  }
+  /**
+   * The handwriting of a 2.1 material, with the parts the desktop app sends it with. An edit that takes a page away is queued here again
+   * when the app stopped before its handwriting was.
+   */
+  private async openInk(record: BrowserSharedRecord, accepted: SharedNotebook): Promise<InkSession> {
+    const ink = await InkSession.open(this.store.ink!(record.actorId, record.sharedDocumentId, record.epoch), accepted, this.inkTransport(record));
     for (const item of record.outbox) if (item.ink) await this.pairInk(record, item, ink);
     record.outbox = record.outbox.map(({ update, identity }) => ({ update, identity }));
-    return { ink, copy, fromCopy };
+    return ink;
+  }
+  /**
+   * Goes on with the server's version: someone put an earlier one back or moved the material to 2.1, or the server refuses what this
+   * device sends. What it has not taken is kept apart (`keepApart`). The host stops input first, and shows the session which comes back.
+   */
+  follow(file: string): Promise<SessionInfo> {
+    const entry = this.entry(file);
+    return entry.following ??= (async () => {
+      const { sharedDocumentId: id } = entry.record;
+      const snapshot = await this.snapshot(id);
+      this.disconnect(entry);
+      await entry.syncing?.catch(() => {}); await entry.tail;
+      return this.openRecord(id, snapshot);
+    })().finally(() => { entry.following = undefined; });
+  }
+  /** Whether the service takes version 2.1, which holds handwriting. */
+  async takesNotebooks(): Promise<boolean> {
+    return takesNotebooks(await this.request<SharingContract>("/contract"));
+  }
+  /** Moves a 2.0 material to 2.1 for everyone. The host stops input first, and then shows the new version (`follow`). */
+  async upgrade(file: string): Promise<void> {
+    const entry = this.entry(file);
+    const { sharedDocumentId, epoch } = entry.record;
+    await runUpgrade({
+      contract: () => this.request<SharingContract>("/contract"),
+      post: request => this.request(`/documents/${sharedDocumentId}/upgrade`, request),
+      current: async () => {
+        await this.flush(file, true);
+        const { update, revision } = await this.request<{ update: string; revision: number }>(`/documents/${sharedDocumentId}/sync`,
+          { protocol: 1, epoch, vector: toBase64(entry.shared.vector()) });
+        await this.receive(file, update, { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
+        return { sharedDocumentId, epoch, revision, pending: entry.record.outbox.length, document: parseSigmaDocument(entry.shared.project()) };
+      },
+    });
   }
   /** The handwriting on a page goes before the page does, and comes back when the page may not go (`InkSession.bodyRefused`). */
   private async pairInk({ outbox }: BrowserSharedRecord, { identity: { operationId, kind }, ink: intent }: BrowserSharedRecord["outbox"][number], ink: InkSession) {
@@ -530,11 +610,9 @@ export class BrowserSharedClient {
   }
   visible(file: string | null) {
     for (const [id, entry] of this.entries) {
-      entry.visible = file === id && !this.closed;
-      if (!entry.visible) {
-        clearTimeout(entry.retry); entry.retry = undefined;
-        const socket = entry.socket; entry.socket = undefined; socket?.close();
-      } else void this.flush(id).catch(() => {});
+      if (file !== id || this.closed) { this.disconnect(entry); continue; }
+      entry.visible = true;
+      void this.flush(id).catch(() => {});
     }
   }
   /** Images being fetched, and when one last failed: an image is fetched once at a time, and not again at once. */
@@ -566,6 +644,11 @@ export class BrowserSharedClient {
     await this.serial(entry, async () => { const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { source: data, pending: false } } }; await this.store.put(next); entry.record = next; });
     return data;
   }
+  private disconnect(entry: Entry) {
+    entry.visible = false;
+    clearTimeout(entry.retry); entry.retry = undefined;
+    const socket = entry.socket; entry.socket = undefined; socket?.close();
+  }
   async close(): Promise<void> {
     this.closed = true;
     for (const entry of this.entries.values()) {
@@ -577,8 +660,7 @@ export class BrowserSharedClient {
   }
   async release(file: string): Promise<void> {
     const entry = this.entry(file);
-    entry.visible = false; clearTimeout(entry.retry);
-    const socket = entry.socket; entry.socket = undefined; socket?.close();
+    this.disconnect(entry);
     await entry.syncing?.catch(() => {}); await entry.tail;
     this.entries.delete(file); entry.shared.destroy();
     this.leases.get(entry.record.sharedDocumentId)?.(); this.leases.delete(entry.record.sharedDocumentId);

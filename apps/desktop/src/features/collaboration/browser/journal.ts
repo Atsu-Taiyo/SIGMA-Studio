@@ -1,3 +1,4 @@
+import type { SigmaDocument } from "@/features/document";
 import type { InkStore } from "../client/ink-store";
 import type { InkIntent } from "../model/ink-commit";
 import type { MemberRole, OperationIdentity } from "../model/protocol";
@@ -21,6 +22,11 @@ export interface SharedBrowserStore {
    * A host without it (the public web site) shows and sends the body only.
    */
   ink?(actor: string, id: string, epoch: number): InkStore;
+  /**
+   * Keeps this device's version as a document of the person's own, when the server goes on without what it holds. It resolves once
+   * the document outlives the app. A host without it does not open a material whose unsent edits belong to an earlier version.
+   */
+  keepCopy?(document: SigmaDocument): Promise<void>;
 }
 
 /** A separate, account-scoped Yjs journal. Never reads the browser's local-only SigmaDoc library. */

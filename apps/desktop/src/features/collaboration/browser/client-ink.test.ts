@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { appendSheet, notebookSections, removeSheet, settleNotebookEdit } from "@/lib/notebook";
+import { appendSheet, convertToSections, notebookSections, removeSheet, settleNotebookEdit } from "@/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkRoom, memoryStore, roomLink } from "../../../../tests/helpers/ink-room";
+import { SharedDocument } from "../model/shared-document";
 import { RendererDocumentSession } from "../renderer/session";
 import { BrowserSharedClient } from "./client";
 
@@ -29,15 +30,26 @@ async function device(room: InkRoom, index = 0, kept = memoryStore()) {
   const client = new BrowserSharedClient({ actorId: actors[index] }, kept.store, request, links);
   const info = await client.open(id);
   const file = info.binding.localFileId;
-  const session = new RendererDocumentSession(info, client.bridge);
+  let session = new RendererDocumentSession(info, client.bridge);
   client.bridge.onEvent(event => session.receive(event));
   await expect.poll(() => session.writable).toBe(true);
   const edit = (change: (document: SigmaDocument) => SigmaDocument) => {
     const before = session.project();
-    session.change(before, settleNotebookEdit(change(before), before));
+    const next = change(before);
+    session.change(before, before.version === "2.1" ? settleNotebookEdit(next, before) : next);
   };
   return {
-    kept, client, session, file, info, edit,
+    kept, client, get session() { return session; }, file, info, edit,
+    /** 画面が、サーバーの版の新しいセッションに替わる (`useShared` と同じ順)。 */
+    async follow() {
+      session.setInputPaused(true);
+      await session.writesSaved();
+      const next = await client.follow(file);
+      session.destroy();
+      session = new RendererDocumentSession(next, client.bridge);
+      await expect.poll(() => session.writable).toBe(true);
+      return next;
+    },
     draw: (stroke: string, section = "s0", layer = false) => edit(document => addInkStrokes(document, [at(stroke, section)], layer ? { layer: {} } : {})),
     erase: (...strokes: string[]) => edit(document => mapInkStrokes(document, stroke => strokes.includes(stroke.id) ? null : stroke)),
     type: (text: string) => edit(document => ({ ...document, content: document.content.map(block => block.id === "a" ? p("a", text) : block) as SigmaDocument["content"] })),
@@ -47,7 +59,7 @@ async function device(room: InkRoom, index = 0, kept = memoryStore()) {
       await client.flush(file, true);
       await expect.poll(() => session.project()).toEqual(room.document());
       await expect.poll(() => session.status).toBe("saved");
-      expect(client.bridge.inkState && (await client.bridge.inkState(file))!.pending).toEqual([]);
+      expect((await client.bridge.inkState!(file))?.pending ?? []).toEqual([]);
     },
     /** アプリが落ちた: 何も閉じずに、ここまでの書き込みだけが残る。 */
     dies() {
@@ -65,6 +77,7 @@ const opened = async (room: InkRoom, index = 0, kept?: ReturnType<typeof memoryS
   return made;
 };
 const room = (document = material()) => new InkRoom(document, id, actors);
+const plain = () => parseSigmaDocument({ ...createBlankDocument("本文だけ"), docId: "doc_shared_ink", content: [p("a"), p("b")] });
 
 describe("handwriting on a shared material through the iPad's client", () => {
   it("sends strokes, erasures and added and removed pages, and takes them back", async () => {
@@ -251,5 +264,111 @@ describe("handwriting on a shared material through the iPad's client", () => {
     expect(client.bridge.inkState).toBeUndefined();
     await client.flush(info.binding.localFileId, true);
     expect(server.asked.filter(line => line.startsWith("1 "))).toEqual(["1 snapshot", "1 sync"]);
+  });
+});
+
+describe("a shared material whose version changes", () => {
+  it("moves a 2.0 material to 2.1 for everyone, and then takes handwriting", async () => {
+    const server = room(plain()), ipad = await opened(server), pc = await opened(server, 1);
+    pc.client.visible(pc.file);
+    await expect.poll(() => server.sockets.size).toBe(1);
+    expect(ipad.session.project().version).toBe("2.0");
+    ipad.type("written before");
+    await expect(ipad.client.takesNotebooks()).resolves.toBe(true);
+    await ipad.client.upgrade(ipad.file);
+    expect((await ipad.follow()).binding.epoch).toBe(2);
+    expect(ipad.session.project()).toMatchObject({ version: "2.1", content: [p("a", "written before"), p("b")] });
+    ipad.edit(convertToSections);
+    ipad.draw("k1", pages(ipad.session.project())[0]!);
+    await ipad.sent();
+    expect(ids(server.document())).toEqual(["k1"]);
+    // The other device hears of it, and goes on with the new version.
+    await expect.poll(() => pc.session.status).toBe("epoch-error");
+    await pc.follow();
+    await pc.sent();
+    expect(ids(pc.session.project())).toEqual(["k1"]);
+    expect([...ipad.kept.copies, ...pc.kept.copies]).toEqual([]);
+  });
+
+  it("moves it once when the answer is lost, or when two people do it together", async () => {
+    const server = room(plain()), ipad = await opened(server), pc = await opened(server, 1);
+    server.holdReply = 0;
+    await Promise.all([ipad.client.upgrade(ipad.file), pc.client.upgrade(pc.file)]);
+    server.holdReply = undefined;
+    await ipad.follow(); await pc.follow();
+    expect(server.remote.epoch).toBe(2);
+    ipad.edit(appendSheet); await ipad.sent(); await pc.sent();
+    expect(pages(pc.session.project())).toHaveLength(2);
+  });
+
+  it("does not move it on a service that takes 2.0 only", async () => {
+    const server = room(plain()), ipad = await opened(server);
+    server.versions = undefined;
+    await expect(ipad.client.takesNotebooks()).resolves.toBe(false);
+    await expect(ipad.client.upgrade(ipad.file)).rejects.toThrow("SERVER_UPGRADE_REQUIRED");
+    expect(server.remote.epoch).toBe(1);
+    ipad.type("still 2.0"); await ipad.sent();
+  });
+
+  /** 共有の過去の版に戻された: 同じ教材の、新しい世代。 */
+  const restore = (server: InkRoom, document: SigmaDocument) => {
+    const next = new InkRoom({ ...document, ink: undefined }, id, actors).remote.body;
+    const body = new SharedDocument();
+    body.initialize(JSON.parse(JSON.stringify(next.project())), { sharedDocumentId: id, epoch: server.remote.epoch + 1 });
+    server.replace(body);
+  };
+
+  it.each(["open", "closed"])("keeps what was not sent in a document of its own when an earlier version was put back (%s)", async (state) => {
+    const server = room(), kept = memoryStore(), ipad = await device(server, 0, kept);
+    ipad.draw("k1"); await ipad.sent();
+    server.disconnect(0);
+    ipad.draw("k2", "s1"); ipad.type("not sent");
+    await ipad.session.writesSaved();
+    if (state === "closed") ipad.dies();
+    restore(server, material());
+    server.offline.clear();
+    const now = state === "closed" ? await opened(server, 0, kept) : ipad;
+    if (state === "open") {
+      closing.push(() => ipad.close());
+      await expect(ipad.client.flush(ipad.file, true)).rejects.toThrow("EPOCH_CHANGED");
+      expect(ipad.session.writable).toBe(false);
+      await ipad.follow();
+    }
+    expect(kept.copies).toHaveLength(1);
+    expect(ids(kept.copies[0]!)).toEqual(["k1", "k2"]);
+    expect(kept.copies[0]!.content.find(block => block.id === "a")).toMatchObject(p("a", "not sent"));
+    expect(ids(now.session.project())).toEqual([]);
+    now.draw("k3"); await now.sent();
+    expect(ids(server.document())).toEqual(["k3"]);
+    expect([...kept.texts.keys()].filter(name => name.includes("/1/"))).toEqual([]);
+  });
+
+  it("goes on with the server's version when the server refuses an edit, and keeps this device's", async () => {
+    const server = room(), ipad = await opened(server);
+    ipad.draw("k1"); await ipad.sent();
+    server.remote.refuseUpdates = "SHARED_DOCUMENT_INVALID";
+    ipad.type("refused"); ipad.draw("k2");
+    await ipad.session.writesSaved();
+    await expect(ipad.client.flush(ipad.file, true)).rejects.toThrow();
+    expect(ipad.session.status).toBe("sync-rejected");
+    server.remote.refuseUpdates = undefined;
+    await ipad.follow();
+    expect(ids(ipad.kept.copies[0]!)).toEqual(["k1", "k2"]);
+    expect(ipad.kept.copies[0]!.content.find(block => block.id === "a")).toMatchObject(p("a", "refused"));
+    expect(ids(ipad.session.project())).toEqual(["k1"]);
+    ipad.draw("k3"); await ipad.sent();
+    expect(ids(server.document())).toEqual(["k1", "k3"]);
+  });
+
+  it("stays as it was when the server's version cannot be had", async () => {
+    const server = room(), ipad = await opened(server);
+    server.remote.refuseUpdates = "SHARED_DOCUMENT_INVALID";
+    ipad.type("refused");
+    await ipad.session.writesSaved();
+    await expect(ipad.client.flush(ipad.file, true)).rejects.toThrow();
+    server.disconnect(0);
+    await expect(ipad.client.follow(ipad.file)).rejects.toThrow();
+    expect(ipad.kept.copies).toEqual([]);
+    expect(ipad.kept.records.get(`ipad/${id}`)!.outbox).toHaveLength(1);
   });
 });

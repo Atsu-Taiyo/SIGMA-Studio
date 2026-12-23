@@ -86,6 +86,17 @@ export function readSharedNotebook(shared: Pick<SharedNotebook, "body" | "units"
   return joinInkFromSharing(shared.body.project() as unknown as SigmaDocument, [...shared.units.values()].map(sharedChunkOf), undefined, positionsIn(shared.body));
 }
 
+/** 本文に層があるのに、まだ届いていないまとまりを空で補う。読むためだけで、書いたり送ったりしない。 */
+export function withMissingChunks({ body, units }: Pick<SharedNotebook, "body" | "units">): Pick<SharedNotebook, "body" | "units"> {
+  const all = new Map(units);
+  for (const id of placedChunkIds(body.project() as unknown as SigmaDocument)) if (!all.has(id)) {
+    const unit = new SharedDocument();
+    unit.initialize({ id, strokes: [] }, { sharedDocumentId: id, epoch: 1 });
+    all.set(id, unit);
+  }
+  return { body, units: all };
+}
+
 /** どの線もそのままのまとまりは、両方で 1 本だけにする (変わったまとまりを探すのに、全部の線を比べない)。 */
 function withoutSameStrokes(read: SigmaDocument, next: SigmaDocument): [SigmaDocument, SigmaDocument] {
   const before = new Map((read.ink?.chunks ?? []).map((chunk) => [chunk.id, chunk.strokes]));

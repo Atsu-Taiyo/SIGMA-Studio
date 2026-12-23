@@ -154,7 +154,7 @@ export class InkRoom {
     room.body.destroy();
     for (const unit of room.units.values()) unit.doc.destroy();
     room.body = body;
-    room.units.clear();
+    for (const kept of [room.units, room.owner, room.receipts, room.accepted, room.erased]) kept.clear();
     room.bodySeq = 0;
     room.epoch = Number(body.identity().epoch);
     for (const [socket, index] of [...this.sockets]) if (index !== from) socket.end(4409);
@@ -190,6 +190,8 @@ export function memoryStore(ink = true) {
   const records = new Map<string, BrowserSharedRecord>();
   const texts = new Map<string, string>();
   const held = new Set<string>();
+  /** 自分の教材として残したもの (`keepCopy`)。 */
+  const copies: SigmaDocument[] = [];
   /** 次の書き込みで止まる (アプリが落ちた)。名前の一部で選ぶ。 */
   const crash: { at?: string } = {};
   const guard = (name: string) => {
@@ -217,9 +219,9 @@ export function memoryStore(ink = true) {
         write: async (name, text) => { guard(name); texts.set(prefix + name, text); },
         remove: async name => { guard(name); texts.delete(prefix + name); },
       };
-    } }),
+    }, keepCopy: async (document: SigmaDocument) => { guard("copy"); copies.push(structuredClone(document)); } }),
   };
-  return { store, records, texts, crash, free: () => held.clear() };
+  return { store, records, texts, copies, crash, free: () => held.clear() };
 }
 
 class RoomSocket implements SharedSocketLike {

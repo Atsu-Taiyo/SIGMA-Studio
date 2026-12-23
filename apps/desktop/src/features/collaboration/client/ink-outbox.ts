@@ -115,9 +115,9 @@ function parseStored(raw: string): StoredInkCommit | undefined {
   }
 }
 
-/** 送っていない手書きがあるか (教材は開かずに見る)。 */
-export async function hasUnsentInk(store: InkStore): Promise<boolean> {
-  return (await store.names()).some((name) => PENDING.test(name));
+/** 送っていない手書きがあるか (教材は開かずに見る)。`stash` は、教材に戻せなかった線の控えも数える。 */
+export async function hasUnsentInk(store: InkStore, { stash = false } = {}): Promise<boolean> {
+  return (await store.names()).some((name) => PENDING.test(name) || (stash && name === STASH));
 }
 
 /** 送る先と、最新の取り直し。 */

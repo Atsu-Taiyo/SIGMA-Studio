@@ -3,7 +3,7 @@ import { createId } from "@/lib/id";
 import { settleMergedNotebook } from "@/lib/notebook";
 import type { SharedInkState } from "../model/bridge";
 import {
-  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, parseInkIntent, splitInkEdit, type InkIntent,
+  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, parseInkIntent, splitInkEdit, withMissingChunks, type InkIntent,
 } from "../model/ink-commit";
 import { placedChunkIds, splitInkForSharing } from "../model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "../model/protocol";
@@ -54,10 +54,9 @@ export class InkView {
 
   /** Undefined while a chunk that the body places is not here. `partial` shows the others. */
   project(body: SharedDocument, partial = false): SigmaDocument | undefined {
-    const missing = placedChunkIds(body.project() as unknown as SigmaDocument).filter(id => !this.units.has(id));
-    if (missing.length && !partial) return;
-    const units = new Map([...this.units, ...missing.map(id => [id, emptyChunk(id)] as const)]);
-    return settleMergedNotebook(applyInkIntents(inkIntentBase({ body, units }), [...this.pending, ...this.saving]).document);
+    if (!partial && placedChunkIds(body.project() as unknown as SigmaDocument).some(id => !this.units.has(id))) return;
+    const base = inkIntentBase(withMissingChunks({ body, units: this.units }));
+    return settleMergedNotebook(applyInkIntents(base, [...this.pending, ...this.saving]).document);
   }
 
   split(before: SigmaDocument, after: SigmaDocument) {
@@ -74,13 +73,6 @@ export class InkView {
     this.units.clear();
     this.states.clear();
   }
-}
-
-/** Stands in for a chunk to read the others with. It is never written to or sent. */
-function emptyChunk(id: string) {
-  const unit = new SharedDocument();
-  unit.initialize({ id, strokes: [] }, { sharedDocumentId: id, epoch: 1 });
-  return unit;
 }
 
 interface InkStep {

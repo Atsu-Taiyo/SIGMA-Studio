@@ -1,6 +1,7 @@
 import type { InkStroke, SigmaDocument } from "@/features/document";
 import {
   acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions, sharedChunkOf,
+  withMissingChunks,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
 } from "../model/ink-commit";
 import { MAX_UPDATE_BYTES, fromBase64 } from "../model/protocol";
@@ -86,8 +87,10 @@ export class InkSession {
     return stored;
   }
 
-  project(body: SharedDocument) {
-    return settleMergedNotebook(applyInkIntents(inkIntentBase({ body, units: this.accepted.units }), this.pending()).document);
+  /** 送信待ちまで重ねた教材。`partial` でなければ、まだ届いていないまとまりがあると止まる。 */
+  project(body: SharedDocument, partial = false) {
+    const shared = { body, units: this.accepted.units };
+    return settleMergedNotebook(applyInkIntents(inkIntentBase(partial ? withMissingChunks(shared) : shared), this.pending()).document);
   }
 
   private async prepare(intent: InkIntent, kind?: InkCommitRequest["kind"], operationId?: string) {
