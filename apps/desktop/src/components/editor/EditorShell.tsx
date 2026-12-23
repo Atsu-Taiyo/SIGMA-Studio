@@ -294,6 +294,7 @@ decideAiApprovedDocument
 
 
 import { isUntouchedNewDocument } from "@/components/editor/editor-shell/new-document-draft";
+import { saveUntilClean } from "@/components/editor/editor-shell/boundary-save-policy";
 import { DEFAULT_AI_EDIT_MODEL,DEFAULT_AI_EDIT_REASONING_EFFORT } from "@/lib/ai/sigma-doc-edit-schema";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
 import {
@@ -1889,7 +1890,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     preparePaneReplacementRef.current = async () => (await runDocumentReplacement("open", ({ save }) => save())) ?? false;
   }, [runDocumentReplacement]);
 
-  const cleanupUntouchedDraftsBeforeClose = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+  const cleanupUntouchedDraftsBeforeClose = useCallback(async (isCurrent: () => boolean): Promise<{ ok: boolean; error?: string }> => {
     const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
     console.warn("[quit-page]", "candidates", activeFileIdRef.current, JSON.stringify(candidates.map(([id]) => id)));
     for (const [fileId, initialDraft] of candidates) {
@@ -1900,6 +1901,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
       const metadata = (await listSavedDocuments()).find((item) => item.fileId === fileId);
       if (!metadata || metadata.sharing || metadata.sharingPending || sessionHost?.get(fileId) || sessionHost?.isReadOnly?.(fileId)) continue;
+      // 読み込みを待つ間に閉じる処理が先へ進んだか、書き始められていたら、消さない。
+      const mayDelete = () => isCurrent() && (fileId !== activeFileIdRef.current || isUntouchedNewDocument(initialDraft, documentRef.current));
+      if (!mayDelete()) continue;
       try {
         console.warn("[quit-page]", "delete ai");
         await deleteAiDataForDocument(fileId);
@@ -1907,6 +1911,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : tEditor("status.deleteFailed") };
       }
+      if (!mayDelete()) continue;
       const result = await deleteDocument(fileId, { expectedRevision: loaded.revision });
       console.warn("[quit-page]", "deleted", JSON.stringify(result));
       if (!result.ok) return { ok: false, error: result.error ?? tEditor("status.deleteFailed") };
@@ -1916,16 +1921,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return { ok: true };
   }, [deleteAiDataForDocument, sessionHost]);
 
-  const saveWorkspaceBoundary = useCallback(async (reason: "tab-switch" | "app-close") => {
+  const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
+  // ほかのペインを保存する間に、先に保存したペインへ変更が入ることもある。
+  const saveWorkspaceBoundary = useCallback((reason: "tab-switch" | "app-close") => saveUntilClean(async () => {
     const own = await attemptBoundarySave(reason);
     if ((!own.ok || own.skipped) && isCurrentDocumentDirty()) return own;
     return persistent ? persistent.workspace.saveOthers(persistent.pane.id, reason) : own;
-  }, [attemptBoundarySave, isCurrentDocumentDirty, persistent]);
-  const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
-  const cleanupWorkspaceBeforeClose = useCallback(async () => {
-    const own = await cleanupUntouchedDraftsBeforeClose();
+  }, isWorkspaceDirty), [attemptBoundarySave, isCurrentDocumentDirty, isWorkspaceDirty, persistent]);
+  const cleanupWorkspaceBeforeClose = useCallback(async (isCurrent: () => boolean) => {
+    const own = await cleanupUntouchedDraftsBeforeClose(isCurrent);
     if (!own.ok) return own;
-    return persistent ? persistent.workspace.cleanupOthers(persistent.pane.id) : own;
+    return persistent ? persistent.workspace.cleanupOthers(persistent.pane.id, isCurrent) : own;
   }, [cleanupUntouchedDraftsBeforeClose, persistent]);
   const shouldWarnBeforeUnload = useCallback(() => {
     // Include edits still on the overlay debounce, without leaving the editing surface

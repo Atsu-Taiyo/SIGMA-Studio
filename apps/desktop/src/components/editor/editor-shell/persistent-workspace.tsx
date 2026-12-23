@@ -14,7 +14,7 @@ interface Pane {
   canvas: HTMLDivElement;
   save?: (reason: "tab-switch" | "app-close") => Promise<BoundaryResult>;
   dirty?: () => boolean;
-  cleanup?: () => Promise<BoundaryResult>;
+  cleanup?: (isCurrent: () => boolean) => Promise<BoundaryResult>;
   close?: (fileId: string) => Promise<void>;
   grid?: WorkspaceTabGroupGridProps;
 }
@@ -112,11 +112,10 @@ export class PersistentWorkspace {
     }
     return { ok: true };
   }
-  async cleanupOthers(id: string): Promise<BoundaryResult> {
+  async cleanupOthers(id: string, isCurrent: () => boolean): Promise<BoundaryResult> {
     for (const pane of this.panes) {
       if (pane.id === id) continue;
-      console.warn("[quit-page]", "pane", pane.id, pane.fileId, pane.ready);
-      const result = await pane.cleanup?.();
+      const result = await pane.cleanup?.(isCurrent);
       if (result && !result.ok) return result;
     }
     return { ok: true };

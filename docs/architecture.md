@@ -494,7 +494,7 @@ MathLiveを使います。
 
 表示はKaTeXを使います。MathLiveは入力とTeX検証に使い、KaTeXは表示に使います。
 
-左に添字の付く記号 (`={}_{2n}\mathrm{C}_n`、アプリのnCrボタンが書く `=_n\mathrm{C}_r`、同位体の `{}^{14}_6\mathrm{C}`) では、等号・演算・分数の後の空きを左の添字の前に入れ、左下の添字の右の余白 (0.05em) を付けません。MathLiveは基底の無い添字を字間の計算で飛ばし、その空きを添字と記号の間に入れるためです。直しは入れ時の差し替え `scripts/patch-mathlive.mjs` の1か所にあり、編集中の式・確定した式・PDF・Web版が同じMathLiveを通ります。公開ビューアは、利用者の環境の直していないMathLiveを読まないよう、直したものを同梱します (`packages/viewer/scripts/build-options.mjs`)。どの添字を次の記号のものとみなすかの規則は `sigmaIsPrescript` のコメントにあります。
+左に添字の付く記号 (`={}_{2n}\mathrm{C}_n`、アプリのnCrボタンが書く `=_n\mathrm{C}_r`、同位体の `{}^{14}_6\mathrm{C}`) では、等号・演算・分数の後の空きを左の添字の前に入れ、左下の添字の右の余白 (0.05em) を付けません。MathLiveは基底の無い添字を字間の計算で飛ばし、その空きを添字と記号の間に入れるためです。直しは入れ時の差し替え `scripts/patch-mathlive.mjs` の1か所にあり、編集中の式・確定した式・PDF・Web版が同じMathLiveを通ります。公開ビューアは、利用者の環境の直していないMathLiveを読まないよう、直したものを同梱します (`packages/viewer/scripts/build-options.mjs`)。どの添字を次の記号のものとみなすかの規則は `sigmaIsPrescript` のコメントにあります。 MathLiveが描けずKaTeXに回る式 (`\dots` など) では、描画用のTeXの `+_n\mathrm{C}_r` に `{}` を補って同じ位置に組みます (`lib/left-scripts.ts`)。
 
 数式の見えない字 (`opacity:0` の中の字と、透明な色の字) は、MathLiveでもKaTeXでも、同じ幅の空き (`display:inline-block;width:…em` の空の要素) に置き換えて出します。`\phantom` (MathLiveは中身を `opacity:0` の字で、KaTeXは透明な色の字で出す) や `\textcolor{transparent}` で隠した解答は、紙面に見えなくても、字のままだと公開ビューアのHTMLのソースやコピー、PDFの選択や検索から取り出せるためです (`features/rendering/adapters/math-hidden-text.ts`)。空きの幅は、その字を組むKaTeXの書体の字幅 (`katex/src/fontMetricsData.js`) の和で、MathLiveも同じ書体で組むので、式の幅と位置は変わりません。字の書体を決めるクラスの表は、KaTeXとMathLiveのCSSと同じであることを検査が確かめます。数式の書体に無い字 (本文の書体で組む `\text` の中の英数字、著者が選んだ書体) は、全角を1em、ほかをKaTeX_Mainの幅で空けるので、幅がわずかに変わることがあります。著者の指定と `\phantom` は区別せず、要素とその指定 (寸法・枠・背景) は変えません。白など、ほかの色の字は変えません。式に直接書いた値 (`\phantom{42}`) は、元のTeX (`data-tex` と流す形の読み上げ用の文字) に残ります。
 

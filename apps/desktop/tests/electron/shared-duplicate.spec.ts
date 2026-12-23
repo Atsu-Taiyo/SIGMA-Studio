@@ -399,6 +399,7 @@ test("duplicates shared materials with their images, explains failures, and retr
     said.length = 0;
     const child = app!.process();
     const closed = await Promise.race([app!.close().then(() => true), new Promise<false>((r) => setTimeout(() => r(false), 45_000))]);
+    if (!closed) said.push("dialog: " + await page.getByRole("dialog").allTextContents().catch(String));
     console.log((closed ? "CLOSED\n" : "HUNG\n") + said.join("\n") + "\nEND"); if (!closed) { child.kill("SIGKILL"); }
     app = undefined;
     expect(closed).toBe(true);
