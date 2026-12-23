@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Copy, Merge, Plus, Split, Trash2, type LucideIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/Button";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button, type ButtonProps } from "@/components/ui/Button";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import type { OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing";
@@ -10,7 +10,16 @@ import { canvasSpace } from "./ink-geometry";
 import { paperPictureStyle } from "./PaperPicture";
 import { useT } from "@/lib/i18n/react";
 
-const THUMB_WIDTH = 116;
+export const THUMB_WIDTH = 116;
+
+/** One page in a list of pages: its picture (`children`) over its number. */
+export function PageCell({ page, current, children, ...props }: Omit<ButtonProps, "children" | "tone"> & { page: number; current: boolean; children: ReactNode }) {
+  const t = useT("editor");
+  return <Button tone="ghost" {...props} aria-current={current ? "page" : undefined} aria-label={t("notebook.page", { value: page })}>
+    {children}
+    <span>{page}</span>
+  </Button>;
+}
 
 /** A small picture of one page, made from what the editor shows. */
 export function PagePicture({ canvas, page, width: shownWidth = THUMB_WIDTH, background, shapes, assets, eager = false }: {
@@ -62,7 +71,6 @@ export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrou
   canvas: HTMLElement; doc: SigmaDocument; shapes: OverlayShape[]; pageCount: number; currentPage: number;
   backgrounds: (PageBackground | undefined)[]; go(page: number): void; act(action: PageAction): void; disabled: Partial<Record<PageAction, boolean>>;
 }) {
-  const t = useT("editor");
   const list = useRef<HTMLDivElement>(null);
   const [byPage] = useState(() => {
     const { stride } = canvasSpace(canvas);
@@ -77,11 +85,9 @@ export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrou
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, OverlayAsset>;
   return <>
     <div className="notebook-thumbs" ref={list}>
-      {byPage.map((items, i) => <Button tone="ghost" key={i} aria-current={i + 1 === currentPage ? "page" : undefined}
-        aria-label={t("notebook.page", { value: i + 1 })} onClick={() => go(i + 1)}>
+      {byPage.map((items, i) => <PageCell key={i} page={i + 1} current={i + 1 === currentPage} onClick={() => go(i + 1)}>
         <PagePicture canvas={canvas} page={i} background={backgrounds[i]} shapes={items} assets={assets}/>
-        <span>{i + 1}</span>
-      </Button>)}
+      </PageCell>)}
     </div>
     <PageActions act={act} disabled={disabled}/>
   </>;

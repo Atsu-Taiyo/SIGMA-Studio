@@ -66,6 +66,19 @@ test.describe("道具のヒント", () => {
     await expect(hint(page)).toHaveText("その他");
   });
 
+  test("ページの一覧では、絵だけのボタンに名前が出て、ページには出ない", async ({ page }) => {
+    await open(page, note());
+    await button(page, "ページ一覧").click();
+    const list = page.getByRole("complementary", { name: "ページ一覧" });
+    await expect.poll(() => list.evaluate(el => el.getAnimations().length)).toBe(0);
+    await over(page, list.getByRole("button", { name: "ページを追加", exact: true }));
+    await expect(hint(page)).toHaveText("ページを追加");
+    await over(page, button(page, "1 ページ"));
+    await expect(hint(page)).toHaveCount(0);
+    await page.waitForTimeout(600);
+    await expect(hint(page)).toHaveCount(0);
+  });
+
   test("ペンを離して何も送られてこなくなっても、ヒントは残らない", async ({ page }) => {
     await open(page, note());
     await over(page, button(page, "消しゴム"));

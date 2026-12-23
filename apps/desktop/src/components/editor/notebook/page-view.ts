@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 import type { ResolvedOverlayView } from "../overlay-canvas/view-cache";
 
 // The editor mounts only nearby shapes. Its page slices also hold the ones off screen,
@@ -21,9 +21,9 @@ export function pageFigureBounds(canvas: HTMLElement, id: string) {
   return views.get(canvas)?.boundsById.get(id);
 }
 
-export function usePageView(canvas: HTMLElement) {
-  return useSyncExternalStore(notify => {
-    canvas.addEventListener(changed, notify);
-    return () => canvas.removeEventListener(changed, notify);
-  }, () => views.get(canvas));
+export const pageViewOf = (canvas: HTMLElement) => views.get(canvas);
+/** Told each time the paper has put its figures and strokes in place. */
+export function onPageView(canvas: HTMLElement, notify: () => void) {
+  canvas.addEventListener(changed, notify);
+  return () => canvas.removeEventListener(changed, notify);
 }

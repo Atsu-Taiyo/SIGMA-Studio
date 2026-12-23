@@ -142,15 +142,16 @@ test("ページを足すボタンは上のバーに無く、その他とペー�
   await expect(page.locator(".notebook-tools > .notebook-file").getByRole("button", { name: "ページを追加" })).toHaveCount(0);
   await addPage(page);
   await expect.poll(() => pages(page)).toBe("2/2");
-  // In the overview it goes in after the page chosen there.
+  // In the list it goes in after the page which is held, or after the one which is seen. The list stays open and shows it.
   await button(page, "ページ一覧").click();
-  await button(page, "選ぶ").click();
-  await button(page, "1 ページ").click();
-  await button(page, "次に追加").click();
-  // The overview stays open and shows the new page.
+  await button(page, "1 ページ").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "次に追加", exact: true }).click();
   await expect(button(page, "3 ページ")).toBeVisible();
-  await button(page, "ページ一覧を閉じる").click();
-  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
+  await button(page, "ページを追加").click();
+  await expect(button(page, "4 ページ")).toBeVisible();
+  await button(page, "ページ一覧").click();
+  await expect(button(page, "4 ページ")).toHaveCount(0);
+  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("4");
 });
 
 test("足したページは、移る間も今のページのままになる", async ({ page }) => {
@@ -413,7 +414,6 @@ test("ページ一覧の絵を押すとそのページへ移り、削除は取�
   await expect(page.locator(".notebook-thumb [data-ink-brush]")).toHaveCount(1);
   await button(page, "1 ページ").click();
   await expect.poll(() => pages(page)).toBe("1/2");
-  await button(page, "ページ一覧").click();
   await button(page, "選ぶ").click();
   await button(page, "1 ページ").click();
   await button(page, "削除").click();

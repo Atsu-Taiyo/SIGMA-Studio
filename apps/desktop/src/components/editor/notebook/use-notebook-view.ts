@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import { centerOf, holdPaper, paperOf, releasePaper, type ZoomAnchor } from "../editor-shell/paper-zoom";
 import { clampZoom } from "../editor-shell/zoom";
-import { still, storedView, storeView, ZOOM_MS, type NotebookView, type ScreenPoint } from "./views";
+import { isWriting } from "./pencil-down";
+import { ROOM_EASE, ROOM_MS, still, storedView, storeView, ZOOM_MS, type NotebookView, type ScreenPoint } from "./views";
+
+interface PageView extends NotebookView { makeRoom(change: () => void): void }
 
 const MARGIN_PX = 16;
 const LARGEST_FIT = 135;
@@ -31,15 +34,21 @@ function keepRoom(scroller: HTMLElement, stack: HTMLElement) {
 /** The page fills the width, a note reopens where it was left, and the zoom keeps the place it starts from. */
 export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
   canvas: HTMLElement | null; docId: string; zoom: number; magnify(zoom: number, at?: ZoomAnchor): void; enabled: boolean;
-}): NotebookView | undefined {
+}): PageView | undefined {
   const latest = useRef({ zoom, magnify });
   useLayoutEffect(() => { latest.current = { zoom, magnify }; });
   const restored = useRef<string>(undefined);
+  /** The zoom at which the page fills its room. */
+  const fitted = useRef(100);
+  /** While the paper glides to another room (`makeRoom`): brings it there at once. */
+  const gliding = useRef<() => void>(undefined);
 
   const view = useMemo(() => {
     const scroller = canvas?.closest<HTMLElement>(".editor-canvas");
     const stack = canvas?.closest<HTMLElement>(".page-stack");
     if (!canvas || !scroller || !stack || !enabled) return;
+    /** The paper rests in another place or size. What floats beside a figure follows it as after scrolling, which this may do without. */
+    const moved = () => { scroller.dispatchEvent(new Event("scroll")); };
     /** Draw the page once at its new size, with the held point where it is now, and glide there. */
     const settle = (next: number, held: Required<ZoomAnchor> | null, duration: number) => {
       const before = canvas.getBoundingClientRect();
@@ -47,20 +56,59 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
       stack.style.removeProperty("will-change");
       if (next !== latest.current.zoom) flushSync(() => latest.current.magnify(next, held ?? undefined));
       if (held) releasePaper(scroller, held);
-      if (still()) return;
+      if (still()) { moved(); return; }
       const after = canvas.getBoundingClientRect(), frame = stack.getBoundingClientRect();
       const width = pageWidth(canvas), small = before.width / width, full = after.width / width;
       const x = before.left - frame.left - (after.left - frame.left) / full * small;
       const y = before.top - frame.top - (after.top - frame.top) / full * small;
-      if (Math.abs(before.left - after.left) + Math.abs(before.top - after.top) + Math.abs(before.width - after.width) < 1) return;
+      if (Math.abs(before.left - after.left) + Math.abs(before.top - after.top) + Math.abs(before.width - after.width) < 1) { moved(); return; }
       const free = keepRoom(scroller, stack);
       stack.animate([{ transform: `translate(${x}px, ${y}px) scale(${small})` }, { transform: `scale(${full})` }],
-        { duration, easing: "cubic-bezier(.2, 0, 0, 1)" }).finished.then(free, free);
+        { duration, easing: "cubic-bezier(.2, 0, 0, 1)" }).finished.then(() => { free(); moved(); }, free);
     };
-    const zoomTo = (next: number, at?: ScreenPoint) =>
+    const zoomTo = (next: number, at?: ScreenPoint) => {
+      gliding.current?.();
       settle(clampZoom(next), holdPaper(scroller, at ? { clientX: at.x, clientY: at.y } : centerOf(scroller)), ZOOM_MS);
+    };
+    const fits = () => Math.abs(latest.current.zoom - fitted.current) <= 1;
+    /** Without a place of its own the page keeps the line at the top of the screen. The space above the first page keeps its height. */
+    const top = (): ZoomAnchor => ({ clientX: centerOf(scroller).clientX,
+      clientY: Math.max(scroller.getBoundingClientRect().top, canvas.getBoundingClientRect().top) });
+    /**
+     * `change` takes room beside the paper, or gives it back. The paper glides along as a picture, as while fingers
+     * pinch it, and is drawn at its new size once: when it is there and the pencil has left the glass.
+     */
+    const makeRoom = (change: () => void) => {
+      gliding.current?.();
+      const { zoom } = latest.current, follow = fits(), from = canvas.getBoundingClientRect();
+      gliding.current = () => {};
+      change();
+      // A page with a size of its own stays where it is, as far as it can.
+      if (!follow) scroller.scrollLeft += canvas.getBoundingClientRect().left - from.left;
+      const next = follow ? fitZoom(canvas) : zoom, page = canvas.getBoundingClientRect(), frame = stack.getBoundingClientRect(), line = top().clientY;
+      const to = follow ? { left: scroller.getBoundingClientRect().left + (scroller.clientWidth - pageWidth(canvas) * next / 100) / 2, top: line - (line - page.top) * next / zoom } : page;
+      const place = (left: number, top: number, size: number) => `translate(${left - frame.left - (page.left - frame.left) * size / zoom}px, ${
+        top - frame.top - (page.top - frame.top) * size / zoom}px) scale(${size / 100})`;
+      const free = keepRoom(scroller, stack);
+      let timer = 0;
+      const arrive = () => {
+        gliding.current = undefined;
+        window.clearTimeout(timer);
+        for (const running of stack.getAnimations()) running.cancel();
+        const held = holdPaper(scroller, top());
+        free();
+        if (scroller.clientWidth) fitted.current = fitZoom(canvas);
+        settle(follow ? fitted.current : latest.current.zoom, held, ZOOM_MS);
+      };
+      const rest = () => { if (gliding.current !== arrive) return; if (isWriting(canvas)) timer = window.setTimeout(rest, 120); else arrive(); };
+      gliding.current = arrive;
+      stack.style.transform = place(to.left, to.top, next);
+      if (still()) timer = window.setTimeout(rest, 50);
+      else stack.animate([{ transform: place(from.left, from.top, zoom) }, { transform: place(to.left, to.top, next) }],
+        { duration: ROOM_MS, easing: ROOM_EASE }).finished.then(rest, () => {});
+    };
     return {
-      scroller, stack, settle, zoomTo,
+      scroller, stack, settle, zoomTo, fits, top, makeRoom,
       fit: () => zoomTo(fitZoom(canvas)),
       zoomIn: (at: ScreenPoint) => {
         const fitted = fitZoom(canvas), { zoom } = latest.current;
@@ -71,18 +119,14 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
 
   useLayoutEffect(() => {
     if (!canvas || !view) return;
-    const { scroller } = view;
-    const fits = () => Math.abs(latest.current.zoom - fitted) <= 1;
-    /** Without a place of its own the page keeps the line at the top of the screen. The space above the first page keeps its height. */
-    const top = (): ZoomAnchor => ({ clientX: centerOf(scroller).clientX,
-      clientY: Math.max(scroller.getBoundingClientRect().top, canvas.getBoundingClientRect().top) });
-    let fitted = fitZoom(canvas);
+    const { scroller, fits, top } = view;
+    fitted.current = fitZoom(canvas);
     let frame = 0, timer = 0;
 
     const kept = storedView(docId);
     if (restored.current !== docId) {
       restored.current = docId;
-      latest.current.magnify(kept?.zoom ?? fitted, top());
+      latest.current.magnify(kept?.zoom ?? fitted.current, top());
       const until = performance.now() + 2500;
       const place = () => {
         if (!kept) return;
@@ -103,10 +147,11 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
     };
     const later = () => { window.clearTimeout(timer); timer = window.setTimeout(remember, 300); };
     const resized = new ResizeObserver(() => {
+      if (gliding.current) return;
       const next = fitZoom(canvas);
       const follow = fits();
-      if (next === fitted) return;
-      fitted = next;
+      if (next === fitted.current) return;
+      fitted.current = next;
       if (follow) latest.current.magnify(next, top());
     });
     resized.observe(scroller);
@@ -132,11 +177,12 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
     let basis: Place & { scale: number; x: number; y: number } | undefined;
     let now: Place & { x: number; y: number } | undefined;
     let origin = { left: 0, top: 0 }, frameAt = origin;
-    let free = () => {};
+    let free = () => {}, elsewhere = false;
     const move = (e: Event) => {
-      // A native pinch still reaches window while the overview isolates the paper.
-      if (!now && canvas.closest("[inert]")) return;
       const detail = (e as CustomEvent<PinchDetail>).detail;
+      // A native pinch reaches window from anywhere: also while something covers the note, and on a page list over the paper.
+      if (!now && detail.phase === "began") elsewhere = !!document.elementFromPoint(detail.x, detail.y)?.closest(".notebook-side");
+      if (!now && (elsewhere || canvas.closest("[inert]"))) return;
       if (detail.phase === "ended") {
         if (!now) return;
         const { x, y, left, top, zoom } = now, fitted = fitZoom(canvas), wanted = clampZoom(zoom);
@@ -149,6 +195,7 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
       }
       const { phase, scale, x, y } = detail;
       if (!now) {
+        gliding.current?.();
         // Take hold of the page where it is, also in the middle of a glide.
         for (const running of stack.getAnimations()) running.cancel();
         const page = canvas.getBoundingClientRect(), frame = stack.getBoundingClientRect(), zoom = latest.current.zoom;
@@ -165,7 +212,7 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled }: {
       stack.style.transform = `translate(${now.left - frameAt.left - origin.left * zoom / 100}px, ${now.top - frameAt.top - origin.top * zoom / 100}px) scale(${zoom / 100})`;
     };
     window.addEventListener("sigma-pinch", move);
-    return () => { free(); window.removeEventListener("sigma-pinch", move); };
+    return () => { free(); gliding.current = undefined; window.removeEventListener("sigma-pinch", move); };
   }, [canvas, view]);
   return view;
 }

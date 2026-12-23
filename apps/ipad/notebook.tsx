@@ -11,6 +11,7 @@ import { NotebookDialogs } from "./NotebookDialogs";
 import { createRoot } from "react-dom/client";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
+import "./pages.css";
 import { CreateDialog } from "./CreateDialog";
 import type { NewKind } from "./new-note";
 import { setAppLocale, UI_LOCALE_STORAGE_KEY } from "@/lib/i18n";
