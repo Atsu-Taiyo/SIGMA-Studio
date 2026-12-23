@@ -2,6 +2,7 @@ import type { OverlayAsset, OverlayShape } from "@/features/document";
 import { isInk, isOverlayRichTextShape } from "@/features/drawing";
 import { DEFAULT_FILL_OPACITY } from "@/lib/fill-opacity";
 import type { SelectionToolbarShapeBinding } from "../editor-shell/selection-toolbar/binding";
+import { canPlaceSelection } from "../overlay-canvas/grouping";
 import { buildShapeActionMenu, type FormatControl, type ShapeMenuEntry, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
 import { canShapeStyleFill, canShapeStyleLine, canShapeStyleLineEndpoints, canShapeStyleStroke, sharedArrowhead, sharedFill } from "../overlay-canvas/style-patch";
 import { chosenUnits, isFigureRequest, type FigureRequest } from "./figure-actions";
@@ -19,23 +20,27 @@ export interface FigureFormat {
   box?: TextBox;
   /** The format of the letters of the box. `toolbar` is what the toolbar knows of a text, `size` how large they are drawn. */
   text?(toolbar: TextFormat, size: TextFormat["written"]): TextFormat;
+  /** Puts them where numbers say. Left out where they have no sheet to be measured on. */
+  place?(shapes: OverlayShape[], more: boolean): void;
 }
 
 export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
   chosen: OverlayShape[]; chosenIds: ReadonlySet<string>; locked: boolean; assets: Record<string, OverlayAsset>; act(request: FigureRequest): void;
-}, colorUsed: (color: string) => void): FigureFormat | undefined {
+}, colorUsed: (color: string) => void, { board = false } = {}): FigureFormat | undefined {
   const units = chosenUnits(chosen, chosenIds);
   if (!units.length) return;
   /** The settings go through a group to its members. */
   const own = chosen.filter(s => !isInk(s) && s.type !== "group"), fill = sharedFill(own), solid = fill.kind === "solid" ? fill : undefined;
   const box = units.length === 1 && !locked && isOverlayRichTextShape(units[0]) ? units[0] : undefined;
+  const canPlace = !board && canPlaceSelection(chosen, units, new Set());
   const menu = (shapes: readonly OverlayShape[]) => buildShapeActionMenu({
-    shapes, locked, policyLocked: false, writable: true, svgConvertible: false, canSaveAsMaterial: false, canExportPdf: false,
+    shapes, locked, policyLocked: false, writable: true, svgConvertible: false, canSaveAsMaterial: false, canExportPdf: false, canPlace,
   });
   return {
     units,
     controls: new Set(menu(own).flatMap(entry => entry.kind === "format" ? entry.controls : entry.kind === "opacity" ? ["opacity" as const] : [])),
     entries: menu(units),
+    ...(canPlace && { place: (shapes: OverlayShape[], more: boolean) => act({ type: "place", shapes, more }) }),
     ...(box && { box, text: (toolbar, size) => textFormatFor(toolbar, (command, value) => {
       if ((command === "color" || command === "backgroundColor") && value) colorUsed(value);
       act({ type: "text", command, value });
@@ -69,7 +74,7 @@ export function figureFormat({ chosen, chosenIds, locked, assets, act }: {
  * it is decided; `docs/ipad-pc-parity.md` says what is still to come.
  */
 export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
-  group: true, ungroup: true, lock: true, unlock: true, duplicate: true, delete: true, imageCrop: true, imageResetCrop: true,
+  group: true, ungroup: true, lock: true, unlock: true, duplicate: true, delete: true, imageCrop: true, imageResetCrop: true, placement: true, changeShapeType: true,
   "arrange.front": true, "arrange.forward": true, "arrange.backward": true, "arrange.back": true,
   "transform.rotateClockwise": true, "transform.rotateCounterclockwise": true, "transform.horizontal": true, "transform.vertical": true,
   "align.left": true, "align.center": true, "align.right": true, "align.top": true, "align.middle": true, "align.bottom": true,
@@ -77,7 +82,7 @@ export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
   // "Edit" opens these.
   graphSettings: false, graph3dSettings: false,
   chartFromTable: false, chartSettings: false, editChemistry: false, graphCrop: false, graphOriginPick: false, graphFillPick: false,
-  svgConvert: false, imageReplace: false, imageNaturalSize: false, placement: false, changeShapeType: false,
+  svgConvert: false, imageReplace: false, imageNaturalSize: false,
   saveAsMaterial: false, exportPdf: false, exportPng: false, exportSvg: false, copyImage: false,
 };
 

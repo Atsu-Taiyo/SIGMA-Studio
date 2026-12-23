@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
 import { inkPoint, isInk, isOverlayRichTextShape, strokeBounds, type InkLine } from "@/features/drawing";
@@ -9,12 +9,13 @@ import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/o
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
+import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { measuredShapeHeight, overlayTextBoxHeightForContent } from "../overlay-canvas/text-shape-measure";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
-import { anchorInk, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
+import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
 import { followsItsText } from "./text-format";
 import { textBoxRoom } from "./use-text-boxes";
@@ -105,6 +106,15 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     set({ ids: taken, region: around, places: placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of)) });
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
+  /** A step back or forward comes. What is still there after it is chosen again, where it is drawn then. */
+  const again = useRef(false);
+  useLayoutEffect(() => {
+    if (!again.current) return;
+    again.current = false;
+    const there = new Set(inkShapes(doc).map(s => s.id));
+    choose(ids.filter(id => there.has(id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only the step itself, which is another note.
+  }, [doc]);
 
   /** Give ink the owner of the place where it is now. The parts of one drawing get the same one. */
   const reposition = (strokes: readonly InkLine[], others: OverlayShape[], fixed = paperOnly): InkLine[] => {
@@ -154,9 +164,21 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     set({ ids: placed.map(s => s.id), places: placesOf(placed) });
   };
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
+  /** Asked before one box with text is changed. Afterwards it becomes as high as its lines are then, in the same step of undo. */
+  const following = (asText = false) => {
+    const [box] = chosen, follow = canvas && (asText || chosen.length === 1) && isOverlayRichTextShape(box) ? followsItsText(canvas, box, asText) : undefined;
+    return () => follow?.(size => commit(d => {
+      const now = inkShapes(d).find(s => s.id === box.id);
+      if (!now || !isOverlayRichTextShape(now)) return d;
+      const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
+      const h = size.height ? measuredShapeHeight(now, overlayTextBoxHeightForContent(now, size.height)) : now.props.h;
+      return w === now.props.w && h === now.props.h ? d
+        : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
+    }, { coalesce: true }));
+  };
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
-    const [box] = chosen, follow = request.type === "text" && canvas && isOverlayRichTextShape(box) ? followsItsText(canvas, box) : undefined;
+    const follow = request.type === "text" || request.type === "place" ? following(request.type === "text") : undefined;
     let result: ReturnType<typeof actOnFigures> = { shapes: [] };
     const done = commit(d => {
       const all = drawn(d, inkShapes(d), chosenIds);
@@ -165,24 +187,22 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       const before = new Set(all);
       const settled = new Map(settle(result.shapes.filter(s => !before.has(s)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
       return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
-    });
+    }, request.type === "place" && request.more ? { coalesce: true } : undefined);
     if (!done) return;
-    // In the same step of undo.
-    follow?.(size => commit(d => {
-      const now = inkShapes(d).find(s => s.id === box.id);
-      if (!now || !isOverlayRichTextShape(now)) return d;
-      const w = size.width ? Math.max(now.props.w, Math.min(size.width, board ? size.width : textBoxRoom(now.x, d.pageLayout))) : now.props.w;
-      const h = size.height ? measuredShapeHeight(now, overlayTextBoxHeightForContent(now, size.height)) : now.props.h;
-      return w === now.props.w && h === now.props.h ? d
-        : withInkShapes(d, inkShapes(d).map(s => s === now ? { ...now, props: { ...now.props, w, h } } as OverlayShape : s));
-    }, { coalesce: true }));
-    const { shapes, ids: units } = result, stays = request.type === "text" || request.type === "style" || request.type === "arrange";
+    follow?.();
+    const { shapes, ids: units } = result, stays = ["text", "style", "arrange", "kind"].includes(request.type);
     const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
     set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined }));
   };
 
   return {
     chosen, chosenIds, locked, moving, area, region, assets, figures, figureUnder, choose, clear, change, act,
+    /** The sheet these figures lie on, from whose edges numbers are measured. A board has none. */
+    sheetOf(shapes: OverlayShape[]) {
+      if (board || !canvas) return;
+      const { stride } = canvasSpace(canvas), page = Math.max(0, Math.floor((selectionBox(shapes).y + .5) / stride));
+      return placementArea(getPageMetrics(doc.pageLayout), { x: 0, y: page * stride });
+    },
     /** What the line of the lasso takes. `polygon` is left out for a rectangle, which needs no picture of its own. */
     lasso(line: readonly OverlayPoint[], polygon?: readonly OverlayPoint[]) {
       const left = Math.min(...line.map(p => p.x)), top = Math.min(...line.map(p => p.y));
@@ -203,7 +223,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       return true;
     },
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
-    reshape: (by: Reshaping) => change(s => applyReshaping(s, by, chosenIds), { move: true }),
+    reshape(by: Reshaping) {
+      if ("turn" in by) { act({ type: "turn", by: by.turn }); return; }
+      const follow = following();
+      change(s => applyReshaping(s, by, chosenIds), { move: true });
+      follow();
+    },
+    /** Before a step back or forward: figures stay chosen, with their settings open. Handwriting is let go. */
+    stay: () => again.current = chosen.length > 0 && !chosen.some(isInk),
     remove() { if (locked) return; commit(d => withoutShapes(d, ids)); clear(); },
     duplicate: () => add(payload(), { x: DUPLICATE_PX, y: DUPLICATE_PX }, { references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }),
     copy() { const from = shapesArea(chosen); if (from) copied = { payload: payload(), area: from, references: referencesToCopy(doc, ids), videos: videosToCopy(doc, ids) }; },

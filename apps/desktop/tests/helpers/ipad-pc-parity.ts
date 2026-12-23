@@ -24,7 +24,8 @@ export interface ParityRow {
   note?: string;
 }
 
-const RIGHT_CLICK = "PC では右クリックのメニュー。iPad には開く操作が無い";
+/** A finger which rests on the body opens the menu the editor of the material has under the second button of a mouse. */
+const BODY_MENU = "requestPageMenu(";
 const KEYBOARD = "キーボードやマウスのための入り口。iPad では道具の帯とメニューから同じことをする";
 const APP = "ノートの中身ではなく、PC のアプリの設定";
 
@@ -54,10 +55,12 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "ロック・解除", pc: ["menu:lock", "menu:unlock", "command:overlay.toggleLock"], change: "yes", at: ["lock: true", "unlock: true"] },
     { name: "90° 回転", pc: ["menu:transform.rotateClockwise", "menu:transform.rotateCounterclockwise"], change: "yes", at: ['"transform.rotateClockwise": true', "notebook.turn"] },
     { name: "左右・上下反転", pc: ["menu:transform.horizontal", "menu:transform.vertical"], change: "yes", at: ['"transform.horizontal": true', '"transform.vertical": true'] },
-    { name: "好きな角度に回すハンドル", pc: ["code:rotateShapesAround"], change: "no" },
+    { name: "好きな角度に回すハンドル", pc: ["code:rotateShapesAround"], change: "yes", at: ["turnGrip("] },
     { name: "大きさを変えるハンドル・線の端や角の点", pc: ["code:resizeShapesToBounds"], change: "yes", at: ["<SelectionFrame"] },
-    { name: "位置・大きさ・角度の数値", pc: ["menu:placement"], change: "no" },
-    { name: "図形の種類の変更", pc: ["menu:changeShapeType"], change: "no" },
+    { name: "線の端を図形につなぐ", pc: ["code:findConnectionGuide"], change: "no", note: "PC でつないだ線は、図形を動かすとついて動く" },
+    { name: "動かすとき・大きさを変えるときに、ほかの図形にそろう", pc: ["code:snapBoundsToGeometry"], change: "no", note: "整列は後から選べる" },
+    { name: "位置・大きさ・角度の数値", pc: ["menu:placement"], change: "yes", at: ["<FigurePlacementFields", "placement: true"] },
+    { name: "図形の種類の変更", pc: ["menu:changeShapeType"], change: "yes", at: ["changeShapeType: true"] },
     { name: "PNG・SVG・PDF に書き出す、画像としてコピー", pc: ["menu:exportPng", "menu:exportSvg", "menu:exportPdf", "menu:copyImage"], change: "part", at: ["notebook.picture"], note: "囲んだ所を画像にして送れる。SVG と PDF は無い" },
     { name: "素材に追加・素材を挿入", pc: ["menu:saveAsMaterial", "body:saveAsMaterial", "body:saveSelectionAsMaterial", "body:problemSaveAsMaterial", "command:insert.material"], change: "no", note: "素材の棚が iPad に無い" },
     { name: "表示・非表示", pc: ["command:overlay.toggleHidden"], change: "no", unneeded: "PC でもコマンドを自分で割り当てた人だけが使う。隠した図形を選び直す画面が無い" },
@@ -71,7 +74,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "立体（球・角錐・角柱）", pc: ["tool:sphere", "tool:pyramid*", "tool:prism*"], change: "yes", at: ["notebook.moreFigures"] },
     { name: "フリーハンド・蛍光ペン", pc: ["tool:freehand", "command:overlay.freehand", "command:overlay.highlight"], change: "yes", at: ["notebook.pen", "notebook.highlighter"] },
     { name: "選ぶ", pc: ["command:overlay.select"], change: "yes", at: ["notebook.lasso"] },
-    { name: "吹き出し", pc: ["tool:callout", "command:overlay.callout"], change: "no" },
+    { name: "吹き出し", pc: ["tool:callout", "command:overlay.callout"], change: "yes", at: ["notebook.moreFigures", "calloutTailTip"] },
     { name: "テキスト", pc: ["tool:text", "command:overlay.text", "insert:text"], change: "yes", at: ["notebook.text"] },
     { name: "画像", pc: ["tool:image", "command:overlay.image", "app:insert.image"], change: "yes", at: ["notebook.photoLibrary"] },
   ],
@@ -109,13 +112,13 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   ],
   "本文とページ": [
     { name: "本文・見出しに変える", pc: ["text:applyBlockStyle", "command:format.block.paragraph", "command:format.block.h1", "command:format.block.h2", "command:format.block.h3"], change: "yes", at: ["text.applyBlockStyle("] },
-    { name: "本文・見出し・問題を入れる", pc: ["app:insert.paragraph", "app:insert.heading", "app:insert.problem", "command:insert.paragraph", "command:insert.heading", "command:insert.problem"], change: "ribbon" },
+    { name: "本文・見出し・問題を入れる", pc: ["app:insert.paragraph", "app:insert.heading", "app:insert.problem", "command:insert.paragraph", "command:insert.heading", "command:insert.problem"], change: "yes", at: ["notebook.addBelow"], note: "長押しした段落の下に入る" },
     { name: "囲み枠を入れる", pc: ["text:insertBoxBlock"], change: "yes", at: ['"fancybox"'] },
-    { name: "囲み枠の題・設定・枠だけ外す", pc: ["box:editTitle", "box:settings", "box:copy", "box:unwrap", "box:delete", "body:boxEditTitle", "body:boxSettings", "body:boxCopy", "body:boxUnwrap", "body:boxDelete"], change: "no", note: RIGHT_CLICK },
-    { name: "問題の設定・コピー・解答やヒントの追加", pc: ["body:problemSettings", "body:problemCopy", "body:problemPasteBefore", "body:problemPasteAfter", "body:addArea", "body:deleteArea"], change: "no", note: RIGHT_CLICK },
-    { name: "段組みにする・段数と線の変更・解除", pc: ["body:wrapInColumns", "body:wrapSelectionInColumns", "body:columns", "body:changeColumns", "body:unwrapColumns"], change: "no", note: RIGHT_CLICK + "。用紙全体の段組みは設定にある" },
-    { name: "改ページ", pc: ["command:insert.pageBreak"], change: "no", note: "ノートはページを足して分ける。本文の途中では分けられない" },
-    { name: "本文の部品の削除", pc: ["body:deleteSelection", "body:deleteProblem", "body:deleteProblemBlock", "body:deleteParagraph", "body:deleteHeading", "body:deleteList", "body:deleteBox", "body:deleteColumns", "body:deleteBlock"], change: "no", note: RIGHT_CLICK },
+    { name: "囲み枠の題・設定・枠だけ外す", pc: ["box:editTitle", "box:settings", "box:copy", "box:unwrap", "box:delete", "body:boxEditTitle", "body:boxSettings", "body:boxCopy", "body:boxUnwrap", "body:boxDelete"], change: "yes", at: [BODY_MENU] },
+    { name: "問題の設定・コピー・解答やヒントの追加", pc: ["body:problemSettings", "body:problemCopy", "body:problemPasteBefore", "body:problemPasteAfter", "body:addArea", "body:deleteArea"], change: "yes", at: [BODY_MENU] },
+    { name: "段組みにする・段数と線の変更・解除", pc: ["body:wrapInColumns", "body:wrapSelectionInColumns", "body:columns", "body:changeColumns", "body:unwrapColumns"], change: "yes", at: [BODY_MENU], note: "用紙全体の段組みは設定にある" },
+    { name: "改ページ", pc: ["command:insert.pageBreak"], change: "yes", at: [BODY_MENU] },
+    { name: "本文の部品の削除", pc: ["body:deleteSelection", "body:deleteProblem", "body:deleteProblemBlock", "body:deleteParagraph", "body:deleteHeading", "body:deleteList", "body:deleteBox", "body:deleteColumns", "body:deleteBlock"], change: "yes", at: [BODY_MENU] },
     { name: "用紙・余白・段組み・ページ番号・見出し番号", pc: ["command:settings.page", "app:settings.pageSettings"], change: "yes", at: ["<PageSettingsDialog"], note: "PC と同じ設定の画面" },
     { name: "ヘッダーとフッター", pc: ["code:PageRunningRegionOverlay"], change: "yes", at: ["editRegion"], note: "図形も置ける" },
   ],

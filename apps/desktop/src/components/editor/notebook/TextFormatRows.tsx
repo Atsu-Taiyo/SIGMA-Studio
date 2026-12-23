@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Bold, ChevronDown, ChevronLeft, ChevronRight, Highlighter, Italic, Minus, PanelTop, Plus, Underline } from "lucide-react";
+import { Bold, ChevronDown, ChevronLeft, ChevronRight, Highlighter, Italic, Minus, PanelTop, Pilcrow, Plus, Underline } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Segmented } from "@/components/ui/Segmented";
 import { normalizeLineHeight, stepLineHeight } from "@/features/document";
@@ -18,6 +18,12 @@ import type { TextFormat } from "./text-format";
 /** All settings of a text in rows, or one of them with many choices in the place of the rows. */
 export type TextPage = "all" | "font" | "size" | "lineHeight" | "color" | "background" | "boxed";
 
+/** Above a setting which stands in the place of the rows: its name, and the way back to them. */
+export function FormatPageHeader({ title, back }: { title: string; back(): void }) {
+  const common = useT("common");
+  return <header><Button tone="ghost" onClick={back}><ChevronLeft size={18}/>{common("actions.back")}</Button><strong>{title}</strong></header>;
+}
+
 /** − and + around what a setting is now. At the least and at the most one of them rests. */
 function Stepper({ label, less, more, least = false, most = false, step, children }: {
   label: string; less: string; more: string; least?: boolean; most?: boolean; step(by: 1 | -1): void; children: ReactNode;
@@ -33,12 +39,14 @@ function Stepper({ label, less, more, least = false, most = false, step, childre
  * What the toolbar of the editor of the material has for a text, for a finger. A page stays open after a choice, so
  * that another can be tried at once.
  */
-export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, recent, ribbon }: {
+export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, recent, ribbon, paragraph }: {
   format: TextFormat; page: TextPage; open(page: TextPage): void; recent: readonly string[];
   /** The whole ribbon of the editor, for everything else. Left out where it knows nothing of the text. */
   ribbon?: () => void;
+  /** What else can be done with the part of the body which is written in: columns, a new page, its frame, to delete it. */
+  paragraph?: () => void;
 }) {
-  const t = useT("editor"), chrome = useT("chrome"), common = useT("common");
+  const t = useT("editor"), chrome = useT("chrome");
   const { fontFamily: font } = text, off = !text.enabled, size = text.fontSize === null || text.fontSizeMixed ? "–" : formatFontSize(text.fontSize);
   const names: Record<TextPage, string> = {
     all: t("notebook.format"), font: chrome("format.font.aria"), size: chrome("format.fontSize.aria"), lineHeight: chrome("format.lineHeight.label"),
@@ -49,7 +57,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     const current = page === "background" ? text.textBackgroundColor : text.textColor;
     const choose = (color: string | null) => { if (page === "background") text.setTextBackgroundColor(color); else if (color) text.setTextColor(color); };
     return <section className={styles.page} aria-label={names[page]}>
-      <header><Button tone="ghost" onClick={() => open("all")}><ChevronLeft size={18}/>{common("actions.back")}</Button><strong>{names[page]}</strong></header>
+      <FormatPageHeader title={names[page]} back={() => open("all")}/>
       {page === "font" && <div className={"shape-menu font-family-menu " + styles.menu}><FontFamilyMenuContent font={font} onClose={() => {}} tablet/></div>}
       {page === "boxed" && <>
         <div className={"shape-menu boxed-text-menu " + styles.menu}><BoxedTextStyles text={text}/></div>
@@ -103,6 +111,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
       <Button key={id} tone="ghost" iconOnly aria-label={label} title={label} aria-pressed={on} onClick={run}><Icon size={18}/></Button>)}</div>}
     {text.canBlockStyle && <Segmented fill role="group" aria-label={chrome("format.blockStyle.aria")}>{BLOCK_STYLE_OPTIONS.map(value =>
       <button key={value} type="button" aria-pressed={value === text.blockStyle} onClick={() => text.applyBlockStyle(value)}>{chrome(`format.blockStyle.${value}`)}</button>)}</Segmented>}
+    {paragraph && <Button tone="ghost" className={styles.other} onClick={paragraph}><Pilcrow size={18}/>{t("notebook.paragraphActions")}</Button>}
     {ribbon && <Button tone="ghost" className={styles.other} onClick={ribbon}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>}
   </>;
 }
