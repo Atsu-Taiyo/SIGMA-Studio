@@ -206,6 +206,7 @@ export const settings = {
   // --- ページ設定ダイアログ (PageSettingsDialog) ---
   page: {
     title: "ページ設定",
+    paperBackground: "用紙の背景（既定）",
     paperSize: "用紙サイズ",
     custom: "カスタム",
     whiteboard: "無限キャンバス",

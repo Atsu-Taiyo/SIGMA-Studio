@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { MM_TO_PX, type ColumnRule, type PageLayout, type PageBackground } from "@/features/document";
+import { isPageTemplate, MM_TO_PX, type ColumnRule, type PageLayout, type PageBackground } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import { paperTemplateImage } from "./page-canvas/paper-templates";
 import { ColumnRuleDialog } from "./ColumnRuleDialog";
-
 import { paperPictureStyle } from "./notebook/PaperPicture";
+
 import styles from "./PageSettingsDialog.module.css";
 
 /** プレビューで強調する部分。ダイアログで触っている欄に対応する。 */
@@ -116,6 +117,10 @@ export function PageSetupPreview({
           </g>
         );
       })}
+      {!background && isPageTemplate(layout.background) && (
+        <image width={widthMm} height={heightMm} pointerEvents="none"
+          href={paperTemplateImage(layout.background, { width: widthMm * MM_TO_PX, height: heightMm * MM_TO_PX, stroke: px(.8) * MM_TO_PX })} />
+      )}
       {Array.from({ length: columnCount - 1 }, (_, index) => {
         const x = left + (index + 1) * columnWidthMm + (index + 0.5) * gapMm;
         const double = rule?.style === "double";

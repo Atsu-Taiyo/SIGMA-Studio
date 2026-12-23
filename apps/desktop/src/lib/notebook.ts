@@ -61,7 +61,7 @@ export function convertToSections(document: SigmaDocument): SigmaDocument {
     if (columns <= 1 && index > 0 && !isPageSection(block) && block.pagination?.break) content.push(sectionStart(derivedSectionId("break", document.docId, block.id)));
     content.push(block);
   });
-  return { ...withContent(document, content), version: "2.1" };
+  return withContent(document, content);
 }
 
 /** 区間を持たなければ変換してから区間を返す。 */
@@ -262,7 +262,7 @@ export function settleNotebookEdit(next: SigmaDocument, before: SigmaDocument): 
   let settled = settleMergedNotebook(next);
   if (before.content === settled.content && before.pageLayout?.overlay === settled.pageLayout?.overlay && before.ink === settled.ink) return settled;
   settled = moveTextPins(settled, before);
-  if (!settled.comments?.length && settled.version !== "2.1") return settled;
+  if (!settled.comments?.length && settled.version === "2.0") return settled;
   return settleAnchorHolders(settled, before);
 }
 

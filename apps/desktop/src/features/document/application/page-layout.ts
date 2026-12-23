@@ -1,5 +1,5 @@
 import { normalizeColumnRule, type ColumnRule } from "../model/column-rule";
-import { PAGE_BACKGROUNDS } from "../model/page-layout";
+import { isPageTemplate, PAGE_BACKGROUNDS } from "../model/page-layout";
 import type {
   BoxBlockChildBlock,
   InlineNode,
@@ -226,7 +226,7 @@ export function normalizePageLayout(input?: PageLayoutInput): PageLayout {
       flow: { type: "columns", columnCount: 1, columnGapMm: 0 },
       overlay: normalizePageOverlay(input?.overlay),
       // 未知の値も、フィールドが無い既存の教材も「点」に倒す (現状の見た目を維持する)。
-      background: normalizePageBackground(input?.background) ?? "dots",
+      background: isPageTemplate(input?.background) ? "dots" : normalizePageBackground(input?.background) ?? "dots",
     };
   }
 

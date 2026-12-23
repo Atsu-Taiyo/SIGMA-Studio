@@ -206,7 +206,7 @@ describe("handwriting on a shared material of 2.0", () => {
   it("is refused by the material and kept in the draft, stroke after stroke, in one write", async () => {
     const file = draftFile(), keeper = draftKeeper(file, "Lecture (draft)"), changes: SigmaDocument[] = [];
     const session = materialSession({ change: (_before: SigmaDocument, after: SigmaDocument) => { changes.push(after); return after; } } as never,
-      { newer: change => { void keeper.keep(change); }, paper: () => {} });
+      change => { void keeper.keep(change); });
     const doc = material();
     expect(() => session.change(doc, written(doc, ["s1"]))).toThrow(DocumentChangeRefused);
     expect(() => session.change(doc, written(doc, ["s2"]))).toThrow(DocumentChangeRefused);

@@ -380,20 +380,65 @@ for (const version of ["2.0", "2.1"] as const) test(`共有の教材 (${version}
   await pc.close();
 });
 
-test("共有の教材で使えない用紙は、選んでも変わらず、理由を1行で知らせる", async ({ page }) => {
-  const server = room(material("2.1")), { side, launch } = await app(page, server);
+/** The paper of the material, and those of its pages. */
+const papers = (server: InkRoom) => { const { content, pageLayout } = server.document(); return [pageLayout?.background, ...content.flatMap(block => block.type === "pageSection" ? [block.background] : [])]; };
+const paper = (page: Page) => page.getByRole("dialog", { name: "この用紙を使いますか？" });
+const choose = async (page: Page, name: string) => {
+  if (!await page.getByRole("radio", { name }).isVisible()) await button(page, "その他").click();
+  await page.getByRole("radio", { name }).click();
+};
+
+test("1枚に合わせて描く用紙は、全員の教材の形式が変わることを知らせて選べ、両方の書いた線を残したまま入る", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server), pc = await other(server);
   await launch();
-  const papers = () => { const { content, pageLayout } = server.document(); return [pageLayout?.background, ...content.map(block => block.type === "pageSection" ? block.background : undefined)]; };
-  await button(page, "その他").click();
-  await page.getByRole("radio", { name: "コーネル" }).click();
+  await write(page);
+  await pencil(page, line(200, 420, 360, 420));
+  await pc.draw("from_pc");
+  await expect.poll(() => names(server.document())).toHaveLength(2);
+  await choose(page, "コーネル");
+  await expect(paper(page)).toBeVisible();
+  await shot(page, "shared-paper-asks");
+  await paper(page).getByRole("button", { name: "キャンセル" }).click();
+  await expect(paper(page)).toHaveCount(0);
+  // The other papers go in without a question.
+  await choose(page, "横罫");
+  await expect.poll(() => papers(server)).toContain("lines");
+  expect(papers(server)).not.toContain("cornell");
+  expect(server.document().version).toBe("2.1"); expect(server.remote.epoch).toBe(1);
+
+  await choose(page, "コーネル");
+  await paper(page).getByRole("button", { name: "この用紙を使う" }).click();
+  await expect(paper(page)).toHaveCount(0);
+  await expect.poll(() => papers(server)).toContain("cornell");
+  expect(server.document().version).toBe("2.2"); expect(server.remote.epoch).toBe(2);
+  await expect(drawn(page)).toHaveCount(2);
+  expect(names(server.document())).toContain("from_pc");
+  await shot(page, "shared-paper-in");
+  // The next one is chosen like any other.
+  await pencil(page, line(200, 480, 360, 480));
+  await expect.poll(() => names(server.document())).toHaveLength(3);
+  await choose(page, "五線譜");
+  await expect.poll(() => papers(server)).toContain("staff");
+  await expect(paper(page)).toHaveCount(0);
+  await expect(toast(page)).toHaveCount(0);
+  expect(server.remote.epoch).toBe(2);
+  expect(side.draft).toBeUndefined(); expect(side.notes).toEqual([]);
+  await pc.close();
+});
+
+test("サーバーがまだ受け取らない用紙は、選んでも変わらず、理由を1行で知らせる", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server);
+  server.versions = ["2.0", "2.1"];
+  await launch();
+  await choose(page, "コーネル");
   await expect(toast(page)).toContainText("共有の教材ではまだ使えません");
   await shot(page, "shared-paper");
   await toast(page).getByRole("button", { name: "閉じる" }).click();
   // The ones which every version of 2.1 knows go to everyone.
-  if (!await page.getByRole("radio", { name: "横罫" }).isVisible()) await button(page, "その他").click();
-  await page.getByRole("radio", { name: "横罫" }).click();
-  await expect.poll(papers).toContain("lines");
-  expect(papers()).not.toContain("cornell");
+  await choose(page, "横罫");
+  await expect.poll(() => papers(server)).toContain("lines");
+  expect(papers(server)).not.toContain("cornell");
+  await expect(paper(page)).toHaveCount(0);
   await expect(toast(page)).toHaveCount(0);
   expect(side.draft).toBeUndefined();
 });

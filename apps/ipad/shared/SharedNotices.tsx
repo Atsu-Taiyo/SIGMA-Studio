@@ -25,21 +25,21 @@ export function SharedNotices({ material, quiet }: { material: SharedMaterial; q
   return null;
 }
 
-/** Before a material of version 2.0 takes handwriting: those with an older version of SIGMA cannot open it after that. */
+/** Before a material takes handwriting or a paper which its version does not have: those with an older version of SIGMA cannot open it after that. */
 function MoveDialog({ material }: { material: SharedMaterial }) {
-  const t = useT("workspace");
-  const { move } = material.view, moving = move === "moving";
+  const t = useT("workspace"), tCommon = useT("common");
+  const { move, moveFor } = material.view, moving = move === "moving", paper = moveFor === "paper";
   const stay = () => material.stay();
   return <ModalFrame open size="sm" onDismiss={stay}>
-    <ModalHeader title={t("ipadShared.moveTitle")} onClose={stay}/>
+    <ModalHeader title={t(paper ? "ipadShared.paperTitle" : "ipadShared.moveTitle")} onClose={stay}/>
     <ModalBody>
       <Stack gap="lg">
-        <p>{t("ipadShared.moveText")}</p>
+        <p>{t(paper ? "ipadShared.paperText" : "ipadShared.moveText")}</p>
         {move === "failed" && <p role="alert">{t("webShared.actionFailed")}</p>}
         <Inline justify="end" gap="sm">
-          <Button tone="secondary" disabled={moving} onClick={stay}>{t("ipadShared.moveNo")}</Button>
+          <Button tone="secondary" disabled={moving} onClick={stay}>{paper ? tCommon("actions.cancel") : t("ipadShared.moveNo")}</Button>
           <Button tone="primary" disabled={moving} data-modal-initial-focus onClick={() => void material.move()}>
-            {moving && <Loader2 className="workspace-spin" size={14} aria-hidden="true"/>}{t("ipadShared.moveYes")}</Button>
+            {moving && <Loader2 className="workspace-spin" size={14} aria-hidden="true"/>}{t(paper ? "ipadShared.paperYes" : "ipadShared.moveYes")}</Button>
         </Inline>
       </Stack>
     </ModalBody>
