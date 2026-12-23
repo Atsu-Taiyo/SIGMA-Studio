@@ -1,4 +1,4 @@
-.content { display: grid; gap: 16px; padding: 20px; }
+.content { display: grid; gap: var(--space-lg); }
 .content p { margin: 0; }
 .loading { height: 8px; margin: 12px 0; }
 .path { overflow-wrap: anywhere; }

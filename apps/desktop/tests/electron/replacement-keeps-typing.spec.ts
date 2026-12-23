@@ -154,7 +154,7 @@ async function approveFigure(page: Page): Promise<void> {
 
 /** The chat's 「元に戻す」 for the applied figure. */
 async function revertButton(page: Page) {
-  const revert = page.getByRole("button", { name: "適用を元に戻す", exact: true }).first();
+  const revert = page.getByRole("button", { name: "変更を戻す", exact: true }).first();
   await expect(revert).toBeVisible({ timeout: 30_000 });
   await expect(revert).toBeEnabled({ timeout: 30_000 });
   return revert;

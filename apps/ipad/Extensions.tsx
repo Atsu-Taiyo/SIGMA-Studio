@@ -154,7 +154,7 @@ export function ExtensionsPanel() {
         </div>
         <Inline gap="xs">
           {removing === row.id ? <>
-            <Button tone="ghost" onClick={() => setRemoving("")}>戻る</Button>
+            <Button tone="ghost" onClick={() => setRemoving("")}>キャンセル</Button>
             <Button tone="secondary" disabled={busy} onClick={() => { setRemoving(""); perform("remove", row.id); }}>削除する</Button>
           </> : <>
             {action && <Button tone="secondary" disabled={busy}

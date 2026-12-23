@@ -44,6 +44,34 @@ describe("the settings of the editor of the material, on figures chosen with the
     const locked = act([text], ["t"], { type: "toggleLock" }).shapes;
     expect(act(locked, ["t"], { type: "text", command: "bold" }).shapes).toEqual(locked);
   });
+  it("makes another kind of figure in the same place, with the same look", () => {
+    const colored = act([box("a", 10)], ["a"], { type: "style", style: { fill: "solid", fillColor: "#a5cf3a", color: "#c40000" } }).shapes;
+    const [round] = act(colored, ["a"], { type: "kind", command: "ellipse" }).shapes;
+    expect(round).toMatchObject({ id: "a", type: "geo", x: 10, y: 0, props: { geo: "ellipse", w: 40, h: 30, fill: "solid", fillColor: "#a5cf3a", color: "#c40000" } });
+    // Only one at a time, and nothing which is locked.
+    const two = [box("a", 0), box("b", 60)], locked = act([box("a", 0)], ["a"], { type: "toggleLock" }).shapes;
+    expect(act(two, ["a", "b"], { type: "kind", command: "ellipse" }).shapes).toEqual(two);
+    expect(act(locked, ["a"], { type: "kind", command: "ellipse" }).shapes).toEqual(locked);
+  });
+  it("puts figures where numbers put them: one in a new size, a group as one", () => {
+    const shapes = [box("a", 0), box("b", 60)];
+    expect(act(shapes, ["a"], { type: "place", shapes: [box("a", 5, 7, 80, 30)] }).shapes).toEqual([box("a", 5, 7, 80, 30), box("b", 60)]);
+    const { shapes: all, id } = grouped(box("a", 100, 40), box("b", 150, 80)), group = all.find(s => s.id === id)!;
+    const moved = act(all, [id], { type: "place", shapes: [{ ...group, x: group.x + 20, y: group.y - 10 }] }).shapes;
+    expect([at(moved, id), at(moved, "a"), at(moved, "b")]).toEqual([[120, 30], [120, 30], [170, 70]]);
+    // Numbers of other figures than those which are chosen change nothing, nor do they move what is locked.
+    expect(act(shapes, ["a"], { type: "place", shapes: [box("b", 0)] }).shapes).toEqual(shapes);
+    const locked = act(shapes, ["a"], { type: "toggleLock" }).shapes;
+    expect(act(locked, ["a"], { type: "place", shapes: [box("a", 50)] }).shapes).toEqual(locked);
+  });
+  it("turns by hand as the quarter turn does, the handwriting on the figures with them", () => {
+    const shapes = [box("a", 0), box("b", 100, 40), stroke("i", 10)], quarter = act(shapes, ["a", "b", "i"], { type: "transform", action: "rotateClockwise" }).shapes;
+    expect(act(shapes, ["a", "b", "i"], { type: "turn", by: Math.PI / 2 }).shapes).toEqual(quarter);
+    const some = act(shapes, ["a", "i"], { type: "turn", by: .5 }).shapes;
+    expect(some[0].rotation).toBeCloseTo(.5, 9); expect(some[1]).toEqual(shapes[1]); expect(some[2]).not.toEqual(shapes[2]);
+    const locked = act(shapes, ["a"], { type: "toggleLock" }).shapes;
+    expect(act(locked, ["a"], { type: "turn", by: .5 }).shapes).toEqual(locked);
+  });
   it("leaves a locked figure as it is, until it is unlocked", () => {
     const locked = act([box("a", 0), box("b", 60)], ["a"], { type: "toggleLock" }).shapes;
     expect(locked.map(s => !!s.locked)).toEqual([true, false]);

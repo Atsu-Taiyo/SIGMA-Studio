@@ -55,6 +55,22 @@
   outline-color: var(--background);
 }
 
+/* 指とペンでも押せるように、押せる範囲だけを44pxまで広げる (枠線の内側の28pxから数える)。
+   × は右へ広げ、左隣の操作には重ねない。 */
+.toast button {
+  position: relative;
+}
+
+.toast button::after {
+  position: absolute;
+  inset: -8px -1px;
+  content: "";
+}
+
+.toast button[data-icon-only="true"]::after {
+  inset: -8px -13px -8px -3px;
+}
+
 .spinner {
   animation: toast-spin 0.8s linear infinite;
 }

@@ -5378,7 +5378,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => setWriting(false)}
+          close={() => setWriting(false)} addBlock={addBlock}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
             written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,
             math: () => insertInlineMath("", getActiveTextTarget()) }} />
@@ -5643,8 +5643,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             onOverlayImagesRequest={requestOverlayImages}
             materials={materials}
             onMaterialInsert={handleCanvasMaterialInsert}
-            onMaterialSaveRequest={openMaterialAddDialog}
-            onSelectionMaterialSaveRequest={handleSelectionMaterialSaveRequest}
+            // The tablet has no shelf of materials.
+            onMaterialSaveRequest={embeddedHost?.notebook ? undefined : openMaterialAddDialog}
+            onSelectionMaterialSaveRequest={embeddedHost?.notebook ? undefined : handleSelectionMaterialSaveRequest}
             onSelectionPdfExport={exportSelectionPdf}
             onProblemCommand={handleCanvasProblemCommand}
             onBodyBlockCommand={handleCanvasBodyBlockCommand}

@@ -185,6 +185,11 @@
   background: var(--background);
 }
 .notebook-grip-point[data-kind=side] { width: 9px; height: 9px; }
+.notebook-grip-point[data-kind=turn] { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--border); color: var(--text-secondary); cursor: grab; }
+.notebook-angle {
+  position: absolute; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-round); pointer-events: none; z-index: calc(var(--z-page-floating) - 1);
+  background: var(--text-primary); color: var(--background); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums;
+}
 .notebook-selection[data-locked] { cursor: default; }
 .notebook-selection .notebook-grip-point { touch-action: none; }
 /* The dot is small to leave the figure in sight. It is taken hold of from as far as a finger needs: 44pt. */
@@ -407,7 +412,7 @@
 .notebook-reference-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 .notebook-reference-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); color: var(--text-primary); }
 .notebook-back {
-  position: fixed; z-index: var(--z-page-floating); left: 50%; bottom: var(--bottom-room, var(--space-lg)); transform: translateX(-50%);
+  position: fixed; z-index: var(--z-page-floating); left: var(--space-lg); top: calc(var(--editor-chrome-height) + var(--space-sm));
   box-shadow: var(--shadow-floating);
 }
 
@@ -445,6 +450,10 @@
 
 /* Keep the original in layout for anchored figures and ink. Only the live editor paints the contents. */
 [data-notebook-editing] { visibility:hidden; }
+/* Of a callout only the text is written over: its bubble stays. */
+[data-notebook-editing=callout] { visibility:visible; }
+[data-notebook-editing=callout] .overlay-callout-text-frame { visibility:hidden; }
+.notebook-shape-editor[data-shape=callout] { display:flex; align-items:center; justify-content:center; }
 /* The temporary selection of a formula belongs to the shape, not to a comment on the body. */
 .app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover { display:none; }
 .notebook-shape-editor {

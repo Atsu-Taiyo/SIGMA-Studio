@@ -13,6 +13,7 @@ import  {
   MoveVertical,
   Plus,
   Type,
+  X,
 } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import  {
@@ -23,7 +24,7 @@ import  {
   useState,
 } from "react";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { FloatingEditorToolbar } from "./floating-editor-toolbar";
 
@@ -1168,7 +1169,7 @@ export function OverlayTableShapeEditor({
                 </>
               ))}
               {touchControls?.format && activeCellRange && <Button tone="ghost" onMouseDown={event => event.preventDefault()} onClick={touchControls.format.open}>{touchControls.format.label}</Button>}
-              {touchControls && <Button tone="ghost" onClick={touchControls.close}>{touchControls.finish}</Button>}
+              {touchControls && <IconButton tone="ghost" label={touchControls.finish} onClick={touchControls.close}><X size={18}/></IconButton>}
             </FloatingEditorToolbar>
           )}
           <div className="overlay-table-column-controls" aria-hidden={false}>

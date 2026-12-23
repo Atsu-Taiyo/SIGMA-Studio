@@ -175,7 +175,7 @@ export interface NotebookText extends TextFormat {
   /** The whole ribbon of the editor, for everything else. */
   ribbon(): void;
   /** All settings, in a panel beside the text (on the tablet). Without it the other formats are under "more". */
-  panel?(page: TextPage, open: (page?: TextPage) => void): ReactNode;
+  panel?: { page?: TextPage; open(page?: TextPage): void; view: ReactNode };
 }
 /**
  * Size and color in sight; bold, italic, underline and math as well on the tablet, as far as there is room, where all the
@@ -184,7 +184,7 @@ export interface NotebookText extends TextFormat {
 function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: NotebookText; room?: number; own: readonly string[] }) {
   const t = useT("editor");
   const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false), [page, setPage] = useState<TextPage>();
+  const [open, setOpen] = useState(false), page = panel?.page, setPage = (next?: TextPage) => panel?.open(next);
   const sight = room === undefined ? undefined : textSight(room, own.length), off = !!panel && !text.enabled;
   const size = text.fontSize === null ? "–" : formatFontSize(text.fontSize);
   const now = text.textColor.toLowerCase();
@@ -208,7 +208,7 @@ function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: Not
     {sight.marks && marks}
     {sight.math && <Button tone="ghost" iconOnly aria-label={t("notebook.math")} title={t("notebook.math")} onClick={math}><Sigma size={18}/></Button>}
     <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={t("notebook.format")} title={t("notebook.format")} aria-pressed={!!page} onClick={() => setPage(page ? undefined : "all")}><SlidersHorizontal size={18}/></Button>
-    {page && panel?.(page, setPage)}
+    {panel?.view}
   </> : <>
     {smaller}
     <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{size}</span>
