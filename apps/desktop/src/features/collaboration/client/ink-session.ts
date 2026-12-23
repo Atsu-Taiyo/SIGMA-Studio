@@ -1,22 +1,21 @@
-import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import type { InkStroke, SigmaDocument } from "../../src/features/document";
+import type { InkStroke, SigmaDocument } from "@/features/document";
 import {
-  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
+  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, landingIn, prepareInkCommit, seenInkRevisions,
+  sharedChunkOf, withMissingChunks,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
-} from "../../src/features/collaboration/model/ink-commit";
-import { MAX_UPDATE_BYTES, fromBase64 } from "../../src/features/collaboration/model/protocol";
-import type { SharedDocument } from "../../src/features/collaboration/model/shared-document";
-import { settleMergedNotebook, settleNotebookEdit } from "../../src/lib/notebook";
-import type { InkChunkChoice } from "../../src/lib/notebook-ink";
-import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../../src/features/collaboration/model/ink-units";
+} from "../model/ink-commit";
+import { MAX_UPDATE_BYTES, fromBase64 } from "../model/protocol";
+import { untilChanged } from "../model/read-cache";
+import type { SharedDocument } from "../model/shared-document";
+import { settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
+import type { InkChunkChoice } from "@/lib/notebook-ink";
+import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../model/ink-units";
 import { InkOutbox, sendFirstInkCommit, type InkCommitTransport, type StoredInkCommit } from "./ink-outbox";
-import { applyInkUpdate } from "./ink-sync";
-import { durableWrite } from "./journal";
+import { applyInkUpdate, readInkChanges, type HeldNotebook, type InkChangesRequest } from "./ink-sync";
+import type { InkStore } from "./ink-store";
 
 /**
- * 共有の 2.1 の教材の手書きを送る main の側 (docs/sigmadoc-21-server-changes.md「3」)。
+ * 共有の 2.1 の教材の手書きを送る側 (docs/sigmadoc-21-server-changes.md「3」)。PC は main が、iPad は `BrowserSharedClient` が使う。
  *
  * - `accepted`: サーバーが受け付けた状態の写し (本文とまとまり)。自分の `/updates` は受け取りが済んでから、相手の更新は
  *   届いたときに、まとめた書き込みは受け付けられたときに当てる。送っていない本文の更新は入らない。
@@ -43,10 +42,10 @@ export class InkSession {
     private pairs: Record<string, InkIntent>,
   ) {}
 
-  /** `directory` (共有教材の記録のフォルダの `ink/`) を開く。`accepted` は、サーバーから取った今の状態。 */
-  static async open(directory: string, accepted: SharedNotebook, transport: InkCommitTransport): Promise<InkSession> {
-    const outbox = await InkOutbox.open(directory);
-    const pairs = await fs.readFile(path.join(directory, PAIRS), "utf8").then((raw) => JSON.parse(raw) as Record<string, InkIntent>).catch(() => ({}));
+  /** `store` (端末のこの共有教材の置き場所) を開く。`accepted` は、サーバーから取った今の状態。 */
+  static async open(store: InkStore, accepted: SharedNotebook, transport: InkCommitTransport): Promise<InkSession> {
+    const outbox = await InkOutbox.open(store);
+    const pairs = await store.read(PAIRS).then((raw) => JSON.parse(raw ?? "{}") as Record<string, InkIntent>).catch(() => ({}));
     return new InkSession(outbox, accepted, transport, pairs);
   }
 
@@ -79,7 +78,7 @@ export class InkSession {
     // Persist the intent now. Only a request built after those edits can name their Yjs items.
     const pending = after || this.outbox.list().length
       ? { version: 1 as const, deferred: true as const, intent, request: {
-        protocol: 1 as const, epoch: this.accepted.epoch, operationId: randomUUID(), kind: options.kind ?? "manual" as const, chunks: [],
+        protocol: 1 as const, epoch: this.accepted.epoch, operationId: crypto.randomUUID(), kind: options.kind ?? "manual" as const, chunks: [],
       } }
       : await this.prepare(intent, options.kind);
     if (!pending) return;
@@ -88,26 +87,68 @@ export class InkSession {
     return stored;
   }
 
-  project(body: SharedDocument) {
-    return settleMergedNotebook(applyInkIntents(inkIntentBase({ body, units: this.accepted.units }), this.pending()).document);
+  /** 送信待ちまで重ねた教材。`partial` でなければ、まだ届いていないまとまりがあると止まる。 */
+  project(body: SharedDocument, partial = false) {
+    const shared = { body, units: this.accepted.units };
+    return settleMergedNotebook(applyInkIntents(inkIntentBase(partial ? withMissingChunks(shared) : shared), this.pending()).document);
   }
 
   private async prepare(intent: InkIntent, kind?: InkCommitRequest["kind"], operationId?: string) {
+    // 読むところから要求を作るところまで、間に何も待たない。待つ間に届いた相手の線は `next` に無く、消したことになる。
     const base = inkIntentBase(this.accepted);
     const applied = applyInkIntent(base, intent, this.transport.choice?.(this.accepted));
-    await this.outbox.addStash(applied.stash);
     const read = settleMergedNotebook(base.document);
     const next = settleNotebookEdit(applied.document, read);
     const prepared = prepareInkCommit(this.accepted, read, next, { unplace: applied.unplace, seen: seenInkRevisions(intent), kind, operationId });
     prepared.body.destroy();
     for (const unit of prepared.units.values()) unit.destroy();
+    await this.outbox.addStash(applied.stash);
     if (!prepared.request.body && !prepared.request.chunks.length && !prepared.request.unplace?.length) return undefined;
     return { version: 1 as const, request: prepared.request, intent };
   }
 
   /** 受け付けられた状態をサーバーから取り直す (知らないまとまりの更新が来た、つなぎ直した)。 */
   async refresh(): Promise<void> {
-    this.accepted = await this.transport.latest();
+    this.take(await this.transport.latest());
+  }
+
+  /** 受け付けられた状態を、持っているものとの差だけで新しくする。本文は先に `/sync` で新しくしておく。 */
+  catchUp(request: InkChangesRequest): Promise<void> {
+    return readInkChanges(this.accepted as HeldNotebook, request);
+  }
+
+  /**
+   * サーバーから取った状態を写しにする。取っている間に届いた更新や受け付けられた書き込みは答えに無いことがあるので、
+   * 今の写しと合わせる (同じ世代の中で、共有の文書は減らない)。層の無いまとまりは、サーバーと同じく手放す。
+   */
+  private take(latest: SharedNotebook): SharedNotebook {
+    const { body, units, revisions } = this.accepted;
+    latest.body.applyUpdate(body.snapshot());
+    body.destroy();
+    const placed = new Set(placedChunkIds(latest.body.project() as unknown as SigmaDocument));
+    const [merged, seen] = [new Map(latest.units), new Map(latest.revisions)];
+    for (const [id, unit] of units) {
+      const read = merged.get(id);
+      if (read && !sameBytes(read.snapshot(), unit.snapshot())) read.applyUpdate(unit.snapshot());
+      else if (read || placed.has(id)) {
+        read?.destroy();
+        merged.set(id, unit);
+      }
+      if (merged.has(id)) seen.set(id, Math.max(seen.get(id) ?? 0, revisions.get(id) ?? 0));
+      if (merged.get(id) !== unit) unit.destroy();
+    }
+    return this.accepted = { ...latest, units: merged, revisions: seen };
+  }
+
+  /**
+   * 一度送ろうとして届かなかった書き込みの線の置き場所 (ページや段落) が、その間に消えた。同じ要求のまま送ると、線は残った
+   * ページに紛れるので、作り直して控えに入れる。受け付けられていて応答だけが届かなかったものは、線が写しにあるので作り直さない。
+   */
+  private outOfPlace({ intent: { added } }: StoredInkCommit): boolean {
+    const { body, units } = this.accepted;
+    if (added.every(({ stroke }) => landing(body)(stroke.pin))) return false;
+    const mine = new Set(added.map(({ stroke }) => stroke.id));
+    return ![...units.values()].some((unit) => sharedChunkOf(unit).strokes.some(({ id }) => mine.has(id)));
   }
 
   /** 本文の更新をここまで送ってよい: 送信待ちの最初の手書きの変更の `after`。手書きの送信待ちが無ければ undefined (制限なし)。 */
@@ -123,7 +164,7 @@ export class InkSession {
 
   /** socket の `inkUpdate` を写しに当てる。知らないまとまりなら false (呼び出し側が取り直す)。 */
   applyChunk(message: { chunkId: string; update: string; seq: number }): boolean {
-    return applyInkUpdate(this.accepted as SharedNotebook & { units: Map<string, SharedDocument>; revisions: Map<string, number> }, message);
+    return applyInkUpdate(this.accepted as HeldNotebook, message);
   }
 
   paired(operationId: string) {
@@ -164,8 +205,8 @@ export class InkSession {
       const first = this.outbox.list()[0];
       if (!first) return { status: "idle" };
       if (first.after && bodyPending(first.after)) return { status: "waiting", for: first.after };
-      if (first.deferred) {
-        const prepared = await this.prepare(first.intent, first.request.kind, first.request.operationId);
+      if (first.deferred || this.outOfPlace(first)) {
+        const prepared = await this.prepare(first.intent, first.request.kind, first.deferred && first.request.operationId);
         if (!prepared) {
           await this.outbox.remove(first.request.operationId);
           continue;
@@ -174,7 +215,7 @@ export class InkSession {
       }
       const result = await sendFirstInkCommit(this.outbox, {
         post: (request) => this.transport.post(request),
-        latest: async () => (this.accepted = await this.transport.latest()),
+        latest: async () => this.take(await this.transport.latest()),
         choice: this.transport.choice?.bind(this.transport),
       });
       if (!result) return { status: "idle" };
@@ -190,9 +231,13 @@ export class InkSession {
   }
 
   private async writePairs(pairs: Record<string, InkIntent>): Promise<void> {
-    await durableWrite(path.join(this.outbox.directory, PAIRS), JSON.stringify(pairs));
+    await this.outbox.store.write(PAIRS, JSON.stringify(pairs));
     this.pairs = pairs;
   }
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
 }
 
 /** 本文の更新 (base64) を写しに当てるための復号。 */
@@ -204,9 +249,11 @@ export function bodyUpdateBytes(update: string): Uint8Array {
  * 最新に新しい線を入れるときのまとまりの選び方: 状態が切り替えの大きさを超えたまとまりには入れず、層のある空の
  * まとまりは使い直す (`sharedInkChoice` と同じ決まりを、今の状態の大きさで)。
  */
-export function inkChoiceOf(shared: SharedNotebook): InkChunkChoice {
-  const placed = placedChunkIds(shared.body.project() as unknown as SigmaDocument);
-  const full = new Set([...shared.units].filter(([, unit]) => unit.snapshot().byteLength > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
-  const reuse = placed.filter((id) => !full.has(id) && (shared.units.get(id)?.project() as { strokes?: unknown[] } | undefined)?.strokes?.length === 0);
+export function inkChoiceOf({ body, units }: SharedNotebook): InkChunkChoice {
+  const placed = placedChunkIds(body.project() as unknown as SigmaDocument);
+  const full = new Set([...units].filter(([, unit]) => stateBytes(unit) > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
+  const reuse = placed.filter((id) => !full.has(id) && units.has(id) && sharedChunkOf(units.get(id)!).strokes.length === 0);
   return { full, reuse, renewMoved: true };
 }
+const stateBytes = untilChanged((unit) => unit.snapshot().byteLength);
+const landing = untilChanged((body) => landingIn(body.project() as unknown as SigmaDocument));
