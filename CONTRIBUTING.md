@@ -187,8 +187,7 @@ macOSのB4 three-column PDF、SIGMA AI packaged runtime、User journeysは、mai
 手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
 `pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=3` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
 計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
-`ai-parallel-run.spec.ts`・`ai-run-card-side-chat.spec.ts`・`caret-before-block-controls.spec.ts`・`shape-draft-position.spec.ts` は、
-配布と同じビルドでも実行します (「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
+一部のファイルは、配布と同じビルドでも実行します (一覧は [Checks](.github/workflows/checks.yml) の「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
 CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機能確認、公開版・インストール済みアプリの確認は
 それぞれ分けて報告します。保存ロックを変更した場合の配布物検査と対応OSの確認も下記の配布手順に従います。
 リリース手順は [配布手順](docs/distribution.md) にあります。
