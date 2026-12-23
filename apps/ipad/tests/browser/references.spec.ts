@@ -12,7 +12,7 @@ const note = () => sample([text("p_a", LONG), { ...text("p_b", LONG), pagination
   [box("box_a", 120, 420), box("box_b", 420, 2 * PAGE + 420)], "2.1");
 const actions = (page: Page) => page.locator(".notebook-actions");
 const more = async (page: Page, name: string) => {
-  await actions(page).getByRole("button", { name: "その他の操作", exact: true }).click();
+  await actions(page).getByRole("button", { name: "その他", exact: true }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 };
 const scroller = (page: Page) => page.locator(".editor-canvas");

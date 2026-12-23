@@ -381,7 +381,6 @@ export default function OverlayCanvasEditorClient({
     pendingOverlaySaveHistoryGroupRef,
     imageCropDirtyRef,
     mountedRef,
-    suppressNextSaveRef,
     explicitlySavedShapeStatesRef,
     externalRevisionRef,
     lastEmittedSnapshotRef,
@@ -733,7 +732,7 @@ export default function OverlayCanvasEditorClient({
     getBlockAnchorScope,
     getLastDrawnBlockRects,
     getPreservedShapeIds,
-    suppressNextSaveRef,
+    explicitlySavedShapeStatesRef,
     setShapes,
     assetsRef,
     extensionsRef,
@@ -786,23 +785,22 @@ export default function OverlayCanvasEditorClient({
     }
 
     shapesRef.current = resolved;
+    // Moved along with the text, a shape is not edited: nothing of it is saved.
+    explicitlySavedShapeStatesRef.current.add(resolved);
     if (anchorsChanged) {
       // An AI/imported shape may arrive without an anchor. Once body blocks are
       // measurable, persist the inferred block anchor without adding a separate
       // undo step. The shape coordinates remain unchanged.
-      explicitlySavedShapeStatesRef.current.add(resolved);
       queueOverlaySave({ history: "coalesce" });
-    } else {
-      suppressNextSaveRef.current = true;
     }
     setShapes(resolved);
     return true;
-  }, [explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef, suppressNextSaveRef]);
+  }, [explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef]);
   useDocumentSnapshotSync({
     setPreview,
     clearQueuedOverlaySave,
     imageCropDirtyRef,
-    suppressNextSaveRef,
+    explicitlySavedShapeStatesRef,
     modeRef,
     selectedIdsRef,
     shapesRef,
@@ -828,7 +826,7 @@ export default function OverlayCanvasEditorClient({
     seenDocumentSnapshotRef,
     mode,
   });
-  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, suppressNextSaveRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
+  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
 
   // On entering overlay editing, re-derive anchored shapes' y from the current
   // block layout so figures sit where the text now flows (text may have reflowed
@@ -921,7 +919,7 @@ export default function OverlayCanvasEditorClient({
     shapesRef,
     canvasWidthRef,
     canvasHeightRef,
-    suppressNextSaveRef,
+    explicitlySavedShapeStatesRef,
     insertedTableFocusRef,
     setShapes,
     selectKnownShape,

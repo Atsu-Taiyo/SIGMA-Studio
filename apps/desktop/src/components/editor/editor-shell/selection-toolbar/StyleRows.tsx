@@ -5,7 +5,7 @@ import { fillOpacityToPercent, percentToFillOpacity } from "@/lib/fill-opacity";
 import { useT } from "@/lib/i18n/react";
 import { Button } from "@/components/ui/Button";
 import { Segmented } from "@/components/ui/Segmented";
-import { Slider } from "@/components/ui/Slider";
+import { Slider, type SliderProps } from "@/components/ui/Slider";
 import { SHAPE_MENU_ICONS, useShapeMenuLabels } from "../../overlay-canvas/context-menu";
 import { shapeMenuItemAction, type ShapeMenuEntry } from "../../overlay-canvas/shape-action-menu";
 import type { OverlayArrowhead } from "../../overlay-canvas/types";
@@ -31,15 +31,18 @@ export function StyleRow({ label, segmented = false, children }: { label: string
   </div>;
 }
 
-// A drag previews the selection. Commit once on release, so undo reverses one gesture.
-export function OpacityRow({ label, opacity, disabled, apply, axis, selected }: {
-  label: string;
+/**
+ * 不透明度のスライダー。引いている間は選択に見本を被せ、離したときに 1 回だけ確定する (取り消しも 1 回で戻る)。
+ * 選択カードの「透明度」と、下の行が使う。
+ */
+export function useOpacitySlider({ opacity, disabled = false, apply, axis, selected = true }: {
+  /** 選択でそろった値。食い違うときは `null`。 */
   opacity: number | null;
-  disabled: boolean;
+  disabled?: boolean;
   apply: (patch: OverlaySelectionStylePatch) => void;
   axis: "strokeOpacity" | "fillOpacity" | "opacity";
-  selected: boolean;
-}) {
+  selected?: boolean;
+}): { percent: number; mixed: boolean; slider: SliderProps } {
   const dragging = useRef(false);
   const [draft, setDraft] = useState<number | null>(null);
   const percent = draft ?? fillOpacityToPercent(opacity ?? undefined);
@@ -55,23 +58,36 @@ export function OpacityRow({ label, opacity, disabled, apply, axis, selected }: 
     }
     setDraft(null);
   };
-  return <StyleRow label={label}>
-    <Slider aria-label={label} min={0} max={100} value={percent} disabled={disabled}
-      onPointerDown={event => {
+  return {
+    percent,
+    mixed: opacity === null && draft === null,
+    slider: {
+      min: 0, max: 100, value: percent, disabled,
+      onPointerDown: event => {
         if (event.button !== 0) return;
         dragging.current = true;
         event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerUp={() => finish(true)} onPointerCancel={() => finish(false)}
-      onLostPointerCapture={() => finish(false)} onBlur={() => finish(true)}
-      onChange={event => {
+      },
+      onPointerUp: () => finish(true),
+      onPointerCancel: () => finish(false),
+      onLostPointerCapture: () => finish(false),
+      onBlur: () => finish(true),
+      onChange: event => {
         const value = event.currentTarget.valueAsNumber;
         const patch = { [axis]: percentToFillOpacity(value) };
         if (!dragging.current) return apply(patch);
         setDraft(value);
         if (selected) dispatchOverlayStylePreview(patch);
-      }} />
-    <output>{opacity === null && draft === null ? "—" : percent + "%"}</output>
+      },
+    },
+  };
+}
+
+export function OpacityRow({ label, ...value }: { label: string } & Parameters<typeof useOpacitySlider>[0]) {
+  const { percent, mixed, slider } = useOpacitySlider(value);
+  return <StyleRow label={label}>
+    <Slider aria-label={label} {...slider} />
+    <output>{mixed ? "—" : percent + "%"}</output>
   </StyleRow>;
 }
 

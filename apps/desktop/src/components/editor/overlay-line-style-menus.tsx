@@ -159,6 +159,7 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
   onToggle,
   onSelect,
   returnFocusToButton = false,
+  touch,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   options?: OverlayLineDashOption<T>[];
@@ -169,6 +170,8 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
   onSelect: (value: T) => void;
   /** 閉じた焦点をこのボタンへ戻す。表の罫線は、セルの本文へ戻すと選択が外れる。 */
   returnFocusToButton?: boolean;
+  /** 指で押す所での開く側。名前の吹き出しは、そこではほかの部品が出す (`selection-toolbar/controls` の `TouchTools`)。 */
+  touch?: { side: "top" | "bottom" } | null;
 }) {
   const t = useT("chrome");
   // 呼び出し側が選択肢を渡さないときは既定の3種。ラベルは chrome namespace から引くので、
@@ -187,7 +190,7 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
         buttonRef={buttonRef}
         variant="lineDash"
         active={open}
-        tooltip={{ label: t("format.lineDash.tooltip", { value: currentLabel }) }}
+        tooltip={touch ? undefined : { label: t("format.lineDash.tooltip", { value: currentLabel }) }}
         aria-label={buttonLabel}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -197,7 +200,7 @@ export function OverlayLineDashMenuButton<T extends string = OverlayDash>({
         <LineDashButtonPreview options={resolvedOptions} value={currentValue} mixed={!currentValue} />
       </EditorToolbarMenuButton>
       <Menu open={open} anchorRef={buttonRef} returnFocusToAnchor={returnFocusToButton} onOpenChange={onToggle}>
-        <MenuContent aria-label={t("format.lineDash.label")}>
+        <MenuContent aria-label={t("format.lineDash.label")} side={touch?.side}>
           <MenuRadioGroup value={currentValue ?? ""}>
             {resolvedOptions.map((option) => (
               <MenuRadioItem key={option.value} value={option.value} aria-label={option.label} icon={<LineDashMenuPreview option={option} />} onSelect={keepOpen(() => onSelect(option.value))}>
@@ -220,6 +223,7 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
   onToggle,
   onSelect,
   returnFocusToButton = false,
+  touch,
 }: {
   buttonRef: RefObject<HTMLButtonElement | null>;
   options?: OverlayLineWidthOption<T>[];
@@ -230,6 +234,8 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
   onSelect: (value: T) => void;
   /** 閉じた焦点をこのボタンへ戻す。表の罫線は、セルの本文へ戻すと選択が外れる。 */
   returnFocusToButton?: boolean;
+  /** 指で押す所での開く側。名前の吹き出しは、そこではほかの部品が出す (`selection-toolbar/controls` の `TouchTools`)。 */
+  touch?: { side: "top" | "bottom" } | null;
 }) {
   const t = useT("chrome");
   const resolvedOptions = options ?? (OVERLAY_LINE_WIDTH_VALUES.map((option) => ({
@@ -249,7 +255,7 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
         buttonRef={buttonRef}
         variant="lineWidth"
         active={open}
-        tooltip={{ label: t("format.lineWidth.tooltip", { value: currentLabel }) }}
+        tooltip={touch ? undefined : { label: t("format.lineWidth.tooltip", { value: currentLabel }) }}
         aria-label={buttonLabel}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -259,7 +265,7 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
         <LineWidthPreview size={previewValue} mixed={!currentValue} variant="button" options={options} />
       </EditorToolbarMenuButton>
       <Menu open={open} anchorRef={buttonRef} returnFocusToAnchor={returnFocusToButton} onOpenChange={onToggle}>
-        <MenuContent aria-label={t("format.lineWidth.label")}>
+        <MenuContent aria-label={t("format.lineWidth.label")} side={touch?.side}>
           <MenuRadioGroup value={currentValue ?? ""}>
             {resolvedOptions.map((option) => (
               <MenuRadioItem key={option.value} value={option.value} aria-label={option.label} icon={<LineWidthPreview size={option.value} options={options} />} onSelect={keepOpen(() => onSelect(option.value))}>

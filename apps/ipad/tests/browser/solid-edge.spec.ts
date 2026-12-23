@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { getSolidStrokes, shapePointTransform } from "../../../desktop/src/features/drawing";
-import { action, library, make, material, one, panel, row, start, tab, tap, touch } from "./material";
+import { action, library, lineAs, make, material, one, panel, row, start, tab, tap, touch } from "./material";
 import { button, stylus } from "./notebook";
 
 /**
@@ -40,8 +40,7 @@ test("選んだ立体の線に触れると、その辺だけの太さと線種�
   const at = await on(page, box, UPRIGHT), { index: first } = UPRIGHT;
   await touch(page, ...at);
   await expectMarked(page, box, UPRIGHT);
-  await action(page, "線").tap();
-  await action(page, "太さ 9").tap();
+  await lineAs(page, "線幅", "極太");
   expect(await lines(page, "box")).toMatchObject({ size: "m", solidEdgeSize: before.map((_, i) => i === first ? "xl" : "m"), solidEdgeDash: before });
 
   // The panel shows the line of the edge, and changes only that. The color is one of the whole solid.
@@ -66,8 +65,7 @@ test("選んだ立体の線に触れると、その辺だけの太さと線種�
 
   // A step back takes the edge back, which is still the one that is changed.
   await touch(page, ...at);
-  await action(page, "線").tap();
-  await action(page, "太さ 1.2").tap();
+  await lineAs(page, "線幅", "極細");
   expect((await lines(page, "box")).solidEdgeSize![first]).not.toBe("xl");
   await button(page, "取り消す").tap();
   expect(await lines(page, "box")).toEqual(styled);
@@ -92,7 +90,7 @@ test("回した立体と反転した立体でも、鉛筆で触れた辺が選�
     await expectMarked(page, shape, edge);
   }
   // A locked one has no edges to be changed.
-  await page.getByRole("button", { name: "その他の操作" }).tap();
+  await action(page, "その他").tap();
   await page.getByRole("menuitem", { name: "ロック", exact: true }).tap();
   await expect(mark(page)).toHaveCount(0);
 });

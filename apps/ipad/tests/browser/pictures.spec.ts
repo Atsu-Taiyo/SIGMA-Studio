@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
-import { action, around, item, kept, library, make, note, one, tap, type Kept } from "./material";
+import { action, around, item, kept, library, make, note, one, paint as fill, tap, type Kept } from "./material";
 import { button, line, shape, stylus } from "./notebook";
 
 /**
@@ -20,7 +20,7 @@ const paint = (page: Page, w: number, h: number, color: string, type = "image/pn
 const FIGURE = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect x="20" y="30" width="100" height="60" fill="#dde6f5" stroke="#334455"/><circle cx="210" cy="90" r="40" fill="none" stroke="#aa3333"/><text x="40" y="160" font-size="20">三角形</text></svg>`;
 const svg = (source: string) => "data:image/svg+xml," + encodeURIComponent(source);
 const kind = (s: Kept) => s.type === "geo" ? s.props.geo as string : s.type;
-const menu = async (page: Page, name: string) => { await action(page, "その他の操作").tap(); await item(page, name).tap(); };
+const menu = async (page: Page, name: string) => { await action(page, "その他").tap(); await item(page, name).tap(); };
 const assetsOf = async (page: Page) => Object.values((await note(page) as SigmaDocument).pageLayout!.overlay!.overlaySnapshot!.assets) as { id: string; props: { w: number; h: number; mimeType: string; src: string } }[];
 const sent = (page: Page, name: string) => page.evaluate(name => window.tablet.sent.find(m => m.action === name), name) as Promise<Record<string, never> | undefined>;
 
@@ -31,7 +31,7 @@ test("画像を別のものに置き換えても枠はそのままで、元の�
   const lib = await library(page, info, [image("photo", 220, 420, 240, 180, { crop: half })], asset("photo", 400, 300, "image/jpeg", old));
   await tap(page, "photo");
   // It is no drawing, which could become figures.
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await expect(item(page, "図形に変換")).toHaveCount(0);
   const chooser = page.waitForEvent("filechooser");
   await item(page, "画像を置き換え…").tap();
@@ -79,8 +79,7 @@ test("SVGの画像を図形に変換でき、部品を1つずつ直せる", asyn
   await expect(page.locator(".notebook-selection")).toBeVisible();
   await menu(page, "グループ解除");
   await tap(page, (await kept(page)).find(s => kind(s) === "rectangle")!.id);
-  await action(page, "塗り").tap();
-  await action(page, "色 9").tap();
+  await fill(page, "内部塗りつぶし", "#a5cf3a");
   const own = await lib.roundTrip();
   expect(own.map(kind).sort()).toEqual(["ellipse", "rectangle", "text"]);
   expect(own.find(s => kind(s) === "rectangle")!.props).toMatchObject({ fill: "solid", fillColor: "#a5cf3a" });

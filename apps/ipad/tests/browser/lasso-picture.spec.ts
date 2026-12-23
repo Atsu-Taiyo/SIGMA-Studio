@@ -54,7 +54,7 @@ for (const kind of ["自由に囲む", "四角で囲む"] as const) {
 
     const scale = await page.locator(".page-canvas").first().evaluate(c => c.getBoundingClientRect().width / (c as HTMLElement).offsetWidth);
     const picture = async (count: number) => {
-      await action(page, "その他の操作").click();
+      await action(page, "その他").click();
       await page.getByRole("menuitem", { name: "画像にする" }).click();
       await expect.poll(async () => (await sent(page, "picture")).length).toBe(count);
       return (await sent(page, "picture")).at(-1) as { rect: { width: number; height: number }; polygon?: unknown[]; width: number; pages: string };
@@ -111,7 +111,7 @@ test("何も選ばれない余白を囲んでも画像にでき、赤シート�
   await stylus(page, around([100, 880, 360, 1010]));
   await expect(action(page, "SIGMA AI に質問")).toBeVisible();
   await expect(action(page, "色")).toHaveCount(0);
-  await action(page, "その他の操作").click();
+  await action(page, "その他").click();
   await page.getByRole("menuitem", { name: "画像にする" }).click();
   await expect.poll(async () => (await sent(page, "picture")).length).toBe(1);
   expect(await color()).toBeLessThan(3);

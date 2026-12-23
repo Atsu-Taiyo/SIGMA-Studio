@@ -269,7 +269,7 @@ test("what is chosen has pictures alone, with names and hints, and the colors an
   await stylus(page, [[270, 390], [500, 390], [500, 500], [270, 500], [270, 392]]);
   const bar = page.getByRole("toolbar", { name: "選んだものの操作" }), of = (name: string) => bar.getByRole("button", { name, exact: true });
   await expect(bar).toBeVisible();
-  expect(await named(bar)).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他の操作"]);
+  expect(await named(bar)).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他"]);
   for (const one of await bar.getByRole("button").all()) expect(await box(one)).toMatchObject({ width: expect.closeTo(44, 1), height: expect.closeTo(44, 1) });
   await of("色").click();
   const chosen = () => bar.locator(".notebook-action-style button").evaluateAll(all => all.map(el => el.getAttribute("aria-label")! + (el.getAttribute("aria-pressed") === "true" ? "*" : "")));
@@ -302,7 +302,7 @@ test("the bar of a figure is pictures alone in every window, and the question to
   for (const [width, height] of WINDOWS) {
     await page.setViewportSize({ width, height });
     await expect.poll(async () => { const at = await box(bar); return at.x >= 0 && at.x + at.width <= width; }, `${width}`).toBe(true);
-    expect(await named(bar), `${width}`).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "複製", "削除", "その他の操作"]);
+    expect(await named(bar), `${width}`).toEqual(["SIGMA AI に質問", "枠線", "内部塗りつぶし", "線種（現在: 実線）", "線幅（現在: 中）", "コメントを追加", "書式", "複製", "削除", "その他"]);
     expect(await bar.getByRole("button").evaluateAll(all => all.map(el => el.getBoundingClientRect()).filter(({ width, height }) => Math.round(width) !== 44 || Math.round(height) !== 44).length), `${width}`).toBe(0);
     // Its black face, within the room which can be pressed: as wide as high, and round.
     const [wide, high, round] = await bar.getByRole("button", { name: "SIGMA AI に質問" }).evaluate(el => {

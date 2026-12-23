@@ -18,7 +18,7 @@ type Chart = Kept & { props: { w: number; h: number; sourceTableShapeId: string;
 const charts = async (page: Page) => (await kept(page)).filter(s => s.type === "chartShape") as Chart[];
 const settings = (page: Page) => page.getByRole("dialog", { name: "グラフ設定" });
 const drawn = (page: Page, id: string) => page.locator(`.editor-canvas .page-canvas [data-overlay-shape-id="${id}"]`).first();
-const menu = async (page: Page, name: string) => { await action(page, "その他の操作").tap(); await item(page, name).tap(); };
+const menu = async (page: Page, name: string) => { await action(page, "その他").tap(); await item(page, name).tap(); };
 const cells = (page: Page) => page.locator(".notebook-shape-editor td");
 async function write(page: Page, cell: number, text: string) {
   await cells(page).nth(cell).tap();
@@ -39,7 +39,7 @@ test("表からグラフを作ると、表の下にPCと同じ大きさで置か
   const frame = (await page.locator(".notebook-selection").boundingBox())!, box = await shape(page, id);
   expect(Math.abs(frame.y - box.y)).toBeLessThan(12);
   await expect(settings(page)).toHaveCount(0);
-  await action(page, "編集").tap();
+  await action(page, "グラフ設定").tap();
   await expect(settings(page)).toBeVisible();
   expect(apart((await settings(page).boundingBox())!, box)).toBe(true);
   const small = await settings(page).locator("button:visible, label:has(input):visible, input[type=text]:visible").evaluateAll(list =>
@@ -95,7 +95,7 @@ test("表を直すとグラフと覚えている値も変わり、表を消し�
   await expect.poll(async () => (await kept(page)).map(s => s.id)).toEqual([id]);
   expect(await drawn(page, id).innerHTML()).toBe(shown);
   await tap(page, id);
-  await action(page, "編集").tap();
+  await action(page, "グラフ設定").tap();
   await expect(settings(page).getByTestId("chart-settings-source")).toContainText("元の表が見つかりません");
   await settings(page).getByRole("button", { name: "閉じる" }).tap();
   const [chart] = await lib.roundTrip() as Chart[];

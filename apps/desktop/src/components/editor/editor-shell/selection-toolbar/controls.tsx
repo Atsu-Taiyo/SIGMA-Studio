@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode, type RefObject } from "react";
 
 import { Menu, MenuContent } from "@/components/ui/Menu";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
@@ -19,6 +19,14 @@ export function useToolbarMenus<Id extends string>() {
 }
 
 export const TOOLBAR_ICON_SIZE = 16;
+
+/**
+ * 選択の操作を並べる所の都合。既定は PC のカードで、`null` のまま使う。
+ * iPad の帯 (`notebook/SelectionBar`) は図形のそばに出て、指で押す。開く面は、帯から見て図形と反対の `side` に出し、
+ * そこに入らないときも、選んだもの (`clearOf`) を隠さない。名前の吹き出しは iPad の側 (`notebook/ToolHints`) が出し、
+ * 検索欄へ焦点を移してキーボードを出すこともしない。
+ */
+export const TouchTools = createContext<{ side: "top" | "bottom"; clearOf: () => DOMRect } | null>(null);
 
 /** アイコンだけのボタン。ラベルは読み上げとツールチップに使う。 */
 export function ToolIconButton({
@@ -115,6 +123,7 @@ export function ToolColorMenu({
   palette: (props: { close: () => void }) => ReactNode;
 }) {
   const open = openId === id && !disabled;
+  const touch = useContext(TouchTools);
   return (
     <div className="shape-menu-anchor">
       <EditorToolbarColorButton
@@ -149,7 +158,8 @@ export function ToolColorMenu({
         onClose={() => onClose(id)}
         className="color-popover"
         ariaLabel={label}
-        placement="top"
+        placement={touch?.side ?? "top"}
+        clearOf={touch?.clearOf}
       >
         {open && palette({ close: () => onClose(id) })}
       </ToolbarPopover>
@@ -175,9 +185,10 @@ export function ToolMenu({
   ariaLabel: string;
   children: ReactNode;
 }) {
+  const touch = useContext(TouchTools);
   return (
     <Menu open={openId === id} anchorRef={buttonRef} onOpenChange={() => onClose(id)}>
-      <MenuContent aria-label={ariaLabel} className={className} side="top">{children}</MenuContent>
+      <MenuContent aria-label={ariaLabel} className={className} side={touch?.side ?? "top"}>{children}</MenuContent>
     </Menu>
   );
 }
@@ -203,6 +214,7 @@ export function ToolPopover({
   children: ReactNode;
 }) {
   const open = openId === id;
+  const touch = useContext(TouchTools);
   return (
     <ToolbarPopover
       open={open}
@@ -211,7 +223,8 @@ export function ToolPopover({
       className={className}
       role={role}
       ariaLabel={ariaLabel}
-      placement="top"
+      placement={touch?.side ?? "top"}
+      clearOf={touch?.clearOf}
     >
       {open && children}
     </ToolbarPopover>

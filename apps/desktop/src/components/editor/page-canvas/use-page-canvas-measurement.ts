@@ -390,6 +390,13 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     if (nextShapes === normalized.shapes) {
       return;
     }
+    // Only the lines of this text count, measured where pagination has put them. A page that is moved, taken away or
+    // brought back has its figures in their new place at once, and its text only with the measurements that follow:
+    // until then they would hang on the text of another page. The last measurement asks here again.
+    const flow = flowRef.current;
+    if (!flow || layoutViewState.input !== layoutInput || layoutViewState.drawnOffsets !== readFlowDisplacementSignature(flow)) {
+      return;
+    }
 
     const nextOverlay: PageOverlay = {
       ...overlayRef.current,
@@ -398,7 +405,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     };
     overlayRef.current = nextOverlay;
     onReanchorOverlayRef.current(nextOverlay, normalized);
-  }, [isOpenPassPending, isWhiteboard, layoutViewState.blockRects, overlay.overlaySnapshot, pageHeightPx]);
+  }, [flowRef, isOpenPassPending, isWhiteboard, layoutInput, layoutViewState, overlay.overlaySnapshot, pageHeightPx]);
 
   // Before the repair for deleted blocks: joining two paragraphs removes one, but its words live on.
   useFiguresFollowText({
@@ -711,6 +718,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       if (
         current.input === layoutInput &&
         current.fontRevision === fontRevisionRef.current &&
+        current.drawnOffsets === appliedSpacerSignature &&
         current.pageCount === nextPageCount &&
         sameNumberMap(current.sectionPages, sectionPages) &&
         current.totalHeight === nextTotalHeight &&
@@ -740,6 +748,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       const next: PageLayoutSnapshot = {
         input: layoutInput,
         fontRevision: fontRevisionRef.current,
+        drawnOffsets: appliedSpacerSignature,
         blockAnchorable: anchorable,
         blockExtents: extents,
         blockRects: blockCanvasRects,
