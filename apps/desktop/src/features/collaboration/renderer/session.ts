@@ -669,6 +669,12 @@ export class RendererDocumentSession implements DocumentSession {
     this.undo.stopCapturing();
     return item;
   }
+  nextInk(direction: "undo" | "redo") {
+    const step = this.ink && this.inkHistory.next(direction, this.undo.undoStack.length);
+    if (!step || step.body) return undefined;
+    const { added, removed, changed } = step.intent, strokes = (items: typeof added) => items.map(item => item.stroke);
+    return { added: strokes(added), removed: strokes(removed), changed };
+  }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
     this.announceUpdate();
