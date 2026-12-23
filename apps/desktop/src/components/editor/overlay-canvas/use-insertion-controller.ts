@@ -60,7 +60,7 @@ export interface Dependencies {
   shapesRef: RefObject<OverlayShape[]>;
   canvasWidthRef: RefObject<number>;
   canvasHeightRef: RefObject<number>;
-  suppressNextSaveRef: RefObject<boolean>;
+  explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
   insertedTableFocusRef: RefObject<string | null>;
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
   selectKnownShape: (shape: OverlayShape, options?: { editing?: boolean; }) => void;
@@ -77,7 +77,7 @@ export function useOverlayInsertionController({
   shapesRef,
   canvasWidthRef,
   canvasHeightRef,
-  suppressNextSaveRef,
+  explicitlySavedShapeStatesRef,
   insertedTableFocusRef,
   setShapes,
   selectKnownShape,
@@ -173,7 +173,7 @@ export function useOverlayInsertionController({
     nextShapes = normalizeOverlayGroups(nextShapes);
     shapesRef.current = nextShapes;
     if (isOverlayRichTextShape(insertedShape)) {
-      suppressNextSaveRef.current = true;
+      explicitlySavedShapeStatesRef.current.add(nextShapes);
     }
     if (insertedShape.type === TABLE_SHAPE_TYPE) insertedTableFocusRef.current = insertedShape.id;
     setShapes(nextShapes);
@@ -184,7 +184,7 @@ export function useOverlayInsertionController({
       queueOverlaySave();
     }
     return insertedShape.id;
-  }, [canvasHeightRef, canvasWidthRef, commitOverlayChangeNow, focusedGroupIdRef, insertedTableFocusRef, lastCalloutCornerRadiusRef, queueOverlaySave, selectKnownShape, setShapes, shapesRef, suppressNextSaveRef]);
+  }, [canvasHeightRef, canvasWidthRef, commitOverlayChangeNow, explicitlySavedShapeStatesRef, focusedGroupIdRef, insertedTableFocusRef, lastCalloutCornerRadiusRef, queueOverlaySave, selectKnownShape, setShapes, shapesRef]);
 
   /**
    * Creates a chart from an existing table and selects it.

@@ -45,7 +45,7 @@ export interface Dependencies {
   bodyLinesAreSettled: () => boolean;
   /** Shapes the save's re-anchor leaves as stored (`OverlayEditPolicy.preservedShapeIds`). */
   getPreservedShapeIds: () => ReadonlySet<string> | undefined;
-  suppressNextSaveRef: RefObject<boolean>;
+  explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
   assetsRef: RefObject<Record<string, OverlayAsset>>;
   extensionsRef: RefObject<OverlayExtensions | undefined>;
@@ -74,7 +74,7 @@ export function useOverlaySaveController({
   getLastDrawnBlockRects,
   bodyLinesAreSettled,
   getPreservedShapeIds,
-  suppressNextSaveRef,
+  explicitlySavedShapeStatesRef,
   setShapes,
   assetsRef,
   extensionsRef,
@@ -129,7 +129,7 @@ export function useOverlaySaveController({
     const synced = requestGraph3DPictures(overlayBaseRef.current, charted, assetsRef.current, graph3DPictureRequests);
     if (synced !== shapesRef.current) {
       shapesRef.current = synced;
-      suppressNextSaveRef.current = true;
+      explicitlySavedShapeStatesRef.current.add(synced);
       setShapes(synced);
     }
 
@@ -179,7 +179,7 @@ export function useOverlaySaveController({
       }
     }
     imageCropDirtyRef.current = false;
-  }, [aheadOfDocumentRef, assetsRef, bodyLinesAreSettled, canvasHeightRef, canvasRef, canvasWidthRef, documentWriteReport, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, getShapeDrag, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setFailedWrites, setShapes, shapesRef, suppressNextSaveRef, syncBlockAnchors]);
+  }, [aheadOfDocumentRef, assetsRef, bodyLinesAreSettled, canvasHeightRef, canvasRef, canvasWidthRef, documentWriteReport, explicitlySavedShapeStatesRef, extensionsRef, getBlockAnchorScope, getLastDrawnBlockRects, getPreservedShapeIds, graph3DPictureRequests, getShapeDrag, imageCropDirtyRef, lastEmittedSnapshotRef, onChangeRef, overlayBaseRef, setFailedWrites, setShapes, shapesRef, syncBlockAnchors]);
 
   const clearQueuedOverlaySave = useCallback(() => {
     if (saveTimeoutRef.current) {
