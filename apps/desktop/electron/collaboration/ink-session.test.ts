@@ -92,6 +92,46 @@ describe("the ink side of a shared 2.1 session in main", () => {
     expect(allInkStrokes(read(again.accepted))).toHaveLength(1);
   });
 
+  it("sets a stroke aside when its page was removed before a write that had not arrived is sent again", async () => {
+    const server = new InkServer(material());
+    let connected = false;
+    const session = await InkSession.open(await folder(), server.fetch(), { ...transport(server),
+      async post(request) { if (!connected) throw new Error("socket hang up"); return server.commit(request); } });
+    const before = read(session.accepted);
+    await session.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s1", 0)])), null);
+    expect(await session.flush(() => false)).toEqual({ status: "lost" });
+    // つながらない間に、ほかの人がページ s1 を消した。
+    const other = new SharedDocument(server.body.snapshot());
+    const vector = other.vector();
+    other.change(other.project(), json(splitInkForSharing(settleNotebookEdit(removeSheet(before, "s1"), before)).document));
+    expect(server.updates(other.difference(vector))).toBeUndefined();
+    connected = true;
+    await session.refresh();
+    expect(await session.flush(() => false)).toEqual({ status: "idle" });
+    // 同じ要求のまま送ると、消えたページの線が残ったページの上に出る。
+    expect(ids(server.check())).toEqual([]);
+    expect(session.stash().map(({ id }) => id)).toEqual(["k1"]);
+    expect(session.pending()).toEqual([]);
+  });
+
+  it("does not set a stroke aside when only the answer to its write was lost", async () => {
+    const server = new InkServer(material());
+    const session = await InkSession.open(await folder(), server.fetch(), transport(server, 1));
+    const before = read(session.accepted);
+    await session.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s1", 0)])), null);
+    expect(await session.flush(() => false)).toEqual({ status: "lost" });
+    // この線を見ていない人が、ページ s1 を消した。
+    const other = new SharedDocument(server.body.snapshot());
+    const vector = other.vector();
+    const without = settleNotebookEdit(removeSheet(before, "s1"), before);
+    other.change(other.project(), json({ ...other.project(), content: without.content }));
+    expect(server.updates(other.difference(vector))).toBeUndefined();
+    await session.refresh();
+    expect(await session.flush(() => false)).toEqual({ status: "idle" });
+    expect(ids(server.check())).toEqual(["k1"]);
+    expect(session.stash()).toEqual([]);
+  });
+
   it("puts back a page's layer and strokes when the page removal paired with it is refused", async () => {
     const server = new InkServer(material());
     const session = await InkSession.open(await folder(), server.fetch(), transport(server));
