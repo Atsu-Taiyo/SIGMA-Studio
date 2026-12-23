@@ -1,9 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { sampleDocument } from "@/lib/sample-document";
 import type { DesktopAiEditChatRoom, DesktopAiResourceManifestEntry, DesktopAiResourceTree } from "@/types/desktop";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+
+/** 背面のアプリが操作できない状態か。編集画面を分割する枠と、その中の編集画面の、どちらも `.app-shell`。 */
+async function appIsolated(page: Page): Promise<boolean[]> {
+  return page.locator(".app-shell").evaluateAll((shells) => shells.map((shell) => shell.closest("[inert]") !== null));
+}
 
 test.describe("design system dialogs", () => {
   test.beforeEach(async ({ page }) => {
@@ -20,7 +25,7 @@ test.describe("design system dialogs", () => {
     const dialog = page.getByRole("dialog", { name: "ショートカット設定" });
     await expect(dialog).toBeVisible();
     expect(await dialog.evaluate((element) => element.parentElement?.parentElement === document.body)).toBe(true);
-    expect(await page.locator(".app-shell").evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+    expect(new Set(await appIsolated(page))).toEqual(new Set([true]));
     await expect(dialog.getByRole("searchbox", { name: "コマンドを検索" })).toBeFocused();
     const closeButton = dialog.getByRole("button", { name: "閉じる", exact: true });
     await expect(closeButton).toHaveCount(1);
@@ -46,7 +51,7 @@ test.describe("design system dialogs", () => {
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    expect(await page.locator(".app-shell").evaluate((element) => element.closest("[inert]") !== null)).toBe(false);
+    expect(new Set(await appIsolated(page))).toEqual(new Set([false]));
     expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
   });
 
@@ -57,7 +62,7 @@ test.describe("design system dialogs", () => {
 
     const dialog = page.getByRole("dialog", { name: "数式コマンド確認" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(1);
     const searchInput = dialog.getByRole("searchbox", { name: "TeXコマンドを検索" });
     await expect(searchInput).toBeFocused();
     const cards = dialog.getByRole("listitem");
@@ -246,6 +251,6 @@ test.describe("design system dialogs", () => {
     await expect(dialog).toHaveAttribute("aria-modal", "true");
     await expect(dialog.locator("..")).not.toHaveAttribute("inert", "");
     expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-    expect(await page.locator(".app-shell").evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+    expect(new Set(await appIsolated(page))).toEqual(new Set([true]));
   });
 });

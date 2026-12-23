@@ -73,7 +73,7 @@ test.describe("settings dialogs in English", () => {
     await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
     const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("textbox", { name: "Search commands" })).toBeVisible();
+    await expect(dialog.getByRole("searchbox", { name: "Search commands" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Reset all to defaults" })).toBeVisible();
     // コマンド名・カテゴリ・説明は WI-4 で `command` namespace に移した。一覧が全部
     // 英語で出ることをここで固定する (136 件あるので目視では守れない)。
@@ -90,7 +90,7 @@ test.describe("settings dialogs in English", () => {
 
   test("names the TeX environment dialog in English", async ({ page }) => {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("menuitem", { name: "TeX environment" }).click();
+    await page.getByRole("menuitem", { name: "TeX / TikZ environment" }).click();
     const dialog = page.getByRole("dialog", { name: "TeX environment" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("Preamble")).toBeVisible();
