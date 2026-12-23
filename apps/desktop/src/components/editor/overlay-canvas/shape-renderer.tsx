@@ -362,7 +362,6 @@ export const OverlayShapeView = memo(function OverlayShapeView({
       data-ink-brush={shape.type === "line" ? shape.props.ink?.brush : undefined}
       className={className}
       style={{
-        ...(isPlainInk(shape) && { "--ink-spread": `${Math.ceil(getStrokeInflation(shape))}px` }),
         left: bounds.x,
         top: bounds.y,
         width: bounds.w,
@@ -375,6 +374,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         // hit test; their rectangular DIV must not cover enclosed text/math.
         ...((shape.type === "geo" || shape.type === "line") && shape.props.hitTestMode === "stroke"
           ? { pointerEvents: "none" as const } : {}),
+        ...(isPlainInk(shape) && { "--ink-spread": `${Math.ceil(getStrokeInflation(shape))}px` }),
       }}
       onPointerDown={(event) => onPointerDown(event, shape)}
       onDoubleClickCapture={(event) => {

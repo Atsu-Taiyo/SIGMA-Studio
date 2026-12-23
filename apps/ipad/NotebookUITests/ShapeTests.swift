@@ -120,6 +120,18 @@ final class ShapeTests: UXMeasure {
         XCTAssertEqual(ink(all), 0, "it was erased"); leftOver("erased")
     }
 
+    /// A marker is mixed with the page and has no room round it to clear.
+    func testNothingIsLeftWhereAMarkerWas() {
+        newNote()
+        take("蛍光ペン")
+        pencil([[CGPoint(x: 160.3, y: 500.4), CGPoint(x: 260.6, y: 512.7), CGPoint(x: 420.2, y: 519.8)]], rest: 1); sleep(1)
+        XCTAssertGreaterThan(dark(CGRect(x: 180, y: 490, width: 200, height: 40), below: 215), 300, "the marker is there")
+        leftOver("marker straight")
+        undo(); leftOver("marker undone")
+        tap("やり直す"); sleep(1); leftOver("marker redone")
+        undo(); undo(); leftOver("marker gone")
+    }
+
     func testMovingOnChangesTheSize() {
         newNote()
         // The way begins and ends next to its corner at the upper left, 16 below it. Twice as far from the middle is (90, 402).
