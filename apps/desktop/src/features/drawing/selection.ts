@@ -87,7 +87,7 @@ export function expandShapeIdsWithGroupMembers(
  * Removes selected descendants whose selected ancestor already represents the
  * same transformation unit.
  */
-export function getTopmostSelectedShapes(shapes: OverlayShape[]): OverlayShape[] {
+export function getTopmostSelectedShapes(shapes: readonly OverlayShape[]): OverlayShape[] {
   const selectedShapeById = new Map(shapes.map((shape) => [shape.id, shape]));
   return shapes.filter((shape) => {
     let parentId = shape.parentId;

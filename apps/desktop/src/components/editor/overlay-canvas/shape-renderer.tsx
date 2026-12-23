@@ -104,12 +104,12 @@ const ORIGIN_PICK_MARKER_RADIUS = 14;
 /**
  * The `transform-origin` for a div laid out on the reference box.
  *
- * `"center"` for an un-rotated shape, so nothing about the layout of the un-rotated case changes.
- * Once a shape is turned, it turns about the middle of what it draws — for an arc that is 25px
+ * `"center"` for a shape which is neither turned nor mirrored: nothing about its layout changes.
+ * Every other one turns and is mirrored about the middle of what it draws — for an arc that is 25px
  * away from the middle of the box this div occupies. See `getShapeRotationPivot`.
  */
-function shapeTransformOrigin(shape: OverlayShape, bounds: OverlayBounds, rotation: number): string {
-  if (!rotation) {
+function shapeTransformOrigin(shape: OverlayShape, bounds: OverlayBounds): string {
+  if (!getShapeRotation(shape) && !shape.flipX && !shape.flipY) {
     return "center";
   }
 
@@ -350,7 +350,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         width: bounds.w,
         height: bounds.h,
         transform: composeShapeTransform(rotation, dragTranslate, shape.flipX, shape.flipY),
-        transformOrigin: shapeTransformOrigin(shape, bounds, rotation),
+        transformOrigin: shapeTransformOrigin(displayedShape, bounds),
         opacity: shape.opacity,
         isolation: textBoxDecoration ? "isolate" : undefined,
         // Pointer routing for outline-only frames uses the canvas geometry
@@ -482,7 +482,7 @@ export const OverlayShapeHitTarget = memo(function OverlayShapeHitTarget({
         width: bounds.w,
         height: bounds.h,
         transform: composeShapeTransform(rotation, dragTranslate, shape.flipX, shape.flipY),
-        transformOrigin: shapeTransformOrigin(shape, bounds, rotation),
+        transformOrigin: shapeTransformOrigin(shape, bounds),
         ...((shape.type === "geo" || shape.type === "line") && shape.props.hitTestMode === "stroke"
           ? { pointerEvents: "none" as const } : {}),
       }}
