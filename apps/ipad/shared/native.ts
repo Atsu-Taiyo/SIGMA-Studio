@@ -138,6 +138,7 @@ export class NativeSocket implements SharedSocketLike {
     if (this.readyState !== 1 || !this.id) return;
     void callNative("socketSend", { id: this.id, data }, this.channel).catch(() => this.deliver({ id: this.id!, event: "close", code: 1006 }));
   }
+  ping() { if (this.readyState === 1 && this.id) void callNative("socketPing", { id: this.id }, this.channel).catch(() => {}); }
   close(code?: number) {
     if (this.readyState === 3) return;
     this.readyState = 3;

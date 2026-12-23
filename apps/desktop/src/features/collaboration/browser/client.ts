@@ -32,6 +32,8 @@ export async function webRequest<T>(path: string, body?: unknown, actorId?: stri
 export interface SharedSocketLike {
   readonly readyState: number;
   send(data: string): void;
+  /** Keeps the connection from being taken for an idle one. A socket of a page cannot. */
+  ping?(): void;
   close(code?: number): void;
   onopen: (() => void) | null;
   onmessage: ((message: { data: unknown }) => void) | null;
@@ -162,7 +164,9 @@ export class BrowserSharedClient {
       view: async file => this.visible(file), visibleFiles: async files => this.visible(files[0] ?? null),
       presence: async (file, state) => {
         const entry = this.entry(file), { socket, told } = entry, presence = JSON.stringify({ type: "awareness", state });
-        if (socket?.readyState !== SOCKET_OPEN || told?.socket === socket && told.presence === presence) return;
+        if (socket?.readyState !== SOCKET_OPEN) return;
+        // The session tells of it again every few seconds. The others hear of it only when it has changed.
+        if (told?.socket === socket && told.presence === presence) { socket.ping?.(); return; }
         socket.send(presence);
         entry.told = { socket, presence };
       },

@@ -18,6 +18,7 @@ import { InkServer } from "./ink-server-role";
  * PC は HTTP と WebSocket (`HttpInkRoom`)、iPad の受け口は `roomLink` でつなぐ。
  */
 export type RoomAnswer = { status: number; body: unknown };
+export type Person = Partial<Omit<CollaborationProfileRecord, "userId">>;
 /** 部屋の側から見た socket。 */
 export interface RoomSocketEnd { readonly readyState: number; send(data: string): void; end(code: number): void }
 
@@ -26,8 +27,6 @@ export class InkRoom {
   readonly offline = new Set<number>();
   readonly viewers = new Set<number>();
   readonly sockets = new Map<RoomSocketEnd, number>();
-  /** 共有サーバーが知っている、その人の名前とアイコン。 */
-  readonly people = new Map<string, Omit<CollaborationProfileRecord, "userId">>();
   /** いまつながっている socket ごとの、サーバーが付けた名前と、選んでいる所。 */
   private readonly present = new Map<RoomSocketEnd, { clientId: string; state: unknown }>();
   readonly refused: string[] = [];
@@ -54,7 +53,8 @@ export class InkRoom {
   protected readonly echo: boolean = true;
   private upgrades = new Map<string, number>();
 
-  constructor(document: SigmaDocument, readonly id: string, readonly actors: readonly string[]) {
+  /** `people`: 共有サーバーが知っている、その人の名前とアイコン。 */
+  constructor(document: SigmaDocument, readonly id: string, readonly actors: readonly string[], readonly people: ReadonlyMap<string, Person> = new Map()) {
     this.remote = new InkServer(document, id);
   }
 

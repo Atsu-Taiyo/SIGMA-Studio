@@ -88,6 +88,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "socketSend":
             try await sockets[body["id"] as? String ?? ""]?.send(body["data"] as? String ?? "")
             return NSNull()
+        case "socketPing": sockets[body["id"] as? String ?? ""]?.ping(); return NSNull()
         case "socketClose":
             if let id = body["id"] as? String, let socket = sockets.removeValue(forKey: id) { socket.close(code: body["code"] as? Int) }
             return NSNull()
@@ -340,6 +341,13 @@ final class SharedSocket: NSObject, URLSessionWebSocketDelegate {
     func send(_ text: String) async throws {
         guard let task, !closed else { return }
         try await task.send(.string(text))
+    }
+    /// The service's network closes a connection on which nothing moves. The answer can be told more than once, or never.
+    func ping() {
+        guard !closed else { return }
+        task?.sendPing { [weak self] error in
+            if error != nil { Task { @MainActor in self?.finish(1006) } }
+        }
     }
     func close(code: Int?) {
         guard !closed else { return }

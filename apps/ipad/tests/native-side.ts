@@ -40,6 +40,7 @@ export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
       }
       case "socketOpen": return this.openSocket(this.room.room(message.sharedDocumentId as string));
       case "socketSend": this.sockets.get(message.id as string)?.send(message.data as string); return null;
+      case "socketPing": return null;
       case "socketClose": this.sockets.get(message.id as string)?.close(); return null;
       case "journalGet": case "draftGet": return files.get(`${method.slice(0, -3)}/${material}`) ?? null;
       case "journalPut": case "draftPut": files.set(`${method.slice(0, -3)}/${material}`, message.json as string); return null;

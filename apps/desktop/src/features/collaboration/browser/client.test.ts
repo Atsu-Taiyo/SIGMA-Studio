@@ -4,7 +4,7 @@ import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64 } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
 import { RendererDocumentSession } from "../renderer/session";
-import { BrowserSharedClient } from "./client";
+import { BrowserSharedClient, webLinks, type SharedSocketLike } from "./client";
 import type { BrowserSharedRecord, SharedBrowserStore } from "./journal";
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -80,6 +80,44 @@ describe("Web connection to the existing shared-document protocol", () => {
     expect(renderer.project().metadata.title).toBe("Edited by Electron");
     expect(journal.records.get(`alice/${id}`)?.outbox).toEqual([]);
     unsubscribe(); renderer.destroy(); await client.close(); remote.server.destroy();
+  });
+  it("tells the others what is chosen once over each connection, and keeps the connection while it stays the same", async () => {
+    const remote = fixture(), sent: string[][] = [], pings: number[] = [];
+    const sockets: SharedSocketLike[] = [];
+    const socket = () => {
+      const at = sockets.length; sent.push([]); pings.push(0);
+      sockets.push({ readyState: 1, send: data => { sent[at].push(data); }, ping: () => { pings[at]++; }, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null });
+      return sockets[at];
+    };
+    const client = new BrowserSharedClient({ actorId: "alice" }, store(), remote.request, { ...webLinks("alice"), socket });
+    const file = (await client.open(id)).binding.localFileId, chosen = { overlay: { selectedShapeIds: ["figure"] } };
+    client.visible(file);
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    const told = (state: object | null) => JSON.stringify({ type: "awareness", state });
+    for (const state of [null, null, chosen, chosen, chosen, null]) await client.bridge.presence(file, state);
+    expect(sent[0]).toEqual([told(null), told(chosen), told(null)]);
+    expect(pings[0]).toBe(3);
+    // Another connection knows of nothing yet. A socket of a web page has no ping.
+    client.visible(null); client.visible(file);
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1].ping = undefined;
+    for (const state of [null, null]) await client.bridge.presence(file, state);
+    expect(sent[1]).toEqual([told(null)]);
+    await client.close(); remote.server.destroy();
+  });
+  it("knows of nobody once the connection has ended", async () => {
+    const remote = fixture(), rosters: string[][] = [];
+    let end!: SharedSocketLike;
+    const client = new BrowserSharedClient({ actorId: "alice" }, store(), remote.request, { ...webLinks("alice"),
+      socket: () => end = { readyState: 1, send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null } });
+    client.bridge.onEvent(event => { if (event.type === "roster") rosters.push(event.participants.map(({ actorId }) => actorId)); });
+    client.visible((await client.open(id)).binding.localFileId);
+    await vi.waitFor(() => expect(end).toBeDefined());
+    const one = (actorId: string, clientId: string) => ({ actorId, clientId, role: "editor", profile: { actorId }, state: null });
+    end.onmessage?.({ data: JSON.stringify({ type: "roster", ownClientId: "1", participants: [one("alice", "1"), one("bob", "2")] }) });
+    end.onclose?.({ code: 1006 });
+    expect(rosters).toEqual([["alice", "bob"], []]);
+    await client.close(); remote.server.destroy();
   });
   it("persists unsent edits across a new browser client and retries with the same operation identity", async () => {
     const remote = fixture(), journal = store();

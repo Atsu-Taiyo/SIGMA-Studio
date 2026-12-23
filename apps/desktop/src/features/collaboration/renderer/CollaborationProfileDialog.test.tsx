@@ -238,6 +238,24 @@ describe("profile dialog picture", () => {
     expect(bridge.clearAvatar).not.toHaveBeenCalled();
   });
 
+  it("uses the services it was given where there is no desktop bridge", async () => {
+    vi.spyOn(bridgeModule, "getDesktopBridge").mockReturnValue(undefined as unknown as ReturnType<typeof bridgeModule.getDesktopBridge>);
+    const record = { userId: "me", displayName: "花子", avatarVersion: 0 };
+    const services = { profile: vi.fn(async () => record), updateProfile: vi.fn(async () => record), setAvatar: vi.fn(async () => record), clearAvatar: vi.fn(async () => record) };
+    const onClose = vi.fn();
+    act(() => root.render(<CollaborationProfileDialog user={{ actorId: "me" }} services={services} onClose={onClose} onSaved={vi.fn(async () => {})} />));
+    await settle();
+    expect(document.querySelector<HTMLInputElement>("input:not([type=file])")!.value).toBe("花子");
+    await choose(landscape);
+    const bytes = new Uint8Array([7]);
+    avatarImage.renderAvatarImage.mockResolvedValueOnce({ bytes, type: "image/png", previewUrl: "blob:cropped-3" });
+    await click(button("適用"));
+    await click(button("保存"));
+    expect(services.setAvatar).toHaveBeenCalledWith(bytes, "image/png");
+    expect(services.updateProfile).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("reports a picture that cannot be read without opening the crop", async () => {
     mockBridge();
     act(() => root.render(<CollaborationProfileDialog user={user} onClose={vi.fn()} onSaved={vi.fn(async () => {})} />));
