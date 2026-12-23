@@ -56,6 +56,8 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "左右・上下反転", pc: ["menu:transform.horizontal", "menu:transform.vertical"], change: "yes", at: ['"transform.horizontal": true', '"transform.vertical": true'] },
     { name: "好きな角度に回すハンドル", pc: ["code:rotateShapesAround"], change: "yes", at: ["turnGrip("] },
     { name: "大きさを変えるハンドル・線の端や角の点", pc: ["code:resizeShapesToBounds"], change: "yes", at: ["<SelectionFrame"] },
+    { name: "線の端を図形につなぐ", pc: ["code:findConnectionGuide"], change: "no", note: "PC でつないだ線は、図形を動かすとついて動く" },
+    { name: "動かすとき・大きさを変えるときに、ほかの図形にそろう", pc: ["code:snapBoundsToGeometry"], change: "no", note: "整列は後から選べる" },
     { name: "位置・大きさ・角度の数値", pc: ["menu:placement"], change: "yes", at: ["<FigurePlacementFields", "placement: true"] },
     { name: "図形の種類の変更", pc: ["menu:changeShapeType"], change: "yes", at: ["changeShapeType: true"] },
     { name: "PNG・SVG・PDF に書き出す、画像としてコピー", pc: ["menu:exportPng", "menu:exportSvg", "menu:exportPdf", "menu:copyImage"], change: "part", at: ["notebook.picture"], note: "囲んだ所を画像にして送れる。SVG と PDF は無い" },
