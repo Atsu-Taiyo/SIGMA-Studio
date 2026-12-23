@@ -1,11 +1,12 @@
 import type { SigmaDocument } from "../../desktop/src/features/document";
 import type { InkRoom, RoomSocketEnd } from "../../desktop/tests/helpers/ink-room";
+import type { ShareService } from "../../desktop/tests/helpers/share-service";
 
 /**
  * What the app does for its page (`SharedBridge.swift`), over the shared service of the desktop app's tests: files per account and
  * material, requests with the sign-in of the account, and a socket whose frames come as events. It outlives the page.
  */
-export class NativeSide {
+export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
   readonly files = new Map<string, string>();
   readonly notes: { name: string; note: SigmaDocument }[] = [];
   readonly called: string[] = [];
@@ -13,8 +14,8 @@ export class NativeSide {
   private readonly sockets = new Map<string, () => void>();
   /** Strokes of a material which the app holds, as `InkJournal.swift` does. */
   readonly strokes = new Map<string, string>();
-  /** `emit`: an event for the page. */
-  constructor(readonly room: InkRoom, private readonly emit: (name: string, detail: object) => void, readonly actor: string, private readonly index = 0) {}
+  /** `room`: one material, or a service with many. `emit`: an event for the page. */
+  constructor(readonly room: Service, private readonly emit: (name: string, detail: object) => void, readonly actor: string, private readonly index = 0) {}
   /** What the page sends to the app without an answer (`sendToTablet`). */
   hear(message: { action: string; operation?: string; session?: string; id?: string; json?: string; ids?: string[] }) {
     if (message.action !== "ink" || !message.session?.startsWith(`shared:${this.actor}/`)) return;
@@ -32,12 +33,12 @@ export class NativeSide {
         return { status: answer.status, type: "application/json", body: JSON.stringify(answer.body) };
       }
       case "asset": {
-        const name = (message.route as string).split("/").at(-1)!;
-        if (message.data) { this.room.assets.set(name, `data:${message.type};base64,${message.data}`); return { status: 200, body: "{}" }; }
-        const source = this.room.assets.get(name);
+        const [, , material, , name] = (message.route as string).split("/"), { assets } = this.room.room(material);
+        if (message.data) { assets.set(name, `data:${message.type};base64,${message.data}`); return { status: 200, body: "{}" }; }
+        const source = assets.get(name);
         return source ? { status: 200, type: source.slice(5, source.indexOf(";")), data: source.slice(source.indexOf(",") + 1) } : { status: 404, body: "{}" };
       }
-      case "socketOpen": return this.openSocket();
+      case "socketOpen": return this.openSocket(this.room.room(message.sharedDocumentId as string));
       case "socketSend": return null;
       case "socketClose": this.sockets.get(message.id as string)?.(); return null;
       case "journalGet": case "draftGet": return files.get(`${method.slice(0, -3)}/${material}`) ?? null;
@@ -59,18 +60,19 @@ export class NativeSide {
     }
     throw new Error("INVALID_REQUEST");
   }
-  private openSocket() {
+  private openSocket(room: InkRoom) {
     const socket = crypto.randomUUID(), tell = (event: string, rest: object = {}) =>
       setTimeout(() => this.emit("sigma-shared-socket", { id: socket, event, ...rest }));
     let state = 1;
-    const over = () => { state = 3; this.room.sockets.delete(end); this.sockets.delete(socket); };
+    const over = () => { state = 3; room.sockets.delete(end); this.sockets.delete(socket); };
     const end: RoomSocketEnd = { get readyState() { return state; }, send: data => { tell("message", { data }); }, end: code => { over(); tell("close", { code }); } };
     if (this.room.offline.has(this.index)) { tell("close", { code: 1006 }); return socket; }
-    this.room.sockets.set(end, this.index); this.sockets.set(socket, over);
+    room.sockets.set(end, this.index); this.sockets.set(socket, over);
     tell("open");
     return socket;
   }
-  get draft() { const text = this.files.get(`draft/${this.actor}/${this.room.id}`); return text ? JSON.parse(text) as SigmaDocument : undefined; }
+  /** The only draft there is. */
+  get draft() { const [, text] = [...this.files].find(([name]) => name.startsWith(`draft/${this.actor}/`)) ?? []; return text ? JSON.parse(text) as SigmaDocument : undefined; }
   /** The app was ended: its page is gone, and what it wrote stays. */
   restart() { this.held.clear(); for (const close of [...this.sockets.values()]) close(); }
 }

@@ -5,13 +5,13 @@ import { createBlankDocument } from "../../src/lib/blank-document";
 import { parseSigmaDocument } from "../../src/lib/sigma-doc-schema";
 import { InkRoom, type RoomAnswer } from "./ink-room";
 
-const CAPABILITIES = { read: true, editDocument: true, createChildren: false, rename: true, move: false, deleteDescendants: false, invite: true,
-  manageEditorViewer: true, appointAdmin: false, stopRootShare: true, deleteRootShare: true, restoreDocument: true, startHierarchyShare: false };
-interface Material { id: string; operationId: string; owner: string; room: InkRoom; first?: string; state: "initializing" | "active" | "stopped" | "deleted" }
+const capabilities = (role: string) => { const owner = role === "owner", edits = owner || role === "editor"; return { read: true, editDocument: edits, createChildren: false, rename: edits, move: false,
+  deleteDescendants: false, invite: owner, manageEditorViewer: owner, appointAdmin: false, stopRootShare: owner, deleteRootShare: owner, restoreDocument: owner, startHierarchyShare: false }; };
+interface Material { id: string; node: string; operationId: string; owner: string; room: InkRoom; first?: string; state: "initializing" | "active" | "stopped" | "deleted" }
 
 /**
- * 共有サービスの役: 教材の置き場所を作り、最初の本文を受け取り、一覧に出し、止める (1つの教材の中は `InkRoom`)。端末は `actors` の番号で
- * 数える。同じ操作には同じ置き場所を返し、最初の本文は同じ操作の同じバイトだけをもう一度受け取る。
+ * 共有サービスの役: 教材の置き場所を作り、最初の本文を受け取り、一覧に出し、参加者を数え、止める (1つの教材の中は `InkRoom`)。端末は
+ * `actors` の番号で数える。同じ操作には同じ置き場所を返し、最初の本文は同じ操作の同じバイトだけをもう一度受け取る。
  */
 export class ShareService {
   readonly materials: Material[] = [];
@@ -41,19 +41,25 @@ export class ShareService {
     this.asked.push(`${from} ${route}`);
     const owner = this.actors[from];
     if (route === "/contract") return reply({ protocol: 1, ...(this.versions ? { sigmaDocVersions: this.versions } : {}) });
+    if (route === "/catalog/capabilities") {
+      const free = this.holding(owner).length < this.limit;
+      return reply({ hierarchySharingEnabled: true, canStartDocumentShare: free, documentShareSource: free ? "free" : "none", billingAvailable: true, plan: "free", participantLimit: 1,
+        trialEligible: true, canStartHierarchyShare: false, hierarchyShareSource: "none" });
+    }
+    if (route === "/catalog/invitations/revoke") { for (const [token] of this.invitations) if ("hash_" + token === body.tokenHash) this.invitations.delete(token); return reply({}); }
     if (route === "/documents") {
       const known = this.materials.find(material => material.operationId === body.operationId && material.owner === owner);
       if (known) return ["initializing", "active"].includes(known.state) ? reply({ id: known.id, epoch: 1 }) : refuse("DOCUMENT_UNAVAILABLE", 410);
       if (this.holding(owner).length >= this.limit) return refuse("FREE_DOCUMENT_LIMIT");
       const id = crypto.randomUUID();
-      this.materials.push({ id, operationId: String(body.operationId), owner, state: "initializing", room: new InkRoom(createBlankDocument(""), id, this.actors) });
+      this.materials.push({ id, node: crypto.randomUUID(), operationId: String(body.operationId), owner, state: "initializing", room: new InkRoom(createBlankDocument(""), id, this.actors) });
       return reply({ id, epoch: 1 });
     }
     if (route === "/catalog/delta") return reply({ revision: 1, tombstones: [], nodes: this.active.filter(material => this.roleOf(material, owner)).map(material => this.node(material, owner)) });
     const [, , target, action] = /^\/(documents|catalog\/nodes)\/([^/]+)\/(.+)$/.exec(route) ?? [];
-    const material = this.materials.find(({ id }) => id === target || "node_" + id === target);
+    const material = this.materials.find(({ id, node }) => id === target || node === target);
     if (!material || !this.roleOf(material, owner)) return refuse("NOT_FOUND", 404);
-    if (route.startsWith("/catalog/")) return this.manage(material, action, body, reply);
+    if (route.startsWith("/catalog/")) return this.manage(material, owner, action, body, reply);
     if (["stopped", "deleted"].includes(material.state)) return refuse("DOCUMENT_UNAVAILABLE", 410);
     if (action !== "initialize") return material.state === "active" ? material.room.answer(from, route, body) : refuse("DOCUMENT_INITIALIZING");
     if (material.first !== undefined) return material.first === body.state && material.operationId === body.operationId ? reply({}) : refuse("IDEMPOTENCY_CONFLICT");
@@ -70,14 +76,20 @@ export class ShareService {
 
   private roleOf(material: Material, actor: string) { return material.owner === actor ? "owner" : this.members.get(material.id)?.find(({ userId }) => userId === actor)?.role; }
   private node(material: Material, actor: string): CatalogNode {
-    return { id: "node_" + material.id as CatalogNodeId, kind: "document", parentId: null, isShareRoot: true, ownerId: material.owner, createdBy: material.owner,
-      name: material.room.document().metadata.title, sharedDocumentId: material.id as SharedDocumentId, state: material.state, role: this.roleOf(material, actor) as CatalogNode["role"],
-      capabilities: CAPABILITIES, titleVersion: 1, revision: 1 };
+    const role = this.roleOf(material, actor)!;
+    return { id: material.node as CatalogNodeId, kind: "document", parentId: null, isShareRoot: true, ownerId: material.owner, createdBy: material.owner,
+      name: material.room.document().metadata.title, sharedDocumentId: material.id as SharedDocumentId, state: material.state, role: role as CatalogNode["role"],
+      capabilities: capabilities(role), titleVersion: 1, revision: 1 };
   }
-  private manage(material: Material, action: string, body: Record<string, unknown>, reply: (value: unknown, status?: number) => RoomAnswer): RoomAnswer {
-    const members = this.members.get(material.id) ?? [];
-    if (action === "stop") { material.state = body.delete ? "deleted" : "stopped"; return reply({}); }
-    if (action === "leave") return reply({});
+  private manage(material: Material, actor: string, action: string, body: Record<string, unknown>, reply: (value: unknown, status?: number) => RoomAnswer): RoomAnswer {
+    const members = this.members.get(material.id) ?? [], can = capabilities(this.roleOf(material, actor)!);
+    if (action === "stop") {
+      if (!can.stopRootShare) return reply({ error: "FORBIDDEN" }, 403);
+      material.state = body.delete ? "deleted" : "stopped";
+      for (const socket of [...material.room.sockets.keys()]) socket.end(4403);
+      return reply({});
+    }
+    if (action === "leave") { this.members.set(material.id, members.filter(({ userId }) => userId !== actor)); return reply({}); }
     if (action === "invitations") {
       const token = "token_" + (this.invitations.size + 1);
       this.invitations.set(token, { node: material.id, role: String(body.role) });
