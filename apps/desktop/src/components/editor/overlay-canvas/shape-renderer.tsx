@@ -46,6 +46,7 @@ import {
   getTextShapeFontSizePt,
   getTextShapeRenderedLineHeightPx,
   graphOwnsOriginLabel,
+  inkReach,
   isPlainInk,
   type InkLine,
   isSolidShape,
@@ -251,7 +252,7 @@ export function OverlayShapeReadOnlyView({
 
 function drawInk({ id, x, y, props }: InkLine, width: number) {
   const markup = inkMarkup({ ...props.ink, width }, props.points, { id, color: props.color, opacity: props.strokeOpacity, x, y });
-  return { markup, drawing: <g data-ink="" dangerouslySetInnerHTML={{ __html: markup }} /> };
+  return { markup, reach: `${inkReach({ x, y, props })}px`, drawing: <g data-ink="" dangerouslySetInnerHTML={{ __html: markup }} /> };
 }
 
 export function composeShapeTransform(
@@ -663,7 +664,7 @@ export function ShapeBody({
           // under the pencil, handwriting stays exactly where it was written.
           // The box stays small: a large one would take clicks and, turned with its stroke, make the page scroll.
           ...(ink && { position: "absolute", left: -bounds.x, top: -bounds.y, width: 1, height: 1,
-            "--ink-reach": `${Math.ceil(Math.max(0, bounds.x + bounds.w, bounds.y + bounds.h) + strokeWidth)}px` }),
+            "--ink-reach": ink.reach }),
         }}
       >
         <defs>
