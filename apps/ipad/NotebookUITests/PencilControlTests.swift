@@ -39,7 +39,8 @@ final class PencilControlTests: UXMeasure {
         if !isOn("書く") { press("書く") }
         if !isOn("ボールペン") { press("ボールペン") }
     }
-    private let paper = CGRect(x: 60, y: 160, width: 700, height: 900)
+    /// Below the islands with undo and the settings of the tool.
+    private let paper = CGRect(x: 60, y: 200, width: 700, height: 860)
 
     func testLibraryAndItsDialogs() {
         start()
@@ -94,7 +95,9 @@ final class PencilControlTests: UXMeasure {
             sleep(1)
         }
         press("拡大"); press("縮小")
-        press("検索"); expect("次を検索", after: "検索")
+        press("検索"); expect("次を検索", after: "検索"); shot("k-search")
+        // It lies over "…" until it is closed. The field in it has the same name as the button.
+        let search = app.switches["検索"].firstMatch.frame; press(at: CGPoint(x: search.midX, y: search.midY)); gone("次を検索", after: "検索")
         press("その他"); press("コメント"); expect("コメントを追加", after: "コメント"); press("コメントを閉じる")
         press("その他"); press("ページを追加"); sleep(1)
         press("その他"); press("PDFにする"); expect("PDF保存", after: "PDFにする"); sleep(2); shot("k-pdf")
@@ -151,8 +154,9 @@ final class PencilControlTests: UXMeasure {
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
-        press("無題のノート"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the name")
-        app.typeText("2\n"); expect("無題のノート2", after: "the name")
+        press("その他"); press("名前を変える"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the name")
+        // Closed in the middle of the name: what was typed is the name.
+        app.typeText("Limits"); press("閉じる"); expect("Limits", after: "the name")
         press("テキスト・数式"); press(at: CGPoint(x: 300, y: 218))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the first line")
         app.typeText("limit"); sleep(1); shot("k-text")

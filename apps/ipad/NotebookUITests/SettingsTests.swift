@@ -10,6 +10,13 @@ final class SettingsTests: UXMeasure {
         sleep(2)
     }
 
+    /// The upper edge of the page lies under the islands until a finger pulls it down.
+    func pullThePageOut() {
+        drag(400, 500, 400, 640)
+        sleep(2)
+        shot("header-0-pulled")
+    }
+
     func testEverySettingOpensAndIsKept() {
         open()
         tap("その他"); XCTAssertTrue(tap("設定"))
@@ -50,10 +57,11 @@ final class SettingsTests: UXMeasure {
 
     func testTheUpperEdgeOfThePageTakesAHeader() {
         open()
-        let paper = CGRect(x: 60, y: 160, width: app.frame.width - 120, height: 60)
+        pullThePageOut()
+        let paper = CGRect(x: 60, y: 228, width: app.frame.width - 120, height: 60)
         let empty = ink(paper)
         tap("テキスト・数式")
-        point(300, 172).tap()
+        point(300, 240).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "the header is open for writing")
         sleep(1)
         app.typeText("Physics")
@@ -76,10 +84,11 @@ final class SettingsTests: UXMeasure {
     /// Nothing is put on the paper by the tap alone, and the first letters of Japanese are not cut off while the header comes to be.
     func testAHeaderIsMadeByWritingInJapanese() {
         open()
-        let paper = CGRect(x: 60, y: 160, width: app.frame.width - 120, height: 60)
+        pullThePageOut()
+        let paper = CGRect(x: 60, y: 228, width: app.frame.width - 120, height: 60)
         let empty = ink(paper)
         tap("テキスト・数式")
-        point(300, 172).tap()
+        point(300, 240).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
         sleep(1)
         tap("書く")
@@ -87,7 +96,7 @@ final class SettingsTests: UXMeasure {
         shot("header-4-only-tapped")
         XCTAssertEqual(ink(paper), empty, "the tap alone leaves the paper as it was")
         tap("テキスト・数式")
-        point(300, 172).tap()
+        point(300, 240).tap()
         XCTAssertTrue(app.keyboards.keys["さ"].waitForExistence(timeout: 6), "this needs the kana keyboard")
         for key in ["さ", "く", "ら"] { app.keyboards.keys[key].tap() }
         sleep(1)
