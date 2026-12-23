@@ -36,7 +36,7 @@ export const editor = {
     referenceAnotherNote: "別のノート",
     referencePageNumber: "p.{{page}}",
     referenceProblemNumber: "問{{problem}}",
-    goBack: "戻る",
+    goBack: "元の場所に戻る",
     referencePlace: {
       ink: "手書き",
       figure: "図形",
@@ -245,6 +245,8 @@ export const editor = {
     fitBoard: "全体を表示",
     removePage: "削除",
     pageRemoved: "ページを削除しました。「取り消す」で、削除したページが戻ります。",
+    pageGone: "ページを削除しました",
+    bringPageBack: "削除したページを戻す",
   },
   reference: {"choose": "教材・素材を参照", "document": "教材", "material": "素材", "empty": "見つかりません",
     failedTitle: "参照先を開けませんでした",

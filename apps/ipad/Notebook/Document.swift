@@ -137,10 +137,15 @@ extension NotebookController: UIDocumentPickerDelegate {
         }
         #endif
         // The tabs of the last time come back. Only the one in front is read now.
-        restoreTabs { tab in
-            // A shared material is opened by the page once it has the account. The library is under it until then.
-            if tab?.url == nil { self.library.handle([:],in:self) }
-            if let tab { self.open(tab) }
+        restoreTabs { _ in
+            Task {
+                // Before a note is opened, so that it opens under the name which was typed.
+                await self.library.finishNaming(in: self)
+                let tab = self.tabs.frontTab
+                // A shared material is opened by the page once it has the account. The library is under it until then.
+                if tab?.url == nil { self.library.handle([:],in:self) }
+                if let tab { self.open(tab) }
+            }
         }
     }
     var roots: [LastNote.Root: URL] {

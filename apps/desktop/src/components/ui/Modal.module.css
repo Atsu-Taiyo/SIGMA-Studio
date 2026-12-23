@@ -132,6 +132,19 @@
   content: "";
 }
 
+/* 戻るは × の反対側。矢印の字の左端を本文の左端 (xl) にそろえ、見出しとの間は詰める。 */
+.back {
+  position: relative;
+  margin-right: calc(var(--space-xs) - var(--space-lg));
+  margin-left: calc(-1 * var(--space-sm));
+}
+
+.back::after {
+  position: absolute;
+  inset: -8px -3px -8px -13px;
+  content: "";
+}
+
 .body {
   min-height: 0;
   overflow: auto;

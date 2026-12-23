@@ -52,9 +52,7 @@ export function NotebookDialogs({account}:{account:AccountState}) {
     {importing && <Importing {...importing}/>}
     {notice && <ModalFrame open size="sm" onDismiss={()=>setNotice(undefined)}>
       <ModalHeader title={notice.title} onClose={()=>setNotice(undefined)}/>
-      <ModalBody><Stack gap="lg"><div className="tablet-report">{notice.message}</div>
-        <Inline justify="end"><Button tone="primary" onClick={()=>setNotice(undefined)}>閉じる</Button></Inline>
-      </Stack></ModalBody>
+      <ModalBody><div className="tablet-report">{notice.message}</div></ModalBody>
     </ModalFrame>}
   </>;
 }

@@ -38,7 +38,7 @@ export const editor = {
     referenceAnotherNote: "Another note",
     referencePageNumber: "p. {{page}}",
     referenceProblemNumber: "No. {{problem}}",
-    goBack: "Back",
+    goBack: "Back to where you were",
     referencePlace: {
       ink: "Handwriting",
       figure: "Shape",
@@ -247,6 +247,8 @@ export const editor = {
     fitBoard: "Show everything",
     removePage: "Delete",
     pageRemoved: "Page deleted. Undo brings the deleted page back.",
+    pageGone: "Page deleted",
+    bringPageBack: "Bring back the deleted page",
   },
   reference: {"choose": "Reference a document or material", "document": "Document", "material": "Material", "empty": "No matches",
     failedTitle: "Could not open the reference",

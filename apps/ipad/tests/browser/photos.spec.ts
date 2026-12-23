@@ -127,7 +127,7 @@ test("なげなわで囲むと枠が写真の端に合い、回して、切り�
   await lasso(page, around(await photoBox(page)));
   await action(page, "切り抜く").click();
   await expect(action(page, "元の大きさ")).toBeDisabled();
-  await expect(action(page, "完了")).toBeVisible();
+  await expect(action(page, "閉じる")).toBeVisible();
   const grip = (await page.locator('[data-grip="nw"]').boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -144,7 +144,7 @@ test("なげなわで囲むと枠が写真の端に合い、回して、切り�
   await expect(page.locator(".page-overlay-background-layer .overlay-shape-image")).toHaveCount(1);
   await action(page, "元の大きさ").click();
   expect((await photosOf(page))[0].props.crop).toBeUndefined();
-  await action(page, "完了").click();
+  await action(page, "閉じる").click();
   await expect(action(page, "切り抜く")).toBeVisible();
   await reopen(page);
   expect((await photosOf(page))[0].props.w).toBeCloseTo(cut.props.w! / (1 - cut.props.crop!.topLeft.x), 0);
