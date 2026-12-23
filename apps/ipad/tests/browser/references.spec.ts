@@ -81,6 +81,22 @@ test("参照先を付けると印が出て、押すと名前と場所が出て�
   await expect.poll(() => scroller(page).evaluate(el => el.scrollTop)).toBeGreaterThan(before + PAGE);
   // The figure it went to is chosen.
   await expect(actions(page)).toBeVisible();
+  // The way back is an island below undo and redo, and neither the other islands nor the bar of the figure lie on it.
+  for (const [width, height] of [[1194, 834], [375, 834], [834, 1194]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(200);
+    const boxes = await page.evaluate(() => Array.from(document.querySelectorAll(".notebook-tools > .notebook-file, .notebook-island, .notebook-actions"), el => {
+      const { left, top, right, bottom } = el.getBoundingClientRect();
+      return { left, top, right, bottom };
+    }));
+    expect(boxes.length, `${width}`).toBeGreaterThanOrEqual(4);
+    for (const [i, one] of boxes.entries()) for (const other of boxes.slice(i + 1))
+      expect(Math.min(one.right, other.right) - Math.max(one.left, other.left) > 1 && Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 1, `${width}: ${JSON.stringify([one, other])}`).toBe(false);
+    const back = (await button(page, "元の場所に戻る").boundingBox())!, undo = (await button(page, "取り消す").boundingBox())!;
+    expect(back.height).toBeGreaterThanOrEqual(44);
+    expect(back.x).toBeGreaterThanOrEqual(0); expect(back.x + back.width).toBeLessThanOrEqual(width);
+    expect(back.y).toBeGreaterThanOrEqual(undo.y + undo.height);
+  }
   await button(page, "元の場所に戻る").click();
   await expect.poll(() => scroller(page).evaluate((el, top) => Math.abs(el.scrollTop - top), before)).toBeLessThan(4);
   await expect(button(page, "元の場所に戻る")).toHaveCount(0);

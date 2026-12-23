@@ -74,6 +74,52 @@ final class ShapeTests: UXMeasure {
         XCTAssertGreaterThan(ink(CGRect(x: 170, y: 696, width: 180, height: 8)), 300)
     }
 
+    /// The paper as it is on the screen, and again after the app was away and WebKit has drawn everything anew.
+    /// A pixel which differs was left there by something which has moved, changed or gone.
+    func leftOver(_ name: String, line: UInt = #line) {
+        let paper = CGRect(x: 60, y: 300, width: 600, height: 620)
+        point(700, 1040).tap(); sleep(1)
+        shot("left-\(name)")
+        let before = pixels(paper)
+        XCUIDevice.shared.press(.home); sleep(1); app.activate(); sleep(2)
+        let after = pixels(paper)
+        XCTAssertEqual(before.count, after.count, line: line)
+        let count = stride(from: 0, to: min(before.count, after.count), by: 4).filter { i in (0..<3).contains { abs(Int(before[i+$0])-Int(after[i+$0])) > 12 } }.count
+        print("LEFT \(name) \(count)")
+        XCTAssertEqual(count, 0, "\(name): something is left on the paper", line: line)
+    }
+    /// What was there goes without a trace, however it goes.
+    func testNothingIsLeftWhereAShapeWas() {
+        newNote()
+        let square = rounded([CGPoint(x: 160, y: 420), CGPoint(x: 360, y: 420), CGPoint(x: 360, y: 560), CGPoint(x: 160, y: 560)], closed: true)
+        let all = CGRect(x: 140, y: 400, width: 240, height: 180)
+        pencil([square], rest: 1); sleep(1)
+        undo(); leftOver("undone")
+        tap("やり直す"); sleep(1); XCTAssertGreaterThan(ink(around(CGPoint(x: 360, y: 560))), 0); leftOver("redone")
+        func choose() {
+            tap("なげなわ"); sleep(1)
+            if control("自由に囲む").exists, control("自由に囲む").value as? String != "1" { tap("自由に囲む") }
+            pencil([[CGPoint(x: 120, y: 380), CGPoint(x: 400, y: 380), CGPoint(x: 400, y: 600), CGPoint(x: 120, y: 600), CGPoint(x: 120, y: 382)]]); sleep(1)
+        }
+        choose(); shot("left-chosen")
+        XCTAssertTrue(control("複製").exists)
+        tap("色"); tap("色 3"); sleep(1); leftOver("coloured")
+        choose()
+        pencil([[CGPoint(x: 260, y: 490), CGPoint(x: 393.3, y: 611.7)]]); sleep(1)
+        leftOver("moved"); XCTAssertEqual(ink(CGRect(x: 150, y: 410, width: 100, height: 100)), 0, "it was moved")
+        undo(); leftOver("moved back")
+        choose()
+        // The handle stands at the corner of what was drawn round it.
+        pencil([[CGPoint(x: 398, y: 598), CGPoint(x: 330.7, y: 548.3)]]); sleep(1)
+        leftOver("smaller"); XCTAssertEqual(ink(CGRect(x: 340, y: 450, width: 40, height: 130)), 0, "it is smaller")
+        XCTAssertGreaterThan(ink(CGRect(x: 120, y: 380, width: 220, height: 180)), 300, "and still there")
+        undo(); leftOver("large again")
+        tap("消しゴム"); sleep(1)
+        if control("線ごと消す").exists { tap("線ごと消す") }
+        pencil([[CGPoint(x: 260, y: 400), CGPoint(x: 260, y: 440)]]); sleep(1)
+        XCTAssertEqual(ink(all), 0, "it was erased"); leftOver("erased")
+    }
+
     func testMovingOnChangesTheSize() {
         newNote()
         // The way begins and ends next to its corner at the upper left, 16 below it. Twice as far from the middle is (90, 402).

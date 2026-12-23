@@ -106,9 +106,17 @@ export async function addPage(page: Page) {
 }
 /** The kinds of "書く", in the row below the bar while "書く" is in hand. */
 export const KINDS = ["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"];
-/** Takes a tool of the bar, or a kind of "書く" ("書く", then the kind in the row below). */
+/** Takes a tool of the bar, or a kind of "書く" ("書く", then the kind in the island; where that has no room, all kinds open from the one in hand). */
 export async function pick(page: Page, name: string) {
-  if (KINDS.includes(name)) await pick(page, "書く");
+  if (KINDS.includes(name)) {
+    await pick(page, "書く");
+    const folded = page.locator("[data-island=tool] [data-row=write] > .notebook-folded");
+    if (await folded.count()) {
+      if ((await folded.getAttribute("aria-label"))!.endsWith(name)) return;
+      await folded.click();
+      return page.locator(".notebook-pop[data-menu=folded]").getByRole("button", { name, exact: true }).click();
+    }
+  }
   if (await button(page, name).getAttribute("aria-pressed") !== "true") await button(page, name).click();
 }
 

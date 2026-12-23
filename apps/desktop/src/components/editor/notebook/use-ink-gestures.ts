@@ -179,6 +179,8 @@ export function useInkGestures(options: {
   photoAt?(point: InkPoint): string | undefined;
   /** A finger rested on a photo: it is chosen. The pencil never takes a photo but with the lasso. */
   heldPhoto?(id: string): void;
+  /** Where on the screen the pencil works, as long as it is on the paper; nothing when it has left. */
+  works?(at?: ScreenPoint): void;
 }) {
   const { canvas, tool } = options;
   const latest = useRef(options);
@@ -209,6 +211,7 @@ export function useInkGestures(options: {
     const clean = () => {
       latest.current.loop.current?.removeAttribute("d");
       if (latest.current.ring.current) latest.current.ring.current.hidden = true;
+      latest.current.works?.();
     };
     const onPage = (target: EventTarget | null): target is Element => isPaper(canvas, target);
     const tapped = ({ type, points: [first, ...others] }: Gesture) => {
@@ -348,6 +351,7 @@ export function useInkGestures(options: {
       gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)],
         felt: !!e.pressure, over: false, pen: e.pointerType === "pen", timer: 0, still: new Stillness(STILL_MM, canvasSpace(canvas).scale) };
       gesture.still.add(gesture.points);
+      latest.current.works?.({ x: e.clientX, y: e.clientY });
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
     };
     const move = (e: PointerEvent) => {
@@ -356,6 +360,7 @@ export function useInkGestures(options: {
       const g = gesture;
       if (!g || e.pointerId !== g.id) return;
       e.preventDefault(); e.stopImmediatePropagation();
+      latest.current.works?.({ x: e.clientX, y: e.clientY });
       const merged = e.getCoalescedEvents?.() ?? [];
       const events = unheard(g.heard, merged.length ? merged : [e]);
       g.heard.push(...events);

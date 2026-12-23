@@ -15,9 +15,9 @@ final class TabsTests: UXMeasure {
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
-        // One note: no row of tabs.
-        XCTAssertFalse(control("ノートをタブで開く").exists)
-        tap("ワークスペース", timeout: 10)
+        // One note has its tab as well.
+        XCTAssertTrue(control("無題のノートを閉じる").exists)
+        tap("ホーム", timeout: 10)
         tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
         XCTAssertTrue(control("無題のノート 2を閉じる").waitForExistence(timeout: 20))
         XCTAssertTrue(control("無題のノートを閉じる").exists)
@@ -36,11 +36,15 @@ final class TabsTests: UXMeasure {
         XCTAssertTrue(control("無題のノート 2を閉じる").waitForExistence(timeout: 30))
         XCTAssertTrue(control("無題のノートを閉じる").exists)
         shot("t-02-restarted")
-        // Closing one leaves the other alone, without a row.
+        // Closing one leaves the other, and closing that one leads home.
         tap("無題のノート 2を閉じる")
-        XCTAssertTrue(control("無題のノートを閉じる").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(control("無題のノート 2を閉じる").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(control("無題のノートを閉じる").exists)
         XCTAssertTrue(control("書く").exists)
         shot("t-03-closed")
+        tap("無題のノートを閉じる")
+        XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 10))
+        shot("t-03-home")
     }
 
     /// Written, switched at once, written, switched, written, and the app is ended at once: every line is in its own note.
@@ -50,7 +54,7 @@ final class TabsTests: UXMeasure {
         start()
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
         for _ in 0..<2 {
-            if !control("新しく作る").exists { tap("ワークスペース", timeout: 10) }
+            if !control("新しく作る").exists { tap("ホーム", timeout: 10) }
             tap("新しく作る", timeout: 10); choose("ノート"); tap("作成", timeout: 10)
             XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
             sleep(2)

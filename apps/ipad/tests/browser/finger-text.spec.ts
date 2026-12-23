@@ -146,8 +146,10 @@ test("指を動かしたときと、動いている紙を止めたときは、�
   await page.touchscreen.tap(400, 600);
   await page.waitForTimeout(150);
   expect(await writing(page)).toBe(false);
-  // Once it is still, the same place is edited.
-  await page.waitForTimeout(1200);
+  // Once it is still, the same place is edited. It went under the islands, and is brought back from there first.
+  await page.waitForTimeout(800);
+  await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 0; });
+  await page.waitForTimeout(400);
   await tapText(page, "単調性");
   await expect.poll(() => writing(page)).toBe(true);
 });

@@ -9,7 +9,7 @@ import { getSharedOverlayLineSize } from "../editor-shell/overlay-helpers";
 import { FIGURE_SIZES } from "./figures";
 import { INK_WIDTHS } from "./ink-preferences";
 import styles from "./FormatPanel.module.css";
-import { ColorButton, WidthButton } from "./ToolRow";
+import { ColorButton, WidthButton } from "./InkButtons";
 
 const SIMPLE: readonly string[] = DEFAULT_SIMPLE_COLORS;
 

@@ -107,9 +107,10 @@ test.describe("a page grows where the fingers are", () => {
     expect(after.scale - before.scale).toBeCloseTo(.3, 2);
     near(after, before);
   });
-  test("a new note begins at the top of its first page", async ({ page }) => {
+  test("a new note begins at the top of its first page, with only its blank edge under the islands", async ({ page }) => {
     await open(page, sample([text("p", "")]));
-    expect(await page.evaluate(() => document.querySelector(".editor-canvas")!.scrollTop)).toBe(0);
+    const bar = (await page.locator(".notebook-tools").boundingBox())!, paper = (await page.locator(".page-canvas").boundingBox())!;
+    expect(paper.y).toBeGreaterThanOrEqual(bar.y + bar.height); expect(paper.y).toBeLessThan(bar.y + bar.height + 24);
   });
 });
 

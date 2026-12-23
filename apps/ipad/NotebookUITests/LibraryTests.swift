@@ -33,7 +33,7 @@ final class LibraryTests: UXMeasure {
         // A note made from within another one leaves a picture of the first behind.
         tap("その他"); tap("新しく作る"); tap("作成")
         XCTAssertTrue(app.staticTexts["無題のノート 2"].waitForExistence(timeout: 20) || control("無題のノート 2").waitForExistence(timeout: 5))
-        tap("ワークスペース")
+        tap("ホーム")
         sleep(2); shot("l-00-library")
         // The touch of a button may not be in the picture of the first page: both sides of the empty sheet look the same.
         for name in ["無題のノート", "無題のノート 2"] {
@@ -73,7 +73,7 @@ final class LibraryTests: UXMeasure {
     /// The file waits in the temporary folder of the app while the system asks where to put it.
     func testPDFHasThePaperAndTheInk() {
         start()
-        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
+        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ホーム", timeout: 20) }
         for (kind, paper) in [("ノート", "コーネル"), ("ホワイトボード", "ドット")] {
             tap("新しく作る", timeout: 20)
             sleep(1); choose(kind); choose(paper)
@@ -94,13 +94,13 @@ final class LibraryTests: UXMeasure {
             sleep(4); shot("p-\(kind)-place")
             app.terminate()
             app.launch()
-            tap("ワークスペース", timeout: 20)
+            tap("ホーム", timeout: 20)
         }
     }
 
     func testBoardGrowsAndZooms() throws {
         start()
-        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
+        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ホーム", timeout: 20) }
         tap("新しく作る", timeout: 20)
         choose("ホワイトボード")
         sleep(1); shot("l-06-board-dialog")

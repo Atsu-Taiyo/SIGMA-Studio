@@ -3,6 +3,8 @@
   /* Below this lies the bar whose swipe leaves the app: what is touched or dragged stays 24 above it. */
   --safe-bottom:env(safe-area-inset-bottom);
   --bottom-room:calc(var(--safe-bottom) + var(--space-xl));
+  /* The row of the tabs and the row of the tools. */
+  --note-bar:92px;
   --primary-500:var(--text-primary);
   --primary-600:var(--text-primary);
   --primary-50:var(--surface-soft);
@@ -13,14 +15,13 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
-/* The page takes the whole width below the bar and its row below (three rows of the bar in a narrow window).
-   Under the last page the end of the note shows; pulling it up adds a page. */
-.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:108px; }
-@media (max-width: 599px) { .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:156px; } }
+/* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
+   room to pull it out from there. Under the last page the end of the note shows; pulling it up adds a page. */
+.tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
 .tablet-editor .app-shell[data-notebook] .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
-  padding-top:calc(var(--space-lg) / var(--editor-zoom,1));
+  padding-top:calc((var(--space-lg) + 52px) / var(--editor-zoom,1));
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
 /* The grey light of a touched button, tab or link would still be there when the first page is photographed as the note leaves. */
@@ -56,7 +57,6 @@
 /* Dialogs stand outside of the screen they belong to. The × of the header is made larger to press by the header itself. */
 [data-modal-backdrop] [data-padding] :is(button:not([role=switch], [role=radio]), input:not([type=checkbox], [type=range])) { min-height:44px; touch-action:manipulation; }
 [data-modal-backdrop] [data-padding] button[data-icon-only=true] { min-width:44px; }
-.notebook-back { min-height:44px; }
 .notebook-comments :is(.comment-dock-header button, button[data-size=md]) { min-width:44px; min-height:44px; }
 .notebook-comments .comment-reply-summary { min-height:44px; }
 .notebook-comments .comment-thread-resolve-button { position:relative; }
@@ -164,10 +164,12 @@
    area stays in view, and the page stays usable. */
 .tablet-ask {
   position:fixed; z-index:var(--z-page-floating); display:flex; flex-direction:column; overflow:hidden;
-  top:calc(var(--editor-chrome-height,108px) + var(--space-sm)); right:var(--space-sm);
+  top:calc(var(--note-bar) + var(--space-sm)); right:var(--space-sm);
   bottom:var(--bottom-room); width:min(400px,42vw);
   background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-floating);
 }
+/* Beside the panel, not under it, what floats over the paper. */
+@media (orientation:landscape) { body:has(.tablet-ask) .notebook-islands { right:calc(min(400px,42vw) + var(--space-sm)); } }
 @media (orientation:portrait) {
   .tablet-ask { top:auto; left:var(--space-sm); width:auto; max-height:min(56dvh,560px); border-radius:var(--radius-dialog); }
 }
@@ -288,27 +290,25 @@
 .overlay-shape-context-menu .overlay-shape-type-grid { grid-template-columns:repeat(5,44px); }
 [role=menu]:has(.endpoint-size-grid) [role=menuitemradio] { min-height:44px; }
 /*
- * 開いているノートのタブ。2冊以上のときだけ、上の帯の中に出す。横向きはノートの名前の場所 (bar)、
- * 縦向きと狭い幅は上の段の上に1列 (row)。色は帯に合わせ、手前のタブだけを紙の色の面にする。
+ * 開いているノートのタブ。上の帯のいちばん上の列に、ロゴと検索の間へ並べる。1冊だけのときも同じ見た目にする。
+ * 色は帯に合わせ、手前のタブだけを紙の色の面にする。
  */
-.tablet-editor .app-shell[data-notebook]:has(.notebook-above > *) { --editor-chrome-height:152px; }
-@media (max-width: 599px) { .tablet-editor .app-shell[data-notebook]:has(.notebook-above > *) { --editor-chrome-height:200px; } }
-.note-tabs { display:flex; align-items:center; gap:var(--space-xs); min-width:0; overflow:auto hidden; scrollbar-width:none; touch-action:pan-x; }
-.note-tabs[data-placement=row] { height:44px; padding:0 var(--space-sm); }
-.note-tabs[data-placement=bar] { flex:0 1 auto; height:44px; }
-/* As on the desktop app: tabs narrow to a width which still shows the start of the name, then the row scrolls. */
-.note-tab { position:relative; display:flex; flex:0 1 150px; min-width:96px; align-items:center; height:36px; border:1px solid transparent; border-radius:var(--radius-control);
-  color:var(--tab-inactive); transition:transform 120ms ease; }
-.note-tab[data-front] { background:var(--background); border-color:var(--border-subtle); color:var(--text-primary); }
-.note-tab[data-pulled] { z-index:1; transition:none; box-shadow:var(--shadow-floating); background:var(--background); }
+.note-tabs { display:flex; align-items:center; gap:var(--space-xs); min-width:0; height:44px; overflow:auto hidden; scrollbar-width:none; touch-action:pan-x; }
+/* As on the desktop app: tabs narrow to a width which still shows the start of the name, then the row scrolls. Two of them fit into the narrowest window. */
+.note-tab { position:relative; display:flex; flex:0 1 200px; min-width:104px; align-items:center; height:44px; color:var(--tab-inactive); transition:transform 120ms ease; }
+/* Its face is lower than the tab itself, which a finger presses over the whole height of the row. */
+.note-tab::before { content:""; position:absolute; inset:var(--space-xs) 0; border:1px solid transparent; border-radius:var(--radius-control); }
+.note-tab[data-front] { color:var(--text-primary); }
+.note-tab[data-front]::before { background:var(--background); border-color:var(--border-subtle); }
+.note-tab[data-pulled] { z-index:1; transition:none; }
+.note-tab[data-pulled]::before { background:var(--background); box-shadow:var(--shadow-floating); }
+.note-tab > button { position:relative; }
 .note-tab > button:first-child { flex:1; min-width:0; height:100%; justify-content:flex-start; padding:0 0 0 var(--space-md); border:0; background:transparent;
   color:inherit; font-size:13px; font-weight:500; touch-action:none; -webkit-touch-callout:none; user-select:none; }
 .note-tab[data-front] > button:first-child { font-weight:650; }
 .note-tab > button:first-child span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .note-tab > button:first-child svg { flex:none; color:var(--tab-inactive); }
-.note-tab > button:last-child:not(:first-child) { flex:none; }
-.notebook-tools[data-tablet] .notebook-file .note-tab > button[data-icon-only=true] { width:32px; height:36px; }
-.note-tabs[data-placement=bar] > button { flex:none; }
+.notebook-tools[data-tablet] .note-tab > button[data-icon-only=true] { flex:none; width:44px; height:44px; }
 
 .notebook-pop[data-menu=more] > button { min-height:44px; }
 .notebook-pop[data-menu=more] > label:has([role=switch]) {
@@ -322,8 +322,9 @@
 .overlay-table-floating-toolbar { max-width:calc(100vw - 16px); overflow-x:auto; }
 
 /* What WebKit draws again when a figure goes ends at half a pixel, and a hair of its line stays on the paper.
-   An outline which is not seen makes that area larger. */
-.page-canvas .overlay-vector-svg { outline:2px solid transparent; }
+   An outline which is not seen makes that area larger. Handwriting is drawn from the corner of the page, in a box of one
+   pixel there: its outline has to go out as far as the line does. */
+.page-canvas .overlay-vector-svg { outline:2px solid transparent; outline-offset:var(--ink-reach, 0px); }
 
 .tablet-extensions p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
 .tablet-extensions button:not([role=switch]), .tablet-font-switch {

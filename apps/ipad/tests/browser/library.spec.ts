@@ -95,7 +95,7 @@ test("a whiteboard is made with its background, and opens with the pens", async 
   await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "板書" } })), JSON.stringify(doc));
   await expect(page.locator(".editor-canvas .whiteboard-canvas")).toBeVisible();
   await expect(button(page, "書く")).toBeVisible();
-  await expect(page.locator(".notebook-title")).toHaveText("板書");
+  await expect(page.locator(".note-tabs").getByRole("tab")).toHaveText(["板書"]);
 });
 
 test("a PDF is chosen with room to write", async ({ page }) => {
@@ -151,9 +151,9 @@ for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 51
     await expect.poll(async () => Math.max(...await off())).toBeLessThan(.7);
     await expect(canvas).toHaveAttribute("data-page-count", String(count));
     // The colours lie above the first page, not on it, however wide the page is.
-    // The paper starts a little below the bar and its row below.
-    const bar = (await page.locator(".notebook-tools").boundingBox())!;
-    expect((await canvas.boundingBox())!.y).toBeCloseTo(bar.y + bar.height + 16, 0);
+    // The paper starts a little below the islands, which cover nothing of a page without a blank edge.
+    const island = (await page.locator(".notebook-island").first().boundingBox())!, top = (await canvas.boundingBox())!.y;
+    expect(top).toBeGreaterThanOrEqual(island.y + island.height); expect(top).toBeLessThan(island.y + island.height + 16);
     if (count < 2) return;
     // The next page takes the place of the first one, and nothing is left behind.
     await button(page, "ページ一覧").click();
@@ -212,7 +212,8 @@ test("the note and its file have one name, and it hands over a picture of its fi
   await library(page);
   await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "数列 2" } })), JSON.stringify(sample([text("p_1", "本文の一行目")])));
   await expect(page.locator(".editor-canvas .notebook-preview")).toBeAttached();
-  await expect(page.locator(".notebook-title")).toHaveText("数列 2");
+  const tab = page.locator(".note-tabs").getByRole("tab");
+  await expect(tab).toHaveText(["数列 2"]);
   await page.waitForTimeout(700);
   const size = await page.evaluate(async () => {
     const detail: { done?: Promise<object> } = {};
@@ -223,9 +224,10 @@ test("the note and its file have one name, and it hands over a picture of its fi
   await expect(page.locator(".notebook-cover")).toContainText("本文の一行目");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-cover-done")));
   await expect(page.locator(".notebook-cover")).toHaveCount(0);
-  await page.locator(".notebook-title").click();
-  await page.getByRole("textbox", { name: "ノート名" }).fill("極限");
-  await page.keyboard.press("Enter");
+  await button(page, "その他").click();
+  await button(page, "名前を変える").click();
+  await page.getByRole("textbox", { name: "名前" }).fill("極限");
+  await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(async () => (await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace", operation: "rename", name: "極限" });
   // A new note can be started from here as well.
   await button(page, "その他").click();

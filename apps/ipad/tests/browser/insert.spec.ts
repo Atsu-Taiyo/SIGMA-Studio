@@ -232,7 +232,8 @@ test("表を中央に置き、セルに書き、行と列を増減し、開き�
   await expect(cells).toHaveCount(4);
   await finish(page);
   await expect(live(page)).toHaveCount(0);
-  await page.touchscreen.tap(box.x + 20, box.y + 10);
+  // In the middle: around the corners a finger takes hold of the grips.
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   await expect(cells.nth(1)).toContainText("極大");
   await cells.nth(1).tap();
   await finish(page);

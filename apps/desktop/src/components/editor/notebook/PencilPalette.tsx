@@ -5,7 +5,7 @@ import { Button, type ButtonProps } from "@/components/ui/Button";
 import { keepTooltipOnScreen, TooltipSurface } from "@/components/ui/Tooltip";
 import { useT } from "@/lib/i18n/react";
 import { firstFigures } from "./figure-tools";
-import { ERASER_SIZES, INK_WIDTHS, paletteOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
+import { colorsInSight, ERASER_SIZES, INK_COLORS, ownColors, paletteOf, widthOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { barOf, isWriteKind, WRITE_KINDS, type BarTool, type Hand } from "./tool-state";
 import { KIND_ICONS, useKindLabels } from "./ToolRow";
 import {
@@ -22,7 +22,7 @@ const HAND_KEY = "sigma-notebook-hand";
 export const isLeftHanded = () => { try { return localStorage.getItem(HAND_KEY) === "left"; } catch { return false; } };
 /** The arc is placed so that this many entries fit beside the width and the color. More slide along their circle. */
 const OUTER_ROOM = 3;
-const COLORS = 5;
+const COLORS = 6;
 /** Where the pencil does not hover, a press which stays this long shows what a rest above the button shows. */
 const HOLD_MS = 450;
 /** Where an item is which is not shown now. */
@@ -166,7 +166,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   const points = layout ? itemPoints(layout).map((p, i) => useful(items[i]) ? p : AWAY) : [];
 
   const palette = ink && paletteOf(ink), outer = effect.on && opens(effect.on) ? effect.on : undefined;
-  const colorSwatch = (at: number) => <span className="notebook-arc-color" style={{ background: current!.colors[at] }}/>;
+  const colorSwatch = (color: string) => <span className="notebook-arc-color" style={{ background: color }}/>;
   const widthSwatch = (value: number) =>
     <span className="notebook-arc-width" style={{ height: Math.min(14, palette === "pen" ? Math.max(1, value) : Math.max(3, value / 3)) }}/>;
   const icon = (Icon: LucideIcon) => <Icon size={18} strokeWidth={1.8}/>;
@@ -187,11 +187,11 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
     shape: () => firstFigures(figure, t("notebook.axes")).map(({ command, label, icon: Icon }) =>
       ({ name: label, face: createElement(Icon, { size: 18, strokeWidth: 1.8 }), selected: preferences.shape.command === command,
         press: () => { change({ shape: { ...preferences.shape, command } }); if (hand !== "shape") choose("shape"); close(); } })),
-    width: () => !current || !palette ? [] : INK_WIDTHS[palette].map(width =>
-      ({ name: t("notebook.width", { value: width }), face: widthSwatch(width), selected: width === current.width, press: () => set({ width }) })),
-    // The first colors, with the current one in the last place if it is further on.
-    color: () => !current ? [] : current.colors.slice(0, COLORS).map((_, i) => i === COLORS - 1 && current.color >= COLORS ? current.color : i).map(color =>
-      ({ name: t("notebook.color", { value: color + 1 }), face: colorSwatch(color), selected: color === current.color, press: () => set({ color }) })),
+    // The same widths and colors as in the island.
+    width: () => !current ? [] : current.widths.map((width, at) =>
+      ({ name: t("notebook.width", { value: width }), face: widthSwatch(width), selected: at === current.at, press: () => set({ at }) })),
+    color: () => !current || !palette ? [] : colorsInSight(ownColors(preferences, palette), current.color, COLORS).map(color =>
+      ({ name: t("notebook.color", { value: INK_COLORS[palette].indexOf(color) + 1 || color }), face: colorSwatch(color), selected: color === current.color, press: () => set({ color }) })),
   };
   const outerAt = outer ? items.indexOf(outer) : -1, entries = layout && outer && outerAt >= 0 ? contents[outer]() : [];
   const outerSpots = layout && entries.length ? outerPoints(layout, outerAt, entries.length, bounds) : [];
@@ -216,7 +216,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   };
   const face = (item: PaletteItem) => {
     if (item === "color" && current) return colorSwatch(current.color);
-    if (item === "width" && current) return widthSwatch(current.width);
+    if (item === "width" && current) return widthSwatch(widthOf(current));
     return icon(item === "undo" ? Undo2 : item === "redo" ? Redo2 : looks[item as BarTool][1]);
   };
   const band = (radius: number, angles: number[]) => <>
