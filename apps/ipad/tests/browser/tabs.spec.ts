@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { filledNote } from "./fixtures";
-import { button, line, stylus } from "./notebook";
+import { button, line, shapesOf, stylus } from "./notebook";
 
 /**
  * The app's side of the tabs, played by hand: it opens notes under sessions, says which tab is in front, and keeps
@@ -29,10 +29,10 @@ const open = (page: Page, doc: object, session: string, name: string, more: obje
 const tabs = (page: Page, list: Tab[], front: string, live = list.flatMap(tab => tab.session ? [tab.session] : [])) =>
   emit(page, "sigma-tabs", { tabs: list, front, live });
 const shown = (page: Page) => page.locator(".tablet-editor:not([hidden])");
-const strokesIn = (page: Page, session: string) => page.evaluate(s => {
-  const json = window.app.saves[s];
-  return json ? (JSON.parse(json).pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).length as number : 0;
-}, session);
+const strokesIn = async (page: Page, session: string) => {
+  const json = await page.evaluate(s => window.app.saves[s], session);
+  return json ? shapesOf(JSON.parse(json)).length : 0;
+};
 const tabMessages = (page: Page) => page.evaluate(() => window.app.sent.filter(m => m.action === "tabs"));
 
 /** 数学 is open in front with one stroke, then 英語 opens next to it. */

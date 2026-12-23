@@ -61,7 +61,7 @@
   .note-writing .ui-select { font-size:14px; }
 }
 
-.tablet-editor [data-notebook]:not([data-notebook-tool=text]) .page-running-editor-band { display:none; }
+.tablet-editor .editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-running-editor-band { display:none; }
 .tablet-editor [data-notebook-tool=text] .page-running-editor-band:not(.editing) .page-running-options-toggle { display:none; }
 .tablet-editor [data-notebook-tool=text] .page-running-options-toggle { width:44px; height:44px; left:100%; touch-action:manipulation;
   transform-origin:left center; transform:translateY(-50%) scale(calc(1 / var(--editor-zoom,1))); }

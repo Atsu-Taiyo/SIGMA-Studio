@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, sample, text } from "./notebook";
+import { button, sample, sheetsOf, text } from "./notebook";
 
 /** The app side of the bridge: it records what the page asks for, and answers with a listing. */
 async function library(page: Page, items: object[] = [], more: object = {}) {
@@ -57,7 +57,7 @@ test("a new note starts on the chosen paper, and the choice is kept", async ({ p
   expect(first.name).toBe("英語");
   expect(first.doc).toMatchObject({ metadata: { title: "英語" }, pageLayout: { preset: "B5", orientation: "landscape", background: "cornell" } });
   expect(first.doc.pageLayout.pageSize.widthMm).toBeGreaterThan(first.doc.pageLayout.pageSize.heightMm);
-  expect(first.doc.content).toHaveLength(1);
+  expect(first.doc.content.map((block: { type: string }) => block.type)).toEqual(["pageSection", "paragraph"]);
   // The creation menu keeps the chosen paper.
   await button(page, "新しく作る").click();
   await page.getByRole("menuitem", { name: "ノート", exact: true }).click();
@@ -121,7 +121,7 @@ for (const [room, width, height] of [["none", 210, 297.2], ["below", 210, 445.8]
     const doc = await pdf(page, room);
     expect(doc.pageLayout.pageSize.widthMm).toBeCloseTo(width, 0);
     expect(doc.pageLayout.pageSize.heightMm).toBeCloseTo(height, 0);
-    expect(doc.pageLayout.sections).toHaveLength(2);
+    expect(sheetsOf(doc)).toHaveLength(2);
     expect(doc.pageLayout.background).toBe(room === "none" ? undefined : "lines");
     const { shapes } = doc.pageLayout.overlay.overlaySnapshot;
     expect(shapes).toHaveLength(2);

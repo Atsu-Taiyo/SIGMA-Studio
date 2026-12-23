@@ -292,20 +292,23 @@ function fieldsOf(root: Schema): string {
 // `REWRITES`. Decide that first (and add it to `FORMER`), then update the list with `vitest -u`.
 it("knows every field of the schema, so that none is abolished or rewritten unnoticed", () => {
   expect(fieldsOf(SigmaDocumentSchema as unknown as Schema)).toMatchInlineSnapshot(`
-    "document: version docId metadata content outputProfiles comments pageLayout* updatedAt
+    "document: version docId metadata content outputProfiles comments pageLayout* ink updatedAt
     document.metadata: title source styleUnits mathFractionSizing headingNumbering texPreamble tikzEnvironment
     document.metadata.source: format layoutMode printFlowContent originalFileName importedAt slideCount pageSize
     document.metadata.source.pageSize: widthPx heightPx widthMm heightMm
     document.metadata.styleUnits: fontSize
     document.metadata.headingNumbering: enabled style depth
     document.metadata.tikzEnvironment: packages libraries preamble
+    pageSection: type id background
     section: id pagination* spaceAfterPx* type title align lineHeight*
     section.pagination: break
     heading: id pagination* spaceAfterPx* type level children align lineHeight*
     text: type text mentionUserId reference marks color backgroundColor fontFamily fontSize letterSpacingPx fontKerning baselineShiftPx underlineStyle boxedPaddingY boxedVariant boxedTone boxedRoundness
     text.reference: kind id
     mathInline: type id tex display marks color backgroundColor fontFamily fontSize underlineStyle boxedPaddingY boxedVariant boxedTone boxedRoundness semanticRole altText
-    paragraph: id pagination* spaceAfterPx* type children align lineHeight*
+    paragraph: id pagination* spaceAfterPx* type children align lineHeight* fixedLine*
+    paragraph.fixedLine: length lines
+    paragraph.fixedLine.lines: start page column baselinePx
     codeBlock: id pagination* spaceAfterPx* type children language* theme*
     divider: id pagination* spaceAfterPx* type
     list: id pagination* spaceAfterPx* type listType start markerStyle* indentEm* items
@@ -356,14 +359,21 @@ it("knows every field of the schema, so that none is abolished or rewritten unno
     document.comments.messages: id authorId authorName agent body reactions createdAt updatedAt
     document.comments.messages.agent: vendor model
     document.comments.messages.reactions: id emoji authorId authorName createdAt
-    document.pageLayout: sections preset orientation pageSize marginsMm flow header footer overlay background pageNumberStart*
-    document.pageLayout.sections: id startBlockId background
+    document.pageLayout: preset orientation pageSize marginsMm flow header footer overlay background pageNumberStart*
     document.pageLayout.pageSize: widthMm heightMm
     document.pageLayout.marginsMm: top right bottom left
     document.pageLayout.flow: type columnCount columnGapMm columnRule pageColumnRules
     document.pageLayout.flow.pageColumnRules: page rule
     document.pageLayout.header: enabled heightMm offsetMm showOnFirstPage showOnLaterPages hiddenPages shownPages pageContents blocks overlay
     document.pageLayout.header.pageContents: page blocks
-    document.pageLayout.header.overlay: overlaySnapshot* updatedAt"
+    document.pageLayout.header.overlay: overlaySnapshot* updatedAt
+    document.ink: chunks
+    document.ink.chunks: id strokes
+    document.ink.chunks.strokes: id brush color width pin data
+    document.ink.chunks.strokes.pin text: type blockId offset dx dy edge
+    formula: type mathInlineId rx ry
+    figure: type shapeId rx ry
+    sheet: type sectionId leaf dx dy
+    free: type"
   `);
 });

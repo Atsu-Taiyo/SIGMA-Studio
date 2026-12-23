@@ -27,17 +27,19 @@ import { Button } from "@/components/ui/Button";
 import { removeShapes, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
-import { getShapeBounds, hitsInk, inkParts, inkPoint, inkShapes, isInk, isTape, type InkPoint, type InkStroke } from "@/features/drawing";
-import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
+import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
+import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { addShapes, findRoom, insertFigures, type PaperBox, insertInk, appendSheet, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, mergeSheet, moveSheet, notebookSections, ownSheetInk, removeSheet, splitSheet } from "@/lib/notebook";
+import { appendSheet, convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
+import { addShapes, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, ownSheetInk, removeSheet, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
+import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { createTextShapeFromBlocks } from "../overlay-canvas/clipboard-overlay-payload";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
-import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokesAround, type WrittenStroke } from "./ink-geometry";
+import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheets, pinFrames, resolveCanvasInk, sameLetter, sheetPlaces, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
@@ -88,13 +90,17 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert";
-type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean }) => boolean;
+type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
 const SETTINGS = new Set<string>(["graph2dShape", "graph3dShape", "tableShape", "text"]);
 
 interface Props {
-  root: RefObject<HTMLDivElement | null>;
+  /**
+   * The editor's own canvas (`.editor-canvas`). A desktop workspace mounts it outside the editor's shell and moves it
+   * when the tabs are split, so the page and the notebook styles are found from it, not from the shell.
+   */
+  surface: HTMLElement | null;
   doc: SigmaDocument;
   commit: Change;
   currentPage: number;
@@ -156,11 +162,11 @@ function blockAt(canvas: HTMLElement, doc: SigmaDocument, area: { left: number; 
   })?.id;
 }
 
-function canvasIn(root: HTMLElement | null) {
-  return root?.querySelector<HTMLElement>(".editor-canvas .whiteboard-canvas") ?? root?.querySelector<HTMLElement>(".editor-canvas .page-canvas") ?? null;
+function canvasIn(surface: HTMLElement | null) {
+  return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ root, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, textTools }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, textTools }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -216,7 +222,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const [askVideo, setAskVideo] = useState(false);
   const [video, setVideo] = useState<VideoPlaying>();
   const loop = useRef<SVGPathElement>(null), ring = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  /** Where the bar over the page ends. */
+  const barBottom = () => bar.current?.getBoundingClientRect().bottom ?? 0;
   const sections = notebookSections(doc);
+  /** The sheets as page operations see them. A material without sections gets them with the first operation. */
+  const paged = useMemo(() => convertToSections(doc), [doc]), sheets = notebookSections(paged);
   const drawing = isDrawingTool(tool) ? tool : undefined;
   const brush = isWriteKind(hand) ? brushOf(hand) : drawing;
   /** The colors and widths of the kind in hand, of the figures, or else of the kind last written with. */
@@ -262,7 +273,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const takeHand = (next: Hand) => act({ type: "hand", hand: next });
   // Opening the tools, or coming back to them from the editor of the material, starts with a tool of the pencil.
   useLayoutEffect(() => { toolStore().dispatch({ type: "resume" }); }, []);
-  useInputMode(root, mode, finger && !notebookHost());
+  useInputMode(surface, mode, finger && !notebookHost());
   const changeQuery = search.change;
   useEffect(()=>{
     if (menu === "search") return ()=>changeQuery("");
@@ -285,9 +296,10 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** The strokes at the place where the editor draws them now. */
   const resolved = () => canvas ? resolveCanvasInk(canvas,inkShapes(doc),sections) : inkShapes(doc);
   const update = (change: (all: OverlayShape[]) => OverlayShape[], { place = false, then = (d: SigmaDocument) => d } = {}) =>
-    commit(d => then(withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d)))));
+    commit(d => then(withInkShapes(d, change(place && canvas ? resolveCanvasInk(canvas, inkShapes(d), notebookSections(d)) : inkShapes(d)),
+      canvas ? pinFrames(canvas) : undefined)));
   /** Strokes taken in a moment ago, which the page does not draw yet. */
-  const fresh = useRef<InkStroke[]>([]);
+  const fresh = useRef<InkLine[]>([]);
   /** This screen of the note: what it sends keeps going to its note while the note is read again. */
   const [journal] = useState(() => journalFor(file?.inkSession ?? ""));
   /** Strokes taken in which the app still keeps, because no saved file has them yet (`ink-journal.ts`). */
@@ -303,7 +315,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     journal.dropped(gone);
   }, [doc, journal]);
   /** All the ink there is, the strokes just written included, where it is drawn now. */
-  const allInk = (): InkStroke[] => {
+  const allInk = (): InkLine[] => {
     pending().flush();
     const ink = resolved().filter(isInk), known = new Set(ink.map(s => s.id));
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
@@ -388,16 +400,15 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, TOUCH_PX / scale) });
 
   useEffect(() => {
-    const shell = root.current;
-    if (!shell) return;
-    const sync = () => setCanvas(canvasIn(shell));
+    const sync = () => setCanvas(canvasIn(surface));
+    if (!surface) { sync(); return; }
     sync();
     const observer = new MutationObserver(() => {
       if (!canvas?.isConnected) sync();
     });
-    observer.observe(shell, { childList: true, subtree: true });
+    observer.observe(surface, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [root, canvas]);
+  }, [surface, canvas]);
   useLayoutEffect(() => {
     if (!canvas) return;
     const TAPE = '[data-ink-brush="tape"]';
@@ -426,8 +437,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   function seenMiddle(): OverlayPoint | undefined {
     if (!canvas) return;
     const space = canvasSpace(canvas), rect = space.rect;
-    const bar = root.current?.querySelector(".notebook-tools")?.getBoundingClientRect().bottom ?? 0;
-    const top = Math.max(rect.top, bar), bottom = Math.min(rect.bottom, innerHeight);
+    const top = Math.max(rect.top, barBottom()), bottom = Math.min(rect.bottom, innerHeight);
     const left = Math.max(rect.left, 0), right = Math.min(rect.right, innerWidth);
     return space.point((left + right) / 2, (top + bottom) / 2);
   }
@@ -485,14 +495,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   }
 
   function activeSection() {
-    return canvas ? locateSheets(canvas, sections).reverse().find(s => s.page !== undefined && s.page < currentPage) : undefined;
+    return canvas ? locateSheets(canvas, sheets).reverse().find(s => s.page !== undefined && s.page < currentPage) : undefined;
   }
   function addPage(atEnd = false) {
-    const section = atEnd ? sections.at(-1) : activeSection();
-    const next = section && sections[sections.findIndex(s => s.id === section.id)+1];
-    const nextPage = canvas && next && locateSheets(canvas,sections).find(s => s.id === next.id)?.page;
-    const places = canvas && sheetPlaces(canvas,doc,pageCount);
-    commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(d,places),section?.id),d,places) : appendSheet(d,section?.id));
+    const section = atEnd ? sheets.at(-1) : activeSection();
+    const next = section && sheets[sheets.findIndex(s => s.id === section.id)+1];
+    const nextPage = canvas && next && locateSheets(canvas,sheets).find(s => s.id === next.id)?.page;
+    const places = canvas && sheetPlaces(canvas,paged,pageCount);
+    commit(d => places && d === doc ? carryFigures(appendSheet(ownSheetInk(paged,places),section?.id),paged,places) : appendSheet(d,section?.id));
     setMenu(null);
     // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
     setTimeout(() => go((nextPage ?? pageCount)+1, "instant"), 220);
@@ -501,8 +511,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   function photoPlace(): { seen: Area; paper: Area; page: number } | undefined {
     if (!canvas) return;
     const space = canvasSpace(canvas), rect = canvas.getBoundingClientRect();
-    const bar = root.current?.querySelector(".notebook-tools")?.getBoundingClientRect().bottom ?? 0;
-    const a = space.point(Math.max(rect.left, 0), Math.max(rect.top, bar)), b = space.point(Math.min(rect.right, innerWidth), Math.min(rect.bottom, innerHeight));
+    const a = space.point(Math.max(rect.left, 0), Math.max(rect.top, barBottom())), b = space.point(Math.min(rect.right, innerWidth), Math.min(rect.bottom, innerHeight));
     const seen = { left: a.x, top: a.y, width: Math.max(1, b.x - a.x), height: Math.max(1, b.y - a.y) };
     if (board) return { seen, paper: seen, page: 0 };
     const count = Number(canvas.dataset.pageCount) || pageCount;
@@ -528,12 +537,12 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   /** Scanned pages, each on a new page of its own after the one seen now. */
   function photoPages(photos: readonly Photo[]) {
     if (!canvas || board) { insertPhotos(photos); return; }
-    const section = activeSection(), places = sheetPlaces(canvas, doc, pageCount), stride = places.stride;
+    const section = activeSection(), places = sheetPlaces(canvas, paged, pageCount), stride = places.stride;
     let first: number | undefined;
     clear();
     commit(d => {
       if (d !== doc) return d;
-      let next = ownSheetInk(d, places), after = section?.id;
+      let next = ownSheetInk(paged, places), after = section?.id;
       const added: string[] = [];
       for (let i = 0; i < photos.length; i++) {
         const before = new Set(notebookSections(next).map(s => s.id));
@@ -542,7 +551,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
         if (!fresh) return d;
         added.push(after = fresh.id);
       }
-      next = carryFigures(next, d, places);
+      next = carryFigures(next, paged, places);
       const starts = sheetStarts(notebookSections(next), places);
       const pages = added.map(id => starts.get(id)!);
       first = pages[0];
@@ -568,9 +577,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   function insertVideo(source: VideoSource) {
     if (!canvas) return;
     const space = canvasSpace(canvas), rect = canvas.getBoundingClientRect();
-    const bar = root.current?.querySelector(".notebook-tools")?.getBoundingClientRect().bottom ?? 0;
     const view = canvas.closest(".editor-canvas")?.getBoundingClientRect() ?? rect;
-    const a = space.point(Math.max(rect.left, view.left), Math.max(rect.top, view.top, bar));
+    const a = space.point(Math.max(rect.left, view.left), Math.max(rect.top, view.top, barBottom()));
     const b = space.point(Math.min(rect.right, view.right, innerWidth), Math.min(rect.bottom, view.bottom, innerHeight));
     const size = source.provider === "link" ? LINK_FRAME : VIDEO_FRAME;
     let x = (a.x + b.x) / 2 - size.width / 2, y = (a.y + b.y) / 2 - size.height / 2;
@@ -609,12 +617,20 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     const edit = typeof action === "object" ? action : undefined;
     if (action === "add") { addPage(); return; }
     if (!canvas) return;
-    const live = edit && locateSheets(canvas, sections);
+    const live = edit && locateSheets(canvas, sheets);
     // Recheck against the current layout, including after a remote edit during a long press.
-    if (live && (!doc.pageLayout?.sections?.length || live.length !== pageCount || live.some((s, i) => s.page !== i))) return;
-    const places = sheetPlaces(canvas,doc,pageCount);
+    if (live && (!sheets.length || live.length !== pageCount || live.some((s, i) => s.page !== i))) return;
+    const places = sheetPlaces(canvas,paged,pageCount);
+    // What is fixed to a page goes with it. Nothing changes when the page cannot be edited so.
+    const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) => commit(d => {
+      const before = d === doc ? paged : convertToSections(d), owned = ownSheetInk(before, places), after = next(owned);
+      return after === owned ? d : carryFigures(after, before, places, options);
+    });
     if (edit && "ids" in edit) {
-      const changed = commit(d => editSelectedPages(d, places, edit.ids, edit.kind));
+      const changed = commit(d => {
+        const before = d === doc ? paged : convertToSections(d), after = editSelectedPages(before, places, edit.ids, edit.kind);
+        return after === before ? d : after;
+      });
       if (changed && edit.kind === "remove") {
         clear();
         setStatus(t("notebook.pageRemoved"));
@@ -623,27 +639,25 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     }
     const section = edit ? live?.find(s => s.id === edit.id) : activeSection();
     if (!section || section.page === undefined) return;
-    const at = sections.findIndex(s=>s.id===section.id);
-    const end = places.pages.get(sections[at+1]?.id) ?? pageCount;
+    const at = sheets.findIndex(s=>s.id===section.id);
+    const end = places.pages.get(sheets[at+1]?.id) ?? pageCount;
     // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
     const there = new Set(Array.from(figuresOnPaper(doc,places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
-    const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) =>
-      commit(d => carryFigures(next(ownSheetInk(d,places)),d,places,options));
     if (edit?.kind === "move") {
-      const to = sections.findIndex(s => s.id === edit.to);
+      const to = sheets.findIndex(s => s.id === edit.to);
       if (to < 0 || to === at) return;
       const gap = to + (edit.after ? 1 : 0);
       const delta = gap - (at < gap ? 1 : 0) - at;
       if (delta) change(d => moveSheet(d, section.id, delta));
       else return;
     } else if (edit?.kind === "insert") change(d => appendSheet(d, section.id));
-    else if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
+    else if (action === "split") { if (selectedId) splitAt(selectedId, places); }
     else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
     else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
     else if (action === "merge") {
-      const previous = places.pages.get(sections[at-1]?.id);
+      const previous = places.pages.get(sheets[at-1]?.id);
       if (previous === undefined) return;
-      change(d=>mergeSheet(d,section.id,section.page!-previous),{joined:section.id});
+      change(d=>joinSheet(d,section.id,section.page!-previous),{joined:section.id});
     } else if (action === "remove") {
       change(d=>removeSheet(d,section.id,there));
       clear();
@@ -652,11 +666,17 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     // The list over the whole screen stays: the next page is moved or copied there as well.
     if (!edit) setMenu(null);
   }
+  /** A block of the body opens a new page. What is written on the pages after the one it is on goes with it. */
+  function splitAt(blockId: string, places: SheetPlaces) {
+    const el = canvas && findBlockElement(canvas, blockId), first = places.pages.get(sectionOfBlocks(paged.content).get(blockId) ?? "");
+    const leaf = el && first !== undefined ? Math.max(0, Math.floor((canvasSpace(canvas).box(el.getBoundingClientRect()).y + .5) / places.stride) - first) : undefined;
+    commit(d => splitSheet(d, blockId, leaf));
+  }
+  /** The paper of the sheet seen now. A board is one sheet. */
   function setPaper(background: PageBackground) {
-    const section=activeSection()?.id ?? sections[0]?.id;
-    if (board) { commit(d=>({...d,pageLayout:{...d.pageLayout!,background}})); return; }
-    commit(d=>({...d,version:"2.1",pageLayout:{...(d.pageLayout ?? getDefaultPageLayout()),
-      sections:notebookSections(d).map(s=>s.id===section ? {...s,background} : s)}}));
+    const section=board ? undefined : activeSection()?.id ?? sheets[0]?.id;
+    commit(d => section ? setSheetBackground(d === doc ? paged : convertToSections(d),section,background)
+      : {...d,pageLayout:{...(d.pageLayout ?? getDefaultPageLayout()),background}});
   }
 
   const last = useRef<WrittenStroke>(undefined);
@@ -664,15 +684,15 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   function strokeOf({ points, held, over }: StrokeRequest) {
     if (!points.length || !brush) return;
     const start = points[0];
-    const shape = createInkStroke(held ? shapePoints(held.shape) : isDot(points) ? [start,{...start,x:start.x+.2}] : points,brush,color,width);
+    const shape = createInkLine(held ? shapePoints(held.shape) : isDot(points) ? [start,{...start,x:start.x+.2}] : points,brush,color,width);
     // A marker lies under the letters. Only over a picture or a filled box it has to stay on top to be seen.
     if (brush === "highlighter" && !board && !over) shape.stackLayer = "background";
     return shape;
   }
   /** Shapes which strokes in waiting become, by the ID of the stroke as the hand drew it. */
-  const formedRef = useRef(new Map<string, InkStroke>());
+  const formedRef = useRef(new Map<string, InkLine>());
   /** The pencil left the glass. The stroke stays on the page as it was drawn and is taken into the material later. */
-  function write(request: StrokeRequest, live?: LiveInk, formed?: InkStroke): string | undefined {
+  function write(request: StrokeRequest, live?: LiveInk, formed?: InkLine): string | undefined {
     const { held } = request;
     // The hand-drawn stroke goes in first and then becomes the shape: undoing once brings the hand-drawn one back.
     if (held) return write({ ...request, held: undefined, points: request.points.slice(0, held.drawn) }, live, strokeOf(request));
@@ -692,20 +712,20 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   }
   /** Strokes written one after another become part of the material together: one step of undo each, in order. */
   function takeIn(written: PendingStroke[]) {
-    const drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
+    const there = inkShapes(doc), drawnInk = canvas && !board && !paperOnly ? inkOnScreen(canvas) : [];
     // A stroke kept by the app may be in the file already, when the app ended between saving and letting it go.
-    const known = new Set([...inkShapes(doc), ...fresh.current].map(s => s.id));
-    const placed: InkStroke[] = [];
+    const known = new Set([...there, ...fresh.current].map(s => s.id));
+    const placed: InkLine[] = [];
     for (const { stroke, at, live } of written) {
       if (known.has(stroke.id)) { live?.remove(); continue; }
-      const shape = place(stroke, at, drawnInk, placed);
+      const shape = place(stroke, at, { there, drawn: drawnInk, fresh: placed });
       const formed = formedRef.current.get(stroke.id);
       formedRef.current.delete(stroke.id);
       // A document which cannot take it does not show it either.
       if (!shape) { live?.remove(); journal.dropped([stroke.id]); continue; }
-      const form = (s: InkStroke): InkStroke => !formed ? s : { ...s, props: { ...s.props,
+      const form = (s: InkLine): InkLine => !formed ? s : { ...s, props: { ...s.props,
         points: formed.props.points.map(p => ({ x: p.x + formed.x - stroke.x, y: p.y + formed.y - stroke.y })),
-        ink: { ...s.props.ink, samples: formed.props.ink.samples } } };
+        ink: { ...s.props.ink, samples: formed.props.ink.samples, roll: formed.props.ink.roll } } };
       if (formed) commitNow(d => withInkShapes(d, inkShapes(d).map(s => s.id === shape.id && isInk(s) ? form(s) : s)));
       placed.push(form(shape));
       fresh.current.push(form(shape));
@@ -714,14 +734,14 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     }
     journal.taken(placed.map(s => s.id));
   }
-  function place(drawn: InkStroke, at: number, drawnInk: ReturnType<typeof inkOnScreen>, placed: InkStroke[]): InkStroke | undefined {
-    if (board || !canvas) return commitNow(d => withInkShapes(d, [...inkShapes(d), drawn])) ? drawn : undefined;
+  function place(drawn: InkLine, at: number, { there, ...seen }: { there: OverlayShape[]; drawn: ReturnType<typeof inkOnScreen>; fresh: InkLine[] }): InkLine | undefined {
+    if (board || !canvas) return commitNow(d => addStroke(d, drawn), { settled: true }) ? drawn : undefined;
     const coords = drawn.props.points.map(p => inkPoint(drawn,p));
     const { ink } = drawn.props, marker = isMarker(ink.brush);
     const pin = anchorInk(canvas,coords,sections,{ fixed:paperOnly, marker, beside:marker ? undefined : sameLetter(last.current,coords,at),
-      around:paperOnly ? [] : strokesAround(canvas,coords,inkShapes(doc),sections,{ drawn:drawnInk, fresh:placed }) });
+      around:paperOnly ? [] : strokesAround(canvas,coords,there,sections,seen) });
     const shape = pin ? {...drawn,props:{...drawn.props,ink:{...ink,pin}}} : drawn;
-    if (!commitNow(d => withInkShapes(d, [...inkShapes(d), shape]))) return;
+    if (!commitNow(d => addStroke(d, shape), { settled: true })) return;
     last.current = justWritten(shape, at);
     return shape;
   }
@@ -755,7 +775,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
 
   // Strokes the app kept go back where they were written, in order, once the pages are laid out: those kept through a
   // crash, and those which left the screen before this one while the note was read again.
-  const late = useRef<{ take(strokes: InkStroke[]): void; drop(ids: string[]): void }>({ take: () => {}, drop: () => {} });
+  const late = useRef<{ take(strokes: InkLine[]): void; drop(ids: string[]): void }>({ take: () => {}, drop: () => {} });
   // Undone on the screen before, perhaps before this one has taken them in.
   const undone = useRef(new Set<string>());
   useLayoutEffect(() => {
@@ -1060,8 +1080,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       <entry.icon size={18}/>{entry.label(chrome as (key: string) => string, t as (key: string) => string)}</Button>),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
-      disabled={{ split:!selectedId, merge:sections.length<2 || activeSection()?.id===sections[0]?.id,
-        earlier:activeSection()?.id===sections[0]?.id, later:activeSection()?.id===sections.at(-1)?.id }}/>,
+      disabled={{ split:!selectedId, merge:sheets.length<2 || activeSection()?.id===sheets[0]?.id,
+        earlier:activeSection()?.id===sheets[0]?.id, later:activeSection()?.id===sheets.at(-1)?.id }}/>,
     search: () => <>
       <SearchField data-popover-initial-focus autoFocus aria-label={chrome("search.find")} value={search.query}
         onChange={changeQuery} onKeyDown={e=>{ if (e.key==="Enter" && !e.nativeEvent.isComposing && search.matches)
@@ -1101,9 +1121,9 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
     </>,
   };
   function pageBackgrounds(on: HTMLElement) {
-    const sheets = locateSheets(on,sections);
+    const drawn = locateSheets(on,sections);
     return Array.from({length:pageCount},(_,i)=>
-      sheets.findLast(s=>s.page!==undefined && s.page<=i)?.background ?? doc.pageLayout?.background);
+      drawn.findLast(s=>s.page!==undefined && s.page<=i)?.background ?? doc.pageLayout?.background);
   }
   const name = file?.name ?? doc.metadata.title;
   const renameTo = (value: string) => {
@@ -1127,8 +1147,8 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
   const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined;
 
   const settingsSheet = settingsOpen && !board ? activeSection() : undefined;
-  const nextSheet = settingsSheet && sections[sections.findIndex(s => s.id === settingsSheet.id) + 1];
-  const lastPage = nextSheet && canvas ? locateSheets(canvas, sections).find(s => s.id === nextSheet.id)?.page : pageCount;
+  const nextSheet = settingsSheet && sheets[sheets.findIndex(s => s.id === settingsSheet.id) + 1];
+  const lastPage = nextSheet && canvas ? locateSheets(canvas, sheets).find(s => s.id === nextSheet.id)?.page : pageCount;
   return <>
     {settingsOpen && renderSettings?.({ doc, commit, close: () => showSettings(false),
       editRegion: kind => {
@@ -1140,7 +1160,7 @@ export function NotebookTools({ root, doc, commit: commitNow, tablet, file, boar
       exportRecord: () => void exportRecord(),
       preferences, change: prefer, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
       paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
-    <div className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
+    <div ref={bar} className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
         <div className="notebook-above" data-slot="tabs">{barWidth !== "wide" && tabs?.("row")}</div>
         <div className="notebook-file" data-width={barWidth}>

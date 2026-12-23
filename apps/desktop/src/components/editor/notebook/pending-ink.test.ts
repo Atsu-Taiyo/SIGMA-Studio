@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { InkStroke } from "@/features/drawing";
+import type { InkLine } from "@/features/drawing";
 import { PendingInk, SETTLE_MS, type PendingStroke } from "./pending-ink";
 
-const stroke = (id: string) => ({ id }) as InkStroke;
+const stroke = (id: string) => ({ id }) as InkLine;
 const ids = (batches: PendingStroke[][]) => batches.map(b => b.map(p => p.stroke.id));
 
 describe("PendingInk", () => {

@@ -19,8 +19,6 @@ const { metafile } = await build({
   inject: [resolve(import.meta.dirname, "runtime.mjs")],
   target: ["safari18"],
   loader: { ...options.loader, ".module.css": "local-css" },
-  // The cutting into sections is tried out, and is not part of a release yet (sections.ts).
-  define: { ...options.define, SIGMA_SECTIONS: String(process.env.SIGMA_SECTIONS === "yes") },
 });
 await copyImportMetaUrlAssets({ metafile, outdir });
 await assertImportMetaUrlAssetsExist(outdir);

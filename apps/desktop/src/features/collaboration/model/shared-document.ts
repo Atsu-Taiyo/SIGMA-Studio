@@ -12,6 +12,8 @@ import {
   type ObjectValue,
   type Value,
 } from "./value";
+import { placedInChanges, type PlacedIn } from "@/features/document/model/page-section";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { separateInsertedIds } from "./inserted-ids";
 import { MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES } from "./protocol";
 import {
@@ -27,6 +29,7 @@ const DIMENSION_FIELDS = ["w", "h", "r", "rx", "ry"];
 const OVERLAY_REGIONS = ["body", "header", "footer"] as const;
 const SHAPE_LISTS = OVERLAY_REGIONS.map(region =>
   `document/pageLayout/${region === "body" ? "" : region + "/"}overlay/overlaySnapshot/shapes`);
+const OVERLAY_CONTAINER_PATH = ["pageLayout", "overlay", "overlaySnapshot", "shapes"] as const;
 type Entry = { id: string; token: string };
 type Placement = Entry & { list: string };
 type StackItem = Y.UndoManager["undoStack"][number];
@@ -95,6 +98,11 @@ export class SharedDocument {
    * undo scope; older versions do not read it.
    */
   private readonly repairingClients: Y.Map<number>;
+  /**
+   * 書き足しの時点の区間の記録 (`PlacedIn`)。取り消しの対象の外に置き、合流の後の整えだけが読む
+   * (`settleMergedNotebook`)。古い版は読まない。
+   */
+  private readonly placedInSections: Y.Map<PlacedIn>;
   private projectingPlacements?: Map<string, Placement>;
   /** Only merging others' updates can lose a list entry; check again after one arrives. */
   private repairPending = true;
@@ -110,6 +118,7 @@ export class SharedDocument {
     this.header = this.doc.getMap("header");
     this.commentPositions = this.doc.getMap("commentPositions");
     this.repairingClients = this.doc.getMap("repairingClients");
+    this.placedInSections = this.doc.getMap("placedIn");
     this.doc.on("update", (_update: Uint8Array, origin: unknown) => {
       if (origin !== LOCAL_ORIGIN) this.repairPending = true;
     });
@@ -147,6 +156,45 @@ export class SharedDocument {
     )
       throw new Error("PROTOCOL_ERROR");
     return { sharedDocumentId, epoch, protocol };
+  }
+
+  /**
+   * 本文の図形の入れ物 (`pageLayout.overlay.overlaySnapshot.shapes` の一覧) があるか。2.1 の共有の教材には必ずある
+   * (`withOverlayContainer`)。サーバーは、無い 2.1 の最初の状態 (initialize・upgrade) を断る。
+   */
+  hasOverlayContainer(): boolean {
+    return this.listAt(SHAPE_LISTS[0]) !== undefined;
+  }
+
+  /**
+   * `transaction` (この文書に更新を当てたもの) が、本文の図形の入れ物への道 (`pageLayout` → `overlay` →
+   * `overlaySnapshot` → `shapes`) のどれかの値を作った・置き換えた・消したか。同時の書き込みで負けた値 (当てるとすぐ
+   * 消える) も含む。2.1 の教材では、サーバーはこれを断る (`OVERLAY_CONTAINER_CHANGED`)。ほかの鍵 (用紙の大きさ、
+   * 一覧の中の図形など) の変更は含まない。当てた transaction の中か、その `afterTransaction` で呼ぶ。
+   */
+  changesOverlayContainerIn(transaction: Y.Transaction): boolean {
+    let parent: Y.Map<Stored> = this.root;
+    for (const [index, key] of OVERLAY_CONTAINER_PATH.entries()) {
+      if (transaction.changed.get(parent as unknown as Y.AbstractType<Y.YEvent<Y.Map<Stored>>>)?.has(key)) return true;
+      const next = parent.get(key);
+      if (index === OVERLAY_CONTAINER_PATH.length - 1 || !(next instanceof Y.Map)) return false;
+      parent = next;
+    }
+    return false;
+  }
+
+  /** `update` を当てると `changesOverlayContainerIn` になるか。この文書は変えない (写しに当てる)。 */
+  changesOverlayContainer(update: Uint8Array): boolean {
+    const copy = new SharedDocument(this.snapshot());
+    let changed = false;
+    const check = (transaction: Y.Transaction) => { changed ||= copy.changesOverlayContainerIn(transaction); };
+    copy.doc.on("afterTransaction", check);
+    try {
+      copy.applyUpdate(update);
+      return changed;
+    } finally {
+      copy.destroy();
+    }
   }
 
   snapshot(): Uint8Array {
@@ -200,6 +248,10 @@ export class SharedDocument {
     const oldIds = collectIds(before);
     const after = separateInsertedIds(before, written, (id) => this.deleted.get(id) === true, oldIds);
     assertUniqueIds(after);
+    // 2.0 の共有教材に 2.1 の内容 (手書き・区間・罫線の紙) は書かない。教材ごと 2.1 へ移す (docs/sigma-doc-schema.md「共有」)。
+    if (after.docId === before.docId && before.version === "2.0"
+      && (after.version === "2.1" || requiredSigmaDocVersion(after as never) !== "2.0"))
+      throw new Error("VERSION_UPGRADE_REQUIRED");
     if (after.docId !== before.docId || after.version !== before.version)
       throw new Error("DOCUMENT_IDENTITY_CHANGED");
     const nextIds = collectIds(after);
@@ -211,11 +263,30 @@ export class SharedDocument {
       recordCommentPositions(this.commentPositions, before, after, (id) =>
         this.getRichFragment(id, "children"),
       );
+      this.recordPlacedIn(before, after);
       if (this.listsInOwnContainerSince(clock)) this.registerRepairing();
     }, origin);
   }
 
   /** Records this client in `repairingClients`, once per client id. */
+  private recordPlacedIn(before: ObjectValue, after: ObjectValue): void {
+    const blocks = (value: ObjectValue) => (Array.isArray(value.content) ? value.content : [])
+      .filter((block): block is ObjectValue & { id: string; type: string } =>
+        isObject(block) && typeof block.id === "string" && typeof block.type === "string");
+    const { set, remove } = placedInChanges(blocks(before), blocks(after), (id) => this.placedInSections.has(id));
+    for (const id of remove) this.placedInSections.delete(id);
+    for (const [id, place] of set) this.placedInSections.set(id, place);
+  }
+
+  /** 書き足しの時点の区間の記録。合流の後の整え (`settleMergedNotebook`) に渡す。 */
+  placedIn(): ReadonlyMap<string, PlacedIn> {
+    const records = new Map<string, PlacedIn>();
+    for (const [id, place] of this.placedInSections)
+      if (isObject(place) && typeof place.section === "string")
+        records.set(id, typeof place.after === "string" ? { section: place.section, after: place.after } : { section: place.section });
+    return records;
+  }
+
   private registerRepairing(): void {
     const key = String(this.doc.clientID);
     if (!this.repairingClients.has(key)) this.repairingClients.set(key, 1);

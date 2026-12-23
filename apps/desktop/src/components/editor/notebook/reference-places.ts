@@ -1,11 +1,11 @@
 import type { SigmaDocument } from "@/features/document";
-import { inkShapes } from "@/features/drawing";
+import { inkShapes } from "@/lib/notebook-ink";
 import { inkMembers, safeWebUrl, type ReferencePlace, type ReferenceInput } from "@/lib/object-references";
 import { notebookSections } from "@/lib/notebook";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import type { Area } from "./figures";
 import { notebookHost, sendToTablet } from "./host";
-import { canvasSpace, resolveCanvasFigures, resolveCanvasInk } from "./ink-geometry";
+import { canvasSpace, findSectionElement, resolveCanvasFigures, resolveCanvasInk } from "./ink-geometry";
 import { shapesArea } from "./use-selection";
 
 /** A place copied with “Copy this place”. It stays for the next note as well, as copied figures do. */
@@ -33,8 +33,8 @@ export function areaOfPlace(canvas: HTMLElement, doc: SigmaDocument, place: Refe
     const area = shapesArea(resolveCanvasFigures(canvas, resolveCanvasInk(canvas, shapes, notebookSections(doc)), wanted));
     return area && { area, shapeIds: shapes.map(s => s.id) };
   }
-  const blockId = place.blockId ?? notebookSections(doc).find(s => s.id === place.sectionId)?.startBlockId;
-  const element = blockId ? findBlockElement(canvas, blockId) : null;
+  const section = place.blockId ? undefined : notebookSections(doc).find(s => s.id === place.sectionId);
+  const element = place.blockId ? findBlockElement(canvas, place.blockId) : section && findSectionElement(canvas, section);
   if (!element) return;
   const box = space.box(element.getBoundingClientRect());
   return { area: { left: box.x, top: box.y, width: box.w, height: place.sectionId ? 1 : box.h }, shapeIds: [] };

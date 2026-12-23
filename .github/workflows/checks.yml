@@ -467,7 +467,8 @@ jobs:
     runs-on: ubuntu-latest
     # Includes the static build plus the growing persistence suite. A recent run
     # reached only test 14/80 before the old 20-minute job limit canceled it.
-    timeout-minutes: 35
+    # The first shard also opens two notebook profiles and verifies crash recovery.
+    timeout-minutes: 45
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
@@ -515,6 +516,9 @@ jobs:
           xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
+            if [ "${{ matrix.shard }}" = "1" ]; then
+              pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/shared-notebook.spec.ts
+            fi
             pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/2 \
               tests/electron/ai-svg-conversion.spec.ts tests/electron/ai-move-anchored-shape.spec.ts \
               tests/electron/svg-to-sigma-double-arrows.spec.ts \
@@ -572,6 +576,7 @@ jobs:
               tests/electron/shared-document-references.spec.ts \
               tests/electron/extensions-menu.spec.ts tests/electron/folder-import.spec.ts tests/electron/official-templates.spec.ts \
               tests/electron/thumbnail-tight-line-pagination.spec.ts tests/electron/template-thumbnail-responsiveness.spec.ts \
+              tests/electron/large-material-responsiveness.spec.ts \
               tests/electron/local-fonts-menu.spec.ts tests/electron/math-ime-composition-scroll.spec.ts \
               tests/electron/control-fit.spec.ts \
               tests/electron/graph-expression-backspace.spec.ts tests/electron/math-unclosed-paren.spec.ts \

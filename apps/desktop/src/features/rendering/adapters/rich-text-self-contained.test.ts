@@ -79,9 +79,14 @@ function mergedRuleDeclarations(selector: string): RichTextDomStyle {
     if (open < 0) {
       break;
     }
+    // A closing brace of an `@container` block entered below can precede the next prelude.
+    const prelude = withoutComments.slice(index, open).replace(/^[\s}]+/, "").trim();
+    if (prelude.startsWith("@container")) {
+      index = open + 1;
+      continue;
+    }
     const close = findBlockEnd(withoutComments, open);
-    const prelude = withoutComments.slice(index, open).trim();
-    const selectors = prelude.split(",").map((entry) => entry.trim().replace(/\s+/g, " "));
+    const selectors = prelude.split(/,(?![^(]*\))/).map((entry) => entry.trim().replace(/\s+/g, " "));
     if (!prelude.startsWith("@") && (prelude === selector || selectors.includes(selector))) {
       Object.assign(merged, parseDeclarations(withoutComments.slice(open + 1, close)));
     }
@@ -110,9 +115,14 @@ function ruleDeclarations(css: string, selector: string): RichTextDomStyle {
     if (open < 0) {
       break;
     }
+    // A closing brace of an `@container` block entered below can precede the next prelude.
+    const prelude = withoutComments.slice(index, open).replace(/^[\s}]+/, "").trim();
+    if (prelude.startsWith("@container")) {
+      index = open + 1;
+      continue;
+    }
     const close = findBlockEnd(withoutComments, open);
-    const prelude = withoutComments.slice(index, open).trim();
-    const selectors = prelude.split(",").map((entry) => entry.trim().replace(/\s+/g, " "));
+    const selectors = prelude.split(/,(?![^(]*\))/).map((entry) => entry.trim().replace(/\s+/g, " "));
     if (!prelude.startsWith("@") && (prelude === selector || selectors.includes(selector))) {
       return parseDeclarations(withoutComments.slice(open + 1, close));
     }
@@ -389,26 +399,27 @@ describe("the self-contained underline mirrors document-surface.css", () => {
     expect(style["--boxed-run-underline-room"]).toBeUndefined();
   });
 
-  // `.sigma-underline-run:has(.math-preview) * { text-decoration: none }` has no self-contained
+  // The has-math run's `* { text-decoration: none }` (a style query on `--sigma-underline-math-run`) has no self-contained
   // counterpart because the projection never puts a decoration on a descendant of such a run:
   // the run's wrapper span owns the underline, so no member carries one of its own.
   it("emits no decorated descendant that the has-math branch would have to neutralise", () => {
     const style = underlineRunStyle(true);
 
     expect(style["text-decoration"]).toBe("none");
-    expect(ruleDeclarations(documentSurfaceCss, ".sigma-underline-run:has(.math-preview) *"))
+    expect(ruleDeclarations(documentSurfaceCss, ":is(.sigma-underline-run, u) *"))
       .toEqual({ "text-decoration": "none" });
   });
 });
 
 describe("the self-contained margins mirror the app rules", () => {
   it("removes only decorated math leading in both native underline projections", () => {
-    const selectors = [
+    // A native `<u>` with math reads its mark through a style query (`@container style(…)`).
+    for (const selector of [
       ".sigma-underline-run :is(.inline-math-node, .math-preview, .ML__latex)",
-      "u:has(.math-preview) :is(.inline-math-node, .math-preview, .ML__latex)",
-    ];
-    expect(ruleDeclarations(documentSurfaceCss, selectors.join(",\n")))
-      .toEqual({ "line-height": "0" });
+      "u :is(.inline-math-node, .math-preview, .ML__latex)",
+    ]) {
+      expect(ruleDeclarations(documentSurfaceCss, selector)).toEqual({ "line-height": "0" });
+    }
   });
   it("zeroes the inline-math margin the way .overlay-text-shape .inline-math-node does", () => {
     // The overlay shape rules moved into the shared file when the running region started drawing

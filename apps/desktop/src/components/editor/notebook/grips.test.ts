@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing";
-import { createInkStroke } from "@/lib/notebook-ink";
+import { createInkLine } from "@/lib/notebook-ink";
 import { figureArea, joinAreas } from "./figures";
 import { drawFigure } from "./figure-tools";
 import { applyReshaping, gripsOf } from "./grips";
@@ -29,7 +29,7 @@ describe("the grips of what is chosen", () => {
     expect(pull(draw("triangle"), "point-0", -100, 0).props).toMatchObject({ apexX: 0, w: 200, h: getShapeBounds(draw("triangle")).h });
   });
   it("makes writing and figures larger together from a corner, in proportion", () => {
-    const pen = createInkStroke([{ x: 120, y: 120 }, { x: 220, y: 180 }], "pen", "#000000", 2), all = [pen, draw("rectangle")];
+    const pen = createInkLine([{ x: 120, y: 120 }, { x: 220, y: 180 }], "pen", "#000000", 2), all = [pen, draw("rectangle")];
     const grip = grips(all).find(g => g.id === "se")!, area = joinAreas(all.map(figureArea))!;
     const change = grip.drag({ x: area.left + area.width * 2, y: area.top + area.height * 2 });
     const [ink, box] = all.map(s => applyReshaping(s, change, new Set(all.map(one => one.id))));

@@ -1,449 +1,339 @@
 import { createId } from "./id";
-import type { PageSection, SigmaBlock, SigmaDocument, OverlayShape, InkPin } from "@/features/document";
-import { getDefaultPageLayout } from "@/features/document/application/page-layout";
+import type { InkStroke, OverlayShape, PageSectionBlock, SigmaBlock, SigmaBodyBlock, SigmaDocument } from "@/features/document";
 import { followIdReferences, settleAnchorHolders } from "@/features/document/model/id-references";
-import { getShapeBounds, inkShapes, isInk, moveShape, scaleInk, strokeBounds } from "@/features/drawing";
-import { withInkShapes } from "@/lib/notebook-ink";
+import {
+  derivedSectionId, isPageSection, keepPlacedBlocks, sectionsOf, settleSections, type PlacedIn, type SectionRun,
+} from "@/features/document/model/page-section";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import {
+  addInkStrokes, allInkStrokes, figureSection, inkOwners, inkSectionOf, inkShapes, mapInkStrokes, settleInk, withBodyShapes, withInkShapes,
+} from "@/lib/notebook-ink";
+import { isInk, scaleInk, strokeBounds, type InkLine } from "@/features/drawing/ink";
 import { followText } from "@/lib/text-positions";
 
-/** Text starts this far inside the margins. On the first page it does so from above as well: a break takes that space away. */
-export const TEXT_INSET_PX = 2;
+/**
+ * 区間 (docs/sigma-doc-schema.md「区間」「区間の操作」)。区間は本文の並びの中の開始 (`pageSection`) で、
+ * 所属は並びだけで決まる。ここの操作は組版を使わない (「分ける」「つなぐ」の紙の数は画面が渡す)。
+ */
 
-export function notebookSections(doc: SigmaDocument): PageSection[] {
-  if (doc.pageLayout?.sections?.length) return doc.pageLayout.sections;
-  const start = doc.content[0];
-  return start ? [{ id: "page_section_" + doc.docId, startBlockId: start.id }] : [];
+export interface NotebookSection {
+  id: string;
+  background?: PageSectionBlock["background"];
+  /** 区間の最初の本文ブロック。空の紙なら無い。 */
+  firstBlockId?: string;
 }
 
-function boundary(block: SigmaBlock, start: boolean): SigmaBlock {
-  if (Boolean(block.pagination?.break) === start) return block;
-  const next = { ...block };
-  if (start) next.pagination = { ...next.pagination, break: true };
-  else delete next.pagination;
-  return next;
+function isWhiteboard(document: SigmaDocument): boolean {
+  return document.pageLayout?.preset === "whiteboard";
 }
 
-/** The locked picture behind a sheet, such as the page of a PDF, is held by the first block. It lies on the paper, as strokes do. */
-function movePicture(shape: OverlayShape, block: string | undefined, by: number): OverlayShape {
-  return shape.locked && shape.stackLayer === "background" && shape.anchor?.type === "block" && shape.anchor.blockId === block
-    ? { ...shape, anchor: { ...shape.anchor, dy: shape.anchor.dy + by } } : shape;
-}
-
-function writeSections(doc: SigmaDocument, content: SigmaBlock[], sections: PageSection[]): SigmaDocument {
-  const starts = new Set(sections.slice(1).map(s => s.startBlockId));
-  const first = sections[0]?.startBlockId, was = notebookSections(doc)[0]?.startBlockId;
-  const layout = doc.pageLayout ?? getDefaultPageLayout();
-  const next: SigmaDocument = {
-    ...doc, version: "2.1", pageLayout: { ...layout, sections },
-    content: content.map(block => starts.has(block.id) ? boundary(block, true)
-      : block.id === first ? boundary(block, false) : block),
-  };
-  return first === was ? next : withInkShapes(next, inkShapes(next).map(shape =>
-    movePicture(movePicture(shape, was, TEXT_INSET_PX), first, -TEXT_INSET_PX)));
-}
-
-/** Insert at the end of a flow, never in the middle of an automatically paginated paragraph. */
-export function appendSheet(doc: SigmaDocument, after?: string): SigmaDocument {
-  if (doc.pageLayout?.preset === "whiteboard") return doc;
-  const sections = notebookSections(doc).slice();
-  const index = after ? sections.findIndex(s => s.id === after) + 1 : sections.length;
-  if (after && !index) return doc;
-  const content = doc.content.slice();
-  const at = sections[index] ? content.findIndex(b => b.id === sections[index].startBlockId) : content.length;
-  if (at < 0) return doc;
-  const startBlockId = createId("p");
-  content.splice(at, 0, { type: "paragraph", id: startBlockId, children: [] });
-  // The next sheet of a ruled notebook is ruled as well.
-  const background = sections[index-1]?.background;
-  sections.splice(index, 0, { id: createId("page_section"), startBlockId, ...(background && { background }) });
-  return writeSections(doc, content, sections);
-}
-
-export function splitSheet(doc: SigmaDocument, startBlockId: string): SigmaDocument {
-  const sections = notebookSections(doc);
-  if (doc.pageLayout?.preset === "whiteboard" || sections.some(s => s.startBlockId === startBlockId)) return doc;
-  const order = new Map(doc.content.map((b, i) => [b.id, i]));
-  if (!order.has(startBlockId)) return doc;
-  return writeSections(doc, doc.content, [...sections, { id: createId("page_section"), startBlockId }]
-    .sort((a,b) => order.get(a.startBlockId)! - order.get(b.startBlockId)!));
-}
-
-export function mergeSheet(doc: SigmaDocument, sectionId: string, previousLeafCount: number): SigmaDocument {
-  const sections = notebookSections(doc).slice();
-  const index = sections.findIndex(s => s.id === sectionId);
-  if (index < 1) return doc;
-  const [removed] = sections.splice(index, 1);
-  const content = doc.content.map(b => b.id === removed.startBlockId ? boundary(b, false) : b);
-  const next = writeSections(doc, content, sections);
-  return withInkShapes(next, inkShapes(next).map(shape => {
-    if (!isInk(shape)) return shape;
-    const pin = shape.props.ink.pin;
-    if (pin?.type !== "sheet" || pin.sectionId !== sectionId) return shape;
-    return { ...shape, props: { ...shape.props, ink: { ...shape.props.ink,
-      pin: { ...pin, sectionId: sections[index-1].id, leaf: pin.leaf + Math.max(0, previousLeafCount - 1) } } } };
+/** 区間の一覧。区間を持たない教材は空 (画面は全体を 1 枚の続きの紙として扱う)。 */
+export function notebookSections(document: SigmaDocument): NotebookSection[] {
+  return sectionsOf(document.content).map(({ section, blocks }) => ({
+    id: section.id,
+    ...(section.background && { background: section.background }),
+    ...(blocks[0] && { firstBlockId: blocks[0].id }),
   }));
 }
 
-function chunksOf(doc: SigmaDocument) {
-  const sections = notebookSections(doc);
-  const positions = new Map(doc.content.map((b,i) => [b.id,i]));
-  return sections.map((section, i) => ({
-    section, blocks: doc.content.slice(positions.get(section.startBlockId), positions.get(sections[i+1]?.startBlockId)),
-  }));
+function sectionStart(id: string, background?: PageSectionBlock["background"]): PageSectionBlock {
+  return { type: "pageSection", id, ...(background && { background }) };
 }
 
-export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number): SigmaDocument {
-  if (!Number.isInteger(delta) || !delta) return doc;
-  const chunks = chunksOf(doc);
-  const from = chunks.findIndex(c => c.section.id === sectionId);
-  if (from < 0 || !chunks[from+delta]) return doc;
-  const [moved] = chunks.splice(from, 1);
-  chunks.splice(from+delta, 0, moved);
-  return writeSections(doc, chunks.flatMap(c => c.blocks), chunks.map(c => c.section));
+function withContent(document: SigmaDocument, content: SigmaBlock[]): SigmaDocument {
+  const next = { ...document, content };
+  return { ...next, version: requiredSigmaDocVersion(next) };
 }
 
-function owner(pin?: InkPin) {
-  return pin?.type === "figure" ? pin.shapeId : pin?.type === "sheet" ? pin.sectionId : pin?.blockId;
+function joinRuns(runs: readonly SectionRun[]): SigmaBlock[] {
+  return runs.flatMap((run) => [run.section, ...run.blocks]);
 }
 
-/** What each figure and stroke belongs to. Shape chains need not be stored in parent-first order. */
-function shapesByOwner(shapes: OverlayShape[]) {
-  const owned = new Map<string, OverlayShape[]>();
-  for (const shape of shapes) {
-    const linked = (isInk(shape) ? owner(shape.props.ink.pin) : undefined)
-      ?? (shape.anchor?.type === "block" ? shape.anchor.blockId : shape.anchor?.type === "shape" ? shape.anchor.shapeId : shape.parentId);
-    if (linked) {
-      if (!owned.has(linked)) owned.set(linked, []);
-      owned.get(linked)!.push(shape);
+/**
+ * 2.0 からの変換 (docs/sigma-doc-schema.md「2.0 からの変換」)。区間を持つ教材とホワイトボードはそのまま。
+ * 1 段組は最上位の手動改ページごとに区間を分け、2 段組以上は 1 つの区間。改ページは外さない。ID は決まった作り方。
+ */
+export function convertToSections(document: SigmaDocument): SigmaDocument {
+  if (isWhiteboard(document) || document.content.some(isPageSection)) return document;
+  const columns = document.pageLayout?.flow?.columnCount ?? 1;
+  const content: SigmaBlock[] = [sectionStart(derivedSectionId("first", document.docId))];
+  document.content.forEach((block, index) => {
+    if (columns <= 1 && index > 0 && !isPageSection(block) && block.pagination?.break) content.push(sectionStart(derivedSectionId("break", document.docId, block.id)));
+    content.push(block);
+  });
+  return { ...withContent(document, content), version: "2.1" };
+}
+
+/** 区間を持たなければ変換してから区間を返す。 */
+function ensureSections(document: SigmaDocument): SigmaDocument {
+  return document.content.some(isPageSection) ? document : convertToSections(document);
+}
+
+/** 紙を足す。`after` の区間の最後 (次の開始の前) に開始を入れる。段落は足さない。用紙は前の区間を引き継ぐ。 */
+export function appendSheet(document: SigmaDocument, after?: string): SigmaDocument {
+  if (isWhiteboard(document)) return document;
+  const base = ensureSections(document);
+  const runs = sectionsOf(base.content);
+  const index = after ? runs.findIndex((run) => run.section.id === after) : runs.length - 1;
+  if (index < 0) return document;
+  const fresh: SectionRun = { section: sectionStart(createId("page_section"), runs[index].section.background), blocks: [] };
+  return withContent(base, joinRuns([...runs.slice(0, index + 1), fresh, ...runs.slice(index + 1)]));
+}
+
+/**
+ * 分ける。最上位のブロック `blockId` の前に開始を入れる。既に区間の先頭なら何もしない。
+ * `splitLeaf` (画面が組版から数えた、そのブロックのある紙の番号) があれば、それより後の紙に固定した線を新しい区間へ移す。
+ */
+export function splitSheet(document: SigmaDocument, blockId: string, splitLeaf?: number): SigmaDocument {
+  if (isWhiteboard(document)) return document;
+  const base = ensureSections(document);
+  const at = base.content.findIndex((block) => block.id === blockId);
+  if (at <= 0 || isPageSection(base.content[at]) || isPageSection(base.content[at - 1])) return document;
+  const owner = [...base.content.slice(0, at)].reverse().find(isPageSection)!;
+  const fresh = sectionStart(createId("page_section"), owner.background);
+  const next = withContent(base, [...base.content.slice(0, at), fresh, ...base.content.slice(at)]);
+  if (splitLeaf === undefined) return next;
+  return mapInkStrokes(next, (stroke) => {
+    const pin = stroke.pin;
+    if (pin.type !== "sheet" || pin.sectionId !== owner.id || pin.leaf <= splitLeaf) return stroke;
+    return { ...stroke, pin: { ...pin, sectionId: fresh.id, leaf: pin.leaf - splitLeaf } };
+  });
+}
+
+/** つなぐ。開始を 1 つ消し、中身と紙に固定した線を前の区間へ移す (`previousLeafCount` は前の区間の紙の数)。 */
+export function mergeSheet(document: SigmaDocument, sectionId: string, previousLeafCount: number): SigmaDocument {
+  const runs = sectionsOf(document.content);
+  const index = runs.findIndex((run) => run.section.id === sectionId);
+  if (index < 1) return document;
+  const previous = runs[index - 1].section.id;
+  const next = withContent(document, document.content.filter((block) => block !== runs[index].section));
+  return mapInkStrokes(next, (stroke) => {
+    const pin = stroke.pin;
+    if (pin.type !== "sheet" || pin.sectionId !== sectionId) return stroke;
+    return { ...stroke, pin: { ...pin, sectionId: previous, leaf: pin.leaf + Math.max(0, previousLeafCount) } };
+  });
+}
+
+/** 並べ替え。開始と中身を 1 つのまとまりとして動かす。 */
+export function moveSheet(document: SigmaDocument, sectionId: string, delta: -1 | 1): SigmaDocument {
+  const runs = sectionsOf(document.content);
+  const from = runs.findIndex((run) => run.section.id === sectionId);
+  if (from < 0 || !runs[from + delta]) return document;
+  const moved = runs.slice();
+  const [run] = moved.splice(from, 1);
+  moved.splice(from + delta, 0, run);
+  return withContent(document, joinRuns(moved));
+}
+
+function collectIds(node: unknown, into: Set<string>) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    node.forEach((child) => collectIds(child, into));
+    return;
+  }
+  const record = node as Record<string, unknown>;
+  if (typeof record.id === "string") into.add(record.id);
+  for (const [key, value] of Object.entries(record)) if (key !== "reference" && key !== "extensions") collectIds(value, into);
+}
+
+/** 図形のうち、`blockIds` のブロックや消える図形に (連鎖して) 固定されたもの。 */
+function shapesOwnedBy(shapes: readonly OverlayShape[], owners: Set<string>): Set<string> {
+  const owned = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const shape of shapes) {
+      if (owned.has(shape.id) || shape.type === "inkLayer") continue;
+      const holder = shape.anchor?.type === "block" ? shape.anchor.blockId : shape.anchor?.type === "shape" ? shape.anchor.shapeId : shape.parentId;
+      if (holder && (owners.has(holder) || owned.has(holder))) {
+        owned.add(shape.id);
+        grew = true;
+      }
     }
   }
   return owned;
 }
 
-/** Remove a sheet with everything on it. `drawnThere` names figures without an owner. The last sheet becomes blank. */
-export function removeSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set()): SigmaDocument {
-  return removeSheets(doc, new Set([sectionId]), drawnThere);
+/** 消す。開始・中身・そこに固定した図形・所属する線を消す。最後の 1 つを消すと新しい ID の空の区間を残す。 */
+export function removeSheet(document: SigmaDocument, sectionId: string): SigmaDocument {
+  const runs = sectionsOf(document.content);
+  const index = runs.findIndex((run) => run.section.id === sectionId);
+  if (index < 0) return document;
+  const removed = runs[index];
+  const owners = inkOwners(document);
+  const goneStrokes = new Set(allInkStrokes(document).filter((stroke) => inkSectionOf(stroke, document, owners) === sectionId).map((s) => s.id));
+  const blockIds = new Set<string>();
+  collectIds(removed.blocks, blockIds);
+  const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const goneShapes = shapesOwnedBy(shapes, blockIds);
+  const rest = runs.filter((_, i) => i !== index);
+  if (rest.length === 0) rest.push({ section: sectionStart(createId("page_section"), removed.section.background), blocks: [] });
+  let next = withContent(document, joinRuns(rest));
+  if (goneShapes.size) next = withBodyShapes(next, shapes.filter((shape) => !goneShapes.has(shape.id)));
+  return mapInkStrokes(next, (stroke) => (goneStrokes.has(stroke.id) ? null : stroke));
 }
 
-function removeSheets(doc: SigmaDocument, selected: ReadonlySet<string>, drawnThere: ReadonlySet<string>): SigmaDocument {
-  const all = chunksOf(doc);
-  const removed = all.filter(c => selected.has(c.section.id));
-  if (!removed.length || removed.length !== selected.size) return doc;
-  const chunks = all.filter(c => !selected.has(c.section.id));
-  const gone = new Set<string>([...selected, ...drawnThere]);
-  const collect = (node: unknown) => {
-    if (!node || typeof node !== "object") return;
-    const { id } = node as { id?: unknown };
-    if (typeof id === "string") gone.add(id);
-    for (const [key, value] of Object.entries(node)) if (key !== "reference" && key !== "extensions") collect(value);
-  };
-  for (const chunk of removed) collect(chunk.blocks);
-  const owned = shapesByOwner(inkShapes(doc));
-  for (const id of gone) for (const shape of owned.get(id) ?? []) gone.add(shape.id);
-  if (!chunks.length) {
-    const startBlockId = createId("p");
-    chunks.push({ section: { ...removed[0].section, id: createId("page_section"), startBlockId },
-      blocks: [{ type: "paragraph", id: startBlockId, children: [] }] });
-  }
-  const next = writeSections(doc, chunks.flatMap(c => c.blocks), chunks.map(c => c.section));
-  return withInkShapes(next, inkShapes(next).filter(shape => !gone.has(shape.id)));
-}
-
-/**
- * Renumber only copied entities, and only references internal to that selection. Assets remain shared.
- * `drawnThere` names figures without an owner. Their copies lie `below` them, on the new sheet.
- */
-export function duplicateSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set(), below = 0): SigmaDocument {
-  return duplicateSheets(doc, new Set([sectionId]), new Map(Array.from(drawnThere, id => [id, below])));
-}
-
-// Mint the whole selection before following references, including those between two copied pages.
-function duplicateSheets(doc: SigmaDocument, selected: ReadonlySet<string>, shifts: ReadonlyMap<string, number>): SigmaDocument {
-  const chunks = chunksOf(doc);
-  const index = chunks.findLastIndex(c => selected.has(c.section.id));
-  const copiesOfSheets = structuredClone(chunks.filter(c => selected.has(c.section.id)));
-  if (index < 0 || copiesOfSheets.length !== selected.size) return doc;
+/** 複製。開始・中身・そこに固定した図形・所属する線を新しい ID で写し、写した中の参照だけ張り直す。 */
+export function duplicateSheet(document: SigmaDocument, sectionId: string): SigmaDocument {
+  const runs = sectionsOf(document.content);
+  const index = runs.findIndex((run) => run.section.id === sectionId);
+  if (index < 0) return document;
   const ids = new Map<string, string>();
   const mint = (node: unknown) => {
     if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      node.forEach(mint);
+      return;
+    }
     const record = node as Record<string, unknown>;
     if (typeof record.id === "string") {
       const type = record.type;
-      const prefix = type === "paragraph" ? "p" : type === "line" || type === "image" ? "overlay_shape"
-        : typeof type === "string" ? type : "node";
+      const prefix = type === "paragraph" ? "p" : type === "pageSection" ? "page_section" : typeof type === "string" ? type : "node";
       const fresh = createId(prefix);
       ids.set(record.id, fresh);
       record.id = fresh;
     }
     for (const [key, value] of Object.entries(record)) if (key !== "reference" && key !== "extensions") mint(value);
   };
-  for (const copy of copiesOfSheets) {
-    mint(copy.blocks);
-    const id = createId("page_section");
-    ids.set(copy.section.id, id);
-    copy.section.id = id;
-  }
-  const originals = inkShapes(doc);
-  const copies = new Map<string, OverlayShape>();
-  const pending = shapesByOwner(originals);
-  for (const shape of originals) {
-    const below = shifts.get(shape.id);
-    if (below === undefined) continue;
-    const next = structuredClone(moveShape(shape, 0, below));
+  const copy = structuredClone(runs[index]);
+  mint(copy.section);
+  mint(copy.blocks);
+  const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  const originalBlockIds = new Set<string>();
+  collectIds(runs[index].blocks, originalBlockIds);
+  const owned = shapesOwnedBy(shapes, originalBlockIds);
+  const copiedShapes = shapes.filter((shape) => owned.has(shape.id)).map((shape) => {
+    const next = structuredClone(shape);
     mint(next);
-    copies.set(shape.id, next);
-  }
-  for (const id of ids.keys()) {
-    for (const shape of pending.get(id) ?? []) {
-      if (copies.has(shape.id)) continue;
-      const next = structuredClone(movePicture(shape, chunks[0].section.startBlockId, TEXT_INSET_PX));
-      mint(next);
-      copies.set(shape.id, next);
-    }
-  }
+    return next;
+  });
+  const owners = inkOwners(document);
+  const strokes = allInkStrokes(document).filter((stroke) => inkSectionOf(stroke, document, owners) === sectionId);
   const remap = (id: string) => ids.get(id) ?? id;
-  chunks.splice(index + 1, 0, ...followIdReferences(copiesOfSheets, remap));
-  const next = writeSections(doc, chunks.flatMap(c => c.blocks), chunks.map(c => c.section));
-  return withInkShapes(next, [...originals, ...originals.flatMap(s => {
-    const copied = copies.get(s.id);
-    return copied ? [followIdReferences(copied, remap)] : [];
-  })]);
-}
-
-/** Where the sheets are drawn: the first page of each section, the number of pages, and the height from one page to the next. */
-export interface SheetPlaces { pages: ReadonlyMap<string, number>; count: number; stride: number }
-
-/** Ink pinned beyond the end of its own sheet belongs to the sheet it is seen on. */
-export function ownSheetInk(doc: SigmaDocument, { pages }: SheetPlaces): SigmaDocument {
-  const starts = notebookSections(doc).flatMap(({ id }) => pages.has(id) ? [{ id, page: pages.get(id)! }] : []);
-  let changed = false;
-  const shapes = inkShapes(doc).map(shape => {
-    const pin = isInk(shape) ? shape.props.ink.pin : undefined;
-    if (!isInk(shape) || pin?.type !== "sheet" || !pages.has(pin.sectionId)) return shape;
-    const page = pages.get(pin.sectionId)! + pin.leaf;
-    const owner = starts.findLast(s => s.page <= page);
-    if (!owner || owner.id === pin.sectionId) return shape;
-    changed = true;
-    return { ...shape, props: { ...shape.props, ink: { ...shape.props.ink, pin: { ...pin, sectionId: owner.id, leaf: page - owner.page } } } };
-  });
-  return changed ? withInkShapes(doc, shapes) : doc;
-}
-
-/** Figures and strokes which hang on no text, figure or section, with the page each lies on. A group goes as one. */
-export function figuresOnPaper(doc: SigmaDocument, { count, stride }: Pick<SheetPlaces, "count" | "stride">): Map<string, number> {
-  const shapes = inkShapes(doc), byId = new Map(shapes.map(s => [s.id, s]));
-  const pages = new Map<string, number>();
-  for (const shape of shapes) {
-    let root = shape;
-    for (let up = byId.get(root.parentId ?? ""); up && up !== shape; up = byId.get(root.parentId ?? "")) root = up;
-    if ((root.anchor && root.anchor.type !== "page") || (isInk(root) && root.props.ink.pin)) continue;
-    pages.set(shape.id, Math.min(count - 1, Math.max(0, Math.floor(getShapeBounds(root).y / stride))));
-  }
-  return pages;
-}
-
-/** Figures fixed to the paper go with their sheet when sheets are added, removed, joined or moved. */
-export function carryFigures(
-  next: SigmaDocument, before: SigmaDocument, places: SheetPlaces, { added = 1, joined }: { /** Pages of a new sheet. */ added?: number; joined?: string } = {},
-): SigmaDocument {
-  const old = notebookSections(before).map(({ id }) => ({ id, page: places.pages.get(id) }));
-  if (next === before || old.some(s => s.page === undefined)) return next;
-  const figures = figuresOnPaper(before, places);
-  if (!figures.size) return next;
-  const lengths = new Map(old.map((s, i) => [s.id, (old[i + 1]?.page ?? places.count) - s.page!]));
-  const at = old.findIndex(s => s.id === joined);
-  if (at > 0) lengths.set(old[at - 1].id, lengths.get(old[at - 1].id)! + lengths.get(joined!)! - 1);
-  const starts = new Map<string, number>();
-  let page = 0;
-  for (const { id } of notebookSections(next)) {
-    starts.set(id, page);
-    page += lengths.get(id) ?? added;
-  }
-  if (at > 0) starts.set(joined!, starts.get(old[at - 1].id)! + old[at].page! - old[at - 1].page! - 1);
-  let changed = false;
-  const shapes = inkShapes(next).map(shape => {
-    const from = figures.get(shape.id);
-    const owner = from === undefined ? undefined : old.findLast(s => s.page! <= from);
-    const by = owner && starts.has(owner.id) ? starts.get(owner.id)! - owner.page! : 0;
-    if (!by) return shape;
-    changed = true;
-    return moveShape(shape, 0, by * places.stride);
-  });
-  return changed ? withInkShapes(next, shapes) : next;
-}
-
-/** The overview edits only whole, single-page sections. One document change is one undo step. */
-export function editSelectedPages(
-  doc: SigmaDocument, places: SheetPlaces, ids: ReadonlySet<string>, action: "duplicate" | "remove",
-): SigmaDocument {
-  const sections = doc.pageLayout?.sections;
-  if (!ids.size || !sections || sections.length !== places.count || sections.some((s, i) => places.pages.get(s.id) !== i)) return doc;
-  const pages = sections.flatMap((s, i) => ids.has(s.id) ? [i] : []);
-  if (pages.length !== ids.size) return doc;
-  const start = pages[pages.length - 1] + 1;
-  const offsets = new Map(pages.map((page, i) => [page, (start + i - page) * places.stride]));
-  const owned = ownSheetInk(doc, places);
-  const shifts = new Map<string, number>();
-  for (const [id, page] of figuresOnPaper(owned, places)) {
-    const shift = offsets.get(page);
-    if (shift !== undefined) shifts.set(id, shift);
-  }
-  const next = action === "duplicate" ? duplicateSheets(owned, ids, shifts) : removeSheets(owned, ids, new Set(shifts.keys()));
-  return carryFigures(next, doc, places);
-}
-
-/** The break before a sheet was taken away in the text. Text put in front of it may have taken it over. */
-function settleBreaks(next: SigmaDocument, before: SigmaDocument, lengths?: () => ReadonlyMap<string, number>): SigmaDocument {
-  const known = new Map(before.content.map(b => [b.id, b]));
-  for (const section of (next.pageLayout?.sections ?? []).slice(1).reverse()) {
-    const at = next.content.findIndex(b => b.id === section.startBlockId);
-    const block = next.content[at], original = known.get(section.startBlockId);
-    // Another kind of block in its place has not been asked about the break. It keeps it (below).
-    if (!block || block.pagination?.break || !original?.pagination?.break || original.type !== block.type) continue;
-    let start = at - 1;
-    while (start > 0 && !known.has(next.content[start].id) && !next.content[start].pagination?.break) start--;
-    const taken = next.content[start];
-    if (taken && taken.pagination?.break && !known.has(taken.id)) {
-      next = { ...next, pageLayout: { ...next.pageLayout!, sections: next.pageLayout!.sections!.map(s => s.id === section.id ? { ...s, startBlockId: taken.id } : s) } };
-      continue;
-    }
-    const all = notebookSections(next), previous = all[all.findIndex(s => s.id === section.id) - 1];
-    next = mergeSheet(next, section.id, lengths?.().get(previous.id) ?? 1);
+  const chunkOf = new Map(document.ink?.chunks.flatMap((chunk) => chunk.strokes.map((stroke) => [stroke.id, chunk.id] as const)) ?? []);
+  const copiedRun = followIdReferences(copy, remap) as SectionRun;
+  let next = withContent(document, joinRuns([...runs.slice(0, index + 1), copiedRun, ...runs.slice(index + 1)]));
+  if (copiedShapes.length) next = withBodyShapes(next, [...shapes, ...copiedShapes.map((shape) => followIdReferences(shape, remap))]);
+  // 写した線は、元の線と同じまとまりの最後に足す (重なりの順を保つ)。
+  for (const stroke of strokes) {
+    const copied: InkStroke = {
+      ...stroke,
+      id: createId(stroke.brush === "highlighter" ? "highlight" : stroke.brush === "tape" ? "tape" : "stroke"),
+      pin: remapPin(stroke.pin, remap),
+    };
+    next = addInkStrokes(next, [copied], { chunkId: chunkOf.get(stroke.id) });
   }
   return next;
 }
 
-/** Resolve changes to the start of a section after a text edit or a block deletion. `lengths` counts the pages of each section. */
-export function settleNotebookEdit(next: SigmaDocument, before: SigmaDocument, lengths?: () => ReadonlyMap<string, number>): SigmaDocument {
+function remapPin(pin: InkStroke["pin"], remap: (id: string) => string): InkStroke["pin"] {
+  switch (pin.type) {
+    case "text": return { ...pin, blockId: remap(pin.blockId) };
+    case "formula": return { ...pin, mathInlineId: remap(pin.mathInlineId) };
+    case "figure": return { ...pin, shapeId: remap(pin.shapeId) };
+    case "sheet": return { ...pin, sectionId: remap(pin.sectionId) };
+    case "free": return pin;
+  }
+}
+
+/** 区間の整った形を直す (先頭の開始・最後の紙)。直さなければ同じ文書。 */
+export function settleNotebookSections(document: SigmaDocument): SigmaDocument {
+  const { content, repairs } = settleSections(document.content, {
+    docId: document.docId, version: document.version, whiteboard: isWhiteboard(document),
+  });
+  return repairs.length ? { ...document, content } : document;
+}
+
+/**
+ * 合流の後の整え (共有の合流・CLI の三者合流)。区間の整った形と、手書きのまとまりと層を直す。何度通しても同じ。
+ * `placedIn` (共有の文書の書き足しの時点の区間の記録) を渡すと、区間と一緒に動くはずだったブロックを戻す。
+ */
+export function settleMergedNotebook(document: SigmaDocument, placedIn?: ReadonlyMap<string, PlacedIn>): SigmaDocument {
+  const content = placedIn ? keepPlacedBlocks(document.content, placedIn) : document.content;
+  return settleInk(settleNotebookSections(content === document.content ? document : { ...document, content: [...content] }));
+}
+
+/**
+ * 編集の後の整え。区間の整った形と手書きを直し、本文の編集に線の文字の置き場所を付いていかせ、
+ * 消えた相手への参照を張り直す (id-references)。
+ */
+export function settleNotebookEdit(next: SigmaDocument, before: SigmaDocument): SigmaDocument {
   if (next === before) return next;
-  // The same sections before and after: the text was edited, and not the sheets.
-  if (next.content !== before.content && next.pageLayout?.sections === before.pageLayout?.sections) next = settleBreaks(next, before, lengths);
-  const sections = next.pageLayout?.sections;
-  if (sections?.length && next.content !== before.content && next.content.length) {
-    const surviving = new Map(next.content.map((b,i) => [b.id, i]));
-    const previous = new Map(chunksOf(before).map(c => [c.section.id, c.blocks]));
-    const starts = new Set<string>();
-    const repaired: PageSection[] = [];
-    for (const section of sections) {
-      const id = surviving.has(section.startBlockId) ? section.startBlockId
-        : previous.get(section.id)?.find(b => surviving.has(b.id))?.id;
-      if (id && !starts.has(id)) {
-        repaired.push(section.startBlockId === id ? section : { ...section, startBlockId: id });
-        starts.add(id);
-      }
-    }
-    repaired.sort((a, b) => surviving.get(a.startBlockId)! - surviving.get(b.startBlockId)!);
-    if (!repaired.length) repaired.push({ ...sections[0], startBlockId: next.content[0].id });
-    if (repaired[0].startBlockId !== next.content[0].id) repaired[0] = { ...repaired[0], startBlockId: next.content[0].id };
-    if (repaired.length !== sections.length || repaired.some((s, i) =>
-      s !== sections[i] || (i > 0 && !next.content[surviving.get(s.startBlockId)!].pagination?.break))) {
-      next = writeSections(next, next.content, repaired);
-    }
-  }
-  if (before.content === next.content && before.pageLayout?.overlay === next.pageLayout?.overlay) return next;
-  if (!next.comments?.length && next.version !== "2.1") return next;
-  return settleAnchorHolders(moveTextPins(next, before), before);
+  let settled = settleMergedNotebook(next);
+  if (before.content === settled.content && before.pageLayout?.overlay === settled.pageLayout?.overlay && before.ink === settled.ink) return settled;
+  settled = moveTextPins(settled, before);
+  if (!settled.comments?.length && settled.version !== "2.1") return settled;
+  return settleAnchorHolders(settled, before);
 }
 
-/** Reuse the ordinary block anchor and explicit paragraph spacing only on "本文に挿入". */
-export function insertInk(doc: SigmaDocument, ids: Set<string>, after: string, width: number): SigmaDocument {
-  const at = doc.content.findIndex(b=>b.id===after);
-  const items = inkShapes(doc).filter(isInk).filter(s=>ids.has(s.id));
-  if (at<0 || !items.length) return doc;
-  const { left,top,width:w,height:h } = strokeBounds(items);
-  const factor = Math.min(1,(width-8)/Math.max(1,w),380/Math.max(h,1));
-  if (factor<=0) return doc;
-  const content = doc.content.slice();
-  const blockId = createId("p");
-  content.splice(at+1,0,{id:blockId,type:"paragraph",children:[],spaceAfterPx:Math.ceil(h*factor+10)});
-  const next = inkShapes(doc).map(shape=>{
-    if (!isInk(shape) || !ids.has(shape.id)) return shape;
-    const scaled = scaleInk(shape,factor,{x:left,y:top});
-    const anchor = {type:"block" as const,blockId,dx:scaled.x-left+4,dy:scaled.y-top+5,reserveSpace:false};
-    return {...scaled,anchor,props:{...scaled.props,ink:{...scaled.props.ink,pin:undefined}}};
-  });
-  return withInkShapes({...doc,content},next);
-}
-
-/** Keep the marks on their characters while the body around them is edited, split or joined (`followText`). */
-export function moveTextPins(next: SigmaDocument, before: SigmaDocument) {
-  const shapes=inkShapes(next);
-  if (before.content===next.content || !shapes.some(s=>isInk(s) && s.props.ink.pin?.type==="text")) return next;
-  const existing=new Map(inkShapes(before).filter(isInk).map(s=>[s.id,s.props.ink.pin]));
+/** 本文の編集・分割・結合に、文字に固定した線を付いていかせる (`followText`)。 */
+export function moveTextPins(
+  next: SigmaDocument, before: SigmaDocument,
+  /** 文字が無くなった線の、紙の左端からの位置 (画面が組版から渡す)。無ければ近くの文字に付いていく。 */
+  edgeX?: (stroke: InkStroke) => number | undefined,
+): SigmaDocument {
+  if (before.content === next.content || !allInkStrokes(next).some((s) => s.pin.type === "text")) return next;
+  const existing = new Map(allInkStrokes(before).map((s) => [s.id, s.pin]));
   let follow: ReturnType<typeof followText> | undefined;
-  let changed=false;
-  const result=shapes.map(s=>{
-    if (!isInk(s)) return s;
-    const pin=s.props.ink.pin, original=existing.get(s.id);
-    // A pin the change itself wrote (undo, a mark moved by hand) already names the new text.
-    if (pin?.type!=="text" || original?.type!=="text" || original.offset!==pin.offset || original.blockId!==pin.blockId) return s;
-    const place=(follow ??= followText(before.content,next.content))(pin);
-    if (place && place.offset===pin.offset && place.blockId===pin.blockId) return s;
-    changed=true;
-    // Without its character a mark keeps its place across the paper, and goes up and down with the text around it.
-    const moved=place && {...pin,blockId:place.blockId,offset:place.offset,
-      ...(place.removed && !pin.edge ? {edge:true as const,dx:s.x} : {})};
-    return {...s,props:{...s.props,ink:{...s.props.ink,pin:moved}}};
+  return mapInkStrokes(next, (stroke) => {
+    const pin = stroke.pin, original = existing.get(stroke.id);
+    // 変更そのものが書いた置き場所 (取り消し・手で動かした線) は、もう新しい本文を指している。
+    if (pin.type !== "text" || original?.type !== "text" || original.offset !== pin.offset || original.blockId !== pin.blockId) return stroke;
+    const place = (follow ??= followText(before.content as SigmaBodyBlock[], next.content as SigmaBodyBlock[]))(pin);
+    if (!place) return stroke;
+    // 段落ごと消えた: 組版の無い所では付け替えず、参照の切れた置き場所を残す (画面は edgeX を渡して付け替える)。
+    if (place.removed && place.blockId !== pin.blockId && !edgeX) return stroke;
+    if (place.offset === pin.offset && place.blockId === pin.blockId && !place.removed) return stroke;
+    // 文字が無くなった線は、行の上下にだけ付いていく (edge)。dx は紙の左端からの位置。
+    const edge = place.removed && !pin.edge ? edgeX?.(stroke) : undefined;
+    return { ...stroke, pin: { ...pin, blockId: place.blockId, offset: place.offset, ...(edge !== undefined ? { edge: true as const, dx: edge } : {}) } };
   });
-  return changed ? withInkShapes(next,result) : next;
 }
 
-/** A box on the paper, in the notebook's own px (the overlay's coordinates). */
-export interface PaperBox { x: number; y: number; w: number; h: number }
+/** 図形の所属 (区間)。画面の一覧が使う。 */
+export { figureSection };
 
-const overlaps = (a: PaperBox, b: PaperBox, gap: number) =>
-  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
-
-/**
- * Where a figure of `size` can go near `near` (the lasso) without lying on anything in `taken` (strokes, text,
- * other figures): under it, beside it on the right, then further down. It stays inside the margins of one sheet.
- * When there is no room nearby, it goes under the lasso all the same.
- */
-export function findRoom(size: { w: number; h: number }, near: PaperBox, taken: readonly PaperBox[],
-  sheet: { width: number; height: number; stride: number; margin: { top: number; right: number; bottom: number; left: number } }, gap = 16): PaperBox {
-  const page = Math.max(0, Math.floor(near.y / sheet.stride)), top = page * sheet.stride;
-  const left = sheet.margin.left, right = sheet.width - sheet.margin.right - size.w;
-  const bottom = top + sheet.height - sheet.margin.bottom - size.h;
-  const x0 = Math.min(Math.max(near.x, left), Math.max(left, right));
-  const fits = (box: PaperBox) => box.x >= left - .5 && box.x <= right + .5 && box.y >= top + sheet.margin.top - .5 && box.y <= bottom + .5
-    && !taken.some(other => overlaps(box, other, gap / 2));
-  const candidates: PaperBox[] = [
-    { x: x0, y: near.y + near.h + gap, ...size },
-    { x: near.x + near.w + gap, y: near.y, ...size },
-  ];
-  for (let y = near.y + near.h + gap; y <= bottom; y += gap) {
-    candidates.push({ x: x0, y, ...size });
-    for (let x = left; x <= right; x += gap * 4) candidates.push({ x, y, ...size });
-  }
-  return candidates.find(fits) ?? candidates[0];
+/** 区間 `sectionId` の紙の模様を変える。 */
+export function setSheetBackground(document: SigmaDocument, sectionId: string, background: PageSectionBlock["background"]): SigmaDocument {
+  let changed = false;
+  const content = document.content.map((block) => {
+    if (!isPageSection(block) || block.id !== sectionId || block.background === background) return block;
+    changed = true;
+    const next: PageSectionBlock = { type: "pageSection", id: block.id };
+    if (background) next.background = background;
+    return next;
+  });
+  return changed ? withContent(document, content) : document;
 }
 
 /**
- * Figures that an answer made, put on the paper with their top left at `at`: the figures and what belongs to them
- * (labels fixed to a figure) are moved together, and stay where they are put (fixed to the paper, not to the text).
- * Nothing that was on the paper before is changed; their pictures are added to the ones there.
+ * 選んだ手書きを、`after` の後に足す段落に固定した図形として本文に差し込む。線は手書きではなく普通の線になり、
+ * 本文の幅 `width` に収まるように縮める。
  */
-export function insertFigures(doc: SigmaDocument, shapes: readonly OverlayShape[], assets: Readonly<Record<string, unknown>>, at: { x: number; y: number }): SigmaDocument {
-  if (!shapes.length) return doc;
-  const ids = new Set(shapes.map(s => s.id));
-  const roots = shapes.filter(s => !(s.anchor?.type === "shape" && ids.has(s.anchor.shapeId)));
-  const bounds = roots.map(s => getShapeBounds(s));
-  const dx = at.x - Math.min(...bounds.map(b => b.x)), dy = at.y - Math.min(...bounds.map(b => b.y));
-  const placed = shapes.map(shape => {
-    const moved = moveShape(shape, dx, dy);
-    if (roots.includes(shape)) { const free = { ...moved }; delete free.anchor; return free as OverlayShape; }
-    return moved;
+export function insertInk(document: SigmaDocument, ids: ReadonlySet<string>, after: string, width: number): SigmaDocument {
+  const at = document.content.findIndex((block) => block.id === after);
+  const shapes = inkShapes(document);
+  const items = shapes.filter(isInk).filter((shape) => ids.has(shape.id));
+  if (at < 0 || !items.length) return document;
+  const { left, top, width: w, height: h } = strokeBounds(items);
+  const factor = Math.min(1, (width - 8) / Math.max(1, w), 380 / Math.max(h, 1));
+  if (factor <= 0) return document;
+  const content = document.content.slice();
+  const blockId = createId("p");
+  content.splice(at + 1, 0, { id: blockId, type: "paragraph", children: [], spaceAfterPx: Math.ceil(h * factor + 10) } as SigmaBlock);
+  const next = shapes.map((shape): OverlayShape => {
+    if (!isInk(shape) || !ids.has(shape.id)) return shape;
+    const scaled = scaleInk(shape, factor, { x: left, y: top });
+    const props = { ...scaled.props } as Partial<InkLine["props"]>;
+    delete props.ink;
+    const { stackLayer, parentId, locked, hidden, opacity } = scaled;
+    return {
+      id: scaled.id, type: "line", x: scaled.x, y: scaled.y,
+      ...(stackLayer !== undefined && { stackLayer }), ...(parentId !== undefined && { parentId }),
+      ...(locked !== undefined && { locked }), ...(hidden !== undefined && { hidden }), ...(opacity !== undefined && { opacity }),
+      anchor: { type: "block", blockId, dx: scaled.x - left + 4, dy: scaled.y - top + 5, reserveSpace: false },
+      props,
+    } as OverlayShape;
   });
-  const existing = inkShapes(doc);
-  if (placed.some(s => existing.some(e => e.id === s.id))) return doc;
-  return addShapes(doc, placed, assets);
-}
-/** Shapes put on top of those which are there, with their pictures. */
-export function addShapes(doc: SigmaDocument, shapes: readonly OverlayShape[], assets: Readonly<Record<string, unknown>>): SigmaDocument {
-  const next = withInkShapes(doc, [...inkShapes(doc), ...shapes]);
-  const overlay = next.pageLayout!.overlay!, snapshot = overlay.overlaySnapshot!;
-  const added = Object.entries(assets).filter(([id]) => !(id in snapshot.assets));
-  if (!added.length) return next;
-  return { ...next, pageLayout: { ...next.pageLayout!, overlay: { ...overlay,
-    overlaySnapshot: { ...snapshot, assets: { ...snapshot.assets, ...Object.fromEntries(added) } as typeof snapshot.assets } } } };
+  return withInkShapes(withContent(document, content), next);
 }

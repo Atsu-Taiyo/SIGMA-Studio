@@ -302,6 +302,7 @@ visibleCommentThreads,
 } from "@/lib/comments";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areStructurallyEqual } from "@/lib/structural-equality";
 import {
 documentTitleInputValue,
 isDocumentTitleExplicit,
@@ -337,8 +338,9 @@ import { forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
+import { foldFigureLayer } from "./notebook/figures";
+import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { NotebookTools } from "./notebook/NotebookTools";
-import { sheetLengths } from "./notebook/ink-geometry";
 import { Button as NotebookButton } from "@/components/ui/Button";
 import { PenLine as NotebookPen } from "lucide-react";
 import { availableDocumentTitle } from "@/lib/library-ledger";
@@ -2277,7 +2279,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (!documentSession) return;
     const apply = () => {
       const next = documentSession.project();
-      if (areSigmaDocumentsEquivalent(documentRef.current, next)) return;
+      // An existing layer receives strokes independently of its placement and the body.
+      // The shared body comparison intentionally has no chunk data.
+      const current = documentRef.current;
+      if (areSigmaDocumentsEquivalent(current, next)
+        && (next.version !== "2.1" || areStructurallyEqual(current.ink, next.ink))) return;
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
       lastSyncedDocumentRef.current = next;
@@ -2330,7 +2336,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       DOCUMENT_BLOCK_OPERATION_PORTS,
     )).document;
 
-    next = settleNotebookEdit(next, current, () => sheetLengths(appShellRef.current, current));
+    if (!options?.settled) next = settleNotebookEdit(next, current);
     if (next === current) {
       // The reducer took nothing from the surface (its target is gone, or nothing changed).
       documentWriteReport.markUnsettled();
@@ -3241,18 +3247,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       const layout = withLayout.pageLayout!;
       // Only what the figure layer changed reaches the document: shapes others added or moved while
       // it held an older copy stay (MISS.md R33).
+      // The figure layer edits handwriting as lines. Compare with the same view and fold back into the same chunks.
+      const held = openInkOverlay(layout.overlay ?? {}, withLayout.ink).overlaySnapshot;
       const written = overlay.overlaySnapshot && options?.base
-        ? mergeOverlaySnapshot(options.base, overlay.overlaySnapshot, layout.overlay?.overlaySnapshot && normalizeOverlaySnapshot(layout.overlay.overlaySnapshot))
+        ? mergeOverlaySnapshot(options.base, overlay.overlaySnapshot, held && normalizeOverlaySnapshot(held))
         : overlay.overlaySnapshot;
 
-      return {
+      return foldFigureLayer({
         ...withLayout,
         pageLayout: {
           ...layout,
           overlay: written === overlay.overlaySnapshot ? overlay : { ...overlay, overlaySnapshot: written },
         },
         updatedAt: new Date().toISOString(),
-      };
+      }, withLayout);
     }, resolveOverlayCommitOptions(options));
   };
 
@@ -5347,7 +5355,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {/* ヘッダーはリボン UI (`editor-shell/chrome`) が描く。保存状態のバッジとタブの点は
           リボンの中で葉が購読するので、ここで saveState を読む必要はない。 */}
       {paneFocused && (notebookActive ?
-        <NotebookTools root={appShellRef} doc={document} commit={commitDocumentChange}
+        <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
           discussion={commentPanelProps}
           search={noteSearch}
           tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange}

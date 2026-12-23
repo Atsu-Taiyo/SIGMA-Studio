@@ -11,8 +11,12 @@ import { ensureOverlayAnchorOffsets } from "@/components/editor/editor-shell/ove
 import type { NotebookPreferencesProps } from "@/components/editor/notebook/NotebookPreferences";
 import { PaperChoice } from "@/components/editor/notebook/PaperPicture";
 import { normalizePageLayout, type PageBackground } from "@/features/document";
+import { isPageSection } from "@/features/document/model/page-section";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { LINE_HEIGHT_PRESETS } from "@/features/document/application/line-height";
+import { notebookSections } from "@/lib/notebook";
 import { newDocument, storedChoices, storeChoices } from "./new-note";
+import { PAPERS_OF_2_0 } from "./sections";
 import { AiSettings } from "./ai/AiSettings";
 import { ExtensionsPanel } from "./Extensions";
 import { Reading, Writing } from "./Writing";
@@ -28,15 +32,14 @@ interface Category {
 
 function Background({ doc, commit, paper, setPaper, firstPage, lastPage }: NotebookPreferencesProps) {
   const board = doc.pageLayout?.preset === "whiteboard";
-  const [all, setAll] = useState(board || !doc.pageLayout?.sections?.length && doc.version === "2.0");
-  const mixed = doc.pageLayout?.sections?.some(s => s.background && s.background !== (doc.pageLayout?.background ?? "none"));
+  const [all, setAll] = useState(board || doc.version === "2.0");
+  const mixed = notebookSections(doc).some(s => s.background && s.background !== (doc.pageLayout?.background ?? "none"));
   const change = (background: PageBackground) => {
     if (!all || board) return setPaper(background);
     commit(current => {
-      const layout = normalizePageLayout(current.pageLayout);
-      const sections = layout.sections?.map(({ id, startBlockId }) => ({ id, startBlockId }));
-      return { ...current, version: current.version === "2.0" && ["none", "grid", "dots"].includes(background) ? "2.0" : "2.1",
-        pageLayout: { ...layout, background, sections } };
+      const next = { ...current, pageLayout: { ...normalizePageLayout(current.pageLayout), background },
+        content: current.content.map(b => isPageSection(b) && b.background ? { type: b.type, id: b.id } : b) };
+      return { ...next, version: PAPERS_OF_2_0.includes(background) ? requiredSigmaDocVersion(next) : "2.1" };
     });
   };
   return <SettingsSection>
@@ -73,7 +76,7 @@ function Defaults() {
     onClose={() => {}} onChange={(layout, headingNumbering) => {
       if (layout.preset === "whiteboard") return;
       change({ ...choices, size: layout.preset, orientation: layout.orientation,
-        setup: { pageLayout: { ...layout, sections: undefined }, headingNumbering } });
+        setup: { pageLayout: layout, headingNumbering } });
     }}/>;
 }
 
@@ -91,7 +94,7 @@ export function Settings(props: NotebookPreferencesProps) {
     extraFields={inline === "paper" ? <LineSpacing {...props}/> : undefined}
     onClose={close} onChange={(next, headingNumbering) => commit(current => {
       const latest = ensureOverlayAnchorOffsets(current);
-      return { ...latest, pageLayout: { ...next, overlay: latest.pageLayout?.overlay, sections: latest.pageLayout?.sections },
+      return { ...latest, pageLayout: { ...next, overlay: latest.pageLayout?.overlay },
         metadata: { ...latest.metadata, headingNumbering } };
     })}/>;
   const categories: Category[] = [

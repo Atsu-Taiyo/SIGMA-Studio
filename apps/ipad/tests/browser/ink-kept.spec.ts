@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { button, line, LONG, open, pencil, reopen, sample, saved, strokes, text } from "./notebook";
+import { bodyOf, button, line, LONG, open, pencil, reopen, sample, saved, strokes, text } from "./notebook";
 
 const box = (id: string, x: number, y: number) => ({ id, type: "geo", x, y, props: { geo: "rectangle", w: 40, h: 16, color: "#ce4751", labelColor: "black", fill: "none", dash: "solid", size: "m" } });
 
@@ -35,7 +35,7 @@ test("本文を直した直後に書いても、線も本文も残る", async ({
   await button(page, "書く").click();
   for (let i=0; i<8; i++) await pencil(page, line(200, 700+i*8, 260, 702+i*8));
   await expect.poll(async () => (await strokes(page)).length).toBe(9);
-  expect((await saved(page)).content.length).toBe(10);
+  expect(bodyOf(await saved(page)).length).toBe(10);
   await reopen(page);
   expect((await strokes(page)).length).toBe(9);
 });

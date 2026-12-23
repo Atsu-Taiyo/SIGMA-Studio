@@ -25,7 +25,7 @@ const json = id => JSON.stringify({
   outputProfiles: { student: {}, teacher: { showSolutions: true, showHints: true }, answerBook: { includeAnswers: true, onlySolutions: true } },
   pageLayout: {
     preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 }, marginsMm: { top: 18, right: 17, bottom: 18, left: 17 },
-    flow: { type: "columns", columnCount: 1, columnGapMm: 8 }, background: "none", sections: [{ id: "section_0", startBlockId: "p_0" }],
+    flow: { type: "columns", columnCount: 1, columnGapMm: 8 }, background: "none",
     overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [] } },
   },
 });

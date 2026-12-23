@@ -3,8 +3,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {it,expect} from "vitest";
 import {createBlankDocument} from "@/lib/blank-document";
-import { inkShapes } from "@/features/drawing";
-import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
+import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import {reviewNotebook} from "./notebook-review";
 
 it("returns edits from a separate copy alongside iCloud ink, preserves originals and reports conflicting fields",async()=>{
@@ -14,7 +13,7 @@ it("returns edits from a separate copy alongside iCloud ink, preserves originals
     const base=createBlankDocument("Original");
     const save=(n:string,doc:typeof base)=>writeFile(path(n),JSON.stringify(doc));
     await save("base",base);
-    const local=withInkShapes(base,[createInkStroke([{x:30,y:50},{x:40,y:60}],"pen","#555555",3)]);
+    const local=withInkShapes(base,[createInkLine([{x:30,y:50},{x:40,y:60}],"pen","#555555",3)]);
     const remote={...base,metadata:{...base.metadata,title:"Revised"}};
     await save("local",local);
     await save("remote",remote);

@@ -1,6 +1,12 @@
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import * as Y from "yjs";
-import type { SigmaDocument } from "@/features/document";
+import { InkHistory, InkView } from "./ink-view";
+import { inverseInkIntent, isEmptyInkIntent, type InkIntent } from "../model/ink-commit";
+import { placeStrokesOnNewSheet } from "@/lib/ink-stash";
+import type { InkStroke, SigmaDocument } from "@/features/document";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type {
   DocumentSession,
   DocumentSessionVersionEntry,
@@ -137,6 +143,13 @@ export class RendererDocumentSession implements DocumentSession {
   private activeApprovalIds?: string[];
   private kind: "manual" | "undo" | "redo" = "manual";
   private composing = false;
+  private drawingNow = false;
+  private ink?: InkView;
+  private readonly inkHistory = new InkHistory();
+  private inkRead = 0;
+  private refreshDeferred = false;
+  private sentBody?: string;
+  private pairing?: InkIntent;
   /** What `sendTogether` has to send so far. */
   private together?: Uint8Array[];
   private queued: CollaborationEvent[] = [];
@@ -212,6 +225,10 @@ export class RendererDocumentSession implements DocumentSession {
     this.syncDetail = info.detail;
     this.inputPaused = Boolean(info.inputPaused);
     this.undo = this.trackReplica();
+    if (bridge.inkState && bridge.queueInk && this.shared.project().version === "2.1") {
+      this.ink = new InkView();
+      void this.refreshInk();
+    }
   }
   private trackReplica(): Y.UndoManager {
     const undo = this.shared.createUndoManager(
@@ -234,14 +251,17 @@ export class RendererDocumentSession implements DocumentSession {
     const { binding, journal } = this.info;
     const operationId = crypto.randomUUID();
     const kind = this.kind;
+    this.sentBody = operationId;
     this.status = "local-saving";
     this.notifyStatus();
-    this.enqueueWrite(() => this.bridge.update(binding.localFileId, toBase64(update), operationId, kind, binding.epoch, journal));
+    const paired = this.pairing;
+    this.enqueueWrite(() => this.bridge.update(binding.localFileId, toBase64(update), operationId, kind, binding.epoch, journal,
+      ...(paired ? [paired] as const : [] as const)));
   }
   get writable(): boolean {
     return (
       this.role !== "viewer" &&
-      !this.writeFailed &&
+      !this.writeFailed && (!this.ink || this.ink.ready) &&
       !this.inputPaused &&
       !["permission-error", "save-error", "epoch-error"].includes(this.status)
     );
@@ -268,7 +288,8 @@ export class RendererDocumentSession implements DocumentSession {
     if (this.projectedVersion !== this.projectionVersion || !this.projection) {
       this.projection = measurePerformance("DocumentSession.project", () => shareProjection(
         this.projection,
-        parseSigmaDocument(this.shared.project()),
+        this.ink ? this.ink.project(this.shared) ?? this.projection ?? parseSigmaDocument(this.shared.project())
+          : parseSigmaDocument(this.shared.project()),
       ));
       this.projectedVersion = this.projectionVersion;
     }
@@ -277,10 +298,29 @@ export class RendererDocumentSession implements DocumentSession {
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
   change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup }: { derived?: boolean; historyGroup?: string } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
+    // 共有中の 2.0 の教材を手書きや区間で 2.1 にする変更は、
+    // 2.0 として書いて落とさず、理由を言って断る (共有の文書も VERSION_UPGRADE_REQUIRED で書かない)。
+    if (after.version !== before.version || requiredSigmaDocVersion(after) !== before.version) throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.newerFormatInSharedMaterial"));
     const { selection } = this;
     const addedAssetIds: string[] = [];
     try {
-      return this.writeChange(before, after, derived, addedAssetIds, historyGroup);
+      if (!this.ink) return this.writeChange(before, after, derived, addedAssetIds, historyGroup);
+      const edit = this.ink.split(before, after);
+      const intent = isEmptyInkIntent(edit.intent) ? undefined : edit.intent;
+      if (intent) this.undo.stopCapturing();
+      this.sentBody = undefined;
+      const depth = this.undo.undoStack.length;
+      this.pairing = intent?.unplace.length ? intent : undefined;
+      try {
+        this.writeChange(edit.before, edit.after, derived, addedAssetIds, historyGroup);
+      } finally { this.pairing = undefined; }
+      if (intent || this.sentBody) this.inkHistory.record(this.undo.undoStack.length, this.undo.undoStack.length > depth, structuredClone(intent));
+      if (intent) {
+        this.undo.stopCapturing();
+        this.undo.redoStack.length = 0;
+        this.saveInk(intent, "manual");
+      }
+      return this.project();
     } catch (error) {
       // An image that stays known here passes for one the others can get, and is not sent the next time.
       for (const assetId of addedAssetIds) {
@@ -291,6 +331,64 @@ export class RendererDocumentSession implements DocumentSession {
       throw error;
     }
   }
+  private saveInk(intent: InkIntent, kind: "manual" | "undo" | "redo") {
+    const ink = this.ink!;
+    const file = this.info.binding.localFileId;
+    const pairedBody = intent.unplace.length ? this.sentBody : undefined;
+    ink.saving.push(intent);
+    this.projectionVersion++;
+    this.status = "local-saving";
+    this.notifyStatus();
+    this.enqueueWrite(async () => {
+      await this.bridge.queueInk!(file, intent, { kind, ...(pairedBody && { pairedBody }) });
+      // Keep the local intent visible until the read covering this IPC replaces it.
+      await this.refreshInk(intent);
+    });
+  }
+
+  private async refreshInk(saved?: InkIntent) {
+    const ink = this.ink;
+    if (!ink || this.destroyed) return;
+    if (saved) ink.saved++;
+    const read = ++this.inkRead;
+    if (this.composing || this.drawingNow || ink.saving.length > ink.saved) {
+      this.refreshDeferred = true;
+      return;
+    }
+    try {
+      const state = await this.bridge.inkState!(this.info.binding.localFileId);
+      if (!state || this.destroyed || read !== this.inkRead) return;
+      if (this.composing || this.drawingNow || ink.saving.length > ink.saved) {
+        this.refreshDeferred = true;
+        return;
+      }
+      const before = this.project();
+      const ready = ink.ready;
+      this.announceUpdate();
+      ink.replace(state);
+      this.projectionVersion++;
+      if (!ready || this.project() !== before) this.notifyDocument();
+      this.notifyStatus();
+    } catch {
+      this.updateFailureListeners.forEach(listener => listener("receive"));
+    }
+  }
+
+  get stashCount() { return this.ink?.stashCount ?? 0; }
+  async resolveStash(place: boolean) {
+    if (!this.ink || !this.stashCount || !this.writable || !this.bridge.takeInkStash) return;
+    const strokes = await this.bridge.takeInkStash(this.info.binding.localFileId) as InkStroke[];
+    this.ink.stashCount = 0;
+    this.notifyStatus();
+    if (place && strokes.length) {
+      this.announceUpdate();
+      const before = this.project();
+      // A removed layer can still own these IDs on the server.
+      this.change(before, placeStrokesOnNewSheet(before, strokes.map(stroke => ({ ...stroke, id: createId("stroke") }))));
+      this.notifyDocument();
+    }
+  }
+
   private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[], historyGroup?: string): SigmaDocument {
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
@@ -562,10 +660,18 @@ export class RendererDocumentSession implements DocumentSession {
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
     this.announceUpdate();
-    const item = this.tryUpdate(direction, () => this.restoreStep(direction));
-    if (!item) return null;
+    const step = this.ink && this.inkHistory.next(direction, this.undo.undoStack.length);
+    const current = step && this.project();
+    this.sentBody = undefined;
+    this.pairing = step?.body && step.intent.placed.length ? inverseInkIntent(step.intent) : undefined;
+    let item: Step | null | undefined;
+    try {
+      item = step && !step.body ? null : this.tryUpdate(direction, () => this.restoreStep(direction));
+    } finally { this.pairing = undefined; }
+    if (!item && (!step || step.body)) return null;
+    if (step) this.saveInk(this.inkHistory.reverse(direction, step, this.undo.undoStack.length, current!), direction);
     this.offerRepair();
-    const ids = item.meta.get("approvalIds") as string[] | undefined;
+    const ids = item?.meta.get("approvalIds") as string[] | undefined;
     const storage = getDesktopBridge()?.storage;
     if (ids?.length && storage) {
       void this.pending.then(() => direction === "undo" ? storage.markMcpEditProposalsReverted?.(ids) : storage.markMcpEditProposalsReapplied?.(ids)).catch(() => {});
@@ -575,6 +681,10 @@ export class RendererDocumentSession implements DocumentSession {
   receive(event: CollaborationEvent): void {
     if (this.destroyed) return;
     if (event.fileId !== this.info.binding.localFileId) return;
+    if (event.type === "ink") {
+      void this.refreshInk();
+      return;
+    }
     if (event.type === "roster") {
       if (!this.active) return;
       this.ownClientId = event.ownClientId;
@@ -605,7 +715,7 @@ export class RendererDocumentSession implements DocumentSession {
     }
     if (event.type !== "update") return;
     if (event.epoch !== this.info.binding.epoch) return;
-    if (this.composing) {
+    if (this.composing || this.drawingNow) {
       this.queued.push(event);
       return;
     }
@@ -648,7 +758,19 @@ export class RendererDocumentSession implements DocumentSession {
   }
   composition(active: boolean): void {
     this.composing = active;
-    if (!active) {
+    this.resumeUpdates();
+  }
+  drawing(active: boolean): void {
+    if (!this.ink) return;
+    this.drawingNow = active;
+    this.resumeUpdates();
+  }
+  private resumeUpdates() {
+    if (!this.composing && !this.drawingNow) {
+      if (this.refreshDeferred) {
+        this.refreshDeferred = false;
+        void this.refreshInk();
+      }
       const events = this.queued;
       this.queued = [];
       events.forEach((event) => this.receive(event));
@@ -1024,6 +1146,7 @@ export class RendererDocumentSession implements DocumentSession {
   }
   destroy(): void {
     this.destroyed = true;
+    this.ink?.destroy();
     clearInterval(this.heartbeat);
     clearTimeout(this.presenceTimer);
     if (this.active) this.queueExplicitPresence(null, true);

@@ -1,6 +1,7 @@
 import type { SigmaDocument } from "@/features/document";
-import { collectSelectedOverlayAssets, inkShapes, isInk } from "@/features/drawing";
-import { addShapes } from "@/lib/notebook";
+import { collectSelectedOverlayAssets, isInk } from "@/features/drawing";
+import { inkShapes } from "@/lib/notebook-ink";
+import { addShapes } from "@/lib/notebook-pages";
 
 /**
  * A note is read again when another device changed its file. `screen` is the note as it was on the page then, and

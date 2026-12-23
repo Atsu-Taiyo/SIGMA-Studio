@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { scratchOut } from "@/features/drawing/scratch-out";
-import { inkPoint, type InkPoint, type InkStroke } from "@/features/drawing";
+import { inkPoint, type InkPoint, type InkLine } from "@/features/drawing";
 import { scratches } from "../../../../tests/fixtures/pen-cases";
 import { clearRecords, exportRecords, recordCount, recordedCases, recordStroke, recordUndo, RECORD_SIZE } from "./ink-record";
 
@@ -20,7 +20,7 @@ describe("the record of strokes", () => {
   it("keeps what lay under a scribble, and an undo right after says that it was not meant", async () => {
     await clearRecords();
     const c = scratches(7, 4).find(c => c.target?.size && scratchOut(c.points, c.under!, () => "x", { scale: c.hand.zoom }))!;
-    const taken = new Map<string, InkStroke[]>([...c.target!].map(id => [id, []]));
+    const taken = new Map<string, InkLine[]>([...c.target!].map(id => [id, []]));
     recordStroke({ points: c.points, brush: "pen", scale: c.hand.zoom }, () => c.under!, taken);
     recordUndo();
     const [back] = recordedCases(await exportRecords());
@@ -30,7 +30,7 @@ describe("the record of strokes", () => {
     expect(back.points).toHaveLength(c.points.length);
     // The strokes under it come back where they were.
     const kept = back.under.find(s => c.target!.has(s.id))!, original = c.under!.find(s => s.id === kept.id)!;
-    const at = (s: InkStroke, k: number) => inkPoint(s, s.props.points[k]);
+    const at = (s: InkLine, k: number) => inkPoint(s, s.props.points[k]);
     expect(at(kept, 1).x).toBeCloseTo(at(original, 1).x, 0);
     expect(at(kept, 1).y).toBeCloseTo(at(original, 1).y, 0);
     await clearRecords();

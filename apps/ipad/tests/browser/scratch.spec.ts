@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { chance, scribble, written } from "../../../desktop/tests/fixtures/scribbles";
-import { button, pick, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text, writingSettings } from "./notebook";
+import { bodyOf, button, pick, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text, writingSettings } from "./notebook";
 
 type Spot = [number, number];
 const X = 220, Y = 560;
@@ -81,7 +81,7 @@ test("本文の文字と図形は、ぐちゃぐちゃに書いても消えな�
   await over(page, at.x, at.y, 80, 24);
   await over(page, 190, 490, 90, 40);
   const after = await saved(page);
-  expect(after.content).toEqual(before.content);
+  expect(bodyOf(after)).toEqual(bodyOf(before));
   const all = await strokes(page);
   // Nothing written lies there, so both scribbles are strokes like any other.
   expect(all).toHaveLength(3);

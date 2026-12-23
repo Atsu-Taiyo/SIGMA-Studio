@@ -103,6 +103,13 @@ import { useProblemNumbers } from "./text-flow/ProblemNumberingContext";
 import { HeadingNumberingExtension, headingNumberingKey } from "@/components/tiptap/heading-numbering-extension";
 import { RunningFieldExtension, runningFieldKey } from "@/components/tiptap/running-field-extension";
 import { PageBreakGapExtension, paginationGapKey, type PageBreakMarkerLayout } from "@/components/tiptap/page-break-gap-extension";
+import {
+  collectFixedLineBreaks,
+  FixedLineBreakExtension,
+  fixedLineBreakKey,
+  fixedLineBreaksKey,
+  type FixedLineBreaks,
+} from "@/components/tiptap/fixed-line-break-extension";
 import { FormattingMarksExtension } from "@/components/tiptap/formatting-marks-extension";
 import { findAncestorNodeDepth, isBoxTitleNodeName, isEmptyEditorTextBlock } from "@/components/tiptap/node-queries";
 import {
@@ -1039,6 +1046,8 @@ function TextFlowEditorImpl({
   const paginationMarkerLayoutsRef = useRef<Record<string, PageBreakMarkerLayout>>(paginationMarkerLayouts ?? {});
   const columnFlowBlockLayoutsRef = useRef<Record<string, TextFlowColumnBlockLayout>>(columnFlowBlockLayouts ?? {});
   const nodeDisplacementsRef = useRef(nodeDisplacements);
+  const fixedLineBreaksRef = useRef<FixedLineBreaks>(new Map());
+  const getFixedLineBreaks = useCallback(() => fixedLineBreaksRef.current, []);
   const problemNumbers = useProblemNumbers();
   const problemNumbersRef = useRef(problemNumbers);
   const getProblemNumbers = useCallback(() => problemNumbersRef.current, []);
@@ -1301,6 +1310,9 @@ function TextFlowEditorImpl({
         isReplicaSurface: () => isBoxFragmentReplicaRef.current,
         getBreakBeforeMarkerLayouts: getPageBreakMarkerLayouts,
       }),
+      // 固定行の改行は文書の外 (渡されたブロックの `fixedLine`) から、装飾を作るときに読む。
+      // eslint-disable-next-line react-hooks/refs
+      FixedLineBreakExtension.configure({ getBreaks: getFixedLineBreaks }),
       // Column-flow positions are computed outside the editor and read by this
       // decoration plugin without changing the SigmaDoc/Tiptap document.
       // eslint-disable-next-line react-hooks/refs
@@ -2367,6 +2379,17 @@ function TextFlowEditorImpl({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, columnFlowBlockLayoutsKey, boxFragmentSourceLayoutsKey, nodeDisplacementsKey]);
+  const fixedLineBreaks = useMemo(() => collectFixedLineBreaks(blocks), [blocks]);
+  const fixedLineBreaksSignature = useMemo(() => fixedLineBreaksKey(fixedLineBreaks), [fixedLineBreaks]);
+  const appliedFixedLineBreaksSignatureRef = useRef("");
+  useLayoutEffect(() => {
+    fixedLineBreaksRef.current = fixedLineBreaks;
+    // 固定行の無い面 (ほとんどの教材) では合図を打たない。
+    if (!editor || editor.isDestroyed || appliedFixedLineBreaksSignatureRef.current === fixedLineBreaksSignature) return;
+    appliedFixedLineBreaksSignatureRef.current = fixedLineBreaksSignature;
+    dispatchTextFlowDecorationRefresh(editor.view, new Set(["fixedLines"]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, fixedLineBreaksSignature]);
   useEffect(() => {
     headingNumbersRef.current = headingNumbers;
     if (editor && !editor.isDestroyed) {
@@ -3546,6 +3569,7 @@ export type TextFlowDecorationRefreshKind =
   | "changes"
   | "columnFlow"
   | "comments"
+  | "fixedLines"
   | "gaps"
   | "headingNumbers"
   | "guards"
@@ -3576,6 +3600,9 @@ function dispatchTextFlowDecorationRefresh(
   }
   if (kinds.has("gaps")) {
     transaction.setMeta(paginationGapKey, stamp);
+  }
+  if (kinds.has("fixedLines")) {
+    transaction.setMeta(fixedLineBreakKey, stamp);
   }
   if (kinds.has("headingNumbers")) {
     transaction.setMeta(headingNumberingKey, stamp);

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { ensurePageLayout, mergeOverlaySnapshot, normalizeOverlaySnapshot, recoverOverlaySnapshot, type OverlayShape, type SigmaDocument } from "@/features/document";
-import { inkShapes } from "@/features/drawing";
+import { inkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
-import { createInkStroke, eraseInk, withInkShapes } from "./notebook-ink";
+import { createInkLine, eraseInkLine, withInkShapes } from "./notebook-ink";
 import {
   addReference, copyReferences, findPlace, followStrokes, inkMembers, ownerOfChoice, placeOfChoice, readReferenceRow, referencedOwners,
   referencesOf, referencesToCopy, REFERENCES_EXTENSION, removeReference, safeWebUrl, withoutLostReferences,
@@ -12,7 +12,7 @@ import {
 import { parseSigmaDocument } from "./sigma-doc-schema";
 
 const box: OverlayShape = { id: "box", type: "geo", x: 40, y: 40, props: { w: 100, h: 60, geo: "rectangle", fill: "none", color: "#222222", labelColor: "#222222", dash: "solid", size: "m" } };
-const line = (y: number) => createInkStroke([{ x: 20, y }, { x: 220, y: y + 4 }], "pen", "#222222", 3);
+const line = (y: number) => createInkLine([{ x: 20, y }, { x: 220, y: y + 4 }], "pen", "#222222", 3);
 const reopen = (doc: unknown) => parseSigmaDocument(JSON.parse(JSON.stringify(doc)));
 function note(shapes: OverlayShape[] = [box]): SigmaDocument {
   return withInkShapes(parseSigmaDocument({
@@ -97,7 +97,7 @@ describe("references on the paper", () => {
     // The same strokes chosen again are the same handwriting.
     expect(ownerOfChoice(doc, strokes.slice().reverse())!.owner).toEqual(chosen.owner);
     // The eraser cuts the first stroke in two.
-    const pieces = eraseInk(strokes[0], { x: 120, y: 102 }, 6, false);
+    const pieces = eraseInkLine(strokes[0], { x: 120, y: 102 }, 6, false);
     expect(pieces).toHaveLength(2);
     doc = followStrokes(withInkShapes(doc, [box, ...pieces, strokes[1]]), new Map([[strokes[0].id, pieces]]));
     const key = chosen.owner.type === "ink" ? chosen.owner.key : "";

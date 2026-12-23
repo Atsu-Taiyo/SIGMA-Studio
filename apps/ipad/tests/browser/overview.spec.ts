@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { compare, drawn, handwriting, play, quantiles } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
-import { button, line, LONG, open, pencil, reopen, sample, saved, text } from "./notebook";
+import { bodyOf, button, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, text } from "./notebook";
 
 const shot = async (page: Page, name: string) => {
   if (!process.env.SIGMA_OVERVIEW_SHOTS) return;
@@ -156,7 +156,7 @@ test("長押しで1枚目を4枚目へ移動し、図と線が同じ紙に残る
   await expect(last).toHaveAttribute("data-destination","after");
   await shot(page, "drag");
   await page.mouse.up();
-  const order = async () => (await saved(page)).content.map((b:{ id:string }) => b.id);
+  const order = async () => bodyOf(await saved(page)).map(b => b.id);
   await expect.poll(order).toEqual(["p_1","p_2","p_3","p_0","p_4","p_5"]);
   await expect(overview(page)).toBeVisible();
   await expect(first.locator("[data-overlay-shape-id=stroke_fixture_2]")).toHaveCount(1);
@@ -264,7 +264,7 @@ test("行末の右と次の行頭の左は同じ挿入位置になる", async ({
   await page.mouse.up();
   const order = Array.from({length:8}, (_, i) => "p_"+i);
   order.splice(row, 0, "p_8");
-  await expect.poll(async () => (await saved(page)).content.map((b:{id:string}) => b.id)).toEqual(order);
+  await expect.poll(async () => bodyOf(await saved(page)).map(b => b.id)).toEqual(order);
 });
 
 test("複製の参照先、途中への追加と削除、取り消し、保存と再読込", async ({ page }) => {
@@ -273,19 +273,19 @@ test("複製の参照先、途中への追加と削除、取り消し、保存�
   await button(page, "複製").click();
   await expect(page.locator(".notebook-count")).toHaveText(/\/ 7$/);
   const doc = await saved(page);
-  const shapes = doc.pageLayout.overlay.overlaySnapshot.shapes;
+  const shapes = shapesOf(doc);
   const copy = shapes.find((s:{type:string; id:string}) => s.type === "geo" && s.id !== "figure");
   const stride = Number(await page.locator(".editor-canvas .page-canvas").getAttribute("data-page-stride"));
   expect(copy.y).toBeCloseTo(300 + stride, 1);
   expect(shapes.some((s:typeof copy) => s.props.ink?.pin?.shapeId === copy.id)).toBe(true);
-  expect(shapes.some((s:typeof copy) => s.props.ink?.pin?.sectionId === doc.pageLayout.sections[1].id)).toBe(true);
+  expect(shapes.some((s:typeof copy) => s.props.ink?.pin?.sectionId === sheetsOf(doc)[1].id)).toBe(true);
   await select(page, 2);
   await button(page, "次に追加").click();
   await expect(page.locator(".notebook-count")).toHaveText(/\/ 8$/);
   await select(page, 2);
   await button(page, "削除").click();
   await expect(page.locator(".notebook-count")).toHaveText(/\/ 7$/);
-  expect((await saved(page)).pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(13);
+  expect(shapesOf(await saved(page))).toHaveLength(13);
   await undoHere(page);
   await expect(page.locator(".notebook-count")).toHaveText(/\/ 8$/);
   await saved(page);
@@ -309,13 +309,14 @@ test("離れたページをまとめて複製・削除し、全削除も各1回�
     await checkCount(6);
     const restored = await saved(page);
     expect(restored.content).toEqual(original.content);
+    expect(restored.ink).toEqual(original.ink);
     expect(restored.pageLayout.overlay).toEqual(original.pageLayout.overlay);
   };
   await selectPair();
   await button(page, "複製").click();
   await checkCount(8);
   const copy = await saved(page);
-  expect(copy.content.slice(3,5).map((b:{ children:unknown }) => b.children)).toEqual([original.content[0].children,original.content[2].children]);
+  expect(bodyOf(copy).slice(3,5).map(b => b.children)).toEqual([0,2].map(i => bodyOf(original)[i].children));
   for (const n of [1,3,4,5]) await expect(button(page,n+" ページ").locator("[data-ink-brush]")).toHaveCount(2);
   await expect(button(page, "6 ページ").locator("[data-overlay-shape-id=stroke_fixture_6]")).toHaveCount(1);
   await undo();
@@ -323,16 +324,16 @@ test("離れたページをまとめて複製・削除し、全削除も各1回�
   await button(page, "削除").click();
   await checkCount(4);
   const reduced = await saved(page);
-  expect(reduced.content.map((b:{ id:string }) => b.id)).toEqual(["p_1","p_3","p_4","p_5"]);
-  expect(reduced.pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(8);
+  expect(bodyOf(reduced).map(b => b.id)).toEqual(["p_1","p_3","p_4","p_5"]);
+  expect(shapesOf(reduced)).toHaveLength(8);
   await undo();
   await select(page, 1);
   for (let n=2; n<=6; n++) await button(page,n+" ページ").click();
   await button(page, "削除").click();
   await checkCount(1);
   const blank = await saved(page);
-  expect(blank.content).toMatchObject([{ type:"paragraph",children:[] }]);
-  expect(blank.pageLayout.overlay?.overlaySnapshot?.shapes ?? []).toHaveLength(0);
+  expect(blank.content).toMatchObject([{ type:"pageSection" }]);
+  expect(shapesOf(blank)).toHaveLength(0);
   await undo();
   await reopen(page);
   await checkCount(6);

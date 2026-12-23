@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
-import { getShapeBounds, inkShapes } from "@/features/drawing";
+import { getShapeBounds, isInk } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
-import { createInkStroke, withInkShapes } from "@/lib/notebook-ink";
+import { createInkLine, inkShapes, withBodyShapes, withInkShapes } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
-import { colored, figureAt, figureArea, figureLines, isFigure, lassoTakes, lined, reshaped, scaleFigure, shiftFigure, withGroups, withoutShapes } from "./figures";
+import { colored, figureAt, figureArea, figureLines, foldFigureLayer, isFigure, lassoTakes, lined, reshaped, scaleFigure, shiftFigure, withGroups, withoutShapes } from "./figures";
 
 const make = (command: Parameters<typeof buildInsertShape>[0]["command"], from = [100, 100], to = [300, 220], id: string = command) =>
   buildInsertShape({ kind: "insert", command } as Parameters<typeof buildInsertShape>[0], { x: from[0], y: from[1] }, { x: to[0], y: to[1] }, id)!;
@@ -20,7 +20,7 @@ describe("the figures which the pencil takes", () => {
     });
   it("leaves a box alone when only the writing in it is taken", () => {
     const rectangle = make("rectangle", [100, 100], [500, 400]);
-    const word = createInkStroke([{ x: 200, y: 200 }, { x: 240, y: 230 }], "pen", "#000000", 2);
+    const word = createInkLine([{ x: 200, y: 200 }, { x: 240, y: 230 }], "pen", "#000000", 2);
     const lasso = box(180, 180, 260, 250);
     expect(lassoTakes(lasso, word)).toBe(true);
     expect(lassoTakes(lasso, rectangle)).toBe(false);
@@ -82,5 +82,19 @@ describe("changing a figure", () => {
     const label = { ...make("line", undefined, undefined, "label"), anchor: { type: "shape", shapeId: "graph", dx: 1, dy: 2 } } as OverlayShape;
     const doc = withInkShapes(createBlankDocument("図形"), [make("graph"), label, make("circle")]);
     expect(inkShapes(withoutShapes(doc, ["graph"])).map(s => s.id)).toEqual(["circle"]);
+  });
+  it("leaves the handwriting in its chunks when the figure layer writes, and drops only the lines it took away", () => {
+    const word = (x: number) => createInkLine([{ x, y: 20 }, { x: x + 20, y: 30 }], "pen", "#000000", 2);
+    const doc = withInkShapes(createBlankDocument("図形"), [word(10), make("circle"), word(60), word(90)]);
+    const write = (change: (shapes: OverlayShape[]) => OverlayShape[]) => foldFigureLayer(withBodyShapes(doc, change(inkShapes(doc))), doc);
+    const layers = (note: typeof doc) => note.pageLayout!.overlay!.overlaySnapshot!.shapes.filter(s => s.type === "inkLayer");
+    expect(doc.ink!.chunks).toHaveLength(2);
+    const moved = write(shapes => shapes.map(s => isInk(s) ? s : shiftFigure(s as never, 5, 5)));
+    expect(moved.ink!.chunks.map((chunk, i) => chunk === doc.ink!.chunks[i])).toEqual([true, true]);
+    expect(layers(moved)).toEqual(layers(doc));
+    const erased = write(shapes => shapes.slice(0, -1));
+    expect(erased.ink!.chunks.map(chunk => [chunk.id, chunk.strokes.length])).toEqual(doc.ink!.chunks.map(chunk => [chunk.id, 1]));
+    // A writer which left the layers where they are writes the same note.
+    expect(foldFigureLayer(doc, doc).ink).toEqual(doc.ink);
   });
 });

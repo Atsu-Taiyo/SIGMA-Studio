@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, pick, open, pencil, ready, reopen, sample, saved, text } from "./notebook";
+import { button, open, pencil, pick, ready, reopen, sample, saved, strokes, text } from "./notebook";
 
 /** Fingers on the glass, each given by its path. The browser has no pinch of its own to offer. */
 async function fingers(page: Page, paths: [number, number][][], { steps = 12, rest = true } = {}) {
@@ -89,7 +89,7 @@ test.describe("a page grows where the fingers are", () => {
     await page.touchscreen.tap(at.x, at.y);
     await settled(page);
     expect((await paperAt(page, at.x, at.y)).scale).toBeCloseTo(before.scale, 2);
-    expect((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).toHaveLength(0);
+    expect(await strokes(page)).toHaveLength(0);
   });
   test("the buttons keep the middle of the screen", async ({ page }) => {
     await open(page, long);
@@ -114,8 +114,8 @@ test.describe("a whiteboard", () => {
     await expect(button(page, "書く")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "ページを追加" })).toHaveCount(0);
     await pencil(page, [[300, 400], [420, 460]]);
-    await expect.poll(async () => (await saved(page)).pageLayout.overlay.overlaySnapshot.shapes.length).toBe(1);
-    const [stroke] = (await saved(page)).pageLayout.overlay.overlaySnapshot.shapes;
+    await expect.poll(async () => (await strokes(page)).length).toBe(1);
+    const [stroke] = await strokes(page);
     expect(stroke.props.ink.pin).toBeUndefined();
     const line = () => page.locator(`.editor-canvas [data-overlay-shape-id="${stroke.id}"] path`).first().evaluate(el => { const { x, y } = el.getBoundingClientRect(); return { x, y }; });
     const seen = await line();
@@ -123,7 +123,7 @@ test.describe("a whiteboard", () => {
     near(await paperAt(page, 300, 400), stroke, 1);
     await pick(page, "蛍光ペン");
     await pencil(page, [[300, 500], [350, 540], [420, 500]]);
-    await expect.poll(async () => (await saved(page)).pageLayout.overlay.overlaySnapshot.shapes.length).toBe(2);
+    await expect.poll(async () => (await strokes(page)).length).toBe(2);
     await reopen(page);
     await expect(page.locator(".editor-canvas [data-ink-brush]")).toHaveCount(2);
     near(await line(), seen, 2);
@@ -143,7 +143,7 @@ test.describe("a whiteboard", () => {
     expect(after.scale / before.scale).toBeCloseTo(3, 1);
     near(after, before);
     // Nothing was drawn by the fingers, and the place is kept.
-    expect((await saved(page)).pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(1);
+    expect(await strokes(page)).toHaveLength(1);
     await page.waitForTimeout(400);
     await reopen(page);
     const again = await paperAt(page, 400, 500);
@@ -197,7 +197,7 @@ test.describe("a whiteboard", () => {
     // The next tap beside it ends the writing, and makes no second box.
     await page.touchscreen.tap(600, 900);
     await page.waitForTimeout(300);
-    expect((await saved(page)).pageLayout.overlay.overlaySnapshot.shapes).toHaveLength(1);
+    expect(await strokes(page)).toHaveLength(1);
   });
   test("erases, selects and undoes as on paper", async ({ page }) => {
     await open(page, board);

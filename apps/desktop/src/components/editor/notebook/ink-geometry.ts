@@ -1,10 +1,12 @@
 import { pageFigureBounds } from "./page-view";
-import type { InkPin, OverlayPoint, OverlayShape, PageSection, SigmaDocument } from "@/features/document";
-import { distanceToInk, getShapeBounds, isInk, resolveInk, strokeBounds, type InkGeometry, type InkStroke } from "@/features/drawing";
+import type { InkPin, OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
+import { notebookSections, type NotebookSection } from "@/lib/notebook";
+import type { InkFrame } from "@/lib/notebook-ink";
+import { distanceToInk, getShapeBounds, isInk, resolveInk, strokeBounds, type InkGeometry, type InkLine } from "@/features/drawing";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
-import { notebookSections, type SheetPlaces } from "@/lib/notebook";
+import type { SheetPlaces } from "@/lib/notebook-pages";
 
 export type CanvasSpace = ReturnType<typeof canvasSpace>;
 export function canvasSpace(canvas: HTMLElement) {
@@ -17,9 +19,15 @@ export function canvasSpace(canvas: HTMLElement) {
   return { rect, point, screen, box, scale, stride };
 }
 
-export function locateSheets(canvas: HTMLElement, sections: PageSection[], space = canvasSpace(canvas)) {
+/** The start of a section is drawn as a marker (`data-page-section-id`), also when the section is empty. */
+export function findSectionElement(canvas: HTMLElement, section: NotebookSection) {
+  return canvas.querySelector<HTMLElement>('[data-page-section-id="'+CSS.escape(section.id)+'"]')
+    ?? (section.firstBlockId ? findBlockElement(canvas, section.firstBlockId) : undefined);
+}
+
+export function locateSheets(canvas: HTMLElement, sections: NotebookSection[], space = canvasSpace(canvas)) {
   return sections.map((section, index) => {
-    const head = findBlockElement(canvas, section.startBlockId);
+    const head = findSectionElement(canvas, section);
     const y = head && space.box(head.getBoundingClientRect()).y;
     // A zero-margin PDF starts exactly at the stride. WebKit rounds the block's top
     // to a layout subpixel, sometimes just inside the gap above its sheet.
@@ -27,20 +35,12 @@ export function locateSheets(canvas: HTMLElement, sections: PageSection[], space
   });
 }
 
-/** Where the sheets lie now. Nothing is known about a sheet whose first block is not drawn. */
+/** Where the sheets lie now. Nothing is known about a sheet whose start is not drawn. */
 export function sheetPlaces(canvas: HTMLElement, doc: SigmaDocument, count = Number(canvas.dataset.pageCount) || 1): SheetPlaces {
   const space = canvasSpace(canvas);
   return { count, stride: space.stride, pages: new Map(locateSheets(canvas, notebookSections(doc), space)
     .flatMap(({ id, page }) => page === undefined ? [] : [[id, page] as const])) };
 }
-/** The number of pages each sheet takes. */
-export function sheetLengths(root: ParentNode | null, doc: SigmaDocument): ReadonlyMap<string, number> {
-  const canvas = root?.querySelector<HTMLElement>(".editor-canvas .page-canvas");
-  if (!canvas) return new Map();
-  const { pages, count } = sheetPlaces(canvas, doc), starts = Array.from(pages);
-  return new Map(starts.map(([id, page], i) => [id, Math.max(1, (starts[i + 1]?.[1] ?? count) - page)]));
-}
-
 /** Where a glyph is drawn, also when its paragraph continues on the next page (`shownClientRects`). */
 function drawn(block: Element, rect: DOMRect) {
   return block instanceof HTMLElement && block.closest("[data-box-fragment-source-id]")
@@ -154,8 +154,8 @@ export function inkOnScreen(canvas: HTMLElement) {
  * The strokes around a new one, where the editor draws them now. `drawn` are the strokes on the page, and
  * `fresh` the ones taken in a moment ago, which the page does not draw yet.
  */
-export function strokesAround(canvas: HTMLElement, points: readonly OverlayPoint[], shapes: OverlayShape[], sections: PageSection[],
-  { drawn = inkOnScreen(canvas), fresh = [] }: { drawn?: ReturnType<typeof inkOnScreen>; fresh?: readonly InkStroke[] } = {}) {
+export function strokesAround(canvas: HTMLElement, points: readonly OverlayPoint[], shapes: OverlayShape[], sections: NotebookSection[],
+  { drawn = inkOnScreen(canvas), fresh = [] }: { drawn?: ReturnType<typeof inkOnScreen>; fresh?: readonly InkLine[] } = {}) {
   const { screen, scale } = canvasSpace(canvas);
   const xs = points.map(p => p.x), ys = points.map(p => p.y);
   const a = screen({ x: Math.min(...xs), y: Math.min(...ys) }), b = screen({ x: Math.max(...xs), y: Math.max(...ys) });
@@ -173,8 +173,8 @@ export function strokesAround(canvas: HTMLElement, points: readonly OverlayPoint
   return around;
 }
 
-export interface WrittenStroke { stroke: InkStroke; at: number }
-export const justWritten = (stroke: InkStroke, at = performance.now()): WrittenStroke => ({ stroke, at });
+export interface WrittenStroke { stroke: InkLine; at: number }
+export const justWritten = (stroke: InkLine, at = performance.now()): WrittenStroke => ({ stroke, at });
 
 /** The part of a letter written a moment ago, when the new part is close enough to belong to it. `now` is when it was written. */
 export function sameLetter(before: WrittenStroke | undefined, points: readonly OverlayPoint[], now = performance.now()) {
@@ -188,10 +188,10 @@ export function sameLetter(before: WrittenStroke | undefined, points: readonly O
 }
 
 export const isMarker = (brush: string) => brush === "highlighter" || brush === "tape";
-const isPen = (stroke: InkStroke) => !isMarker(stroke.props.ink.brush);
+const isPen = (stroke: InkLine) => !isMarker(stroke.props.ink.brush);
 
-function nearestStroke(strokes: readonly InkStroke[], points: readonly OverlayPoint[], reach: number) {
-  let nearest: InkStroke | undefined;
+function nearestStroke(strokes: readonly InkLine[], points: readonly OverlayPoint[], reach: number) {
+  let nearest: InkLine | undefined;
   for (const stroke of strokes) {
     if (!stroke.props.ink.pin) continue;
     const box = strokeBounds([stroke]);
@@ -216,14 +216,14 @@ export interface InkPlace {
   /** Markers and tape belong to what they cover, pens first to the drawing they continue. */
   marker?: boolean;
   /** The part of the same letter written just before. */
-  beside?: InkStroke;
+  beside?: InkLine;
   /** Strokes nearby, as `strokesAround` finds them. */
-  around?: readonly InkStroke[];
+  around?: readonly InkLine[];
 }
 
 /** `points` are the stroke in canvas coordinates. Its first point is the origin which the pin places. */
 export function anchorInk(
-  canvas: HTMLElement, points: readonly OverlayPoint[], sections: PageSection[], { fixed, marker, beside, around = [] }: InkPlace = {},
+  canvas: HTMLElement, points: readonly OverlayPoint[], sections: NotebookSection[], { fixed, marker, beside, around = [] }: InkPlace = {},
 ): InkPin | undefined {
   const space = canvasSpace(canvas);
   const p = points[0];
@@ -250,11 +250,11 @@ export function anchorInk(
 }
 
 /** The same owner at the same distance, so that both strokes always move alike. */
-function sharePin(canvas: HTMLElement, space: CanvasSpace, stroke: InkStroke, p: OverlayPoint): InkPin | undefined {
+function sharePin(canvas: HTMLElement, space: CanvasSpace, stroke: InkLine, p: OverlayPoint): InkPin | undefined {
   const { pin } = stroke.props.ink;
   const dx = p.x-stroke.x, dy = p.y-stroke.y;
   if (pin?.type === "text" || pin?.type === "sheet") return { ...pin, dx: pin.dx+dx, dy: pin.dy+dy };
-  if (!pin) return;
+  if (!pin || pin.type === "free") return;
   const owner = pin.type === "formula" ? findFormula(canvas, pin.mathInlineId) : findOverlayShapeElement(canvas, pin.shapeId);
   const box = owner && space.box(owner.getBoundingClientRect());
   return box?.w && box.h ? { ...pin, rx: pin.rx+dx/box.w, ry: pin.ry+dy/box.h } : undefined;
@@ -281,7 +281,7 @@ function touched(canvas: HTMLElement, space: CanvasSpace, at: OverlayPoint, p: O
     const formula = el.closest<HTMLElement>(".inline-math-node[data-id],[data-sigma-doc-math-inline][data-id]");
     if (formula?.dataset.id) {
       const b = space.box(formula.getBoundingClientRect());
-      if (b.w && b.h) return { type: "formula", mathInlineId: formula.dataset.id, blockId, rx: (p.x-b.x)/b.w, ry: (p.y-b.y)/b.h };
+      if (b.w && b.h) return { type: "formula", mathInlineId: formula.dataset.id, rx: (p.x-b.x)/b.w, ry: (p.y-b.y)/b.h };
     }
     // The rest of a split paragraph is a copy. Offsets and lines are those of the original.
     const hit = touchedText(findBlockElement(canvas, blockId) ?? block, blockId, client);
@@ -314,7 +314,17 @@ export function coversMarks(canvas: HTMLElement, points: readonly OverlayPoint[]
   return false;
 }
 
-export function resolveCanvasInk(canvas: HTMLElement, shapes: OverlayShape[], sections: PageSection[]): OverlayShape[] {
+/** The frames of the formulas and figures which pins name, as the editor draws them now. */
+export function pinFrames(canvas: HTMLElement) {
+  const space = canvasSpace(canvas);
+  return (pin: InkPin): InkFrame | undefined => {
+    const el = pin.type === "formula" ? findFormula(canvas, pin.mathInlineId) : pin.type === "figure" ? findOverlayShapeElement(canvas, pin.shapeId) : undefined;
+    const box = el?.getBoundingClientRect().width ? space.box(el.getBoundingClientRect()) : undefined;
+    return box?.w && box.h ? { w: box.w, h: box.h } : undefined;
+  };
+}
+
+export function resolveCanvasInk(canvas: HTMLElement, shapes: OverlayShape[], sections: NotebookSection[]): OverlayShape[] {
   if (!shapes.some(s => isInk(s) && s.props.ink.pin)) return shapes;
   if (!canvas.getBoundingClientRect().width) return shapes;
   const space = canvasSpace(canvas);

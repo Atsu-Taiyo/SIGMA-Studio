@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
-import { inkPoint, inkShapes, isInk, strokeBounds, type InkStroke } from "@/features/drawing";
+import { inkPoint, isInk, strokeBounds, type InkLine } from "@/features/drawing";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
-import { addShapes, notebookSections } from "@/lib/notebook";
+import { notebookSections } from "@/lib/notebook";
+import { addShapes } from "@/lib/notebook-pages";
 import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/object-references";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { figureArea, figureAt, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
@@ -22,11 +23,12 @@ interface Chosen {
   ids: readonly string[];
   /** What the lasso went around, until something in it is changed. */
   region?: Area & { polygon?: readonly OverlayPoint[] };
-  /** Where the figures were drawn when they were chosen. */
+  /** Where the figures are drawn, from when they were chosen or changed. Ink which hangs on something is stored where it was written. */
   places: ReadonlyMap<string, OverlayPoint>;
 }
 const NOTHING: Chosen = { ids: [], places: new Map() };
 const DUPLICATE_PX = 24;
+const placesOf = (shapes: readonly OverlayShape[]) => new Map(shapes.map(s => [s.id, { x: s.x, y: s.y }]));
 
 export const shapesArea = (shapes: readonly OverlayShape[]) => {
   const ink = shapes.filter(isInk);
@@ -49,7 +51,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   paperOnly: boolean;
   commit: Commit;
   /** The ink on the page, that written a moment ago included. */
-  allInk(): InkStroke[];
+  allInk(): InkLine[];
 }) {
   const [{ ids, region, places }, set] = useState<Chosen>(NOTHING);
   const chosenIds = useMemo(() => new Set(ids), [ids]);
@@ -83,15 +85,14 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   };
   const choose = (next: Iterable<string>, around?: Chosen["region"]) => {
     const taken = withGroups(inkShapes(doc), next), of = new Set(taken);
-    const places = drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of);
-    set({ ids: taken, region: around, places: new Map(places.map(s => [s.id, { x: s.x, y: s.y }])) });
+    set({ ids: taken, region: around, places: placesOf(drawn(doc, inkShapes(doc).filter(s => of.has(s.id)), of)) });
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
 
   /** Give ink the owner of the place where it is now. The parts of one drawing get the same one. */
-  const reposition = (strokes: readonly InkStroke[], others: OverlayShape[], fixed = paperOnly): InkStroke[] => {
+  const reposition = (strokes: readonly InkLine[], others: OverlayShape[], fixed = paperOnly): InkLine[] => {
     if (board || !canvas) return strokes.slice();
-    const sections = notebookSections(doc), placed: InkStroke[] = [];
+    const sections = notebookSections(doc), placed: InkLine[] = [];
     for (const s of strokes) {
       const points = s.props.points.map(p => inkPoint(s, p));
       const pin = anchorInk(canvas, points, sections, { fixed, marker: isMarker(s.props.ink.brush),
@@ -109,12 +110,15 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   };
   /** Change all that is chosen at once. `move`: it is in another place or has another size afterwards. */
   const change = (by: (shape: OverlayShape) => OverlayShape, { move = false, fixed }: { move?: boolean; fixed?: boolean } = {}) => {
-    set(now => ({ ids: now.ids, places: new Map(), region: move ? undefined : now.region }));
-    commit(d => {
-      const all = drawn(d, inkShapes(d), chosenIds), next = all.filter(s => chosenIds.has(s.id)).map(by);
-      const changed = new Map((move || fixed !== undefined ? settle(next, all.filter(s => !chosenIds.has(s.id)), fixed) : next).map(s => [s.id, s]));
+    let next: OverlayShape[] = [];
+    const done = commit(d => {
+      const all = drawn(d, inkShapes(d), chosenIds);
+      next = all.filter(s => chosenIds.has(s.id)).map(by);
+      if (move || fixed !== undefined) next = settle(next, all.filter(s => !chosenIds.has(s.id)), fixed);
+      const changed = new Map(next.map(s => [s.id, s]));
       return withInkShapes(d, all.map(s => changed.get(s.id) ?? s));
     });
+    if (done) set(now => ({ ids: now.ids, places: placesOf(next), region: move ? undefined : now.region }));
   };
   /** Copies of shapes, with everything which belongs together among them. */
   const add = (payload: ReturnType<typeof createOverlayClipboardPayload>, offset: OverlayPoint, { references, videos }: { references?: CopiedReferences; videos: Readonly<Record<string, VideoRow>> }) => {
@@ -129,7 +133,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     const placed = board ? shapes.map(s => free(isInk(s) ? { ...s, props: { ...s.props, ink: { ...s.props.ink, pin: undefined } } } : s)) : settle(shapes, inkShapes(doc));
     // The copies have the references and the videos of what they were copied from.
     commit(d => copyVideos(copyReferences(addShapes(d, placed, copy.assets), references, renamed), videos, renamed));
-    set({ ids: placed.map(s => s.id), places: new Map() });
+    set({ ids: placed.map(s => s.id), places: placesOf(placed) });
   };
   const payload = () => createOverlayClipboardPayload(chosen, assets, doc.docId);
 

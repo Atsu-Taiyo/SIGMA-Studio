@@ -5,10 +5,10 @@ import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-co
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
 import { Button } from "@/components/ui/Button";
 import type { OverlayShape, SigmaDocument } from "@/features/document";
-import { getShapeBounds, getShapeRotation, getShapeRotationPivot, inkShapes } from "@/features/drawing";
+import { getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { FloatingEditorToolbar } from "../overlay-canvas/floating-editor-toolbar";
 import { composeShapeTransform } from "../overlay-canvas/shape-renderer";
 import { OverlayTableShapeEditor } from "../overlay-canvas/table-shape-editor";

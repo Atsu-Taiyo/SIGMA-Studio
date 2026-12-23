@@ -714,6 +714,7 @@ export const shape = {
     arc: "Arc",
     image: "Image",
     callout: "Callout",
+    inkLayer: "Handwriting",
     group: "Group",
     emptyText: "(empty text)",
     graph: "Graph ({{kind}})",

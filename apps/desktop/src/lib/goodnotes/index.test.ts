@@ -3,7 +3,8 @@ import JSZip from "jszip";
 import {readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import {importNotebooks} from "./index";
-import { inkShapes } from "@/features/drawing";
+import { inkShapes } from "@/lib/notebook-ink";
+import { notebookSections } from "@/lib/notebook";
 import {parseSigmaDocument} from "@/lib/sigma-doc-schema";
 import {createBlankDocument} from "@/lib/blank-document";
 import {Message,unpack} from "./binary";
@@ -30,7 +31,7 @@ describe("Goodnotes",()=>{
     const results=await Array.fromAsync(importNotebooks("一括.zip",await zip.generateAsync({type:"uint8array"})));
     expect(results.map(r=>"document" in r)).toEqual([true,false,true]);
     expect(results[0].path).toEqual(["授業","数学","1.goodnotes"]);
-    if ("document" in results[0]) expect(results[0].document.pageLayout?.sections).toHaveLength(1);
+    if ("document" in results[0]) expect(notebookSections(results[0].document)).toHaveLength(1);
   });
   it("takes in notes as they are, and names every file it leaves out",async()=>{
     const zip=new JSZip(), note=parseSigmaDocument({...createBlankDocument("数列")});
@@ -64,8 +65,10 @@ describe("Goodnotes",()=>{
       expect(paper.widthMm).toBeCloseTo(mm(w),1);
       expect(paper.heightMm).toBeCloseTo(mm(h),1);
       expect(orientation).toBe(w>h?"landscape":"portrait");
-      for (const {x,props} of pictures) {
+      for (const {x,anchor,props} of pictures) {
         expect(x).toBeCloseTo(0,0);
+        // The text of every sheet starts two pixels inside the paper. The page does not.
+        expect(anchor).toMatchObject({type:"block",dx:-2,dy:-2});
         expect(Math.abs(props.w-px(w))).toBeLessThan(.02);
         expect(Math.abs(props.h-px(h))).toBeLessThan(.02);
       }
@@ -92,9 +95,9 @@ describe("Goodnotes",()=>{
       const result=results[0];
       if (!("document" in result)) throw new Error(result.error);
       const doc=parseSigmaDocument(JSON.parse(JSON.stringify(result.document)));
-      expect(doc.pageLayout?.sections?.length).toBeGreaterThan(0);
+      expect(notebookSections(doc).length).toBeGreaterThan(0);
       expect(inkShapes(doc)).toHaveLength(inkShapes(result.document).length);
-      console.info(file,doc.pageLayout?.sections?.length,inkShapes(doc).length,result.warnings.filter(w=>!w.includes("背景")));
+      console.info(file,notebookSections(doc).length,inkShapes(doc).length,result.warnings.filter(w=>!w.includes("背景")));
     });
   }
   describe("old text",()=>{

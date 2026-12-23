@@ -234,5 +234,7 @@ export function textFlowBlockToProblemAreaBlock(
     lineHeight: block.lineHeight,
     pagination: block.pagination,
     spaceAfterPx: block.spaceAfterPx,
+    // 固定行は SigmaDoc 側の指定。編集で外すかは `releaseEditedFixedLines` が決める。
+    ...(block.fixedLine ? { fixedLine: block.fixedLine } : {}),
   };
 }

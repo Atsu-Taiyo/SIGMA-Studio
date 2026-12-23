@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { InkStroke, SigmaDocument } from "../../src/features/document";
+import {
+  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions,
+  type InkCommitRequest, type InkIntent, type SharedNotebook,
+} from "../../src/features/collaboration/model/ink-commit";
+import { MAX_UPDATE_BYTES, fromBase64 } from "../../src/features/collaboration/model/protocol";
+import type { SharedDocument } from "../../src/features/collaboration/model/shared-document";
+import { settleMergedNotebook, settleNotebookEdit } from "../../src/lib/notebook";
+import type { InkChunkChoice } from "../../src/lib/notebook-ink";
+import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../../src/features/collaboration/model/ink-units";
+import { InkOutbox, sendFirstInkCommit, type InkCommitTransport, type StoredInkCommit } from "./ink-outbox";
+import { applyInkUpdate } from "./ink-sync";
+import { durableWrite } from "./journal";
+
+/**
+ * 共有の 2.1 の教材の手書きを送る main の側 (docs/sigmadoc-21-server-changes.md「3」)。
+ *
+ * - `accepted`: サーバーが受け付けた状態の写し (本文とまとまり)。自分の `/updates` は受け取りが済んでから、相手の更新は
+ *   届いたときに、まとめた書き込みは受け付けられたときに当てる。送っていない本文の更新は入らない。
+ * - 手書きの変更 (`InkIntent`) は、受け取ったときに `accepted` から要求を作って端末に残す (`InkOutbox`)。要求の本文は
+ *   受け付けられた状態だけから作るので、送っていない本文の更新に依らない。
+ * - 送る順は作った順: 手書きの変更は、その前に作った本文の更新 (`after`) が受け付けられてから送る。本文の更新は、
+ *   送信待ちの最初の手書きの変更の `after` までを送り、その先は手書きの変更が受け付けられるまで待つ (`bodyLimit`)。
+ * - ページの削除: 層を外す変更と、それと組の本文の更新 (`pairs`)。本文が断られたら、逆の変更で層を戻す (`bodyRefused`)。
+ */
+export type InkFlushResult =
+  | { status: "idle" }
+  | { status: "waiting"; for: string }
+  | { status: "lost" }
+  | { status: "reload" }
+  | { status: "stopped"; error: string; operationId: string };
+
+const PAIRS = "pairs.json";
+
+export class InkSession {
+  private constructor(
+    private readonly outbox: InkOutbox,
+    public accepted: SharedNotebook,
+    private readonly transport: InkCommitTransport,
+    private pairs: Record<string, InkIntent>,
+  ) {}
+
+  /** `directory` (共有教材の記録のフォルダの `ink/`) を開く。`accepted` は、サーバーから取った今の状態。 */
+  static async open(directory: string, accepted: SharedNotebook, transport: InkCommitTransport): Promise<InkSession> {
+    const outbox = await InkOutbox.open(directory);
+    const pairs = await fs.readFile(path.join(directory, PAIRS), "utf8").then((raw) => JSON.parse(raw) as Record<string, InkIntent>).catch(() => ({}));
+    return new InkSession(outbox, accepted, transport, pairs);
+  }
+
+  /** 送信待ちの手書きの変更 (作った順)。画面はこれを `accepted` に重ねて出す (`applyInkIntents`)。 */
+  pending(): InkIntent[] {
+    return this.outbox.list().map((item) => item.intent);
+  }
+
+  /** 送信待ちの要求 (作った順)。 */
+  list(): StoredInkCommit[] {
+    return this.outbox.list();
+  }
+
+  /** 戻せなかった線の控え。 */
+  stash(): InkStroke[] {
+    return this.outbox.stash();
+  }
+
+  takeStash(): Promise<InkStroke[]> {
+    return this.outbox.takeStash();
+  }
+
+  /**
+   * 手書きの変更を送信待ちにする。`after` は、その前に作った本文の更新の最後 (無ければ null)。`pairedBody` は、
+   * この変更と組の本文の更新 (ページの削除)。変更が何も無ければ何もしない。
+   */
+  async queue(intent: InkIntent, after: string | null, options: { kind?: InkCommitRequest["kind"]; pairedBody?: string } = {}): Promise<StoredInkCommit | undefined> {
+    if (isEmptyInkIntent(intent)) return undefined;
+    // An erase can target a still-unsent stroke, and an addition a still-unsent page.
+    // Persist the intent now. Only a request built after those edits can name their Yjs items.
+    const pending = after || this.outbox.list().length
+      ? { version: 1 as const, deferred: true as const, intent, request: {
+        protocol: 1 as const, epoch: this.accepted.epoch, operationId: randomUUID(), kind: options.kind ?? "manual" as const, chunks: [],
+      } }
+      : await this.prepare(intent, options.kind);
+    if (!pending) return;
+    const stored = await this.outbox.add(pending, after);
+    if (options.pairedBody) await this.writePairs({ ...this.pairs, [options.pairedBody]: intent });
+    return stored;
+  }
+
+  project(body: SharedDocument) {
+    return settleMergedNotebook(applyInkIntents(inkIntentBase({ body, units: this.accepted.units }), this.pending()).document);
+  }
+
+  private async prepare(intent: InkIntent, kind?: InkCommitRequest["kind"], operationId?: string) {
+    const base = inkIntentBase(this.accepted);
+    const applied = applyInkIntent(base, intent, this.transport.choice?.(this.accepted));
+    await this.outbox.addStash(applied.stash);
+    const read = settleMergedNotebook(base.document);
+    const next = settleNotebookEdit(applied.document, read);
+    const prepared = prepareInkCommit(this.accepted, read, next, { unplace: applied.unplace, seen: seenInkRevisions(intent), kind, operationId });
+    prepared.body.destroy();
+    for (const unit of prepared.units.values()) unit.destroy();
+    if (!prepared.request.body && !prepared.request.chunks.length && !prepared.request.unplace?.length) return undefined;
+    return { version: 1 as const, request: prepared.request, intent };
+  }
+
+  /** 受け付けられた状態をサーバーから取り直す (知らないまとまりの更新が来た、つなぎ直した)。 */
+  async refresh(): Promise<void> {
+    this.accepted = await this.transport.latest();
+  }
+
+  /** 本文の更新をここまで送ってよい: 送信待ちの最初の手書きの変更の `after`。手書きの送信待ちが無ければ undefined (制限なし)。 */
+  bodyLimit(): string | null | undefined {
+    const first = this.outbox.list()[0];
+    return first ? first.after : undefined;
+  }
+
+  /** 受け付けられた本文の更新 (自分の `/updates` の受け取り、相手の更新) を写しに当てる。 */
+  applyBody(update: Uint8Array): void {
+    this.accepted.body.applyUpdate(update);
+  }
+
+  /** socket の `inkUpdate` を写しに当てる。知らないまとまりなら false (呼び出し側が取り直す)。 */
+  applyChunk(message: { chunkId: string; update: string; seq: number }): boolean {
+    return applyInkUpdate(this.accepted as SharedNotebook & { units: Map<string, SharedDocument>; revisions: Map<string, number> }, message);
+  }
+
+  paired(operationId: string) {
+    return Object.hasOwn(this.pairs, operationId);
+  }
+
+  /** 組の本文の更新が受け付けられた。 */
+  async bodyAccepted(operationId: string): Promise<void> {
+    if (!(operationId in this.pairs)) return;
+    const { [operationId]: _done, ...rest } = this.pairs;
+    void _done;
+    await this.writePairs(rest);
+  }
+
+  /**
+   * 本文の更新が断られた。組の手書きの変更 (層を外した) が受け付けられていれば、逆の変更で層と線を戻す。まだ送って
+   * いなければ、送信待ちから外す (層は外れないまま)。戻したら true (利用者に知らせる)。
+   */
+  async bodyRefused(operationId: string, lastBody: string | null): Promise<boolean> {
+    const intent = this.pairs[operationId];
+    if (!intent) return false;
+    await this.bodyAccepted(operationId);
+    const waiting = this.outbox.list().find((item) => JSON.stringify(item.intent) === JSON.stringify(intent));
+    if (waiting) {
+      await this.outbox.remove(waiting.request.operationId);
+      return true;
+    }
+    await this.queue(inverseInkIntent(intent), lastBody, { kind: "undo" });
+    return true;
+  }
+
+  /**
+   * 送れる手書きの変更を順に送る。`bodyPending(operationId)` は、その本文の更新がまだ受け付けられていないか。
+   * 断られたら最新を取り直して当て直す (`sendFirstInkCommit`)。受け付けられたら写しに当てる。
+   */
+  async flush(bodyPending: (operationId: string) => boolean, onBody?: (request: InkCommitRequest) => Promise<void>): Promise<InkFlushResult> {
+    for (;;) {
+      const first = this.outbox.list()[0];
+      if (!first) return { status: "idle" };
+      if (first.after && bodyPending(first.after)) return { status: "waiting", for: first.after };
+      if (first.deferred) {
+        const prepared = await this.prepare(first.intent, first.request.kind, first.request.operationId);
+        if (!prepared) {
+          await this.outbox.remove(first.request.operationId);
+          continue;
+        }
+        await this.outbox.replace(first.request.operationId, prepared);
+      }
+      const result = await sendFirstInkCommit(this.outbox, {
+        post: (request) => this.transport.post(request),
+        latest: async () => (this.accepted = await this.transport.latest()),
+        choice: this.transport.choice?.bind(this.transport),
+      });
+      if (!result) return { status: "idle" };
+      if (result.status === "accepted") {
+        this.accepted = acceptInkRequest(this.accepted, result.request, result.accepted);
+        if (result.request.body) await onBody?.(result.request);
+        continue;
+      }
+      if (result.status === "nothing") continue;
+      if (result.status === "stopped") return { status: "stopped", error: result.error, operationId: first.request.operationId };
+      return result;
+    }
+  }
+
+  private async writePairs(pairs: Record<string, InkIntent>): Promise<void> {
+    await durableWrite(path.join(this.outbox.directory, PAIRS), JSON.stringify(pairs));
+    this.pairs = pairs;
+  }
+}
+
+/** 本文の更新 (base64) を写しに当てるための復号。 */
+export function bodyUpdateBytes(update: string): Uint8Array {
+  return fromBase64(update, MAX_UPDATE_BYTES);
+}
+
+/**
+ * 最新に新しい線を入れるときのまとまりの選び方: 状態が切り替えの大きさを超えたまとまりには入れず、層のある空の
+ * まとまりは使い直す (`sharedInkChoice` と同じ決まりを、今の状態の大きさで)。
+ */
+export function inkChoiceOf(shared: SharedNotebook): InkChunkChoice {
+  const placed = placedChunkIds(shared.body.project() as unknown as SigmaDocument);
+  const full = new Set([...shared.units].filter(([, unit]) => unit.snapshot().byteLength > INK_CHUNK_SWITCH_BYTES).map(([id]) => id));
+  const reuse = placed.filter((id) => !full.has(id) && (shared.units.get(id)?.project() as { strokes?: unknown[] } | undefined)?.strokes?.length === 0);
+  return { full, reuse, renewMoved: true };
+}

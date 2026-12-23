@@ -1,4 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import type { SigmaDocument } from "../../../desktop/src/features/document";
+import { inkShapes } from "../../../desktop/src/lib/notebook-ink";
+import { fromTrial } from "../../trial-notes";
 
 export const text = (id: string, value: string) => ({ type: "paragraph", id, children: [{ type: "text", text: value }] });
 export const LONG = "数列の極限を調べるときは、まず単調性と有界性を確かめる。次に収束する値を式から求め、最後に元の条件へ戻して正しいかを確かめる。";
@@ -12,8 +15,22 @@ export function sample(content: object[], shapes: object[] = [], version = "2.0"
   };
 }
 
+/**
+ * The notes of these tests are written as the page draws them: each stroke as a line, and a list of the sheets. This is
+ * such a note as the app keeps it, with the sheets in the body and the strokes in `ink`.
+ */
+export const stored = (doc: object) => fromTrial(doc) as object;
+/** The figures of a kept note, with its strokes as the lines which the page draws. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const shapesOf = (doc: any): any[] => doc ? inkShapes(doc as SigmaDocument) : [];
+/** The sheets of a kept note, and its text without them. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const sheetsOf = (doc: any): any[] => doc.content.filter((block: { type: string }) => block.type === "pageSection");
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const bodyOf = (doc: any): any[] => doc.content.filter((block: { type: string }) => block.type !== "pageSection");
+
 export async function open(page: Page, doc: object) {
-  await page.addInitScript((json) => { if (!localStorage.getItem("sigma-ipad")) localStorage.setItem("sigma-ipad", json); }, JSON.stringify(doc));
+  await page.addInitScript((json) => { if (!localStorage.getItem("sigma-ipad")) localStorage.setItem("sigma-ipad", json); }, JSON.stringify(stored(doc)));
   await page.goto("/");
   await ready(page);
 }
@@ -102,7 +119,7 @@ export async function pencil(page: Page, points: [number, number][], options: { 
 }
 export const line = (a: number, b: number, c: number, d: number, n = 12) =>
   Array.from({ length: n + 1 }, (_, i): [number, number] => [a + (c - a) * i / n, b + (d - b) * i / n]);
-export const strokes = async (page: Page) => (await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+export const strokes = async (page: Page) => shapesOf(await saved(page));
 
 /**
  * The pencil at the speed of a hand: the app says that it writes, then the page receives the same pointer events as on an iPad.

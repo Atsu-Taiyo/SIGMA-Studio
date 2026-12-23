@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getShapeBounds, inkShapes } from "@/features/drawing";
+import { getShapeBounds } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { createTranslator } from "@/lib/i18n";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { drawFigure, FIRST_FIGURES, isPlaced, moreFigures, tidyEnd } from "./figure-tools";
 

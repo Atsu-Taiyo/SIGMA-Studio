@@ -2,14 +2,14 @@ import type { InkStyle } from "@/features/document";
 import type { InkPoint } from "@/features/drawing";
 import { inkMarkup } from "@/features/rendering/adapters/react";
 import { exportOverlaySvg } from "@/features/rendering/adapters/svg";
-import { createInkStroke } from "@/lib/notebook-ink";
+import { createInkLine } from "@/lib/notebook-ink";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OverlayShapeReadOnlyView } from "./shape-renderer";
 
 const points: InkPoint[] = Array.from({ length: 24 }, (_, i) =>
   ({ x: 80 + i * 6, y: 90 + 12 * Math.sin(i / 3), pressure: .3 + i / 60, altitude: i < 12 ? 1.2 : .45, azimuth: .8, time: i * 8 }));
-const stroke = (brush: InkStyle["brush"], width = 4) => createInkStroke(points, brush, "#1e263b", width);
+const stroke = (brush: InkStyle["brush"], width = 4) => createInkLine(points, brush, "#1e263b", width);
 
 describe("handwriting on the page, in print and in exported pictures", () => {
   it.each(["pen", "fountain", "pencil", "highlighter", "tape"] as const)("draws a %s the same everywhere", (brush) => {
@@ -49,7 +49,7 @@ describe("handwriting on the page, in print and in exported pictures", () => {
   it("frames the broad side of a pencil", async () => {
     const { getShapeVisualBounds } = await import("@/features/drawing");
     const lying = points.map(p => ({ ...p, altitude: .4, azimuth: Math.PI / 2 }));
-    const [thin, broad] = [points.map(p => ({ ...p, altitude: 1.3 })), lying].map(p => getShapeVisualBounds(createInkStroke(p, "pencil", "#1e263b", 4)).h);
+    const [thin, broad] = [points.map(p => ({ ...p, altitude: 1.3 })), lying].map(p => getShapeVisualBounds(createInkLine(p, "pencil", "#1e263b", 4)).h);
     expect(broad - thin).toBeGreaterThan(12);
   });
 });

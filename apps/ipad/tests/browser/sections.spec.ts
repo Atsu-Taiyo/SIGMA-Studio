@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, button, line, LONG, pencil, ready, sample, text } from "./notebook";
+import { addPage, button, line, LONG, pencil, ready, sample, shapesOf, sheetsOf, text } from "./notebook";
 
 /** The app side of the bridge. The page saves through it, and it can answer that a file of its own was made. */
 async function open(page: Page, doc: object, name = "教材") {
@@ -25,6 +25,8 @@ const layout = (page: Page) => page.evaluate(() => {
   const lines: string[] = [], figures: Record<string, string> = {};
   const texts = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
+    // The mark of a break is on the screen only.
+    if (texts.currentNode.parentElement!.closest("[data-page-break-marker]")) continue;
     const range = document.createRange();
     range.selectNodeContents(texts.currentNode);
     for (const rect of range.getClientRects()) if (rect.width) lines.push(texts.currentNode.textContent!.slice(0, 12) + " " + place(rect));
@@ -32,9 +34,6 @@ const layout = (page: Page) => page.evaluate(() => {
   for (const el of canvas.querySelectorAll<HTMLElement>("[data-overlay-shape-id]")) figures[el.dataset.overlayShapeId!] = place(el.getBoundingClientRect());
   return { pages: canvas.dataset.pageCount, lines, figures };
 });
-
-/** Two builds are tested: the one that is released, and with `SIGMA_SECTIONS=yes` the one that cuts what it opens into sections. */
-const cut = process.env.SIGMA_SECTIONS === "yes";
 
 const broken = { pagination: { break: true } };
 const rectangle = (id: string, y: number, more: object = {}) => ({ id, type: "geo", x: 520, y, props: { w: 90, h: 40, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" }, ...more });
@@ -48,19 +47,43 @@ function material(columnCount = 1) {
     flow: { type: "columns", columnCount, columnGapMm: 11 },
     header: region(text("head", "数学 小テスト {title}")), footer: region(text("foot", "{page} / {total}")) } };
 }
-/** The same material, stored as 2.1 with one section only. It is laid out without the cutting. */
-const whole = (doc: ReturnType<typeof material>) => ({ ...doc, version: "2.1", pageLayout: { ...doc.pageLayout, sections: [{ id: "page_section_x", startBlockId: "a" }] } });
+/** The same material as a note of version 2.1: its pages are cut into sheets when it opens. */
+const note = (doc: ReturnType<typeof material>) => ({ ...doc, version: "2.1" });
 
 for (const columns of [1, 2]) test(`the cutting changes nothing on the paper (${columns})`, async ({ page }) => {
-  test.skip(!cut, "This build does not cut");
-  await open(page, whole(material(columns)));
+  await open(page, material(columns));
   const before = await layout(page);
   expect(Number(before.pages)).toBeGreaterThan(columns === 1 ? 3 : 1);
   expect(Object.keys(before.figures).sort()).toEqual(["free", "paper", "tied"]);
   const shown = before.lines.join("\n");
   for (const words of ["一枚目の本文", "二枚目の本文", "最後の紙", "数学 小テスト", "改行の確認", " / ", LONG.slice(0, 12)]) expect(shown).toContain(words);
-  await again(page, material(columns), "教材", "t");
+  await again(page, note(material(columns)), "教材", "t");
   expect(await layout(page)).toEqual(before);
+});
+
+test("a note of the first builds opens as it was, and is kept in the settled form once it is written on", async ({ page }) => {
+  const ink = (id: string, x: number, y: number, pin?: object) => ({ id, type: "line", x, y, stackLayer: "foreground", props: { kind: "freehand", closed: false, color: "#1e263b", dash: "solid", size: "xl",
+    strokeScale: .5, strokeOpacity: 1, points: [{ x: 0, y: 0 }, { x: 40, y: 12 }, { x: 90, y: -4 }], ink: { brush: "pen", width: 2.5, ...(pin && { pin }) } } });
+  const doc = material(), sheet = { type: "sheet", sectionId: "s_2", leaf: 0, dx: 120, dy: 150 };
+  const shapes = [...doc.pageLayout.overlay.overlaySnapshot.shapes, ink("on_sheet", 0, 0, sheet), ink("on_text", 0, 0, { type: "text", blockId: "b", offset: 1, dx: 0, dy: 20 }), ink("loose", 400, 300)];
+  await open(page, { ...note(doc), pageLayout: { ...doc.pageLayout, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } },
+    sections: [{ id: "s_1", startBlockId: "a" }, { id: "s_2", startBlockId: "c", background: "lines" }, { id: "s_3", startBlockId: "z" }] } });
+  const before = await layout(page);
+  expect(Object.keys(before.figures).sort()).toEqual(["free", "loose", "on_sheet", "on_text", "paper", "tied"]);
+  // Opening it alone writes nothing.
+  await page.waitForTimeout(1500);
+  expect(await saves(page)).toEqual([]);
+  await pencil(page, line(200, 260, 380, 280));
+  await expect.poll(async () => (await saves(page)).length).toBeGreaterThan(0);
+  const saved = (await latest(page)).doc;
+  expect(saved.pageLayout.sections).toBeUndefined();
+  expect(sheetsOf(saved)).toMatchObject([{ id: "s_1" }, { id: "s_2", background: "lines" }, { id: "s_3" }]);
+  const [onSheet, onText, loose, written] = saved.ink.chunks.flatMap((chunk: { strokes: object[] }) => chunk.strokes);
+  expect([onSheet, onText, loose, written].map(stroke => stroke.pin.type)).toEqual(["sheet", "text", "free", expect.stringMatching(/sheet|text/)]);
+  expect(onSheet.pin).toEqual(sheet);
+  await again(page, saved, "教材", "t");
+  const { figures: { [written.id]: _new, ...figures }, ...paper } = await layout(page);
+  expect({ ...paper, figures }).toEqual(before);
 });
 
 test("opening a material of the desktop app does not write to it", async ({ page }) => {
@@ -77,7 +100,7 @@ test("a material stays 2.0 while its text is edited and its pages are moved", as
   const { doc, separate } = await latest(page);
   expect(separate).toBeUndefined();
   expect(doc.version).toBe("2.0");
-  expect(doc.pageLayout.sections).toBeUndefined();
+  expect(sheetsOf(doc)).toEqual([]);
   expect(doc.content.filter((block: { pagination?: object }) => block.pagination)).toHaveLength(3);
   expect(doc.pageLayout).toMatchObject({ marginsMm: material().pageLayout.marginsMm, header: { enabled: true }, background: "grid" });
 });
@@ -89,11 +112,10 @@ test("a stroke on a material goes into a note of its own", async ({ page }) => {
   const first = await latest(page);
   expect(first.separate).toBe(true);
   expect(first.doc.version).toBe("2.1");
-  if (cut) expect(first.doc.pageLayout.sections.map((s: { startBlockId: string }) => s.startBlockId)).toEqual(["a", "c", "z"]);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-separated", { detail: { from: "教材", to: "教材（iPad）" } })));
   await expect(page.getByText("書き込みは「教材（iPad）」に保存しています")).toBeVisible();
   await pencil(page, line(200, 320, 380, 340));
-  await expect.poll(async () => (await latest(page)).doc.pageLayout.overlay.overlaySnapshot.shapes.length).toBe(5);
+  await expect.poll(async () => shapesOf((await latest(page)).doc).length).toBe(5);
   expect((await latest(page)).separate).toBeUndefined();
   // The new file opens as it was left.
   const { doc } = await latest(page), before = await layout(page);
@@ -102,7 +124,6 @@ test("a stroke on a material goes into a note of its own", async ({ page }) => {
 });
 
 test("a figure fixed to the paper goes with its sheet", async ({ page }) => {
-  test.skip(!cut, "Without sections the whole material is one sheet");
   const doc = material();
   const shapes = [rectangle("on-last", 0, { anchor: { type: "page" }, locked: true })];
   await open(page, { ...doc, pageLayout: { ...doc.pageLayout, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } } } });

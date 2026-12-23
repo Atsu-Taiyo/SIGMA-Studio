@@ -1,0 +1,240 @@
+import { describe, expect, it } from "vitest";
+import { ensurePageLayout, type SigmaDocument } from "@/features/document";
+import { isInk } from "@/features/drawing";
+import { createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { createBlankDocument } from "./blank-document";
+import { appendSheet, convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
+import { addStroke, carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, ownSheetInk, removeSheet } from "./notebook-pages";
+import { parseSigmaDocument } from "./sigma-doc-schema";
+
+const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
+const text = (id: string, value: string, more: object = {}) => ({ type: "paragraph" as const, id, children: [{ type: "text" as const, text: value }], ...more });
+const note = () => parseSigmaDocument({
+  ...createBlankDocument("ノート"), content: [
+    { type: "paragraph", id: "a", children: [{ type: "text", text: "微分を考える" }, { type: "mathInline", id: "m", display: "inline", tex: "x^2" }] },
+    text("b", "次の問題"),
+  ],
+});
+type Pin = Parameters<typeof createInkLine>[4];
+const pen = (pin?: Pin) => createInkLine(path, "pen", "#111111", 2, pin);
+const tape = () => createInkLine(path, "tape", "#47a098", 16, { type: "formula", mathInlineId: "m", rx: .4, ry: .5 });
+const reopen = (doc: unknown) => parseSigmaDocument(JSON.parse(JSON.stringify(doc)));
+/** The text blocks of each sheet, and its ID before them. */
+const order = (doc: SigmaDocument) => doc.content.map(block => block.id);
+const pins = (doc: SigmaDocument) => inkShapes(doc).filter(isInk).map(line => line.props.ink.pin);
+const drawn = (doc: SigmaDocument) => inkShapes(doc).map(shape => shape.id);
+
+describe("pages of a notebook", () => {
+  it("splits, appends, copies with local references, moves and joins independent sheets", () => {
+    const split = splitSheet(withInkShapes(note(), [tape()]), "b");
+    const [s1, s2] = notebookSections(split);
+    const added = reopen(appendSheet(split, s1.id)), blank = notebookSections(added)[1];
+    expect(order(added)).toEqual([s1.id, "a", blank.id, s2.id, "b"]);
+    const copy = reopen(duplicateSheet(added, s1.id)), copied = notebookSections(copy)[1];
+    const stroke = inkShapes(copy)[1], paragraph = copy.content.find(block => block.id === copied.firstBlockId);
+    if (!isInk(stroke) || paragraph?.type !== "paragraph" || paragraph.children[1].type !== "mathInline") throw Error();
+    expect(paragraph.id).not.toBe("a");
+    expect(paragraph.children[1].id).not.toBe("m");
+    expect(stroke.id).not.toBe(inkShapes(copy)[0].id);
+    expect(stroke.props.ink.pin).toEqual({ type: "formula", mathInlineId: paragraph.children[1].id, rx: .4, ry: .5 });
+    expect(notebookSections(moveSheet(copy, s2.id, -1)).map(s => s.id)).toEqual([s1.id, copied.id, s2.id, blank.id]);
+    // Any number of places, but not out of the note.
+    expect(notebookSections(moveSheet(copy, s2.id, -3)).map(s => s.id)).toEqual([s2.id, s1.id, copied.id, blank.id]);
+    expect(moveSheet(copy, s2.id, 1)).toBe(copy);
+    const joined = reopen(joinSheet(moveSheet(copy, s2.id, -1), s2.id, 1));
+    expect(notebookSections(joined).map(s => s.id)).toEqual([s1.id, copied.id, blank.id]);
+    expect(order(joined).slice(-2)).toEqual(["b", blank.id]);
+  });
+  it("joins a sheet which began with a page break without leaving the break", () => {
+    const base = note(), broken = { ...base, content: [base.content[0], { ...base.content[1], pagination: { break: true } }] } as SigmaDocument;
+    const split = convertToSections(broken), [s1, s2] = notebookSections(split);
+    const joined = reopen(joinSheet(split, s2.id, 1));
+    expect(order(joined)).toEqual([s1.id, "a", "b"]);
+    expect(joined.content[2]).toEqual(base.content[1]);
+  });
+  it("gives a new sheet the paper of the sheet before it, and keeps it through saving", () => {
+    const first = appendSheet(note()), [s1, s2] = notebookSections(first);
+    expect(s2).not.toHaveProperty("background");
+    // The desktop app reads these three. The others are papers of the iPad.
+    for (const paper of ["lines", "dots", "cornell"] as const) {
+      const ruled = setSheetBackground(first, s2.id, paper);
+      expect(notebookSections(reopen(appendSheet(ruled))).map(s => s.background)).toEqual([undefined, paper, paper]);
+      expect(notebookSections(appendSheet(ruled, s1.id)).map(s => s.background)).toEqual([undefined, undefined, paper]);
+    }
+  });
+  it("removes a sheet with what is on it and leaves the others alone", () => {
+    const split = splitSheet(note(), "b"), [s1, s2] = notebookSections(split);
+    const onFirst = [tape(), pen({ type: "sheet", sectionId: s1.id, leaf: 0, dx: 0, dy: 0 })];
+    const onSecond = [pen({ type: "text", blockId: "b", offset: 1, dx: 0, dy: 0 }), pen({ type: "sheet", sectionId: s2.id, leaf: 0, dx: 0, dy: 0 })];
+    const loose = pen(), names = (lines: { id: string }[]) => lines.map(line => line.id);
+    const doc = withInkShapes(split, [...onFirst, ...onSecond, loose]);
+    const rest = reopen(removeSheet(doc, s1.id));
+    expect(order(rest)).toEqual([s2.id, "b"]);
+    expect(drawn(rest)).toEqual(names([...onSecond, loose]));
+    expect(drawn(removeSheet(doc, s2.id, new Set([loose.id])))).toEqual(names(onFirst));
+    // A note never becomes a file without a page.
+    const blank = reopen(removeSheet(rest, s2.id));
+    expect(blank.content).toMatchObject([{ type: "pageSection" }]);
+    expect(notebookSections(blank)[0].id).not.toBe(s2.id);
+    expect(drawn(blank)).toEqual([loose.id]);
+  });
+  it("keeps paper ink visible on the last page of the sheet before when it is joined", () => {
+    const doc = appendSheet(note()), [a, b] = notebookSections(doc);
+    const written = withInkShapes(doc, [pen({ type: "sheet", sectionId: b.id, leaf: 0, dx: 19, dy: 60 })]);
+    expect(pins(reopen(joinSheet(written, b.id, 1)))).toEqual([{ type: "sheet", sectionId: a.id, leaf: 0, dx: 19, dy: 60 }]);
+    expect(pins(joinSheet(written, b.id, 3))).toMatchObject([{ sectionId: a.id, leaf: 2 }]);
+  });
+  it("lets marks follow the text into the new paragraph, back again, and through saving", () => {
+    const mark = (offset: number) => createInkLine(path, "highlighter", "#ffce33", 21, { type: "text", blockId: "a", offset, dx: 3, dy: 4 });
+    const before = withInkShapes(note(), [mark(1), mark(4)]), split = structuredClone(before), a = split.content[0];
+    if (a.type !== "paragraph") throw Error();
+    const tail = { type: "paragraph" as const, id: "new", children: [{ type: "text" as const, text: "考える" }, a.children[1]] };
+    a.children = [{ type: "text", text: "微分を" }];
+    split.content.splice(1, 0, tail);
+    const settled = settleNotebookEdit(split, before);
+    expect(pins(reopen(settled))).toMatchObject([{ blockId: "a", offset: 1, dx: 3 }, { blockId: "new", offset: 1, dx: 3 }]);
+    expect(pins(reopen(settleNotebookEdit({ ...settled, content: before.content }, settled)))).toMatchObject([{ blockId: "a", offset: 1 }, { blockId: "a", offset: 4 }]);
+  });
+  it("leaves a gap as wide as the eraser between the round ends of a pen", () => {
+    const line = createInkLine([{ x: 0, y: 0 }, { x: 100, y: 0 }], "pen", "#111111", 6);
+    const [left, right] = eraseInkLine(line, { x: 50, y: 0 }, 5, false).map(s => s.props.points);
+    expect(left.at(-1)!.x + 3).toBeCloseTo(45);
+    expect(right[0].x - 3).toBeCloseTo(55);
+    // Beside the line only the rim of the eraser touches it, and only that is taken away.
+    const [near, far] = eraseInkLine(line, { x: 50, y: 7 }, 5, false).map(s => s.props.points);
+    expect(far[0].x - near.at(-1)!.x).toBeCloseTo(12);
+    expect(eraseInkLine(line, { x: 50, y: 8.1 }, 5, false)).toEqual([line]);
+    expect(eraseInkLine(line, { x: 50, y: 0 }, 5, true)).toEqual([]);
+  });
+});
+
+describe("what is fixed to the paper", () => {
+  const figure = (id: string, y: number, more: object = {}) => ({ id, type: "geo", x: 100, y, props: { w: 20, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" }, ...more });
+  const STRIDE = 1000;
+  /** Three sheets of one, two and one pages, each with a figure of its own, and one figure tied to the text. */
+  const three = () => {
+    const base = note();
+    const doc = splitSheet(splitSheet({ ...base, content: [...base.content, text("c", "三枚目")] }, "b"), "c"), [a, b, c] = notebookSections(doc);
+    const shapes = [figure("on-a", 10), figure("on-b", 2 * STRIDE + 20), figure("on-c", 3 * STRIDE + 30, { anchor: { type: "page" } }), figure("tied", 40, { anchor: { type: "block", blockId: "c", dy: 0 } })];
+    return { doc: reopen(withInkShapes(doc, shapes as never)), a, b, c, places: { pages: new Map([[a.id, 0], [b.id, 1], [c.id, 3]]), count: 4, stride: STRIDE } };
+  };
+  const at = (doc: SigmaDocument) => Object.fromEntries(inkShapes(doc).map(s => [s.id, s.y]));
+
+  it("duplicates and removes separate papers together, preserving their pins and the paper that follows", () => {
+    const base = appendSheet(appendSheet(splitSheet(note(), "b"))), sections = notebookSections(base);
+    const places = { pages: new Map(sections.map((s, i) => [s.id, i])), count: 4, stride: STRIDE };
+    const selected = new Set([sections[2].id, sections[0].id]);
+    const linked = pen({ type: "figure", shapeId: "third", rx: .3, ry: .5 });
+    const doc = reopen(withInkShapes(base, [figure("first", 10), tape(), linked, figure("third", 2030), figure("last", 3040)] as never));
+    const copied = reopen(editSelectedPages(doc, places, selected, "duplicate"));
+    const [, , , firstCopy, thirdCopy, last] = notebookSections(copied);
+    expect(last).toEqual(sections[3]);
+    expect(thirdCopy.id).not.toBe(sections[2].id);
+    const copies = inkShapes(copied).filter(shape => !inkShapes(doc).some(old => old.id === shape.id));
+    const [firstFigure, thirdFigure] = copies.filter(shape => !isInk(shape)), [formula, joined] = copies.filter(isInk).map(shape => shape.props.ink.pin);
+    expect([firstFigure.y, thirdFigure.y, at(copied).last]).toEqual([3010, 4030, 5040]);
+    const block = copied.content.find(b => b.id === firstCopy.firstBlockId);
+    expect(formula).toMatchObject({ type: "formula", mathInlineId: block?.type === "paragraph" && block.children[1].type === "mathInline" && block.children[1].id });
+    expect(joined).toMatchObject({ type: "figure", shapeId: thirdFigure.id });
+    const removed = reopen(editSelectedPages(doc, places, selected, "remove"));
+    expect(notebookSections(removed)).toEqual([sections[1], sections[3]]);
+    expect(at(removed)).toEqual({ last: 1040 });
+    expect(editSelectedPages(doc, places, new Set([...selected, "stale"]), "remove")).toBe(doc);
+    expect(editSelectedPages(doc, { ...places, count: 5 }, selected, "duplicate")).toBe(doc);
+  });
+
+  it("goes with its sheet when the sheets change places", () => {
+    const { doc, c, places } = three();
+    expect(at(carryFigures(moveSheet(doc, c.id, -1), doc, places))).toEqual({ "on-a": 10, "on-b": 3 * STRIDE + 20, "on-c": STRIDE + 30, tied: 40 });
+  });
+  it("makes room for a sheet which is added between", () => {
+    const { doc, a, places } = three();
+    expect(at(carryFigures(appendSheet(doc, a.id), doc, places))).toMatchObject({ "on-a": 10, "on-b": 3 * STRIDE + 20, "on-c": 4 * STRIDE + 30 });
+    expect(at(carryFigures(appendSheet(doc), doc, places))).toEqual(at(doc));
+  });
+  it("closes the gap of a removed sheet", () => {
+    const { doc, b, places } = three();
+    expect(at(carryFigures(removeSheet(doc, b.id, new Set(["on-b"])), doc, places))).toEqual({ "on-a": 10, "on-c": STRIDE + 30, tied: 40 });
+  });
+  it("stays on the last page of the sheet before when two sheets are joined", () => {
+    const { doc, a, b, places } = three();
+    expect(at(carryFigures(joinSheet(doc, b.id, 1), doc, places, { joined: b.id }))).toMatchObject({ "on-a": 10, "on-b": STRIDE + 20, "on-c": 2 * STRIDE + 30 });
+    expect(at(carryFigures(joinSheet(doc, a.id, 1), doc, places, { joined: a.id }))).toEqual(at(doc));
+  });
+  it("is copied with its sheet", () => {
+    const { doc, b, places } = three();
+    const copied = carryFigures(duplicateSheet(doc, b.id, new Set(["on-b"]), 2 * STRIDE), doc, places, { added: 2 });
+    expect(at(copied)).toMatchObject({ "on-b": 2 * STRIDE + 20, "on-c": 5 * STRIDE + 30 });
+    expect(inkShapes(copied).map(s => s.y)).toContain(4 * STRIDE + 20);
+  });
+  it("leaves the picture of a page where it hangs, whichever page it becomes", () => {
+    const { doc, a, b, c } = three();
+    const picture = (id: string, blockId: string) => figure(id, 0, { locked: true, stackLayer: "background", anchor: { type: "block", blockId, dx: -2, dy: -2 } });
+    const pictured = parseSigmaDocument(withInkShapes(doc, [picture("pdf-1", a.firstBlockId!), picture("pdf-2", b.firstBlockId!)] as never));
+    const hangs = (next: SigmaDocument) => inkShapes(next).map(s => s.anchor?.type === "block" && s.anchor.dy);
+    for (const next of [moveSheet(pictured, a.id, 1), moveSheet(pictured, c.id, -1), duplicateSheet(pictured, a.id), removeSheet(pictured, a.id)]) {
+      expect(new Set(hangs(next))).toEqual(new Set([-2]));
+    }
+  });
+  it("drops the break a sheet began with in version 2.0 when it becomes the first one", () => {
+    const broken = (id: string) => text(id, id, { pagination: { break: true } });
+    const doc = convertToSections(parseSigmaDocument({ ...createBlankDocument("教材"), content: [text("a", "a"), broken("b"), broken("c")] }));
+    const [a, b] = notebookSections(doc), breaks = (next: SigmaDocument) => next.content.flatMap(block => block.type === "paragraph" ? [[block.id, block.pagination]] : []);
+    const kept = { break: true };
+    expect(breaks(moveSheet(doc, b.id, -1))).toEqual([["b", undefined], ["a", undefined], ["c", kept]]);
+    expect(breaks(removeSheet(doc, a.id))).toEqual([["b", undefined], ["c", kept]]);
+    expect(breaks(removeSheet(doc, b.id))).toEqual([["a", undefined], ["c", kept]]);
+    expect(breaks(joinSheet(doc, b.id, 1))).toEqual([["a", undefined], ["b", undefined], ["c", kept]]);
+  });
+  it("gives ink to the sheet it lies on before the sheets change", () => {
+    const { doc, a, b, c, places } = three();
+    const ink = (sectionId: string, leaf: number) => pen({ type: "sheet", sectionId, leaf, dx: 19, dy: 60 });
+    const written = withInkShapes(doc, [ink(a.id, 0), ink(a.id, 2), ink(a.id, 3), ink(b.id, 1)]);
+    expect(pins(ownSheetInk(written, places))).toMatchObject([
+      { sectionId: a.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }, { sectionId: c.id, leaf: 0 }, { sectionId: b.id, leaf: 1 }]);
+    expect(ownSheetInk(doc, places)).toBe(doc);
+  });
+});
+
+describe("a stroke on top of the others", () => {
+  const box = { id: "box", type: "geo", x: 1, y: 2, props: { geo: "rectangle", w: 40, h: 30, fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" } };
+  /** Without the names of new chunks, which are different each time. */
+  const named = (doc: SigmaDocument, before: SigmaDocument) => {
+    const known = new Set(before.ink?.chunks.map(c => c.id)), names = (doc.ink?.chunks ?? []).filter(c => !known.has(c.id)).map(c => c.id);
+    return names.reduce((json, id, i) => json.replaceAll(id.replace("ink_chunk", ""), `_new_${i}`), JSON.stringify(doc));
+  };
+  const many = (count: number) => Array.from({ length: count }, () => createInkLine(path.slice(0, 1), "pen", "#111111", 2));
+  const notes = {
+    "an empty note": note(),
+    "a note with strokes": withInkShapes(convertToSections(note()), [pen(), tape()]),
+    "a note with a figure on top": withInkShapes(convertToSections(note()), [pen(), box] as never),
+    "a full layer": withInkShapes(convertToSections(note()), many(1_000)),
+    "a layer of another kind on top": withInkShapes(convertToSections(note()), [pen(), { ...pen(), locked: true }]),
+  };
+  const lines = {
+    "a stroke": pen({ type: "text", blockId: "a", offset: 1, dx: 2, dy: 3 }),
+    "a locked stroke": { ...pen(), locked: true },
+    "a stroke behind": { ...pen(), stackLayer: "background" as const },
+    "a piece left by the eraser": eraseInkLine(pen({ type: "text", blockId: "a", offset: 1, dx: 2, dy: 3 }), { x: 119, y: 63 }, 12, false)[1],
+  };
+  for (const [where, doc] of Object.entries(notes)) for (const [what, line] of Object.entries(lines)) {
+    it(`lies where the last one of all lies: ${what}, ${where}`, () => {
+      const next = settleNotebookEdit(withInkShapes(doc, [...inkShapes(doc), line]), doc), added = addStroke(doc, line);
+      expect(named(added, doc)).toBe(named(next, doc));
+      expect(settleNotebookEdit(added, doc)).toBe(added);
+    });
+  }
+});
+
+describe("a material of version 2.0", () => {
+  it("stays 2.0 without sheets of its own when it is read, laid out, edited and saved", () => {
+    const [first, second] = note().content;
+    const material = reopen({ ...note(), content: [first, { ...second, pagination: { break: true } }] });
+    const open = ensurePageLayout(material);
+    const edited = settleNotebookEdit({ ...open, content: open.content.slice(0, 1) }, open);
+    for (const doc of [material, open, edited, reopen(edited)]) {
+      expect(doc.version).toBe("2.0");
+      expect(notebookSections(doc)).toEqual([]);
+    }
+  });
+});

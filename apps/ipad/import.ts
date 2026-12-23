@@ -1,7 +1,9 @@
 import { PDFArray,PDFDocument,PDFName } from "pdf-lib";
 import { importNotebooks, type ImportOptions, type PdfPage } from "@/lib/goodnotes";
 import { bytesToBase64 } from "@/lib/powerpoint-import/xml-source";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { sendToTablet } from "@/components/editor/notebook/host";
+import { fromTrial } from "./trial-notes";
 
 /** What the progress shows. Without a name it is over. */
 export interface ImportProgress {name:string; done?:number; total?:number}
@@ -49,7 +51,7 @@ export async function openArchive(event:Event) {
   let n=0;
   try {
     const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
-    for await (const item of importNotebooks(name,bytes,render,rtf,{room})) {
+    for await (const item of importNotebooks(name,bytes,render,rtf,{room,note:json=>parseSigmaDocument(fromTrial(json))})) {
       if (cancelled) break;
       const path=item.path.join("/");
       if (!single) show({name:item.path.at(-1)!,done:++n});

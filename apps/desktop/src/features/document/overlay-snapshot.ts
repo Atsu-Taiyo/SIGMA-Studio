@@ -31,6 +31,7 @@ const SHAPE_PROP_KEYS: Record<OverlayShape["type"], readonly string[]> = {
   geo: ["roughness", "roundedDiamond", "strokeScale", "hitTestMode", "w", "h", "geo", "polygonSides", "baseSides", "solidPoints", "solidEdgeDash", "solidEdgeSize", "apexX", "headLengthRatio", "shaftRatio", "radius", "fill", "color", "fillColor", "strokeOpacity", "fillOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   arc: ["strokeScale", "kind", "r", "rx", "ry", "startAngle", "endAngle", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "dash", "dashPattern", "size"],
   arrow: ["roughness", "strokeScale", "start", "end", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  // `ink` は編集面だけの線 (保存前に lib/notebook-ink.ts の withInkShapes が `ink` と層に畳む)。
   line: ["ink", "roughness", "strokeScale", "hitTestMode", "kind", "points", "closed", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   text: ["w", "h", "blocks", "color", "fontSize", "size", "textScaleX", "textWrap", "fill", "fillColor", "fillOpacity", "strokeColor", "strokeOpacity", "dash", "strokeWidth"],
   image: ["assetId", "w", "h", "crop", "tikz"],
@@ -40,6 +41,7 @@ const SHAPE_PROP_KEYS: Record<OverlayShape["type"], readonly string[]> = {
   chemicalStructureShape: ["w", "h", "spec"],
   tableShape: ["w", "h", "table"],
   chartShape: ["w", "h", "spec", "sourceTableShapeId", "dataSnapshot"],
+  inkLayer: ["chunkId"],
 };
 
 export function createEmptyOverlaySnapshot(): OverlaySnapshot {
@@ -696,6 +698,7 @@ function canonicalizeOverlayAnchor(anchor: NonNullable<OverlayShape["anchor"]>):
         },
       }),
       ...(anchor.reserveSpace === undefined ? {} : { reserveSpace: anchor.reserveSpace }),
+      ...(anchor.follow === undefined ? {} : { follow: anchor.follow }),
     };
   }
   if (anchor.type === "shape") {

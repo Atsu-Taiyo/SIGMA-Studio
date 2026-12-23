@@ -807,12 +807,17 @@ button:disabled {
    サイドバーを開いていない狭い画面 (≤820px) は従来の並びのままにする。 */
 @media (min-width: 821px) {
   /* 名前を共有できない知らせが出ている間も同じにする。文言が切れると、何が起きたか読めない。 */
-  .app-shell[data-chrome-notice-compact="true"] .menubar-row:has(.shared-title-status) :is(.workspace-open-button, .version-history-button, .report-issue-button) > span {
-    display: none;
-  }
-
   .app-shell[data-chrome-notice-compact="true"] .menubar-row:has(.shared-title-status) {
     --menubar-column-gap: var(--space-xs);
+    --menubar-action-labels: hidden;
+  }
+
+  /* 知らせのある行は、上の印をスタイルクエリで読む。`行:has(知らせ) … > span` と書くと、
+     ドキュメントのすべての span を計算し直させる (document-surface.css の下線の規則の注を参照)。 */
+  @container style(--menubar-action-labels: hidden) {
+    .app-shell[data-chrome-notice-compact="true"] .menubar-row :is(.workspace-open-button, .version-history-button, .report-issue-button) > span {
+      display: none;
+    }
   }
 
   .app-shell[data-right-dock-open="true"][data-chrome-compact="true"] :is(.workspace-open-button, .version-history-button, .report-issue-button) > span {

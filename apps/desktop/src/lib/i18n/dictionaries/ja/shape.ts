@@ -771,6 +771,7 @@ export const shape = {
     arc: "円弧",
     image: "画像",
     callout: "吹き出し",
+    inkLayer: "手書き",
     group: "グループ",
     emptyText: "(空のテキスト)",
     graph: "グラフ ({{kind}})",

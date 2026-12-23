@@ -74,7 +74,7 @@ export function planPrintPages(
 ): PrintPagePiece[][] {
   const { flow, margins, content, page } = metrics;
   const isColumnPage = flow.columnCount > 1;
-  const built = buildFlowModel(tree, { sectionStarts: metrics.sectionStarts, breakTarget: isColumnPage ? "column" : "page" });
+  const built = buildFlowModel(tree, { breakTarget: isColumnPage ? "column" : "page" });
   const placement = placeFlow(built.model, {
     pageHeight: page.heightPx,
     pageGap: PAGE_GAP_PX,

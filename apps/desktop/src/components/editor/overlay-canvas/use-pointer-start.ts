@@ -32,6 +32,7 @@ import {
   isShapeEditPolicyLockedInTree,
   isShapeLockedInTree
 } from "./grouping";
+import { createOverlayShapeId } from "./ids";
 import {
   getOverlayTool,
   type InsertTool,
@@ -133,7 +134,7 @@ export function useOverlayPointerStart({
     }
     transitionMode({
       type: "startInsertDrag",
-      tool,
+      tool: { ...tool, draftShapeId: createOverlayShapeId() },
       start: isPointSnappedInsertDragTool(tool) ? getSnappedDrawingPoint(point) : point,
       points: tool.command === "freehand" ? [point] : undefined,
     });
@@ -183,7 +184,7 @@ export function useOverlayPointerStart({
     }
 
     setSelectedShapeIds([]);
-    transitionMode({ type: "startCurveDrawing", tool, point });
+    transitionMode({ type: "startCurveDrawing", tool: { ...tool, draftShapeId: createOverlayShapeId() }, point });
   }, [finishCurveDrawing, focusOverlayCanvas, getSnappedDrawingPoint, modeRef, pagePointFromClient, setSelectedShapeIds, suppressNextShapeDoubleClickRef, transitionMode]);
 
   const handleCurveDrawingDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {

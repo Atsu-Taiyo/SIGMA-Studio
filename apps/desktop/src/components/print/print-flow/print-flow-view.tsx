@@ -5,6 +5,7 @@ import { memo, type CSSProperties, type ReactNode, type Ref } from "react";
 import {
   FLOW_BODY_ATTRIBUTE,
   FLOW_BREAK_BEFORE_ATTRIBUTE,
+  FLOW_SECTION_START_ATTRIBUTE,
   FLOW_SPAN_ATTRIBUTE,
 } from "@/components/editor/page-canvas/flow-probe";
 import {
@@ -129,6 +130,11 @@ function PrintFlowUnit({ unit, metrics, fullSpan, mathFractionSizing }: {
         </div>
       </section>
     );
+  }
+
+  if (unit.type === "block" && unit.block.type === "pageSection") {
+    // 区間の開始。高さ 0 の印で、紙を改めるのは組版 (place-flow の sectionStart) が決める。
+    return <div data-flow-unit-id={unit.id} {...{ [FLOW_SECTION_START_ATTRIBUTE]: unit.block.id, [FLOW_SPAN_ATTRIBUTE]: "full" }} style={{ height: 0 }} />;
   }
 
   if (unit.type === "block") {

@@ -21,6 +21,8 @@ import {
   type SigmaCommentAnchor,
   type SigmaDocument,
   normalizeBlockSpaceAfterPx,
+  normalizeFixedLine,
+  settleFixedLines,
   normalizeCodeBlockTheme,
   normalizeCodeLanguage,
   normalizeLineHeight,
@@ -33,6 +35,7 @@ import {
   normalizePageLayout,
   normalizePageNumberStart,
   PAGE_BACKGROUNDS,
+  getDefaultPageLayout,
 } from "@/features/document";
 import { FONT_SIZE_UNIT_PT, pxToPt } from "@/lib/font-size-units";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -46,6 +49,10 @@ import {
 } from "@/features/document/custom-frame";
 import { getUndrawableFormulaIssues, getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
+import { isNewerSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
+import { getNotebookIssues, repairInkLayers } from "@/features/document/model/notebook-validation";
+import { settleSections } from "@/features/document/model/page-section";
+import { decodeInkData } from "@/features/drawing/ink-data";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -249,11 +256,18 @@ const HeadingNodeSchema = BaseNodeSchema.extend({
   lineHeight: LineHeightSchema,
 });
 
+/** 固定行。壊れた値は落として普通の段落に戻す (`normalizeFixedLine`、中身との突き合わせは `settleFixedLines`)。 */
+const FixedLineSchema = z.object({
+  length: z.number(),
+  lines: z.array(z.object({ start: z.number(), page: z.number(), column: z.number().optional(), baselinePx: z.number() })),
+}).transform((value) => normalizeFixedLine(value)).optional().catch(undefined);
+
 const ParagraphNodeSchema = BaseNodeSchema.extend({
   type: z.literal("paragraph"),
   children: z.array(InlineNodeSchema),
   align: TextAlignSchema,
   lineHeight: LineHeightSchema,
+  fixedLine: FixedLineSchema,
 });
 
 const CodeBlockNodeSchema = BaseNodeSchema.extend({
@@ -594,7 +608,15 @@ const LayoutSectionNodeSchema: z.ZodType<LayoutSectionNode> = z.lazy(() => BaseN
  * 本文ブロックの種別。`SigmaBlockSchema` の唯一の出典で、テストが「旧 `z.union` と
  * 新 `z.discriminatedUnion` の受理集合が同一」を確かめるためにここから両方を組む。
  */
+/** 区間の開始 (2.1)。最上位だけに置ける (入れ物の子の union には入れない)。 */
+const PageSectionBlockSchema = z.object({
+  type: z.literal("pageSection"),
+  id: z.string().min(1),
+  background: z.enum(PAGE_BACKGROUNDS).optional(),
+});
+
 export const SIGMA_BLOCK_SCHEMA_MEMBERS = [
+  PageSectionBlockSchema,
   SectionNodeSchema,
   HeadingNodeSchema,
   ParagraphNodeSchema,
@@ -662,11 +684,6 @@ const PageRunningRegionSchema = z.object({
 
 const PageLayoutSchema = z
   .object({
-    sections: z.array(z.object({
-      id: z.string().min(1),
-      startBlockId: z.string().min(1),
-      background: z.enum(PAGE_BACKGROUNDS).optional(),
-    })).optional(),
     preset: z.enum(["A4", "A3", "B5", "B4", "custom", "whiteboard"]).optional(),
     orientation: z.enum(["portrait", "landscape"]).optional(),
     pageSize: z
@@ -701,6 +718,38 @@ const PageLayoutSchema = z
       });
     }
   });
+
+const finiteNumber = z.number().finite();
+const InkPinSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("text"), blockId: z.string().min(1), offset: z.number().int().nonnegative(),
+    dx: finiteNumber, dy: finiteNumber, edge: z.literal(true).optional(),
+  }),
+  z.object({ type: z.literal("formula"), mathInlineId: z.string().min(1), rx: finiteNumber, ry: finiteNumber }),
+  z.object({ type: z.literal("figure"), shapeId: z.string().min(1), rx: finiteNumber, ry: finiteNumber }),
+  z.object({
+    type: z.literal("sheet"), sectionId: z.string().min(1), leaf: z.number().int().nonnegative(),
+    dx: finiteNumber, dy: finiteNumber,
+  }),
+  z.object({ type: z.literal("free") }),
+]);
+
+/** 1 本の線。筆跡のデータは読めることまで確かめる (欠けた線は描かない。復旧では除いて報告する)。 */
+export const InkStrokeSchema = z.object({
+  id: z.string().min(1),
+  brush: z.enum(["pen", "pencil", "fountain", "highlighter", "tape"]),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  width: z.number().finite().positive().max(256),
+  pin: InkPinSchema,
+  data: z.string().min(1).refine((data) => decodeInkData(data).ok, { message: "ink data is broken" }),
+});
+
+const InkSchema = z.object({
+  chunks: z.array(z.object({
+    id: z.string().min(1),
+    strokes: z.array(InkStrokeSchema),
+  })),
+});
 
 const SigmaDocumentInputSchema = z.object({
   version: z.enum(["2.0", "2.1"]),
@@ -763,9 +812,14 @@ const SigmaDocumentInputSchema = z.object({
   }),
   comments: z.array(CommentThreadSchema).optional(),
   pageLayout: PageLayoutSchema.optional(),
+  ink: InkSchema.optional(),
   updatedAt: z.string().optional(),
 }).superRefine((document, context) => {
-  if (isWhiteboardPageLayout(document.pageLayout) && document.content.length > 0) {
+  // 層の過不足は下の transform で直す (失うものが無い)。復旧の経路は直したことを報告する。
+  for (const issue of getNotebookIssues(document as SigmaDocument, { layers: false })) {
+    context.addIssue({ code: "custom", message: issue.message, path: issue.path });
+  }
+  if (isWhiteboardPageLayout(document.pageLayout) && document.content.some((block) => block.type !== "pageSection")) {
     context.addIssue({
       code: "custom",
       message: te("schemaRecovery.whiteboardContent"),
@@ -786,11 +840,16 @@ const SigmaDocumentInputSchema = z.object({
   }
 });
 
-export const SigmaDocumentSchema: z.ZodType<SigmaDocument> = SigmaDocumentInputSchema.transform((document) => ({
+export const SigmaDocumentSchema: z.ZodType<SigmaDocument> = SigmaDocumentInputSchema.transform((input) => repairInkLayers({
+  ...input,
+  pageLayout: input.pageLayout ?? (input.ink ? getDefaultPageLayout() : undefined),
+} as SigmaDocument)).transform((document) => ({
   ...document,
-  version: document.pageLayout?.sections?.length || document.pageLayout?.overlay?.overlaySnapshot?.shapes.some(
-    (shape) => shape.type === "line" && shape.props.ink,
-  ) ? "2.1" : document.version,
+  // 中身と合わない固定行は外す (固定を保ったまま本文だけが変わった。docs/sigma-doc-schema.md「固定行」)。
+  content: settleFixedLines(document.content),
+})).transform((document) => ({
+  ...document,
+  version: requiredSigmaDocVersion(document),
   metadata: {
     ...document.metadata,
     styleUnits: {
@@ -839,7 +898,9 @@ export type SigmaDocumentRecoveryIssueKind =
   | "inlineNode"
   | "comment"
   | "commentMessage"
-  | "commentReaction";
+  | "commentReaction"
+  | "ink"
+  | "pageSection";
 
 export interface SigmaDocumentRecoveryIssue {
   kind: SigmaDocumentRecoveryIssueKind;
@@ -994,6 +1055,17 @@ export function describeSigmaDocumentSchemaFailures(
  * 最後は必ず通常の SigmaDocumentSchema を通して正規データへ戻す。
  */
 export function recoverSigmaDocument(input: unknown): SigmaDocumentRecoveryResult {
+  // 後の版の教材は壊れていない。読める版を伝え、ファイルはそのままにする。
+  if (isRecord(input) && isNewerSigmaDocVersion(input.version)) {
+    const message = te("schemaRecovery.newerVersion", { version: String(input.version) });
+    return { ok: false, error: message, failures: [{ path: "version", message, code: "newer_version", received: JSON.stringify(input.version) }] };
+  }
+  // 試験版の 2.1 の形 (pageLayout.sections・線の props.ink) は読まない。項目を黙って落とさずに断る。
+  const trial = findTrialNotebookShape(input);
+  if (trial) {
+    const message = te("schemaRecovery.trialFormat");
+    return { ok: false, error: message, failures: [{ path: trial, message, code: "trial_format" }] };
+  }
   const normalized = normalizeFontSizeUnits(normalizeLegacyChapters(input));
 
   // 健全な文書はここで終わる。
@@ -1013,7 +1085,7 @@ export function recoverSigmaDocument(input: unknown): SigmaDocumentRecoveryResul
   // となり、`file://` / `https://` を仕込まれた教材を開いた痕跡が残らない。
   // 落ちる素材がある文書は速い道に乗せず、従来どおり復旧経路に報告させる。
   const fastPath = SigmaDocumentSchema.safeParse(normalized);
-  if (fastPath.success && !hasDroppableOverlayAsset(normalized)) {
+  if (fastPath.success && !hasDroppableOverlayAsset(normalized) && !needsInkLayerRepair(normalized)) {
     return { ok: true, document: fastPath.data, issues: [] };
   }
 
@@ -1056,7 +1128,110 @@ function recoverDocumentCandidate(
   if (isRecord(value.pageLayout)) {
     next.pageLayout = recoverPageLayout(value.pageLayout, ["pageLayout"], issues);
   }
+  recoverNotebook(next, issues);
   return next;
+}
+
+/** 層の過不足を直す教材か。直すなら復旧の経路で報告する (速い道は黙って直してしまう)。 */
+function needsInkLayerRepair(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.ink)) return false;
+  try {
+    const document = value as unknown as SigmaDocument;
+    return repairInkLayers(document) !== document;
+  } catch {
+    return true;
+  }
+}
+
+/** 試験版の 2.1 の形がある場所。無ければ undefined。 */
+function findTrialNotebookShape(input: unknown): string | undefined {
+  if (!isRecord(input) || !isRecord(input.pageLayout)) return undefined;
+  const layout = input.pageLayout;
+  if (layout.sections !== undefined) return "pageLayout.sections";
+  for (const key of ["overlay", "header", "footer"] as const) {
+    const holder = key === "overlay" ? layout : layout[key];
+    const overlay = isRecord(holder) ? holder.overlay : undefined;
+    const shapes = isRecord(overlay) && isRecord(overlay.overlaySnapshot) ? overlay.overlaySnapshot.shapes : undefined;
+    if (!Array.isArray(shapes)) continue;
+    const index = shapes.findIndex((shape) => isRecord(shape) && isRecord(shape.props) && shape.props.ink !== undefined);
+    if (index >= 0) return `pageLayout${key === "overlay" ? "" : `.${key}`}.overlay.overlaySnapshot.shapes[${index}].props.ink`;
+  }
+  return undefined;
+}
+
+/**
+ * 2.1 の形の復旧 (docs/sigma-doc-schema.md)。筆跡のデータが欠けた線は除き、まとまりと層の過不足を直し、
+ * 区間の先頭を直す。ホワイトボードの区間の開始は除く。どれも報告に出す (原文は呼び出し側が復旧用に残す)。
+ */
+function recoverNotebook(next: Record<string, unknown>, issues: SigmaDocumentRecoveryIssue[]): void {
+  const layout = isRecord(next.pageLayout) ? next.pageLayout : undefined;
+  const whiteboard = layout?.preset === "whiteboard";
+  if (Array.isArray(next.content)) {
+    let content = next.content as SigmaBlock[];
+    if (whiteboard) {
+      content = content.filter((block, index) => {
+        if (block.type !== "pageSection") return true;
+        issues.push(createRecoveryIssue("pageSection", ["content", index], block, te("schemaRecovery.dropped.pageSection")));
+        return false;
+      });
+    }
+    const docId = typeof next.docId === "string" ? next.docId : "";
+    const version = typeof next.version === "string" ? next.version : "2.0";
+    const settled = settleSections(content, { docId, version, whiteboard });
+    // 空の本文は、保存し直すまで空のまま読む (読み込みで本文を足さない)。先頭の開始だけここで直す。
+    if (settled.repairs.includes("lead")) {
+      content = settled.content;
+      issues.push(createRecoveryIssue("pageSection", ["content", 0], content[0], te("schemaRecovery.repaired.sectionLead")));
+    }
+    next.content = content;
+  }
+  if (!isRecord(next.ink) || !Array.isArray(next.ink.chunks)) return;
+  const chunks = next.ink.chunks.flatMap((chunk, chunkIndex) => {
+    if (!isRecord(chunk) || typeof chunk.id !== "string" || !Array.isArray(chunk.strokes)) {
+      issues.push(createRecoveryIssue("ink", ["ink", "chunks", chunkIndex], chunk, te("schemaRecovery.dropped.inkStroke")));
+      return [];
+    }
+    const strokes = chunk.strokes.filter((stroke, strokeIndex) => {
+      if (InkStrokeSchema.safeParse(stroke).success) return true;
+      const broken = isRecord(stroke) && typeof stroke.data === "string" && !decodeInkData(stroke.data).ok;
+      issues.push(createRecoveryIssue(
+        "ink", ["ink", "chunks", chunkIndex, "strokes", strokeIndex], stroke,
+        broken ? te("schemaRecovery.dropped.inkStroke") : te("schemaRecovery.dropped.block"),
+      ));
+      return false;
+    });
+    return [{ ...chunk, id: chunk.id as string, strokes }];
+  });
+  next.ink = { ...next.ink, chunks };
+  const overlay = isRecord(layout?.overlay) ? layout.overlay : undefined;
+  const snapshot = isRecord(overlay?.overlaySnapshot) ? overlay.overlaySnapshot : undefined;
+  const shapes: unknown[] = Array.isArray(snapshot?.shapes) ? snapshot.shapes : [];
+  const chunkIds = new Set(chunks.map((chunk) => chunk.id as string));
+  const layered = new Set<string>();
+  const kept = shapes.filter((shape, index) => {
+    if (!isRecord(shape) || shape.type !== "inkLayer") return true;
+    const chunkId = isRecord(shape.props) ? shape.props.chunkId : undefined;
+    if (typeof chunkId === "string" && chunkIds.has(chunkId) && !layered.has(chunkId)) {
+      layered.add(chunkId);
+      return true;
+    }
+    issues.push(createRecoveryIssue("ink", ["pageLayout", "overlay", "overlaySnapshot", "shapes", index], shape, te("schemaRecovery.dropped.inkLayer")));
+    return false;
+  });
+  const added = chunks.filter((chunk) => !layered.has(chunk.id as string)).map((chunk) => {
+    const layer = { id: `ink_layer_${chunk.id as string}`, type: "inkLayer", x: 0, y: 0, props: { chunkId: chunk.id } };
+    issues.push(createRecoveryIssue("ink", ["ink", "chunks"], layer, te("schemaRecovery.repaired.inkLayer")));
+    return layer;
+  });
+  if (added.length === 0 && kept.length === shapes.length) return;
+  const nextLayout = layout ?? {};
+  next.pageLayout = {
+    ...nextLayout,
+    overlay: {
+      ...(overlay ?? {}),
+      overlaySnapshot: { version: 1, assets: {}, ...(snapshot ?? {}), shapes: [...kept, ...added] },
+    },
+  };
 }
 
 function recoverBlockArray(

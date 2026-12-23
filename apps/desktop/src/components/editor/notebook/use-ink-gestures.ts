@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { hitsInk, readScratchOut, strokeBounds, type InkPoint, type InkStroke } from "@/features/drawing";
+import { hitsInk, readScratchOut, scratchOut, strokeBounds, type InkLine, type InkPoint } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
 import type { Figure } from "./figures";
 import { figureArea, onLines, type Area } from "./figures";
-import { eraseInk, scratchInk } from "@/lib/notebook-ink";
+import { createId } from "@/lib/id";
+import { eraseInkLine } from "@/lib/notebook-ink";
 import { canvasSpace, coversMarks } from "./ink-geometry";
 import { erasableOf, type Erasable, type EraserMode, type EraserSize, type NotebookTool } from "./ink-preferences";
 import { Fading, LiveInk, Rubbed } from "./live-ink";
@@ -17,7 +18,7 @@ const PALM_MS = 500;
 const ERASER_STEP = 3;
 /** What the eraser leaves of a line at the side of its circle can be a speck, which a wide brush would draw as a dot. */
 const SLIVER = 2;
-const sliver = (piece: InkStroke) => {
+const sliver = (piece: InkLine) => {
   const points = piece.props.points;
   let length = 0;
   for (let i = 1; i < points.length && length < SLIVER; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
@@ -43,7 +44,7 @@ interface Gesture extends StrokeRequest {
   still: Stillness; fading?: Fading; fadedAt?: number;
 }
 interface Erased {
-  all: { stroke: InkStroke; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkStroke[]>; shown: Rubbed;
+  all: { stroke: InkLine; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkLine[]>; shown: Rubbed;
   figures: { figure: Figure; box: Area }[]; gone: Set<string>;
 }
 
@@ -119,16 +120,16 @@ export function useInkGestures(options: {
   /** The note on the screen. A stroke goes on in the next screen of the same note. */
   note?: string;
   /** Current strokes at the place where they are drawn. */
-  strokes(): InkStroke[];
+  strokes(): InkLine[];
   /** Figures the eraser takes, where they are drawn. */
   figures(): Figure[];
   begin(): void;
   /** The stroke these points become. It is asked for on each move as well as at the end. */
-  stroke(request: StrokeRequest): InkStroke | undefined;
+  stroke(request: StrokeRequest): InkLine | undefined;
   /** Returns the ID the stroke will have on the page. `live` is its picture, which is then looked after there. */
   write(request: StrokeRequest, live?: LiveInk): string | undefined;
   straightened(): void;
-  erase(rest: ReadonlyMap<string, InkStroke[]>, figures: ReadonlySet<string>): void;
+  erase(rest: ReadonlyMap<string, InkLine[]>, figures: ReadonlySet<string>): void;
   /** The line of a figure while it is drawn, when it is finished, and nothing when it was called off. */
   sketch(points: InkPoint[], state: "drawn" | "lifted" | "off", tapped: boolean): void;
   lasso(points: InkPoint[], tapped: boolean): void;
@@ -210,12 +211,12 @@ export function useInkGestures(options: {
         last = p;
         return Array.from({ length: steps }, (_, i) => ({ x: from.x + (p.x - from.x) * (i + 1) / steps, y: from.y + (p.y - from.y) * (i + 1) / steps }));
       });
-      const changed = new Set<InkStroke>();
+      const changed = new Set<InkLine>();
       for (const p of points) for (const { stroke, box } of all) {
         if (!near(p, box)) continue;
         const before = rest.get(stroke.id) ?? [stroke];
         if (!before.some(s => hitsInk(s, p, radius))) continue;
-        rest.set(stroke.id, before.flatMap(s => eraseInk(s, p, radius, eraser !== "partial")).filter(piece => !sliver(piece)));
+        rest.set(stroke.id, before.flatMap(s => eraseInkLine(s, p, radius, eraser !== "partial")).filter(piece => !sliver(piece)));
         changed.add(stroke);
       }
       for (const stroke of changed) shown.show(stroke, rest.get(stroke.id)!);
@@ -250,13 +251,13 @@ export function useInkGestures(options: {
     };
     /** What is left under a scribble. A marker and a tape go back and forth to cover, and a shape is meant to stay. */
     const scratched = (g: Gesture) => {
-      const { brush, scratchOut, strokes } = latest.current;
-      if (!scratchOut || g.held || !brush || brush === "highlighter" || brush === "tape") return;
+      const { brush, strokes } = latest.current;
+      if (!latest.current.scratchOut || g.held || !brush || brush === "highlighter" || brush === "tape") return;
       const options = { scale: canvasSpace(canvas).scale, brush };
       // Most strokes are no scribble by their form alone. Only a scribble asks for the strokes under it,
       // which takes the strokes just written into the material.
       if (readScratchOut(g.points, [], options).no !== "blank") return;
-      return scratchInk(g.points, strokes(), options);
+      return scratchOut(g.points, strokes(), () => createId("stroke"), options);
     };
     /** A stroke which rests becomes the shape it was meant to be. Shapes other than a line wait longer, and a scribble stays one. */
     const rest = (g: Gesture, at = performance.now()) => {
@@ -277,7 +278,7 @@ export function useInkGestures(options: {
       g.timer = window.setTimeout(look, Math.max(0, HOLD_MS * shapeDelay - (performance.now() - since)));
     };
 
-    const remember = (g: Gesture, brush: InkStyle["brush"], erased?: ReadonlyMap<string, InkStroke[]>) => {
+    const remember = (g: Gesture, brush: InkStyle["brush"], erased?: ReadonlyMap<string, InkLine[]>) => {
       const held = g.held, first = g.points[0]?.time;
       const heldAt = held && first !== undefined ? (g.points[held.drawn - 1]?.time ?? first) - first : undefined;
       recordStroke({ points: g.points, brush, scale: canvasSpace(canvas).scale, held: held?.shape, heldAt }, latest.current.strokes, erased);

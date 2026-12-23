@@ -32,9 +32,10 @@ async function dash(page: Page, list: readonly (readonly Spot[])[]) {
       app(false);
       await new Promise(r => setTimeout(r, 40));
     }
-    return JSON.parse(localStorage.getItem("sigma-ipad")!).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+    const doc = JSON.parse(localStorage.getItem("sigma-ipad")!);
+    return (doc.ink?.chunks ?? []).reduce((n: number, chunk: { strokes: unknown[] }) => n + chunk.strokes.length, 0) + (doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter((s: { type: string }) => s.type !== "inkLayer").length;
   }, list);
-  return kept.length as number;
+  return kept as number;
 }
 /** Letters 26 points high. */
 const letters = (value: string, x = X, y = Y) => written(chance(1), value, x, y, 26)
@@ -78,9 +79,11 @@ test("書いた直後のなげなわは、書いたばかりの線を囲んで�
   await button(page, "なげなわ").click();
   await stylus(page, [...line(X - 20, Y - 20, X + 105, Y - 20), ...line(X + 105, Y - 20, X + 105, Y + 40), ...line(X + 105, Y + 40, X - 20, Y + 40), ...line(X - 20, Y + 40, X - 20, Y - 15)]);
   await stylus(page, line(X + 20, Y + 20, X + 20, Y + 120));
-  const all: { id: string; y: number }[] = await strokes(page);
+  const all: { id: string }[] = await strokes(page);
   expect(all).toHaveLength(3);
-  const top = all.map(s => Math.round(s.y - Math.min(...all.map(o => o.y))));
+  // Where a stroke lies is said by what it is fixed to, not by its points.
+  const tops = await Promise.all(all.map(async s => (await shape(page, s.id)).y));
+  const top = tops.map(y => Math.round(y - Math.min(...tops)));
   expect(top.filter(y => y > 90 && y < 110)).toHaveLength(2);
 });
 
@@ -146,7 +149,8 @@ for (const leaving of ["sigma-flush", "pagehide", "visibilitychange"]) {
       } else window.dispatchEvent(new CustomEvent(name, { detail: true }));
       // The app writes the file as soon as the page has answered.
       await new Promise(r => setTimeout(r));
-      return JSON.parse(localStorage.getItem("sigma-ipad")!).pageLayout?.overlay?.overlaySnapshot?.shapes?.length ?? 0;
+      const doc = JSON.parse(localStorage.getItem("sigma-ipad")!);
+      return (doc.ink?.chunks ?? []).reduce((n: number, chunk: { strokes: unknown[] }) => n + chunk.strokes.length, 0) + (doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter((s: { type: string }) => s.type !== "inkLayer").length;
     }, leaving);
     expect(kept).toBe(3);
   });

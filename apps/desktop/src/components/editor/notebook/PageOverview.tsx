@@ -5,6 +5,7 @@ import { ModalFrame } from "@/components/ui/Modal";
 import { sanitizePagedClone } from "@/components/print/paged-render/page-windows";
 import { getPageMetrics, type PageBackground, type SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import { convertToSections, notebookSections } from "@/lib/notebook";
 import { getVisibleOverlayShapes, type ResolvedOverlayView } from "../overlay-canvas/view-cache";
 import { OverlayPreview } from "../page-canvas/overlay-preview";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
@@ -137,7 +138,9 @@ export function PageOverview({ canvas, doc, count, current, go, close, cache, ed
   const metrics = useMemo(() => measure(canvas, count),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- measure the DOM after the editor commits the updated text or layout
     [canvas, count, view?.revision, doc.content]);
-  const sections = locateSheets(canvas, doc.pageLayout?.sections ?? []);
+  // A material without sections gets them with the first change of its pages.
+  const paged = useMemo(() => convertToSections(doc), [doc]);
+  const sections = locateSheets(canvas, notebookSections(paged));
   const editable = sections.length === count && sections.every((s, i) => s.page === i);
   const [choice, choose] = useState<Set<string>>();
   const [output, exportPage] = useState<PaperOutput>();

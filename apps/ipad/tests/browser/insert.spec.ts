@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openInApp } from "./fixtures";
-import { button, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
 
 /**
  * "挿入" at the right of the bar: the parts of the editor of the material, put on the paper as things of their own and
@@ -36,7 +36,7 @@ test("グラフは見えている紙の中央に、本文に入れずに置か�
   await insertGraph(page);
   const [graph] = await graphs(page);
   // A thing of its own on the paper: the text has the same two paragraphs as before.
-  expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["p_a", "p_b"]);
+  expect(bodyOf(await saved(page)).map((block: { id: string }) => block.id)).toEqual(["p_a", "p_b"]);
   expect(graph.props.spec.curves).toEqual([]);
   const box = await shape(page, graph.id);
   expect(Math.abs(box.x + box.width / 2 - middle.x)).toBeLessThan(40);
@@ -141,7 +141,7 @@ test("3D教材はパソコンと同じ形と大きさで紙の中央に置かれ
   const middle = await seen(page);
   await insertGraph3D(page);
   const [figure] = await figures(page);
-  expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["p_a", "p_b"]);
+  expect(bodyOf(await saved(page)).map((block: { id: string }) => block.id)).toEqual(["p_a", "p_b"]);
   expect([figure.props.w, figure.props.h]).toEqual([360, 280]);
   expect(figure.props.spec.objects.length).toBeGreaterThan(0);
   const box = await shape(page, figure.id);
@@ -245,7 +245,7 @@ test("表を中央に置き、セルに書き、行と列を増減し、開き�
   await button(page, "やり直す").tap();
   await reopen(page);
   await expect(page.locator(".editor-canvas td").nth(1)).toContainText("極大");
-  expect((await saved(page)).content.map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
+  expect(bodyOf(await saved(page)).map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
 });
 
 test("増減表の数式と空欄は編集でき、ペンで触っても線にならない", async ({ page }) => {
@@ -327,7 +327,7 @@ test("数式は本文に入らず、文字の箱に保存される", async ({ pa
   const [box] = await strokes(page);
   expect(box.type).toBe("text");
   expect(box.props.blocks[0].children).toMatchObject([{ type: "mathInline", tex: "x+2" }]);
-  expect((await saved(page)).content.map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
+  expect(bodyOf(await saved(page)).map((b: { id: string }) => b.id)).toEqual(["p_a", "p_b"]);
 });
 
 for (const [how, leave] of [

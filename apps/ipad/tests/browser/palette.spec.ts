@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, pick, LONG, open, sample, saved, strokes, stylus, stylusTap, text, writingSettings } from "./notebook";
+import { bodyOf, button, line, LONG, open, pick, sample, saved, strokes, stylus, stylusTap, text, writingSettings } from "./notebook";
 
 /**
  * The arc of tools which opens beside the tip when the pencil is squeezed. It follows the tool of the bar and its
@@ -113,7 +113,7 @@ test("ダブルタップでも、設定で選べば同じ弧が出る", async ({
   await side(page, { gesture: "tap", system: "eraser", x: 500, y: 600 });
   await expect(arc(page)).toBeVisible();
   expect(await bar(page)).toBe("書く");
-  expect((await saved(page)).content.length).toBe(2);
+  expect(bodyOf(await saved(page)).length).toBe(2);
 });
 
 test("画面の右端と左利きでも、弧は全部見え、手の側に出ない", async ({ page }) => {

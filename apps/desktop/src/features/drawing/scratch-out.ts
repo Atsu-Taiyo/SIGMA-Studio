@@ -1,5 +1,5 @@
 import type { InkStyle, OverlayPoint } from "@/features/document";
-import { cutInk, inkPoint, strokeBounds, type InkPoint, type InkStroke } from "./ink";
+import { cutInk, inkPoint, strokeBounds, type InkPoint, type InkLine } from "./ink";
 
 /**
  * Scribbling back and forth over handwriting with a pen takes away what lies under it. In doubt nothing is taken away:
@@ -162,13 +162,13 @@ export interface ScratchOptions {
 export type ScratchLimits = { -readonly [K in keyof typeof SCRATCH_OUT]: (typeof SCRATCH_OUT)[K] extends object ? { -readonly [J in keyof (typeof SCRATCH_OUT)[K]]: number } : number };
 export interface ScratchReading {
   passes: number; pass: number; gap: number; straight: number; rate: number; speed: number; sides: [number, number];
-  whole: InkStroke[]; partly: InkStroke[]; crossed: number; ends: number;
+  whole: InkLine[]; partly: InkLine[]; crossed: number; ends: number;
   /** Why it stays handwriting. */
   no?: string;
 }
 
 /** What is measured on a stroke of the pen, and what it hides. Without `no` it takes that away. */
-export function readScratchOut(points: readonly InkPoint[], strokes: readonly InkStroke[], { scale = 1, brush = "pen", limits }: ScratchOptions = {}): ScratchReading {
+export function readScratchOut(points: readonly InkPoint[], strokes: readonly InkLine[], { scale = 1, brush = "pen", limits }: ScratchOptions = {}): ScratchReading {
   const L = limits ?? SCRATCH_OUT;
   const reading: ScratchReading = { passes: 0, pass: 0, gap: 0, straight: 0, rate: 0, speed: 0, sides: [0, 0], whole: [], partly: [], crossed: 0, ends: 0 };
   const no = (why: string) => ({ ...reading, no: why });
@@ -209,7 +209,7 @@ export function readScratchOut(points: readonly InkPoint[], strokes: readonly In
   // The edge of what is scribbled over lies about a gap beyond the outer ways and the turns.
   const nearPath = closeTo(path.points, Math.max(3, reading.gap * 1.1)), area = hull(path.points.slice(ways[0].from, ways[ways.length - 1].to + 1));
   const close = (p: OverlayPoint) => inHull(area, p) || nearPath(p);
-  const hidden = new Map<InkStroke, { samples: OverlayPoint[]; whole: boolean }>();
+  const hidden = new Map<InkLine, { samples: OverlayPoint[]; whole: boolean }>();
   for (const stroke of strokes) {
     const b = strokeBounds([stroke]);
     if (b.left * scale > box.right || (b.left + b.width) * scale < box.left || b.top * scale > box.bottom || (b.top + b.height) * scale < box.top) continue;
@@ -259,7 +259,7 @@ export function readScratchOut(points: readonly InkPoint[], strokes: readonly In
 }
 
 /** Many lines side by side, or one which goes back and forth itself, and nothing else worth mentioning. */
-function isShading(strokes: { stroke: InkStroke; length: number }[], scale: number) {
+function isShading(strokes: { stroke: InkLine; length: number }[], scale: number) {
   const total = strokes.reduce((sum, s) => sum + s.length, 0);
   let zigzag = 0;
   const angles: { angle: number; length: number }[] = [];
@@ -280,10 +280,10 @@ function isShading(strokes: { stroke: InkStroke; length: number }[], scale: numb
  * What is left of the strokes under a scribble, by their IDs, or nothing when it is no scribble but handwriting.
  * A stroke which is hidden for the most part is gone. Of a long one only the hidden part is.
  */
-export function scratchOut(points: readonly InkPoint[], strokes: readonly InkStroke[], newId: () => string, options: ScratchOptions = {}): Map<string, InkStroke[]> | undefined {
+export function scratchOut(points: readonly InkPoint[], strokes: readonly InkLine[], newId: () => string, options: ScratchOptions = {}): Map<string, InkLine[]> | undefined {
   const { no, whole, partly } = readScratchOut(points, strokes, options), { scale = 1 } = options;
   if (no !== undefined) return;
-  const rest = new Map<string, InkStroke[]>(whole.map(stroke => [stroke.id, []]));
+  const rest = new Map<string, InkLine[]>(whole.map(stroke => [stroke.id, []]));
   if (partly.length) {
     const path = trace(points, scale)!, all = patches(path);
     const hides = (p: OverlayPoint) => {

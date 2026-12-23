@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { strokeBounds, type InkPoint, type InkStroke } from "./ink";
+import { strokeBounds, type InkPoint, type InkLine } from "./ink";
 import { readScratchOut, scratchOut } from "./scratch-out";
 import { chance, inkOf, scribble, toErase, toStay, written, type ScratchCase } from "../../../tests/fixtures/scribbles";
 
@@ -72,7 +72,7 @@ describe("scribbling over handwriting", () => {
     const zoomed = <T extends { x: number; y: number }>(p: T, by: number) => ({ ...p, x: p.x * by, y: p.y * by });
     const strokes = word("73"), line = over(56);
     for (const scale of [.5, 2, 4]) {
-      const small = strokes.map((s): InkStroke => ({ ...zoomed(s, 1 / scale), props: { ...s.props, points: s.props.points.map(p => zoomed(p, 1 / scale)) } }));
+      const small = strokes.map((s): InkLine => ({ ...zoomed(s, 1 / scale), props: { ...s.props, points: s.props.points.map(p => zoomed(p, 1 / scale)) } }));
       expect(scratchOut(line.map(p => zoomed(p, 1 / scale)), small, newId, { scale })?.size, "zoom " + scale).toBe(strokes.length);
     }
   });

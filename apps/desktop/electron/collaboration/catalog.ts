@@ -1,6 +1,7 @@
 import { normalizeNewFileName, splitFileName } from "@/lib/file-name";
 import { availableDocumentTitle } from "@/lib/library-ledger";
 import { retryDelay } from "./transport";
+import { notebookSharingEnabled } from "./notebook-start";
 import { validateCatalogDelta } from "./response-validation";
 import { normalizeWorkspaceLayout } from "@/lib/workspace-tab-groups";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -577,8 +578,19 @@ export class DesktopSharedCatalog {
       if (source.kind !== "document" && overview.workspaces.find(workspace => workspace.id === source.workspaceId)?.linkedMaterials) {
         throw new Error("LINKED_MATERIALS_NOT_SHAREABLE");
       }
+      // Check the contract once per selection, before staging any siblings. A 2.0-only
+      // selection keeps the existing path and needs no contract request.
+      let support: Promise<boolean> | undefined;
+      const preflight = async (fileId: string) => {
+        const document = await this.local.loadDocumentForSharing(fileId);
+        if (document?.version === "2.1") {
+          support ??= this.sessions.request("/contract").then(notebookSharingEnabled);
+          if (!await support) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+        }
+        return document;
+      };
       if (source.kind === "document") {
-        const document = await this.local.loadDocumentForSharing(source.fileId);
+        const document = await preflight(source.fileId);
         if (!document) throw new Error("TARGET_UNAVAILABLE");
         await this.sessions.start(source.fileId, document);
         await this.sessions.flush(source.fileId);
@@ -615,7 +627,7 @@ export class DesktopSharedCatalog {
         // Fail before creating a pending operation or staging any siblings on the server.
         await forEachLimit(items, SHARE_CONCURRENCY, async ({ local }) => {
           if (local.kind === "document" && !this.sessions.has(local.fileId)) {
-            await this.local.loadDocumentForSharing(local.fileId);
+            await preflight(local.fileId);
           }
         });
         operation = { operationId: randomUUID(), source, name, items, complete: false };

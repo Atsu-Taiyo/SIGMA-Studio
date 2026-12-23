@@ -497,13 +497,18 @@
   line-height: 0;
 }
 
-.selection-action-popover--card:has(> .selection-toolbar-more-anchor) > * {
+/* 「…」の子を持つカードの子 = 「…」とその前後の兄弟。`カード:has(> 「…」) > *` と書くと、
+   ドキュメント全体のスタイルを計算し直させる (document-surface.css の下線の規則の注を参照)。 */
+.selection-action-popover--card > .selection-toolbar-more-anchor,
+.selection-action-popover--card > .selection-toolbar-more-anchor ~ *,
+.selection-action-popover--card > :has(~ .selection-toolbar-more-anchor) {
   margin: 1px;
   line-height: normal;
   vertical-align: middle;
 }
 
-.selection-action-popover--card:has(> .selection-toolbar-more-anchor) > button,
+.selection-action-popover--card > .selection-toolbar-more-anchor ~ button,
+.selection-action-popover--card > button:has(~ .selection-toolbar-more-anchor),
 .selection-action-popover--card:has(> .selection-toolbar-more-anchor) > .shape-menu-anchor {
   display: inline-flex;
 }

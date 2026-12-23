@@ -27,6 +27,15 @@ export const OVERLAY_TEXT_HEIGHT_ATTRIBUTES = [
 /** Report a new height only once it differs by a whole pixel. */
 const HEIGHT_EPSILON_PX = 1;
 
+/** A callout keeps the height the author dragged unless the text needs more space. */
+export function measuredShapeHeight(
+  shape: Extract<OverlayShape, { type: "text" | "callout" }>,
+  height: number,
+): number {
+  const next = shape.type === "callout" ? Math.max(shape.props.h, height) : height;
+  return Math.abs(shape.props.h - next) < HEIGHT_EPSILON_PX ? shape.props.h : next;
+}
+
 export interface OverlayTextMeasureOptions {
   /** The shape is turned, so only rotation-immune layout metrics can be read. */
   rotated?: boolean;

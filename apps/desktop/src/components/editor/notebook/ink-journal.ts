@@ -1,4 +1,4 @@
-import type { InkStroke } from "@/features/drawing";
+import type { InkLine } from "@/features/drawing";
 import { notebookHost, sendToTablet } from "./host";
 
 /**
@@ -10,12 +10,12 @@ import { notebookHost, sendToTablet } from "./host";
  */
 /** Strokes kept from before, for each screen until its tools take them. A note in a tab behind waits here. */
 const kept = new Map<string, string[]>();
-type Receiver = { session: string; take(strokes: InkStroke[]): void; drop(ids: string[]): void };
+type Receiver = { session: string; take(strokes: InkLine[]): void; drop(ids: string[]): void };
 let receiver: Receiver | undefined;
 
 const parse = (strokes: readonly string[]) => strokes.flatMap(json => {
   try {
-    const stroke = JSON.parse(json) as InkStroke;
+    const stroke = JSON.parse(json) as InkLine;
     return stroke?.id && stroke.props?.points?.length ? [stroke] : [];
   } catch { return []; }
 });
@@ -75,7 +75,7 @@ function listen() {
 export interface Journal {
   readonly session: string;
   /** Written and on the screen, not yet in the note. */
-  stroke(stroke: InkStroke): void;
+  stroke(stroke: InkLine): void;
   /** In the note now. The app lets them go once a saved file has them. */
   taken(ids: string[]): void;
   /** Undone or erased before a file had them: they do not come back. */

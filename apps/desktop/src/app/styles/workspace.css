@@ -2754,9 +2754,17 @@ nav.app-menu-list[inert] *,
   padding-left: var(--space-xl);
 }
 
-.workspace-list-row:has(.workspace-search-excerpt) td {
-  padding-top: var(--space-xs);
-  padding-bottom: var(--space-xs);
+/* 抜粋のある行の印をセルがスタイルクエリで読む。`行:has(抜粋) td` と書くと、文書の表のセルまで
+   計算し直させる (has-selector-invalidation.test.ts)。 */
+.workspace-list-row:has(.workspace-search-excerpt) {
+  --workspace-row-excerpt: 1;
+}
+
+@container style(--workspace-row-excerpt: 1) {
+  .workspace-list-row td {
+    padding-top: var(--space-xs);
+    padding-bottom: var(--space-xs);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
