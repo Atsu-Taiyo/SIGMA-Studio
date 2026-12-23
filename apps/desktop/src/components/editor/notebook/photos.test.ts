@@ -4,7 +4,7 @@ import { getCroppedImageLayout, strokeBounds, type OverlayImageShape } from "@/f
 import { createInkLine } from "@/lib/notebook-ink";
 import { figureArea } from "./figures";
 import { gripsOf } from "./grips";
-import { cropped, onePhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture } from "./photos";
+import { cropped, onePhoto, photoShapes, placePhotos, sheetStarts, turnedInk, uncropped, wholePicture } from "./photos";
 
 const paper = { left: 60, top: 80, width: 666, height: 960 };
 const asset = { id: "asset_a", type: "image", props: { w: 1600, h: 1200, name: "photo", isAnimated: false, mimeType: "image/jpeg", src: "data:," } } as unknown as OverlayAsset;
@@ -52,12 +52,6 @@ describe("where photos go", () => {
 });
 
 describe("a photo once it is in", () => {
-  it("turns a quarter about its middle, and back to upright after four", () => {
-    let shape = photo();
-    for (let i = 0; i < 4; i++) shape = turned(shape);
-    expect(turned(photo()).rotation).toBeCloseTo(Math.PI / 2, 9);
-    expect(shape.rotation).toBe(0);
-  });
   it("turns lines written on it about its middle as well", () => {
     const line = createInkLine([{ x: 200, y: 400 }, { x: 300, y: 400 }], "pen", "#000000", 2);
     const box = strokeBounds([turnedInk(line, { x: 420, y: 540 })]);
@@ -94,7 +88,7 @@ describe("a photo once it is in", () => {
     expect(cut).toMatchObject({ x: 100, y: 300, props: { w: 640, h: 480 } });
   });
   it("crops a turned photo in its own direction, about the same place", () => {
-    const shape = turned(photo());
+    const shape = photo({ rotation: Math.PI / 2 });
     const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "e")!;
     const change = grip.drag({ x: grip.at.x - 160 * Math.cos(Math.PI / 2), y: grip.at.y - 160 });
     if (!("shapes" in change)) throw new Error("a frame");

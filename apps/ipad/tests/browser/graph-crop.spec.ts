@@ -59,7 +59,7 @@ async function graph(page: Page) {
 const about = (box: typeof GRAPH) => Object.fromEntries(Object.entries(box).map(([key, value]) => [key, expect.closeTo(value, 0)]));
 const scaleOf = (page: Page) => page.locator(".editor-canvas .page-canvas").first().evaluate(el => el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
 
-test("グラフを選んで「切り抜く」を押すと、パソコン版と同じ枠が出る。指で引いた所までが残り、軸も名前も書き込みも紙の同じ所にある", async ({ page }, info) => {
+test("グラフを選んで「表示領域をトリミング」を押すと、パソコン版と同じ枠が出る。指で引いた所までが残り、軸も名前も書き込みも紙の同じ所にある", async ({ page }, info) => {
   const shapes = sheet(), [name, height, origin] = shapes.slice(1).map(s => s.id);
   const hung = { ...make("rectangle", "box", 230, 440, 40, 30), anchor: { type: "shape", shapeId: "graph", dx: 70, dy: 20 } };
   const lib = await library(page, info, [...shapes, hung]), { x, y, w, h } = GRAPH;
@@ -73,7 +73,7 @@ test("グラフを選んで「切り抜く」を押すと、パソコン版と�
   await button(page, "なげなわ").tap();
 
   await tap(page, "graph");
-  await action(page, "切り抜く").tap();
+  await action(page, "表示領域をトリミング").tap();
   await expect(frame(page)).toBeVisible();
   await expect(paper(page)).toBeHidden();
   // Each handle has room for a finger, and nothing but the way out is offered beside the frame.
@@ -115,7 +115,7 @@ test("グラフを選んで「切り抜く」を押すと、パソコン版と�
 test("メニューからも開く。外へ引くと範囲が広がり、枠の外を押すと終わる。引かなければ何も変わらない", async ({ page }) => {
   await start(page, material(sheet()));
   const open = async () => {
-    await actions(page).getByRole("button", { name: "その他の操作" }).tap();
+    await actions(page).getByRole("button", { name: "その他" }).tap();
     await item(page, "表示領域をトリミング").tap();
     await expect(frame(page)).toBeVisible();
   };
@@ -153,7 +153,7 @@ test("ホワイトボードを縮めて見ていても、枠はグラフに重�
   await page.waitForTimeout(400);
   const seen = await shape(page, "graph");
   await tap(page, "graph");
-  await action(page, "切り抜く").tap();
+  await action(page, "表示領域をトリミング").tap();
   const all = await handles(page), [tl, , , br] = all;
   for (const at of all) expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(43.5);
   const now = await shape(page, "graph");

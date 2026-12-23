@@ -11,7 +11,7 @@ import { FontFamilyMenuContent } from "../editor-shell/FontFamilyMenuContent";
 import { BoxedTextIcon } from "../editor-shell/formatting-icons";
 import { FONT_SIZE_PRESETS, formatFontSize } from "../editor-shell/selection-toolbar/text-model";
 import { BoxedTextStyles, textBlockItems } from "../editor-shell/selection-toolbar/TextSelectionTools";
-import { Recent } from "./FigureColors";
+import { Recent } from "./RecentColors";
 import styles from "./FormatPanel.module.css";
 import type { TextFormat } from "./text-format";
 

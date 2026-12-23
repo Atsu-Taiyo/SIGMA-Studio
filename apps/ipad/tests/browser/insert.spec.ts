@@ -81,7 +81,7 @@ test("設定で足した関数は紙と保存に入る。取り消し1回で設�
   expect((await graphs(page))[0].props.spec.curves.map(c => c.expr)).toEqual(["sin(x)"]);
 });
 
-test("置いたグラフはそのまま動かせ、もう一度押すか「編集」で設定が開く", async ({ page }) => {
+test("置いたグラフはそのまま動かせ、もう一度押すか「グラフの設定」で設定が開く", async ({ page }) => {
   await open(page, note());
   await insertGraph(page);
   await panel(page).getByRole("button", { name: "閉じる" }).click();
@@ -91,7 +91,7 @@ test("置いたグラフはそのまま動かせ、もう一度押すか「編�
   await page.waitForTimeout(500);
   const after = await shape(page, id);
   expect(after.x - before.x).toBeCloseTo(40, 0); expect(after.y - before.y).toBeCloseTo(60, 0);
-  await page.locator(".notebook-actions").getByRole("button", { name: "編集", exact: true }).click();
+  await page.locator(".notebook-actions").getByRole("button", { name: "グラフの設定", exact: true }).click();
   await expect(panel(page)).toBeVisible();
   await panel(page).getByRole("button", { name: "閉じる" }).click();
   await page.touchscreen.tap(after.x + after.width / 2, after.y + after.height / 2);
@@ -181,13 +181,13 @@ test("3D教材は設定を開いている間、指1本で回せ、紙は動か�
   await expect.poll(async () => (await figures(page))[0]?.props.spec.camera.position).toEqual(before);
 });
 
-test("置いた3D教材は、もう一度押すか「編集」で設定が開く", async ({ page }) => {
+test("置いた3D教材は、もう一度押すか「3D教材の設定」で設定が開く", async ({ page }) => {
   await open(page, note());
   await insertGraph3D(page);
   await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
   await expect(page.getByTestId("notebook-graph3d-live")).toHaveCount(0);
   const [{ id }] = await figures(page), box = await shape(page, id);
-  await page.locator(".notebook-actions").getByRole("button", { name: "編集", exact: true }).click();
+  await page.locator(".notebook-actions").getByRole("button", { name: "3D教材の設定…", exact: true }).click();
   await expect(panel3D(page)).toBeVisible();
   await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
   await expect(page.getByTestId("notebook-graph3d-live")).toHaveCount(0);
@@ -287,10 +287,13 @@ test("数式の箱には段落のつまみが出ず、閉じた後は文字の�
   await expect(live(page).locator(".inline-math-node.editing")).toHaveCSS("outline-style", "none");
   await finish(page);
   const bar = page.locator(".notebook-action-row"), actions = bar.getByRole("button");
-  await expect.poll(() => named(bar)).toEqual(["SIGMA AI に質問", "編集", "色", "書式", "複製", "削除", "その他の操作"]);
+  // A formula lies in a box for letters: its tools are those of such a box.
+  await expect.poll(async () => (await named(bar)).map(name => name.replace("!", ""))).toEqual(["SIGMA AI に質問", "編集",
+    "選択範囲を太字に", "選択範囲を斜体に", "選択範囲に下線", "選択範囲を枠で囲む", "囲み文字の種類と上下余白 0px", "文字色", "文字背景色", "フォント: M PLUS 1p", "フォントサイズを小さく", "フォントサイズ", "フォントサイズを大きく",
+    "枠線", "内部塗りつぶし", "線種（現在: 実線）", "線幅（現在: 細）", "コメントを追加", "書式", "複製", "削除", "その他"]);
   expect(await page.evaluate(() => window.getSelection()?.rangeCount)).toBe(0);
   await expect(page.locator(".editor-canvas .inline-math-node.text-selected")).toHaveCount(0);
-  await expect(page.locator(".selection-action-popover")).toBeHidden();
+  await expect(page.locator(".selection-action-popover:not(.notebook-actions)")).toBeHidden();
   for (const action of await actions.all()) await action.tap({ trial: true });
   await bar.getByRole("button", { name: "編集", exact: true }).tap();
   await expect(field).toBeFocused();
@@ -320,7 +323,7 @@ test("数式は本文に入らず、文字の箱に保存される", async ({ pa
   const field = live(page).locator("math-field, textarea.inline-math-tex-field");
   await expect(field).toBeFocused();
   await formula(page, "x+2");
-  await expect(page.locator(".selection-action-popover")).not.toBeVisible();
+  await expect(page.locator(".selection-action-popover:not(.notebook-actions)")).not.toBeVisible();
   await finish(page);
   await reopen(page);
   const [box] = await strokes(page);

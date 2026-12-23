@@ -34,6 +34,8 @@ interface ToolbarPopoverProps {
   gap?: number;
   /** Preferred side of the anchor. Top popovers flip below when space is insufficient. */
   placement?: "bottom" | "top" | "left" | "right";
+  /** What should stay in sight, such as the figure whose color is chosen here: a popover which would cover it goes beside it, where there is room. */
+  clearOf?: () => DOMRect;
   /** Allows portalled menus to participate in the app's overlay layer order. */
   zIndex?: CSSProperties["zIndex"];
   className?: string;
@@ -56,6 +58,7 @@ export function ToolbarPopover({
   align = "left",
   gap = 7,
   placement = "bottom",
+  clearOf,
   zIndex = 200,
   className,
   role = "dialog",
@@ -65,14 +68,15 @@ export function ToolbarPopover({
   children,
 }: ToolbarPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
+  const onCloseRef = useRef(onClose), clearOfRef = useRef(clearOf);
   const restoreFocusOnCleanupRef = useRef(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const [style, setStyle] = useState<CSSProperties | null>(null);
 
   useIsomorphicLayoutEffect(() => {
     onCloseRef.current = onClose;
-  }, [onClose]);
+    clearOfRef.current = clearOf;
+  }, [onClose, clearOf]);
 
   useIsomorphicLayoutEffect(() => {
     if (!open) {
@@ -116,6 +120,11 @@ export function ToolbarPopover({
         left = align === "right" ? rect.right - popoverWidth : rect.left;
         const maxLeft = window.innerWidth - margin - popoverWidth;
         left = Math.max(margin, Math.min(left, Math.max(margin, maxLeft)));
+        const clear = clearOfRef.current?.();
+        if (clear && left < clear.right && left + popoverWidth > clear.left && top < clear.bottom && top + popoverHeight > clear.top) {
+          const beside = [clear.right + gap, clear.left - gap - popoverWidth].filter((at) => at >= margin && at <= maxLeft);
+          left = beside.toSorted((a, b) => Math.abs(a - rect.left) - Math.abs(b - rect.left))[0] ?? left;
+        }
       }
       // A portalled palette must stay above its menu even when it flips over the menu items.
       const layer = anchor.closest("[data-radix-menu-content]") ? "var(--z-tooltip)" : zIndex;

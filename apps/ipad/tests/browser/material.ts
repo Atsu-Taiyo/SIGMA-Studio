@@ -76,6 +76,11 @@ export const note = async (page: Page): Promise<SigmaDocument> => {
 export const one = async (page: Page, id: string) => (await kept(page)).find(s => s.id === id)!;
 export const actions = (page: Page) => page.locator(".notebook-actions");
 export const action = (page: Page, name: string) => actions(page).getByRole("button", { name, exact: true });
+/** What a button of the bar opens to choose a color from. */
+export const colors = (page: Page) => page.locator(".color-popover");
+export const paint = async (page: Page, name: "枠線" | "内部塗りつぶし", color: string) => { await action(page, name).tap(); await colors(page).getByRole("option", { name: color }).first().tap(); };
+/** The bar says with the name of these how the line is now. */
+export const lineAs = async (page: Page, name: "線種" | "線幅", as: string) => { await actions(page).getByRole("button", { name }).tap(); await page.getByRole("menuitemradio", { name: as, exact: true }).tap(); };
 export const panel = (page: Page) => page.getByRole("dialog", { name: "書式" });
 /** The panel finds its place once more when the part which is open has another height. */
 export const tab = async (page: Page, name: string) => { await panel(page).getByRole("group", { name: "書式" }).getByRole("button", { name, exact: true }).tap(); await settled(page); };

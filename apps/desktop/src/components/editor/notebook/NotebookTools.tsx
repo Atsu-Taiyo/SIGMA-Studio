@@ -88,7 +88,7 @@ import { isGraph } from "./graph-crop";
 import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
 import { preparePhoto } from "./prepare-photo";
-import { cropped, isPhoto, photoShapes, placePhotos, sheetStarts, turned, turnedInk, uncropped, wholePicture, type Photo } from "./photos";
+import { cropped, isPhoto, photoShapes, placePhotos, sheetStarts, uncropped, wholePicture, type Photo } from "./photos";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -709,12 +709,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const photoActions: PhotoActions = {
     // Only the photo or the graph stays chosen while it is cropped.
     crop: id => { selection.choose([id]); setCropping(id); },
-    // The lines chosen with one photo turn with it, about its middle.
-    turn: () => {
-      const photos = selection.chosen.filter(isPhoto), one = photos.length === 1 ? photos[0] : undefined;
-      const middle = one && { x: one.x + one.props.w / 2, y: one.y + one.props.h / 2 };
-      selection.change(s => isPhoto(s) ? turned(s) : middle && isInk(s) ? turnedInk(s, middle) : s, { move: true });
-    },
     whole: id => selection.change(s => s.id === id && isPhoto(s) ? uncropped(s, selection.assets[s.props.assetId] as Parameters<typeof uncropped>[1]) : s, { move: true }),
   };
   const paperSize = paperOf(0, 0);

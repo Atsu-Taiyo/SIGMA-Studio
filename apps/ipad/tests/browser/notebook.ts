@@ -99,7 +99,7 @@ export async function shape(page: Page, id: string) {
 const ARROWS: Record<string, string> = { "取り消す": "undo", "やり直す": "redo" };
 export const button = (page: Page, name: string) => ARROWS[name] ? page.locator(`button[data-hint=${ARROWS[name]}]`).first() : page.getByRole("button", { name, exact: true }).first();
 /** What the buttons in `at` are called, and "!" before one which shows a word as well. */
-export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => (el.textContent!.trim() ? "!" : "") + el.getAttribute("aria-label")));
+export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => ((el as HTMLElement).innerText.trim() ? "!" : "") + (el.getAttribute("aria-label") ?? el.title)));
 /** Types into the formula which has the focus. It takes the keys in a moment after they are pressed: `tex` is what it holds then. */
 export async function formula(page: Page, keys: string, tex = keys) {
   await page.keyboard.type(keys);

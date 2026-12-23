@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { action, actions, apart, item, kept, library, make, one, panel, start, material, tab, tap, touch, type Kept } from "./material";
+import { action, actions, apart, item, kept, library, make, one, paint, panel, start, material, tab, tap, touch, type Kept } from "./material";
 import { button, line, shape, stylus, text } from "./notebook";
 
 /**
@@ -27,7 +27,7 @@ const about = (middle: [number, number], degrees: number) => ([x, y]: [number, n
 const middleOf = async (page: Page, id: string): Promise<[number, number]> => { const b = await shape(page, id); return [b.x + b.width / 2, b.y + b.height / 2]; };
 const degrees = ({ rotation = 0 }: Kept) => Math.round(rotation * 1800 / Math.PI) / 10;
 const field = (page: Page, name: string) => panel(page).getByRole("spinbutton", { name, exact: true });
-const numbers = async (page: Page) => { await action(page, "その他の操作").tap(); await item(page, "位置とサイズ").tap(); await expect(panel(page)).toBeFocused(); };
+const numbers = async (page: Page) => { await action(page, "その他").tap(); await item(page, "位置とサイズ").tap(); await expect(panel(page)).toBeFocused(); };
 const callout = (id: string, x: number, y: number, value: string) => { const made = make("callout", id, x, y, 200, 120) as unknown as Kept; return { ...made, props: { ...made.props, blocks: [text(id + "-1", value)] } }; };
 const letters = ({ props }: Kept) => (props.blocks as { children: { text?: string }[] }[]).map(({ children }) => children.map(c => c.text).join("")).join("\n");
 const MM = 96 / 25.4;
@@ -136,9 +136,9 @@ test("横のつまみで幅を変えた文字の箱は、行が増えた分だ�
 test("図形の種類を、場所と書式を残したまま変えられる", async ({ page }, info) => {
   const lib = await library(page, info, [make("rectangle", "box", 120, 420, 180, 120)]);
   await tap(page, "box");
-  await action(page, "塗り").tap(); await action(page, "色 9").tap(); await action(page, "塗り").tap();
+  await paint(page, "内部塗りつぶし", "#a5cf3a");
   const before = await one(page, "box");
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "図形の種類を変更").tap();
   for (const { width, height } of await page.locator(".overlay-shape-type-grid [role=menuitem]").evaluateAll(all => all.map(b => b.getBoundingClientRect().toJSON()))) expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
   await item(page, "正六角形").tap();
