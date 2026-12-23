@@ -37,10 +37,24 @@ export async function open(page: Page, doc: object) {
 /** The tools take a stroke once they have found the page, and figures settle a moment after opening. */
 export async function ready(page: Page) {
   // A note in a tab behind keeps a screen of its own, hidden.
-  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")).toBeVisible();
+  // A note of thousands of strokes takes a slow machine long to open.
+  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .notebook-preview")).toBeAttached();
   await page.waitForTimeout(700);
 }
+/** Until the page has drawn all that followed: nothing in it changes for four rounds of its own timers, which take longer where it is slow. */
+export const settled = (page: Page) => page.evaluate(async () => {
+  let changed = false;
+  const watch = new MutationObserver(() => { changed = true; });
+  watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  for (let still = 0, round = 0; still < 4 && round < 100; round++) {
+    changed = false;
+    await new Promise(done => setTimeout(done, 30));
+    await new Promise(done => requestAnimationFrame(done));
+    still = changed ? 0 : still + 1;
+  }
+  watch.disconnect();
+});
 export async function reopen(page: Page) {
   await page.reload();
   await ready(page);

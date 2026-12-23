@@ -211,8 +211,9 @@ test("落とした画像と貼り付けた画像も、同じ入り口で写真�
   await expect.poll(async () => ((await savedInApp(page))?.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
     .filter((s: Kept) => s.type === "image").length).toBe(1);
   const doc = await savedInApp(page), assets = Object.values(doc.pageLayout.overlay.overlaySnapshot.assets) as { props: { w: number; h: number; mimeType: string } }[];
-  // Made ready as one from the library: no longer than 1600, and a JPEG, as nothing of it is clear.
-  expect(assets[0].props).toMatchObject({ w: 1600, h: 1067, mimeType: "image/jpeg" });
+  // Made ready as one from the library: no longer than 1600, and a JPEG, as nothing of it is clear. WebKit on Linux writes PNG only.
+  const jpeg = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").startsWith("data:image/jpeg"));
+  expect(assets[0].props).toMatchObject({ w: 1600, h: 1067, mimeType: jpeg ? "image/jpeg" : "image/png" });
   // Not the editor of figures of the desktop app.
   expect(await page.locator(".overlay-canvas-editor").count()).toBe(0);
 });

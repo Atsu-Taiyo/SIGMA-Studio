@@ -428,6 +428,8 @@ test("挿入の図形から図形の一覧を開ける", async ({ page }) => {
   await insertPart(page, "図形");
   await expect(button(page, "図形")).toHaveAttribute("aria-pressed", "true");
   await page.locator(".notebook-pop").getByRole("button", { name: "折れ線", exact: true }).tap();
-  await page.keyboard.press("Escape");
   await expect(button(page, "折れ線")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".notebook-pop")).toHaveCount(0);
+  await expect(button(page, "ほかの図形")).toHaveAttribute("aria-pressed", "true");
 });

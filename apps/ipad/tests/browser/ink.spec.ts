@@ -158,7 +158,7 @@ test("字の大きさの短い線も、なぞった所だけが消える", async
 
 for (const [name, kind] of [["ボールペン", "ボールペン"], ["鉛筆", "鉛筆"], ["万年筆", "万年筆"],
   ["蛍光ペン", "蛍光ペン"], ["テープ", "マスキングテープ"]] as const) {
-  test(`${name}は、引いている間と離した後の見た目が同じ`, async ({ page }) => {
+  test(`${name}は、引いている間と離した後の見た目が同じ`, { tag: "@picture" }, async ({ page }) => {
     await open(page, note());
     await choose(page, "ボールペン");
     // Colored writing which the marker crosses.

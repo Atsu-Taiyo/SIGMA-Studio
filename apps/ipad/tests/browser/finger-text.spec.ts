@@ -108,8 +108,11 @@ test("本文の数式を押すと、その数式を直せる", async ({ page }) 
   await open(page, note([{ type: "paragraph", id: "p_a", children: [{ type: "text", text: "解は " },
     { type: "mathInline", id: "m_a", display: "inline", tex: "x=2" }, { type: "text", text: " である。" }] }]));
   await page.locator(".editor-canvas .inline-math-node").first().tap();
-  await expect(page.locator(".editor-canvas math-field")).toBeFocused();
+  const field = page.locator(".editor-canvas math-field");
+  await expect(field).toBeFocused();
   await page.keyboard.type("+1");
+  // The field takes a key in a moment after it was pressed.
+  await expect.poll(() => field.evaluate(el => (el as HTMLInputElement).value)).toBe("x=2+1");
   await page.touchscreen.tap(400, 900);
   await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("x=2+1");
   await expect.poll(() => bar(page)).toBe("書く");

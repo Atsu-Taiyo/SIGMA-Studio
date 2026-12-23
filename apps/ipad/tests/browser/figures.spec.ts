@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, open, pencil, reopen, sample, saved, shape, strokes, stylus, stylusTap, text } from "./notebook";
+import { button, glyph, line, LONG, open, pencil, reopen, sample, saved, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /**
@@ -28,7 +28,7 @@ const drag = async (page: Page, grip: string, by: [number, number]) => {
   const { x, y, width, height } = (await page.locator(`[data-grip="${grip}"]`).boundingBox())!, from = [x + width / 2, y + height / 2] as const;
   await page.mouse.move(...from); await page.mouse.down();
   await page.mouse.move(from[0] + by[0], from[1] + by[1], { steps: 6 }); await page.mouse.up();
-  await page.waitForTimeout(150);
+  await settled(page);
 };
 
 test("図形を1本の線で引ける。取り消し1回で消え、開き直しても残る", async ({ page }) => {
