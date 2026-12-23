@@ -3,6 +3,7 @@ import { useEditorExtensions } from "@/components/editor/editor-extension-contex
 import { TextFlowEditor } from "@/components/editor/TextFlowEditor";
 import {
   createRunningRegionFieldValues,
+  normalizeOverlaySnapshot,
   getRunningRegionBoundsMm,
   getRunningRegionOverlaySize,
   hasRunningRegionPageContent,
@@ -17,6 +18,9 @@ import {
   type RunningRegionFieldValues,
   type RunningRegionPageRange,
 } from "@/features/document";
+import { resolveShapeAnchorPositions } from "@/features/drawing";
+import { getRenderableShapesInReverseVisualStackOrder } from "@/features/rendering/core";
+import { createShapeHover, pickOnSurface } from "../overlay-canvas/pick-shape-at-point";
 import { type TextFlowBlock } from "@/features/text-editing";
 import { useT } from "@/lib/i18n/react";
 import type { CSSProperties,MouseEvent as ReactMouseEvent,PointerEvent as ReactPointerEvent } from "react";
@@ -385,27 +389,39 @@ export function RunningRegionBand({
   onOverlayActiveToolChange?: (tool: OverlayTool) => void;
 }) {
   const tEditor = useT("editor");
+  const { auxiliarySurfaceExtensions } = useEditorExtensions();
+  const hover = useMemo(() => createShapeHover(), []);
+  const snapshot = region?.overlay?.overlaySnapshot;
+  const candidates = useMemo(() => snapshot
+    ? getRenderableShapesInReverseVisualStackOrder(resolveShapeAnchorPositions(normalizeOverlaySnapshot(snapshot).shapes))
+    : [], [snapshot]);
   const bandRef = useRef<HTMLDivElement | null>(null);
   const [initialSelectPointRequest, setInitialSelectPointRequest] = useState<OverlaySelectPointRequest | null>(null);
   const [marqueeProgress, setMarqueeProgress] = useState<OverlayPreviewProgress | null>(null);
   const handleInitialSelectPointHandled = useCallback((requestId: number) => {
     setInitialSelectPointRequest((current) => current?.id === requestId ? null : current);
   }, []);
-  const completeMarqueeHandoff = useCallback((bounds: DOMRect, start: ClientPoint, end: ClientPoint) => {
+  const completeBandHandoff = useCallback((bounds: DOMRect, start: ClientPoint, end: ClientPoint, targetShapeId?: string) => {
     const scale = metrics.content.widthPx / bounds.width;
     setInitialSelectPointRequest({
       id: Date.now(),
       point: { x: (start.x - bounds.left) * scale, y: (start.y - bounds.top) * scale },
       dragEndPoint: { x: (end.x - bounds.left) * scale, y: (end.y - bounds.top) * scale },
-      startMarquee: true,
+      targetShapeId,
+      screenPoint: start,
+      startMarquee: !targetShapeId,
       focusTextOnMiss: false,
     });
   }, [metrics.content.widthPx]);
-  const activateMarqueeEditing = useCallback(() => {
+  const activateBandEditing = useCallback(() => {
     if (!editing) onEdit(kind, pageNumber);
     onOverlayEditingChange(true);
   }, [editing, kind, onEdit, onOverlayEditingChange, pageNumber]);
-  const startMarqueeHandoff = useOverlayPreviewHandoff(completeMarqueeHandoff, activateMarqueeEditing, setMarqueeProgress);
+  const startShapeHandoff = useOverlayPreviewHandoff(completeBandHandoff, (bounds, start, id) => {
+    activateBandEditing();
+    completeBandHandoff(bounds, start, start, id);
+  });
+  const startMarqueeHandoff = useOverlayPreviewHandoff(completeBandHandoff, activateBandEditing, setMarqueeProgress);
   if (!region?.enabled) {
     return null;
   }
@@ -422,6 +438,21 @@ export function RunningRegionBand({
     metrics.content.widthPx,
     region,
   );
+  function pickRunningShape(event: ReactMouseEvent<HTMLDivElement>) {
+    if (overlayEditing || !candidates.length || (!editing && !shownOnPage) ||
+      (event.target instanceof Element && event.target.closest("button, .page-running-options, .page-running-edge"))) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || width <= 0) return;
+    const scale = rect.width / width;
+    const client = { x: event.clientX, y: event.clientY };
+    const point = { x: (client.x - rect.left) / scale, y: (client.y - rect.top) / scale };
+    const shape = pickOnSurface(event.currentTarget, candidates, point, client, {
+      eligible: item => !auxiliarySurfaceExtensions?.overlayEditPolicy?.unselectableShapeIds?.has(item.id),
+      scale, pointerType: event.nativeEvent instanceof PointerEvent ? event.nativeEvent.pointerType : "mouse",
+    });
+    if (!shape) return;
+    return { shape, point, client, rect };
+  }
   // 上の辺と下の辺がそれぞれ何を動かすか。ヘッダーは上の辺が用紙の端からの位置、下の辺が高さ。
   // フッターは逆に、上の辺が高さ、下の辺が用紙の下端からの位置。
   const heightText = tEditor("running.heightValue", { replace: { value: formatMm(region.heightMm) } });
@@ -443,7 +474,28 @@ export function RunningRegionBand({
         width: `${width}px`,
         height: `${height}px`,
       }}
+      onPointerMove={event => {
+        const hit = !event.buttons && !event.ctrlKey && !event.metaKey ? pickRunningShape(event) : undefined;
+        hover(event.currentTarget, hit?.shape, event.target);
+      }}
+      onPointerLeave={() => hover()}
+      onContextMenu={event => {
+        const hit = pickRunningShape(event);
+        if (!hit) return;
+        event.preventDefault();
+        event.stopPropagation();
+        activateBandEditing();
+        setInitialSelectPointRequest({
+          id: Date.now(), point: hit.point, screenPoint: hit.client, targetShapeId: hit.shape.id, openContextMenu: true,
+        });
+      }}
       onPointerDownCapture={(event) => {
+        hover();
+        if (event.button === 0 && !event.ctrlKey && !event.metaKey) {
+          const hit = pickRunningShape(event);
+          if (hit) startShapeHandoff(event, hit.rect, hit.shape.id);
+          return;
+        }
         const target = event.target instanceof Element ? event.target : null;
         if (overlayEditing || event.button !== 0 || (!event.ctrlKey && !event.metaKey)
           || target?.closest("button, .page-running-options")) {
@@ -635,8 +687,6 @@ export function RunningRegionDirectEditor({
   } = auxiliarySurfaceExtensions ?? {};
   const editorRef = useRef<HTMLDivElement | null>(null);
   const [selectedRunningBlockId, setSelectedRunningBlockId] = useState<string | null>(null);
-  const [runningSelectPointRequest, setRunningSelectPointRequest] = useState<OverlaySelectPointRequest | null>(null);
-  const runningSelectPointRequestIdRef = useRef(0);
   const blocks = useMemo(() => pageRunningRegionToTextFlowBlocks(region, kind, pageNumber), [kind, pageNumber, region]);
   const fieldTitle = fieldValues?.title;
   const fieldPage = fieldValues?.page;
@@ -647,10 +697,6 @@ export function RunningRegionDirectEditor({
       : { title: fieldTitle, page: fieldPage, total: fieldTotal }),
     [fieldPage, fieldTitle, fieldTotal],
   );
-  // The interactive layer sits above the running text at `z-index: 3` with `pointer-events: auto`,
-  // so mounting it for a shapeless header would swallow every click meant for the text editor. The
-  // removed SVG ghost returned null in exactly this case (the serializer bailed on an empty shape
-  // list); the display surface has no such constraint because it is never interactive.
   const runningOverlayHasShapes = useMemo(
     () => (region.overlay?.overlaySnapshot?.shapes?.length ?? 0) > 0,
     [region.overlay?.overlaySnapshot],
@@ -701,74 +747,7 @@ export function RunningRegionDirectEditor({
     return () => observer?.disconnect();
   }, [blocks, kind, onContentHeightChange, overlayEditing, overlayWidth]);
 
-  const nextRunningSelectPointRequestId = useCallback(() => {
-    runningSelectPointRequestIdRef.current += 1;
-    return Date.now() * 1000 + runningSelectPointRequestIdRef.current;
-  }, []);
-
-  const requestRunningRegionOverlaySelection = useCallback((
-    bounds: DOMRect,
-    clientX: number,
-    clientY: number,
-    startCrop: boolean,
-    dragEndScreenPoint?: ClientPoint,
-  ) => {
-    if (bounds.width <= 0 || overlayWidth <= 0) {
-      return;
-    }
-
-    // Zoom is uniform; deriving both axes from width also supports a zero-height band.
-    const scale = overlayWidth / bounds.width;
-    onOverlayEditingChange(true);
-    setRunningSelectPointRequest({
-      id: nextRunningSelectPointRequestId(),
-      point: {
-        x: (clientX - bounds.left) * scale,
-        y: (clientY - bounds.top) * scale,
-      },
-      screenPoint: {
-        x: clientX,
-        y: clientY,
-      },
-      dragEndPoint: dragEndScreenPoint
-        ? {
-            x: (dragEndScreenPoint.x - bounds.left) * scale,
-            y: (dragEndScreenPoint.y - bounds.top) * scale,
-          }
-        : undefined,
-      startCrop,
-      focusTextOnMiss: false,
-    });
-  }, [nextRunningSelectPointRequestId, onOverlayEditingChange, overlayWidth]);
-
-  const completeRunningPreviewHandoff = useCallback((bounds: DOMRect, start: ClientPoint, end: ClientPoint) => {
-    requestRunningRegionOverlaySelection(bounds, start.x, start.y, false, end);
-  }, [requestRunningRegionOverlaySelection]);
-  const activateRunningOverlayEditing = useCallback(() => onOverlayEditingChange(true), [onOverlayEditingChange]);
-  const startRunningRegionOverlayPreviewPointerHandoff = useOverlayPreviewHandoff(completeRunningPreviewHandoff, activateRunningOverlayEditing);
-
-  const handleRunningRegionOverlayPreviewPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || event.defaultPrevented) {
-      return;
-    }
-
-    startRunningRegionOverlayPreviewPointerHandoff(event, event.currentTarget.getBoundingClientRect());
-  }, [startRunningRegionOverlayPreviewPointerHandoff]);
-
-  const handleRunningRegionOverlayPreviewDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-
-    requestRunningRegionOverlaySelection(
-      event.currentTarget.getBoundingClientRect(),
-      event.clientX,
-      event.clientY,
-      true,
-    );
-  }, [requestRunningRegionOverlaySelection]);
-
   const handleRunningRegionSelectPointHandled = useCallback((requestId: number, hitShape: boolean) => {
-    setRunningSelectPointRequest((current) => current?.id === requestId ? null : current);
     onInitialSelectPointHandled?.(requestId);
     if (!hitShape) {
       onOverlayEditingChange(false);
@@ -824,7 +803,7 @@ export function RunningRegionDirectEditor({
             imageRequest={overlayImageRequest}
             actionRequest={overlayActionRequest}
             arrangeShortcutLabels={overlayArrangeShortcutLabels}
-            selectPointRequest={runningSelectPointRequest ?? initialSelectPointRequest}
+            selectPointRequest={initialSelectPointRequest}
             editPolicy={overlayEditPolicy}
             shapeDecorations={overlayShapeDecorations}
             onCommandHandled={onOverlayCommandHandled}
@@ -832,7 +811,6 @@ export function RunningRegionDirectEditor({
             onActionHandled={onOverlayActionHandled}
             onSelectPointHandled={handleRunningRegionSelectPointHandled}
             onRequestTextMode={() => {
-              setRunningSelectPointRequest(null);
               onOverlayEditingChange(false);
               focusRunningRegionTextEditor();
             }}
@@ -850,8 +828,6 @@ export function RunningRegionDirectEditor({
             heightPx={overlayHeight}
             className="page-running-direct-overlay preview"
             interactive
-            onPointerDown={handleRunningRegionOverlayPreviewPointerDown}
-            onDoubleClick={handleRunningRegionOverlayPreviewDoubleClick}
           />
         ) : null
       )}

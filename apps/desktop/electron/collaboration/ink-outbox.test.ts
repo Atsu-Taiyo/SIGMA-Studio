@@ -147,6 +147,32 @@ describe("the unsent combined ink writes kept on the device", () => {
     expect((await InkOutbox.open(inkFolder(directory))).stash().map(s => s.id)).toEqual(["goes"]);
   });
 
+  it("does not take off a layer with a stroke which arrives while the strokes set aside are written to the disk", async () => {
+    const server = new InkServer(material());
+    const outbox = await InkOutbox.open(inkFolder(await folder()));
+    other(server, d => addInkStrokes(d, [at("seen", "s1", 0)]));
+    const [layer] = server.placed();
+    await outbox.add(pending(server.fetch(), d => removeSheet(d, "s1"), true), null);
+    other(server, d => addInkStrokes(d, [at("goes", "s1", 12)]));
+    const latest = server.fetch(), setAside = outbox.addStash.bind(outbox);
+    let arrived = false;
+    outbox.addStash = async strokes => {
+      if (strokes.length && !arrived) {
+        arrived = true;
+        // The socket brings it into the state which the write is being made again from.
+        const known = latest.units.get(layer)!.vector();
+        other(server, d => addInkStrokes(d, [at("late", "s0", 40)]));
+        const { doc, seq } = server.units.get(layer)!;
+        latest.units.get(layer)!.applyUpdate(doc.difference(known));
+        (latest.revisions as Map<string, number>).set(layer, seq);
+      }
+      return setAside(strokes);
+    };
+    expect(await sendFirstInkCommit(outbox, { ...transport(server), latest: async () => latest })).toMatchObject({ status: "accepted", reapplied: true });
+    expect(ids(server.check())).toEqual(["late"]);
+    expect(outbox.stash().map(s => s.id)).toEqual(["goes"]);
+  });
+
   it("stops with the reason when the server refuses for something it cannot reapply", async () => {
     const directory = await folder();
     const server = new InkServer(material());

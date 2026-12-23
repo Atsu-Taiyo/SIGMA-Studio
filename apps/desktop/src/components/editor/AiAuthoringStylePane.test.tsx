@@ -133,7 +133,7 @@ it("lists what the review changed by itself, lets one change be put back, and ha
     // Newest first.
     expect([...list.querySelectorAll("li")].map(li => li.textContent!.split("最近")[0])).toEqual(["削除分数は大きく書く。", "書き換え常体で書く。丁寧体で書く。"]);
     for (const text of ["最近は確認できないため", "最近の書き方と食い違ったため"]) expect(list.textContent).toContain(text);
-    await act(async () => view.labelled("「常体で書く。」を元に戻す").click());
+    await act(async () => view.labelled("前の内容に戻す: 常体で書く。").click());
     expect(api.revertAutoChange).toHaveBeenCalledWith({ workspaceId: "ws1", id: "rewrite:1" });
     const switches = view.host.querySelectorAll<HTMLButtonElement>('[role="switch"]');
     expect(switches[2].getAttribute("aria-checked")).toBe("true");

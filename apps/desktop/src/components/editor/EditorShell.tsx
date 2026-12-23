@@ -2338,7 +2338,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       DOCUMENT_BLOCK_OPERATION_PORTS,
     )).document;
 
-    if (!options?.settled) next = settleNotebookEdit(next, current);
+    if (!options?.settled || next !== proposed) next = settleNotebookEdit(next, current);
     if (next === current) {
       // The reducer took nothing from the surface (its target is gone, or nothing changed).
       documentWriteReport.markUnsettled();

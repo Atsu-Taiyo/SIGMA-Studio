@@ -125,7 +125,7 @@ export function AgentTokensDialog({ actorId, bridge, onClose }: {
           title={t("collaboration.agentTokens.title")}
           description={t("collaboration.agentTokens.description")}
           onClose={onClose}
-          actions={<Button tone="primary" disabled={!tokens || "error" in tokens} onClick={() => setIssueOpen(true)}>
+          actions={<Button tone="primary" size="sm" disabled={!tokens || "error" in tokens} onClick={() => setIssueOpen(true)}>
             <Plus size={14} aria-hidden="true" />
             {t("collaboration.agentTokens.newToken")}
           </Button>}

@@ -13,7 +13,6 @@ import { useDocumentSession, useDocumentWritable } from "./document-session-cont
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
 
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
-import { isSvgImageAsset } from "@/lib/svg-to-sigma";
 import { BlockEditor } from "@/components/editor/BlockEditor";
 import { CommentThreadsPanel } from "@/components/editor/CommentThreadsPanel";
 import { EditorExtensionProvider } from "@/components/editor/editor-extension-context";
@@ -203,7 +202,6 @@ import { LayoutSectionFlowUnit,layoutSectionSideLabel } from "./page-canvas/layo
 import { publishLayoutSnapshot } from "./page-canvas/layout-snapshot";
 import { canInsertManualBreakAtBlock } from "./page-canvas/manual-break-context";
 import {
-  getTopmostBodyModeOverlayHit,
   materializeEmptyProblemAreaOverlayAnchors,
 } from "./page-canvas/overlay-anchor-materialization";
 import { Graph3DPictureFinisher, OverlayCanvasEditor } from "./page-canvas/overlay-editor-surface";
@@ -278,7 +276,7 @@ import {
 import { assignTextRunGroupIds } from "./page-canvas/text-run-groups";
 import type { RenderUnit } from "./page-canvas/types";
 import { useBlockDrag } from "./page-canvas/use-block-drag";
-import { hasRenderedGraphInk } from "./overlay-canvas/graph-ink-hit-test";
+import { createShapeHover, overBodyText, pickOnSurface } from "./overlay-canvas/pick-shape-at-point";
 import { useOverlayPreviewHandoff } from "./page-canvas/use-overlay-preview-handoff";
 import { usePageCanvasCommentGeometry } from "./page-canvas/use-page-canvas-comments";
 import { usePageCanvasMeasurement } from "./page-canvas/use-page-canvas-measurement";
@@ -1262,7 +1260,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     () => [
       ...getVisibleOverlayShapes(overlayView, "background", visiblePageRange, pinnedOverlayShapeIds),
       ...getVisibleOverlayShapes(overlayView, "foreground", visiblePageRange, pinnedOverlayShapeIds),
-    ],
+    ].reverse(),
     // `overlaySelectionKey` intentionally collapses the selection array to primitive deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [overlaySelectionKey, overlayView, visiblePageRange],
@@ -1491,10 +1489,35 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     setBlockAffordance((current) => (sameBlockAffordanceHover(current, next) ? current : next));
   }, [blockAffordancesEnabled, blockDrag, resolveBlockAffordanceAtPoint]);
 
+  const hoverShape = useMemo(() => createShapeHover(), []);
+  const pickBodyShape = useCallback((event: ReactMouseEvent<HTMLElement> | ReactPointerEvent<HTMLElement>) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (isOverlayEditing || runningRegionEditKind || !visibleBodyHitShapes.length ||
+      target?.closest(PAGE_CONTROL_SELECTOR + ", .page-margin-ruler, .page-running-edge, button, .page-running-editor-band, .page-running-options")) return;
+    const point = getOverflowOverlayPointFromClient(event.clientX, event.clientY);
+    if (!point) return;
+    const client = { x: event.clientX, y: event.clientY };
+    const shape = pickOnSurface(canvasRef.current, visibleBodyHitShapes, point, client, {
+      pointerType: "pointerType" in event ? event.pointerType : "mouse", scale: zoom / 100,
+      eligible: item => !editorExtensions?.overlayEditPolicy?.unselectableShapeIds?.has(item.id),
+    });
+    const route = resolveBodyPointerRoute({
+      hitShapeId: shape?.id ?? null,
+      selectedShapeIds: routableOverlayShapeIds,
+      pointerOverBodyText: !!shape && !event.ctrlKey && !event.metaKey &&
+        !(shape.type === "image" && shape.props.tikz) && overBodyText(client, target),
+      pointerOnLink: !!target?.closest(".url-detected"),
+      modifiers: { alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey },
+    });
+    return { shape, route };
+  }, [editorExtensions?.overlayEditPolicy?.unselectableShapeIds, getOverflowOverlayPointFromClient, isOverlayEditing, routableOverlayShapeIds, runningRegionEditKind, visibleBodyHitShapes, zoom]);
+
   const updateLastPagePointerPoint = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     lastPagePointerPointRef.current = getOverlayPointFromClient(event.clientX, event.clientY);
     updateBlockAffordanceHover(event.clientX, event.clientY, event.target);
-  }, [getOverlayPointFromClient, updateBlockAffordanceHover]);
+    const hit = event.buttons || isWhiteboard ? undefined : pickBodyShape(event);
+    hoverShape(event.currentTarget, hit?.route === "overlayShape" ? hit.shape : undefined, event.target);
+  }, [getOverlayPointFromClient, updateBlockAffordanceHover, hoverShape, isWhiteboard, pickBodyShape]);
 
   /**
    * 掴んだ瞬間に「何が追従するか」を 1 回だけ決める。
@@ -2113,7 +2136,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const completeOverlayPreviewHandoff = useCallback((bounds: DOMRect, start: ClientPoint, end: ClientPoint, targetShapeId?: string) => {
     requestOverlayPreviewSelection(bounds, start.x, start.y, false, true, null, end, targetShapeId);
   }, [requestOverlayPreviewSelection]);
-  const activateBodyOverlayEditing = useCallback(() => setOverlayEditing(true), []);
+  // Select as soon as the editor mounts. The handoff keeps the original member for the drag.
+  const activateBodyOverlayEditing = useCallback((bounds: DOMRect, start: ClientPoint, targetShapeId?: string) => {
+    if (targetShapeId) requestOverlayPreviewSelection(bounds, start.x, start.y, false, false, null, undefined, targetShapeId);
+    else setOverlayEditing(true);
+  }, [requestOverlayPreviewSelection]);
   const startOverlayPreviewPointerHandoff = useOverlayPreviewHandoff(completeOverlayPreviewHandoff, activateBodyOverlayEditing);
 
   /**
@@ -2624,7 +2651,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     problemAreaColumnLayouts,
   ]);
 
-  const handlePageContextMenu = useCallback((event: PageMenuPress) => {
+  /** `hit` is the shape under a right click. A long press asks for the body: figures have a menu of their own there. */
+  const handlePageContextMenu = useCallback((event: PageMenuPress, hit?: ReturnType<typeof pickBodyShape>) => {
     if (isOverlayEditing) {
       return;
     }
@@ -2632,18 +2660,17 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".page-column-rule-control")) return;
     const canvas = canvasRef.current;
-    const overlayPoint = !runningRegionEditKind ? getOverflowOverlayPointFromClient(event.clientX, event.clientY) : null;
-    const svgImage = overlayPoint ? getTopmostBodyModeOverlayHit(visibleBodyHitShapes, overlayPoint, shape => hasRenderedGraphInk(canvasRef.current, shape.id, { x: event.clientX, y: event.clientY })) : null;
-    if (canvas && svgImage?.type === "image" && isSvgImageAsset(overlay?.overlaySnapshot?.assets[svgImage.props.assetId])) {
+    const contextShape = hit?.route === "overlayShape" ? hit.shape : undefined;
+    if (canvas && contextShape) {
       event.preventDefault();
       event.stopPropagation();
       setBodyContextMenu(null);
       setProblemContextMenu(null);
-      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, null, undefined, svgImage.id, true);
+      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, null, undefined, contextShape.id, true);
       return;
     }
     // Hit-test the empty gutter instead of putting a transparent button over full-width body text.
-    if (!isPagedRender && canvas && !svgImage && !runningRegionEditKind && metrics.flow.columnCount > 1
+    if (!isPagedRender && canvas && !contextShape && !runningRegionEditKind && metrics.flow.columnCount > 1
       && !target?.closest('[data-flow-span="full"], .layout-section-independent-columns')) {
       const rect = canvas.getBoundingClientRect();
       const x = (event.clientX - rect.left) * 100 / zoom;
@@ -2742,11 +2769,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     isOverlayEditing,
     isPagedRender,
     metrics,
-    getOverflowOverlayPointFromClient,
-    overlay,
     requestOverlayPreviewSelection,
     runningRegionEditKind,
-    visibleBodyHitShapes,
     onSelect,
     openBodyContextMenu,
     pageDocument,
@@ -2831,28 +2855,14 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     const target = event.target instanceof Element ? event.target : null;
     // 紙面の操作の層は図形より上。下に図形があっても当たり判定に回さない (図形の無い所の押下と同じ扱い)。
-    const overlayPoint = !isOverlayEditing && !runningRegionEditKind && !target?.closest(PAGE_CONTROL_SELECTOR)
-      ? getOverflowOverlayPointFromClient(event.clientX, event.clientY)
-      : null;
-    const hitShape = overlayPoint ? getTopmostBodyModeOverlayHit(visibleBodyHitShapes, overlayPoint, shape => hasRenderedGraphInk(canvasRef.current, shape.id, { x: event.clientX, y: event.clientY })) : null;
-    const bodyPointerRoute = resolveBodyPointerRoute({
-      hitShapeId: hitShape?.id ?? null,
-      selectedShapeIds: routableOverlayShapeIds,
-      // 透過は「下の本文を触らせるため」の規約なので、下に本文があるときだけ効かせる。用紙の外に
-      // はみ出したオブジェクトも余白のオブジェクトも、ここが false になって素のクリックで掴める。
-      // 図形に当たっていない押下では経路が本文で確定するので、その分の走査は省く。
-      // TikZ images are directly editable on tap, including when they overlap body text.
-      pointerOverBodyText: hitShape && !(hitShape.type === "image" && hitShape.props.tikz)
-        ? !!findEditableElementUnderPoint({ x: event.clientX, y: event.clientY })
-        : false,
+    const overlayHit = pickBodyShape(event);
+    const hitShape = overlayHit?.shape ?? null;
+    const bodyPointerRoute = overlayHit?.route ?? resolveBodyPointerRoute({
+      hitShapeId: null, selectedShapeIds: routableOverlayShapeIds, pointerOverBodyText: false,
       pointerOnLink: !!target?.closest(".url-detected"),
-      modifiers: {
-        alt: event.altKey,
-        ctrl: event.ctrlKey,
-        meta: event.metaKey,
-        shift: event.shiftKey,
-      },
+      modifiers: { alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey },
     });
+    hoverShape();
     if (activeBlockSelection.ids.length > 0 && !shouldKeepBlockSelectionOnPagePointerDown({
       isBlockSelectionControl: !!target?.closest(BLOCK_SELECTION_KEEP_SELECTOR),
       isOverlayEditing,
@@ -2926,8 +2936,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     if (!runningRegionEditKind && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       const canvas = canvasRef.current;
-      // `resolveBodyPointerRoute` が経路の唯一の出典。ここは修飾キーなしの枝なので、実質
-      // 「当たった図形が選択済みか」だけが効く。Ctrl/Cmd は下の枝が同じ規約で拾う。
       if (canvas && hitShape && bodyPointerRoute === "overlayShape") {
         pageDoubleTapRef.current = null;
         startOverlayPreviewPointerHandoff(event, canvas.getBoundingClientRect(), hitShape.id);
@@ -3016,7 +3024,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     editRunningRegion(null);
     setHorizontalMarginEditPageNumber(hit.pageNumber);
     beginPageMarginDrag(hit.edge, event.clientX);
-  }, [documentWritable, isWhiteboard, isOverlayEditing, runningRegionEditKind, getOverflowOverlayPointFromClient, visibleBodyHitShapes, routableOverlayShapeIds, activeBlockSelection.ids.length, metrics, pageCount, pageHeightPx, visibleLayout, editRunningRegion, setHorizontalMarginEditPageNumber, beginPageMarginDrag, horizontalMarginEditPageNumber, startOverlayPreviewPointerHandoff, requestOverlayPreviewSelection, enableRunningRegion]);
+  }, [documentWritable, isWhiteboard, isOverlayEditing, runningRegionEditKind, pickBodyShape, hoverShape, routableOverlayShapeIds, activeBlockSelection.ids.length, metrics, pageCount, pageHeightPx, visibleLayout, editRunningRegion, setHorizontalMarginEditPageNumber, beginPageMarginDrag, horizontalMarginEditPageNumber, startOverlayPreviewPointerHandoff, requestOverlayPreviewSelection, enableRunningRegion]);
 
   useEffect(() => {
     if (!problemContextMenu && !bodyContextMenu) {
@@ -3214,7 +3222,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               "--whiteboard-canvas-width": "20000px",
               "--whiteboard-canvas-height": "20000px",
             } as CSSProperties}
-            onContextMenuCapture={handlePageContextMenu}
+            onContextMenuCapture={event => handlePageContextMenu(event, pickBodyShape(event))}
             onDragOver={handlePageDragOver}
             onDrop={handlePageDrop}
             onPointerMove={updateLastPagePointerPoint}
@@ -3398,11 +3406,12 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           data-page-height={pageHeightPx}
           data-page-stride={pageHeightPx + PAGE_GAP_PX}
           {...getCanvasArrangementAttributes(arrangement)}
-          onContextMenuCapture={handlePageContextMenu}
+          onContextMenuCapture={event => handlePageContextMenu(event, pickBodyShape(event))}
           onDragOver={handlePageDragOver}
           onDrop={handlePageDrop}
           onPointerMove={updateLastPagePointerPoint}
           onPointerLeave={() => {
+            hoverShape();
             if (!blockDrag.isDragging()) {
               lastAffordancePointRef.current = null;
               setBlockAffordance(EMPTY_BLOCK_AFFORDANCE_HOVER);

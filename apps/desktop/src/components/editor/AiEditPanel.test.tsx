@@ -972,7 +972,7 @@ describe("AssistantTurnView", () => {
     expect(html).toContain("−1行");
     expect(html).toContain("+1行");
     expect(html).not.toContain("本文を更新");
-    expect(html).toContain('aria-label="適用を元に戻す"');
+    expect(html).toContain("変更を戻す");
     expect(html).not.toContain("disabled");
   });
 
@@ -994,7 +994,7 @@ describe("AssistantTurnView", () => {
       />,
     );
 
-    expect(html).toContain('aria-label="適用を元に戻す"');
+    expect(html).toContain("変更を戻す");
     expect(html).toContain("disabled");
     expect(html).toContain("この適用には取り消しに必要な情報が記録されていないため、元に戻せません");
   });
@@ -1009,7 +1009,7 @@ describe("AssistantTurnView", () => {
     );
 
     expect(html).toContain("適用した変更");
-    expect(html).not.toContain('aria-label="適用を元に戻す"');
+    expect(html).not.toContain("変更を戻す");
     expect(html).not.toContain("元に戻せません");
   });
 
