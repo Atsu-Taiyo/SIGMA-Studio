@@ -91,7 +91,8 @@ final class PageListTests: UXMeasure {
         app.terminate(); app.launch()
         XCTAssertTrue(control("書く").waitForExistence(timeout: 30)); sleep(3)
         shot("box-4-opened-again")
-        XCTAssertTrue(memo.exists, "and after the next start")
+        // Nobody writes in it now, so it has no name on the screen: its letters are looked for on the paper.
+        XCTAssertGreaterThan(ink(CGRect(x: 290, y: 685, width: 70, height: 40)), 40, "and after the next start")
     }
 
     func testABoxOnAnAddedPageGoesWithItsPage() {
