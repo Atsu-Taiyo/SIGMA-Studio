@@ -24,8 +24,8 @@ function written() {
   const figure = (id: string, y: number) => ({ id, type: "geo", x: 90, y, anchor: { type: "page" }, props: { w: 20, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" } });
   return withInkShapes({ ...note, pageLayout: { ...note.pageLayout, header } } as SigmaDocument, [figure("f1", STRIDE + 50), figure("f3", 3 * STRIDE + 50)] as never);
 }
-const strokes = Array.from({ length: PAGES * 3 }, (_, i) => ({ id: "stroke_" + i, ...createInkStroke([{ x: 0, y: 0 }, { x: 30, y: 9 }], "pen", "#222222", 2,
-  { type: "sheet", sectionId: "s" + Math.floor(i / 3), leaf: 0, dx: 20, dy: 40 + i }) }));
+const strokes = Array.from({ length: PAGES * 3 }, (_, i) => createInkStroke([{ x: 0, y: 0 }, { x: 30, y: 9 }], "pen", "#222222", 2,
+  { type: "sheet", sectionId: "s" + Math.floor(i / 3), leaf: 0, dx: 20, dy: 40 + i }));
 
 /** The devices of one shared note. What one of them writes reaches the server and, from there, the others. */
 async function devices(count: number) {

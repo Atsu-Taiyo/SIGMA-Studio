@@ -63,7 +63,7 @@ export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number):
 export function moveSheets(doc: SigmaDocument, ids: ReadonlySet<string>, before?: string): SigmaDocument {
   const runs = sectionsOf(doc.content), moved = runs.filter(run => ids.has(run.section.id)), next = runs.filter(run => !ids.has(run.section.id));
   const at = before === undefined ? next.length : next.findIndex(run => run.section.id === before);
-  if (at < 0 || moved.length !== ids.size) return doc;
+  if (at < 0) return doc;
   next.splice(at, 0, ...moved);
   return next.every((run, i) => run === runs[i]) ? doc : withRuns(doc, next);
 }

@@ -162,9 +162,11 @@ describe("what is fixed to the paper", () => {
     expect(at(moved)).toEqual({ "on-b": STRIDE + 20, "on-a": 2 * STRIDE + 10, "on-c": 3 * STRIDE + 30, tied: 40 });
     expect(ids(moveSheets(doc, new Set([c.id, b.id]), a.id))).toEqual([b.id, c.id, a.id]);
     // Where they are already, or in front of a sheet which is gone or goes with them, nothing changes.
-    for (const [chosen, before] of [[[a.id, b.id], c.id], [[b.id, c.id], undefined], [[a.id], "gone"], [[a.id, b.id], b.id], [[a.id, "gone"], undefined], [[], a.id]] as const) {
+    for (const [chosen, before] of [[[a.id, b.id], c.id], [[b.id, c.id], undefined], [[a.id], "gone"], [[a.id, b.id], b.id], [["gone"], a.id], [[], a.id]] as const) {
       expect(moveSheets(doc, new Set(chosen), before)).toBe(doc);
     }
+    // One of them was removed on another device in the meantime.
+    expect(ids(moveSheets(doc, new Set([a.id, "gone"])))).toEqual([b.id, c.id, a.id]);
   });
   it("gives a stroke without a place one on its sheet, and leaves it alone from then on", () => {
     const { doc, a, b, c, places } = three(), loose = (y: number) => ({ ...pen(), y });
