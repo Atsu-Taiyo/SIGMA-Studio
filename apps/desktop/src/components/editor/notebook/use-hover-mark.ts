@@ -34,16 +34,16 @@ export function useHoverMark(options: {
   ink?: InkLine;
   /** The radius of the eraser, while it is in hand. */
   eraser?: number; ring: RefObject<HTMLElement | null>;
-  /** The figures on the page, for a tool which takes them with a tap, and those it takes at a place. */
-  figures(): Figure[];
-  takes?(point: OverlayPoint, figures: readonly Figure[]): readonly string[];
+  /** The figures on the page (`Selection.takeable`), for a tool which takes them with a tap, and those it takes at a place. */
+  figures(): readonly (readonly Figure[])[];
+  takes?(point: OverlayPoint, figures: readonly (readonly Figure[])[]): readonly string[];
   /** The pencil writes over what is chosen (`useInkGestures`). */
   loose: boolean;
 }) {
   const { canvas, enabled, tool, ink, eraser } = options;
   const latest = useRef(options);
   /** Where the figures are drawn. Asked once, until something changes. */
-  const known = useRef<Figure[]>(undefined);
+  const known = useRef<ReturnType<typeof options.figures>>(undefined);
   const hide = useRef(() => {});
   /** Settings > Apple Pencil: whether the tool is shown where the pencil hovers. */
   const previews = useRef(true);

@@ -28,6 +28,9 @@ const graph = (id: string, [x, y]: At, [w, h]: At) => ({ id, type: "graph2dShape
 const table = (id: string, [x, y]: At) => buildInsertShape({ kind: "insert", command: "table", tableCellSize: TABLE_CLICK_CELL }, { x, y }, { x, y }, id)!;
 const solid = (id: string, [x, y]: At, [w, h]: At) => ({ id, type: "graph3dShape", x, y, rotation: 0, props: { w, h,
   spec: createGraph3DSpecPreset("revolution", new Proxy({}, { get: (_, name) => String(name) }) as Parameters<typeof createGraph3DSpecPreset>[1]) } });
+const photo = (id: string, [x, y]: At, [w, h]: At) => ({ id, type: "image", x, y, rotation: 0, stackLayer: "background", props: { assetId: "asset_a", w, h } });
+const picture = { asset_a: { id: "asset_a", type: "image", props: { w: 160, h: 120, name: "photo", isAnimated: false, fileSize: 200, mimeType: "image/svg+xml",
+  src: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120"><rect width="160" height="120" fill="#ccd"/></svg>') } } };
 const note = (...shapes: object[]) => sample([text("p_a", LONG), text("p_b", LONG)], shapes, "2.1");
 
 const el = (page: Page, id: string) => page.locator(`.editor-canvas [data-overlay-shape-id="${id}"]`).first();
@@ -66,6 +69,19 @@ async function drag(page: Page, points: readonly At[], end: "pointerup" | "point
     send(last, list[list.length - 1]);
   }, [points as At[], end] as const);
   await page.waitForTimeout(150);
+}
+/** A finger which stays where it landed until a menu would open. */
+async function rest(page: Page, at: At) {
+  const [[x, y]] = await onScreen(page, [at]);
+  await page.waitForTimeout(600);
+  await page.evaluate(async ([x, y]) => {
+    Element.prototype.setPointerCapture = () => {};
+    const target = document.elementFromPoint(x, y)!, send = (name: string) => target.dispatchEvent(new PointerEvent(name,
+      { pointerId: 12, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
+    send("pointerdown");
+    await new Promise(r => setTimeout(r, 640));
+    send("pointerup");
+  }, [x, y] as const);
 }
 const move = async (page: Page, from: At, to: At) => { const [a, b] = await onScreen(page, [from, to]); await drag(page, line(...a, ...b)); };
 /** Where a finger takes hold of a grip: all of its room, on the screen. */
@@ -118,9 +134,8 @@ test("図形・立体・グラフ・表・3D教材・数式・文字の箱・写
   const doc = note(geo("circle", "ellipse", [60, 250], [90, 90]), geo("triangle", "triangle", [190, 250], [110, 90], { apexX: 55 }),
     lined("line", [330, 250], [[0, 0], [110, 80]]), arrow("arrow", [480, 330], [110, -80]), geo("sphere", "sphere", [630, 250], [90, 90]),
     graph("graph", [60, 400], [220, 180]), table("table", [420, 420]), solid("solid", [60, 640], [200, 160]), formula, words("words", [330, 760], [120, 30], "箱の文字"),
-    { id: "photo", type: "image", x: 540, y: 640, rotation: 0, stackLayer: "background", props: { assetId: "asset_a", w: 160, h: 120 } });
-  Object.assign(doc.pageLayout!.overlay.overlaySnapshot.assets, { asset_a: { id: "asset_a", type: "image", props: { w: 160, h: 120, name: "photo", isAnimated: false, fileSize: 200, mimeType: "image/svg+xml",
-    src: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120"><rect width="160" height="120" fill="#ccd"/></svg>') } } });
+    photo("photo", [540, 640], [160, 120]));
+  Object.assign(doc.pageLayout!.overlay.overlaySnapshot.assets, picture);
   await open(page, doc);
   // Inside what has an inside, and beside a line as far as a finger misses it.
   for (const [id, at] of [["circle", [105, 275]], ["triangle", [245, 320]], ["line", [385, 300]], ["arrow", [535, 280]], ["sphere", [675, 275]], ["graph", [110, 440]],
@@ -364,8 +379,8 @@ test("指で書くとき、紙を動かしたとき、動いている紙を止�
   await expect(frame(page)).toHaveCount(0);
 });
 
-test("図形の上のテープは、指で押すと開く。固定したものは選ばれない", async ({ page }) => {
-  await open(page, note(geo("box", "rectangle", [240, 360], [240, 160]), { ...geo("locked", "rectangle", [100, 700], [200, 120]), locked: true }));
+test("図形の上のテープは、指で押すと開く", async ({ page }) => {
+  await open(page, note(geo("box", "rectangle", [240, 360], [240, 160])));
   await pick(page, "マスキングテープ");
   const [a, b] = await onScreen(page, [[270, 440], [430, 440]]);
   await stylus(page, line(...a, ...b));
@@ -376,8 +391,76 @@ test("図形の上のテープは、指で押すと開く。固定したもの�
   await expect(frame(page)).toHaveCount(0);
   await tap(page, [270, 390]);
   await expectChosen(page, "box");
-  await tap(page, [200, 760]);
+});
+
+test("ロックした図形は、ほかに無いときだけ選ばれ、指では動かない。その中の図形と本文も、1回で押せる", async ({ page }) => {
+  await open(page, sample([text("p_a", "短い行"), text("p_b", "")], [geo("locked", "rectangle", [50, 56], [600, 400], {}, { locked: true }),
+    geo("inner", "ellipse", [340, 300], [80, 80]), geo("around", "rectangle", [60, 600], [500, 300]), geo("fixed", "ellipse", [200, 700], [100, 100], {}, { locked: true })], "2.1"));
+  await tap(page, [200, 400]);
+  await expectChosen(page, "locked");
+  await expect(actions(page).getByRole("button", { name: "ロック解除" })).toBeVisible();
+  await expect(page.locator("[data-grip]")).toHaveCount(0);
+  await move(page, [200, 400], [260, 440]);
+  expect(await place(page, "locked")).toEqual([50, 56]);
+  await expectChosen(page, "locked");
+
+  await tap(page, [380, 340]);
+  await expectChosen(page, "inner");
+  await tap(page, [200, 400]);
+  await expectChosen(page, "locked");
+  const at = await glyph(page, "短い行", 1);
+  await page.waitForTimeout(550);
+  await page.touchscreen.tap(at.x + 2, at.y + at.height / 2);
+  await expect.poll(() => caretInBody(page)).toBe(true);
   await expect(frame(page)).toHaveCount(0);
+
+  // The free frame around it comes first.
+  await tap(page, [250, 750]);
+  await expectChosen(page, "around");
+  // The pencil writes over the locked one as well.
+  await tap(page, [200, 400]);
+  await expectChosen(page, "locked");
+  const [a, b] = await onScreen(page, [[120, 400], [220, 420]]);
+  await stylus(page, line(...a, ...b));
+  await expect(frame(page)).toHaveCount(0);
+  expect(await ink(page)).toHaveLength(1);
+  expect((await figures(page)).map(s => s.id).toSorted()).toEqual(["around", "fixed", "inner", "locked"]);
+});
+
+test("指で選んだ図形は、長押しでメニューが開く。選んでいない図形は、ペンのままでは長押しで何も起きない", async ({ page }) => {
+  await open(page, note(geo("box", "rectangle", [240, 360], [200, 140]), geo("other", "rectangle", [240, 640], [200, 140])));
+  // A hand rests there as long.
+  await rest(page, [340, 710]);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(frame(page)).toHaveCount(0);
+  await tap(page, [340, 430]);
+  await expectChosen(page, "box");
+  await rest(page, [340, 430]);
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.getByRole("menuitem", { name: "ロック", exact: true }).tap();
+  await actions(page).getByRole("button", { name: "ロック解除" }).tap();
+  await rest(page, [340, 430]);
+  await page.getByRole("menuitem", { name: "複製", exact: true }).tap();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  expect((await figures(page)).filter(s => s.type === "geo")).toHaveLength(3);
+  // After all of this it is still the finger's: the pencil writes over it.
+  await expect(frame(page)).toHaveCount(1);
+  const [a, b] = await onScreen(page, [[300, 430], [400, 450]]);
+  await stylus(page, line(...a, ...b));
+  await expect(frame(page)).toHaveCount(0);
+  expect(await ink(page)).toHaveLength(1);
+});
+
+test("切り抜いている写真に指を置いていても、終えた後にメニューが開かない", async ({ page }) => {
+  const doc = note(photo("photo", [240, 360], [240, 180]));
+  Object.assign(doc.pageLayout!.overlay.overlaySnapshot.assets, picture);
+  await open(page, doc);
+  await tap(page, [360, 450]);
+  await actions(page).getByRole("button", { name: "切り抜く" }).tap();
+  await rest(page, [360, 450]);
+  await actions(page).getByRole("button", { name: "完了" }).tap();
+  await expect(actions(page).getByRole("button", { name: "切り抜く" })).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveCount(0);
 });
 
 test("ホワイトボードでも、ペンのまま指で図形を選んで動かせる。空いた所では紙が動く", async ({ page }) => {

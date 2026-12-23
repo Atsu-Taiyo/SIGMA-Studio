@@ -14,7 +14,7 @@ const ROOM_PX = 4;
  * What is chosen, with the grips to make it larger or smaller. While a grip is dragged the page shows the result;
  * the note changes once, when the grip is let go.
  */
-export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, tap, free, edges, shown: show }: {
+export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, tap, free, locked, edges, shown: show }: {
   canvas: HTMLElement; chosen: readonly OverlayShape[]; assets: Record<string, OverlayAsset>; area: Area; polygon?: readonly OverlayPoint[];
   scale: number;
   reshape(change: Reshaping): void;
@@ -22,6 +22,8 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   tap?(at: ScreenPoint): void;
   /** Each edge moves by itself, also of a picture: the frame of a photo being cropped. */
   free?: boolean;
+  /** It is only shown what is chosen. Nothing takes hold of it. */
+  locked?: boolean;
   /** The frame lies on the edges of a photo, which is not covered: the photo is seen as it is. */
   edges?: boolean;
   /** What the dragged frame becomes on the page, when that is not the frame itself (the part of a photo it crops). */
@@ -35,9 +37,10 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const shown: Area = !change ? area : "shape" in change ? figureArea(change.shape) : {
     left: change.origin.x + (area.left - change.origin.x) * change.factor, top: change.origin.y + (area.top - change.origin.y) * change.factor,
     width: area.width * change.factor, height: area.height * change.factor };
-  const grips = useMemo((): LaidGrip[] => layGrips(gripsOf(change && "shape" in change ? [change.shape] : chosen, shown, scale, { free, kept }), shown, scale, { fixed: free, all: !!kept }),
+  const grips = useMemo((): LaidGrip[] => locked ? []
+    : layGrips(gripsOf(change && "shape" in change ? [change.shape] : chosen, shown, scale, { free, kept }), shown, scale, { fixed: free, all: !!kept }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `shown` follows from these.
-    [chosen, change, area, scale, free, kept]);
+    [chosen, change, area, scale, free, kept, locked]);
 
   // The page keeps drawing what the note holds. Until the grip is let go that is hidden, or drawn in the new size.
   useLayoutEffect(() => {
@@ -92,7 +95,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const box = { left: shown.left - (wide - shown.width) / 2 - room, top: shown.top - (high - shown.height) / 2 - room, width: wide + 2 * room, height: high + 2 * room };
   return <>
     {drawn && <div className="notebook-reshaped" data-under-ink={show ? "" : undefined}><OverlayShapeReadOnlyView shape={{ ...drawn, id: "reshaped" }} assets={assets}/></div>}
-    <div className="notebook-selection" style={box} data-changing={change ? "" : undefined} data-edges={edges ? "" : undefined}>
+    <div className="notebook-selection" style={box} data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined} data-edges={edges ? "" : undefined}>
       <svg className="notebook-outline">{polygon && !change
         ? <polygon points={polygon.map(p => `${p.x - box.left},${p.y - box.top}`).join(" ")} fillRule="evenodd"/>
         : <rect width="100%" height="100%"/>}</svg>
