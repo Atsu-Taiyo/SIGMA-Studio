@@ -1,0 +1,130 @@
+import type { OverlayPoint, OverlayShape } from "@/features/document";
+import {
+  alignShapes, distributeShapes, flipShapesAround, getSelectionRotationPivot, getShapeSelectionBounds, isInk, mergeShapesById, rotateShapesAround, strokeBounds, type InkLine,
+} from "@/features/drawing";
+import { applySelectionUnitTransforms, getStyleTargetIds, unlockVisibleShape } from "../overlay-canvas/selection-command-model";
+import { createOverlayGroupId } from "../overlay-canvas/ids";
+import { getUnlockedTransformShapes, groupOverlayShapes, isShapeLockedInTree, normalizeOverlayGroups, ungroupOverlayShapes } from "../overlay-canvas/grouping";
+import { reorderShapes, type OverlayArrangeAction } from "../overlay-canvas/reorder-shapes";
+import { applyStylePatchToShape } from "../overlay-canvas/style-patch";
+import type { OverlayActionRequestInput } from "../page-overlay-types";
+import { turnedInk } from "./photos";
+
+/** What the editor of the material does with figures, asked for in its own words (`shape-action-menu.ts`). */
+export type FigureRequest = Extract<OverlayActionRequestInput,
+  { type: "style" | "arrange" | "align" | "distribute" | "group" | "ungroup" | "toggleLock" | "transform" }>;
+const REQUESTS = new Set<string>(["style", "arrange", "align", "distribute", "group", "ungroup", "toggleLock", "transform"] satisfies FigureRequest["type"][]);
+export const isFigureRequest = (request: { type: string }): request is FigureRequest => REQUESTS.has(request.type);
+/** These put figures in other places. What they hang on follows from there, as after a move by hand. */
+export const movesFigures = ({ type }: FigureRequest) => type === "align" || type === "distribute" || type === "transform";
+
+type Ids = ReadonlySet<string>;
+const NONE: Ids = new Set();
+
+/** How much of the page a locked picture behind the text covers to be the paper itself: the page of a PDF. */
+const PAPER_PART = .9;
+/** Figures which are locked, by themselves or with their group, as if they were not: a press can find them. */
+export function lockedFigures(shapes: OverlayShape[], page: { widthPx: number; heightPx: number }): OverlayShape[] {
+  return shapes.filter(s => !isInk(s) && s.type !== "group" && isShapeLockedInTree(shapes, s) && !isPaper(s, page))
+    .map(s => ({ ...unlockVisibleShape(s), ...(s.hidden && { hidden: true }) }));
+}
+function isPaper(shape: OverlayShape, page: { widthPx: number; heightPx: number }) {
+  if (shape.stackLayer !== "background") return false;
+  const { w, h } = getShapeSelectionBounds(shape);
+  return w >= page.widthPx * PAPER_PART || h >= page.heightPx * PAPER_PART;
+}
+
+/** The figures which are chosen, a group as one. Handwriting is none of them. */
+export const chosenUnits = (shapes: readonly OverlayShape[], ids: Ids): OverlayShape[] =>
+  shapes.filter(s => ids.has(s.id) && !isInk(s) && !(s.parentId && ids.has(s.parentId)));
+
+/**
+ * One operation on the figures among `ids`, with the functions the editor of the material uses, so that both do the
+ * same. `shapes` are all shapes of the note where they are drawn. Handwriting is not styled, lined up or grouped: one
+ * stroke alone means nothing. It only turns together with the figures it was chosen with. `ids` in the answer is set
+ * when other shapes are chosen afterwards.
+ */
+export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRequest): { shapes: OverlayShape[]; ids?: string[] } {
+  const units = chosenUnits(shapes, ids), unitIds = units.map(s => s.id);
+  if (!units.length) return { shapes };
+  const free = units.filter(s => !isShapeLockedInTree(shapes, s));
+  switch (request.type) {
+    case "style": {
+      const targets = getStyleTargetIds(shapes, unitIds, NONE);
+      return { shapes: normalizeOverlayGroups(shapes.map(s => targets.has(s.id) && !isInk(s) ? styled(s, request.style) : s)) };
+    }
+    case "arrange":
+      return { shapes: reorderAmongInk(shapes, free.map(s => s.id), request.action) };
+    case "align":
+    case "distribute": {
+      // A label which hangs on a figure of the same choice goes with it.
+      const own = free.filter(s => !(s.anchor?.type === "shape" && ids.has(s.anchor.shapeId)));
+      if (own.length < (request.type === "align" ? 2 : 3)) return { shapes };
+      const to = request.type === "align" ? alignShapes(own, request.action) : distributeShapes(own, request.axis);
+      return { shapes: normalizeOverlayGroups(applySelectionUnitTransforms(shapes, own, to)) };
+    }
+    case "transform": {
+      const turning = getUnlockedTransformShapes(shapes, unitIds).filter(s => !isInk(s));
+      const middle = getSelectionRotationPivot(turning, shapes);
+      if (!middle) return { shapes };
+      const { action } = request;
+      const next = action === "rotateClockwise" || action === "rotateCounterclockwise"
+        ? rotateShapesAround(turning, middle, action === "rotateClockwise" ? Math.PI / 2 : -Math.PI / 2)
+        : flipShapesAround(turning, middle, action);
+      const ink = shapes.filter(isInk).filter(s => ids.has(s.id)).map(s => action === "rotateClockwise" ? turnedInk(s, middle)
+        : action === "rotateCounterclockwise" ? turnedInk(turnedInk(turnedInk(s, middle), middle), middle) : mirroredInk(s, middle, action));
+      return { shapes: normalizeOverlayGroups(mergeShapesById(shapes, [...next, ...ink])) };
+    }
+    case "group": {
+      const done = groupOverlayShapes(shapes, unitIds, createOverlayGroupId);
+      return { shapes: done.shapes, ids: done.selectedIds };
+    }
+    case "ungroup": {
+      const done = ungroupOverlayShapes(shapes, unitIds);
+      return { shapes: done.shapes, ids: done.selectedIds };
+    }
+    case "toggleLock": {
+      const locked = free.length > 0, own = new Set(unitIds);
+      return { shapes: shapes.map(s => own.has(s.id) ? { ...s, locked } as OverlayShape : s) };
+    }
+  }
+}
+
+function styled(shape: OverlayShape, style: Extract<FigureRequest, { type: "style" }>["style"]): OverlayShape {
+  const next = applyStylePatchToShape(shape, style);
+  // A picture from outside keeps its own weight until a width is chosen here.
+  if (style.size === undefined || !("strokeScale" in next.props)) return next;
+  const props = { ...next.props };
+  delete props.strokeScale;
+  return { ...next, props } as OverlayShape;
+}
+
+/** Handwriting seen in a mirror through `middle`. */
+function mirroredInk(stroke: InkLine, middle: OverlayPoint, axis: "horizontal" | "vertical"): InkLine {
+  const across = axis === "horizontal";
+  return { ...stroke, ...(across ? { x: middle.x * 2 - stroke.x } : { y: middle.y * 2 - stroke.y }),
+    props: { ...stroke.props, points: stroke.props.points.map(p => across ? { ...p, x: -p.x } : { ...p, y: -p.y }) } };
+}
+
+const layerOf = (shape: OverlayShape) => shape.stackLayer ?? "foreground";
+/**
+ * The order of the figures with the handwriting between them. Strokes written one after another count as one thing: a
+ * step goes past all of them, where it would else go past a single line, and it never cuts them apart.
+ */
+function reorderAmongInk(shapes: OverlayShape[], ids: string[], action: OverlayArrangeAction): OverlayShape[] {
+  const runs = new Map<string, InkLine[]>();
+  let last: InkLine[] | undefined;
+  const things = shapes.flatMap((shape): (OverlayShape | InkLine[])[] => {
+    if (!isInk(shape) || shape.parentId) { last = undefined; return [shape]; }
+    if (last && layerOf(last[0]) === layerOf(shape)) { last.push(shape); return []; }
+    last = [shape];
+    return [last];
+  }).map((thing): OverlayShape => {
+    if (!Array.isArray(thing)) return thing;
+    const { left: x, top: y, width: w, height: h } = strokeBounds(thing), id = "ink:" + thing[0].id;
+    runs.set(id, thing);
+    // A box in the place of the run. Only its bounds are looked at.
+    return { id, type: "geo", x, y, stackLayer: thing[0].stackLayer, props: { geo: "rectangle", w, h } } as OverlayShape;
+  });
+  return reorderShapes(things, ids, action).flatMap(s => runs.get(s.id) ?? [s]);
+}

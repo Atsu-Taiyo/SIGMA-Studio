@@ -269,6 +269,11 @@
 [data-graph-settings-panel] [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 [data-graph-settings-panel] label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
 [data-graph-settings-panel] input[type=checkbox] { width:20px; height:20px; }
+/* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */
+:is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel) [role^=menuitem] { min-height:44px; font-size:14px; }
+.overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }
+.overlay-shape-context-menu-grid .compact { font-size:12px; }
+[role=menu]:has(.endpoint-size-grid) [role=menuitemradio] { min-height:44px; }
 /*
  * 開いているノートのタブ。2冊以上のときだけ、上の帯の中に出す。横向きはノートの名前の場所 (bar)、
  * 縦向きと狭い幅は上の段の上に1列 (row)。色は帯に合わせ、手前のタブだけを紙の色の面にする。

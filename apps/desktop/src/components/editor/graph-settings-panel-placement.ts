@@ -29,6 +29,8 @@ export interface GraphSettingsPanelSize {
 export interface GraphSettingsPanelViewport {
   width: number;
   height: number;
+  /** 上にある道具の帯の下端。パネルはここより上に出ない。その下が狭いとき (キーボードが出ている間など) は守らない。 */
+  top?: number;
 }
 
 export interface GraphSettingsPanelOffset {
@@ -50,6 +52,8 @@ export interface GraphSettingsPanelPlacement {
 export const GRAPH_SETTINGS_PANEL_WIDTH_PX = 300;
 export const GRAPH_SETTINGS_PANEL_MARGIN_PX = 8;
 export const GRAPH_SETTINGS_PANEL_GAP_PX = 12;
+/** 帯の下に残る高さがこれより低いときは、帯に重ねてでもパネルを高くする。 */
+const MIN_HEIGHT_UNDER_TOP_PX = 400;
 
 export function getGraphSettingsPanelPlacement(
   graphRect: GraphSettingsPanelRect,
@@ -65,7 +69,8 @@ export function getGraphSettingsPanelPlacement(
     viewportWidth,
   );
   const minWidth = Math.min(Math.max(1, panelSize.minWidth ?? preferredWidth), preferredWidth);
-  let maxHeight = Math.max(1, viewport.height - margin * 2);
+  const ceiling = viewport.top !== undefined && viewport.height - viewport.top >= MIN_HEIGHT_UNDER_TOP_PX ? viewport.top : 0;
+  let maxHeight = Math.max(1, viewport.height - ceiling - margin * 2);
   let height = Math.min(Math.max(1, panelSize.height), maxHeight);
   const graphRight = graphRect.left + graphRect.width;
   const graphBottom = graphRect.top + graphRect.height;
@@ -98,7 +103,7 @@ export function getGraphSettingsPanelPlacement(
   const clampLeft = (value: number): number =>
     Math.max(margin, Math.min(value, viewport.width - margin - width));
   const clampTop = (value: number): number =>
-    Math.max(margin, Math.min(value, viewport.height - margin - height));
+    Math.max(ceiling + margin, Math.min(value, viewport.height - margin - height));
 
   let left: number;
   let top: number;

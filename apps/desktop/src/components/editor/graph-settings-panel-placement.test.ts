@@ -156,4 +156,13 @@ describe("縮められる幅を持つパネル", () => {
     expect(placement.side).not.toBe("right");
     expect(placement.width).toBe(620);
   });
+
+  it("道具の帯があれば、その下に収める。帯の下が狭いときは重ねる", () => {
+    const place = (height: number, panel: number) => getGraphSettingsPanelPlacement(
+      { left: 80, top: 300, width: 160, height: 120 }, { width: 340, height: panel }, { width: 834, height, top: 108 }, null,
+    );
+    expect(place(1194, 2000)).toMatchObject({ top: 116, maxHeight: 1194 - 108 - 16 });
+    expect(place(1194, 300).top).toBe(300);
+    expect(place(480, 2000)).toMatchObject({ top: 8, maxHeight: 480 - 16 });
+  });
 });

@@ -199,6 +199,18 @@ export function followStrokes(doc: SigmaDocument, pieces: ReadonlyMap<string, re
   return changed ? withExtension(doc, INK_GROUPS_EXTENSION, next) : doc;
 }
 
+/** A figure was cut, and goes on as a piece with an id of its own (`renamed`): so do the rows on it and those which point to it. */
+export function followShapes(doc: SigmaDocument, renamed: ReadonlyMap<string, string>): SigmaDocument {
+  const rows = Object.entries(rowsOf(doc));
+  const next = rows.map(([key, row]): typeof rows[number] => {
+    const read = readReferenceRow(row), owner = read && text(row.owner) ? parseOwnerKey(row.owner) : undefined;
+    const from = owner?.type === "shape" ? renamed.get(owner.shapeId) : undefined;
+    const to = read?.kind === "place" && !read.note && read.shapeId ? renamed.get(read.shapeId) : undefined;
+    return from || to ? [key, { ...row, ...(from && { owner: ownerKey({ type: "shape", shapeId: from }) }), ...(to && { shapeId: to }) }] : [key, row];
+  });
+  return next.some(([, row], i) => row !== rows[i][1]) ? withExtension(doc, REFERENCES_EXTENSION, Object.fromEntries(next)) : doc;
+}
+
 /**
  * Shapes and handwriting were copied (`renamed`: old id → new id). The copies get the rows of what they were
  * copied from, each with a new key. A copy into another note points to the places of the note it came from.

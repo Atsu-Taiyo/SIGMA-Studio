@@ -288,7 +288,7 @@ test("数式の箱には段落のつまみが出ず、完了後は文字の選�
   await expect(live(page).locator(".inline-math-node.editing")).toHaveCSS("outline-style", "none");
   await finish(page);
   const actions = page.locator(".notebook-action-row").getByRole("button");
-  await expect(actions).toHaveText(["SIGMA AI に質問", "編集", "色", "コピー", "複製", "削除", "その他"]);
+  await expect(actions).toHaveText(["SIGMA AI に質問", "編集", "色", "書式", "複製", "削除", "その他"]);
   expect(await page.evaluate(() => window.getSelection()?.rangeCount)).toBe(0);
   await expect(page.locator(".editor-canvas .inline-math-node.text-selected")).toHaveCount(0);
   await expect(page.locator(".selection-action-popover")).toBeHidden();
