@@ -93,10 +93,13 @@ export function turned(shape: OverlayImageShape): OverlayImageShape {
   return { ...shape, rotation: Math.abs(rotation - Math.PI * 2) < 1e-9 ? 0 : rotation };
 }
 
-/** Handwriting turned a quarter about `middle` together with the photo it was written on. */
-export function turnedInk(stroke: InkLine, middle: OverlayPoint): InkLine {
-  const x = middle.x - (stroke.y - middle.y), y = middle.y + (stroke.x - middle.x);
-  return { ...stroke, x, y, props: { ...stroke.props, points: stroke.props.points.map(p => ({ ...p, x: -p.y, y: p.x })) } };
+/** Handwriting turned about `middle`, a quarter unless told, together with the figure it was written on. */
+export function turnedInk(stroke: InkLine, middle: OverlayPoint, angle = Math.PI / 2): InkLine {
+  // A quarter turn leaves no trace of rounding.
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)].map(v => Math.abs(v) < 1e-12 ? 0 : v);
+  const by = <T extends OverlayPoint>(p: T): T => ({ ...p, x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos });
+  const at = by({ x: stroke.x - middle.x, y: stroke.y - middle.y });
+  return { ...stroke, x: middle.x + at.x, y: middle.y + at.y, props: { ...stroke.props, points: stroke.props.points.map(by) } };
 }
 
 /** The whole picture behind a photo, where it lies (before its turn): what can be cropped from. */

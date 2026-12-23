@@ -4,8 +4,9 @@ import {
 } from "@/features/drawing";
 import { applySelectionUnitTransforms, getStyleTargetIds, unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { createOverlayGroupId } from "../overlay-canvas/ids";
-import { getUnlockedTransformShapes, groupOverlayShapes, isShapeLockedInTree, normalizeOverlayGroups, ungroupOverlayShapes } from "../overlay-canvas/grouping";
+import { canPlaceSelection, getUnlockedTransformShapes, groupOverlayShapes, isShapeLockedInTree, normalizeOverlayGroups, ungroupOverlayShapes } from "../overlay-canvas/grouping";
 import { reorderShapes, type OverlayArrangeAction } from "../overlay-canvas/reorder-shapes";
+import { changeOverlayShapeType, type ShapeTypeChangeCommand } from "../overlay-canvas/shape-type-change";
 import { applyStylePatchToShape } from "../overlay-canvas/style-patch";
 import { formatTextShape, type TextShapeCommand } from "../overlay-canvas/text-format";
 import type { OverlayActionRequestInput } from "../page-overlay-types";
@@ -14,13 +15,19 @@ import { turnedInk } from "./photos";
 
 /** The letters of a whole box, in the words of the toolbar of the editor of the material. */
 interface TextRequest { type: "text"; command: TextShapeCommand; value?: string }
+/** Another kind of figure in the place of the one which is chosen. */
+interface KindRequest { type: "kind"; command: ShapeTypeChangeCommand }
+/** The figures where and as numbers put them. `more`: one more digit of the number before, which is one step of undo. */
+interface PlaceRequest { type: "place"; shapes: OverlayShape[]; more?: boolean }
+/** Turned by hand about the middle of all, in radians. */
+interface TurnRequest { type: "turn"; by: number }
 /** What the editor of the material does with figures, asked for in its own words (`shape-action-menu.ts`). */
-export type FigureRequest = TextRequest | Extract<OverlayActionRequestInput,
+export type FigureRequest = TextRequest | KindRequest | PlaceRequest | TurnRequest | Extract<OverlayActionRequestInput,
   { type: "style" | "arrange" | "align" | "distribute" | "group" | "ungroup" | "toggleLock" | "transform" }>;
-const REQUESTS = new Set<string>(["text", "style", "arrange", "align", "distribute", "group", "ungroup", "toggleLock", "transform"] satisfies FigureRequest["type"][]);
+const REQUESTS = new Set<string>(["text", "kind", "place", "turn", "style", "arrange", "align", "distribute", "group", "ungroup", "toggleLock", "transform"] satisfies FigureRequest["type"][]);
 export const isFigureRequest = (request: { type: string }): request is FigureRequest => REQUESTS.has(request.type);
 /** These put figures in other places. What they hang on follows from there, as after a move by hand. */
-export const movesFigures = ({ type }: FigureRequest) => type === "align" || type === "distribute" || type === "transform";
+export const movesFigures = ({ type }: FigureRequest) => ["align", "distribute", "transform", "place", "turn"].includes(type);
 
 type Ids = ReadonlySet<string>;
 const NONE: Ids = new Set();
@@ -72,17 +79,28 @@ export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRe
       const to = request.type === "align" ? alignShapes(own, request.action) : distributeShapes(own, request.axis);
       return { shapes: normalizeOverlayGroups(applySelectionUnitTransforms(shapes, own, to)) };
     }
+    case "kind": {
+      const [own] = units, to = units.length === 1 && free.length === 1 ? changeOverlayShapeType(own, request.command) : null;
+      return { shapes: to ? normalizeOverlayGroups(shapes.map(s => s === own ? to : s)) : shapes };
+    }
+    case "place": {
+      const { shapes: to } = request;
+      if (!canPlaceSelection(shapes, units, NONE) || to.length !== units.length || to.some((s, i) => s.id !== unitIds[i])) return { shapes };
+      // A group moves its members as one. Another size and the ends of a line are changes of one figure.
+      return { shapes: normalizeOverlayGroups(units.length === 1 && units[0].type !== "group" ? mergeShapesById(shapes, to) : applySelectionUnitTransforms(shapes, units, to)) };
+    }
+    case "turn":
     case "transform": {
       const turning = getUnlockedTransformShapes(shapes, unitIds).filter(s => !isInk(s));
       const middle = getSelectionRotationPivot(turning, shapes);
       if (!middle) return { shapes };
+      const ink = shapes.filter(isInk).filter(s => ids.has(s.id));
+      const done = (next: OverlayShape[]) => ({ shapes: normalizeOverlayGroups(mergeShapesById(shapes, next)) });
+      const turned = (by: number) => done([...rotateShapesAround(turning, middle, by), ...ink.map(s => turnedInk(s, middle, by))]);
+      if (request.type === "turn") return turned(request.by);
       const { action } = request;
-      const next = action === "rotateClockwise" || action === "rotateCounterclockwise"
-        ? rotateShapesAround(turning, middle, action === "rotateClockwise" ? Math.PI / 2 : -Math.PI / 2)
-        : flipShapesAround(turning, middle, action);
-      const ink = shapes.filter(isInk).filter(s => ids.has(s.id)).map(s => action === "rotateClockwise" ? turnedInk(s, middle)
-        : action === "rotateCounterclockwise" ? turnedInk(turnedInk(turnedInk(s, middle), middle), middle) : mirroredInk(s, middle, action));
-      return { shapes: normalizeOverlayGroups(mergeShapesById(shapes, [...next, ...ink])) };
+      if (action === "rotateClockwise" || action === "rotateCounterclockwise") return turned(action === "rotateClockwise" ? Math.PI / 2 : -Math.PI / 2);
+      return done([...flipShapesAround(turning, middle, action), ...ink.map(s => mirroredInk(s, middle, action))]);
     }
     case "group": {
       const done = groupOverlayShapes(shapes, unitIds, createOverlayGroupId);

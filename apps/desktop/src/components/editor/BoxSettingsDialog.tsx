@@ -164,6 +164,7 @@ export function BoxSettingsDialog({
       size="xl"
       layer="nested"
       ariaLabel={t("box.title")}
+      className="body-settings-backdrop"
       surfaceClassName={styles.dialog}
     >
       <ModalHeader

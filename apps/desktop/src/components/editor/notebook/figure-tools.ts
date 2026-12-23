@@ -14,7 +14,7 @@ const AxesIcon = createLucideIcon("axes", [
   ["path", { d: "m18 12 3 3-3 3M5 6l3-3 3 3", key: "axes-heads" }],
 ]);
 /** Drawn by the pen itself, or edited with a keyboard. */
-const ELSEWHERE = new Set<OverlayInsertCommand>(["freehand", "text", "callout", "table"]);
+const ELSEWHERE = new Set<OverlayInsertCommand>(["freehand", "text", "table"]);
 
 export interface FigureChoice { command: OverlayInsertCommand; label: string; icon: ShapeGalleryItem["icon"] }
 export function firstFigures(t: Translate<"shape">, axes: string): FigureChoice[] {

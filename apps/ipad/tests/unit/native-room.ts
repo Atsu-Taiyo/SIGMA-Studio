@@ -34,8 +34,12 @@ export function nativeSide(room: InkRoom, actor = ipadActor, index = 0) {
 /** One launch of the page: the account's client and one open material, with a pencil in place of the tools. */
 export async function page(side: NativeSide) {
   const notices: Notice[] = [], { actor } = side;
-  // Nothing comes back in the turn it was asked in.
-  const channel = { postMessage: async (message: Record<string, unknown>): Promise<unknown> => { await Promise.resolve(); return side.answer(message.method as string, message); } };
+  let alive = true;
+  const channel = { postMessage: async (message: Record<string, unknown>): Promise<unknown> => {
+    // Nothing comes back in the turn it was asked in, and what a page asks which is gone is not heard.
+    await Promise.resolve();
+    return alive ? side.answer(message.method as string, message) : new Promise(() => {});
+  } };
   const client = new BrowserSharedClient({ actorId: actor }, { ...nativeStore(channel),
     keepCopy: async document => { await channel.postMessage({ method: "noteKeep", actorId: actor, name: document.metadata.title, json: JSON.stringify(ownNote(document, document.metadata.title)) }); },
   }, nativeRequest(actor, channel), nativeLinks(actor, channel));
@@ -69,6 +73,7 @@ export async function page(side: NativeSide) {
     behind: () => { tools(); leave(); }, inFront: () => { tools = receiveKept(open.strokes, take, () => {}); leave = open.front(); },
     /** The app is ended at once. */
     dies() {
+      alive = false;
       (client as unknown as { closed: boolean }).closed = true;
       open.view.renderer.destroy();
       tools(); closeJournal(open.strokes);

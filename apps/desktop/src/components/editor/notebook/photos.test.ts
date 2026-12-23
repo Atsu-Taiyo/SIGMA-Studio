@@ -65,6 +65,12 @@ describe("a photo once it is in", () => {
     expect(box.width).toBeLessThan(box.height);
     expect(box.left + box.width / 2).toBeCloseTo(420 - (400 - 540), 0);
   });
+  it("turns lines by any angle, and back", () => {
+    const line = createInkLine([{ x: 200, y: 400 }, { x: 300, y: 420 }], "pen", "#000000", 2), middle = { x: 420, y: 540 };
+    const there = turnedInk(line, middle, Math.PI / 5), back = turnedInk(there, middle, -Math.PI / 5);
+    expect(there.x).not.toBeCloseTo(line.x, 0);
+    expect([back.x, back.y, ...back.props.points.flatMap(p => [p.x, p.y])].map(v => Math.round(v * 1e6) / 1e6)).toEqual([line.x, line.y, ...line.props.points.flatMap(p => [p.x, p.y])]);
+  });
   it("crops what the frame was made, and keeps the whole picture to crop again", () => {
     const shape = photo();
     const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "nw")!;

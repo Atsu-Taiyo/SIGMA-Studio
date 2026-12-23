@@ -44,7 +44,8 @@ export function useDocumentBodyCommands({ getDocument, copyDocumentBlock, select
     const docId = getDocument().docId;
     scheduleFocus(id, { ...options, isCurrent: () => alive() && getDocument().docId === docId });
   }, [captureLifetime, getDocument]);
-  const addBlock = (type: SigmaBlock["type"]) => {
+  /** `writeOver`: 足したブロックへ入り、仮の文字を選んでおく (iPad)。問題は問題文へ入る。 */
+  const addBlock = (type: SigmaBlock["type"], { writeOver = false } = {}) => {
     // 箱は「前に決めた見た目」で入る (設定ダイアログで変えた色や罫がそのまま次にも効く)。
     const block = applyRememberedBoxFrame(createBlock(type, tEditor));
     let insertedBodyBlockId: string | null = null;
@@ -59,6 +60,12 @@ export function useDocumentBodyCommands({ getDocument, copyDocumentBlock, select
       return result.document;
     });
     setSelectedInlineMath(null);
+    if (writeOver) {
+      const written = block.type === "problem" ? block.prompt[0]?.id ?? block.id : block.id;
+      setSelectedId(written);
+      scheduleEditorBlockFocus(written, { writeOver });
+      return;
+    }
     const nextSelectedId = insertedBodyBlockId ?? block.id;
     setSelectedId(nextSelectedId);
     if (insertedBodyBlockId) {

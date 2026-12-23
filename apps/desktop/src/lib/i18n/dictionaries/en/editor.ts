@@ -146,6 +146,8 @@ export const editor = {
     style: "Color",
     fill: "Fill",
     line: "Line",
+    addBelow: "Add below",
+    paragraphActions: "Paragraph actions",
     format: "Format",
     letters: "Text",
     arrangement: "Arrange",

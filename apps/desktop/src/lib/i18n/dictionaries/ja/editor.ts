@@ -144,6 +144,8 @@ export const editor = {
     style: "色",
     fill: "塗り",
     line: "線",
+    addBelow: "下に追加",
+    paragraphActions: "段落の操作",
     format: "書式",
     letters: "文字",
     arrangement: "配置",
