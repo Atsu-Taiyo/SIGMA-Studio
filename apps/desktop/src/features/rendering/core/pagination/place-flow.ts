@@ -54,6 +54,7 @@ export function placeFlow(model: FlowModel, geometry: PageGeometry): FlowPlaceme
   let startTop: number | null = null;
   let prevBottom: number | null = null;
   let maxBottom = 0;
+  let freshPaper = false;
 
   model.sections.forEach((section, sectionIndex) => {
     if (section.items.length === 0) return;
@@ -61,7 +62,7 @@ export function placeFlow(model: FlowModel, geometry: PageGeometry): FlowPlaceme
     // ページの途中から始まる段組みの区間は、どの段も最初の行と同じ高さから始める
     // (全幅の区間との間の自然な隙間を段の上端に含める。2 段目だけ詰まって行がずれない)。
     const firstItem = section.items[0];
-    const alignedTop = multiColumn && startTop !== null && prevBottom !== null && firstItem.kind !== "break"
+    const alignedTop = multiColumn && !freshPaper && startTop !== null && prevBottom !== null && firstItem.kind !== "break"
       ? startTop + Math.max(0, firstItem.top - prevBottom)
       : null;
     const topOfSection = alignedTop ?? startTop ?? pageContentTop(g, page);
@@ -73,13 +74,13 @@ export function placeFlow(model: FlowModel, geometry: PageGeometry): FlowPlaceme
       ? { kind: "document" }
       : alignedTop !== null
         ? { kind: "continue", y: alignedTop, prevBottom: null }
-        : { kind: "continue", y: startTop, prevBottom };
+        : { kind: "continue", y: startTop, prevBottom, freshPaper };
     const result = fillFlow(section.items, "root", stream, flowStart, context, sink);
     if (!result) return;
     let end = result;
 
     const nextSection = model.sections[sectionIndex + 1];
-    if (multiColumn && nextSection?.span === "full") {
+    if (multiColumn && nextSection?.span === "full" && !startsPaper(nextSection.items[0])) {
       const balancedEnd = balanceTail(section.items, sink, beforeRegions, end, context, section.key, balancedTails, flowStart.kind === "document");
       if (balancedEnd) {
         end = balancedEnd;
@@ -91,6 +92,7 @@ export function placeFlow(model: FlowModel, geometry: PageGeometry): FlowPlaceme
     startTop = end.pageBottomUsed;
     prevBottom = end.prevBottom;
     maxBottom = Math.max(maxBottom, end.maxBottom);
+    freshPaper = end.freshPaper;
   });
 
   let lastPage = 0;
@@ -142,7 +144,7 @@ function createSink(): Sink {
 
 type FlowStart =
   | { kind: "document" }
-  | { kind: "continue"; y: number; prevBottom: number | null };
+  | { kind: "continue"; y: number; prevBottom: number | null; freshPaper?: boolean };
 
 interface FillEnd {
   region: Region;
@@ -154,7 +156,12 @@ interface FillEnd {
   maxBottom: number;
   /** ページごとの使用済み下端 (独立段組の列を親の流れへ合成するため)。 */
   pageBottomUsedByPage: Map<number, number>;
+  /** 区間の開始で改めた紙に、まだ何も置いていない。 */
+  freshPaper: boolean;
 }
+
+/** 区間の開始 (SigmaDoc 2.1 `pageSection`)。いつも新しい紙から始まる。 */
+const startsPaper = (item: FlowItem | undefined): boolean => item?.kind === "break" && !!item.sectionStart;
 
 interface Cursor {
   region: Region;
@@ -459,6 +466,7 @@ function fillFlow(
     return true;
   };
 
+  let freshPaper = start.kind === "continue" && !!start.freshPaper;
   for (const item of items) {
     if (item.kind === "break" && item.sectionStart) {
       if (cursor.documentStart) continue;
@@ -470,7 +478,14 @@ function fillFlow(
       const hasContent = cursor.placedInRegion
         || !regionAtPageTop(cursor.region)
         || (item.target === "page" && cursor.region.column > 0);
-      if (!hasContent) continue;
+      if (!hasContent) {
+        // 2.0 から変換した区間の先頭に残る改ページ。紙は増やさず、改ページの印が取る高さも紙の頭に入れない。
+        if (freshPaper && cursor.region.page > 0) {
+          cursor.prevBottom = null;
+          cursor.forced = true;
+        }
+        continue;
+      }
       if (!advance(item.target === "page")) return null;
       cursor.forced = true;
       continue;
@@ -481,6 +496,7 @@ function fillFlow(
         ? placeBlank(item)
         : placeBand(item);
     if (!ok) return null;
+    freshPaper = item.kind === "blank" && !!item.sectionStart;
   }
 
   const endRegion = cursor.region;
@@ -495,6 +511,7 @@ function fillFlow(
     pageBottomUsed: Math.max(pageBottoms.get(endPage) ?? endY, endY),
     maxBottom,
     pageBottomUsedByPage: pageBottoms,
+    freshPaper,
   };
 }
 

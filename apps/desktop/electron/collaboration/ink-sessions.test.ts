@@ -4,10 +4,13 @@ import { createServer } from "node:http";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { InkStroke, SigmaDocument } from "@/features/document";
-import type { CollaborationEvent } from "@/features/collaboration/model/bridge";
+import { normalizeOverlaySnapshot, mergeOverlaySnapshot, type OverlayShape, type InkStroke, type SigmaDocument } from "@/features/document";
+import { RendererDocumentSession } from "@/features/collaboration/renderer/session";
+import { foldFigureLayer, openInkOverlay } from "@/components/editor/overlay-canvas/ink-overlay";
+import { inkShapes, withBodyShapes } from "@/lib/notebook-ink";
+import type { CollaborationBridge, CollaborationEvent } from "@/features/collaboration/model/bridge";
 import {
-  emptiedInkChunks, inkIntentOf, readSharedNotebook, splitInkEdit, type InkCommitRequest,
+  emptiedInkChunks, inkIntentOf, prepareInkCommit, readSharedNotebook, splitInkEdit, type InkCommitRequest,
 } from "@/features/collaboration/model/ink-commit";
 import { splitInkForSharing } from "@/features/collaboration/model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "@/features/collaboration/model/protocol";
@@ -50,7 +53,7 @@ const ids = (document: SigmaDocument) => allInkStrokes(document).map((stroke) =>
 /** `InkServer` を HTTP でつなぐ。`log` は届いた順の要求 (本文の更新の operationId と、まとめた書き込み)。 */
 async function listen(server: InkServer) {
   const log: string[] = [];
-  const state = { down: false, viewer: false, refuseOnce: false, versions: ["2.0", "2.1"], dropFirstCommit: false };
+  const state = { bytes: { body: 0, ink: 0 }, down: false, viewer: false, refuseOnce: false, versions: ["2.0", "2.1"], dropFirstCommit: false };
   const http = createServer(async (request, response) => {
     const reply = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     const parts: Buffer[] = [];
@@ -72,6 +75,7 @@ async function listen(server: InkServer) {
       return reply({ update: Buffer.from(server.body.difference(fromBase64(String(body.vector), MAX_DOCUMENT_BYTES))).toString("base64"), role: state.viewer ? "viewer" : "editor", epoch: server.epoch, protocol: 1 });
     if (action === "chunks") return reply(server.chunks(body as Parameters<InkServer["chunks"]>[0]));
     if (action === "updates") {
+      state.bytes.body += Buffer.concat(parts).length;
       const acks: { operationId: string; seq: number }[] = [];
       for (const operation of body.operations as { operationId: string; update: string }[]) {
         log.push(`updates ${operation.operationId}`);
@@ -86,6 +90,7 @@ async function listen(server: InkServer) {
       return reply({ acks });
     }
     if (action === "ink/commit") {
+      state.bytes.ink += Buffer.concat(parts).length;
       if (state.down) return reply({ error: "UNAVAILABLE" }, 503);
       const commit = body as unknown as InkCommitRequest;
       log.push(`commit ${commit.operationId}`);
@@ -154,6 +159,53 @@ async function shown(app: Awaited<ReturnType<typeof start>>) {
 const typed = (text: string) => (value: SigmaDocument): SigmaDocument => ({ ...value, content: value.content.map((block) => (block.id === "a" ? p("a", text) : block)) as SigmaDocument["content"] });
 
 describe("the ink of a shared 2.1 material in the sessions", () => {
+  it("moves and undoes one figure without sending ink or disturbing a concurrent stroke", async () => {
+    const box = { id: "box", type: "geo", x: 10, y: 20, props: { geo: "rectangle", w: 40, h: 30, fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" } } as OverlayShape;
+    const initial = withBodyShapes(material(), [box]);
+    const server = new InkServer(initial);
+    const strokes = Array.from({ length: 100 }, (_, i) => at("k" + i, "s0", i));
+    const seed = prepareInkCommit(server.fetch(), initial, addInkStrokes(initial, strokes));
+    expect(server.commit(seed.request).status).toBe("ok");
+    const local = await start(server), peer = await start(server);
+    const sync = async () => {
+      await local.sessions.flush("file", true);
+      await peer.sessions.flush("file", true);
+      const view = new RendererDocumentSession(peer.sessions.describe("file"), peer.sessions as unknown as CollaborationBridge);
+      cleanups.push(() => view.destroy());
+      const accepted = await shown(peer);
+      await vi.waitFor(() => expect(ids(view.project())).toEqual(ids(accepted)));
+      return view.project();
+    };
+    await sync();
+    const renderer = new RendererDocumentSession(local.sessions.describe("file"), local.sessions as unknown as CollaborationBridge);
+    cleanups.push(() => renderer.destroy());
+    await vi.waitFor(() => expect(ids(renderer.project())).toHaveLength(100));
+    const before = renderer.project();
+    const held = normalizeOverlaySnapshot(openInkOverlay(before.pageLayout!.overlay!, before.ink).overlaySnapshot!);
+    const edited = { ...held, shapes: held.shapes.map(shape => shape.id === "box" ? { ...shape, x: 25 } : shape) };
+    const moved = foldFigureLayer(withBodyShapes(before, mergeOverlaySnapshot(held, edited, held).shapes), before);
+    // The other writer adds to the same chunk after we have read it.
+    const other = await shown(peer);
+    await peer.sessions.queueInk("file", inkIntentOf(other, addInkStrokes(other, [at("peer", "s0", 120)])));
+    await peer.sessions.flush("file", true);
+    renderer.change(before, settleNotebookEdit(moved, before));
+    expect(await renderer.writesSaved()).toBe(true);
+    const movedPeer = await sync();
+    const moveBytes = { ...local.state.bytes };
+    renderer.restore("undo");
+    expect(await renderer.writesSaved()).toBe(true);
+    const undonePeer = await sync();
+    const expected = [...ids(before), "peer"].sort();
+    for (const [doc, x] of [[movedPeer, 25], [undonePeer, 10]] as const) {
+      expect.soft(inkShapes(doc).find(s => s.id === "box")?.x).toBe(x);
+      expect.soft(ids(doc)).toEqual(expected);
+      expect.soft(doc.ink?.chunks.map(c => c.id)).toEqual(before.ink?.chunks.map(c => c.id));
+    }
+    expect(moveBytes.ink).toBe(0);
+    expect(moveBytes.body).toBeGreaterThan(0);
+    expect(local.state.bytes.ink).toBe(0);
+  }, 20_000);
+
   it("checks the notebook capability before creating a shared record and resumes an interrupted start from accepted chunks", async () => {
     const target = Array.from({ length: 65 }, (_, i) => i).reduce(
       (d, i) => addInkStrokes(d, [at("k" + i, "s0", i)], { layer: {} }), material(),
