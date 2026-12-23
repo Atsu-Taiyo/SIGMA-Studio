@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { ensurePageLayout,getPageMetrics } from "@/features/document";
+import { ensurePageLayout,getPageMetrics,type OverlayShape,type PageOverlay } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { act,StrictMode,useLayoutEffect } from "react";
 import { createRoot,type Root } from "react-dom/client";
@@ -16,7 +16,7 @@ let flow: HTMLDivElement;
 let editor: HTMLDivElement;
 let frames: Map<number, FrameRequestCallback>;
 let resolveFonts: () => void;
-let fonts: EventTarget & { ready: Promise<void> };
+let fonts: EventTarget & { ready: Promise<void>; status?: FontFaceSetLoadStatus };
 let nextFrame = 0;
 const observers: Observer[] = [];
 class Observer {
@@ -167,5 +167,49 @@ it("measures the window at paper scale even at 67% and restores the zoom when me
     expect(stack.style.transform).toBe("scale(0.67)");
   } finally {
     stack.remove();
+  }
+});
+
+it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    fonts.status = "loaded";
+    const page = inputs.geometry.metrics.page.heightPx + 36, paragraph = document.createElement("p");
+    let top = 90;
+    paragraph.dataset.sigmaDocId = "body"; paragraph.textContent = "body";
+    paragraph.getBoundingClientRect = () => new DOMRect(0, top, 500, 20);
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(() => [new DOMRect(0, top, 400, 20)] as unknown as DOMRectList);
+    editor.append(paragraph);
+    const commit = vi.fn((overlay: PageOverlay) => { inputs = { ...inputs, content: { ...inputs.content, overlay } }; });
+    const figure = (id: string, y: number): OverlayShape => ({ id, type: "geo", x: 100, y,
+      props: { w: 80, h: 30, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" } });
+    const show = async (content: typeof inputs.content.pageDocument.content, ...shapes: OverlayShape[]) => {
+      inputs = { ...inputs, content: { ...inputs.content, onReanchorOverlay: commit, units: [],
+        pageDocument: { ...inputs.content.pageDocument, docId: "pages", content }, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } } } };
+      await act(async () => render());
+    };
+    const anchors = () => inputs.content.overlay.overlaySnapshot!.shapes.map(shape => shape.anchor?.type);
+    const [text] = inputs.content.pageDocument.content;
+    // The text is on the first page, the figure on the second, which has no text.
+    await show([text], figure("alone", page + 200)); await flushFrames();
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(anchors()).toEqual([undefined]);
+    // The pages change places: the figure is on the first one now, where the text was measured last.
+    await show([structuredClone(text)], figure("alone", 200));
+    expect(anchors()).toEqual([undefined]);
+    top += page; await flushFrames();
+    expect(owner.layoutViewState.blockRects.get("body")?.top).toBe(top);
+    expect(commit).not.toHaveBeenCalled();
+    // A figure which is put beside the text hangs on it at once, but not while the text is drawn elsewhere than it was measured.
+    const { content } = inputs.content.pageDocument, others = [figure("alone", 200), figure("beside", page + 120)];
+    await show(content, ...others);
+    expect(anchors()).toEqual([undefined, "block"]);
+    paragraph.dataset.flowDy = "60"; top += 60;
+    await show(content, ...others);
+    expect(anchors()).toEqual([undefined, undefined]);
+    await flushFrames();
+    expect(anchors()).toEqual([undefined, "block"]);
+  } finally {
+    vi.useRealTimers();
   }
 });

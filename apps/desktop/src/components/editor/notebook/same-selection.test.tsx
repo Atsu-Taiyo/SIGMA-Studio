@@ -7,13 +7,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayShape } from "@/features/document";
 import { getSolidStrokes, isSolidShape } from "@/features/drawing";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../../tests/helpers/chosen-figures";
+import { DEFAULT_FONT_FAMILY_VALUE } from "../editor-shell/constants";
+import { ShapeSelectionTools } from "../editor-shell/selection-toolbar/ShapeSelectionTools";
 import { groupOverlayShapes } from "../overlay-canvas/grouping";
 import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
+import type { OverlaySelectionSummary } from "../page-overlay-types";
 import { figureArea, scaleFigure } from "./figures";
 import { isGraph } from "./graph-crop";
 import { NotebookGraphCrop } from "./NotebookGraphCrop";
+import { SelectionActions } from "./SelectionActions";
 import { SelectionFrame } from "./SelectionFrame";
-import { shapesArea } from "./use-selection";
+import type { TextFormat } from "./text-format";
+import { shapesArea, type Selection } from "./use-selection";
 
 /**
  * What is chosen in a note on the iPad has the frame, the handles and the size which the editor of the material shows of
@@ -45,11 +50,11 @@ const settle = () => act(() => new Promise(resolve => { setTimeout(resolve, 30);
 const chrome = (host: HTMLElement) => Array.from(host.querySelectorAll(`.overlay-selection-box, .overlay-shape-dimension-label, .cropping :is(rect[stroke-dasharray], circle:not([fill="transparent"]))`), el => el.outerHTML).toSorted();
 
 /** Chosen in the editor of the material. */
-async function inMaterial({ ids, crop, edge }: Choice, { shapes = FIGURES }: { shapes?: OverlayShape[] } = {}) {
+async function inMaterial({ ids, crop, edge }: Choice, { shapes = FIGURES, told = ignore }: { shapes?: OverlayShape[]; told?(chosen: OverlaySelectionSummary): void } = {}) {
   const props: ComponentProps<typeof OverlayCanvasEditorClient> = {
     externalRevision: 0, documentId: "doc", overlay: { overlaySnapshot: { version: 1, shapes, assets: FIGURE_ASSETS } }, canvasWidth: 794, canvasHeight: 1123, bleedValues: { x: 0, top: 0 },
     imageInsertAreaWidth: 600, imageInsertAreaHeight: 800, commandRequest: null, imageRequest: null, selectPointRequest: null, actionRequest: { id: 1, type: "selectShapes", ids },
-    onCommandHandled: ignore, onImageHandled: ignore, onActionHandled: ignore, onSelectPointHandled: ignore, onRequestTextMode: ignore, onChange: ignore,
+    onCommandHandled: ignore, onImageHandled: ignore, onActionHandled: ignore, onSelectPointHandled: ignore, onRequestTextMode: ignore, onChange: ignore, onSelectionSummaryChange: told,
   };
   const host = render(<OverlayCanvasEditorClient {...props}/>);
   await settle();
@@ -106,6 +111,68 @@ describe("what is chosen in a note", () => {
     // The rest of them are where the editor of the material has one which is not drawn.
     expect(edges(hidden)).toEqual(expect.arrayContaining(sides.filter(id => !shown.includes(id))));
   });
+});
+
+/** The toolbar of the editor, where it knows the letters of the box as they are: 12 px high, in the font of the note. */
+const LETTERS = { lineHeight: "1.75", setLineHeight: ignore, fontUsed: ignore, written: { fontSize: 9, fontSizeMixed: false }, text: {
+  enabled: true, canAlign: true, canBlockStyle: false, canBlockStructure: false, fontSize: 9, fontSizeMixed: false, bold: false, italic: false, underline: false,
+  boxed: false, boxedVariant: "frame", boxedPaddingY: 0, boxedRoundness: 100, textColor: "#1f2937", textBackgroundColor: null, textAlign: "left", blockStyle: "",
+  blockStructure: { listType: null, orderedMarkerStyle: null, inQuoteBlock: false, inCodeBlock: false, onDivider: false, codeLanguage: null },
+  fontFamily: { value: DEFAULT_FONT_FAMILY_VALUE, label: "M PLUS 1p", mixed: false, isKnownOption: true, query: "", setQuery: ignore, recentOptions: [], customOptions: [],
+    groups: [{ id: "basic", label: "", options: [{ value: DEFAULT_FONT_FAMILY_VALUE, label: "M PLUS 1p" }] }], browserFontAccess: null, requestSystemFonts: ignore, shortcut: ignore, select: ignore },
+} } as unknown as TextFormat;
+/** What the bar of a note has beside the tools of the editor of the material: that has them in its toolbar, on its keyboard, or after a double click. */
+const OWN = ["SIGMA AI に質問", "編集", "コメントを追加", "書式", "複製", "削除", "その他"];
+const nameOf = (el: HTMLElement) => (el.getAttribute("aria-label") ?? el.title) || el.textContent!;
+/** The buttons and what is offered to choose from, in their order: the name and the picture. */
+const offered = (host: Element) => Array.from(host.querySelectorAll<HTMLElement>("button, input, [role^=menuitem], [role=option]"), el => ({
+  name: nameOf(el), kind: el.getAttribute("role") ?? el.tagName, opens: el.getAttribute("aria-haspopup"),
+  off: el.matches(":disabled, [aria-disabled=true]"), picture: Array.from(el.querySelectorAll("svg"), svg => svg.outerHTML) }));
+/** The tools of the editor of the material for the choice, and the bar of a note on the same paper. Nothing else lies on it. */
+async function bars(choice: Choice, all = FIGURES) {
+  let last: OverlaySelectionSummary | undefined;
+  const { ids, edge } = choice, chosen = all.filter(s => ids.includes(s.id) || (s.parentId && ids.includes(s.parentId)));
+  const canvas = await inMaterial(choice, { shapes: chosen, told: now => { last = now; } }), selection = last!;
+  expect(selection.selectedCount).toBeGreaterThan(0);
+  const own = { chosen, chosenIds: new Set(chosen.map(s => s.id)), area: shapesArea(chosen), locked: chosen.every(s => s.locked), assets: FIGURE_ASSETS, edge: edge === undefined ? undefined : { shapeId: ids[0], index: edge }, act: ignore } as unknown as Selection;
+  const there = render(<ShapeSelectionTools more={false} text={LETTERS.text} shape={{ enabled: true, selection, strokeColor: null, applyStyle: ignore, request: ignore,
+    fillColor: selection.fill.kind === "solid" ? selection.fill.fillColor : null, fillOpacity: 1, fillColorPatch: fillColor => ({ fillColor }) }}/>);
+  const here = render(<SelectionActions tablet board={false} selection={own} canvas={canvas} scale={1} toolbar={LETTERS} photos={{ crop: ignore, whole: ignore }} files={{} as ComponentProps<typeof SelectionActions>["files"]}
+    ask={ignore} insert={ignore} copied={ignore} edit={ignore} comment={ignore} openMenu={ignore}/>);
+  await settle();
+  return { there, here };
+}
+/** What opens from each button which opens something: what is offered there. */
+async function opened(bar: HTMLElement) {
+  const all: Record<string, ReturnType<typeof offered>> = {};
+  for (const button of bar.querySelectorAll<HTMLElement>("button[aria-haspopup]")) {
+    const name = nameOf(button), press = async () => { act(() => button.click()); await settle(); };
+    if (OWN.includes(name)) continue;
+    await press();
+    const open = document.querySelectorAll("[data-toolbar-popover], [role=menu]");
+    expect(open, name).toHaveLength(1);
+    all[name] = offered(open[0]);
+    expect(all[name].length, name).toBeGreaterThan(0);
+    await press();
+  }
+  return all;
+}
+
+describe("the bar of what is chosen in a note", () => {
+  const { shapes: grouped } = groupOverlayShapes(FIGURES, ["one", "two"], () => "group");
+  const choices: [string, Choice, OverlayShape[]?][] = [...Object.entries(CHOICES).filter(([, { crop }]) => !crop), ["group", { ids: ["group"] }, grouped]];
+  it.each(choices)("has the tools of the editor of the material, in its order: %s", async (_, choice, all) => {
+    const bar = await bars(choice, all), there = offered(bar.there), here = offered(bar.here), names = here.map(({ name }) => name);
+    expect(there.length).toBeGreaterThan(0);
+    expect(here.filter(({ name }) => !OWN.includes(name))).toEqual(there);
+    // They stand together.
+    const first = names.findIndex(name => !OWN.includes(name));
+    expect(names.slice(first, first + there.length)).toEqual(there.map(({ name }) => name));
+  });
+  it.each(["rectangle", "callout", "text", "image", "locked", "several"])("opens what they open there: %s", async name => {
+    const { there, here } = await bars(CHOICES[name]);
+    expect(await opened(here)).toEqual(await opened(there));
+  }, 20_000);
 });
 /** The numbers of a frame which was made larger, without the last of their digits. */
 const round = (html: string) => html.replace(/-?\d+\.\d{4,}/g, n => String(Math.round(+n * 1e3) / 1e3));

@@ -3,7 +3,7 @@ import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { notebookSections, settleNotebookEdit } from "@/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkStroke, inkSectionOf, inkShapes, withInkShapes } from "@/lib/notebook-ink";
-import { carryFigures, moveSheets, ownSheetInk } from "@/lib/notebook-pages";
+import { carryFigures, moveSheets, ownSheets } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { CollaborationBridge } from "../model/bridge";
 import { prepareInkCommit } from "../model/ink-commit";
@@ -54,7 +54,7 @@ async function devices(count: number) {
 function move(session: RendererDocumentSession, ids: string[], before?: string) {
   const read = session.project(), sections = notebookSections(read);
   const places = { pages: new Map(sections.map((s, i) => [s.id, i])), count: sections.length, stride: STRIDE };
-  session.change(read, settleNotebookEdit(carryFigures(moveSheets(ownSheetInk(read, places), new Set(ids), before), read, places), read));
+  session.change(read, settleNotebookEdit(carryFigures(moveSheets(ownSheets(read, places), new Set(ids), before), read, places), read));
 }
 const order = (doc: SigmaDocument) => doc.content.map(block => block.id).join(" ");
 /** What is on each page: its text, its paper, its figures and strokes, and a header of its own. */

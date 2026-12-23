@@ -11,7 +11,7 @@ import type { placementArea } from "../overlay-canvas/figure-placement";
 import { FigurePlacementFields } from "../overlay-canvas/FigurePlacementFields";
 import { listShapeMenuItems, shapeMenuItemAction } from "../overlay-canvas/shape-action-menu";
 import { topRoom } from "./bottom-room";
-import { Recent } from "./FigureColors";
+import { Recent } from "./RecentColors";
 import type { OverlayShape } from "@/features/document";
 import type { FigureFormat } from "./figure-format";
 import type { Area } from "./figures";
@@ -48,7 +48,6 @@ export function makeRoom(canvas: HTMLElement, { left, top, right, bottom }: Reco
  */
 export function FormatPanel({ format, canvas, area, scale, tab, page, show, sheetOf, recent, toolbar, close }: {
   format: FigureFormat; canvas: HTMLElement; area: Area; scale: number;
-  /** Opened for more colors (`color`), these are in sight, also where the screen is low. */
   tab: FormatTab; page: FormatPage; show(tab: FormatTab, page?: FormatPage): void; recent: readonly string[]; close(): void;
   /** What the toolbar of the editor knows of a text, for the letters of a box. */
   toolbar?: TextFormat;
@@ -68,14 +67,6 @@ export function FormatPanel({ format, canvas, area, scale, tab, page, show, shee
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` is all of the area.
   }, [canvas, place]);
 
-  const palette = useRef<HTMLDivElement>(null), colors = page === "color";
-  // Once it has its place, which it finds after the first drawing.
-  useLayoutEffect(() => {
-    if (!colors) return;
-    const frame = requestAnimationFrame(() => palette.current?.scrollIntoView({ block: "nearest" }));
-    return () => cancelAnimationFrame(frame);
-  }, [colors]);
-
   /** The number being written. Each digit changes the figures, and all of them are one step of undo. */
   const written = useRef<Element>(null);
   const units = format.units.slice(), sheet = open === "arrange" && page === "numbers" && format.place ? sheetOf(units) : undefined;
@@ -94,7 +85,7 @@ export function FormatPanel({ format, canvas, area, scale, tab, page, show, shee
       {open === "stroke" && <>
         {controls.has("lineStyle") && <LineStyleRows shape={shape} disabled={false}/>}
         {controls.has("lineEndpoints") && <LineEndpointRows all shape={shape} disabled={false}/>}
-        {controls.has("stroke") && <div ref={palette} className={styles.colors}>
+        {controls.has("stroke") && <div className={styles.colors}>
           <Recent colors={recent} current={readSharedStrokeColor(selection.selectedShapes)} choose={color => applyStyle(strokeColorPatch(color, strokeOpacity))}/>
           <StrokePalette shape={shape} className={styles.palette}/>
         </div>}

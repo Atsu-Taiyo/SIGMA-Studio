@@ -31,12 +31,12 @@ const APP = "ノートの中身ではなく、PC のアプリの設定";
 
 export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   "図形の書式": [
-    { name: "塗りつぶしの色・塗りなし", pc: ["format:fill", "style:fill", "style:fillColor", "command:overlay.fill.*"], change: "yes", at: ["<FigureColors", "<FillPalette"] },
+    { name: "塗りつぶしの色・塗りなし", pc: ["format:fill", "style:fill", "style:fillColor", "command:overlay.fill.*"], change: "yes", at: ["<ShapeSelectionTools", "<FillPalette"] },
     { name: "塗りの濃さ", pc: ["style:fillOpacity"], change: "yes", at: ["<FillPalette"] },
-    { name: "線の色", pc: ["format:stroke", "style:color", "command:overlay.stroke.black", "command:overlay.stroke.red", "command:overlay.stroke.blue", "command:overlay.stroke.green"], change: "yes", at: ["<FigureColors", "<StrokePalette"] },
+    { name: "線の色", pc: ["format:stroke", "style:color", "command:overlay.stroke.black", "command:overlay.stroke.red", "command:overlay.stroke.blue", "command:overlay.stroke.green"], change: "yes", at: ["<ShapeSelectionTools", "<StrokePalette"] },
     { name: "線なし・線の濃さ", pc: ["style:strokeOpacity", "command:overlay.stroke.none"], change: "yes", at: ["<StrokePalette"] },
-    { name: "線の太さ", pc: ["style:size", "command:overlay.line.width.*"], change: "yes", at: ["<FigureColors", "<LineStyleRows"] },
-    { name: "線の種類（実線・破線・点線）", pc: ["format:lineStyle", "style:dash", "command:overlay.line.solid", "command:overlay.line.dashed", "command:overlay.line.dotted"], change: "yes", at: ["<LineStyleRows"] },
+    { name: "線の太さ", pc: ["style:size", "command:overlay.line.width.*"], change: "yes", at: ["<ShapeSelectionTools", "<LineStyleRows"] },
+    { name: "線の種類（実線・破線・点線）", pc: ["format:lineStyle", "style:dash", "command:overlay.line.solid", "command:overlay.line.dashed", "command:overlay.line.dotted"], change: "yes", at: ["<ShapeSelectionTools", "<LineStyleRows"] },
     { name: "手描き風", pc: ["style:roughness"], change: "yes", at: ["<LineStyleRows"] },
     { name: "角の丸み", pc: ["style:rounded"], change: "yes", at: ["<LineStyleRows"] },
     { name: "線の端の形（矢印・丸など19種類）", pc: ["format:lineEndpoints", "style:arrowheadStart", "style:arrowheadEnd", "command:overlay.arrowhead.start.*", "command:overlay.arrowhead.end.*"], change: "yes", at: ["<LineEndpointRows all"] },
@@ -53,7 +53,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "等間隔に並べる", pc: ["menu:distribute.horizontal", "menu:distribute.vertical", "command:overlay.distribute.*"], change: "yes", at: ['"distribute.horizontal": true', '"distribute.vertical": true'] },
     { name: "グループ化・解除", pc: ["menu:group", "menu:ungroup", "command:overlay.group", "command:overlay.ungroup"], change: "yes", at: ["group: true", "ungroup: true"] },
     { name: "ロック・解除", pc: ["menu:lock", "menu:unlock", "command:overlay.toggleLock"], change: "yes", at: ["lock: true", "unlock: true"] },
-    { name: "90° 回転", pc: ["menu:transform.rotateClockwise", "menu:transform.rotateCounterclockwise"], change: "yes", at: ['"transform.rotateClockwise": true', "notebook.turn"] },
+    { name: "90° 回転", pc: ["menu:transform.rotateClockwise", "menu:transform.rotateCounterclockwise"], change: "yes", at: ['"transform.rotateClockwise": true'] },
     { name: "左右・上下反転", pc: ["menu:transform.horizontal", "menu:transform.vertical"], change: "yes", at: ['"transform.horizontal": true', '"transform.vertical": true'] },
     { name: "好きな角度に回すハンドル", pc: ["code:rotateShapesAround"], change: "yes", at: ["turnGrip("] },
     { name: "大きさを変えるハンドル・線の端や角の点", pc: ["code:resizeShapesToBounds"], change: "yes", at: ["<SelectionFrame"] },
@@ -123,7 +123,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "ヘッダーとフッター", pc: ["code:PageRunningRegionOverlay"], change: "yes", at: ["editRegion"], note: "図形も置ける" },
   ],
   "ノートの扱い": [
-    { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ["notebook.discussRegion"] },
+    { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ["pageCanvas.addComment"] },
     { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch("] },
     { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "yes", at: ["replaceInNote("], note: "テキストボックスの文字も置き換わる。ホワイトボードには無い" },
     { name: "取り消す・やり直す", pc: ["command:edit.undo", "command:edit.redo"], change: "yes", at: ["notebook.undo", "notebook.redo"] },

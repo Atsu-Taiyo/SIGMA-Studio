@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { action, actions, apart, around, edge, hold, item, kept, library, make, material, one, panel, row, start, tab, tap, touch, type Kept } from "./material";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { action, actions, apart, around, colors, edge, hold, item, kept, library, lineAs, make, material, one, paint, panel, row, start, tab, tap, touch, type Kept } from "./material";
 import { button, line, named, pencil, shape, stylus } from "./notebook";
 
 /**
@@ -10,16 +10,18 @@ import { button, line, named, pencil, shape, stylus } from "./notebook";
 test("塗り・線・太さはバーから、残りの書式はパネルから変えられ、PC のコードで開いても同じに見える", async ({ page }, info) => {
   const lib = await library(page, info, [make("rectangle", "box", 90, 420, 180, 120), make("arrow", "arrow", 90, 700, 150, 90), make("rectangle", "plain", 90, 250, 120, 90)]);
   await tap(page, "box");
-  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "複製", "削除", "その他の操作"]);
-  // The bar has more rows for the lines than for the inside, and covers the figure with neither.
-  const free = async () => expect(apart((await actions(page).boundingBox())!, await shape(page, "box"))).toBe(true);
-  await action(page, "塗り").tap();
-  await free();
-  await action(page, "色 9").tap();
-  await action(page, "線").tap();
-  await free();
-  await action(page, "色 6").tap();
-  await action(page, "太さ 9").tap();
+  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "枠線", "内部塗りつぶし", "線種（現在: 実線）", "線幅（現在: 中）", "コメントを追加", "書式", "複製", "削除", "その他"]);
+  // Neither the bar nor what opens from it covers the figure, and a choice closes what is open.
+  const free = async (open: Locator) => { for (const part of [actions(page), open]) expect(apart((await part.boundingBox())!, await shape(page, "box"))).toBe(true); };
+  await action(page, "内部塗りつぶし").tap();
+  await free(colors(page));
+  await colors(page).getByRole("option", { name: "#a5cf3a" }).tap();
+  await expect(colors(page)).toHaveCount(0);
+  await paint(page, "枠線", "#3b6ef7");
+  await actions(page).getByRole("button", { name: "線幅" }).tap();
+  await free(page.getByRole("menu"));
+  await page.getByRole("menuitemradio", { name: "極太", exact: true }).tap();
+  await expect(page.getByRole("menu")).toHaveCount(0);
   expect((await one(page, "box")).props).toMatchObject({ fill: "solid", fillColor: "#a5cf3a", color: "#3b6ef7", size: "xl" });
 
   await action(page, "書式").tap();
@@ -75,34 +77,46 @@ test("最近使った色が、どの図形にも、開き直した後にも出�
   expect(fillColor).toBe("#ffc400");
   await panel(page).getByRole("button", { name: "閉じる" }).tap();
   await tap(page, "b");
-  await action(page, "塗り").tap();
-  await action(page, "最近使った色 1").tap();
+  await action(page, "書式").tap();
+  const recent = (n: number) => panel(page).getByRole("button", { name: `最近使った色 ${n}`, exact: true });
+  await recent(1).tap();
   expect((await one(page, "b")).props).toMatchObject({ fill: "solid", fillColor });
-  await action(page, "塗りなし").tap();
+  await panel(page).getByRole("button", { name: "閉じる" }).tap();
+  // One from the bar counts as well.
+  await paint(page, "内部塗りつぶし", "#1f7e7d");
+  await action(page, "内部塗りつぶし").tap();
+  await colors(page).getByRole("button", { name: "塗りなし" }).tap();
   expect((await one(page, "b")).props.fill).toBe("none");
   await page.reload();
   await expect(page.locator(".notebook-tools")).toBeVisible();
   await page.waitForTimeout(700);
   await button(page, "なげなわ").tap();
   await tap(page, "a");
-  await action(page, "線").tap();
-  await expect(action(page, "最近使った色 1")).toBeVisible();
+  await action(page, "書式").tap();
+  await tab(page, "線");
+  await recent(1).tap();
+  expect((await one(page, "a")).props.color).toBe("#1f7e7d");
+  await recent(2).tap();
+  expect((await one(page, "a")).props.color).toBe(fillColor);
 });
 
-test("自由に選ぶ色は、混ぜている間も紙の上で見え、決めると入る", async ({ page }) => {
+for (const [name, at] of [["帯", "内部塗りつぶし"], ["書式", "書式"]] as const) test(`${name}から自由に選ぶ色は、狭い画面でも混ぜられ、混ぜている間も紙の上で見え、決めると入る`, async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 1194 });
   await start(page, material([make("rectangle", "a", 90, 420, 160, 120)]));
   await tap(page, "a");
-  await action(page, "塗り").tap();
-  await action(page, "ほかの色").tap();
-  await panel(page).getByRole("button", { name: /色.*作/ }).tap();
-  const hex = panel(page).getByRole("textbox").first();
+  await action(page, at).tap();
+  const open = name === "帯" ? colors(page) : panel(page);
+  await open.getByRole("button", { name: /色.*作/ }).tap();
+  // It takes the place of the colors: beside them there is no room for it.
+  const mixer = open.locator(".color-picker-dialog"), place = (await mixer.boundingBox())!, inside = (await open.boundingBox())!;
+  expect(place.x).toBeGreaterThanOrEqual(Math.max(0, inside.x)); expect(place.x + place.width).toBeLessThanOrEqual(Math.min(375, inside.x + inside.width));
+  for (const part of await mixer.locator("button, input").all()) expect((await part.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  const hex = mixer.getByRole("textbox").first();
   await hex.fill("#12ab56");
   await hex.press("Tab");
   await expect(page.locator(".notebook-reshaped > *")).toHaveCount(1);
   expect((await kept(page))[0].props.fill).toBe("none");
-  const inside = (await panel(page).boundingBox())!, dialog = (await panel(page).locator(".color-picker-dialog").boundingBox())!;
-  expect(dialog.x).toBeGreaterThanOrEqual(inside.x); expect(dialog.x + dialog.width).toBeLessThanOrEqual(inside.x + inside.width);
-  await panel(page).getByRole("button", { name: "OK" }).tap();
+  await mixer.getByRole("button", { name: "OK" }).tap();
   await expect.poll(async () => (await kept(page))[0].props.fillColor).toBe("#12ab56");
 });
 
@@ -113,8 +127,10 @@ test("長押しのメニューにすべての操作が並び、順序・整列�
   await hold(page, await edge(page, "b"), "touch");
   await expect(page.getByRole("menu")).toBeVisible();
   const bar = await named(actions(page).locator(".notebook-action-row")), all = await page.getByRole("menuitem").allTextContents();
-  expect(all).toEqual(expect.arrayContaining(bar.filter(name => name !== "その他の操作")));
-  expect(all).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "PDFを書き出す", "SVGで保存", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "場所をコピー", "コメント"]);
+  // What the bar has for the line and the inside is under one row each: that of the panel with all of it.
+  const rows: Record<string, string> = { 枠線: "線", 線種: "線", 線幅: "線", 内部塗りつぶし: "塗り" };
+  expect(all).toEqual(expect.arrayContaining(bar.map(name => rows[name.split("（")[0]] ?? name).filter(name => name !== "その他")));
+  expect(all).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "PDFを書き出す", "SVGで保存", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "場所をコピー", "コメントを追加"]);
   const menu = (await page.getByRole("menu").boundingBox())!, chosen = await shape(page, "b");
   expect(apart(menu, chosen)).toBe(true);
   for (const { height } of await page.getByRole("menuitem").evaluateAll(items => items.map(i => i.getBoundingClientRect().toJSON()))) expect(height).toBeGreaterThanOrEqual(44);
@@ -128,24 +144,24 @@ test("長押しのメニューにすべての操作が並び、順序・整列�
   const [a, c] = [await shape(page, "a"), await shape(page, "c")];
   await button(page, "なげなわ").tap();
   await around(page, [a.x - 20, a.y - 30, c.x + c.width + 20, c.y + c.height + 30]);
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "上").tap();
   const top = Math.min(...(await kept(page)).map(s => s.rotation ? Infinity : s.y));
   expect((await one(page, "a")).y).toBeCloseTo(top, 1); expect((await one(page, "c")).y).toBeCloseTo(top, 1);
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "水平方向に分布").tap();
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "グループ化").tap();
   const group = (await kept(page)).find(s => s.type === "group")!;
   expect((await kept(page)).filter(s => s.parentId === group.id).map(s => s.id).toSorted()).toEqual(["a", "b", "c"]);
   await action(page, "複製").tap();
   expect((await kept(page)).filter(s => s.type === "group")).toHaveLength(2);
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "順序").tap();
   await item(page, "最背面へ").tap();
   const order = await kept(page);
   expect(order.findIndex(s => s.type === "group" && s.id !== group.id)).toBeLessThan(order.findIndex(s => s.id === group.id));
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "グループ解除").tap();
   expect((await kept(page)).filter(s => s.type === "group").map(s => s.id)).toEqual([group.id]);
   await lib.roundTrip();
@@ -182,10 +198,10 @@ test("ロックした図形は動かず、消えず、押すとロック解除�
   const assets = { page: { id: "page", type: "image", props: { w: 794, h: 1123, name: "page-1.svg", isAnimated: false, mimeType: "image/svg+xml", src, fileSize: src.length } } };
   const lib = await library(page, info, [paper, make("rectangle", "a", 90, 420, 160, 120), make("ellipse", "b", 420, 430, 90, 90)], assets);
   await tap(page, "a");
-  await action(page, "その他の操作").tap();
+  await action(page, "その他").tap();
   await item(page, "ロック").tap();
   expect((await one(page, "a")).locked).toBe(true);
-  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "ロック解除", "その他の操作"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "ロック解除", "コメントを追加", "その他"]);
   await expect(page.locator("[data-grip]")).toHaveCount(0);
   const before = await shape(page, "a"), middle: [number, number] = [before.x + before.width / 2, before.y + before.height / 2];
   await stylus(page, line(middle[0], middle[1], middle[0] + 80, middle[1] + 60));
@@ -256,10 +272,11 @@ test("手書きと一緒に選んでも、手書きは切れず、図形だけ�
   const ink = (await kept(page)).filter(s => s.props.ink).map(s => s.id);
   await button(page, "なげなわ").tap();
   await around(page, [box.x - 20, box.y - 20, box.x + box.width + 40, box.y + box.height + 30]);
-  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "色", "塗り", "書式", "複製", "削除", "その他の操作"]);
-  await action(page, "塗り").tap();
-  await action(page, "色 10").tap();
-  await action(page, "その他の操作").tap();
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "色", "書式", "複製", "削除", "その他"]);
+  await action(page, "書式").tap();
+  await panel(page).getByRole("option", { name: "#dde640" }).tap();
+  await panel(page).getByRole("button", { name: "閉じる" }).tap();
+  await action(page, "その他").tap();
   await item(page, "順序").tap();
   await item(page, "最前面へ").tap();
   const all = await kept(page);
