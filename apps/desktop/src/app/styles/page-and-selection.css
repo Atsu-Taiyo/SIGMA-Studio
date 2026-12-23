@@ -710,9 +710,10 @@ code {
   pointer-events: none;
 }
 
-.page-running-direct-overlay.preview.interactive {
-  cursor: default;
-  pointer-events: auto;
+/* The band picks shapes in capture. Let a miss reach the underlying text. */
+.page-running-direct-overlay.preview.interactive,
+.page-running-direct-overlay.preview.interactive .overlay-shape {
+  pointer-events: none;
 }
 
 .page-running-direct-overlay.editing {
@@ -4031,4 +4032,12 @@ body:has(> [data-table-placement-feedback]) .whiteboard-style-card {
 
 body:has(.whiteboard-style-card[data-collapsed="false"]) .selection-action-popover--card:has(> .selection-toolbar-more-anchor) {
   max-width: min(424px, calc(100vw - 24px));
+}
+
+.page-canvas [data-shape-cursor] {
+  cursor: move;
+}
+
+.overlay-shape[data-shape-hover]:not(.selected) {
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
 }
