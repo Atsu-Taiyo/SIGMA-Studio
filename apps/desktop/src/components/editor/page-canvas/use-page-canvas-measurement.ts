@@ -386,6 +386,25 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     untouchableShapeIdsRef.current = untouchableShapeIds;
   }, [preservedShapeIds, untouchableShapeIds]);
 
+  /** 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。 */
+  const isDrawnAsMeasured = useCallback(() => {
+    const measured = layoutViewStateRef.current;
+    if (drawnViewStateRef.current !== measured) return false;
+    const fonts = readMeasuredFonts();
+    if (measuredFontsHold(measured.fonts, fonts)) return true;
+    remeasureWithFonts(fonts);
+    return false;
+  }, [remeasureWithFonts]);
+
+  /**
+   * いまの教材で紙面を組み終えたか。PDF とプレビューは、これが真になってから用紙に切る。測り直しは描画や知らせを
+   * 待って遅れて走り、どれだけ遅れるかは決まっていないので、紙面がしばらく変わらないことは、組み終えたことを意味しない。
+   */
+  const isLayoutSettled = useCallback(
+    () => layoutViewStateRef.current.input === layoutInput && recomputeFrameRef.current === null && isDrawnAsMeasured(),
+    [isDrawnAsMeasured, layoutInput],
+  );
+
   /**
    * 計測した行へ図形を繋いでよいか。繋ぎ方は教材へ書かれるので、計測した行が、いま描かれている位置にあるときだけ
    * 繋ぐ。字体が載った・ページ割りが本文を次のページや隣の段へ動かしたことによる測り直しは、描画や知らせを待って
@@ -393,17 +412,12 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
    * 錨の無い図形を繋ぐ所 (開いたときの 1 回・計測のたびの補修・図形の編集面) は、どれもここで確かめる。
    */
   const linesAreSettled = useCallback(() => {
-    const flow = flowRef.current, measured = layoutViewStateRef.current;
-    if (!flow || drawnViewStateRef.current !== measured) return false;
-    const fonts = readMeasuredFonts();
-    if (!measuredFontsHold(measured.fonts, fonts)) {
-      remeasureWithFonts(fonts);
-      return false;
-    }
-    if (recomputeFrameRef.current === null && measured.drawnOffsets === readFlowDisplacementSignature(flow)) return true;
+    const flow = flowRef.current;
+    if (!flow || !isDrawnAsMeasured()) return false;
+    if (recomputeFrameRef.current === null && layoutViewStateRef.current.drawnOffsets === readFlowDisplacementSignature(flow)) return true;
     publishNextMeasureRef.current = true;
     return false;
-  }, [flowRef, remeasureWithFonts]);
+  }, [flowRef, isDrawnAsMeasured]);
 
   // 開いたときに 1 回だけ、本文と繋がっていない図形 (ページに固定・錨なし) を、
   // その図形がある高さの本文へ繋ぐ。紙面が落ち着くまで待つ。
@@ -1246,6 +1260,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     layoutViewState,
     layoutViewStateRef,
     linesAreSettled,
+    isLayoutSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,
