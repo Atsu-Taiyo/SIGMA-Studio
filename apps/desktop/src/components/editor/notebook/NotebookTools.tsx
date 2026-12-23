@@ -1083,7 +1083,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
   const row = <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
     width={tablet ? barWidth : "wide"} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && {
-      panel: (page, open) => <TextFormatPanel canvas={canvas} format={textNow} page={page} open={open} close={() => open()} ribbon={close}/> }) } : undefined} extra={tapeButton}/>;
+      panel: (page, open) => <TextFormatPanel canvas={canvas} toolbar={textNow} page={page} open={open} close={() => open()} ribbon={close}/> }) } : undefined} extra={tapeButton}/>;
   /** The buttons at the right end of the bar, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {

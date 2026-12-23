@@ -8,7 +8,7 @@ import { EDGE_PX, makeRoom, MIN_WIDTH, WIDTH } from "./FormatPanel";
 import styles from "./FormatPanel.module.css";
 import { useRecentColors } from "./recent-colors";
 import { TextFormatRows, type TextPage } from "./TextFormatRows";
-import type { TextFormat } from "./text-format";
+import { textFormatFor, type SendFormat, type TextFormat } from "./text-format";
 
 const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)", BOX = ".notebook-shape-editor, [data-overlay-shape-id]";
 const blockAt = (node?: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest(BLOCK);
@@ -41,8 +41,12 @@ function alignInBox(): TextAlign | undefined {
  * All settings of the text being written. The caret and what is selected stay, so that each change is seen at once.
  * The panel lies beside the text; it goes elsewhere only when the text would come under it.
  */
-export function TextFormatPanel({ canvas, format, page, open, close, ribbon }: {
-  canvas: HTMLElement; format: TextFormat; page: TextPage; open(page: TextPage): void; close(): void; ribbon?: () => void;
+export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close, ribbon }: {
+  canvas: HTMLElement; toolbar: TextFormat; page: TextPage; open(page: TextPage): void; close(): void; ribbon?: () => void;
+  /** Where the changes of a text go which has an editor of its own (`NotebookShapeEditor`): the toolbar does not reach that. */
+  send?: SendFormat;
+  /** As in the toolbar, a cell of a table has neither lists nor a height of its lines. */
+  cell?: boolean;
 }) {
   const t = useT("editor");
   const [recent, colorUsed] = useRecentColors();
@@ -70,14 +74,15 @@ export function TextFormatPanel({ canvas, format, page, open, close, ribbon }: {
     return () => document.removeEventListener("selectionchange", look);
   });
 
-  const text = { ...format.text, ...(now.align && { textAlign: now.align }) };
-  const colors: TextFormat = { ...format, text: { ...text,
+  const known = send ? textFormatFor(toolbar, send, { canBlockStructure: !cell }) : toolbar;
+  const text = { ...known.text, ...(now.align && { textAlign: now.align }) };
+  const format: TextFormat = { ...known, setLineHeight: cell ? undefined : known.setLineHeight, text: { ...text,
     setTextColor: color => { colorUsed(color); text.setTextColor(color); },
     setTextBackgroundColor: color => { if (color) colorUsed(color); text.setTextBackgroundColor(color); } } };
   return <GraphSettingsPanelFrame shapeId="notebook-text" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
     fitVisibleViewport keepFocus anchorRect={place} avoidRect={toolsRect} placementKey={now.at} viewportTop={canvas.closest(".editor-canvas")?.getBoundingClientRect().top} onClose={close}>
     <div ref={content} className={styles.format} data-notebook-control="">
-      <TextFormatRows format={colors} page={page} open={open} recent={recent} ribbon={ribbon}/>
+      <TextFormatRows format={format} page={page} open={open} recent={recent} ribbon={ribbon}/>
     </div>
   </GraphSettingsPanelFrame>;
 }

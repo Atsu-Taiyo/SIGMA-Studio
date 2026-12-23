@@ -29,9 +29,9 @@ describe("how the letters of a whole box look", () => {
 
 describe("the format of a text which the toolbar does not know", () => {
   const known = { text: { enabled: false, disabledReason: "-", fontFamily: fonts, boxed: true, boxedVariant: "oval" }, lineHeight: "1.75", written: { fontSize: 14, fontSizeMixed: false } } as unknown as TextFormat;
-  const sent = (use: (format: TextFormat) => void, own?: Parameters<typeof textFormatFor>[2]) => {
+  const sent = (change: (format: TextFormat) => void, own?: Parameters<typeof textFormatFor>[2]) => {
     const send = vi.fn(), fontUsed = vi.fn();
-    use(textFormatFor({ ...known, fontUsed }, send, own));
+    change(textFormatFor({ ...known, fontUsed }, send, own));
     return [...send.mock.calls, ...fontUsed.mock.calls.map(([font]) => ["used", font])];
   };
   it("is sent in the words of the toolbar", () => {

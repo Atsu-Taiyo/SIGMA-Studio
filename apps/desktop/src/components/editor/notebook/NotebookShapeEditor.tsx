@@ -18,7 +18,7 @@ import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { reshaped } from "./figures";
 import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
-import { textFormatFor, type TextFormat } from "./text-format";
+import type { TextFormat } from "./text-format";
 
 type Part = Extract<OverlayShape, { type: "tableShape" | "text" }>;
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options: { historyGroup: string } | { coalesce: true }) => boolean;
@@ -132,12 +132,9 @@ export function NotebookShapeEditor({ shape, canvas, commit, toolbar, close }: {
     close();
   };
   const [page, setPage] = useState<TextPage>();
-  /** The toolbar does not reach this editor: what is chosen in the panel goes to it straight. As there, a cell has neither lists nor a height of its lines. */
-  const format = toolbar && textFormatFor(toolbar, (command, value) => {
-    if (active.current && !active.current.isDestroyed) formatTextEditor(active.current, command, value);
-  }, { canBlockStructure: shape.type === "text" });
   const box = getShapeBounds(shape), pivot = getShapeRotationPivot(shape);
-  return <>{format && page && <TextFormatPanel canvas={canvas} format={shape.type === "text" ? format : { ...format, setLineHeight: undefined }} page={page} open={setPage} close={() => setPage(undefined)}/>}
+  return <>{toolbar && page && <TextFormatPanel canvas={canvas} toolbar={toolbar} cell={shape.type !== "text"} page={page} open={setPage} close={() => setPage(undefined)}
+      send={(command, value) => { if (active.current && !active.current.isDestroyed) formatTextEditor(active.current, command, value); }}/>}
     {createPortal(
     <div className="notebook-shape-editor" data-shape={formula ? "formula" : shape.type} data-notebook-control="" ref={layer}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h,

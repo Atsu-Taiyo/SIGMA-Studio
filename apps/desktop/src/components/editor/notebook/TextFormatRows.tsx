@@ -9,7 +9,7 @@ import { BLOCK_STYLE_OPTIONS, LINE_HEIGHT_OPTIONS, TEXT_ALIGN_OPTIONS } from "..
 import { FontFamilyMenuContent } from "../editor-shell/FontFamilyMenuContent";
 import { BoxedTextIcon } from "../editor-shell/formatting-icons";
 import { FONT_SIZE_PRESETS, formatFontSize } from "../editor-shell/selection-toolbar/text-model";
-import { BoxedTextOptions, textBlockItems } from "../editor-shell/selection-toolbar/TextRows";
+import { BoxedTextOptions, textBlockItems } from "../editor-shell/selection-toolbar/TextSelectionTools";
 import { Recent } from "./FigureColors";
 import styles from "./FormatPanel.module.css";
 import type { TextFormat } from "./text-format";
