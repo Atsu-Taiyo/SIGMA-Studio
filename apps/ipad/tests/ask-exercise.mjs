@@ -45,7 +45,7 @@ async function run() {
   await until(() => named("新しく作る") || canvas(), 40000);
   await sleep(2500);
   if (window.SIGMA_STEP === "signedout") {
-    if (canvas()) await tap("ワークスペース", 2000);
+    if (canvas()) await tap("ホーム", 2000);
     if (!named("SIGMAにログイン")) {
       press(await until(() => [...document.querySelectorAll("aside button")].find(b => b.getAttribute("aria-label")?.endsWith("のアカウント"))));
       await sleep(600);

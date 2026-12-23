@@ -8,7 +8,7 @@ import { button, stylus } from "./notebook";
 const SHOTS = process.env.SHEET_SHOTS;
 const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: SHOTS + "/" + name + ".png" }); };
 /** The hint goes by itself after a while. */
-const quiet = async (page: Page) => { const close = page.getByRole("button", { name: "閉じる" }); if (await close.isVisible()) await close.click(); };
+const quiet = async (page: Page) => { const close = page.getByRole("button", { name: "閉じる", exact: true }); if (await close.isVisible()) await close.click(); };
 const layers = (page: Page) => page.locator("[data-color-sheet]");
 /** Six layers lie one over the other in the same place. */
 const layer = (page: Page) => layers(page).first();

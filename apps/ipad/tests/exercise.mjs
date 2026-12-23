@@ -115,7 +115,6 @@ async function run() {
   for (let i=0;i<160 && (!button("ペン") || !canvas());i++) await sleep(100);
   await sleep(1450);
   if (showWorkspace) {
-    await tap("その他",900);
     await tap("検索");
     const query=document.querySelector('.notebook-pop input');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(query,"面積");
@@ -208,7 +207,7 @@ async function run() {
     if(!dialog.querySelector("img")?.naturalWidth) throw Error("Missing selection");
     dialog.querySelector('button[aria-label="閉じる"]').click();
     await sleep(920);
-    await tap("ワークスペース",3000);
+    await tap("ホーム",3000);
     await tap("メンション　1",2300);
     if(!document.querySelector(".notebook-comments [data-comment-mention]")) throw Error("Missing mention");
     await tap("コメントを閉じる",600);

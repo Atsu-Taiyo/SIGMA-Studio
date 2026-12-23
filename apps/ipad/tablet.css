@@ -278,8 +278,8 @@
  * 色は帯に合わせ、手前のタブだけを紙の色の面にする。
  */
 .note-tabs { display:flex; align-items:center; gap:var(--space-xs); min-width:0; height:44px; overflow:auto hidden; scrollbar-width:none; touch-action:pan-x; }
-/* As on the desktop app: tabs narrow to a width which still shows the start of the name, then the row scrolls. */
-.note-tab { position:relative; display:flex; flex:0 1 200px; min-width:112px; align-items:center; height:44px; color:var(--tab-inactive); transition:transform 120ms ease; }
+/* As on the desktop app: tabs narrow to a width which still shows the start of the name, then the row scrolls. Two of them fit into the narrowest window. */
+.note-tab { position:relative; display:flex; flex:0 1 200px; min-width:104px; align-items:center; height:44px; color:var(--tab-inactive); transition:transform 120ms ease; }
 /* Its face is lower than the tab itself, which a finger presses over the whole height of the row. */
 .note-tab::before { content:""; position:absolute; inset:var(--space-xs) 0; border:1px solid transparent; border-radius:var(--radius-control); }
 .note-tab[data-front] { color:var(--text-primary); }

@@ -139,7 +139,7 @@ test("引いて決めた長さを越えたときと戻したときに、アプ�
 
 test("ページを足すボタンは上のバーに無く、その他とページ一覧にある", async ({ page }) => {
   await open(page, note());
-  await expect(page.locator(".notebook-tools > .notebook-file").getByRole("button", { name: "ページを追加" })).toHaveCount(0);
+  await expect(page.locator(".notebook-tools").getByRole("button", { name: "ページを追加" })).toHaveCount(0);
   await addPage(page);
   await expect.poll(() => pages(page)).toBe("2/2");
   // In the list it goes in after the page which is held, or after the one which is seen. The list stays open and shows it.

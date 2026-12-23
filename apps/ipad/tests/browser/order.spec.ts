@@ -129,9 +129,10 @@ test("書いた直後にPDFの画面を開いても、書いたばかりの線�
 test("書いた直後に題名を変えても、線も題名も残る", async ({ page }) => {
   await open(page, note());
   expect(await dash(page, three)).toBe(0);
-  await page.locator(".notebook-title").click();
-  await page.locator(".notebook-tools input").fill("極限の演習");
-  await page.keyboard.press("Enter");
+  await button(page, "その他").click();
+  await button(page, "名前を変える").click();
+  await page.getByRole("textbox", { name: "名前" }).fill("極限の演習");
+  await button(page, "変更").click();
   await expect.poll(async () => (await saved(page)).metadata.title).toBe("極限の演習");
   expect(await strokes(page)).toHaveLength(3);
   await reopen(page);

@@ -162,13 +162,13 @@ for (const [name, size] of [["横", { width: 1194, height: 834 }], ["縦", { wid
       expect(now.slice(0, 5), kind).toEqual(first.slice(0, 5));
       expect(now.slice(5).map(({ x, y }) => ({ x, y })), kind).toEqual(first.slice(5).map(({ x, y }) => ({ x, y })));
     }
-    // The bar and the row below take the room above the paper, and every button of a row is on the screen.
+    // The two rows of the bar and the row below take the room above the paper, and every button of a row is on the screen.
     for (const tool of ["消しゴム", "なげなわ", "書く"]) {
       await pick(page, tool);
       const edges = await page.locator(".notebook-palette button:visible").evaluateAll(els => els.map(el => el.getBoundingClientRect().right));
       expect(Math.max(...edges), tool).toBeLessThanOrEqual(size.width);
       const bar = (await page.locator(".notebook-tools").boundingBox())!;
-      expect(bar.height, tool).toBe(size.width < 600 ? 156 : 108);
+      expect(bar.height, tool).toBe(144);
       expect((await page.locator(".editor-canvas .page-canvas").first().boundingBox())!.y).toBeGreaterThan(bar.height);
     }
     // Nothing on the bar scrolls sideways.

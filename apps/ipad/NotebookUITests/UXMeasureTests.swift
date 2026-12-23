@@ -145,7 +145,7 @@ class UXMeasure: XCTestCase {
     func begin() { taps = 0 }
     /// From wherever the app has opened: the library, the empty library or a note.
     func makeNote() {
-        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ワークスペース", timeout: 20) }
+        if !control("新しく作る").waitForExistence(timeout: 8) { tap("ホーム", timeout: 20) }
         XCTAssertTrue(tap("新しく作る", timeout: 20))
         sleep(1); choose("ノート")
         XCTAssertTrue(tap("作成", timeout: 10))
@@ -168,7 +168,7 @@ final class UXTaskTests: UXMeasure {
         shot("t-02-editor")
         let controls = visibleControls()
         record("常に見えている部品", controls.count, controls.joined(separator: "、"))
-        // The bar holds the tools, the row below it the choices of the one in hand.
+        // The bar holds the tabs and the tools, the row below it the choices of the one in hand.
         XCTAssertLessThanOrEqual(controls.count, 30)
 
         begin()
@@ -231,7 +231,7 @@ final class UXTaskTests: UXMeasure {
         record("新しいノートを作る（編集中）", taps)
         sleep(2)
         shot("t-07-new-note")
-        tap("ワークスペース"); sleep(2); shot("t-08-library")
+        tap("ホーム"); sleep(2); shot("t-08-library")
         for row in rows { print(row) }
     }
 
