@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { InkStyle, PageBackground } from "@/features/document";
+import { PAGE_BACKGROUNDS, type InkStyle, type PageBackground } from "@/features/document";
 
 export type DrawingTool = "pen" | "highlighter" | "tape";
 export type NotebookTool = DrawingTool | "eraser" | "lasso" | "text" | "hand";
@@ -78,7 +78,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
     tape: readChoices(stored.tape, "tape"),
     eraser: one(stored.eraser, ["partial", "stroke", "highlight"], base.eraser),
     rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
-    paper: one(stored.paper, ["none", "lines", "grid", "dots"], base.paper),
+    paper: one(stored.paper, PAGE_BACKGROUNDS, base.paper),
   };
 }
 

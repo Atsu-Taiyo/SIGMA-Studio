@@ -1,3 +1,4 @@
+import { isNotebookVersion } from "./version";
 import { sha256Hex } from "./sha256";
 import type { PageSectionBlock, SigmaBlock, SigmaBodyBlock } from "./blocks";
 
@@ -63,7 +64,7 @@ export interface SectionRepair {
 /**
  * 区間の整った形を保つ (docs/sigma-doc-schema.md「整った形を保つ決まり」)。何度通しても結果は変わらない。
  * - 区間を持つのに先頭が開始でない → 先頭のブロックから決まる開始を入れる。その開始が既に後ろにあれば先頭へ動かす。
- * - 2.1 の (ホワイトボードでない) 本文が空 → 教材から決まる空の区間を 1 つ入れる (最後の紙は消えない)。
+ * - 2.1 以上の (ホワイトボードでない) 本文が空 → 教材から決まる空の区間を 1 つ入れる (最後の紙は消えない)。
  */
 export function settleSections(
   content: readonly SigmaBlock[],
@@ -71,7 +72,7 @@ export function settleSections(
 ): SectionRepair {
   if (context.whiteboard) return { content: content as SigmaBlock[], repairs: [] };
   if (content.length === 0) {
-    if (context.version !== "2.1") return { content: content as SigmaBlock[], repairs: [] };
+    if (!isNotebookVersion(context.version)) return { content: content as SigmaBlock[], repairs: [] };
     return { content: [{ type: "pageSection", id: derivedSectionId("empty", context.docId) }], repairs: ["empty"] };
   }
   if (isPageSection(content[0]) || !content.some(isPageSection)) return { content: content as SigmaBlock[], repairs: [] };

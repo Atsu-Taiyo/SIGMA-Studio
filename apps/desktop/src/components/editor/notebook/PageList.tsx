@@ -45,7 +45,7 @@ function PagePicture({ canvas, page, background, shapes, assets }: {
   }, [canvas, page, height, shown]);
   // The real spacing would be too fine to see here. Three times wider still tells the papers apart.
   return <span ref={holder} className="notebook-thumb" style={{ width: THUMB_WIDTH, height: height * scale,
-    ...getWhiteboardBackgroundStyle({ background, zoom: 300 * scale, panX: 0, panY: 0 }) }}>
+    ...getWhiteboardBackgroundStyle({ background, sheet: { width, height, stroke: .7 / scale }, zoom: 300 * scale, panX: 0, panY: 0 }) }}>
     {shown && <span className="notebook-thumb-page" inert style={{ width, height, transform: `scale(${scale})` }}>
       <div ref={body}/>
       <span style={{ position: "absolute", left: 0, top: -page * canvasSpace(canvas).stride }}>

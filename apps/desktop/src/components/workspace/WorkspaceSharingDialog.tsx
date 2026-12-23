@@ -31,7 +31,7 @@ const REMOVE = "remove";
 type RefusedShare = "linkedMaterialsNotShareable" | "newerFormatNotShareable";
 const REFUSED_SHARES: ReadonlyArray<readonly [string, RefusedShare]> = [
   ["LINKED_MATERIALS_NOT_SHAREABLE", "linkedMaterialsNotShareable"],
-  // 2.1 (区間の開始・手書き) の共有は段階 3 まで無い。`loadDocumentForSharing` が断る。
+  // 共有を始める前に、選んだ教材の版を接続先が受け付けるか確かめる。
   ["NEWER_FORMAT_NOT_SHAREABLE", "newerFormatNotShareable"],
 ];
 

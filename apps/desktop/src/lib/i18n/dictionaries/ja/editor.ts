@@ -100,7 +100,7 @@ export const editor = {
     pinAlways: "書いた線を紙面に固定する",
     nextSheet: "次のページ",
     paper: "用紙",
-    papers: { none: "無地", lines: "横罫", grid: "方眼", dots: "ドット" },
+    papers: { none: "無地", lines: "横罫", grid: "方眼", dots: "ドット", cornell: "コーネル", halves: "左右2分割", checklist: "やること", staff: "五線譜" },
     fitWidth: "画面の幅に合わせる",
     removePage: "削除",
     pageRemoved: "ページを削除しました。「取り消す」で、削除したページが戻ります。",

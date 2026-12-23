@@ -204,11 +204,11 @@ function chunkIds(choice: InkChunkChoice | undefined, used: () => ReadonlySet<st
 
 /**
  * 線を足す。`chunkId` のまとまりの最後、無ければ一番上の層のまとまりの最後に足し、満ちていれば直上に新しい層を作る。
- * `choice` は共有でのまとまりの選び方 (`InkChunkChoice`)。返り値の文書は 2.1。
+ * `choice` は共有でのまとまりの選び方 (`InkChunkChoice`)。返り値の文書は 2.1 以上。
  */
 export function addInkStrokes(document: SigmaDocument, strokes: readonly InkStroke[], options: { chunkId?: string; layer?: Partial<OverlayShape>; choice?: InkChunkChoice } = {}): SigmaDocument {
   if (strokes.length === 0) return document;
-  let next = repairInkLayers({ ...document, version: "2.1", ink: document.ink ?? { chunks: [] } } as SigmaDocument);
+  let next = repairInkLayers({ ...document, version: document.version === "2.0" ? "2.1" : document.version, ink: document.ink ?? { chunks: [] } });
   const shapes = bodyShapes(next);
   const layers = shapes.filter((shape) => shape.type === "inkLayer");
   const targetId = options.chunkId ?? (options.layer ? undefined : (layers.at(-1)?.props as { chunkId?: string } | undefined)?.chunkId);

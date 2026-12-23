@@ -36,6 +36,7 @@ import {
   isWhiteboardPageLayout,
   MAX_PAGE_NUMBER_START,
   normalizePageLayout,
+  PAGE_BACKGROUNDS,
   PAGE_MARGIN_PRESETS_MM,
   setPageMarginMm,
   getRunningRegionPageRange,
@@ -104,6 +105,7 @@ export function PageSettingsDialog({
   hasContent,
 }: PageSettingsDialogProps) {
   const t = useT("settings");
+  const tEditor = useT("editor");
   const tShape = useT("shape");
   const tCommon = useT("common");
   useSettingsEntryFocus(focusEntryId);
@@ -238,6 +240,17 @@ export function PageSettingsDialog({
                     </SettingsField>
                   ) : null}
                 </div>
+                {!isWhiteboard && (
+                  <SettingsField label={t("page.paperBackground")} htmlFor="page-background">
+                    <Select
+                      id="page-background"
+                      className={styles.select}
+                      value={draft.background ?? "none"}
+                      options={PAGE_BACKGROUNDS.map(value => ({ value, label: tEditor(`notebook.papers.${value}`) }))}
+                      onChange={value => update(current => ({ ...current, background: PAGE_BACKGROUNDS.find(item => item === value) }))}
+                    />
+                  </SettingsField>
+                )}
                 {draft.preset === "custom" ? (
                   <div className={styles.fieldGrid} data-columns="2">
                     <MmField

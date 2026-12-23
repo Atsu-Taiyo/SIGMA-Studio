@@ -9,7 +9,7 @@ export type SigmaBlock = SectionNode | HeadingNode | ParagraphNode | ListNode | 
 export interface PageSectionBlock extends BaseNode {
     type: "pageSection";
     /** この区間の紙の模様。無ければ pageLayout.background。 */
-    background?: "none" | "lines" | "grid" | "dots";
+    background?: PageBackground;
 }
 
 /** 区間の開始を除いた本文ブロック。入れ物の子はこれだけ。 */
@@ -72,6 +72,35 @@ export interface ParagraphNode extends BaseNode {
     children: InlineNode[];
     align?: TextAlign;
     lineHeight?: LineHeight;
+    /**
+     * 固定行。行ごとに、どの文字から始まり、基準線をどこに置くかを持つ (`FixedLine`)。固定している間は
+     * `lines[i].start` の位置で改行し、各行の基準線を `page` ページ・`column` 段の本文上端から
+     * `baselinePx` (CSS px、ズーム非依存) の位置に置く。中身 (背の高い数式など) は位置を押し下げない。
+     * 未指定は従来どおり自然な流れで組む。計算済みの紙面をそのとおりに置くための指定で、編集した段落と
+     * その後ろの段落 (同じ問題の中) からは外れ、普通に折り返す (`releaseEditedFixedLines`)。
+     */
+    fixedLine?: FixedLine;
+}
+
+export interface FixedLine {
+    /**
+     * 固定したときの段落の中身の長さ (`fixedLineContentLength`: 文字は 1 字 (コードポイント) で 1、
+     * 数式は 1 つで 1)。中身と合わなければ、固定は読み込みで外れる (固定を保ったまま本文が変わった)。
+     */
+    length: number;
+    /** 行。1 行目の `start` は 0、`start` は増えていく。 */
+    lines: FixedLineEntry[];
+}
+
+export interface FixedLineEntry {
+    /** 行の最初の文字の位置 (`length` と同じ数え方)。 */
+    start: number;
+    /** 0 始まりのページ。 */
+    page: number;
+    /** 0 始まりの段。1 段組では省く。 */
+    column?: number;
+    /** 段の本文上端から行の基準線までの距離 (CSS px)。 */
+    baselinePx: number;
 }
 
 /**
@@ -824,7 +853,7 @@ export declare function getCommentAnchorKey(anchor: SigmaCommentAnchor | null | 
  */
 export declare function getCommentAnchorCandidateKey(anchor: SigmaCommentAnchor | null | undefined): string;
 
-export type SigmaDocVersion = "2.0" | "2.1";
+export type SigmaDocVersion = "2.0" | "2.1" | "2.2";
 
 export type OutputProfileName = "student" | "teacher" | "answerBook";
 
@@ -1501,7 +1530,31 @@ export type PageOrientation = "portrait" | "landscape";
  * 投影するため。**用紙プリセットでも保持されなければならないフィールド**であって、
  * ホワイトボード専用ではない。
  */
-export type PageBackground = "grid" | "dots" | "lines" | "none";
+export type PageBackground = typeof PAGE_BACKGROUNDS[number];
+
+/** 用紙の大きさに合わせて 1 枚ごとに引く紙面。端の無いホワイトボードには敷けない。 */
+declare const PAGE_TEMPLATES: readonly [
+    "cornell",
+    "halves",
+    "checklist",
+    "staff"
+];
+
+export type PageTemplate = typeof PAGE_TEMPLATES[number];
+
+export declare function isPageTemplate(background: PageBackground | undefined): background is PageTemplate;
+
+/** 保存形式で使える下地のすべて。スキーマと正規化はここだけを見る。 */
+export declare const PAGE_BACKGROUNDS: readonly [
+    "none",
+    "lines",
+    "grid",
+    "dots",
+    "cornell",
+    "halves",
+    "checklist",
+    "staff"
+];
 
 /**
  * 下地 1 マスのワールド座標での大きさ。

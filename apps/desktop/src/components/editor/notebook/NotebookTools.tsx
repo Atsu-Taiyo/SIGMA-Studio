@@ -17,8 +17,10 @@ import { SearchField } from "@/components/ui/SearchField";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
+import { isPageTemplate, PAGE_BACKGROUNDS } from "@/features/document";
+import { paperTemplateUrl } from "../page-canvas/paper-templates";
 import type { InkPin, OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
-import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
+import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { hitsInk, inkPoint, isInk, isTape, scaleInk, type InkPoint, type InkLine } from "@/features/drawing";
 import { addStroke } from "../overlay-canvas/ink-overlay";
 import { createInkLine, inkOpacity, inkShapes, withInkShapes } from "@/lib/notebook-ink";
@@ -232,7 +234,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   }
   async function exportDocument() {
     setMenu(null);
-    const json=JSON.stringify(doc);
+    const json=JSON.stringify(ensurePageLayout(doc));
     if (notebookHost()) sendToTablet({action:"export",json});
     else {
       try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
@@ -478,8 +480,9 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
     </>,
     more: () => <>
       <div className="notebook-papers" role="group" aria-label={t("notebook.paper")}>
-        {(["none","lines","grid","dots"] as const).map(value=><Button key={value} tone="ghost" data-paper={value}
-          aria-pressed={value===paper} onClick={()=>setPaper(value)}><i/>{t(`notebook.papers.${value}`)}</Button>)}
+        {PAGE_BACKGROUNDS.filter(value => doc.pageLayout?.preset !== "whiteboard" || !isPageTemplate(value)).map(value=><Button key={value} tone="ghost" data-paper={value}
+          aria-pressed={value===paper} onClick={()=>setPaper(value)}>
+          <i style={isPageTemplate(value) ? { backgroundImage: paperTemplateUrl(value, { width: 440, height: 340, stroke: 8 }), backgroundSize: "100% 100%" } : undefined}/>{t(`notebook.papers.${value}`)}</Button>)}
       </div>
       <SwitchField label={t("notebook.finger")} checked={finger} onCheckedChange={value=>prefer({finger:value})}/>
       <SwitchField label={t("notebook.pinAlways")} checked={paperOnly} onCheckedChange={value=>prefer({paperOnly:value})}/>
@@ -488,7 +491,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(doc)}))}
+      {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(ensurePageLayout(doc))}))}
       {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
       {item(t("notebook.save"),Save,()=>void exportDocument())}
@@ -577,7 +580,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
       </section> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
-      {tablet && <NextSheet doc={doc} page={pageCount} height={page.heightPx} stride={Number(canvas.dataset.pageStride)} add={()=>addPage(true)}/>}
+      {tablet && <NextSheet doc={doc} page={pageCount} width={page.widthPx} height={page.heightPx} stride={Number(canvas.dataset.pageStride)} add={()=>addPage(true)}/>}
       {area && <div className="notebook-selection" style={{left:area.left-4,top:area.top-4,width:area.width+8,height:area.height+8}}/>}
       <svg className="notebook-preview" width="100%" height="100%">
         <g ref={leftovers}/>
