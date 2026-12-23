@@ -276,7 +276,7 @@ import {
 import { assignTextRunGroupIds } from "./page-canvas/text-run-groups";
 import type { RenderUnit } from "./page-canvas/types";
 import { useBlockDrag } from "./page-canvas/use-block-drag";
-import { createShapeHover, overBodyText, pickOnSurface } from "./overlay-canvas/pick-shape-at-point";
+import { createShapeHover, overBodyText, pickOnSurface, toolTakesPress } from "./overlay-canvas/pick-shape-at-point";
 import { useOverlayPreviewHandoff } from "./page-canvas/use-overlay-preview-handoff";
 import { usePageCanvasCommentGeometry } from "./page-canvas/use-page-canvas-comments";
 import { usePageCanvasMeasurement } from "./page-canvas/use-page-canvas-measurement";
@@ -1515,7 +1515,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const updateLastPagePointerPoint = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     lastPagePointerPointRef.current = getOverlayPointFromClient(event.clientX, event.clientY);
     updateBlockAffordanceHover(event.clientX, event.clientY, event.target);
-    const hit = event.buttons || isWhiteboard ? undefined : pickBodyShape(event);
+    const hit = event.buttons || isWhiteboard || toolTakesPress(event.currentTarget) ? undefined : pickBodyShape(event);
     hoverShape(event.currentTarget, hit?.route === "overlayShape" ? hit.shape : undefined, event.target);
   }, [getOverlayPointFromClient, updateBlockAffordanceHover, hoverShape, isWhiteboard, pickBodyShape]);
 
