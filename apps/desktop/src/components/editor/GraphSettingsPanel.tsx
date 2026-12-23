@@ -18,6 +18,7 @@ import {
   GRAPH_SETTINGS_GRID_PANEL_WIDTH_PX,
   GRAPH_SETTINGS_PANEL_MARGIN_PX,
   GRAPH_SETTINGS_PANEL_WIDTH_PX,
+  getGraphSettingsPanelAnchor,
   getGraphSettingsPanelPlacement,
   type GraphSettingsPanelOffset,
   type GraphSettingsPanelPlacement,
@@ -167,6 +168,7 @@ export function GraphSettingsPanelFrame({
   fitVisibleViewport = false,
   anchorElements,
   anchorRect,
+  avoidRect,
   placementKey,
   viewportTop,
   keepFocus = false,
@@ -191,6 +193,8 @@ export function GraphSettingsPanelFrame({
   anchorElements?: () => HTMLElement[];
   /** 要素ではなく、画面の上の範囲で覆ってはいけない所を渡すとき (書いている行など)。`anchorElements` より優先する。 */
   anchorRect?: () => GraphSettingsPanelRect | null;
+  /** できれば覆いたくない所 (編集中の道具の帯など)。重なる置き場所になるときは、覆ってはいけない所と合わせて避ける。 */
+  avoidRect?: () => GraphSettingsPanelRect | null;
   /** 覆ってはいけないものの場所を表す値。変わったら置き直す (場所だけの変化は大きさの監視では分からない)。 */
   placementKey?: string;
   /** 上にある道具の帯の下端 (`GraphSettingsPanelViewport.top`)。省略すると、帯にも重なる。 */
@@ -234,14 +238,12 @@ export function GraphSettingsPanelFrame({
       // グラフ要素がまだ描画されていないときは、左上寄りの安全な仮位置に置く。
       ?? { left: GRAPH_SETTINGS_PANEL_MARGIN_PX, top: GRAPH_SETTINGS_PANEL_MARGIN_PX, width: 0, height: 0 };
 
+    const panelSize = { width, minWidth, height: panelBox?.height || FALLBACK_PANEL_HEIGHT_PX };
+    const viewport = { ...visibleViewportSize(fitVisibleViewport), top: viewportTop };
     const next = getGraphSettingsPanelPlacement(
-      graphRect,
-      {
-        width,
-        minWidth,
-        height: panelBox?.height || FALLBACK_PANEL_HEIGHT_PX,
-      },
-      { ...visibleViewportSize(fitVisibleViewport), top: viewportTop },
+      getGraphSettingsPanelAnchor(graphRect, avoidRect?.(), panelSize, viewport),
+      panelSize,
+      viewport,
       manualOffsetRef.current,
     );
 
@@ -255,7 +257,7 @@ export function GraphSettingsPanelFrame({
         ? current
         : next
     ));
-  }, [fitVisibleViewport, minWidth, readAnchor, viewportTop, width]);
+  }, [avoidRect, fitVisibleViewport, minWidth, readAnchor, viewportTop, width]);
 
   useEffect(() => {
     const viewport = fitVisibleViewport ? window.visualViewport : null;

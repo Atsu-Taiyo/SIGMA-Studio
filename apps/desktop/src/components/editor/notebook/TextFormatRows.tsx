@@ -38,7 +38,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     const choose = (color: string | null) => { if (page === "background") text.setTextBackgroundColor(color); else if (color) text.setTextColor(color); };
     return <section className={styles.page} aria-label={names[page]}>
       <header><Button tone="ghost" onClick={() => open("all")}><ChevronLeft size={18}/>{common("actions.back")}</Button><strong>{names[page]}</strong></header>
-      {page === "font" && <div className={"shape-menu font-family-menu " + styles.menu}><FontFamilyMenuContent font={font} onClose={() => {}} focusSearch={false}/></div>}
+      {page === "font" && <div className={"shape-menu font-family-menu " + styles.menu}><FontFamilyMenuContent font={font} onClose={() => {}} tablet/></div>}
       {page === "boxed" && <div className={"shape-menu boxed-text-menu " + styles.menu}><BoxedTextOptions text={text}/></div>}
       {page === "size" && <div className={styles.values}>{FONT_SIZE_PRESETS.map(value =>
         <Button key={value} tone="ghost" aria-pressed={size === formatFontSize(value)} onClick={() => text.setFontSize(value)}>{value}</Button>)}</div>}

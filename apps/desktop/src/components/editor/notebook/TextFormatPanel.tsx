@@ -26,6 +26,9 @@ function writtenText(canvas: HTMLElement): DOMRect | undefined {
   return lines.height ? new DOMRect(Math.min(block.left, lines.left), lines.top, Math.max(block.width, lines.width), lines.height) : block;
 }
 
+/** The tools of a table or a text which is open to be written. They stay in reach beside the panel. */
+const toolsRect = () => document.querySelector(".overlay-table-floating-toolbar")?.getBoundingClientRect() ?? null;
+
 /** The side to which the lines at the caret of a box or a cell go. The toolbar knows it only for the body. */
 function alignInBox(): TextAlign | undefined {
   const active = document.activeElement;
@@ -72,7 +75,7 @@ export function TextFormatPanel({ canvas, format, page, open, close, ribbon }: {
     setTextColor: color => { colorUsed(color); text.setTextColor(color); },
     setTextBackgroundColor: color => { if (color) colorUsed(color); text.setTextBackgroundColor(color); } } };
   return <GraphSettingsPanelFrame shapeId="notebook-text" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
-    fitVisibleViewport keepFocus anchorRect={place} placementKey={now.at} viewportTop={canvas.closest(".editor-canvas")?.getBoundingClientRect().top} onClose={close}>
+    fitVisibleViewport keepFocus anchorRect={place} avoidRect={toolsRect} placementKey={now.at} viewportTop={canvas.closest(".editor-canvas")?.getBoundingClientRect().top} onClose={close}>
     <div ref={content} className={styles.format} data-notebook-control="">
       <TextFormatRows format={colors} page={page} open={open} recent={recent} ribbon={ribbon}/>
     </div>

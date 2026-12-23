@@ -21,6 +21,8 @@ const selected = (page: Page) => page.evaluate(() => document.activeElement?.clo
 const writing = (page: Page) => page.evaluate(() => { const r = document.activeElement!.closest(".notebook-shape-editor td, .notebook-shape-editor, [data-overlay-shape-id]")!.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
 const select = async (page: Page, letters: number) => { for (let i = 0; i < letters; i++) await page.keyboard.press("Shift+ArrowLeft"); };
 const beside = async (page: Page, text: { x: number; y: number; width: number; height: number }) => { await settled(page); expect(apart((await panel(page).boundingBox())!, text)).toBe(true); };
+/** The tools of a table or a text which is open to be written: "done" stays in reach. */
+const toolbar = (page: Page) => page.locator(".overlay-table-floating-toolbar");
 
 test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・囲みを全部の文字で変えられ、1行のまま広がり、PC でも同じに見える", async ({ page }, info) => {
   const lib = await library(page, info, [letters("note", 90, 420, "数列の極限", 92)]);
@@ -82,6 +84,7 @@ test("文字の道具で書いている間、選んだ範囲とキャレット�
   // Nothing is written yet: there is nothing to set, and the way to the tools of the editor of the material is there.
   await tools.getByRole("button", { name: "書式", exact: true }).tap();
   await expect(panel(page).getByRole("button", { name: "太字", exact: true })).toBeDisabled();
+  await expect(tools.getByRole("button", { name: "色 3", exact: true })).toBeDisabled();
   await expect(panel(page).getByRole("button", { name: "書式・数式ツール" })).toBeEnabled();
   await tools.getByRole("button", { name: "書式", exact: true }).tap();
   await touch(page, 200, 620);
@@ -140,16 +143,18 @@ test("本文では、見出し・揃え・引用・囲み枠まで変えられ�
 });
 
 test("表のセルは、編集している間に書式を変えられる。行間とリストは PC と同じで出ない", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
   const lib = await library(page, info, [make("table", "grid", 90, 420, 360, 160)]);
   await tap(page, "grid");
   await action(page, "編集").tap();
-  await expect(page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "書式" })).toHaveCount(0);
+  await expect(toolbar(page).getByRole("button", { name: "書式" })).toHaveCount(0);
   await page.locator(".notebook-shape-editor td").nth(4).tap();
   await page.waitForTimeout(400);
   await page.keyboard.type("x=12");
   await select(page, 2);
-  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "書式", exact: true }).tap();
+  await toolbar(page).getByRole("button", { name: "書式", exact: true }).tap();
   await beside(page, await writing(page));
+  await beside(page, (await toolbar(page).boundingBox())!);
   await press(page, "太字");
   await press(page, "フォントサイズを大きく");
   await press(page, "文字色"); await settled(page);
@@ -180,8 +185,9 @@ test("選んだ文字の「編集」でも書式を変えられ、画面のキ�
   });
   await page.keyboard.press("End");
   await select(page, 3);
-  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "書式", exact: true }).tap();
+  await toolbar(page).getByRole("button", { name: "書式", exact: true }).tap();
   await beside(page, await writing(page));
+  await beside(page, (await toolbar(page).boundingBox())!);
   const box = (await panel(page).boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(430);
   expect(box.height).toBeGreaterThan(200);

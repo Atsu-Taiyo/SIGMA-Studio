@@ -34,8 +34,8 @@ export function useBarWidth(): BarWidth {
   return width;
 }
 
-export function ColorButton({ value, label, selected, choose }: { value: string; label: string; selected: boolean; choose(): void }) {
-  return <Button tone="ghost" iconOnly className="notebook-color" aria-label={label} title={label}
+export function ColorButton({ value, label, selected, disabled, choose }: { value: string; label: string; selected: boolean; disabled?: boolean; choose(): void }) {
+  return <Button tone="ghost" iconOnly className="notebook-color" disabled={disabled} aria-label={label} title={label}
     aria-pressed={selected} onClick={choose}><span style={{ background: value }}/></Button>;
 }
 export function WidthButton({ palette, value, selected, choose }: { palette: "pen" | "highlighter" | "tape"; value: number; selected: boolean; choose(): void }) {
@@ -178,7 +178,7 @@ function TextRow({ text: { text, math, ribbon, panel }, width }: { text: Noteboo
   const shown = width === "narrow" ? [text.textColor] : colors, off = !!panel && !text.enabled;
   const size = text.fontSize === null ? "–" : formatFontSize(text.fontSize);
   const color = (value: string) => <ColorButton key={value} value={value} label={t("notebook.color", { value: INK_COLORS.pen.indexOf(value) + 1 })}
-    selected={value.toLowerCase() === text.textColor.toLowerCase()} choose={() => text.setTextColor(value)}/>;
+    selected={!off && value.toLowerCase() === text.textColor.toLowerCase()} disabled={off} choose={() => text.setTextColor(value)}/>;
   const marks = ([["bold", Bold], ["italic", Italic], ["underline", Underline]] as const).map(([mark, Icon]) =>
     <Button key={mark} tone="ghost" iconOnly className="notebook-kind-icon" disabled={off} aria-label={t(`notebook.${mark}`)} title={t(`notebook.${mark}`)}
       aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon size={18}/></Button>);
