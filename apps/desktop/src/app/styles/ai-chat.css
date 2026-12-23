@@ -89,22 +89,6 @@
   max-height: min(480px, calc(100vh - var(--ai-chat-room-dialog-top, 76px) - var(--space-lg)));
 }
 
-.ai-chat-room-dialog .ai-chat-room-dialog-head {
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md);
-}
-
-.ai-chat-room-dialog .ai-chat-room-dialog-head h2 {
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.ai-chat-room-dialog .ai-chat-room-dialog-head p {
-  font-size: 11px;
-  line-height: 1.35;
-}
-
 .ai-chat-room-dialog .ai-chat-room-dialog-body {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
@@ -119,7 +103,7 @@
 
 .ai-chat-room-search {
   min-width: 0;
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) var(--space-xl);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -127,7 +111,7 @@
   display: grid;
   align-content: start;
   min-height: 0;
-  padding: var(--space-xs);
+  padding: var(--space-xs) var(--space-lg);
   overflow-y: auto;
 }
 

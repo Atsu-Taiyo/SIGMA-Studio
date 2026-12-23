@@ -50,7 +50,7 @@ final class LibraryDragTests: UXMeasure {
         shot("d-00-library")
         carry(item("無題のノート"), to: item("数学"))
         XCTAssertTrue(listed("無題のノート", false))
-        XCTAssertTrue(control("取り消す").waitForExistence(timeout: 5))
+        XCTAssertTrue(control("元のフォルダに戻す").waitForExistence(timeout: 5))
         shot("d-01-moved")
         tap("数学")
         XCTAssertTrue(listed("無題のノート", true))
@@ -61,7 +61,7 @@ final class LibraryDragTests: UXMeasure {
         XCTAssertTrue(listed("無題のノート", false))
         shot("d-02-up")
         // Taking it back puts it into the folder again.
-        tap("取り消す")
+        tap("元のフォルダに戻す")
         XCTAssertTrue(listed("無題のノート", true))
         shot("d-03-undone")
     }
@@ -77,7 +77,7 @@ final class LibraryDragTests: UXMeasure {
         XCTAssertTrue(listed("無題のノート 2", false))
         shot("d-11-moved")
         // More can be chosen until this is pressed.
-        tap("完了"); tap("数学")
+        tap("選択解除"); tap("数学")
         XCTAssertTrue(listed("無題のノート", true))
         XCTAssertTrue(listed("無題のノート 2", true))
     }
@@ -88,13 +88,13 @@ final class LibraryDragTests: UXMeasure {
         carry(item("無題のノート"), to: item("無題のノート 2"))
         sleep(1)
         XCTAssertTrue(listed("無題のノート", true))
-        XCTAssertFalse(control("取り消す").exists)
+        XCTAssertFalse(control("元のフォルダに戻す").exists)
         // Lifted and let go where it was: it does not open either.
         carry(item("数学"), to: item("数学"))
         sleep(1)
         XCTAssertTrue(listed("無題のノート", true))
         XCTAssertTrue(item("数学").exists)
-        XCTAssertFalse(control("取り消す").exists)
+        XCTAssertFalse(control("元のフォルダに戻す").exists)
         // The next touch is a tap again.
         tap("数学")
         XCTAssertTrue(listed("無題のノート", false))

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Bot, Eye, PenLine, Puzzle, ChevronLeft, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
-import { ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { Bot, Eye, PenLine, Puzzle, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
+import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
@@ -20,6 +20,7 @@ import { PAPERS_OF_2_0 } from "./sections";
 import { AiSettings } from "./ai/AiSettings";
 import { ExtensionsPanel } from "./Extensions";
 import { Reading, Writing } from "./Writing";
+import { useNarrow } from "./use-narrow";
 import "./settings.css";
 
 interface Category {
@@ -112,9 +113,12 @@ export function Settings(props: NotebookPreferencesProps) {
   const term = query.normalize("NFKC").trim().toLowerCase();
   const matches = categories.filter(c => (c.label + " " + c.keywords).toLowerCase().includes(term));
   const current = matches.includes(categories[selected]) ? categories[selected] : matches[0];
-  return <ModalFrame open onDismiss={close} size="xl" surfaceClassName="note-settings">
-    <ModalHeader title="設定" onClose={close}/>
-    <div className="note-settings-layout" data-detail={detail}>
+  // Where there is room for one of them, the list and what was chosen take turns.
+  const alone = useNarrow(680) && detail && !!current;
+  return <ModalFrame open onDismiss={close} size="xl" surfaceClassName="note-settings" ariaLabel="設定">
+    <ModalHeader title={alone ? current.label : "設定"} description={alone && current.wholeNote && "ノート全体"}
+      back={alone ? { label: "設定の一覧に戻る", onClick: () => show(false) } : undefined} onClose={close}/>
+    <ModalBody padding="none" scroll="hidden" className="note-settings-layout" data-detail={detail}>
       <nav aria-label="設定の分類">
         <SearchField size="lg" aria-label="設定を検索" placeholder="設定を検索" value={query} onChange={search}/>
         {matches.map(({ label, icon: Icon }, i) => <Button tone="ghost" key={label} aria-current={matches[i] === current}
@@ -124,13 +128,12 @@ export function Settings(props: NotebookPreferencesProps) {
         {!matches.length && <span role="status">該当する設定はありません</span>}
       </nav>
       {current && <div className="note-settings-detail" key={current.label}>
-        <div className="note-settings-title">
-          <Button tone="ghost" onClick={() => show(false)}><ChevronLeft size={18}/>一覧</Button>
+        {!alone && <div className="note-settings-title">
           <strong>{current.label}</strong>
           {current.wholeNote && <span>ノート全体</span>}
-        </div>
+        </div>}
         {current.content}
       </div>}
-    </div>
+    </ModalBody>
   </ModalFrame>;
 }

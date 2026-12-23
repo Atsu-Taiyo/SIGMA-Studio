@@ -284,7 +284,7 @@ test("the logo leads home, the search opens under its button, and the note gets 
   await row.getByRole("tab", { name: "英語" }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "名前を変える" }).click();
   await page.getByRole("textbox", { name: "名前" }).fill("英文法");
-  await page.getByRole("button", { name: "変更" }).click();
+  await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(() => page.evaluate(() => window.app.sent.filter(m => m.operation === "rename"))).toEqual([{ action: "workspace", operation: "rename", name: "英文法" }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(window.app.saves["b1"] ?? "{}").metadata?.title)).toBe("英文法");
 });

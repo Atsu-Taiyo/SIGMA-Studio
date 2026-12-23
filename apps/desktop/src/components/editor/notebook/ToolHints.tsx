@@ -16,7 +16,9 @@ const GONE_MS = 1500;
 const PALM_MS = 500;
 const MOVED_PX = 10;
 /** The bar with its row, what opens from it, and the buttons of the list of pages. The arc beside the tip has names of its own. */
-const TOOLS = ".notebook-tools, .notebook-pop, .notebook-side > :is(header, footer)";
+const TOOLS = ".notebook-tools, .notebook-pop, .notebook-side > :is(header, footer), .overlay-table-floating-toolbar";
+/** The buttons around the list of notes. Its notes and folders are dragged after a long press. */
+export const LIBRARY_BUTTONS = ".tablet-library main > header, .tablet-find, .tablet-brand";
 /** These are dragged after a long press. */
 const DRAGGED = ".note-tab, .notebook-grip";
 /** The buttons of which the name alone does not say what they do. */
@@ -26,7 +28,7 @@ const DESCRIBED = ["home", "undo", "redo", "write", "eraser", "lasso", "shape", 
  * Hints for the tools: their name and what they do, when the pencil (or a pointer) hovers over a button, or after a
  * long press. The buttons stay as they are: what is said comes from their name. iPadOS has no tips of its own.
  */
-export function ToolHints() {
+export function ToolHints({ on = TOOLS }: { on?: string }) {
   const t = useT("editor");
   const details = useMemo(() => new Map<string, string>(DESCRIBED.map(key => [t(`notebook.${key}`), t(`notebook.hints.${key}`)])), [t]);
   const id = useId();
@@ -44,7 +46,7 @@ export function ToolHints() {
     const after = (ms: number, then: () => void) => { window.clearTimeout(timer); timer = window.setTimeout(then, ms); };
     const hide = () => { window.clearTimeout(timer); press = undefined; if (open) show(); };
     const hinted = (target: EventTarget | null) => {
-      const found = target instanceof Element && target.closest(TOOLS) ? target.closest<HTMLElement>("button") : null;
+      const found = target instanceof Element && target.closest(on) ? target.closest<HTMLElement>("button") : null;
       return found && contentOf(found, known.current) ? found : undefined;
     };
     const move = (e: PointerEvent) => {
@@ -87,7 +89,7 @@ export function ToolHints() {
       window.removeEventListener("click", click, true);
       window.removeEventListener("sigma-writing", pencil);
     };
-  }, []);
+  }, [on]);
 
   useLayoutEffect(() => {
     if (!button || !tip.current) return;
@@ -103,9 +105,9 @@ export function ToolHints() {
   return createPortal(<TooltipSurface ref={tip} id={id} label={content.name} detail={content.detail} side={position?.side} position={position}/>, document.body);
 }
 
-/** What a button does not say itself. One which shows its name gets only what it does. */
+/** What a button does not say itself. One which shows its name gets only what it does. A name which is hidden where there is little room is not shown. */
 function contentOf(button: HTMLElement, details: ReadonlyMap<string, string>): { name: string; detail?: string } | undefined {
-  const written = button.textContent?.trim() ?? "", label = button.getAttribute("aria-label") ?? written;
+  const written = button.innerText.trim(), label = button.getAttribute("aria-label") ?? written;
   const name = button.title || label, detail = details.get(label);
   if (!written || button.title && button.title !== written) return name ? { name, detail } : undefined;
   return detail ? { name: detail } : undefined;
