@@ -285,9 +285,11 @@ async function place(page: Page, label: string, inset = 0) {
     await button(page, "図形").click();
     await page.getByRole("menuitem", { name: label, exact: true }).click();
   } else await button(page, label).click();
-  const canvas = page.locator(".overlay-canvas-editor.inserting").first();
+  // Table placement can take the first drag before the lazy overlay editor mounts.
+  const canvas = page.locator(label === "表" ? ".page-canvas" : ".overlay-canvas-editor.inserting").first();
   const b = (await canvas.boundingBox())!;
   await page.mouse.move(b.x + 160 + inset, b.y + 280 + inset);
+  if (label === "表") await expect(page.locator("[data-table-preview-rows]")).toBeVisible();
   await page.mouse.down();
   await page.mouse.move(b.x + 420 - inset, b.y + 430 - inset, { steps: 4 });
   await page.mouse.up();
