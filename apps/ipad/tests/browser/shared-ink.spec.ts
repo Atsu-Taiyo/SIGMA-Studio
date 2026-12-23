@@ -7,7 +7,7 @@ import type { ObjectValue } from "../../../desktop/src/features/collaboration/mo
 import { RendererDocumentSession } from "../../../desktop/src/features/collaboration/renderer/session";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
-import { appendSheet, notebookSections } from "../../../desktop/src/lib/notebook";
+import { appendSheet, notebookSections, removeSheet } from "../../../desktop/src/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkLine, createInkStroke, inkShapes, withInkShapes } from "../../../desktop/src/lib/notebook-ink";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
@@ -51,20 +51,26 @@ async function app(page: Page, server: InkRoom) {
       } },
     } } });
   });
+  const emit = (name: string, detail: object) => page.evaluate(([name, detail]) => window.dispatchEvent(new CustomEvent(name as string, { detail })), [name, detail] as const);
+  const open = async () => {
+    await emit("sigma-shared-open", { shared: id, actor: alice, name: "極限" });
+    await page.locator("[data-shared-screen]").waitFor();
+    await ready(page);
+  };
   const launch = async () => {
     side.restart();
     await page.goto("/");
     await page.waitForFunction(() => (window as unknown as Host).sent.some(message => message.action === "ready"));
-    await page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-shared-open", { detail })), { shared: id, actor: alice, name: "極限" });
-    await page.locator("[data-shared-screen]").waitFor();
-    await ready(page);
+    await open();
   };
-  return { side, launch };
+  /** Its tab is closed. */
+  const close = () => emit("sigma-tabs", { front: "", live: [], tabs: [] });
+  return { side, launch, open, close };
 }
 const drawn = (page: Page) => page.locator("[data-shared-screen] .editor-canvas [data-ink-brush]");
 const toast = (page: Page) => page.locator("[data-toast]:not([data-toast=empty])");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "この教材に手書きを入れますか？" });
-const shot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+const shot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, animations: "disabled" }); };
 const write = async (page: Page) => { await button(page, "書く").click(); };
 
 /** The other person, on a device of their own. */
@@ -129,6 +135,24 @@ test("書いた直後にアプリが落ちても、電波が無くても、線�
   server.offline.clear();
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => names(server.document())).toHaveLength(2);
+  expect(side.notes).toEqual([]); expect(side.draft).toBeUndefined();
+});
+
+test("書いてすぐにタブを閉じ、すぐ開き直しても、線は1本ずつ残る", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch, open, close } = await app(page, server);
+  await launch();
+  await write(page);
+  await expect.poll(() => server.sockets.size).toBe(1);
+  for (let k = 0; k < 3; k++) {
+    await pencil(page, line(200, 420 + k * 40, 360, 420 + k * 40), { step: 1 });
+    await close();
+    await open();
+    await expect(drawn(page)).toHaveCount(k + 1);
+  }
+  await expect(toast(page)).toHaveCount(0);
+  await expect.poll(() => names(server.document())).toHaveLength(3);
+  await expect.poll(() => side.strokes.size).toBe(0);
+  expect(server.sockets.size).toBe(1);
   expect(side.notes).toEqual([]); expect(side.draft).toBeUndefined();
 });
 
@@ -219,6 +243,52 @@ test("書いている途中に相手が過去の版へ戻しても、道具は�
   expect(server.remote.epoch).toBe(2);
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
   expect(side.notes).toEqual([]);
+});
+
+test("サーバーが受け取らない線は、知らせて、この iPad のノートに残せる", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server);
+  await launch();
+  await write(page);
+  await expect.poll(() => server.sockets.size).toBe(1);
+  server.remote.refuseCommits = "SHARED_DOCUMENT_INVALID";
+  await pencil(page, line(200, 420, 360, 420));
+  await expect(toast(page)).toContainText("入れられませんでした");
+  await expect(drawn(page)).toHaveCount(1);
+  await shot(page, "shared-refused");
+  server.remote.refuseCommits = undefined;
+  await toast(page).getByRole("button", { name: "ノートに残す" }).click();
+  await expect(toast(page)).toContainText("に残しました");
+  await shot(page, "shared-kept");
+  expect(side.notes.map(({ note }) => names(note)?.length)).toEqual([1]);
+  await expect(drawn(page)).toHaveCount(0);
+  await toast(page).getByRole("button", { name: "ノートを開く" }).click();
+  expect(await page.evaluate(() => (window as unknown as Host).sent.filter(message => message.action === "reference")))
+    .toEqual([{ action: "reference", operation: "note", id: side.notes[0].note.docId }]);
+  // The next one goes in.
+  await pencil(page, line(200, 480, 360, 480));
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+});
+
+test("オフラインで書いたページを相手が消していたら、知らせて、新しいページに入れられる", async ({ page }) => {
+  const server = room(material("2.1")), { side, launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await write(page);
+  await expect.poll(() => server.sockets.size).toBe(2);
+  server.disconnect(0);
+  await pencil(page, line(200, 420, 360, 420));
+  await expect.poll(() => side.strokes.size).toBe(0);
+  await pc.edit(document => removeSheet(document, "s0"));
+  await expect.poll(() => notebookSections(server.document())).toHaveLength(1);
+  server.offline.clear();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(toast(page)).toContainText("入れられなかった線が 1 本");
+  await shot(page, "shared-stash");
+  await toast(page).getByRole("button", { name: "新しいページに入れる" }).click();
+  await expect(toast(page)).toHaveCount(0);
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  await expect.poll(() => names(pc.session.project())).toHaveLength(1);
+  expect(notebookSections(server.document())).toHaveLength(2);
+  await pc.close();
 });
 
 test("共有の教材で使えない用紙は、選んでも変わらず、理由を1行で知らせる", async ({ page }) => {

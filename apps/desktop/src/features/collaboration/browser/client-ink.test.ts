@@ -242,21 +242,41 @@ describe("handwriting on a shared material through the iPad's client", () => {
     expect(reads()).toBe(before);
   });
 
-  it("keeps the strokes that were written on a page someone else removed", async () => {
+  it.each([["with", ["pc1"]], ["without", []]])("sets aside the strokes that were written on a page someone else removed, %s strokes of theirs on it", async (_, theirs) => {
     const server = room(), ipad = await opened(server), pc = await opened(server, 1);
-    pc.draw("pc1", "s1"); await pc.sent();
+    for (const stroke of theirs) { pc.draw(stroke, "s1"); await pc.sent(); }
+    await ipad.sent();
     server.disconnect(0);
-    ipad.draw("mine", "s1");
-    await ipad.session.writesSaved();
+    // The first one was tried and waits as it was made; the others are made when their turn comes.
+    ipad.draw("tried", "s1"); await ipad.session.writesSaved();
+    await expect.poll(async () => (await ipad.client.bridge.inkState!(ipad.file))?.pending.length).toBe(1);
+    await ipad.client.flush(ipad.file, true).catch(() => {});
+    ipad.draw("waits", "s1"); ipad.draw("other", "s0"); await ipad.session.writesSaved();
     pc.edit(document => removeSheet(document, "s1")); await pc.sent();
     server.offline.clear();
     await ipad.client.flush(ipad.file, true);
-    await expect.poll(() => ipad.session.stashCount + ids(server.document()).filter(stroke => stroke === "mine").length).toBe(1);
-    if (ipad.session.stashCount) {
-      await ipad.session.resolveStash(true);
-      await ipad.sent();
-      expect(allInkStrokes(server.document())).toHaveLength(1);
-    }
+    await expect.poll(() => ipad.session.stashCount).toBe(2);
+    await expect.poll(() => ids(server.document())).toEqual(["other"]);
+    expect(ids(ipad.session.project())).toEqual(["other"]);
+    await ipad.session.resolveStash(true);
+    await ipad.sent();
+    expect(allInkStrokes(server.document())).toHaveLength(3);
+    expect(notebookSections(server.document())).toHaveLength(2);
+  });
+
+  it("sends a stroke once whose answer was lost, also when its page went away after that", async () => {
+    const server = room(), ipad = await opened(server), pc = await opened(server, 1);
+    await ipad.sent();
+    server.holdReply = 0;
+    ipad.draw("mine", "s1"); await ipad.session.writesSaved();
+    await expect.poll(() => ids(server.document())).toEqual(["mine"]);
+    // Someone moves the page away under it without having seen it.
+    pc.edit(document => ({ ...document, content: document.content.filter(block => block.id !== "s1") }));
+    await expect.poll(() => pages(server.document())).toEqual(["s0"]);
+    server.holdReply = undefined;
+    await ipad.client.flush(ipad.file, true);
+    await expect.poll(async () => (await ipad.client.bridge.inkState!(ipad.file))?.pending).toEqual([]);
+    expect(ids(server.document())).toEqual(["mine"]); expect(ipad.session.stashCount).toBe(0);
   });
 
   it("does not send for a person who may only look any more, and keeps it", async () => {

@@ -1,7 +1,7 @@
 import type { InkStroke, SigmaDocument } from "@/features/document";
 import {
-  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, prepareInkCommit, seenInkRevisions, sharedChunkOf,
-  withMissingChunks,
+  acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, landingIn, prepareInkCommit, seenInkRevisions,
+  sharedChunkOf, withMissingChunks,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
 } from "../model/ink-commit";
 import { MAX_UPDATE_BYTES, fromBase64 } from "../model/protocol";
@@ -140,6 +140,17 @@ export class InkSession {
     return this.accepted = { ...latest, units: merged, revisions: seen };
   }
 
+  /**
+   * 一度送ろうとして届かなかった書き込みの線の置き場所 (ページや段落) が、その間に消えた。同じ要求のまま送ると、線は残った
+   * ページに紛れるので、作り直して控えに入れる。受け付けられていて応答だけが届かなかったものは、線が写しにあるので作り直さない。
+   */
+  private outOfPlace({ intent: { added } }: StoredInkCommit): boolean {
+    const { body, units } = this.accepted;
+    if (added.every(({ stroke }) => landing(body)(stroke.pin))) return false;
+    const mine = new Set(added.map(({ stroke }) => stroke.id));
+    return ![...units.values()].some((unit) => sharedChunkOf(unit).strokes.some(({ id }) => mine.has(id)));
+  }
+
   /** 本文の更新をここまで送ってよい: 送信待ちの最初の手書きの変更の `after`。手書きの送信待ちが無ければ undefined (制限なし)。 */
   bodyLimit(): string | null | undefined {
     const first = this.outbox.list()[0];
@@ -194,8 +205,8 @@ export class InkSession {
       const first = this.outbox.list()[0];
       if (!first) return { status: "idle" };
       if (first.after && bodyPending(first.after)) return { status: "waiting", for: first.after };
-      if (first.deferred) {
-        const prepared = await this.prepare(first.intent, first.request.kind, first.request.operationId);
+      if (first.deferred || this.outOfPlace(first)) {
+        const prepared = await this.prepare(first.intent, first.request.kind, first.deferred && first.request.operationId);
         if (!prepared) {
           await this.outbox.remove(first.request.operationId);
           continue;
@@ -245,3 +256,4 @@ export function inkChoiceOf({ body, units }: SharedNotebook): InkChunkChoice {
   return { full, reuse, renewMoved: true };
 }
 const stateBytes = untilChanged((unit) => unit.snapshot().byteLength);
+const landing = untilChanged((body) => landingIn(body.project() as unknown as SigmaDocument));

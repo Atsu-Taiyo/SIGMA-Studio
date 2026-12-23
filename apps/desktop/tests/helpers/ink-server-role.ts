@@ -32,8 +32,9 @@ export class InkServer {
   /** はっきり消された線 (その線を見た端末が消した)。 */
   erased = new Set<string>();
   bodyUpdates: string[] = [];
-  /** 本文の更新を、この理由で断る (本文の検査で断られた場合の代わり)。 */
+  /** 本文の更新、まとめた書き込みを、この理由で断る (中身の検査で断られた場合の代わり)。 */
   refuseUpdates?: string;
+  refuseCommits?: string;
 
   constructor(document: SigmaDocument, id = "shared") {
     this.id = id;
@@ -135,6 +136,7 @@ export class InkServer {
   private decide(request: InkCommitRequest): InkCommitResponse {
     const refuse = (error: string, chunkIds?: string[]): InkCommitResponse => ({ status: "refused", error, chunkIds });
     if (request.epoch !== this.epoch) return refuse("EPOCH_CHANGED");
+    if (this.refuseCommits) return refuse(this.refuseCommits);
     if (request.chunks.length > 64) return refuse("INK_COMMIT_LIMIT");
     const body = new SharedDocument(this.body.snapshot());
     if (request.body) body.applyUpdate(fromBase64(request.body, MAX_DOCUMENT_BYTES));
