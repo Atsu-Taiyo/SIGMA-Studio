@@ -24,7 +24,8 @@ export interface ParityRow {
   note?: string;
 }
 
-const RIGHT_CLICK = "PC では右クリックのメニュー。iPad には開く操作が無い";
+/** A finger which rests on the body opens the menu the editor of the material has under the second button of a mouse. */
+const BODY_MENU = "requestPageMenu(";
 const KEYBOARD = "キーボードやマウスのための入り口。iPad では道具の帯とメニューから同じことをする";
 const APP = "ノートの中身ではなく、PC のアプリの設定";
 
@@ -111,13 +112,13 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   ],
   "本文とページ": [
     { name: "本文・見出しに変える", pc: ["text:applyBlockStyle", "command:format.block.paragraph", "command:format.block.h1", "command:format.block.h2", "command:format.block.h3"], change: "yes", at: ["text.applyBlockStyle("] },
-    { name: "本文・見出し・問題を入れる", pc: ["app:insert.paragraph", "app:insert.heading", "app:insert.problem", "command:insert.paragraph", "command:insert.heading", "command:insert.problem"], change: "ribbon" },
+    { name: "本文・見出し・問題を入れる", pc: ["app:insert.paragraph", "app:insert.heading", "app:insert.problem", "command:insert.paragraph", "command:insert.heading", "command:insert.problem"], change: "yes", at: ["notebook.addBelow"], note: "長押しした段落の下に入る" },
     { name: "囲み枠を入れる", pc: ["text:insertBoxBlock"], change: "yes", at: ['"fancybox"'] },
-    { name: "囲み枠の題・設定・枠だけ外す", pc: ["box:editTitle", "box:settings", "box:copy", "box:unwrap", "box:delete", "body:boxEditTitle", "body:boxSettings", "body:boxCopy", "body:boxUnwrap", "body:boxDelete"], change: "no", note: RIGHT_CLICK },
-    { name: "問題の設定・コピー・解答やヒントの追加", pc: ["body:problemSettings", "body:problemCopy", "body:problemPasteBefore", "body:problemPasteAfter", "body:addArea", "body:deleteArea"], change: "no", note: RIGHT_CLICK },
-    { name: "段組みにする・段数と線の変更・解除", pc: ["body:wrapInColumns", "body:wrapSelectionInColumns", "body:columns", "body:changeColumns", "body:unwrapColumns"], change: "no", note: RIGHT_CLICK + "。用紙全体の段組みは設定にある" },
-    { name: "改ページ", pc: ["command:insert.pageBreak"], change: "no", note: "ノートはページを足して分ける。本文の途中では分けられない" },
-    { name: "本文の部品の削除", pc: ["body:deleteSelection", "body:deleteProblem", "body:deleteProblemBlock", "body:deleteParagraph", "body:deleteHeading", "body:deleteList", "body:deleteBox", "body:deleteColumns", "body:deleteBlock"], change: "no", note: RIGHT_CLICK },
+    { name: "囲み枠の題・設定・枠だけ外す", pc: ["box:editTitle", "box:settings", "box:copy", "box:unwrap", "box:delete", "body:boxEditTitle", "body:boxSettings", "body:boxCopy", "body:boxUnwrap", "body:boxDelete"], change: "yes", at: [BODY_MENU] },
+    { name: "問題の設定・コピー・解答やヒントの追加", pc: ["body:problemSettings", "body:problemCopy", "body:problemPasteBefore", "body:problemPasteAfter", "body:addArea", "body:deleteArea"], change: "yes", at: [BODY_MENU] },
+    { name: "段組みにする・段数と線の変更・解除", pc: ["body:wrapInColumns", "body:wrapSelectionInColumns", "body:columns", "body:changeColumns", "body:unwrapColumns"], change: "yes", at: [BODY_MENU], note: "用紙全体の段組みは設定にある" },
+    { name: "改ページ", pc: ["command:insert.pageBreak"], change: "yes", at: [BODY_MENU] },
+    { name: "本文の部品の削除", pc: ["body:deleteSelection", "body:deleteProblem", "body:deleteProblemBlock", "body:deleteParagraph", "body:deleteHeading", "body:deleteList", "body:deleteBox", "body:deleteColumns", "body:deleteBlock"], change: "yes", at: [BODY_MENU] },
     { name: "用紙・余白・段組み・ページ番号・見出し番号", pc: ["command:settings.page", "app:settings.pageSettings"], change: "yes", at: ["<PageSettingsDialog"], note: "PC と同じ設定の画面" },
     { name: "ヘッダーとフッター", pc: ["code:PageRunningRegionOverlay"], change: "yes", at: ["editRegion"], note: "図形も置ける" },
   ],

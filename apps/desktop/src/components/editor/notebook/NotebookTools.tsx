@@ -133,8 +133,8 @@ interface Props {
   undo(): void;
   redo(): void;
   close(): void;
-  /** Puts a block into the body, below the one which is selected. */
-  addBlock?(block: BodyBlock): void;
+  /** Puts a block into the body, below the one which is selected. `writeOver`: its first words are selected, to be written over. */
+  addBlock?(block: BodyBlock, options: { writeOver: boolean }): void;
   /** The size, color and other formats of the text, for the row of the text tool. */
   textTools?: Omit<NotebookText, "ribbon" | "panel">;
   print(mode:"cover"|"omit"): void;
@@ -848,7 +848,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const takesFigures = tool === "shape" || tool === "lasso";
   const openBodyMenu = useBodyMenu(tablet && !board ? canvas : null, {
     format: at => { fingerText.edit(at); setTextPage("all"); },
-    add: (block, at) => { fingerText.edit(at, false); addBlock?.(block); },
+    add: (block, at) => { fingerText.edit(at, false); addBlock?.(block, { writeOver: true }); },
   });
   useHeldMenu(tablet ? canvas : null, tool, ({ point, element, pencil, at }) => {
     if (!(area && element.closest(".notebook-selection"))) {
